@@ -10,21 +10,8 @@ import json
 
 import pytest
 
-from conftest import TOKEN, URL, api_call, clear_preferences
+from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, operator_key, wait_server
 from helpers import OPERATOR_PASSWORD, commit_field, pause_clock, settled, show_view, sign_out, wait_rooms, wait_until, sign_in, own_page
-
-
-def server_ui():
-    """The owner's ui preference on the server, None when there is none."""
-    return (api_call("GET", "api/v1/me/preferences") or {}).get("ui")
-
-
-def wait_server(page, check, seconds=5):
-    """Waits until the server's ui satisfies check, the page's writes
-    being debounced by a second, for seconds (scaled), and returns it as
-    last read."""
-    _, ui = settled(page, server_ui, lambda ui: ui is not None and check(ui), seconds)
-    return ui
 
 
 def fresh(new_context):
@@ -86,20 +73,6 @@ def test_guest_keeps_settings_in_the_browser(new_context, case, watch, guard):
     assert wait_until(page, "localStorage.getItem('massimo.poll') === '45'", 5), "the guest's poll in the browser"
     assert page.evaluate("prefsSync.timer === null && prefsSync.keys.size === 0"), "no write of the settings waits for the server"
     assert not writes, f"none was sent: {writes}"
-
-
-def operator_key():
-    """An API key of the operator run.sh creates, for the test's own
-    calls, and its id: the operator's password is of auth_version 2, which
-    signs in by OPAQUE in the browser and not by POST /api/v1/login."""
-    key = api_call("POST", "api/v1/users/operator/tokens", {"label": "ui-test preferences"})
-    return key["token"], key["id"]
-
-
-def clear_user(token):
-    """A user's preferences removed, by its own token."""
-    for key in ("ui", "schemes"):
-        api_call("DELETE", "api/v1/me/preferences/" + key, token=token)
 
 
 def test_log_out_leaves_nothing_for_the_next_user(new_context, case, watch, guard):

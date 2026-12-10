@@ -22,7 +22,7 @@ the room in Auto as the server has it (SET_MODE)."""
 import datetime
 import json
 
-from helpers import click_aside, hold, look_ms, open_by_key, open_details, settled, unhold, wait_held, wait_until, answer_all
+from helpers import click_aside, hold, open_by_key, settled, unhold, wait_held, wait_until, answer_all, open_problem_list
 
 UNTIL = {"en": "12/24, 18:00", "de": "24.12., 18:00"}
 ON_MORE = {"en": "Holiday until {}", "de": "Urlaub bis {}"}
@@ -117,21 +117,6 @@ class Modes:
         keep's read is answered."""
         want = {rf: self.told.get(rf, [None, None]) for rf in self.rfs if rf in self.told}
         assert wait_until(self.page, "(%s)(%s)" % (SHOWS, json.dumps([self.rid, want])), 5), f"the room shows the modes told: {want}"
-
-
-def open_list(tile, check, what):
-    """The tile head's problem list opened, again where a redraw closed it
-    (a server's event of a thermostat, then keep's read, each draw the
-    list anew, closed), until check (a JS function of the list's details)
-    holds."""
-    details = tile.locator(".tile-head details.problems")
-
-    def look():
-        open_details(details)
-        return details.evaluate(check, timeout=look_ms())
-
-    ok, got = settled(tile.page, look, bool)
-    assert ok, f"{what} (the last look: {got})"
 
 
 def tile_of(page, rid):
@@ -288,7 +273,7 @@ def test_a_holiday_shows_its_end(page, case, reads):
       return !!m && m.textContent.trim() === want && m.classList.contains('active') && !!s
         && !!s.querySelector("use[href='#icon-suitcase']") && (s.getAttribute('aria-label') || '').includes(item); })(%s)"""
                       % json.dumps([sel, want, item]), 5), "More says until when, pressed; the pill with the suitcase, named to a screen reader"
-    open_list(tile, """(d) => { const f = [...d.querySelectorAll('.problem-entry .flag.fill-info')];
+    open_problem_list(tile, """(d) => { const f = [...d.querySelectorAll('.problem-entry .flag.fill-info')];
       return f.length === %d && f.every((x) => x.innerText.trim() === %s); }""" % (len(modes.rfs), json.dumps(item)),
               "each thermostat listed with the holiday and its end")
     page.keyboard.press("Escape")

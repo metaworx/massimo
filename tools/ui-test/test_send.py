@@ -9,18 +9,10 @@ what the Cube has.
 Every write is held at its route and then answered with a stub, so
 nothing reaches the fake Cube and its state stays as the other tests
 expect it."""
-from helpers import assert_busy, busy_state, hold, safe_route, scroll_settled, settled, unhold, wait_held, wait_until, answer_all, days_ahead
+from helpers import (assert_busy, busy_state, hold, safe_route, scroll_settled, settled, unhold, wait_held, wait_until, answer_all, first_tile,
+                     days_ahead, config_tab)
 
-TILE = ".room:has(.mode-auto:not(.hidden))"
 OK = '{"ok": true, "devices": []}'
-
-
-def first_tile(page):
-    """The first tile with a thermostat; its selector for page.evaluate."""
-    tile = page.locator(TILE).first
-    tile.wait_for()
-    rid = tile.get_attribute("data-id")
-    return tile, '.room[data-id="%s"]' % rid
 
 
 def test_a_mode_click_sends_once(page, case):
@@ -70,15 +62,6 @@ def test_a_stepper_value_stays_with_save_turning(page, case):
         unhold(page, "**/rooms/*/setpoint", held)
 
 
-def open_tab(tile, tab):
-    """The tile's configuration, on a tab."""
-    if not tile.locator(".config-body").count():
-        tile.locator(".tile-cog").click()
-    tile.locator(".config-body").wait_for()
-    tile.locator(".config-tabs [role=tab][data-tab=%s]" % tab).click()
-    tile.locator(".config-body form").first.wait_for()
-
-
 def test_configuration_send_is_off_until_a_change(page, case):
     """The Room tab's and the Temperatures tab's Send are off while
     nothing differs; a keystroke turns Send on, a value put back turns
@@ -86,7 +69,7 @@ def test_configuration_send_is_off_until_a_change(page, case):
     the Cube took the value nothing differs again."""
     tile, sel = first_tile(page)
     send = tile.locator(".config-body form button[type=submit]").first
-    open_tab(tile, "room")
+    config_tab(tile, "room")
     assert send.is_disabled(), "the Room tab's Send is off with the name as it is"
     name = tile.locator(".config-body input[type=text]").first
     was_name = name.input_value()
@@ -94,7 +77,7 @@ def test_configuration_send_is_off_until_a_change(page, case):
     assert send.is_enabled(), "a changed name turns Send on"
     name.fill(was_name)
     assert send.is_disabled(), "the name put back turns Send off"
-    open_tab(tile, "temps")
+    config_tab(tile, "temps")
     assert send.is_disabled(), "the Temperatures tab's Send is off while nothing differs"
     comfort = tile.locator(".config-body input[type=number]").first
     was = comfort.input_value()
@@ -142,7 +125,7 @@ def test_week_programme_send_is_off_until_a_point_changes(page, case):
     """The week programme's Send is off until a switch point changes, and
     off again after Reset all."""
     tile, _ = first_tile(page)
-    open_tab(tile, "program")
+    config_tab(tile, "program")
     send = tile.locator(".config-body form button[type=submit]")
     assert send.is_disabled(), "Send is off with the programme as loaded"
     temp = tile.locator(".prog-point input[type=number]").first
@@ -162,7 +145,7 @@ def test_a_redraw_of_the_rooms_keeps_a_click_in_the_configuration(page, case):
     the focus as it is, so that the click counts; the tile is the one it
     was, also once the configuration is closed."""
     tile, sel = first_tile(page)
-    open_tab(tile, "program")
+    config_tab(tile, "program")
     send = tile.locator(".config-body form button[type=submit]")
     temp = tile.locator(".prog-point input[type=number]").first
     was = float(temp.input_value())
@@ -184,7 +167,7 @@ def test_copy_send_is_off_until_a_room_is_ticked(page, case):
     """Copy's Send is off until a room to copy to is ticked, and again
     once it is unticked."""
     tile, _ = first_tile(page)
-    open_tab(tile, "copy")
+    config_tab(tile, "copy")
     send = tile.locator(".config-body form button[type=submit]")
     assert send.is_disabled(), "Send is off with no room ticked"
     room = tile.locator(".choices").first.locator(".choices-list .switch").first

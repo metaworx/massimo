@@ -17,8 +17,7 @@ draw the signs again."""
 import json
 
 from conftest import server_holds_settings
-from helpers import answered, settled, show_view, wait_rooms, wait_until, sign_icons
-from test_room_more import open_list
+from helpers import answered, settled, show_view, wait_rooms, wait_until, open_problem_list, sign_icons
 
 # Chooses the drawings in the page's settings and draws what shows them
 # again, as a change of the choice does (theme.js redrawSigns); no choice
@@ -91,7 +90,7 @@ def check(page, reads, rid, drawn):
     shows(lambda i: drawn["warn"] in i, "the window amber")
     problems(page, reads, 1)
     shows(lambda i: drawn["open"] in i, "the window open briefly, plain")
-    open_list(room, """(([type, open]) => (d) => [...d.querySelectorAll('.problem-entry')].some((e) => !!e.querySelector('.flag.fill-open')
+    open_problem_list(room, """(([type, open]) => (d) => [...d.querySelectorAll('.problem-entry')].some((e) => !!e.querySelector('.flag.fill-open')
       && e.querySelector(':scope > .problem-icon use')?.getAttribute('href') === type
       && e.querySelector('.flag.fill-open use')?.getAttribute('href') === open))(%s)""" % json.dumps([drawn["type"], drawn["open"]]),
               "the contact's type icon in the list, the open window's badge led by its icon")

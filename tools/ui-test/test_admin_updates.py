@@ -15,13 +15,11 @@ import re
 
 import pytest
 
-from conftest import URL, api_call
+from conftest import URL, api_call, case_ended, raw_call
 from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route, scaled_ms,
                      sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked,
-                     sign_off, remove_user, revoke_keys, own_page, request_taken)
-from test_log_alerts import alerts_route
-from test_oidc import provider  # noqa: F401, the fixture
-from test_unsaved import DIALOG
+                     sign_off, remove_user, revoke_keys, IG_STUB, LEAVING_DIALOG, OIDC_CLIENT_ID, OIDC_SECRET, REQ_STUB, alerts_route, menu_mark,
+                     stub_integrations, own_page, request_taken)
 
 OP = ".user-panel[data-name='operator']"
 
@@ -210,8 +208,8 @@ def test_sign_out_forgets_the_users(new_context, case, watch, guard):
     try:
         key = type_everything(page, label)
         sign_out(page)
-        assert wait_until(page, "!!document.querySelector(%s)?.open" % json.dumps(DIALOG), 5), "the dialog asks first"
-        page.locator(DIALOG + " .dialog-go").click()
+        assert wait_until(page, "!!document.querySelector(%s)?.open" % json.dumps(LEAVING_DIALOG), 5), "the dialog asks first"
+        page.locator(LEAVING_DIALOG + " .dialog-go").click()
         sign_in(page, "operator", OPERATOR_PASSWORD)
         nothing_left(page, key)
     finally:
@@ -431,7 +429,6 @@ def test_an_integrations_maximum_holds_restart_with_update_or_reboot(page, case,
     switched, without what is held alone. The request and the
     integration are stubbed (stub_integrations, the request's own read
     too), the approval answered 409: nothing is registered or stored."""
-    from test_parts_guard import IG_STUB, REQ_STUB
     reads_of(page).change("**/api/v1/integrations/found*", lambda body: dict(body or {}, looks=True, found=[]))
     made = stub_integrations(page)
     safe_route(page, f"**/api/v1/integrations/{made[1]}", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(REQ_STUB)))
@@ -571,11 +568,6 @@ def test_sign_out_forgets_the_backups(new_context, case, watch, guard):
 
 
 # --- the rework after the second reading -----------------------------------
-
-def menu_mark(page):
-    """☰'s mark's tone, "" for none."""
-    return page.evaluate("(() => { const m = document.querySelector('#nav-menu > summary .mark-sign'); "
-                         "return m ? ([...m.classList].find((c) => c.startsWith('tone-')) || '') : ''; })()")
 
 
 def test_cube_settings_unsaved_mark_the_menu(page, case):
@@ -837,11 +829,10 @@ def test_two_capabilities_switched_while_one_saves(page, case, watch):
 def test_an_identity_form_goes_with_its_provider(page, case, provider):
     """C4: a draft in an identity's Change form, its provider removed in
     Sign-in providers: no pill, nothing on ☰."""
-    from test_oidc import CLIENT_ID, SECRET
     user, key = f"idp-{case.width}-{case.lang}", f"idp{case.width}{case.lang}"
     undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}"))
     make_user(user)
-    api_call("POST", "api/v1/providers", {"key": key, "name": "Gone", "issuer": provider.issuer, "client_id": CLIENT_ID, "client_secret": SECRET})
+    api_call("POST", "api/v1/providers", {"key": key, "name": "Gone", "issuer": provider.issuer, "client_id": OIDC_CLIENT_ID, "client_secret": OIDC_SECRET})
     api_call("POST", f"api/v1/users/{user}/identities", {"provider": key, "email": f"gone-{case.width}{case.lang}@example.org"})
     try:
         page.goto(URL)  # the enabled providers read again
@@ -869,12 +860,11 @@ def test_a_closed_panel_reads_no_identities(page, case, provider):
     """D3: a user's panel with an identity opened and closed again, no
     draft in its forms: a change in another panel sends no GET of its
     identities."""
-    from test_oidc import CLIENT_ID, SECRET
     user, other, key = f"idq-{case.width}-{case.lang}", f"ido-{case.width}-{case.lang}", f"idq{case.width}{case.lang}"
     undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}"))
     make_user(user)
     make_user(other)
-    api_call("POST", "api/v1/providers", {"key": key, "name": "Quiet", "issuer": provider.issuer, "client_id": CLIENT_ID, "client_secret": SECRET})
+    api_call("POST", "api/v1/providers", {"key": key, "name": "Quiet", "issuer": provider.issuer, "client_id": OIDC_CLIENT_ID, "client_secret": OIDC_SECRET})
     api_call("POST", f"api/v1/users/{user}/identities", {"provider": key, "email": f"quiet-{case.width}{case.lang}@example.org"})
     gets = []
     try:
@@ -995,11 +985,10 @@ def test_an_identitys_change(page, case, provider):
     a session of the owner's, its password just entered (fresh_session),
     so that the change of the identity is not asked (AP KeyLife v1.3,
     Block 10)."""
-    from test_oidc import CLIENT_ID, SECRET
     user, key = f"idc-{case.width}-{case.lang}", f"idc{case.width}{case.lang}"
     undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}"))
     make_user(user)
-    api_call("POST", "api/v1/providers", {"key": key, "name": "Ident", "issuer": provider.issuer, "client_id": CLIENT_ID, "client_secret": SECRET})
+    api_call("POST", "api/v1/providers", {"key": key, "name": "Ident", "issuer": provider.issuer, "client_id": OIDC_CLIENT_ID, "client_secret": OIDC_SECRET})
     api_call("POST", f"api/v1/users/{user}/identities", {"provider": key, "email": f"first-{case.width}{case.lang}@example.org"})
     try:
         page.goto(URL)  # the enabled providers read again
@@ -1040,26 +1029,11 @@ def test_an_identitys_change(page, case, provider):
     show_view(page, "tiles")
 
 
-def stub_integrations(page):
-    """GET /api/v1/integrations answered with a request and an integration
-    of the guard's (test_parts_guard.py), the integration's own read with
-    its user; their uuids. The server takes ten registration requests from
-    one address in ten minutes, and the suite's four cases share it: the
-    tests that only read the integrations use this, and only the
-    approval's test makes a request of its own."""
-    from test_parts_guard import GUARD_IG, GUARD_REQ, IG_STUB, IG_USER, REQ_STUB
-    reads_of(page).change("**/api/v1/integrations", lambda body: [REQ_STUB, IG_STUB])
-    safe_route(page, f"**/api/v1/integrations/{GUARD_IG}", lambda r: r.fulfill(
-        status=200, content_type="application/json", body=json.dumps(dict(IG_STUB, users=[IG_USER]))))
-    return [GUARD_IG, GUARD_REQ]
-
-
 def made_integrations(case, n=1):
     """Requests the test makes, the first approved; their uuids. Each has
     an installation of its own (own_id): an integration revoked at the
     end stays, disabled, and a request from its installation, the next
     run's, would join it."""
-    from test_integrations import raw_call
     made = []
     for k in range(n):
         status, req = raw_call("POST", "api/v1/integrations/requests",
@@ -1078,7 +1052,6 @@ def test_an_approval_is_followed_across_pages_and_not_while_folded(page, case):
     while the page's clock is run on past the readings' pace (3 s in their
     first minute); Rooms shown and System settings again, unfolded, the key
     collected meanwhile is said."""
-    from test_integrations import _end, raw_call
     made = made_integrations(case)
     uuid, code = made[0]
     gets = []
@@ -1102,7 +1075,7 @@ def test_an_approval_is_followed_across_pages_and_not_while_folded(page, case):
             "the panel follows the collection"
         assert wait_until(page, f"document.getElementById('integrations-msg').textContent === {json.dumps(want)}", 10), "and says so"
     finally:
-        _end(uuid)
+        case_ended(uuid)
         page.evaluate("localStorage.removeItem('massimo.fold.sys-integrations')")
     show_view(page, "tiles")
 

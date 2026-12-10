@@ -14,11 +14,10 @@ import pytest
 
 from conftest import TOKEN, api_call
 from helpers import (OPERATOR_PASSWORD, ApiReads, frames, named_buttons, reads_of, safe_route, scroll_width, show_view, wait_held, wait_rooms,
-                     wait_until, sign_in, own_page, stub_creation)
-from test_first_owner import DIALOG_OPEN, OPEN, owner_card, sent, turned
-from test_users import INTEGRATION_USERS
+                     wait_until, sign_in, own_page, stub_creation, DIALOG_OPEN, INTEGRATION_USERS, OPEN_SERVER, card_turned, owner_card,
+                     requests_noted)
 
-KEPT = dict(OPEN, kept_open=True)
+KEPT = dict(OPEN_SERVER, kept_open=True)
 NONE = {"mode": "none", "user": None, "role": None, "capabilities": []}
 KEY = "massimo.openBanner"
 
@@ -67,7 +66,7 @@ def test_each_way_opens_the_card(new_context, case, watch, guard, way):
     again and gives the focus back to the control that opened it (D36).
     Fails on the page before: none of the three ways."""
     page, _ = page_kept(new_context, guard, watch)
-    tickets = len(sent(page, "POST", "/events/ticket"))
+    tickets = len(requests_noted(page, "POST", "/events/ticket"))
     back = open_by(page, way)
     assert page.locator("main").is_hidden(), "the page hidden behind the card"
     assert page.evaluate("state.pollTimer === null && state.events === null"), "the poll stopped and the stream closed"
@@ -77,7 +76,7 @@ def test_each_way_opens_the_card(new_context, case, watch, guard, way):
     skip.click()
     assert wait_until(page, f"!({DIALOG_OPEN})", 5), "the card closes"
     assert wait_until(page, "state.eventsOpen && state.pollTimer !== null", 10), "the poll and the stream again"
-    assert len(sent(page, "POST", "/events/ticket")) == tickets + 1, "the stream opened once more"
+    assert len(requests_noted(page, "POST", "/events/ticket")) == tickets + 1, "the stream opened once more"
     focus = page.evaluate("document.activeElement && (document.activeElement.id || document.activeElement.tagName)")
     if back:
         assert focus == back, f"the focus back on what opened the card: {focus}"
@@ -129,7 +128,7 @@ def test_escape_on_the_confirmation_and_not_at_the_start(new_context, case, watc
     leaves the card, the focus back on Create the owner…. Fails on the
     page before: Escape did nothing in either (a forward guard for the
     start's card)."""
-    page = own_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     owner_card(page)
     page.keyboard.press("Escape")
     frames(page)
@@ -176,7 +175,7 @@ def test_skip_back_and_escape_empty_nothing(new_context, case, watch, guard):
     typed, and the next opening empties them (AP LooseEnds, D13). A
     forward guard: the card emptied its fields at the opening alone
     before."""
-    page = own_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     owner_card(page)
     typed(page, "skipped-pass")
     page.locator("#setup-skip").click()
@@ -486,7 +485,7 @@ def test_the_turn_on_a_running_page_forgets_the_open_page(new_context, case, wat
     open_by(page, "menu")
     safe_route(page, "**/api/v1/me?again=1", lambda route: route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}'))
     page.evaluate("() => { api('GET', 'api/v1/me?again=1').catch(() => {}); }")
-    turned(page)
+    card_turned(page)
     assert page.evaluate("Object.values(state.ui).every((u) => !u.timer && u.pending === null)"), "the stepped value dropped at the turn"
     page.unroute("**/api/v1/me?again=1")
     stage["me"] = None
@@ -503,13 +502,13 @@ def test_no_stream_behind_the_card(new_context, case, watch, guard):
     no way to open the card on a running page."""
     page, _ = page_kept(new_context, guard, watch)
     open_by(page, "menu")
-    tickets = len(sent(page, "POST", "/events/ticket"))
+    tickets = len(requests_noted(page, "POST", "/events/ticket"))
     page.evaluate("() => { connectEvents(); }")
     frames(page)
-    assert len(sent(page, "POST", "/events/ticket")) == tickets and page.evaluate("state.events === null"), "no stream behind the card"
+    assert len(requests_noted(page, "POST", "/events/ticket")) == tickets and page.evaluate("state.events === null"), "no stream behind the card"
     page.locator("#setup-skip").click()
     assert wait_until(page, "state.eventsOpen", 10), "the stream once the card is left"
-    assert len(sent(page, "POST", "/events/ticket")) == tickets + 1, "opened once"
+    assert len(requests_noted(page, "POST", "/events/ticket")) == tickets + 1, "opened once"
 
 
 def test_a_refusal_during_a_failed_create_turns_the_card(new_context, case, watch, guard):
@@ -538,7 +537,7 @@ def test_a_refusal_during_a_failed_create_turns_the_card(new_context, case, watc
     frames(page)
     assert page.locator("#setup").is_visible(), "not turned while Create runs"
     held.pop().abort()
-    turned(page)
+    card_turned(page)
     stage["me"] = None
     sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)  # the wait that follows is the test's own: the read answered
     assert wait_until(page, f"!({DIALOG_OPEN}) && window.__read === 'operator'", 10), "signed in, the read answered"

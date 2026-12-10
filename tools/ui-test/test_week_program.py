@@ -5,8 +5,7 @@ AP HomeAssistant v1.0, Block 3): the days edited together, "only this
 day", the copy to other days, the resets, the 13 switch points and the
 day's bar. Nothing is sent: each test leaves the editor with Cancel, and
 the fake Cube's programme stays as the other tests expect it."""
-from test_send import first_tile, open_tab
-from helpers import safe_route, wait_until
+from helpers import safe_route, wait_until, first_tile, config_tab
 
 DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
@@ -43,7 +42,7 @@ def leave(tile):
 def test_week_program_is_the_element(page, case):
     """The programme tab is the element, its parts in the form."""
     tile, _ = first_tile(page)
-    open_tab(tile, "program")
+    config_tab(tile, "program")
     editor = tile.locator(".config-body form massimo-week-program")
     assert editor.count() == 1, "the tab holds one <massimo-week-program>"
     for part in (".prog-days", ".prog-bar", ".prog-points", ".day-copy", ".prog-note"):
@@ -56,7 +55,7 @@ def test_an_edit_goes_to_every_day_edited_together(page, case):
     """A day's click selects every day with the same programme; an edit
     then changes them all, and Reset all puts them back."""
     tile, _ = first_tile(page)
-    open_tab(tile, "program")
+    config_tab(tile, "program")
     day_button(tile, "monday").click()
     together = marked(tile, "selected")
     assert "monday" in together, "the edited day is among the selected"
@@ -73,7 +72,7 @@ def test_only_this_day_sets_the_day_apart(page, case):
     """With "Only {day}" on, an edit changes the day alone, which leaves
     the selection; Reset day puts it back."""
     tile, _ = first_tile(page)
-    open_tab(tile, "program")
+    config_tab(tile, "program")
     day_button(tile, "monday").click()
     only_on(tile)
     bump_first_temp(tile)
@@ -92,7 +91,7 @@ def test_copy_gives_a_day_the_edited_programme(page, case):
     """A day ticked in the copy section and copied gets the edited day's
     programme: it is changed too, and with "only" on it stays apart."""
     tile, _ = first_tile(page)
-    open_tab(tile, "program")
+    config_tab(tile, "program")
     day_button(tile, "monday").click()
     only_on(tile)
     bump_first_temp(tile)
@@ -113,7 +112,7 @@ def test_a_day_holds_thirteen_switch_points(page, case):
     """+ adds a switch point until a day has 13, then it is gone; the bar
     has a segment per point."""
     tile, _ = first_tile(page)
-    open_tab(tile, "program")
+    config_tab(tile, "program")
     rows = tile.locator(".prog-point")
     assert tile.locator(".prog-bar .prog-seg").count() == rows.count(), "a segment per point"
     for _ in range(13):
@@ -133,7 +132,7 @@ def test_a_programme_changed_elsewhere_is_not_overwritten(page, case, watch):
     its button loads the current programme. The 412 is the browser's
     stand-in for the server's, so that the fake Cube's programme stays."""
     tile, _ = first_tile(page)
-    open_tab(tile, "program")
+    config_tab(tile, "program")
     seen = {}
     watch.expected.append(("/program", 412))
 
@@ -163,7 +162,7 @@ def test_a_segment_at_off(page, case):
     the devices' displays show it, its tooltip too, and the field keeps
     the number (AP RoomMajority, D14-A)."""
     tile, _ = first_tile(page)
-    open_tab(tile, "program")
+    config_tab(tile, "program")
     day_button(tile, "monday").click()
     times = tile.locator(".prog-point input[type=time]")
     until = times.first.input_value() if times.count() else "24:00"
