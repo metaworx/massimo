@@ -17,12 +17,10 @@ import (
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
-// secondWallRF is the address withSecondWall pairs.
-const secondWallRF = cube.RFAddress(0x0a0299)
-
 // planSnapshot is the snapshot of the lines of a rooms fixture that the
-// test changed, which no helper of the kit gives: the kit's rooms
-// helpers start a server, and the plan half needs none.
+// test changed: no helper of the kit or the package builds a snapshot
+// from lines a test changed, and cubeio's roomsSnapshot is in another
+// package's test file and covers the unchanged fixture only.
 func planSnapshot(t *testing.T, lines []cube.Message) *cubelan.Snapshot {
 	t.Helper()
 	snap, err := cubelan.SnapshotFromLines(lines)
@@ -33,7 +31,9 @@ func planSnapshot(t *testing.T, lines []cube.Message) *cubelan.Snapshot {
 }
 
 // planCopy is the caller's own copy of the snapshot's metadata, as
-// moveDevice makes it: its own device list, the room list shared.
+// moveDevice makes it: its own device list, the room list shared. No
+// helper of the package makes a caller's copy so; frozenMetadata is the
+// deep reference copy.
 func planCopy(snap *cubelan.Snapshot) *cube.Metadata {
 	cp := *snap.Metadata()
 	cp.Devices = slices.Clone(cp.Devices)
@@ -63,7 +63,7 @@ func TestPlanDeviceMoveSecondWall(t *testing.T) {
 			t.Fatal(err)
 		}
 		lines = withSecondWall(t, lines)
-		listIn(t, lines, secondWallRF, cube.DeviceWallThermostat, "NEQ0000299", room)
+		listIn(t, lines, secondWallRF, cube.DeviceWallThermostat, secondWallSerial, room)
 		return planSnapshot(t, lines)
 	}
 	t.Run("refused", func(t *testing.T) {
@@ -226,7 +226,7 @@ func TestPlanDeviceMoveReadsTheCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines = withSecondWall(t, lines)
-	listIn(t, lines, secondWallRF, cube.DeviceWallThermostat, "NEQ0000299", 2)
+	listIn(t, lines, secondWallRF, cube.DeviceWallThermostat, secondWallSerial, 2)
 	snap := planSnapshot(t, lines)
 	cp := planCopy(snap)
 	cp.Devices = slices.DeleteFunc(cp.Devices, func(d cube.DeviceMeta) bool { return d.RFAddress == 0x0a0201 })

@@ -356,12 +356,19 @@ func TestVirtualWallThermostatCommands(t *testing.T) {
 	_ = s
 }
 
-// withSecondWall pairs a second wall thermostat, 0a0299 of serial
-// NEQ0000299, a copy of the greeting's 0a0201 in no room: its C line goes
-// in before the L line, which a greeting ends on.
+// secondWallRF and secondWallSerial are the address and serial of the
+// second wall thermostat withSecondWall pairs.
+const (
+	secondWallRF     = cube.RFAddress(0x0a0299)
+	secondWallSerial = "NEQ0000299"
+)
+
+// withSecondWall pairs a second wall thermostat, secondWallRF, a copy
+// of the greeting's 0a0201 in no room: its C line goes in before the L
+// line, which a greeting ends on.
 func withSecondWall(t *testing.T, lines []cube.Message) []cube.Message {
 	t.Helper()
-	p, err := fakecube.PairingFrom(lines, 0x0a0201, 0x0a0299, "NEQ0000299", 0)
+	p, err := fakecube.PairingFrom(lines, 0x0a0201, secondWallRF, secondWallSerial, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
