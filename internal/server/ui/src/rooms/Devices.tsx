@@ -42,7 +42,8 @@ import { openSettings, vwtFormKey } from "./store";
  * state.details), where want says that its row shows some of it (a
  * thermostat's offset, the virtual thermostat's settings): asked for again
  * at every drawing of the row, so that the row follows once a write
- * emptied state.details; undefined before it came or where it failed,
+ * had the details forgotten (forgetDetails), a read under way taken where
+ * there is one; undefined before it came or where it failed,
  * error then what failed ("" once it came). again asks for it again and
  * resolves once it is there; where it cannot be had, the detail known
  * takes the settings sent (sent), which the server took.
@@ -68,7 +69,7 @@ function useDetail(d: Device, want: boolean): {
     return () => {
       gone = true;
     };
-  }, [want, d]); // read where it is wanted, again where the device reported (a write empties state.details), as each report drew the row again before
+  }, [want, d]); // read where it is wanted, again where the device reported (a write forgets the details), as each report drew the row again before
   const again = (sent: DeviceDetail["settings"]) => {
     const n = session();
     return deviceDetail(d).then((x) => {
@@ -264,7 +265,7 @@ function VirtualSettings({ v, room, serial, detail, error, saved }: {
       const n = session();
       await api("PUT", devicePath(v) + "/config", sent);
       if (!stillSession(n)) return; // an answer after a sign-out: no detail read after it
-      state.details = {};
+      forgetDetails();
       await saved(sent); // its detail asked for again, before the drafts take it
     }, t("vwt.saved"), (e) => e));
   };

@@ -30,7 +30,7 @@ declare global {
     unlisted: Device[];
     /** The Cube whose rooms and devices rooms and unlisted hold, once loaded. */
     roomsOf: string | null;
-    /** A device's detail by its radio address, fetched on demand (deviceDetail); emptied after a write that changes one. */
+    /** A device's detail by its radio address, fetched on demand (deviceDetail); forgotten after a write that changes one (forgetDetails). */
     details: Record<string, DeviceDetail | undefined>;
     /** What each room's tile keeps, by the room's id (rooms.js roomUI). */
     ui: Record<number, RoomUI>;
@@ -46,7 +46,7 @@ declare global {
     me: Me | null;
     /** The person's settings in effect, as far as a part reads them: this device's where it keeps one, else the user's. */
     settings: { poll: number; expert: boolean; clock: string; lang: string; theme: string; scheme: string; blink: string; iconWindow: string; iconRadio: string };
-    /** Each Cube's daylight-saving rules by its serial, false where it has none, from the Cube's detail (app.js loadTimeZone). */
+    /** Each Cube's daylight-saving rules by its serial, false where it has none, none while they are not known, from the Cube's detail (app.js loadTimeZone). */
     tz: Record<string, unknown>;
     /** The settings kept for this device alone, by key, as last stored (app.js storeDeviceOverrides). */
     device: Record<string, unknown>;
@@ -131,8 +131,10 @@ declare global {
   function base(): string;
   /** The API path of a device of the chosen Cube. */
   function devicePath(d: Device): string;
-  /** A device's detail (GET …/devices/{rf}), from state.details where it is there. */
+  /** A device's detail (GET …/devices/{rf}), from state.details where it is there, else from the read of it under way or a new one. */
   function deviceDetail(d: Device): Promise<DeviceDetail>;
+  /** Follows a write that changes a device's detail: forgets every detail kept, or that of the device rf alone, and in either case leaves no read under way to be taken or kept. */
+  function forgetDetails(rf?: string): void;
   /** A temperature with one decimal and its unit, " °C" unless given; "–" when unknown. */
   function fmtTemp(v: number | undefined | null, unit?: string): string;
   /** The keys of the settings' explanations shown (helpParts), the plain help buttons' and the parts'. */

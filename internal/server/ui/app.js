@@ -629,15 +629,44 @@ function devicePath(d) {
   return base() + "/devices/" + encodeURIComponent(d.serial || d.rf_address);
 }
 
-// deviceDetail fetches and caches a device's configuration.
+// The reader of the devices' configurations, by their paths, made at the
+// first read (parts.js loads after this file), and how often the writes
+// have had them forgotten (forgetDetails).
+let detailReads = null;
+let detailForgets = 0;
+
+function detailReader() {
+  detailReads = detailReads || MassimoParts.sharedReader((path) => api("GET", path));
+  return detailReads;
+}
+
+// deviceDetail fetches and caches a device's configuration. Asked again
+// while its read is on the way, it takes that read. What a read begun
+// before a write answers (forgetDetails) is not kept, and whoever waits
+// for it gets what is read after the write.
 async function deviceDetail(dev) {
   const rf = dev.rf_address;
-  if (state.details[rf]) return state.details[rf];
+  const path = devicePath(dev);
   const n = MassimoParts.session();
-  const d = await api("GET", devicePath(dev));
-  if (!MassimoParts.stillSession(n)) return d; // the user before's: kept nowhere, its awaiter asks its own session
-  state.details[rf] = d;
-  return d;
+  while (!state.details[rf]) {
+    const forgets = detailForgets;
+    const d = await detailReader().take(path);
+    if (!MassimoParts.stillSession(n)) return d; // the user before's: kept nowhere, its awaiter asks its own session
+    if (forgets !== detailForgets) continue; // a write since: what is kept, or read, after it
+    state.details[rf] = d;
+    return d;
+  }
+  return state.details[rf];
+}
+
+// forgetDetails follows a write that changes a device's configuration: it
+// forgets every configuration kept, or that of the device rf alone, and in
+// either case leaves no read under way to be taken or kept.
+function forgetDetails(rf) {
+  if (rf) delete state.details[rf];
+  else state.details = {};
+  detailForgets++;
+  detailReader().forget();
 }
 
 // --- helpers ----------------------------------------------------------
@@ -904,7 +933,7 @@ async function loadCubes() {
   MassimoParts.log.cubesPolled(); // the Cubes choice, and under All Cubes a new Cube's rooms
   const cube = state.cubes.find((c) => c.serial === state.serial);
   if (cube) {
-    if (!state.tz[cube.serial]) await loadTimeZone(cube.serial);
+    if (state.tz[cube.serial] === undefined) await loadTimeZone(cube.serial);
     if (!MassimoParts.stillSession(n)) return false;
     renderHeader(cube);
   }
@@ -936,18 +965,33 @@ function linkText(c) {
   return "";
 }
 
-// loadTimeZone reads the Cube's daylight-saving rules once per Cube.
-async function loadTimeZone(serial) {
+// The reader of the Cubes' daylight-saving rules, by their serials, made
+// at the first read (parts.js loads after this file).
+let zoneReads = null;
+
+// loadTimeZone reads the Cube's daylight-saving rules once per Cube; asked
+// again while the read is on the way, it takes that read.
+function loadTimeZone(serial) {
+  zoneReads = zoneReads || MassimoParts.sharedReader(readTimeZone);
+  return zoneReads.take(serial);
+}
+
+// readTimeZone is one read of a Cube's rules into state.tz: false where
+// the Cube has none. It notes nothing where the read fails, or where the
+// server has no configuration of a Cube that is not connected, which says
+// nothing about its rules: the next load of the Cubes asks again.
+async function readTimeZone(serial) {
   const n = MassimoParts.session();
+  let detail;
   try {
-    const detail = await api("GET", "api/v1/cubes/" + encodeURIComponent(serial));
-    if (!MassimoParts.stillSession(n)) return;
-    const cfg = detail && detail.config;
-    state.tz = { ...state.tz, [serial]: cfg && cfg.tz_winter ? { winter: cfg.tz_winter, summer: cfg.tz_summer } : false };
+    detail = await api("GET", "api/v1/cubes/" + encodeURIComponent(serial));
   } catch (e) {
-    if (!MassimoParts.stillSession(n)) return;
-    state.tz = { ...state.tz, [serial]: false };
+    return;
   }
+  if (!MassimoParts.stillSession(n) || !detail) return;
+  const cfg = detail.config;
+  if (!cfg && !detail.connected) return;
+  state.tz = { ...state.tz, [serial]: cfg && cfg.tz_winter ? { winter: cfg.tz_winter, summer: cfg.tz_summer } : false };
 }
 
 // fetchRooms loads a Cube's rooms, their virtual wall thermostats apart

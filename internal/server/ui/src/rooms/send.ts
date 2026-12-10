@@ -26,7 +26,7 @@ export async function removeFromCube(d: Device): Promise<{ text: string; ok: boo
   try {
     const res = await api<{ confirmation?: string } | null>("DELETE", devicePath(d));
     if (!stillSession(n)) return null; // an answer after a sign-out: no read under the next user's key
-    delete state.details[d.rf_address];
+    forgetDetails(d.rf_address);
     await loadRooms();
     let text = t("device.removed", { device: label });
     if (res && res.confirmation === "pending") text += " " + t("result.structurePending");
