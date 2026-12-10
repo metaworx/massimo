@@ -29,18 +29,41 @@ name: CI
 # a macOS or Windows job no runner took again in a tag's run. A push to a release branch
 # (release/alpha) runs nothing: the release moved it to a commit this
 # workflow had tested.
+# A manual run (workflow_dispatch: gh workflow run ci.yml --ref <branch>)
+# tests any branch without a pull request (AP BranchCI): it has no base,
+# so What to test answers true for everything, and it builds, releases,
+# deploys and records nothing. Its two required checks carry names of
+# their own, "Guidelines (manual run)" and "All tests passed (manual
+# run)", so that it cannot stand in for a pull request's.
 on:
   push:
     branches: [ main, 'maint/[0-9]+.[0-9]+' ]
     tags: [ 'v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-*' ]
   pull_request:
+  # The words of packaging/ci-words.sh name the groups of jobs a manual
+  # run leaves out (AP BranchCI, D1-F): only runs the groups it names, skip
+  # all but the groups it names; both empty runs everything, both set or an
+  # unknown word fails the run with every job skipped. Guidelines always
+  # runs, and Fuzz never does on a manual run.
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Run only these groups of jobs, words separated by spaces: go race armv6 ui lan targets android macos windows vuln deb actionlint uitypes site'
+        type: string
+        default: ''
+      skip:
+        description: 'Leave out these groups of jobs, words separated by spaces (not with only): go race armv6 ui lan targets android macos windows vuln deb actionlint uitypes site'
+        type: string
+        default: ''
 
 # A new push to a pull request cancels the run it supersedes; runs of
 # main and of a maintenance branch are never cancelled, each commit keeps
-# its own.
+# its own. A manual run has a group of its own, never main's, so that it
+# cannot push out a push run that waits; a newer manual run of a branch
+# cancels the older.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
 
 permissions:
   contents: read
@@ -52,7 +75,7 @@ permissions:
 env:
   GO_VERSION: '1.26'
   GOVULNCHECK_VERSION: v1.9.0
-  # The jobs that a pull request and a push to main count as not run where
+  # The jobs that a pull request, a manual run and a push to main count as not run where
   # no runner took them (AP TestSpeed, D5-A, D16-A), by the names the API
   # gives them, with their caller's id among All tests passed's needs:
   # All tests passed's report, and Code result, which takes such a job for
@@ -140,6 +163,17 @@ jobs:
   # skips a job: a step that fails anyway leaves every answer empty, so
   # every job runs, and All tests passed counts this job's failure.
   # Every job's condition names its status function for that reason.
+  # A manual run (workflow_dispatch) of any branch has no base and no
+  # record to read: it answers true for everything and tests all of it,
+  # and writes no Tested status (AP BranchCI), but for the groups of jobs
+  # its inputs only and skip leave out (packaging/ci-words.sh): ui, lan,
+  # app (android), macos, windows and target (targets) answer false for
+  # them, and left, the words comma-padded (",go,race,"), is what
+  # the jobs without an answer of their own read: Vet and test, Race,
+  # armv6, govulncheck, the Debian package, actionlint, UI types and Site.
+  # An unknown word, or both inputs set, makes this job fail after it has
+  # written suite=false (and every other answer false) to its outputs, so
+  # that no other job runs, All tests passed included, and the run is red.
   changes:
     name: What to test
     runs-on: ubuntu-latest
@@ -162,6 +196,7 @@ jobs:
       macos: ${{ steps.what.outputs.macos }}
       windows: ${{ steps.what.outputs.windows }}
       target: ${{ steps.what.outputs.target }}
+      left: ${{ steps.what.outputs.left }}
       ui_done: ${{ steps.what.outputs.ui_done }}
       lan_done: ${{ steps.what.outputs.lan_done }}
       app_done: ${{ steps.what.outputs.app_done }}
@@ -184,8 +219,17 @@ jobs:
           BEFORE: ${{ github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ github.token }}
+          # A manual run's words (packaging/ci-words.sh), through the
+          # environment alone: never interpolated into the script.
+          ONLY: ${{ inputs.only }}
+          SKIP: ${{ inputs.skip }}
         run: |
           suite=true code=true site=false tested=false fp="" ui=true lan=true app=true macos=true windows=true target=true
+          # The words a manual run leaves out, comma-padded (",go,race,": a
+          # blank at either end of an output might not survive), for the jobs whose answer is no answer of their own: Vet and
+          # test, Race, armv6, govulncheck, the Debian package, actionlint,
+          # UI types and Site.
+          left="" leftwords=""
           # Each reason the answers have, for the log and the summary.
           why=()
           say() { echo "$1"; why+=("$1"); }
@@ -208,6 +252,46 @@ jobs:
             else
               base="$BEFORE"
               prev="$(git rev-parse --verify --quiet HEAD^2 || true)"
+            fi
+            ;;
+          workflow_dispatch:*)
+            # A manual run of any branch has no base to compare with and
+            # no record to read: base and prev stay empty.
+            say "a manual run has no base: it tests everything, less the words only and skip leave out."
+            # Standard output alone is the words; the message of a failure
+            # is the script's standard error, read on that path only.
+            if ! words="$(packaging/ci-words.sh 2>"${RUNNER_TEMP:-/tmp}/ci-words.err")"; then
+              words="$(cat "${RUNNER_TEMP:-/tmp}/ci-words.err")"
+              # An unknown word, or only and skip both: this step fails, and
+              # its outputs say suite=false first, so that no job runs, All
+              # tests passed among them, and the run is red.
+              echo "::error::${words}"
+              {
+                echo "### What to test"
+                echo
+                echo "The words of this manual run are wrong, and no job runs: ${words}"
+              } >>"$GITHUB_STEP_SUMMARY"
+              {
+                for name in suite code site tested ui lan app macos windows target; do
+                  echo "${name}=false"
+                done
+                echo "left="
+              } >>"$GITHUB_OUTPUT"
+              exit 1
+            fi
+            if [ -n "$words" ]; then
+              say "the manual run leaves out: ${words}."
+              leftwords="$words" left=",${words// /,},"
+              for w in $words; do
+                case "$w" in
+                ui) ui=false ;;
+                lan) lan=false ;;
+                android) app=false ;;
+                macos) macos=false ;;
+                windows) windows=false ;;
+                targets) target=false ;;
+                esac
+              done
             fi
             ;;
           esac
@@ -319,7 +403,7 @@ jobs:
           if [ "$windows_missed" = true ] && [ "$windows" = true ]; then
             say "Windows service did not run for this code before: it runs now."
           fi
-          echo "suite=${suite} code=${code} site=${site} tested=${tested} fp=${fp} ui=${ui} lan=${lan} app=${app} macos=${macos} windows=${windows} target=${target} ui_done=${ui_done} lan_done=${lan_done} app_done=${app_done} fuzz_done=${fuzz_done} macos_done=${macos_done} windows_done=${windows_done}"
+          echo "suite=${suite} code=${code} site=${site} tested=${tested} fp=${fp} ui=${ui} lan=${lan} app=${app} macos=${macos} windows=${windows} target=${target} left=${left} ui_done=${ui_done} lan_done=${lan_done} app_done=${app_done} fuzz_done=${fuzz_done} macos_done=${macos_done} windows_done=${windows_done}"
           # The answers as a table in the run's summary, with the reasons.
           {
             echo "### What to test"
@@ -341,19 +425,23 @@ jobs:
             echo "| fp | \`${fp:-none}\` | $([ -n "$fp" ] && echo "the code's fingerprint" || echo "not taken") |"
             # What a run does with a job the answer picks: skipped without a
             # code test, not needed, passed before, or run (AP SiteOnly, D80-A).
-            job_row() { # <answer> <value> <done> <job>
+            job_row() { # <answer> <value> <done> <job> <word>
               if [ "$suite" != true ] || [ "$code" != true ]; then so="no code test: ${4} is skipped"
+              elif [ "$2" != true ] && [[ "$left" == *",${5},"* ]]; then so="${4} is left out by the manual run: skipped"
               elif [ "$2" != true ]; then so="${4} is not needed for this change: skipped"
               elif [ "$3" = true ]; then so="${4} passed for this code before: skipped"
               else so="${4} runs"; fi
               echo "| $1 | \`$2\` | ${so} |"
             }
-            job_row ui "$ui" "$ui_done" "UI test"
-            job_row lan "$lan" "$lan_done" "LAN against avahi"
-            job_row app "$app" "$app_done" "Android app and Android emulator"
-            job_row macos "$macos" "$macos_done" "macOS LaunchDaemon"
-            job_row windows "$windows" "$windows_done" "Windows service"
-            job_row target "$target" "$tested" "Backup targets"
+            job_row ui "$ui" "$ui_done" "UI test" ui
+            job_row lan "$lan" "$lan_done" "LAN against avahi" lan
+            job_row app "$app" "$app_done" "Android app and Android emulator" android
+            job_row macos "$macos" "$macos_done" "macOS LaunchDaemon" macos
+            job_row windows "$windows" "$windows_done" "Windows service" windows
+            job_row target "$target" "$tested" "Backup targets" targets
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+              echo "| left | \`${leftwords:-none}\` | the words this manual run leaves out: their jobs are skipped |"
+            fi
             row ui_done "$ui_done" "the UI tests passed for this code before" "-"
             row lan_done "$lan_done" "LAN passed for this code before" "-"
             row app_done "$app_done" "Android app and Android emulator passed for this code before" "-"
@@ -373,6 +461,7 @@ jobs:
             echo "macos=${macos}"
             echo "windows=${windows}"
             echo "target=${target}"
+            echo "left=${left}"
             echo "ui_done=${ui_done}"
             echo "lan_done=${lan_done}"
             echo "app_done=${app_done}"
@@ -389,7 +478,7 @@ jobs:
   test:
     name: Vet and test
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' && !contains(needs.changes.outputs.left, ',go,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -504,7 +593,7 @@ jobs:
   actionlint:
     name: actionlint
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' && !contains(needs.changes.outputs.left, ',actionlint,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -527,7 +616,7 @@ jobs:
   ui-types:
     name: UI types
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' && !contains(needs.changes.outputs.left, ',uitypes,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -543,7 +632,7 @@ jobs:
   race:
     name: Race
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' && !contains(needs.changes.outputs.left, ',race,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -603,7 +692,7 @@ jobs:
   armv6:
     name: armv6 (ARM runner)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' && !contains(needs.changes.outputs.left, ',armv6,') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps:
@@ -1094,7 +1183,7 @@ jobs:
   govulncheck:
     name: govulncheck (${{ matrix.goos }})
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' && !contains(needs.changes.outputs.left, ',vuln,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -1130,7 +1219,7 @@ jobs:
   deb:
     name: Debian package (${{ matrix.image }})
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' && !contains(needs.changes.outputs.left, ',deb,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -1206,7 +1295,7 @@ jobs:
   # sections against their tags, and, on a pull request, the commit
   # messages of the pull request's commits.
   guidelines:
-    name: Guidelines
+    name: ${{ github.event_name == 'workflow_dispatch' && 'Guidelines (manual run)' || 'Guidelines' }}
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' }}
     runs-on: ubuntu-latest
@@ -1239,8 +1328,19 @@ jobs:
       # check runs on them. Without a range, check reads what is not on the
       # remote's default branch wherever the checkout has an origin/HEAD.
       - name: Checks
-        if: github.event_name != 'pull_request' || github.event.pull_request.user.login == 'dependabot[bot]'
+        if: github.event_name == 'push' || github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
         run: GUIDELINES/shared/tools/check --commit-range HEAD..HEAD
+      # A manual run reads the branch's own commits, as a pull request into
+      # the closest of main and the maintenance branches would: those
+      # since the one of origin/main and origin/maint/* with the fewest
+      # commits to HEAD (packaging/ci-base.sh; the checkout holds every
+      # origin/* branch, fetch-depth 0); the step fails where there is none.
+      - name: Checks, with the branch's own commit messages
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          base="$(packaging/ci-base.sh)"
+          echo "The branch's own commits: ${base}..HEAD"
+          GUIDELINES/shared/tools/check --commit-range "${base}..HEAD"
       # base..head, not ..HEAD: on a pull request HEAD is the merge commit
       # GitHub makes for the run, whose message is not ours to write; the
       # merge commits main receives are left out the same way, by running
@@ -1259,7 +1359,7 @@ jobs:
   site:
     name: Site
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && (needs.changes.outputs.site == 'true' || needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true') }}
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && !contains(needs.changes.outputs.left, ',site,') && (needs.changes.outputs.site == 'true' || needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1327,13 +1427,14 @@ jobs:
   # and so is Release.
   # Once it has passed, it writes the Tested status (GUIDELINES/project/CI.md,
   # section 2) on the commit the run tested, a pull request's head or the
-  # commit pushed to main or to a maintenance branch: the fingerprint of the code that ran and whether
+  # commit pushed to main or to a maintenance branch, never a manual run's
+  # (AP BranchCI: it must not change what a later run skips): the fingerprint of the code that ran and whether
   # the UI tests, LAN, Fuzz, the Android app, macOS and Windows passed for
   # it, in this run or the one it carries on, the Android app where its
   # build and its emulator both passed; LAN, the Android app, macOS
   # and Windows are unneeded where What to test answered false for them
   # and they did not pass (packaging/tested-record.sh). A macOS or Windows
-  # job that no runner took on a pull request or a push to main counts as
+  # job that no runner took on a pull request, a manual run or a push to main counts as
   # not run (AP TestSpeed, D5-A, D16-A): it fails nothing, the record says
   # false for it, the merge's push runs it, and the nightly build runs it
   # before it ships the code; on a tag it fails, and Retry (retry.yml)
@@ -1342,7 +1443,7 @@ jobs:
   # that tested documents alone, nor for a tag; a fork's pull request has
   # a read-only token, and the step's failure fails nothing.
   tests:
-    name: All tests passed
+    name: ${{ github.event_name == 'workflow_dispatch' && 'All tests passed (manual run)' || 'All tests passed' }}
     needs: [ changes, test, actionlint, ui-types, race, armv6, fuzz, screenshots, lan, targets, android, emulator, govulncheck, deb, platforms, guidelines, site, code-result ]
     if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' }}
     runs-on: ubuntu-latest
@@ -1381,7 +1482,7 @@ jobs:
       # a job pass, which notifies the author. The names come from the run's
       # jobs, every attempt's from the second on; not this job's, nor those
       # of the workflows it calls, which are not among its needs (CALLED;
-      # Platforms' are). On a pull request and a push to main it names, as
+      # Platforms' are). On a pull request, a manual run and a push to main it names, as
       # its output unrun, the callers' ids of the jobs of UNRUN_JOBS that no
       # runner took (AP TestSpeed, D5-A, D16-A). The
       # verdict is the next step's, from needs; this one fails nothing.
@@ -1394,12 +1495,12 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          SELF: All tests passed
+          SELF: ${{ github.event_name == 'workflow_dispatch' && 'All tests passed (manual run)' || 'All tests passed' }}
           CALLED: '^(Build|Release|Deploy site)( / |$)'
         run: packaging/ci-report.sh
 
       # Every job passed or was skipped, but for a macOS or Windows job no
-      # runner took on a pull request or a push to main, which counts as
+      # runner took on a pull request, a manual run or a push to main, which counts as
       # not run (D5-A, D16-A): the API gives such a job cancelled with no
       # runner and no step, and its caller, Platforms, is then abandoned,
       # cancelled or failed among the needs (a called workflow's result is
@@ -1412,7 +1513,7 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           NEEDS: ${{ toJSON(needs) }}
-          UNRUN: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && steps.report.outputs.unrun || '' }}
+          UNRUN: ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && steps.report.outputs.unrun || '' }}
         run: |
           echo "results: ${RESULTS}"
           [ -z "$UNRUN" ] || echo "not run, as no runner took them: ${UNRUN}"
@@ -1421,9 +1522,11 @@ jobs:
               or ((.value.result | IN("cancelled", "abandoned", "failure")) and (.key | IN($unrun[]))))' <<<"$NEEDS" >/dev/null
 
       # The record's words from the needs, What to test's answers and
-      # Platforms' outputs (packaging/tested-record.sh).
+      # Platforms' outputs (packaging/tested-record.sh). For a pull request
+      # and a push to main or a maintenance branch only: a manual run
+      # writes none (AP BranchCI).
       - name: Write the Tested status
-        if: needs.changes.outputs.fp != '' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/maint/'))
+        if: needs.changes.outputs.fp != '' && (github.event_name == 'pull_request' || github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/maint/')))
         continue-on-error: true
         timeout-minutes: 2
         env:

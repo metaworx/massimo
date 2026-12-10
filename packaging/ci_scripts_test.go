@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -123,6 +124,7 @@ type ciReportRun struct {
 	failWrites bool
 	unrunJobs  string // UNRUN_JOBS, where not ci.yml's
 	ref        string // GITHUB_REF of a push: refs/heads/main where empty
+	manual     bool   // a manual run (workflow_dispatch) of ref, refs/heads/feature where empty
 }
 
 // ciReportResult is what a run of ci-report.sh left: its output, the
@@ -189,6 +191,11 @@ func runCIReport(t *testing.T, r ciReportRun) ciReportResult {
 	event, ref := "push", r.ref
 	if r.pr != "" {
 		event, ref = "pull_request", "refs/pull/"+r.pr+"/merge"
+	} else if r.manual {
+		event = "workflow_dispatch"
+		if ref == "" {
+			ref = "refs/heads/feature"
+		}
 	} else if ref == "" {
 		ref = "refs/heads/main"
 	}
@@ -520,6 +527,32 @@ func testUnrunOnAPullRequest(t *testing.T, needs string) {
 	lacks(t, "calls", res.calls, "POST", "PATCH")
 }
 
+// TestCIReportUnrunOnAManualRun: on a manual run (AP BranchCI), a job no
+// runner took counts as not run too, whatever branch it ran on, main
+// included: the run passes, and the summary says that nothing is recorded
+// and that the branch's pull request runs it.
+func TestCIReportUnrunOnAManualRun(t *testing.T) {
+	for _, ref := range []string{"", "refs/heads/main", "refs/heads/maint/0.18"} {
+		for _, result := range []string{"abandoned", "cancelled", "failure"} {
+			t.Run(strings.ReplaceAll(ref, "/", "_")+result, func(t *testing.T) {
+				res := runCIReport(t, ciReportRun{attempt: 1, manual: true, ref: ref, needs: platformsNeeds(result), latest: unrunJobs(false)})
+				if res.outputs != "unrun=platforms\n" {
+					t.Errorf("outputs = %q, want unrun=platforms", res.outputs)
+				}
+				wants(t, "summary", res.summary,
+					"### Every test job passed or was skipped, 1 not run for want of a runner\n",
+					"| Platforms / macOS LaunchDaemon | not run, as no runner took it |",
+					"Not run, as no runner took them; a manual run records nothing, and the branch's pull request or the next manual run runs them:\n\n"+
+						"- Platforms / macOS LaunchDaemon\n")
+				wants(t, "output", res.out,
+					"::warning::Platforms / macOS LaunchDaemon: no runner took it, so it did not run in this manual run; the branch's pull request runs it\n")
+				lacks(t, "output", res.out, "::error::")
+				lacks(t, "calls", res.calls, "comments", "POST", "PATCH")
+			})
+		}
+	}
+}
+
 // TestCIReportUnrunInTheReport: a pull request's report, where there is
 // one, names the job not run, and the run passes.
 func TestCIReportUnrunInTheReport(t *testing.T) {
@@ -753,8 +786,14 @@ func readWorkflow(t *testing.T, name string) string {
 	return string(b)
 }
 
+// manualRunName matches the name of a job that carries another on a manual
+// run (AP BranchCI, D2-A): its first group is the manual run's name, its
+// second the name everywhere else.
+var manualRunName = regexp.MustCompile(`^\$\{\{ github\.event_name == 'workflow_dispatch' && '([^']+)' \|\| '([^']+)' \}\}$`)
+
 // workflowJobNames returns the names of a workflow's jobs, the lines
-// "    name: " that follow a job's id at two spaces.
+// "    name: " that follow a job's id at two spaces; a name apart for a
+// manual run counts as both.
 func workflowJobNames(t *testing.T, name string) map[string]bool {
 	t.Helper()
 	names := map[string]bool{}
@@ -770,6 +809,11 @@ func workflowJobNames(t *testing.T, name string) map[string]bool {
 			continue
 		}
 		if n, ok := strings.CutPrefix(lines[i+1], "    name: "); ok {
+			if m := manualRunName.FindStringSubmatch(n); m != nil {
+				// A name apart for a manual run (AP BranchCI, D2-A): both.
+				names[m[1]], names[m[2]] = true, true
+				continue
+			}
 			names[n] = true
 		}
 	}
