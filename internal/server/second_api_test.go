@@ -649,7 +649,8 @@ func subscribePush(t *testing.T, r secondRig, name, bearer string) {
 // A reset is pushed to what the user's sessions subscribed, which it ends
 // with them: they are read before it, and told once it has happened (AP
 // SecondFactor, D88-A). A user who turned the notification off is told
-// nothing there either.
+// nothing there either: asked of what the reset reads before it, since a
+// push that is not sent cannot be waited for.
 func TestResetSecondFactorTellsTheSessions(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
@@ -673,12 +674,31 @@ func TestResetSecondFactorTellsTheSessions(t *testing.T) {
 		}
 		return n
 	}
+	// parting counts the subscriptions a reset of name would be pushed to
+	parting := func(name string) int {
+		u, ok, err := r.st.User(t.Context(), name)
+		if err != nil || !ok {
+			t.Fatal("no user "+name, err)
+		}
+		return len(r.s.partingSubscriptions(t.Context(), u.ID, notify.Notification{Kind: notify.KindSecondFactor}))
+	}
 	quiet := subscribed("bert")
+	if n := parting("bert"); n != 1 {
+		t.Fatalf("bert's reset would be pushed to %d subscriptions, want 1", n)
+	}
 	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/me/preferences/notify", quiet, `{"second_factor":{"on":false}}`); code != 200 {
 		t.Fatalf("bert's preference: %d %s", code, text)
 	}
-	factorCall(t, r, "DELETE", factorPath("bert"), manager, "", "").want(t, "bert's reset", 200, "")
+	if n := parting("bert"); n != 0 {
+		t.Errorf("bert, who turned it off, would be pushed to %d", n)
+	}
 	subscribed("anna")
+	if n := parting("anna"); n != 1 {
+		t.Fatalf("anna's reset would be pushed to %d subscriptions, want 1", n)
+	}
+	// no values beside the event
+	bert, _, _ := r.st.User(t.Context(), "bert")
+	r.s.partingPush(t.Context(), bert.ID, factorReset, nil)()
 	factorCall(t, r, "DELETE", factorPath("anna"), manager, "", "").want(t, "anna's reset", 200, "")
 	testkit.Eventually(t, "the reset pushed to anna's session", func() bool { return resets("anna") == 1 })
 	u, ok, err := r.st.User(t.Context(), "anna")
@@ -687,9 +707,6 @@ func TestResetSecondFactorTellsTheSessions(t *testing.T) {
 	}
 	if subs, err := r.st.PushSubscriptions(t.Context(), u.ID); err != nil || len(subs) != 0 {
 		t.Errorf("her sessions' subscriptions after the reset: %v %v", subs, err)
-	}
-	if n := resets("bert"); n != 0 {
-		t.Errorf("bert, who turned it off, was pushed %d", n)
 	}
 }
 
