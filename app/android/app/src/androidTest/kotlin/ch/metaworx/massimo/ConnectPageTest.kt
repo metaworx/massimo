@@ -40,7 +40,7 @@ class ConnectPageTest {
                 "const r = await massimo.servers(); return { version: massimo.version, list: Array.isArray(r), token: typeof massimo.token };",
                 "the bridge's servers",
             ) as JSONObject
-            assertEquals("the bridge's contract version", 8, got.getInt("version"))
+            assertEquals("the bridge's contract version", 9, got.getInt("version"))
             assertTrue("massimo.servers() answers a list", got.getBoolean("list"))
             assertEquals("the connect page's massimo.token", "undefined", got.getString("token"))
         }

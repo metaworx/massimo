@@ -12,6 +12,8 @@
     <string name="err_no_address">Een server heeft een adres op het LAN of een adres van buitenaf nodig.</string>
     <string name="err_bad_address">Geen adres van een server: %1$s</string>
     <string name="err_open_url">Dat adres is niet een van de adressen van de server.</string>
+    <string name="err_take_saved">De bewaarde server antwoordt weer op een van zijn adressen: er is niets over te nemen.</string>
+    <string name="err_take_gone">Er antwoordt nu geen server op de adressen van de server met dat id. Controleer opnieuw en probeer het dan nog eens.</string>
     <string name="err_bad_fp">Dat is geen SHA-256-vingerafdruk.</string>
     <string name="err_storage">De telefoon kon de aanmelding niet bewaren: %1$s</string>
     <string name="login_title">Aanmelden bij %1$s</string>

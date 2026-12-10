@@ -12,7 +12,8 @@ The Massimo app opens on its list of servers,
 or straight on the server you chose to open at start.
 The servers are in the order of their names.
 Each server in the list says whether the app reaches it (on the LAN, remote,
-not reachable, or a changed certificate) and, in green,
+not reachable, a changed certificate,
+or "another server answers here", below) and, in green,
 who you are signed in as there.
 Touch a server to open it; ⚙, or a long press, opens its settings.
 A server's page that does not load brings you back to the list,
@@ -48,7 +49,8 @@ Opening a server's settings does not open the keyboard;
 touch a field to change it.
 On a server's page, **☰** → **This server's settings** opens them too,
 on the list, and **App settings** the app's own.
-They have three tabs, **Connection** first; ✕ at the top closes them.
+They have three tabs, **Connection**, **Login** and **Info**,
+**Connection** first; ✕ at the top closes them.
 
 **Connection**:
 
@@ -101,13 +103,45 @@ They have three tabs, **Connection** first; ✕ at the top closes them.
 
 The Login tab shows a dot while such a key or session is there.
 
-**Certificate**, for a server reached over `https://`:
-who it is for and who issued it,
-its names, its validity, its SHA-256 fingerprint,
-and since when the app trusts it:
-since you compared its fingerprint when you added the server,
-or because a certificate authority the phone knows signed it.
-While the server does not answer, it shows the fingerprint the app trusts.
+**Info**, in two parts:
+
+- **Server**:
+  the server's version, as the app last found it, and its id,
+  which the server's **System settings** → **Maintenance** shows as its node.
+  While the server does not answer, the id the app saved,
+  and that the version is unknown until the server answers.
+- **Certificate**, for a server reached over `https://`:
+  who it is for and who issued it,
+  its names, its validity, its SHA-256 fingerprint,
+  and since when the app trusts it:
+  since you compared its fingerprint when you added the server,
+  or because a certificate authority the phone knows signed it.
+  While the server does not answer, it shows the fingerprint the app trusts.
+
+### Another server answers here
+
+The list says **another server answers here**
+where a Massimo server answers at a server's address with another id
+than the one the app saved for it.
+It may be the same box, set up anew with a new store,
+or another server in its place: put there by you, or by someone else.
+Touching the server opens nothing; the app says so instead.
+
+**Info** shows both ids, the one saved and the one of the server answering,
+and the version of the one answering.
+Compare that id with the one in the server's **Maintenance**.
+
+**Connection** then starts with a warning:
+the server may have been replaced, or manipulated,
+and the app trusts it as this server from now on once you take it on.
+To take it on, copy the id shown into the box under it;
+**Take on this server** stays off until the box holds that id.
+Taking it on ends, on the phone,
+the login kept and the session held for the server before:
+sign in again with your password, and keep the login again if you like.
+The server keeps its name, its addresses and your choices.
+A certificate that changed too is still asked about on its own,
+as for a new certificate.
 
 ### App settings
 

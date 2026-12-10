@@ -17,10 +17,11 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Bridge is the native side of `window.massimo` (docs/app.md, contract
- * version 8): it takes the messages of the page's script (res/raw/bridge.js),
+ * version 9): it takes the messages of the page's script (res/raw/bridge.js),
  * checks who sent each by its origin, and answers it. The connect page gets
  * the calls of the server list, the sessions the app holds, the app's
- * settings and version, Store login and Exit; a server's page only its own
+ * settings and version, Store login, Exit and the take-on of another server
+ * at a server's addresses ([TakeOn], version 9); a server's page only its own
  * session, its login by fingerprint, the phone's signature of a bound login
  * (`proof`, version 8) and the ways back to the list, to its settings there and to the app's.
  * The login's key never reaches a page: the
@@ -126,6 +127,9 @@ class Bridge(
     private var connect: Reply? = null
 
     private val revoker = Revoker(servers, logins, sessions, left, prober::probe, io, codes, gone, log, exited::get, ::forgetLogin)
+
+    // the take-on of another server at a server's addresses (contract version 9; AP MobileApp, D164-C)
+    private val takeOn = TakeOn(servers, sessions, prober::probe, ::forgetLogin)
 
     // The prompt of the app key's steps, on the main thread, its answer on
     // io; where io takes nothing more, the activity having gone, the app
@@ -299,6 +303,20 @@ class Bridge(
                             put(it.toJson())
                         }
                     }
+                }
+            }
+            // takes on the server that answers at the server's addresses with another node, once the user has typed its id
+            // (contract version 9; AP MobileApp, D164-C): what was bound to the old node goes as a node changed by save takes
+            // it, and a removed server's codes of the new node are taken back as save takes them (D117-A); the certificate
+            // stays, one that changed too trusted by its own step
+            "takeNode" -> {
+                val id = string(args, 0)
+                val node = string(args, 1)
+                background(answer) {
+                    val taken = takeOn.take(id, node)
+                    runCatching { codes.adopt(taken) }.onFailure { e -> log.warn("takeNode: the removed server's revoke codes were not taken back: ${e.javaClass.simpleName}") }
+                    main.post { host.privacy() }
+                    json(servers.get(taken.id) ?: taken)
                 }
             }
             "trust" -> {
