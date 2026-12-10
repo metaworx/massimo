@@ -1,4 +1,4 @@
-# AP SteadyTests v2.11: ARM machines without 32-bit, and roles read twice
+# AP SteadyTests v2.12: Three more places that could ask the server twice
 
 ## TL;DR
 
@@ -7,9 +7,8 @@ v2 replaces it: a check for each point v1 left to look into,
 the flakes seen since,
 and the changes the owner chose from what the checks and the builds found.
 
-Left to build: Blocks 27 and 28, for two CI failures of 2026-12-10.
-The armv6 tests fail on an ARM machine that cannot run 32-bit programs,
-and System settings sometimes reads the roles twice.
+Left to build: Block 29,
+three more places where the page may ask the server for the same thing twice.
 
 Of Block 5's three server changes one was seen on a real Cube;
 the other two are recorded as not observed.
@@ -25,7 +24,9 @@ faster CI: the UI cases in two halves and armv6 on an ARM runner
 (Blocks 22, 23, 19),
 a notice read too early, a server's start and a proxy search's wait
 (Blocks 24 to 26),
-and the three server changes looked for on a real Cube (Block 5).
+the three server changes looked for on a real Cube (Block 5),
+and two CI failures of 2026-12-10: the armv6 tests on an ARM machine
+that runs no 32-bit programs, and the roles read twice (Blocks 27, 28).
 
 ### Blocks
 
@@ -57,6 +58,7 @@ and the three server changes looked for on a real Cube (Block 5).
 26. ProxySearchScaled: the proxy search test's wait scales
 27. ArmFallback: the armv6 tests on a machine without 32-bit
 28. RolesReadOnce: System settings reads the roles once
+29. LastDoubleReads: a device's details, a time zone, the sign-in providers
 
 ## Discussion
 
@@ -176,6 +178,14 @@ The owner, 2026-12-10, on two CI failures the session of AP TestHelpers reported
 - D117-A: the user list takes the roles' read that is under way: Block 28.
   Not taken: a test that allows one read or two (B), and leaving it (C).
 
+The owner, 2026-12-10, once Blocks 27 and 28 were merged,
+on what was left before the plan retires (D118): "Fix the three".
+
+- D118-B: the three places Block 28's sweep left alone are fixed: Block 29.
+  The tests the plan was watching for go to the analysis of left-open items
+  when it retires.
+  Not taken: all of it to that analysis (A).
+
 ### Decided in the writing
 
 - **Block 1 joins the six carried points:**
@@ -194,7 +204,8 @@ The owner, 2026-12-10, on two CI failures the session of AP TestHelpers reported
   on D104 to D106 Blocks 24 to 26,
   "EXEC++" with D111-B Block 5,
   its one write with D114-A,
-  and "Yes, build both" on D116 and D117 Blocks 27 and 28.
+  "Yes, build both" on D116 and D117 Blocks 27 and 28,
+  and "Fix the three" on D118 Block 29.
 - **Nothing is sent to a real Cube** without the owner's go for that write.
 - **Block 8 changes tests, not the product.**
   If its proof shows the product slow, that is a finding and a decision for the owner.
@@ -227,6 +238,7 @@ The owner, 2026-12-10, on two CI failures the session of AP TestHelpers reported
   Two more: Block 21, and Blocks 22 and 23, a commit each.
   And two for Blocks 27 and 28, one each:
   Block 27 holds up every other pull request, so it does not wait for 28.
+  One more for Block 29.
 - **The Pi 1's processor stays checked:**
   where the armv6 tests leave QEMU for a real ARM machine,
   a short run under QEMU as the Pi 1's core stays,
@@ -844,6 +856,21 @@ then the roles for its role choice unless the page holds them
 Where the card's read has not answered by then,
 the roles are asked for again.
 
+### For Block 29: what Block 28's sweep left alone
+
+By reading, not shown by a run:
+
+- `deviceDetail` (`app.js`) keeps a device's configuration once it has come;
+  asked again before that, it asks the server again.
+  A write empties what is kept,
+  so a read begun before a write must not be taken after it.
+- `loadTimeZone` (`app.js`) is meant to read a Cube's daylight-saving rules once.
+  It notes `false` for a Cube without any, and for a read that failed,
+  and the poll reads again whenever it finds that.
+- My profile (`profile/send.ts`) reads the sign-in providers where it holds none,
+  without looking whether another load is reading them.
+  No ordinary way for two to overlap was found.
+
 ## Implementation Plan
 
 ### Block 1: SoakRead
@@ -1319,7 +1346,11 @@ the roles are asked for again.
 
 ### Block 27: ArmFallback
 
-- **Status:** not built.
+- **Status:** done: merged 2026-12-10, #625.
+  `packaging/arm32-probe.sh` tries the machine.
+  With the emulation forced once in CI the job passed in 8 min 10 s,
+  against 1 min 57 s on the machine itself.
+  No machine that really runs no 32-bit programs has taken the job since.
 - **Goal:**
   the armv6 job passes on a machine that runs no 32-bit programs,
   and is as fast as now on one that does.
@@ -1338,7 +1369,10 @@ the roles are asked for again.
 
 ### Block 28: RolesReadOnce
 
-- **Status:** not built.
+- **Status:** done: merged 2026-12-10, #626.
+  The cause shown: the new tests failed 16 of 16 on the page before.
+  The kinds of server backup target and a Cube's devices had the same fault;
+  they take the same helper, `sharedReader` (`shared/burst.ts`).
 - **Goal:**
   showing System settings reads the roles once,
   whichever of its reads is answered first.
@@ -1356,11 +1390,34 @@ the roles are asked for again.
   as nothing a user sees changes,
   in a pull request of its own into `maint/0.18`.
 
+### Block 29: LastDoubleReads
+
+- **Status:** not built.
+- **Goal:**
+  the page asks once for a device's configuration, a Cube's time zone
+  and the sign-in providers, however its loads overlap,
+  and never shows a configuration read before a write.
+- **Steps:**
+  1. Each shown first by a test with the read held back.
+     One that cannot be made to ask twice is left as it is,
+     and the block says so.
+  2. They take `sharedReader`; where it lacks something,
+     such as forgetting the read under way at a write, it is extended.
+  3. A Cube without daylight-saving rules is asked for them once,
+     not at every poll; a read that failed is made again.
+  4. The tests extend Block 28's and take the kit's helpers.
+- **Result:**
+  one `fix(ui)` commit, in a pull request of its own into `maint/0.18`;
+  a CHANGELOG bullet only where a user can see the difference.
+
 ## Proposed commit message
 
-This revision: `chore(aps): +SteadyTests v2.11`, onto `maint/0.18`.
+This revision: `chore(aps): +SteadyTests v2.12`, onto `maint/0.18`.
 
 ## Change History
+
+- v2.12 (2026-12-10): adds Block 29 on the owner's "Fix the three" (D118-B)
+  and records Blocks 27 and 28 as merged (#625, #626).
 
 - v2.11 (2026-12-10): adds Blocks 27 and 28 on the owner's "Yes, build both"
   (D116-A, D117-A),
