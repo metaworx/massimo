@@ -50,7 +50,9 @@ class OriginsTest {
         val v3 = listOf("session", "signOut", "signOutAll", "settings", "saveSettings")
         // contract version 7: the app's version, Exit and Store login (AP MobileApp, Block 19)
         val v7 = listOf("about", "exit", "keep")
-        for (call in connect + v3 + v7) {
+        // contract version 9: the take-on of another server at a server's addresses (AP MobileApp, D164-C)
+        val v9 = listOf("takeNode")
+        for (call in connect + v3 + v7 + v9) {
             assertTrue(call, Origins.allowed(Caller.CONNECT, call))
             assertFalse(call, Origins.allowed(Caller.SERVER, call))
         }

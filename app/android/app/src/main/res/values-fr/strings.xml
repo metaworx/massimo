@@ -12,6 +12,8 @@
     <string name="err_no_address">Un serveur a besoin d\'une adresse sur le réseau local ou d\'une adresse depuis l\'extérieur.</string>
     <string name="err_bad_address">Ce n\'est pas l\'adresse d\'un serveur : %1$s</string>
     <string name="err_open_url">Cette adresse n\'est pas l\'une de celles du serveur.</string>
+    <string name="err_take_saved">Le serveur enregistré répond de nouveau à l\'une de ses adresses : il n\'y a rien à reprendre.</string>
+    <string name="err_take_gone">Aucun serveur ne répond maintenant aux adresses du serveur avec cet identifiant. Vérifiez de nouveau, puis réessayez.</string>
     <string name="err_bad_fp">Ce n\'est pas une empreinte SHA-256.</string>
     <string name="err_storage">Le téléphone n\'a pas pu conserver la connexion : %1$s</string>
     <string name="login_title">Se connecter à %1$s</string>

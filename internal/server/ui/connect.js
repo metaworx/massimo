@@ -236,16 +236,23 @@ function certOf(r) {
 }
 
 // probeState reads a server's probe: the first address that answered
-// with the server's node, the LAN one first, with its certificate; else
-// a certificate that is not the one trusted, with its fingerprint; else
-// nothing.
+// with the server's node, the LAN one first, with its certificate and the
+// server's version (AP MobileApp v1.7, D163-A); else a certificate that is
+// not the one trusted, with its fingerprint; else another server that
+// answers at an address with a node of its own, its node and version
+// (D164-C, F50), which the user may take on (takeOn): an answer without a
+// node has none to take, and is none; else nothing.
 function probeState(s, results) {
   for (const r of results) {
     // bind: the server can bind a login to the phone (healthz's feature key_proof; AP MobileApp v1.7, Block 22)
-    if (r && r.ok && (!s.node || r.node === s.node)) return { state: r.url === s.lan ? "lan" : "remote", url: r.url, cert: certOf(r), bind: r.key_proof === true };
+    if (r && r.ok && (!s.node || r.node === s.node)) {
+      return { state: r.url === s.lan ? "lan" : "remote", url: r.url, cert: certOf(r), bind: r.key_proof === true, version: String(r.version || "") };
+    }
   }
   const cert = results.find((r) => r && r.trusted === false && r.fingerprint);
   if (cert) return { state: "cert", url: cert.url, fingerprint: cert.fingerprint };
+  const other = results.find((r) => r && r.ok && typeof r.node === "string" && r.node);
+  if (other) return { state: "other", url: other.url, node: other.node, version: String(other.version || "") };
   const failed = results.find((r) => r && r.error);
   return { state: "offline", error: failed ? failed.error : "" };
 }
@@ -259,9 +266,10 @@ async function probeServer(s) {
   if (!s) return;
   const seq = (conn.probeSeq[s.id] || 0) + 1;
   conn.probeSeq[s.id] = seq;
-  // what the last probe found, kept while this one runs (shownDown)
+  // what the last probe found, kept while this one runs: its state (shownDown) and all of it (seenProbe)
   const prev = conn.probes[s.id];
-  conn.probes[s.id] = { state: "probing", was: prev ? (prev.state === "probing" ? prev.was : prev.state) : undefined };
+  const last = prev && prev.state === "probing" ? prev.last : prev;
+  conn.probes[s.id] = { state: "probing", was: last ? last.state : undefined, last };
   renderServers();
   const urls = [s.lan, s.remote].filter(Boolean);
   let results = [];
@@ -338,6 +346,8 @@ function stateBadge(state) {
       return badgeEl(t("connect.state.remote"), "ok");
     case "cert":
       return badgeEl(t("connect.state.cert"), "warn");
+    case "other":
+      return badgeEl(t("connect.state.other"), "warn");
     case "offline":
       return badgeEl(t("connect.state.offline"), "bad");
     default:
@@ -392,9 +402,10 @@ function showWhere(el, where, name) {
 }
 
 // shownDown reports whether a server is shown as one that does not answer
-// (AP MobileApp, F42, D105-A): its probe found it at neither address; a
-// probe still running keeps what the last one found, and the first, which
-// has found nothing yet, shows none down.
+// (AP MobileApp, F42, D105-A): its probe found it at neither address,
+// another server answering there among it (D164-C); a probe still running
+// keeps what the last one found, and the first, which has found nothing
+// yet, shows none down.
 function shownDown(p) {
   const st = p.state === "probing" ? p.was : p.state;
   return st !== undefined && st !== "lan" && st !== "remote";
@@ -469,8 +480,9 @@ function renderServers() {
 // at a time, so that a second tap while the prompt shows asks nothing; a
 // certificate that is not the one trusted asks first, and a server that
 // did not answer is probed again, and said not to answer until a probe
-// finds it. A kept login the server refused, or that the phone no longer
-// opens, is gone from the list afterwards.
+// finds it, or that another server answers there (sayDown; D164-C), which
+// opens nothing. A kept login the server refused, or that the phone no
+// longer opens, is gone from the list afterwards.
 async function openServer(id, opts, hash) {
   const s = serverById(id);
   const p = conn.probes[id] || {};
@@ -507,7 +519,18 @@ async function openServer(id, opts, hash) {
   await probeServer(serverById(id));
   const q = conn.probes[id] || {};
   if (q.state === "lan" || q.state === "remote" || (q.state === "cert" && p.state !== "cert")) return openServer(id, opts, hash);
-  say(t("connect.unreachable", { name: shownName(s) }) + (q.error ? " " + q.error : ""), { bad: true, server: id });
+  sayDown(s, q);
+}
+
+// sayDown says in the toast that the server s does not answer at its
+// addresses, with the probe q's reason, or that another server answers
+// there (AP MobileApp v1.7, D164-C), whose settings say which and take it
+// on; the toast tied to the server, so that a probe that finds it takes
+// the toast back (say).
+function sayDown(s, q) {
+  const name = shownName(s);
+  const text = q.state === "other" ? t("connect.otherAnswers", { name }) : t("connect.unreachable", { name }) + (q.error ? " " + q.error : "");
+  say(text, { bad: true, server: s.id });
 }
 
 // --- a server's settings ----------------------------------------------
@@ -628,7 +651,7 @@ function resetConnection() {
 }
 
 // showSection shows one section of a server's settings, key connection,
-// login or certificate (AP MobileApp, D111-A), and hides the others,
+// login or info (AP MobileApp, D111-A, D163-A), and hides the others,
 // its tab filled and selected; the draft, the focus and the lines drawn in
 // place outlive a switch, every section staying built.
 function showSection(panel, key) {
@@ -679,7 +702,7 @@ function addressInput(value) {
   return i;
 }
 
-// sectionSeq numbers the settings' sections, for their tabs' ids.
+// sectionSeq numbers the settings' sections and their take-on, for their ids.
 let sectionSeq = 0;
 
 // settingsPanel is a server's settings (AP MobileApp, D111-A), a panel
@@ -694,7 +717,10 @@ let sectionSeq = 0;
 // session left; Login, its session with Sign out, the login by
 // fingerprint kept with its user, its key's id and Turn off, or Store
 // login, and the keys and sessions left valid there, each acting at once
-// (fillLogin); Certificate, the certificate in place (fillCert). The
+// (fillLogin); Info (AP MobileApp v1.7, D163-A), the server's version and
+// id under Server (fillServer) and the certificate in place under
+// Certificate (fillCert). While another server answers at its addresses
+// (D164-C), Connection holds the take-on above its form (fillTakeOn). The
 // panel itself takes the focus (toggleSettings).
 function settingsPanel(s) {
   const name = document.createElement("input");
@@ -745,9 +771,12 @@ function settingsPanel(s) {
     msg, formFooter({ submit: t("action.save"), cancel: resetConnection }), removeBox);
   form.addEventListener("input", markConnection);
   form.addEventListener("change", markConnection);
-  // Login and Certificate are no forms: Enter in a field saves Connection alone
+  // Login and Info are no forms: Enter in a field saves Connection alone
   const login = elem("div", "server-section server-login", elem("div", "server-facts"), lineOf());
-  const cert = elem("div", "server-section server-certificate");
+  // Info: the server, then its certificate, each under a heading of its own (D163-A)
+  const info = elem("div", "server-section server-info",
+    textEl("h4", t("connect.info.server"), "connect-sub server-info-head"), elem("div", "server-node-facts"),
+    textEl("h4", t("connect.info.certificate"), "connect-sub server-info-head"), elem("div", "server-certificate"));
   const panel = elem("div", "panel server-panel");
   panel.tabIndex = -1;
   panel.setAttribute("aria-label", t("connect.settingsOf", { name: s.name }));
@@ -757,9 +786,10 @@ function settingsPanel(s) {
   tabs.setAttribute("role", "tablist");
   tabs.setAttribute("aria-label", t("connect.sections"));
   const n = ++sectionSeq;
-  // a form takes no role of its own: Connection's tab panel holds it
+  // a form takes no role of its own: Connection's tab panel holds it, and the take-on above it, a form of its own, while
+  // another server answers (fillTakeOn)
   const connection = elem("div", "server-section", form);
-  const sections = [["connection", t("connect.tab.connection"), connection], ["login", t("connect.tab.login"), login], ["certificate", t("connect.tab.certificate"), cert]];
+  const sections = [["connection", t("connect.tab.connection"), connection], ["login", t("connect.tab.login"), login], ["info", t("connect.tab.info"), info]];
   for (const [key, label, sec] of sections) {
     const tab = button("", { cls: "page-link server-tab" }, () => showSection(panel, key));
     tab.dataset.tab = key;
@@ -776,7 +806,7 @@ function settingsPanel(s) {
     sec.setAttribute("role", "tabpanel");
     sec.setAttribute("aria-labelledby", tab.id);
   }
-  panel.append(head, tabs, connection, login, cert);
+  panel.append(head, tabs, connection, login, info);
   conn.fields = { name, lan, remote, start, ask, push };
   conn.opened = keptValues(s);
   conn.discard = null;
@@ -864,13 +894,16 @@ function storesLogin(s) {
 }
 
 // fillFacts writes what a server's open settings say of it as it stands:
-// what Remove does (fillRemove), the Login section (fillLogin), the
-// Certificate section (fillCert), the name in the head, what Connection's
-// untouched fields take of what is kept now (takeKept), and whether
-// Connection differs from it (markConnection).
+// what Remove does (fillRemove), the take-on of another server answering
+// at its addresses (fillTakeOn), the Login section (fillLogin), the Info
+// section's server (fillServer) and certificate (fillCert), the name in
+// the head, what Connection's untouched fields take of what is kept now
+// (takeKept), and whether Connection differs from it (markConnection).
 function fillFacts(panel, s) {
   fillRemove(panel, s);
+  fillTakeOn(panel, s);
   fillLogin(panel, s);
+  fillServer(panel, s);
   fillCert(panel, s);
   const title = panel.querySelector(".server-panel-title");
   if (title && title.textContent !== shownName(s)) title.textContent = shownName(s);
@@ -1008,7 +1041,7 @@ async function showInProfile(id, keyId, btn) {
   const q = conn.probes[id] || {};
   if (!s) return;
   if (q.state === "lan" || q.state === "remote" || q.state === "cert") return openServer(id, null, "#profile?key=" + keyId);
-  say(t("connect.unreachable", { name: shownName(s) }) + (q.error ? " " + q.error : ""), { bad: true, server: id });
+  sayDown(s, q);
 }
 
 // storeLogin keeps the login by fingerprint for the session the app holds
@@ -1087,8 +1120,172 @@ function fmtWhen(iso) {
   return isNaN(d) ? String(iso || "") : new Intl.DateTimeFormat(i18n.lang, { dateStyle: "medium", timeStyle: "short" }).format(d);
 }
 
-// fillCert writes the Certificate section of a server's open settings
-// (AP MobileApp, D111-A), what the certificate's dialog showed, in place
+// seenProbe is what the last probe that has finished found of the server
+// s, kept while a newer one runs (probeServer); another server's answer
+// whose node s has taken on since (takeOn) is its own, until the next
+// probe says.
+function seenProbe(s) {
+  const p = conn.probes[s.id] || {};
+  const q = (p.state === "probing" ? p.last : p) || {};
+  if (q.state === "other" && q.node === s.node) return Object.assign({}, q, { state: q.url === s.lan ? "lan" : "remote" });
+  return q;
+}
+
+// fillServer writes the Info section's Server of a server's open settings
+// (AP MobileApp v1.7, D163-A): the version the last probe found it at, and
+// its id, the node saved for it (the instance id of /healthz, which the
+// server's Maintenance shows as its node); where it does not answer, the
+// id saved and that the version is unknown until it answers; where
+// another server answers at its addresses (D164-C), a line that says so,
+// the id saved and the id of the one answering, each labelled as the
+// certificate's two fingerprints are, and the version of the one
+// answering. Drawn again only where it changed; a probe still running
+// keeps what the last one found (seenProbe).
+function fillServer(panel, s) {
+  const box = panel.querySelector(".server-node-facts");
+  if (!box) return;
+  const p = seenProbe(s);
+  const answers = p.state === "lan" || p.state === "remote";
+  const other = p.state === "other";
+  const key = JSON.stringify([answers ? "answers" : other ? "other" : "down", s.node || "", other ? p.node : "", answers || other ? p.version || "" : ""]);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  clear(box);
+  const none = "—";
+  const row = (label, value) => elem("div", "fp-row", textEl("span", label, "muted small"), value);
+  if (other) {
+    box.appendChild(textEl("p", t("connect.info.otherAnswers"), "server-fact warn-text server-node-other"));
+    box.appendChild(row(t("connect.info.nodeOld"), textEl("span", s.node || none, "mono cert-value server-node-old")));
+    box.appendChild(row(t("connect.info.nodeNew"), textEl("span", p.node, "mono cert-value server-node-new")));
+    box.appendChild(row(t("connect.info.versionOther"), textEl("span", p.version || none, "server-version")));
+    return;
+  }
+  const version = answers ? textEl("span", p.version || none, "server-version") : textEl("span", t("connect.info.versionUnknown"), "muted server-version");
+  box.appendChild(row(t("connect.info.version"), version));
+  box.appendChild(row(t("connect.info.node"), textEl("span", s.node || none, "mono cert-value server-node")));
+}
+
+// takeOnBox is the take-on of another server at the server id's addresses
+// in Connection (AP MobileApp v1.7, D164-C), built while one answers there
+// (fillTakeOn), in the form and style of the sign-in card's confirmation
+// that keeps a server open (ui/src/signin/KeepOpen.tsx), a part this page
+// does not load: the warning first, what taking it on means, the id of the
+// server answering as a text that copies itself with one tap, a field to
+// enter it into, and Take on, off until the field holds that id
+// (markTakeOn), the line under the field saying where it differs; a
+// failure is said under it. A form of its own above Connection's, so that
+// Enter in Connection's fields never takes a server on, and Enter in its
+// field with another id sends nothing; the field is no part of
+// Connection's draft.
+function takeOnBox(id) {
+  const n = ++sectionSeq;
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "server-take-on-input";
+  input.autocomplete = "off";
+  input.setAttribute("autocapitalize", "none");
+  input.spellcheck = false;
+  const warning = textEl("p", t("connect.takeOn.warning"), "notice server-take-on-warning");
+  warning.id = `server-take-on-warning-${n}`;
+  warning.setAttribute("role", "note");
+  const hint = textEl("p", t("connect.takeOn.differs"), "muted small field-hint server-take-on-hint hidden");
+  hint.id = `server-take-on-hint-${n}`;
+  const msg = textEl("p", "", "small cubes-msg server-msg server-take-on-msg hidden");
+  msg.setAttribute("role", "alert");
+  const confirm = submitButton(t("connect.takeOn.confirm"));
+  confirm.classList.add("server-take-on-confirm");
+  const form = formEl(() => {
+    const node = form.dataset.node || "";
+    if (node && input.value.trim() === node) takeOn(id, node, confirm, msg, input);
+  }, "keep-open server-take-on");
+  form.noValidate = true;
+  const row = fieldRow(t("connect.takeOn.enter"), input, { wide: true });
+  row.appendChild(hint);
+  input.addEventListener("input", () => markTakeOn(form));
+  form.append(warning, textEl("p", t("connect.takeOn.text"), "muted small"), elem("p", "keep-open-origin server-take-on-id"), row, msg,
+    elem("div", "actions", elem("span", "actions-right", confirm)));
+  return form;
+}
+
+// markTakeOn turns the take-on's Take on on where its field holds the id
+// of the server answering, spaces at its ends aside, and shows the line
+// under the field where it holds another, the field marked invalid and
+// described by it.
+function markTakeOn(form) {
+  const input = form.querySelector(".server-take-on-input");
+  const hint = form.querySelector(".server-take-on-hint");
+  const warning = form.querySelector(".server-take-on-warning");
+  const node = form.dataset.node || "";
+  const v = input.value.trim();
+  const same = !!node && v === node;
+  const differs = !!v && !same;
+  setOff(form.querySelector(".server-take-on-confirm"), !same);
+  hint.classList.toggle("hidden", !differs);
+  if (differs) input.setAttribute("aria-invalid", "true");
+  else input.removeAttribute("aria-invalid");
+  input.setAttribute("aria-describedby", differs ? `${warning.id} ${hint.id}` : warning.id);
+}
+
+// fillTakeOn puts the take-on (takeOnBox) above Connection's form in a
+// server's open settings while the last probe found another server at its
+// addresses and the app can take it on (takeNode, contract version 9), the
+// id of the one answering to copy, and takes it away once none does; a
+// probe still running keeps what the last one found (seenProbe). What is
+// typed stays while the id is the same.
+function fillTakeOn(panel, s) {
+  const connection = panel.querySelector(".server-connection");
+  if (!connection) return;
+  const p = seenProbe(s);
+  const node = p.state === "other" && can("takeNode") ? p.node : "";
+  let form = panel.querySelector(".server-take-on");
+  if (!node) {
+    if (form) form.remove();
+    return;
+  }
+  if (!form) {
+    form = takeOnBox(s.id);
+    connection.before(form);
+  }
+  if (form.dataset.node === node) return;
+  form.dataset.node = node;
+  const where = form.querySelector(".server-take-on-id");
+  clear(where);
+  where.appendChild(copyEl(node, { label: t("connect.takeOn.id"), icon: true }));
+  markTakeOn(form);
+}
+
+// takeOn takes on the server that answers at the server id's addresses
+// with the node typed (takeNode, contract version 9; AP MobileApp v1.7,
+// D164-C): the app asks the addresses again, saves the new node and ends
+// on the phone what was bound to the old one, the login kept with its key,
+// the session held, and the keys and sessions left there; the certificate
+// stays, one that changed too trusted by its own step. The list read
+// again, the toast says so, and the server is probed again. A refusal, the
+// server saved answering again or the one typed no longer, is said under
+// the field, and the server probed again.
+async function takeOn(id, node, btn, msg, input) {
+  let saved;
+  try {
+    saved = await whileBusy(btn, () => conn.bridge.takeNode(id, node));
+  } catch (e) {
+    showResult(msg, t("connect.takeOn.failed", { error: e.message }), false);
+    probeServer(serverById(id));
+    return;
+  }
+  if (saved === undefined) return; // a tap while it runs
+  showResult(msg, "", false);
+  input.value = "";
+  markTakeOn(input.form);
+  await loadServers();
+  renderServers();
+  const s = serverById(id);
+  if (s) say(t("connect.takeOn.done", { name: shownName(s) }));
+  probeServer(s);
+}
+
+// fillCert writes the Info section's Certificate of a server's open
+// settings (AP MobileApp, D111-A; D163-A, which leaves it as the
+// Certificate section had it), what the certificate's dialog showed, in place
 // (tpl-cert): until a probe has answered, that the certificate shows once
 // the server answers; where the certificate changed, the one trusted and
 // the new one; where the server answers over HTTPS, the certificate the
@@ -1098,7 +1295,8 @@ function fmtWhen(iso) {
 // having signed it; where it does not answer, the fingerprint pinned and
 // since when (connect.certPinned), or where none is pinned that the
 // certificate shows once it answers (connect.certWaiting); over plain
-// HTTP, that there is none (connect.certPlain). Drawn again only where it
+// HTTP, that there is none (connect.certPlain); another server answering
+// at its addresses (D164-C) is none that answers. Drawn again only where it
 // changed; a probe still running keeps what the last one found.
 function fillCert(panel, s) {
   const box = panel.querySelector(".server-certificate");
@@ -1108,7 +1306,7 @@ function fillCert(panel, s) {
   if (st === undefined || st === "probing") {
     if (box.dataset.key) return;
     // the settings open while a probe runs: what the last one found, where it is not lost with it, else waiting
-    st = p.was === "offline" ? "offline" : "probing";
+    st = p.was === "offline" || p.was === "other" ? "offline" : "probing";
   }
   const answers = st === "lan" || st === "remote";
   const c = answers ? p.cert : null;
@@ -1930,7 +2128,8 @@ function unreachableFromAddress() {
 // sayUnreachable says in the toast, once the probe at the page's start has
 // run, and a newer one that replaced it (probed), that the server id whose
 // page failed to load does not answer, with
-// the probe's reason, as a tap's failed probe does (openServer), the toast
+// the probe's reason, or that another server answers there, as a tap's
+// failed probe does (openServer, sayDown), the toast
 // tied to the server, so that a probe that finds it takes the toast back;
 // nothing where it answers now.
 async function sayUnreachable(id) {
@@ -1938,7 +2137,7 @@ async function sayUnreachable(id) {
   const s = serverById(id);
   const q = conn.probes[id] || {};
   if (!s || q.state === "lan" || q.state === "remote") return;
-  say(t("connect.unreachable", { name: shownName(s) }) + (q.error ? " " + q.error : ""), { bad: true, server: id });
+  sayDown(s, q);
 }
 
 // openFromAddress opens the settings of the server the page's address
