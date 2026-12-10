@@ -100,7 +100,7 @@ func TestStreamWatch(t *testing.T) {
 	}
 	close(next)
 	Eventually(t, "the stream's end", w.Ended)
-	if f := run(t, func(tb testing.TB) { w.Await(tb, m, "a resync", Kind("resync")) }); !strings.HasPrefix(f, "the feed ended before a resync; 2 since the mark:") {
+	if f := FailureOf(t, func(tb testing.TB) { w.Await(tb, m, "a resync", Kind("resync")) }); !strings.HasPrefix(f, "the feed ended before a resync; 2 since the mark:") {
 		t.Errorf("after the end: %q", f)
 	}
 	if err := w.Err(); err != nil {

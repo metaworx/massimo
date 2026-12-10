@@ -9,7 +9,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"net"
 	"os"
@@ -20,6 +19,7 @@ import (
 	"unicode/utf16"
 
 	"go.metaworx.ch/massimo/internal/env"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // readEnv reads the settings file at path as serve reads it, for the
@@ -212,26 +212,6 @@ func TestDarwinSettingsReadAsServe(t *testing.T) {
 	}
 }
 
-// tree is what is under root: each file's content and each directory,
-// "dir", by its path.
-func tree(t *testing.T, root string) map[string]string {
-	t.Helper()
-	m := map[string]string{}
-	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		switch {
-		case err != nil:
-			t.Fatal(err)
-		case d.IsDir():
-			m[p] = "dir"
-		default:
-			b, _ := os.ReadFile(p)
-			m[p] = string(b)
-		}
-		return nil
-	})
-	return m
-}
-
 // A -settings file serve's start cannot read, for a line that is not
 // KEY=VALUE, a line too long to read, UTF-16 text in either byte order,
 // or as a directory, is refused with the parser's error, its file and
@@ -258,7 +238,7 @@ func TestInstallRefusesSettingsServeCannotRead(t *testing.T) {
 					os.MkdirAll(filepath.Join(root, EnvDir), 0o750)
 					os.WriteFile(filepath.Join(root, EnvPath), []byte("MASSIMO_API_TOKEN=mine\n"), 0o600)
 				}
-				before := tree(t, root)
+				before := testkit.FileTree(t, root)
 				var out bytes.Buffer
 				rec := &recorder{}
 				o, install := Options{Root: root, Binary: bin, Out: &out, Run: rec.run}, Install
@@ -271,7 +251,7 @@ func TestInstallRefusesSettingsServeCannotRead(t *testing.T) {
 				if !refusedAs(err, f) {
 					t.Errorf("%s: %v, want %s", what, err, f.refusal())
 				}
-				if after := tree(t, root); !maps.Equal(after, before) {
+				if after := testkit.FileTree(t, root); !maps.Equal(after, before) {
 					t.Errorf("%s: written before the refusal: %q, before %q", what, after, before)
 				}
 				if out.Len() != 0 || len(rec.cmds) != 0 {
@@ -591,14 +571,14 @@ func TestInstallRefusesTLSOverAFileItCannotRead(t *testing.T) {
 				if readErr == nil {
 					t.Fatalf("%s: the file read", u.what)
 				}
-				before := tree(t, root)
+				before := testkit.FileTree(t, root)
 				o.TLS, o.DryRun = "self-signed", dry
 				err := install(o)
 				what := fmt.Sprintf("%s, %s, dry run %v", k.what, u.what, dry)
 				if want := "-tls: " + readErr.Error() + "; nothing was written"; err == nil || err.Error() != want {
 					t.Errorf("%s: %v, want %s", what, err, want)
 				}
-				if after := tree(t, root); !maps.Equal(after, before) || out.Len() != 0 || len(rec.cmds) != 0 {
+				if after := testkit.FileTree(t, root); !maps.Equal(after, before) || out.Len() != 0 || len(rec.cmds) != 0 {
 					t.Errorf("%s: before the refusal wrote, said %q, ran %q", what, out.String(), rec.cmds)
 				}
 			}

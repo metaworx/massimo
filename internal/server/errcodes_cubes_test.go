@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // refusalCodeParams reads the code and the params of an error body, its
@@ -56,12 +57,12 @@ func refusalHas(t *testing.T, body any, code, params string) bool {
 // (cube_serial_not_known_yet), in the change's own words.
 func TestCubeRowRefusalCodes(t *testing.T) {
 	t.Parallel()
-	ts := startServer(t, editOptions(func(o *Options) { o.Store = testStore(t, "") })).ts
+	ts := startServer(t, editOptions(func(o *Options) { o.Store = storekit.Open(t, "") })).ts
 	for _, c := range [][3]string{{"PUT", "/api/v1/cubes/KEQ0000100", `{"name":"x"}`}, {"DELETE", "/api/v1/cubes/KEQ0000100", ""}} {
 		code, out := do(t, ts, c[0], c[1], c[2])
 		refusedWithCode(t, c[0]+" of a Cube of the run", code, out, http.StatusConflict, "cube_not_stored", `{"cube":"KEQ0000100"}`)
 	}
-	nowhere := discovering(Options{Store: testStore(t, ""), DiscoveryAddr: "127.0.0.1:0", DiscoveryTargets: []string{"127.0.0.1:9"}})
+	nowhere := discovering(Options{Store: storekit.Open(t, ""), DiscoveryAddr: "127.0.0.1:0", DiscoveryTargets: []string{"127.0.0.1:9"}})
 	ts = startServer(t, nowhere, withCubes(CubeConfig{Addr: "127.0.0.1:9"})).ts
 	code, out := do(t, ts, "PUT", "/api/v1/cubes/127.0.0.1:9", `{"name":"x"}`)
 	refusedWithCode(t, "PUT without a serial", code, out, http.StatusConflict, "cube_serial_not_known_yet", "null")
@@ -88,7 +89,7 @@ func TestServerFactsRefusalCodes(t *testing.T) {
 // backup's own words).
 func TestBackupRefusalCodes(t *testing.T) {
 	t.Parallel()
-	ts := startServer(t, editOptions(func(o *Options) { o.Store = testStore(t, "") })).ts
+	ts := startServer(t, editOptions(func(o *Options) { o.Store = storekit.Open(t, "") })).ts
 	for _, c := range [][2]string{{"GET", backupsBase}, {"POST", backupsBase}} {
 		code, out := do(t, ts, c[0], c[1], "")
 		refusedWithCode(t, c[0]+" without a row", code, out, http.StatusServiceUnavailable, "backup_no_history", "null")

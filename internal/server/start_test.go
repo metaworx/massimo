@@ -11,7 +11,6 @@ import (
 	"context"
 	"log/slog"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -24,24 +23,18 @@ import (
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // fixture is the greeting recorded from a Cube with firmware 1.1.3, the
 // fake Cube's KEQ0000100.
 const fixture = "../protocol/cube/testdata/cube-fw0113-greeting.txt"
 
-// recordedGreeting is the fixture's lines, read once for every test.
-var recordedGreeting = sync.OnceValues(func() ([]cube.Message, error) { return fakecube.LoadGreeting(fixture) })
-
 // recorded returns a copy of the recorded greeting, the test's to
 // change.
 func recorded(t testing.TB) []cube.Message {
 	t.Helper()
-	g, err := recordedGreeting()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return slices.Clone(g)
+	return cubewatch.Greeting(t)
 }
 
 // awayWait is how long a test waits for the Cube client to see that a
@@ -310,7 +303,7 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 		r.st = c.st
 	}
 	if r.st == nil && c.stored {
-		r.st = testStore(t, "")
+		r.st = storekit.Open(t, "")
 	}
 	o.Store = r.st
 	if c.given {
@@ -322,19 +315,9 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 			if g == nil {
 				g = recorded(t)
 			}
-			r.fc = &fakecube.Server{Greeting: g}
-			for _, f := range c.fake {
-				f(r.fc)
-			}
-			addr, err := r.fc.Start("127.0.0.1:0")
-			if err != nil {
-				t.Fatal(err)
-			}
 			// Before anything else that can fail the test; registered
 			// before the server's, so closed after its Run ended.
-			fc := r.fc
-			t.Cleanup(func() { fc.Close() })
-			r.addr = addr
+			r.fc, r.addr = cubewatch.Start(t, append([]func(*fakecube.Server){cubewatch.WithGreeting(g)}, c.fake...)...)
 		}
 		r.lines = cubewatch.Lines(r.fc)
 		cfg := CubeConfig{Serial: "KEQ0000100", Addr: r.addr}

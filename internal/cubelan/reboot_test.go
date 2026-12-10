@@ -12,6 +12,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // Reboot sends R to the Cube and returns its answer, status 2.
@@ -45,7 +46,7 @@ func TestRebootIsAnswered(t *testing.T) {
 // link is rebooting until the greeting after it, and connected then.
 func TestRebootingIsNoLoss(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	logger, logs := testkit.LogWatch(slog.LevelDebug)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

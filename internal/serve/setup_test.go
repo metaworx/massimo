@@ -24,6 +24,7 @@ import (
 	"go.metaworx.ch/massimo/internal/server"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
@@ -73,31 +74,6 @@ func noCubeEnv(t *testing.T) {
 }
 
 func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
-
-// testStore opens a store in a temporary directory, or in dir: a copy of
-// the migrated template where dir has no store yet (storekit.Open).
-func testStore(t *testing.T, dir string) *store.Store {
-	t.Helper()
-	return storekit.Open(t, dir)
-}
-
-// greetingFile is the fake Cube's recorded greeting.
-const greetingFile = "../protocol/cube/testdata/cube-fw0113-greeting.txt"
-
-func startFakeCube(t *testing.T) string {
-	t.Helper()
-	greeting, err := fakecube.LoadGreeting(greetingFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fc := &fakecube.Server{Greeting: greeting}
-	cubeAddr, err := fc.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { fc.Close() })
-	return cubeAddr
-}
 
 // serverLog is the logger of a server a test starts: its records at
 // Info and above, printed where the test fails (testkit.FailureLog), so
@@ -171,7 +147,7 @@ func TestFileCubesReadTheListGiven(t *testing.T) {
 // it from its row.
 func TestServeSingleCubeWithoutSerial(t *testing.T) {
 	clearCubeEnv(t)
-	cubeAddr := startFakeCube(t)
+	cubeAddr := cubewatch.Address(t)
 	var ports testkit.Ports
 	proxyAddr := ports.Keep(t)
 	envFile := filepath.Join(t.TempDir(), "x.env")
@@ -180,7 +156,7 @@ func TestServeSingleCubeWithoutSerial(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	st := testStore(t, dir)
+	st := storekit.Open(t, dir)
 	ctx := context.Background()
 
 	su, err := setupCubes(ctx, st, Config{}, quietLog())
@@ -236,18 +212,18 @@ func TestServeSeveralCubesNeedNamedListeners(t *testing.T) {
 	t.Setenv("MASSIMO_CUBE_KEQ0000001_ADDRESS", "10.0.0.1")
 	t.Setenv("MASSIMO_CUBE_KEQ0000002_ADDRESS", "10.0.0.2")
 	ctx := context.Background()
-	if _, err := setupCubes(ctx, testStore(t, ""), Config{Proxies: []string{":62910"}}, quietLog()); err == nil || !strings.Contains(err.Error(), "several cubes") {
+	if _, err := setupCubes(ctx, storekit.Open(t, ""), Config{Proxies: []string{":62910"}}, quietLog()); err == nil || !strings.Contains(err.Error(), "several cubes") {
 		t.Fatalf("unnamed listener with two cubes: %v", err)
 	}
 	logger, logs := testkit.LogWatch(nil)
-	su, err := setupCubes(ctx, testStore(t, ""), Config{}, logger)
+	su, err := setupCubes(ctx, storekit.Open(t, ""), Config{}, logger)
 	if err != nil || len(su.cubes) != 2 || len(su.listeners) != 0 || logs.Count(0, testkit.Contains("without a proxy")) != 2 {
 		t.Fatalf("two cubes without proxy addresses: %+v %v %q", su, err, logs.Since(0, nil))
 	}
 	t.Setenv("MASSIMO_CUBE_KEQ0000001_PROXY", "10.0.0.11")
 	t.Setenv("MASSIMO_CUBE_KEQ0000002_PROXY", "10.0.0.12")
 	t.Setenv("MASSIMO_CUBE_KEQ0000002_PROXY_SERIAL", "LEQ0000002")
-	su, err = setupCubes(ctx, testStore(t, ""), Config{}, quietLog())
+	su, err = setupCubes(ctx, storekit.Open(t, ""), Config{}, quietLog())
 	if err != nil || len(su.cubes) != 2 || len(su.listeners) != 2 || su.listeners[0].Serial != "KEQ0000001" || su.listeners[1].Addr != "10.0.0.12:62910" || su.listeners[1].DiscoverySerial != "LEQ0000002" {
 		t.Fatalf("cubes %+v listeners %+v %v", su.cubes, su.listeners, err)
 	}
@@ -264,7 +240,7 @@ func TestServeCubesConfiguredBySerial(t *testing.T) {
 	t.Setenv("MASSIMO_CUBE_KEQ0000001_PROXY", "10.0.0.11")
 	t.Setenv("MASSIMO_CUBE_KEQ0000002_PROXY", "10.0.0.12")
 	ctx := context.Background()
-	su, err := setupCubes(ctx, testStore(t, ""), Config{}, quietLog())
+	su, err := setupCubes(ctx, storekit.Open(t, ""), Config{}, quietLog())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +250,7 @@ func TestServeCubesConfiguredBySerial(t *testing.T) {
 	}
 
 	clearCubeEnv(t)
-	su, err = setupCubes(ctx, testStore(t, ""), Config{Serial: "keq0000009", SerialGiven: true}, quietLog())
+	su, err = setupCubes(ctx, storekit.Open(t, ""), Config{Serial: "keq0000009", SerialGiven: true}, quietLog())
 	if err != nil || len(su.cubes) != 1 || su.cubes[0].Serial != "KEQ0000009" || su.cubes[0].Addr != "" || su.cubes[0].Source != store.SourceFlag {
 		t.Fatalf("-sn alone: %+v %v", su.cubes, err)
 	}
@@ -290,7 +266,7 @@ func TestServeStoreWins(t *testing.T) {
 	t.Setenv("MASSIMO_CUBE_KEQ0000001_IGNORE", "0ABC12")
 	ctx := context.Background()
 	dir := t.TempDir()
-	st := testStore(t, dir)
+	st := storekit.Open(t, dir)
 	su, err := setupCubes(ctx, st, Config{}, quietLog())
 	if err != nil || len(su.cubes) != 1 || su.cubes[0].Name != "Cellar" || len(su.cubes[0].Hidden) != 1 || su.cubes[0].Source != store.SourceEnv {
 		t.Fatalf("first start %+v %v", su.cubes, err)
@@ -351,7 +327,7 @@ func TestServeRemovedCubeStaysRemoved(t *testing.T) {
 	t.Setenv("MASSIMO_CUBE_KEQ0000001_ADDRESS", "192.0.2.1")
 	t.Setenv(env.Address, "192.0.2.2")
 	ctx := context.Background()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	for _, sn := range []string{"KEQ0000001", "KEQ0000002"} {
 		if _, err := st.AddCube(ctx, store.Cube{Serial: sn, Configured: false, Source: store.SourceUI}); err != nil {
 			t.Fatal(err)
@@ -377,7 +353,7 @@ func TestServeStartsWithoutCubes(t *testing.T) {
 	t.Parallel()
 	noCubeEnv(t)
 	logger, logs := testkit.LogWatch(nil)
-	su, err := setupCubes(context.Background(), testStore(t, ""), Config{}, logger)
+	su, err := setupCubes(context.Background(), storekit.Open(t, ""), Config{}, logger)
 	if err != nil || len(su.cubes) != 0 || len(su.listeners) != 0 {
 		t.Fatalf("%+v %v", su, err)
 	}
@@ -431,7 +407,7 @@ func TestServePlainAddressOfTheNamedCube(t *testing.T) {
 		if c.other != "" {
 			t.Setenv("MASSIMO_CUBE_"+c.other+"_NAME", "Attic")
 		}
-		su, err := setupCubes(ctx, testStore(t, ""), Config{Serial: c.sn}, quietLog()) // as main takes it from MASSIMO_CUBE_SN
+		su, err := setupCubes(ctx, storekit.Open(t, ""), Config{Serial: c.sn}, quietLog()) // as main takes it from MASSIMO_CUBE_SN
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -452,7 +428,7 @@ func TestServePlainAddressOfTheNamedCube(t *testing.T) {
 func TestServeLowerCaseSerial(t *testing.T) {
 	clearCubeEnv(t)
 	t.Setenv("MASSIMO_CUBE_keq0000000_ADDRESS", "192.0.2.5")
-	su, err := setupCubes(context.Background(), testStore(t, ""), Config{}, quietLog())
+	su, err := setupCubes(context.Background(), storekit.Open(t, ""), Config{}, quietLog())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -475,8 +451,8 @@ func TestServePlainSeedCutShort(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			clearCubeEnv(t)
 			var ports testkit.Ports
-			plainEnv(t, startFakeCube(t), ports.Keep(t))
-			st := testStore(t, "")
+			plainEnv(t, cubewatch.Address(t), ports.Keep(t))
+			st := storekit.Open(t, "")
 			ctx := context.Background()
 			other := storekit.Raw(t, st)
 			if _, err := other.Exec(c.trigger); err != nil {
@@ -606,16 +582,13 @@ func TestServePlainCubeBesideStored(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Close()
-	greeting, err := fakecube.LoadGreeting(greetingFile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	greeting := cubewatch.Greeting(t)
 	fc := &fakecube.Server{Greeting: greeting}
 	var ports testkit.Ports
 	cubeAddr, proxyAddr := held.Addr().String(), ports.Keep(t)
 	plainEnv(t, cubeAddr, proxyAddr)
 	t.Setenv(env.ProxySerial, "LEQ0000100")
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	ctx := context.Background()
 	addUICube(t, st, "KEQ0000200", nowhere)
 
@@ -729,7 +702,7 @@ func TestServePlainAddressOfAStoredCube(t *testing.T) {
 		t.Run(c.plain+" and "+c.row, func(t *testing.T) {
 			clearCubeEnv(t)
 			t.Setenv(env.Address, c.plain)
-			st := testStore(t, "")
+			st := storekit.Open(t, "")
 			addUICube(t, st, "KEQ0000100", c.row)
 			su, err := setupCubes(ctx, st, Config{}, quietLog())
 			sn, serr := st.PlainSerial(ctx)
@@ -756,9 +729,9 @@ func TestServePlainAddressOfAStoredCube(t *testing.T) {
 func TestServePlainCubeAtStoredCube(t *testing.T) {
 	clearCubeEnv(t)
 	var ports testkit.Ports
-	cubeAddr, proxyAddr := startFakeCube(t), ports.Keep(t)
+	cubeAddr, proxyAddr := cubewatch.Address(t), ports.Keep(t)
 	plainEnv(t, cubeAddr, proxyAddr)
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	ctx := context.Background()
 	addUICube(t, st, "KEQ0000100", cubeAddr)
 	addUICube(t, st, "KEQ0000200", nowhere) // so that KEQ0000100 has no listener of the single Cube's
@@ -808,9 +781,9 @@ func TestServePlainCubeAtStoredCube(t *testing.T) {
 func TestServePlainCubeServedAlready(t *testing.T) {
 	clearCubeEnv(t)
 	var ports testkit.Ports
-	plainAddr, storedAddr, proxyAddr := startFakeCube(t), startFakeCube(t), ports.Keep(t)
+	plainAddr, storedAddr, proxyAddr := cubewatch.Address(t), cubewatch.Address(t), ports.Keep(t)
 	plainEnv(t, plainAddr, proxyAddr)
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	ctx := context.Background()
 	addUICube(t, st, "KEQ0000100", storedAddr)
 	addUICube(t, st, "KEQ0000200", nowhere)
@@ -855,9 +828,9 @@ func TestServePlainCubeServedAlready(t *testing.T) {
 func TestServePlainCubeNotReachedThenAdded(t *testing.T) {
 	clearCubeEnv(t)
 	var ports testkit.Ports
-	cubeAddr, proxyAddr := startFakeCube(t), ports.Keep(t)
+	cubeAddr, proxyAddr := cubewatch.Address(t), ports.Keep(t)
 	plainEnv(t, nowhere, proxyAddr)
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	ctx := context.Background()
 
 	su, err := setupCubes(ctx, st, Config{}, quietLog())
@@ -905,7 +878,7 @@ func TestServePlainCubeNotReachedThenAdded(t *testing.T) {
 func TestServePlainCubeWithoutProxyBeside(t *testing.T) {
 	clearCubeEnv(t)
 	t.Setenv(env.Address, "192.0.2.1")
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	addUICube(t, st, "KEQ0000200", "192.0.2.2")
 	logger, logs := testkit.LogWatch(slog.LevelWarn)
 	su, err := setupCubes(context.Background(), st, Config{}, logger)
@@ -924,7 +897,7 @@ func TestServePlainProxyAlone(t *testing.T) {
 	clearCubeEnv(t)
 	t.Setenv(env.Proxy, "192.0.2.7")
 	ctx := context.Background()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	addUICube(t, st, "KEQ0000200", "192.0.2.2")
 	logger, logs := testkit.LogWatch(slog.LevelWarn)
 	su, err := setupCubes(ctx, st, Config{}, logger)

@@ -11,13 +11,5 @@
 # avoided, by extending the helper that exists or by moving it to
 # internal/testkit under a name of its own (docs/testing.md, "The authors'
 # rule" and "The kit"); a pair that stays has its reason here.
-cmd/massimo/install_test.go:writeSettings internal/env/dotenv_test.go:settingsFile  before AP TestHelpers, Block 7 (a copy: settingsFile three times)
-cmd/massimo/install_test.go:writeSettings internal/install/startchecks_test.go:settingsFile  before AP TestHelpers, Block 7 (a copy: settingsFile three times)
-internal/env/dotenv_test.go:settingsFile internal/install/startchecks_test.go:settingsFile  before AP TestHelpers, Block 7 (a copy: settingsFile three times)
-cmd/massimo/servetls_test.go:testPair internal/serve/tls_test.go:testPair  before AP TestHelpers, Block 7 (a copy: testPair)
-internal/cubelan/client_test.go:kind internal/proxy/proxy_test.go:ofKind  before AP TestHelpers, Block 7 (a copy: an event's kind as a match)
-internal/engine/queue_direct_test.go:strs internal/server/config_api_test.go:lineStrings  before AP TestHelpers, Block 7 (a copy: lines to strings)
-internal/cubeio/copy_test.go:setTemperature internal/server/config_api_test.go:setTemp  before AP TestHelpers, Block 7 (a copy: setTemp)
-internal/serve/setup_test.go:testStore internal/server/store_test.go:testStore  before AP TestHelpers, Block 7 (a copy: testStore)
-internal/proxy/proxy_test.go:strs internal/testkit/cubewatch/cubewatch_test.go:strs  before AP TestHelpers, Block 7 (a copy: lines to strings)
-internal/store/template_test.go:open internal/testkit/storekit/storekit.go:Open  before AP TestHelpers, Block 7 (the store's own test, which cannot import storekit; renamed or the kit's)
+internal/cubelan/client_test.go:kind internal/proxy/proxy_test.go:ofKind  stays: two packages' own Event types (cubelan.Event with an EventKind, proxy.Event with a string), which the kit cannot name without importing them
+internal/store/template_test.go:open internal/testkit/storekit/storekit.go:Open  stays: the store's own test cannot import storekit (storekit imports the store); its helper copies the template the same way

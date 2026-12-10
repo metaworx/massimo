@@ -16,6 +16,7 @@ import (
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // A refresh asked for: refused without restart, then a second
@@ -74,7 +75,7 @@ func TestRefreshACube(t *testing.T) {
 		t.Errorf("state of %s after: %+v, want its battery flag", rf, s)
 	}
 	testkit.Eventually(t, "the quit", func() bool { return r.lines.Count(sent, nil) > 0 })
-	if got := lineStrings(r.lines.Since(sent, nil)); !slices.Equal(got, []string{"q:"}) {
+	if got := cubewatch.Strings(r.lines.Since(sent, nil)); !slices.Equal(got, []string{"q:"}) {
 		t.Errorf("sent %q, want only the quit", got)
 	}
 	if n := r.log.Count(logged, testkit.Msg("snapshot refreshed", "cube", "KEQ0000100", "asked", "true", "user", "manager1")); n != 1 {

@@ -83,14 +83,7 @@ func storeOptionsAt(t *testing.T, dir, token string, now func() time.Time) Optio
 // userToken adds a user with a role and returns an API key of it.
 func userToken(t *testing.T, st *store.Store, name, role string) string {
 	t.Helper()
-	u, err := st.AddUser(t.Context(), store.User{Name: name, Role: role}, "", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, secret, err := st.AddToken(t.Context(), u.ID, store.TokenAPI, "test", time.Time{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	secret, _ := keyWithPassword(t, st, name, role, "")
 	return secret
 }
 

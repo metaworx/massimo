@@ -115,8 +115,8 @@ func TestStartCheckCodes(t *testing.T) {
 	if pairErr == nil {
 		t.Fatal("a pair of no PEM loads")
 	}
-	certA, _, _ := testPair(t, t.TempDir())
-	_, keyB, _ := testPair(t, t.TempDir())
+	certA, _, _ := testkit.CertPair(t, t.TempDir())
+	_, keyB, _ := testkit.CertPair(t, t.TempDir())
 	// A directory as the key: it is there, and no read of it succeeds, for
 	// no cause known, the system's error naming it.
 	keyDir := filepath.Join(dir, "key.d")

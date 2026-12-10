@@ -49,7 +49,7 @@ func outcome(t *testing.T, what string, ch <-chan sent) sent {
 // lines.
 func startTurnClient(t *testing.T, opts Options) (*fakecube.Server, *testkit.Watch[cube.Message], *Client, context.Context) {
 	t.Helper()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	opts.Addr = addr

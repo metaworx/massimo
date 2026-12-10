@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // catchSighup catches a real SIGHUP to the process: logged before
@@ -45,7 +46,7 @@ func TestCatchSighup(t *testing.T) {
 func TestServeSighupDuringTheStart(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "serve.log")
-	s := launchBuiltServe(t, []string{"MASSIMO_CUBE_ADDRESS=" + startFakeCube(t)}, "-log", path, "-proxy", "off", "-sighup", "reload")
+	s := launchBuiltServe(t, []string{"MASSIMO_CUBE_ADDRESS=" + cubewatch.Address(t)}, "-log", path, "-proxy", "off", "-sighup", "reload")
 	s.log.Await(t, 0, "store created", testkit.Msg("store created"), serveWait)
 	m := s.log.Mark()
 	if err := s.cmd.Process.Signal(syscall.SIGHUP); err != nil {

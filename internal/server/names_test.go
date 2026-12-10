@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // An integration's users are shown under its name (AP StoreRaise v1.2,
@@ -32,7 +33,7 @@ func TestIntegrationNamesShown(t *testing.T) {
 	// PUT sets the name the owner gives, and the answer says it.
 	code, text := callAPI(t, ts, "PUT", base, owner, `{"name":"  Home "}`)
 	var put map[string]any
-	decodeInto(t, text, &put)
+	testkit.DecodeInto(t, text, &put)
 	if code != 200 || put["name"] != "Home" || put["reported_name"] != "Casa Esempio" || put["uuid"] != i.UUID || put["key"] != i.UUID || put["user"] != i.UUID+":" {
 		t.Fatalf("PUT name: %d %s", code, text)
 	}
@@ -66,7 +67,7 @@ func TestIntegrationNamesShown(t *testing.T) {
 	// The users list and /me.
 	var list []userView
 	_, text = callAPI(t, ts, "GET", "/api/v1/users", owner, "")
-	decodeInto(t, text, &list)
+	testkit.DecodeInto(t, text, &list)
 	want := map[string]string{"anna": "Anna", "boss": "boss", i.UUID + ":": "Home", i.UUID + ":system": "Home › system", subject: linked}
 	for _, u := range list {
 		if u.Display != want[u.Name] {
@@ -84,14 +85,14 @@ func TestIntegrationNamesShown(t *testing.T) {
 	}
 	resp, text := callWith(t, ts, "GET", "/api/v1/me", key, "", nil)
 	var me meView
-	decodeInto(t, text, &me)
+	testkit.DecodeInto(t, text, &me)
 	if resp.StatusCode != 200 || me.User.Display != "Home" || me.User.DisplayName != "Home" || me.User.Integration == nil || me.User.Integration.UUID != i.UUID ||
 		me.Integration.Name != "Home" || me.Integration.ReportedName != "Casa Esempio" || me.Integration.Key != i.UUID {
 		t.Fatalf("me: %d %s", resp.StatusCode, text)
 	}
 	var det integrationView
 	_, text = callAPI(t, ts, "GET", base, owner, "")
-	decodeInto(t, text, &det)
+	testkit.DecodeInto(t, text, &det)
 	if det.Name != "Home" || len(det.Users) != 2 || det.Users[1].Display != linked || det.Users[0].Display != "Home › system" {
 		t.Fatalf("the integration's users: %s", text)
 	}

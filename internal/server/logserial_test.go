@@ -96,7 +96,7 @@ func TestLogForgottenDeviceHasSerial(t *testing.T) {
 	if code, out := do(t, ts, "DELETE", base+"/devices/"+strings.ToLower(serial), ""); code != 200 || out["ok"] != true {
 		t.Fatalf("remove by serial: %d %v", code, out)
 	}
-	if got := lineStrings(received.Since(sent, cubewatch.Except('l'))); len(got) == 0 || !containsLine(got, "t:01,1,CgEK") {
+	if got := cubewatch.Strings(received.Since(sent, cubewatch.Except('l'))); len(got) == 0 || !containsLine(got, "t:01,1,CgEK") {
 		t.Fatalf("the removal sent %v, want its t:", got)
 	}
 	gone, _ := logAfter(t, m, "device_forgotten in the log", logLine("device_forgotten", "0a010a"))
@@ -146,12 +146,12 @@ func TestDeviceRoutesTakeSerial(t *testing.T) {
 		if code, out := do(t, ts, c.method, base+"0a010a"+c.path, c.body); code != 200 {
 			t.Fatalf("%s by radio address: %d %v", c.path, code, out)
 		}
-		want := lineStrings(received.Since(sent, cubewatch.Except('l')))
+		want := cubewatch.Strings(received.Since(sent, cubewatch.Except('l')))
 		sent = received.Mark()
 		if code, out := do(t, ts, c.method, base+strings.ToLower(serial)+c.path, c.body); code != 200 {
 			t.Fatalf("%s by serial: %d %v", c.path, code, out)
 		}
-		got := lineStrings(received.Since(sent, cubewatch.Except('l')))
+		got := cubewatch.Strings(received.Since(sent, cubewatch.Except('l')))
 		if len(want) == 0 || strings.Join(got, "\n") != strings.Join(want, "\n") {
 			t.Fatalf("%s by serial sent\n%s\nby radio address\n%s", c.path, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
@@ -160,7 +160,7 @@ func TestDeviceRoutesTakeSerial(t *testing.T) {
 	if code, out := do(t, ts, "PUT", base+serial, `{"name":"By serial"}`); code != 200 {
 		t.Fatalf("rename by serial: %d %v", code, out)
 	}
-	if got := lineStrings(received.Since(sent, cubewatch.Except('l'))); len(got) == 0 || !strings.HasPrefix(got[len(got)-1], "m:") {
+	if got := cubewatch.Strings(received.Since(sent, cubewatch.Except('l'))); len(got) == 0 || !strings.HasPrefix(got[len(got)-1], "m:") {
 		t.Fatalf("the rename sent %v", got)
 	}
 	var renamed map[string]any
