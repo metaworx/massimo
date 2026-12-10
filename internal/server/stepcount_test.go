@@ -23,6 +23,7 @@ func waitStepsAtLeast(t *testing.T, what string, c *stepCount, n int) {
 }
 
 func TestStepCountCounts(t *testing.T) {
+	t.Parallel()
 	var c stepCount
 	if c.n() != 0 {
 		t.Fatalf("a new count is %d", c.n())
