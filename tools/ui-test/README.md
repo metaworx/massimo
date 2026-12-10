@@ -1300,6 +1300,11 @@ Node is not needed.
   and fails two functions of two files of the suite that are copies of each
   other (`cross_imports.txt`, `copies.txt`; "A helper taken from a test file,
   or copied"): a helper several files need goes into `helpers.py` or `conftest.py`.
+  It holds the index of the kit's names (`docs/ui-testing.md`, section 1)
+  to the public functions, classes, fixtures and constants of `helpers.py`
+  and `conftest.py` and the methods of their classes (`kitindex_test.go`):
+  a name without its line, or a line of one gone, fails,
+  and the failure says which line to add or take out.
 - A wait that returns whether it was met is asserted where it is called.
 - A value typed into a field the page saves or pushes at its `change`
   is typed and committed with `commit_field(field, value)` of `helpers.py`,

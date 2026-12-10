@@ -21,5 +21,7 @@
 // a count above its listed one fails `go test`, and so does a count
 // below it, until the commit that lowered it lowers the list too
 // (docs/ui-testing.md, section 1). It has no code of its own;
-// idioms_test.go is the guard.
+// idioms_test.go is the guard. kitindex_test.go holds the index of the kit's
+// names in docs/ui-testing.md, section 1, to the public names of helpers.py
+// and conftest.py (AP TestHelpers v1.1, Block 2).
 package idioms

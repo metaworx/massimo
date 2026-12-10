@@ -3,7 +3,7 @@
 The front page of the project's tests:
 the suites and how each runs,
 the rules a steady test keeps,
-the authors' rule for the fix of a flaky test,
+the authors' rule for every test helper, the fix of a flaky test among them,
 and the kits' helpers by the pattern each closes,
 the Go tests' and the web UI's, each with where it is described in full.
 How a Go test waits follows them, in full ("How a Go test waits").
@@ -102,11 +102,40 @@ The rules:
 
 ## The authors' rule
 
-The owner's rule for whoever fixes a flaky test (AP SteadyTests, 2026-11-27),
-in the contract's "Tests" too:
+The owner's rule for whoever writes a test helper, in the contract's "Tests" too
+(AP TestHelpers v1.1, 2026-12-10):
+a helper is extended or updated, always towards generalization,
+unless thorough reasons speak against it.
+The shared guidelines say it as well:
+`GUIDELINES/shared/CODE_STYLE.md` section 3
+and `GUIDELINES/shared/lang/go/TESTING.md` section 9,
+"Test Helpers and Flaky-Test Fixes".
+A fix of a flaky test is one case of it (AP SteadyTests, 2026-11-27):
 a fix that is a pattern is no local fix.
 
-- **The sweep first.**
+- **The lists first.**
+  Before a helper is written, its author looks through the kits' lists:
+  "The kit" below for the Go tests:
+  `internal/testkit`, `cubewatch` and `storekit`;
+  the index of `docs/ui-testing.md`, section 1, for the web UI's
+  (`tools/ui-test/helpers.py` and `conftest.py`).
+  The closest helper is extended, a parameter or a case added,
+  and every place that had its own variant takes it.
+- **A new helper says why.**
+  It says why none of the existing ones could be extended,
+  in its comment or in the commit that adds it;
+  a thorough reason is, for example,
+  an extension that would break another meaning of the same name.
+  The general form replaces the variants in the same change.
+  A helper that more than one file needs joins the kit,
+  with its row in the list.
+- **The lists are kept true.**
+  `tools/helpers` fails where a name of the Go kit has no row in "The kit"
+  or a row names one that is gone,
+  and the idioms guard of `tools/ui-test/idioms/` does the same
+  for the index of `docs/ui-testing.md`;
+  the failure says which line to add or remove.
+- **The sweep first**, for the fix of a flaky test.
   Before the fix is written,
   its author looks for the pattern's other places in every suite.
 - **The fix is a helper of the kit**:
@@ -293,6 +322,7 @@ the soak finds a flaky test that the runs of its pull request did not.
 | UI | `tools/ui-test/idioms/` (`go test ./tools/ui-test/idioms`) | per test file, the fixed pauses (`wait_for_timeout`), the plain routes, a copy of a kit helper's name, the writes of the page's state, the fills followed by a change of the test's own and the deadlines of a test's own, and per file of the suite the literal timeouts of 1000 ms or more, and the names a test file imports from another test file, each against its list, whose counts may fall and may not rise; and two functions of two files of the suite that are copies of each other, unless `copies.txt` lists the pair with its reason | "The old idioms counted"; "A helper taken from a test file, or copied"; "The page's state written" |
 | UI | `guard` (`conftest.py`, autouse) | a test fails on a console error, a page error, a route's problem (`safe_route`) or a horizontal scroll left at its end | `tools/ui-test/README.md`, "The fixtures" |
 | Go | `tools/helpers` (`go test ./tools/helpers`) | a helper, a function without a receiver that is no test, of a test file under `cmd`, `internal`, `packaging` and `tools`, whose body (comments and blanks apart) is another package's, or whose name, its first letter folded, and parameter and result types are those of an exported function of `internal/testkit`: a pair not in `tools/helpers/allowed.txt`, with its reason, fails the test, and so does a line no pair needs, so the list only falls | "The authors' rule"; "The kit" |
+| Go | `TestKitListed` of `tools/helpers`; `TestKitIndex` of `tools/ui-test/idioms` | the kits' lists: a name of `internal/testkit` and its packages with no row in "The kit", or a row of a name gone, and a public name of `helpers.py` or `conftest.py` with no line in the index of `docs/ui-testing.md`, section 1, or a line of one gone: the failure says which row or line to add or remove | "The authors' rule"; "The kit" |
 | Go | `TestOnlyTestsImportTheKit`; `TestParallelOrListed` | only test files import the kit and the fake push receiver (`internal/push/pushtest`); each test runs in parallel or is listed with its reason | "The kit"; "Parallel tests" |
 | UI | the soak: `UI_TEST_REPEAT`, `UI_TEST_SHUFFLE`, `soak_summary.py` | each test three times in a seed's order: one that leans on the test before it, on a file before it on its worker or on a window a loaded runner overruns fails in some of its repeats | `GUIDELINES/project/CI.md`, section 2; `tools/ui-test/README.md` |
 
@@ -341,6 +371,56 @@ and a package taken out of the shipped paths so joins its list, `testOnly`.
 | `testkit.HoldRequest(t, addr, method, path, header, body, n)` | sends a request's head, with `Expect: 100-continue`, and the first `n` bytes of its body, and keeps the rest: `Held()` waits until the server answers `100 Continue`, which Go's server does when the handler first reads the body, that is, until it holds the request; `Finish(what)` sends the rest and reads the answer, and fails with the read's error where none comes ("A request in flight at a stop"); `Mark(what)` and `MarkAt(what, at)` add the test's own steps |
 | `testkit.NewMoments(t)` | the times of a test's steps, one line each by time, as the test marks them (`Mark`, `MarkAt`), logged as the test ends: go test shows them for a test that failed, and for every test with `-v` ("A request in flight at a stop") |
 | `testkit.For(d)`, `testkit.Every(d)` | options of the three waits: another length than `testkit.Wait` (5 s), another tick than `testkit.Tick` (10 ms) |
+
+The rest of `internal/testkit`,
+a row for each exported name that the table above does not hold
+(`go test ./tools/helpers` fails where one lacks its row,
+or a row names one that is gone):
+
+| Call | What it does |
+|------|--------------|
+| `testkit.Wait`, `testkit.Tick` | the length of a wait (5 s) and the tick of its check (10 ms), before the scale |
+| `testkit.ScaleVar` | the environment variable that scales every wait, `MASSIMO_TEST_SCALE` ("The scale") |
+| `testkit.QuickReplyTimeout`, `testkit.LiveReplyTimeout` | the reply timeout of a quick test Cube client, 50 ms, which a fake that answers nothing soon loses; and of one whose connection must stay up, a scaled second |
+| `testkit.QuickPollInterval` | the poll interval of a quick test Cube client, 100 ms, the client's own pace and so not scaled |
+| `testkit.Option` | what `For` and `Every` give a wait |
+| `testkit.Greeter` | the interface `Ready` takes: a client with a first greeting |
+| `testkit.NewWatch(show)`, `testkit.ChanWatch(t, ch, show)` | a watch of items fed by the test, or from a channel the test would read itself; `show` words an item in a failure |
+| `testkit.Watch`, `testkit.Cursor` | the items of a feed and a place in them: the cursor is taken before an action (`Mark`) and a wait goes on from where the last stopped |
+| `testkit.Watch.Add(items...)`, `testkit.Watch.End(err)`, `testkit.Watch.Ended()`, `testkit.Watch.Err()` | the feed's side: items in, the feed's end with its reason, whether it ended, why |
+| `testkit.Watch.Mark()`, `testkit.Watch.Since(from, match)`, `testkit.Watch.Count(from, match)`, `testkit.Watch.Seen(from, match)` | the reading side: the cursor after the last item, the matching items from a cursor, their number, and a condition that holds once one came |
+| `testkit.Watch.Await(t, from, what, match)`, `testkit.Watch.AwaitN(t, from, what, n, match)`, `testkit.Watch.AwaitAll(t, from, what, matches...)` | waits for the next matching item, for n of them, for one item per match in any order; each returns the cursor after what it took |
+| `testkit.Watch.Never(t, from, what, match, end)` | fails where a matching item comes before `end` holds |
+| `testkit.Watch.Has(t, from, what, match)`, `testkit.Watch.HasNot(t, from, what, match)` | the check, once the action is over, that a matching item is there or none is: no wait |
+| `testkit.Record`, `testkit.LogWatch(level, tee...)`, `testkit.FailureLog(t, level, tee...)` | a log record as a watch keeps it, a logger with the watch of its records, and the same that prints the records of a failed test at its end |
+| `testkit.Msg(msg, attrs...)`, `testkit.MsgAt(level, msg, attrs...)`, `testkit.Contains(has...)`, `testkit.ContainsAt(level, has...)` | matches for a record: by its whole message and attributes, or by parts of its line; the `At` forms for one level only |
+| `testkit.ReadLog(w, r)` | feeds a watch with the records of a child process's log, a line of slog's text or JSON handler each |
+| `testkit.Event`, `testkit.Kind(kind, has...)`, `testkit.StreamWatch(t, body)`, `testkit.ReadEvents(w, r)` | an event stream's event or comment, a match for one by its kind and data, the watch of a stream's body (its `Err` tells an end from a cut), and the reader that feeds one |
+| `testkit.Clock.Now()`, `testkit.Clock.Add(d)`, `testkit.Clock.AfterFunc(d, f)`, `testkit.Clock.Pending()` | the clock `NewClock` makes: its time, moving it on and running the timers that came due, a timer, the timers still to fire |
+| `testkit.NewClock(at)`, `testkit.Clock`, `testkit.ClockTimer`, `testkit.ClockTimer.Stop()` | a clock that stands at `at` until the test moves it, its type and its timer; `Stop` as `time.Timer`'s |
+| `testkit.Gate.Pass()`, `testkit.Gate.Hold()`, `testkit.Gate.Open()`, `testkit.Gate.Waiting()`, `testkit.Gate.Held(t, what)` | the gate's calls: the product's hook waits in `Pass`; the test holds (`Hold` returns the release), opens whatever holds, counts what waits, and waits until something does |
+| `testkit.HeldRequest`, `testkit.HeldRequest.Held()`, `testkit.HeldRequest.Finish(what)`, `testkit.HeldRequest.Mark(what)`, `testkit.HeldRequest.MarkAt(what, at)` | what `HoldRequest` returns and its calls, as described in its row |
+| `testkit.Moments`, `testkit.Moments.Mark(what)`, `testkit.Moments.MarkAt(what, at)` | the times of a test's steps and the calls that mark one |
+| `testkit.Listen(t)`, `testkit.ListenPacket(t)`, `testkit.BindOrSkip(t, err)` | a loopback listener or UDP socket at a port the system chose, open until the test ends, to hand to a fake Cube or a product's listen hook; the skip of a platform that lacks the address, a failure on any other error |
+| `testkit.Ports`, `testkit.Ports.Hold(t)`, `testkit.Ports.Taken(t)`, `testkit.Ports.Keep(t)`, `testkit.Ports.Listens(addr)`, `testkit.Ports.Listen(addr)` | a product's listen hook for ports the test holds: one handed once (`Hold`), one that the test gives (`Taken`), one kept through stops and starts (`Keep`); the count of listens and the hook itself ("Ports") |
+| `testkit.Swapping(t)`, `testkit.SwapVar` | marks a test that swaps a package variable, so that a swap in a parallel test fails at once ("Parallel tests") |
+| `testkit.ParallelOrListed(t, dir, serial)` | a package's check that each test runs in parallel or is listed with its reason ("Parallel tests") |
+| `testkit.FileTemplate(name, build, check)`, `testkit.WriteNew(path, b)` | a file built once per test binary and copied for each test, and the copy's write ("The store's template") |
+
+The fake Cube's helpers, `internal/testkit/cubewatch`:
+
+| Call | What it does |
+|------|--------------|
+| `cubewatch.Lines(fc)` | the watch of every line the fake Cube receives, from its first on, shown as the Cube received it |
+| `cubewatch.Type(types...)`, `cubewatch.Except(types...)` | matches for a line of one of the types, or of none: `Type('s')` for the radio commands, `Except('l')` without the polls |
+
+The store's helpers, `internal/testkit/storekit`:
+
+| Call | What it does |
+|------|--------------|
+| `storekit.Open(t, dir)`, `storekit.OpenAt(t, dir, now)` | the store of a directory (a temporary one for ""), a copy of the template, closed at the test's end; `OpenAt` with the store's clock |
+| `storekit.Raw(t, st)` | a second connection to the store's file, past the store, for a test that writes what the store never writes or holds the file's lock |
+| `storekit.Events(t, st, q)` | the store's events as `q` asks, once the writer has written every one handed to it |
 
 `what` names what the test waits for, as the failure will read:
 "the second backup", "the disconnect".

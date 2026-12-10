@@ -56,7 +56,7 @@ Editing a generated file is wasted work — change the fragment and re-run
 
 ---
 
-# Massimo — Project Contract (v1.30.0)
+# Massimo — Project Contract (v1.31.0)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -237,6 +237,16 @@ the ones an agent trips over most come first:
   A new API route gets a test that checks the exact line sent to the fake Cube,
   and `TestOpenAPICoversRoutes` fails when `docs/api-v1-openapi.yaml` and the
   routes differ.
+  A test helper is extended or updated, always towards generalization,
+  unless thorough reasons speak against it, and is never copied;
+  a new one says why no helper of the kit could be extended
+  (the shared rule is `GUIDELINES/shared/CODE_STYLE.md` §3 and `GUIDELINES/shared/lang/go/TESTING.md` §9).
+  The kits are `tools/ui-test/helpers.py` and `conftest.py`,
+  and `internal/testkit` with `cubewatch` and `storekit`;
+  their lists are `docs/ui-testing.md` section 1 (the index)
+  and `docs/testing.md` ("The kit"),
+  and the guards (`tools/ui-test/idioms/`, `tools/helpers/`) refuse a copy
+  and a name a list lacks.
   A flaky test's fix that is a pattern becomes a documented kit helper
   that every place of the pattern uses,
   the tests' front page (`docs/testing.md`) names it,
