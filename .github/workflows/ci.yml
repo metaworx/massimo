@@ -587,14 +587,19 @@ jobs:
 
   # Every package's tests on 32-bit ARM (make test-armv6,
   # GUIDELINES/project/CI.md, section 2): the armv6 binary the armhf
-  # package ships, run with -short on GitHub's 64-bit ARM runner, whose
-  # cores run 32-bit ARM programs as they are (QEMU_ARM empty; AP
-  # SteadyTests, Block 23), beside Vet and test; make cross-check only
-  # builds it. Then make test-armv6-qemu, a few packages' tests run by
-  # Ubuntu's qemu-user as the Raspberry Pi 1's core, so that an
-  # instruction it lacks, which the runner's core runs, still fails. The
-  # tests' -json for the summary of the skipped and the slowest tests, as
-  # in Vet and test. A step that failed leaves the other to run.
+  # package ships, run with -short on GitHub's 64-bit ARM runner, beside
+  # Vet and test; make cross-check only builds it. Some of the machines
+  # that runner gives run 32-bit ARM programs as they are and some do not,
+  # so the job tries the one it got (packaging/arm32-probe.sh; AP
+  # SteadyTests, Block 27). Where it runs them, the tests run on it
+  # (QEMU_ARM empty; Block 23), and then make test-armv6-qemu, a few
+  # packages' tests run by Ubuntu's qemu-user as the Raspberry Pi 1's
+  # core, so that an instruction it lacks, which the runner's core runs,
+  # still fails; a step that failed leaves the other to run. Where it does
+  # not, every package's tests run under qemu-user as that core, their
+  # waits four times as long, in several times the time, and the short run,
+  # a part of them, is left out. The tests' -json for the summary of the
+  # skipped and the slowest tests, as in Vet and test.
   armv6:
     name: armv6 (ARM runner)
     needs: changes
@@ -629,7 +634,14 @@ jobs:
 
       - uses: ./.github/actions/ui-bundle
 
-      - name: make test-armv6
+      # Before qemu-user, so that no binfmt_misc entry of an emulator can
+      # run the probe's program. Its output run is native or qemu.
+      - name: Try a 32-bit ARM program
+        id: arm32
+        run: packaging/arm32-probe.sh
+
+      - name: make test-armv6, on this machine
+        if: steps.arm32.outputs.run == 'native'
         run: |
           set -o pipefail
           make test-armv6 QEMU_ARM= TESTFLAGS=-json | packaging/go-test-report.sh "make test-armv6"
@@ -640,8 +652,14 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends qemu-user
 
+      - name: make test-armv6, under QEMU
+        if: steps.arm32.outputs.run == 'qemu'
+        run: |
+          set -o pipefail
+          make test-armv6 TESTFLAGS=-json | packaging/go-test-report.sh "make test-armv6 under QEMU"
+
       - name: make test-armv6-qemu
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.arm32.outputs.run == 'native' }}
         run: |
           set -o pipefail
           make test-armv6-qemu TESTFLAGS=-json | packaging/go-test-report.sh "make test-armv6-qemu"
