@@ -39,3 +39,12 @@ func TestFileHelpers(t *testing.T) {
 		t.Fatal("a text that is no JSON decoded")
 	}
 }
+
+func TestDecodeBase64URL(t *testing.T) {
+	if got := DecodeBase64URL(t, "aGk"); string(got) != "hi" {
+		t.Fatalf("got %q", got)
+	}
+	if got := FailureOf(t, func(tb testing.TB) { DecodeBase64URL(tb, "a*") }); got == "" {
+		t.Fatal("a text that is not base64 did not fail")
+	}
+}

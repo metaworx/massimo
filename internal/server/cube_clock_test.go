@@ -239,7 +239,7 @@ func TestCubeClockSet(t *testing.T) {
 	if devices != 6 || out["estimate_pct"] != float64(48) || estimate != 48 || out["budget"] == nil {
 		t.Fatalf("answer %v, the view's estimate %d: want 6 devices at 8 points", out, estimate)
 	}
-	if got := lineStrings(received.Since(sent, cubewatch.Except('l', 'q'))); !slices.Equal(got, []string{clockLine(at)}) {
+	if got := cubewatch.Strings(received.Since(sent, cubewatch.Except('l', 'q'))); !slices.Equal(got, []string{clockLine(at)}) {
 		t.Fatalf("sent %v", got)
 	}
 	evs := clockEvents(t, r, "clock_set")
@@ -274,7 +274,7 @@ func TestCubeClockGoesPastItsEstimate(t *testing.T) {
 	if code != http.StatusOK || out["accepted"] != true || out["line"] != clockLine(at) || out["estimate_pct"] != float64(48) {
 		t.Fatalf("answer %d %v", code, out)
 	}
-	if got := lineStrings(received.Since(sent, cubewatch.Except('l', 'q'))); !slices.Equal(got, []string{clockLine(at)}) {
+	if got := cubewatch.Strings(received.Since(sent, cubewatch.Except('l', 'q'))); !slices.Equal(got, []string{clockLine(at)}) {
 		t.Fatalf("sent %v", got)
 	}
 	if holds := clockEvents(t, r, "hold"); len(holds) != 0 {
@@ -311,7 +311,7 @@ func TestCubeClockWaitsForTheDutyCycle(t *testing.T) {
 	}()
 	r.queueHeld()
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("sent within the hold: %v", lineStrings(got))
+		t.Fatalf("sent within the hold: %v", cubewatch.Strings(got))
 	}
 	holds := clockEvents(t, r, "hold")
 	if len(holds) != 1 || holds[0].Summary["duty_pct"] != float64(95) || holds[0].Summary["reason"] != engine.HoldDutyCycle || len(holds[0].Summary) != 3 {
@@ -325,7 +325,7 @@ func TestCubeClockWaitsForTheDutyCycle(t *testing.T) {
 	if a.code != http.StatusOK || a.out["accepted"] != true || a.out["line"] != clockLine(at) {
 		t.Fatalf("answer %d %v, want the line with the time at the hold's end", a.code, a.out)
 	}
-	if got := lineStrings(received.Since(sent, cubewatch.Except('l', 'q'))); !slices.Equal(got, []string{clockLine(at)}) {
+	if got := cubewatch.Strings(received.Since(sent, cubewatch.Except('l', 'q'))); !slices.Equal(got, []string{clockLine(at)}) {
 		t.Fatalf("sent %v", got)
 	}
 }
@@ -350,12 +350,12 @@ func TestCubeClockNeedsCubes(t *testing.T) {
 		t.Fatalf("keeper: %d %s", code, text)
 	}
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("keeper: sent %v", lineStrings(got))
+		t.Fatalf("keeper: sent %v", cubewatch.Strings(got))
 	}
 	if code, text = callAPI(t, r.ts, "POST", "/api/v1/cubes/KEQ0000100/clock", admin, ""); code != http.StatusOK {
 		t.Fatalf("admin: %d %s", code, text)
 	}
 	if got := received.Since(sent, cubewatch.Except('l', 'q')); len(got) != 1 || got[0].Type != 'v' {
-		t.Fatalf("admin: sent %v", lineStrings(got))
+		t.Fatalf("admin: sent %v", cubewatch.Strings(got))
 	}
 }

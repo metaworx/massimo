@@ -821,8 +821,8 @@ func TestRepairNeedsRepair(t *testing.T) {
 		if code != http.StatusForbidden || errorOf(text) != `capability "repair" required` {
 			t.Errorf("builder: %s %s: %d %s", r.method, r.path, code, text)
 		}
-		if got := received.Since(sent, cubewatch.Except('l')); !slices.Equal(lineStrings(got), woken) {
-			t.Fatalf("builder: %s %s sent %v", r.method, r.path, lineStrings(got))
+		if got := received.Since(sent, cubewatch.Except('l')); !slices.Equal(cubewatch.Strings(got), woken) {
+			t.Fatalf("builder: %s %s sent %v", r.method, r.path, cubewatch.Strings(got))
 		}
 		code, text = callAPI(t, ts, r.method, fillRoute(r.path)+"?plan=0", fixer, "")
 		needsStructure := strings.HasSuffix(r.path, "/unlink-relink")

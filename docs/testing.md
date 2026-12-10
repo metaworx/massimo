@@ -415,6 +415,7 @@ or a row names one that is gone):
 | `testkit.FileTree(t, root)` | what is under root as a map: each file's content, each directory as "dir", by path, to compare before and after |
 | `testkit.FailureOf(t, f)` | runs f with a test that records its failure instead of failing, in a goroutine of its own, and returns the failure ("" for none): for a test of what a helper's failure says |
 | `testkit.DecodeJSON[T](t, text)`, `testkit.DecodeInto(t, text, v)` | the JSON text decoded into a T, or into v; a failure shows the text |
+| `testkit.DecodeBase64URL(t, text)` | the base64 text (URL alphabet, no padding) decoded; a failure shows the text |
 
 The fake Cube's helpers, `internal/testkit/cubewatch`:
 

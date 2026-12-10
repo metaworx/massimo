@@ -4,6 +4,7 @@
 package testkit
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -83,4 +84,15 @@ func DecodeInto(t testing.TB, text string, v any) {
 	if err := json.Unmarshal([]byte(text), v); err != nil {
 		t.Fatalf("%v: %s", err, text)
 	}
+}
+
+// DecodeBase64URL decodes text, base64 in the URL alphabet without padding,
+// failing the test where it is not.
+func DecodeBase64URL(t testing.TB, text string) []byte {
+	t.Helper()
+	b, err := base64.RawURLEncoding.DecodeString(text)
+	if err != nil {
+		t.Fatalf("%v: %s", err, text)
+	}
+	return b
 }

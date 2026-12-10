@@ -40,12 +40,12 @@ func TestDayBetween(t *testing.T) {
 	before := time.Date(2026, 12, 31, 23, 59, 59, 0, zone) // midnight a second on
 	after := before.Add(10 * time.Second).UTC()            // still the 31st there
 	for _, day := range []string{"2026-12-31", "2027-01-01"} {
-		if failed := run(t, func(tb testing.TB) { DayBetween(tb, "the date", day, before, after) }); failed != "" {
+		if failed := FailureOf(t, func(tb testing.TB) { DayBetween(tb, "the date", day, before, after) }); failed != "" {
 			t.Errorf("%s: failure %q", day, failed)
 		}
 	}
 	for _, day := range []string{"2026-12-30", "2027-01-02", "today"} {
-		failed := run(t, func(tb testing.TB) { DayBetween(tb, "the date", day, before, after) })
+		failed := FailureOf(t, func(tb testing.TB) { DayBetween(tb, "the date", day, before, after) })
 		if !strings.HasPrefix(failed, "the date") {
 			t.Errorf("%s: failure %q", day, failed)
 		}
