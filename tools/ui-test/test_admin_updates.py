@@ -19,7 +19,7 @@ from conftest import URL, api_call, case_ended, raw_call
 from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route, scaled_ms,
                      sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked,
                      sign_off, remove_user, revoke_keys, IG_STUB, LEAVING_DIALOG, OIDC_CLIENT_ID, OIDC_SECRET, REQ_STUB, alerts_route, menu_mark,
-                     stub_integrations, own_page, request_taken)
+                     stub_integrations, own_page, request_taken, remove_role)
 
 OP = ".user-panel[data-name='operator']"
 
@@ -237,10 +237,6 @@ def make_role(key):
     """A role the test makes with read alone, gone first where a run before left it."""
     remove_role(key)
     api_call("POST", "api/v1/roles", {"key": key, "capabilities": ["read"]})
-
-
-def remove_role(key):
-    undo(f"the role {key}", lambda: api_call("DELETE", "api/v1/roles/" + key))
 
 
 def test_a_roles_draft_stays_through_another_panel_and_a_reload(page, case):

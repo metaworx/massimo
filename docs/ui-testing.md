@@ -338,6 +338,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `remove_user`:
   a user the test made, gone again.
   ("The near-copies of helpers")
+- `remove_role`:
+  a role the test made, gone again.
 - `revoke_keys`:
   the operator's API keys with a label, or labelled with a prefix, revoked.
   ("The near-copies of helpers")

@@ -22,7 +22,10 @@
  * nothing of the card (UiParts D224); for a user with a second factor, in
  * that place once the password matched, the code's form (shared/second.tsx;
  * AP SecondFactor v1.4, Block 6), the ways hidden and the providers off,
- * Back returning to the password; on a server without users, in
+ * Back returning to the password; for a user whose role requires a factor
+ * and who has none, the form that sets one up there, the title saying so,
+ * the page loading once the user says the recovery codes are kept (Block
+ * 8); on a server without users, in
  * their place and the ways', the first owner's form (Owner.tsx), the card
  * at its own height, its title saying that there are no users yet and no
  * provider read (AP FirstOwner, D23); the version at the foot. The forms
@@ -83,7 +86,7 @@ import { Dropdown, MenuItem } from "../shared/menu";
 import { ModeSelect } from "../shared/mode";
 import { PasswordInput } from "../shared/password";
 import { BusyButton, busyProps, useBusy } from "../shared/question";
-import { CodeForm } from "../shared/second";
+import { StepForm } from "../shared/second";
 import { VersionRow, version } from "../shared/server";
 import { keepLogin, kept, offer, plainHere } from "./app";
 import { Owner } from "./Owner";
@@ -321,7 +324,7 @@ export function Card() {
     <>
       <BrandName />
       <ServerLine />
-      <h3 id="login-title" class="login-title">{t(!owner ? "login.title" : card.ownerStep === "keep" ? "keepOpen.title" : card.ownerStep === "backup" ? "newBox.title" : "setup.title")}</h3>
+      <h3 id="login-title" class="login-title">{t(!owner ? (code?.step.second === "enrol" ? "second.setupTitle" : "login.title") : card.ownerStep === "keep" ? "keepOpen.title" : card.ownerStep === "backup" ? "newBox.title" : "setup.title")}</h3>
       <div id="login-providers" class={"login-providers" + hid(owner || (!card.providers.length && !card.providersSaid))}>
         <div id="login-provider-buttons" class="login-provider-buttons">
           {card.providers.map((p) => (
@@ -372,7 +375,7 @@ export function Card() {
         </div>
         {code && (
           <div id="login-second">
-            <CodeForm key={code.id} wait={code} id="login-code" submit={t("login.submit")} cancel={t("second.back")} onCancel={code.left} />
+            <StepForm key={code.id} wait={code} id="login-code" submit={t("login.submit")} cancel={t("second.back")} onCancel={code.left} />
           </div>
         )}
         <form id="login-key-form" class={hid(way !== "key" || !!code).trim() || undefined} onSubmit={submitKey}>

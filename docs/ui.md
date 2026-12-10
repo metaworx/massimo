@@ -370,6 +370,17 @@ the card says that it has to be reset.
 A code that answers after **Back**,
 or after the card was closed or opened anew, signs nobody in,
 and its session is ended at the server.
+A user whose role requires a second factor and who has none sets it up there
+instead (AP SecondFactor v1.5, Block 8; docs/api-v1.md,
+"Setting a factor up at the sign-in"):
+the card, titled **Set up your second factor**, says why,
+shows the new secret as My profile does,
+takes the app's first code, with **End my other sessions and keys**,
+off at first, **Back** and **Turn on**,
+then the ten recovery codes, once, with **Copy**;
+**I have kept them** signs in.
+**Back** before the code sets nothing up.
+A session that was running before the role required one stays.
 A server without users asks whoever opens its page from the local network
 to create the owner, in the sign-in card,
 at each load of the page (AP FirstOwner);
@@ -1950,6 +1961,8 @@ the line keeps it once the toast has gone:
   the current one alone, as a password manager fills it in, is no change.
 - **Second factor**, for a user with a password or with a second factor
   (AP SecondFactor v1.4, Block 7), a fold that says whether it is on.
+  Where the user's role requires one and a user with a password has none,
+  a notice above the fold says so (Block 8).
   The recovery codes it shows stay
   where the read of who is signed in fails meanwhile.
   **Turn on** asks for the password first where it was not just entered (D78-B),
@@ -2313,6 +2326,10 @@ or who can give the user a password, with **Close**.
 One dialog at a time: a second change waits for the first's answer.
 For a user with a second factor the password is followed, in the same dialog,
 by the code's form as the sign-in card has it, with **Cancel** and **Confirm**.
+Where the page signs in through this dialog and the user is to set a factor up,
+as the first owner of a server whose role owner requires one,
+the dialog, titled **Set up your second factor**, shows the same steps.
+The password asked again on a running session asks for no setup.
 **Change password** in My profile, and one's own in a user's panel,
 which prove the current password themselves,
 ask for the code in the dialog **Enter your code**;
@@ -2788,7 +2805,9 @@ settings forms and have none of it.
   and a new user's no `integration`, which no new user is given.
   Every user in a panel whose head shows the display name,
   the login apart from it and, at the right edge, the badges: **you** first,
-  the role, the state, **keys only** and **second factor**;
+  the role, the state, **keys only** and **second factor**,
+  or **second factor missing** where the role requires one
+  and a user with a password has none;
   where a user has a second factor, a holder of `users` who outranks it,
   signed in with a session (not an API key), has
   **Reset second factor** in its panel, which asks first, saying that the
@@ -3049,6 +3068,13 @@ settings forms and have none of it.
   **Save**, off while nothing differs from the role, and **Reset**,
   **Disable** (with `roles.disable`), **Remove** for a created role nobody has,
   and **Add a role**; the owner cannot be changed.
+  Above them every role but the integration's has the switch
+  **Requires a second factor**, saved at once, apart from **Save**
+  (AP SecondFactor v1.5, Block 8);
+  switching it off asks for the password.
+  The owner's is off for anyone but an owner, and says so.
+  Under it, how many of the role's users with a password have no second factor
+  yet.
 - **Capabilities for every role** (with `capabilities`):
   a switch per capability, which switches it off for every role but the owner,
   saved at once and off while its request runs;
@@ -4412,7 +4438,8 @@ for the first owner's toast and the log's `open_setup` line.
 | `Modal` | `dialog.tsx` | a modal `<dialog>` whose content is its caller's, open while `shown`, the focus on `focusRef`'s element as it opens, else where the browser puts it, given back where it was when it closes; a close of the browser's, Escape among it, runs `onClose`, and while `held` (a request under way) Escape leaves it open and a close all the same opens it again (a server backup's restore) | `shown`, `title` (its heading, which names it), `cls`, `held`, `focusRef`, `onClose` |
 | `askPassword`, `closeAsk` | `passwordask.tsx` | the password asked again (AP KeyLife v1.3, Block 9): for a refusal `403 password_needed` that `api()` and `apiRaw()` of `app.js` meet, a `Modal` (`dialog.password-ask`) drawn into `#password-ask` at the first ask, by the refusal's `way`: `password`, the user's password (`PasswordField`), a wrong one said in the dialog (`login.wrong`; with the password sign-in off, `passwordAsk.wrongOrOld`, that one of the old kind is changed in My profile first), whose proof (`signIn` with the purpose proof) sends the change once more with `X-Massimo-Password-Proof`; `first`, the server's first password (`NewPassword` with its suggestion), set by `PUT …/users/{own}` and then proved, a failed sign-in after a set password tried again alone; `provider`, a sign-in through each provider the user has an account at, which leaves the page and comes back signed in anew, the change to be made again, in the app the line to sign out and in again; `none`, who can give the user a password, a manager or `massimo user passwd` on the box; Cancel, Escape and a sign-out (`closeAsk`, `MassimoParts.signedOut`) answer none, and the change fails with the refusal's text; one ask at a time, a second waiting for the first; `MassimoParts.askPassword` | `params` (`{ user, way }`) |
 | `askCode` | `passwordask.tsx` | the code of a second factor asked in the same dialog (`dialog.password-ask`, AP SecondFactor v1.4, Block 6), for a sign-in with no place of its own for it, the current password of one's own change (`currentPassword` of `login.js`): `MassimoParts.askCode`, answering what the code gave, null for Cancel, Escape and a sign-out | `step` (the pending step) |
-| `CodeForm`, `codeWait` | `second.tsx` | the second step of a password sign-in (AP SecondFactor v1.4, Block 6): `codeWait` makes the wait for a pending step, which settles once, passed with the server's answer, ended with why (too many wrong codes, too late) or left (Back, Cancel, the card or dialog closed), a session that comes after it ended at the server; `CodeForm` asks for the app's code (`autocomplete="one-time-code"`) or a recovery code and sends it (`POST api/v1/login/second`), says the tries left, turns to the recovery code where the factor takes no more codes, and says where the clocks differ by more than 30 s; the sign-in card's (`signin/`) and the password dialog's | `wait`, `id` (the field's), `submit`, `cancel` (the buttons' labels), `onCancel`; `step` |
+| `StepForm`, `codeWait` | `second.tsx` | the second step of a password sign-in (AP SecondFactor v1.4, Block 6): `codeWait` makes the wait for a pending step, which settles once, passed with the server's answer, ended with why (too many wrong codes, too late) or left (Back, Cancel, the card or dialog closed), a session that comes after it, or one held while the recovery codes show, ended at the server; `StepForm` asks for the app's code (`autocomplete="one-time-code"`) or a recovery code and sends it (`POST api/v1/login/second`), says the tries left, turns to the recovery code where the factor takes no more codes, and says where the clocks differ by more than 30 s; for a step that sets a factor up (Block 8) it shows the new secret, takes the first code and shows the recovery codes until they are kept; the sign-in card's (`signin/`) and the password dialog's | `wait`, `id` (the field's), `submit`, `cancel` (the buttons' labels), `onCancel`; `step` |
+| `Secret`, `RecoveryCodes` | `factor.tsx` | a new secret of a second factor, as a QR code, as text that copies and as an `otpauth` link; and the recovery codes, shown once, with Copy and I have kept them (My profile's `Factor`, and `StepForm`'s setup) | `secret`, `id`, `top` (the line above, for the focus); `codes`, `endFailed`, `done` |
 | `startedAt`, `followStart`, `serverBack` | `restart.ts` | the page following the server through a restart (Maintenance's Restart the server, a server backup's restore): the server's start from `/healthz`, which needs no sign-in, read before the request; then read every 2 s until it is another, when `back` runs and the data are read and the stream opened again (`serverBack`), or after `until` `lost`; a sign-out ends it, and so does the function it returns | –; `before`, `until`, `back(now)`, `lost`; – |
 | `burstReader` | `burst.ts` | one read for a burst of the stream's events: a read in flight and at most one more after it, which reads what the events meanwhile asked for, none asked for in the session before (the parts that follow the server while shown) | `read(what)`, the reads by name; gives `ask(...what)` |
 | `sharedReader` | `burst.ts` | one read where several loads ask for the same: a load that reads only what the page does not hold takes the read under way instead of asking again, never one of the session before, whichever of their requests is answered first; a showing or a change reads anew, and after a write `forget` leaves no read under way to be taken (the roles, for the roles card and the user list's role choice; a Cube's backups and its devices; the kinds of server backup target; the plain scripts', as `MassimoParts.sharedReader`: a device's detail, a Cube's daylight-saving rules and the sign-in providers) | `read(key)`, which reads and keeps what it read, or answers it; gives `fresh(key)`, `take(key)`, `forget()` |

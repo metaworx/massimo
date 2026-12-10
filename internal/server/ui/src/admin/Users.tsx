@@ -85,6 +85,7 @@ function badges(u: User) {
   else if (u.expires_at) out.push(<Badge key="state" kind="warn" text={t("users.state.until", { date: fmtShortTime(Date.parse(u.expires_at)) })} />);
   if (!u.has_password) out.push(<Badge key="keys" kind="mode" text={t("users.keysOnly")} />);
   if (u.second_factor) out.push(<Badge key="second" kind="ok" text={t("users.secondFactor")} />);
+  else if (u.second_factor_required && u.has_password) out.push(<Badge key="second-missing" kind="warn" text={t("users.secondFactorMissing")} />);
   // an integration's user, and the integrations' users that act as this one
   const ig = u.integration;
   if (ig) out.push(<Badge key="ig" kind="mode" text={t(ig.id ? "users.integrationUser" : "users.integrationOwn")} />);

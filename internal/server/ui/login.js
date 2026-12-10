@@ -626,7 +626,9 @@ async function finishSignIn(ask, me) {
 // the server answers a pending step in place of either, and second, given
 // the step, asks for its code and answers what the server then gave, null
 // where the user left (secondStep; AP SecondFactor v1.4, Block 6); without
-// second the page's dialog asks (MassimoParts.askCode).
+// second the page's dialog asks (MassimoParts.askCode). A user whose role
+// requires a factor and who has none gets the step that sets one up (second
+// "enrol", Block 8), which second takes the same way.
 async function signIn(user, password, purpose, second) {
   const opaque = await opaqueModule();
   const start = opaque.client.startLogin({ password });
