@@ -374,8 +374,10 @@ race: ui
 # Every package's tests on 32-bit ARM, the armv6 binary that the armhf
 # package ships, run by QEMU as the Raspberry Pi 1's core (ARM1176) with
 # -short: qemu-arm from the system (Debian and Ubuntu: qemu-user), no
-# binfmt needed. CI's job armv6 runs it without QEMU (below), and
-# test-armv6-qemu (GUIDELINES/project/CI.md, section 2). QEMU runs the tests several times slower than the host, so
+# binfmt needed. CI's job armv6 runs it so where its machine runs no
+# 32-bit ARM programs, and else without QEMU (below), with
+# test-armv6-qemu (GUIDELINES/project/CI.md, section 2).
+# QEMU runs the tests several times slower than the host, so
 # their waits are four times as long (MASSIMO_TEST_SCALE,
 # docs/testing.md), and a package has 30 minutes: internal/server's tests
 # add up to about 21 with four CPUs under load, past Go's default ten (AP
@@ -383,11 +385,12 @@ race: ui
 # takes a result from the cache nor leaves one: under -exec go test
 # caches none anyway, and CI's job restores a cache (AP TestSpeed, D10-A).
 # QEMU_ARM= (empty) runs the test binaries as they are, on a 64-bit ARM
-# machine that runs 32-bit ARM programs, as CI's job armv6 does on
-# GitHub's ubuntu-24.04-arm (AP SteadyTests, Block 23): internal/server in
-# 59 s against 397 under QEMU on a PC, its waits at the scale the caller's
-# environment gives (CI's 1, else the host's load), and with the 64-bit
-# core's instructions, so test-armv6-qemu runs beside it.
+# machine that runs 32-bit ARM programs, which not every one does
+# (packaging/arm32-probe.sh tells; AP SteadyTests, Block 27), as CI's job
+# armv6 does on such a machine of GitHub's ubuntu-24.04-arm (Block 23):
+# internal/server in 59 s against 397 under QEMU on a PC, its waits at the
+# scale the caller's environment gives (CI's 1, else the host's load), and
+# with the 64-bit core's instructions, so test-armv6-qemu runs beside it.
 QEMU_ARM ?= qemu-arm -cpu arm1176
 ARMV6_TEST = GOOS=linux GOARCH=arm GOARM=6 CGO_ENABLED=0 MASSIMO_ENV_FILE=/dev/null $(NICE) go test -short -count=1 -timeout 30m $(TESTFLAGS)
 
