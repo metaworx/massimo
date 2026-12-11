@@ -11,7 +11,7 @@
  * and in Software update. The answer is the box's (PUT
  * /api/v1/update/answer): it ends the question in every browser, which
  * reads the versions again at its change event. While the server's next
- * start refuses the settings file, Install now asks first, where it was
+ * start refuses the settings file, Install now asks first, under the one
  * pressed, with the update's question and the sentence that the server
  * stays down until the file is fixed (D14-A). Everyone else sees nothing
  * new.
@@ -53,8 +53,8 @@ export function updateQuestion(u: UpdateInfo | null, version: string, refused: b
  * prefix-tonight and prefix-skip, off while an answer is on its way or
  * Install now reads; under them why the last one was refused. Install
  * now reads first whether the server's next start refuses the settings
- * file (installNow), turning meanwhile: where it does, it asks in place
- * of the three, Yes answering now and Cancel giving them back with
+ * file (installNow), turning meanwhile: where it does, it asks first,
+ * under itself, Yes answering now and Cancel closing the question with
  * nothing sent; where it does not, or the read failed, it answers now at
  * once.
  */
@@ -68,18 +68,18 @@ export function AskButtons({ prefix, version }: { prefix: AskPlace; version: str
   const askedAbout = held.version;
   return (
     <>
-      <span class={"update-ask-actions" + hid(asking.asking)}>
+      <span class="update-ask-actions">
         <button ref={asking.ref} type="button" id={prefix + "-now"} {...busyProps("primary", reading, data.answering)} onClick={() => installNow(prefix, version)}>{t("update.ask.now")}</button>
         <button type="button" id={prefix + "-tonight"} disabled={off} onClick={() => answerUpdate(version, "tonight")}>{t("update.ask.tonight")}</button>
         <button type="button" id={prefix + "-skip"} disabled={off} onClick={() => answerUpdate(version, "skip")}>{t("update.ask.skip")}</button>
+        {asking.asking && (
+          <Question ask={asking} text={updateQuestion(update.value, askedAbout, true)} yes={t("update.ask.now")}
+            onYes={async () => {
+              await answerUpdate(askedAbout, "now");
+              asking.done(false);
+            }} />
+        )}
       </span>
-      {asking.asking && (
-        <Question text={updateQuestion(update.value, askedAbout, true)} yes={t("update.ask.now")} no={t("action.cancel")} onNo={() => asking.done()} boxRef={asking.box}
-          onYes={() => {
-            asking.done(false);
-            return answerUpdate(askedAbout, "now");
-          }} />
-      )}
       {said && <span id={prefix + "-said"} class="small warn-text" role="status">{said()}</span>}
     </>
   );

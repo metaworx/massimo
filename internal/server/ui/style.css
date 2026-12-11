@@ -835,9 +835,10 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .cube-page .panel.cube-panel > summary > .panel-badges { grid-column: 1 / -1; }
 .cube-cols > p.needs-cubes { grid-area: settings; }
 .cube-cols > .cube-actions { grid-area: actions; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--line); }
-.cube-cols > .cube-actions > .cube-pairing, .cube-cols > .cube-actions > .cube-refresh, .cube-cols > .cube-actions > .cube-reboot { display: contents; } /* over .panel .actions */
+.cube-cols > .cube-actions > .cube-pairing, .cube-cols > .cube-actions > .cube-refresh, .cube-cols > .cube-actions > .cube-reboot,
+.cube-cols > .cube-actions > .cube-repair-area, .cube-cols .cube-repair-area > .cube-repair { display: contents; } /* over .panel .actions */
 .cube-actions > .cube-pairing > :not(.pair-open) { flex-basis: 100%; order: 3; }
-.cube-actions > .confirm-box { flex-basis: 100%; }
+.cube-actions > .cube-repair-area > .repair-box { flex-basis: 100%; order: 4; } /* under the whole row, which stays as it is */
 .cube-cols > .cube-differs { grid-column: 1 / -1; }
 @media (min-width: 760px) {
   .cube-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "info settings" "actions actions"; align-items: start; }
@@ -885,7 +886,6 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .settings .sb-row-head > .actions { margin: 0 0 0 auto; gap: 6px; }
 .sb-copy-error, .sb-key-fp, .sb-key-pending { margin: 2px 0 0; overflow-wrap: anywhere; }
 .settings .sb-backup-actions, .settings .sb-key-actions { justify-content: flex-start; gap: 6px; margin: 6px 0 0; flex-wrap: wrap; }
-.sb-backup-actions > .confirm-box { flex-basis: 100%; }
 /* a backup's rows (AP ServerBackup, Block 13): its head wrapping, its
    SHA-256 after its size, and its menu ⋯ top right whatever wraps, as a
    Cube's pill; a menu button per target in a row that wraps, its copy's
@@ -899,8 +899,6 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .sb-backup-menu > summary.sb-backup-menu-sum { line-height: 1.2; }
 .sb-copies { display: flex; flex-wrap: wrap; gap: 6px; }
 .sb-copies > .sb-copy { border-top: none; padding: 0; max-width: 100%; }
-.sb-copies > .sb-copy:has(> .confirm-box) { flex-basis: 100%; }
-.sb-copy > .confirm-box { margin-top: 6px; }
 .menu.sb-copy-menu { max-width: 100%; }
 .menu.sb-copy-menu > summary.sb-copy-sum {
   display: inline-flex;
@@ -1050,7 +1048,6 @@ button.second-switch { padding: 4px 0; border: 0; background: none; color: var(-
 .pair-device-form .field { margin-bottom: 8px; }
 .pair-device-form input[type="text"], .pair-device-form select { min-width: 0; max-width: 100%; }
 .device .pair-device-form { margin-top: 8px; }
-.device .confirm-box { margin-top: 8px; }
 .device .vwt-settings { margin-top: 8px; }
 .unlisted-msg { margin: 0; padding: 0 14px 12px; }
 
@@ -1159,9 +1156,9 @@ input[type="datetime-local"] { max-width: 100%; }
 button.subtle { color: var(--muted); }
 .house .panel { margin: 0 14px 14px; width: auto; }
 .room .panel { margin: 8px 14px 6px; width: auto; }
-.confirm-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.confirm-box .actions { margin: 0; }
-.room-confirm:empty { display: none; }
+/* a question the app's page asks in the page (confirmBox of components.js) */
+.panel.confirm-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.panel.confirm-box .actions { margin: 0; }
 
 /* tiles */
 .tiles {
@@ -1320,6 +1317,18 @@ button.subtle { color: var(--muted); }
 }
 .float-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .float-foot { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+/* A confirmation in it (shared/question.tsx): its text wrapping at a width
+   that reads well, and what the question shows under the text after it. */
+.float.confirm-box { max-width: min(380px, calc(100vw - 32px)); }
+.confirm-box .float-body > * + * { margin-top: 8px; }
+.float .confirm-text { margin: 0; overflow-wrap: anywhere; }
+/* The "Change" forms in it, of a key and of a linked account (shared/tokens.tsx, identities.tsx). */
+.float.token-change-box { width: min(360px, calc(100vw - 32px)); }
+.float.identity-change-box { width: min(320px, calc(100vw - 32px)); }
+/* room for the focus ring of a field as wide as the box, which the part that scrolls would cut */
+.float.token-change-box .float-body, .float.identity-change-box .float-body { margin: -3px; padding: 3px; scroll-padding-bottom: 3.5rem; }
+/* the key's form grows by what is typed in it, after the box was placed: Cancel and Save stay in view where it scrolls */
+.float.token-change-box .token-change > .actions { position: sticky; bottom: -3px; z-index: 1; width: 100%; margin: 0; padding: 4px 0 3px; background: var(--card); }
 
 .tile .notice { margin: 10px 14px 0; width: auto; font-size: 0.9rem; }
 /* Rooms without a connected Cube (home.js renderHomeNotice) */
@@ -2070,10 +2079,6 @@ button.pw-dice .ni { width: 20px; height: 20px; }
 .pw-problem { display: grid; flex-basis: 100%; margin: 2px 0 0; color: var(--bad); }
 .pw-problem > span { grid-area: 1 / 1; }
 .pw-problem-room { visibility: hidden; }
-/* the question where a new password could not be checked against the common ones (ListQuestion) */
-.pw-ask { margin: 0 0 10px; overflow-wrap: anywhere; }
-.pw-ask-text { margin: 0 0 8px; }
-.pw-ask-answers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 /* a switch's label beside it, the switch at the left */
 dialog label.switch { flex-direction: row; align-items: center; align-self: flex-start; gap: 8px; }
 dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
@@ -2544,9 +2549,6 @@ massimo-week-program { display: contents; }
    phone's width (AP KeyLife, Block 4) */
 .user-tokens li .token-change .token-end-field { flex: 1 1 100%; }
 .user-tokens li .token-change .token-end-field .inline { flex-wrap: wrap; justify-content: flex-end; }
-/* New secret's question on a line of its own under the row, in place of
-   its buttons (AP KeyLife, Block 5) */
-.user-tokens li .confirm-box { flex-basis: 100%; }
 /* the key My profile was opened with (#profile?key=<id>, ui/src/profile/
    store.ts markKey, shared/tokens.tsx): tinted and outlined in the
    accent, in either theme */
@@ -2736,8 +2738,7 @@ massimo-week-program { display: contents; }
 .repair-lines pre { margin: 4px 0 0; white-space: pre-wrap; word-break: break-all; }
 .repair-lines summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
 .repair-actions { justify-content: flex-start; }
-.repair-warning { border-left: 3px solid var(--warn-mark); }
-.repair-warning p { margin: 0 0 8px; }
+.float.repair-warning { border-left: 3px solid var(--warn-mark); } /* the warning before unlink all and re-link */
 .repair-result.ok { color: var(--ok); }
 .repair-result.bad, .repair-refused { color: var(--bad); }
 
@@ -2776,7 +2777,7 @@ massimo-week-program { display: contents; }
 .open-banner-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 6px; vertical-align: middle; }
 /* The automatic update's question under the header and in Software update
    (ui/src/software/Ask.tsx), each a div, since Install now's question box
-   is a block: the card's copy keeps the look of the card's lines. */
+   stands in it: the card's copy keeps the look of the card's lines. */
 .update-ask {
   background: var(--card);
   color: var(--fg);
@@ -2790,8 +2791,6 @@ massimo-week-program { display: contents; }
 .update-ask-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 6px; vertical-align: middle; }
 .update-ask-actions button { white-space: nowrap; }
 .update-card-ask { margin: 4px 0; overflow-wrap: anywhere; }
-/* Install now's question, under the question's text in place of its three answers */
-.update-ask .confirm-box, .update-card-ask .confirm-box { margin-top: 6px; }
 .open-banner-actions button { white-space: nowrap; }
 /* System settings → Users on a server without users (ui/src/admin/Users.tsx) */
 .users-open { display: flex; flex-direction: column; gap: 8px; }

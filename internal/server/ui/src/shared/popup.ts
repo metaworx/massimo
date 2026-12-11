@@ -16,12 +16,12 @@
  * takes the focus (leave), the focus moving out of it. Escape closes the one
  * opened last and nothing else, seen on its way down, before any other
  * listener of the page, it goes no further, and the focus goes back to the
- * box's button where it was in the box; under a modal dialog that the box is
- * not in, the Escape is the dialog's. A change of page (pages.ts,
- * dismissPopups) and a sign-out (closePopups) close them. A box that is held
- * (while something is being sent) is closed by a sign-out alone, and takes an
- * Escape pressed in it without doing anything. A box whose button is gone
- * from the page is closed as it would be placed.
+ * box's button where it was in the box. Under a modal dialog that the box is
+ * not in, the Escape is the dialog's, and so is a click in it. A change of
+ * page (pages.ts, dismissPopups) and a sign-out (closePopups) close them. A
+ * box that is held (while something is being sent) is closed by a sign-out
+ * alone, and takes an Escape pressed in it without doing anything. A box
+ * whose button is gone from the page is closed as it would be placed.
  *
  * Its place (D11-A): under its button, as wide as its content, kept EDGE
  * inside the window's sides. Where it does not fit above the window's
@@ -178,8 +178,13 @@ function inside(o: Open, path: EventTarget[]): boolean {
 /** The boxes open as a click started: those it may close, not one it opens. */
 const before = new WeakMap<Event, Open[]>();
 
+// A modal dialog lies over the boxes that are not in it, and a click in it is
+// not outside them: the password prompt that a held box's send opens, whose
+// Cancel leaves the box with what it holds. Asked as the click starts, as the
+// dialog may be closed by the time it ends.
 function clickStarts(ev: Event): void {
-  before.set(ev, [...stack]);
+  const over = ev.composedPath().find((n): n is HTMLDialogElement => n instanceof HTMLDialogElement && n.matches(":modal"));
+  before.set(ev, stack.filter((o) => !over || over.contains(o.f.box() || null)));
 }
 
 // Seen after the page's own handlers, so that a button that has just taken a

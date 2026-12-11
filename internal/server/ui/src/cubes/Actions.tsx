@@ -6,12 +6,13 @@
  *
  * A Cube's actions in one row at the bottom of its panel: Pair a device,
  * with its progress under the row (Pairing.tsx), and Repair… with its
- * box (the shared RepairBox); Set the clocks; Refresh the Cube, which
- * asks nothing (AP RefreshBatteries, D10-B), beside Reboot the Cube; and
- * Remove, each of the others asking in its own place. Reboot's question names the radiograms
- * pending as the Cube says now (D126); Set the clocks' the points of the
- * duty cycle its devices cost (AP ClockWakeup v1.1, D13-A), next to the
- * room left (v1.2, D16-A).
+ * box (the shared RepairBox) under the row; Set the clocks; Refresh the
+ * Cube, which asks nothing (AP RefreshBatteries, D10-B), beside Reboot the
+ * Cube; and Remove. Set the clocks, Reboot and Remove ask first, in a box
+ * under their button (the shared Question). Reboot's question names the
+ * radiograms pending as the Cube says now (D126); Set the clocks' the points
+ * of the duty cycle its devices cost (AP ClockWakeup v1.1, D13-A), next to
+ * the room left (v1.2, D16-A).
  */
 
 import type { Cube } from "../api";
@@ -24,7 +25,8 @@ import { cubeUI } from "./store";
 
 /**
  * Repair is the Cube's Repair… and the box of its repairs (the shared
- * RepairBox) under it.
+ * RepairBox), which opens under the whole row of actions, the row staying as
+ * it is (style.css .cube-repair-area).
  */
 function Repair({ c }: { c: Cube }) {
   const scope = repairScope(c.serial, "cube");
@@ -56,7 +58,7 @@ function Refresh({ serial }: { serial: string }) {
  * SetClocks is the Cube's Set the clocks, for a role with cubes (AP
  * ClockWakeup v1.1, D2-A), before Refresh, which stays beside Reboot
  * (AP RefreshBatteries, D10-B): a wrong Cube clock shifts
- * every programme of the Cube. It asks in place of the button, saying
+ * every programme of the Cube. It asks first, saying
  * that the Cube and its devices take the server's time and what the
  * Cube's sending it to its devices costs of the duty cycle, about 8
  * points per device (D13-A), next to the room the duty cycle leaves
@@ -67,74 +69,71 @@ function Refresh({ serial }: { serial: string }) {
  */
 function SetClocks({ c }: { c: Cube }) {
   const ask = useAsk<HTMLButtonElement>();
-  if (ask.asking) {
+  const question = () => {
     const n = c.devices || 0;
     const estimate = c.clock_estimate_pct;
     const room = c.clock_room_pct;
     const parts = [tn("cubes.clockConfirm", n, { serial: c.serial, estimate, room })];
     if (estimate > 0 && estimate >= room) parts.push(t("cubes.clockUsesUp"));
-    return (
-      <Question text={parts.join(" ")} yes={t("cubes.setClocks")} no={t("action.cancel")} onNo={() => ask.done()}
-        onYes={async () => {
-          await setClocks(c.serial);
-          ask.done();
-        }} />
-    );
-  }
+    return parts.join(" ");
+  };
   return (
     <div class="actions cube-clock needs-cubes">
       <button ref={ask.ref} type="button" class="cube-clock-btn" onClick={ask.ask}>{t("cubes.setClocks")}</button>
+      {ask.asking && (
+        <Question ask={ask} text={question()} yes={t("cubes.setClocks")} onYes={async () => {
+          await setClocks(c.serial);
+          ask.done();
+        }} />
+      )}
     </div>
   );
 }
 
 /**
- * Reboot is the Cube's Reboot, for a role with cubes.reboot: it asks in
- * place of the button, naming what a restart costs, the Cube gone for a
- * minute and its rooms refusing commands for a while, the radiograms
- * pending now and as of when, and for a Cube busy with another client that
- * the client may take it back; Yes sends the count it names.
+ * Reboot is the Cube's Reboot, for a role with cubes.reboot: it asks first,
+ * naming what a restart costs, the Cube gone for a minute and its rooms
+ * refusing commands for a while, the radiograms pending now and as of when,
+ * and for a Cube busy with another client that the client may take it back;
+ * Yes sends the count it names.
  */
 function Reboot({ c }: { c: Cube }) {
   const ask = useAsk<HTMLButtonElement>();
   const n = c.pending_radiograms || 0;
-  if (ask.asking) {
+  const question = () => {
     const parts = [t("cubes.rebootConfirm", { serial: c.serial })];
     if (n > 0) {
       const at = Date.parse(c.budget?.updated_at || "");
       parts.push(tn("cubes.rebootPending", n, { time: isNaN(at) ? "–" : fmtShortTime(at) }));
     }
     if (linkState(c) === "busy") parts.push(t("cubes.rebootBusy"));
-    return (
-      <Question text={parts.join(" ")} yes={t("cubes.reboot")} no={t("action.cancel")} onNo={() => ask.done()}
-        onYes={async () => {
-          await rebootCube(c.serial, n);
-          ask.done();
-        }} />
-    );
-  }
+    return parts.join(" ");
+  };
   return (
     <div class="actions cube-reboot needs-cubes-reboot">
       <button ref={ask.ref} type="button" class="cube-reboot-btn" onClick={ask.ask}>{t("cubes.reboot")}</button>
+      {ask.asking && (
+        <Question ask={ask} text={question()} yes={t("cubes.reboot")} onYes={async () => {
+          await rebootCube(c.serial, n);
+          ask.done();
+        }} />
+      )}
     </div>
   );
 }
 
-/** Remove stops serving the Cube, asking first in place of the button; Keep puts it back. */
+/** Remove stops serving the Cube, asking first. */
 function Remove({ serial }: { serial: string }) {
   const ask = useAsk<HTMLButtonElement>();
-  if (ask.asking) {
-    return (
-      <Question text={t("cubes.removeConfirm", { serial })} yes={t("cubes.remove")} no={t("action.keep")} onNo={() => ask.done()}
-        onYes={async () => {
-          cubeUI.of(serial).open = false;
-          if (!(await removeCube(serial))) ask.done();
-        }} />
-    );
-  }
   return (
     <div class="cube-remove needs-cubes">
       <button ref={ask.ref} type="button" class="remove-cube" onClick={ask.ask}>{t("cubes.remove")}</button>
+      {ask.asking && (
+        <Question ask={ask} text={t("cubes.removeConfirm", { serial })} yes={t("cubes.remove")} onYes={async () => {
+          cubeUI.of(serial).open = false;
+          if (!(await removeCube(serial))) ask.done();
+        }} />
+      )}
     </div>
   );
 }

@@ -444,18 +444,15 @@ async function deleteRoom(room) {
   await loadRooms();
 }
 
-// closePanels closes every inline panel (vacation, delete confirm,
-// House), for the Escape key; an Escape that closes a menu or another
-// floating box (ui/src/shared/popup.ts) does not come here.
+// closePanels closes every inline panel (vacation, House), for the Escape
+// key; an Escape that closes a menu or another floating box, a tile's
+// question before a deletion among them (ui/src/shared/popup.ts), does not
+// come here.
 function closePanels() {
   if (MassimoParts.rooms.houseOpen()) MassimoParts.rooms.closeHouse();
   for (const room of state.rooms) {
     const ui = state.ui[room.id];
-    if (!ui) continue;
-    if (ui.vacation || ui.confirm) {
-      ui.vacation = false;
-      ui.confirm = false;
-    }
+    if (ui && ui.vacation) ui.vacation = false;
   }
 }
 

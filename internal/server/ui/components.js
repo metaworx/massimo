@@ -657,8 +657,9 @@ function showResult(el, text, ok) {
 // app.js).
 const failedLines = new Set();
 
-// confirmBox asks in the page whether to go on: the question, No and
-// Yes (yes and no their labels, Yes the primary), Escape for No. The
+// confirmBox asks in the page whether to go on, for the app's page (the
+// parts ask in a floating box, Question of ui/src/shared/question.tsx): the
+// question, No and Yes (yes and no their labels, Yes the primary), Escape for No. The
 // caller puts it where the action was asked for, and may focus it. Yes
 // is busy (setBusy) and No off from Yes's click until the promise onYes
 // returns has settled, so that a double click sends one request.
@@ -692,8 +693,8 @@ function confirmBox(text, { yes, no }, onYes, onNo) {
   return box;
 }
 
-// confirmInPlace asks in place of a row of actions, as a panel's Remove
-// does: the question takes the row's place, Yes runs onYes (which
+// confirmInPlace asks in place of a row of actions, as the Remove of the
+// app's page does: the question takes the row's place, Yes runs onYes (which
 // returns the removal's promise, see confirmBox), and No and Escape put
 // the row back with the focus on the element of focusSelector in it,
 // then tell onNo, where given.

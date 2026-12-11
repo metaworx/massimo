@@ -388,7 +388,7 @@ function useDrafts(tg: ServerBackupTarget, place: <T>(field: string) => Place<T>
   };
 }
 
-/** TargetForm is a target's settings in its panel: its fields, Test, off with "Save first" beside it while the form holds changes, since it reaches the target as saved (D27-A), Remove, which asks in place of the actions, Reset and Save; the secret written only, and asked for again while a change to the kind's fields would send it elsewhere (D26-A); the host's key its test stopped at. */
+/** TargetForm is a target's settings in its panel: its fields, Test, off with "Save first" beside it while the form holds changes, since it reaches the target as saved (D27-A), Remove, which asks first, Reset and Save; the secret written only, and asked for again while a change to the kind's fields would send it elsewhere (D26-A); the host's key its test stopped at. */
 function TargetForm({ tg }: { tg: ServerBackupTarget }) {
   useLook();
   const uuid = tg.uuid || "";
@@ -429,21 +429,19 @@ function TargetForm({ tg }: { tg: ServerBackupTarget }) {
         setSecret(x);
         form.place("secret").changed();
       }} />
-      {ask.asking ? (
-        <Question text={t("serverbackup.target.removeAsk", { name: tg.name || "" })} yes={t("serverbackup.target.remove")} no={t("action.keep")} boxRef={ask.box}
-          onNo={() => ask.done()} onYes={async () => {
-            if (!(await removeTarget(tg))) ask.done();
-          }} />
-      ) : (
-        <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed}
-          extra={(
-            <>
-              <button type="button" {...busyProps("sb-target-test", test.busy, changed)} aria-describedby={changed ? firstId : undefined}
-                onClick={() => void test.run(() => testTarget(tg))}>{t("serverbackup.target.test")}</button>
-              {changed && <span id={firstId} class="muted small sb-target-save-first">{t("serverbackup.target.saveFirst")}</span>}
-              <button ref={ask.ref} type="button" class="sb-target-remove" onClick={ask.ask}>{t("serverbackup.target.remove")}</button>
-            </>
-          )} />
+      <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed} held={ask.sending.busy}
+        extra={(
+          <>
+            <button type="button" {...busyProps("sb-target-test", test.busy, changed || ask.sending.busy)} aria-describedby={changed ? firstId : undefined}
+              onClick={() => void test.run(() => testTarget(tg))}>{t("serverbackup.target.test")}</button>
+            {changed && <span id={firstId} class="muted small sb-target-save-first">{t("serverbackup.target.saveFirst")}</span>}
+            <button ref={ask.ref} type="button" class="sb-target-remove" disabled={ask.sending.busy} onClick={ask.ask}>{t("serverbackup.target.remove")}</button>
+          </>
+        )} />
+      {ask.asking && (
+        <Question ask={ask} text={t("serverbackup.target.removeAsk", { name: tg.name || "" })} yes={t("serverbackup.target.remove")} onYes={async () => {
+          if (!(await removeTarget(tg))) ask.done();
+        }} />
       )}
       <ResultLine cls="small cubes-msg sb-target-msg" role="status" res={targetUI.of(uuid).said} />
       <HostKey tg={tg} trusted={trusted} />

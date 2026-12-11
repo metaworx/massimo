@@ -11,7 +11,7 @@
  * (Ask.tsx), the release's
  * notes, the helper's last state, the last three updates with the
  * server's backup each took first, Check for updates and Update, which
- * asks in place of the buttons, saying that the server stays down until
+ * asks first, under itself, saying that the server stays down until
  * the settings file is fixed while its next start refuses it. A line
  * says the server's backup an update takes first, and where the last one
  * failed, Update without a backup asks as Update does (AP ServerBackup,
@@ -299,6 +299,11 @@ export function Software() {
   // the last update's backup failed: Update without a backup, for whoever may update
   const noBackup = !!u && u.can_update && !!u.backup && u.backup.state === "failed";
   const noBackupAsks = question.noBackup;
+  // Update or Update without a backup, whichever is pressed: the question floats under it
+  const press = (without: boolean) => (ev: Event) => {
+    asking.ref.current = ev.currentTarget as HTMLButtonElement;
+    ask(without);
+  };
   return (
     <>
       {u && setting && can("settings") && <Channel u={u} setting={setting} />}
@@ -322,20 +327,19 @@ export function Software() {
           <h4>{t("update.history")}</h4>
           <ul id="update-history-list">{history.slice(0, 3).map((e, i) => <li key={i}>{historyLine(e, i === 0)}</li>)}</ul>
         </div>
-        <div class={"actions" + hid(asking.asking)}>
-          <BusyButton id="update-check" label={t("update.check")} off={busy} run={() => loadUpdate(true)} />
-          <button ref={asking.ref} type="button" id="update-btn" {...busyProps("primary needs-update" + hid(!u || !u.can_update), busy || question.reading)} onClick={() => ask()}>{u ? t("update.to", { version: u.latest || "" }) : t("update.button")}</button>
-          <button type="button" id="update-no-backup" class={"needs-update" + hid(!noBackup)} disabled={busy || question.reading} onClick={() => ask(true)}>{t("update.withoutBackup")}</button>
+        <div class="actions">
+          <BusyButton id="update-check" label={t("update.check")} off={busy || asking.sending.busy} run={() => loadUpdate(true)} />
+          <button type="button" id="update-btn" {...busyProps("primary needs-update" + hid(!u || !u.can_update), busy || question.reading)} onClick={press(false)}>{u ? t("update.to", { version: u.latest || "" }) : t("update.button")}</button>
+          <button type="button" id="update-no-backup" class={"needs-update" + hid(!noBackup)} disabled={busy || question.reading} onClick={press(true)}>{t("update.withoutBackup")}</button>
+          {asking.asking && (
+            <Question ask={asking} text={updateQuestion(u, version, question.refused) + (noBackupAsks ? " " + t("update.confirmNoBackup") : "")}
+              yes={noBackupAsks ? t("update.withoutBackup") : t("update.to", { version })}
+              onYes={async () => {
+                await runUpdate();
+                asking.done(false);
+              }} />
+          )}
         </div>
-        {asking.asking && (
-          <Question text={updateQuestion(u, version, question.refused) + (noBackupAsks ? " " + t("update.confirmNoBackup") : "")}
-            yes={noBackupAsks ? t("update.withoutBackup") : t("update.to", { version })} no={t("action.cancel")} onNo={() => asking.done()} boxRef={asking.box}
-            onYes={() => {
-              asking.done(false);
-              runUpdate();
-              return Promise.resolve();
-            }} />
-        )}
       </div>
     </>
   );

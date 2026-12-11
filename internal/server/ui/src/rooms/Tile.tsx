@@ -33,7 +33,7 @@ import { DateTime, FormFooter, Stepper, Switch } from "../shared/field";
 import { Icon, IconButton } from "../shared/icon";
 import { Dropdown, MenuItem } from "../shared/menu";
 import { Problems } from "../shared/problems";
-import { busyProps, Question } from "../shared/question";
+import { busyProps, Question, useAsk } from "../shared/question";
 import { RepairBox, repairScope, toggleRepair } from "../shared/repair";
 import { Config } from "./Config";
 import { closeConfig, openConfig } from "./configuration";
@@ -134,8 +134,9 @@ function NotReadyLine({ room, tile }: { room: PageRoom; tile: () => HTMLElement 
 
 /**
  * RoomMenu is the tile's ⋯ menu: a Boost, lock and unlock of the room's
- * thermostats, the deletion of an empty room, Wake up, a wakeup on demand
- * of a room with devices (AP ClockWakeup v1.1, Block 2), and Repair…,
+ * thermostats, the deletion of an empty room, which asks first, under ⋯
+ * (Question), Wake up, a wakeup on demand of a room with devices (AP
+ * ClockWakeup v1.1, Block 2), and Repair…,
  * which opens the room's repairs under the tile (RepairBox); the last two
  * for a role with repair. A room with devices but no thermostat has
  * nothing to offer, so its menu is hidden, unless its master is warned of
@@ -146,30 +147,47 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
   const thermostats = room.devices.filter(isThermostat).length;
   const off = !!ui.sending;
   const master = (room.mismatches || []).some((m) => m.finding === "master");
+  const remove = useAsk<HTMLElement>({
+    get asking() {
+      return ui.confirm;
+    },
+    set asking(v: boolean) {
+      ui.confirm = v;
+    },
+  });
   return (
-    <Dropdown cls={(thermostats === 0 && room.devices.length > 0 && !master) ? "hidden" : undefined} label={t("room.actions")} title={t("room.actionsTitle")} summary="⋯">
-      <MenuItem cls={"menu-boost needs-setpoint" + hid(!thermostats)} label={t("room.boost")} busy={ui.sending === "boost"} disabled={off} onClick={() => {
-        // A boost opens the valves by the thermostats' boost settings for
-        // their boost time; they then return to the mode they had.
-        closeMenu(tile());
-        leaveEditing(room);
-        sendRoomSetpoint(room, { mode: "boost" }, t("label.boost"), "boost");
-      }} />
-      <MenuItem cls={"menu-lock needs-lock" + hid(!thermostats)} label={t("room.lock")} busy={ui.sending === "lock"} disabled={off}
-        onClick={() => lockRoom(room, true, tile())} />
-      <MenuItem cls={"menu-unlock needs-lock" + hid(!thermostats)} label={t("room.unlock")} busy={ui.sending === "unlock"} disabled={off}
-        onClick={() => lockRoom(room, false, tile())} />
-      <MenuItem cls={"menu-delete needs-structure" + hid(room.devices.length > 0)} label={t("room.delete")} onClick={() => {
-        closeMenu(tile());
-        ui.confirm = true;
-      }} />
-      <MenuItem cls={"menu-wakeup needs-repair" + hid(room.devices.length === 0)} label={t("room.wakeup")} busy={ui.sending === "wakeup"} disabled={off}
-        onClick={() => wakeRoom(room, tile())} />
-      <MenuItem cls="menu-repair needs-repair" label={t("repair.open")} onClick={() => {
-        closeMenu(tile());
-        toggleRepair(repairScope(state.roomsOf || "", "room", room.id), "room", cubePath(state.roomsOf || "") + "/rooms/" + room.id);
-      }} />
-    </Dropdown>
+    <>
+      <Dropdown cls={(thermostats === 0 && room.devices.length > 0 && !master) ? "hidden" : undefined} label={t("room.actions")} title={t("room.actionsTitle")} summary="⋯"
+        summaryRef={remove.ref}>
+        <MenuItem cls={"menu-boost needs-setpoint" + hid(!thermostats)} label={t("room.boost")} busy={ui.sending === "boost"} disabled={off} onClick={() => {
+          // A boost opens the valves by the thermostats' boost settings for
+          // their boost time; they then return to the mode they had.
+          closeMenu(tile());
+          leaveEditing(room);
+          sendRoomSetpoint(room, { mode: "boost" }, t("label.boost"), "boost");
+        }} />
+        <MenuItem cls={"menu-lock needs-lock" + hid(!thermostats)} label={t("room.lock")} busy={ui.sending === "lock"} disabled={off}
+          onClick={() => lockRoom(room, true, tile())} />
+        <MenuItem cls={"menu-unlock needs-lock" + hid(!thermostats)} label={t("room.unlock")} busy={ui.sending === "unlock"} disabled={off}
+          onClick={() => lockRoom(room, false, tile())} />
+        <MenuItem cls={"menu-delete needs-structure" + hid(room.devices.length > 0)} label={t("room.delete")} onClick={() => {
+          closeMenu(tile());
+          remove.ask();
+        }} />
+        <MenuItem cls={"menu-wakeup needs-repair" + hid(room.devices.length === 0)} label={t("room.wakeup")} busy={ui.sending === "wakeup"} disabled={off}
+          onClick={() => wakeRoom(room, tile())} />
+        <MenuItem cls="menu-repair needs-repair" label={t("repair.open")} onClick={() => {
+          closeMenu(tile());
+          toggleRepair(repairScope(state.roomsOf || "", "room", room.id), "room", cubePath(state.roomsOf || "") + "/rooms/" + room.id);
+        }} />
+      </Dropdown>
+      {remove.asking && (
+        <Question ask={remove} text={t("room.deleteConfirm")} yes={t("action.delete")} onYes={async () => {
+          await deleteRoom(room);
+          remove.done();
+        }} />
+      )}
+    </>
   );
 }
 
@@ -259,25 +277,6 @@ function Vacation({ room, ui }: { room: PageRoom; ui: RoomUI }) {
       </div>
       <FormFooter cancel={() => closeVacation(room)} submit={t("action.send")} off={!!ui.sending} />
     </form>
-  );
-}
-
-/** DeleteQuestion asks, while the room's deletion is asked for, whether to delete it: Keep or Delete; Keep puts the focus back on ⋯. */
-function DeleteQuestion({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => HTMLElement | null }) {
-  return (
-    <div class="room-confirm">
-      {ui.confirm && (
-        <Question text={t("room.deleteConfirm")} yes={t("action.delete")} no={t("action.keep")}
-          onYes={async () => {
-            await deleteRoom(room);
-            ui.confirm = false;
-          }}
-          onNo={() => {
-            ui.confirm = false;
-            tile()?.querySelector<HTMLElement>(".tile-head > details.menu > summary")?.focus();
-          }} />
-      )}
-    </div>
   );
 }
 
@@ -372,7 +371,6 @@ export function Tile({ room }: { room: PageRoom }) {
       </div>
       {tip.box}
       <Vacation room={room} ui={ui} />
-      <DeleteQuestion room={room} ui={ui} tile={tile} />
       <RepairBox scope={repairScope(state.roomsOf || "", "room", room.id)} />
       <ResultLine res={res} cls="tile-result" />
       <div class={"devices" + hid(!ui.open)}>{ui.open && <DeviceList room={room} ui={ui} />}</div>

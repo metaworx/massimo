@@ -86,7 +86,7 @@ def test_a_pasted_key_is_asked_at_every_change(page, case, watch):
         assert not address_failures(), "the right password forgets the wrong one's failed check"
 
         # the next change asks again; Cancel makes none
-        assert wait_until(page, "!document.querySelector(%r)" % f"li[data-id='{key['id']}'] form.token-change", 5), "the form closed once saved"
+        form.wait_for(state="hidden")  # closed once saved
         form = key_form(panel, key)
         form.locator("label.switch .slider").click()
         form.locator("button[type=submit]").click()

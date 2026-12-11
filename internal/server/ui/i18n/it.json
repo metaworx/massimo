@@ -9,7 +9,6 @@
   "action.reset": "Ripristina",
   "action.close": "Chiudi",
   "action.show": "Mostra",
-  "action.keep": "Mantieni",
   "action.delete": "Elimina",
 
   "steps.default": "Predefinito ({value})",
@@ -600,6 +599,7 @@
   "appearance.imported": "Importato",
   "appearance.saved": "Salvato come «{name}».",
   "appearance.deleted": "«{name}» eliminato.",
+  "appearance.deleteAsk": "Eliminare «{name}»? Uno schema eliminato non si può recuperare.",
   "appearance.importDone": "«{name}» importato.",
   "appearance.importBad": "Non è uno schema di colori Massimo: {error}",
   "appearance.errNotJson": "il file non è JSON",
@@ -2184,6 +2184,7 @@
   "open.textNoStore": "Chiunque raggiunga questo server può modificare tutto. Imposta MASSIMO_API_TOKEN nel file delle impostazioni del server, o avvialo con -token.",
   "me.signOut": "Esci",
   "me.forgetKey": "Dimentica la chiave",
+  "me.forgetKeyAsk": "Dimenticare la chiave su questo dispositivo? Per accedere ti servirà di nuovo; la chiave resta valida.",
   "setup.title": "Nessun utente ancora",
   "setup.text": "Questo server non ha utenti, quindi chiunque in rete può fare tutto. Crea qui il proprietario, dalla rete locale, oppure sulla macchina con questo comando:",
   "setup.again": "Di nuovo",
@@ -2273,6 +2274,7 @@
   "users.integrationNoSignIn": "Agisce solo tramite la sua integrazione: nessuna nuova password o chiave e nessun accesso proprio.",
   "users.roleAboveMax": "Oltre il massimo della sua integrazione: agisce comunque entro quel massimo.",
   "users.removePassword": "Rimuovi la password",
+  "users.removePasswordConfirm": "Rimuovere la password di {name}? All'utente di un'integrazione non se ne può dare una nuova.",
   "users.integrationOwn": "integrazione",
   "users.linkedTo": "agisce come {name}",
   "users.linksList": "Rappresentato tramite integrazioni da: {users}",
@@ -2320,6 +2322,7 @@
   "users.identityRemove": "Rimuovi",
 
   "users.identityRemoveLabel": "Rimuovi {email} presso {provider}",
+  "users.identityRemoveAsk": "Rimuovere {email} presso {provider}? Nessuno potrà più accedere qui con questo account.",
 
   "users.identityBound": "collegata",
 
@@ -2398,6 +2401,10 @@
   "users.madeBy": "creata con la chiave API {label}",
   "users.revoke": "Revoca",
   "users.revokeLabel": "revoca {label}",
+  "users.revokeAsk": "Revocare {label}? Tutto ciò che la usa viene rifiutato da ora in poi.",
+  "users.revokeAskSession": "Revocare {label}? Chi usa questa sessione viene disconnesso.",
+  "users.revokeAskOwn": "Revocare {label}? Così vieni disconnesso su questo dispositivo.",
+  "users.revokeAskHeirs": "Terminano anche le chiavi create con essa ({n} elencate qui).",
   "users.fromSettings": "dal file delle impostazioni: modificala o rimuovila lì",
   "users.revoked": "Token {id} revocato.",
   "users.revokedWithHeirs": "Token {id} revocato, con le chiavi create con esso: {ids}.",
@@ -2409,6 +2416,7 @@
   "users.keepUnused": "Tieni anche se inutilizzata",
   "users.changeKey": "Modifica…",
   "users.changeKeyLabel": "modifica {label}",
+  "users.keyFormName": "Utente {name}, chiave {label}",
   "users.keyChanged": "Chiave {id} modificata.",
   "users.keyEnds": "scade il {date}",
   "users.keyEndsField": "Fine",

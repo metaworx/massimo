@@ -89,7 +89,7 @@ function Confirm({ k }: { k: ServerBackupKey }) {
   );
 }
 
-/** A row's question before Remove (useAsk), which the label's form holds in its footer's place. */
+/** A row's question before Remove (useAsk), which floats from the label form's Remove. */
 type Ask = ReturnType<typeof useAsk<HTMLButtonElement>>;
 
 /** openKey shows a key's label form and puts the focus into it, from any page: Maintenance shown, its card unfolded. */
@@ -104,7 +104,7 @@ function openKey(uuid: string): void {
  * 14): a settings form of its own, the field's draft against the label
  * stored, Reset and Save the label, off while it is as stored; an empty
  * label names the key by its fingerprint. Remove stands beside them, and
- * its question in their place. The field has no maxLength: the browser
+ * asks first. The field has no maxLength: the browser
  * counts UTF-16 units, the server characters, and its refusal says the
  * limit (server_backup_key_label_bad); so does Add a key's.
  */
@@ -124,14 +124,12 @@ function LabelForm({ k, ask }: { k: ServerBackupKey; ask: Ask }) {
     <form {...form.props} class="sb-key-label-form" onSubmit={submit}>
       <TextField label={t("serverbackup.key.label")} id={"sb-key-" + uuid + "-label"} name="label" placeholder={k.fingerprint}
         hint={t("serverbackup.key.labelHint")} draft={label} />
-      {ask.asking ? (
-        <Question text={t("serverbackup.key.removeAsk", { name: keyName(k) })} yes={t("serverbackup.key.remove")} no={t("action.keep")} boxRef={ask.box}
-          onNo={() => ask.done()} onYes={async () => {
-            if (!(await removeKey(k))) ask.done();
-          }} />
-      ) : (
-        <FormFooter submit={t("serverbackup.key.saveLabel")} look={form.look} reset={form.reset} off={!label.changed}
-          extra={<button ref={ask.ref} type="button" class="sb-key-remove" onClick={ask.ask}>{t("serverbackup.key.remove")}</button>} />
+      <FormFooter submit={t("serverbackup.key.saveLabel")} look={form.look} reset={form.reset} off={!label.changed} held={ask.sending.busy}
+        extra={<button ref={ask.ref} type="button" class="sb-key-remove" disabled={ask.sending.busy} onClick={ask.ask}>{t("serverbackup.key.remove")}</button>} />
+      {ask.asking && (
+        <Question ask={ask} text={t("serverbackup.key.removeAsk", { name: keyName(k) })} yes={t("serverbackup.key.remove")} onYes={async () => {
+          if (!(await removeKey(k))) ask.done();
+        }} />
       )}
     </form>
   );

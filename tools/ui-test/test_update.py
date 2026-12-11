@@ -53,7 +53,7 @@ def test_update_asks_in_the_page(page):
         btn.click()
         box = page.locator(".update .confirm-box")
         box.wait_for()  # once Update has read whether the next start refuses the settings file
-        assert box.is_visible() and "v0.0.1-test" in box.inner_text() and btn.is_hidden(), "Update asks in the page"
+        assert box.is_visible() and "v0.0.1-test" in box.inner_text() and btn.is_visible(), "Update asks, its button staying"
         box.locator(".confirm-no").click()
         assert page.locator(".update .confirm-box").count() == 0 and btn.is_visible() and not posts, "Cancel takes it back, nothing sent"
     finally:
@@ -666,9 +666,9 @@ def test_update_question_through_apt_says_the_server_stays_down(page):
 def install_now_asks(page, place, puts):
     """Install now pressed in place, the banner (update-ask) or the card's
     copy (update-card-ask), while the next start refuses the settings
-    file: it asks there in place of the three answers, the focus on
-    Cancel, with the update's question and the sentence; Cancel gives the
-    three back, the focus on Install now, with nothing sent."""
+    file: it asks under the button, the three answers staying, the focus
+    on Cancel, with the update's question and the sentence; Cancel takes it
+    back, the focus on Install now, with nothing sent."""
     now = page.locator(f"#{place}-now")
     now.click()
     box = page.locator(f"#{place} .confirm-box")
@@ -678,10 +678,10 @@ def install_now_asks(page, place, puts):
     assert box.locator(".confirm-yes").text_content() == page.evaluate("t('update.ask.now')"), "Yes is Install now"
     assert box.locator(".confirm-no").text_content() == page.evaluate("t('action.cancel')"), "No is Cancel"
     assert wait_until(page, f"document.activeElement === document.querySelector('#{place} .confirm-no')", 5), "the focus on Cancel"
-    assert all(page.locator(f"#{place}-{a}").is_hidden() for a in ("now", "tonight", "skip")), "in place of the three answers"
+    assert all(page.locator(f"#{place}-{a}").is_visible() for a in ("now", "tonight", "skip")), "the three answers stay"
     box.locator(".confirm-no").click()
     assert page.locator(f"#{place} .confirm-box").count() == 0, "Cancel takes it back"
-    assert all(page.locator(f"#{place}-{a}").is_visible() for a in ("now", "tonight", "skip")), "the three answers back"
+    assert all(page.locator(f"#{place}-{a}").is_enabled() for a in ("now", "tonight", "skip")), "the three answers on"
     assert wait_until(page, f"document.activeElement.id === '{place}-now'", 5), "the focus back on Install now"
     frames(page)
     assert puts == [], "nothing sent: %r" % puts

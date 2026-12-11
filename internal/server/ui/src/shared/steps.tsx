@@ -101,7 +101,7 @@ export function StepSelect({ id, title, cls, setting, read, steps, kind, zero, a
     ...list.map((n): SelectOption => [String(n), label(n), off(n)]),
   ];
   return (
-    <div ref={row.row as Ref<HTMLDivElement>} class={cls} onKeyDown={row.keys}>
+    <div ref={row.row as Ref<HTMLDivElement>} class={cls}>
       <Select label={title} id={id} labelCls="action-title" value={row.value} options={options} disabled={row.unread || !!setting?.fixed_by}
         inputRef={row.ref} hint={hint} hintId={id + "-text"} onChange={row.change} />
       {row.question && <Question {...row.question} />}

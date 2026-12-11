@@ -504,19 +504,20 @@ ASK = ".pw-ask"
 FOCUSED = "(sel) => document.activeElement === document.querySelector(sel)"
 
 
-def asked(page, form, seconds=5):
+def asked(page, form, seconds=5, focus=".pw-ask-cancel"):
     """Waits for the question in form, that the password could not be
     checked, and checks it: its words, its three answers in their order,
-    the focus on Try again, the default, which the words describe, and
-    nothing overflowing the page."""
+    the focus on focus, Cancel as the question comes (AP Dropdowns v1.0,
+    Block 3) and Try again after a try that failed, Try again described by
+    the words, and nothing overflowing the page."""
     q = page.locator(f"{form} {ASK}")
     assert wait_until(page, f'!!document.querySelector("{form} .pw-ask-retry:not(.busy)")', seconds), f"{form}: the question"
     frames(page)
     assert q.locator(".pw-ask-text").inner_text() == page_text(page, "password.unchecked"), f"{form}: what it says"
     buttons = q.locator("button").all_inner_texts()
-    assert [b.strip() for b in buttons] == [page_text(page, k) for k in ("password.tryAgain", "password.useAnyway", "action.cancel")], \
+    assert [b.strip() for b in buttons] == [page_text(page, k) for k in ("action.cancel", "password.useAnyway", "password.tryAgain")], \
         f"{form}: its three answers: {buttons}"
-    assert page.evaluate(FOCUSED, f"{form} .pw-ask-retry"), f"{form}: the focus on Try again"
+    assert page.evaluate(FOCUSED, f"{form} {focus}"), f"{form}: the focus on {focus}"
     described = q.locator(".pw-ask-retry").evaluate("(b) => document.getElementById(b.getAttribute('aria-describedby'))?.textContent")
     assert described == page_text(page, "password.unchecked"), f"{form}: Try again described by the words: {described!r}"
     assert scroll_width(page) <= page.viewport_size["width"], f"{form}: no horizontal scroll with the question"
@@ -583,12 +584,14 @@ def test_a_list_that_cannot_be_had(page, case):
     f.press("Enter")
     asked(page, "#user-new")
     before = len(tries)
-    page.keyboard.press("Enter")  # Try again, which has the focus
-    assert wait_held(page, tries, n=before + 1), "Try again fetches the list anew"
-    asked(page, "#user-new")
-    assert not posts, f"failed again: nothing sent: {posts}"
     page.keyboard.press("Tab")
-    assert page.evaluate(FOCUSED, "#user-new .pw-ask-use"), "Tab goes on to Use it anyway"
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")  # Try again, two on from Cancel
+    assert wait_held(page, tries, n=before + 1), "Try again fetches the list anew"
+    asked(page, "#user-new", focus=".pw-ask-retry")
+    assert not posts, f"failed again: nothing sent: {posts}"
+    page.keyboard.press("Shift+Tab")
+    assert page.evaluate(FOCUSED, "#user-new .pw-ask-use"), "Shift+Tab goes back to Use it anyway"
     page.keyboard.press("Enter")
     sent_once(page, posts, COMMON)
     page.unroute(LIST)
@@ -772,7 +775,9 @@ def test_escape_answers_cancel(page, case):
     submit.click()
     asked(page, form, seconds=10)
     before = len(held)
-    page.keyboard.press("Enter")  # Try again, which has the focus
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")  # Try again, two on from Cancel
     assert wait_held(page, held, n=before + 1), "Try again sends a request"
     frames(page)
     assert page.locator(f"{form} .pw-ask-retry").get_attribute("aria-busy") == "true", "busy while it runs"
@@ -1128,7 +1133,7 @@ def test_the_first_owners_form_closed_while_it_asks(new_context, case, watch, gu
         page.locator("#setup-form button[type=submit]").click()
     create()
     asked(page, "#setup-form")
-    page.locator("#setup-skip").click()
+    page.locator("#setup-skip").press("Enter")  # by the keyboard: at a phone's width the question lies over it
     assert wait_until(page, "!document.getElementById('login-dialog').open", 5), "the card closed"
     page.evaluate("() => { askLogin('owner'); }")
     owner_card(page)

@@ -9,7 +9,6 @@
   "action.reset": "Rétablir",
   "action.close": "Fermer",
   "action.show": "Afficher",
-  "action.keep": "Conserver",
   "action.delete": "Supprimer",
 
   "steps.default": "Par défaut ({value})",
@@ -600,6 +599,7 @@
   "appearance.imported": "Importé",
   "appearance.saved": "Enregistré sous « {name} ».",
   "appearance.deleted": "« {name} » supprimé.",
+  "appearance.deleteAsk": "Supprimer « {name} » ? Un jeu de couleurs supprimé ne peut pas être récupéré.",
   "appearance.importDone": "« {name} » importé.",
   "appearance.importBad": "Ce n’est pas un jeu de couleurs Massimo : {error}",
   "appearance.errNotJson": "le fichier n’est pas du JSON",
@@ -2184,6 +2184,7 @@
   "open.textNoStore": "Quiconque atteint ce serveur peut tout modifier. Définissez MASSIMO_API_TOKEN dans le fichier de paramètres du serveur, ou démarrez-le avec -token.",
   "me.signOut": "Se déconnecter",
   "me.forgetKey": "Oublier la clé",
+  "me.forgetKeyAsk": "Oublier la clé sur cet appareil ? Il vous la faudra de nouveau pour vous connecter ; la clé elle-même reste valable.",
   "setup.title": "Pas encore d'utilisateurs",
   "setup.text": "Ce serveur n'a pas d'utilisateurs, donc tout le monde sur le réseau peut tout faire. Créez le propriétaire ici, depuis le réseau local, ou sur la machine avec cette commande :",
   "setup.again": "Encore une fois",
@@ -2273,6 +2274,7 @@
   "users.integrationNoSignIn": "Agit uniquement par son intégration : ni nouveau mot de passe, ni nouvelle clé, ni connexion propre.",
   "users.roleAboveMax": "Au-delà du maximum de son intégration : il agit tout de même dans les limites de ce maximum.",
   "users.removePassword": "Supprimer le mot de passe",
+  "users.removePasswordConfirm": "Supprimer le mot de passe de {name} ? L'utilisateur d'une intégration ne peut pas en recevoir un nouveau.",
   "users.integrationOwn": "intégration",
   "users.linkedTo": "agit comme {name}",
   "users.linksList": "Représenté par des intégrations via : {users}",
@@ -2320,6 +2322,7 @@
   "users.identityRemove": "Supprimer",
 
   "users.identityRemoveLabel": "Supprimer {email} chez {provider}",
+  "users.identityRemoveAsk": "Supprimer {email} chez {provider} ? Plus personne ne pourra se connecter ici avec ce compte.",
 
   "users.identityBound": "liée",
 
@@ -2398,6 +2401,10 @@
   "users.madeBy": "créée avec la clé API {label}",
   "users.revoke": "Révoquer",
   "users.revokeLabel": "révoquer {label}",
+  "users.revokeAsk": "Révoquer {label} ? Tout ce qui s'en sert sera désormais refusé.",
+  "users.revokeAskSession": "Révoquer {label} ? La personne qui utilise cette session sera déconnectée.",
+  "users.revokeAskOwn": "Révoquer {label} ? Cela vous déconnecte sur cet appareil.",
+  "users.revokeAskHeirs": "Les clés créées avec elle prennent fin aussi ({n} listées ici).",
   "users.fromSettings": "du fichier de réglages : à modifier ou retirer dans ce fichier",
   "users.revoked": "Jeton {id} révoqué.",
   "users.revokedWithHeirs": "Jeton {id} révoqué, avec les clés créées avec lui : {ids}.",
@@ -2409,6 +2416,7 @@
   "users.keepUnused": "Garder même inutilisée",
   "users.changeKey": "Modifier…",
   "users.changeKeyLabel": "modifier {label}",
+  "users.keyFormName": "Utilisateur {name}, clé {label}",
   "users.keyChanged": "Clé {id} modifiée.",
   "users.keyEnds": "expire le {date}",
   "users.keyEndsField": "Fin",

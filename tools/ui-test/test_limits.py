@@ -911,14 +911,12 @@ def test_a_shorter_audit_or_commands_time_asks_first(page, case):
     show_view(page, "tiles")
 
 
-def test_each_row_asks_on_its_own(page, case):
-    """The log's 14 days asks, then the audit's 30 days asks too: two
-    questions, each in its row naming its own time. Cancel on the audit's
-    takes it alone, the log's still naming 14 days with 14 days shown. The
-    commands' 90 days asks beside the log's; Shorten on the log's sends
-    the log's 14 days alone, and its answer leaves the commands' question,
-    whose 90 days still shortens Forever. Fails on the page before, whose
-    card held one question for every row."""
+def test_one_row_asks_at_a_time(page, case):
+    """The log's 14 days asks, then the audit's 30 days asks: one question
+    is open at a time (AP Dropdowns v1.0), so the log's is taken back, its
+    list at Default again, and the audit's names its own time. Cancel takes
+    that one back. The commands' 90 days asks, and Shorten sends the
+    commands' 90 days alone."""
     api_call("PUT", "api/v1/settings", ALL_DEFAULTS)
     held, sent = [], []
     try:
@@ -928,34 +926,25 @@ def test_each_row_asks_on_its_own(page, case):
         hold(page, SETTINGS, "PUT", held, sent)
         page.locator(KEEP).focus()
         page.locator(KEEP).select_option("14")
-        log = asks_in(page, KEEP, "limits.keepAsk", 14)
+        asks_in(page, KEEP, "limits.keepAsk", 14)
         page.locator(AUDIT).focus()
         page.locator(AUDIT).select_option("30")
         audit = asks_in(page, AUDIT, "limits.keepAuditAsk", 30)
-        asks_in(page, KEEP, "limits.keepAsk", 14)
-        assert page.locator(".limit-row .confirm-box").count() == 2, "two questions, each in its row"
-        assert page.locator(KEEP).input_value() == "14" and page.locator(AUDIT).input_value() == "30", "each list shows its own choice"
+        assert wait_until(page, "document.querySelector('%s').value === 'default'" % KEEP, 5), "the log's choice taken back"
+        assert page.locator(".limit-row .confirm-box").count() == 1, "one question, the audit's"
         audit.locator(".confirm-no").click()
         assert wait_until(page, "document.querySelector('%s').value === 'default'" % AUDIT, 5), "the audit's Cancel: Default again"
         assert audit.locator(".confirm-box").count() == 0, "the audit's question gone"
-        asks_in(page, KEEP, "limits.keepAsk", 14)
-        assert page.locator(KEEP).input_value() == "14", "the log's choice still shown"
         page.locator(COMMANDS).focus()
         page.locator(COMMANDS).select_option("90")
         commands = asks_in(page, COMMANDS, "limits.keepCommandsAsk", 90)
-        assert sent == [], f"nothing sent while they ask: {sent}"
-        log.locator(".confirm-yes").click()
-        assert wait_held(page, held), "the log's Shorten sends it"
-        assert sent == [{"log.keep_days": 14}], f"the log's 14 days alone: {sent}"
+        assert sent == [], f"nothing sent while it asks: {sent}"
+        commands.locator(".confirm-yes").click()
+        assert wait_held(page, held), "the commands' Shorten sends it"
+        assert sent == [{"commands.keep_days": 90}], f"the commands' 90 days alone: {sent}"
         released(page, held[0])
         frames(page)
-        assert log.locator(".confirm-box").count() == 0, "the log's question gone"
-        asks_in(page, COMMANDS, "limits.keepCommandsAsk", 90)
-        assert page.locator(COMMANDS).input_value() == "90", "the commands' choice still shown"
-        commands.locator(".confirm-no").click()
-        assert wait_until(page, "document.querySelector('%s').value === 'default'" % COMMANDS, 5), "the commands' Cancel: Default again"
-        frames(page)
-        assert sent == [{"log.keep_days": 14}], f"nothing else sent: {sent}"
+        assert page.locator(".limit-row .confirm-box").count() == 0, "no question left"
     finally:
         cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")

@@ -163,6 +163,12 @@ def test_an_integrations_user_has_no_way_in(page, case, reads):
                 assert form.locator("input[name=idle_exempt]").count() == 0, "Change… of an integration's key: no Keep while unused"
                 form.locator(".form-cancel").click()
                 panel.locator(".remove-password").click()
+                question = panel.locator(".confirm-box")
+                question.wait_for()
+                question.locator(".confirm-no").click()
+                assert question.count() == 0 and sent == [], f"Remove the password asks, and Cancel sends nothing: {sent}"
+                panel.locator(".remove-password").click()
+                question.locator(".confirm-yes").click()
                 # the route's own list: Playwright's request event of the PUT comes before the route has run
                 assert wait_held(page, sent), "the removal is sent"
                 assert sent == [{"password": ""}], f"the removal sends an empty password: {sent}"
@@ -390,6 +396,7 @@ def test_profile_failure_in_the_toast(page, case, watch):
         row.wait_for()
         with held_timers(page, "toast"):
             row.locator(".revoke-token").click()
+            row.locator(".confirm-box .confirm-yes").click()
             assert wait_until(page, "!document.getElementById('toast').classList.contains('hidden')", 5), "the toast shows"
             toast = page.evaluate("[document.getElementById('toast-body').textContent, document.getElementById('toast').classList.contains('bad')]")
             line = page.locator("#profile-msg")
@@ -525,6 +532,9 @@ def test_a_key_made_by_a_key_names_its_maker(page, case):
         assert maker_row.locator(".token-maker").inner_text() == MADE_BY[case.lang].format(label="#%d" % file_key), "the maker names its own by its id"
         assert scroll_width(page) <= case.width, "no horizontal scroll"
         maker_row.locator(".revoke-token").click()
+        asked = page.evaluate("(l) => t('users.revokeAsk', { label: l }) + ' ' + t('users.revokeAskHeirs', { n: 1 })", prefix + "maker")
+        assert maker_row.locator(".confirm-box .confirm-text").inner_text() == asked, "Revoke asks, naming how many keys end with it"
+        maker_row.locator(".confirm-box .confirm-yes").click()
         said = REVOKED_WITH_HEIRS[case.lang].format(id=maker["id"], ids=heir["id"])
         assert wait_until(page, "document.getElementById('users-msg').textContent.includes(%r)" % said, 5), \
             f"the users' line names the heirs: {page.locator('#users-msg').text_content()}"
@@ -767,7 +777,7 @@ def test_keep_while_unused(new_context, case, watch, guard, after_pages):
         save = form.locator("button[type=submit]")
         assert save.is_disabled(), "Save off until it is changed"
         form.locator(".form-cancel").click()
-        assert wait_until(page, "!document.querySelector(%r)" % f"li[data-id='{plain['id']}'] form.token-change", 3), "Cancel closes the form"
+        form.wait_for(state="hidden")  # Cancel closes it
         assert wait_until(page, focused % f"li[data-id='{plain['id']}'] .change-key", 3), "the focus back on Change…"
         assert puts == [], f"Cancel sends nothing: {puts}"
         change.click()
@@ -1415,14 +1425,14 @@ def test_new_secret(page, case):
         asked = page.evaluate("(l) => t('users.newSecretAskHeirs', { label: l, n: 1 })", prefix + "phone")
         assert "{n}" not in asked and "(1 " in asked, f"the question's text: {asked!r}"
         assert box.locator(".confirm-text").inner_text() == asked, "the question names the one key made with the key, which stays"
-        assert row.locator(".token-buttons").is_hidden(), "asked in place of the row's buttons"
-        assert wait_until(page, FOCUSED % f"li[data-id='{key['id']}'] .confirm-no", 3), "the focus on No"
+        assert page.locator(button).is_visible() and row.locator(".revoke-token").is_visible(), "the row's buttons stay"
+        assert wait_until(page, FOCUSED % f"li[data-id='{key['id']}'] .confirm-no", 3), "the focus on Cancel"
         named_buttons(page, "System settings → Users, New secret asked")
         assert scroll_width(page) <= case.width, "no horizontal scroll with the question"
         box.locator(".confirm-no").click()
-        assert wait_until(page, "!document.querySelector(%r)" % f"{rows} li[data-id='{key['id']}'] .confirm-box", 3), "No takes the question back"
+        assert wait_until(page, "!document.querySelector(%r)" % f"{rows} li[data-id='{key['id']}'] .confirm-box", 3), "Cancel takes the question back"
         assert wait_until(page, FOCUSED % button, 3), "the focus back on New secret"
-        assert posts == [], f"No sends nothing: {posts}"
+        assert posts == [], f"Cancel sends nothing: {posts}"
 
         # Yes: one POST, the new secret shown once and copied
         page.locator(button).click()
@@ -1462,8 +1472,8 @@ NO_ANSWER = {"en": "no answer from the server; it may have been done all the sam
 @pytest.mark.clock
 def test_revoke_ends_after_the_limit(page, case, watch):
     """A Revoke the server never answers, as over a link that stalls (AP
-    MobileApp, F32, D82-A): its button turns until the page's limit of
-    about 20 seconds, Playwright's clock run forward to it, and then no
+    MobileApp, F32, D82-A): its question's Yes turns until the page's limit
+    of about 20 seconds, Playwright's clock run forward to it, and then no
     longer, the users' line saying that no answer came and that it may
     have been done all the same. The routes that wait longer by design
     have limits a little above the server's own (waitOf)."""
@@ -1489,17 +1499,20 @@ def test_revoke_ends_after_the_limit(page, case, watch):
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
         panel.locator("summary").click()
-        button = f".user-panel[data-name='operator'] .user-tokens li[data-id='{key['id']}'] .revoke-token"
+        row = f".user-panel[data-name='operator'] .user-tokens li[data-id='{key['id']}']"
+        button, yes = row + " .revoke-token", row + " .confirm-box .confirm-yes"
         page.locator(button).wait_for()
         hold(page, path, "DELETE", held, sent)
         page.locator(button).click()
+        page.locator(yes).click()
         assert wait_held(page, held), "the revoke is sent"
-        assert_busy(page, button, "Revoke")
+        assert_busy(page, yes, "the question's Revoke")
+        assert page.locator(button).is_disabled(), "the row's Revoke off meanwhile"
         page.clock.run_for(19_000)
-        assert_busy(page, button, "Revoke before the limit")
+        assert_busy(page, yes, "the question's Revoke before the limit")
         page.clock.run_for(2_000)
-        assert wait_until(page, "!document.querySelector(%r).classList.contains('busy')" % button, 5), "Revoke turns no more after the limit"
-        assert not page.locator(button).is_disabled(), "and is on again"
+        assert wait_until(page, "!document.querySelector(%r)" % (row + " .confirm-box"), 5), "the question gone after the limit"
+        assert not page.locator(button).is_disabled(), "and Revoke on again"
         line = page.locator("#users-msg")
         assert wait_until(page, "document.getElementById('users-msg').textContent.includes(%r)" % NO_ANSWER[case.lang], 5), \
             f"the users' line says why: {line.text_content()}"
@@ -1543,7 +1556,7 @@ def test_an_unchanged_end_date_is_not_sent(page, case, after_pages):
 
 
 def test_a_double_click_on_yes_removes_once(page, case, after_pages):
-    """Remove asks in the panel, and a double click on its Yes sends one
+    """Remove asks first, and a double click on its Yes sends one
     DELETE: Yes is off while the removal runs, so the message says the
     user is removed, not that a second DELETE found nobody. The test
     makes the user."""
@@ -1559,11 +1572,11 @@ def test_a_double_click_on_yes_removes_once(page, case, after_pages):
         panel.locator("summary").click()
         panel.locator(".remove-user").click()
         box = panel.locator(".confirm-box")
-        assert box.is_visible() and panel.locator(".remove-user").count() == 0, "Remove asks in the panel"
+        assert box.is_visible() and panel.locator(".remove-user").is_visible(), "Remove asks, its button staying"
         box.locator(".confirm-no").click()
         assert panel.locator(".confirm-box").count() == 0 and \
             page.evaluate("document.activeElement && document.activeElement.classList.contains('remove-user')"), \
-            "Keep takes the question back and the focus to Remove"
+            "Cancel takes the question back and the focus to Remove"
         panel.locator(".remove-user").click()
         panel.locator(".confirm-box .confirm-yes").dblclick()
         assert wait_until(page, "!document.querySelector(\".user-panel[data-name='%s']\")" % name, 5), "the user is removed"
@@ -1578,8 +1591,7 @@ def test_a_double_click_on_yes_removes_once(page, case, after_pages):
 def test_a_refused_removal_says_the_servers_words(page, case, watch, after_pages):
     """A removal the server refuses (409) says the refusal in the users'
     line, in the page's language from its code (AP ErrorCodes), as a
-    failure, and the user's panel stays, Remove in place of the question
-    again: here the words for the user that holds the settings file's key
+    failure, and the user's panel stays, the question gone: here the words for the user that holds the settings file's key
     (AP MobileApp v1.4, D89-A). The test makes the user and answers its
     DELETE itself, with the server's body, so that nothing is removed and
     the suite's own owner, which holds that key, is never asked for; the
@@ -1618,7 +1630,7 @@ def test_a_refused_removal_says_the_servers_words(page, case, watch, after_pages
         assert "bad" in line.get_attribute("class").split(), "as a failure"
         assert len(deletes) == 1, f"one DELETE: {deletes}"
         assert panel.count() == 1 and panel.locator(".confirm-box").count() == 0 and panel.locator(".remove-user").is_visible(), \
-            "the user's panel stays, with Remove in place of the question"
+            "the user's panel stays, with its Remove and no question"
         assert scroll_width(page) <= case.width, "no horizontal scroll with the long words"
     finally:
         page.unroute(path)
@@ -2035,7 +2047,7 @@ def test_profile_offers_a_first_password(new_context, case, watch, guard, after_
 def test_reset_second_factor(new_context, case, watch, guard, after_pages):
     """A user with a second factor has a badge in Users, and who manages
     it Reset second factor, which asks first, saying the user's sessions
-    end: Keep leaves it, and Yes takes it away, badge and button with it. A
+    end: Cancel leaves it, and Yes takes it away, badge and button with it. A
     page signed in with an API key shows the badge and no button, since the
     server resets for a session alone."""
     name, boss = f"sfreset-{case.width}-{case.lang}", f"sfboss-{case.width}-{case.lang}"

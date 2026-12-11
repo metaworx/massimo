@@ -34,10 +34,12 @@ import { signOuts, useFloating } from "./popup";
  * click outside, a change of page and a sign-out, and by another box opening.
  * held, while something is being sent, keeps it open against all of these but
  * the sign-out. role is the box's, "dialog" by default, and label or
- * labelledBy name it; cls is added to its class "float".
+ * labelledBy name it; cls is added to its class "float"; boxRef, where
+ * given, holds the box.
  */
-export function Float({ button, open, onClose, held, keep, focus, id, cls, role, label, labelledBy, foot, children }: {
+export function Float({ button, boxRef, open, onClose, held, keep, focus, id, cls, role, label, labelledBy, foot, children }: {
   button: RefObject<HTMLElement | null>;
+  boxRef?: RefObject<HTMLDivElement | null>;
   open: boolean;
   onClose: () => void;
   held?: boolean;
@@ -51,7 +53,8 @@ export function Float({ button, open, onClose, held, keep, focus, id, cls, role,
   foot?: ComponentChildren;
   children?: ComponentChildren;
 }) {
-  const box = useRef<HTMLDivElement>(null);
+  const own = useRef<HTMLDivElement>(null);
+  const box = boxRef || own;
   const place = useFloating(open, { button: () => button.current, box: () => box.current, close: onClose, held: () => !!held, under: true });
   // placed again at every drawing: its content changes, and what lies above its button comes and goes
   useLayoutEffect(() => {

@@ -13,7 +13,8 @@
  * each where the app has its call, which hand over to the app's own page
  * as Select server does (AP MobileApp, D73-A), and Select server, none
  * with "…", since each only opens a page (D96-A), and a rule; and Sign
- * out, as the personal page's button says it, or on a server without
+ * out, as the personal page's button says it, Forget key asking first, in
+ * a box under ☰ (AP Dropdowns v1.0, N9), or on a server without
  * users where the owner can be created from here Create the owner…,
  * which opens the sign-in card with its form and gives the focus back to
  * ☰'s button when it is left (AP FirstOwner, D9). In a browser, without
@@ -47,6 +48,7 @@ import { firstOwnerOf, me, whoOf } from "../shared/me";
 import { askOwner } from "../shared/owner";
 import { Dropdown, MENU_BUTTONS, MenuItem, mainMenuButton } from "../shared/menu";
 import { page, showView } from "../shared/pages";
+import { Question, useAsk } from "../shared/question";
 import { MENU_PAGES } from "./pages";
 import { toTop } from "./scroll";
 import { VersionRow } from "../shared/server";
@@ -107,6 +109,16 @@ function Menu({ view }: { view: string }) {
   const serverSettings = !!appServerSettings();
   const appSettings = !!appAppSettings();
   const owner = firstOwnerOf(me.value);
+  const forget = useAsk<HTMLElement>();
+  // a session is signed out at once; a key is forgotten once asked
+  const out = () => {
+    if (!who.keyOnly) {
+      logout();
+      return;
+    }
+    forget.ref.current = mainMenuButton.current;
+    forget.ask();
+  };
   // the rules around the app's three: the first where anything follows it, the second where the app's three show and
   // Sign out or Create the owner follows them, so that a browser has one, and none stands at ☰'s end
   const last = !!who.signOut || !!owner;
@@ -119,38 +131,47 @@ function Menu({ view }: { view: string }) {
       after={p.view === "log" ? <LogCount {...log} /> : p.forms.length ? <ItemMark keys={p.forms} /> : undefined} onClick={() => showView(p.view)} />
   );
   return (
-    <Dropdown id="nav-menu" cls="nav-menu" summaryCls={view in MENU_VIEWS ? "nav-btn active" : "nav-btn"} summaryRef={mainMenuButton} label={label} title={title}
-      arrows={MENU_BUTTONS} summary={
-        <>
-          <Icon symbol="icon-menu" cls="ni" />
-          {badge && (
-            <span class="menu-badge">
-              {tone && <Mark state={tone} blink="log-sign-menu" />}
-              <LogCount {...log} cap />
-            </span>
-          )}
-        </>
-      }>
-      <VersionRow id="version-short" copy />
-      <hr class="menu-sep" />
-      {entry(MENU_PAGES[0])}
-      <hr class="menu-sep" />
-      {MENU_PAGES.slice(1, 5).map(entry)}
-      <hr class="menu-sep" />
-      {entry(MENU_PAGES[5])}
-      <hr id="menu-app-sep" class={"menu-sep" + hid(!inApp && !last)} />
-      <MenuItem id="menu-app-settings" cls={appSettings ? undefined : "hidden"} icon={<Icon symbol="icon-sliders" cls="ni" />}
-        label={t("app.appSettings")} onClick={toAppSettings} />
-      <MenuItem id="menu-server-settings" cls={serverSettings ? undefined : "hidden"} icon={<Icon symbol="icon-cog" cls="ni" />}
-        label={t("app.serverSettings")} onClick={toServerSettings} />
-      <MenuItem id="menu-servers" cls={servers ? undefined : "hidden"} icon={<Icon symbol="icon-servers" cls="ni" />} label={t("app.selectServer")}
-        onClick={toServers} />
-      <hr id="menu-out-sep" class={"menu-sep" + hid(!inApp || !last)} />
-      <MenuItem id="menu-logout" cls={who.signOut ? undefined : "hidden"} icon={<Icon symbol={who.icon} cls="ni" useId="menu-logout-icon" />}
-        label={who.signOut || t("me.signOut")} labelId="menu-logout-label" onClick={() => logout()} />
-      <MenuItem id="menu-owner" cls={owner ? undefined : "hidden"} icon={<Icon symbol="icon-user" cls="ni" />} label={t("setup.ask")}
-        onClick={() => askOwner(mainMenuButton.current)} />
-    </Dropdown>
+    <>
+      <Dropdown id="nav-menu" cls="nav-menu" summaryCls={view in MENU_VIEWS ? "nav-btn active" : "nav-btn"} summaryRef={mainMenuButton} label={label} title={title}
+        arrows={MENU_BUTTONS} summary={
+          <>
+            <Icon symbol="icon-menu" cls="ni" />
+            {badge && (
+              <span class="menu-badge">
+                {tone && <Mark state={tone} blink="log-sign-menu" />}
+                <LogCount {...log} cap />
+              </span>
+            )}
+          </>
+        }>
+        <VersionRow id="version-short" copy />
+        <hr class="menu-sep" />
+        {entry(MENU_PAGES[0])}
+        <hr class="menu-sep" />
+        {MENU_PAGES.slice(1, 5).map(entry)}
+        <hr class="menu-sep" />
+        {entry(MENU_PAGES[5])}
+        <hr id="menu-app-sep" class={"menu-sep" + hid(!inApp && !last)} />
+        <MenuItem id="menu-app-settings" cls={appSettings ? undefined : "hidden"} icon={<Icon symbol="icon-sliders" cls="ni" />}
+          label={t("app.appSettings")} onClick={toAppSettings} />
+        <MenuItem id="menu-server-settings" cls={serverSettings ? undefined : "hidden"} icon={<Icon symbol="icon-cog" cls="ni" />}
+          label={t("app.serverSettings")} onClick={toServerSettings} />
+        <MenuItem id="menu-servers" cls={servers ? undefined : "hidden"} icon={<Icon symbol="icon-servers" cls="ni" />} label={t("app.selectServer")}
+          onClick={toServers} />
+        <hr id="menu-out-sep" class={"menu-sep" + hid(!inApp || !last)} />
+        <MenuItem id="menu-logout" cls={who.signOut ? undefined : "hidden"} icon={<Icon symbol={who.icon} cls="ni" useId="menu-logout-icon" />}
+          label={who.signOut || t("me.signOut")} labelId="menu-logout-label" onClick={out} />
+        <MenuItem id="menu-owner" cls={owner ? undefined : "hidden"} icon={<Icon symbol="icon-user" cls="ni" />} label={t("setup.ask")}
+          onClick={() => askOwner(mainMenuButton.current)} />
+      </Dropdown>
+      {forget.asking && who.keyOnly && (
+        <Question ask={forget} text={t("me.forgetKeyAsk")} yes={t("me.forgetKey")}
+          onYes={() => {
+            forget.done(false);
+            return logout();
+          }} />
+      )}
+    </>
   );
 }
 
