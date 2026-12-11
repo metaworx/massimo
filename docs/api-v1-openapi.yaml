@@ -57,9 +57,12 @@ paths:
         X-Massimo-Password-Proof (AP KeyLife v1.3, D31-A). For a user
         with a second factor either is answered by the pending step of
         POST /api/v1/login/second instead, and the right password counts
-        once toward the lockout until the code clears it. A sign-in by a
-        user without a factor whose role requires one is answered by the
-        step that sets one up, a SecondSetupStep; the proof is not.
+        once toward the lockout until the code clears it. After a reset
+        of the factor a sign-in is answered by the step that asks the
+        one-time code, a SecondCodeStep. A first sign-in by a user who
+        needs a factor, has none and for whom no one-time code was ever
+        made is answered by the step that sets one up, a SecondSetupStep.
+        The proof is answered by neither.
       security: []
       requestBody:
         required: true
@@ -70,7 +73,7 @@ paths:
         "200":
           description: >-
             The session, with the purpose proof the proof, for a user with a second factor the pending step,
-            or for one who is to set one up the setup step
+            after a reset of it the step that asks the one-time code, or for one who is to set one up the setup step
           content:
             application/json:
               schema:
@@ -78,6 +81,7 @@ paths:
                   - {$ref: "#/components/schemas/Session"}
                   - {$ref: "#/components/schemas/Proof"}
                   - {$ref: "#/components/schemas/SecondStep"}
+                  - {$ref: "#/components/schemas/SecondCodeStep"}
                   - {$ref: "#/components/schemas/SecondSetupStep"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401":
@@ -162,9 +166,10 @@ paths:
         change. Anything else is 401 and counts no more failures than the
         start did. A login is finished once. For a user with a second
         factor a match answers the pending step of
-        POST /api/v1/login/second instead of either. For a user without a
-        factor whose role requires one, a match that asks for a session
-        answers the step that sets one up.
+        POST /api/v1/login/second instead of either. A match that asks for
+        a session answers, as POST /api/v1/login does, the step that asks
+        the one-time code after a reset, and the step that sets a factor up
+        at a first sign-in that needs one.
       security: []
       requestBody:
         required: true
@@ -174,8 +179,8 @@ paths:
       responses:
         "200":
           description: >-
-            The session, the proof, for a user with a second factor the pending step, or for one who is to set
-            one up the setup step
+            The session, the proof, for a user with a second factor the pending step, after a reset of it the
+            step that asks the one-time code, or for one who is to set one up the setup step
           content:
             application/json:
               schema:
@@ -183,6 +188,7 @@ paths:
                   - {$ref: "#/components/schemas/Session"}
                   - {$ref: "#/components/schemas/Proof"}
                   - {$ref: "#/components/schemas/SecondStep"}
+                  - {$ref: "#/components/schemas/SecondCodeStep"}
                   - {$ref: "#/components/schemas/SecondSetupStep"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401":
@@ -199,27 +205,35 @@ paths:
         "503": {$ref: "#/components/responses/Busy"}
   /api/v1/login/second:
     post:
-      summary: Give the second factor's code after a password
+      summary: Answer the pending step of a password sign-in
       x-capability: none
       description: |
-        The second step of a password sign-in by a user with a second
-        factor: the pending step the password was answered with, and the
-        code of the authenticator app or one of the recovery codes.
-        It answers what the password asked for, the session of
-        POST /api/v1/login or the proof. A pending step lasts five
-        minutes, is held to the address of the password, takes three
-        codes and gives one session or proof. A code is taken one time
-        step of 30 seconds either side of now, and once. A wrong one
-        counts toward the lockout of the address and the name. After 30
+        The step after a password that gave a pending step: the pending
+        step, and either code or skip. A pending step lasts five minutes,
+        is held to the address of the password, takes three wrong codes
+        and gives one session or proof. A wrong code of a factor or a
+        wrong one-time code counts toward the lockout of the address and
+        the name.
+        For a user with a factor, code is the app's code or one of the
+        recovery codes, and the answer what the password asked for, the
+        session of POST /api/v1/login or the proof. An app's code is taken
+        one time step of 30 seconds either side of now, and once; after 30
         wrong codes in a row only a recovery code is taken.
+        For a step that asks the one-time code, code is it: the answer is
+        the same pending step, now one that sets a factor up, a
+        SecondSetupStep, and nothing is spent. A wrong, used, replaced or
+        expired one is 403 2fa_setup_code_wrong.
         For a step that sets a factor up, code is the app's first code for
         the secret the step showed: it stores the factor and answers the
         session with its recovery codes, end_others ending the user's other
         sessions and keys. A wrong one is 403 2fa_code_wrong, counts
-        nowhere and takes none of the step; recovery is 400. Where no
-        session can be made once the factor is stored, it is 500
-        2fa_on_no_session: the factor is on, and new recovery codes are
-        made in My profile.
+        nowhere and takes none of the step. skip puts the factor off and
+        answers the session with a new one-time code, setup_code. The code
+        that opened the step is spent only here, with the session, so that
+        one code gives one session: a step whose code was used meanwhile is
+        403 2fa_setup_code_wrong. 500 2fa_on_no_session says that the
+        factor was stored and the session then not given: it is on, and
+        new recovery codes are made in My profile.
       security: []
       requestBody:
         required: true
@@ -228,13 +242,14 @@ paths:
             schema: {$ref: "#/components/schemas/LoginSecond"}
       responses:
         "200":
-          description: The session, or the proof
+          description: The session, the proof, or after a one-time code the step that sets a factor up
           content:
             application/json:
               schema:
                 oneOf:
                   - {$ref: "#/components/schemas/Session"}
                   - {$ref: "#/components/schemas/Proof"}
+                  - {$ref: "#/components/schemas/SecondSetupStep"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401":
           description: >-
@@ -6591,9 +6606,17 @@ components:
         pending: {type: string, description: "The pending step, for POST /api/v1/login/second alone; no token"}
         expires_at: {type: string, format: date-time, description: Five minutes from now}
         recovery_left: {type: integer, description: The recovery codes not used yet}
+    SecondCodeStep:
+      type: object
+      description: A password that matched, of a user whose second factor was reset, waiting for the one-time code.
+      required: [second, pending, expires_at]
+      properties:
+        second: {type: string, enum: [setup_code], description: The one-time code is asked}
+        pending: {type: string, description: "The pending step, for POST /api/v1/login/second alone; no token"}
+        expires_at: {type: string, format: date-time, description: Five minutes from now}
     SecondSetupStep:
       type: object
-      description: A password that matched, of a user without a second factor whose role requires one, waiting for the first code of a new one.
+      description: A factor is to be set up, waiting for the first code of a new one or for skip; after a one-time code, or at a first sign-in that needs a factor.
       required: [second, pending, expires_at, secret, uri, qr]
       properties:
         second: {type: string, enum: [enrol], description: A factor is to be set up}
@@ -6602,14 +6625,22 @@ components:
         secret: {type: string, description: "The secret in base32, in groups of four, to type into the app"}
         uri: {type: string, description: The otpauth link}
         qr: {type: string, description: "The link's QR code, a data:image/svg+xml URL"}
+        reset:
+          type: object
+          description: "After a one-time code: the newest reset of the factor that is still open; absent for none"
+          required: [time]
+          properties:
+            time: {type: string, format: date-time}
+            by: {type: string, description: "Who reset it; absent for the server's command line"}
     LoginSecond:
       type: object
-      description: The pending step and either code or recovery.
+      description: The pending step and either code or skip.
       required: [pending]
       properties:
         pending: {type: string}
-        code: {type: string, description: The six digits of the authenticator app}
-        recovery: {type: string, description: One of the recovery codes}
+        code: {type: string, description: "What the step asks: the six digits of the authenticator app or a recovery code, the one-time code, or the first code of a new secret"}
+        recovery: {type: string, description: Another name for code}
+        skip: {type: boolean, description: "At a step that sets a factor up: not now, and a new one-time code for later"}
         end_others: {type: boolean, description: "With the first code of a setup step: end the user's other sessions and API keys"}
     SecondFactor:
       type: object
@@ -6778,6 +6809,8 @@ components:
         recovery_codes: {type: array, items: {type: string}, description: "After a sign-in that set a second factor up: its recovery codes, shown once"}
         ended: {type: array, items: {type: integer}, description: "After such a sign-in with end_others: the ids of the sessions and keys ended"}
         end_failed: {type: boolean, description: "The factor is set up, but the others could not be ended"}
+        setup_code: {type: string, description: "After a sign-in that put the factor off with skip: the new one-time code, shown once", example: abcde-fghij}
+        setup_code_expires_at: {type: string, format: date-time, description: When that code ends}
         failed_sign_ins:
           type: array
           description: "As GET /api/v1/me lists them; absent where there are none"

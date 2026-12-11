@@ -1391,7 +1391,8 @@ which asks for the password again since it goes with the name (`-no-password` to
 leave the user with its keys), `user disable <name>` and `user enable <name>`,
 `user totp <name> off` takes the user's second factor away and ends its
 sessions, for a user who lost the phone and the recovery codes;
-it prints a one-time code, good once for 7 days, and lists the user's API
+it prints a one-time code, good once for 7 days,
+which the next sign-in asks beside the password, and lists the user's API
 keys, which keep working unless `-revoke-keys` removes them
 (`user list` shows who has a factor or a code;
 the web UI tells the user of the reset),

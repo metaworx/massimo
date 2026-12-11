@@ -100,7 +100,11 @@ type secondAnswer struct {
 	QR            string   `json:"qr"`
 	RecoveryCodes []string `json:"recovery_codes"`
 	Ended         []int64  `json:"ended"`
-	Params        struct {
+	// The one-time code a skip gives, and the reset a step that follows a
+	// one-time code shows.
+	SetupCode string             `json:"setup_code"`
+	Reset     *factorResetNotice `json:"reset"`
+	Params    struct {
 		Tries int `json:"tries"`
 	} `json:"params"`
 }
@@ -151,6 +155,47 @@ func wantRefused(t *testing.T, what string, a secondAnswer, status int, code str
 	if a.status != status || a.Code != code || a.Token != "" || a.Proof != "" {
 		t.Errorf("%s: %d %s, want %d %q", what, a.status, a.text, status, code)
 	}
+}
+
+// postSecond sends POST /api/v1/login/second with body, from a goroutine
+// of a test's own too: a failure to send is an error, not a stop.
+func (r secondRig) postSecond(t *testing.T, body map[string]any) secondAnswer {
+	b, _ := json.Marshal(body)
+	resp, err := http.Post(r.ts.URL+"/api/v1/login/second", "application/json", strings.NewReader(string(b)))
+	if err != nil {
+		t.Error(err)
+		return secondAnswer{}
+	}
+	defer resp.Body.Close()
+	var a secondAnswer
+	json.NewDecoder(resp.Body).Decode(&a)
+	a.status = resp.StatusCode
+	return a
+}
+
+// atOnce sends n requests at once and returns their answers.
+func atOnce(n int, send func(i int) secondAnswer) []secondAnswer {
+	out := make([]secondAnswer, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out[i] = send(i)
+		}()
+	}
+	wg.Wait()
+	return out
+}
+
+// passedOf counts the answers that gave a session.
+func passedOf(list []secondAnswer) (n int) {
+	for _, a := range list {
+		if a.Token != "" {
+			n++
+		}
+	}
+	return n
 }
 
 // sessionsOf counts the sessions of a user in the store.
@@ -748,45 +793,13 @@ func TestSecondStepAtOnce(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
 	u, codes := r.withSecond(t, "anna", store.RoleOperator)
-	atOnce := func(n int, send func(i int) secondAnswer) []secondAnswer {
-		out := make([]secondAnswer, n)
-		var wg sync.WaitGroup
-		for i := range n {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				out[i] = send(i)
-			}()
-		}
-		wg.Wait()
-		return out
-	}
-	// postSecond is answerSecond without t, for a goroutine of its own.
 	postSecond := func(pending, field, value string) secondAnswer {
-		b, _ := json.Marshal(map[string]string{"pending": pending, field: value})
-		resp, err := http.Post(r.ts.URL+"/api/v1/login/second", "application/json", strings.NewReader(string(b)))
-		if err != nil {
-			t.Error(err)
-			return secondAnswer{}
-		}
-		defer resp.Body.Close()
-		var a secondAnswer
-		json.NewDecoder(resp.Body).Decode(&a)
-		a.status = resp.StatusCode
-		return a
-	}
-	passed := func(list []secondAnswer) (n int) {
-		for _, a := range list {
-			if a.Token != "" {
-				n++
-			}
-		}
-		return n
+		return r.postSecond(t, map[string]any{"pending": pending, field: value})
 	}
 
 	step := pendingFor(t, r.ts, "anna", "")
 	list := atOnce(8, func(i int) secondAnswer { return postSecond(step.Pending, "recovery", codes[i]) })
-	if n := passed(list); n != 1 {
+	if n := passedOf(list); n != 1 {
 		t.Errorf("one pending step, %d sessions", n)
 	}
 
@@ -796,7 +809,7 @@ func TestSecondStepAtOnce(t *testing.T) {
 	}
 	code := r.code(0)
 	list = atOnce(8, func(i int) secondAnswer { return postSecond(steps[i].Pending, "code", code) })
-	if n := passed(list); n != 1 {
+	if n := passedOf(list); n != 1 {
 		t.Errorf("one code, %d sessions", n)
 	}
 	if n := sessionsOf(t, r.st, u.ID); n != 2 {
@@ -959,9 +972,8 @@ func TestSetUpAtSignIn(t *testing.T) {
 	for range secondTries + 1 {
 		wantRefused(t, "a wrong first code", answerSecond(t, r.ts, step.Pending, "code", wrong), 403, "2fa_code_wrong")
 	}
-	if a := answerSecond(t, r.ts, step.Pending, "recovery", "abcde-fghij"); a.status != 400 {
-		t.Errorf("a recovery code, where there is none yet: %d %s", a.status, a.text)
-	}
+	// one field: a recovery code where there is none yet is a wrong first code
+	wantRefused(t, "a recovery code", answerSecond(t, r.ts, step.Pending, "recovery", "abcde-fghij"), 403, "2fa_code_wrong")
 	if hasFactor(t, r.st, "anna") || sessionsOf(t, r.st, u.ID) != 0 {
 		t.Fatal("a factor or a session after wrong codes")
 	}
@@ -1012,7 +1024,7 @@ func TestSetUpAtSignInEndsOthers(t *testing.T) {
 			t.Parallel()
 			r := newSecondRig(t)
 			u := r.withPassword(t, "anna", store.RoleOperator)
-			old := signedInSession(t, r, "anna")
+			old := r.session(t, u, false) // not by a sign-in, which is the first one below
 			key := userKeyOf(t, r.st, "anna")
 			requireFactor(t, r.st, "setpoint")
 			// the running session stays (D69-A)
@@ -1149,26 +1161,33 @@ func TestSetUpAtSignInUserEnded(t *testing.T) {
 	}
 }
 
-// Where no session can be made once the factor is stored, the answer says
-// that the factor is on, and the next sign-in asks for its code.
+// Where no session can be made nothing is stored and no code is spent:
+// the step waits, and ends well once a session can be made.
 func TestSetUpAtSignInNoSession(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
-	r.requiring(t, "anna", store.RoleOperator)
-	step := setupFor(t, r.ts, "anna")
+	anna, code := r.resetUser(t, "anna", store.RoleOperator)
+	step := setupWith(t, r.ts, "anna", code)
 	db := storekit.Raw(t, r.st)
 	if _, err := db.Exec(`CREATE TRIGGER no_session BEFORE INSERT ON tokens BEGIN SELECT RAISE(ABORT, 'no session in this test'); END`); err != nil {
 		t.Fatal(err)
 	}
-	wantRefused(t, "the code", answerSecond(t, r.ts, step.Pending, "code", r.codeFrom(t, step.Secret, 0)), 500, "2fa_on_no_session")
-	if !hasFactor(t, r.st, "anna") {
-		t.Fatal("the answer says the factor is on, and it is not")
+	for what, a := range map[string]secondAnswer{
+		"the code": answerSecond(t, r.ts, step.Pending, "code", r.codeFrom(t, step.Secret, 0)),
+		"skip":     skipStep(t, r.ts, step.Pending),
+	} {
+		if a.status < 500 || a.Token != "" || a.SetupCode != "" || a.RecoveryCodes != nil {
+			t.Errorf("%s: %d %s", what, a.status, a.text)
+		}
+	}
+	if hasFactor(t, r.st, "anna") || !r.codeIs(t, anna, code) {
+		t.Fatal("a factor stored or the code spent without a session")
 	}
 	if _, err := db.Exec(`DROP TRIGGER no_session`); err != nil {
 		t.Fatal(err)
 	}
-	if a := signInAs(t, r.ts, "anna", ""); a.status != 200 || a.Second != "totp" {
-		t.Errorf("the next sign-in: %d %s", a.status, a.text)
+	if a := answerSecond(t, r.ts, step.Pending, "code", r.codeFrom(t, step.Secret, 0)); a.status != 200 || a.Token == "" {
+		t.Errorf("the code once a session can be made: %d %s", a.status, a.text)
 	}
 }
 

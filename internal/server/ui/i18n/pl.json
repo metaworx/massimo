@@ -398,6 +398,7 @@
   "err.2fa_own_only": "drugi składnik i kody odzyskiwania konfiguruje tylko sam użytkownik",
   "err.2fa_own_session": "drugi składnik wyłącza się, a jego kody odzyskiwania odnawia, po zalogowaniu, nigdy kluczem API",
   "err.2fa_reset_session": "drugi składnik innego użytkownika resetuje, i tworzy mu kod jednorazowy, zalogowany użytkownik, nigdy klucz API, albo robi się to na serwerze",
+  "err.2fa_setup_code_wrong": "ten kod jednorazowy jest błędny, zużyty albo wygasł: poproś osobę zarządzającą użytkownikami o nowy",
   "err.2fa_wrong": "błędny kod (pozostałe próby: {tries})",
   "err.server_backup_bad_signature": "podpis kopii się nie zgadza: plik został zmieniony",
   "err.server_backup_copies_broken_off": "jeszcze w żadnym miejscu docelowym: kopiowanie zostało przerwane",

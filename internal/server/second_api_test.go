@@ -44,6 +44,7 @@ type factorAnswer struct {
 	RecoveryCodes []string   `json:"recovery_codes"`
 	Ended         []int64    `json:"ended"`
 	Code          string     `json:"code"`
+	SetupCode     string     `json:"setup_code"`
 }
 
 // factorCall calls a route of the second factor; proof, where not "", goes

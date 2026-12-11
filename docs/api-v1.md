@@ -445,7 +445,8 @@ a disabled capability needs nothing,
 and an integration's users, who sign in by no password, need none.
 
 A session is **marked** once it has given a second factor:
-the second step of a sign-in, or the first code that stores a factor.
+the second step of a sign-in, a one-time code at a sign-in,
+or the first code that stores a factor.
 A key keeps the mark of the token that made it.
 A sign-in through a provider gives none (D100-C).
 
@@ -1143,12 +1144,13 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `login_wrong` | 401 | – | a wrong name or password |
 | `login_not_started` | 401 | – | no sign-in by OPAQUE was started under `login`, or it took too long |
 | `login_integration_key` | 403 | – | a registered integration's key asks for a session |
-| `2fa_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user or factor changed since |
+| `2fa_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user, factor or one-time code changed since |
 | `2fa_wrong` | 401 | `tries` | a wrong code or recovery code; the pending step takes `tries` more |
 | `2fa_code_needed` | 403 | – | one's own password change by `current_password` without `code`, for a user with a second factor |
 | `2fa_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, or the first one of a secret, in My profile or at a sign-in that sets a factor up |
 | `2fa_codes_closed` | 403 | – | 30 wrong codes in a row: a recovery code alone is taken |
 | `2fa_on_no_session` | 500 | – | a sign-in that set a factor up stored it and then made no session: the factor is on, its recovery codes were given to nobody |
+| `2fa_setup_code_wrong` | 403 | – | a one-time code is wrong, used, replaced or expired, or there is none: one refusal for each |
 | `2fa_factor_lost` | 403 | – | the user's second factor cannot be read, and is to be reset |
 | `2fa_own_only` | 403 | – | a secret, its first code or new recovery codes asked for by anyone but the user |
 | `2fa_exists` | 409 | – | the user has a second factor already |
@@ -1750,53 +1752,75 @@ session answers the step that sets one up.
 
 ### The second step: POST /api/v1/login/second
 
-A user with a second factor, a code of an authenticator app (docs/store.md
-section 6, "The second factor"), signs in by password in two steps
-(AP SecondFactor v1.2).
-Where the password matches, `POST /api/v1/login` and
-`POST /api/v1/login/finish`, with the purpose proof as without, answer no
-session and no proof, but a pending step:
+A password that matched does not always give what it was sent for
+(AP SecondFactor v1.12, Block 21).
+`POST /api/v1/login` and `POST /api/v1/login/finish` then answer a
+**pending step**, by what the user has:
+
+| The user | The step |
+|---|---|
+| has a second factor, a code of an authenticator app (docs/store.md section 6, "The second factor") | the factor's code (`second` `totp`) |
+| has none, and the factor was reset ("One-time codes") | the one-time code (`second` `setup_code`), whether or not the code is still good |
+| has none, needs one ("Needing a second factor"), has never signed in, and no one-time code was ever made for them | setting one up (`second` `enrol`) |
+| anyone else, one whose one-time code a manager made among them | none: the session, limited where the user needs a factor and has none |
+
+The password asked again (`"purpose": "proof"`) takes only the first row:
+it asks no one-time code and sets nothing up, and the sessions the user has
+stay.
+A sign-in through a provider, by an API key, and the command line on the box
+are not asked.
 
 ```json
 {"second": "totp", "pending": "…", "expires_at": "…", "recovery_left": 10}
+{"second": "setup_code", "pending": "…", "expires_at": "…"}
 ```
 
-`second` is the factor's kind; `recovery_left` the recovery codes not used yet.
 `pending` is no token: it is good for this route alone.
+`POST /api/v1/login/second` takes it with one of two:
 
-`POST /api/v1/login/second` takes `pending` with either `code`,
-the six digits the app shows (spaces are left out),
-or `recovery`, one of the recovery codes, however it is typed;
-both or neither is `400`.
-It needs no token, and answers what the password asked for:
+- `code`: whatever the step asks.
+  The six digits the app shows (spaces are left out) or one of the recovery
+  codes, however it is typed, where the user has a factor;
+  the one-time code where the step waits for it.
+  `recovery` is another name for it.
+- `"skip": true`, at a step that sets a factor up, and `400` elsewhere.
+
+Both or neither is `400`.
+It needs no token.
+The step of a factor's code answers what the password asked for:
 the session of `POST /api/v1/login`
 (with `upgrade` where the sign-in took over a start for a user still of
 version 1), or `{"proof": "…", "expires_at": "…"}`.
 
-- The pending step lasts **5 minutes**, is held to the address the password
+- A pending step lasts **5 minutes**, is held to the address the password
   came from and gives **one** session or proof.
-  It takes **3 codes**: the third wrong one spends it.
-- A **code** is taken for the time step of now, the one before or the one
-  after (30 seconds each), and **once**: the same code, or an older one,
-  is wrong after it.
-- A **wrong** code or recovery code is `401 2fa_wrong` with `tries`,
-  how many the pending step still takes.
-  It counts as a failed sign-in toward the lockout of the address and of the
-  name (`429 address_locked_out`, `user_locked_out`),
-  is a `login_failed` line of the log with `"step": "code"`,
-  and the user is told ("Notifications", `second_factor`),
-  since whoever gave it knows the password.
-  A right password clears no failure while a second step waits;
-  the code that passes clears them.
-- After **30 wrong codes in a row** the factor takes a recovery code alone,
-  until one passes or the factor is reset:
-  `code` is then `403 2fa_codes_closed`, not judged and not counted.
+  It takes **3 wrong codes**: the third spends it.
 - A pending step that is unknown, used, spent, too old,
   asked for from another address, or whose user, password or factor changed
   since, is `401 2fa_not_started`: sign in again.
   A restart of the server ends every pending step.
   With the password sign-in switched off meanwhile it is
   `403 login_password_off`.
+- A wrong code of either kind counts as a failed sign-in toward the lockout
+  of the address and of the name
+  (`429 address_locked_out`, `user_locked_out`),
+  is a `login_failed` line of the log, and the user is told
+  ("Notifications", `second_factor`), since whoever gave it knows the
+  password.
+  A right password clears no failure while a step waits;
+  the session or proof clears them.
+
+**The factor's code.**
+
+- A **code** of the app is taken for the time step of now, the one before or
+  the one after (30 seconds each), and **once**: the same code, or an older
+  one, is wrong after it.
+- A **wrong** code or recovery code is `401 2fa_wrong` with `tries`,
+  how many the pending step still takes.
+  Its line of the log has `"step": "code"`.
+- After **30 wrong codes in a row** the factor takes a recovery code alone,
+  until one passes or the factor is reset:
+  an app's code is then `403 2fa_codes_closed`, not judged and not counted.
 - A factor whose secret the server cannot read (`opaque.key` lost) is
   **reset only**: the password is answered `403 2fa_factor_lost`,
   and no code or recovery code is taken.
@@ -1806,46 +1830,67 @@ One's own password change by `current_password` takes `code` beside it
 Its audit action is `login`, or `login.failed` for a wrong code;
 neither the pending step nor a code is kept.
 
+**The one-time code.**
+The right one turns the same pending step into one that sets a factor up
+(below), and spends nothing: a step left there leaves the code good.
+A wrong, used, replaced or expired one is `403 2fa_setup_code_wrong`.
+Its line of the log has `"step": "setup_code"`, it counts against the code,
+and the 30th in a row voids it.
+
 #### Setting a factor up at the sign-in
 
-A user needs a second factor where their role holds a capability that does
-("Needing a second factor").
-A password sign-in by such a user who has none
-(AP SecondFactor v1.5, Block 8) answers, where the password matches,
-neither a session nor a code's step, but a new secret to set an authenticator
-app up with:
+The step shows a new secret to set an authenticator app up with
+(AP SecondFactor v1.5, Block 8):
 
 ```json
 {"second": "enrol", "pending": "…", "expires_at": "…",
- "secret": "JBSW Y3DP …", "uri": "otpauth://totp/…", "qr": "data:image/svg+xml;base64,…"}
+ "secret": "JBSW Y3DP …", "uri": "otpauth://totp/…", "qr": "data:image/svg+xml;base64,…",
+ "reset": {"time": "…", "by": "olga"}}
 ```
 
 `secret`, `uri` and `qr` are those of "The second factor", below.
-`POST /api/v1/login/second` with `pending` and `code`, the app's first code,
-stores the factor and answers the session, marked as having passed it,
-with `recovery_codes`, the ten codes, shown this once.
-`"end_others": true` beside them ends the user's other sessions and API keys,
-with `ended` and `end_failed` as `PUT …/second-factor` answers them.
+`reset` is there after a one-time code, where a reset of the factor is still
+open: when it was, and by whom, `by` absent for the server's command line.
+It is shown only here, behind the code (D94-E).
+
+`POST /api/v1/login/second` with `pending` then takes one of two:
+
+- `code`, the app's first code, stores the factor and answers the session,
+  marked as having passed it, with `recovery_codes`, the ten codes, shown
+  this once.
+  `"end_others": true` beside them ends the user's other sessions and API
+  keys, with `ended` and `end_failed` as `PUT …/second-factor` answers them.
+- `"skip": true` puts the factor off: it answers the session with
+  `setup_code` and `setup_code_expires_at`, a **new one-time code** in the
+  used one's place, shown this once.
+  After a one-time code the session is marked, so that it holds everything
+  the user's role does (D96-B),
+  and the next password sign-in asks the new code again (D103-A).
+  At a first sign-in, which asked no code, the session is limited,
+  and the next sign-in asks none.
+
+The code the step was opened with is spent only here,
+with the factor or the new code and the session, all of it or nothing:
+**one code gives one session**.
+Of several sign-ins opened with one code the first to end gets it;
+the others are ended, and answered `403 2fa_setup_code_wrong`,
+as is one whose code was replaced or has expired meanwhile.
 No session exists before.
 
-- The step lasts **5 minutes** and is held to the address, as a code's step is.
-- A wrong code is `403 2fa_code_wrong`: it is a code of a secret the caller
-  was just given, so it counts nowhere and takes none of the step.
-  `recovery` is `400`.
-- A factor set up meanwhile, by another sign-in of the user's,
-  ends the step (`401 2fa_not_started`).
+- The step lasts **5 minutes** from the password and is held to the address,
+  as the others are.
+- A wrong first code is `403 2fa_code_wrong`: it is a code of a secret the
+  caller was just given, so it counts nowhere and takes none of the step.
+- A factor set up or a one-time code made meanwhile ends the step of a first
+  sign-in (`401 2fa_not_started`).
 - The factor is turned on as in My profile: a line of the log
   (`second_factor.on`, by the user) and a notification.
-  The audit log has a row `second_factor.on` beside the sign-in's `login`.
-- Where no session can be made once the factor is stored,
-  the answer is `500 2fa_on_no_session`:
-  the user signs in again with a code of the app,
+  The audit log has a row `second_factor.on`, or `second_factor.code` after
+  a skip, beside the sign-in's `login`.
+- `500 2fa_on_no_session`: the factor was stored and the session then could
+  not be given.
+  The user signs in again with a code of the app,
   and makes new recovery codes in My profile.
-- Only a sign-in that makes a session sets a factor up.
-  The password asked again (`"purpose": "proof"`) gives its proof as before,
-  and the sessions the user has stay.
-- A sign-in through a provider, by an API key, and the command line on the box
-  are not asked.
 
 ### Sign-in through OpenID Connect: /api/v1/login/providers, /api/v1/login/oidc/…
 
@@ -2238,6 +2283,9 @@ user, with no body, under the rules of a reset:
 ```
 
 A user who has a second factor gets none (`409 2fa_exists`).
+After a reset the user's password signs in only with the code
+("The second step"), until a factor is set up.
+A code a manager made otherwise is not asked at the sign-in.
 **Nobody makes their own** (`403 2fa_code_not_own`),
 or a limited session would unlock itself with the password alone.
 On the box, `massimo user totp <name> code` makes one for any user,

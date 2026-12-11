@@ -61,9 +61,7 @@ func TestResetSecondFactorIsAnAlert(t *testing.T) {
 	r.withKeeper(t, "mona") // users, without audit
 	r.withPassword(t, "vera", store.RoleViewer)
 	manager, other := signedInSession(t, r, "mona"), signedInSession(t, r, "vera")
-	factorCall(t, r, "DELETE", factorPath("anna"), manager, "", "").want(t, "the reset", 200, "")
-
-	signIn := signInAs(t, r.ts, "anna", "")
+	signIn := r.signInPastReset(t, "anna", r.resetBy(t, manager, "anna"))
 	told := resetsOf(t, signIn.text)
 	if signIn.status != 200 || len(told) != 1 || told[0].By != "mona" || told[0].Time.IsZero() {
 		t.Fatalf("the sign-in after the reset: %d %s", signIn.status, signIn.text)
@@ -109,16 +107,16 @@ func TestNewSecondFactorSettlesReset(t *testing.T) {
 	r := newSecondRig(t)
 	r.withKeeper(t, "mona")
 	manager := signedInSession(t, r, "mona")
-	reset := func(name string) {
+	reset := func(name string) string {
 		t.Helper()
-		factorCall(t, r, "DELETE", factorPath(name), manager, "", "").want(t, "the reset of "+name, 200, "")
+		return r.resetBy(t, manager, name)
 	}
 
 	r.withSecond(t, "anna", store.RoleViewer)
 	r.withSecond(t, "bert", store.RoleViewer)
-	reset("anna")
+	annas := reset("anna")
 	reset("bert")
-	sess := signedInSession(t, r, "anna")
+	sess := r.signInPastReset(t, "anna", annas).Token
 	start := factorCall(t, r, "POST", factorPath("anna"), sess, "", "")
 	factorCall(t, r, "PUT", factorPath("anna"), sess, `{"code":"`+r.codeFrom(t, start.Secret, 0)+`"}`, "").want(t, "a new factor", 200, "")
 	if got := myResets(t, r, sess); len(got) != 0 {
@@ -134,15 +132,7 @@ func TestNewSecondFactorSettlesReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.withSecond(t, "carl", store.RoleOperator)
-	reset("carl")
-	step := signInAs(t, r.ts, "carl", "")
-	var setup struct {
-		Pending string `json:"pending"`
-		Secret  string `json:"secret"`
-	}
-	if err := json.Unmarshal([]byte(step.text), &setup); err != nil || setup.Secret == "" {
-		t.Fatalf("the setup: %v %s", err, step.text)
-	}
+	setup := setupWith(t, r.ts, "carl", reset("carl"))
 	done := answerSecond(t, r.ts, setup.Pending, "code", r.codeFrom(t, setup.Secret, 0))
 	if done.status != 200 || len(resetsOf(t, done.text)) != 0 {
 		t.Fatalf("the sign-in that set it up: %d %s", done.status, done.text)
@@ -162,11 +152,12 @@ func TestResetSecondFactorOfAGuest(t *testing.T) {
 	r.withSecond(t, "vera", store.RoleViewer)
 	host := userToken(t, r.st, "hanna", store.RoleManager) // guests, without users or audit
 	manager := signedInSession(t, r, "mona")
+	codes := map[string]string{}
 	for _, name := range []string{"gina", "vera"} {
-		factorCall(t, r, "DELETE", factorPath(name), manager, "", "").want(t, "the reset of "+name, 200, "")
+		codes[name] = r.resetBy(t, manager, name)
 	}
-	guest := myResets(t, r, signedInSession(t, r, "gina"))
-	regular := myResets(t, r, signedInSession(t, r, "vera"))
+	guest := myResets(t, r, r.signInPastReset(t, "gina", codes["gina"]).Token)
+	regular := myResets(t, r, r.signInPastReset(t, "vera", codes["vera"]).Token)
 	if len(guest) != 1 || len(regular) != 1 {
 		t.Fatalf("each told of its own: %+v %+v", guest, regular)
 	}
@@ -192,8 +183,7 @@ func TestResetSecondFactorNotInherited(t *testing.T) {
 	r.withKeeper(t, "mona")
 	r.withSecond(t, "anna", store.RoleViewer)
 	manager := signedInSession(t, r, "mona")
-	factorCall(t, r, "DELETE", factorPath("anna"), manager, "", "").want(t, "the reset", 200, "")
-	old := myResets(t, r, signedInSession(t, r, "anna"))
+	old := myResets(t, r, r.signInPastReset(t, "anna", r.resetBy(t, manager, "anna")).Token)
 	if len(old) != 1 {
 		t.Fatalf("the user is told: %+v", old)
 	}

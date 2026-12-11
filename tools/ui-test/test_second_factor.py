@@ -509,21 +509,31 @@ def test_new_recovery_codes_and_off(new_context, case, watch, guard, after_pages
         after_pages(lambda: remove_user(name))
 
 
+def signed_in_past_a_reset(name, code):
+    """A session of name's, whose factor was reset: the password, the
+    one-time code, and the factor put off. Over the API, since the card
+    does not ask for the one-time code yet."""
+    step = api_call("POST", "api/v1/login", {"user": name, "password": FACTOR_PASSWORD, "label": "ui-test-past-reset"})
+    assert step["second"] == "setup_code", f"the one-time code asked: {step}"
+    setup = api_call("POST", "api/v1/login/second", {"pending": step["pending"], "code": code})
+    assert setup["second"] == "enrol" and setup["reset"]["by"] == "owner", f"the setup, with who reset it: {setup}"
+    return api_call("POST", "api/v1/login/second", {"pending": setup["pending"], "skip": True})["token"]
+
+
 def test_a_reset_is_told_until_dismissed(new_context, case, watch, guard, after_pages):
-    """A user whose factor was reset is told at the top of the next
-    sign-in, by whom and when, in every language without a sideways
-    scroll; Dismiss settles it at the server, and it is gone after a
-    reload."""
+    """A user whose factor was reset is told at the top of the page once
+    signed in with the one-time code, by whom and when, in every language
+    without a sideways scroll; Dismiss settles it at the server, and it is
+    gone after a reload."""
     name = user_name(case, "reset")
     notice = "#factor-reset"
     try:
         factor_user(name)
         # the reset is a signed-in person's, not a key's
         owner = api_call("POST", "api/v1/login", {"user": "owner", "password": OWNER_PASSWORD, "label": "ui-test-reset"})["token"]
-        api_call("DELETE", f"api/v1/users/{name}/second-factor", token=owner, password=OWNER_PASSWORD)
+        code = api_call("DELETE", f"api/v1/users/{name}/second-factor", token=owner, password=OWNER_PASSWORD)["setup_code"]
         api_call("POST", "api/v1/logout", token=owner)
-        page = own_page(new_context, guard, watch, ready="card")
-        sign_in(page, name, FACTOR_PASSWORD)
+        page = own_page(new_context, guard, watch, token=signed_in_past_a_reset(name, code), ready="started")
         page.locator(notice + " li").wait_for()
         reset, = api_call("GET", "api/v1/me", token=page.evaluate("state.token"))["factor_resets"]
         says(page, "#factor-reset-title", "factorReset.title")

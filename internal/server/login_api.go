@@ -477,21 +477,14 @@ type signIn struct {
 	// then, where not nil, is run once the session is made, and adds its
 	// fields to the answer.
 	then func(ctx context.Context, session store.Token) map[string]any
+	// made, where not nil, is the session, made already by the store with
+	// the end of a step that sets a factor up.
+	made *store.CodeSignedIn
 }
 
 // needsSecond reports whether the sign-in of u gives nothing until the
 // second step (second_api.go).
 func (in signIn) needsSecond(u store.User) bool { return in.by == byPassword && u.HasFactor }
-
-// needsSetup reports whether the sign-in of u sets a second factor up
-// before it gives a session: a password's, by a user without one who needs
-// one (D26-B).
-func (s *Server) needsSetup(ctx context.Context, in signIn, u store.User) (bool, error) {
-	if in.by != byPassword || u.HasFactor {
-		return false, nil
-	}
-	return s.userNeedsFactor(ctx, u)
-}
 
 // mayOpen refuses a session to a user who may not sign in at now: an
 // integration's, a disabled or an expired one.
@@ -510,9 +503,12 @@ func mayOpen(u store.User, now time.Time) error {
 // openSessionFrom answers a sign-in that matched: a user that may sign in
 // gets a session, and the failures of a password's attempt are cleared.
 // A password sign-in by a user with a second factor gets the pending step
-// instead, no session and nothing cleared (D22-A), and one by a user who
-// needs a factor and has none the step that sets one up (D26-B). An
-// integration's user gets none, by whatever it signed in (noWayIn). A session of a key names
+// instead, no session and nothing cleared (D22-A); so does one after a
+// reset of the factor, which asks the one-time code, and a first sign-in
+// that sets a factor up (freeFirstSetup). Any other gets the session,
+// limited where the user needs a factor (AP SecondFactor v1.12, D101-C,
+// D105-C). An integration's user gets none, by whatever it signed in
+// (noWayIn). A session of a key names
 // the key and ends the key's earlier session; it is made only while the
 // key still holds the secret the request was let in with
 // (store.AddKeySessionAs; AP KeyLife, Block 5). A session is marked as
@@ -537,19 +533,24 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 		in.label = label
 		return s.askSecond(w, r, u, in)
 	}
-	if setup, err := s.needsSetup(ctx, in, u); err != nil {
-		return fail(http.StatusInternalServerError, "%v", err)
-	} else if setup {
-		in.label = label
-		return s.askSetup(w, r, u, in)
+	if in.by == byPassword {
+		if free, err := s.freeFirstSetup(ctx, u); err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		} else if free {
+			in.label = label
+			return s.askSetup(w, r, u, in)
+		}
 	}
 	var tok store.Token
 	var secret, upgrade string
 	var err error
 	add := func() {
-		if in.by == byKey {
+		switch {
+		case in.made != nil:
+			tok, secret = in.made.Session, in.made.Secret
+		case in.by == byKey:
 			tok, secret, err = st.AddKeySessionAs(ctx, in.key, label, now.Add(SessionLifetime))
-		} else {
+		default:
 			tok, secret, err = st.AddSession(ctx, u.ID, label, now.Add(SessionLifetime), in.by == bySecondFactor)
 		}
 		if err != nil {
@@ -566,15 +567,20 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 		}
 	}
 	if in.by == byPassword {
-		// Not while an enrolment ends: the password alone gives nothing
-		// to a user that has a factor by now.
-		has, ferr := s.unlessFactor(ctx, u.ID, add)
+		// Not while an enrolment or a reset ends: the password alone gives
+		// nothing to a user that has a factor, or a code to give, by now.
+		held, herr := s.unlessHeld(ctx, u.ID, add)
 		switch {
-		case ferr != nil:
-			return fail(http.StatusInternalServerError, "%v", ferr)
-		case has:
+		case herr != nil:
+			return fail(http.StatusInternalServerError, "%v", herr)
+		case held == heldByFactor:
 			in.label = label
 			return s.askSecond(w, r, u, in)
+		case held == heldByCode:
+			in.label = label
+			return s.askOneTimeCode(w, r, u, in)
+		case held == heldWithoutPassword:
+			return refuse(http.StatusUnauthorized, codeLoginWrong)
 		}
 	} else {
 		add()

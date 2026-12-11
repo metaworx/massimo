@@ -386,8 +386,24 @@ export interface SecondStep {
 }
 
 /**
- * A password that matched, of a user without a second factor whose role
- * requires one, waiting for the first code of a new one.
+ * A password that matched, of a user whose second factor was reset, waiting for
+ * the one-time code.
+ */
+export interface SecondCodeStep {
+  /** The one-time code is asked */
+  second: "setup_code";
+  /** The pending step, for POST /api/v1/login/second alone; no token */
+  pending: string;
+  /**
+   * Five minutes from now
+   * @format date-time
+   */
+  expires_at: string;
+}
+
+/**
+ * A factor is to be set up, waiting for the first code of a new one or for
+ * skip; after a one-time code, or at a first sign-in that needs a factor.
  */
 export interface SecondSetupStep {
   /** A factor is to be set up */
@@ -405,15 +421,32 @@ export interface SecondSetupStep {
   uri: string;
   /** The link's QR code, a data:image/svg+xml URL */
   qr: string;
+  /**
+   * After a one-time code: the newest reset of the factor that is still open;
+   * absent for none
+   */
+  reset?: {
+    /** @format date-time */
+    time: string;
+    /** Who reset it; absent for the server's command line */
+    by?: string;
+  };
 }
 
-/** The pending step and either code or recovery. */
+/** The pending step and either code or skip. */
 export interface LoginSecond {
   pending: string;
-  /** The six digits of the authenticator app */
+  /**
+   * What the step asks: the six digits of the authenticator app or a recovery
+   * code, the one-time code, or the first code of a new secret
+   */
   code?: string;
-  /** One of the recovery codes */
+  /** Another name for code */
   recovery?: string;
+  /**
+   * At a step that sets a factor up: not now, and a new one-time code for later
+   */
+  skip?: boolean;
   /**
    * With the first code of a setup step: end the user's other sessions and API
    * keys
@@ -662,6 +695,16 @@ export interface Session {
   ended?: number[];
   /** The factor is set up, but the others could not be ended */
   end_failed?: boolean;
+  /**
+   * After a sign-in that put the factor off with skip: the new one-time code,
+   * shown once
+   */
+  setup_code?: string;
+  /**
+   * When that code ends
+   * @format date-time
+   */
+  setup_code_expires_at?: string;
   /** As GET /api/v1/me lists them; absent where there are none */
   failed_sign_ins?: FailedSignIn[];
   /** As GET /api/v1/me lists them; absent where there are none */

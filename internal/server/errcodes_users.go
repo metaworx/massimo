@@ -88,6 +88,9 @@ var (
 	code2FACodesClosed = errorCode("2fa_codes_closed", "too many wrong codes in a row: use a recovery code")
 	code2FAFactorLost  = errorCode("2fa_factor_lost", "this user's second factor cannot be read: it has to be reset, by an administrator or with massimo on the server")
 	code2FAOnNoSession = errorCode("2fa_on_no_session", "your second factor is on, but the sign-in failed: sign in again with a code of your app, then make new recovery codes in My profile")
+	// one refusal for a wrong, expired or void one-time code and for none,
+	// so that it says nothing about the user
+	code2FASetupCodeWrong = errorCode("2fa_setup_code_wrong", "this one-time code is wrong, used or expired: ask whoever manages the users for a new one")
 )
 
 // A second factor turned on, off and reset (second_api.go; AP

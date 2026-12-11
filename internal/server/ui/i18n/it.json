@@ -393,6 +393,7 @@
   "err.2fa_own_only": "solo l’utente configura il proprio secondo fattore e i propri codici di recupero",
   "err.2fa_own_session": "il secondo fattore si disattiva, e i suoi codici di recupero si rinnovano, dopo aver effettuato l’accesso, mai con una chiave API",
   "err.2fa_reset_session": "il secondo fattore di un altro viene reimpostato, e un codice monouso creato per lui, da un utente che ha effettuato l’accesso, mai con una chiave API, o sul server",
+  "err.2fa_setup_code_wrong": "questo codice monouso è errato, già usato o scaduto: chiedine uno nuovo a chi gestisce gli utenti",
   "err.2fa_wrong": "codice errato (tentativi rimasti: {tries})",
   "err.server_backup_bad_signature": "la firma del backup non si verifica: il file è stato modificato",
   "err.server_backup_copies_broken_off": "non ancora su una destinazione: le sue copie sono state interrotte",

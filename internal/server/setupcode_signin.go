@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+// The sign-in's steps with a one-time code (docs/api-v1.md, "The second
+// step"; AP SecondFactor v1.12, Block 21). After a reset of the factor the
+// password alone signs nobody in: it gives a step that asks the one-time
+// code (D96-B), and the right one turns it into a step that sets a factor
+// up, with the reset it follows (D94-E). A first sign-in that needs a
+// factor gets that step without a code (freeFirstSetup). Skip takes a new
+// one-time code for later, which the next sign-in after a reset asks again
+// (D103-A). The code is spent only where the last step succeeds, with the
+// factor or the next code and the session, in one transaction of the
+// store: of several sign-ins opened with one code, the first to end gets a
+// session. A code that a manager made for another reason holds nobody up
+// here (D105-C).
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/totp"
+)
+
+// freeFirstSetup reports whether a password sign-in of u sets a second
+// factor up without a one-time code: u has none and needs one, has never
+// signed in, and no code was ever made for it. This is D116 of AP
+// SecondFactor, built as its option A until the owner answers it; under B
+// this function and its one use go, and such a sign-in gets a session,
+// limited as any other without a factor.
+func (s *Server) freeFirstSetup(ctx context.Context, u store.User) (bool, error) {
+	if u.HasFactor || !u.LastLoginAt.IsZero() {
+		return false, nil
+	}
+	if begun, err := s.opts.Store.FactorBegun(ctx, u.ID); err != nil || begun {
+		return false, err
+	}
+	return s.userNeedsFactor(ctx, u)
+}
+
+// heldBy is what keeps a password alone from a session.
+type heldBy int
+
+const (
+	heldByNothing heldBy = iota
+	// heldByFactor is a second factor, whose code is asked.
+	heldByFactor
+	// heldByCode is a reset of the factor, whose one-time code is asked.
+	heldByCode
+	// heldWithoutPassword is a code that has taken the password's place
+	// since the password was checked.
+	heldWithoutPassword
+)
+
+// unlessHeld runs give while nothing keeps the password of the user userID
+// from a session, and says else what does. It holds factorMu, as the
+// enrolment, the reset and the making of a code do, so that a sign-in that
+// read the user before one of them and ends after it gives nothing.
+func (s *Server) unlessHeld(ctx context.Context, userID int64, give func()) (heldBy, error) {
+	s.factorMu.Lock()
+	defer s.factorMu.Unlock()
+	st := s.opts.Store
+	if _, has, err := st.Factor(ctx, userID); err != nil {
+		return heldByNothing, err
+	} else if has {
+		return heldByFactor, nil
+	}
+	c, has, err := st.SetupCodeOf(ctx, userID)
+	switch {
+	case err != nil:
+		return heldByNothing, err
+	case has && c.ReplacesPassword:
+		return heldWithoutPassword, nil
+	case has && c.AtSignIn:
+		// An expired or void code holds the sign-in as a good one does.
+		return heldByCode, nil
+	}
+	give()
+	return heldByNothing, nil
+}
+
+// askOneTimeCode answers a password sign-in by the user u, whose factor
+// was reset, with the pending step that asks the one-time code: no session,
+// and nothing cleared.
+func (s *Server) askOneTimeCode(w http.ResponseWriter, r *http.Request, u store.User, in signIn) error {
+	p := &pendingSecond{asks: asksOneTimeCode}
+	id, err := s.holdSecond(r.Context(), p, u, in)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"second": "setup_code", "pending": id, "expires_at": p.expires})
+	return nil
+}
+
+// passOneTimeCode judges the one-time code of a pending step that waits for
+// one. The right one turns the step into one that sets a factor up, and
+// spends nothing. A wrong one counts as wrongOneTimeCode says, and the
+// third spends the step. The caller holds factorMu.
+func (s *Server) passOneTimeCode(r *http.Request, p *pendingSecond, u store.User, req loginSecondRequest) (secondPassed, error) {
+	ctx := r.Context()
+	c, ok, failures, err := s.opts.Store.JudgeSetupCode(ctx, u.ID, req.typed(), true)
+	if err != nil {
+		return secondPassed{}, userFail(err)
+	}
+	if !ok {
+		auditAction(r, "login.failed")
+		s.tried(req.Pending, p, s.wrongOneTimeCode(ctx, u, s.clientIP(r), failures))
+		return secondPassed{}, refuse(http.StatusForbidden, code2FASetupCodeWrong)
+	}
+	secret, next, err := s.newSecret(u)
+	if err != nil {
+		return secondPassed{}, err
+	}
+	p.asks, p.setup, p.code, p.tries = asksSetup, secret, c.UUID, 0
+	next["second"], next["pending"], next["expires_at"] = "enrol", req.Pending, p.expires
+	if reset := s.openReset(ctx, u); reset != nil {
+		next["reset"] = reset
+	}
+	return secondPassed{next: next}, nil
+}
+
+// openReset is the newest reset of u's second factor that nobody has
+// settled, as the step that sets a new one up shows it: when, and by whom,
+// absent for the server's command line (D94-E). nil for none, and where
+// the log cannot be read.
+func (s *Server) openReset(ctx context.Context, u store.User) map[string]any {
+	st := s.opts.Store
+	lines, err := s.namedLines(ctx, st, u.CreatedAt, kindFactorReset)
+	if err == nil {
+		lines = slices.DeleteFunc(lines, func(ev event) bool { return signInName(&ev) != u.Name || ev.Time.Before(u.CreatedAt) })
+		var open []logAlert
+		if open, err = s.openAmong(ctx, st, lines); err == nil && len(open) > 0 {
+			out := map[string]any{"time": open[0].Time}
+			if by := summaryText(open[0].line, "by"); by != "" {
+				out["by"] = by
+			}
+			return out
+		}
+	}
+	if err != nil {
+		s.log.Warn("api: the reset of a second factor not read", "user", u.Name, "error", err)
+	}
+	return nil
+}
+
+// wrongOneTimeCode is what follows a wrong one-time code of the user u, as
+// a wrong code of a factor: it counts toward the lockout, is a failed
+// sign-in in the log with the step setup_code, and the user is told.
+// failures is the code's count with it, 0 where nothing was counted
+// against one; the one that makes the code void is logged. It returns the
+// keys it locked out.
+func (s *Server) wrongOneTimeCode(ctx context.Context, u store.User, ip string, failures int) []string {
+	s.tellFactor(u.ID, factorWrongCode, map[string]any{"address": ip})
+	locked := s.countFailure(ctx, store.LockoutUser(u.Name), store.LockoutAddr(ip), ip)
+	s.logWrongCode(u.Name, ip, "setup_code")
+	if failures == store.FactorMaxFailures {
+		s.log.Warn("api: too many wrong one-time codes in a row; the code is void", "user", u.Name, "failures", failures)
+	}
+	return locked
+}
+
+// finishSetup ends a pending step that sets a factor up: the first code of
+// its secret stores the factor, or skip makes the next one-time code, and
+// with either the code that opened the step is spent and the session made.
+// The session is marked where a factor was set up or a code opened the
+// step (D96-B), and not where a first sign-in by password skips. A wrong
+// first code counts nowhere and spends nothing, being a code of a secret
+// the caller was just given, as in My profile. A step whose code serves no
+// longer ends. The caller holds factorMu.
+func (s *Server) finishSetup(r *http.Request, p *pendingSecond, u store.User, req loginSecondRequest) (secondPassed, error) {
+	var none secondPassed
+	now := s.askNow()
+	in := store.CodeSignIn{UserID: u.ID, Code: p.code, Skip: req.Skip, Label: p.label,
+		Expires: time.Now().Add(SessionLifetime), Passed: !req.Skip || p.code != ""}
+	if !req.Skip {
+		step, ok := totp.Check(p.setup, req.typed(), now, 0)
+		if !ok {
+			return none, refuse(http.StatusForbidden, code2FACodeWrong)
+		}
+		in.Secret, in.Step = p.setup, step
+	}
+	// Nothing is stored for a user who gets no session, and so would never
+	// see what the answer shows once.
+	if err := mayOpen(u, now); err != nil {
+		return none, err
+	}
+	done, err := s.opts.Store.FinishCodeSignIn(r.Context(), in)
+	switch {
+	case errors.Is(err, store.ErrCodeSpent) && p.code != "":
+		s.logins.endSecond(req.Pending)
+		return none, refuse(http.StatusForbidden, code2FASetupCodeWrong)
+	case errors.Is(err, store.ErrCodeSpent), errors.Is(err, store.ErrHasFactor):
+		s.logins.endSecond(req.Pending)
+		return none, refuse(http.StatusUnauthorized, code2FANotStarted)
+	case err != nil:
+		return none, userFail(err)
+	}
+	s.logins.endSecond(req.Pending)
+	ip := s.clientIP(r)
+	// A row and a line of their own say what was made, by its user; the
+	// request's row stays the sign-in's.
+	if req.Skip {
+		s.auditBeside(r, "second_factor.code", u)
+		s.log.Info("one-time code made", "user", u.Name, "by", u.Name, "at", "sign-in", "remote", ip)
+	} else {
+		delete(s.enrolments, u.ID)
+		s.logins.dropProofs(u.ID) // given without a code (D86-A)
+		s.auditBeside(r, "second_factor.on", u)
+		s.log.Info("second factor turned on", "user", u.Name, "at", "sign-in", "others_ended", req.EndOthers, "remote", ip)
+		s.tellFactor(u.ID, factorOn, nil)
+	}
+	return secondPassed{p: p, u: u, made: &done}, nil
+}

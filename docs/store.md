@@ -2343,8 +2343,10 @@ migration 0201).
   for a session or for a proof of the password,
   keeps a pending step in the server's memory and gives nothing yet
   (`internal/server/second_api.go`; docs/api-v1.md, "The second step"):
-  it lasts five minutes, is held to the address, takes three codes
+  it lasts five minutes, is held to the address, takes three wrong codes
   and gives one session or proof, and a restart ends it.
+  After a reset a sign-in for a session keeps such a step too,
+  which asks the one-time code.
   The server judges one code at a time,
   from the lockout's check to the failure's count.
   A sign-in through a provider or by a key asks nothing.
@@ -2371,10 +2373,11 @@ migration 0201).
   migration 0202), marked once for all roles.
   A user needs a factor where their role holds a marked capability,
   includes counted; an integration's user never does.
-  One who needs a factor and has none sets it up inside the next password
-  sign-in, before a session is made
+  One who needs a factor, has none, has never signed in and was never given
+  a one-time code sets it up inside the first password sign-in,
+  before a session is made
   (docs/api-v1.md, "Setting a factor up at the sign-in").
-  A running session that gave none is limited:
+  A session that gave none is limited:
   the marked capabilities are off in it
   (docs/api-v1.md, "Needing a second factor").
 - **A token says whether it gave a factor** (`tokens.factor`):
@@ -2385,8 +2388,8 @@ migration 0201).
   and a key given a new secret takes the mark of the token that asked for it.
   A key of `massimo user token` has 1 too.
   A session through a provider has 0.
-  `users.factor_begun` is 1 once a factor has been stored for the user,
-  and nothing sets it back.
+  `users.factor_begun` is 1 once a factor has been stored or a one-time code
+  made for the user, and nothing sets it back.
   The tokens of before have 0.
   A user turning their own factor off takes the mark from every session of
   theirs; keys keep it.
@@ -2411,6 +2414,10 @@ migration 0201).
   a copy of the file cannot be searched.
   The `uuid` names that one code: it is spent by deleting the row of that
   `uuid`, so that a code replaced meanwhile is not taken for it.
+  At a sign-in it is spent in the transaction that makes the session,
+  with the factor stored or the next code made
+  (`FinishCodeSignIn`, `internal/store/codesignin.go`):
+  one code gives one session.
   `at_sign_in` (a reset's) and `replaces_password` say what the sign-in asks;
   a new code keeps both of the one it replaces.
   A user with a factor has a code only in place of a password:

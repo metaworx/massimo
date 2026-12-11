@@ -200,12 +200,12 @@ func (s *Server) logSignIn(kind, name string, userID int64, remote string) {
 	s.logServer(ev)
 }
 
-// logWrongCode writes a wrong code of a second factor, after a right
-// password, as a failed sign-in whose step is code (AP SecondFactor,
-// D72-A).
-func (s *Server) logWrongCode(name, remote string) {
+// logWrongCode writes a wrong code as a failed sign-in whose step says of
+// what: code for one of a second factor, after a right password (AP
+// SecondFactor, D72-A), setup_code for a one-time code.
+func (s *Server) logWrongCode(name, remote, step string) {
 	s.logServer(event{Kind: "login_failed", Source: "server", Level: "warn", Time: time.Now(), audit: true,
-		Summary: map[string]any{"user": name, "remote": remote, "step": "code"}})
+		Summary: map[string]any{"user": name, "remote": remote, "step": step}})
 }
 
 // kindFactorReset is the kind of a reset of a user's second factor.
