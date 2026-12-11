@@ -1390,8 +1390,12 @@ with ", as <login name>" where it is linked), `user passwd <name>`,
 which asks for the password again since it goes with the name (`-no-password` to
 leave the user with its keys), `user disable <name>` and `user enable <name>`,
 `user totp <name> off` takes the user's second factor away and ends its
-sessions, for a user who lost the phone and the recovery codes
-(`user list` shows who has one; the web UI tells the user of the reset),
+sessions, for a user who lost the phone and the recovery codes;
+it prints a one-time code, good once for 7 days, and lists the user's API
+keys, which keep working unless `-revoke-keys` removes them
+(`user list` shows who has a factor or a code;
+the web UI tells the user of the reset),
+`user totp <name> code` makes a new one-time code for a user without a factor,
 `user token <name> -label Loxone` prints a new API key once,
 `user tokens <name>` lists the user's sessions and keys with their ids,
 and `user revoke <name> [<token id>]` revokes one token or every one,

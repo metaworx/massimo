@@ -2426,7 +2426,8 @@ password twice, or `-no-password` for a key-only user), `user list`,
 `user passwd <name>`,
 `user rename <name> <new name>` (asks for the password again,
 or `-no-password`), `user disable <name>`, `user enable <name>`,
-`user totp <name> off` (the second factor away, the sessions ended),
+`user totp <name> off [-revoke-keys]` (the second factor away, the sessions
+ended, a one-time code printed), `user totp <name> code` (a new one-time code),
 `user token <name> -label <text>` (prints a new API key once),
 `user tokens <name>` (the sessions and keys with their ids),
 `user revoke <name> [<token id>]`.

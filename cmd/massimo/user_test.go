@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -869,12 +870,44 @@ func TestUserSecondFactorOff(t *testing.T) {
 	if _, err := runUserWith(t, "", "totp", "nobody", "off"); err == nil || !strings.Contains(err.Error(), "no user") {
 		t.Errorf("no such user: %v", err)
 	}
+	// codeIn is the one-time code a command printed.
+	codeIn := func(out string) string {
+		t.Helper()
+		m := regexp.MustCompile(`one-time code of \w+: ([a-z2-7]{5}-[a-z2-7]{5})\n`).FindStringSubmatch(out)
+		if m == nil {
+			t.Fatalf("no code in %q", out)
+		}
+		return m[1]
+	}
+	passes := func(code string) bool {
+		t.Helper()
+		_, ok, _, err := st.JudgeSetupCode(ctx, anna.ID, code, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
 	out, err := runUserWith(t, "", "totp", "Anna", "off")
 	if err != nil || !strings.Contains(out, "second factor of anna turned off") {
 		t.Fatalf("off: %q %v", out, err)
 	}
-	if got := factors(); got["anna"] != "no" {
+	first := codeIn(out)
+	if !passes(first) {
+		t.Error("the printed code does not pass")
+	}
+	if !strings.Contains(out, "still work") || !strings.Contains(out, "script") {
+		t.Errorf("the keys are not listed: %q", out)
+	}
+	if got := factors(); got["anna"] != "code" {
 		t.Errorf("after: %v", got)
+	}
+	// a new code replaces the first
+	out, err = runUserWith(t, "", "totp", "anna", "code")
+	if err != nil {
+		t.Fatalf("code: %q %v", out, err)
+	}
+	if next := codeIn(out); passes(first) || !passes(next) {
+		t.Error("the first code still passes, or the new one does not")
 	}
 	tokens, err := st.Tokens(ctx, anna.ID)
 	if err != nil || len(tokens) != 1 || tokens[0].Kind != store.TokenAPI {
@@ -894,5 +927,20 @@ func TestUserSecondFactorOff(t *testing.T) {
 		if !strings.Contains(string(rows[0].Data), want) {
 			t.Errorf("the warning has no %s: %s", want, rows[0].Data)
 		}
+	}
+	// with a factor there is no code to make, and -revoke-keys removes the
+	// keys with the reset
+	if _, err := st.SetFactor(ctx, anna.ID, []byte("placeholder-secret-0"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runUserWith(t, "", "totp", "anna", "code"); err == nil || !strings.Contains(err.Error(), "has a second factor") {
+		t.Errorf("a code for a user with a factor: %v", err)
+	}
+	out, err = runUserWith(t, "", "totp", "anna", "off", "-revoke-keys")
+	if err != nil || !strings.Contains(out, "(script) revoked") {
+		t.Fatalf("off -revoke-keys: %q %v", out, err)
+	}
+	if tokens, err := st.Tokens(ctx, anna.ID); err != nil || len(tokens) != 0 {
+		t.Errorf("tokens left: %+v %v", tokens, err)
 	}
 }
