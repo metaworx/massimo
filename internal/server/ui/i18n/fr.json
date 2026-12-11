@@ -392,7 +392,7 @@
   "err.2fa_not_started": "aucune connexion n’attend ce code, ou cela a pris trop de temps : reconnectez-vous",
   "err.2fa_own_only": "seul l’utilisateur configure son second facteur et ses codes de récupération",
   "err.2fa_own_session": "votre second facteur se désactive, et ses codes de récupération se renouvellent, en étant connecté, jamais avec une clé API",
-  "err.2fa_reset_session": "le second facteur d’un autre est réinitialisé par un utilisateur connecté, jamais avec une clé API, ou sur le serveur",
+  "err.2fa_reset_session": "le second facteur d’un autre est réinitialisé, et un code à usage unique créé pour lui, par un utilisateur connecté, jamais avec une clé API, ou sur le serveur",
   "err.2fa_wrong": "code incorrect (essais restants : {tries})",
   "err.server_backup_bad_signature": "la signature de la sauvegarde ne se vérifie pas : le fichier a été modifié",
   "err.server_backup_copies_broken_off": "pas encore sur une cible : ses copies ont été interrompues",

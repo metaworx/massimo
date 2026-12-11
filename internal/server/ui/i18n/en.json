@@ -390,7 +390,7 @@
   "err.2fa_not_started": "no sign-in is waiting for this code, or it took too long: sign in again",
   "err.2fa_own_only": "only the user sets up their own second factor and recovery codes",
   "err.2fa_own_session": "your second factor is turned off, and its recovery codes renewed, by a signed-in user, never with an API key",
-  "err.2fa_reset_session": "another user’s second factor is reset by a signed-in user, never with an API key, or on the server",
+  "err.2fa_reset_session": "another user’s second factor is reset, and a one-time code made for them, by a signed-in user, never with an API key, or on the server",
   "err.2fa_wrong": "wrong code (tries left: {tries})",
   "err.server_backup_bad_signature": "the backup's signature does not verify: the file was changed",
   "err.server_backup_copies_broken_off": "not on a target yet: its copies were broken off",

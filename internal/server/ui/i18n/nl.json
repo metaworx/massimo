@@ -391,7 +391,7 @@
   "err.2fa_not_started": "er wacht geen aanmelding op deze code, of het duurde te lang: meld je opnieuw aan",
   "err.2fa_own_only": "alleen de gebruiker zelf stelt de eigen tweede factor en herstelcodes in",
   "err.2fa_own_session": "je tweede factor zet je uit, en de herstelcodes vernieuw je, als ingelogde gebruiker, nooit met een API-sleutel",
-  "err.2fa_reset_session": "de tweede factor van een ander wordt gereset door een ingelogde gebruiker, nooit met een API-sleutel, of op de server",
+  "err.2fa_reset_session": "de tweede factor van een ander wordt gereset, en een eenmalige code voor diegene gemaakt, door een ingelogde gebruiker, nooit met een API-sleutel, of op de server",
   "err.2fa_wrong": "verkeerde code (resterende pogingen: {tries})",
   "err.server_backup_bad_signature": "de handtekening van de back-up klopt niet: het bestand is gewijzigd",
   "err.server_backup_copies_broken_off": "nog op geen doel: het kopiëren is afgebroken",

@@ -390,7 +390,7 @@
   "err.2fa_not_started": "keine Anmeldung wartet auf diesen Code, oder es hat zu lange gedauert: erneut anmelden",
   "err.2fa_own_only": "den zweiten Faktor und die Wiederherstellungscodes richtet nur der Benutzer selbst ein",
   "err.2fa_own_session": "den eigenen zweiten Faktor ausschalten und seine Wiederherstellungscodes erneuern kann nur ein angemeldeter Benutzer, nie ein API-Schlüssel",
-  "err.2fa_reset_session": "den zweiten Faktor eines anderen setzt ein angemeldeter Benutzer zurück, nie ein API-Schlüssel, oder man tut es auf dem Server",
+  "err.2fa_reset_session": "den zweiten Faktor eines anderen setzt ein angemeldeter Benutzer zurück und macht ihm einen Einmalcode, nie ein API-Schlüssel, oder man tut es auf dem Server",
   "err.2fa_wrong": "falscher Code (verbleibende Versuche: {tries})",
   "err.server_backup_bad_signature": "die Signatur der Sicherung stimmt nicht: die Datei wurde verändert",
   "err.server_backup_copies_broken_off": "noch auf keinem Ziel: das Kopieren wurde abgebrochen",
