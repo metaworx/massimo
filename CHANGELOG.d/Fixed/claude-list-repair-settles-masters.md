@@ -1,3 +1,3 @@
-- The repair that lists a device in its room now also settles the
-  masters of the rooms it leaves and enters: a master that left is no
-  longer kept, and a room with no thermostat left gets none.
+- The repair that lists a device in its room no longer keeps it as the
+  master of the room it leaves, and gives a room it enters without a
+  master one; the other rooms' masters stay.

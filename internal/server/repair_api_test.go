@@ -667,6 +667,58 @@ func TestRepairList(t *testing.T) {
 			t.Fatalf("sent\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(wantLines, "\n"))
 		}
 	})
+	t.Run("another room's master stays", func(t *testing.T) {
+		// Room 1's master is its RT 0a010a by its C line, though the list
+		// has it in room 6; room 6's master is 0a010d. Listing the WT, no
+		// master, from room 1 in room 6 writes its entry only: both
+		// masters stay.
+		rg := startServer(t, repairing(), withFake(func(fc *fakecube.Server) {
+			withConfigRoom(t, fc.Greeting, copyWall, 6)
+			withMetadata(t, fc.Greeting, func(md *cube.Metadata) {
+				for i := range md.Rooms {
+					switch md.Rooms[i].ID {
+					case 1:
+						md.Rooms[i].RFAddress = 0x0a010a
+					case 6:
+						md.Rooms[i].RFAddress = 0x0a010d
+					}
+				}
+				for i := range md.Devices {
+					if md.Devices[i].RFAddress == 0x0a010a {
+						md.Devices[i].RoomID = 6
+					}
+				}
+			})
+		}))
+		fc, ts, s := rg.fc, rg.ts, rg.s
+		before := *s.cubes["keq0000100"].client.Snapshot().Metadata()
+		received := cubewatch.Lines(fc)
+		sent := received.Mark()
+		if _, code, out := runRepairOf(t, ts, "/api/v1/cubes/KEQ0000100/devices/0c0d0e/repair/list", ""); code != 200 || out["ok"] != true {
+			t.Fatalf("run: %d %v", code, out)
+		}
+		want := before
+		want.Devices = append([]cube.DeviceMeta(nil), before.Devices...)
+		for i := range want.Devices {
+			if want.Devices[i].RFAddress == copyWall {
+				want.Devices[i].RoomID = 6
+			}
+		}
+		lines, err := cube.WriteMetadataCommands(&want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wantLines, got []string
+		for _, l := range lines {
+			wantLines = append(wantLines, l.String())
+		}
+		for _, m := range received.Since(sent, cubewatch.Except('l')) {
+			got = append(got, m.String())
+		}
+		if strings.Join(got, "\n") != strings.Join(wantLines, "\n") {
+			t.Fatalf("sent\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(wantLines, "\n"))
+		}
+	})
 	t.Run("a new room", func(t *testing.T) {
 		rg := startServer(t, repairing(), withFake(func(fc *fakecube.Server) { withConfigRoom(t, fc.Greeting, copyNew, 7) }))
 		ts, s := rg.ts, rg.s
