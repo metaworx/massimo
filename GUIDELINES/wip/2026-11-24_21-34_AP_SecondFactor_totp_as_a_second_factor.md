@@ -1,4 +1,4 @@
-# AP SecondFactor v1.17: TOTP as a second factor
+# AP SecondFactor v1.18: TOTP as a second factor
 
 ## TL;DR
 
@@ -25,7 +25,10 @@ the place of a password that a new user or a reset does not have.
 - sign-in with an OTP in place of a password: marked capabilities off until
   the new OTP is entered or 2FA set up (D113-C); an **OTP** tab on the sign-in
   card, and **Forgot password?** (D114-C)
-- open: D120 and D121
+- a user who signs in only through a provider, needs a factor and has none
+  shows the red icon in Users (D120-A); a manager's user panel offers a code
+  or a password in one choice (D121-B)
+- open: none
 
 ### Blocks
 
@@ -74,21 +77,30 @@ the place of a password that a new user or a reset does not have.
 26. CodeLimited (after 20): after a sign-in with an OTP in place of a
     password, the marked capabilities are off until the new OTP or 2FA
 27. CodeTab (after 26): the sign-in card's OTP tab and "Forgot password?"
+28. ProviderBadge (after 19): the user list says who has an account at a
+    provider, so that Users shows the red icon for such a user (D120-A)
+29. CodeChoice (after 20): the password field of a user's panel is a choice
+    between a one-time code and a password (D121-B)
 
 ## Discussion
 
-### Open at v1.17
+### Decided at v1.18
 
-From building Block 20.
+The owner, 2026-12-11, run by `PLAN++`.
 
-- **D121. How does a user's panel offer a one-time code in place of the
-  password?** (Block 20)
-  - **A (recommended, built).** A button of its own, **One-time code instead
-    of password**, which asks first.
-    The **New password** field and **Save** stay as they were, so that no Save
-    takes a password away that nobody meant to.
-  - **B.** The password field gives way to a choice with **One-time code**
-    chosen at first, as for a new user.
+- **D120-A. Users shows the red icon for a user who signs in only through a
+  provider, needs a factor and has none** (Block 28), and the person's own
+  page warns of it in the header's pill and the notice at the top, which it
+  already does for a session that has capabilities off.
+  The owner: "D120A, and in the page's warning pill".
+  The user list gets a field that says the user has an account at a provider.
+  Not chosen: B, no icon, since the list could not tell such a user from one
+  with keys alone.
+- **D121-B. A manager's panel for a user offers a code or a password in one
+  choice** (Block 29): the password field gives way to a choice with
+  **One-time code** chosen at first, as for a new user, which replaces the
+  button **One-time code instead of password**.
+  Not chosen: A, the button of its own.
 
 ### Decided at v1.17
 
@@ -114,17 +126,6 @@ Later, not part of these blocks and not built: the owner, on D114, "at a later
 stage we could maybe add an option to request an OTP from that interface by
 writing an audit event or something that is settled by creating an OTP for
 that user. that would be an easy way to notify an admin."
-
-### Open at v1.16
-
-From building the UI blocks.
-
-- **D120. A user who signs in only through a provider needs a factor and has
-  none: does Users show the red icon for them?** (Block 19)
-  - **A (recommended).** Yes: the user list gets a field that says a user
-    signs in through a provider.
-  - **B (built).** No: the list cannot tell such a user from one with API keys
-    alone, which Block 19 gives no badge.
 
 ### Decided at v1.16
 
@@ -2793,6 +2794,45 @@ Waits for AP Dropdowns, Block 3, on main; it is built on its `Question`.
 - **Commit:**
   `feat(ui): The sign-in card has a tab for one-time codes`
 
+### Block 28: ProviderBadge
+
+- [ ] **Goal:**
+  Users shows the red icon for a user who signs in through a provider alone,
+  needs a factor and has none (D120-A).
+- **API:** the user has `has_provider`, true with an account at a provider
+  (`GET /api/v1/users`, `GET /api/v1/users/{name}`), absent otherwise.
+  `internal/store`: whether a user has an identity.
+- **UI:** `admin/Users.tsx`: the icon where the user needs a factor and has a
+  password or a provider; a user with a provider is not "keys only".
+  The page's own warning for a limited session of such a user is checked and
+  tested.
+- **Tests:** `internal/server`: the field; `test_users.py`;
+  `test_second_factor.py`: the warning of a provider's limited session.
+- **Documents:** `docs/api-v1.md`, the OpenAPI file, `api.d.ts`, `docs/ui.md`.
+- **CHANGELOG:** the badges' fragment, amended.
+- **Commit:**
+  `feat(ui): Users marks a provider's user who needs a second factor and has none`
+
+### Block 29: CodeChoice
+
+- [ ] **Goal:**
+  the manager's panel for a user chooses between a one-time code and a
+  password in the password's place (D121-B).
+- **UI:** `admin/Users.tsx`: for a user with a password, a user with a good
+  code or one the manager may give one, the field **New password** has a
+  choice before it, **One-time code** chosen at first and **Password**; with
+  the code chosen, Save asks first, as the button did, naming the affected
+  users and `ResetKeys` where they come, and makes the code; with Password
+  the field and Save are as they were.
+  **Create setup code** stays, for a user who keeps their password.
+  The button **One-time code instead of password** goes.
+- **Tests:** `test_users.py`.
+- **Documents:** `docs/ui.md`.
+- **Translations:** six languages.
+- **CHANGELOG:** the fragment of Users, amended.
+- **Commit:**
+  `feat(ui): A user's panel chooses between a one-time code and a password`
+
 ## Proposed commit message
 
 The plan: `chore(aps): +SecondFactor v1.17`
@@ -2904,3 +2944,5 @@ Assisted-by: claude-code:claude-sonnet-5-5
 - v1.17 (2026-12-11): by `PLAN++`, the owner's D113-C and D114-C, with Blocks 26
   and 27, and D115-A; a later idea recorded, asking for a code from the
   sign-in card; D121 asked.
+- v1.18 (2026-12-11): by `PLAN++`, the owner's D120-A and D121-B, with Blocks 28
+  and 29.
