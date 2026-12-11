@@ -1195,7 +1195,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `preference_no_user` | 409 | – | no user is signed in: an open server, or its one token |
 | `preference_unknown` | 404, 400 | `preference` | the user has no preference of that key; a key the store refuses `400` |
 | `push_link_ended` | 403 | – | `POST …/me/push` through an integration for one of its users whose link ended while the subscription was made |
-| `push_subscriptions_full` | 409 | `limit` | `POST …/me/push` of a new endpoint for a user who has 16 subscriptions; a known endpoint of the user's own still updates |
+| `push_subscriptions_full` | 409 | `limit` | `POST …/me/push` of a new endpoint for a user who has 16 subscriptions; a live known endpoint of the user's own still updates |
 | `push_subscription_unknown` | 404 | `subscription` | the user has no subscription of that id |
 | `idempotency_running` | 409 | – | the request of the same `Idempotency-Key` still runs |
 | `idempotency_reused` | 422 | – | the `Idempotency-Key` was used for another request |
@@ -2875,8 +2875,8 @@ A link that ends while the call makes it refuses the subscription,
 the next call acts as the link stands then.
 A user keeps at most 16 subscriptions: a new endpoint past that is
 refused, `409` with `push_subscriptions_full`;
-a known endpoint of the user's own still updates its row;
-one of another user's counts as new.
+a live known endpoint of the user's own still updates its row;
+one of another user's, or of an ended session, counts as new.
 Rows whose session ended do not count.
 One an earlier version made so names nobody and is removed at the update:
 the integration's next subscription of its endpoint makes it again.

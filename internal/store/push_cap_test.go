@@ -68,4 +68,17 @@ func TestPushSubscriptionsAreCappedPerUser(t *testing.T) {
 	if err := add(l.anna.ID, next.ID, "bobs"); err != nil {
 		t.Errorf("another user's endpoint moved to a user with room: %v", err)
 	}
+	// With the live token she is full again; an ended row of hers
+	// re-posted from it is not an update but a revival, and counts.
+	for i := 2; i < MaxPushSubscriptionsPerUser; i++ {
+		if err := add(l.anna.ID, next.ID, fmt.Sprintf("live%d", i)); err != nil {
+			t.Fatalf("live subscription %d: %v", i, err)
+		}
+	}
+	if err := add(l.anna.ID, next.ID, "full0"); !errors.Is(err, ErrTooManyPushSubscriptions) {
+		t.Errorf("an ended row revived past the cap: %v", err)
+	}
+	if err := add(l.anna.ID, next.ID, "live5"); err != nil {
+		t.Errorf("a live row of her own: %v", err)
+	}
 }

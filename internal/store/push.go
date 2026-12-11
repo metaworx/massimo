@@ -40,7 +40,7 @@ var ErrTooManyPushSubscriptions = errors.New("store: the user has the most push 
 // the phones and browsers of one person fit well under it, and each
 // subscription is one POST at every notification, so that a count
 // without a bound lets a dead endpoint list hold the delivery slots.
-// A subscription of a known endpoint of the user's own is an update and
+// A subscription of a live known endpoint of the user's own is an update and
 // always passes; rows that are not sent to (an ended session) do not count.
 const MaxPushSubscriptionsPerUser = 16
 
@@ -112,9 +112,10 @@ func scanPush(row scanner) (PushSubscription, error) {
 // link ended since the call was let in, is ErrPushLinkEnded, read in the
 // transaction that writes the row, so that the end of a link does not
 // fall between. A new row for a user who has MaxPushSubscriptionsPerUser
-// is ErrTooManyPushSubscriptions, whether it is made or moved from
-// another user's; the user's own row of a known endpoint is updated
-// whatever the count. Only rows that are sent to (PushSubscriptions)
+// is ErrTooManyPushSubscriptions, whether it is made, moved from
+// another user's or revived from an ended session of the user's own;
+// the user's own live row of a known endpoint is updated whatever the
+// count. Only rows that are sent to (PushSubscriptions)
 // count.
 func (s *Store) AddPushSubscription(ctx context.Context, p PushSubscription) (PushSubscription, bool, error) {
 	if err := s.writable(); err != nil {
@@ -156,7 +157,7 @@ func (s *Store) AddPushSubscription(ctx context.Context, p PushSubscription) (Pu
 		}
 		return nil
 	}
-	var id, owner int64
+	var id, owner, ownLive int64
 	created := false
 	err = tx.QueryRowContext(ctx, `SELECT id, user_id FROM push_subscriptions WHERE endpoint = ?`, p.Endpoint).Scan(&id, &owner)
 	switch {
@@ -175,8 +176,20 @@ func (s *Store) AddPushSubscription(ctx context.Context, p PushSubscription) (Pu
 	case err != nil:
 		return PushSubscription{}, false, fmt.Errorf("store: add push subscription: %w", err)
 	default:
-		// A row of another user moves to this one: it counts as new.
-		if owner != p.UserID {
+		// A row of another user moves to this one, and a row of this
+		// user's that is not counted (its session ended) comes back to
+		// life: either counts as new. Only a live row of the user's own
+		// is updated whatever the count.
+		counted := false
+		if owner == p.UserID {
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM push_subscriptions p JOIN tokens t ON t.id = p.token_id
+				JOIN users u ON u.id = p.user_id LEFT JOIN tokens k ON k.id = t.parent_id WHERE `+alive+` AND p.id = ?`,
+				append(rule.args(), id)...).Scan(&ownLive); err != nil {
+				return PushSubscription{}, false, fmt.Errorf("store: add push subscription: %w", err)
+			}
+			counted = ownLive > 0
+		}
+		if !counted {
 			if err := full(); err != nil {
 				return PushSubscription{}, false, err
 			}
