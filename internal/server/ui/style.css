@@ -2551,6 +2551,13 @@ massimo-week-program { display: contents; }
    (AP MobileApp, Block 14: F25) */
 .login-way-fp.busy > .ni { display: none; }
 .login-way-fp.busy::after { width: 18px; height: 18px; margin: 0; }
+/* in the app on a phone the row has four ways and the ☰: closer together
+   and in smaller letters, so that it stays one line (AP SecondFactor v1.17,
+   Block 27) */
+@media (max-width: 420px) {
+  .login-row:has(.login-way-fp:not(.hidden)), .login-row:has(.login-way-fp:not(.hidden)) .login-ways { gap: 4px; }
+  .login-row:has(.login-way-fp:not(.hidden)) .login-way:not(.login-way-fp) { padding: 0 6px; font-size: 0.82rem; }
+}
 #login-fp-plain { margin: 0 0 12px; }
 .login-keep { margin: 4px 0 8px; }
 /* the version at the card's foot, as ☰ holds it while signed in */
