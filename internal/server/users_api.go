@@ -1250,6 +1250,12 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	p := principalOf(r)
+	// A key bound to its phone, used itself, makes no key: a copy of it
+	// and one proof would make a bearer that needs no phone. The app
+	// makes its keys with a session, which the ask holds to the password.
+	if p.token.Kind == store.TokenAPI && p.token.BindKey != "" {
+		return refuse(http.StatusConflict, codeKeyBound, p.token.ID)
+	}
 	if req.IdleExempt && !a.mayManage(u) {
 		return keptFail(u)
 	}
