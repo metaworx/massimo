@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.88.0)
+# Massimo — CI Conventions (v1.89.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -600,6 +600,11 @@ and where its step fails nothing, as the report's,
 the run stays green with the work undone.
 `packaging/ci_lib_test.go` fails a script or workflow that lists a run's jobs by itself,
 and a sparse checkout that leaves the library out.
+A rule that more than one script applies has one definition there too (D3-A),
+so that no two of them can come to read it differently.
+Whether no runner took a job is the jq definition `not_taken`,
+one of those a script puts before its program (`CI_JQ_DEFS`),
+for All tests passed's report, Retry and Code result.
 
 Every job that runs on a runner has a time limit (`timeout-minutes`;
 AP TestInfrastructure, Block 9), since GitHub's own is six hours:

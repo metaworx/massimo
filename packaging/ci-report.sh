@@ -85,11 +85,11 @@ warn() { # <message>
 	printf -- '- **Warning:** %s\n' "$1" >>"$summary"
 }
 
-# How a job of the API ended, in the report's words.
-jq_result='def result:
+# How a job of the API ended, in the report's words, after the library's
+# definitions.
+jq_result="${CI_JQ_DEFS}"'def result:
 	if .status != "completed" then .status | gsub("_"; " ")
-	elif .conclusion == "cancelled" and (.runner_name // "") == "" and (.steps // [] | length) == 0
-		then "cancelled before a runner took it"
+	elif not_taken then "cancelled before a runner took it"
 	elif .conclusion == "success" then "passed"
 	elif .conclusion == "failure" then "failed"
 	else .conclusion // "no conclusion" | gsub("_"; " ") end;'
@@ -127,13 +127,13 @@ unrun_result="not run, as no runner took it"
 unrun='[]'
 if [ -n "$spare" ] && [ -n "$unrun_jobs" ] && [ "$all_read" = true ] &&
 	marked=$(jq --argjson ok "$unrun_jobs" --argjson needs "$needs" --arg not "$unrun_result" \
-		--argjson all "$all" --argjson attempt "$attempt" '
+		--argjson all "$all" --argjson attempt "$attempt" "${CI_JQ_DEFS}"'
 		([.[] | select($ok[.name] != null)] | group_by($ok[.name])
 			| map({key: $ok[.[0].name], value: all(.[]; .result | IN("passed", "skipped", "cancelled before a runner took it"))})
 			| from_entries) as $clean
 		| ([$all[] | select((.name | type) == "string" and (.run_attempt // 1) < $attempt and .status == "completed"
 				and .conclusion != "skipped"
-				and ((.conclusion == "cancelled" and (.runner_name // "") == "" and (.steps // [] | length) == 0) | not))]
+				and (not_taken | not))]
 			| group_by(.name)
 			| map({key: .[0].name, value: (sort_by(.run_attempt // 1) | last | .conclusion | IN("success", "neutral"))})
 			| from_entries) as $earlier

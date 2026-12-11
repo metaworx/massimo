@@ -119,9 +119,9 @@ done < <(git config -f "$cfg" --get-all ci.untested || true; git config -f "$cfg
 # did not pass. A name no job of the latest attempt carries is left out.
 jobs_of() { # <run id>
 	ci_run_jobs "$1" all |
-		jq -rs '
+		jq -rs "${CI_JQ_DEFS}"'
 			def state: if .status != "completed" then .status
-				elif .conclusion == "cancelled" and (.runner_name // "") == "" and (.steps // [] | length) == 0 then "not taken"
+				elif not_taken then "not taken"
 				else .conclusion // "no conclusion" end;
 			map(select((.name | type) == "string")) as $all
 			| ([$all[] | .run_attempt // 1] | max) as $latest
