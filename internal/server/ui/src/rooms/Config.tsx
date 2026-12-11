@@ -197,6 +197,7 @@ function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
       setTyped(false);
       at.changed();
     }}>
+      {cs.programError && <p class="tile-result bad">{t("cfg.cannotLoad", { error: cs.programError })}</p>}
       <Island cls="prog-slot" keys={[p, storedOn]} fill={(el) => {
         let ed = editor.current;
         if (!ed) {
@@ -244,6 +245,7 @@ function CopyTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   return (
     <form class="cfg-form" onSubmit={submit}>
       <p class="muted small">{t("copy.intro")}</p>
+      {cs.programError && <p class="tile-result bad">{t("cfg.cannotLoad", { error: cs.programError })}</p>}
       <Choices title={t("copy.rooms")} label={t("copy.roomsAria")} options={others.map((r) => [String(r.id), r.name])} chosen={ids.map(String)}
         set={(chosen) => {
           cs.copyRooms = chosen;
