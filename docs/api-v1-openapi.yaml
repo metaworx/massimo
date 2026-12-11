@@ -7128,6 +7128,7 @@ components:
         second_factor: {type: boolean, description: The user has a second factor}
         second_factor_required: {type: boolean, description: "The user needs a second factor: their role holds a capability that does"}
         provider_2fa: {type: boolean, description: "The user's sign-in through a provider asks the second factor too"}
+        has_provider: {type: boolean, description: "In the users routes' answers: the user has an account at a sign-in provider; absent where false"}
         setup_code_expires_at: {type: string, format: date-time, description: "When the user's one-time code ends; absent where it has none that is still good"}
         setup_code_at_sign_in: {type: boolean, description: "The password signs in only with a one-time code, as after a reset"}
         created_at: {type: string, format: date-time}

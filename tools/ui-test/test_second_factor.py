@@ -1337,7 +1337,20 @@ def test_a_running_session_is_led_to_the_setup(new_context, case, watch, guard, 
         safe_route(page, "**/api/v1/me", no_password)
         page.evaluate("() => { loadMe(); }")
         frames(page)
-        led_to_it(page)  # a provider's user too
+        led_to_it(page)  # a provider's user too, who was given a code
+
+        def never_given(route):
+            answer = route.fetch()
+            body = answer.json()
+            body["user"]["has_password"] = False
+            body["setup_without_code"] = True
+            route.fulfill(response=answer, json=body)
+
+        page.unroute("**/api/v1/me")
+        safe_route(page, "**/api/v1/me", never_given)
+        page.evaluate("() => { loadMe(); }")
+        frames(page)
+        led_to_it(page, limited=False)  # and one who never was, the notice and the pill alike
     finally:
         after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
 

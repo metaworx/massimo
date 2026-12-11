@@ -3040,8 +3040,10 @@ settings forms and have none of it.
   and the second factor's icon, in red,
   where the user needs a factor, or the sign-in asks for a one-time code,
   and the user has neither.
-  A user with API keys alone and an integration's user have none of them,
-  nor does a user who signs in through a provider alone show the red icon;
+  A user who signs in through a provider alone (`has_provider`) shows the red
+  icon where the user needs a factor and has none, and is not "keys only"
+  (AP SecondFactor v1.18, Block 28);
+  a user with API keys alone and an integration's user have none of them;
   where a user has a second factor, a holder of `users` who outranks it,
   signed in with a session (not an API key), has
   **Reset second factor** in its panel, which asks first, saying that the

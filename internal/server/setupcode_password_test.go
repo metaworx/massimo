@@ -559,3 +559,30 @@ func TestACodeSignInIsLimitedUntilTheNextCode(t *testing.T) {
 	}
 	r.wantSession(t, "unlocked", a, true)
 }
+
+// The users routes say which user has an account at a provider, so that a
+// user who signs in through one is told from one with keys alone (AP
+// SecondFactor v1.18, Block 28).
+func TestUsersSayWhoHasAProvider(t *testing.T) {
+	t.Parallel()
+	r := newCodeRig(t)
+	ctx := t.Context()
+	anna, _ := r.newCodeUser(t, "anna", store.RoleOperator)
+	r.newCodeUser(t, "bert", store.RoleOperator)
+	p, err := r.st.AddProvider(ctx, store.AuthProvider{Key: "cloud", Issuer: "https://cloud.example.com", ClientID: "massimo", Enabled: true}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.st.LinkIdentity(ctx, anna.ID, p.ID, "sub-anna", store.IdentityDetails{}); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"anna": true, "bert": false} {
+		status, text := callAPI(t, r.ts, "GET", "/api/v1/users/"+name, r.owner, "")
+		var v struct {
+			HasProvider bool `json:"has_provider"`
+		}
+		if json.Unmarshal([]byte(text), &v) != nil || status != 200 || v.HasProvider != want {
+			t.Errorf("%s: %d %s, want has_provider %v", name, status, text, want)
+		}
+	}
+}

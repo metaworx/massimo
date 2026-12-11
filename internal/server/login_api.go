@@ -54,6 +54,9 @@ type userView struct {
 	// Provider2FA says that the user chose to have the second factor asked
 	// at a sign-in through a provider (second_provider.go).
 	Provider2FA bool `json:"provider_2fa"`
+	// HasProvider says that the user has an account at a sign-in provider.
+	// In the users routes' answers.
+	HasProvider bool `json:"has_provider,omitempty"`
 	// SetupCodeExpiresAt is when the user's one-time code ends, absent
 	// where it has none that is still good; SetupCodeAtSignIn says that
 	// the password signs in only with a code, as after a reset, good or

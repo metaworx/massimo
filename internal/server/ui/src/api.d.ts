@@ -830,6 +830,11 @@ export interface User {
   /** The user's sign-in through a provider asks the second factor too */
   provider_2fa: boolean;
   /**
+   * In the users routes' answers: the user has an account at a sign-in
+   * provider; absent where false
+   */
+  has_provider?: boolean;
+  /**
    * When the user's one-time code ends; absent where it has none that is still
    * good
    * @format date-time

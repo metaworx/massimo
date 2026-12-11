@@ -2129,7 +2129,10 @@ and `integration`, with the integration's `uuid`.
 `display_name` stays as it is.
 `second_factor` says whether the user has one ("The second factor", below),
 `second_factor_required` whether it needs one ("Needing a second factor"),
-`provider_2fa` whether its sign-in through a provider asks the factor too.
+`provider_2fa` whether its sign-in through a provider asks the factor too,
+`has_provider` (absent where false) whether it has an account at a sign-in
+provider, which tells a user who signs in through one from a user of keys
+alone.
 
 `POST /api/v1/users` creates one:
 

@@ -91,7 +91,7 @@ function factorBadges(u: User) {
   const code = until > Date.now();
   if (u.second_factor) out.push(<Badge key="second" kind="ok" text="2FA" title={t("users.has2fa")} />);
   if (code) out.push(<Badge key="code" kind="warn" text="OTP" title={t("users.hasCode", { time: fmtShortTime(until) })} />);
-  if (!u.second_factor && !code && ((u.second_factor_required && u.has_password) || u.setup_code_at_sign_in)) {
+  if (!u.second_factor && !code && ((u.second_factor_required && (u.has_password || u.has_provider)) || u.setup_code_at_sign_in)) {
     out.push(<FactorBadge key="second-missing" kind="bad" title={t("users.needs2fa")} />);
   }
   return out;
@@ -109,7 +109,7 @@ function badges(u: User) {
   else if (u.expires_at && Date.parse(u.expires_at) <= Date.now()) out.push(<Badge key="state" kind="bad" text={t("users.state.expired")} />);
   else if (u.expires_at) out.push(<Badge key="state" kind="warn" text={t("users.state.until", { date: fmtShortTime(Date.parse(u.expires_at)) })} />);
   // not one who signs in with a one-time code in place of a password
-  if (!u.has_password && !(Date.parse(u.setup_code_expires_at || "") > Date.now())) out.push(<Badge key="keys" kind="mode" text={t("users.keysOnly")} />);
+  if (!u.has_password && !u.has_provider && !(Date.parse(u.setup_code_expires_at || "") > Date.now())) out.push(<Badge key="keys" kind="mode" text={t("users.keysOnly")} />);
   out.push(...factorBadges(u));
   // an integration's user, and the integrations' users that act as this one
   const ig = u.integration;

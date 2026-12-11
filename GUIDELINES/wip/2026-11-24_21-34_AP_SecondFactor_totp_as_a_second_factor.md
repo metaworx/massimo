@@ -94,8 +94,8 @@ The owner, 2026-12-11, run by `PLAN++`.
   The user list gets a field that says the user has an account at a provider.
   Not chosen: B, no icon, since the list could not tell such a user from one
   with keys alone.
-- **D121-A. A manager's panel for a user keeps its button, **One-time code
-  instead of password**, which asks first** (Block 20), as built.
+- **D121-A. A manager's panel for a user keeps its button, "One-time code
+  instead of password", which asks first** (Block 20), as built.
   The owner first chose B, a choice in place of the password field, and then,
   told that A was built: "If D121 is already built as A, then keep it."
   Not chosen: B, the choice with **One-time code** chosen at first.

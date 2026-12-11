@@ -2050,7 +2050,8 @@ def test_second_factor_badges(new_context, case, watch, guard, after_pages):
     one-time code, both where the code stands for the password, and the
     factor's sign in red where the user needs one, or the sign-in asks for
     a code, and has neither; an expired code counts as none, and a user of
-    keys alone has none of them. Each says in its tooltip what it stands
+    keys alone has none of them; one who signs in through a provider alone
+    has the red sign where the user needs a factor. Each says in its tooltip what it stands
     for. The users are the owner's copies, the list's read rewritten by the
     test."""
     soon, past = "2999-01-01T00:00:00Z", "2000-01-01T00:00:00Z"
@@ -2064,6 +2065,8 @@ def test_second_factor_badges(new_context, case, watch, guard, after_pages):
         "b-expired": ({"second_factor_required": True, "setup_code_expires_at": past}, ["sign"]),
         "b-reset": ({"setup_code_at_sign_in": True}, ["sign"]),
         "b-keys": ({"second_factor_required": True, "has_password": False}, []),
+        "b-provider": ({"second_factor_required": True, "has_password": False, "has_provider": True}, ["sign"]),
+        "b-provider-ok": ({"has_password": False, "has_provider": True}, []),
         "b-none": ({}, []),
     }
 
@@ -2093,6 +2096,7 @@ def test_second_factor_badges(new_context, case, watch, guard, after_pages):
     keys = page.evaluate("t('users.keysOnly')")
     assert page.locator(".user-panel[data-name='b-keys'] summary .flag", has_text=keys).count(), "keys only"
     assert not page.locator(".user-panel[data-name='b-both'] summary .flag", has_text=keys).count(), "not with a code in place of a password"
+    assert not page.locator(".user-panel[data-name='b-provider'] summary .flag", has_text=keys).count(), "not for one who signs in through a provider"
     head = page.locator(".user-panel[data-name='b-both'] summary").first
     assert head.locator(".flag", has_text="2FA").get_attribute("title") == page.evaluate("t('users.has2fa')")
     until = page.evaluate("(at) => t('users.hasCode', { time: fmtShortTime(Date.parse(at)) })", soon)
