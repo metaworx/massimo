@@ -23,8 +23,9 @@ a line that the page is the app's, and a link to the web UI.
 
 The shell loads its own copy, bundled from the same `ui/` sources,
 never a second copy in git,
-among them `connect-parts.js`, which `make ui` makes
-and the app's build fails without (below, "A confirmation on the connect page").
+among them `connect-parts.js`, which the web UI's bundler makes (`make ui`,
+and the app's Gradle build runs it itself, so that it needs Go; below,
+"A confirmation on the connect page").
 The copy keeps the server's layout:
 the page at `<origin>/ui/connect.html` and the files beside it under `<origin>/ui/`,
 so that `<base href="../">` makes every URL of the page resolve as the server's
@@ -249,7 +250,8 @@ the language is the phone's, as `auto` is in a browser.
 The page loads `ui/connect-parts.js` before `connect.js`:
 the web UI's floating box and its confirmation
 (`ui/src/shared/`, docs/ui.md, "How the page is built"),
-bundled by `make ui` from `ui/src/connect.tsx`, with no region of the web page
+bundled by `make ui` from `ui/src/connect.tsx`, with no region of the web page,
+and by the app's Gradle build, which runs the bundler before it copies the files
 (AP Dropdowns v1.2, Block 6).
 The page's script reaches it as `window.MassimoParts.confirm(from, question)`:
 a box under `from`, an element of the page, which stays where it is,

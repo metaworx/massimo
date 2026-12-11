@@ -11,7 +11,8 @@ into two classic scripts that the server embeds
 
 git keeps neither;
 every Makefile target that compiles Go makes them first,
-and the app's Gradle build fails without the second.
+and the app's Gradle build runs the bundler itself before it copies the second
+(`app/README.md`), so that building the app needs Go too.
 
 The program is a few lines over esbuild's Go API (`github.com/evanw/esbuild/pkg/api`),
 pinned by this directory's `go.mod`, a module of its own,
