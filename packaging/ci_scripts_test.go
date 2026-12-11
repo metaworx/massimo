@@ -1068,9 +1068,12 @@ func TestCIUIGateLeavesOutServerTests(t *testing.T) {
 // TestCIAppGateHoldsTheEmulatorSuite: a pull request that changes the
 // app, its scripts under packaging/, the emulator suite, the
 // work-directory helper the suite's run.sh sources (AP EmulatorRuns,
-// D3-B), a file of the web UI the app bundles or a workflow that builds
-// it runs the Android jobs; the page's files the app leaves out, the UI
-// suite alone and the server alone do not.
+// D3-B), a file of the web UI the app bundles, what the connect page's
+// bundle is made from (its entry point, the shared parts, the bundler and
+// Preact; AP Dropdowns, Block 6), the action that builds that bundle or a
+// workflow that builds the app runs the Android jobs; the page's files the
+// app leaves out, the web page's regions among them, the UI suite alone and
+// the server alone do not.
 func TestCIAppGateHoldsTheEmulatorSuite(t *testing.T) {
 	for _, tc := range []struct {
 		paths []string
@@ -1081,8 +1084,14 @@ func TestCIAppGateHoldsTheEmulatorSuite(t *testing.T) {
 		{[]string{"tools/app-emulator/run.sh"}, "true"},
 		{[]string{"tools/workdir/workdir.sh"}, "true"},
 		{[]string{"internal/server/ui/app.js"}, "true"},
+		{[]string{"internal/server/ui/src/connect.tsx"}, "true"},
+		{[]string{"internal/server/ui/src/shared/popup.ts"}, "true"},
+		{[]string{"tools/uibundle/main.go"}, "true"},
+		{[]string{"third_party/preact/preact/dist/preact.mjs"}, "true"},
+		{[]string{".github/actions/ui-bundle/action.yml"}, "true"},
 		{[]string{".github/workflows/build.yml"}, "true"},
 		{[]string{"internal/server/ui/index.html", "internal/server/ui/src/rooms/tile.tsx"}, "false"},
+		{[]string{"internal/server/ui/src/index.ts", "internal/server/ui/src/model/room.ts"}, "false"},
 		{[]string{"tools/ui-test/test_parts_guard.py"}, "false"},
 		{[]string{"internal/server/rooms.go", "docs/ui.md"}, "false"},
 	} {

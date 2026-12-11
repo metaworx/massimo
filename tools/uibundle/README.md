@@ -1,12 +1,17 @@
 # uibundle
 
-`make ui` bundles the web UI's parts:
-`internal/server/ui/src/index.ts` and what it imports,
-TypeScript and TSX, into `internal/server/ui/parts.js`,
-one classic script that the page loads after its plain scripts
-and the server embeds (`docs/ui.md`, "How the page is built").
-git does not keep the bundle;
-every Makefile target that compiles Go makes it first.
+`make ui` bundles the web UI's parts, TypeScript and TSX,
+into two classic scripts that the server embeds
+(`docs/ui.md`, "How the page is built"):
+
+| Bundle, in `internal/server/ui/` | Entry point, in `src/` | Loaded by |
+|---|---|---|
+| `parts.js` | `index.ts` | the web page, after its plain scripts |
+| `connect-parts.js` | `connect.tsx` | the apps' connect page, in the server and in the app (`docs/app.md`) |
+
+git keeps neither;
+every Makefile target that compiles Go makes them first,
+and the app's Gradle build fails without the second.
 
 The program is a few lines over esbuild's Go API (`github.com/evanw/esbuild/pkg/api`),
 pinned by this directory's `go.mod`, a module of its own,
@@ -19,7 +24,7 @@ go -C tools/uibundle run .
 ```
 
 It finds the repository's top as the nearest directory above it
-that holds the entry point.
+that holds the web page's entry point.
 What it makes:
 
 - an IIFE, minified, for ES2022, as a classic script;
@@ -34,7 +39,7 @@ What it makes:
 The same sources give the same bytes,
 and a bundle that would not change is left as it is.
 An error or a warning of esbuild's is printed with its file and line,
-the bundle left as it was, and the exit status is 1.
+both bundles left as they were, and the exit status is 1.
 
 Dependabot proposes a new release of esbuild (`.github/dependabot.yml`);
 by hand, in this directory:

@@ -8,7 +8,8 @@ packaging/**                  text eol=lf
 internal/server/ui/**         text eol=lf
 internal/update/release-key.pem text eol=lf
 # The vendored Preact, checked by its SHA-256 and bundled into the web
-# UI's parts.js, which is then the same on every checkout.
+# UI's parts.js and connect-parts.js, which are then the same on every
+# checkout.
 third_party/preact/**         text eol=lf
 # The credits, embedded into the binary and compared byte for byte with
 # what make credits writes, which ends its lines with LF everywhere.

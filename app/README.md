@@ -34,15 +34,22 @@ repository and Maven Central; the JVM tests add JUnit and org.json.
 The web UI's files are copied into the app's assets under `ui/` at build
 time from `internal/server/ui/` (the task `bundleUi<Variant>`), never a
 second copy in git:
-everything but `index.html`, `partials/` and the parts (`src/` and the
+everything but `index.html`, `partials/` and the web page's parts (`src/` and the
 `parts.js` that `make ui` bundles from it),
 which are the server's page and served by the server.
 `vendor/`, the OPAQUE client with its licences (but its `README.md`), comes along:
 the connect page makes the proof of the password Store login may ask for with it
 (AP MobileApp, D162-A).
-The connect page is plain HTML and JavaScript and needs no `make ui`.
-`-Pmassimo.ui=<dir>` takes them from another checkout,
-for a page that is not merged yet.
+
+So does `connect-parts.js`, the shared floating box and its confirmation
+(`docs/app.md`, "A confirmation on the connect page"),
+which `make ui` bundles from TypeScript and git does not keep:
+building the app needs Go, of `go.mod`'s version,
+and `make ui` at the repository's top before Gradle,
+again after a change to `src/shared/` or `src/connect.tsx`.
+Without the file the task fails, so that no APK goes out without it.
+`-Pmassimo.ui=<dir>` takes the files from another checkout,
+for a page that is not merged yet; its `make ui` makes its bundle.
 
 What the shell is, by class (`android/app/src/main/kotlin/ch/metaworx/massimo/`):
 
@@ -193,6 +200,7 @@ opens `app/android` as it is.
 ### Building and testing
 
 ```bash
+make ui
 cd app/android
 ./gradlew :app:assembleFossDebug :app:testFossDebugUnitTest :app:lintFossDebug
 ```

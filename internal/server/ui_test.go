@@ -51,9 +51,20 @@ func TestUIServed(t *testing.T) {
 	}
 	// The apps' connect page is a page of its own, with the server's
 	// policy and its own for the app's copy (docs/app.md).
-	if code, ct, body := get("/ui/connect.html"); code != 200 || !strings.HasPrefix(ct, "text/html") || !strings.Contains(body, `<script src="ui/connect.js">`) ||
-		!strings.Contains(body, `<base href="../">`) || !strings.Contains(body, `http-equiv="Content-Security-Policy"`) {
-		t.Fatalf("GET /ui/connect.html: %d %s %q", code, ct, body[:min(80, len(body))])
+	code, ct, connect := get("/ui/connect.html")
+	if code != 200 || !strings.HasPrefix(ct, "text/html") || !strings.Contains(connect, `<script src="ui/connect.js">`) ||
+		!strings.Contains(connect, `<base href="../">`) || !strings.Contains(connect, `http-equiv="Content-Security-Policy"`) {
+		t.Fatalf("GET /ui/connect.html: %d %s %q", code, ct, connect[:min(80, len(connect))])
+	}
+	// It loads its bundle before its script, which calls it, and holds the
+	// symbols a confirmation draws its marks with (ui/src/connect.tsx).
+	if at, script := strings.Index(connect, `<script src="ui/connect-parts.js">`), strings.Index(connect, `<script src="ui/connect.js">`); at < 0 || at > script {
+		t.Errorf("ui/connect.html does not load ui/connect-parts.js before ui/connect.js")
+	}
+	for _, symbol := range []string{"mark-warn", "mark-x"} {
+		if !strings.Contains(connect, `<symbol id="`+symbol+`"`) {
+			t.Errorf("ui/connect.html has no symbol %s, which a confirmation draws", symbol)
+		}
 	}
 	// Every script embedded is on the page, or one of those that are not,
 	// and each is served as JavaScript.
@@ -84,8 +95,10 @@ func TestUIServed(t *testing.T) {
 	if tags := regexp.MustCompile(`<script src="(ui/[^"]+\.js)"`).FindAllStringSubmatch(page, -1); len(tags) == 0 || tags[len(tags)-1][1] != "ui/parts.js" {
 		t.Errorf("the page's last script is not ui/parts.js")
 	}
-	if _, _, body := get("/ui/parts.js"); !strings.HasPrefix(body, "// SPDX-License-Identifier: AGPL-3.0-or-later\n") || !strings.Contains(body, "MassimoParts") {
-		t.Errorf("ui/parts.js is not the bundle of make ui: %q", body[:min(120, len(body))])
+	for f := range uiBundles {
+		if _, _, body := get("/" + f); !strings.HasPrefix(body, "// SPDX-License-Identifier: AGPL-3.0-or-later\n") || !strings.Contains(body, "MassimoParts") {
+			t.Errorf("%s is not a bundle of make ui: %q", f, body[:min(120, len(body))])
+		}
 	}
 	if code, ct, _ := get("/ui/style.css"); code != 200 || !strings.HasPrefix(ct, "text/css") {
 		t.Fatalf("GET /ui/style.css: %d %s", code, ct)
@@ -235,9 +248,15 @@ func TestUIServed(t *testing.T) {
 // uiScriptsOffPage are the scripts embedded that the page at / does not
 // load, each with where it is loaded instead.
 var uiScriptsOffPage = map[string]string{
-	"ui/connect.js": "the apps' connect page, ui/connect.html",
-	"ui/sw.js":      "the service worker, served at /sw.js",
+	"ui/connect.js":       "the apps' connect page, ui/connect.html",
+	"ui/connect-parts.js": "the apps' connect page, ui/connect.html",
+	"ui/sw.js":            "the service worker, served at /sw.js",
 }
+
+// uiBundles are the scripts make ui makes from ui/src/ (tools/uibundle),
+// the web page's parts and the connect page's: no file a person writes,
+// with Preact's own code in them, minified.
+var uiBundles = map[string]bool{"ui/parts.js": true, "ui/connect-parts.js": true}
 
 // assembledPage is the page as the server serves it at /.
 func assembledPage(t *testing.T) []byte {
@@ -405,8 +424,8 @@ func TestUIPage(t *testing.T) {
 		`"[data-help]"`: "the help slots of the cards' heads, the skeleton's (app.js initHelpSlots)",
 	}
 	for _, f := range scripts {
-		if f == "ui/parts.js" || f == "ui/connect.js" {
-			continue // the bundle, and the connect page, which has no part
+		if uiBundles[f] || f == "ui/connect.js" {
+			continue // a bundle, and the connect page's script, whose page has no region of the parts
 		}
 		for i, line := range jsCode(fileLines(t, f)) {
 			for _, m := range wholePage.FindAllStringSubmatch(line, -1) {
@@ -1048,8 +1067,8 @@ func TestStateWrittenWhole(t *testing.T) {
 	}
 	n := 0
 	for _, f := range files {
-		if f == "ui/parts.js" {
-			continue // the bundle
+		if uiBundles[f] {
+			continue
 		}
 		b, err := os.ReadFile(f)
 		if err != nil {
@@ -1120,8 +1139,8 @@ func TestUIFileHeaders(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, name := range names {
-			if name == "ui/parts.js" {
-				continue // the bundle make ui makes, not a file a person writes
+			if uiBundles[name] {
+				continue // not a file a person writes
 			}
 			plain++
 			lines := fileLines(t, name)
@@ -1222,8 +1241,8 @@ func TestUINoHTMLInjection(t *testing.T) {
 		t.Fatal("ui holds no script")
 	}
 	for _, name := range scripts {
-		if name == "ui/parts.js" {
-			continue // the bundle make ui makes, Preact's own code in it
+		if uiBundles[name] {
+			continue // Preact's own code in it
 		}
 		check(name, jsCode(fileLines(t, name)), false)
 	}
@@ -1405,14 +1424,14 @@ func TestUITranslations(t *testing.T) {
 	}
 	// The string literals of t("…") and tn("…") in the scripts, a key
 	// that is not put together ("help." + key); tn's have their plural
-	// forms, .one and .other at least. Not in parts.js, the bundle, whose
-	// parts are read from their sources below: its minifier may name any
-	// function of theirs $t or tn, whose first argument is then taken for
-	// a text's key.
+	// forms, .one and .other at least. Not in the bundles, whose parts are
+	// read from their sources below: their minifier may name any function
+	// of theirs $t or tn, whose first argument is then taken for a text's
+	// key.
 	call := regexp.MustCompile(`\b(tn?)\("([^"]+)"\s*[,)]`)
 	scripts, _ := fs.Glob(uiFiles, "ui/*.js")
 	for _, f := range scripts {
-		if f == "ui/parts.js" {
+		if uiBundles[f] {
 			continue
 		}
 		b, err := uiFiles.ReadFile(f)

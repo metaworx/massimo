@@ -13,7 +13,8 @@ fingerprint to the app and the row's sign-in icon, Turn off and Forget all with 
 leave valid, the sessions the app holds with Sign out and Sign out of
 all, a server's Info with its version, its id and its certificate, the
 take-on of another server answering at its addresses, App settings with the appearance, the card
-of the server on the phone; a browser without the bridge; and the
+of the server on the phone; a confirmation asked through the page's
+handle to the shared floating box; a browser without the bridge; and the
 server's page taking its token from the bridge and handing it back, its
 login by fingerprint and "Select server" (docs/app.md, contract
 version 4).
@@ -29,8 +30,8 @@ import json
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import (safe_route, ASK_OPEN, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, bridge_calls, assert_login_row, cleanup, frames,
-                     held_timers, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_foot, wait_rooms, wait_until,
+from helpers import (safe_route, ASK_OPEN, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, bridge_calls, assert_login_row, cleanup, click_aside,
+                     frames, held_timers, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_foot, wait_rooms, wait_until,
                      sign_in, sign_out, own_page, toast_gone, page_text)
 
 CONNECT = URL + "ui/connect.html"
@@ -2940,3 +2941,151 @@ def test_connect_show_in_profile_probes_first(new_context, case, watch, guard):
     panel.locator(".server-sign-out").click()
     wait_toast(page, "Home")
     assert probe_started(page, HOME_LAN, before), "Sign out that the server did not answer probes it again"
+
+
+
+# Asks through the page's handle, MassimoParts.confirm (ui/src/connect.tsx),
+# from the element of a selector, as the page's own script would:
+# window.__answers gets each answer the script is told, by the kind asked,
+# and what a yes sends has ended once the test calls window.__sent().
+ASK_THROUGH_HANDLE = """([selector, kind]) => {
+  window.__answers = window.__answers || [];
+  MassimoParts.confirm(document.querySelector(selector), {
+    kind, text: "Go on?", yes: "Go on",
+    onYes: () => { window.__answers.push(kind + " yes"); return new Promise((done) => { window.__sent = done; }); },
+    onNo: () => window.__answers.push(kind + " no"),
+  });
+}"""
+
+# The open question's mark, its symbol and whether the page draws it, null
+# for none; and where the box lies against the element of a selector.
+ASKED_BOX = """(selector) => {
+  const box = document.querySelector(".float.confirm-box"), use = box.querySelector(".confirm-mark use");
+  const b = document.querySelector(selector).getBoundingClientRect(), r = box.getBoundingClientRect();
+  return {
+    mark: use && [use.getAttribute("href"), use.getBBox().width > 0],
+    under: r.top >= b.bottom && r.left >= 0 && r.right <= document.documentElement.clientWidth,
+    menu: !!box.closest("details"),
+  };
+}"""
+
+
+def test_connect_asks_in_the_shared_box(new_context, case, watch, guard):
+    """The app's page asks in the shared floating box through its handle,
+    MassimoParts.confirm (AP Dropdowns v1.2, Block 6): under the element
+    asked from, which stays where it is, a warning with its triangle, an
+    error with its cross and a normal question without a mark, the focus
+    on the action; Escape, Cancel and a click outside answer no. Enter
+    answers yes, and the box stays, asked once, until what the page sends
+    has ended. A menu's question is asked from its button, outside the
+    menu, and the menu opening takes it back; asked while a menu's item
+    has the focus, the action gets it, and asked while the user is
+    elsewhere, the focus stays there. A question from a second element
+    takes the first one back, which is told no."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    box = page.locator(".float.confirm-box")
+    yes, no = box.locator(".confirm-yes"), box.locator(".confirm-no")
+    button = page.locator("#probe-btn")
+    place = button.bounding_box()
+
+    def answered_with(*want):
+        ok, got = settled(page, lambda: page.evaluate("window.__answers"), lambda got: got == list(want))
+        assert ok, f"the page's script is told {list(want)}, not {got}"
+
+    def focus_on(selector, what):
+        assert wait_until(page, f"document.activeElement === document.querySelector({selector!r})", 3), what
+
+    def ask(kind, selector="#probe-btn"):
+        page.evaluate(ASK_THROUGH_HANDLE, [selector, kind])
+        box.wait_for()
+        focus_on(".float.confirm-box .confirm-yes", f"{kind}: the action has the focus")
+
+    ask("warning")
+    got = page.evaluate(ASKED_BOX, "#probe-btn")
+    assert got == {"mark": ["#mark-warn", True], "under": True, "menu": False}, f"a warning, with its triangle, under its button: {got}"
+    assert box.get_attribute("role") == "alertdialog"
+    assert box.locator(".confirm-text").inner_text().strip() == "Go on?"
+    assert yes.inner_text() == "Go on" and no.inner_text() == page_text(page, "action.cancel"), "the action as asked, and Cancel"
+    assert button.bounding_box() == place, "the button stays where it was"
+    assert_axe(page, "a confirmation")
+    page.keyboard.press("Escape")
+    box.wait_for(state="detached")
+    focus_on("#probe-btn", "Escape gives the button the focus back")
+    answered_with("warning no")
+
+    ask("error")
+    got = page.evaluate(ASKED_BOX, "#probe-btn")
+    assert got["mark"] == ["#mark-x", True], f"an error, with its cross: {got}"
+    no.click()
+    box.wait_for(state="detached")
+    focus_on("#probe-btn", "Cancel gives the button the focus back")
+    answered_with("warning no", "error no")
+
+    ask("normal")
+    assert page.evaluate(ASKED_BOX, "#probe-btn")["mark"] is None, "a normal question has no mark"
+    click_aside(page)
+    box.wait_for(state="detached")
+    answered_with("warning no", "error no", "normal no")
+
+    page.evaluate("window.__answers = []")
+    ask("warning")
+    page.keyboard.press("Enter")
+    answered_with("warning yes")
+    assert yes.get_attribute("aria-busy") == "true" and no.is_disabled(), "turning while it is sent, Cancel off"
+    page.evaluate(ASK_THROUGH_HANDLE, ["#probe-btn", "error"])
+    page.keyboard.press("Escape")
+    frames(page)
+    assert box.count() == 1 and page.evaluate(ASKED_BOX, "#probe-btn")["mark"][0] == "#mark-warn", "the same question, until it is sent"
+    page.evaluate("window.__sent()")
+    box.wait_for(state="detached")
+    focus_on("#probe-btn", "the button has the focus again")
+    answered_with("warning yes")
+    assert button.bounding_box() == place, "and is where it was"
+
+    summary = "#servers-menu > summary"
+    page.evaluate("window.__answers = []")
+    page.locator(summary).focus()
+    ask("warning", summary)
+    got = page.evaluate(ASKED_BOX, summary)
+    assert got["under"] and not got["menu"], f"☰'s question under its button, outside the closed menu: {got}"
+    page.locator(summary).click()
+    box.wait_for(state="detached")
+    answered_with("warning no")
+    page.keyboard.press("Escape")  # the ☰ closed again
+
+    # as an item's click does: asked with the item focused, in the open menu, which then closes
+    page.evaluate("""() => {
+      const menu = document.querySelector("#servers-menu");
+      menu.open = true;
+      menu.querySelector("#menu-add").focus();
+      MassimoParts.confirm(menu.querySelector("summary"), { text: "Go on?", yes: "Go on", onYes: () => {} });
+      menu.open = false;
+    }""")
+    box.wait_for()
+    focus_on(".float.confirm-box .confirm-yes", "asked from a menu's item: the action has the focus")
+    page.keyboard.press("Escape")
+    box.wait_for(state="detached")
+    focus_on(summary, "and the ☰ gets it back")
+
+    page.evaluate("window.__answers = []")
+    page.locator(summary).focus()
+    page.evaluate(ASK_THROUGH_HANDLE, ["#probe-btn", "normal"])
+    box.wait_for()
+    frames(page)
+    focus_on(summary, "asked while the user is elsewhere: the focus stays there")
+    page.keyboard.press("Escape")
+    box.wait_for(state="detached")
+    answered_with("normal no")
+
+    page.evaluate("window.__answers = []")
+    button.focus()
+    ask("warning")
+    page.evaluate(ASK_THROUGH_HANDLE, [summary, "error"])
+    answered_with("warning no")
+    ok, got = settled(page, box.count, lambda n: n == 1)
+    assert ok and page.evaluate(ASKED_BOX, summary)["mark"][0] == "#mark-x", f"the second question alone is open: {got}"
+    page.keyboard.press("Escape")
+    box.wait_for(state="detached")
+    answered_with("warning no", "error no")
