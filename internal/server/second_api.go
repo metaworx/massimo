@@ -55,6 +55,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"maps"
 	"net/http"
 	"slices"
@@ -84,6 +85,7 @@ const (
 	factorOff          = "off"           // turned off by its user
 	factorReset        = "reset"         // reset by someone else, with the value by
 	factorCode         = "code"          // a one-time code made by someone else, with the value by
+	factorUnlocked     = "unlocked"      // a one-time code unlocked a session, with the value address
 	factorRenewed      = "renewed"       // new recovery codes
 )
 
@@ -680,6 +682,9 @@ type pendingEnrolment struct {
 	token   int64
 	secret  []byte
 	expires time.Time
+	// code is the uuid of the one-time code the setup was started with,
+	// which storing the factor spends; "" where none was needed.
+	code string
 }
 
 // secondFactorView is the answer of GET /api/v1/users/{name}/second-factor;
@@ -745,7 +750,8 @@ func (s *Server) ownSecondFactor(r *http.Request) (*store.Store, store.User, err
 
 // startSecondFactor handles POST /api/v1/users/{name}/second-factor: a new
 // secret for the caller's own user, which has no factor, asked for the
-// password as a change that gives access is (D78-B). Nothing is stored:
+// password as a change that gives access is (D78-B), and for the user's
+// one-time code where that is not enough (needsSetupCode). Nothing is stored:
 // the secret waits in memory for its first code, in place of one asked for
 // before. The answer holds the secret three ways, in groups of four, as
 // the otpauth link and as the link's QR code.
@@ -759,14 +765,21 @@ func (s *Server) startSecondFactor(w http.ResponseWriter, r *http.Request) error
 	} else if has {
 		return refuse(http.StatusConflict, code2FAExists)
 	}
-	if err := s.asks(r, askGive); err != nil {
+	var req startRequest
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		return fail(http.StatusBadRequest, "the body, where there is one, has \"code\"")
+	}
+	uuid, err := s.setupCodeFor(w, r, u, req.Code)
+	if err != nil {
 		return err
 	}
 	secret, shown, err := s.newSecret(u)
 	if err != nil {
 		return err
 	}
-	e := pendingEnrolment{token: principalOf(r).token.ID, secret: secret, expires: s.askNow().Add(enrolTTL)}
+	e := pendingEnrolment{token: principalOf(r).token.ID, secret: secret, expires: s.askNow().Add(enrolTTL), code: uuid}
 	s.factorMu.Lock()
 	if s.enrolments == nil {
 		s.enrolments = map[int64]pendingEnrolment{}
@@ -834,7 +847,28 @@ func (s *Server) confirmSecondFactor(w http.ResponseWriter, r *http.Request) err
 	if !ok {
 		return refuse(http.StatusForbidden, code2FACodeWrong)
 	}
-	codes, err := st.SetFactor(r.Context(), u.ID, e.secret, step)
+	// A code made, or a factor needed, since the secret was asked for holds
+	// as it would have then.
+	if e.code == "" {
+		needs, err := s.needsSetupCode(r.Context(), p, u)
+		if err != nil {
+			return userFail(err)
+		}
+		if needs {
+			delete(s.enrolments, u.ID)
+			return refuse(http.StatusForbidden, code2FASetupCodeNeeded)
+		}
+	}
+	var codes []string
+	if e.code == "" {
+		codes, err = st.SetFactor(r.Context(), u.ID, e.secret, step)
+	} else {
+		codes, err = st.SetFactorWithCode(r.Context(), u.ID, e.secret, step, e.code)
+	}
+	if errors.Is(err, store.ErrCodeSpent) {
+		delete(s.enrolments, u.ID)
+		return refuse(http.StatusForbidden, code2FASetupCodeWrong)
+	}
 	if errors.Is(err, store.ErrHasFactor) {
 		delete(s.enrolments, u.ID)
 		return refuse(http.StatusConflict, code2FAExists)

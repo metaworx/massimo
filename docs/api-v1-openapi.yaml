@@ -631,6 +631,44 @@ paths:
           description: Forgotten
         "401": {$ref: "#/components/responses/Unauthorized"}
         "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/me/second-factor:
+    post:
+      summary: Unlock the caller's session with a code
+      x-capability: any
+      description: |
+        Marks the calling session as having passed a second factor, so that
+        it is limited no more. A session alone (403 2fa_own_session for an
+        API key). A user with a factor gives the app's code or a recovery
+        code, judged and counted as at the sign-in (403 2fa_code_wrong,
+        2fa_codes_closed, 2fa_factor_lost). A user without one gives the
+        one-time code (403 2fa_setup_code_wrong), which is spent with the
+        next one made in its place, answered in setup_code.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: {type: string, description: "The app's code, a recovery code or the one-time code"}
+      responses:
+        "200":
+          description: Unlocked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: {type: boolean}
+                  setup_code: {type: string, description: "Without a factor: the next one-time code, shown once", example: abcde-fghij}
+                  setup_code_expires_at: {type: string, format: date-time}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/me:
     get:
       summary: Who the caller is and what the caller may do
@@ -1215,7 +1253,21 @@ paths:
         password: not of a session a password was entered on within 5
         minutes. Nothing is stored; the secret waits 10 minutes for PUT
         with its first code, from the same session or key.
+        Where a one-time code has been made for the user, or the user needs
+        a factor, it takes that code too (403 2fa_setup_code_needed without
+        it, 2fa_setup_code_wrong with a wrong one), which the PUT spends:
+        but from a marked session of a sign-in, and for a user who signs in
+        only through a provider and was never given a code. An API key and a
+        session made from one need it whatever their mark.
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                code: {type: string, description: "The user's one-time code, where the setup takes it", example: abcde-fghij}
       responses:
         "200":
           description: The secret, its link and the link's QR code
@@ -7140,6 +7192,7 @@ components:
         new_box: {type: boolean, description: "With setup, a store that holds no configured Cube, room or integration: the server may start from a backup (POST /api/v1/setup/backup)"}
         password_until: {type: string, format: date-time, description: "Until when the caller's session is taken as having just entered a password, so that a change that gives access does not ask for it; absent for none and for a key"}
         first_password: {type: boolean, description: "The server has never had a password or an account at a sign-in provider: one's own first password is set unasked"}
+        setup_without_code: {type: boolean, description: "The user signs in only through a provider, was never given a one-time code, and may set a second factor up without one; absent where false"}
         token: {$ref: "#/components/schemas/Token"}
         failed_sign_ins:
           type: array

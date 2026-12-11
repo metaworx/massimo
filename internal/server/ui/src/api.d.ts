@@ -1157,6 +1157,11 @@ export interface Me {
    * one's own first password is set unasked
    */
   first_password?: boolean;
+  /**
+   * The user signs in only through a provider, was never given a one-time code,
+   * and may set a second factor up without one; absent where false
+   */
+  setup_without_code?: boolean;
   token?: Token;
   /**
    * The failed sign-ins on a regular user's own name since the account was made

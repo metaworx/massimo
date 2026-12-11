@@ -446,7 +446,9 @@ and an integration's users, who sign in by no password, need none.
 
 A session is **marked** once it has given a second factor:
 the second step of a sign-in, a one-time code at a sign-in,
-or the first code that stores a factor.
+the first code that stores a factor, a code that unlocks it
+("Unlocking a session"),
+or a proof of the password that came with a code.
 A key keeps the mark of the token that made it.
 A sign-in through a provider gives none (D100-C).
 
@@ -466,7 +468,8 @@ is **limited**: the marked capabilities are off in it.
 - `GET /api/v1/me` lists what it holds in `capabilities`
   and what the factor would add in `withheld`.
 
-A client takes either answer as "ask for the second factor".
+A client takes either answer as "ask for the second factor",
+and sends it to unlock the session ("Unlocking a session").
 
 An API key, a session made from a key, an integration's call,
 the settings file's key, an open server and the command line are never
@@ -1147,9 +1150,10 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `2fa_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user, factor or one-time code changed since |
 | `2fa_wrong` | 401 | `tries` | a wrong code or recovery code; the pending step takes `tries` more |
 | `2fa_code_needed` | 403 | – | one's own password change by `current_password` without `code`, for a user with a second factor |
-| `2fa_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, or the first one of a secret, in My profile or at a sign-in that sets a factor up |
+| `2fa_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, to unlock a session, or the first one of a secret, in My profile or at a sign-in that sets a factor up |
 | `2fa_codes_closed` | 403 | – | 30 wrong codes in a row: a recovery code alone is taken |
 | `2fa_on_no_session` | 500 | – | a sign-in that set a factor up stored it and then made no session: the factor is on, its recovery codes were given to nobody |
+| `2fa_setup_code_needed` | 403 | – | a second factor set up without the one-time code that it takes |
 | `2fa_setup_code_wrong` | 403 | – | a one-time code is wrong, used, replaced or expired, or there is none: one refusal for each |
 | `2fa_factor_lost` | 403 | – | the user's second factor cannot be read, and is to be reset |
 | `2fa_own_only` | 403 | – | a secret, its first code or new recovery codes asked for by anyone but the user |
@@ -1158,7 +1162,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `2fa_none` | 404 | – | the user has no second factor |
 | `2fa_enrol_not_started` | 409 | – | no secret waits for a code of this token, or it took too long |
 | `2fa_reset_session` | 403 | – | another user's factor reset, or a one-time code made for them or for a new user, by an API key, an integration or a server without users |
-| `2fa_own_session` | 403 | – | one's own factor turned off, or new recovery codes asked for, with an API key used directly |
+| `2fa_own_session` | 403 | – | one's own factor turned off, new recovery codes asked for or a session unlocked with an API key used directly |
 | `2fa_needed_for_key` | 403 | – | `POST …/tokens` or `POST …/tokens/{id}/rekey` by a token that did not pass the second factor its user has, or needs |
 | `capability_needs_2fa` | 403 | `capability` | the session lacks the capability only because it has given no second factor ("Needing a second factor") |
 | `2fa_full_session` | 403 | – | a route of the owner's alone, a reset of a second factor, or switching a capability's requirement, by a limited session |
@@ -1628,7 +1632,9 @@ entered a password, absent for none and for a key;
 absent where there are none ("Needing a second factor");
 `first_password` is true while the server has never had a password or an account
 at a provider, and absent otherwise (Authentication,
-"The password asked again").
+"The password asked again");
+`setup_without_code` is true for a user who may set a second factor up without
+a one-time code, and absent otherwise ("The second factor").
 
 `DELETE /api/v1/me/password-mark` forgets that a password was entered on the
 caller's session, so that its next change that gives access asks for it,
@@ -2212,6 +2218,29 @@ and the next start would not add it back, its hash being taken;
 the key is changed or removed in the settings file first (AP MobileApp v1.4,
 D89-A).
 
+### Unlocking a session: POST /api/v1/me/second-factor
+
+A limited session ("Needing a second factor") is unlocked by a code
+(AP SecondFactor v1.12, Block 22):
+`{"code": "…"}` marks the calling session.
+It is a session's alone (`403 2fa_own_session` for an API key).
+
+- A user **with a factor** gives the app's code or a recovery code,
+  judged and counted as in "The second step":
+  `403 2fa_code_wrong`, `2fa_codes_closed` after 30 wrong ones in a row,
+  `2fa_factor_lost`, and the lockout.
+  The answer is `{"ok": true}`.
+- A user **without** one gives the one-time code
+  (`403 2fa_setup_code_wrong`, counted against the code too).
+  The code is spent and the **next one** made in its place, with the unlock,
+  so that one code unlocks one session; the answer holds it, once:
+  `{"ok": true, "setup_code": "abcde-fghij", "setup_code_expires_at": "…"}`.
+  The user is told by a notification.
+
+A proof of the password given with a factor's code ("The password asked
+again") marks the session that redeems it too.
+The audit action is `second_factor.session`.
+
 ### The second factor: /api/v1/users/{name}/second-factor
 
 A user's second factor, the codes of an authenticator app that a password
@@ -2243,10 +2272,33 @@ then reset only, and `"codes_closed": true` after 30 wrong codes in a row,
 when a recovery code alone is taken.
 
 **Turning it on** takes two requests.
-`POST` with no body makes a secret and stores nothing.
+`POST` makes a secret and stores nothing.
 It asks for the password ("The password asked again"):
 a session is not asked within 5 minutes of a password entered on it,
 an API key used directly is asked every time.
+
+Where the password is not enough it takes the user's **one-time code** too,
+as `{"code": "abcde-fghij"}` (AP SecondFactor v1.12, Block 22):
+where a code has been made for the user, or the user needs a factor.
+Without it, `403 2fa_setup_code_needed`; with a wrong one,
+`403 2fa_setup_code_wrong`, counted as at the sign-in.
+No code is needed
+
+- by a **session of a sign-in that is marked** ("Needing a second factor"):
+  it has given a factor or a code; and
+- by a user who **signs in only through a provider**, with no password, and
+  for whom no code was ever made (D110-C): `setup_without_code` of
+  `GET /api/v1/me` says so.
+  Such a user takes no code for later either, or whoever holds the provider
+  sign-in could unlock everything with it.
+
+An API key, and a session made from one, needs the code whatever its mark:
+a key and the password must not tie a phone to the account.
+The `PUT` spends the code as it stores the factor,
+and is refused where the code was replaced meanwhile
+(`403 2fa_setup_code_wrong`), or one was made that it should have taken
+(`403 2fa_setup_code_needed`).
+A code in place of the password stays for that.
 
 ```json
 {"secret": "GEZD GNBV GY3T QOJQ GEZD GNBV GY3T QOJQ",
@@ -3429,10 +3481,10 @@ for `cube_offline`, `cube_online` and `window_open`; `values` are the kind's:
 `version` (`update`), `step`, `target` and `backup` (`server_backup_failed`:
 `make` or `copy`, the target's name, the backup's uuid),
 `event` (`second_factor`: `wrong_code`, `recovery_used`, `codes_closed`,
-`on`, `off`, `reset` or `renewed`),
-with `address`, the client's, for the first two,
+`on`, `off`, `reset`, `renewed`, `code` or `unlocked`),
+with `address`, the client's, for the first two and `unlocked`,
 `left`, the recovery codes left, for `recovery_used`,
-and `by`, the name of who reset it, for `reset`.
+and `by`, the name of who reset it or made the code, for `reset` and `code`.
 A `device_error` names the flags set then:
 `error` the communication error, with `failed_radiogram`,
 the type of the radiogram that failed, where the device gives it

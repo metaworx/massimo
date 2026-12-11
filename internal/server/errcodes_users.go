@@ -90,7 +90,8 @@ var (
 	code2FAOnNoSession = errorCode("2fa_on_no_session", "your second factor is on, but the sign-in failed: sign in again with a code of your app, then make new recovery codes in My profile")
 	// one refusal for a wrong, expired or void one-time code and for none,
 	// so that it says nothing about the user
-	code2FASetupCodeWrong = errorCode("2fa_setup_code_wrong", "this one-time code is wrong, used or expired: ask whoever manages the users for a new one")
+	code2FASetupCodeNeeded = errorCode("2fa_setup_code_needed", "give your one-time code to set a second factor up: ask whoever manages the users for one")
+	code2FASetupCodeWrong  = errorCode("2fa_setup_code_wrong", "this one-time code is wrong, used or expired: ask whoever manages the users for a new one")
 )
 
 // A second factor turned on, off and reset (second_api.go; AP
@@ -104,7 +105,7 @@ var (
 	code2FANone            = errorCode("2fa_none", "this user has no second factor")
 	code2FAEnrolNotStarted = errorCode("2fa_enrol_not_started", "no second factor is being set up here, or it took too long; start again")
 	code2FAResetSession    = errorCode("2fa_reset_session", "another user's second factor is reset, and a one-time code made for them, by a signed-in user, never with an API key, or with massimo on the server")
-	code2FAOwnSession      = errorCode("2fa_own_session", "your second factor is turned off, and its recovery codes renewed, by a signed-in session, never with an API key")
+	code2FAOwnSession      = errorCode("2fa_own_session", "this is done with your second factor by a signed-in session, never with an API key")
 	code2FANeededForKey    = errorCode("2fa_needed_for_key", "sign in with your second factor to make a key")
 )
 

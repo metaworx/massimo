@@ -205,6 +205,10 @@ type meView struct {
 	// provider's account: the first one is set without being asked (AP
 	// KeyLife, D23-A, D36-A). Only for a user of the store.
 	FirstPassword bool `json:"first_password,omitempty"`
+	// SetupWithoutCode says that the caller's user, who signs in only
+	// through a provider and for whom no one-time code was ever made, may
+	// set a second factor up without one (AP SecondFactor, D110-C).
+	SetupWithoutCode bool `json:"setup_without_code,omitempty"`
 	// Integration is the registered integration whose key it is, null
 	// for any other key; ActsFor the integration's user a call with
 	// X-MassimoHA-On-Behalf-Of acts for (onbehalf.go). Capabilities is
@@ -917,6 +921,9 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 	}
 	if ever, err := st.WayInEver(ctx); err == nil {
 		me.FirstPassword = !ever
+	}
+	if me.SetupWithoutCode, err = s.setupWithoutCode(ctx, p.user); err != nil {
+		return me, fail(http.StatusInternalServerError, "%v", err)
 	}
 	if p.integration != nil || p.user.IntegrationID != 0 {
 		// What the chain leaves, or for an integration's user's own key

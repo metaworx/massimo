@@ -201,7 +201,11 @@ func TestLimitedSessionKeepsItsOwn(t *testing.T) {
 		t.Errorf("not limited: %+v", me)
 	}
 	factorCall(t, r, "GET", factorPath("anna"), sess, "", "").want(t, "one's own second factor", 200, "")
-	factorCall(t, r, "POST", factorPath("anna"), sess, "", "").want(t, "setting it up", 200, "")
+	code, _, err := r.st.MakeSetupCode(t.Context(), anna.ID, store.SetupCodeUse{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	factorCall(t, r, "POST", factorPath("anna"), sess, `{"code":"`+code+`"}`, "").want(t, "setting it up", 200, "")
 	r.wantCode(t, "signing out", "POST", "/api/v1/logout", sess, "", 200, "")
 }
 

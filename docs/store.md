@@ -2414,6 +2414,9 @@ migration 0201).
   a copy of the file cannot be searched.
   The `uuid` names that one code: it is spent by deleting the row of that
   `uuid`, so that a code replaced meanwhile is not taken for it.
+  A running session is unlocked by it, the next code made and the session
+  marked in one transaction (`UnlockWithCode`), and a factor set up in a
+  session spends it as it is stored (`SetFactorWithCode`).
   At a sign-in it is spent in the transaction that makes the session,
   with the factor stored or the next code made
   (`FinishCodeSignIn`, `internal/store/codesignin.go`):

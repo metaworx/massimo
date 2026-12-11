@@ -722,6 +722,23 @@ def test_a_factor_on_without_a_session_is_said(new_context, case, watch, guard, 
         after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
 
 
+def one_time_code_for(name):
+    """A one-time code the owner makes for name: a signed-in person's, not
+    a key's, and made while no capability is marked, which would limit the
+    owner's session."""
+    owner = api_call("POST", "api/v1/login", {"user": "owner", "password": OWNER_PASSWORD, "label": "ui-test-code"})["token"]
+    code = api_call("POST", f"api/v1/users/{name}/second-factor/code", token=owner, password=OWNER_PASSWORD)["setup_code"]
+    api_call("POST", "api/v1/logout", token=owner)
+    return code
+
+
+def sending_the_code(page, code):
+    """The page's request for a new secret goes with the one-time code,
+    which My profile does not ask for yet."""
+    safe_route(page, FACTOR, lambda route: route.continue_(post_data=json.dumps({"code": code}))
+               if route.request.method == "POST" else route.fallback())
+
+
 def test_my_profile_says_it_is_missing(new_context, case, watch, guard, after_pages):
     """A user signed in before the role required a factor stays in; My
     profile then says that one is required and missing, until it is on."""
@@ -733,6 +750,7 @@ def test_my_profile_says_it_is_missing(new_context, case, watch, guard, after_pa
         show_view(page, "profile")
         page.locator("#me-factor-title").wait_for()
         assert not page.locator("#me-factor-required").count(), "nothing said while not required"
+        sending_the_code(page, one_time_code_for(name))
         require(key, True)
         show_view(page, "tiles")
         show_view(page, "profile")  # My profile reads the user again
@@ -803,6 +821,7 @@ def test_a_running_session_is_led_to_the_setup(new_context, case, watch, guard, 
         page = own_page(new_context, guard, watch, ready="card")
         sign_in(page, name, FACTOR_PASSWORD)
         not_led(page, "while the role requires none")
+        sending_the_code(page, one_time_code_for(name))
         require(key, True)
         page.reload()
         wait_rooms(page)

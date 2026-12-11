@@ -1061,7 +1061,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		}
 		switch {
 		case proof != "":
-			at, ok := s.logins.redeemProofAt(proof, u.ID, s.askNow())
+			at, ok := s.redeemOwn(r, proof, u.ID, s.askNow())
 			if !ok {
 				return refuse(http.StatusForbidden, codePasswordProofWrong)
 			}

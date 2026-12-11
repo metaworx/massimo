@@ -175,7 +175,7 @@ func (s *Server) asks(r *http.Request, k askKind) error {
 		return nil
 	}
 	if proof := r.Header.Get(ProofHeader); proof != "" {
-		at, ok := s.logins.redeemProofAt(proof, p.user.ID, now)
+		at, ok := s.redeemOwn(r, proof, p.user.ID, now)
 		if !ok {
 			return refuse(http.StatusForbidden, codePasswordProofWrong)
 		}
