@@ -82,13 +82,17 @@ var (
 // with a wrong one; a factor closed to codes after too many wrong ones;
 // and one whose secret does not open, which is reset only (D83-A).
 var (
-	codeSecondNotStarted  = errorCode("second_not_started", "no sign-in is waiting for this code, or it took too long; sign in again")
-	codeSecondWrong       = errorCode("second_wrong", "wrong code (tries left: %d)", "tries")
-	codeSecondCodeNeeded  = errorCode("second_code_needed", "this user has a second factor: give its code beside current_password, in code")
-	codeSecondCodeWrong   = errorCode("second_code_wrong", "code is wrong")
-	codeSecondCodesClosed = errorCode("second_codes_closed", "too many wrong codes in a row: use a recovery code")
-	codeSecondFactorLost  = errorCode("second_factor_lost", "this user's second factor cannot be read: it has to be reset, by an administrator or with massimo on the server")
-	codeSecondOnNoSession = errorCode("second_on_no_session", "your second factor is on, but the sign-in failed: sign in again with a code of your app, then make new recovery codes in My profile")
+	code2FANotStarted  = errorCode("2fa_not_started", "no sign-in is waiting for this code, or it took too long; sign in again")
+	code2FAWrong       = errorCode("2fa_wrong", "wrong code (tries left: %d)", "tries")
+	code2FACodeNeeded  = errorCode("2fa_code_needed", "this user has a second factor: give its code, in code")
+	code2FACodeWrong   = errorCode("2fa_code_wrong", "code is wrong")
+	code2FACodesClosed = errorCode("2fa_codes_closed", "too many wrong codes in a row: use a recovery code")
+	code2FAFactorLost  = errorCode("2fa_factor_lost", "this user's second factor cannot be read: it has to be reset, by an administrator or with massimo on the server")
+	code2FAOnNoSession = errorCode("2fa_on_no_session", "your second factor is on, but the sign-in failed: sign in again with a code of your app, then make new recovery codes in My profile")
+	// one refusal for a wrong, expired or void one-time code and for none,
+	// so that it says nothing about the user
+	code2FASetupCodeNeeded = errorCode("2fa_setup_code_needed", "give your one-time code to set a second factor up: ask whoever manages the users for one")
+	code2FASetupCodeWrong  = errorCode("2fa_setup_code_wrong", "this one-time code is wrong, used or expired: ask whoever manages the users for a new one")
 )
 
 // A second factor turned on, off and reset (second_api.go; AP
@@ -96,14 +100,24 @@ var (
 // or none; a secret not asked for by this token, or too long ago; and a
 // reset by anything but a signed-in user.
 var (
-	codeSecondOwnOnly         = errorCode("second_own_only", "only the user sets up its own second factor and its recovery codes")
-	codeSecondExists          = errorCode("second_exists", "this user has a second factor already: turn it off first")
-	codeSecondNone            = errorCode("second_none", "this user has no second factor")
-	codeSecondEnrolNotStarted = errorCode("second_enrol_not_started", "no second factor is being set up here, or it took too long; start again")
-	codeSecondResetSession    = errorCode("second_reset_session", "another user's second factor is reset by a signed-in user, never with an API key, or with massimo on the server")
-	codeSecondOwnSession      = errorCode("second_own_session", "your second factor is turned off, and its recovery codes renewed, by a signed-in session, never with an API key")
-	codeSecondCodeUsed        = errorCode("second_code_used", "this code was used already: wait for the next one")
-	codeSecondNeededForKey    = errorCode("second_needed_for_key", "sign in with your second factor to make a key")
+	code2FAChooseFirst     = errorCode("2fa_choose_first", "this makes you need a second factor: set one up first, or take a one-time code with own_code=1")
+	code2FAAffects         = errorCode("2fa_affects", "this makes users need a second factor who have none; confirm it with second_factor=confirmed")
+	code2FAOwnOnly         = errorCode("2fa_own_only", "only the user sets up its own second factor and its recovery codes")
+	code2FAExists          = errorCode("2fa_exists", "this user has a second factor already: turn it off first")
+	code2FACodeNotOwn      = errorCode("2fa_code_not_own", "nobody makes their own one-time code: someone else who manages the users does")
+	code2FANone            = errorCode("2fa_none", "this user has no second factor")
+	code2FAEnrolNotStarted = errorCode("2fa_enrol_not_started", "no second factor is being set up here, or it took too long; start again")
+	code2FAResetSession    = errorCode("2fa_reset_session", "another user's second factor is reset, and a one-time code made for them, by a signed-in user, never with an API key, or with massimo on the server")
+	code2FAOwnSession      = errorCode("2fa_own_session", "this is done with your second factor by a signed-in session, never with an API key")
+	code2FANeededForKey    = errorCode("2fa_needed_for_key", "sign in with your second factor to make a key")
+)
+
+// The capabilities that need a second factor (second_marks.go; AP
+// SecondFactor v1.12, Block 13): what a limited session lacks for want of
+// it, and what such a session does not do at all.
+var (
+	codeCapabilityNeeds2FA = errorCode("capability_needs_2fa", "capability %q needs your second factor", "capability")
+	code2FAFullSession     = errorCode("2fa_full_session", "give your second factor first: this session has not got all your rights")
 )
 
 // The first owner, made on an open server (users_api.go, opaque_api.go).
@@ -134,7 +148,6 @@ var (
 	codeRoleBeyondIntegration      = errorCode("role_beyond_integration", "the role %s lies beyond the maximum of its integration", "role")
 	codeRoleIntegrationOnly        = errorCode("role_integration_only", "the role integration is an integration's and its users' alone")
 	codeRoleOwnerOnly              = errorCode("role_owner_only", "only an owner gives the role owner")
-	codeRoleSecondOwnerOnly        = errorCode("role_second_owner_only", "only an owner sets whether the role owner requires a second factor")
 	codeCapabilityRequiredToGive   = errorCode("capability_required_to_give", "capability %q required to give the role %s", "capability", "role")
 	codeCapabilityRequiredToCreate = errorCode("capability_required_to_create", "capability %q required to create a user with the role %s", "capability", "role")
 	codePasswordProofWrong         = errorCode("password_proof_wrong", "proof is wrong, used or too old: sign in again to prove the current password")

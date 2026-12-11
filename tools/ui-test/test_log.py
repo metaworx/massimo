@@ -1090,6 +1090,61 @@ def test_log_battery_and_wall_reset(page, case, stream):
     show_view(page, "tiles")
 
 
+# The kind second_factor_reset in the kind choice and on a line, and the
+# two lines' texts: a reset by a user, and one on the server's command line.
+FACTOR_RESET_SAYS = {
+    "en": {"kind": "second factor reset", "by": "second factor of anna reset by olga",
+           "cli": "second factor of bert reset, by the command line"},
+    "de": {"kind": "zweiter Faktor zurückgesetzt", "by": "zweiter Faktor von anna zurückgesetzt von olga",
+           "cli": "zweiter Faktor von bert zurückgesetzt, über die Befehlszeile"},
+}
+
+
+def test_log_factor_reset_lines(page, case):
+    """A reset of a user's second factor says whose it was and who reset
+    it, or that the command line did; its kind is in the kind choice, which
+    asks the server for those lines alone. The log's reads are answered
+    from the test's lines."""
+    show_view(page, "log")
+    says = FACTOR_RESET_SAYS[case.lang]
+    now = time.time()
+    lines = [
+        {"id": 960001, "kind": "hello", "source": "cube", "level": "info", "time": iso(now - 30)},
+        {"id": 960002, "kind": "second_factor_reset", "source": "server", "level": "warn", "time": iso(now - 20),
+         "summary": {"user": "anna", "by": "olga", "remote": "192.0.2.10"}},
+        {"id": 960003, "kind": "second_factor_reset", "source": "server", "level": "warn", "time": iso(now - 10),
+         "summary": {"user": "bert", "via": "cli"}},
+    ]
+
+    def answer(route):
+        kind = parse_qs(urlparse(route.request.url).query).get("kind", [""])[0]
+        status, body = log_page([ln for ln in lines if not kind or ln["kind"] == kind], route.request.url)
+        route.fulfill(status=status, content_type="application/json", body=json.dumps(body))
+
+    routed = safe_route(page, LOG_ROUTE, answer)
+    try:
+        isolate_log(page)
+        page.evaluate("MassimoParts.log.load()")
+        assert wait_until(page, "!MassimoParts.log.state.loading && MassimoParts.log.state.lines.some((l) => l.id === 960003)", 5), \
+            "the test's lines"
+        with page.expect_request(lambda r: LOG_ROUTE.search(r.url) is not None) as asked:
+            page.locator("#log-kind").select_option("second_factor_reset")
+        assert parse_qs(urlparse(asked.value.url).query).get("kind") == ["second_factor_reset"], f"the server asked for it: {asked.value.url}"
+        assert wait_until(page, "!MassimoParts.log.state.loading && document.querySelectorAll('#log-lines .log-line').length === 2 && "
+                                "document.querySelectorAll('#log-lines .log-line.kind-second_factor_reset').length === 2", 5), "those lines alone"
+        shown = page.locator("#log-lines .log-line")
+        texts = sorted(shown.locator(".log-text").all_inner_texts())
+        assert texts == sorted([says["by"], says["cli"]]), f"the lines: {texts}"
+        assert shown.first.locator(".log-kind").inner_text().strip() == says["kind"], "the kind's word"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        page.locator("#log-kind").select_option("")
+        assert wait_until(page, "!MassimoParts.log.state.loading && document.querySelectorAll('#log-lines .log-line').length === 3", 5), \
+            "every kind again"
+    finally:
+        page.unroute(LOG_ROUTE, routed)
+    show_view(page, "tiles")
+
+
 def test_log_older(page, case):
     """Older, at the bottom, puts the page before the oldest line under
     the lines, the view staying where it was, until a short page ends the

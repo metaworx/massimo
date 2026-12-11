@@ -11,7 +11,9 @@
  * the signal me of shared/me.ts, state.me underneath. The card's address,
  * #profile?key=<id>, may name an API key, which is marked (store.ts
  * markKey), and #profile?password opens Change password with the focus in
- * it (askPassword), as the notice of failed sign-ins links to it: the
+ * it (askPassword), as the notice of failed sign-ins links to it, and
+ * #profile?factor starts setting a second factor up (askFactor), as the
+ * header's pill and the notice of a missing one do: the
  * pages' store hands this part what follows the "?" as it reads the
  * address, before the page is shown (shared/pages.ts readCardAddress). In
  * the app, the app's status is read again as the page is shown, for its
@@ -25,7 +27,7 @@ import { me, profileOf } from "../shared/me";
 import { mounter } from "../shared/region";
 import { ProfileCard } from "./Profile";
 import { loadProfile, profileMsg } from "./send";
-import { askPassword, forgetProfile, markKey, pageShown, profile } from "./store";
+import { askFactor, askPassword, forgetProfile, markKey, pageShown, profile } from "./store";
 import { onView, readCardAddress } from "../shared/pages";
 
 const mount = mounter("profile-sec", () => <ProfileCard />);
@@ -33,11 +35,13 @@ mount();
 
 // the key the card's address names, #profile?key=<id>, a whole number of at
 // most 15 digits, marked; another address, or an id that is none, marks none;
-// #profile?password opens Change password
+// #profile?password opens Change password, #profile?factor sets a second
+// factor up
 readCardAddress("profile", (q) => {
   const id = q?.get("key") || "";
   markKey(/^[1-9][0-9]{0,14}$/.test(id) ? Number(id) : null);
   if (q?.has("password")) askPassword();
+  if (q?.has("factor")) askFactor();
 });
 
 /** signedOut forgets what My profile kept of the user who was signed in (MassimoParts.signedOut, index.ts). */

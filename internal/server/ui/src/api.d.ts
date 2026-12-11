@@ -221,6 +221,12 @@ export interface UserCreate {
    * @format date-time
    */
   expires_at?: string;
+  /**
+   * In place of password and record: the user gets a one-time code, answered in
+   * setup_code, signs in with it (POST /api/v1/login/code) and then chooses a
+   * password
+   */
+  one_time_code?: boolean;
 }
 
 export interface UserChange {
@@ -270,9 +276,12 @@ export interface Role {
   capabilities?: string[];
   /** Users with this role */
   users: number;
-  /** The role requires a second factor at a password sign-in */
+  /** The role holds a capability that needs a second factor */
   second_factor: boolean;
-  /** Its users who sign in by a password and have no second factor */
+  /**
+   * Its users who sign in by a password or through a provider and have no
+   * second factor
+   */
   without_second_factor: number;
   /** @format date-time */
   created_at: string;
@@ -295,8 +304,8 @@ export interface RoleChange {
   capabilities?: string[];
 }
 
-export interface RoleSecondFactor {
-  /** The role requires a second factor */
+export interface CapabilitySecondFactor {
+  /** The capability needs a second factor */
   required: boolean;
 }
 
@@ -304,6 +313,8 @@ export interface Capability {
   key: string;
   /** Denied to every role but owner */
   disabled: boolean;
+  /** Needs a second factor, of every role's users */
+  second_factor: boolean;
 }
 
 export interface Disabled {
@@ -367,8 +378,11 @@ export interface LoginFinish {
  * code.
  */
 export interface SecondStep {
-  /** The factor's kind */
-  second: "totp";
+  /**
+   * The factor's kind, totp; code where the step follows a one-time code in
+   * place of the password
+   */
+  second: "totp" | "code";
   /** The pending step, for POST /api/v1/login/second alone; no token */
   pending: string;
   /**
@@ -381,8 +395,48 @@ export interface SecondStep {
 }
 
 /**
- * A password that matched, of a user without a second factor whose role
- * requires one, waiting for the first code of a new one.
+ * A password that matched, of a user whose second factor was reset, waiting for
+ * the one-time code.
+ */
+export interface SecondCodeStep {
+  /** The one-time code is asked */
+  second: "setup_code";
+  /** The pending step, for POST /api/v1/login/second alone; no token */
+  pending: string;
+  /**
+   * Five minutes from now
+   * @format date-time
+   */
+  expires_at: string;
+}
+
+/**
+ * A sign-in by a one-time code in place of a password, waiting for a new
+ * password or new_code.
+ */
+export interface SecondPasswordStep {
+  /** A password is to be chosen */
+  second: "password";
+  /** The pending step, for POST /api/v1/login/second alone; no token */
+  pending: string;
+  /**
+   * Five minutes after the code
+   * @format date-time
+   */
+  expires_at: string;
+}
+
+/** The answer to a registration request of a pending step; nothing is kept. */
+export interface PasswordRegistered {
+  /** The OPAQUE registration response, base64url */
+  response: string;
+  /** The key stretching to run */
+  ksf: string;
+}
+
+/**
+ * A factor is to be set up, waiting for the first code of a new one or for
+ * skip; after a one-time code, or at a first sign-in that needs a factor.
  */
 export interface SecondSetupStep {
   /** A factor is to be set up */
@@ -400,15 +454,48 @@ export interface SecondSetupStep {
   uri: string;
   /** The link's QR code, a data:image/svg+xml URL */
   qr: string;
+  /**
+   * After a one-time code: the newest reset of the factor that is still open;
+   * absent for none
+   */
+  reset?: {
+    /** @format date-time */
+    time: string;
+    /** Who reset it; absent for the server's command line */
+    by?: string;
+  };
 }
 
-/** The pending step and either code or recovery. */
+/**
+ * The pending step and one answer: code, skip, or after a code in place of the
+ * password new_code, request, record or password.
+ */
 export interface LoginSecond {
   pending: string;
-  /** The six digits of the authenticator app */
+  /**
+   * What the step asks: the six digits of the authenticator app or a recovery
+   * code, the one-time code, or the first code of a new secret
+   */
   code?: string;
-  /** One of the recovery codes */
-  recovery?: string;
+  /**
+   * At a step that sets a factor up: not now, and a new one-time code for later
+   */
+  skip?: boolean;
+  /**
+   * At the step of a new password: none, and a new one-time code in its place
+   */
+  new_code?: boolean;
+  /** At that step: an OPAQUE registration request, base64url */
+  request?: string;
+  /** At that step: the registration record, base64url, with ksf */
+  record?: string;
+  /** The record's key stretching */
+  ksf?: string;
+  /**
+   * At that step: the password itself; 403 login_password_off where the
+   * password sign-in is off
+   */
+  password?: string;
   /**
    * With the first code of a setup step: end the user's other sessions and API
    * keys
@@ -447,6 +534,14 @@ export interface SecondFactorSecret {
   expires_at: string;
 }
 
+export interface SecondFactorAgain {
+  /**
+   * The app's code or a recovery code; left out within 5 minutes of one entered
+   * on the session
+   */
+  code?: string;
+}
+
 export interface SecondFactorFirstCode {
   /** The six digits the app shows for the new secret */
   code: string;
@@ -461,19 +556,6 @@ export interface SecondFactorOn {
   ended?: number[];
   /** The factor is on, but the others could not be ended */
   end_failed?: boolean;
-}
-
-/** Either code or recovery. */
-export interface SecondFactorProof {
-  /** The six digits of the authenticator app */
-  code?: string;
-  /** One of the recovery codes */
-  recovery?: string;
-}
-
-export interface SecondFactorCode {
-  /** The six digits of the authenticator app */
-  code: string;
 }
 
 export interface RecoveryCodes {
@@ -670,8 +752,20 @@ export interface Session {
   ended?: number[];
   /** The factor is set up, but the others could not be ended */
   end_failed?: boolean;
+  /**
+   * After a sign-in that put the factor off with skip: the new one-time code,
+   * shown once
+   */
+  setup_code?: string;
+  /**
+   * When that code ends
+   * @format date-time
+   */
+  setup_code_expires_at?: string;
   /** As GET /api/v1/me lists them; absent where there are none */
   failed_sign_ins?: FailedSignIn[];
+  /** As GET /api/v1/me lists them; absent where there are none */
+  factor_resets?: FactorResetNotice[];
 }
 
 /**
@@ -731,8 +825,23 @@ export interface User {
   auth_version: number;
   /** The user has a second factor */
   second_factor: boolean;
-  /** The user's role requires a second factor */
+  /** The user needs a second factor: their role holds a capability that does */
   second_factor_required: boolean;
+  /** The user's sign-in through a provider asks the second factor too */
+  provider_2fa: boolean;
+  /**
+   * In the users routes' answers: the user has an account at a sign-in
+   * provider; absent where false
+   */
+  has_provider?: boolean;
+  /**
+   * When the user's one-time code ends; absent where it has none that is still
+   * good
+   * @format date-time
+   */
+  setup_code_expires_at?: string;
+  /** The password signs in only with a one-time code, as after a reset */
+  setup_code_at_sign_in?: boolean;
   /** @format date-time */
   created_at: string;
   /** @format date-time */
@@ -790,6 +899,10 @@ export interface User {
 
 export interface UserCreated extends User {
   open_setup?: OpenSetup;
+  /**
+   * With one_time_code: the code, shown once; setup_code_expires_at is its end
+   */
+  setup_code?: string;
 }
 
 /**
@@ -828,6 +941,8 @@ export interface OpenSetup {
   }[];
   /** The capabilities turned off for every role but owner */
   capabilities_off?: string[];
+  /** The capabilities that need a second factor */
+  capabilities_second_factor?: string[];
   /**
    * The server-backup recipient keys confirmed; every backup made from now on
    * is encrypted for them. Never the key
@@ -855,7 +970,7 @@ export interface RoleRef {
   /** The display name; empty shows the key's translated default */
   name?: string;
   disabled?: boolean;
-  /** The role requires a second factor */
+  /** The role holds a capability that needs a second factor */
   second_factor?: boolean;
 }
 
@@ -1020,16 +1135,37 @@ export interface FailedSignIn {
   remote: string;
 }
 
+/** A reset of the user's own second factor that nobody has settled yet */
+export interface FactorResetNotice {
+  /**
+   * Its line's id in the log, which POST /api/v1/log/alerts/{id}/settle settles
+   */
+  id: number;
+  /** @format date-time */
+  time: string;
+  /**
+   * The name of the user who reset it; absent for a reset on the server's
+   * command line
+   */
+  by?: string;
+}
+
 export interface Me {
   /** How the server authenticates */
   mode?: "users" | "open" | "token" | "none";
   user?: User | null;
   role?: RoleRef | null;
   /**
-   * What the caller may do, restart beside update or reboot, which include it;
-   * every capability outside users mode
+   * What the caller may do, restart beside update or reboot, which include it,
+   * less what a limited session lacks (withheld); every capability outside
+   * users mode
    */
   capabilities?: string[];
+  /**
+   * The capabilities the caller's second factor would add, for a session that
+   * has given none; absent where there are none
+   */
+  withheld?: string[];
   /** The first owner can be created from here */
   setup?: boolean;
   /**
@@ -1050,10 +1186,21 @@ export interface Me {
    */
   password_until?: string;
   /**
+   * Until when the caller's session turns its second factor off, or takes new
+   * recovery codes, without another code; absent for none and for a key
+   * @format date-time
+   */
+  code_until?: string;
+  /**
    * The server has never had a password or an account at a sign-in provider:
    * one's own first password is set unasked
    */
   first_password?: boolean;
+  /**
+   * The user signs in only through a provider, was never given a one-time code,
+   * and may set a second factor up without one; absent where false
+   */
+  setup_without_code?: boolean;
   token?: Token;
   /**
    * The failed sign-ins on a regular user's own name since the account was made
@@ -1061,6 +1208,11 @@ export interface Me {
    * through an integration, for an integration's user and outside users mode
    */
   failed_sign_ins?: FailedSignIn[];
+  /**
+   * The resets of the user's second factor that nobody has settled yet, newest
+   * first; absent as failed_sign_ins is
+   */
+  factor_resets?: FactorResetNotice[];
   /**
    * The registered integration whose key it is; null for any other key, and on
    * an open server, which does not look at the key (mode open)
@@ -1925,6 +2077,24 @@ export interface Error {
    * Radio addresses of room members without state, when that caused the discard
    */
   no_state?: string[];
+}
+
+export interface Affects extends Error {
+  /**
+   * With 2fa_affects: the users affected, besides the caller, whom the caller
+   * may see
+   */
+  affected?: {
+    name: string;
+    display: string;
+    never_signed_in: boolean;
+    /** A good one-time code stands for the user */
+    has_code: boolean;
+  }[];
+  /**
+   * With 2fa_affects: how many more are affected, whom the caller may not see
+   */
+  others?: number;
 }
 
 /** What the Cube last reported about its radio limits */

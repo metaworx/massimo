@@ -128,7 +128,8 @@ function RequestPanel({ r }: { r: Integration }) {
   // an integration of the same kind registered before, the same installation first: approved as it, it keeps its users, links and maximum
   const earlier = data.list.filter((i) => i.kind === r.kind && i.state !== "pending" && (i.state as string) !== "refused")
     .sort((a, b) => Number(b.instance_id === r.instance_id) - Number(a.instance_id === r.instance_id));
-  const maxOf = (uuid: string) => earlier.find((i) => i.uuid === uuid)?.max_caps ?? INTEGRATION_CEILING;
+  // preselected is only what whoever approves has: more than that, they cannot give (AP SecondFactor, D108-C)
+  const maxOf = (uuid: string) => (earlier.find((i) => i.uuid === uuid)?.max_caps ?? INTEGRATION_CEILING).filter((c) => can(c));
   const [attach, setAttach] = useState(earlier.length && earlier[0].instance_id === r.instance_id ? earlier[0].uuid : "");
   const max = useDraft(maxOf(attach), asSet);
   // its key held to the address the request came from, off by default (AP KeyLife v1.3, D25-A)

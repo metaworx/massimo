@@ -6,8 +6,12 @@
  *
  * The sign-in as parts (AP UiParts, Block 14): the card into the
  * skeleton's #login-dialog, with the first owner's form in it on a server
- * without users (AP FirstOwner), the notice of the failed sign-ins on the
- * person's own name into #failed-sign-ins-slot (AP FailedSignIns), the
+ * without users (AP FirstOwner), the notice of a reset of the person's
+ * second factor into #factor-reset-slot (AP SecondFactor), the notice of
+ * the failed sign-ins on the
+ * person's own name into #failed-sign-ins-slot (AP FailedSignIns), that
+ * of a second factor still to set up into #factor-missing-slot (AP
+ * SecondFactor), the
  * notice of the changes a sign-in did not save into #kept-changes-slot
  * (AP SteadyTests v2.5, Block 18), and the open server's warning into
  * #open-banner-slot, each drawn once as
@@ -22,19 +26,27 @@ import type { LoginProvider } from "../api";
 import { minuteNow } from "../shared/data";
 import { me } from "../shared/me";
 import { register, mounter } from "../shared/region";
+import { dialogs } from "../shared/affected";
 import { readApp } from "../shared/app";
 import { Banner } from "./Banner";
 import { Card } from "./Card";
+import { FactorMissing } from "./FactorMissing";
+import { FactorReset } from "./FactorReset";
 import { forgetFailed, readHidden } from "./failed";
 import { FailedSignIns } from "./FailedSignIns";
 import { forgetKept, type KeptChange, tellKept } from "./kept";
 import { KeptChanges } from "./KeptChanges";
-import { asksOwner, card, closed, forgetCard, open, settled, toSignIn, type Way } from "./store";
+import { askChoose, keepCode } from "./Unlock";
+import { asksOwner, card, closed, forgetCard, open, providerStep, settled, toSignIn, type Way } from "./store";
+import type { Step } from "../shared/second";
 
 mounter("login-dialog", () => <Card />)();
+mounter("factor-reset-slot", () => <FactorReset />)();
 mounter("failed-sign-ins-slot", () => <FailedSignIns />)();
+mounter("factor-missing-slot", () => <FactorMissing />)();
 mounter("kept-changes-slot", () => <KeptChanges />)();
 mounter("open-banner-slot", () => <Banner />)();
+Object.assign(dialogs, { choose: askChoose, keepCode });
 
 // Where who is in lists failed sign-ins, up to which line the person hid
 // them is read at once, before any is drawn, and again at each minute of
@@ -61,6 +73,10 @@ const signIn = register("signIn", {
   /** open takes askLogin's opening: the way chosen, or "owner" for the first owner's form, a provider's refusal to say ("" for none) and the sign-in it answers. */
   open(on: Way | "owner", said: string, ask: SignInAsk): void {
     open(on, said, ask);
+  },
+  /** providerStep takes the step a provider's sign-in came back with, which the card just opened asks (login.js askLogin). */
+  providerStep(step: Step): void {
+    providerStep(step);
   },
   /** asksOwner says whether the card asks for the first owner, after a read of who is in (login.js loadMe). */
   asksOwner(): boolean {

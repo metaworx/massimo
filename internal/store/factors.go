@@ -135,17 +135,7 @@ func (s *Store) SetFactor(ctx context.Context, userID int64, secret []byte, step
 	if err := s.writable(); err != nil {
 		return nil, err
 	}
-	if len(secret) < minFactorSecret {
-		return nil, fmt.Errorf("store: second factor: a secret of %d bytes, at least %d", len(secret), minFactorSecret)
-	}
-	uuid := newUUID()
-	key := make([]byte, recoveryKeySize)
-	rand.Read(key)
-	sealedSecret, err := s.sealSecret(uuid, string(secret))
-	if err != nil {
-		return nil, err
-	}
-	sealedKey, err := s.sealSecret(uuid, string(key))
+	f, err := s.sealFactor(secret)
 	if err != nil {
 		return nil, err
 	}
@@ -154,32 +144,94 @@ func (s *Store) SetFactor(ctx context.Context, userID int64, secret []byte, step
 		return nil, fmt.Errorf("store: second factor of user %d: %w", userID, err)
 	}
 	defer tx.Rollback()
+	codes, err := s.storeFactor(ctx, tx, userID, f, step)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("store: second factor of user %d: %w", userID, err)
+	}
+	return codes, nil
+}
+
+// sealedFactor is a new factor ready to be stored: its uuid, its secret
+// and the key of its recovery codes, sealed, and that key in clear.
+type sealedFactor struct {
+	uuid, secret, recoveryKey string
+	key                       []byte
+}
+
+// sealFactor makes the sealed columns of a factor of secret, at least 16
+// bytes.
+func (s *Store) sealFactor(secret []byte) (sealedFactor, error) {
+	if len(secret) < minFactorSecret {
+		return sealedFactor{}, fmt.Errorf("store: second factor: a secret of %d bytes, at least %d", len(secret), minFactorSecret)
+	}
+	f := sealedFactor{uuid: newUUID(), key: make([]byte, recoveryKeySize)}
+	rand.Read(f.key)
+	var err error
+	if f.secret, err = s.sealSecret(f.uuid, string(secret)); err != nil {
+		return sealedFactor{}, err
+	}
+	if f.recoveryKey, err = s.sealSecret(f.uuid, string(f.key)); err != nil {
+		return sealedFactor{}, err
+	}
+	return f, nil
+}
+
+// storeFactor is SetFactor within tx, with the factor sealed already.
+func (s *Store) storeFactor(ctx context.Context, tx *sql.Tx, userID int64, f sealedFactor, step int64) ([]string, error) {
+	failed := func(err error) ([]string, error) {
+		return nil, fmt.Errorf("store: second factor of user %d: %w", userID, err)
+	}
 	var integration sql.NullInt64
 	var has bool
-	err = tx.QueryRowContext(ctx, `SELECT integration_id, EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id) FROM users u WHERE u.id = ? AND u.deleted_at IS NULL`, userID).
+	err := tx.QueryRowContext(ctx, `SELECT integration_id, EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id) FROM users u WHERE u.id = ? AND u.deleted_at IS NULL`, userID).
 		Scan(&integration, &has)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, fmt.Errorf("%w: %d", ErrNoUser, userID)
 	case err != nil:
-		return nil, fmt.Errorf("store: second factor of user %d: %w", userID, err)
+		return failed(err)
 	case integration.Valid:
 		return nil, ErrIntegrationUser
 	case has:
 		return nil, ErrHasFactor
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO user_factors (uuid, user_id, kind, secret, recovery_key, last_step, created_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		uuid, userID, FactorTOTP, sealedSecret, sealedKey, step, s.nowText(), s.nodeID); err != nil {
-		return nil, fmt.Errorf("store: second factor of user %d: %w", userID, err)
+		f.uuid, userID, FactorTOTP, f.secret, f.recoveryKey, step, s.nowText(), s.nodeID); err != nil {
+		return failed(err)
 	}
-	codes, err := newRecoveryCodes(ctx, tx, userID, key)
+	if err := s.beginFactor(ctx, tx, userID); err != nil {
+		return failed(err)
+	}
+	if err := factorStored(ctx, tx, userID); err != nil {
+		return failed(err)
+	}
+	codes, err := newRecoveryCodes(ctx, tx, userID, f.key)
 	if err != nil {
-		return nil, fmt.Errorf("store: second factor of user %d: %w", userID, err)
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("store: second factor of user %d: %w", userID, err)
+		return failed(err)
 	}
 	return codes, nil
+}
+
+// beginFactor records in tx that a factor or a one-time code has been made
+// for the user (users.factor_begun), which nothing takes back: only a user
+// of whom it is not recorded sets a first factor up without a code (AP
+// SecondFactor v1.12, Block 22).
+func (s *Store) beginFactor(ctx context.Context, tx *sql.Tx, userID int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE users SET factor_begun = 1, origin = ?, version = version + 1 WHERE id = ? AND factor_begun = 0`, s.nodeID, userID)
+	return err
+}
+
+// FactorBegun reports whether a factor or a one-time code has been made for
+// the user at some time (beginFactor).
+func (s *Store) FactorBegun(ctx context.Context, userID int64) (bool, error) {
+	var begun bool
+	if err := s.db.QueryRowContext(ctx, `SELECT factor_begun FROM users WHERE id = ?`, userID).Scan(&begun); err != nil {
+		return false, fmt.Errorf("store: second factor of user %d: %w", userID, err)
+	}
+	return begun, nil
 }
 
 // newRecoveryCodes replaces the user's recovery codes in tx with new
@@ -211,6 +263,17 @@ func recoveryMAC(key []byte, code string) string {
 	h := hmac.New(sha256.New, key)
 	h.Write([]byte(normalRecovery(code)))
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// RecoveryForm reports whether what was typed has the form of a recovery
+// code, which is a one-time code's too: ten characters of base32, however
+// they are written. Six digits, an authenticator app's code, have not.
+func RecoveryForm(typed string) bool {
+	code := normalRecovery(typed)
+	if len(code) != recoveryCodeLen {
+		return false
+	}
+	return strings.Trim(code, recoveryAlphabet) == ""
 }
 
 // normalRecovery is a recovery code however it was typed: lower case,
@@ -372,8 +435,10 @@ func (s *Store) RecoveryLeft(ctx context.Context, userID int64) (int, error) {
 
 // DropFactor removes the user's factor and its recovery codes, and with
 // endSessions the user's sessions, as a reset by someone else does, in one
-// transaction; API keys stay. ErrNoFactor where the user has none, and
-// nothing is ended.
+// transaction; API keys stay. Without endSessions, a user's turning their
+// own off, every session loses its mark, the calling one too (AP
+// SecondFactor v1.12, Block 13); keys keep theirs (D84-A). ErrNoFactor
+// where the user has none, and nothing is ended.
 func (s *Store) DropFactor(ctx context.Context, userID int64, endSessions bool) error {
 	if err := s.writable(); err != nil {
 		return err
@@ -394,8 +459,27 @@ func (s *Store) DropFactor(ctx context.Context, userID int64, endSessions bool) 
 		if err := s.revokeSessions(ctx, tx, userID); err != nil {
 			return err
 		}
+	} else {
+		if err := s.unmarkSessions(ctx, tx, userID); err != nil {
+			return err
+		}
+		// The user turns the factor off: nothing is left to ask at a
+		// provider's sign-in.
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET provider_2fa = 0 WHERE id = ?`, userID); err != nil {
+			return fmt.Errorf("store: second factor of user %d: %w", userID, err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: second factor of user %d: %w", userID, err)
+	}
+	return nil
+}
+
+// unmarkSessions takes the mark from every session of the user in tx that
+// is not revoked.
+func (s *Store) unmarkSessions(ctx context.Context, tx *sql.Tx, userID int64) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE tokens SET factor = 0, origin = ?, version = version + 1 WHERE user_id = ? AND kind = ? AND factor <> 0 AND deleted_at IS NULL`,
+		s.nodeID, userID, TokenSession); err != nil {
 		return fmt.Errorf("store: second factor of user %d: %w", userID, err)
 	}
 	return nil

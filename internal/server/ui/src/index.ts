@@ -56,6 +56,7 @@ import { forgetRepairs } from "./shared/repair";
 import { commonPasswords, hostWord, passwordProblem } from "./shared/password";
 import { sha1Hex } from "./shared/sha1";
 import { askCode, askPassword, closeAsk } from "./shared/passwordask";
+import { askUnlock, closeUnlock } from "./signin/Unlock";
 import { suggestPassword } from "./shared/suggest";
 import { newSession, session, stillSession } from "./shared/session";
 
@@ -129,6 +130,8 @@ export interface MassimoParts {
   askPassword: typeof askPassword;
   /** The code of a second factor asked in the same dialog (shared/passwordask.tsx): what the code of a pending step gave, null for Cancel (login.js signIn). */
   askCode: typeof askCode;
+  /** The dialog that unlocks the session or sets a second factor up: true once done (signin/Unlock.tsx). */
+  askUnlock: typeof askUnlock;
   /** A duration as the API writes it ("2m") named as the page's lists name it ("2 min", shared/duration.ts): a refusal's durations (app.js refusalText). */
   apiDuration: typeof apiDurationLabel;
   /** The pages of the main area: which is shown, its address, who may open it (shared/pages.ts; app.js, home.js, login.js and header.js call it). */
@@ -177,6 +180,7 @@ register("suggestPassword", suggestPassword);
 register("apiDuration", apiDurationLabel);
 register("askPassword", askPassword);
 register("askCode", askCode);
+register("askUnlock", askUnlock);
 register("serverEvent", (ev: ServerEvent) => {
   logEvent(ev);
   softwareEvent(ev);
@@ -191,6 +195,7 @@ register("signedOut", () => {
   newSession(); // first: an answer still on its way for the user who was is dropped
   closePopups();
   closeAsk();
+  closeUnlock();
   forgetForms("");
   forgetRepairs();
   cubesSignedOut();

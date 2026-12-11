@@ -21,7 +21,8 @@ import { Icon, Sign } from "../shared/icon";
 import { ModeSelect } from "../shared/mode";
 import { useIcons, useLook } from "../shared/look";
 import { Editor } from "./Editor";
-import { DevRow } from "./rows";
+import { ColumnGroup } from "../shared/column";
+import { DEVICE_CELL, DevRow } from "./rows";
 import { closeEditor, editor, exportScheme, importScheme, openEditor, said, schemeMessage } from "./scheme";
 
 /** schemeOptions are the scheme's choices: the built-in schemes by their translated names, then the user's own under a group. */
@@ -34,17 +35,18 @@ function schemeOptions() {
 /**
  * Preview is a drawing beside its choice as the page shows it: the
  * window closed, open, and with a warning's and a failure's marks; the
- * radio with them.
+ * radio with them; the second factor's whole and as the header warns of
+ * it.
  */
-function Preview({ id, kind }: { id: string; kind: "window" | "radio" }) {
+function Preview({ id, kind }: { id: string; kind: "window" | "radio" | "factor" }) {
   useIcons();
   const type = kind === "window" ? iconChoice("window").type : undefined;
   return (
     <span id={id} class="icon-preview" aria-hidden="true">
       {type && <Icon symbol={type} cls="ni" />}
-      {kind === "window" && <Sign kind="window" state="" />}
+      {kind !== "radio" && <Sign kind={kind} state="" />}
       <Sign kind={kind} state="warn" />
-      <Sign kind={kind} state="bad" />
+      {kind !== "factor" && <Sign kind={kind} state="bad" />}
     </span>
   );
 }
@@ -56,10 +58,7 @@ export function Appearance() {
   const open = editor.open;
   return (
     <>
-      <div class="dev-group">
-        <span>{t("appearance.title")}</span>
-        <span class="dev-cell needs-sync" />
-      </div>
+      <ColumnGroup cls="dev-group" cellCls={DEVICE_CELL} title={t("appearance.title")} />
       <DevRow setting="theme">
         <ModeSelect id="theme-select" label={t("appearance.mode")} help="theme" />
       </DevRow>
@@ -81,6 +80,11 @@ export function Appearance() {
       <DevRow setting="iconRadio">
         <Select label={t("appearance.iconRadio")} id="icon-radio-select" help="iconRadio" value={s.iconRadio} onChange={(v) => chooseIcon("iconRadio", v)}
           options={[["wifi", t("appearance.iconRadioWifi")], ["tower", t("appearance.iconRadioTower")]]} before={<Preview id="icon-radio-preview" kind="radio" />} />
+      </DevRow>
+      <DevRow setting="iconFactor">
+        <Select label={t("appearance.iconFactor")} id="icon-factor-select" help="iconFactor" value={s.iconFactor} onChange={(v) => chooseIcon("iconFactor", v)}
+          options={[["keys", t("appearance.iconFactorKeys")], ["shield", t("appearance.iconFactorShield")], ["phone", t("appearance.iconFactorPhone")]]}
+          before={<Preview id="icon-factor-preview" kind="factor" />} />
       </DevRow>
       <DevRow last>
         <div class="scheme-actions">

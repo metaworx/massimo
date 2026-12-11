@@ -16,10 +16,14 @@
  * No attempt is listed before the hiding has been read, so that a hidden
  * one does not flash. What is settled and what is hidden are forgotten at
  * a sign-out (forgetFailed).
+ *
+ * The resets of the person's second factor (factor_resets, AP
+ * SecondFactor v1.8, Block 11; FactorReset.tsx) are alerts of the log
+ * too, settled by the same call; they have no Hide.
  */
 
 import { computed } from "@preact/signals";
-import type { FailedSignIn } from "../api";
+import type { FactorResetNotice, FailedSignIn } from "../api";
 import { live } from "../shared/live";
 import { me } from "../shared/me";
 import { session, stillSession } from "../shared/session";
@@ -55,11 +59,16 @@ export const failed = live({
   hiddenOf: "",
   /** Every attempt up to this line of the log is hidden. */
   hidden: 0,
-  /** The attempts settled from the notice, which who is in, read before that, still lists. */
+  /** The attempts and resets settled from the notices, which who is in, read before that, still lists. */
   settled: new Set<number>(),
   /** Where the focus is asked to go once an attempt's That was me has taken its line away: the line of the attempt of this id, 0 for ☰'s button, null for nowhere. */
   focus: null as number | null,
+  /** The same, of the resets' notice, once a Dismiss has taken its line away. */
+  resetFocus: null as number | null,
 });
+
+/** resets are the resets of the person's second factor their notice stands for, newest first: those who is in lists that are not dismissed from here. */
+export const resets = computed<FactorResetNotice[]>(() => (me.value?.factor_resets || []).filter((r) => !failed.settled.has(r.id)));
 
 /**
  * attempts are those the notice stands for, newest first: those who is
@@ -146,25 +155,24 @@ export async function hideAttempts(): Promise<void> {
   }
 }
 
-/** takeOff takes a settled attempt off the notice and asks for the focus on the one listed in its place, the next older one, else the one above, else ☰'s button. */
-function takeOff(id: number): void {
-  const at = Math.max(attempts.peek().findIndex((a) => a.id === id), 0);
+/** next is the id of the line, of those listed once the line of id has gone, that takes its place, the next older one, else the one above; 0 for none. */
+function next(lines: () => { id: number }[], id: number): number {
+  const at = Math.max(lines().findIndex((a) => a.id === id), 0);
   failed.settled = new Set(failed.settled).add(id);
-  const listed = attempts.peek().slice(0, LISTED);
-  failed.focus = listed.length ? listed[Math.min(at, listed.length - 1)].id : 0;
+  const listed = lines().slice(0, LISTED);
+  return listed.length ? listed[Math.min(at, listed.length - 1)].id : 0;
 }
 
 /**
- * settleAttempt is an attempt's That was me (D12-A): its line of the log
- * settled, for everyone (POST /api/v1/log/alerts/{id}/settle), the
- * attempt taken off the notice and the log's open alerts, which ☰ counts,
- * read again. A refusal is said on the message line, in the page's
- * language, as the log's Settle says it; one that says the server holds
- * no such alert open (alert_unknown: settled elsewhere meanwhile) takes
- * the attempt off the notice too. An answer after a sign-out does
- * nothing.
+ * settleLine settles the line of the log of id, for everyone (POST
+ * /api/v1/log/alerts/{id}/settle), takes it off its notice (taken) and
+ * reads the log's open alerts, which ☰ counts, again. A refusal is said
+ * on the message line, in the page's language, as the log's Settle says
+ * it; one that says the server holds no such alert open (alert_unknown:
+ * settled elsewhere meanwhile) takes the line off too. An answer after a
+ * sign-out does nothing.
  */
-export async function settleAttempt(id: number): Promise<void> {
+async function settleLine(id: number, taken: () => void): Promise<void> {
   const n = session();
   let open = false;
   try {
@@ -175,8 +183,22 @@ export async function settleAttempt(id: number): Promise<void> {
     open = (e as Error & { code?: string }).code !== "alert_unknown";
   }
   if (!stillSession(n)) return;
-  if (!open) takeOff(id);
+  if (!open) taken();
   await window.MassimoParts.log.loadAlerts();
+}
+
+/** settleAttempt is an attempt's That was me (D12-A): its line settled (settleLine), the focus asked for on the one listed in its place, else on ☰'s button. */
+export function settleAttempt(id: number): Promise<void> {
+  return settleLine(id, () => {
+    failed.focus = next(() => attempts.peek(), id);
+  });
+}
+
+/** dismissReset is a reset's Dismiss (D94-C): its line settled as settleAttempt settles an attempt's. */
+export function dismissReset(id: number): Promise<void> {
+  return settleLine(id, () => {
+    failed.resetFocus = next(() => resets.peek(), id);
+  });
 }
 
 /** forgetFailed forgets, at a sign-out, whose hiding was read and what was settled from the notice (MassimoParts.signedOut, index.ts). */
@@ -186,4 +208,5 @@ export function forgetFailed(): void {
   failed.hidden = 0;
   failed.settled = new Set();
   failed.focus = null;
+  failed.resetFocus = null;
 }

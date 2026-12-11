@@ -40,6 +40,9 @@ var contentColumns = map[string][]string{
 	// the second factor's sealed secret and the sealed key of its
 	// recovery codes (migration 0201)
 	"user_factors": {"secret", "recovery_key"},
+	// the sealed key of a setup code and the code's MAC under it
+	// (migration 0202)
+	"setup_codes": {"key", "mac"},
 	// the OpenID Connect providers: the button's name and the client's
 	// secret; the identities' e-mail is a key a sign-in is found by
 	"auth_providers": {"name", "client_secret"},

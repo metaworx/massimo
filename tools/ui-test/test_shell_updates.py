@@ -20,7 +20,7 @@ from collections import Counter
 import pytest
 
 from conftest import URL, api_call, server_holds_settings, clear_user, operator_key
-from helpers import (OPERATOR_PASSWORD, QUIET_JS, Device, answered, api_reads, config_tab, frames, held_poll, held_stream, hold, load_cubes,
+from helpers import (open_add_user, OPERATOR_PASSWORD, QUIET_JS, Device, answered, api_reads, config_tab, frames, held_poll, held_stream, hold, load_cubes,
                      open_personal_page, pause_clock, released, request_taken, route_matches, safe_route, scaled_ms, scroll_settled,
                      sent_requests, settled, show_view, unhold, wait_held, wait_rooms, wait_started, wait_until, sign_in, own_page,
                      expert, in_tile, open_vwt, vwt_room)
@@ -268,7 +268,7 @@ def test_the_roles_that_come_last_are_read_once(page, case, watch, answer):
         assert wait_held(page, held), "the roles asked for"
         answered(page, held=held)  # whatever the user list asks for after the providers is asked for
         assert len(held) == 1, f"the roles asked for once, the user list taking the read under way: {len(held)}"
-        page.locator("#user-add").click()
+        open_add_user(page)
         if answer == "roles":
             got = api_call("GET", "api/v1/roles")
             got["roles"].append(dict(got["roles"][-1], key="onlyhere", name="Only here"))  # a role this answer alone holds

@@ -32,7 +32,7 @@ def test_settings_follow_the_user(page, new_context, case):
     assert ui is not None and ui["poll"] == 10, "the first page hands its settings to the server"
     show_view(page, "prefs")
     switches = page.locator("input[data-device-only]")
-    assert switches.count() == 9, "a switch under each of the nine settings"
+    assert switches.count() == 10, "a switch under each of the ten settings"
     assert switches.first.get_attribute("aria-label"), "the switch is named for its row"
     commit_field(page.locator("#poll-input"), "30")
     page.locator("#scheme-select").select_option("contrast")
@@ -154,7 +154,7 @@ def test_device_column(page, case):
     show_view(page, "prefs")
     cells = page.evaluate("""[...document.querySelectorAll('#prefs .dev-row > .dev-cell')]
         .map((c) => [Math.round(c.getBoundingClientRect().left), Math.round(c.getBoundingClientRect().right)])""")
-    assert len(cells) == 10 and len({c[0] for c in cells}) == 1, f"one column, a cell per row ({cells})"
+    assert len(cells) == 11 and len({c[0] for c in cells}) == 1, f"one column, a cell per row ({cells})"
     head = page.evaluate("document.querySelector('#prefs .dev-colhead').getBoundingClientRect().left")
     assert round(head) == cells[0][0], "the column headed at the top"
     body = page.evaluate("document.querySelector('#prefs .settings-body').getBoundingClientRect().right "

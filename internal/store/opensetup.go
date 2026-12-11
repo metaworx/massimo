@@ -37,6 +37,9 @@ type OpenSetup struct {
 	// CapabilitiesOff are the capabilities turned off for every role but
 	// owner (DisabledCapabilities).
 	CapabilitiesOff []string
+	// CapabilitiesSecondFactor are the capabilities that need a second
+	// factor (SecondFactorCapabilities).
+	CapabilitiesSecondFactor []string
 	// BackupKeys are the server-backup recipient keys confirmed: every
 	// backup made from now on is encrypted for them.
 	BackupKeys []OpenBackupKey
@@ -86,7 +89,7 @@ type OpenProvider struct {
 
 // Empty reports whether OpenSetup lists nothing.
 func (o OpenSetup) Empty() bool {
-	return len(o.Integrations) == 0 && len(o.Providers) == 0 && len(o.Roles) == 0 && len(o.CapabilitiesOff) == 0 &&
+	return len(o.Integrations) == 0 && len(o.Providers) == 0 && len(o.Roles) == 0 && len(o.CapabilitiesOff) == 0 && len(o.CapabilitiesSecondFactor) == 0 &&
 		len(o.BackupKeys) == 0 && len(o.BackupTargets) == 0
 }
 
@@ -136,6 +139,13 @@ func (s *Store) OpenSetup(ctx context.Context) (OpenSetup, error) {
 	}
 	if len(off) > 0 {
 		out.CapabilitiesOff = off
+	}
+	marked, err := s.SecondFactorCapabilities(ctx)
+	if err != nil {
+		return out, err
+	}
+	if len(marked) > 0 {
+		out.CapabilitiesSecondFactor = marked
 	}
 	if out.BackupKeys, out.BackupTargets, err = s.openBackups(ctx); err != nil {
 		return out, err

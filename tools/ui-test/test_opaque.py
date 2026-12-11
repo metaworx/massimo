@@ -12,7 +12,7 @@ import time
 import pytest
 
 from conftest import TOKEN, URL, api_call, password_proof, token_user
-from helpers import OPERATOR_PASSWORD, OWNER_PASSWORD, PROOF_HEADER, show_view, wait_rooms, wait_until, sign_in, own_page, remove_user
+from helpers import open_add_user, OPERATOR_PASSWORD, OWNER_PASSWORD, PROOF_HEADER, show_view, wait_rooms, wait_until, sign_in, own_page, remove_user
 
 REGISTER = """async ([name, password, token, method, proof, header]) => {
   const opaque = await opaqueModule();
@@ -124,7 +124,7 @@ def test_passwords_registered_in_the_browser(page, case, new_context, after_page
     probe.goto(URL)
     try:
         show_view(page, "system")
-        page.locator("#user-add").click()
+        open_add_user(page)
         new = page.locator("#user-new")
         new.locator("[name=name]").fill(name)
         new.locator("[name=password]").fill("first-pass")

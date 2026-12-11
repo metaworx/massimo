@@ -46,7 +46,7 @@ declare global {
     /** Who the page is signed in as (GET /api/v1/me), null before it is read and after a sign-out. */
     me: Me | null;
     /** The person's settings in effect, as far as a part reads them: this device's where it keeps one, else the user's. */
-    settings: { poll: number; expert: boolean; clock: string; lang: string; theme: string; scheme: string; blink: string; iconWindow: string; iconRadio: string };
+    settings: { poll: number; expert: boolean; clock: string; lang: string; theme: string; scheme: string; blink: string; iconWindow: string; iconRadio: string; iconFactor: string };
     /** Each Cube's daylight-saving rules by its serial, false where it has none, none while they are not known, from the Cube's detail (app.js loadTimeZone). */
     tz: Record<string, unknown>;
     /** The settings kept for this device alone, by key, as last stored (app.js storeDeviceOverrides). */
@@ -88,6 +88,8 @@ declare global {
   function apiRequest<T = unknown>(method: string, path: string, body?: unknown, opts?: { auth?: boolean; token?: string }): Promise<T>;
   /** Opens the chosen Cube's event stream again. */
   function connectEvents(): Promise<void>;
+  /** Closes the page's event stream; connectEvents opens it again. */
+  function closeEvents(): void;
   /** A request to the API with the page's token, headers added to its own; the answer's JSON, or an error as apiRequest throws it. */
   function api<T = unknown>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T>;
   /** Loads the Cubes, the rooms and the log's alerts again. */

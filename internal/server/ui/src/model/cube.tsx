@@ -128,8 +128,8 @@ export function cubeEntry(c: Cube, { settings, own }: { settings?: boolean; own?
   return { icon: "icon-cube3d", tail: own ? undefined : <CubeSign c={c} />, title: c.name || c.serial, sub: c.name ? c.serial : "", items, subs };
 }
 
-/** The kinds of problems a Cube's label names, in the order it names them. */
-const KINDS = ["net", "radio", "battery", "clock", "window", "cog", "unsaved"];
+/** The kinds of problems a Cube's label names, in the order it names them; factor, the person's own, in the header's pile alone. */
+const KINDS = ["factor", "net", "radio", "battery", "clock", "window", "cog", "unsaved"];
 
 /**
  * problemsLabelOf names the kinds of problems among entries, for a screen

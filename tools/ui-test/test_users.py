@@ -9,9 +9,10 @@ import re
 
 import pytest
 
-from conftest import URL, address_failures, api_call, case_ended, keys_only_page, raw_call, status_with
-from helpers import (KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button, frames,
-                     grant_clipboard, held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width, show_view,
+from conftest import TOKEN, URL, address_failures, api_call, case_ended, keys_only_page, raw_call, status_with
+from helpers import (open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
+                     frames, grant_clipboard, held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width,
+                     show_view,
                      sign_out, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
                      INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page, FACTOR_PASSWORD, factor_user, remove_role)
 
@@ -227,7 +228,7 @@ def test_an_integrations_role_choice_stays_within_its_maximum(page, case, reads)
         operator.locator("> summary").click()
         offered = role_choice(operator)
         assert "owner" in offered and "integration" not in offered, f"the operator's own panel: {offered}"
-        page.locator("#user-add").click()
+        open_add_user(page)
         new = page.locator("#user-new-role")
         new.wait_for()
         offered = new.locator("option").evaluate_all("(os) => os.map((o) => o.value)")
@@ -1655,7 +1656,7 @@ def test_create_is_busy_until_answered(page, case, after_pages):
     hold(page, "**/api/v1/users", "POST", held, posts)
     try:
         show_view(page, "system")
-        page.locator("#user-add").click()
+        open_add_user(page)
         form = page.locator("#user-new form")
         form.locator("input[name=name]").fill(name)
         form.locator("input[name=password]").fill("slow-pass-1")
@@ -1691,7 +1692,7 @@ def test_a_user_added_with_a_password_is_asked(page, case, watch, after_pages):
     posts = proofs_of(page, "/api/v1/users", "POST")
     try:
         show_view(page, "system")
-        page.locator("#user-add").click()
+        open_add_user(page)
         form = page.locator("#user-new form")
         form.locator("input[name=name]").fill(name)
         page.locator("#user-new-password").fill("qzvtrwkp-41")
@@ -1802,7 +1803,7 @@ def test_new_user_name_checked_while_typed(page, case, watch, after_pages):
     posts = []
     page.on("request", lambda r: posts.append(r.url) if r.method == "POST" and r.url.endswith("/api/v1/users") else None)
     show_view(page, "system")
-    page.locator("#user-add").click()
+    open_add_user(page)
     name = page.locator("#user-new-name")
     name.fill("test manager")
     page.wait_for_timeout(500)
@@ -1896,7 +1897,7 @@ def test_manager_sets_passwords_but_not_the_owners(new_context, case, watch, gua
         assert form.locator("input[name=display_name]").is_hidden() and form.locator("select[name=role]").is_hidden(), \
             "nothing else of it"
         assert op.locator(".user-tokens-box").is_hidden(), "nor its keys"
-        page.locator("#user-add").click()
+        open_add_user(page)
         options = page.locator("#user-new select[name=role] option").evaluate_all("(os) => os.map((o) => o.value)")
         assert options and "owner" not in options, f"no owner role to give ({options})"
         sign_out(page)
@@ -2047,6 +2048,130 @@ def test_profile_offers_a_first_password(new_context, case, watch, guard, after_
         after_pages(lambda: remove_user(name))
 
 
+def test_second_factor_badges(new_context, case, watch, guard, after_pages):
+    """A user's head in Users says what the user has of a second factor
+    (AP SecondFactor v1.14, Block 19): 2FA with a factor, OTP with a good
+    one-time code, both where the code stands for the password, and the
+    factor's sign in red where the user needs one, or the sign-in asks for
+    a code, and has neither; an expired code counts as none, and a user of
+    keys alone has none of them; one who signs in through a provider alone
+    has the red sign where the user needs a factor. Each says in its tooltip what it stands
+    for. The users are the owner's copies, the list's read rewritten by the
+    test."""
+    soon, past = "2999-01-01T00:00:00Z", "2000-01-01T00:00:00Z"
+    plain = {"second_factor": False, "second_factor_required": False, "has_password": True}
+    # name: what the list says of it, and the badges it then has
+    users = {
+        "b-factor": ({"second_factor": True}, ["2FA"]),
+        "b-code": ({"setup_code_expires_at": soon}, ["OTP"]),
+        "b-both": ({"second_factor": True, "setup_code_expires_at": soon, "has_password": False}, ["2FA", "OTP"]),
+        "b-missing": ({"second_factor_required": True}, ["sign"]),
+        "b-expired": ({"second_factor_required": True, "setup_code_expires_at": past}, ["sign"]),
+        "b-reset": ({"setup_code_at_sign_in": True}, ["sign"]),
+        "b-keys": ({"second_factor_required": True, "has_password": False}, []),
+        "b-provider": ({"second_factor_required": True, "has_password": False, "has_provider": True}, ["sign"]),
+        "b-provider-ok": ({"has_password": False, "has_provider": True}, []),
+        "b-none": ({}, []),
+    }
+
+    def listed(route):
+        if route.request.method != "GET":
+            return route.fallback()
+        answer = route.fetch()
+        real = answer.json()
+        owner = next(u for u in real if u["name"] == "owner")
+        base = {k: v for k, v in owner.items() if k not in ("setup_code_expires_at", "setup_code_at_sign_in", "links", "may")}
+        route.fulfill(response=answer, json=real + [{**base, **plain, **more, "name": name, "display": name, "display_name": ""}
+                                                    for name, (more, _) in users.items()])
+
+    page = own_page(new_context, guard, watch, token=TOKEN, ready="started")
+    safe_route(page, "**/api/v1/users", listed)
+    show_view(page, "system")
+    page.locator(".user-panel[data-name='b-none']").wait_for(state="attached")
+    for name, (_, want) in users.items():
+        head = page.locator(f".user-panel[data-name='{name}'] summary").first
+        got = []
+        for text in ("2FA", "OTP"):
+            if head.locator(".flag", has_text=text).count():
+                got.append(text)
+        if head.locator(".flag-sign").count():
+            got.append("sign")
+        assert got == want, f"{name}: {got}"
+    keys = page.evaluate("t('users.keysOnly')")
+    assert page.locator(".user-panel[data-name='b-keys'] summary .flag", has_text=keys).count(), "keys only"
+    assert not page.locator(".user-panel[data-name='b-both'] summary .flag", has_text=keys).count(), "not with a code in place of a password"
+    assert not page.locator(".user-panel[data-name='b-provider'] summary .flag", has_text=keys).count(), "not for one who signs in through a provider"
+    head = page.locator(".user-panel[data-name='b-both'] summary").first
+    assert head.locator(".flag", has_text="2FA").get_attribute("title") == page.evaluate("t('users.has2fa')")
+    until = page.evaluate("(at) => t('users.hasCode', { time: fmtShortTime(Date.parse(at)) })", soon)
+    assert head.locator(".flag", has_text="OTP").get_attribute("title") == until
+    sign = page.locator(".user-panel[data-name='b-missing'] summary .flag-sign")
+    needs = page.evaluate("t('users.needs2fa')")
+    assert (sign.get_attribute("title"), sign.get_attribute("aria-label"), sign.get_attribute("role")) == (needs, needs, "img"), "named"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+
+
+def test_one_time_codes(new_context, case, watch, guard, after_pages):
+    """A new user is given a one-time code, chosen at first, shown once
+    after Create, and the code signs in; or a password. For a user with a
+    password Create setup code makes one, asking first where a good one
+    would be replaced, and One-time code instead of password takes the
+    password away."""
+    new, boss = f"otpnew-{case.width}-{case.lang}", f"otpboss-{case.width}-{case.lang}"
+    old = f"otpold-{case.width}-{case.lang}"
+    try:
+        remove_user(new)
+        remove_user(old)
+        remove_user(boss)
+        api_call("POST", "api/v1/users", {"name": boss, "role": "owner", "password": FACTOR_PASSWORD})
+        api_call("POST", "api/v1/users", {"name": old, "role": "viewer", "password": FACTOR_PASSWORD})
+        page = own_page(new_context, guard, watch, ready="card")
+        sign_in(page, boss, FACTOR_PASSWORD)
+        show_view(page, "system")
+        page.locator("#user-add").click()
+        how = page.locator("#user-new-how")
+        assert how.input_value() == "code", "a one-time code at first"
+        assert page.locator("#user-new-password").is_hidden(), "no password then"
+        how.select_option("password")
+        page.locator("#user-new-password").wait_for(state="visible")
+        how.select_option("code")
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        page.locator("#user-new-name").fill(new)
+        page.locator(".user-new button[type=submit]").click()
+
+        def shown():
+            value = page.locator(".new-code-value")
+            value.wait_for()
+            code = value.inner_text()
+            page.locator(".new-code-kept").click()
+            value.wait_for(state="detached")
+            return code
+
+        first = shown()
+        assert api_call("POST", "api/v1/login/code", {"user": new, "code": first})["second"] == "password", "the code signs in"
+
+        panel = page.locator(f".user-panel[data-name='{old}']")
+        panel.locator("summary").first.click()
+        panel.locator(".make-code").click()
+        made = shown()
+        panel.locator("summary .flag", has_text="OTP").wait_for()
+        panel.locator(".make-code").click()
+        text = panel.locator(".confirm-box .confirm-text")
+        assert text.inner_text() == page.evaluate("(name) => t('users.replaceCodeConfirm', { name })", old), "a good one is asked about"
+        panel.locator(".confirm-box .confirm-yes").click()
+        assert shown() != made, "another"
+
+        panel.locator(".code-instead").click()
+        assert text.inner_text() == page.evaluate("(name) => t('users.codeInsteadConfirm', { name })", old)
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the question"
+        panel.locator(".confirm-box .confirm-yes").click()
+        instead = shown()
+        assert not api_call("GET", "api/v1/users/" + old)["has_password"], "the password gone"
+        assert api_call("POST", "api/v1/login/code", {"user": old, "code": instead})["second"] == "password"
+    finally:
+        after_pages(lambda: remove_user(new), lambda: remove_user(old), lambda: remove_user(boss))
+
+
 def test_reset_second_factor(new_context, case, watch, guard, after_pages):
     """A user with a second factor has a badge in Users, and who manages
     it Reset second factor, which asks first, saying the user's sessions
@@ -2056,13 +2181,14 @@ def test_reset_second_factor(new_context, case, watch, guard, after_pages):
     name, boss = f"sfreset-{case.width}-{case.lang}", f"sfboss-{case.width}-{case.lang}"
     try:
         factor_user(name, role="viewer")
+        api_call("POST", f"api/v1/users/{name}/tokens", {"label": "ui-test-wall-panel"})
         remove_user(boss)
         api_call("POST", "api/v1/users", {"name": boss, "role": "owner", "password": FACTOR_PASSWORD})
         key = api_call("POST", f"api/v1/users/{boss}/tokens", {"label": "ui-test"})["token"]
         keyed = own_page(new_context, guard, watch, token=key, ready="started")
         show_view(keyed, "system")
         panel = keyed.locator(f".user-panel[data-name='{name}']")
-        panel.locator("summary .flag", has_text=keyed.evaluate("t('users.secondFactor')")).wait_for()
+        panel.locator("summary .flag", has_text="2FA").wait_for()
         panel.locator("summary").first.click()
         panel.locator(".user-form .remove-user").wait_for()
         assert not panel.locator(".reset-second").count(), "no Reset for a page signed in with a key"
@@ -2071,7 +2197,7 @@ def test_reset_second_factor(new_context, case, watch, guard, after_pages):
         sign_in(page, boss, FACTOR_PASSWORD)
         show_view(page, "system")
         panel = page.locator(f".user-panel[data-name='{name}']")
-        badge = panel.locator("summary .flag", has_text=page.evaluate("t('users.secondFactor')"))
+        badge = panel.locator("summary .flag", has_text="2FA")
         badge.wait_for()
         panel.locator("summary").first.click()
         reset = panel.locator(".reset-second")
@@ -2079,14 +2205,29 @@ def test_reset_second_factor(new_context, case, watch, guard, after_pages):
         text = panel.locator(".confirm-box .confirm-text")
         assert text.inner_text() == page.evaluate("(name) => t('users.resetSecondConfirm', { name })", name), "it asks, saying what ends"
         assert scroll_width(page) <= case.width, "no horizontal scroll"
+        panel.locator(".confirm-box .reset-keys li", has_text="ui-test-wall-panel").wait_for()
+        too = panel.locator(".confirm-box .reset-keys-too input")
+        assert not too.is_checked(), "the keys stay unless said"
         panel.locator(".confirm-box .confirm-no").click()
         reset.wait_for()
         assert api_call("GET", f"api/v1/users/{name}/second-factor")["enabled"], "kept"
 
         reset.click()
+        panel.locator(".confirm-box .reset-keys-too .slider").click()
         panel.locator(".confirm-box .confirm-yes").click()
+        code = page.locator(".new-code-value")
+        code.wait_for()
+        says = page.evaluate("(name) => t('users.codeFor', { name })", name)
+        assert page.locator(".new-code-text").inner_text() == says, "whose code it is"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the code"
+        given = code.inner_text()
+        page.locator(".new-code-kept").click()
         badge.wait_for(state="detached")
         assert not reset.count(), "no button without a factor"
+        assert not [k for k in api_call("GET", f"api/v1/users/{name}/tokens") if k["label"] == "ui-test-wall-panel"], "the key removed"
+        step = api_call("POST", "api/v1/login", {"user": name, "password": FACTOR_PASSWORD})
+        assert step["second"] == "setup_code", "the password alone no longer signs in"
+        assert api_call("POST", "api/v1/login/second", {"pending": step["pending"], "code": given})["second"] == "enrol", "the code does"
         assert not api_call("GET", f"api/v1/users/{name}/second-factor")["enabled"], "reset at the server"
         want = page.evaluate("(name) => t('users.secondReset', { name })", name)
         assert wait_until(page, f"document.getElementById('users-msg').textContent === {json.dumps(want)}", 5), "the list says so"

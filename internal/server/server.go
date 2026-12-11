@@ -54,6 +54,7 @@
 //	POST /api/v1/login                               a session for a name and a password (login_api.go)
 //	POST /api/v1/login/start, /login/finish          a session by OPAQUE, no password sent (opaque_api.go)
 //	POST /api/v1/login/second                        the second factor's code after a password (second_api.go)
+//	POST /api/v1/login/code                          a one-time code in place of a password (setupcode_password.go)
 //	POST /api/v1/login/key                           a session from the API key that calls, the apps' login by fingerprint
 //	POST /api/v1/logout                              end the session
 //	DELETE /api/v1/me/token                          revoke the token that calls, a session or a key with its sessions
@@ -62,9 +63,9 @@
 //	GET|POST /api/v1/users, /users/{name}, /users/{name}/tokens    the users and their tokens (users_api.go)
 //	POST /api/v1/users/{name}/tokens/{id}/rekey      a new secret for an API key, shown once, its id and label kept
 //	POST /api/v1/users/{name}/register               a registration by OPAQUE, its first step (opaque_api.go)
-//	GET|POST|PUT|DELETE /api/v1/users/{name}/second-factor, POST …/recovery    the second factor (second_api.go)
-//	GET|POST /api/v1/roles, /roles/{key}, /roles/{key}/disabled, /roles/{key}/second-factor   the roles and their sets (roles_api.go)
-//	GET|PUT /api/v1/capabilities, /capabilities/{key}              the capabilities, disabled or not
+//	GET|POST|PUT|DELETE /api/v1/users/{name}/second-factor, POST …/recovery, …/code    the second factor (second_api.go)
+//	GET|POST /api/v1/roles, /roles/{key}, /roles/{key}/disabled    the roles and their sets (roles_api.go)
+//	GET|PUT /api/v1/capabilities, /capabilities/{key}, /capabilities/{key}/second-factor    the capabilities, disabled or not, and needing a second factor
 //	GET  /api/v1/audit                               every request that changed something (audit.go)
 //	GET  /api/v1/commands/{id}                       a write request with its steps on the queue (commands.go)
 //
@@ -92,6 +93,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -478,9 +480,12 @@ type Server struct {
 	// user; under factorMu.
 	enrolments map[int64]pendingEnrolment
 	marks      passwordMarks // when a password was last entered on each session (asks.go)
-	oidc       oidcFlows     // the sign-ins through a provider started, and their codes (oidc.go)
-	tickets    *ticketStore
-	refusals   *refusalAudit // nil without a store
+	// codeMarks are when a code of the second factor was last entered on a
+	// session, kept as marks keeps the password's (second_fresh.go).
+	codeMarks passwordMarks
+	oidc      oidcFlows // the sign-ins through a provider started, and their codes (oidc.go)
+	tickets   *ticketStore
+	refusals  *refusalAudit // nil without a store
 	// keyProofs and keyRefusals are the phone's signatures checked per
 	// key and the throttle of the refusals written to a key's row
 	// (keyproof.go).
@@ -1665,6 +1670,7 @@ func (s *Server) routes() {
 	api("POST /api/v1/login/start", "none", s.loginStart)
 	api("POST /api/v1/login/finish", "none", s.loginFinish)
 	api("POST /api/v1/login/second", "none", s.loginSecond)
+	api("POST /api/v1/login/code", "none", s.loginCode)
 	api("GET /api/v1/login/providers", "none", s.loginProviders)
 	api("POST /api/v1/login/oidc/finish", "none", s.oidcFinish)
 	api("GET /api/v1/login/oidc/callback", "none", s.oidcCallback)
@@ -1675,6 +1681,7 @@ func (s *Server) routes() {
 	api("DELETE /api/v1/me/password-mark", "any", s.forgetPasswordMark)
 	api("POST /api/v1/tokens/revoke", "none", s.revokeByCode)
 	api("GET /api/v1/me", "any", s.me)
+	api("POST /api/v1/me/second-factor", "any", s.unlockSession)
 	api("GET /api/v1/audit", "audit", s.getAudit)
 	api("GET /api/v1/commands/{id}", "read", s.getCommand)
 	api("GET /api/v1/me/preferences", "any", s.getPreferences)
@@ -1708,6 +1715,8 @@ func (s *Server) routes() {
 	api("PUT /api/v1/users/{name}/second-factor", "users", s.confirmSecondFactor)
 	api("DELETE /api/v1/users/{name}/second-factor", "users", s.deleteSecondFactor)
 	api("POST /api/v1/users/{name}/second-factor/recovery", "users", s.renewRecovery)
+	api("POST /api/v1/users/{name}/second-factor/code", "users", s.postFactorCode)
+	api("PUT /api/v1/users/{name}/second-factor/provider", "users", s.putProviderFactor)
 	api("GET /api/v1/users/{name}/identities", "users", s.listIdentities)
 	api("POST /api/v1/users/{name}/identities", "users", s.postIdentity)
 	api("PUT /api/v1/users/{name}/identities/{id}", "users", s.putIdentity)
@@ -1736,9 +1745,9 @@ func (s *Server) routes() {
 	api("PUT /api/v1/roles/{key}", "roles", s.putRole)
 	api("DELETE /api/v1/roles/{key}", "roles", s.deleteRole)
 	api("PUT /api/v1/roles/{key}/disabled", "roles.disable", s.putRoleDisabled)
-	api("PUT /api/v1/roles/{key}/second-factor", "roles", s.putRoleSecondFactor)
 	api("GET /api/v1/capabilities", "capabilities", s.listCapabilities)
 	api("PUT /api/v1/capabilities/{key}", "capabilities", s.putCapability)
+	api("PUT /api/v1/capabilities/{key}/second-factor", "capabilities", s.putCapabilitySecondFactor)
 	api("POST /api/v1/cubes", "cubes", s.postCube)
 	api("PUT /api/v1/cubes/{sn}", "cubes", s.putCube)
 	api("DELETE /api/v1/cubes/{sn}", "cubes", s.deleteCube)
@@ -1844,6 +1853,9 @@ type httpError struct {
 	retryAfter int
 	// etag is the current tag of what a 412 refused a write to.
 	etag string
+	// extra are further fields of the answer: whom a change affects
+	// (second_affected.go).
+	extra map[string]any
 }
 
 func (e *httpError) Error() string { return e.msg }
@@ -1864,6 +1876,7 @@ func (e *httpError) body() map[string]any {
 	if e.etag != "" {
 		b["etag"] = e.etag
 	}
+	maps.Copy(b, e.extra)
 	return b
 }
 
@@ -2456,7 +2469,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	}
 	ch := make(chan event, 64)
 	p := principalOf(r)
-	sub := &subscriber{user: p.userID(), audit: p.has("audit"), bound: p.throughIntegration(), holds: heldNeeds(p), kind: kind, gone: make(chan struct{})}
+	sub := &subscriber{user: p.userID(), audit: p.has("audit"), bound: p.throughIntegration(), holds: heldNeeds(p), withheld: p.withheld, kind: kind, gone: make(chan struct{})}
 	// The last id the client read: the browser's own retry sends the
 	// header, a client that opens a new stream (the web UI, with a fresh
 	// ticket) the parameter; the header is the newer of the two.
@@ -2528,15 +2541,14 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 			s.log.Info("event stream ended: its caller is not let in any more", "cube", rt.cubeSerial(), "remote", s.clientIP(r))
 			return false
 		}
-		if sub.bound {
-			// What the chain holds now: a maximum narrowed while the
-			// stream runs holds back what it no longer reads, as at
-			// the subscriptions (admitPush).
-			holds := heldNeeds(q)
-			rt.subsMu.Lock()
-			sub.holds = holds
-			rt.subsMu.Unlock()
-		}
+		// What the caller holds now: a maximum narrowed, or a capability
+		// marked as needing a second factor, while the stream runs holds
+		// back what it no longer reads, as at the subscriptions
+		// (admitPush), and a session marked since gets it.
+		audit, holds := q.has("audit"), heldNeeds(q)
+		rt.subsMu.Lock()
+		sub.audit, sub.holds, sub.withheld = audit, holds, q.withheld
+		rt.subsMu.Unlock()
 		fmt.Fprint(w, ": keep-alive\n\n")
 		fl.Flush()
 		return true

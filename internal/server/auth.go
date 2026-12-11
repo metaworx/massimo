@@ -207,6 +207,12 @@ type principal struct {
 	// one of them.
 	caps map[string]bool
 	off  map[string]bool
+	// limited marks a session that has given no second factor where its
+	// user needs one (limit, second_marks.go): withheld are the
+	// capabilities it lacks for that, and marked those that need a factor.
+	limited  bool
+	withheld map[string]bool
+	marked   map[string]bool
 	// legacyToken is the one token a server without a store had when it
 	// let the principal in, "" for none (stillAdmitted).
 	legacyToken string
@@ -280,8 +286,8 @@ func withPrincipal(r *http.Request, p *principal) *http.Request {
 // require is a handler's check of a capability the route's registration
 // does not cover: PUT …/devices/{rf} needs structure for room_id.
 func (s *Server) require(r *http.Request, capability string) error {
-	if !principalOf(r).has(capability) {
-		return refuse(http.StatusForbidden, codeCapabilityRequired, capability)
+	if p := principalOf(r); !p.has(capability) {
+		return refuseCapability(p, capability, refuse(http.StatusForbidden, codeCapabilityRequired, capability))
 	}
 	return nil
 }
@@ -1282,7 +1288,8 @@ func (s *Server) unknownToken(ctx context.Context, hash string, now time.Time) e
 // enabled and not past its end, and the capabilities of the user's
 // role, which must be enabled; an integration's user's only while its
 // integration is active, and within the role integration and its
-// maximum. What the set includes is not added here but at the check
+// maximum; a limited session lacks the capabilities that need a second
+// factor (limit). What the set includes is not added here but at the check
 // (has), after these bounds and those of onbehalf.go.
 func (s *Server) principalFor(ctx context.Context, tok store.Token, now time.Time) (*principal, error) {
 	st := s.opts.Store
@@ -1320,6 +1327,9 @@ func (s *Server) principalFor(ctx context.Context, tok store.Token, now time.Tim
 			return nil, forbidden(refuseSaying(http.StatusForbidden, fmt.Sprintf("the integration of user %s is disabled", u.Name), codeIntegrationDisabled))
 		}
 		p.caps = withinIntegration(p.caps, integ)
+	}
+	if err := s.limit(ctx, p); err != nil {
+		return nil, err
 	}
 	return p, nil
 }
@@ -1424,7 +1434,9 @@ func (s *Server) touch(ctx context.Context, tok store.Token, secret, ip string, 
 // do (users_api.go, access).
 func (s *Server) allowed(p *principal, capability string, r *http.Request) bool {
 	if capability == capOwner {
-		return p.mode != modeUsers || p.user.Role == store.RoleOwner && p.user.IntegrationID == 0 && p.integration == nil
+		// A limited session is no owner's: the role's name alone gives
+		// nothing (AP SecondFactor v1.12, Block 13).
+		return p.mode != modeUsers || p.user.Role == store.RoleOwner && p.user.IntegrationID == 0 && p.integration == nil && !p.limited
 	}
 	if capability == capAny || p.has(capability) {
 		return true
@@ -1531,7 +1543,12 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 			} else if err := s.keyFromRefused(ctx, np.token, from); err != nil {
 				why = err
 			} else {
-				p = tp
+				// The ticket's caller, holding what it holds now: a
+				// capability marked since the ticket was issued is off.
+				cp := *tp
+				cp.token, cp.caps, cp.off = np.token, np.caps, np.off
+				cp.limited, cp.withheld, cp.marked = np.limited, np.withheld, np.marked
+				p = &cp
 			}
 		} else {
 			guess = guess || ticket != ""
@@ -1579,6 +1596,10 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 	p = q
 	if !s.allowed(p, capability, r) {
 		if capability == capOwner {
+			if p.limited && p.user.Role == store.RoleOwner {
+				writeRefusal(w, refuse(http.StatusForbidden, code2FAFullSession))
+				return p, false
+			}
 			writeRefusal(w, refuse(http.StatusForbidden, codeCapabilityOwnerOnly))
 			return p, false
 		}
@@ -1586,7 +1607,14 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": capabilityRequired(capability), "code": codeForbidden.name})
 			return p, false
 		}
-		writeRefusal(w, refuse(http.StatusForbidden, codeCapabilityRequired, capability))
+		var instead []string // the others that admit to the route (allowed)
+		switch {
+		case capability == "users":
+			instead = []string{"guests", "passwords", "integrations"}
+		case capability == "rename" && r.Pattern == "PUT /api/v1/cubes/{sn}/devices/{rf}":
+			instead = []string{"structure"}
+		}
+		writeRefusal(w, refuseCapability(p, capability, refuse(http.StatusForbidden, codeCapabilityRequired, capability), instead...))
 		return p, false // the audit names who was refused
 	}
 	return p, true

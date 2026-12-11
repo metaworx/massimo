@@ -72,12 +72,9 @@ type User struct {
 	HasFactor bool
 	RoleID    int64
 	Role      string // the role's key
-	// RoleRequiresFactor says that the user's role requires a second factor
-	// (Role.SecondFactor), whether the user has one or not.
-	RoleRequiresFactor bool
-	Disabled           bool
-	ExpiresAt          time.Time // guests: disabled from then on; zero for none
-	InvitedBy          int64     // the user that created this one; 0 for none
+	Disabled  bool
+	ExpiresAt time.Time // guests: disabled from then on; zero for none
+	InvitedBy int64     // the user that created this one; 0 for none
 	// IntegrationID is the integration whose user this is, 0 for none
 	// (integrations.go).
 	IntegrationID int64
@@ -94,7 +91,7 @@ func (u User) Expired(now time.Time) bool { return !u.ExpiresAt.IsZero() && !now
 
 const userColumns = `u.id, u.uuid, u.name, u.display_name, (u.password_hash <> '' OR u.opaque_record IS NOT NULL), u.role_id, r.key, u.disabled, u.expires_at, u.invited_by,
 	coalesce(u.integration_id, 0), u.created_at, u.updated_at, u.last_login_at, u.auth_version, u.version, u.origin,
-	EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id), r.second_factor`
+	EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id)`
 
 const userFrom = ` FROM users u JOIN roles r ON r.id = u.role_id `
 
@@ -103,7 +100,7 @@ func scanUser(row scanner) (User, error) {
 	var expires, created, updated, last sql.NullString
 	var invited sql.NullInt64
 	if err := row.Scan(&u.ID, &u.UUID, &u.Name, &u.DisplayName, &u.HasPassword, &u.RoleID, &u.Role, &u.Disabled, &expires, &invited,
-		&u.IntegrationID, &created, &updated, &last, &u.AuthVersion, &u.Version, &u.Origin, &u.HasFactor, &u.RoleRequiresFactor); err != nil {
+		&u.IntegrationID, &created, &updated, &last, &u.AuthVersion, &u.Version, &u.Origin, &u.HasFactor); err != nil {
 		return User{}, err
 	}
 	u.ExpiresAt, u.CreatedAt, u.UpdatedAt, u.LastLoginAt = parseTime(expires), parseTime(created), parseTime(updated), parseTime(last)
@@ -414,13 +411,19 @@ func (s *Store) AddCommandUser(ctx context.Context, u User, password string, by 
 	if commandStep != nil {
 		commandStep()
 	}
+	return s.addCommandUser(ctx, u, c, by)
+}
+
+// addCommandUser writes a user of the command line's, with what then does
+// in the same transaction, and reports whether it is the first regular one.
+func (s *Store) addCommandUser(ctx context.Context, u User, c credential, by int64, then ...func(tx *sql.Tx, id int64) error) (User, bool, error) {
 	first := false
 	counted := func(tx *sql.Tx, _ int64) error {
 		n, err := countUsers(ctx, tx)
 		first = n == 1
 		return err
 	}
-	created, err := s.addUser(ctx, u, c, by, false, counted)
+	created, err := s.addUser(ctx, u, c, by, false, append([]func(*sql.Tx, int64) error{counted}, then...)...)
 	if err != nil {
 		return User{}, false, err
 	}
@@ -536,7 +539,7 @@ func (s *Store) ownersLeft(ctx context.Context, q queryer, id int64) (int, error
 // UpdateUser changes a user with change, in one transaction, and
 // writes back DisplayName, Role, Disabled and ExpiresAt. A change that
 // would leave no owner without an end date is ErrLastOwner.
-func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) error, by int64) (User, error) {
+func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) error, by int64, own ...*OwnCode) (User, error) {
 	if err := s.writable(); err != nil {
 		return User{}, err
 	}
@@ -571,6 +574,9 @@ func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) 
 		u.DisplayName, role, u.Disabled, nullTime(u.ExpiresAt), s.nowText(), nullID(by), s.nodeID, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
+	if err := s.giveOwnCode(ctx, tx, own); err != nil {
+		return User{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return User{}, fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
@@ -579,7 +585,9 @@ func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) 
 }
 
 // SetPassword sets a user's password of version 1, or removes it when
-// empty, a record of version 2 with it. Its sessions are the caller's to
+// empty, a record of version 2 with it. A password set takes away a
+// one-time code that stood in its place (passwordSet). Its sessions are the
+// caller's to
 // revoke (RevokeSessions). An integration's user gets none
 // (ErrIntegrationUser); one it holds may be removed.
 func (s *Store) SetPassword(ctx context.Context, name, password string, by int64) error {
@@ -604,15 +612,9 @@ func (s *Store) SetPassword(ctx context.Context, name, password string, by int64
 			return err
 		}
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE users SET password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
+	return s.setCredential(ctx, name, password != "",
+		`UPDATE users SET password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
 		hash, s.nowText(), nullID(by), s.nodeID, NormalName(name))
-	if err != nil {
-		return fmt.Errorf("store: user %s: %w", name, err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
-	}
-	return nil
 }
 
 // CheckPassword verifies a user's password; ErrBadPassword when it is
@@ -726,6 +728,10 @@ func (s *Store) DeleteUser(ctx context.Context, name string, by int64) error {
 		return fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
 	if _, err := dropFactor(ctx, tx, u.ID); err != nil {
+		return fmt.Errorf("store: user %s: %w", u.Name, err)
+	}
+	// The user's row stays, so nothing cascades.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM setup_codes WHERE user_id = ?`, u.ID); err != nil {
 		return fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
 	if err := s.removePreferences(ctx, tx, u.ID, now); err != nil {

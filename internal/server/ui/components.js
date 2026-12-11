@@ -178,7 +178,10 @@ const SIGNS = {
 // a window contact's (closed). The opening sash carries its mark inside
 // its frame, at its size; the paned window of the original MAX! software
 // and the Wi-Fi fan at the bottom right, drawn smaller; the tower of the
-// thermostats' display moves aside for it.
+// thermostats' display moves aside for it. A second factor not set up
+// (factor, AP SecondFactor) is two keys, a shield or a phone with a key,
+// the mark a part of the drawing itself: the second key, the keyhole, the
+// key.
 const ICON_CHOICES = {
   window: {
     sash: { type: "icon-window-sash", sign: { icon: "icon-window-sash-open", base: "icon-window-sash-open", warn: "mark-sash-warn", bad: "mark-sash-x" } },
@@ -188,11 +191,16 @@ const ICON_CHOICES = {
     wifi: { sign: { icon: "icon-radio", base: "icon-radio-small", warn: "mark-corner-warn", bad: "mark-corner-x" } },
     tower: { sign: { icon: "icon-tower", base: "icon-tower-small", warn: "mark-tower-warn", bad: "mark-tower-x" } },
   },
+  factor: {
+    keys: { sign: { icon: "icon-factor-keys", base: "icon-factor-keys-base", warn: "mark-factor-keys", bad: "mark-factor-keys" } },
+    shield: { sign: { icon: "icon-factor-shield", base: "icon-factor-shield-base", warn: "mark-factor-shield", bad: "mark-factor-shield" } },
+    phone: { sign: { icon: "icon-factor-phone", base: "icon-factor-phone-base", warn: "mark-factor-phone", bad: "mark-factor-phone" } },
+  },
 };
 
 // ICON_SETTINGS name the person's setting of each kind of ICON_CHOICES
 // (app.js state.settings).
-const ICON_SETTINGS = { window: "iconWindow", radio: "iconRadio" };
+const ICON_SETTINGS = { window: "iconWindow", radio: "iconRadio", factor: "iconFactor" };
 
 // iconChoice is the drawing of a kind of ICON_CHOICES that the person's
 // setting chooses, the default where it chooses none of them; the
@@ -203,8 +211,8 @@ function iconChoice(kind) {
   return set[settings[ICON_SETTINGS[kind]]] || Object.values(set)[0];
 }
 
-// signOf is a kind's sign: the person's choice for the window and the
-// radio, SIGNS' for the others.
+// signOf is a kind's sign: the person's choice for the window, the radio
+// and the second factor, SIGNS' for the others.
 function signOf(kind) {
   return ICON_CHOICES[kind] ? iconChoice(kind).sign : SIGNS[kind];
 }

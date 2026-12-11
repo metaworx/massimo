@@ -34,7 +34,7 @@ import json
 import pytest
 
 from conftest import TOKEN, api_call, keys_only_page
-from helpers import (frames, LEAVING_DIALOG, mismatch_said_once, OPEN_SERVER, OPERATOR_PASSWORD, own_page, owner_card, page_text, PASSWORD_CASES,
+from helpers import (open_add_user, frames, LEAVING_DIALOG, mismatch_said_once, OPEN_SERVER, OPERATOR_PASSWORD, own_page, owner_card, page_text, PASSWORD_CASES,
                      REAL_REGISTER, remove_user, requests_noted, rule_line, safe_route, SAME_LINE, scroll_width, show_view, sign_in, sign_out,
                      stub_creation, STUB_REGISTER, user_writes, wait_held, wait_until, WATCH_LINE)
 
@@ -343,7 +343,7 @@ def test_adding_a_user(page, case, after_pages):
     show_view(page, "system")
     out, stop = user_writes(page)
     try:
-        page.locator("#user-add").click()
+        open_add_user(page)
         page.locator("#user-new-password").wait_for(state="visible")
         check_line(page, "user-new-password")
         page.locator("#user-new input[name=name]").fill(names[0])
@@ -363,7 +363,7 @@ def test_adding_a_user(page, case, after_pages):
             f"one creation, one registration: the refusals sent nothing: {out}"
         user = api_call("GET", f"api/v1/users/{names[0]}")
         assert user["has_password"] and user["auth_version"] == 2, f"with its password: {user}"
-        page.locator("#user-add").click()
+        open_add_user(page)
         page.locator("#user-new input[name=name]").fill(names[1])
         page.locator("#user-new button[type=submit]").click()
         assert wait_until(page, "!document.querySelector('#user-new form')", 10), "an empty password: a user with keys only"
@@ -426,7 +426,7 @@ def test_a_users_panel(page, case, after_pages):
 def new_user(page, name):
     """Add a user open, its name typed."""
     show_view(page, "system")
-    page.locator("#user-add").click()
+    open_add_user(page)
     page.locator("#user-new input[name=name]").fill(name)
 
 

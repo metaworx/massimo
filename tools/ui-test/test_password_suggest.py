@@ -35,7 +35,7 @@ import os
 import pytest
 
 from conftest import URL, api_call, keys_only_page
-from helpers import (BUBBLE_STATUS, OPERATOR_PASSWORD, boxes, bubble, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width,
+from helpers import (open_add_user, BUBBLE_STATUS, OPERATOR_PASSWORD, boxes, bubble, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width,
                      show_view, toggle_fold, wait_bubble_at, wait_held, wait_rooms, wait_until, sign_in, own_page, remove_user, stub_creation,
                      EYE_STATE, OPEN_SERVER, REAL_REGISTER, SAME_LINE, STUB_REGISTER, WATCH_LINE, eye_of, mismatch_said_once, owner_card, reopen,
                      rule_line, say_reveal, page_text)
@@ -557,7 +557,7 @@ def test_the_users_forms(page, case, after_pages):
     remove_user(name)
     show_view(page, "system")
     try:
-        page.locator("#user-add").click()
+        open_add_user(page)
         page.locator("#user-new-password").wait_for(state="visible")
         page.locator("#user-new input[name=name]").fill(name)
         check_suggest(page, case, "user-new-password", None, console)
@@ -754,7 +754,7 @@ def test_the_rule_line_is_one_line_in_every_language(new_context, case, watch, g
         wait_rooms(page)
         assert wait_until(page, f"i18n.lang === {lang!r}", 5), f"the page in {lang}"
         show_view(page, "system")
-        page.locator("#user-add").click()
+        open_add_user(page)
         page.locator("#user-new-password").wait_for(state="visible")
         dice_of(page, "user-new-password").click()
         assert wait_until(page, "document.getElementById('user-new-password-rule').textContent === t('password.noList')", 5), \
@@ -902,7 +902,7 @@ def test_a_name_that_is_a_word_is_drawn_again(page, case):
     console = watch_console(page)
     name = f"{WORD_LIST[0]}-{case.width}-{case.lang}"  # abacus-…
     show_view(page, "system")
-    page.locator("#user-add").click()
+    open_add_user(page)
     page.locator("#user-new-password").wait_for(state="visible")
     page.locator("#user-new input[name=name]").fill(name)
     page.evaluate(STUB_RANDOM, [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9], None])

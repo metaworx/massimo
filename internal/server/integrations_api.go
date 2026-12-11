@@ -269,6 +269,19 @@ func (s *Server) approveIntegration(w http.ResponseWriter, r *http.Request) erro
 	} else if req.Attach == "" {
 		caps = slices.Clone(integrationCeiling)
 	}
+	// Only what the caller has is given (D108-C): the maximum named, or
+	// else that of the integration attached to.
+	give := caps
+	if req.MaxCaps == nil && req.Attach != "" {
+		target, _, err := st.IntegrationByUUID(r.Context(), req.Attach)
+		if err != nil {
+			return integrationFail(err)
+		}
+		give = target.MaxCaps
+	}
+	if err := mayAdd(principalOf(r), addedCaps(nil, give)); err != nil {
+		return err
+	}
 	// An integration approved gets a key and its rights (AP KeyLife v1.3,
 	// Block 10).
 	if err := s.asks(r, askGive); err != nil {
@@ -312,7 +325,14 @@ func (s *Server) acceptInstance(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	// Another installation takes the integration's rights (AP KeyLife v1.3,
-	// Block 10).
+	// Block 10), all of which the caller has (D108-C).
+	was, _, err := st.IntegrationByUUID(r.Context(), r.PathValue("uuid"))
+	if err != nil {
+		return integrationFail(err)
+	}
+	if err := mayAdd(principalOf(r), addedCaps(nil, was.MaxCaps)); err != nil {
+		return err
+	}
 	if err := s.asks(r, askGive); err != nil {
 		return err
 	}
@@ -363,11 +383,29 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 		return req.MaxCaps != nil && slices.ContainsFunc(*req.MaxCaps, func(c string) bool { return !slices.Contains(was.MaxCaps, c) }) ||
 			req.State != nil && *req.State == store.IntegrationActive && was.State == store.IntegrationDisabled
 	}
+	// What is given is what the caller has (D108-C): the capabilities added
+	// to the maximum, and all of it where the integration is made active
+	// again.
+	mayGive := func(was store.Integration) error {
+		now, before := was.MaxCaps, was.MaxCaps
+		if req.MaxCaps != nil {
+			now = *req.MaxCaps
+		}
+		if req.State != nil && *req.State == store.IntegrationActive && was.State == store.IntegrationDisabled {
+			before = nil
+		}
+		return mayAdd(principalOf(r), addedCaps(before, now))
+	}
 	passed := false
 	if req.MaxCaps != nil || req.State != nil {
 		was, ok, err := st.IntegrationByUUID(r.Context(), r.PathValue("uuid"))
 		if err != nil {
 			return integrationFail(err)
+		}
+		if ok {
+			if err := mayGive(was); err != nil {
+				return err
+			}
 		}
 		if ok && gives(was) {
 			if err := s.asks(r, askGive); err != nil {
@@ -377,6 +415,9 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	i, err := st.SetIntegration(r.Context(), r.PathValue("uuid"), func(i *store.Integration) error {
+		if err := mayGive(*i); err != nil {
+			return err
+		}
 		if !passed && gives(*i) {
 			if err := s.asks(r, askGive); err != nil {
 				return err

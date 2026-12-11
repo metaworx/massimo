@@ -2594,6 +2594,32 @@ def factor_user(name, password=FACTOR_PASSWORD, role="operator"):
     return secret, done["recovery_codes"]
 
 
+def open_add_user(page):
+    """Add a user pressed and, where the form offers a one-time code (a
+    page signed in with a session), Password chosen, as the tests of the
+    password's field want it."""
+    page.locator("#user-add").click()
+    page.locator("#user-new-name").wait_for()
+    how = page.locator("#user-new-how")
+    if how.count():
+        how.select_option("password")
+
+
+def code_user(name, role="operator"):
+    """A user made anew with a one-time code in place of a password, and
+    the code. The owner makes it, signed in, since a key makes no code: so
+    before a test marks a capability, which would limit the owner's
+    session. The test removes the user (remove_user)."""
+    from conftest import api_call  # conftest imports this file
+    remove_user(name)
+    owner = api_call("POST", "api/v1/login", {"user": "owner", "password": OWNER_PASSWORD, "label": "ui-test-code"})["token"]
+    try:
+        return api_call("POST", "api/v1/users", {"name": name, "role": role, "one_time_code": True}, token=owner,
+                        password=OWNER_PASSWORD)["setup_code"]
+    finally:
+        api_call("POST", "api/v1/logout", token=owner)
+
+
 # --- the password asked again ---------------------------------------------
 
 # The header of a proof of the password (docs/api-v1.md, "The password

@@ -50,6 +50,7 @@ const (
 	wayFirst    = "first"
 	wayPassword = "password"
 	wayProvider = "provider"
+	wayCode     = "code"
 	wayNone     = "none"
 )
 
@@ -175,7 +176,7 @@ func (s *Server) asks(r *http.Request, k askKind) error {
 		return nil
 	}
 	if proof := r.Header.Get(ProofHeader); proof != "" {
-		at, ok := s.logins.redeemProofAt(proof, p.user.ID, now)
+		at, ok := s.redeemOwn(r, proof, p.user.ID, now)
 		if !ok {
 			return refuse(http.StatusForbidden, codePasswordProofWrong)
 		}
@@ -245,8 +246,9 @@ func (s *Server) provedOwn(r *http.Request, at time.Time) {
 
 // way is how user u can answer an ask (D30-A, D37-A): first while the
 // server has never had a way in (D36-A), password for a user with one,
-// provider for one with an account at a sign-in provider, none else; a
-// store that cannot say counts as password, the common case.
+// provider for one with an account at a sign-in provider, code for one who
+// signs in with one-time codes alone (AP SecondFactor v1.15, D119-A), none
+// else; a store that cannot say counts as password, the common case.
 func (s *Server) way(ctx context.Context, u store.User) string {
 	st := s.opts.Store
 	if ever, err := st.WayInEver(ctx); err == nil && !ever {
@@ -261,6 +263,9 @@ func (s *Server) way(ctx context.Context, u store.User) string {
 		return wayPassword
 	case len(ids) > 0:
 		return wayProvider
+	}
+	if c, ok, err := st.SetupCodeOf(ctx, u.ID); err == nil && ok && c.ReplacesPassword && c.Good(time.Now()) {
+		return wayCode
 	}
 	return wayNone
 }
@@ -282,7 +287,7 @@ func (s *Server) noteWayIn(ctx context.Context) {
 func (s *Server) forgetPasswordMark(w http.ResponseWriter, r *http.Request) error {
 	if p := principalOf(r); p.named() && p.token.Kind == store.TokenSession {
 		auditTarget(r, "user:"+p.user.Name)
-		s.marks.forget(p.token.ID)
+		s.forgetMarks(p.token.ID)
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
@@ -304,7 +309,7 @@ type askRoute struct {
 // settings, backup.server or owner, and every write route of the users
 // and their identities, in the order of docs/api-v1.md's table.
 var askRoutes = []askRoute{
-	{"POST /api/v1/users", "with a password or a record (S); without, a session", "a key used directly, a user without a password"},
+	{"POST /api/v1/users", "with a password, a record or a one-time code (S); without any, a session", "a key used directly, a user without a password"},
 	{"PUT /api/v1/users/{name}", "a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed", "the display name; disabling; a narrower role; an earlier end; a password removed"},
 	{"DELETE /api/v1/users/{name}", "–", "always"},
 	{"POST /api/v1/users/{name}/register", "–", "always: it stores nothing"},
@@ -312,6 +317,8 @@ var askRoutes = []askRoute{
 	{"PUT /api/v1/users/{name}/second-factor", "–", "always: its secret was asked for"},
 	{"DELETE /api/v1/users/{name}/second-factor", "always, from a session alone", "–"},
 	{"POST /api/v1/users/{name}/second-factor/recovery", "always, from a session alone", "–"},
+	{"POST /api/v1/users/{name}/second-factor/code", "always, from a session alone", "–"},
+	{"PUT /api/v1/users/{name}/second-factor/provider", "always, from a session alone", "–"},
 	{"POST /api/v1/users/{name}/tokens", "a session; idle_exempt true; manages_users true", "a key used directly otherwise"},
 	{"PUT /api/v1/users/{name}/tokens/{id}", "always", "–"},
 	{"POST /api/v1/users/{name}/tokens/{id}/rekey", "always", "–"},
@@ -329,8 +336,8 @@ var askRoutes = []askRoute{
 	{"PUT /api/v1/roles/{key}", "a capability added", "the name; capabilities removed"},
 	{"DELETE /api/v1/roles/{key}", "–", "always"},
 	{"PUT /api/v1/roles/{key}/disabled", "false", "true"},
-	{"PUT /api/v1/roles/{key}/second-factor", "false", "true"},
 	{"PUT /api/v1/capabilities/{key}", "enabling", "disabling"},
+	{"PUT /api/v1/capabilities/{key}/second-factor", "always", "–"},
 	{"POST /api/v1/integrations/{uuid}/approve", "always", "–"},
 	{"POST /api/v1/integrations/{uuid}/refuse", "–", "always"},
 	{"POST /api/v1/integrations/{uuid}/accept-instance", "always", "–"},

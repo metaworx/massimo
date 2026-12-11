@@ -369,8 +369,7 @@ CREATE TABLE roles (
     created_at TEXT    NOT NULL,
     updated_at TEXT    NOT NULL,
     updated_by INTEGER REFERENCES users (id),
-    created_by INTEGER REFERENCES users (id),
-    second_factor INTEGER NOT NULL DEFAULT 0  -- migration 0201: 1 for a role that requires a second factor
+    created_by INTEGER REFERENCES users (id)
 );
 -- migration 0024: the key unique among the roles not removed (UNIQUE (key) before)
 CREATE UNIQUE INDEX roles_key ON roles (key) WHERE deleted_at IS NULL;
@@ -388,6 +387,13 @@ CREATE TABLE capabilities_disabled (
     PRIMARY KEY (capability)
 );
 
+CREATE TABLE capabilities_second_factor (    -- migration 0202: the capabilities that need a second factor
+    capability TEXT    NOT NULL,
+    set_at     TEXT    NOT NULL,
+    set_by     INTEGER REFERENCES users (id),
+    PRIMARY KEY (capability)
+);
+
 CREATE TABLE users (
     id            INTEGER PRIMARY KEY,
     name          TEXT    NOT NULL,              -- the login name, lower case
@@ -401,7 +407,9 @@ CREATE TABLE users (
     created_at    TEXT    NOT NULL,
     updated_at    TEXT    NOT NULL,
     updated_by    INTEGER REFERENCES users (id),
-    last_login_at TEXT
+    last_login_at TEXT,
+    provider_2fa  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 where a sign-in through a provider asks the second factor
+    factor_begun  INTEGER NOT NULL DEFAULT 0     -- migration 0202: 1 once a factor or a one-time code was made for the user
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
@@ -427,6 +435,18 @@ CREATE TABLE recovery_codes (                -- migration 0201
     PRIMARY KEY (user_id, mac)
 );
 
+CREATE TABLE setup_codes (                   -- migration 0202: a user's one-time code, one at most
+    user_id           INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+    uuid              TEXT    NOT NULL UNIQUE,      -- names this one code
+    key               TEXT    NOT NULL,             -- 32 random bytes the code is kept under, sealed, the uuid its additional data
+    mac               TEXT    NOT NULL,             -- HMAC-SHA-256 of the code under key, hex
+    expires_at        TEXT    NOT NULL,
+    failures          INTEGER NOT NULL DEFAULT 0,   -- wrong codes in a row
+    at_sign_in        INTEGER NOT NULL DEFAULT 0,   -- 1: the password signs in only with it
+    replaces_password INTEGER NOT NULL DEFAULT 0,   -- 1: it stands in place of the password
+    created_at        TEXT    NOT NULL
+);
+
 CREATE TABLE tokens (
     id             INTEGER PRIMARY KEY,
     user_id        INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -448,7 +468,7 @@ CREATE TABLE tokens (
     bind_key       TEXT,                         -- migration 0200: the public key of the phone an API key is bound to, an SPKI in base64url, P-256; NULL for every other token
     refused_from   TEXT,                         -- migration 0200: the address of the key's last refused request, its session's included; NULL until one
     refused_at     TEXT,                         -- migration 0200: the time of that request, written at most once a minute per key
-    factor         INTEGER NOT NULL DEFAULT 0    -- migration 0201: 1 for a token that passed a second factor
+    factor         INTEGER NOT NULL DEFAULT 0    -- migration 0201: 1 for a token that gave a second factor, 0 else
 );
 CREATE INDEX tokens_user ON tokens (user_id);
 CREATE INDEX tokens_parent ON tokens (parent_id) WHERE parent_id IS NOT NULL;  -- migration 0025
@@ -1461,11 +1481,36 @@ so no such binary opens the file:
 the store copies it to `massimo.db.before-201` first,
 a binary for 200 or earlier refuses it naming `massimo store downgrade`,
 and the rollback of `massimo update` runs that itself.
-Every migration after it keeps `min_reader` 201 and brings a down part.
+Every migration after it keeps `min_reader` at 201 or above and brings a
+down part.
 Its down part, `0201_second_factor.down.sql`,
 drops the two tables and the two columns, taking the file back to 200;
 it loses every second factor and its recovery codes,
 which roles require one and which tokens passed one, and only that.
+`0202_second_factor_marks.sql`, the third of 0.19's block
+(AP SecondFactor v1.12, Block 13, D98-C),
+adds the tables `capabilities_second_factor` and `setup_codes` and the columns
+`users.provider_2fa` and `users.factor_begun`, both defaulted to 0
+(the latter set for who has a factor), drops `roles.second_factor`,
+which the capabilities' marks replace and no release has,
+and takes the mark from every session of a sign-in whose user has no factor or
+has an account at a provider: a build of 201 marked a provider's session
+without a code, and the row does not say which sign-in made it.
+It raises `min_reader` to 202: a binary for 201 reads neither the marks nor a
+one-time code's lock on a sign-in, and so would ask less.
+Its down part, `0202_second_factor_marks.down.sql`,
+must not ask less than 202 did:
+every role, the integration's left out, that holds a marked capability,
+or one that includes a marked one, requires the factor in their place,
+and the role `owner` where anything is marked.
+It loses which capabilities were marked, a role requiring the factor in their
+place;
+the one-time codes,
+so that a user a reset locked to a code signs in with the password alone
+unless their role requires a factor,
+and a user with a code in place of a password cannot sign in until a password
+is set;
+and who had the sign-in through a provider ask the second factor.
 
 Rules:
 
@@ -2304,8 +2349,10 @@ migration 0201).
   for a session or for a proof of the password,
   keeps a pending step in the server's memory and gives nothing yet
   (`internal/server/second_api.go`; docs/api-v1.md, "The second step"):
-  it lasts five minutes, is held to the address, takes three codes
+  it lasts five minutes, is held to the address, takes three wrong codes
   and gives one session or proof, and a restart ends it.
+  After a reset a sign-in for a session keeps such a step too,
+  which asks the one-time code.
   The server judges one code at a time,
   from the lockout's check to the failure's count.
   A sign-in through a provider or by a key asks nothing.
@@ -2328,24 +2375,36 @@ migration 0201).
   A right code or recovery code sets the count to 0.
   This is beside the lockout ("The lockout"),
   whose fixed window a patient guesser stays under.
-- **A role may require one** (`roles.second_factor`),
-  the owner's too; the integration's role cannot.
-  A user of such a role who has none sets it up inside the next password
-  sign-in, before a session is made
-  (docs/api-v1.md, "Setting a factor up at the sign-in");
-  the sessions running when the requirement is switched on stay.
-- **A token says that it passed** (`tokens.factor`):
-  a session made after the second step or marked since,
-  a key made by a token that has the mark,
+- **A capability may need one** (`capabilities_second_factor`,
+  migration 0202), marked once for all roles.
+  A user needs a factor where their role holds a marked capability,
+  includes counted; an integration's user never does.
+  One who needs a factor, has none, has never signed in and was never given
+  a one-time code sets it up inside the first password sign-in,
+  before a session is made
+  (docs/api-v1.md, "Setting a factor up at the sign-in").
+  A session that gave none is limited:
+  the marked capabilities are off in it
+  (docs/api-v1.md, "Needing a second factor").
+- **A token says whether it gave a factor** (`tokens.factor`):
+  1 for a session made after the second step or marked since,
+  a key made by a token that has it,
   and the settings file's key at every start;
   a session made from a key copies its key's,
-  and a key given a new secret takes the mark of the token that asked for it,
-  or loses it.
-  A key of `massimo user token` has it too.
+  and a key given a new secret takes the mark of the token that asked for it.
+  A key of `massimo user token` has 1 too.
+  A session through a provider has 0.
+  `users.provider_2fa` is the user's choice that a sign-in through a provider
+  asks the factor: set only while the user has one (`SetProviderFactor`),
+  kept by a reset, 0 again where the user turns the factor off.
+  `users.factor_begun` is 1 once a factor has been stored or a one-time code
+  made for the user, and nothing sets it back.
   The tokens of before have 0.
-- **Only a token with the mark makes a key or gives one a new secret**,
-  where its user has a factor or its role requires one
-  (`403 second_needed_for_key`).
+  A user turning their own factor off takes the mark from every session of
+  theirs; keys keep it.
+- **Only a token marked 1 makes a key or gives one a new secret**,
+  where its user has a factor or needs one
+  (`403 2fa_needed_for_key`).
 - The enrolment may end the user's other sessions and keys (`RevokeOtherTokens`):
   all but the calling one,
   the key a calling session was made from, and the settings file's key,
@@ -2354,8 +2413,37 @@ migration 0201).
   (docs/api-v1.md, "The second factor"), and on the box by
   `massimo user totp <name> off`.
   Turning it off and new recovery codes take a session asked for the
-  password, before a code is judged or counted (D90-A).
+  password, and no code of their own (D90-C).
   A new secret waits ten minutes in the server's memory for its first code.
+- **One-time codes** (`setup_codes`, migration 0202), one a user at most,
+  ten characters of base32, good once for 7 days, void after 30 wrong ones in
+  a row.
+  The row keeps the code's HMAC-SHA-256 under 32 random bytes of its own,
+  sealed under `opaque.key` with the row's `uuid` as additional data, so that
+  a copy of the file cannot be searched.
+  The `uuid` names that one code: it is spent by deleting the row of that
+  `uuid`, so that a code replaced meanwhile is not taken for it.
+  A running session is unlocked by it, the next code made and the session
+  marked in one transaction (`UnlockWithCode`), and a factor set up in a
+  session spends it as it is stored (`SetFactorWithCode`).
+  At a sign-in it is spent in the transaction that makes the session,
+  with the factor stored or the next code made
+  (`FinishCodeSignIn`, `internal/store/codesignin.go`):
+  one code gives one session.
+  `at_sign_in` (a reset's) and `replaces_password` say what the sign-in asks;
+  a new code keeps both of the one it replaces.
+  A code with `replaces_password` is a new user's or one given for a
+  forgotten password (`AddCodeUser`, `GivePasswordCode`): the user has no
+  password, and signs in with the code at a route of its own, whose failures
+  count in the lockout alone
+  (docs/api-v1.md, "Signing in with a one-time code").
+  Setting a password deletes it, or where `at_sign_in` is set clears
+  `replaces_password`.
+  A user with a factor has a code only in place of a password:
+  storing a factor deletes the row, or keeps it for `replaces_password`.
+  An expired or void code leaves its row until another is made.
+  Removing a user deletes it; a restore of the users sets the expiry of every
+  code it brings back to the moment of the restore.
 
 ### The commands
 
@@ -2364,7 +2452,8 @@ password twice, or `-no-password` for a key-only user), `user list`,
 `user passwd <name>`,
 `user rename <name> <new name>` (asks for the password again,
 or `-no-password`), `user disable <name>`, `user enable <name>`,
-`user totp <name> off` (the second factor away, the sessions ended),
+`user totp <name> off [-revoke-keys]` (the second factor away, the sessions
+ended, a one-time code printed), `user totp <name> code` (a new one-time code),
 `user token <name> -label <text>` (prints a new API key once),
 `user tokens <name>` (the sessions and keys with their ids),
 `user revoke <name> [<token id>]`.
@@ -3122,7 +3211,7 @@ a table added later is placed there, or a restore would leave it out.
 | Scope | Rows | File |
 |-------|------|------|
 | `settings` | the settings but `node.id` and `tenant.id`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
-| `users` | the users that are not an integration's, `user_factors`, `recovery_codes`, `roles`, `role_capabilities`, `capabilities_disabled`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `opaque.key` |
+| `users` | the users that are not an integration's, `user_factors`, `recovery_codes`, `setup_codes`, `roles`, `role_capabilities`, `capabilities_disabled`, `capabilities_second_factor`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `opaque.key` |
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms, Cube backups and their files, and its commands | – |
 | `history` | `audit`, `log`, the commands of no Cube | – |
@@ -3418,8 +3507,8 @@ work (AP StoreUsers v1.0).
   `GET`/`POST /api/v1/users/{name}/tokens`,
   `DELETE /api/v1/users/{name}/tokens/{id}`; `GET`/`POST /api/v1/roles`,
   `PUT`/`DELETE /api/v1/roles/{key}`, `PUT /api/v1/roles/{key}/disabled`,
-  `PUT /api/v1/roles/{key}/second-factor`;
-  `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}`;
+  `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}`,
+  `PUT /api/v1/capabilities/{key}/second-factor`;
   `GET /api/v1/audit?before=&limit=&user=`; `GET /api/v1/commands/{id}` and
   `Idempotency-Key` on every write route.
   Every existing route gets its capability (`x-capability` in the OpenAPI file).

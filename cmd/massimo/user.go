@@ -19,6 +19,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -44,19 +45,29 @@ var (
 func userUsage() {
 	fmt.Fprint(os.Stderr, `usage: massimo [-data <dir>] user <command> [options] [args]
 
-  add <name> [-role <key>] [-display-name <text>] [-expires <time>] [-no-password | -password-stdin]
-                     create a user; the password is asked twice on the terminal
+  add <name> [-role <key>] [-display-name <text>] [-expires <time>] [-no-password | -password-stdin | -code]
+                     create a user; the password is asked twice on the terminal;
+                     with -code the user gets a one-time code in its place,
+                     printed once, and chooses a password at the first sign-in
   list               every user, as the page shows it, with its role, state, password,
                      second factor and tokens
-  passwd <name> [-password-stdin]
-                     set a user's password, which ends its sessions
+  passwd <name> [-password-stdin | -code]
+                     set a user's password, which ends its sessions; with -code
+                     remove it and print a one-time code the user signs in with
+                     in its place
   rename <name> <new name> [-no-password | -password-stdin]
                      rename a user; the password, which goes with the name,
                      is asked again, and the sessions end; API keys stay
   disable <name>     refuse the user everything, keeping its rows
   enable <name>
-  totp <name> off    take the user's second factor away, which ends its sessions,
-                     for a user who lost the phone and the recovery codes
+  totp <name> off [-revoke-keys]
+                     take the user's second factor away, which ends its sessions,
+                     for a user who lost the phone and the recovery codes; prints
+                     the one-time code the user signs in with beside the password,
+                     and lists the API keys, which keep working unless
+                     -revoke-keys removes them
+  totp <name> code   a new one-time code for a user without a second factor,
+                     in place of any it had
   token <name> -label <text>
                      create an API key for the user and print it once
   tokens <name>      the user's live sessions and keys with their ids
@@ -287,6 +298,7 @@ func (u *userCmd) add(args []string) error {
 	expires := fs.String("expires", "", "the end of a guest, RFC 3339")
 	noPassword := fs.Bool("no-password", false, "a user that logs in with keys only")
 	fromStdin := fs.Bool("password-stdin", false, "read the password from standard input")
+	withCode := fs.Bool("code", false, "a one-time code in place of a password")
 	names, err := u.flags("add", args, fs)
 	if err != nil {
 		return err
@@ -294,6 +306,9 @@ func (u *userCmd) add(args []string) error {
 	if len(names) != 1 {
 		userUsage()
 		return errors.New("user add: give the name")
+	}
+	if *withCode && (*noPassword || *fromStdin) {
+		return errors.New("user add: -code goes without -no-password and -password-stdin")
 	}
 	nu := store.User{Name: names[0], DisplayName: *display, Role: *role}
 	if *expires != "" {
@@ -305,7 +320,7 @@ func (u *userCmd) add(args []string) error {
 		return err
 	}
 	pw := ""
-	if !*noPassword {
+	if !*noPassword && !*withCode {
 		if pw, err = readPassword(*fromStdin, nu.Name, nu.DisplayName); err != nil {
 			return fmt.Errorf("user add: %w", err)
 		}
@@ -315,12 +330,26 @@ func (u *userCmd) add(args []string) error {
 	// user, whatever its role, closes an open server, and is told what
 	// was set up before it (AP AccessEnds, D12): the store says whether
 	// it is, in the transaction that writes it.
-	created, first, err := u.st.AddCommandUser(u.ctx, nu, pw, 0)
-	u.audit("user.add", "user:"+store.NormalName(names[0]), map[string]any{"role": *role, "password": pw != ""}, err)
+	var created store.User
+	var first bool
+	var code string
+	var c store.SetupCode
+	detail := map[string]any{"role": *role}
+	if *withCode {
+		created, first, code, c, err = u.st.AddCommandCodeUser(u.ctx, nu)
+		detail["one_time_code"] = true
+	} else {
+		created, first, err = u.st.AddCommandUser(u.ctx, nu, pw, 0)
+		detail["password"] = pw != ""
+	}
+	u.audit("user.add", "user:"+store.NormalName(names[0]), detail, err)
 	if err != nil {
 		return fmt.Errorf("user add: %w", err)
 	}
 	fmt.Fprintf(stdout, "user %s added with the role %s%s\n", created.Name, created.Role, u.where())
+	if code != "" {
+		printCode(created.Name, code, c)
+	}
 	if first {
 		u.tellOpenSetup(created)
 	}
@@ -389,6 +418,9 @@ func openSetupLine(set store.OpenSetup) string {
 	}
 	if len(set.CapabilitiesOff) > 0 {
 		parts = append(parts, "capabilities off: "+strings.Join(set.CapabilitiesOff, ", "))
+	}
+	if len(set.CapabilitiesSecondFactor) > 0 {
+		parts = append(parts, "capabilities that need a second factor: "+strings.Join(set.CapabilitiesSecondFactor, ", "))
 	}
 	if len(set.BackupKeys) > 0 {
 		names := make([]string, len(set.BackupKeys))
@@ -464,7 +496,13 @@ func (u *userCmd) list(args []string) error {
 		if !us.LastLoginAt.IsZero() {
 			last = us.LastLoginAt.Local().Format("2006-01-02 15:04")
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n", us.Name, terminalText(namer.Current(u.ctx, us)), us.Role, state, yesNo[us.HasPassword], yesNo[us.HasFactor], len(tokens), last)
+		second := yesNo[us.HasFactor]
+		if c, ok, err := u.st.SetupCodeOf(u.ctx, us.ID); err != nil {
+			return err
+		} else if ok && !us.HasFactor && c.Good(now) {
+			second = "code"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n", us.Name, terminalText(namer.Current(u.ctx, us)), us.Role, state, yesNo[us.HasPassword], second, len(tokens), last)
 	}
 	return w.Flush()
 }
@@ -472,6 +510,7 @@ func (u *userCmd) list(args []string) error {
 func (u *userCmd) passwd(args []string) error {
 	fs := flag.NewFlagSet("user passwd", flag.ContinueOnError)
 	fromStdin := fs.Bool("password-stdin", false, "read the password from standard input")
+	withCode := fs.Bool("code", false, "a one-time code in place of the password")
 	names, err := u.flags("passwd", args, fs)
 	if err != nil {
 		return err
@@ -479,6 +518,9 @@ func (u *userCmd) passwd(args []string) error {
 	if len(names) != 1 {
 		userUsage()
 		return errors.New("user passwd: give the name")
+	}
+	if *withCode && *fromStdin {
+		return errors.New("user passwd: -code goes without -password-stdin")
 	}
 	if err := u.open(); err != nil {
 		return err
@@ -489,6 +531,9 @@ func (u *userCmd) passwd(args []string) error {
 	}
 	if !ok {
 		return fmt.Errorf("user passwd: no user %q", names[0])
+	}
+	if *withCode {
+		return u.passwordCode(us)
 	}
 	pw, err := readPassword(*fromStdin, us.Name, us.DisplayName)
 	if err != nil {
@@ -503,6 +548,20 @@ func (u *userCmd) passwd(args []string) error {
 		return fmt.Errorf("user passwd: %w", err)
 	}
 	fmt.Fprintf(stdout, "password of %s set; its sessions are ended%s\n", us.Name, u.where())
+	return nil
+}
+
+// passwordCode is user passwd <name> -code: the password goes, the
+// sessions end, and a one-time code stands in its place (AP SecondFactor
+// v1.12, Block 23).
+func (u *userCmd) passwordCode(us store.User) error {
+	code, c, err := u.st.GivePasswordCode(u.ctx, us.ID, 0)
+	u.audit("second_factor.code", "user:"+us.Name, map[string]any{"replaces_password": true}, err)
+	if err != nil {
+		return fmt.Errorf("user passwd: %w", err)
+	}
+	fmt.Fprintf(stdout, "password of %s removed; its sessions are ended%s\n", us.Name, u.where())
+	printCode(us.Name, code, c)
 	return nil
 }
 
@@ -595,17 +654,22 @@ func (u *userCmd) setDisabled(args []string, disabled bool) error {
 	return nil
 }
 
-// totp takes a user's second factor away, as a reset in the page does:
-// its sessions end and its API keys stay (AP SecondFactor, D25-A). Off is
-// all there is to say: a user turns a factor on for itself.
+// totp resets a user's second factor, as a reset in the page does, or
+// makes a one-time code: off ends the sessions, keeps the API keys unless
+// -revoke-keys is given, and prints the code the user then signs in with
+// beside the password; code makes a new one for a user without a factor,
+// for one lost or expired, and for the only owner (AP SecondFactor v1.12,
+// Block 14). A user turns a factor on for itself.
 func (u *userCmd) totp(args []string) error {
-	names, err := u.flags("totp", args, flag.NewFlagSet("user totp", flag.ContinueOnError))
+	fs := flag.NewFlagSet("user totp", flag.ContinueOnError)
+	revoke := fs.Bool("revoke-keys", false, "with off: revoke the user's API keys too")
+	names, err := u.flags("totp", args, fs)
 	if err != nil {
 		return err
 	}
-	if len(names) != 2 || names[1] != "off" {
+	if len(names) != 2 || names[1] != "off" && names[1] != "code" || *revoke && names[1] != "off" {
 		userUsage()
-		return errors.New("user totp: give the name and off")
+		return errors.New("user totp: give the name and off or code")
 	}
 	if err := u.open(); err != nil {
 		return err
@@ -617,16 +681,83 @@ func (u *userCmd) totp(args []string) error {
 	if !ok {
 		return fmt.Errorf("user totp: no user %q", names[0])
 	}
+	if names[1] == "code" {
+		return u.totpCode(us)
+	}
 	if !us.HasFactor {
 		return fmt.Errorf("user totp: %s has no second factor", us.Name)
 	}
-	err = u.st.DropFactor(u.ctx, us.ID, true)
+	code, c, err := u.st.ResetFactor(u.ctx, us.ID)
 	// second_factor.reset, as a reset through the API is.
 	u.audit("second_factor.reset", "user:"+us.Name, nil, err)
 	if err != nil {
 		return fmt.Errorf("user totp: %w", err)
 	}
-	fmt.Fprintf(stdout, "second factor of %s turned off; its sessions are ended, its API keys kept%s\n", us.Name, u.where())
+	// The warning the user is told of until it is settled, as a reset
+	// through the API writes it (D93-A, D94-C).
+	if err := u.st.InsertEvent(u.ctx, server.CommandLineFactorReset(us.Name)); err != nil {
+		fmt.Fprintln(os.Stderr, "warning: log line not written:", err)
+	}
+	fmt.Fprintf(stdout, "second factor of %s turned off; its sessions are ended%s\n", us.Name, u.where())
+	printCode(us.Name, code, c)
+	if *revoke {
+		return u.revokeKeys(us)
+	}
+	tokens, err := u.st.Tokens(u.ctx, us.ID)
+	if err != nil {
+		return err
+	}
+	tokens = slices.DeleteFunc(tokens, func(t store.Token) bool { return t.Kind != store.TokenAPI })
+	if len(tokens) == 0 {
+		fmt.Fprintf(stdout, "%s has no API key\n", us.Name)
+		return nil
+	}
+	fmt.Fprintf(stdout, "these API keys of %s still work; remove one with massimo user revoke %s <id>:\n", us.Name, us.Name)
+	w := tabwriter.NewWriter(stdout, 0, 8, 2, ' ', 0)
+	fmt.Fprintln(w, "ID\tLABEL\tLAST USE")
+	for _, t := range tokens {
+		used := "never"
+		if !t.LastUsedAt.IsZero() {
+			used = t.LastUsedAt.Local().Format("2006-01-02 15:04")
+		}
+		fmt.Fprintf(w, "%d\t%s\t%s\n", t.ID, terminalText(t.Label), used)
+	}
+	return w.Flush()
+}
+
+// totpCode is user totp <name> code.
+func (u *userCmd) totpCode(us store.User) error {
+	code, c, err := u.st.MakeSetupCode(u.ctx, us.ID, store.SetupCodeUse{})
+	u.audit("second_factor.code", "user:"+us.Name, nil, err)
+	if errors.Is(err, store.ErrHasFactor) {
+		return fmt.Errorf("user totp: %s has a second factor; massimo user totp %s off resets it and gives a code", us.Name, us.Name)
+	}
+	if err != nil {
+		return fmt.Errorf("user totp: %w", err)
+	}
+	printCode(us.Name, code, c)
+	return nil
+}
+
+// printCode shows a one-time code, the one time there is.
+func printCode(name, code string, c store.SetupCode) {
+	fmt.Fprintf(stdout, "one-time code of %s: %s\ngood once, until %s; it is not shown again\n", name, code, c.ExpiresAt.Local().Format("2006-01-02 15:04"))
+}
+
+// revokeKeys is user totp <name> off -revoke-keys's second half.
+func (u *userCmd) revokeKeys(us store.User) error {
+	ended, err := u.st.RevokeKeys(u.ctx, us.ID)
+	if err != nil {
+		u.audit("token.revoke", "user:"+us.Name, nil, err)
+		return fmt.Errorf("user totp: the keys were not revoked: %w", err)
+	}
+	for _, k := range ended {
+		u.audit("token.revoke", "token:"+strconv.FormatInt(k.ID, 10), map[string]any{"user": us.Name, "with": "second_factor.reset"}, nil)
+		fmt.Fprintf(stdout, "API key %d (%s) revoked\n", k.ID, terminalText(k.Label))
+	}
+	if len(ended) == 0 {
+		fmt.Fprintf(stdout, "%s had no API key to revoke\n", us.Name)
+	}
 	return nil
 }
 

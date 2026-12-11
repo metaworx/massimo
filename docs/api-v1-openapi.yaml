@@ -57,9 +57,12 @@ paths:
         X-Massimo-Password-Proof (AP KeyLife v1.3, D31-A). For a user
         with a second factor either is answered by the pending step of
         POST /api/v1/login/second instead, and the right password counts
-        once toward the lockout until the code clears it. A sign-in by a
-        user without a factor whose role requires one is answered by the
-        step that sets one up, a SecondSetupStep; the proof is not.
+        once toward the lockout until the code clears it. After a reset
+        of the factor a sign-in is answered by the step that asks the
+        one-time code, a SecondCodeStep. A first sign-in by a user who
+        needs a factor, has none and for whom no one-time code was ever
+        made is answered by the step that sets one up, a SecondSetupStep.
+        The proof is answered by neither.
       security: []
       requestBody:
         required: true
@@ -70,7 +73,7 @@ paths:
         "200":
           description: >-
             The session, with the purpose proof the proof, for a user with a second factor the pending step,
-            or for one who is to set one up the setup step
+            after a reset of it the step that asks the one-time code, or for one who is to set one up the setup step
           content:
             application/json:
               schema:
@@ -78,6 +81,7 @@ paths:
                   - {$ref: "#/components/schemas/Session"}
                   - {$ref: "#/components/schemas/Proof"}
                   - {$ref: "#/components/schemas/SecondStep"}
+                  - {$ref: "#/components/schemas/SecondCodeStep"}
                   - {$ref: "#/components/schemas/SecondSetupStep"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401":
@@ -162,9 +166,10 @@ paths:
         change. Anything else is 401 and counts no more failures than the
         start did. A login is finished once. For a user with a second
         factor a match answers the pending step of
-        POST /api/v1/login/second instead of either. For a user without a
-        factor whose role requires one, a match that asks for a session
-        answers the step that sets one up.
+        POST /api/v1/login/second instead of either. A match that asks for
+        a session answers, as POST /api/v1/login does, the step that asks
+        the one-time code after a reset, and the step that sets a factor up
+        at a first sign-in that needs one.
       security: []
       requestBody:
         required: true
@@ -174,8 +179,8 @@ paths:
       responses:
         "200":
           description: >-
-            The session, the proof, for a user with a second factor the pending step, or for one who is to set
-            one up the setup step
+            The session, the proof, for a user with a second factor the pending step, after a reset of it the
+            step that asks the one-time code, or for one who is to set one up the setup step
           content:
             application/json:
               schema:
@@ -183,6 +188,7 @@ paths:
                   - {$ref: "#/components/schemas/Session"}
                   - {$ref: "#/components/schemas/Proof"}
                   - {$ref: "#/components/schemas/SecondStep"}
+                  - {$ref: "#/components/schemas/SecondCodeStep"}
                   - {$ref: "#/components/schemas/SecondSetupStep"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401":
@@ -197,29 +203,97 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "503": {$ref: "#/components/responses/Busy"}
-  /api/v1/login/second:
+  /api/v1/login/code:
     post:
-      summary: Give the second factor's code after a password
+      summary: Sign in with a one-time code in place of a password
       x-capability: none
       description: |
-        The second step of a password sign-in by a user with a second
-        factor: the pending step the password was answered with, and the
-        code of the authenticator app or one of the recovery codes.
-        It answers what the password asked for, the session of
-        POST /api/v1/login or the proof. A pending step lasts five
-        minutes, is held to the address of the password, takes three
-        codes and gives one session or proof. A code is taken one time
-        step of 30 seconds either side of now, and once. A wrong one
-        counts toward the lockout of the address and the name. After 30
+        Opens the sign-in of a user whose one-time code stands in place of a
+        password: a new user's, or one given for a forgotten password. The
+        answer is a pending step for POST /api/v1/login/second: the code of
+        the second factor where the user has one (a SecondStep whose second
+        is code), else the step that asks a new password (a
+        SecondPasswordStep). Every other case, the right code of a reset or
+        for a setup included, is one refusal, 403 2fa_setup_code_wrong,
+        which counts toward the lockout of the address and the name and
+        never against the code. Nothing is spent before the last step.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user, code]
+              properties:
+                user: {type: string}
+                code: {type: string, example: abcde-fghij}
+                label: {type: string, maxLength: 64, description: Names the session under the user's tokens; the User-Agent when absent}
+      responses:
+        "200":
+          description: The first pending step
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {$ref: "#/components/schemas/SecondStep"}
+                  - {$ref: "#/components/schemas/SecondPasswordStep"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409":
+          description: No users yet, or no store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429":
+          description: The address or the user name is locked out
+          headers:
+            Retry-After:
+              description: Seconds until the lockout ends
+              schema: {type: integer}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/Busy"}
+  /api/v1/login/second:
+    post:
+      summary: Answer the pending step of a password sign-in
+      x-capability: none
+      description: |
+        The step after a password that gave a pending step: the pending
+        step, and either code or skip. A pending step lasts five minutes,
+        is held to the address of the password, takes three wrong codes
+        and gives one session or proof. A wrong code of a factor or a
+        wrong one-time code counts toward the lockout of the address and
+        the name.
+        For a user with a factor, code is the app's code or one of the
+        recovery codes, and the answer what the password asked for, the
+        session of POST /api/v1/login or the proof. An app's code is taken
+        one time step of 30 seconds either side of now, and once; after 30
         wrong codes in a row only a recovery code is taken.
+        For a step that asks the one-time code, code is it: the answer is
+        the same pending step, now one that sets a factor up, a
+        SecondSetupStep, and nothing is spent. A wrong, used, replaced or
+        expired one is 403 2fa_setup_code_wrong.
         For a step that sets a factor up, code is the app's first code for
         the secret the step showed: it stores the factor and answers the
         session with its recovery codes, end_others ending the user's other
-        sessions and keys. A wrong one is 403 second_code_wrong, counts
-        nowhere and takes none of the step; recovery is 400. Where no
-        session can be made once the factor is stored, it is 500
-        second_on_no_session: the factor is on, and new recovery codes are
-        made in My profile.
+        sessions and keys. A wrong one is 403 2fa_code_wrong, counts
+        nowhere and takes none of the step. skip puts the factor off and
+        answers the session with a new one-time code, setup_code. The code
+        that opened the step is spent only here, with the session, so that
+        one code gives one session: a step whose code was used meanwhile is
+        403 2fa_setup_code_wrong. 500 2fa_on_no_session says that the
+        factor was stored and the session then not given: it is on, and
+        new recovery codes are made in My profile.
+        After a code in place of the password (POST /api/v1/login/code),
+        the step that asks a new password takes one of: new_code, to stay
+        with one-time codes; request, an OPAQUE registration request,
+        answered {response, ksf} with nothing kept; record with ksf, the
+        registration's record; or password, the password itself, checked as
+        every new one. A step that sets a factor up follows where the user
+        has none and needs one, or had it reset; else the session, with
+        setup_code after new_code.
       security: []
       requestBody:
         required: true
@@ -228,18 +302,23 @@ paths:
             schema: {$ref: "#/components/schemas/LoginSecond"}
       responses:
         "200":
-          description: The session, or the proof
+          description: >-
+            The session, the proof, the step that follows (a new password's, or the one that sets a factor up), or
+            the answer to a registration request
           content:
             application/json:
               schema:
                 oneOf:
                   - {$ref: "#/components/schemas/Session"}
                   - {$ref: "#/components/schemas/Proof"}
+                  - {$ref: "#/components/schemas/SecondPasswordStep"}
+                  - {$ref: "#/components/schemas/SecondSetupStep"}
+                  - {$ref: "#/components/schemas/PasswordRegistered"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401":
           description: >-
-            A wrong code (second_wrong, with how many tries are left), or no sign-in waits under pending
-            (second_not_started)
+            A wrong code (2fa_wrong, with how many tries are left), or no sign-in waits under pending
+            (2fa_not_started)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -357,7 +436,9 @@ paths:
       description: |
         The callback's one-time code traded for the session of POST
         /api/v1/login, with the provider's key; from the address the
-        callback came from, once, within a minute.
+        callback came from, once, within a minute. Where the user has the
+        sign-in through a provider ask the second factor, a pending step for
+        POST /api/v1/login/second in its place.
       security: []
       requestBody:
         required: true
@@ -366,10 +447,14 @@ paths:
             schema: {$ref: "#/components/schemas/OIDCFinish"}
       responses:
         "200":
-          description: The session
+          description: The session, or the second step
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Session"}
+              schema:
+                oneOf:
+                  - {$ref: "#/components/schemas/Session"}
+                  - {$ref: "#/components/schemas/SecondStep"}
+                  - {$ref: "#/components/schemas/SecondCodeStep"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401":
           description: No sign-in under the code, or it took too long, or the user is gone
@@ -552,6 +637,51 @@ paths:
           description: Forgotten
         "401": {$ref: "#/components/responses/Unauthorized"}
         "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/me/second-factor:
+    post:
+      summary: Unlock the caller's session with a code
+      x-capability: any
+      description: |
+        Marks the calling session as having passed a second factor, so that
+        it is limited no more. A session alone (403 2fa_own_session for an
+        API key). A user with a factor gives the app's code or a recovery
+        code, judged and counted as at the sign-in (403 2fa_code_wrong,
+        2fa_codes_closed, 2fa_factor_lost). A user without one gives the
+        one-time code (403 2fa_setup_code_wrong), which is spent with the
+        next one made in its place, answered in setup_code. With proof, a
+        user without a password who signs in with one-time codes answers the
+        password question: code is its one-time code, factor_code its
+        factor's code where it has one, and the answer has a proof too.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: {type: string, description: "The app's code, a recovery code or the one-time code"}
+                proof: {type: boolean, description: "Without a password: ask for a proof of it too; code is then the one-time code"}
+                factor_code: {type: string, description: "With proof, of a user with a factor: the app's code or a recovery code"}
+      responses:
+        "200":
+          description: Unlocked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: {type: boolean}
+                  setup_code: {type: string, description: "Where a one-time code was spent: the next one, shown once", example: abcde-fghij}
+                  setup_code_expires_at: {type: string, format: date-time}
+                  proof: {type: string, description: "Asked with proof: good once in X-Massimo-Password-Proof"}
+                  expires_at: {type: string, format: date-time, description: When the proof ends}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/me:
     get:
       summary: Who the caller is and what the caller may do
@@ -574,7 +704,8 @@ paths:
         that nobody has settled yet, which the user may settle (POST
         /api/v1/log/alerts/{id}/settle); absent where there are none, and
         through an integration, for an integration's user and outside users
-        mode.
+        mode. factor_resets lists the resets of the user's second factor
+        that nobody has settled yet, to the same callers.
       responses:
         "200":
           description: The caller
@@ -963,6 +1094,10 @@ paths:
         The first owner's answer holds open_setup where anything set up
         before it still works, as a rule while the server was open, which
         the log's open_setup line at warn says too.
+        With one_time_code the user gets a one-time code in place of a
+        password, answered once in setup_code: by a signed-in session, not
+        limited, asked for the password; never with an API key (403
+        2fa_reset_session) or for the first owner.
       parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
@@ -1012,7 +1147,9 @@ paths:
         reaches: a regular one, or for a call through an integration that
         integration's own); integrations changes an integration's user but
         one stored as owner, a role it outranks within the integration's
-        maximum (403 beyond). A
+        maximum (403 beyond). An integration's user is enabled again, or
+        given a later end, only by a caller who has what its role gives it
+        within that maximum (403 capability_required). A
         password set by someone else ends the user's sessions. The last
         enabled owner cannot be disabled or demoted (409); an
         integration's user is none. An integration's user gets no password
@@ -1022,7 +1159,7 @@ paths:
         -common-passwords=off takes them, and contains neither the user's
         names nor the server's, nor massimo or maxcube, or it is 400 and
         nothing of the request is written; a record is not checked.
-      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
+      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}, {$ref: "#/components/parameters/secondFactorConfirmed"}, {$ref: "#/components/parameters/ownCode"}]
       requestBody:
         required: true
         content:
@@ -1039,10 +1176,12 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NoUser"}
         "409":
-          description: The last enabled owner without an end date
+          description: >-
+            The last enabled owner without an end date; or the role makes the user need a second factor
+            (2fa_choose_first, 2fa_affects; docs/api-v1.md, "A change that asks for confirmation")
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Error"}
+              schema: {$ref: "#/components/schemas/Affects"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStoreOrBusy"}
     delete:
@@ -1128,11 +1267,25 @@ paths:
       summary: A new secret to set an authenticator app up with
       x-capability: users
       description: |
-        The user alone (403 second_own_only for anyone else). Asks for the
+        The user alone (403 2fa_own_only for anyone else). Asks for the
         password: not of a session a password was entered on within 5
         minutes. Nothing is stored; the secret waits 10 minutes for PUT
         with its first code, from the same session or key.
+        Where a one-time code has been made for the user, or the user needs
+        a factor, it takes that code too (403 2fa_setup_code_needed without
+        it, 2fa_setup_code_wrong with a wrong one), which the PUT spends:
+        but from a marked session of a sign-in, and for a user who signs in
+        only through a provider and was never given a code. An API key and a
+        session made from one need it whatever their mark.
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                code: {type: string, description: "The user's one-time code, where the setup takes it", example: abcde-fghij}
       responses:
         "200":
           description: The secret, its link and the link's QR code
@@ -1143,7 +1296,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NoUser"}
         "409":
-          description: The user has a second factor already (second_exists)
+          description: The user has a second factor already (2fa_exists)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -1174,7 +1327,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NoUser"}
         "409":
-          description: No secret waits for a code (second_enrol_not_started), or the user has a factor already (second_exists)
+          description: No secret waits for a code (2fa_enrol_not_started), or the user has a factor already (2fa_exists)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -1184,34 +1337,134 @@ paths:
       summary: Turn the second factor off, or reset another user's
       x-capability: users
       description: |
-        The user, with code or recovery in the body, from a session asked
-        for the password before the code is looked at; never with an API
-        key (403 second_own_session). A code used already, as the one the
-        password's dialog took, is 403 second_code_used and counts nothing.
-        Another user's, with no body, by a holder of users who outranks the
-        user, from a session and asked for the password; never with an API
-        key (403 second_reset_session). A reset ends that user's sessions,
-        not its keys.
-      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
+        The user, from a session asked for the password, with a code of the
+        factor entered on it within 5 minutes or in the body (403
+        2fa_code_needed, 2fa_code_wrong); never with an API key (403
+        2fa_own_session). Another
+        user's by a holder of users who outranks the user, from a session
+        and asked for the password; never with an API key (403
+        2fa_reset_session) or a limited session (403 2fa_full_session). A
+        reset ends that user's sessions, not its keys unless revoke_keys is
+        1, and answers a one-time code the user then needs; it reads no body.
+      parameters:
+        - {$ref: "#/components/parameters/name"}
+        - {$ref: "#/components/parameters/passwordProof"}
+        - {name: revoke_keys, in: query, required: false, description: "Of a reset: 1 revokes the user's API keys too, the settings file's excepted", schema: {type: string, enum: ["0", "1"]}}
       requestBody:
-        required: false
         content:
           application/json:
-            schema: {$ref: "#/components/schemas/SecondFactorProof"}
+            schema: {$ref: "#/components/schemas/SecondFactorAgain"}
       responses:
         "200":
-          description: Off
+          description: Off; a reset answers the code and, with revoke_keys, the keys it revoked
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   ok: {type: boolean}
+                  setup_code: {type: string, description: "A reset: the one-time code, shown once", example: abcde-fghij}
+                  setup_code_expires_at: {type: string, format: date-time}
+                  revoked:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        label: {type: string}
+                  revoke_failed: {type: boolean, description: The factor was reset and the keys could not be revoked}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404":
-          description: No such user (user_unknown), or it has no second factor (second_none)
+          description: No such user (user_unknown), or it has no second factor (2fa_none)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/users/{name}/second-factor/provider:
+    put:
+      summary: Whether the sign-in through a provider asks the second factor
+      x-capability: users
+      description: |
+        The user's own, from a signed-in session of theirs (403 2fa_own_only,
+        2fa_own_session), asked for the password. On takes a factor (404
+        2fa_none) and the app's code or a recovery code (403
+        2fa_code_needed, 2fa_code_wrong), which marks the session. Off, where
+        there is a factor, takes a code too, or one entered on the session
+        within 5 minutes.
+      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [required]
+              properties:
+                required: {type: boolean}
+                code: {type: string, description: "The app's code or a recovery code; off needs none within 5 minutes of one"}
+      responses:
+        "200":
+          description: As asked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, required]
+                properties:
+                  ok: {type: boolean}
+                  required: {type: boolean}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/users/{name}/second-factor/code:
+    post:
+      summary: A one-time code for another user
+      x-capability: users
+      description: |
+        Makes a new one-time code, good once and for 7 days, in place of any
+        the user had, by a holder of users who outranks the user, from a
+        session and asked for the password; never with an API key (403
+        2fa_reset_session), a limited session (403 2fa_full_session) or for
+        oneself (403 2fa_code_not_own).
+        With replaces_password the code stands in place of the password,
+        which is removed, and the user's sessions end, API keys staying;
+        whoever may set that password may do it, passwords sufficing, and
+        the user may have a factor.
+      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                replaces_password: {type: boolean, description: The code takes the password's place}
+      responses:
+        "200":
+          description: The code, shown once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  setup_code: {type: string, example: abcde-fghij}
+                  setup_code_expires_at: {type: string, format: date-time}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such user (user_unknown)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: The user has a second factor (2fa_exists)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -1222,17 +1475,15 @@ paths:
       summary: New recovery codes
       x-capability: users
       description: |
-        The user alone, with a code, from a session asked for the password
-        before the code is looked at; never with an API key (403
-        second_own_session). A code used already, as the one the password's
-        dialog took, is 403 second_code_used and counts nothing. The old
-        recovery codes are gone.
+        The user alone, from a session asked for the password, with a code
+        of the factor entered on it within 5 minutes or in the body (403
+        2fa_code_needed, 2fa_code_wrong); never with an API key (403
+        2fa_own_session). The old recovery codes are gone.
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
-        required: true
         content:
           application/json:
-            schema: {$ref: "#/components/schemas/SecondFactorCode"}
+            schema: {$ref: "#/components/schemas/SecondFactorAgain"}
       responses:
         "200":
           description: Ten new codes, shown once
@@ -1243,7 +1494,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404":
-          description: No such user (user_unknown), or it has no second factor (second_none)
+          description: No such user (user_unknown), or it has no second factor (2fa_none)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -1272,7 +1523,7 @@ paths:
       x-capability: users
       description: >-
         Where the caller has a second factor, or its role requires one, the
-        token must have passed it (403 second_needed_for_key; AP
+        token must have passed it (403 2fa_needed_for_key; AP
         SecondFactor v1.2, Block 5), and the key made has then passed it too.
         The key is shown once, in token; the store keeps its hash. expires_at gives it an end date, a time
         in the future (one that has passed is 400 and makes no key), null or absent none (AP KeyLife,
@@ -1470,7 +1721,7 @@ paths:
         to its phone 409 key_bound, since a new secret would go to someone without the
         phone's private key (AP MobileApp v1.7, D156-C). Where
         the caller has a second factor, or its role requires one, the token
-        must have passed it (403 second_needed_for_key; AP SecondFactor
+        must have passed it (403 2fa_needed_for_key; AP SecondFactor
         v1.2, Block 5), the key itself among the callers; the key then
         counts as having passed it where that token had. The
         request has no body. A retry with the same Idempotency-Key
@@ -1849,6 +2100,8 @@ paths:
       summary: Approve a registration request
       x-capability: integrations
       description: |
+        The caller has every capability the integration gets, else 403
+        capability_required or capability_needs_2fa.
         max_caps, the integration's maximum, within the role integration;
         all of it by default. attach, an integration of the same kind, makes
         the request that integration again, with its users, links and
@@ -1896,7 +2149,7 @@ paths:
     post:
       summary: Accept the installation id last seen
       x-capability: integrations
-      description: A call that came with another installation id than the accepted one was refused and recorded as pending_instance; this accepts it. The installation accepted before then loses the event streams it opened for the integration's users, each at its next keep-alive; the integration's own stream, without the header, goes on.
+      description: A call that came with another installation id than the accepted one was refused and recorded as pending_instance; this accepts it, where the caller has every capability of the integration's maximum (else 403 capability_required or capability_needs_2fa). The installation accepted before then loses the event streams it opened for the integration's users, each at its next keep-alive; the integration's own stream, without the header, goes on.
       parameters: [{$ref: "#/components/parameters/integrationUUID"}, {$ref: "#/components/parameters/passwordProof"}]
       responses:
         "200":
@@ -1928,6 +2181,10 @@ paths:
     put:
       summary: Change an integration
       x-capability: integrations
+      description: |
+        A capability added to the maximum, and the whole maximum where the
+        integration is made active again, are ones the caller has, else 403
+        capability_required or capability_needs_2fa.
       parameters: [{$ref: "#/components/parameters/integrationUUID"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
@@ -2183,6 +2440,7 @@ paths:
     post:
       summary: Create a role
       x-capability: roles
+      description: The caller has every capability of the new role, else 403 capability_required or capability_needs_2fa.
       parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
@@ -2209,8 +2467,11 @@ paths:
     put:
       summary: Rename a role or change its set
       x-capability: roles
-      description: Absent fields stay. owner cannot be changed (403).
-      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
+      description: |
+        Absent fields stay. owner cannot be changed (403). A capability
+        added is one the caller has now, else 403 capability_required or
+        capability_needs_2fa; capabilities taken away need none.
+      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}, {$ref: "#/components/parameters/secondFactorConfirmed"}, {$ref: "#/components/parameters/ownCode"}]
       requestBody:
         required: true
         content:
@@ -2226,6 +2487,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NoRole"}
+        "409": {$ref: "#/components/responses/AffectsUsers"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
     delete:
@@ -2257,8 +2519,8 @@ paths:
     put:
       summary: Disable or enable a role
       x-capability: roles.disable
-      description: A disabled role's users keep their login and are refused every route. owner cannot be disabled (403).
-      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
+      description: A disabled role's users keep their login and are refused every route. owner cannot be disabled (403). Enabling takes a caller who has every capability of the role, else 403 capability_required or capability_needs_2fa.
+      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}, {$ref: "#/components/parameters/secondFactorConfirmed"}, {$ref: "#/components/parameters/ownCode"}]
       requestBody:
         required: true
         content:
@@ -2274,38 +2536,12 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NoRole"}
-        "429": {$ref: "#/components/responses/LockedOut"}
-        "503": {$ref: "#/components/responses/NoStore"}
-  /api/v1/roles/{key}/second-factor:
-    put:
-      summary: Require a second factor of a role, or no longer
-      x-capability: roles
-      description: >-
-        A password sign-in by a user of the role then asks for a second factor, and one without a factor sets it up
-        there. The sessions and keys the users have stay. The role owner takes it from an owner alone (403
-        role_second_owner_only), the role integration never (403 role_immutable). Turning it off asks for the
-        password; turning it on does not.
-      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/RoleSecondFactor"}
-      responses:
-        "200":
-          description: The role
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Role"}
-        "400": {$ref: "#/components/responses/BadRequest"}
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NoRole"}
+        "409": {$ref: "#/components/responses/AffectsUsers"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/capabilities:
     get:
-      summary: Every capability, and whether it is disabled
+      summary: Every capability, whether it is disabled and whether it needs a second factor
       x-capability: capabilities
       responses:
         "200":
@@ -2319,12 +2555,50 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/capabilities/{key}/second-factor:
+    put:
+      summary: Mark a capability as needing a second factor, or take the mark away
+      x-capability: capabilities
+      description: >-
+        A session of a user whose role holds a marked capability, and that has given no second factor, has the
+        marked capabilities off. Asks for the password both ways. A limited session switches it neither way
+        (403 2fa_full_session).
+      parameters:
+        - {$ref: "#/components/parameters/secondFactorConfirmed"}
+        - {$ref: "#/components/parameters/ownCode"}
+        - {$ref: "#/components/parameters/passwordProof"}
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: key, in: path, required: true, description: The capability, schema: {type: string, example: settings}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CapabilitySecondFactor"}
+      responses:
+        "200":
+          description: The capability
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Capability"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such capability
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409": {$ref: "#/components/responses/AffectsUsers"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/capabilities/{key}:
     put:
       summary: Disable or enable a capability
       x-capability: capabilities
-      description: A disabled capability is denied to every role but owner, whatever the role's set says.
+      description: A disabled capability is denied to every role but owner, whatever the role's set says. Enabling takes an owner, or a caller whose role holds it (403 capability_required), and no limited session (403 2fa_full_session).
       parameters:
+        - {$ref: "#/components/parameters/secondFactorConfirmed"}
+        - {$ref: "#/components/parameters/ownCode"}
         - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {name: key, in: path, required: true, description: The capability, schema: {type: string, example: pair}}
@@ -2347,6 +2621,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+        "409": {$ref: "#/components/responses/AffectsUsers"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/cubes:
@@ -4140,14 +4415,15 @@ paths:
         wall_reset's counterpart is its room's members agreeing again (a
         disagree of its room, outcome agree). A failed sign-in
         (login_failed) is settled by a person's settle alone, of who may
-        settle it, which a later sign-in of the name does not do. The
-        audit's lines for a holder of audit only, but for the failed
-        sign-ins, which are there also for whoever may settle them with
+        settle it, which a later sign-in of the name does not do. A reset
+        of a user's second factor (second_factor_reset) goes as a failed
+        sign-in does in all of this, and is settled too once the user sets
+        a factor up. The audit's lines for a holder of audit only, but for
+        these two, which are there also for whoever may settle them with
         users, every one, or with guests, those on the name of a guest it
-        reaches; a failed sign-in carries settle for a caller who may
-        settle it. One on the caller's own name that none of audit, users
-        and guests shows the caller is not listed here but in GET
-        /api/v1/me. The alerts the signed-in user marked seen
+        reaches; each carries settle for a caller who may settle it. One
+        on the caller's own name that none of audit, users and guests
+        shows the caller is not listed here but in GET /api/v1/me. The alerts the signed-in user marked seen
         (the preference log.seen) are left out, unless seen asks for them.
         A Cube without a row in the store adds nothing, and a Cube removed
         takes its alerts with its row; without a store, none.
@@ -4181,8 +4457,8 @@ paths:
         name's; by a holder of guests, one on the name of a guest it
         reaches; and by the user of that name, signed in and not through
         an integration, for one since the account was made, also where it
-        is not among their alerts; its settled line is the audit's. No
-        body. Sends nothing to a Cube; audited as log.settle, target
+        is not among their alerts; its settled line is the audit's. So is
+        a reset of a second factor (second_factor_reset). No body. Sends nothing to a Cube; audited as log.settle, target
         line:<id>.
       parameters:
         - {name: id, in: path, required: true, description: "The alert's line, its id in the log", schema: {type: integer, minimum: 1, example: 4717}}
@@ -4280,8 +4556,11 @@ paths:
         and drift, source device (a thermostat off
         its week programme: outcome not_following, follows or left_auto);
         the server's sign-ins, source server, for a
-        user with audit alone: login, login_failed, locked_out, and the
-        settled line of a failed sign-in; the LAN
+        user with audit alone: login, login_failed, locked_out,
+        second_factor_reset (a second factor reset, at warn: user, and by
+        with remote, or via cli), and the settled line of a failed sign-in
+        or a reset;
+        the LAN
         proxy's, source proxy: proxy_connected, proxy_disconnected,
         proxy_refused, proxy_discarded, proxy_deleted, proxy_delete_refused,
         proxy_pairing, proxy_warning. A state
@@ -5996,6 +6275,21 @@ components:
       name: token
       description: The event stream only, deprecated; the API token itself.
   parameters:
+    secondFactorConfirmed:
+      name: second_factor
+      in: query
+      required: false
+      description: confirmed, to make a change that makes others need a second factor (409 2fa_affects without it)
+      schema: {type: string, enum: [confirmed]}
+    ownCode:
+      name: own_code
+      in: query
+      required: false
+      description: >-
+        1, to take a one-time code with a change that makes the caller need a second factor (409 2fa_choose_first
+        without it); the answer then has setup_code and setup_code_expires_at, shown once, and every session of the
+        caller loses its mark. 403 2fa_code_not_own where there is nothing to choose.
+      schema: {type: string, enum: ["0", "1"]}
     prefKey:
       name: key
       in: path
@@ -6194,6 +6488,13 @@ components:
             vacation: {value: {mode: vacation, temp: 17, until: "2026-11-10 12:00"}}
             boost: {value: {mode: boost}}
   responses:
+    AffectsUsers:
+      description: >-
+        The change makes users need a second factor: the caller, who chooses first (2fa_choose_first), or others,
+        listed until the request confirms it (2fa_affects; docs/api-v1.md, "A change that asks for confirmation")
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Affects"}
     RepairPreview:
       description: What a run would send and what it costs; nothing was sent
       content:
@@ -6503,6 +6804,7 @@ components:
         ksf: {type: string, description: "The record's key stretching, as the registration answered it: m=<KiB>,t=<passes>,p=<lanes>", example: "m=19456,t=2,p=1"}
         disabled: {type: boolean}
         expires_at: {type: string, format: date-time, description: "Guests: disabled from then on"}
+        one_time_code: {type: boolean, description: "In place of password and record: the user gets a one-time code, answered in setup_code, signs in with it (POST /api/v1/login/code) and then chooses a password"}
     UserChange:
       type: object
       properties:
@@ -6529,8 +6831,8 @@ components:
           description: The role's set, sorted; every capability for owner
           items: {type: string}
         users: {type: integer, description: Users with this role}
-        second_factor: {type: boolean, description: The role requires a second factor at a password sign-in}
-        without_second_factor: {type: integer, description: Its users who sign in by a password and have no second factor}
+        second_factor: {type: boolean, description: "The role holds a capability that needs a second factor"}
+        without_second_factor: {type: integer, description: Its users who sign in by a password or through a provider and have no second factor}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
     RoleCreate:
@@ -6550,17 +6852,18 @@ components:
           type: array
           description: Replaces the set
           items: {type: string}
-    RoleSecondFactor:
+    CapabilitySecondFactor:
       type: object
       required: [required]
       properties:
-        required: {type: boolean, description: The role requires a second factor}
+        required: {type: boolean, description: The capability needs a second factor}
     Capability:
       type: object
-      required: [key, disabled]
+      required: [key, disabled, second_factor]
       properties:
         key: {type: string, example: pair}
         disabled: {type: boolean, description: Denied to every role but owner}
+        second_factor: {type: boolean, description: "Needs a second factor, of every role's users"}
     Disabled:
       type: object
       required: [disabled]
@@ -6607,13 +6910,36 @@ components:
       description: A password that matched, of a user with a second factor, waiting for its code.
       required: [second, pending, expires_at, recovery_left]
       properties:
-        second: {type: string, enum: [totp], description: The factor's kind}
+        second: {type: string, enum: [totp, code], description: "The factor's kind, totp; code where the step follows a one-time code in place of the password"}
         pending: {type: string, description: "The pending step, for POST /api/v1/login/second alone; no token"}
         expires_at: {type: string, format: date-time, description: Five minutes from now}
         recovery_left: {type: integer, description: The recovery codes not used yet}
+    SecondCodeStep:
+      type: object
+      description: A password that matched, of a user whose second factor was reset, waiting for the one-time code.
+      required: [second, pending, expires_at]
+      properties:
+        second: {type: string, enum: [setup_code], description: The one-time code is asked}
+        pending: {type: string, description: "The pending step, for POST /api/v1/login/second alone; no token"}
+        expires_at: {type: string, format: date-time, description: Five minutes from now}
+    SecondPasswordStep:
+      type: object
+      description: A sign-in by a one-time code in place of a password, waiting for a new password or new_code.
+      required: [second, pending, expires_at]
+      properties:
+        second: {type: string, enum: [password], description: A password is to be chosen}
+        pending: {type: string, description: "The pending step, for POST /api/v1/login/second alone; no token"}
+        expires_at: {type: string, format: date-time, description: Five minutes after the code}
+    PasswordRegistered:
+      type: object
+      description: The answer to a registration request of a pending step; nothing is kept.
+      required: [response, ksf]
+      properties:
+        response: {type: string, description: "The OPAQUE registration response, base64url"}
+        ksf: {type: string, description: The key stretching to run}
     SecondSetupStep:
       type: object
-      description: A password that matched, of a user without a second factor whose role requires one, waiting for the first code of a new one.
+      description: A factor is to be set up, waiting for the first code of a new one or for skip; after a one-time code, or at a first sign-in that needs a factor.
       required: [second, pending, expires_at, secret, uri, qr]
       properties:
         second: {type: string, enum: [enrol], description: A factor is to be set up}
@@ -6622,14 +6948,26 @@ components:
         secret: {type: string, description: "The secret in base32, in groups of four, to type into the app"}
         uri: {type: string, description: The otpauth link}
         qr: {type: string, description: "The link's QR code, a data:image/svg+xml URL"}
+        reset:
+          type: object
+          description: "After a one-time code: the newest reset of the factor that is still open; absent for none"
+          required: [time]
+          properties:
+            time: {type: string, format: date-time}
+            by: {type: string, description: "Who reset it; absent for the server's command line"}
     LoginSecond:
       type: object
-      description: The pending step and either code or recovery.
+      description: "The pending step and one answer: code, skip, or after a code in place of the password new_code, request, record or password."
       required: [pending]
       properties:
         pending: {type: string}
-        code: {type: string, description: The six digits of the authenticator app}
-        recovery: {type: string, description: One of the recovery codes}
+        code: {type: string, description: "What the step asks: the six digits of the authenticator app or a recovery code, the one-time code, or the first code of a new secret"}
+        skip: {type: boolean, description: "At a step that sets a factor up: not now, and a new one-time code for later"}
+        new_code: {type: boolean, description: "At the step of a new password: none, and a new one-time code in its place"}
+        request: {type: string, description: "At that step: an OPAQUE registration request, base64url"}
+        record: {type: string, description: "At that step: the registration record, base64url, with ksf"}
+        ksf: {type: string, description: The record's key stretching}
+        password: {type: string, minLength: 8, maxLength: 64, description: "At that step: the password itself; 403 login_password_off where the password sign-in is off"}
         end_others: {type: boolean, description: "With the first code of a setup step: end the user's other sessions and API keys"}
     SecondFactor:
       type: object
@@ -6650,6 +6988,11 @@ components:
         uri: {type: string, description: The otpauth link}
         qr: {type: string, description: "The link's QR code, a data:image/svg+xml URL"}
         expires_at: {type: string, format: date-time, description: Ten minutes from now}
+    SecondFactorAgain:
+      type: object
+      additionalProperties: false
+      properties:
+        code: {type: string, description: "The app's code or a recovery code; left out within 5 minutes of one entered on the session", example: "123456"}
     SecondFactorFirstCode:
       type: object
       required: [code]
@@ -6663,17 +7006,6 @@ components:
         recovery_codes: {type: array, items: {type: string}, description: Shown once}
         ended: {type: array, items: {type: integer}, description: "With end_others: the ids of the sessions and keys ended"}
         end_failed: {type: boolean, description: "The factor is on, but the others could not be ended"}
-    SecondFactorProof:
-      type: object
-      description: Either code or recovery.
-      properties:
-        code: {type: string, description: The six digits of the authenticator app}
-        recovery: {type: string, description: One of the recovery codes}
-    SecondFactorCode:
-      type: object
-      required: [code]
-      properties:
-        code: {type: string, description: The six digits of the authenticator app}
     RecoveryCodes:
       type: object
       required: [recovery_codes]
@@ -6809,10 +7141,16 @@ components:
         recovery_codes: {type: array, items: {type: string}, description: "After a sign-in that set a second factor up: its recovery codes, shown once"}
         ended: {type: array, items: {type: integer}, description: "After such a sign-in with end_others: the ids of the sessions and keys ended"}
         end_failed: {type: boolean, description: "The factor is set up, but the others could not be ended"}
+        setup_code: {type: string, description: "After a sign-in that put the factor off with skip: the new one-time code, shown once", example: abcde-fghij}
+        setup_code_expires_at: {type: string, format: date-time, description: When that code ends}
         failed_sign_ins:
           type: array
           description: "As GET /api/v1/me lists them; absent where there are none"
           items: {$ref: "#/components/schemas/FailedSignIn"}
+        factor_resets:
+          type: array
+          description: "As GET /api/v1/me lists them; absent where there are none"
+          items: {$ref: "#/components/schemas/FactorResetNotice"}
     RowUser:
       type: object
       description: >-
@@ -6832,7 +7170,7 @@ components:
           example: "Home › Anna, as anna"
     User:
       type: object
-      required: [name, role, disabled, has_password, auth_version, second_factor, second_factor_required, created_at, updated_at]
+      required: [name, role, disabled, has_password, auth_version, second_factor, second_factor_required, provider_2fa, created_at, updated_at]
       properties:
         name: {type: string, description: "The login name, lower case; an integration's users' are <the integration's uuid>:, <uuid>:system and <uuid>:<its id there>"}
         display_name: {type: string}
@@ -6849,7 +7187,11 @@ components:
         invited_by: {type: string, description: The user that created this one}
         auth_version: {type: integer, description: "1: the server hashes the password; 2: OPAQUE, the server keeps a record and never sees the password"}
         second_factor: {type: boolean, description: The user has a second factor}
-        second_factor_required: {type: boolean, description: The user's role requires a second factor}
+        second_factor_required: {type: boolean, description: "The user needs a second factor: their role holds a capability that does"}
+        provider_2fa: {type: boolean, description: "The user's sign-in through a provider asks the second factor too"}
+        has_provider: {type: boolean, description: "In the users routes' answers: the user has an account at a sign-in provider; absent where false"}
+        setup_code_expires_at: {type: string, format: date-time, description: "When the user's one-time code ends; absent where it has none that is still good"}
+        setup_code_at_sign_in: {type: boolean, description: "The password signs in only with a one-time code, as after a reset"}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
         last_login_at: {type: string, format: date-time}
@@ -6891,6 +7233,7 @@ components:
         - type: object
           properties:
             open_setup: {$ref: "#/components/schemas/OpenSetup"}
+            setup_code: {type: string, description: "With one_time_code: the code, shown once; setup_code_expires_at is its end", example: abcde-fghij}
     OpenSetup:
       type: object
       description: >-
@@ -6930,6 +7273,10 @@ components:
           type: array
           description: The capabilities turned off for every role but owner
           items: {type: string}
+        capabilities_second_factor:
+          type: array
+          description: The capabilities that need a second factor
+          items: {type: string}
         backup_keys:
           type: array
           description: The server-backup recipient keys confirmed; every backup made from now on is encrypted for them. Never the key
@@ -6955,7 +7302,7 @@ components:
         key: {type: string}
         name: {type: string, description: The display name; empty shows the key's translated default}
         disabled: {type: boolean}
-        second_factor: {type: boolean, description: The role requires a second factor}
+        second_factor: {type: boolean, description: "The role holds a capability that needs a second factor"}
     Token:
       type: object
       description: A session or an API key, without its secret
@@ -7014,6 +7361,14 @@ components:
         id: {type: integer, description: "Its line's id in the log, which POST /api/v1/log/alerts/{id}/settle settles"}
         time: {type: string, format: date-time}
         remote: {type: string, description: The address it came from}
+    FactorResetNotice:
+      type: object
+      description: A reset of the user's own second factor that nobody has settled yet
+      required: [id, time]
+      properties:
+        id: {type: integer, description: "Its line's id in the log, which POST /api/v1/log/alerts/{id}/settle settles"}
+        time: {type: string, format: date-time}
+        by: {type: string, description: "The name of the user who reset it; absent for a reset on the server's command line"}
     Me:
       type: object
       properties:
@@ -7026,18 +7381,28 @@ components:
           allOf: [{$ref: "#/components/schemas/RoleRef"}]
         capabilities:
           type: array
-          description: "What the caller may do, restart beside update or reboot, which include it; every capability outside users mode"
+          description: "What the caller may do, restart beside update or reboot, which include it, less what a limited session lacks (withheld); every capability outside users mode"
+          items: {type: string}
+        withheld:
+          type: array
+          description: "The capabilities the caller's second factor would add, for a session that has given none; absent where there are none"
           items: {type: string}
         setup: {type: boolean, description: The first owner can be created from here}
         kept_open: {type: boolean, description: "An open server kept open on purpose (the setting auth.keep_open): the web UI does not ask for the first owner"}
         new_box: {type: boolean, description: "With setup, a store that holds no configured Cube, room or integration: the server may start from a backup (POST /api/v1/setup/backup)"}
         password_until: {type: string, format: date-time, description: "Until when the caller's session is taken as having just entered a password, so that a change that gives access does not ask for it; absent for none and for a key"}
+        code_until: {type: string, format: date-time, description: "Until when the caller's session turns its second factor off, or takes new recovery codes, without another code; absent for none and for a key"}
         first_password: {type: boolean, description: "The server has never had a password or an account at a sign-in provider: one's own first password is set unasked"}
+        setup_without_code: {type: boolean, description: "The user signs in only through a provider, was never given a one-time code, and may set a second factor up without one; absent where false"}
         token: {$ref: "#/components/schemas/Token"}
         failed_sign_ins:
           type: array
           description: "The failed sign-ins on a regular user's own name since the account was made that nobody has settled yet, newest first; absent where there are none, through an integration, for an integration's user and outside users mode"
           items: {$ref: "#/components/schemas/FailedSignIn"}
+        factor_resets:
+          type: array
+          description: "The resets of the user's second factor that nobody has settled yet, newest first; absent as failed_sign_ins is"
+          items: {$ref: "#/components/schemas/FactorResetNotice"}
         integration:
           type: object
           nullable: true
@@ -7572,6 +7937,23 @@ components:
           type: array
           items: {type: string}
           description: Radio addresses of room members without state, when that caused the discard
+    Affects:
+      allOf:
+        - {$ref: "#/components/schemas/Error"}
+        - type: object
+          properties:
+            affected:
+              type: array
+              description: "With 2fa_affects: the users affected, besides the caller, whom the caller may see"
+              items:
+                type: object
+                required: [name, display, never_signed_in, has_code]
+                properties:
+                  name: {type: string}
+                  display: {type: string}
+                  never_signed_in: {type: boolean}
+                  has_code: {type: boolean, description: A good one-time code stands for the user}
+            others: {type: integer, description: "With 2fa_affects: how many more are affected, whom the caller may not see"}
     Budget:
       type: object
       description: What the Cube last reported about its radio limits

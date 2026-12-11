@@ -194,9 +194,11 @@ var scopeTables = []scopeTable{
 	{table: "roles", scope: ScopeUsers, match: []string{"key"}},
 	{table: "role_capabilities", scope: ScopeUsers},
 	{table: "capabilities_disabled", scope: ScopeUsers},
+	{table: "capabilities_second_factor", scope: ScopeUsers},
 	{table: "users", scope: ScopeUsers, where: `integration_id IS NULL`},
 	{table: "user_factors", scope: ScopeUsers},
 	{table: "recovery_codes", scope: ScopeUsers},
+	{table: "setup_codes", scope: ScopeUsers},
 	{table: "auth_providers", scope: ScopeUsers, match: []string{"key"}},
 	{table: "user_identities", scope: ScopeUsers, where: `provider_id IS NOT NULL`},
 	{table: "tokens", scope: ScopeUsers, where: `kind = 'api' AND user_id IN (` + regularIDs + `)`, null: []string{"parent_id"}},
@@ -246,12 +248,14 @@ type sealedColumn struct {
 
 // sealedColumns are the sealed secrets of the store: a provider's client
 // secret, a target's secret, a second factor's secret and the key of its
-// recovery codes, and the settings of sealedSettings.
+// recovery codes, the key of a setup code, and the settings of
+// sealedSettings.
 var sealedColumns = []sealedColumn{
 	{table: "auth_providers", column: "client_secret", aad: "uuid"},
 	{table: "server_backup_targets", column: "secret", aad: "uuid"},
 	{table: "user_factors", column: "secret", aad: "uuid"},
 	{table: "user_factors", column: "recovery_key", aad: "uuid"},
+	{table: "setup_codes", column: "key", aad: "uuid"},
 	{table: "settings", column: "value", aad: "key", where: `key IN (` + quotedList(sealedSettings) + `)`, json: true},
 }
 
@@ -732,6 +736,9 @@ func (r *restorer) run(ctx context.Context) error {
 		return err
 	}
 	if err := r.reseal(ctx); err != nil {
+		return err
+	}
+	if err := r.expireCodes(ctx); err != nil {
 		return err
 	}
 	if err := r.repair(ctx, baseline); err != nil {
@@ -1244,6 +1251,17 @@ func (r *restorer) fromBackup(t string) string {
 		return `key IN (SELECT key FROM bk.settings WHERE ` + r.selOf(t, "bk") + `)`
 	}
 	return "0"
+}
+
+// expireCodes ends every one-time code the restore brought back, so that
+// one spent or replaced since the backup does not work again; what the
+// sign-in asks of it stays, until a new one is made.
+func (r *restorer) expireCodes(ctx context.Context) error {
+	if _, ok := r.info["setup_codes"]; !ok {
+		return nil
+	}
+	_, err := r.exec(ctx, `UPDATE main.setup_codes SET expires_at = ? WHERE `+r.fromBackup("setup_codes"), r.s.nowText())
+	return err
 }
 
 // reseal opens the sealed secrets of the rows taken with the backup's

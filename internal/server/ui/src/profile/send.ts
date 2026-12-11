@@ -169,9 +169,6 @@ export async function cancelLink(name: string, c: { code: string; p: PendingLink
   profileMsg(t("profile.linkCancelled"), true);
 }
 
-/** What turns a factor off: the app's code, or a recovery code. */
-export type Proof = { code?: string; recovery?: string };
-
 /** factorPath is the path of a user's second factor. */
 function factorPath(name: string, rest = ""): string {
   return userPath(name, "/second-factor" + rest);
@@ -182,9 +179,14 @@ export function readFactor(name: string): Promise<SecondFactor> {
   return api<SecondFactor>("GET", factorPath(name));
 }
 
-/** startFactor asks for a new secret (POST), the password asked first; nothing is on until its first code. */
-export function startFactor(name: string): Promise<SecondFactorSecret> {
-  return api<SecondFactorSecret>("POST", factorPath(name));
+/** startFactor asks for a new secret (POST), the password asked first, with the one-time code where the server wants it; nothing is on until its first code. */
+export function startFactor(name: string, code?: string): Promise<SecondFactorSecret> {
+  return api<SecondFactorSecret>("POST", factorPath(name), code ? { code } : undefined);
+}
+
+/** askAtProvider has the sign-in through a provider ask the second factor too, or no more, with the code as for turnOffFactor. */
+export function askAtProvider(name: string, required: boolean, code: string): Promise<unknown> {
+  return api("PUT", factorPath(name, "/provider"), code ? { required, code } : { required });
 }
 
 /** confirmFactor turns the factor on with the app's first code (PUT), ending the other sessions and keys with endOthers. */
@@ -192,14 +194,14 @@ export function confirmFactor(name: string, code: string, endOthers: boolean): P
   return api<SecondFactorOn>("PUT", factorPath(name), { code, end_others: endOthers });
 }
 
-/** turnOffFactor turns the own factor off (DELETE). */
-export function turnOffFactor(name: string, p: Proof): Promise<unknown> {
-  return api("DELETE", factorPath(name), p);
+/** turnOffFactor turns the own factor off (DELETE) with the code typed, none where one was just entered, the password asked first where the server wants it (D90-D). */
+export function turnOffFactor(name: string, code: string): Promise<unknown> {
+  return api("DELETE", factorPath(name), code ? { code } : undefined);
 }
 
-/** renewCodes replaces the recovery codes (POST …/recovery). */
+/** renewCodes replaces the recovery codes (POST …/recovery), with the code and the password as for turnOffFactor. */
 export function renewCodes(name: string, code: string): Promise<RecoveryCodes> {
-  return api<RecoveryCodes>("POST", factorPath(name, "/recovery"), { code });
+  return api<RecoveryCodes>("POST", factorPath(name, "/recovery"), code ? { code } : undefined);
 }
 
 /** factorChanged reads again what a change of the factor changes: who is in, the users where they may be read, and My profile with its sessions and keys. */

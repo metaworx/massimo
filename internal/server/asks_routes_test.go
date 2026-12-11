@@ -219,8 +219,21 @@ func TestGivingRoutesAsk(t *testing.T) {
 	give("a capability added to a role", "PUT", "/api/v1/roles/night", `{"capabilities":["read","setpoint"]}`, 200)
 	take("a role disabled", "PUT", "/api/v1/roles/night/disabled", `{"disabled":true}`, 200)
 	give("a role enabled", "PUT", "/api/v1/roles/night/disabled", `{"disabled":false}`, 200)
-	take("a second factor required of a role", "PUT", "/api/v1/roles/night/second-factor", `{"required":true}`, 200)
-	give("a second factor no longer required of a role", "PUT", "/api/v1/roles/night/second-factor", `{"required":false}`, 200)
+	// asked both ways (D97-A); off takes a session that passed a factor
+	// (TestCapabilityMarkOff), so the mark goes by the store
+	// the caller has a one-time code and confirms whom it affects, so that
+	// the password is what is left to ask (TestTheCallerChoosesFirst)
+	boss, _, err := st.User(ctx, store.BootstrapUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.MakeSetupCode(ctx, boss.ID, store.SetupCodeUse{}); err != nil {
+		t.Fatal(err)
+	}
+	give("a capability marked as needing a second factor", "PUT", "/api/v1/capabilities/lock/second-factor?second_factor=confirmed", `{"required":true}`, 200)
+	if err := st.SetCapabilitySecondFactor(ctx, "lock", false, 0); err != nil {
+		t.Fatal(err)
+	}
 	take("a capability disabled", "PUT", "/api/v1/capabilities/lock", `{"disabled":true}`, 200)
 	give("a capability enabled", "PUT", "/api/v1/capabilities/lock", `{"disabled":false}`, 200)
 

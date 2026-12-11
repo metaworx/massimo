@@ -4,6 +4,7 @@
 package server
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,16 +37,22 @@ type subscriber struct {
 	// kind is the stream's view of the devices (?devices=).
 	kind view.Kind
 	// audit says the subscriber may see the events only a user with
-	// audit sees (sign-ins, lockouts).
+	// audit sees (sign-ins, lockouts). audit, holds and withheld are
+	// taken when the stream opens and again at each keep-alive, from the
+	// principal it is let in as then, under the runtime's subsMu.
 	audit bool
 	// bound marks a stream through an integration: it gets a notification
 	// only where its chain holds every capability the notification needs
 	// (event.needs), notifications and a kind's own; holds are those of
-	// them its chain holds, taken when it opens and again at each
-	// keep-alive (heldNeeds), under the runtime's subsMu. Any other stream
-	// gets what its user holds, which each delivery asks (notifiable).
+	// them its chain holds (heldNeeds). Any other stream gets what its user
+	// holds, which each delivery asks (notifiable), less what withheld
+	// takes.
 	bound bool
 	holds map[string]bool
+	// withheld are the capabilities a limited session lacks for want of its
+	// second factor (principal.withheld): it gets no notification that
+	// needs one of them.
+	withheld map[string]bool
 	// told are the kinds of notification the ring replays to a stream
 	// not through an integration that resumes (since), asked of
 	// notifiable as it opens, as each delivery asks: "" for every kind
@@ -59,7 +66,7 @@ type subscriber struct {
 // sees reports whether the subscriber gets an event published for user
 // (0 for every subscriber).
 func (sub *subscriber) sees(ev event, user int64) bool {
-	return (user == 0 || sub.user == user) && (!ev.audit || sub.audit) && (!sub.bound || sub.holdsAll(ev.needs)) && sub.shows(ev)
+	return (user == 0 || sub.user == user) && (!ev.audit || sub.audit) && (!sub.bound || sub.holdsAll(ev.needs)) && !sub.lacks(ev.needs) && sub.shows(ev)
 }
 
 // replays reports whether the ring's event ev goes to sub as it resumes,
@@ -75,6 +82,12 @@ func (sub *subscriber) replays(ev event) bool {
 		kind = ""
 	}
 	return sub.told[kind]
+}
+
+// lacks reports whether one of needs is withheld from the stream's
+// session for want of its second factor.
+func (sub *subscriber) lacks(needs []string) bool {
+	return slices.ContainsFunc(needs, func(c string) bool { return sub.withheld[c] })
 }
 
 // holdsAll reports whether a bound stream's chain holds every capability

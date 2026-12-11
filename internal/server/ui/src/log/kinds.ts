@@ -23,7 +23,7 @@ export const LOG_KINDS = ["connected", "disconnected", "hello", "metadata", "con
   "device_forgotten", "cube_found", "restore_step", "restore_done", "disagree", "drift",
   "cube_gone", "address_changed", "server_started", "server_stopping", "settings_read", "restart", "reboot", "reboot_cancelled",
   "update", "update_result", "update_postponed", "backup", "backup_deleted", "backups_pruned", "log_pruned", "log_rotated", "restore_started", "open_setup", "settled",
-  "server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch", "login", "login_failed", "locked_out", "audit_pruned",
+  "server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch", "login", "login_failed", "second_factor_reset", "locked_out", "audit_pruned",
   "proxy_connected", "proxy_disconnected", "proxy_refused", "proxy_discarded", "proxy_deleted", "proxy_delete_refused", "proxy_pairing", "proxy_warning"];
 
 /**
@@ -58,7 +58,7 @@ export const LOG_KIND_SOURCE: Record<string, string> = {
   disagree: "cube", drift: "device",
   change: "config",
   command: "queue", hold: "queue",
-  login: "server", login_failed: "server", locked_out: "server",
+  login: "server", login_failed: "server", second_factor_reset: "server", locked_out: "server",
   proxy_connected: "proxy", proxy_disconnected: "proxy", proxy_refused: "proxy", proxy_discarded: "proxy",
   proxy_deleted: "proxy", proxy_delete_refused: "proxy", proxy_pairing: "proxy", proxy_warning: "proxy",
 };

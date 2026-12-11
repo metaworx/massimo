@@ -93,6 +93,13 @@ type Store struct {
 	secret   []byte
 	legacy   []byte
 
+	// decoy is what a one-time code is judged against where there is none
+	// (decoyCode, setupcodes.go), made once; codesJudged counts the codes
+	// opened and compared, which a test reads.
+	decoyOnce   sync.Once
+	decoy       string
+	codesJudged atomic.Int64
+
 	// commandsPruned is when a write or PruneCommands last pruned the
 	// commands, or PruneCommandsSoon handed the writer a prune, in Unix
 	// nanoseconds of the store's clock; 0 before the first and after a

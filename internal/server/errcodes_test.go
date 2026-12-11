@@ -31,7 +31,7 @@ import (
 )
 
 // codeName is the form of a code's name and of its parameters' names.
-var codeName = regexp.MustCompile(`^[a-z]+(_[a-z]+)*$`)
+var codeName = regexp.MustCompile(`^[a-z0-9]+(_[a-z0-9]+)*$`)
 
 // formatVerb finds the verbs of a format, %% left out.
 var formatVerb = regexp.MustCompile(`%[-+# 0]*[0-9]*(\.[0-9]+)?[a-zA-Z]`)

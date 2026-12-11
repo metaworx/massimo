@@ -17,7 +17,7 @@ import json
 import pytest
 
 from conftest import URL, api_call
-from helpers import (OPERATOR_PASSWORD, frames, show_view, wait_until, sign_in, own_page, remove_user, stub_creation, OPEN_SERVER, PASSWORD_CASES,
+from helpers import (open_add_user, OPERATOR_PASSWORD, frames, show_view, wait_until, sign_in, own_page, remove_user, stub_creation, OPEN_SERVER, PASSWORD_CASES,
                      owner_card, rule_line, user_writes, page_text)
 
 # The suite's server at a host name whose first label is a word:
@@ -171,7 +171,7 @@ def test_adding_a_user_follows_its_names(page, case, after_pages):
     out, stop = user_writes(page)
     field = "user-new-password"
     try:
-        page.locator("#user-add").click()
+        open_add_user(page)
         page.locator("#" + field).wait_for(state="visible")
         page.locator("#" + field).fill("x-river-2026")
         frames(page)

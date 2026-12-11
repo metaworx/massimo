@@ -13,23 +13,48 @@
 import type { ComponentChildren } from "preact";
 import type { Outcome } from "./action";
 import { minuteNow } from "./data";
-import { Mark } from "./icon";
+import { Mark, Sign } from "./icon";
 
 /**
  * Badge is a small label (.flag) of a kind (ok, warn, bad, mode, fill-…):
  * a warning or a failure led by its mark, so that it reads without its
  * colour; blink names the mark across the page, by default its kind and
- * text; title is its tooltip, children follow the text (an icon, an age).
+ * text; title is its tooltip, null or absent for none; children follow
+ * the text (an icon, an age). sign is a badge that is a drawing alone, no
+ * text and no mark of its own: the tooltip is then its accessible name
+ * too, since nothing else says what it stands for. A badge shows a state
+ * and is no control.
  */
-export function Badge({ kind, text, blink, title, children }: { kind: string; text?: string; blink?: string; title?: string; children?: ComponentChildren }) {
+export function Badge({ kind, text, blink, title, sign, children }: {
+  kind: string;
+  text?: string;
+  blink?: string;
+  title?: string | null;
+  sign?: ComponentChildren;
+  children?: ComponentChildren;
+}) {
   const state = badgeState(kind);
+  if (sign) {
+    return (
+      <span class={"flag flag-sign " + kind} title={title || undefined} role="img" aria-label={title || undefined}>{sign}</span>
+    );
+  }
   return (
-    <span class={"flag " + kind} title={title}>
+    <span class={"flag " + kind} title={title || undefined}>
       {state && <Mark state={state} blink={blink || (text ? kind + ":" + text : undefined)} />}
       {text}
       {children}
     </span>
   );
+}
+
+/**
+ * FactorBadge is the second factor's sign as a badge, in the drawing
+ * chosen under Appearance: that a role or a capability needs a factor, or,
+ * of kind bad, that a user needs one and has none. title says which.
+ */
+export function FactorBadge({ kind = "mode", title }: { kind?: string; title: string }) {
+  return <Badge kind={kind} title={title} sign={<Sign kind="factor" state="" />} />;
 }
 
 /**

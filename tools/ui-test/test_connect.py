@@ -2113,7 +2113,7 @@ def test_server_page_login_by_fingerprint(new_context, case, watch, guard):
     named with the user's name, the password's form staying the one
     chosen, and the row with it stays on one line, the card centred (AP
     MobileApp, Block 14); it signs the page in at once with the session
-    the app made (AP MobileApp, D49); at 390 px the row is on one line
+    the app made (AP MobileApp, D49); at either width the row is on one line
     in French, Italian, Dutch and Polish as well, chosen in the card's ☰;
     while its login runs, its spinner turns inside the button in the
     icon's place (Block 14: F25); a dismissed prompt leaves the form;
@@ -2128,17 +2128,16 @@ def test_server_page_login_by_fingerprint(new_context, case, watch, guard):
     assert page.locator("#login-ways .login-way[data-way='password']").get_attribute("aria-pressed") == "true", "Password stays chosen"
     assert_login_row(page, "the sign-in in the app, the fingerprint kept")
     assert_login_card_centred(page, "the sign-in in the app")
-    if case.width == 390:
-        # the widest row at a phone's width in the other four languages too,
-        # chosen in the card's ☰, then back to the browser's
-        page.locator("#login-menu summary").click()
-        for lang, title in OTHER_TITLES.items():
-            page.locator("#login-lang").select_option(lang)
-            assert wait_until(page, f"document.getElementById('login-title').textContent === {title!r}", 5), f"the card in {lang}"
-            assert_login_row(page, f"the sign-in in the app in {lang}")
-        page.locator("#login-lang").select_option("auto")
-        assert wait_until(page, f"document.getElementById('login-title').textContent === {TITLES[case.lang]!r}", 5), "the browser's language again"
-        page.keyboard.press("Escape")
+    # the row at either width in the other four languages too (the card is never wider than 380px),
+    # chosen in the card's ☰, then back to the browser's
+    page.locator("#login-menu summary").click()
+    for lang, title in OTHER_TITLES.items():
+        page.locator("#login-lang").select_option(lang)
+        assert wait_until(page, f"document.getElementById('login-title').textContent === {title!r}", 5), f"the card in {lang}"
+        assert_login_row(page, f"the sign-in in the app in {lang}")
+    page.locator("#login-lang").select_option("auto")
+    assert wait_until(page, f"document.getElementById('login-title').textContent === {TITLES[case.lang]!r}", 5), "the browser's language again"
+    page.keyboard.press("Escape")
     assert page.locator("#login-form").is_visible()
     assert page.locator("#login-keep-row").is_hidden(), "a key kept: no switch"
     fingerprint.click()

@@ -780,12 +780,12 @@ def address_failures():
 
 
 def settle_failed_sign_ins():
-    """Settles, with the token, every failed sign-in the set's server
-    holds open, the ones marked seen too (POST
-    /api/v1/log/alerts/{id}/settle, undo)."""
+    """Settles, with the token, every failed sign-in and every reset of a
+    second factor the set's server holds open, the ones marked seen too
+    (POST /api/v1/log/alerts/{id}/settle, undo)."""
     alerts = (api_call("GET", "api/v1/log/alerts?seen=true") or {}).get("alerts") or []
-    cleanup(*[lambda line=a["id"]: undo(f"the failed sign-in of line {line}", lambda: api_call("POST", f"api/v1/log/alerts/{line}/settle"))
-              for a in alerts if a.get("kind") == "login_failed"])
+    cleanup(*[lambda line=a["id"]: undo(f"the alert of line {line}", lambda: api_call("POST", f"api/v1/log/alerts/{line}/settle"))
+              for a in alerts if a.get("kind") in ("login_failed", "second_factor_reset")])
 
 
 @pytest.fixture(autouse=True)
@@ -892,7 +892,7 @@ def clear_preferences():
 # SETTINGS_DEFAULTS are the page's settings in a browser that keeps none
 # (storedSettings() of app.js), the preference ui as the page sends it.
 SETTINGS_DEFAULTS = {"poll": 10, "expert": False, "clock": "browser", "lang": "auto", "theme": "system", "scheme": "massimo",
-                     "blink": "system", "iconWindow": "sash", "iconRadio": "wifi"}
+                     "blink": "system", "iconWindow": "sash", "iconRadio": "wifi", "iconFactor": "keys"}
 
 
 def server_holds_settings(holds, token=None, schemes=(), **values):

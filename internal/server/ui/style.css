@@ -954,19 +954,31 @@ dialog.sb-restore-dialog { width: min(92vw, 560px); }
 .password-ask p { margin: 0 0 8px; overflow-wrap: anywhere; }
 .password-ask .password-ask-error:empty { display: none; }
 .password-ask .password-ask-providers { display: flex; flex-wrap: wrap; gap: 8px; }
-/* the second step's form (shared/second.tsx), in the sign-in card's one
-   place and in the password's dialog: the way to the other kind of code a
-   link in the text's flow */
+/* the steps of a sign-in (shared/second.tsx), in the sign-in card's one
+   place and in the password's dialog: the way past a step a link in the
+   text's flow */
 .second-form p { margin: 0 0 10px; overflow-wrap: anywhere; }
 .second-form .second-error:empty { display: none; }
-button.second-switch { padding: 4px 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-align: left; }
+.second-other { margin: 0 0 10px; }
+.second-other button { padding: 4px 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-align: left; }
+.second-setup .second-reset { margin: 0 0 10px; }
+/* a one-time code shown once (shared/setupcode.tsx): large, taken whole
+   by a tap */
+.new-code p { overflow-wrap: anywhere; }
+.new-code-value { font-size: 1.4rem; text-align: center; letter-spacing: 0.05em; user-select: all; }
+/* the dialog that unlocks a session (signin/Unlock.tsx), and the fields of
+   a one-time code there and in the password's dialog */
+dialog.unlock-ask { width: min(92vw, 440px); }
+.unlock-ask h3 { margin: 0 0 8px; }
+.unlock-ask p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.unlock-ask .unlock-error:empty { display: none; }
+.unlock-form > label, form.password-ask-form > label:not(.switch) { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.unlock-ask .actions { flex-wrap: wrap; }
+.factor-provider { margin-top: 12px; }
 /* the setup of a second factor inside a sign-in (shared/second.tsx): its
    words, and the field, as the code's form has them */
 .second-setup p, .factor-codes p { overflow-wrap: anywhere; }
 .second-setup .second-form > label:not(.switch) { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
-/* a role's requirement of a second factor (admin/Roles.tsx), above the role's form */
-.role-factor { margin-bottom: 10px; }
-.role-factor p { margin: 4px 0 0; }
 /* My profile's second factor: the QR code on white in either theme, so that a camera reads it; the recovery codes in columns */
 .factor-qr { display: block; width: 220px; max-width: 100%; height: auto; margin: 0 auto 10px; background: #fff; border-radius: 6px; }
 .factor-secret { overflow-wrap: anywhere; }
@@ -1592,6 +1604,12 @@ html.blink-on .tone-warn use.mark, html.blink-on .tone-bad use.mark { animation:
 html.blink-first .tone-warn use.mark, html.blink-first .tone-bad use.mark { animation: markblink 1s ease-in-out 5; }
 html.blink-on .server-icon.state-new use.mark, html.blink-on .server-icon.state-down { animation: markblink 1.1s ease-in-out infinite; }
 html.blink-first .server-icon.state-new use.mark, html.blink-first .server-icon.state-down { animation: markblink 1s ease-in-out 5; }
+/* A second factor's sign has a part of itself for its mark
+   (components.js ICON_CHOICES), which stays still where the device asks
+   for reduced motion, whatever "Blinking signs" says. */
+@media (prefers-reduced-motion: reduce) {
+  html[class] .tone-warn use.mark[href^="#mark-factor-"] { animation: none; }
+}
 .tone-info { color: var(--fill-info); }
 .menu-items.problems-list { min-width: 240px; padding: 2px 0; gap: 0; } /* as wide as the window allows, less 32 px (.menu-items) */
 /* One entry of a problem list, the same at every level (components.js
@@ -1912,6 +1930,7 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
   border: 1px solid var(--line);
 }
 .flag.mode { color: var(--fg); border-color: var(--muted); }
+.flag-sign .sign { width: 1.25em; height: 1.25em; vertical-align: -0.25em; }
 .flag.warn { color: var(--warn); border-color: var(--warn); }
 .flag.bad { color: var(--bad); border-color: var(--bad); }
 .flag.ok { color: var(--ok); border-color: var(--ok); }
@@ -2534,6 +2553,13 @@ massimo-week-program { display: contents; }
    (AP MobileApp, Block 14: F25) */
 .login-way-fp.busy > .ni { display: none; }
 .login-way-fp.busy::after { width: 18px; height: 18px; margin: 0; }
+/* the row of the card has three ways and the ☰, and in the app four: closer
+   together, and in the app in smaller letters too, so that it stays one line
+   in every language; at any window's width, as the card is never wider than
+   380px (AP SecondFactor v1.19, Block 27) */
+.login-row, .login-ways { gap: 4px; }
+.login-way:not(.login-way-fp) { padding: 0 8px; }
+.login-row:has(.login-way-fp:not(.hidden)) .login-way:not(.login-way-fp) { padding: 0 6px; font-size: 0.82rem; }
 #login-fp-plain { margin: 0 0 12px; }
 .login-keep { margin: 4px 0 8px; }
 /* the version at the card's foot, as ☰ holds it while signed in */
@@ -2579,20 +2605,31 @@ massimo-week-program { display: contents; }
 .cap-grid .switch { align-items: center; }
 .cap-grid .flag { margin-left: 4px; }
 
-/* My settings: a row per setting, the switch that keeps it only on this
-   device in a column of its own at the right, a band headed "only on this
-   device", each row's line running through it; no column where the
-   settings do not follow the user (no-sync). */
-.dev-head, .dev-row, .dev-group { display: grid; grid-template-columns: minmax(0, 1fr) 76px; column-gap: 12px; }
+/* A column of its own at the right of rows (shared/column.tsx): a tinted
+   band with a heading, each row's line running through it. My settings'
+   "only on this device" and Capabilities for every role's "needs 2FA". */
+.col-head, .col-row, .col-group { display: grid; grid-template-columns: minmax(0, 1fr) 76px; column-gap: 12px; }
+.col-row, .col-group { border-top: 1px solid var(--line); }
+/* a long word of a row's label breaks rather than run into the column */
+.col-row > :first-child, .col-row .switch-label { min-width: 0; overflow-wrap: anywhere; hyphens: auto; }
+.col-cell { display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--accent) 7%, var(--card)); }
+.col-colhead { padding: 6px 4px; border-radius: 8px 8px 0 0; font-size: 0.75rem; line-height: 1.2; text-align: center; color: var(--muted); cursor: help; }
+.col-last > .col-cell { border-radius: 0 0 8px 8px; }
+.col-group > span:first-child { padding: 12px 0 2px; color: var(--muted); font-weight: 600; }
+.col-last { margin-bottom: 10px; }
+/* Capabilities for every role: a capability a row, its mark in the column */
+#caps-list .col-row > .switch { padding: 6px 0; align-items: center; }
+#caps-list .col-cell > .switch { padding: 4px 0; }
+#caps-list .flag { margin-left: 4px; }
+/* whom a change makes need a second factor, and the keys a reset leaves */
+.affected-list, .reset-keys ul { margin: 6px 0; padding-left: 18px; }
+.affected-name { margin-right: 8px; }
+.reset-keys p { margin: 8px 0 0; }
+.user-codes { flex-wrap: wrap; gap: 8px; }
+/* My settings' rows: no column where the settings do not follow the user */
 .no-sync .dev-row, .no-sync .dev-group { grid-template-columns: minmax(0, 1fr); }
-.dev-row, .dev-group { border-top: 1px solid var(--line); }
-.dev-cell { display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--accent) 7%, var(--card)); }
-.dev-colhead { padding: 6px 4px; border-radius: 8px 8px 0 0; font-size: 0.75rem; line-height: 1.2; text-align: center; color: var(--muted); cursor: help; }
-.dev-last > .dev-cell { border-radius: 0 0 8px 8px; }
 .settings .dev-row > .field { margin: 0; padding: 10px 0; }
 .dev-row > .scheme-actions { margin: 0; padding: 10px 0; }
-.dev-group > span:first-child { padding: 12px 0 2px; color: var(--muted); font-weight: 600; }
-.dev-last { margin-bottom: 10px; }
 
 /* The apps' connect page (connect.html, connect.js, docs/app.md): the
    list's ☰ in the header at the logo's right, where a server's page has
@@ -2683,7 +2720,7 @@ massimo-week-program { display: contents; }
 .fp-row .tls-fp { word-break: normal; }
 #fp-dialog.fp-changed #fp-title { color: var(--bad); }
 
-/* 👤 → Notifications (notify.js): its groups as My settings' (.dev-group),
+/* 👤 → Notifications (notify.js): its groups as My settings' (.col-group),
    a row per kind, and a row per device of the user */
 .notify-group { margin: 0; padding: 12px 0 2px; border-top: 1px solid var(--line); color: var(--muted); font-size: 1rem; font-weight: 600; }
 .notify-group:first-child { border-top: 0; padding-top: 0; }
@@ -2757,7 +2794,9 @@ massimo-week-program { display: contents; }
    (ui/src/signin/FailedSignIns.tsx): a notice edged as the open server's
    warning is, a line per attempt with That was me after it, in a column
    where there is room; on a phone the address goes under the time, the
-   button staying beside both. Hide and Change password below. */
+   button staying beside both. Hide and Change password below. The notice
+   of a second factor's reset (FactorReset.tsx) is the same, with Dismiss
+   on its lines and a sentence below. */
 .notice.failed-sign-ins { border: 1px solid var(--warn); border-left-width: 4px; margin: 12px 0; overflow-wrap: anywhere; }
 .failed-sign-ins-list { list-style: none; margin: 6px 0; padding: 0; }
 .failed-sign-ins-list li {
@@ -2771,6 +2810,11 @@ massimo-week-program { display: contents; }
 .failed-sign-in-what { display: flex; flex-wrap: wrap; flex: 1 1 11em; max-width: 24em; gap: 0 10px; min-width: 0; font-variant-numeric: tabular-nums; }
 .failed-sign-ins-list button { white-space: nowrap; }
 .failed-sign-ins-older { margin: 0 0 8px; }
+.factor-reset-hint { margin: 0; }
+/* The notice of a second factor still to set up (FactorMissing.tsx): its
+   sentence, its button beside it or below. */
+.notice.factor-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.factor-missing p { margin: 0; }
 .failed-sign-ins-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 /* The changes from before a sign-in that it did not save, at the top of
    every page (ui/src/signin/KeptChanges.tsx): edged as the failed

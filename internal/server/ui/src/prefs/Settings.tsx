@@ -17,6 +17,7 @@
 
 import { NumberField, numberNorm, Select, Switch, useDraft } from "../shared/field";
 import { languageOptions } from "../shared/lang";
+import { ColumnHead } from "../shared/column";
 import { DevRow } from "./rows";
 import { useLook } from "../shared/look";
 
@@ -47,10 +48,7 @@ export function Settings() {
   };
   return (
     <>
-      <div class="dev-head needs-sync">
-        <span />
-        <span class="dev-cell dev-colhead" title={t("settings.thisDeviceTitle")}>{t("settings.thisDevice")}</span>
-      </div>
+      <ColumnHead cls="needs-sync" cellCls="dev-cell dev-colhead" label={t("settings.thisDevice")} title={t("settings.thisDeviceTitle")} />
       <DevRow setting="poll">
         <NumberField label={t("settings.poll")} id="poll-input" help="poll" unit={t("settings.seconds")} min={2} max={3600} step={1}
           value={poll.value} set={poll.set} onChange={commitPoll} />

@@ -20,6 +20,9 @@ export interface Outcome {
   ok: boolean;
 }
 
+/** Cancelled is an action the person called off while it ran, at a question it asked: nothing was changed, and nothing is said. */
+export class Cancelled extends Error {}
+
 /** A region's runner of actions (actionRunner). */
 export interface ActionRunner {
   /** say shows text, ok green, else red; no text hides it. */
@@ -90,6 +93,7 @@ export function actionRunner({ where, set, fade, reload, bound }: {
         if (still()) say(typeof ok === "function" ? ok() : ok, true);
         return still();
       } catch (e) {
+        if (e instanceof Cancelled) return false;
         if (still()) say(fail((e as Error).message), false);
         return false;
       }

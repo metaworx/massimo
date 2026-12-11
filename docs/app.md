@@ -847,11 +847,15 @@ A way the dialog cannot answer at once, a sign-in through a provider,
 or a password that has none of OPAQUE yet (`v1`), keeps nothing, said so;
 on a server's page, signed in with the password again, its key is made.
 
-A user with a second factor, or whose role requires one,
+A user with a second factor, or who needs one,
 makes a key only with a session that passed it
-(docs/api-v1.md, "Tokens"; AP SecondFactor v1.2, Block 5).
+(docs/api-v1.md, "Tokens"; AP SecondFactor v1.2, Block 5);
+a sign-in through a provider passes none (v1.12, D100-C),
+so such a session makes no key before it has given a code,
+but where the user had the provider sign-in ask the second factor
+(D104-C): the app's provider sign-in then meets the second step.
 With a session from before, `keep` and `login.keep` are refused
-with `403 second_needed_for_key`, nothing kept,
+with `403 2fa_needed_for_key`, nothing kept,
 and the app shows the refusal's English text the same way,
 "sign in with your second factor to make a key";
 signed out and in again with the code, Store login makes its key.

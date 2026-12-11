@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -869,12 +870,44 @@ func TestUserSecondFactorOff(t *testing.T) {
 	if _, err := runUserWith(t, "", "totp", "nobody", "off"); err == nil || !strings.Contains(err.Error(), "no user") {
 		t.Errorf("no such user: %v", err)
 	}
+	// codeIn is the one-time code a command printed.
+	codeIn := func(out string) string {
+		t.Helper()
+		m := regexp.MustCompile(`one-time code of \w+: ([a-z2-7]{5}-[a-z2-7]{5})\n`).FindStringSubmatch(out)
+		if m == nil {
+			t.Fatalf("no code in %q", out)
+		}
+		return m[1]
+	}
+	passes := func(code string) bool {
+		t.Helper()
+		_, ok, _, err := st.JudgeSetupCode(ctx, anna.ID, code, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
 	out, err := runUserWith(t, "", "totp", "Anna", "off")
 	if err != nil || !strings.Contains(out, "second factor of anna turned off") {
 		t.Fatalf("off: %q %v", out, err)
 	}
-	if got := factors(); got["anna"] != "no" {
+	first := codeIn(out)
+	if !passes(first) {
+		t.Error("the printed code does not pass")
+	}
+	if !strings.Contains(out, "still work") || !strings.Contains(out, "script") {
+		t.Errorf("the keys are not listed: %q", out)
+	}
+	if got := factors(); got["anna"] != "code" {
 		t.Errorf("after: %v", got)
+	}
+	// a new code replaces the first
+	out, err = runUserWith(t, "", "totp", "anna", "code")
+	if err != nil {
+		t.Fatalf("code: %q %v", out, err)
+	}
+	if next := codeIn(out); passes(first) || !passes(next) {
+		t.Error("the first code still passes, or the new one does not")
 	}
 	tokens, err := st.Tokens(ctx, anna.ID)
 	if err != nil || len(tokens) != 1 || tokens[0].Kind != store.TokenAPI {
@@ -883,5 +916,96 @@ func TestUserSecondFactorOff(t *testing.T) {
 	rows, err := st.Events(ctx, store.EventQuery{Kind: "change", Limit: 10})
 	if err != nil || !slices.ContainsFunc(rows, func(r store.Event) bool { return strings.Contains(fmt.Sprintf("%s", r.Data), "second_factor.reset") }) {
 		t.Errorf("no line of the reset among %d: %v", len(rows), err)
+	}
+	// the warning the user is told of, as a reset through the API writes it
+	// (AP SecondFactor, D93-A)
+	rows, err = st.Events(ctx, store.EventQuery{Server: true, Kind: "second_factor_reset", Audit: true, Limit: 10})
+	if err != nil || len(rows) != 1 || rows[0].Level != store.LevelWarn || rows[0].Visibility != store.VisibilityAudit {
+		t.Fatalf("the warning of the reset: %+v %v", rows, err)
+	}
+	for _, want := range []string{`"user":"anna"`, `"via":"cli"`} {
+		if !strings.Contains(string(rows[0].Data), want) {
+			t.Errorf("the warning has no %s: %s", want, rows[0].Data)
+		}
+	}
+	// with a factor there is no code to make, and -revoke-keys removes the
+	// keys with the reset
+	if _, err := st.SetFactor(ctx, anna.ID, []byte("placeholder-secret-0"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runUserWith(t, "", "totp", "anna", "code"); err == nil || !strings.Contains(err.Error(), "has a second factor") {
+		t.Errorf("a code for a user with a factor: %v", err)
+	}
+	out, err = runUserWith(t, "", "totp", "anna", "off", "-revoke-keys")
+	if err != nil || !strings.Contains(out, "(script) revoked") {
+		t.Fatalf("off -revoke-keys: %q %v", out, err)
+	}
+	if tokens, err := st.Tokens(ctx, anna.ID); err != nil || len(tokens) != 0 {
+		t.Errorf("tokens left: %+v %v", tokens, err)
+	}
+}
+
+// -code gives a one-time code in place of a password: to a new user with
+// add, to one that had a password with passwd, whose sessions end.
+func TestUserPasswordCode(t *testing.T) {
+	clearCubeEnv(t)
+	dir := t.TempDir()
+	t.Setenv(env.DataVar, dir)
+	ctx := context.Background()
+	codeOf := regexp.MustCompile(`one-time code of \w+: ([a-z2-7]{5}-[a-z2-7]{5})\n`)
+	out, err := runUserWith(t, "", "add", "olga", "-role", "owner", "-code")
+	m := codeOf.FindStringSubmatch(out)
+	if err != nil || m == nil {
+		t.Fatalf("add -code: %q %v", out, err)
+	}
+	st, err := store.Open(dir, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	// stands reports whether code stands in place of name's password.
+	stands := func(name, code string) bool {
+		t.Helper()
+		u, ok, err := st.User(ctx, name)
+		if err != nil || !ok || u.HasPassword {
+			return false
+		}
+		c, right, _, err := st.JudgeSetupCode(ctx, u.ID, code, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return right && c.ReplacesPassword
+	}
+	if !stands("olga", m[1]) {
+		t.Error("the new user's code does not stand for a password")
+	}
+	if _, err := runUserWith(t, "placeholder-pass-1\n", "add", "anna", "-password-stdin"); err != nil {
+		t.Fatal(err)
+	}
+	anna, _, _ := st.User(ctx, "anna")
+	if _, _, err := st.AddSession(ctx, anna.ID, "browser", time.Now().Add(time.Hour), false); err != nil {
+		t.Fatal(err)
+	}
+	out, err = runUserWith(t, "", "passwd", "anna", "-code")
+	if m = codeOf.FindStringSubmatch(out); err != nil || m == nil || !strings.Contains(out, "password of anna removed") {
+		t.Fatalf("passwd -code: %q %v", out, err)
+	}
+	if !stands("anna", m[1]) {
+		t.Error("anna's code does not stand for a password")
+	}
+	if tokens, err := st.Tokens(ctx, anna.ID); err != nil || len(tokens) != 0 {
+		t.Errorf("her sessions: %v %v", tokens, err)
+	}
+	// a password set takes the code away
+	if _, err := runUserWith(t, "placeholder-pass-2\n", "passwd", "anna", "-password-stdin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, has, _ := st.SetupCodeOf(ctx, anna.ID); has {
+		t.Error("the code stayed")
+	}
+	for _, args := range [][]string{{"add", "x", "-code", "-no-password"}, {"add", "x", "-code", "-password-stdin"}, {"passwd", "anna", "-code", "-password-stdin"}} {
+		if _, err := runUserWith(t, "", args...); err == nil {
+			t.Errorf("%v taken", args)
+		}
 	}
 }

@@ -279,6 +279,9 @@ func TestRolesAgainstRoutes(t *testing.T) {
 			if r.method == "POST" && r.path == "/api/v1/users" {
 				body = `{"role":"guest"}` // what a guests holder may create; the empty name fails after the gate
 			}
+			if r.method == "POST" && r.path == "/api/v1/integrations/{uuid}/approve" {
+				body = `{"max_caps":[]}` // the whole maximum, the default, is given only by one who has all of it
+			}
 			code, text := callAPI(t, ts, r.method, fillRoute(r.path), tok, body)
 			refused := code == 403 && strings.Contains(text, "capability")
 			// The users routes admit a guests holder too; the handlers narrow.

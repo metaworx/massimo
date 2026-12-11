@@ -14,10 +14,12 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"sort"
 	"strings"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/update"
 )
 
@@ -198,12 +200,43 @@ func (s *Server) logSignIn(kind, name string, userID int64, remote string) {
 	s.logServer(ev)
 }
 
-// logWrongCode writes a wrong code of a second factor, after a right
-// password, as a failed sign-in whose step is code (AP SecondFactor,
-// D72-A).
-func (s *Server) logWrongCode(name, remote string) {
+// logWrongCode writes a wrong code as a failed sign-in whose step says of
+// what: code for one of a second factor, after a right password (AP
+// SecondFactor, D72-A), setup_code for a one-time code.
+func (s *Server) logWrongCode(name, remote, step string) {
 	s.logServer(event{Kind: "login_failed", Source: "server", Level: "warn", Time: time.Now(), audit: true,
-		Summary: map[string]any{"user": name, "remote": remote, "step": "code"}})
+		Summary: map[string]any{"user": name, "remote": remote, "step": step}})
+}
+
+// kindFactorReset is the kind of a reset of a user's second factor.
+const kindFactorReset = "second_factor_reset"
+
+// factorResetEvent is a reset of the second factor of the user name, as a
+// line at warn that only a user with audit sees, as a failed sign-in is:
+// an open alert until a person settles it or the user sets a factor up
+// (AP SecondFactor, D94-C; logalerts.go). by says who reset it: the
+// resetting user's name under "by" with the address it came from under
+// "remote", or "via": "cli" for the server's command line.
+func factorResetEvent(name string, by map[string]any) event {
+	summary := map[string]any{"user": name}
+	maps.Copy(summary, by)
+	// the kind as a literal, which TestWrittenKindsAreListed reads
+	return event{Kind: "second_factor_reset", Source: "server", Level: "warn", Time: time.Now(), audit: true, Summary: summary}
+}
+
+// logFactorReset writes the line of a reset of name's second factor by
+// the signed-in user by, from the address remote.
+func (s *Server) logFactorReset(name string, by store.User, remote string) {
+	ev := factorResetEvent(name, map[string]any{"by": by.Name, "remote": remote})
+	ev.userID = by.ID
+	s.logServer(ev)
+}
+
+// CommandLineFactorReset is the log's line of a reset of name's second
+// factor made on the server's command line (massimo user totp <name>
+// off), for the command to write into the store (D93-A).
+func CommandLineFactorReset(name string) store.Event {
+	return storedEvent(0, factorResetEvent(name, map[string]any{"via": "cli"}))
 }
 
 // logLockout writes locked_out at warn, as a line only a user with audit

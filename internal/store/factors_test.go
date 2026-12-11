@@ -448,6 +448,14 @@ func TestDropFactor(t *testing.T) {
 	if _, ok, _ := s.Factor(ctx, anna.ID); ok || !live(session) || !live(key) {
 		t.Fatal("dropped without the sessions")
 	}
+	// the sessions that stay have given no factor any more; a key keeps
+	// its mark (D84-A)
+	if mustToken(t, s, session).Factor {
+		t.Error("a session after its user's own turn-off is still marked")
+	}
+	if !mustToken(t, s, bobs).Factor {
+		t.Error("another user's session lost its mark")
+	}
 	if n := rows(t, s, "recovery_codes"); n != 10 {
 		t.Errorf("%d recovery codes left, want bob's 10", n)
 	}
@@ -471,6 +479,21 @@ func TestDropFactor(t *testing.T) {
 	}
 }
 
+// withFactorRow is a new user with a factor's row as a store before 0202
+// has it, written past SetFactor, which names a column of 0202.
+func withFactorRow(t *testing.T, s *Store, name string) User {
+	t.Helper()
+	u, err := s.AddUser(t.Context(), User{Name: name, Role: RoleOperator}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(t.Context(), `INSERT INTO user_factors (uuid, user_id, kind, secret, recovery_key, last_step, created_at, origin) VALUES (?, ?, ?, 'x', 'x', 0, ?, ?)`,
+		newUUID(), u.ID, FactorTOTP, s.nowText(), s.nodeID); err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
 // Migration 0201 raises min_reader (AP SecondFactor, D74-A): the file is
 // copied first, a binary for 200 refuses it, and the down part takes it
 // back to the schema of 200, the factors gone with it.
@@ -492,11 +515,11 @@ func TestSecondFactorMigration(t *testing.T) {
 	if _, err := os.Stat(Path(dir) + ".before-201"); err != nil {
 		t.Fatalf("no copy before 0201: %v", err)
 	}
-	anna, _ := withFactor(t, s, "anna", 0)
+	anna := withFactorRow(t, s, "anna")
 	if _, _, err := s.AddSession(ctx, anna.ID, "browser", clock().Add(time.Hour), true); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetRoleSecondFactor(ctx, RoleOperator, true, 0); err != nil {
+	if _, err := s.db.ExecContext(ctx, `UPDATE roles SET second_factor = 1 WHERE key = 'operator'`); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -513,5 +536,120 @@ func TestSecondFactorMigration(t *testing.T) {
 	}
 	if n := tableRows(t, rawDB(t, dir)); n["users"] != 1 || n["tokens"] != 1 {
 		t.Errorf("rows after the down part: %v", n)
+	}
+}
+
+// Migration 0202 puts the marked capabilities in place of a role's flag
+// (AP SecondFactor v1.12, Block 13): a session a build of 201 marked for a
+// user without a factor, or for one with a provider's account, loses the
+// mark; who has a factor is recorded as begun; and the down part asks no
+// less than 202 did.
+func TestSecondFactorMarksMigration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	clock := fixedClock()
+	at201 := t.TempDir()
+	migrateOnly(t, at201, migrationsUpTo(t, 201), clock)
+	dir := copyStore(t, at201)
+	s, err := Open(dir, Options{Logger: quiet(), Now: clock, migrations: migrationsUpTo(t, 201)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	anna := withFactorRow(t, s, "anna")
+	bert, err := s.AddUser(ctx, User{Name: "bert", Role: RoleOperator}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	carl := withFactorRow(t, s, "carl")
+	p, err := s.AddProvider(ctx, AuthProvider{Key: "cloud", Issuer: "https://cloud.example.com", ClientID: "massimo", Enabled: true}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.LinkIdentity(ctx, carl.ID, p.ID, "sub-carl", IdentityDetails{}); err != nil {
+		t.Fatal(err)
+	}
+	end := clock().Add(time.Hour)
+	_, annas, _ := s.AddSession(ctx, anna.ID, "browser", end, true)
+	_, berts, _ := s.AddSession(ctx, bert.ID, "provider", end, true)
+	_, carls, _ := s.AddSession(ctx, carl.ID, "provider", end, true)
+	_, bertsKey, err := s.AddKey(ctx, bert.ID, KeyOptions{Label: "key", Factor: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	up := Options{Logger: quiet(), Now: clock, migrations: migrationsUpTo(t, 202)}
+	if s, err = Open(dir, up); err != nil {
+		t.Fatal(err)
+	}
+	if v, mr := s.SchemaVersion(); v != 202 || mr != 202 {
+		t.Fatalf("schema %d min_reader %d", v, mr)
+	}
+	for what, c := range map[string]struct {
+		secret string
+		marked bool
+	}{
+		"a session of a user with a factor":          {annas, true},
+		"a session of one without":                   {berts, false},
+		"a session of one with a provider's account": {carls, false},
+		"a key": {bertsKey, true},
+	} {
+		if got := mustToken(t, s, c.secret).Factor; got != c.marked {
+			t.Errorf("%s after 0202: marked %v, want %v", what, got, c.marked)
+		}
+	}
+	for name, want := range map[string]int{"anna": 1, "bert": 0, "carl": 1} {
+		var got int
+		if err := s.db.QueryRowContext(ctx, `SELECT factor_begun FROM users WHERE name = ?`, name).Scan(&got); err != nil || got != want {
+			t.Errorf("%s: factor_begun %d %v, want %d", name, got, err, want)
+		}
+	}
+	// and a factor stored from now on records it
+	if _, err := s.SetFactor(ctx, bert.ID, testSecret, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DropFactor(ctx, bert.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	var begun int
+	if err := s.db.QueryRowContext(ctx, `SELECT factor_begun FROM users WHERE id = ?`, bert.ID).Scan(&begun); err != nil || begun != 1 {
+		t.Errorf("a factor set and dropped: factor_begun %d %v", begun, err)
+	}
+	for key, caps := range map[string][]string{"updater": {"read", "update"}, "booter": {"reboot"}, "saver": {"backup.server"}, "plain": {"read"}} {
+		if _, err := s.AddRole(ctx, Role{Key: key, Capabilities: caps}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []string{"restart", "backup.retry"} {
+		if err := s.SetCapabilitySecondFactor(ctx, c, true, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+
+	old := Options{Logger: quiet(), migrations: migrationsUpTo(t, 201), readerVersion: 201}
+	if _, err := Open(dir, old); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "store downgrade -to 201") {
+		t.Fatalf("a binary for 201: %v", err)
+	}
+	if d, err := Downgrade(dir, 201, up); err != nil || d.To != 201 {
+		t.Fatalf("downgrade %+v %v", d, err)
+	}
+	if want, got := fileSchema(t, rawDB(t, at201)), fileSchema(t, rawDB(t, dir)); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("after the down part:\n%v\nwant the schema of 201:\n%v", got, want)
+	}
+	db := rawDB(t, dir)
+	required := func(key string) (v int) {
+		t.Helper()
+		if err := db.QueryRow(`SELECT second_factor FROM roles WHERE key = ?`, key).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	// manager and updater hold restart or what includes it; the
+	// integration's role holds it too and never requires one
+	for key, want := range map[string]int{RoleOwner: 1, "updater": 1, "booter": 1, "saver": 1, "plain": 0, RoleViewer: 0, RoleIntegration: 0} {
+		if got := required(key); got != want {
+			t.Errorf("%s after the down part: %d, want %d", key, got, want)
+		}
 	}
 }

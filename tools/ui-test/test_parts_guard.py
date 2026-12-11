@@ -342,6 +342,39 @@ def failed_sign_ins_notice(page):
     page.locator("#failed-sign-ins li button").first.wait_for(state="visible")
 
 
+def told_factor_resets(me):
+    """GET /api/v1/me as the server answers it, with two resets of the
+    user's second factor."""
+    return dict(me, factor_resets=[{"id": 990202, "time": "2026-11-15T10:01:00Z", "by": "olga"},
+                                   {"id": 990201, "time": "2026-11-15T10:00:00Z"}])
+
+
+def factor_reset_notice(page):
+    """The notice of a reset of the token's user's second factor (AP
+    SecondFactor v1.8), two told (told_factor_resets), which who is in
+    read again (loadMe(), one of SOURCES) tells too."""
+    reads_of(page).change("**/api/v1/me", told_factor_resets)
+    on_rooms(page)
+    page.evaluate("() => { loadMe(); }")
+    page.locator("#factor-reset li button").first.wait_for(state="visible")
+
+
+def told_factor_missing(me):
+    """GET /api/v1/me as the server answers it, the user's role requiring
+    a second factor that it has not."""
+    return dict(me, user=dict(me["user"], second_factor_required=True, second_factor=False, has_password=True))
+
+
+def factor_missing_notice(page):
+    """The notice of a second factor still to set up (AP SecondFactor
+    v1.8), told by who is in (told_factor_missing), which a read of it
+    again (loadMe(), one of SOURCES) tells too."""
+    reads_of(page).change("**/api/v1/me", told_factor_missing)
+    on_rooms(page)
+    page.evaluate("() => { loadMe(); }")
+    page.locator("#factor-missing-setup").wait_for(state="visible")
+
+
 def kept_changes_notice(page):
     """The notice of the changes a sign-in did not save (AP SteadyTests
     v2.5, Block 18), two told for the token's user as the settings' read
@@ -834,17 +867,17 @@ FACTOR_STUB = {"enabled": True, "kind": "totp", "since": "2026-11-15T10:00:00Z",
 
 def factor_off(page):
     """My profile's second factor on (its reads stubbed, so that nothing is
-    stored), Turn off chosen and a code typed."""
+    stored), Turn off chosen, its question open."""
     name = page.evaluate("state.me.user.name")
     reads_of(page).change(f"**/api/v1/users/{name}", lambda body: dict(body, has_password=True, second_factor=True))
     safe_route(page, "**/second-factor", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(FACTOR_STUB)))
     show_view(page, "tiles")
     personal("profile")(page)
-    if not page.locator("#me-factor-code").is_visible():  # chosen already in a view before
+    if not page.locator(".factor-off").is_visible():  # chosen already in a view before
         if not page.locator("#me-factor-off").is_visible():
             page.locator("#me-factor-title").click()
         page.locator("#me-factor-off").click()
-    page.locator("#me-factor-code").fill("123456")
+    page.locator(".factor-off .confirm-no").focus()
 
 
 def scheme_editor(page):
@@ -982,6 +1015,15 @@ REGIONS = (
     Region("failed-sign-ins", ("#failed-sign-ins",), (View("two failed sign-ins on the user's name, the focus on That was me",
                                                           failed_sign_ins_notice, "#failed-sign-ins li button"),),
            sources=("applyLanguage()",)),
+    # The notice of a reset of one's second factor (AP SecondFactor v1.8,
+    # Block 11), drawn as the failed sign-ins' is.
+    Region("factor-reset", ("#factor-reset",), (View("two resets of the second factor, the focus on Dismiss",
+                                                    factor_reset_notice, "#factor-reset li button"),),
+           sources=("applyLanguage()",)),
+    # The notice of a second factor still to set up (AP SecondFactor v1.8,
+    # Block 12), drawn from who is in.
+    Region("factor-missing", ("#factor-missing",), (View("the user's second factor to set up, the focus on Set it up",
+                                                        factor_missing_notice, "#factor-missing-setup"),), sources=("applyLanguage()",)),
     # The notice of the changes a sign-in did not save (AP SteadyTests
     # v2.5, Block 18), drawn from who is in and what it was told: who is
     # in read again (one of SOURCES) and the language applied again are
@@ -1150,7 +1192,7 @@ REGIONS = (
     Region("notifications", ("#notify-sec",), (View("Notifications", personal("notify")),), sources=("the page shown again: me",)),
     Region("my-profile", ("#profile-sec",), (
         View("My profile", profile),
-        View("its second factor being turned off, a code typed", factor_off, "#me-factor-code"),
+        View("its second factor being turned off, the focus on Cancel", factor_off, ".factor-off .confirm-no"),
     ), sources=("the page shown again: me",)),
     # The pages' rows are parts (AP UiParts, Block 14), drawn from who is
     # in as well, and the cards' folds are the skeleton's, their badges and

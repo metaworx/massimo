@@ -10,15 +10,19 @@
  * without closing it and shows how long ago the chosen Cube was read and
  * the server last replied, and the current time (Times.tsx, on the
  * header's one clock); then what the server's sign offers
- * (ServerSign.tsx); then the problems. Built once and updated in place,
+ * (ServerSign.tsx); then the problems, first among them the person's own
+ * second factor where their role requires one and they have none (AP
+ * SecondFactor v1.8, D92-C). Built once and updated in place,
  * so that an open list stays open and follows the data.
  */
 
 import { useState } from "preact/hooks";
+import type { User } from "../api";
 import { problemsLabelOf } from "../model/cube";
 import { Icon } from "../shared/icon";
 import { MenuItem } from "../shared/menu";
-import { Problems } from "../shared/problems";
+import { FACTOR_WARNINGS, factorWarningOf, me, warningAction } from "../shared/me";
+import { type Entry, Problems } from "../shared/problems";
 import { useBusy } from "../shared/question";
 import { nowAgain } from "./clock";
 import { cubeProblems } from "./CubeProblems";
@@ -42,6 +46,15 @@ function RefreshNow({ open }: { open: boolean }) {
   );
 }
 
+/** factorEntry is the entry of the second factor's warning: the person's name, and the item that opens the unlock dialog. */
+function factorEntry(u: User, what: keyof typeof FACTOR_WARNINGS): Entry {
+  return {
+    icon: "icon-user",
+    title: u.display_name || u.name,
+    items: [{ kind: "factor", sign: "factor", tone: "warn", text: t(FACTOR_WARNINGS[what].item), action: warningAction }],
+  };
+}
+
 /** Pile is the header's pile, in #header-pile. */
 export function Pile() {
   useLook();
@@ -51,9 +64,11 @@ export function Pile() {
     setOpen(true);
   };
   const st = serverState();
-  const list = cubeProblems();
+  const what = factorWarningOf();
+  const who = what ? me.value?.user : null;
+  const list = [...(who && what ? [factorEntry(who, what)] : []), ...cubeProblems()];
   // before there is a Cube, nothing is said of its problems
-  const label = [serverWords(st), state.cubes.length ? problemsLabelOf(list) : ""].filter(Boolean).join(" · ");
+  const label = [serverWords(st), state.cubes.length || who ? problemsLabelOf(list) : ""].filter(Boolean).join(" · ");
   return (
     <div class="pile" data-server={st}>
       <span id="cube-problems" class="cube-problems">
