@@ -53,7 +53,7 @@ def done_re(page, cube):
     return re.compile(re.escape(before) + r"\d\d:\d\d:\d\d" + re.escape(after) + "$")
 
 
-def test_refresh_now_reads_every_cube(page, case, watch):
+def test_refresh_now_reads_every_cube(page, case, watch, after_pages):
     """The row comes right after the refresh's interval; Refresh now
     sends one Cube's refresh at a time, turning until the last has
     answered; each Cube's line says it was read again with its time, or
@@ -98,8 +98,7 @@ def test_refresh_now_reads_every_cube(page, case, watch):
         assert scroll_width(page) <= case.width, "no horizontal scroll with the lines"
     finally:
         held.close()
-        api_call("DELETE", "api/v1/cubes/" + SECOND)
-        page.evaluate("loadCubes()")
+        after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
     show_view(page, "tiles")
 
 

@@ -10,10 +10,10 @@ import re
 import pytest
 
 from conftest import URL, address_failures, api_call, case_ended, keys_only_page, raw_call, status_with
-from helpers import (KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, cleanup, close_fold, copies, frames, grant_clipboard,
+from helpers import (KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, close_fold, copies, frames, grant_clipboard,
                      held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width, show_view,
                      sign_out, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
-                     INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page, FACTOR_PASSWORD, factor_user)
+                     INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page, FACTOR_PASSWORD, factor_user, remove_role)
 
 
 def test_users_and_roles(page, case):
@@ -727,7 +727,7 @@ def test_a_keys_life_line(page, case, reads):
     show_view(page, "tiles")
 
 
-def test_keep_while_unused(new_context, case, watch, guard):
+def test_keep_while_unused(new_context, case, watch, guard, after_pages):
     """For who manages the user, an owner of the operator signed in by its
     password (AP KeyLife, Block 3, D7-A), the password just entered, so
     that nothing is asked (v1.3, Block 9; a page signed in by a key:
@@ -802,7 +802,7 @@ def test_keep_while_unused(new_context, case, watch, guard):
         assert owner.locator(f".user-tokens li[data-id='{file_key}'] .change-key").count() == 0, "none on the settings file's key"
     finally:
         revoke_keys(prefix)
-        undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
+        after_pages(lambda: remove_user(name))
 
 
 def test_a_key_page_keeps_a_key_with_the_password(page, case, watch):
@@ -848,7 +848,7 @@ def test_a_key_page_keeps_a_key_with_the_password(page, case, watch):
 
 
 @pytest.mark.parametrize("how", ["session", "key"])
-def test_change_on_the_key_the_page_holds(new_context, case, watch, guard, how):
+def test_change_on_the_key_the_page_holds(new_context, case, watch, guard, how, after_pages):
     """On the key a page is signed in with, pasted (key), or its session
     was made from, as the app's login by fingerprint makes it (session; AP
     KeyLife, D9-A, v1.2): My profile's Change… opens the key's form, as on
@@ -883,10 +883,10 @@ def test_change_on_the_key_the_page_holds(new_context, case, watch, guard, how):
         named_buttons(page, "My profile, Change… on the key the page holds")
         assert scroll_width(page) <= case.width, "no horizontal scroll"
     finally:
-        undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
+        after_pages(lambda: remove_user(name))
 
 
-def test_no_keep_for_who_manages_nobody(new_context, case, watch, guard):
+def test_no_keep_for_who_manages_nobody(new_context, case, watch, guard, after_pages):
     """A user who manages nobody, a viewer, keeps the idle limit on its own
     keys (AP KeyLife, D7-A): My profile lists its key with Revoke, but
     offers no Keep while unused, at Create key nor in Change…, which has
@@ -936,8 +936,7 @@ def test_no_keep_for_who_manages_nobody(new_context, case, watch, guard):
         assert row.locator(".new-secret").count() == 1, "New secret on a key held to the limit"
         sign_out(page)
     finally:
-        api_call("DELETE", "api/v1/users/" + name)
-        undo(f"the user {owner}", lambda: api_call("DELETE", "api/v1/users/" + owner))
+        after_pages(lambda: remove_user(name), lambda: remove_user(owner))
 
 
 @pytest.mark.fresh_session
@@ -1510,7 +1509,7 @@ def test_revoke_ends_after_the_limit(page, case, watch):
     show_view(page, "tiles")
 
 
-def test_an_unchanged_end_date_is_not_sent(page, case):
+def test_an_unchanged_end_date_is_not_sent(page, case, after_pages):
     """A user with an end date whose display name alone changes is saved
     without the end date: the form's minute and the server's time with
     its seconds and offset are the same end; Save is off while nothing
@@ -1534,19 +1533,16 @@ def test_an_unchanged_end_date_is_not_sent(page, case):
         page.wait_for_timeout(300)
         assert not puts, f"nothing is sent without a change: {puts}"
         panel.locator("input[name=display_name]").fill("Guest with an end")
-        # the save reads the list again, then the open panel's sessions and keys: waited for, so
-        # that the cleanup's removal does not come before that read, which then meets a 404
-        with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith(f"/users/{name}/tokens")):
-            save.click()
+        save.click()
         assert wait_until(page, "document.querySelector(\".user-panel[data-name='%s'] .panel-name\").textContent === 'Guest with an end'" % name, 5), \
             "the display name is saved"
         assert puts == [{"display_name": "Guest with an end"}], f"the display name alone is sent: {puts}"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
 
 
-def test_a_double_click_on_yes_removes_once(page, case):
+def test_a_double_click_on_yes_removes_once(page, case, after_pages):
     """Remove asks in the panel, and a double click on its Yes sends one
     DELETE: Yes is off while the removal runs, so the message says the
     user is removed, not that a second DELETE found nobody. The test
@@ -1575,11 +1571,11 @@ def test_a_double_click_on_yes_removes_once(page, case):
         assert len(deletes) == 1, f"one DELETE for a double click: {len(deletes)}"
         assert "ok" in page.locator("#users-msg").get_attribute("class"), "the message says it worked"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
 
 
-def test_a_refused_removal_says_the_servers_words(page, case, watch):
+def test_a_refused_removal_says_the_servers_words(page, case, watch, after_pages):
     """A removal the server refuses (409) says the refusal in the users'
     line, in the page's language from its code (AP ErrorCodes), as a
     failure, and the user's panel stays, Remove in place of the question
@@ -1626,12 +1622,12 @@ def test_a_refused_removal_says_the_servers_words(page, case, watch):
         assert scroll_width(page) <= case.width, "no horizontal scroll with the long words"
     finally:
         page.unroute(path)
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
 
 
 @pytest.mark.fresh_session
-def test_create_is_busy_until_answered(page, case):
+def test_create_is_busy_until_answered(page, case, after_pages):
     """Create is off with a spinner from its click until the server
     answers, so that a second click or Enter sends nothing: on the Pi 1
     the hashing took 4.6 s and a second click was refused as "user
@@ -1663,11 +1659,11 @@ def test_create_is_busy_until_answered(page, case):
         assert len(posts) == 1, f"one POST in all: {len(posts)}"
     finally:
         unhold(page, "**/api/v1/users", held)
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
 
 
-def test_a_user_added_with_a_password_is_asked(page, case, watch):
+def test_a_user_added_with_a_password_is_asked(page, case, watch, after_pages):
     """With the suite's key, a user added with a password in System
     settings → Users' form is a new way in, which the server asks the
     owner's password for (AP KeyLife v1.3, Block 10): Create opens the
@@ -1694,7 +1690,7 @@ def test_a_user_added_with_a_password_is_asked(page, case, watch):
         user = api_call("GET", "api/v1/users/" + name)
         assert user["name"] == name and user["has_password"], f"the user created with its password: {user}"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
 
 
@@ -1778,7 +1774,7 @@ def name_msg(page, selector):
 
 
 @pytest.mark.fresh_session
-def test_new_user_name_checked_while_typed(page, case, watch):
+def test_new_user_name_checked_while_typed(page, case, watch, after_pages):
     """A new user's name is checked 2 s after the last keystroke and when
     the field is left, with the page's own words; a fixed name clears the
     message at once; a name in use is reported; Create with a bad name
@@ -1824,7 +1820,7 @@ def test_new_user_name_checked_while_typed(page, case, watch):
         assert name_msg(page, msg) == NAME_TAKEN[case.lang].format(name=late), "worded as the page's check words it"
         assert "store:" not in page.locator("#users-msg").inner_text(), "no store: in the list's message"
     finally:
-        remove_user(late)
+        after_pages(lambda: remove_user(late))
     page.locator("#user-new .form-cancel").click()
     show_view(page, "tiles")
 
@@ -1861,7 +1857,7 @@ def test_first_owner_name_checked(page, case):
     assert wait_until(page, "!document.getElementById('login-dialog').open", 5), "the card goes again"
 
 
-def test_manager_sets_passwords_but_not_the_owners(new_context, case, watch, guard):
+def test_manager_sets_passwords_but_not_the_owners(new_context, case, watch, guard, after_pages):
     """A manager (guests and passwords) sees every user under System
     settings → Users: the owner's panel says that only an owner changes an
     owner and offers nothing, an operator's offers its password alone,
@@ -1890,10 +1886,10 @@ def test_manager_sets_passwords_but_not_the_owners(new_context, case, watch, gua
         assert options and "owner" not in options, f"no owner role to give ({options})"
         sign_out(page)
     finally:
-        api_call("DELETE", "api/v1/users/" + name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_an_integrations_holder_manages_its_users(new_context, case, watch, guard):
+def test_an_integrations_holder_manages_its_users(new_context, case, watch, guard, after_pages):
     """A user of a role of read and integrations alone, signed in:
     System settings shows Users, which lists an integration's users and
     the user itself, no regular user; an integration's user's panel
@@ -1970,11 +1966,8 @@ def test_an_integrations_holder_manages_its_users(new_context, case, watch, guar
         assert page.locator(f"{own} .remove-user").is_hidden(), "no Remove for the integration's own user"
         sign_out(page)
     finally:
-        cleanup(lambda: undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name)),
-                lambda: undo(f"the user {manager}", lambda: api_call("DELETE", "api/v1/users/" + manager)),
-                lambda: undo(f"the role {key}", lambda: api_call("DELETE", "api/v1/roles/" + key)),
-                lambda: case_ended(uuid),
-                lambda: undo(f"the user {theirs[2]}", lambda: api_call("DELETE", "api/v1/users/" + theirs[2])))
+        after_pages(lambda: remove_user(name), lambda: remove_user(manager), lambda: remove_role(key), lambda: case_ended(uuid),
+                    lambda: remove_user(theirs[2]))
 
 
 def test_remove_the_password_follows_may_password(page, case, reads):
@@ -2020,7 +2013,7 @@ def test_add_a_user_for_users_or_guests_alone(page, case):
     show_view(page, "tiles")
 
 
-def test_profile_offers_a_first_password(new_context, case, watch, guard):
+def test_profile_offers_a_first_password(new_context, case, watch, guard, after_pages):
     """My profile of a user with keys only (keys_only_page) offers Set a
     password, says what it adds, and asks for no current password, which
     the user has not."""
@@ -2036,10 +2029,10 @@ def test_profile_offers_a_first_password(new_context, case, watch, guard):
         assert page.locator("#me-password-hint").is_visible(), "what a password adds"
         assert page.locator("#me-current").is_hidden() and page.locator("#me-new").is_visible(), "no current password asked"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_reset_second_factor(new_context, case, watch, guard):
+def test_reset_second_factor(new_context, case, watch, guard, after_pages):
     """A user with a second factor has a badge in Users, and who manages
     it Reset second factor, which asks first, saying the user's sessions
     end: Keep leaves it, and Yes takes it away, badge and button with it. A
@@ -2083,6 +2076,5 @@ def test_reset_second_factor(new_context, case, watch, guard):
         want = page.evaluate("(name) => t('users.secondReset', { name })", name)
         assert wait_until(page, f"document.getElementById('users-msg').textContent === {json.dumps(want)}", 5), "the list says so"
     finally:
-        remove_user(name)
-        remove_user(boss)
+        after_pages(lambda: remove_user(name), lambda: remove_user(boss))
 

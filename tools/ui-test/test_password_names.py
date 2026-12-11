@@ -157,7 +157,7 @@ def test_my_profile_refuses_the_users_name(page, case):
 
 
 @pytest.mark.fresh_session
-def test_adding_a_user_follows_its_names(page, case):
+def test_adding_a_user_follows_its_names(page, case, after_pages):
     """Add a user: the password typed first; the name typed after it, then
     the display name, each changes the line without a key in the
     password; Create refused while it holds the display name, nothing
@@ -199,11 +199,11 @@ def test_adding_a_user_follows_its_names(page, case):
         assert [m for m, u in out if u.endswith("/api/v1/users")] == ["POST"], f"one creation: {out}"
     finally:
         stop()
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
 
 
-def test_a_users_panel_follows_its_names(page, case):
+def test_a_users_panel_follows_its_names(page, case, after_pages):
     """A user's panel: the user's login name in the password is refused;
     a password without it is fine until the display name typed holds one
     of its words; Save then sends nothing. Fails on the page before: the
@@ -234,7 +234,7 @@ def test_a_users_panel_follows_its_names(page, case):
         assert not [x for x in out if x[0] == "PUT" or x[1].endswith("/register")], f"nothing sent: {out}"
     finally:
         stop()
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
 
 
@@ -286,7 +286,7 @@ def test_the_apps_name_that_is_an_address_gives_no_word(new_context, case, watch
     said(page, "setup-password", FINE)
 
 
-def test_a_users_panel_takes_the_stored_display_name(page, case):
+def test_a_users_panel_takes_the_stored_display_name(page, case, after_pages):
     """A user's panel: the display name the server holds is a name beside
     the one typed in its place, as the server's PUT checks both. Fails
     without the stored display name among the panel's names."""
@@ -306,7 +306,7 @@ def test_a_users_panel_takes_the_stored_display_name(page, case):
         said(page, field, CONTEXT)
         panel.locator("form .form-reset").click()
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
 
 

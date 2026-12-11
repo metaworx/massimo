@@ -563,7 +563,7 @@ def test_vwt_settings_wait_for_their_values(page, case):
         expert(page, False)
 
 
-def test_vwt_disk_under_its_cube(page, case):
+def test_vwt_disk_under_its_cube(page, case, after_pages):
     """From System settings, the Cube's problem lists, in its panel's head
     and in the header, show the room's disk; a click on the header's shows
     the rooms, opens the device list and puts the focus into the form.
@@ -607,8 +607,7 @@ def test_vwt_disk_under_its_cube(page, case):
     finally:
         page.evaluate("() => { if (state.serial !== 'KEQ0000100') selectCube('KEQ0000100'); }")
         if added:
-            api_call("DELETE", "api/v1/cubes/" + SECOND)
-        page.evaluate("loadCubes()")
+            after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
         expert(page, False)
 
 
@@ -1134,7 +1133,7 @@ def test_leaving_accepted_drops_the_draft(page, case):
     assert save_state(form) == [True, False, False, ""], "clean"
 
 
-def test_moving_inside_asks_nothing(page, case):
+def test_moving_inside_asks_nothing(page, case, after_pages):
     """With a form changed, another page of the app and another Cube
     (a second Cube added to the server, which never connects) ask
     nothing: no prompt, no dialog, and the draft stays."""
@@ -1159,8 +1158,7 @@ def test_moving_inside_asks_nothing(page, case):
     finally:
         page.evaluate("() => { if (state.serial !== 'KEQ0000100') selectCube('KEQ0000100'); }")
         if added:
-            api_call("DELETE", "api/v1/cubes/" + SECOND)
-        page.evaluate("loadCubes()")
+            after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
 
 
 def changed_cube_form(page, text):

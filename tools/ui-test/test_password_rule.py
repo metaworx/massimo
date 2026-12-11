@@ -303,7 +303,7 @@ def check_profile(page, name):
         page.unroute(f"**/api/v1/users/{name}")
 
 
-def test_my_profiles_set_a_password(new_context, case, watch, guard):
+def test_my_profiles_set_a_password(new_context, case, watch, guard, after_pages):
     """My profile of a user with keys only (test_users.keys_only_page):
     Set a password."""
     name = f"rulekeys-{case.width}-{case.lang}"
@@ -313,7 +313,7 @@ def test_my_profiles_set_a_password(new_context, case, watch, guard):
         show_view(page, "profile")
         check_profile(page, name)
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
 def test_my_profiles_change_password(new_context, case, watch, guard):
@@ -329,7 +329,7 @@ def test_my_profiles_change_password(new_context, case, watch, guard):
 
 
 @pytest.mark.fresh_session
-def test_adding_a_user(page, case):
+def test_adding_a_user(page, case, after_pages):
     """Add a user: its password's line; a refusal by Enter, then by Create
     with the focus elsewhere, which puts it in the field; eight characters
     create the user, its creation the only one sent, so that the refusals
@@ -370,13 +370,12 @@ def test_adding_a_user(page, case):
         assert not api_call("GET", f"api/v1/users/{names[1]}")["has_password"], "without a password"
     finally:
         stop()
-        for n in names:
-            remove_user(n)
+        after_pages(*[lambda n=n: remove_user(n) for n in names])
     show_view(page, "tiles")
 
 
 @pytest.mark.fresh_session
-def test_a_users_panel(page, case):
+def test_a_users_panel(page, case, after_pages):
     """A user's panel: its new password's line; a refusal by Enter, then by
     Save with the focus elsewhere, which puts it in the field; eight
     characters saved, the only PUT sent, so that the refusals before it
@@ -420,7 +419,7 @@ def test_a_users_panel(page, case):
         assert user["display_name"] == "Ruled" and user["has_password"], f"an empty field: unchanged, not checked: {user}"
     finally:
         stop()
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
 
 
@@ -793,7 +792,7 @@ def test_escape_answers_cancel(page, case):
 
 
 @pytest.mark.fresh_session
-def test_the_other_forms_ask_too(page, case):
+def test_the_other_forms_ask_too(page, case, after_pages):
     """With the list's fetch failing, a user's panel, My profile's form and
     the dialog of the server's first password ask as Add a user does,
     sending nothing; the first owner's form is
@@ -830,7 +829,7 @@ def test_the_other_forms_ask_too(page, case):
         assert not out, f"nothing sent: {out}"
     finally:
         stop()
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
     page.unroute(LIST)
     show_view(page, "tiles")
 
@@ -889,7 +888,7 @@ def open_panel(page, name):
 
 
 @pytest.mark.fresh_session
-def test_a_refusal_of_the_forms_own_comes_before_the_question(page, case):
+def test_a_refusal_of_the_forms_own_comes_before_the_question(page, case, after_pages):
     """With the list's fetch failing, a form that would refuse what is
     typed whatever the list said says so and asks nothing (AP
     CommonPasswords, D14-B): Add a user a bad user name and the server's
@@ -951,7 +950,7 @@ def test_a_refusal_of_the_forms_own_comes_before_the_question(page, case):
         assert not out, f"nothing sent: {out}"
     finally:
         stop()
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
     page.unroute(LIST)
     show_view(page, "tiles")
 
@@ -1052,7 +1051,7 @@ def not_asked_until_submitted(page, form, submit, what):
 
 
 @pytest.mark.fresh_session
-def test_a_form_closed_while_it_asks(page, case):
+def test_a_form_closed_while_it_asks(page, case, after_pages):
     """A form closed while it asks (Add a user's Cancel, the dialog's, a
     user's panel and My profile's Change password folded): nothing is
     sent, and opened again it asks nothing until it is submitted."""
@@ -1108,7 +1107,7 @@ def test_a_form_closed_while_it_asks(page, case):
         assert not out, f"nothing sent: {out}"
     finally:
         stop()
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
     page.unroute(LIST)
     show_view(page, "tiles")
 
@@ -1137,7 +1136,7 @@ def test_the_first_owners_form_closed_while_it_asks(new_context, case, watch, gu
     assert not made, f"nothing sent: {made}"
 
 
-def test_signed_out_while_it_asks(new_context, case, watch, guard):
+def test_signed_out_while_it_asks(new_context, case, watch, guard, after_pages):
     """Signed out while My profile's form, then Add a user, asks: nothing
     is sent, and after signing in again the form opened asks nothing until
     it is submitted. A manager of the test's own, signed in by its
@@ -1177,7 +1176,7 @@ def test_signed_out_while_it_asks(new_context, case, watch, guard):
             page.locator(f"{form} .pw-ask-cancel").click()
             show_view(page, "tiles")
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
 @pytest.mark.fresh_session
@@ -1208,7 +1207,7 @@ def test_add_a_user_refuses_a_name_of_spaces(page, case):
     show_view(page, "tiles")
 
 
-def test_an_empty_current_password_is_refused_in_the_page(new_context, case, watch, guard):
+def test_an_empty_current_password_is_refused_in_the_page(new_context, case, watch, guard, after_pages):
     """My profile's Change password and one's own user panel with the
     current password left empty: the form says that it is needed, the focus
     in it, nothing asked about the list and nothing sent; filled, it asks;
@@ -1258,11 +1257,11 @@ def test_an_empty_current_password_is_refused_in_the_page(new_context, case, wat
         stop()
         assert not [u for _, u in out if "/api/v1/" in u], f"nothing sent: {out}"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
 @pytest.mark.fresh_session
-def test_a_form_left_for_another_page_while_it_asks(page, case):
+def test_a_form_left_for_another_page_while_it_asks(page, case, after_pages):
     """Another page of the app opened while a form asks (Add a user, a
     user's panel, My profile's Change password), and back: the question is
     gone, nothing sent, the form as typed, and it asks again once it is
@@ -1305,7 +1304,7 @@ def test_a_form_left_for_another_page_while_it_asks(page, case):
         assert not out, f"nothing sent: {out}"
     finally:
         stop()
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
     page.unroute(LIST)
     show_view(page, "tiles")
 
@@ -1417,7 +1416,7 @@ def test_the_list_turned_off(page, case):
     show_view(page, "tiles")
 
 
-def test_the_upgrade_at_the_sign_in_takes_a_short_password(page, case):
+def test_the_upgrade_at_the_sign_in_takes_a_short_password(page, case, after_pages):
     """A version-1 user's upgrade (upgradePassword, login.js) registers the
     very password it is given, two characters too, and sends it: the page
     holds no rule there (D7-A). It is called as signIn calls it after a
@@ -1449,4 +1448,4 @@ def test_the_upgrade_at_the_sign_in_takes_a_short_password(page, case):
             f"the short password registered and sent: {version}, {put}"
     finally:
         page.unroute(f"**/api/v1/users/{name}")
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
