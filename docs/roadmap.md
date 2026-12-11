@@ -79,9 +79,9 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     before the Update button works;
     `install` warning that the API is open to the LAN
     while the server signs users in (AuthWarning);
-    the fake Cube applying a set group (0x22) and a remove group (0x23)
-    to a device's room in its C line, so that a device the UI suite puts
-    into a room shows no room mismatch across reconnects;
+    a hardware check of whether a window sensor or an eco button hears a wakeup,
+    its room's (`z:1e,G,<room>`) or its own (`z:1e,D,<rf>`), and of a room's
+    wakeup in a room whose master is 000000 with a device in it;
     `keepAs` in internal/update ignoring its removal of the temporary file,
     so that a `.tmp` it cannot remove shows as "file exists";
     the server's warning of a tie by serial (`plainServedAlready`) giving
