@@ -3062,7 +3062,12 @@ paths:
         plan, and radio commands while the duty cycle is above 80 %
         answer 409. A Cube with a row in the store keeps a backup of its
         configuration before the first step (before_restore; 503 when it
-        cannot be stored) and the file of the body (upload).
+        cannot be stored) and the file of the body (upload). The restore
+        holds the Cube's structure from its plan to its end, as a rename
+        or move does: it waits for such a change still running, and
+        answers 503 structure_change_running when that did not end within
+        2 minutes; a rename, move, removal, room delete or repair asked
+        for while it runs waits for its end.
       parameters:
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/sn"}
@@ -3097,7 +3102,11 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "413": {$ref: "#/components/responses/TooLarge"}
-        "503": {$ref: "#/components/responses/NotConnected"}
+        "503":
+          description: The Cube is not connected, the backup before the restore was not stored, or another change of the Cube's rooms and devices did not end within 2 minutes (structure_change_running)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
     get:
       summary: The last restore of the Cube
       x-capability: read
