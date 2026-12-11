@@ -84,7 +84,7 @@ import { hid } from "./cls";
 import { Copy } from "./copy";
 import { DateTime, type Draft, Field, FormFooter, Switch, TextField, useDraft } from "./field";
 import { Float } from "./float";
-import { focusForm, forgetForms, useForm } from "./forms";
+import { focusForm, forgetForms, isSaving, useForm } from "./forms";
 import { useHelp } from "./help";
 import { useLang } from "./lang";
 import { liveMap } from "./live";
@@ -334,7 +334,10 @@ function KeyChange({ u, tk, run, button, open, onClose, done, show, formKey, kee
  * user, on a key kept while unused (D10-A). The question says that the
  * keys made with the key stay, heirs of them by number where the list
  * holds some, and that Revoke ends a key and the keys made with it. While
- * what a question asked is sent, the row's buttons are off. idBase is the
+ * what a question asked is sent, the row's buttons are off; while Change…'s
+ * save is sent, New secret and Revoke are, and Change… leaves its box open,
+ * so that no second box opens beside it and a failed save says so in it.
+ * idBase is the
  * start of the ids of its fields; forms is how the caller keeps the change
  * forms; say is the caller's message line, for what Change… refuses itself.
  */
@@ -377,6 +380,7 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
   const renewable = rekeys && tk.kind === "api" && !tk.from_settings && !tk.ended && !tk.bound && !held && !device && (manages || !tk.idle_exempt);
   const asking = renewable && ask.asking;
   const changing = changeable && box.changing;
+  const saving = changeable && isSaving(formKey);
   const sending = ask.sending.busy || revoke.sending.busy;
   // what Revoke asks: of this page's own, that it signs out; the keys it made, which end with it, by number
   const here = current || device || itsKey;
@@ -418,7 +422,9 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
           <span class="token-buttons">
             {changeable && (
               <button ref={changeRef} type="button" class="change-key" aria-label={t("users.changeKeyLabel", { label: name })} aria-expanded={changing} disabled={sending}
-                onClick={() => { box.changing = !box.changing; }}>
+                onClick={() => {
+                  if (!(saving && box.changing)) box.changing = !box.changing;
+                }}>
                 {t("users.changeKey")}
               </button>
             )}
@@ -427,7 +433,7 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
                 keeps={keeps} ends={ends} manages={manages} id={idBase + "-end-" + tk.id} say={say} />
             )}
             {renewable && (
-              <button ref={ask.ref} type="button" class="new-secret" aria-label={t("users.newSecretLabel", { label: name })} disabled={sending} onClick={ask.ask}>
+              <button ref={ask.ref} type="button" class="new-secret" aria-label={t("users.newSecretLabel", { label: name })} disabled={sending || saving} onClick={ask.ask}>
                 {t("users.newSecret")}
               </button>
             )}
@@ -438,7 +444,7 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
                   ask.done();
                 }} />
             )}
-            <button ref={revoke.ref} type="button" class="revoke-token" aria-label={t("users.revokeLabel", { label: name })} disabled={sending} onClick={revoke.ask}>
+            <button ref={revoke.ref} type="button" class="revoke-token" aria-label={t("users.revokeLabel", { label: name })} disabled={sending || saving} onClick={revoke.ask}>
               {t("users.revoke")}
             </button>
             {revoke.asking && (

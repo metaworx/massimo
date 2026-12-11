@@ -32,7 +32,10 @@
  * inside, in the part of it that scrolls, LEAST high at least. A button that
  * is pinned itself, in the header or a page's row, stays where it is
  * whatever the page does, so the page does not scroll for it. No box opens
- * upward.
+ * upward, but one in a modal dialog, whose edge would cut it off: a box placed
+ * under its button (under) is fixed in the window there, past the dialog's
+ * edge, follows its button as the dialog scrolls, and is moved up where it
+ * would end below the window.
  *
  * It imports Preact and its signals alone, so that a bundle of its own, the
  * app's page's, can have it.
@@ -115,10 +118,12 @@ export function float(f: Floating): Floated {
   if (!stack.length) listen(true);
   stack.push(o);
   place(o, true);
-  // a box placed by script follows its button where the page above it grows or shrinks
+  // a box placed by script follows its button where the page above it grows or shrinks, or the dialog it is in
   if (f.under && stack.includes(o)) {
     o.watch = new ResizeObserver(() => place(o, false));
     o.watch.observe(document.body);
+    const dialog = modalOf(button);
+    if (dialog) o.watch.observe(dialog);
   }
   return {
     place: (page) => {
@@ -240,6 +245,13 @@ function resized(): void {
   for (const o of [...stack]) place(o, false);
 }
 
+// A box fixed in the window over a modal dialog follows its button as the dialog is scrolled.
+function dialogScrolled(ev: Event): void {
+  for (const o of [...stack]) {
+    if (o.f.under && ev.target === modalOf(o.f.button())) place(o, false);
+  }
+}
+
 /** listen adds the page's listeners while a box is open, and takes them away. */
 function listen(on: boolean): void {
   const how = on ? "addEventListener" : "removeEventListener";
@@ -248,6 +260,7 @@ function listen(on: boolean): void {
   document[how]("keydown", pressed, true);
   document[how]("focusin", focused, true);
   document[how]("toggle", toggled, true);
+  document[how]("scroll", dialogScrolled, true);
   window[how]("resize", resized);
 }
 
@@ -269,6 +282,11 @@ function place(o: Open, page: boolean): void {
   const part = o.f.scroll?.() || box;
   const scrolled = part.scrollTop;
   part.style.maxHeight = "";
+  if (o.f.under && modalOf(button)) {
+    inWindow(box, button, part);
+    part.scrollTop = scrolled;
+    return;
+  }
   across(box, button, o.f.under);
   const fixed = isPinned(button);
   if (!fixed) pageUnder(o, box);
@@ -318,6 +336,26 @@ function across(box: HTMLElement, button: HTMLElement, under?: boolean): void {
   }
   if (under) Object.assign(box.style, { left: x - r.left + "px", top: b.bottom + GAP - r.top + "px" });
   else if (Math.abs(x - r.left) > 0.5) Object.assign(box.style, { left: parseFloat(getComputedStyle(box).left) + x - r.left + "px", right: "auto" });
+}
+
+/** modalOf is the modal dialog an element is in, null for none. */
+function modalOf(el: Element | null | undefined): Element | null {
+  return el?.closest("dialog:modal") || null;
+}
+
+/**
+ * inWindow places a box whose button is in a modal dialog, which cuts off what
+ * reaches past its edge: fixed in the window, under its button, at most as
+ * high as the window less EDGE above and below, and moved up, over its button
+ * if need be, where it would end below that.
+ */
+function inWindow(box: HTMLElement, button: HTMLElement, part: HTMLElement): void {
+  box.style.position = "fixed";
+  across(box, button, true);
+  cap(box, part, window.innerHeight - 2 * EDGE);
+  across(box, button, true);
+  const over = box.getBoundingClientRect().bottom - (window.innerHeight - EDGE);
+  if (over > 0) box.style.top = parseFloat(box.style.top) - over + "px";
 }
 
 /** isPinned says whether an element stays where it is in the window whatever the page scrolls: in what is sticky or fixed. */

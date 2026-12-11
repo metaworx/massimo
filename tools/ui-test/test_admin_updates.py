@@ -1008,8 +1008,21 @@ def test_an_identitys_change(page, case, provider, after_pages):
         row.locator(".change-identity").click()
         field = row.locator(".identity-change input[name=account]")
         field.fill(f"second-{case.width}{case.lang}@example.org")
-        row.locator(".identity-change button[type=submit]").click()
-        row.locator(".identity-change").wait_for(state="hidden")  # saved, the box closes
+        held, sent = [], []
+        url = f"**/api/v1/users/{user}/identities/*"
+        hold(page, url, "PUT", held, sent)
+        try:
+            row.locator(".identity-change button[type=submit]").click()
+            assert wait_held(page, held), "Save sends"
+            row.locator(".change-identity").click()
+            frames(page)
+            assert row.locator(".identity-change").is_visible(), "while it saves, Change leaves the box open"
+            assert row.locator(".remove-identity").is_disabled(), "and Remove is off, no second box beside it"
+            held[0].continue_()
+            row.locator(".identity-change").wait_for(state="hidden")  # saved, the box closes
+        finally:
+            unhold(page, url, held)
+        assert row.locator(".remove-identity").is_enabled(), "Remove on again"
         row.locator(".change-identity").click()
         sel = f".user-panel[data-name='{user}'] .user-identities li[data-id]"
         # the clock paused: the page's next frame comes only when the test runs it, so that

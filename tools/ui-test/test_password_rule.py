@@ -1133,7 +1133,9 @@ def test_the_first_owners_form_closed_while_it_asks(new_context, case, watch, gu
         page.locator("#setup-form button[type=submit]").click()
     create()
     asked(page, "#setup-form")
-    page.locator("#setup-skip").press("Enter")  # by the keyboard: at a phone's width the question lies over it
+    page.locator("#login-title").click()  # outside the question, which at a phone's width lies over Skip
+    not_asked(page, "#setup-form")
+    page.locator("#setup-skip").click()
     assert wait_until(page, "!document.getElementById('login-dialog').open", 5), "the card closed"
     page.evaluate("() => { askLogin('owner'); }")
     owner_card(page)

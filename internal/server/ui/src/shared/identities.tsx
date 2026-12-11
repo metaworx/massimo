@@ -27,7 +27,7 @@ import { Age } from "./badge";
 import { hid } from "./cls";
 import { FormFooter, Meanwhile, Select, TextField, useDraft } from "./field";
 import { Float } from "./float";
-import { focusForm, forgetForms, hasChanges, useForm } from "./forms";
+import { focusForm, forgetForms, hasChanges, isSaving, useForm } from "./forms";
 import { useLang } from "./lang";
 import { BusyButton, Question, useAsk } from "./question";
 import { session, stillSession } from "./session";
@@ -128,7 +128,11 @@ function Change({ u, i, name, run, say, changes, button, label, open, onClose, d
   );
 }
 
-/** Row is one of a user's identities, with Remove, which asks first, and, where the caller gives its forms, Change for one no sign-in used yet. */
+/**
+ * Row is one of a user's identities, with Remove, which asks first, and,
+ * where the caller gives its forms, Change for one no sign-in used yet. While
+ * Change's save is sent, Remove is off and Change leaves its box open.
+ */
 function Row({ u, i, name, providers, run, say, changes }: { u: User; i: Identity; name: string; providers: LoginProvider[]; run: Run; say: (text: string, ok: boolean) => void; changes?: Changes }) {
   const key = changes ? changes.key(i.id) : "";
   const ui = changes ? changes.ui(key) : null;
@@ -140,6 +144,7 @@ function Row({ u, i, name, providers, run, say, changes }: { u: User; i: Identit
   const account = i.email || t("users.identityUserID", { id: i.subject });
   const changeable = !!ui && !i.last_used_at;
   const changing = changeable && !!ui?.changing;
+  const saving = changeable && isSaving(key);
   const changeLabel = t("users.identityChangeLabel", { email: account, provider });
   // Cancel and a save give the focus back to Change
   useLayoutEffect(() => {
@@ -156,7 +161,10 @@ function Row({ u, i, name, providers, run, say, changes }: { u: User; i: Identit
       <span class="identity-buttons">
         {ui && (
           <button ref={changeRef} type="button" class={"change-identity" + hid(!changeable)} aria-expanded={changing} disabled={remove.sending.busy}
-            aria-label={changeLabel} onClick={() => { ui.changing = !ui.changing; }}>
+            aria-label={changeLabel}
+            onClick={() => {
+              if (!(saving && ui.changing)) ui.changing = !ui.changing;
+            }}>
             {t("users.identityChange")}
           </button>
         )}
@@ -168,7 +176,7 @@ function Row({ u, i, name, providers, run, say, changes }: { u: User; i: Identit
             }} />
         )}
         <button ref={remove.ref} type="button" class="remove-identity" aria-label={t("users.identityRemoveLabel", { email: account, provider })}
-          disabled={remove.sending.busy} onClick={remove.ask}>
+          disabled={remove.sending.busy || saving} onClick={remove.ask}>
           {t("users.identityRemove")}
         </button>
         {remove.asking && (
