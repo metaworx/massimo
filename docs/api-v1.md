@@ -980,7 +980,7 @@ answers its code with `502`:
 | `backup_copy_missing_at_check` | – | – | the target did not hold the copy at its check |
 | `backup_copy_wrong_size` | 422 | `path`, `target`, `size`, `want` | a check found the file `path` on the target `target` of `size` bytes, not the backup's `want`; refused where it is the last copy a restore, its plan, `check-key`, a download from the file's start, or a push or pull would read |
 | `backup_copy_other_backup` | 422 | `path`, `target`, `backup` | a check found the file `path` on `target` to be the backup `backup`; refused as `backup_copy_wrong_size` |
-| `backup_copy_changed` | 422 | `path`, `target` | a check or a scan found the file `path` on `target` not the one of its hash; refused as `backup_copy_wrong_size`, and for an upload of another file under a backup's uuid, `path` the copy's name |
+| `backup_copy_changed` | 422 | `path`, `target` | a check or a scan found the file `path` on `target` not the one of its hash, or one that does not verify, its cause in `error`; refused as `backup_copy_wrong_size`, and for an upload of another file under a backup's uuid, `path` the copy's name |
 | `backup_target_secret_lost` | – | `target` | the target's sealed secret does not open (`opaque.key` changed): enter it again |
 | `backup_target_host_key_unconfirmed` | – | `key_type`, `key` | an SFTP host's key, `key`, is not confirmed yet as the target's `host_key` |
 | `backup_target_host_key_changed` | – | `key_type`, `key`, `pinned` | an SFTP host shows the key `key`, not the one confirmed, `pinned` |
@@ -6810,9 +6810,9 @@ The other routes of a backup, `backup.server`'s:
   a request that may get the file's first byte reads the copy back first,
   its hash against the catalogue's,
   and answers `422` with its `backup_copy_*` code where it is not the file:
-  all but a request of one byte range from an explicit byte above 0
-  (`bytes=N-`, `bytes=N-M`) without `If-Range`,
-  which, a download resumed, is not checked again.
+  all but a request of one byte range from an explicit byte above 0,
+  `bytes=N-` or `bytes=N-M`, without `If-Range`:
+  a download resumed, which is not checked again.
 - `POST /api/v1/server-backups/upload`, the file as the body (at most 8 GiB),
   takes a backup made elsewhere to the local target, pulled;
   `400` for a file that is no backup,

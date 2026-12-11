@@ -685,6 +685,25 @@ func TestServerBackupUploadOtherFile(t *testing.T) {
 	if code, _ := get("bytes=10-20"); code != 206 {
 		t.Fatalf("a resumed range: %d", code)
 	}
+
+	// A copy of the backup's size that is no zip, damage on the target's
+	// side, is changed: 422, not a client's 400, for a download, a push
+	// and a pull alike.
+	if err := os.WriteFile(local, make([]byte, b.Size), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, c := get(""); code != 422 || c != "backup_copy_changed" {
+		t.Fatalf("download of a damaged copy: %d %s", code, c)
+	}
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backup-targets", "secret", `{"name":"second","kind":"local","config":{"path":"second"}}`); code != 201 {
+		t.Fatalf("a second target: %d %s", code, text)
+	}
+	for _, c := range []struct{ method, path string }{{"PUT", "/copies/second"}, {"POST", "/copies/local/pull"}} {
+		code, text := callAPI(t, r.ts, c.method, "/api/v1/server-backups/"+made.Backup.UUID+c.path, "secret", "")
+		if code != 422 || !strings.Contains(text, `"code": "backup_copy_changed"`) {
+			t.Fatalf("%s %s of a damaged copy: %d %s", c.method, c.path, code, text)
+		}
+	}
 }
 
 func TestFromStart(t *testing.T) {

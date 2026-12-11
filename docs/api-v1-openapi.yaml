@@ -4607,6 +4607,11 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: A target, the store or a file could not be read (server_backup_failed, with its reason)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/{id}:
     delete:
       summary: Remove a server backup of which no target holds a copy
@@ -4712,11 +4717,16 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "422":
-          description: No copy read back is the backup's file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed), or its file was changed (server_backup_bad_signature, server_backup_payload_changed)
+          description: No copy read back is the backup's file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed; one that does not verify is changed)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: A target, the store or a file could not be read (server_backup_failed, with its reason)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/{id}/restore/plan:
     post:
       summary: What a restore of a server backup would do; the owner's alone
@@ -4764,6 +4774,11 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: A target, the store or a file could not be read (server_backup_failed, with its reason)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/{id}/restore:
     post:
       summary: Restore scopes of a server backup, then restart; the owner's alone
@@ -4829,6 +4844,11 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: A target, the store or a file could not be read (server_backup_failed, with its reason)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/{id}/check-key:
     post:
       summary: Check a server backup with the key; the owner's alone
@@ -4886,6 +4906,11 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: A target, the store or a file could not be read (server_backup_failed, with its reason)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/{id}/retry:
     post:
       summary: Retry a failed server backup, or its failed copies
@@ -4934,7 +4959,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "422":
-          description: The copy read back is not the backup's file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed), or it was changed (server_backup_bad_signature, server_backup_payload_changed)
+          description: The copy read back is not the backup's file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed; one that does not verify is changed)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -4990,7 +5015,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "422":
-          description: The copy read back is not the backup's file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed), or it was changed (server_backup_bad_signature, server_backup_payload_changed)
+          description: The copy read back is not the backup's file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed; one that does not verify is changed)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}

@@ -1137,7 +1137,9 @@ func (c *Catalogue) checkCopy(ctx context.Context, b store.ServerBackup, t store
 // one read, the same bytes as the file catalogued (made here, or
 // verified when it was uploaded or first checked); else, and to say how
 // one that differs does, its payload against its signed manifest, that
-// manifest's backup and its hash.
+// manifest's backup and its hash. A file that does not verify, not a
+// backup, of a newer format, its signature or payload changed, is
+// ErrCopyChanged with that as its cause.
 func checkFile(f File, size int64, b store.ServerBackup, t store.ServerBackupTarget, cp store.ServerBackupCopy) (string, error) {
 	named := map[string]any{"path": cp.Path, "target": t.Name}
 	if size != b.Size {
@@ -1155,6 +1157,12 @@ func checkFile(f File, size int64, b store.ServerBackup, t store.ServerBackupTar
 	}
 	m, _, err := Verify(f, size)
 	if err != nil {
+		if errors.Is(err, ErrNotABackup) || errors.Is(err, ErrNewerFormat) || errors.Is(err, ErrBadSignature) || errors.Is(err, ErrPayloadChanged) {
+			// a catalogued copy that does not verify is damage on the
+			// target's side, not a file the client sent: changed, with
+			// its cause
+			return "", fault(ErrCopyChanged, named, "serverbackup: %s on %s is not the file it was: %w", cp.Path, t.Name, err)
+		}
 		return "", err
 	}
 	if m.UUID != b.UUID {

@@ -74,13 +74,15 @@ var sbCodes = []struct {
 	{serverbackup.ErrRetained, http.StatusConflict, codeBackupTargetKeepsFile},
 	{store.ErrServerBackupTargetExists, http.StatusConflict, codeBackupTargetExists},
 	{store.ErrServerBackupKeyExists, http.StatusConflict, codeServerBackupKeyExists},
+	// a copy's error first: one that changed keeps its cause, a file no
+	// backup on the target's side being no client's error
+	{serverbackup.ErrCopySize, http.StatusUnprocessableEntity, codeBackupCopyWrongSize},
+	{serverbackup.ErrCopyOther, http.StatusUnprocessableEntity, codeBackupCopyOtherBackup},
+	{serverbackup.ErrCopyChanged, http.StatusUnprocessableEntity, codeBackupCopyChanged},
 	{serverbackup.ErrNotABackup, http.StatusBadRequest, codeServerBackupNotABackup},
 	{serverbackup.ErrNewerFormat, http.StatusUnprocessableEntity, codeServerBackupNewerFormat},
 	{serverbackup.ErrBadSignature, http.StatusUnprocessableEntity, codeServerBackupBadSignature},
 	{serverbackup.ErrPayloadChanged, http.StatusUnprocessableEntity, codeServerBackupPayloadChanged},
-	{serverbackup.ErrCopySize, http.StatusUnprocessableEntity, codeBackupCopyWrongSize},
-	{serverbackup.ErrCopyOther, http.StatusUnprocessableEntity, codeBackupCopyOtherBackup},
-	{serverbackup.ErrCopyChanged, http.StatusUnprocessableEntity, codeBackupCopyChanged},
 	{store.ErrServerBackupKeyConfirm, http.StatusUnprocessableEntity, codeServerBackupKeyConfirmWrong},
 	{context.Canceled, http.StatusServiceUnavailable, codeServerBackupTimedOut},
 	{context.DeadlineExceeded, http.StatusServiceUnavailable, codeServerBackupTimedOut},
