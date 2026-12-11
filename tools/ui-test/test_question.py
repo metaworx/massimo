@@ -9,7 +9,9 @@ with an amber mark or an error with a red one, and its buttons are white,
 amber or the accent; Enter presses the one with the focus, but an Enter
 held down presses nothing, nor does the second click of a double click,
 and Escape and a click outside press Cancel. A question asked by Enter in a
-field takes the focus from there.
+field takes the focus from there. A warning and an error are named for a
+screen reader with the word of their kind before their text, a normal one
+by its text alone.
 The question about a password that could not be checked is a warning of
 three answers. Its answers stay in view where its
 content scrolls, and in a modal dialog, whose edge would cut it off, it
@@ -21,7 +23,7 @@ its box stays and New secret and Revoke are off."""
 import pytest
 
 from conftest import URL, api_call
-from helpers import (DIALOG_OPEN, LEAVING_DIALOG, answered, choose_dots, click_aside, config_tab, dots_button, first_thermostat_room, frames, hold,
+from helpers import (DIALOG_OPEN, LEAVING_DIALOG, answered, ax_name, choose_dots, click_aside, config_tab, dots_button, first_thermostat_room, frames, hold,
                      in_tile, open_main_menu, open_personal_page, own_page, safe_route, scroll_width, sent_requests, settled, show_view, sign_out, undo,
                      unhold, wait_held, wait_rooms, wait_until)
 
@@ -31,6 +33,10 @@ REBOOT = "**/api/v1/cubes/KEQ0000100/reboot"
 # Forget key's question in the page's bundle, as ☰'s and the personal
 # page's are written there: where an error is made up, none being asked yet.
 FORGET = 'kind:"warning",text:t("me.forgetKeyAsk")'
+
+# The word that opens the name of a warning and of an error, in the two
+# languages of the cases.
+KIND_WORDS = {"en": {"warning": "Warning:", "error": "Error:"}, "de": {"warning": "Warnung:", "error": "Fehler:"}}
 
 # How the open question looks: its mark's symbol and colour, each answer's
 # class and background, and the colours of the scheme's tokens they are
@@ -293,10 +299,10 @@ def test_the_password_question_is_a_warning_of_three_answers(page, case):
     dialog.wait_for(state="hidden")
 
 
-def test_an_error_has_a_red_mark(new_context, case, watch, guard):
-    """An error, made up here from Forget key's question in the page's
-    bundle, as nothing asks one yet: the red cross, Cancel white and the
-    action, which has the focus, in the accent."""
+def error_question(new_context, guard, watch):
+    """An error, made up from Forget key's question in the page's bundle,
+    as nothing asks one yet: a page of its own with the question open,
+    asked from ☰'s Sign out; the page and the question."""
     page = own_page(new_context, guard, watch, token="first")
     made = []
 
@@ -310,11 +316,62 @@ def test_an_error_has_a_red_mark(new_context, case, watch, guard):
     assert made and made[0], f"Forget key's question found in the bundle: {made}"
     open_main_menu(page)
     page.locator("#menu-logout").click()
-    box = question(page)
+    return page, question(page)
+
+
+def test_an_error_has_a_red_mark(new_context, case, watch, guard):
+    """An error, made up from Forget key's question in the page's
+    bundle, as nothing asks one yet: the red cross, Cancel white and the
+    action, which has the focus, in the accent."""
+    page, box = error_question(new_context, guard, watch)
     focus_comes(page, box.locator(".confirm-yes"), "the focus on the action")
     assert kind_of(box) == "error"
     looks_as(page, "an error", ("#mark-x", "bad"), [("confirm-no", "card"), ("confirm-yes", "accent")])
     assert scroll_width(page) <= case.width, "no horizontal scroll"
+    page.keyboard.press("Escape")
+    box.wait_for(state="detached")
+
+
+def named_by(page, box, case, kind, what):
+    """The open question is named for a screen reader as its kind says, by
+    Chromium's accessibility tree: its text alone where it is normal, and
+    where it is a warning or an error the word of its kind first and once,
+    then the text. The word is not drawn and not part of the text's
+    element."""
+    text = box.locator(".confirm-text").text_content()
+    word = KIND_WORDS[case.lang].get(kind)
+    key = {"warning": "question.kindWarning", "error": "question.kindError"}.get(kind)
+    name = " ".join((ax_name(page, ".float.confirm-box") or "").split())
+    assert name == (word + " " + text if word else text), f"{what}: its name is {name!r}, not {word!r} and then {text!r}"
+    if word:
+        assert page.evaluate("(k) => t(k)", key) == word, f"{what}: the page's word for it"
+        assert name.startswith(word) and name.count(word) == 1, f"{what}: the word first and once: {name!r}"
+        assert word not in box.inner_text(), f"{what}: the word is not drawn: {box.inner_text()!r}"
+        assert word not in text, f"{what}: the word is no part of the text: {text!r}"
+
+
+def test_a_warning_is_named_by_its_kind_and_a_normal_question_is_not(page, case):
+    """Set the clocks, where nothing is lost, is named by its text alone;
+    Reboot, a warning, by "Warning:" and then its text."""
+    show_view(page, "cube")
+    for sel, kind in ((".cube-clock-btn", "normal"), (".cube-reboot-btn", "warning")):
+        page.locator(PAGE_PANEL + " " + sel).click()
+        box = question(page)
+        focus_comes(page, box.locator(".confirm-yes"), f"{kind}: the focus on the action")
+        assert kind_of(box) == kind, f"{kind}, not {kind_of(box)}"
+        named_by(page, box, case, kind, kind)
+        page.keyboard.press("Escape")
+        box.wait_for(state="detached")
+    show_view(page, "tiles")
+
+
+def test_an_error_is_named_by_its_kind(new_context, case, watch, guard):
+    """An error, made up as test_an_error_has_a_red_mark does, is named by
+    "Error:" and then its text."""
+    page, box = error_question(new_context, guard, watch)
+    focus_comes(page, box.locator(".confirm-yes"), "the focus on the action")
+    assert kind_of(box) == "error"
+    named_by(page, box, case, "error", "an error")
     page.keyboard.press("Escape")
     box.wait_for(state="detached")
 

@@ -86,6 +86,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the page's width with what sticks out of it.
 - `named_buttons`:
   every button of the page has an accessible name.
+- `ax_name`:
+  the accessible name Chromium gives an element, as a screen reader is told it.
 - `found_text`:
   the text of the found-Cubes line in a language.
 - `open_found`:

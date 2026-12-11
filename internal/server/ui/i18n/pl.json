@@ -11,6 +11,9 @@
   "action.show": "Pokaż",
   "action.delete": "Usuń",
 
+  "question.kindWarning": "Ostrzeżenie:",
+  "question.kindError": "Błąd:",
+
   "steps.default": "Domyślnie ({value})",
 
   "day.monday": "poniedziałek",
@@ -2604,7 +2607,7 @@
   "repair.relinkHelp": "Wysyła ponownie każdemu urządzeniu pomieszczenia jego połączenia z innymi i jego pomieszczenie, tylko dodając: nic nie jest rozłączane.",
   "repair.unlinkRelink": "Rozłącz wszystko i połącz ponownie",
   "repair.unlinkRelinkHelp": "Usuwa wszystkie połączenia między urządzeniami pomieszczenia, a następnie tworzy je od nowa. Dla pomieszczenia, którego połączeń nie naprawiło ponowne połączenie; jeszcze niewypróbowane na prawdziwym sprzęcie.",
-  "repair.unlinkRelinkWarning": "Uwaga: wszystkie połączenia pomieszczenia zostaną usunięte, zanim zostaną utworzone od nowa: {cost}. To nie zostało jeszcze nigdy wykonane na prawdziwym sprzęcie. Wykonanie przerwane w połowie, na telegramie radiowym odrzuconym przez Cube lub utraconym połączeniu, zostawia urządzenia pomieszczenia bez ich partnerów: temperatury zadane pomieszczenia i obroty pokrętła nie docierają do każdego urządzenia, dopóki nie zostanie wykonane ponownie.",
+  "repair.unlinkRelinkWarning": "Wszystkie połączenia pomieszczenia zostaną usunięte, zanim zostaną utworzone od nowa: {cost}. To nie zostało jeszcze nigdy wykonane na prawdziwym sprzęcie. Wykonanie przerwane w połowie, na telegramie radiowym odrzuconym przez Cube lub utraconym połączeniu, zostawia urządzenia pomieszczenia bez ich partnerów: temperatury zadane pomieszczenia i obroty pokrętła nie docierają do każdego urządzenia, dopóki nie zostanie wykonane ponownie.",
   "repair.continue": "Dalej",
   "repair.unlinkRelinkConfirm": "Rozłączyć teraz wszystkie połączenia tego pomieszczenia i połączyć je ponownie?",
   "repair.unlinkRelinkNow": "Rozłącz wszystko i połącz ponownie teraz",

@@ -11,6 +11,9 @@
   "action.show": "Mostra",
   "action.delete": "Elimina",
 
+  "question.kindWarning": "Attenzione:",
+  "question.kindError": "Errore:",
+
   "steps.default": "Predefinito ({value})",
 
   "day.monday": "lunedì",
@@ -2535,7 +2538,7 @@
   "repair.relinkHelp": "Reinvia a ogni dispositivo della stanza i suoi collegamenti con gli altri e la sua stanza, solo aggiungendo: nulla viene scollegato.",
   "repair.unlinkRelink": "Scollega tutto e ricollega",
   "repair.unlinkRelinkHelp": "Rimuove tutti i collegamenti tra i dispositivi della stanza, poi li ricostruisce. Per una stanza i cui collegamenti un ricollegamento non ha riparato; non ancora provato su hardware reale.",
-  "repair.unlinkRelinkWarning": "Attenzione: tutti i collegamenti della stanza vengono rimossi prima di essere ricostruiti: {cost}. Non è ancora mai stato eseguito su hardware reale. Un'esecuzione che si ferma a metà, a un radiotelegramma che il Cube rifiuta o a una connessione persa, lascia i dispositivi della stanza senza i loro partner: i setpoint della stanza e le rotazioni della manopola non raggiungono più ogni dispositivo finché non viene rieseguita.",
+  "repair.unlinkRelinkWarning": "Tutti i collegamenti della stanza vengono rimossi prima di essere ricostruiti: {cost}. Non è ancora mai stato eseguito su hardware reale. Un'esecuzione che si ferma a metà, a un radiotelegramma che il Cube rifiuta o a una connessione persa, lascia i dispositivi della stanza senza i loro partner: i setpoint della stanza e le rotazioni della manopola non raggiungono più ogni dispositivo finché non viene rieseguita.",
   "repair.continue": "Continua",
   "repair.unlinkRelinkConfirm": "Scollegare ora tutti i collegamenti di questa stanza e ricollegarla?",
   "repair.unlinkRelinkNow": "Scollega tutto e ricollega ora",

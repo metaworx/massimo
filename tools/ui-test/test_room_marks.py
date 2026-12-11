@@ -42,7 +42,7 @@ import json
 
 import pytest
 
-from helpers import ROOMS, busy_state, hold, safe_route, scroll_width, settled, unhold, wait_held, wait_until, answer_all, open_problem_list
+from helpers import ROOMS, ax_name, busy_state, hold, safe_route, scroll_width, settled, unhold, wait_held, wait_until, answer_all, open_problem_list
 
 # The room of the id given, else the first with two reported
 # thermostats, else the first with one; with two given, a copy of its
@@ -651,20 +651,6 @@ TIP = """([s, i]) => {
     inside: r.left >= 0 && r.right <= document.documentElement.clientWidth,
   };
 }"""
-
-
-def ax_name(page, selector):
-    """The accessible name Chromium gives the element selector finds,
-    as a screen reader is told it (its accessibility tree, through CDP)."""
-    cdp = page.context.new_cdp_session(page)
-    try:
-        cdp.send("Accessibility.enable")
-        root = cdp.send("DOM.getDocument", {"depth": 0})["root"]["nodeId"]
-        node = cdp.send("DOM.querySelector", {"nodeId": root, "selector": selector})["nodeId"]
-        nodes = cdp.send("Accessibility.getPartialAXTree", {"nodeId": node, "fetchRelatives": False})["nodes"]
-        return nodes[0].get("name", {}).get("value")
-    finally:
-        cdp.detach()
 
 
 # The widths the setpoint row is checked at, each with its tiles'
