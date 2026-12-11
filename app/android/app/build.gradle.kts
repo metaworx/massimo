@@ -119,10 +119,13 @@ android {
 // so the connect page is served as the server serves it (docs/app.md).
 // The server's own page (index.html with its partials) and its parts (the
 // TypeScript under src/ and parts.js, which make ui bundles from it) are
-// the server's to serve, not the app's. The OPAQUE client (vendor/, with
-// its licences, but its README) comes along: the connect page makes the
-// proof of the password Store login may ask for with it (AP MobileApp,
-// D162-A).
+// the server's to serve, not the app's. The connect page's own bundle,
+// connect-parts.js, comes along: make ui makes it too, git keeps it
+// neither, and without it the task fails, so that no APK goes out whose
+// page cannot ask a question (AP Dropdowns v1.2, Block 6). The OPAQUE
+// client (vendor/, with its licences, but its README) comes along: the
+// connect page makes the proof of the password Store login may ask for
+// with it (AP MobileApp, D162-A).
 abstract class BundleUi : DefaultTask() {
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -136,6 +139,11 @@ abstract class BundleUi : DefaultTask() {
 
     @TaskAction
     fun copy() {
+        // sync copies what is there and says nothing of what is missing
+        val bundle = uiDir.file("connect-parts.js").get().asFile
+        if (!bundle.isFile) {
+            throw GradleException("$bundle is missing: run make ui at the repository's top, which bundles it, before Gradle (app/README.md)")
+        }
         fs.sync {
             from(uiDir) {
                 exclude("index.html", "partials/**", "src/**", "parts.js", "vendor/README.md")

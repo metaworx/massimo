@@ -4130,6 +4130,17 @@ the UI tests' handle of the clock).
 An entry only the UI tests call is named so in `index.ts` and in the table;
 it carries no property of a part made for a test.
 
+`make ui` makes a second bundle for the apps' connect page,
+`ui/connect-parts.js`, from `ui/src/connect.tsx` (AP Dropdowns v1.2, Block 6):
+shared parts alone, no region and none of the page's data,
+the floating box and its confirmation with what they import.
+That page's `window.MassimoParts` holds one entry, `confirm`,
+a `Question` under an element the page's script names (docs/app.md,
+"A confirmation on the connect page").
+A shared part that bundle takes, `popup.ts`, `float.tsx`, `question.tsx`
+and their imports, calls no plain script's global
+but those that page loads (`i18n.js`, `components.js`).
+
 What the parts share is under `ui/src/shared/` (the table below);
 read it before writing a part.
 A region uses these and writes no copy of their markup.
@@ -4281,8 +4292,8 @@ another's (`theme.js` after `app.js`, `config.js` after `week-program.js`,
 `go test ./internal/server` refuses a top-level name that two scripts declare,
 and a script embedded that the page does not load
 (but those of `uiScriptsOffPage` in `ui_test.go`).
-The connect page (`connect.html`, `connect.js`) loads `i18n.js`, `components.js`
-and its own script, and no parts:
+The connect page (`connect.html`, `connect.js`) loads `i18n.js`, `components.js`,
+its bundle `connect-parts.js` ("The parts") and its own script, and no `parts.js`:
 what it builds again and again is a `<template>` of its own,
 which the script clones with `fromTemplate`, fills with `textContent`
 and wires with `addEventListener`; no script uses `innerHTML`.

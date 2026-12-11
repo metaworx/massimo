@@ -266,13 +266,16 @@ all: test build
 # The web UI's parts (docs/ui.md, "How the page is built"): the TypeScript
 # under internal/server/ui/src/ bundled by esbuild, through its Go API at
 # the version tools/uibundle/go.mod pins, a module of its own, into
-# internal/server/ui/parts.js, which the server embeds and git does not
-# keep (AP UiParts, D172-A). Every target that compiles Go needs it, and
-# names it; without it the go:embed line of internal/server/ui.go stops
-# the build with its name. go -C runs the bundler from its own module,
-# the same way on every platform; it finds the repository above it, and
-# leaves the bundle untouched when it would not change. It runs on the
-# build machine, whatever GOOS and GOARCH a cross build is given.
+# internal/server/ui/parts.js and, for the apps' connect page,
+# internal/server/ui/connect-parts.js, which the server embeds and git does
+# not keep (AP UiParts, D172-A). Every target that compiles Go needs them,
+# and names this one; without them the go:embed line of
+# internal/server/ui.go stops the build with a bundle's name. The Android
+# app's Gradle build needs them too (app/README.md). go -C runs the bundler
+# from its own module, the same way on every platform; it finds the
+# repository above it, and leaves a bundle untouched when it would not
+# change. It runs on the build machine, whatever GOOS and GOARCH a cross
+# build is given.
 ui:
 	GOOS= GOARCH= GOARM= go -C tools/uibundle run .
 
@@ -611,7 +614,7 @@ build-release: clean
 release-files: cross packages
 
 clean:
-	rm -rf massimo $(OUT) internal/server/ui/parts.js
+	rm -rf massimo $(OUT) internal/server/ui/parts.js internal/server/ui/connect-parts.js
 
 # What the test suites leave in the checkout: the UI suite's results/
 # (the screenshots, videos and traces of failed tests and the servers'

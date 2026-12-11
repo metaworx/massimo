@@ -22,7 +22,9 @@ A browser sees it without the bridge and says so:
 a line that the page is the app's, and a link to the web UI.
 
 The shell loads its own copy, bundled from the same `ui/` sources,
-never a second copy in git.
+never a second copy in git,
+among them `connect-parts.js`, which `make ui` makes
+and the app's build fails without (below, "A confirmation on the connect page").
 The copy keeps the server's layout:
 the page at `<origin>/ui/connect.html` and the files beside it under `<origin>/ui/`,
 so that `<base href="../">` makes every URL of the page resolve as the server's
@@ -241,6 +243,42 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
 
 The texts are the web UI's, `connect.*` in `ui/i18n/<lang>.json`;
 the language is the phone's, as `auto` is in a browser.
+
+### A confirmation on the connect page
+
+The page loads `ui/connect-parts.js` before `connect.js`:
+the web UI's floating box and its confirmation
+(`ui/src/shared/`, docs/ui.md, "How the page is built"),
+bundled by `make ui` from `ui/src/connect.tsx`, with no region of the web page
+(AP Dropdowns v1.2, Block 6).
+The page's script reaches it as `window.MassimoParts.confirm(from, question)`:
+a box under `from`, an element of the page, which stays where it is,
+its right edge with that of `from`, with Cancel and the action.
+The action gets the focus where that is on `from`,
+on an item of the menu `from` opens, or nowhere;
+a question asked once the user has gone elsewhere,
+as after a read the page waited for, leaves it there.
+Escape, a click outside and another box opening are Cancel,
+and the second click of a double click presses nothing.
+
+| `question` | |
+|---|---|
+| `text` | the question |
+| `yes` | the action's label; the other button is Cancel |
+| `kind` | `"normal"` where not given, `"warning"` with an amber mark, `"error"` with a red one |
+| `onYes()` | the action: its button turns, and nothing closes the box, until the promise it returns has settled; the box then goes |
+| `onNo()` | where given, told once the box has gone without the action |
+
+An element whose question is open or whose answer is still being sent
+is not asked again.
+A menu's question is asked from the menu's button, its `summary`,
+since its items are hidden once one is chosen;
+opening the menu again takes the question back.
+The box draws the symbols `mark-warn` and `mark-x`, which `connect.html` holds.
+
+The page's own questions, Remove, Forget all stored credentials
+and the unsaved settings, still ask in the page (`confirmBox` of
+`components.js`).
 
 ## The bridge, `window.massimo`
 
