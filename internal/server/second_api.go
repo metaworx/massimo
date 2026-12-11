@@ -558,8 +558,7 @@ func (s *Server) unlessFactor(ctx context.Context, userID int64, give func()) (h
 }
 
 // mayGiveKey refuses a key, or a new secret for one, to a token that did
-// not pass a second factor, where its user has one or its role requires
-// one (D77-A). The rule is the caller's, whoever the key is for (D70-A):
+// not pass a second factor, where its user has one or needs one (D77-A). The rule is the caller's, whoever the key is for (D70-A):
 // who manages users is held to its own factor, and may reset the other's
 // anyway. A server without users asks nothing.
 func (s *Server) mayGiveKey(ctx context.Context, p *principal) error {
@@ -567,11 +566,11 @@ func (s *Server) mayGiveKey(ctx context.Context, p *principal) error {
 		return nil
 	}
 	if !p.user.HasFactor {
-		role, ok, err := s.opts.Store.Role(ctx, p.user.Role)
+		needs, err := s.userNeedsFactor(ctx, p.user)
 		if err != nil {
 			return userFail(err)
 		}
-		if !ok || !role.SecondFactor {
+		if !needs {
 			return nil
 		}
 	}
@@ -776,6 +775,7 @@ func (s *Server) confirmSecondFactor(w http.ResponseWriter, r *http.Request) err
 		if err := st.MarkTokenFactor(ctx, p.token.ID); err != nil {
 			s.log.Warn("api: the session not marked as having passed the second factor", "user", u.Name, "error", err)
 		}
+		s.streamNudge.nudge()
 	}
 	answer := s.factorStored(ctx, u, p.token.ID, req.EndOthers)
 	answer["recovery_codes"] = codes
@@ -837,6 +837,7 @@ func (s *Server) deleteSecondFactor(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return userFail(err)
 	}
+	s.streamNudge.nudge() // every session of the user lost its mark
 	auditSubject(r, userSubject(u))
 	s.log.Info("second factor turned off", "user", u.Name, "remote", s.clientIP(r))
 	s.tellFactor(u.ID, factorOff, nil)
@@ -852,8 +853,11 @@ func (s *Server) deleteSecondFactor(w http.ResponseWriter, r *http.Request) erro
 // does an open server or a call through an integration (D79-A). The
 // command line on the box does (massimo user totp <name> off).
 func (s *Server) resetSecondFactor(w http.ResponseWriter, r *http.Request, st *store.Store, u store.User, a access) error {
+	if principalOf(r).limited {
+		return refuse(http.StatusForbidden, codeSecondFullSession)
+	}
 	if !a.all {
-		return refuse(http.StatusForbidden, codeCapabilityRequired, "users")
+		return refuseCapability(a.p, "users", refuse(http.StatusForbidden, codeCapabilityRequired, "users"))
 	}
 	if !a.ranks(u.Role) {
 		return a.rankFail(u.Role, "users")

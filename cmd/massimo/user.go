@@ -390,6 +390,9 @@ func openSetupLine(set store.OpenSetup) string {
 	if len(set.CapabilitiesOff) > 0 {
 		parts = append(parts, "capabilities off: "+strings.Join(set.CapabilitiesOff, ", "))
 	}
+	if len(set.CapabilitiesSecondFactor) > 0 {
+		parts = append(parts, "capabilities that need a second factor: "+strings.Join(set.CapabilitiesSecondFactor, ", "))
+	}
 	return "still in effect from before this user: " + strings.Join(parts, "; ") + "; check them in System settings"
 }
 

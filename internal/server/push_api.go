@@ -422,8 +422,9 @@ func (s *Server) newWebPush() *push.WebPush {
 // capabilities the notification needs (notifyCaps; AP
 // IntegrationLeftovers, D9-A), wherever the delivery is called from. One
 // made with a session or key of a user who is no integration's is sent to
-// as the store's rule has it (store.PushSubscriptions) while its user,
-// the key's, holds them (holds). One made with a key of an integration's
+// as the store's rule has it (store.PushSubscriptions) while the principal
+// of its token holds them (principalFor), a limited session's lacking what
+// needs its second factor. One made with a key of an integration's
 // user is sent to only while a call of its principal would be let in now,
 // as its event stream at a keep-alive (admittedNow, the one check of
 // both), and while that principal holds them (D4-A). The principal is
@@ -460,12 +461,23 @@ func (s *Server) admitPush(ctx context.Context, sub store.PushSubscription, n no
 	need := notifyCaps(n.Kind)
 	if holder.IntegrationID == 0 {
 		// The row's user, as the check above leaves only a row of the
-		// key's own user here.
-		held, err := s.holds(ctx, holder, need...)
+		// key's own user here. Its token's principal, so that a limited
+		// session's subscription gets only what the session holds (AP
+		// SecondFactor v1.12, Block 13).
+		p, err := s.principalFor(ctx, tok, time.Now())
+		var fe *forbiddenError
+		if errors.As(err, &fe) || errors.Is(err, errBadToken) {
+			return false
+		}
 		if err != nil {
 			return unread(err)
 		}
-		return held
+		for _, c := range need {
+			if !p.has(c) {
+				return false
+			}
+		}
+		return true
 	}
 	p := &principal{mode: modeUsers, user: holder, token: tok}
 	if sub.IdentityID != 0 {

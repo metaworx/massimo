@@ -103,7 +103,7 @@ func TestResetSecondFactorIsAnAlert(t *testing.T) {
 }
 
 // Setting a new factor up settles the user's open resets, in My profile
-// and at a sign-in that a role requires it of.
+// and at a sign-in that requires it.
 func TestNewSecondFactorSettlesReset(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
@@ -128,8 +128,10 @@ func TestNewSecondFactorSettlesReset(t *testing.T) {
 		t.Errorf("the manager's alerts: %v, want bert's alone", got)
 	}
 
-	if status, text := callAPI(t, r.ts, "PUT", "/api/v1/roles/operator/second-factor", "secret", `{"required":true}`); status != 200 {
-		t.Fatalf("the role: %d %s", status, text)
+	requireFactor(t, r.st, "setpoint")
+	// the keeper holds setpoint too: its session passes a factor to reset
+	if err := r.st.MarkTokenFactor(t.Context(), sessionToken(t, r.st, manager).ID); err != nil {
+		t.Fatal(err)
 	}
 	r.withSecond(t, "carl", store.RoleOperator)
 	reset("carl")

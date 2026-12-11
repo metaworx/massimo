@@ -971,9 +971,6 @@ button.second-switch { padding: 4px 0; border: 0; background: none; color: var(-
    words, and the field, as the code's form has them */
 .second-setup p, .factor-codes p { overflow-wrap: anywhere; }
 .second-setup .second-form > label:not(.switch) { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
-/* a role's requirement of a second factor (admin/Roles.tsx), above the role's form */
-.role-factor { margin-bottom: 10px; }
-.role-factor p { margin: 4px 0 0; }
 /* My profile's second factor: the QR code on white in either theme, so that a camera reads it; the recovery codes in columns */
 .factor-qr { display: block; width: 220px; max-width: 100%; height: auto; margin: 0 auto 10px; background: #fff; border-radius: 6px; }
 .factor-secret { overflow-wrap: anywhere; }

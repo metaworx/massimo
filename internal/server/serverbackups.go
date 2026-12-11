@@ -1678,9 +1678,10 @@ func notifyCaps(kind string) []string {
 
 // heldNeeds are the capabilities a notification needs that the caller p
 // holds as every bound left them, notifications and those of
-// notifyNeeds, for an event stream through an integration
-// (subscriber.bound): what its chain leaves, so none of notifyNeeds
-// while the role integration's ceiling holds none.
+// notifyNeeds, for its event stream (subscriber.holds): through an
+// integration what its chain leaves, so none of notifyNeeds while the
+// role integration's ceiling holds none; a limited session's none that
+// needs its second factor.
 func heldNeeds(p *principal) map[string]bool {
 	out := map[string]bool{}
 	if p.has("notifications") {

@@ -1848,9 +1848,10 @@ func keyOf(t *testing.T, st *store.Store, userID int64, marked bool) (store.Toke
 
 // factorCallers are the callers the rule of a key tells apart (AP
 // SecondFactor, D70-A, D77-A): the tokens of anna, who has a second
-// factor, of mona, who manages users and has none, of olaf, who manages
-// users and has one, of nils, who has none, and of rita, whose role
-// requires one she has not set up.
+// factor, of mona, who manages users, has none and needs none, of olaf,
+// an owner who has one, of nils, who has none, and of rita, who needs one
+// she has not set up: her role holds lock, which is marked, and mona's
+// does not.
 type factorCallers struct {
 	r secondRig
 	// users by name
@@ -1862,15 +1863,16 @@ type factorCallers struct {
 func newFactorCallers(t *testing.T) factorCallers {
 	t.Helper()
 	r := newSecondRig(t, passwordNotAsked)
-	if _, err := r.st.AddRole(t.Context(), store.Role{Key: "careful", Capabilities: []string{"read"}}, 0); err != nil {
-		t.Fatal(err)
+	keeper := slices.DeleteFunc(slices.Clone(capabilities), func(c string) bool { return c == "lock" })
+	for key, caps := range map[string][]string{"careful": {"read", "lock"}, "keeper": keeper} {
+		if _, err := r.st.AddRole(t.Context(), store.Role{Key: key, Capabilities: caps}, 0); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := r.st.SetRoleSecondFactor(t.Context(), "careful", true, 0); err != nil {
-		t.Fatal(err)
-	}
+	requireFactor(t, r.st, "lock")
 	anna, annaCodes := r.withSecond(t, "anna", store.RoleViewer)
 	olaf, olafCodes := r.withSecond(t, "olaf", store.RoleOwner)
-	mona := r.withPassword(t, "mona", store.RoleOwner)
+	mona := r.withPassword(t, "mona", "keeper")
 	nils := r.withPassword(t, "nils", store.RoleViewer)
 	rita := r.withPassword(t, "rita", "careful")
 	c := factorCallers{r: r, users: map[string]store.User{"anna": anna, "olaf": olaf, "mona": mona, "nils": nils, "rita": rita}}
@@ -1914,7 +1916,6 @@ var factorCases = []struct {
 	{"a session of anna's key that passed", "anna", true, true},
 	{"a session of anna's key from before", "anna", false, false},
 	{"mona's session", "anna", true, false},
-	{"mona's session", "olaf", true, false},
 	{"olaf's session that passed", "nils", true, true},
 	{"olaf's session from before", "nils", false, false},
 	{"olaf's session from before", "olaf", false, false},
@@ -1925,7 +1926,7 @@ var factorCases = []struct {
 }
 
 // A key is made only by a token that passed the second factor, where the
-// caller has one or its role requires one (AP SecondFactor, Block 5); the
+// caller has one or needs one (AP SecondFactor, Block 5); the
 // key has the mark of the token that made it.
 func TestKeyNeedsSecondFactor(t *testing.T) {
 	t.Parallel()

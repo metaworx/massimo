@@ -59,23 +59,17 @@ var roleKey = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 
 // Role is one row of roles with its set.
 type Role struct {
-	ID       int64
-	UUID     string
-	Key      string
-	Name     string // display name; "" shows the key's translated default
-	Builtin  bool
-	Disabled bool
-	// SecondFactor says that the role requires a second factor of its
-	// users at a password sign-in (second_factor, migration 0201).
-	SecondFactor bool
+	ID           int64
+	UUID         string
+	Key          string
+	Name         string // display name; "" shows the key's translated default
+	Builtin      bool
+	Disabled     bool
 	Capabilities []string // sorted; empty for owner, which has every one
 	Users        int      // users with this role, removed ones not counted
-	// WithoutFactor counts those of them that sign in by a password and
-	// have no second factor.
-	WithoutFactor int
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	Version       int64
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	Version      int64
 }
 
 // normalCaps sorts a set and drops repeats and blanks.
@@ -95,15 +89,13 @@ func normalCaps(list []string) []string {
 
 const roleColumns = `r.id, r.uuid, r.key, r.name, r.builtin, r.disabled, r.created_at, r.updated_at, r.version,
 	coalesce((SELECT group_concat(c.capability) FROM role_capabilities c WHERE c.role_id = r.id), ''),
-	(SELECT count(*) FROM users u WHERE u.role_id = r.id AND u.deleted_at IS NULL), r.second_factor,
-	(SELECT count(*) FROM users u WHERE u.role_id = r.id AND u.deleted_at IS NULL AND (u.password_hash <> '' OR u.opaque_record IS NOT NULL)
-		AND NOT EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id))`
+	(SELECT count(*) FROM users u WHERE u.role_id = r.id AND u.deleted_at IS NULL)`
 
 func scanRole(row scanner) (Role, error) {
 	var r Role
 	var created, updated sql.NullString
 	var caps string
-	if err := row.Scan(&r.ID, &r.UUID, &r.Key, &r.Name, &r.Builtin, &r.Disabled, &created, &updated, &r.Version, &caps, &r.Users, &r.SecondFactor, &r.WithoutFactor); err != nil {
+	if err := row.Scan(&r.ID, &r.UUID, &r.Key, &r.Name, &r.Builtin, &r.Disabled, &created, &updated, &r.Version, &caps, &r.Users); err != nil {
 		return Role{}, err
 	}
 	r.CreatedAt, r.UpdatedAt = parseTime(created), parseTime(updated)
@@ -261,28 +253,6 @@ func (s *Store) SetRoleDisabled(ctx context.Context, key string, disabled bool, 
 	return nil
 }
 
-// SetRoleSecondFactor sets whether a role requires a second factor (AP
-// SecondFactor, D69-A), the owner's too, which is fixed otherwise; the
-// integration's role is ErrImmutable, its users signing in by no
-// password. Who may set it is the caller's question (the server's).
-func (s *Store) SetRoleSecondFactor(ctx context.Context, key string, required bool, by int64) error {
-	if err := s.writable(); err != nil {
-		return err
-	}
-	if key == RoleIntegration {
-		return fmt.Errorf("%w: %s", ErrImmutable, key)
-	}
-	res, err := s.db.ExecContext(ctx, `UPDATE roles SET second_factor = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE key = ? AND deleted_at IS NULL`,
-		required, s.nowText(), nullID(by), s.nodeID, key)
-	if err != nil {
-		return fmt.Errorf("store: role %s: %w", key, err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("%w: %s", ErrNoRole, key)
-	}
-	return nil
-}
-
 // DeleteRole removes a created role that no user has: a tombstone that
 // keeps its set. A default role is ErrImmutable, one in use ErrRoleInUse.
 func (s *Store) DeleteRole(ctx context.Context, key string, by int64) error {
@@ -352,6 +322,69 @@ func (s *Store) SetCapabilityDisabled(ctx context.Context, capability string, di
 		return fmt.Errorf("store: capability %s: %w", capability, err)
 	}
 	return nil
+}
+
+// SecondFactorCapabilities lists the capabilities that need a second
+// factor, sorted (AP SecondFactor v1.12, Block 13, D98-C): marked once
+// for all roles, owner's too.
+func (s *Store) SecondFactorCapabilities(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT capability FROM capabilities_second_factor ORDER BY capability`)
+	if err != nil {
+		return nil, fmt.Errorf("store: capabilities: %w", err)
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			return nil, fmt.Errorf("store: capabilities: %w", err)
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// SetCapabilitySecondFactor marks a capability as needing a second factor,
+// or takes the mark away.
+func (s *Store) SetCapabilitySecondFactor(ctx context.Context, capability string, required bool, by int64) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	var err error
+	if required {
+		_, err = s.db.ExecContext(ctx, `INSERT INTO capabilities_second_factor (capability, set_at, set_by) VALUES (?, ?, ?) ON CONFLICT (capability) DO NOTHING`, capability, s.nowText(), nullID(by))
+	} else {
+		_, err = s.db.ExecContext(ctx, `DELETE FROM capabilities_second_factor WHERE capability = ?`, capability)
+	}
+	if err != nil {
+		return fmt.Errorf("store: capability %s: %w", capability, err)
+	}
+	return nil
+}
+
+// WithoutFactor counts, by role key, the regular users who sign in by a
+// password or through a provider and have no second factor.
+func (s *Store) WithoutFactor(ctx context.Context) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT r.key, count(*) FROM users u JOIN roles r ON r.id = u.role_id
+		WHERE u.deleted_at IS NULL AND u.integration_id IS NULL AND r.deleted_at IS NULL
+		AND (u.password_hash <> '' OR u.opaque_record IS NOT NULL
+			OR EXISTS (SELECT 1`+identityFrom+`WHERE i.effective_user_id = u.id AND i.deleted_at IS NULL AND p.deleted_at IS NULL))
+		AND NOT EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id)
+		GROUP BY r.key`)
+	if err != nil {
+		return nil, fmt.Errorf("store: users without a second factor: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var key string
+		var n int
+		if err := rows.Scan(&key, &n); err != nil {
+			return nil, fmt.Errorf("store: users without a second factor: %w", err)
+		}
+		out[key] = n
+	}
+	return out, rows.Err()
 }
 
 // Effective returns the capabilities a role grants: every one of all for

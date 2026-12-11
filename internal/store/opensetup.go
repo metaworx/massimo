@@ -35,6 +35,9 @@ type OpenSetup struct {
 	// CapabilitiesOff are the capabilities turned off for every role but
 	// owner (DisabledCapabilities).
 	CapabilitiesOff []string
+	// CapabilitiesSecondFactor are the capabilities that need a second
+	// factor (SecondFactorCapabilities).
+	CapabilitiesSecondFactor []string
 }
 
 // OpenIntegration is an integration OpenSetup lists: its uuid and its
@@ -62,7 +65,7 @@ type OpenProvider struct {
 
 // Empty reports whether OpenSetup lists nothing.
 func (o OpenSetup) Empty() bool {
-	return len(o.Integrations) == 0 && len(o.Providers) == 0 && len(o.Roles) == 0 && len(o.CapabilitiesOff) == 0
+	return len(o.Integrations) == 0 && len(o.Providers) == 0 && len(o.Roles) == 0 && len(o.CapabilitiesOff) == 0 && len(o.CapabilitiesSecondFactor) == 0
 }
 
 // OpenSetup reads what OpenSetup lists, as the store holds it now.
@@ -111,6 +114,13 @@ func (s *Store) OpenSetup(ctx context.Context) (OpenSetup, error) {
 	}
 	if len(off) > 0 {
 		out.CapabilitiesOff = off
+	}
+	marked, err := s.SecondFactorCapabilities(ctx)
+	if err != nil {
+		return out, err
+	}
+	if len(marked) > 0 {
+		out.CapabilitiesSecondFactor = marked
 	}
 	return out, nil
 }

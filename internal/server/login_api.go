@@ -20,6 +20,7 @@ import (
 	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,7 +47,8 @@ type userView struct {
 	InvitedBy   string     `json:"invited_by,omitempty"`
 	AuthVersion int        `json:"auth_version"`
 	// SecondFactor says that the user has a second factor,
-	// SecondFactorRequired that its role requires one.
+	// SecondFactorRequired that the user needs one: its role holds a
+	// capability that does.
 	SecondFactor         bool       `json:"second_factor"`
 	SecondFactorRequired bool       `json:"second_factor_required"`
 	CreatedAt            time.Time  `json:"created_at"`
@@ -87,7 +89,8 @@ type roleRef struct {
 	Key      string `json:"key"`
 	Name     string `json:"name,omitempty"`
 	Disabled bool   `json:"disabled"`
-	// SecondFactor says that the role requires a second factor.
+	// SecondFactor says that the role needs a second factor: it holds a
+	// capability that does.
 	SecondFactor bool `json:"second_factor"`
 }
 
@@ -167,8 +170,13 @@ type meView struct {
 	User *userView `json:"user"`
 	Role *roleRef  `json:"role"`
 	// Capabilities is what the caller may do: the role's effective set,
-	// or every capability outside users mode.
+	// less what a limited session lacks (Withheld), or every capability
+	// outside users mode.
 	Capabilities []string `json:"capabilities"`
+	// Withheld lists the capabilities the caller's second factor would
+	// add: a limited session's (AP SecondFactor v1.12, Block 13); absent
+	// where nothing is.
+	Withheld []string `json:"withheld,omitempty"`
 	// Setup says the first owner can be created from here: the server is
 	// open and the caller is on the local network.
 	Setup bool `json:"setup,omitempty"`
@@ -232,9 +240,9 @@ func optTime(t time.Time) *time.Time {
 	return &t
 }
 
-func viewUser(u store.User, invitedBy string) userView {
+func viewUser(u store.User, invitedBy string, needsFactor bool) userView {
 	return userView{Name: u.Name, DisplayName: u.DisplayName, Role: u.Role, Disabled: u.Disabled, HasPassword: u.HasPassword, ExpiresAt: optTime(u.ExpiresAt),
-		InvitedBy: invitedBy, AuthVersion: u.AuthVersion, SecondFactor: u.HasFactor, SecondFactorRequired: u.RoleRequiresFactor, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, LastLoginAt: optTime(u.LastLoginAt)}
+		InvitedBy: invitedBy, AuthVersion: u.AuthVersion, SecondFactor: u.HasFactor, SecondFactorRequired: needsFactor, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, LastLoginAt: optTime(u.LastLoginAt)}
 }
 
 // viewToken is t as the API shows it, its life as the store gave it
@@ -470,10 +478,13 @@ type signIn struct {
 func (in signIn) needsSecond(u store.User) bool { return in.by == byPassword && u.HasFactor }
 
 // needsSetup reports whether the sign-in of u sets a second factor up
-// before it gives a session: a password's, by a user without one whose
-// role requires one (D26-B).
-func (in signIn) needsSetup(u store.User) bool {
-	return in.by == byPassword && !u.HasFactor && u.RoleRequiresFactor
+// before it gives a session: a password's, by a user without one who needs
+// one (D26-B).
+func (s *Server) needsSetup(ctx context.Context, in signIn, u store.User) (bool, error) {
+	if in.by != byPassword || u.HasFactor {
+		return false, nil
+	}
+	return s.userNeedsFactor(ctx, u)
 }
 
 // mayOpen refuses a session to a user who may not sign in at now: an
@@ -493,14 +504,14 @@ func mayOpen(u store.User, now time.Time) error {
 // openSessionFrom answers a sign-in that matched: a user that may sign in
 // gets a session, and the failures of a password's attempt are cleared.
 // A password sign-in by a user with a second factor gets the pending step
-// instead, no session and nothing cleared (D22-A), and one whose role
-// requires a factor it has not got the step that sets one up (D26-B). An
+// instead, no session and nothing cleared (D22-A), and one by a user who
+// needs a factor and has none the step that sets one up (D26-B). An
 // integration's user gets none, by whatever it signed in (noWayIn). A session of a key names
 // the key and ends the key's earlier session; it is made only while the
 // key still holds the secret the request was let in with
 // (store.AddKeySessionAs; AP KeyLife, Block 5). A session is marked as
-// having passed a second factor after the second step and through a
-// provider, and a key's takes its key's mark (D61-A).
+// having passed a second factor after the second step alone, a provider's
+// not (D100-C), and a key's takes its key's mark (D61-A).
 func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store.User, in signIn) error {
 	ctx := r.Context()
 	st := s.opts.Store
@@ -520,7 +531,9 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 		in.label = label
 		return s.askSecond(w, r, u, in)
 	}
-	if in.needsSetup(u) {
+	if setup, err := s.needsSetup(ctx, in, u); err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	} else if setup {
 		in.label = label
 		return s.askSetup(w, r, u, in)
 	}
@@ -531,7 +544,7 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 		if in.by == byKey {
 			tok, secret, err = st.AddKeySessionAs(ctx, in.key, label, now.Add(SessionLifetime))
 		} else {
-			tok, secret, err = st.AddSession(ctx, u.ID, label, now.Add(SessionLifetime), in.by == bySecondFactor || in.by == byProvider)
+			tok, secret, err = st.AddSession(ctx, u.ID, label, now.Add(SessionLifetime), in.by == bySecondFactor)
 		}
 		if err != nil {
 			return
@@ -837,13 +850,17 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 	if err != nil {
 		return me, fail(http.StatusInternalServerError, "%v", err)
 	}
+	needs, err := s.userNeedsFactor(ctx, p.user)
+	if err != nil {
+		return me, fail(http.StatusInternalServerError, "%v", err)
+	}
 	invitedBy := ""
 	if p.user.InvitedBy != 0 {
 		if by, ok, _ := st.UserByID(ctx, p.user.InvitedBy); ok {
 			invitedBy = by.Name
 		}
 	}
-	u := viewUser(p.user, invitedBy)
+	u := viewUser(p.user, invitedBy, needs)
 	u.Display, u.Integration = userDisplay(ctx, st.Namer(), p.user)
 	// The token as this request leaves it: the row it was let in with is
 	// the one before its use was written (touch), so a key's idle end
@@ -861,8 +878,19 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 	}
 	tok := viewToken(cur)
 	// The role's set with what it includes, as every check takes it
-	// (principal.has).
-	me.User, me.Role, me.Capabilities, me.Token = &u, &roleRef{Key: role.Key, Name: role.Name, Disabled: role.Disabled, SecondFactor: role.SecondFactor}, heldCaps(setOf(caps), setOf(off)), &tok
+	// (principal.has), less what a limited session lacks (limit).
+	held := &principal{mode: modeUsers, user: p.user, token: cur, caps: setOf(caps), off: setOf(off)}
+	if err := s.limit(ctx, held); err != nil {
+		return me, fail(http.StatusInternalServerError, "%v", err)
+	}
+	roleNeeds, err := s.needsFactor(ctx, role.Key)
+	if err != nil {
+		return me, fail(http.StatusInternalServerError, "%v", err)
+	}
+	me.User, me.Role, me.Capabilities, me.Token = &u, &roleRef{Key: role.Key, Name: role.Name, Disabled: role.Disabled, SecondFactor: roleNeeds}, heldCaps(held.caps, held.off), &tok
+	if len(held.withheld) > 0 {
+		me.Withheld = slices.Sorted(maps.Keys(held.withheld))
+	}
 	if p.token.Kind == store.TokenSession {
 		if until, ok := s.marks.until(p.token.ID, s.askNow()); ok {
 			me.PasswordUntil = &until

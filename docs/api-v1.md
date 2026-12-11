@@ -163,8 +163,8 @@ those that are not an integration's, disabled ones included:
   with the reason.
   A user with a second factor gets a session by a password only after its code
   ("The second step"),
-  and one whose role requires a factor and who has none sets one up there
-  before it gets a session.
+  and one who needs a factor and has none sets one up there
+  before it gets a session ("Needing a second factor").
   A sign-in through a provider, an API key, a session made from one
   and the command line on the box ask for no code.
 - **Open**, a store without regular users, the state before the first owner:
@@ -297,9 +297,9 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
 | `users` | every user: create, role, disable, password, tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
 | `passwords` | set the password of a user (the manager's by default) | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
-| `roles` | a role's capabilities and name, create and delete roles, require a second factor of a role | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}`, `PUT /api/v1/roles/{key}/second-factor` |
+| `roles` | a role's capabilities and name, create and delete roles | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
-| `capabilities` | disable and enable a capability for every role but `owner` | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}` |
+| `capabilities` | disable and enable a capability for every role but `owner`, and say which need a second factor | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}`, `PUT /api/v1/capabilities/{key}/second-factor` |
 | `cubes` | add, configure and remove Cubes, and set the clocks of a Cube and its devices (`POST /api/v1/cubes/{sn}/clock`, below) | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}`, `POST /api/v1/cubes/{sn}/clock` |
 | `cubes.reboot` | reboot a Cube, which drops the radiograms it has not delivered; seeded for no role | `POST /api/v1/cubes/{sn}/reboot` |
 | `settings` | the server's settings, its store and the settings in effect | `GET`/`PUT /api/v1/settings` (`audit.keep_days` with `audit` as well), `GET /api/v1/store`, `GET /api/v1/config` |
@@ -434,6 +434,48 @@ and the response says so with the header `Deprecation: @1793836800` (RFC 9745):
 it puts the token into URLs, browser history and proxy logs,
 and it will be removed in a later release.
 
+### Needing a second factor
+
+A capability can be marked as **needing a second factor**
+("Capabilities"; AP SecondFactor v1.12, D98-C), once for all roles,
+`owner` among them.
+A user **needs** a factor where what their role holds, what it includes
+counted, has a marked capability;
+a disabled capability needs nothing,
+and an integration's users, who sign in by no password, need none.
+
+A session is **marked** once it has given a second factor:
+the second step of a sign-in, or the first code that stores a factor.
+A key keeps the mark of the token that made it.
+A sign-in through a provider gives none (D100-C).
+
+A session of a sign-in that is not marked, of a user who needs a factor,
+is **limited**: the marked capabilities are off in it.
+
+- Whatever it is refused for want of one of them answers
+  `403 capability_needs_2fa`, with the capability:
+  a route that needs it, a field or a setting that does,
+  and a user or role it would reach with it.
+- A route of the owner's alone, a reset of a second factor and switching a
+  capability's requirement answer `403 2fa_full_session`.
+- It manages only whom its role's capabilities, less the marked ones, reach:
+  an owner's session outranks nobody by its role's name.
+- Its event streams and the push subscriptions made with it get nothing
+  that needs a marked capability.
+- `GET /api/v1/me` lists what it holds in `capabilities`
+  and what the factor would add in `withheld`.
+
+A client takes either answer as "ask for the second factor".
+
+An API key, a session made from a key, an integration's call,
+the settings file's key, an open server and the command line are never
+limited (D99-A).
+
+Giving a marked capability needs no second factor (D108-B):
+what the route asks for, and the password, as for any other.
+So a limited session that holds `roles` can add a marked capability to its
+own role, and the keys of that role's users then have it.
+
 ### The password asked again
 
 A change that gives access asks for the password of the caller's user;
@@ -472,8 +514,8 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/roles/{key}` | a capability added | the name; capabilities removed |
 | `DELETE /api/v1/roles/{key}` | – | always |
 | `PUT /api/v1/roles/{key}/disabled` | false | true |
-| `PUT /api/v1/roles/{key}/second-factor` | false | true |
 | `PUT /api/v1/capabilities/{key}` | enabling | disabling |
+| `PUT /api/v1/capabilities/{key}/second-factor` | always | – |
 | `POST /api/v1/integrations/{uuid}/approve` | always | – |
 | `POST /api/v1/integrations/{uuid}/refuse` | – | always |
 | `POST /api/v1/integrations/{uuid}/accept-instance` | always | – |
@@ -1113,7 +1155,9 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `second_enrol_not_started` | 409 | – | no secret waits for a code of this token, or it took too long |
 | `second_reset_session` | 403 | – | another user's factor reset by an API key, an integration or a server without users |
 | `second_own_session` | 403 | – | one's own factor turned off, or new recovery codes asked for, with an API key used directly |
-| `second_needed_for_key` | 403 | – | `POST …/tokens` or `POST …/tokens/{id}/rekey` by a token that did not pass the second factor its user has, or its user's role requires |
+| `second_needed_for_key` | 403 | – | `POST …/tokens` or `POST …/tokens/{id}/rekey` by a token that did not pass the second factor its user has, or needs |
+| `capability_needs_second` | 403 | `capability` | the session lacks the capability only because it has given no second factor ("Needing a second factor") |
+| `second_full_session` | 403 | – | a route of the owner's alone, a reset of a second factor, or switching a capability's requirement, by a limited session |
 | `password_busy` | 503 | – | the store runs as many password checks as it takes; `Retry-After` is 5 |
 | `oidc_code_unknown` | 401 | – | no sign-in through a provider under the code, or it took too long |
 | `oidc_user_gone` | 401 | – | the user of the sign-in through a provider was removed since |
@@ -1145,7 +1189,6 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `role_beyond_integration` | 403 | `role` | a role beyond the maximum of the user's integration |
 | `role_integration_only` | 403 | – | the role `integration` for a user that is no integration's |
 | `role_owner_only` | 403 | – | the role `owner` given by one who is no owner |
-| `role_second_owner_only` | 403 | – | whether the role `owner` requires a second factor set by one who is no owner |
 | `capability_required_to_give` | 403 | `capability`, `role` | the role given needs `capability` of the caller |
 | `capability_required_to_create` | 403 | `capability`, `role` | the user created with the role needs `capability` of the caller |
 | `password_needed` | 403 | `user`, `way` | a change that gives access, without a password entered on the session in the last 5 minutes or a proof in `X-Massimo-Password-Proof`; `way` is `password`, `provider`, `first` or `none` (Authentication, "The password asked again") |
@@ -1472,7 +1515,7 @@ For a user with a second factor both the sign-in and the proof are answered by
 the pending step instead ("The second step", below),
 and the right password counts once toward the lockout, as a wrong one does,
 until the code clears it.
-A sign-in by a user without a factor whose role requires one is answered by the
+A sign-in by a user who needs a factor and has none is answered by the
 step that sets one up (there too); the proof is not.
 
 `POST /api/v1/logout` revokes the session that makes the call, `{"ok": true}`.
@@ -1560,7 +1603,8 @@ A server without a store has no token to revoke and answers `204` at once.
 With users, `user`, `role`, `capabilities` (the effective set:
 the role's minus the disabled capabilities, every one for `owner`,
 none for a disabled role, and what those include, `restart` beside
-`update` or `reboot` ("Authentication")) and `token`, the one presented,
+`update` or `reboot` ("Authentication"), less what a limited session lacks
+("Needing a second factor")) and `token`, the one presented,
 as this request leaves it: its use written, so that a key's `idle_ends_at`
 counts from it (Tokens);
 outside users mode `user` and `role` are null and `capabilities` is every one.
@@ -1576,6 +1620,8 @@ the server may start from a backup instead ("A new box from a backup").
 2, that the user signs in by OPAQUE (below) and the server never sees it.
 `password_until` is when the caller's session stops being taken as having just
 entered a password, absent for none and for a key;
+`withheld` lists the capabilities the caller's second factor would add,
+absent where there are none ("Needing a second factor");
 `first_password` is true while the server has never had a password or an account
 at a provider, and absent otherwise (Authentication,
 "The password asked again").
@@ -1760,8 +1806,9 @@ neither the pending step nor a code is kept.
 
 #### Setting a factor up at the sign-in
 
-A role may require a second factor ("Roles").
-A password sign-in by a user of such a role who has none
+A user needs a second factor where their role holds a capability that does
+("Needing a second factor").
+A password sign-in by such a user who has none
 (AP SecondFactor v1.5, Block 8) answers, where the password matches,
 neither a session nor a code's step, but a new secret to set an authenticator
 app up with:
@@ -1899,7 +1946,7 @@ with `", as <login name>"` where it is linked to a Massimo user
 and `integration`, with the integration's `uuid`.
 `display_name` stays as it is.
 `second_factor` says whether the user has one ("The second factor", below),
-`second_factor_required` whether its role requires one ("Roles").
+`second_factor_required` whether it needs one ("Needing a second factor").
 
 `POST /api/v1/users` creates one:
 
@@ -2116,6 +2163,7 @@ should that fail after the factor was stored,
 the answer has `end_failed` true in its place.
 The calling session is marked as having passed the factor;
 an API key used directly is not.
+
 Proofs of the user's password given before are dropped,
 and the user's other sessions are asked for the password again,
 since neither came with a code.
@@ -2133,6 +2181,9 @@ An API key used directly is `403 second_own_session`, with a proof too.
 
 **Turning it off** is `DELETE` with no body.
 It answers `{"ok": true}`; the user's sessions and keys stay.
+Every session loses its mark, the calling one too,
+so that one of a user who needs a factor is limited from then on;
+keys keep their mark.
 
 **New recovery codes** are `POST …/second-factor/recovery` with no body,
 answered `{"recovery_codes": […]}`;
@@ -2195,11 +2246,12 @@ an integration's user gets none (`403`, "Acting for an integration's users").
 
 **A key needs the second factor** (AP SecondFactor v1.2, Block 5;
 D70-A, D77-A).
-Where the caller has one ("The second factor"), or its role requires one,
+Where the caller has one ("The second factor"), or needs one
+("Needing a second factor"),
 the token that asks must have passed it, else `403` `second_needed_for_key`,
 and no key is made; a password's proof does not help.
 It has passed it as a session of a sign-in that gave a code,
-or through a provider, as the session that turned the factor on,
+as the session that turned the factor on,
 as a key made by such a token, by `massimo user token`
 or by the settings file, and as a session made from such a key.
 A session and a key from before the factor was turned on have not:
@@ -2655,15 +2707,12 @@ an unknown, used or old code is `404`, and a restart drops it.
 
 ### Roles: /api/v1/roles and /api/v1/roles/{key}
 
-A role added, a capability added to one, a role enabled again
-and a second factor no longer required ask for the password
-("The password asked again");
-a name, a capability taken away, disabling, a removal
-and requiring a second factor never do.
+A role added, a capability added to one and a role enabled again ask for the
+password ("The password asked again");
+a name, a capability taken away, disabling and a removal never do.
 
 `GET` and `POST /api/v1/roles`; `PUT` and `DELETE /api/v1/roles/{key}`;
-`PUT /api/v1/roles/{key}/disabled`;
-`PUT /api/v1/roles/{key}/second-factor`.
+`PUT /api/v1/roles/{key}/disabled`.
 A role is a set of capabilities (Authentication).
 The six default roles keep their keys; each can be renamed (`name`,
 empty shows the key's translated default) and given another set,
@@ -2681,7 +2730,7 @@ and every capability with whether it is disabled, for a roles editor:
     {"key": "operator", "name": "", "builtin": true, "disabled": false, "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"], "users": 2, …},
     {"key": "night", "name": "Night shift", "builtin": false, "disabled": false, "capabilities": ["read", "setpoint"], "users": 0, …}
   ],
-  "capabilities": [{"key": "read", "disabled": false}, {"key": "pair", "disabled": true}, …]
+  "capabilities": [{"key": "read", "disabled": false, "second_factor": false}, {"key": "pair", "disabled": true, "second_factor": false}, …]
 }
 ```
 
@@ -2696,32 +2745,35 @@ starting with a letter, kept in lower case; `201` with the role,
 `PUT /api/v1/roles/{key}/disabled` with `{"disabled": true}` disables a role:
 its users keep their login and are refused every route, with the reason,
 until it is enabled again.
-
-`PUT /api/v1/roles/{key}/second-factor` with `{"required": true}` requires a
-second factor of the role's users (AP SecondFactor, D26-B, D69-A),
-`false` no longer; `200` with the role.
-It needs `roles`; for `owner`, an owner (`403 role_second_owner_only`);
-`integration` takes none (`403 role_immutable`),
-its users signing in by no password.
-It holds from the next password sign-in: a user without a factor sets one up
-there ("The second step").
-The sessions the role's users have stay, and so do their API keys,
-but none of them makes a new key before it passed a factor ("Tokens").
-Each role carries `second_factor`, and `without_second_factor`,
-how many of its users sign in by a password and have no factor.
+Each role carries `second_factor`, whether its users need a second factor
+because it holds a capability that does ("Needing a second factor"),
+and `without_second_factor`,
+how many of its users sign in by a password or through a provider and have no
+factor.
 
 ### Capabilities: /api/v1/capabilities
 
 A capability enabled again asks for the password ("The password asked again");
 disabling one never does.
+Marking one as needing a second factor, and taking the mark away, both ask.
 
-`GET /api/v1/capabilities`; `PUT /api/v1/capabilities/{key}`.
+`GET /api/v1/capabilities`; `PUT /api/v1/capabilities/{key}`;
+`PUT /api/v1/capabilities/{key}/second-factor`.
 `GET` lists every capability in the order of the table under Authentication,
-with whether it is disabled; `PUT …/{key}` with `{"disabled": true}` disables
+with whether it is disabled and whether it needs a second factor
+(`second_factor`); `PUT …/{key}` with `{"disabled": true}` disables
 one for every role but `owner`, whatever the roles' sets say
 (for example `pair` while nobody should pair,
 or `update` on a box the owner updates by hand), and `false` enables it again.
-Both need `capabilities`, which only `owner` has by default.
+All need `capabilities`, which only `owner` has by default.
+
+`PUT …/{key}/second-factor` with `{"required": true}` marks a capability as
+needing a second factor ("Needing a second factor"), `false` takes the mark
+away; `200` with the capability, `404 capability_unknown`.
+It holds at once, for running sessions too:
+those that gave no factor lose the capability.
+Both ways take the password, and a limited session switches neither
+(`403 second_full_session`; D107-A).
 
 ### Integrations: /api/v1/integrations
 
@@ -3131,6 +3183,9 @@ and takes no `Idempotency-Key`.
 
 The server decides from the Cubes' events what to tell each user with a push subscription,
 by the rules the user chose in the preference `notify`.
+A subscription made with a limited session ("Needing a second factor")
+gets nothing that needs a marked capability, until the session has given the
+factor.
 A notification is data, no text: its kind and values,
 which the page or the app renders in the user's language.
 Each one is written to the server's log as `notification`,
@@ -6733,8 +6788,12 @@ for example its window-open temperature after the contact.
 With a token configured the stream needs `?ticket=<ticket>` (below) or the bearer header;
 `?token=<token>` still works, deprecated.
 At each keep-alive, every 30 seconds,
+and at once after a change of a role, a capability or a session's second
+factor,
 the server asks whether the stream's caller would be let in now,
-and ends the stream when not:
+takes what the caller holds then, so that a limited session
+("Needing a second factor") gets nothing that needs a marked capability,
+and ends the stream when the caller would not be let in:
 a key revoked or expired, a user or role disabled,
 for a call through an integration for one of its users a chain that no longer lets it in,
 that acts as another user now

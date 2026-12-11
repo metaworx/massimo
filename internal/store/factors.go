@@ -172,6 +172,9 @@ func (s *Store) SetFactor(ctx context.Context, userID int64, secret []byte, step
 		uuid, userID, FactorTOTP, sealedSecret, sealedKey, step, s.nowText(), s.nodeID); err != nil {
 		return nil, fmt.Errorf("store: second factor of user %d: %w", userID, err)
 	}
+	if err := s.beginFactor(ctx, tx, userID); err != nil {
+		return nil, fmt.Errorf("store: second factor of user %d: %w", userID, err)
+	}
 	codes, err := newRecoveryCodes(ctx, tx, userID, key)
 	if err != nil {
 		return nil, fmt.Errorf("store: second factor of user %d: %w", userID, err)
@@ -180,6 +183,15 @@ func (s *Store) SetFactor(ctx context.Context, userID int64, secret []byte, step
 		return nil, fmt.Errorf("store: second factor of user %d: %w", userID, err)
 	}
 	return codes, nil
+}
+
+// beginFactor records in tx that a factor or a one-time code has been made
+// for the user (users.factor_begun), which nothing takes back: only a user
+// of whom it is not recorded sets a first factor up without a code (AP
+// SecondFactor v1.12, Block 22).
+func (s *Store) beginFactor(ctx context.Context, tx *sql.Tx, userID int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE users SET factor_begun = 1, origin = ?, version = version + 1 WHERE id = ? AND factor_begun = 0`, s.nodeID, userID)
+	return err
 }
 
 // newRecoveryCodes replaces the user's recovery codes in tx with new
@@ -372,8 +384,10 @@ func (s *Store) RecoveryLeft(ctx context.Context, userID int64) (int, error) {
 
 // DropFactor removes the user's factor and its recovery codes, and with
 // endSessions the user's sessions, as a reset by someone else does, in one
-// transaction; API keys stay. ErrNoFactor where the user has none, and
-// nothing is ended.
+// transaction; API keys stay. Without endSessions, a user's turning their
+// own off, every session loses its mark, the calling one too (AP
+// SecondFactor v1.12, Block 13); keys keep theirs (D84-A). ErrNoFactor
+// where the user has none, and nothing is ended.
 func (s *Store) DropFactor(ctx context.Context, userID int64, endSessions bool) error {
 	if err := s.writable(); err != nil {
 		return err
@@ -394,8 +408,20 @@ func (s *Store) DropFactor(ctx context.Context, userID int64, endSessions bool) 
 		if err := s.revokeSessions(ctx, tx, userID); err != nil {
 			return err
 		}
+	} else if err := s.unmarkSessions(ctx, tx, userID); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: second factor of user %d: %w", userID, err)
+	}
+	return nil
+}
+
+// unmarkSessions takes the mark from every session of the user in tx that
+// is not revoked.
+func (s *Store) unmarkSessions(ctx context.Context, tx *sql.Tx, userID int64) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE tokens SET factor = 0, origin = ?, version = version + 1 WHERE user_id = ? AND kind = ? AND factor <> 0 AND deleted_at IS NULL`,
+		s.nodeID, userID, TokenSession); err != nil {
 		return fmt.Errorf("store: second factor of user %d: %w", userID, err)
 	}
 	return nil

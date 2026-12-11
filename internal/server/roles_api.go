@@ -8,6 +8,7 @@ package server
 // capability for every role but owner.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -29,28 +30,54 @@ type roleView struct {
 	Disabled     bool     `json:"disabled"`
 	Capabilities []string `json:"capabilities"`
 	Users        int      `json:"users"`
-	// SecondFactor says that the role requires a second factor at a
-	// password sign-in; WithoutSecondFactor counts its users who sign in
-	// by a password and have none.
+	// SecondFactor says that the role needs a second factor: it holds a
+	// capability that does; WithoutSecondFactor counts its users who sign
+	// in by a password or through a provider and have none.
 	SecondFactor        bool      `json:"second_factor"`
 	WithoutSecondFactor int       `json:"without_second_factor"`
 	CreatedAt           time.Time `json:"created_at"`
 	UpdatedAt           time.Time `json:"updated_at"`
 }
 
-func viewRole(r store.Role) roleView {
-	caps := r.Capabilities
-	if r.Key == store.RoleOwner {
-		caps = append([]string(nil), capabilities...)
+// viewRoles are the roles as the API shows them.
+func (s *Server) viewRoles(ctx context.Context, st *store.Store, roles ...store.Role) ([]roleView, error) {
+	without, err := st.WithoutFactor(ctx)
+	if err != nil {
+		return nil, userFail(err)
 	}
-	return roleView{Key: r.Key, Name: r.Name, Builtin: r.Builtin, Disabled: r.Disabled, Capabilities: caps, Users: r.Users,
-		SecondFactor: r.SecondFactor, WithoutSecondFactor: r.WithoutFactor, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+	out := []roleView{}
+	for _, r := range roles {
+		caps := r.Capabilities
+		if r.Key == store.RoleOwner {
+			caps = append([]string(nil), capabilities...)
+		}
+		needs, err := s.needsFactor(ctx, r.Key)
+		if err != nil {
+			return nil, userFail(err)
+		}
+		out = append(out, roleView{Key: r.Key, Name: r.Name, Builtin: r.Builtin, Disabled: r.Disabled, Capabilities: caps, Users: r.Users,
+			SecondFactor: needs, WithoutSecondFactor: without[r.Key], CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt})
+	}
+	return out, nil
 }
 
-// capabilityView is one capability as GET /api/v1/capabilities shows it.
+// writeRole answers a role as the API shows it.
+func (s *Server) writeRole(w http.ResponseWriter, r *http.Request, st *store.Store, status int, ro store.Role) error {
+	v, err := s.viewRoles(r.Context(), st, ro)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, status, v[0])
+	return nil
+}
+
+// capabilityView is one capability as GET /api/v1/capabilities shows it:
+// whether it is disabled for every role but owner, and whether it needs a
+// second factor, of every role's users.
 type capabilityView struct {
-	Key      string `json:"key"`
-	Disabled bool   `json:"disabled"`
+	Key          string `json:"key"`
+	Disabled     bool   `json:"disabled"`
+	SecondFactor bool   `json:"second_factor"`
 }
 
 // checkCapabilities refuses a set with an unknown key.
@@ -111,9 +138,9 @@ func (s *Server) listRoles(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	out := []roleView{}
-	for _, ro := range roles {
-		out = append(out, viewRole(ro))
+	out, err := s.viewRoles(r.Context(), st, roles...)
+	if err != nil {
+		return err
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"roles": out, "capabilities": caps})
 	return nil
@@ -147,8 +174,7 @@ func (s *Server) postRole(w http.ResponseWriter, r *http.Request) error {
 	}
 	s.log.Info("role added", "role", created.Key, "remote", s.clientIP(r))
 	auditSubject(r, map[string]any{"id": created.ID, "key": created.Key, "name": created.Name})
-	writeJSON(w, http.StatusCreated, viewRole(created))
-	return nil
+	return s.writeRole(w, r, st, http.StatusCreated, created)
 }
 
 // putRole handles PUT /api/v1/roles/{key}: the name and the set.
@@ -205,8 +231,8 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 	}
 	s.log.Info("role changed", "role", changed.Key, "remote", s.clientIP(r))
 	auditSubject(r, map[string]any{"id": changed.ID, "key": changed.Key, "name": changed.Name})
-	writeJSON(w, http.StatusOK, viewRole(changed))
-	return nil
+	s.streamNudge.nudge()
+	return s.writeRole(w, r, st, http.StatusOK, changed)
 }
 
 // deleteRole handles DELETE /api/v1/roles/{key}: a created role no user
@@ -252,58 +278,8 @@ func (s *Server) putRoleDisabled(w http.ResponseWriter, r *http.Request) error {
 		return userFail(err)
 	}
 	s.log.Info("role disabled set", "role", key, "disabled", disabled, "remote", s.clientIP(r))
-	writeJSON(w, http.StatusOK, viewRole(ro))
-	return nil
-}
-
-// putRoleSecondFactor handles PUT /api/v1/roles/{key}/second-factor with
-// {"required": true|false}: whether the role's users give a second factor
-// at a password sign-in, one without a factor setting it up there
-// (second_api.go; AP SecondFactor, D26-B, D69-A). The owner's role, fixed
-// otherwise, takes it from an owner alone; the integration's takes none.
-// Turning it off asks for the password, turning it on does not.
-func (s *Server) putRoleSecondFactor(w http.ResponseWriter, r *http.Request) error {
-	st, err := s.userStore()
-	if err != nil {
-		return err
-	}
-	var req struct {
-		Required *bool `json:"required"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Required == nil {
-		return fail(http.StatusBadRequest, "body must be {\"required\": true|false}")
-	}
-	key := r.PathValue("key")
-	// What is refused is refused before anyone is asked for a password.
-	if key == store.RoleOwner && !s.allowed(principalOf(r), capOwner, r) {
-		return refuse(http.StatusForbidden, codeRoleSecondOwnerOnly)
-	}
-	was, ok, err := st.Role(r.Context(), key)
-	if err != nil {
-		return userFail(err)
-	}
-	if !ok {
-		return userFail(store.ErrNoRole)
-	}
-	if key == store.RoleIntegration {
-		return userFail(store.ErrImmutable)
-	}
-	if !*req.Required {
-		if err := s.asks(r, askGive); err != nil {
-			return err
-		}
-	}
-	if err := st.SetRoleSecondFactor(r.Context(), key, *req.Required, byOf(r)); err != nil {
-		return userFail(err)
-	}
-	ro, _, err := st.Role(r.Context(), key)
-	if err != nil {
-		return userFail(err)
-	}
-	s.log.Info("role second factor set", "role", key, "required", *req.Required, "remote", s.clientIP(r))
-	auditSubject(r, map[string]any{"id": was.ID, "key": was.Key, "name": was.Name})
-	writeJSON(w, http.StatusOK, viewRole(ro))
-	return nil
+	s.streamNudge.nudge()
+	return s.writeRole(w, r, st, http.StatusOK, ro)
 }
 
 func decodeDisabled(r *http.Request) (bool, error) {
@@ -316,7 +292,8 @@ func decodeDisabled(r *http.Request) (bool, error) {
 	return *req.Disabled, nil
 }
 
-// capabilityViews lists every capability with whether it is disabled.
+// capabilityViews lists every capability with whether it is disabled and
+// whether it needs a second factor.
 func (s *Server) capabilityViews(r *http.Request, st *store.Store) ([]capabilityView, error) {
 	off, err := st.DisabledCapabilities(r.Context())
 	if err != nil {
@@ -326,9 +303,13 @@ func (s *Server) capabilityViews(r *http.Request, st *store.Store) ([]capability
 	for _, c := range off {
 		disabled[c] = true
 	}
+	marked, err := s.markedCapabilities(r.Context())
+	if err != nil {
+		return nil, userFail(err)
+	}
 	out := []capabilityView{}
 	for _, c := range capabilities {
-		out = append(out, capabilityView{Key: c, Disabled: disabled[c]})
+		out = append(out, capabilityView{Key: c, Disabled: disabled[c], SecondFactor: marked[c]})
 	}
 	return out, nil
 }
@@ -362,6 +343,10 @@ func (s *Server) putCapability(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	marked, err := s.markedCapabilities(r.Context())
+	if err != nil {
+		return userFail(err)
+	}
 	if !disabled {
 		// A capability enabled again gives it back to every role that holds
 		// it (AP KeyLife v1.3, Block 10).
@@ -373,6 +358,7 @@ func (s *Server) putCapability(w http.ResponseWriter, r *http.Request) error {
 		return userFail(err)
 	}
 	s.log.Info("capability disabled set", "capability", key, "disabled", disabled, "remote", s.clientIP(r))
-	writeJSON(w, http.StatusOK, capabilityView{Key: key, Disabled: disabled})
+	s.streamNudge.nudge()
+	writeJSON(w, http.StatusOK, capabilityView{Key: key, Disabled: disabled, SecondFactor: marked[key]})
 	return nil
 }

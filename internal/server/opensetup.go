@@ -34,6 +34,9 @@ type openSetupView struct {
 	Providers       openProviders    `json:"providers,omitempty"`
 	Roles           openRoles        `json:"roles,omitempty"`
 	CapabilitiesOff []string         `json:"capabilities_off,omitempty"`
+	// CapabilitiesSecondFactor are the capabilities that need a second
+	// factor.
+	CapabilitiesSecondFactor []string `json:"capabilities_second_factor,omitempty"`
 }
 
 // openIntegration is an integration an open server left: its uuid and
@@ -100,7 +103,7 @@ func (l openRoles) LogValue() slog.Value {
 
 // openSetupOf is set as the API and the log say it.
 func openSetupOf(set store.OpenSetup) *openSetupView {
-	v := &openSetupView{CapabilitiesOff: set.CapabilitiesOff}
+	v := &openSetupView{CapabilitiesOff: set.CapabilitiesOff, CapabilitiesSecondFactor: set.CapabilitiesSecondFactor}
 	for _, r := range set.Roles {
 		v.Roles = append(v.Roles, openRole{Key: r.Key, Name: r.Name})
 	}
@@ -132,6 +135,9 @@ func OpenSetupSummary(user, role string, set store.OpenSetup, via string) map[st
 	}
 	if len(v.CapabilitiesOff) > 0 {
 		summary["capabilities_off"] = v.CapabilitiesOff
+	}
+	if len(v.CapabilitiesSecondFactor) > 0 {
+		summary["capabilities_second_factor"] = v.CapabilitiesSecondFactor
 	}
 	if via != "" {
 		summary["via"] = via

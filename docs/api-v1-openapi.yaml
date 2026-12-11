@@ -2256,36 +2256,9 @@ paths:
         "404": {$ref: "#/components/responses/NoRole"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
-  /api/v1/roles/{key}/second-factor:
-    put:
-      summary: Require a second factor of a role, or no longer
-      x-capability: roles
-      description: >-
-        A password sign-in by a user of the role then asks for a second factor, and one without a factor sets it up
-        there. The sessions and keys the users have stay. The role owner takes it from an owner alone (403
-        role_second_owner_only), the role integration never (403 role_immutable). Turning it off asks for the
-        password; turning it on does not.
-      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/RoleSecondFactor"}
-      responses:
-        "200":
-          description: The role
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Role"}
-        "400": {$ref: "#/components/responses/BadRequest"}
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NoRole"}
-        "429": {$ref: "#/components/responses/LockedOut"}
-        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/capabilities:
     get:
-      summary: Every capability, and whether it is disabled
+      summary: Every capability, whether it is disabled and whether it needs a second factor
       x-capability: capabilities
       responses:
         "200":
@@ -2297,6 +2270,39 @@ paths:
                 items: {$ref: "#/components/schemas/Capability"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/capabilities/{key}/second-factor:
+    put:
+      summary: Mark a capability as needing a second factor, or take the mark away
+      x-capability: capabilities
+      description: >-
+        A session of a user whose role holds a marked capability, and that has given no second factor, has the
+        marked capabilities off. Asks for the password both ways. A limited session switches it neither way
+        (403 second_full_session).
+      parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: key, in: path, required: true, description: The capability, schema: {type: string, example: settings}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CapabilitySecondFactor"}
+      responses:
+        "200":
+          description: The capability
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Capability"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such capability
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/capabilities/{key}:
@@ -6453,8 +6459,8 @@ components:
           description: The role's set, sorted; every capability for owner
           items: {type: string}
         users: {type: integer, description: Users with this role}
-        second_factor: {type: boolean, description: The role requires a second factor at a password sign-in}
-        without_second_factor: {type: integer, description: Its users who sign in by a password and have no second factor}
+        second_factor: {type: boolean, description: "The role holds a capability that needs a second factor"}
+        without_second_factor: {type: integer, description: Its users who sign in by a password or through a provider and have no second factor}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
     RoleCreate:
@@ -6474,17 +6480,18 @@ components:
           type: array
           description: Replaces the set
           items: {type: string}
-    RoleSecondFactor:
+    CapabilitySecondFactor:
       type: object
       required: [required]
       properties:
-        required: {type: boolean, description: The role requires a second factor}
+        required: {type: boolean, description: The capability needs a second factor}
     Capability:
       type: object
-      required: [key, disabled]
+      required: [key, disabled, second_factor]
       properties:
         key: {type: string, example: pair}
         disabled: {type: boolean, description: Denied to every role but owner}
+        second_factor: {type: boolean, description: "Needs a second factor, of every role's users"}
     Disabled:
       type: object
       required: [disabled]
@@ -6766,7 +6773,7 @@ components:
         invited_by: {type: string, description: The user that created this one}
         auth_version: {type: integer, description: "1: the server hashes the password; 2: OPAQUE, the server keeps a record and never sees the password"}
         second_factor: {type: boolean, description: The user has a second factor}
-        second_factor_required: {type: boolean, description: The user's role requires a second factor}
+        second_factor_required: {type: boolean, description: "The user needs a second factor: their role holds a capability that does"}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
         last_login_at: {type: string, format: date-time}
@@ -6847,13 +6854,17 @@ components:
           type: array
           description: The capabilities turned off for every role but owner
           items: {type: string}
+        capabilities_second_factor:
+          type: array
+          description: The capabilities that need a second factor
+          items: {type: string}
     RoleRef:
       type: object
       properties:
         key: {type: string}
         name: {type: string, description: The display name; empty shows the key's translated default}
         disabled: {type: boolean}
-        second_factor: {type: boolean, description: The role requires a second factor}
+        second_factor: {type: boolean, description: "The role holds a capability that needs a second factor"}
     Token:
       type: object
       description: A session or an API key, without its secret
@@ -6932,7 +6943,11 @@ components:
           allOf: [{$ref: "#/components/schemas/RoleRef"}]
         capabilities:
           type: array
-          description: "What the caller may do, restart beside update or reboot, which include it; every capability outside users mode"
+          description: "What the caller may do, restart beside update or reboot, which include it, less what a limited session lacks (withheld); every capability outside users mode"
+          items: {type: string}
+        withheld:
+          type: array
+          description: "The capabilities the caller's second factor would add, for a session that has given none; absent where there are none"
           items: {type: string}
         setup: {type: boolean, description: The first owner can be created from here}
         kept_open: {type: boolean, description: "An open server kept open on purpose (the setting auth.keep_open): the web UI does not ask for the first owner"}

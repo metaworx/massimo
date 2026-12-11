@@ -16,7 +16,7 @@ import json
 import time
 
 from conftest import api_call
-from helpers import (ASK_OPEN, DIALOG_OPEN, FACTOR_PASSWORD, OWNER_PASSWORD, answer_ask, assert_login_card_centred, each_language, factor_user,
+from helpers import (ASK_OPEN, DIALOG_OPEN, FACTOR_PASSWORD, OWNER_PASSWORD, assert_login_card_centred, each_language, factor_user,
                      frames, grant_clipboard, hold, named_buttons, own_page, released, remove_role, remove_user, reopen, safe_route, scroll_width,
                      sessions_of, settled, show_view, sign_in, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
 
@@ -593,8 +593,24 @@ def role_with_user(key, name, required):
         require(key, True)
 
 
+# The capability the tests mark as needing a second factor: no role is
+# seeded with it, so that only the test's role and the owner hold it.
+MARKED = "cubes.reboot"
+
+
 def require(key, required):
-    api_call("PUT", f"api/v1/roles/{key}/second-factor", {"required": required})
+    """The role of key needs a second factor, or no longer: it holds the
+    marked capability, or loses it. The test takes the mark away again
+    (unmark), since the owner needs a factor while it is there."""
+    if required:
+        api_call("PUT", f"api/v1/capabilities/{MARKED}/second-factor", {"required": True})
+    api_call("PUT", f"api/v1/roles/{key}", {"capabilities": ["read", MARKED] if required else ["read"]})
+
+
+def unmark():
+    """The mark taken away again, by the suite's API key, which is never
+    limited."""
+    api_call("PUT", f"api/v1/capabilities/{MARKED}/second-factor", {"required": False})
 
 
 def at_the_setup(page, name):
@@ -648,7 +664,7 @@ def test_the_sign_in_sets_it_up(new_context, case, watch, guard, after_pages):
         signed_in(page, name)
         assert len(sessions_of(name)) == 1, "one session"
     finally:
-        after_pages(lambda: remove_user(name), lambda: remove_role(key))
+        after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
 
 
 def test_the_setup_is_not_left_while_the_code_is_on_its_way(new_context, case, watch, guard, after_pages):
@@ -674,7 +690,7 @@ def test_the_setup_is_not_left_while_the_code_is_on_its_way(new_context, case, w
         page.locator(".factor-kept").click()
         signed_in(page, name)
     finally:
-        after_pages(lambda: remove_user(name), lambda: remove_role(key))
+        after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
 
 
 def test_a_factor_on_without_a_session_is_said(new_context, case, watch, guard, after_pages):
@@ -693,7 +709,7 @@ def test_a_factor_on_without_a_session_is_said(new_context, case, watch, guard, 
         back_at_the_password(page)
         says(page, "#login-error", "err.second_on_no_session")
     finally:
-        after_pages(lambda: remove_user(name), lambda: remove_role(key))
+        after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
 
 
 def test_my_profile_says_it_is_missing(new_context, case, watch, guard, after_pages):
@@ -720,7 +736,7 @@ def test_my_profile_says_it_is_missing(new_context, case, watch, guard, after_pa
         codes_shown(page)
         page.locator("#me-factor-required").wait_for(state="detached")
     finally:
-        after_pages(lambda: remove_user(name), lambda: remove_role(key))
+        after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
 
 
 # The pill's drawing of a second factor not set up, and the notice and its button.
@@ -822,7 +838,7 @@ def test_a_running_session_is_led_to_the_setup(new_context, case, watch, guard, 
         page.locator(MISSING).wait_for(state="hidden")
         not_led(page, "for a user with no password")
     finally:
-        after_pages(lambda: remove_user(name), lambda: remove_role(key))
+        after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
 
 
 def test_the_icon_is_chosen_under_appearance(new_context, case, watch, guard, after_pages):
@@ -851,46 +867,4 @@ def test_the_icon_is_chosen_under_appearance(new_context, case, watch, guard, af
         page.emulate_media(reduced_motion="reduce")
         pill_parts(page, "keys", False)
     finally:
-        after_pages(lambda: remove_user(name), lambda: remove_role(key))
-
-
-def test_roles_has_the_switch(page, case, watch, after_pages):
-    """A role's panel switches the requirement on at once and says how many
-    of its users have no factor yet; Users marks such a user. Switching it
-    off asks for the password."""
-    key, name = role_key(case, "sw"), user_name(case, "switch")
-    panel = f".role-panel[data-key='{key}']"
-    try:
-        role_with_user(key, name, False)
-        watch.expected += [("/second-factor", 403)]  # switching it off, before the password
-        show_view(page, "system")
-        role = page.locator(panel)
-        role.wait_for()
-        role.locator("> summary").click()
-        switch = role.locator(".role-factor-switch")
-        assert not switch.locator("input").is_checked(), "not required at first"
-        switch.click()
-        assert wait_until(page, "document.getElementById('roles-msg').classList.contains('ok')", 5), "stored at once"
-        assert stored_requirement(key), "required"
-        says(page, panel + " .role-factor-missing", "roles.factorMissing.one", {"n": 1})
-        assert scroll_width(page) <= case.width, "no horizontal scroll"
-
-        user = page.locator(f".user-panel[data-name='{name}'] > summary")
-        want = page.evaluate("t('users.secondFactorMissing')")
-        assert wait_until(page, f"document.querySelector(\".user-panel[data-name='{name}'] > summary\")?.textContent.includes({json.dumps(want)})", 10), \
-            f"Users marks the user: {user.inner_text()!r}"
-
-        switch.click()
-        answer_ask(page, "owner", OWNER_PASSWORD)
-        assert wait_until(page, f"!document.querySelector(\".role-panel[data-key='{key}'] .role-factor-switch input\").disabled", 5)
-        assert not stored_requirement(key), "no longer required"
-        assert not switch.locator("input").is_checked(), "shown so"
-
-        integration = page.locator(".role-panel[data-key='integration']")
-        assert not integration.count() or not integration.locator(".role-factor").count(), "the integration's role has no such switch"
-    finally:
-        after_pages(lambda: remove_user(name), lambda: remove_role(key))
-
-
-def stored_requirement(key):
-    return next(r for r in api_call("GET", "api/v1/roles")["roles"] if r["key"] == key)["second_factor"]
+        after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)

@@ -63,8 +63,8 @@
 //	POST /api/v1/users/{name}/tokens/{id}/rekey      a new secret for an API key, shown once, its id and label kept
 //	POST /api/v1/users/{name}/register               a registration by OPAQUE, its first step (opaque_api.go)
 //	GET|POST|PUT|DELETE /api/v1/users/{name}/second-factor, POST …/recovery    the second factor (second_api.go)
-//	GET|POST /api/v1/roles, /roles/{key}, /roles/{key}/disabled, /roles/{key}/second-factor   the roles and their sets (roles_api.go)
-//	GET|PUT /api/v1/capabilities, /capabilities/{key}              the capabilities, disabled or not
+//	GET|POST /api/v1/roles, /roles/{key}, /roles/{key}/disabled    the roles and their sets (roles_api.go)
+//	GET|PUT /api/v1/capabilities, /capabilities/{key}, /capabilities/{key}/second-factor    the capabilities, disabled or not, and needing a second factor
 //	GET  /api/v1/audit                               every request that changed something (audit.go)
 //	GET  /api/v1/commands/{id}                       a write request with its steps on the queue (commands.go)
 //
@@ -1732,9 +1732,9 @@ func (s *Server) routes() {
 	api("PUT /api/v1/roles/{key}", "roles", s.putRole)
 	api("DELETE /api/v1/roles/{key}", "roles", s.deleteRole)
 	api("PUT /api/v1/roles/{key}/disabled", "roles.disable", s.putRoleDisabled)
-	api("PUT /api/v1/roles/{key}/second-factor", "roles", s.putRoleSecondFactor)
 	api("GET /api/v1/capabilities", "capabilities", s.listCapabilities)
 	api("PUT /api/v1/capabilities/{key}", "capabilities", s.putCapability)
+	api("PUT /api/v1/capabilities/{key}/second-factor", "capabilities", s.putCapabilitySecondFactor)
 	api("POST /api/v1/cubes", "cubes", s.postCube)
 	api("PUT /api/v1/cubes/{sn}", "cubes", s.putCube)
 	api("DELETE /api/v1/cubes/{sn}", "cubes", s.deleteCube)
@@ -2452,7 +2452,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	}
 	ch := make(chan event, 64)
 	p := principalOf(r)
-	sub := &subscriber{user: p.userID(), audit: p.has("audit"), bound: p.throughIntegration(), holds: heldNeeds(p), kind: kind, gone: make(chan struct{})}
+	sub := &subscriber{user: p.userID(), audit: p.has("audit"), bound: p.throughIntegration(), holds: heldNeeds(p), withheld: p.withheld, kind: kind, gone: make(chan struct{})}
 	// The last id the client read: the browser's own retry sends the
 	// header, a client that opens a new stream (the web UI, with a fresh
 	// ticket) the parameter; the header is the newer of the two.
@@ -2524,15 +2524,14 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 			s.log.Info("event stream ended: its caller is not let in any more", "cube", rt.cubeSerial(), "remote", s.clientIP(r))
 			return false
 		}
-		if sub.bound {
-			// What the chain holds now: a maximum narrowed while the
-			// stream runs holds back what it no longer reads, as at
-			// the subscriptions (admitPush).
-			holds := heldNeeds(q)
-			rt.subsMu.Lock()
-			sub.holds = holds
-			rt.subsMu.Unlock()
-		}
+		// What the caller holds now: a maximum narrowed, or a capability
+		// marked as needing a second factor, while the stream runs holds
+		// back what it no longer reads, as at the subscriptions
+		// (admitPush), and a session marked since gets it.
+		audit, holds := q.has("audit"), heldNeeds(q)
+		rt.subsMu.Lock()
+		sub.audit, sub.holds, sub.withheld = audit, holds, q.withheld
+		rt.subsMu.Unlock()
 		fmt.Fprint(w, ": keep-alive\n\n")
 		fl.Flush()
 		return true

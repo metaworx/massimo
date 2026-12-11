@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -588,7 +589,16 @@ func TestRestoreFactor(t *testing.T) {
 			if ok, _ := useRecovery(t, from, anna.ID, codes[0]); !ok {
 				t.Fatal("a code before the backup")
 			}
-			if err := from.SetRoleSecondFactor(ctx, RoleOperator, true, 0); err != nil {
+			if err := from.SetCapabilitySecondFactor(ctx, "setpoint", true, 0); err != nil {
+				t.Fatal(err)
+			}
+			// a setup code's row, its key sealed as the factor's secret is
+			sealed, err := from.sealSecret("0d0a0101-0000-4000-8000-000000000001", string(testSecret))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := from.db.ExecContext(ctx, `INSERT INTO setup_codes (user_id, uuid, key, mac, expires_at, created_at)
+				VALUES (?, '0d0a0101-0000-4000-8000-000000000001', ?, 'abc', '2099-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`, anna.ID, sealed); err != nil {
 				t.Fatal(err)
 			}
 			_, key, err := from.AddKey(ctx, anna.ID, KeyOptions{Label: "anna's", Factor: true})
@@ -632,8 +642,15 @@ func TestRestoreFactor(t *testing.T) {
 			if n, m := rows(t, to, "user_factors"), rows(t, to, "recovery_codes"); n != 1 || m != 10 {
 				t.Errorf("%d factors, %d codes", n, m)
 			}
-			if r, _, _ := to.Role(ctx, RoleOperator); !r.SecondFactor {
-				t.Error("the role's flag")
+			if marked, err := to.SecondFactorCapabilities(ctx); err != nil || fmt.Sprint(marked) != "[setpoint]" {
+				t.Errorf("the capability's mark: %v %v", marked, err)
+			}
+			var uuid, box string
+			if err := to.db.QueryRowContext(ctx, `SELECT uuid, key FROM setup_codes WHERE user_id = ?`, u.ID).Scan(&uuid, &box); err != nil {
+				t.Fatalf("the setup code: %v", err)
+			}
+			if plain, ok := to.openFactorBox(uuid, box); !ok || string(plain) != string(testSecret) {
+				t.Error("the setup code's key does not open under this store's opaque.key")
 			}
 			if tok, ok, _ := to.TokenByHash(ctx, HashToken(key)); !ok || !tok.Factor {
 				t.Errorf("the key's mark %+v %v", tok, ok)

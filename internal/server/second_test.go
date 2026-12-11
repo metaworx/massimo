@@ -688,15 +688,16 @@ func providerSession(t *testing.T, r secondRig, f *fakeIdP, userID int64) string
 }
 
 // A sign-in through a provider and by a key ask for no code; the
-// provider's session is marked, a key's takes its key's mark (D61-A).
+// provider's session is not marked (D100-C), a key's takes its key's mark
+// (D61-A).
 func TestSecondStepNotForProviderAndKey(t *testing.T) {
 	t.Parallel()
 	f := newFakeIdP(t)
 	r := newSecondRig(t)
 	u, _ := r.withSecond(t, "anna", store.RoleOperator)
 	provided := providerSession(t, r, f, u.ID)
-	if !sessionToken(t, r.st, provided).Factor {
-		t.Error("the provider's session is not marked")
+	if sessionToken(t, r.st, provided).Factor {
+		t.Error("the provider's session is marked")
 	}
 	for _, marked := range []bool{false, true} {
 		_, key, err := r.st.AddKey(t.Context(), u.ID, store.KeyOptions{Label: "phone", Factor: marked})
@@ -902,14 +903,12 @@ func TestSecondStepAudit(t *testing.T) {
 	}
 }
 
-// requiring adds a user of version 1 without a factor whose role requires
-// one.
+// requiring adds a user of version 1 without a factor who needs one: the
+// capability setpoint is marked, which role must hold.
 func (r secondRig) requiring(t *testing.T, name, role string) store.User {
 	t.Helper()
 	u := r.withPassword(t, name, role)
-	if err := r.st.SetRoleSecondFactor(t.Context(), role, true, 0); err != nil {
-		t.Fatal(err)
-	}
+	requireFactor(t, r.st, "setpoint")
 	return u
 }
 
@@ -1015,9 +1014,7 @@ func TestSetUpAtSignInEndsOthers(t *testing.T) {
 			u := r.withPassword(t, "anna", store.RoleOperator)
 			old := signedInSession(t, r, "anna")
 			key := userKeyOf(t, r.st, "anna")
-			if err := r.st.SetRoleSecondFactor(t.Context(), store.RoleOperator, true, 0); err != nil {
-				t.Fatal(err)
-			}
+			requireFactor(t, r.st, "setpoint")
 			// the running session stays (D69-A)
 			if code, text := callAPI(t, r.ts, "GET", "/api/v1/me", old, ""); code != 200 {
 				t.Fatalf("a running session: %d %s", code, text)
@@ -1209,99 +1206,5 @@ func TestSetUpAtSignInAudit(t *testing.T) {
 		if strings.Contains(got, secret) {
 			t.Errorf("a secret in the line: %s", got)
 		}
-	}
-}
-
-// A role's requirement is set by whoever holds roles, the owner's by an
-// owner alone, the integration's by nobody; turning it off asks for the
-// password and turning it on does not. The roles, a user's view and /me
-// say it.
-func TestRoleSecondFactor(t *testing.T) {
-	t.Parallel()
-	r := newSecondRig(t)
-	ctx := t.Context()
-	if _, err := r.st.AddRole(ctx, store.Role{Key: "keeper", Capabilities: []string{"read", "roles", "users"}}, 0); err != nil {
-		t.Fatal(err)
-	}
-	r.withPassword(t, "olga", store.RoleOwner)
-	r.withPassword(t, "karl", "keeper")
-	r.withPassword(t, "opal", store.RoleOperator)
-	r.withPassword(t, "otto", store.RoleOperator)
-	r.withSecond(t, "fred", store.RoleOperator)
-	if _, err := r.st.AddUser(ctx, store.User{Name: "keys", Role: store.RoleOperator}, "", 0); err != nil {
-		t.Fatal(err)
-	}
-	owner, keeper, plain := signedInSession(t, r, "olga"), signedInSession(t, r, "karl"), signedInSession(t, r, "opal")
-	r.clock.step(passwordFresh)
-
-	set := func(what, bearer, key, body string, status int, code string) {
-		t.Helper()
-		got, text := callAPI(t, r.ts, "PUT", "/api/v1/roles/"+key+"/second-factor", bearer, body)
-		if got != status || code != "" && answerCode(text) != code {
-			t.Errorf("%s: %d %s, want %d %q", what, got, text, status, code)
-		}
-	}
-	required := func(key string) bool {
-		t.Helper()
-		role, ok, err := r.st.Role(ctx, key)
-		if err != nil || !ok {
-			t.Fatalf("role %s: %v %v", key, ok, err)
-		}
-		return role.SecondFactor
-	}
-
-	set("without roles", plain, "operator", `{"required":true}`, 403, "")
-	set("no body", keeper, "operator", `{}`, 400, "")
-	set("no such role", keeper, "nobody", `{"required":true}`, 404, "role_not_found")
-	set("the integration's", owner, "integration", `{"required":true}`, 403, "role_immutable")
-	set("the owner's, by another", keeper, "owner", `{"required":true}`, 403, "role_second_owner_only")
-	set("the owner's off, by another", keeper, "owner", `{"required":false}`, 403, "role_second_owner_only")
-	if required("owner") || required("integration") || required("operator") {
-		t.Fatal("a refused change was made")
-	}
-	set("on, unasked", keeper, "operator", `{"required":true}`, 200, "")
-	set("the owner's, by an owner", owner, "owner", `{"required":true}`, 200, "")
-	if !required("operator") || !required("owner") {
-		t.Fatal("not stored")
-	}
-
-	var list struct {
-		Roles []roleView `json:"roles"`
-	}
-	getJSON(t, r.ts, "secret", "/api/v1/roles", &list)
-	for _, ro := range list.Roles {
-		switch ro.Key {
-		case "operator":
-			// opal and otto; fred has one, keys signs in by no password
-			if !ro.SecondFactor || ro.WithoutSecondFactor != 2 {
-				t.Errorf("operator: %+v", ro)
-			}
-		case "keeper":
-			if ro.SecondFactor || ro.WithoutSecondFactor != 1 {
-				t.Errorf("keeper: %+v", ro)
-			}
-		}
-	}
-	var seen userView
-	if getJSON(t, r.ts, "secret", "/api/v1/users/otto", &seen); !seen.SecondFactorRequired || seen.SecondFactor {
-		t.Errorf("otto: %+v", seen)
-	}
-	var me meView
-	if getJSON(t, r.ts, plain, "/api/v1/me", &me); me.Role == nil || !me.Role.SecondFactor || !me.User.SecondFactorRequired {
-		t.Errorf("/me: %+v %+v", me.Role, me.User)
-	}
-
-	set("off, a session past 5 minutes", keeper, "operator", `{"required":false}`, 403, "password_needed")
-	if !required("operator") {
-		t.Fatal("turned off unasked")
-	}
-	// the password entered again, as the dialog's proof
-	proof := signInAs(t, r.ts, "karl", `,"purpose":"proof"`).Proof
-	resp, text := callWith(t, r.ts, "PUT", "/api/v1/roles/operator/second-factor", keeper, `{"required":false}`, map[string]string{ProofHeader: proof})
-	if resp.StatusCode != 200 || !strings.Contains(text, `"second_factor": false`) || required("operator") {
-		t.Errorf("off with the password: %d %s", resp.StatusCode, text)
-	}
-	if lines := changeSummaries(t, r.rig, "role.second_factor", "role:operator"); len(lines) == 0 {
-		t.Error("no change line")
 	}
 }

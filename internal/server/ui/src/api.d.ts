@@ -270,9 +270,12 @@ export interface Role {
   capabilities?: string[];
   /** Users with this role */
   users: number;
-  /** The role requires a second factor at a password sign-in */
+  /** The role holds a capability that needs a second factor */
   second_factor: boolean;
-  /** Its users who sign in by a password and have no second factor */
+  /**
+   * Its users who sign in by a password or through a provider and have no
+   * second factor
+   */
   without_second_factor: number;
   /** @format date-time */
   created_at: string;
@@ -295,8 +298,8 @@ export interface RoleChange {
   capabilities?: string[];
 }
 
-export interface RoleSecondFactor {
-  /** The role requires a second factor */
+export interface CapabilitySecondFactor {
+  /** The capability needs a second factor */
   required: boolean;
 }
 
@@ -304,6 +307,8 @@ export interface Capability {
   key: string;
   /** Denied to every role but owner */
   disabled: boolean;
+  /** Needs a second factor, of every role's users */
+  second_factor: boolean;
 }
 
 export interface Disabled {
@@ -720,7 +725,7 @@ export interface User {
   auth_version: number;
   /** The user has a second factor */
   second_factor: boolean;
-  /** The user's role requires a second factor */
+  /** The user needs a second factor: their role holds a capability that does */
   second_factor_required: boolean;
   /** @format date-time */
   created_at: string;
@@ -817,6 +822,8 @@ export interface OpenSetup {
   }[];
   /** The capabilities turned off for every role but owner */
   capabilities_off?: string[];
+  /** The capabilities that need a second factor */
+  capabilities_second_factor?: string[];
 }
 
 export interface RoleRef {
@@ -824,7 +831,7 @@ export interface RoleRef {
   /** The display name; empty shows the key's translated default */
   name?: string;
   disabled?: boolean;
-  /** The role requires a second factor */
+  /** The role holds a capability that needs a second factor */
   second_factor?: boolean;
 }
 
@@ -1010,10 +1017,16 @@ export interface Me {
   user?: User | null;
   role?: RoleRef | null;
   /**
-   * What the caller may do, restart beside update or reboot, which include it;
-   * every capability outside users mode
+   * What the caller may do, restart beside update or reboot, which include it,
+   * less what a limited session lacks (withheld); every capability outside
+   * users mode
    */
   capabilities?: string[];
+  /**
+   * The capabilities the caller's second factor would add, for a session that
+   * has given none; absent where there are none
+   */
+  withheld?: string[];
   /** The first owner can be created from here */
   setup?: boolean;
   /**
