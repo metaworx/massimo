@@ -609,11 +609,13 @@ jobs:
           gh release edit "$RELEASE" --target "$SHA" --title "$title" --notes-file "$RUNNER_TEMP/notes.md" --prerelease --latest=false
           # The apt index stays until the next step replaces it.
           keep="$(for f in "${files[@]}" massimo-apt-index.tar.gz; do basename "$f"; done)"
-          gh release view "$RELEASE" --json assets --jq '.assets[].name' | while read -r name; do
-            if ! printf '%s\n' "$keep" | grep -qxF "$name"; then
+          # A failed listing fails the step: a pipe would read it as no assets.
+          assets="$(gh release view "$RELEASE" --json assets --jq '.assets[].name')"
+          while read -r name; do
+            if [ -n "$name" ] && ! printf '%s\n' "$keep" | grep -qxF "$name"; then
               gh release delete-asset "$RELEASE" "$name" --yes
             fi
-          done
+          done <<<"$assets"
           echo "${RELEASE} moved from ${cur} to ${SHA}"
           echo "published=true" >> "$GITHUB_OUTPUT"
 
@@ -688,8 +690,10 @@ jobs:
           # (the Makefile's DEBVER: a build sorts after the tag it follows).
           mine="$(make -s --no-print-directory debver VERSION="$VERSION")"
           newest="" newest_deb="$mine"
-          for t in $(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --exclude-drafts --json tagName \
-            --jq '.[].tagName | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-z][a-z0-9]*\\.[0-9]+)?$"))'); do
+          # A failed listing fails the step: it must not read as no newer release.
+          tags="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --exclude-drafts --json tagName \
+            --jq '.[].tagName | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-z][a-z0-9]*\\.[0-9]+)?$"))')"
+          for t in $tags; do
             d="$(make -s --no-print-directory debver VERSION="$t")"
             if dpkg --compare-versions "$d" gt "$newest_deb"; then newest="$t" newest_deb="$d"; fi
           done
