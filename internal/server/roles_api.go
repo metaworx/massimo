@@ -299,6 +299,20 @@ func (s *Server) putRoleDisabled(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	key := r.PathValue("key")
+	// A role switched on gives what it holds (D118).
+	var may func(store.Role) error
+	if !disabled && !store.Fixed(key) {
+		may = mayEnableRole(principalOf(r))
+		ro, ok, err := st.Role(r.Context(), key)
+		if err != nil {
+			return userFail(err)
+		}
+		if ok {
+			if err := may(ro); err != nil {
+				return err
+			}
+		}
+	}
 	own, err := s.confirmAffected(r, needChange{world: func(w *needWorld) {
 		if ro, ok := w.roles[strings.ToLower(key)]; ok && !disabled && !store.Fixed(ro.Key) {
 			ro.Disabled = false
@@ -315,7 +329,7 @@ func (s *Server) putRoleDisabled(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	if err := st.SetRoleDisabled(r.Context(), key, disabled, byOf(r), own); err != nil {
+	if err := st.SetRoleDisabledIf(r.Context(), key, disabled, may, byOf(r), own); err != nil {
 		return userFail(err)
 	}
 	s.tookOwnCode(r, own)
@@ -388,6 +402,11 @@ func (s *Server) putCapability(w http.ResponseWriter, r *http.Request) error {
 	disabled, err := decodeDisabled(r)
 	if err != nil {
 		return err
+	}
+	if !disabled {
+		if err := mayEnableCapability(r.Context(), st, principalOf(r), key); err != nil {
+			return err
+		}
 	}
 	marked, err := s.markedCapabilities(r.Context())
 	if err != nil {

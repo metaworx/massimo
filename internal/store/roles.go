@@ -239,6 +239,14 @@ func (s *Store) UpdateRole(ctx context.Context, key string, change func(*Role) e
 // ErrImmutable. A
 // disabled role's users keep their login and are refused everything.
 func (s *Store) SetRoleDisabled(ctx context.Context, key string, disabled bool, by int64, own ...*OwnCode) error {
+	return s.SetRoleDisabledIf(ctx, key, disabled, nil, by, own...)
+}
+
+// SetRoleDisabledIf is SetRoleDisabled that first asks may, where not nil,
+// of the role as the write's transaction reads it, and writes nothing where
+// may refuses: what the role holds may have changed since the caller read
+// it.
+func (s *Store) SetRoleDisabledIf(ctx context.Context, key string, disabled bool, may func(Role) error, by int64, own ...*OwnCode) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
@@ -246,6 +254,18 @@ func (s *Store) SetRoleDisabled(ctx context.Context, key string, disabled bool, 
 		return fmt.Errorf("%w: %s", ErrImmutable, key)
 	}
 	return s.changeWith(ctx, own, func(tx *sql.Tx) error {
+		if may != nil {
+			r, ok, err := s.role(ctx, tx, key)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return fmt.Errorf("%w: %s", ErrNoRole, key)
+			}
+			if err := may(r); err != nil {
+				return err
+			}
+		}
 		res, err := tx.ExecContext(ctx, `UPDATE roles SET disabled = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE key = ? AND deleted_at IS NULL`,
 			disabled, s.nowText(), nullID(by), s.nodeID, key)
 		if err != nil {

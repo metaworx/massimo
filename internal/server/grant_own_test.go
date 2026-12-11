@@ -156,3 +156,137 @@ func TestAnIntegrationGetsOnlyWhatOneHas(t *testing.T) {
 	requireFactor(t, r.st, "update")
 	r.wantCode(t, "by a marked one", "PUT", path, sess, `{"max_caps":["read","pair","setpoint","update"]}`, 403, "capability_needs_2fa")
 }
+
+// flipRig is a rig with eve, who switches roles and capabilities off and on
+// and has read and pair beside that, but not rename or setpoint, and the
+// role big, which holds those two.
+func flipRig(t *testing.T) (secondRig, store.User) {
+	t.Helper()
+	r := newSecondRig(t, passwordNotAsked)
+	for _, ro := range []store.Role{
+		{Key: "flipper", Capabilities: []string{"read", "roles.disable", "capabilities", "pair"}},
+		{Key: "big", Capabilities: []string{"read", "rename", "setpoint"}},
+	} {
+		if _, err := r.st.AddRole(t.Context(), ro, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r, r.withPassword(t, "eve", "flipper")
+}
+
+func (r secondRig) roleOff(t *testing.T, key string) bool {
+	t.Helper()
+	ro, ok, err := r.st.Role(t.Context(), key)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	return ro.Disabled
+}
+
+func (r secondRig) capabilityOff(t *testing.T, key string) bool {
+	t.Helper()
+	off, err := r.st.DisabledCapabilities(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.Contains(off, key)
+}
+
+const (
+	switchOn  = `{"disabled":false}`
+	switchOff = `{"disabled":true}`
+)
+
+// A role is switched on only by who has all it holds; anyone who may
+// disable it switches it off (D118).
+func TestARoleIsSwitchedOnByWhoHasIt(t *testing.T) {
+	t.Parallel()
+	r, eve := flipRig(t)
+	sess := r.session(t, eve, false)
+	big := "/api/v1/roles/big/disabled"
+	r.wantCode(t, "off", "PUT", big, sess, switchOff, 200, "")
+	for what, bearer := range map[string]string{"a session": sess, "an API key": userKeyOf(t, r.st, "eve")} {
+		r.wantCode(t, "on by "+what+" that lacks some", "PUT", big, bearer, switchOn, 403, "capability_required")
+	}
+	if !r.roleOff(t, "big") {
+		t.Fatal("switched on")
+	}
+	r.wantCode(t, "the owner", "PUT", big, "secret", switchOn, 200, "")
+	if _, err := r.st.AddRole(t.Context(), store.Role{Key: "small", Capabilities: []string{"read", "pair"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	r.wantCode(t, "a small one off", "PUT", "/api/v1/roles/small/disabled", sess, switchOff, 200, "")
+	r.wantCode(t, "and on", "PUT", "/api/v1/roles/small/disabled", sess, switchOn, 200, "")
+
+	requireFactor(t, r.st, "pair")
+	limited := r.session(t, eve, false)
+	r.wantCode(t, "off by a limited session", "PUT", "/api/v1/roles/small/disabled", limited, switchOff, 200, "")
+	r.wantCode(t, "on by a limited session", "PUT", "/api/v1/roles/small/disabled", limited, switchOn, 403, "capability_needs_2fa")
+	if !r.roleOff(t, "small") {
+		t.Fatal("switched on by a limited session")
+	}
+}
+
+// A capability is switched on by an owner or by whose role holds it, and by
+// no limited session (D118).
+func TestACapabilityIsSwitchedOnByWhoHasIt(t *testing.T) {
+	t.Parallel()
+	r, eve := flipRig(t)
+	olga := r.withPassword(t, "olga", store.RoleOwner)
+	sess := r.session(t, eve, false)
+	r.wantCode(t, "off, one she lacks", "PUT", "/api/v1/capabilities/setpoint", sess, switchOff, 200, "")
+	r.wantCode(t, "on again", "PUT", "/api/v1/capabilities/setpoint", sess, switchOn, 403, "capability_required")
+	if !r.capabilityOff(t, "setpoint") {
+		t.Fatal("switched on")
+	}
+	r.wantCode(t, "the owner", "PUT", "/api/v1/capabilities/setpoint", r.session(t, olga, false), switchOn, 200, "")
+	r.wantCode(t, "off, one she has", "PUT", "/api/v1/capabilities/pair", sess, switchOff, 200, "")
+	r.wantCode(t, "on again", "PUT", "/api/v1/capabilities/pair", sess, switchOn, 200, "")
+
+	// marked, a second one too, or eve would need no factor while the first
+	// is off, and her session would not be limited
+	requireFactor(t, r.st, "pair", "read")
+	limited := r.session(t, eve, false)
+	r.wantCode(t, "off by a limited session", "PUT", "/api/v1/capabilities/pair", limited, switchOff, 200, "")
+	r.wantCode(t, "on by a limited session", "PUT", "/api/v1/capabilities/pair?second_factor=confirmed", limited, switchOn, 403, "2fa_full_session")
+	r.wantCode(t, "on by a limited owner", "PUT", "/api/v1/capabilities/pair?second_factor=confirmed", r.session(t, olga, false), switchOn, 403, "2fa_full_session")
+	if !r.capabilityOff(t, "pair") {
+		t.Fatal("switched on by a limited session")
+	}
+}
+
+// An integration's user is switched on again, or given a later end, only by
+// who has what that gives it: integrations asks no rank of them (D118).
+func TestAnIntegrationsUserIsSwitchedOnByWhoHasWhatItGets(t *testing.T) {
+	t.Parallel()
+	r, eve := grantRig(t)
+	sess := r.session(t, eve, false)
+	i, _ := registerHA(t, r.st, []string{"read", "pair"})
+	if _, err := r.st.IntegrationUser(t.Context(), i, store.IntegrationSeen{Subject: haAnna, Name: "Anna", Level: LevelView}); err != nil {
+		t.Fatal(err)
+	}
+	name := i.UUID + ":" + haAnna
+	path := "/api/v1/users/" + name
+	off := func() bool {
+		t.Helper()
+		u, ok, err := r.st.User(t.Context(), name)
+		if err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		return u.Disabled
+	}
+	r.wantCode(t, "the role integration", "PUT", path, "secret", `{"role":"integration"}`, 200, "")
+	r.wantCode(t, "off", "PUT", path, sess, switchOff, 200, "")
+	r.wantCode(t, "on, with pair, which eve lacks", "PUT", path, sess, switchOn, 403, "capability_required")
+	r.wantCode(t, "on by a later end", "PUT", path, "secret", `{"expires_at":"2000-01-01T00:00:00Z"}`, 200, "")
+	r.wantCode(t, "its end removed", "PUT", path, sess, `{"expires_at":null}`, 403, "capability_required")
+	if !off() {
+		t.Fatal("switched on")
+	}
+	narrow := "/api/v1/integrations/" + i.UUID
+	r.wantCode(t, "the maximum narrowed", "PUT", narrow, "secret", `{"max_caps":["read"]}`, 200, "")
+	r.wantCode(t, "on, within what eve has", "PUT", path, sess, switchOn, 200, "")
+	if off() {
+		t.Fatal("not switched on")
+	}
+}

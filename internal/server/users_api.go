@@ -1027,6 +1027,27 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// What gives a user back what it had: enabled again, its end later or
+	// removed.
+	more := func(u store.User) bool {
+		return req.Disabled != nil && !*req.Disabled && u.Disabled ||
+			setEnd && laterEnd(u.ExpiresAt, end)
+	}
+	// An integration's user switched on again gives what the caller has
+	// (D118).
+	mayEnable := func(u store.User) error {
+		if u.IntegrationID == 0 || !more(u) {
+			return nil
+		}
+		role := u.Role
+		if req.Role != nil {
+			role = *req.Role
+		}
+		return mayEnableUser(p, roleOf(roles, role), maxCaps)
+	}
+	if err := mayEnable(u); err != nil {
+		return err
+	}
 	// A role given may make the user need a second factor.
 	target := u.ID
 	own, err := s.confirmAffected(r, needChange{user: func(c *store.User) {
@@ -1052,10 +1073,6 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	// request asks once, a proof being good once. Another user's password
 	// or record and a role beyond its own are the switch's (askManage,
 	// Block 12, D26-A, D45-A), unless the request gives more as well.
-	more := func(u store.User) bool {
-		return req.Disabled != nil && !*req.Disabled && u.Disabled ||
-			setEnd && laterEnd(u.ExpiresAt, end)
-	}
 	givesTo := func(u store.User) bool {
 		return req.Role != nil && roleBeyond(roles, *req.Role, u.Role) || more(u)
 	}
@@ -1141,6 +1158,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			// leaves what the caller may change of it smaller.
 			if (req.Role != nil || req.Disabled != nil || setEnd || req.DisplayName != nil && !a.self) && !a.mayManage(*c) {
 				return a.manageFail(*c, "users")
+			}
+			if err := mayEnable(*c); err != nil {
+				return err
 			}
 			// What gives access judged again on the row written: a user
 			// disabled or demoted since the read is not undone unasked.

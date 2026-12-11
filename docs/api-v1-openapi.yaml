@@ -1139,7 +1139,9 @@ paths:
         reaches: a regular one, or for a call through an integration that
         integration's own); integrations changes an integration's user but
         one stored as owner, a role it outranks within the integration's
-        maximum (403 beyond). A
+        maximum (403 beyond). An integration's user is enabled again, or
+        given a later end, only by a caller who has what its role gives it
+        within that maximum (403 capability_required). A
         password set by someone else ends the user's sessions. The last
         enabled owner cannot be disabled or demoted (409); an
         integration's user is none. An integration's user gets no password
@@ -2503,7 +2505,7 @@ paths:
     put:
       summary: Disable or enable a role
       x-capability: roles.disable
-      description: A disabled role's users keep their login and are refused every route. owner cannot be disabled (403).
+      description: A disabled role's users keep their login and are refused every route. owner cannot be disabled (403). Enabling takes a caller who has every capability of the role, else 403 capability_required or capability_needs_2fa.
       parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}, {$ref: "#/components/parameters/secondFactorConfirmed"}, {$ref: "#/components/parameters/ownCode"}]
       requestBody:
         required: true
@@ -2579,7 +2581,7 @@ paths:
     put:
       summary: Disable or enable a capability
       x-capability: capabilities
-      description: A disabled capability is denied to every role but owner, whatever the role's set says.
+      description: A disabled capability is denied to every role but owner, whatever the role's set says. Enabling takes an owner, or a caller whose role holds it (403 capability_required), and no limited session (403 2fa_full_session).
       parameters:
         - {$ref: "#/components/parameters/secondFactorConfirmed"}
         - {$ref: "#/components/parameters/ownCode"}

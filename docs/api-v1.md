@@ -479,6 +479,11 @@ A limited session cannot add a marked capability to a role or give it to an
 integration, as nobody gives what they do not currently have
 ("Roles"; D108-C): `403 capability_needs_2fa`.
 
+Where a capability is marked while the only owner has no second factor,
+that owner's sessions become limited;
+the way back is `massimo user totp <owner> code` on the server,
+or another owner.
+
 ### A change that asks for confirmation
 
 Five changes can make users who have no second factor need one
@@ -3038,6 +3043,18 @@ caller's second factor would give it ("Needing a second factor").
 Taking capabilities away, a name, and capabilities left as they are need none
 of this; `owner` has every capability.
 The same holds for an integration ("Integrations").
+
+**Switching on again gives too** (AP SecondFactor v1.14, D118):
+
+- a role is switched on only by who has every capability it holds, with the
+  same refusals;
+- a capability is switched on only by an owner, or by whose role holds it
+  (`403 capability_required`), and never by a limited session
+  (`403 2fa_full_session`);
+- an integration's user is enabled again, or given a later end, only by who
+  has what its role gives it within the integration's maximum.
+
+Switching off needs none of this.
 
 A role added, a capability added to one and a role enabled again ask for the
 password ("The password asked again");
