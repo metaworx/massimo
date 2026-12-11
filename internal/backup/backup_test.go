@@ -496,3 +496,92 @@ func TestConfigHash(t *testing.T) {
 		t.Fatal("a setting does not change the hash")
 	}
 }
+
+// restoreNames runs the names step of a restore of f into c's snapshot,
+// checks that a second plan is empty, and returns the rooms' masters.
+func restoreNames(t *testing.T, f *File, c *cubelan.Client) map[uint8]cube.RFAddress {
+	t.Helper()
+	opts := PlanOptions{SkipSettings: true, SkipPrograms: true, SkipClock: true}
+	p, err := NewPlan(f, Current{Snapshot: c.Snapshot()}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range p.Steps {
+		if s.Command.Key == "restore:names" {
+			c.ApplyMetadataWrite(s.Command.Lines)
+		}
+	}
+	p, err = NewPlan(f, Current{Snapshot: c.Snapshot()}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Empty() {
+		t.Errorf("second plan not empty: %+v", p.Steps)
+	}
+	out := map[uint8]cube.RFAddress{}
+	for _, r := range c.Snapshot().Metadata().Rooms {
+		out[r.ID] = r.RFAddress
+	}
+	return out
+}
+
+// A room only the backup has gets its master by the room master rule
+// too: a master from another room gives way to the room's own RT, and
+// the room the RT left gets 000000.
+func TestPlanSettlesBackupOnlyRoomMaster(t *testing.T) {
+	_, c, _, f := take(t)
+	// Room 7's master in the backup is 0a0108, an RT of room 3.
+	f.Rooms = append(f.Rooms, cube.RoomMeta{ID: 7, Name: "Neu", RFAddress: 0x0a0108})
+	for i := range f.Devices {
+		if f.Devices[i].RFAddress == 0x0a010d {
+			f.Devices[i].RoomID = 7
+		}
+	}
+	m := restoreNames(t, f, c)
+	if m[7] != 0x0a010d || m[6] != 0 || m[3] != 0x0a0108 {
+		t.Fatalf("masters %v", m)
+	}
+}
+
+// A room only the backup has keeps the backup's master where it is an
+// RT of the room.
+func TestPlanKeepsBackupOnlyRoomMaster(t *testing.T) {
+	_, c, _, f := take(t)
+	f.Rooms = append(f.Rooms, cube.RoomMeta{ID: 7, Name: "Neu", RFAddress: 0x0a0108})
+	for i := range f.Devices {
+		if a := f.Devices[i].RFAddress; a == 0x0a010d || a == 0x0a0108 {
+			f.Devices[i].RoomID = 7
+		}
+	}
+	m := restoreNames(t, f, c)
+	if m[7] != 0x0a0108 || m[6] != 0 || m[3] != 0 {
+		t.Fatalf("masters %v", m)
+	}
+}
+
+// A room only the backup has with no RT or WT gets 000000, whatever
+// master the backup names.
+func TestPlanZeroMasterForBackupOnlyRoomWithoutThermostat(t *testing.T) {
+	_, addr := cubewatch.Start(t, cubewatch.WithGreeting(withUnlistedDevice(cubewatch.Greeting(t))))
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	c := cubelan.New(cubelan.Options{Addr: addr})
+	go c.Run(ctx)
+	testkit.Ready(t, c)
+	f, err := Take(c.Snapshot(), nil, "test", time.Now(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 0a0101, known to the Cube only by its C line, is a window contact
+	// in the backup's room 7, whose master is 0a0108, an RT of room 3.
+	f.Rooms = append(f.Rooms, cube.RoomMeta{ID: 7, Name: "Neu", RFAddress: 0x0a0108})
+	for i := range f.Devices {
+		if f.Devices[i].RFAddress == 0x0a0101 {
+			f.Devices[i].Name, f.Devices[i].RoomID, f.Devices[i].Type = "Fenster", 7, cube.DeviceShutterContact
+		}
+	}
+	m := restoreNames(t, f, c)
+	if r, ok := m[7]; !ok || r != 0 || m[3] != 0x0a0108 {
+		t.Fatalf("masters %v", m)
+	}
+}

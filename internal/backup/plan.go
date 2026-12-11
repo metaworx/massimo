@@ -331,17 +331,13 @@ func (p *Plan) planNames(f *File, snap *cubelan.Snapshot, present []Device) erro
 	want.Rooms = slices.DeleteFunc(want.Rooms, func(r cube.RoomMeta) bool { return !used[r.ID] && !hasRoom(cur.Rooms, r.ID) })
 	// A room whose members the restore changes gets its master by the
 	// owner's rule (2026-12-08): no master that left stays, a room with
-	// no RT or WT gets 000000. A room whose members are those of the list
-	// its master comes from (the Cube's, or the backup's for a room only
-	// the backup has) keeps that master.
+	// no RT or WT gets 000000. A room the Cube has with the same members
+	// keeps its master. A room only the backup has is always settled:
+	// the backup's master stays where it is still an RT or WT of the
+	// room, but a backup can hold a master that is not.
 	var settle []uint8
-	inBackup := f.Metadata().Devices
 	for _, r := range want.Rooms {
-		from := cur.Devices
-		if !hasRoom(cur.Rooms, r.ID) {
-			from = inBackup
-		}
-		if !slices.Equal(roomMembers(from, r.ID), roomMembers(want.Devices, r.ID)) {
+		if !hasRoom(cur.Rooms, r.ID) || !slices.Equal(roomMembers(cur.Devices, r.ID), roomMembers(want.Devices, r.ID)) {
 			settle = append(settle, r.ID)
 		}
 	}
