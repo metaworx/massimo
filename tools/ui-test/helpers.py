@@ -494,6 +494,20 @@ def named_buttons(page, where):
     assert not nameless, f"every button has a name on {where}: {nameless}"
 
 
+def ax_name(page, selector):
+    """The accessible name Chromium gives the element selector finds,
+    as a screen reader is told it (its accessibility tree, through CDP)."""
+    cdp = page.context.new_cdp_session(page)
+    try:
+        cdp.send("Accessibility.enable")
+        root = cdp.send("DOM.getDocument", {"depth": 0})["root"]["nodeId"]
+        node = cdp.send("DOM.querySelector", {"nodeId": root, "selector": selector})["nodeId"]
+        nodes = cdp.send("Accessibility.getPartialAXTree", {"nodeId": node, "fetchRelatives": False})["nodes"]
+        return nodes[0].get("name", {}).get("value")
+    finally:
+        cdp.detach()
+
+
 def found_text(lang, n):
     return FOUND_N[lang].format(n=n, s="" if n == 1 else "s")
 

@@ -11,6 +11,9 @@
   "action.show": "Tonen",
   "action.delete": "Verwijderen",
 
+  "question.kindWarning": "Waarschuwing:",
+  "question.kindError": "Fout:",
+
   "steps.default": "Standaard ({value})",
 
   "day.monday": "maandag",
@@ -2539,7 +2542,7 @@
   "repair.relinkHelp": "Stuurt elk apparaat van de ruimte opnieuw zijn koppelingen met de andere en zijn ruimte, alleen toevoegend: niets wordt ontkoppeld.",
   "repair.unlinkRelink": "Alles ontkoppelen en opnieuw koppelen",
   "repair.unlinkRelinkHelp": "Verwijdert alle koppelingen tussen de apparaten van de ruimte en bouwt ze daarna opnieuw op. Voor een ruimte waarvan opnieuw koppelen de koppelingen niet herstelde; nog niet op echte hardware geprobeerd.",
-  "repair.unlinkRelinkWarning": "Let op: alle koppelingen van de ruimte worden verwijderd voordat ze opnieuw worden opgebouwd: {cost}. Dit is nog nooit op echte hardware uitgevoerd. Een uitvoering die halverwege stopt, bij een radiotelegram dat de Cube weigert of een verloren verbinding, laat de apparaten van de ruimte zonder hun partners: de setpoints van de ruimte en het draaien aan het wiel bereiken niet meer elk apparaat totdat ze opnieuw wordt uitgevoerd.",
+  "repair.unlinkRelinkWarning": "Alle koppelingen van de ruimte worden verwijderd voordat ze opnieuw worden opgebouwd: {cost}. Dit is nog nooit op echte hardware uitgevoerd. Een uitvoering die halverwege stopt, bij een radiotelegram dat de Cube weigert of een verloren verbinding, laat de apparaten van de ruimte zonder hun partners: de setpoints van de ruimte en het draaien aan het wiel bereiken niet meer elk apparaat totdat ze opnieuw wordt uitgevoerd.",
   "repair.continue": "Doorgaan",
   "repair.unlinkRelinkConfirm": "Nu alle koppelingen van deze ruimte ontkoppelen en opnieuw koppelen?",
   "repair.unlinkRelinkNow": "Nu alles ontkoppelen en opnieuw koppelen",

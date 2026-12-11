@@ -10,6 +10,9 @@
   "action.show": "Anzeigen",
   "action.delete": "Löschen",
 
+  "question.kindWarning": "Warnung:",
+  "question.kindError": "Fehler:",
+
   "steps.default": "Standard ({value})",
 
   "day.monday": "Montag",
@@ -2538,7 +2541,7 @@
   "repair.relinkHelp": "Sendet jedem Gerät des Raums seine Verknüpfungen mit den anderen und seinen Raum erneut, nur hinzufügend: nichts wird getrennt.",
   "repair.unlinkRelink": "Alle Verknüpfungen trennen und neu verknüpfen",
   "repair.unlinkRelinkHelp": "Entfernt alle Verknüpfungen zwischen den Geräten des Raums und baut sie dann neu auf. Für einen Raum, dessen Verknüpfungen eine Neuverknüpfung nicht behoben hat; noch nicht an echter Hardware erprobt.",
-  "repair.unlinkRelinkWarning": "Achtung: alle Verknüpfungen des Raums werden entfernt, bevor sie neu aufgebaut werden: {cost}. Das ist noch nie an echter Hardware gelaufen. Ein Lauf, der mittendrin stoppt, an einem Funktelegramm, das der Cube ablehnt, oder einer verlorenen Verbindung, lässt die Geräte des Raums ohne ihre Partner: die Solltemperaturen des Raums und die Drehungen am Rad erreichen nicht mehr jedes Gerät, bis er erneut läuft.",
+  "repair.unlinkRelinkWarning": "Alle Verknüpfungen des Raums werden entfernt, bevor sie neu aufgebaut werden: {cost}. Das ist noch nie an echter Hardware gelaufen. Ein Lauf, der mittendrin stoppt, an einem Funktelegramm, das der Cube ablehnt, oder einer verlorenen Verbindung, lässt die Geräte des Raums ohne ihre Partner: die Solltemperaturen des Raums und die Drehungen am Rad erreichen nicht mehr jedes Gerät, bis er erneut läuft.",
   "repair.continue": "Weiter",
   "repair.unlinkRelinkConfirm": "Jetzt alle Verknüpfungen dieses Raums trennen und neu verknüpfen?",
   "repair.unlinkRelinkNow": "Jetzt alle trennen und neu verknüpfen",
