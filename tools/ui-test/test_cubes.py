@@ -66,7 +66,7 @@ def test_hidden_devices(page, case):
 def test_found_cube_added_and_removed(page):
     """The Cube the fake Cube announces, its DHCP flag shown, is added and
     served, and Remove,
-    asking in the panel, lists it as found again, with a Restore for its
+    asking first, lists it as found again, with a Restore for its
     removed row. It is restored where an earlier case removed it, else
     added as new, so that the server's store keeps one removed row of it.
     The server keeps what a search found; where nothing was searched yet,
@@ -87,9 +87,9 @@ def test_found_cube_added_and_removed(page):
     other.locator(":scope > summary").click()
     other.locator(".remove-cube").click()
     confirm = other.locator(".confirm-box")
-    assert confirm.is_visible() and other.locator(".remove-cube").count() == 0, "Remove asks in the panel"
+    assert confirm.is_visible() and other.locator(".remove-cube").is_visible(), "Remove asks, its button staying"
     confirm.locator(".confirm-no").click()
-    assert other.locator(".confirm-box").count() == 0 and other.locator(".remove-cube").is_visible(), "Keep takes the question back"
+    assert other.locator(".confirm-box").count() == 0 and other.locator(".remove-cube").is_visible(), "Cancel takes the question back"
     other.locator(".remove-cube").click()
     other.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, "!state.cubes.some((c) => c.serial === 'KEQ0000000') && state.found.some((c) => c.serial === 'KEQ0000000')", 5), \

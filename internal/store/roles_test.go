@@ -163,3 +163,32 @@ func TestRoleSecondFactor(t *testing.T) {
 		t.Errorf("after a change: %+v %v", r, err)
 	}
 }
+
+// A role counts its users who sign in by a password and have no second
+// factor, neither one without a password nor a removed one among them, and
+// a user says whether its role requires one.
+func TestRoleWithoutFactor(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, t.TempDir())
+	withFactor(t, s, "anna", 0)
+	for name, password := range map[string]string{"ben": "violet-harbour-lamp", "cleo": "violet-harbour-lamp", "dora": ""} {
+		if _, err := s.AddUser(ctx, User{Name: name, Role: RoleOperator}, password, 0); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if err := s.DeleteUser(ctx, "cleo", 0); err != nil {
+		t.Fatal(err)
+	}
+	if r, _, err := s.Role(ctx, RoleOperator); err != nil || r.WithoutFactor != 1 {
+		t.Errorf("without one: %d %v", r.WithoutFactor, err)
+	}
+	for _, required := range []bool{false, true} {
+		if err := s.SetRoleSecondFactor(ctx, RoleOperator, required, 0); err != nil {
+			t.Fatal(err)
+		}
+		if u, _, err := s.User(ctx, "ben"); err != nil || u.RoleRequiresFactor != required {
+			t.Errorf("required %v: the user says %v %v", required, u.RoleRequiresFactor, err)
+		}
+	}
+}

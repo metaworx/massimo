@@ -7,7 +7,8 @@ package ch.metaworx.massimo
  * Codes posts the revoke codes of the tokens the app forgot (AP MobileApp,
  * D112-A; docs/app.md, "The revoke codes") at each contact with their
  * server: the connect page's `session` before its check, `open` at the
- * address it opens, and a removed server's ([gone]) where the probe finds
+ * address it opens, a fingerprint login before its session's check
+ * (Sessions.login, D169-C), and a removed server's ([gone]) where the probe finds
  * it at its node, at its own addresses or at those of a server of the list
  * with its node (AP MobileApp, D117-A), at the app's start and each time
  * the list is shown; a server added or saved with a removed one's node

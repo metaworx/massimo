@@ -29,17 +29,13 @@ declare global {
   function badgeState(kind: string): "warn" | "bad" | undefined;
   /** Starts a mark's blinking where the mark of this key was first drawn. */
   function keepBlink(use: Element, key?: string): void;
-  /** Makes a details.menu a menu that drops down: one open at a time, kept in the window. */
-  function dropdown(details: HTMLDetailsElement): HTMLDetailsElement;
-  /** Places the list of every open menu under root (the whole page by default) in the window again, where its summary has moved. */
-  function placeMenus(root?: ParentNode): void;
   /**
-   * Gives a dropdown the arrow keys of a menu button, its items those shown that match selector: closed, ArrowDown and
-   * Alt+ArrowDown on its summary open it, a choice's (choice) Alt+ArrowUp and F4 too, the focus on a choice's current item,
-   * else the first; open, the arrow keys move the focus between them, a list, a field or a radio button in the menu keeping
-   * its own.
+   * Gives a details.menu the arrow keys of a menu button, its items those shown that match selector: closed, ArrowDown and
+   * Alt+ArrowDown on its summary open it, a choice's (choice) Alt+ArrowUp and F4 too, the list placed by place, the focus
+   * on a choice's current item, else the first; open, the arrow keys move the focus between them, a list, a field or a
+   * radio button in the menu keeping its own.
    */
-  function menuArrows(details: HTMLDetailsElement, selector: string, choice?: boolean): void;
+  function menuArrows(details: HTMLDetailsElement, selector: string, choice?: boolean, place?: (details: HTMLDetailsElement) => void): void;
   /** Puts text on the clipboard; whether it did. */
   function copyText(text: string): Promise<boolean>;
   /** Says in a bubble above el, or with el null at the window's foot, and to a screen reader, that something was copied, or that it could not be. */

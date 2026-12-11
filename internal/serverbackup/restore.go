@@ -38,6 +38,12 @@ import (
 // server's: it is restored once this server is updated (D6-A).
 var ErrNewerSchema = errors.New("serverbackup: the backup's store is newer than this server's; update first")
 
+// ErrNoOpaqueKey is a backup that holds no opaque.key, asked for users
+// and sign-in: the store would reseal every live secret with a key made
+// for the occasion and then lost. It is an ErrNotABackup, whose code the
+// API gives it.
+var ErrNoOpaqueKey = fmt.Errorf("%w: the backup holds no opaque.key, which users and sign-in need", ErrNotABackup)
+
 // BeforeRestoreSuffix is added to the name of a file a restore replaced,
 // which stays beside.
 const BeforeRestoreSuffix = ".before-restore"
@@ -299,15 +305,18 @@ func storeSelection(sel Selection, o RestoreOptions, dir string, dry bool) store
 
 // placeFiles are the files of the backup the options put in place, and
 // where: opaque.key with users and sign-in, node.key with the identity,
-// the env file and the TLS files where asked for. A file asked for that
+// the env file and the TLS files where asked for. A backup without
+// opaque.key is refused users and sign-in (ErrNoOpaqueKey). A file asked for that
 // the backup lacks, or that has no place on this box, is an error.
 func (c *Catalogue) placeFiles(ob *openedBackup, sel Selection, o RestoreOptions) ([]PlannedFile, error) {
 	var out []PlannedFile
 	dataDir := c.Store.Dir()
 	if sel.Has(ScopeUsers) {
-		if f, ok := ob.file(RoleOpaqueKey); ok {
-			out = append(out, PlannedFile{Role: f.Role, Name: f.Name, To: store.OpaqueKeyPath(dataDir)})
+		f, ok := ob.file(RoleOpaqueKey)
+		if !ok {
+			return nil, ErrNoOpaqueKey
 		}
+		out = append(out, PlannedFile{Role: f.Role, Name: f.Name, To: store.OpaqueKeyPath(dataDir)})
 	}
 	if o.Identity {
 		f, ok := ob.file(RoleNodeKey)

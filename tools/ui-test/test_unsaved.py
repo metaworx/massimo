@@ -40,7 +40,8 @@ import pytest
 from conftest import URL, api_call
 from helpers import (safe_route, CLOCK, CUBES, OPERATOR_PASSWORD, answered, choose_cube, describe_event, focus_in_turn, found_only, held_poll,
                      held_stream, frames, held_timers, hold, open_cube_panel, open_personal_page, show_view, sign_out, unhold, wait_held, wait_until,
-                     sign_in, expire, expert, LEAVING_DIALOG, config_tab, first_thermostat_room, in_tile, save_state, wait_save, own_page)
+                     sign_in, expire, expert, LEAVING_DIALOG, config_tab, first_thermostat_room, in_tile, save_state, wait_save, own_page,
+                     open_vwt, vwt_room)
 
 pytestmark = pytest.mark.clock
 
@@ -257,26 +258,6 @@ VWT_FAILED = {"en": "{room}, virtual thermostat: saving failed", "de": "{room}, 
 OTHER_ADDRESS = "0a0101"
 STORED_ELSEWHERE = "0a0102"  # the virtual thermostat's address as another client saved it meanwhile
 SECOND = "KEQ0000700"
-
-
-def vwt_room(page):
-    """The first room with a virtual wall thermostat: {id, name, path (its
-    device's API path, a glob)}."""
-    return page.evaluate("""() => {
-      const r = state.rooms.find((x) => x.vwt);
-      return {id: r.id, name: r.name, path: '**/api/v1/cubes/' + state.roomsOf + '/devices/' + r.vwt.serial};
-    }""")
-
-
-def open_vwt(page, room):
-    """The room's device list open with the virtual thermostat's settings
-    drawn; its form."""
-    tile = page.locator(in_tile(room))
-    if tile.locator(".devices .device.virtual").count() == 0:
-        tile.locator(".tile-info").click()
-    form = tile.locator(".devices .device.virtual form.vwt-settings")
-    form.wait_for(state="attached")
-    return form
 
 
 def loaded(page):
@@ -582,7 +563,7 @@ def test_vwt_settings_wait_for_their_values(page, case):
         expert(page, False)
 
 
-def test_vwt_disk_under_its_cube(page, case):
+def test_vwt_disk_under_its_cube(page, case, after_pages):
     """From System settings, the Cube's problem lists, in its panel's head
     and in the header, show the room's disk; a click on the header's shows
     the rooms, opens the device list and puts the focus into the form.
@@ -626,8 +607,7 @@ def test_vwt_disk_under_its_cube(page, case):
     finally:
         page.evaluate("() => { if (state.serial !== 'KEQ0000100') selectCube('KEQ0000100'); }")
         if added:
-            api_call("DELETE", "api/v1/cubes/" + SECOND)
-        page.evaluate("loadCubes()")
+            after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
         expert(page, False)
 
 
@@ -977,9 +957,9 @@ def test_config_copy_is_a_command(page, case):
 
 def test_config_move_waits_for_another_write(page, case):
     """A device's move asked while the radiator settings' write runs: Yes
-    sends nothing and is no failed save, the question stays; Keep puts the
-    room back and the focus on the device's room select. Nothing reaches
-    the fake Cube."""
+    sends nothing and is no failed save, the question stays; Cancel leaves
+    the new room chosen, the focus back on Send, and Reset puts the room
+    back (AP Dropdowns v1.0, Block 3). Nothing reaches the fake Cube."""
     room = first_thermostat_room(page)
     config_tab(page.locator(in_tile(room)), "devices")
     device = page.locator(in_tile(room, ".config-body .cfg-device")).first
@@ -987,7 +967,8 @@ def test_config_move_waits_for_another_write(page, case):
     others = [v for v in select.locator("option").evaluate_all("(os) => os.map((o) => o.value)") if v != str(room["id"])]
     assert others, "another room to move to"
     select.select_option(others[0])
-    device.locator("button[type=submit]").click()
+    send = device.locator("button[type=submit]")
+    send.click()
     question = device.locator(".confirm-box")
     question.wait_for(state="visible")
     moved = []
@@ -999,7 +980,7 @@ def test_config_move_waits_for_another_write(page, case):
         valves = page.locator(in_tile(room, ".config-body form")).first
         boost = valves.locator("input[name=boost_minutes]")
         boost.fill("25" if boost.input_value() != "25" else "30")
-        valves.locator("button[type=submit]").click()
+        valves.evaluate("(f) => { f.requestSubmit(); }")  # without a click, which would close the question
         assert wait_held(page, held), "the radiator settings' write runs"
         question.locator(".confirm-yes").click()
         page.evaluate("new Promise((done) => requestAnimationFrame(() => setTimeout(done)))")
@@ -1009,10 +990,15 @@ def test_config_move_waits_for_another_write(page, case):
         for route in held:
             route.fulfill(status=200, content_type="application/json", body='{"ok": true, "devices": []}')
         held.clear()
+        assert wait_until(page, "!document.querySelector(%s).disabled" % json.dumps(in_tile(room, ".config-body .cfg-device button[type=submit]")), 5), \
+            "Send on once the other write is done"
         question.locator(".confirm-no").click()
         assert wait_until(page, "document.activeElement === document.querySelector(%s)"
-                          % json.dumps(in_tile(room, ".config-body .cfg-device select[name=room_id]")), 3), "Keep puts the focus on the room's select"
-        assert select.input_value() == str(room["id"]), "Keep puts the room back"
+                          % json.dumps(in_tile(room, ".config-body .cfg-device button[type=submit]")), 3), "Cancel gives the focus back to Send"
+        assert select.input_value() == others[0], "Cancel leaves the new room chosen"
+        device.locator(".form-reset").click()
+        assert wait_until(page, "document.querySelector(%s).value === %s"
+                          % (json.dumps(in_tile(room, ".config-body .cfg-device select[name=room_id]")), json.dumps(str(room["id"]))), 3), "Reset puts the room back"
         assert not moved, f"nothing moved: {moved}"
     finally:
         unhold(page, CFG_PATH, held)
@@ -1153,7 +1139,7 @@ def test_leaving_accepted_drops_the_draft(page, case):
     assert save_state(form) == [True, False, False, ""], "clean"
 
 
-def test_moving_inside_asks_nothing(page, case):
+def test_moving_inside_asks_nothing(page, case, after_pages):
     """With a form changed, another page of the app and another Cube
     (a second Cube added to the server, which never connects) ask
     nothing: no prompt, no dialog, and the draft stays."""
@@ -1178,8 +1164,7 @@ def test_moving_inside_asks_nothing(page, case):
     finally:
         page.evaluate("() => { if (state.serial !== 'KEQ0000100') selectCube('KEQ0000100'); }")
         if added:
-            api_call("DELETE", "api/v1/cubes/" + SECOND)
-        page.evaluate("loadCubes()")
+            after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
 
 
 def changed_cube_form(page, text):

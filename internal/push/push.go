@@ -82,14 +82,24 @@ type WebPush struct {
 // Deliver sends the notification to the user's subscriptions, one after
 // the other.
 func (w *WebPush) Deliver(ctx context.Context, userID int64, n notify.Notification) {
-	log := w.Logger
-	if log == nil {
-		log = slog.Default()
+	w.SendTo(ctx, userID, n, w.Subscribers(ctx, userID, n))
+}
+
+func (w *WebPush) log() *slog.Logger {
+	if w.Logger == nil {
+		return slog.Default()
 	}
+	return w.Logger
+}
+
+// Subscribers are the user's subscriptions that may be sent the
+// notification now: those the store gives and Admit lets through.
+func (w *WebPush) Subscribers(ctx context.Context, userID int64, n notify.Notification) []store.PushSubscription {
+	log := w.log()
 	all, err := w.Store.PushSubscriptions(ctx, 0)
 	if err != nil {
 		log.Warn("push: the subscriptions not read; the notification is not sent", "user", userID, "kind", n.Kind, "error", err)
-		return
+		return nil
 	}
 	var subs []store.PushSubscription
 	for _, s := range all {
@@ -102,6 +112,14 @@ func (w *WebPush) Deliver(ctx context.Context, userID int64, n notify.Notificati
 		}
 		subs = append(subs, s)
 	}
+	return subs
+}
+
+// SendTo sends the notification to subs, read before with Subscribers,
+// one after the other, and asks Admit nothing again: it also reaches a
+// subscription that has gone since, as with the session that made it.
+func (w *WebPush) SendTo(ctx context.Context, userID int64, n notify.Notification, subs []store.PushSubscription) {
+	log := w.log()
 	if len(subs) == 0 {
 		return
 	}

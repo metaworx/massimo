@@ -222,7 +222,7 @@ class MainActivity : AppCompatActivity() {
             },
             servers = servers,
             keeper = keeper,
-            sessions = Sessions(keeper, logins, api, prober::probe, left, log, process.checks, exited::get),
+            sessions = Sessions(keeper, logins, api, prober::probe, left, log, process.checks, exited::get, post = codes::post),
             left = left,
             codes = codes,
             gone = process.gone,

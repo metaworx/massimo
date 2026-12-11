@@ -9,7 +9,7 @@
  * key (shared/forms.ts) with Reset, Save by its state and the disk in the
  * card's pill where it is unsaved; Change password, or Set a password
  * for a user with keys only, its fields the form's own state alone, never
- * a draft; the own sessions and keys (shared/tokens.tsx), the API key the
+ * a draft; the second factor (Factor.tsx), above it a notice where the role requires one and there is none; the own sessions and keys (shared/tokens.tsx), the API key the
  * page's address names marked and brought into view; and the own linked
  * accounts (shared/identities.tsx) with Link per enabled provider
  * and a link come back shown before it is stored. Behind the last button
@@ -20,7 +20,7 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { User } from "../api";
-import { ResultLine } from "../shared/badge";
+import { Notice, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { FormFooter, TextField, useDraft } from "../shared/field";
 import { Fold } from "../shared/fold";
@@ -32,8 +32,9 @@ import { NewPassword, newPasswordProblem, PasswordField, useListWait } from "../
 import { can, me, needsCurrent, profileOf } from "../shared/me";
 import { BusyButton } from "../shared/question";
 import { Tokens } from "../shared/tokens";
+import { Factor } from "./Factor";
 import { cancelLink, changePassword, confirmLink, passwordMsg, profileMsg, run, saveName, startLink } from "./send";
-import { type Confirm, firstDrawn, NAME_FORM, PASSWORD_FORM, profile, said } from "./store";
+import { type Confirm, firstDrawn, KEY_FORMS, NAME_FORM, PASSWORD_FORM, profile, said } from "./store";
 import { keepInView, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 
@@ -44,6 +45,15 @@ function openForm(key: string): void {
   if (key === PASSWORD_FORM) profile.passwordOpen = true;
   focusForm(key);
 }
+
+/** How My profile keeps the change forms of one's own keys: under KEY_FORMS, each brought into sight by the personal page shown and its card unfolded. */
+const keyForms = {
+  under: KEY_FORMS,
+  show: () => {
+    if (!isShown("me")) showView("me");
+    showCard("profile");
+  },
+};
 
 /**
  * keysDrawn is told of every read of the own keys drawn, with the row
@@ -225,8 +235,9 @@ function keepsOwn(u: User): boolean {
 
 /**
  * Mine is My profile of the user signed in, who: the display name once
- * read, the password, the sessions and keys with the one marked, the
- * linked accounts. An integration's user, in with a key it holds from
+ * read, the password, the second factor where the user has a password or
+ * a factor, the sessions and keys with the one marked, the linked
+ * accounts. An integration's user, in with a key it holds from
  * before it could have none, gets a line in place of the password, its
  * keys listed to be revoked, no new one and no Link (AP LooseEnds, D1).
  */
@@ -240,8 +251,12 @@ function Mine({ who }: { who: User }) {
     <>
       <div id="profile-name">{u && <NameForm u={u} />}</div>
       {ofIntegration ? <p id="me-no-sign-in" class="muted small user-no-sign-in">{t("users.integrationNoSignIn")}</p> : <PasswordForm who={who} />}
+      {u && !ofIntegration && u.second_factor_required && !u.second_factor && u.has_password && (
+        <Notice id="me-factor-required" cls="small" role="note" text={t("factor.required")} />
+      )}
+      {u && !ofIntegration && (u.has_password || u.second_factor) && <Factor u={u} />}
       <div id="profile-tokens">
-        {u && <Tokens u={u} off={false} open reads={profile.reads} run={run} say={profileMsg} labelId={"profile-key-label-" + u.name} help="profileTokens"
+        {u && <Tokens u={u} off={false} open reads={profile.reads} run={run} say={profileMsg} labelId={"profile-key-label-" + u.name} forms={keyForms} help="profileTokens"
           marked={profile.marked} drawn={keysDrawn} listOnly={ofIntegration} keeps={!ofIntegration && keepsOwn(u)} ends={!ofIntegration} />}
       </div>
       <div id="profile-identities">

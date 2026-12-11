@@ -69,7 +69,7 @@ export const data = live({
 });
 
 /**
- * The question Update asks in place of the section's buttons: the
+ * The question Update asks first, under the button pressed: the
  * version it asked about, whether the server's next start refuses the
  * settings file, as read at the press (refused), whether that read
  * runs (reading), Update turning meanwhile, and whether it was Update
@@ -79,10 +79,9 @@ export const question = live({ asking: false, version: "", refused: false, readi
 
 /**
  * The question Install now asks while the server's next start refuses
- * the settings file, where it was pressed, in place of the automatic
- * update's three answers: under the header (update-ask) and in the
- * card's copy (update-card-ask), each with the version it asked about
- * and whether its read runs.
+ * the settings file, under the one pressed: in the banner under the
+ * header (update-ask) and in the card's copy (update-card-ask), each
+ * with the version it asked about and whether its read runs.
  */
 export const nowAsks = {
   "update-ask": live({ asking: false, version: "", reading: false }),
@@ -341,7 +340,7 @@ export async function ask(noBackup = false): Promise<void> {
  * installNow is Install now, pressed where the automatic update's
  * question is asked (place) about version: it reads whether the server's
  * next start refuses the settings file (readRefused), and where it does
- * asks there first, in place of the three answers (D14-A); where it does
+ * asks there first, under it (D14-A); where it does
  * not, or the read failed, it answers now at once. A press while the
  * read runs reads nothing more, and a sign-out meanwhile sends nothing.
  */

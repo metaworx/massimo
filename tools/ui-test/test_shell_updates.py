@@ -22,7 +22,8 @@ import pytest
 from conftest import URL, api_call, server_holds_settings, clear_user, operator_key
 from helpers import (OPERATOR_PASSWORD, QUIET_JS, Device, answered, api_reads, config_tab, frames, held_poll, held_stream, hold, load_cubes,
                      open_personal_page, pause_clock, released, request_taken, route_matches, safe_route, scaled_ms, scroll_settled,
-                     sent_requests, settled, show_view, unhold, wait_held, wait_rooms, wait_started, wait_until, sign_in, own_page)
+                     sent_requests, settled, show_view, unhold, wait_held, wait_rooms, wait_started, wait_until, sign_in, own_page,
+                     expert, in_tile, open_vwt, vwt_room)
 
 # The walk: every page with a row and Rooms, twice.
 WALK = ("system", "maint", "info", "me", "cube", "tiles") * 2
@@ -348,59 +349,165 @@ def test_a_row_drawn_again_takes_the_read_under_way(page, case, reads):
             page.unroute(read)
 
 
+class OffsetSaved:
+    """A thermostat's offset saved in its room's configuration, a write
+    that changes a device as
+    test_a_configuration_read_before_a_write_is_not_kept takes one. read
+    is the address of the device's configuration, which answers before
+    until the write and after once it is made; send makes the write, a
+    method of the address written, which is answered with answer, so that
+    nothing reaches the server; shown is what the device's row says, want
+    once it says what after does."""
+
+    method, answer = "PUT", {"ok": True, "devices": []}  # taken, and nothing sent to the Cube
+
+    def __init__(self, page, reads):
+        self.page, self.device = page, Device(page, reads)
+        self.read = "**/api/v1/cubes/*/devices/" + self.device.serial
+        self.written = self.read + "/config"
+        self.before = api_call("GET", "api/v1/cubes/KEQ0000100/devices/" + self.device.serial)
+        kind = "thermostat" if "thermostat" in self.before else "wall_thermostat"
+        old = self.before[kind]["temp_offset"]
+        self.offset = old - 0.5 if old > 0 else old + 0.5
+        self.after = dict(self.before, **{kind: dict(self.before[kind], temp_offset=self.offset)})
+        self.want = page.evaluate("(v) => (v > 0 ? '+' : '') + fmtNum(v, 1)", self.offset)
+
+    def show(self):
+        """The device's row drawn, in its tile's device list."""
+        self.device.open()
+
+    def ask(self):
+        """Has the row ask for the configuration: drawn for the first time."""
+        self.show()
+
+    def form(self):
+        """The device's form in its room's configuration, and its offset's field."""
+        room = self.page.evaluate("(rf) => state.rooms.find((r) => r.devices.some((d) => d.rf_address === rf)).id", self.device.rf)
+        config_tab(self.device.tile, "devices")
+        field = self.page.locator("#cfg-%s-%s-temp_offset" % (room, self.device.rf))
+        return self.device.tile.locator(".cfg-device", has=field), field
+
+    def send(self):
+        form, field = self.form()
+        field.fill(str(self.offset))
+        form.locator("button[type=submit]").click()
+
+    def shown(self):
+        return offset_shown(self.page, self.device)
+
+    def close(self):
+        """The device list closed, its rows gone."""
+        self.device.tile.locator(".tile-info").click()
+        self.device.row.wait_for(state="detached")
+
+
+class Removed(OffsetSaved):
+    """The thermostat removed in its room's configuration, sent to the
+    address its configuration is read at. The rooms the page reads
+    afterwards still have it, as they have one paired again at once, whose
+    configuration is after."""
+
+    method, answer = "DELETE", {}
+
+    def __init__(self, page, reads):
+        super().__init__(page, reads)
+        self.written = self.read
+
+    def send(self):
+        form, _ = self.form()
+        form.locator(".remove-device").click()
+        form.locator(".confirm-yes").click()
+
+
+class VirtualSaved(OffsetSaved):
+    """A virtual wall thermostat's settings saved in its room's device
+    list, its row, which has drawn them once, reading them again meanwhile.
+    The method is chosen anew; after has it, and a radio address besides,
+    as another client's save would leave it, which the form shows only
+    once it has taken what was read after the write."""
+
+    answer = {}
+
+    def __init__(self, page, reads):
+        self.page, self.room = page, vwt_room(page)
+        self.read = self.room["path"]
+        self.written = self.read + "/config"
+        self.before = api_call("GET", self.read.removeprefix("**/"))
+        settings = self.before.get("settings") or {}
+        self.chosen = "median" if settings.get("temp_method") == "mean" else "mean"
+        self.want = "0a0101"
+        assert settings.get("rf_address") != self.want, f"the address read after the write is another one: {settings}"
+        self.after = dict(self.before, settings=dict(settings, temp_method=self.chosen, rf_address=self.want))
+        expert(page)
+        self.show()
+        page.locator(in_tile(self.room, ".device.virtual select[name=temp_method]:enabled")).wait_for()  # read once: the form takes input
+
+    def show(self):
+        return open_vwt(self.page, self.room)
+
+    def ask(self):
+        """The settings forgotten and the rooms read again, as after a write elsewhere."""
+        self.page.evaluate("() => { forgetDetails(); return loadRooms(); }")
+
+    def send(self):
+        form = self.show()
+        form.locator("select[name=temp_method]").select_option(self.chosen)
+        form.locator("button[type=submit]").click()
+
+    def shown(self):
+        return self.page.evaluate("(sel) => document.querySelector(sel)?.value ?? null",
+                                  in_tile(self.room, ".device.virtual input[name=rf_address]"))
+
+    def close(self):
+        self.page.locator(in_tile(self.room, ".tile-info")).click()
+        self.page.locator(in_tile(self.room, ".device.virtual")).wait_for(state="detached")
+
+
 @pytest.mark.parametrize("late", ["first", "last"])
-def test_a_configuration_read_before_a_write_is_not_kept(page, case, reads, late):
-    """A thermostat's offset saved in its room's configuration while the
-    read of the device's configuration that its row asked for is still
-    unanswered. The device list shown again has the configuration read
-    anew and shows the offset saved, whether the old read is answered
-    before that or only after the new one; what the old read answers is
-    neither shown nor kept (AP SteadyTests v2.12, Block 29, D118-B;
-    deviceDetail and forgetDetails of app.js). Fails on the page before,
-    which kept the old answer as the device's configuration, though it had
-    forgotten every configuration at the write, and showed the old offset."""
-    device = Device(page, reads)
-    read = "**/api/v1/cubes/*/devices/" + device.serial
-    room = page.evaluate("(rf) => state.rooms.find((r) => r.devices.some((d) => d.rf_address === rf)).id", device.rf)
-    before = api_call("GET", "api/v1/cubes/KEQ0000100/devices/" + device.serial)
-    kind = "thermostat" if "thermostat" in before else "wall_thermostat"
-    old = before[kind]["temp_offset"]
-    new = old - 0.5 if old > 0 else old + 0.5
-    after = dict(before, **{kind: dict(before[kind], temp_offset=new)})
+@pytest.mark.parametrize("write", [OffsetSaved, Removed, VirtualSaved], ids=["offset", "removal", "virtual"])
+def test_a_configuration_read_before_a_write_is_not_kept(page, case, reads, write, late):
+    """A write that changes a device while a read of its configuration that
+    its row asked for is still unanswered: a thermostat's offset saved in
+    its room's configuration, the thermostat removed there, and a virtual
+    wall thermostat's settings saved in its room's device list. The
+    configuration is then read anew, and the row shows what that read
+    answers, whether the old read is answered before it or only after it;
+    what the old read answers is neither shown nor kept (AP SteadyTests
+    v2.12, Block 29, D118-B, and v2.14, Block 31, D121-B; deviceDetail and
+    forgetDetails of app.js). Each fails where its write has nothing
+    forgotten (ui/src/rooms: configuration.ts, send.ts, Devices.tsx): the
+    read under way is then taken for one made after the write, and nothing
+    is asked anew."""
+    w = write(page, reads)
     answered(page)
-    want = page.evaluate("(v) => (v > 0 ? '+' : '') + fmtNum(v, 1)", new)
     held, writes, sent = [], [], []
-    with held_poll(page), held_stream(page):
-        hold(page, read, "GET", held, sent)
-        hold(page, read + "/config", "PUT", writes, sent)
+    with held_poll(page), held_stream(page):  # neither reads the device or draws its row by itself
+        hold(page, w.read, "GET", held, sent)
+        hold(page, w.written, w.method, writes, sent, fallback=True)
         try:
-            device.open()
+            w.ask()
             assert wait_held(page, held), "the row asks for the device's configuration"
-            config_tab(device.tile, "devices")
-            field = page.locator("#cfg-%s-%s-temp_offset" % (room, device.rf))
-            field.fill(str(new))
-            device.tile.locator(".cfg-device", has=field).locator("button[type=submit]").click()
-            assert wait_held(page, writes), "the offset's write is on its way"
-            released(page, writes[0], json={"ok": True, "devices": []})  # taken, and nothing sent to the Cube
+            w.send()
+            assert wait_held(page, writes), "the write is on its way"
+            released(page, writes[0], json=w.answer)
             if late == "first":
-                released(page, held[0], json=before)
-            device.open()
+                released(page, held[0], json=w.before)
+            w.show()
             assert wait_held(page, held, n=2), "the configuration asked for anew after the write"
-            released(page, held[1], json=after)
+            released(page, held[1], json=w.after)
             if late == "last":
-                released(page, held[0], json=before)
-            ok, got = settled(page, lambda: offset_shown(page, device), lambda v: v == want)
-            assert ok, f"the row shows the offset saved, {want}: {got!r}"
-            device.tile.locator(".tile-info").click()
-            device.row.wait_for(state="detached")
-            device.open()  # drawn anew from what the page keeps
+                released(page, held[0], json=w.before)
+            ok, got = settled(page, w.shown, lambda v: v == w.want)
+            assert ok, f"the row shows what was read after the write, {w.want}: {got!r}"
+            w.close()
+            w.show()  # drawn anew from what the page keeps
             answered(page, held=held)
-            ok, got = settled(page, lambda: offset_shown(page, device), lambda v: v == want)
-            assert ok, f"and keeps it, {want}: {got!r}"
+            ok, got = settled(page, w.shown, lambda v: v == w.want)
+            assert ok, f"and keeps it, {w.want}: {got!r}"
             assert len(held) == 2, f"read once before the write and once after it: {len(held)}"
         finally:
-            unhold(page, read + "/config", writes)
-            page.unroute(read)
+            unhold(page, w.written, writes)
+            page.unroute(w.read)
 
 
 def test_loads_of_the_cubes_that_overlap_read_the_time_zone_once(page, case):

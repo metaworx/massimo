@@ -62,7 +62,7 @@ def test_set_the_clocks_asks_with_its_cost(page, case, reads):
         named_buttons(page, "Set the clocks' question")
         assert scroll_width(page) <= case.width, "no horizontal scroll with the question"
         box.locator(".confirm-no").click()
-        assert panel.locator(".confirm-box").count() == 0 and btn.is_visible(), "Cancel puts the button back"
+        assert panel.locator(".confirm-box").count() == 0 and btn.is_visible(), "Cancel takes the question back"
         assert not sent, "and sends nothing (the one request below is Yes's)"
         btn.click()
         panel.locator(".confirm-box .confirm-yes").click()
@@ -75,7 +75,7 @@ def test_set_the_clocks_asks_with_its_cost(page, case, reads):
                              " duty: b.duty_cycle_pct, slots: b.free_memory_slots})", [BUDGET])
         assert msg_is(page, want), "the line says the Cube took the time, with the estimate and the budget"
         assert "ok" in (page.locator("#cube-page-msg").get_attribute("class") or ""), "in green"
-        assert wait_until(page, "!!document.querySelector(%s)" % json.dumps(PAGE_PANEL + " .cube-clock-btn"), 5), "the button back"
+        assert wait_until(page, "!!document.querySelector(%s)" % json.dumps(PAGE_PANEL + " .cube-clock-btn"), 5), "the question gone, the button there"
     finally:
         unhold(page, CLOCK, held)
         reads.clear(CUBES)
@@ -105,7 +105,7 @@ def test_set_the_clocks_with_too_little_room(page, case, reads):
         named_buttons(page, "Set the clocks' question with too little room")
         assert scroll_width(page) <= case.width, "no horizontal scroll with the longer question"
         box.locator(".confirm-no").click()
-        assert panel.locator(".confirm-box").count() == 0 and panel.locator(".cube-clock-btn").is_visible(), "Cancel puts the button back"
+        assert panel.locator(".confirm-box").count() == 0 and panel.locator(".cube-clock-btn").is_visible(), "Cancel takes the question back"
         assert not sent, "and sends nothing"
     finally:
         unhold(page, CLOCK, held)

@@ -300,7 +300,12 @@ func updateBackupError(err error) failure {
 	default:
 		for _, m := range sbCodes {
 			if errors.Is(err, m.sentinel) {
-				return failure{Error: err.Error(), Code: m.code.name}
+				f := failure{Error: err.Error(), Code: m.code.name}
+				if c, params := sbOwnCode(err, sbResults); c == m.code {
+					// a copy's error names its file and its target, as sbFail's
+					f.Params = params
+				}
+				return f
 			}
 		}
 	}

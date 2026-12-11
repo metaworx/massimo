@@ -61,7 +61,7 @@ def let_go(page, route):
     return answer.json()["ticket"]
 
 
-def test_a_ticket_across_a_cube_switch(page, watch):
+def test_a_ticket_across_a_cube_switch(page, watch, after_pages):
     """The stream's ticket asked for one Cube and answered once another is
     shown: the page drops it and asks for the shown Cube's, whose stream
     it opens with it (AP SteadyTests v1.2, Block 20). The first ticket is
@@ -113,5 +113,4 @@ def test_a_ticket_across_a_cube_switch(page, watch):
         page.evaluate("(s) => { if (state.serial !== s) selectCube(s); }", SERIAL)
         wait_until(page, "state.serial === %s && state.eventsOpen" % json.dumps(SERIAL), 10)  # the first Cube's stream again
         if added:
-            api_call("DELETE", "api/v1/cubes/" + SECOND)
-        page.evaluate("loadCubes()")
+            after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))

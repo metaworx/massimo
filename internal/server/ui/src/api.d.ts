@@ -270,6 +270,10 @@ export interface Role {
   capabilities?: string[];
   /** Users with this role */
   users: number;
+  /** The role requires a second factor at a password sign-in */
+  second_factor: boolean;
+  /** Its users who sign in by a password and have no second factor */
+  without_second_factor: number;
   /** @format date-time */
   created_at: string;
   /** @format date-time */
@@ -289,6 +293,11 @@ export interface RoleChange {
   name?: string;
   /** Replaces the set */
   capabilities?: string[];
+}
+
+export interface RoleSecondFactor {
+  /** The role requires a second factor */
+  required: boolean;
 }
 
 export interface Capability {
@@ -371,6 +380,28 @@ export interface SecondStep {
   recovery_left: number;
 }
 
+/**
+ * A password that matched, of a user without a second factor whose role
+ * requires one, waiting for the first code of a new one.
+ */
+export interface SecondSetupStep {
+  /** A factor is to be set up */
+  second: "enrol";
+  /** The pending step, for POST /api/v1/login/second alone; no token */
+  pending: string;
+  /**
+   * Five minutes from now
+   * @format date-time
+   */
+  expires_at: string;
+  /** The secret in base32, in groups of four, to type into the app */
+  secret: string;
+  /** The otpauth link */
+  uri: string;
+  /** The link's QR code, a data:image/svg+xml URL */
+  qr: string;
+}
+
 /** The pending step and either code or recovery. */
 export interface LoginSecond {
   pending: string;
@@ -378,6 +409,76 @@ export interface LoginSecond {
   code?: string;
   /** One of the recovery codes */
   recovery?: string;
+  /**
+   * With the first code of a setup step: end the user's other sessions and API
+   * keys
+   */
+  end_others?: boolean;
+}
+
+/** A user's second factor; without one, enabled false alone. */
+export interface SecondFactor {
+  enabled: boolean;
+  kind?: "totp";
+  /**
+   * When it was turned on
+   * @format date-time
+   */
+  since?: string;
+  /** The recovery codes not used yet */
+  recovery_left?: number;
+  /** The server cannot read it: it is reset only */
+  secret_lost?: boolean;
+  /** 30 wrong codes in a row: a recovery code alone is taken */
+  codes_closed?: boolean;
+}
+
+export interface SecondFactorSecret {
+  /** The secret in base32, in groups of four, to type into the app */
+  secret: string;
+  /** The otpauth link */
+  uri: string;
+  /** The link's QR code, a data:image/svg+xml URL */
+  qr: string;
+  /**
+   * Ten minutes from now
+   * @format date-time
+   */
+  expires_at: string;
+}
+
+export interface SecondFactorFirstCode {
+  /** The six digits the app shows for the new secret */
+  code: string;
+  /** End the user's other sessions and API keys */
+  end_others?: boolean;
+}
+
+export interface SecondFactorOn {
+  /** Shown once */
+  recovery_codes: string[];
+  /** With end_others: the ids of the sessions and keys ended */
+  ended?: number[];
+  /** The factor is on, but the others could not be ended */
+  end_failed?: boolean;
+}
+
+/** Either code or recovery. */
+export interface SecondFactorProof {
+  /** The six digits of the authenticator app */
+  code?: string;
+  /** One of the recovery codes */
+  recovery?: string;
+}
+
+export interface SecondFactorCode {
+  /** The six digits of the authenticator app */
+  code: string;
+}
+
+export interface RecoveryCodes {
+  /** Shown once */
+  recovery_codes: string[];
 }
 
 export interface Provider {
@@ -558,6 +659,17 @@ export interface Session {
   upgrade?: string;
   /** After a sign-in through an OpenID Connect provider: the provider's key */
   provider?: string;
+  /**
+   * After a sign-in that set a second factor up: its recovery codes, shown once
+   */
+  recovery_codes?: string[];
+  /**
+   * After such a sign-in with end_others: the ids of the sessions and keys
+   * ended
+   */
+  ended?: number[];
+  /** The factor is set up, but the others could not be ended */
+  end_failed?: boolean;
   /** As GET /api/v1/me lists them; absent where there are none */
   failed_sign_ins?: FailedSignIn[];
 }
@@ -617,6 +729,10 @@ export interface User {
    * never sees the password
    */
   auth_version: number;
+  /** The user has a second factor */
+  second_factor: boolean;
+  /** The user's role requires a second factor */
+  second_factor_required: boolean;
   /** @format date-time */
   created_at: string;
   /** @format date-time */
@@ -712,6 +828,26 @@ export interface OpenSetup {
   }[];
   /** The capabilities turned off for every role but owner */
   capabilities_off?: string[];
+  /**
+   * The server-backup recipient keys confirmed; every backup made from now on
+   * is encrypted for them. Never the key
+   */
+  backup_keys?: {
+    /** The name given to the key; absent where none */
+    label?: string;
+    fingerprint: string;
+  }[];
+  /**
+   * The server-backup targets enabled, but the local one the server makes
+   * itself; every backup made from now on is sent to them. Never a user, a path
+   * or a secret
+   */
+  backup_targets?: {
+    name: string;
+    kind: string;
+    /** The host or address it sends to; absent for a kind without one */
+    host?: string;
+  }[];
 }
 
 export interface RoleRef {
@@ -719,6 +855,8 @@ export interface RoleRef {
   /** The display name; empty shows the key's translated default */
   name?: string;
   disabled?: boolean;
+  /** The role requires a second factor */
+  second_factor?: boolean;
 }
 
 /** A session or an API key, without its secret */

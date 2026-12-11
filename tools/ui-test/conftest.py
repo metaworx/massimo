@@ -1044,8 +1044,29 @@ class Guard:
         assert not problems, "; ".join(problems)
 
 
+@pytest.fixture
+def after_pages():
+    """The steps of a test's cleanup that take data off the server, a user
+    or a Cube the test made, run once the test's pages are closed, in the
+    order given (cleanup): after_pages(lambda: remove_user(name)), in the
+    test's finally or where the data is made. Removed within the test,
+    the data goes while the page may still read it: a read under way, or
+    one that follows an answer, as an open user's panel reads its keys
+    and identities again after a save, then meets a 404, which fails the
+    test at the guard. guard asks for this fixture, so that it is set up
+    before every context and torn down after them all. A step that fails
+    fails the test at its tear-down. No helper of the kit could do this,
+    since cleanup, undo and remove_user run where they are called, with
+    the page open. For data a test removes and then looks at the page,
+    answered of helpers.py comes first (docs/ui-testing.md, section 1,
+    "Data removed under the page")."""
+    steps = []
+    yield lambda *more: steps.extend(more)
+    cleanup(*steps)
+
+
 @pytest.fixture(autouse=True)
-def guard(request, case, watch):
+def guard(request, case, watch, after_pages):  # noqa: ARG001 - after_pages: set up before the page, torn down after it
     """The page fixture's page; a test that opens its own page without
     it (test_login.py) hands it to the guard itself."""
     page = request.getfixturevalue("page") if "page" in request.fixturenames else None
@@ -1102,7 +1123,7 @@ def keys_only_page(new_context, guard, watch, name):
     """A page of its own signed in with a key of name, an operator made
     anew with keys only, no password (POST /api/v1/users without one): the
     owner of the suite's token has one (OWNER_PASSWORD; AP KeyLife v1.3,
-    D41-A). The test removes the user (remove_user)."""
+    D41-A). The test removes the user (after_pages, remove_user)."""
     remove_user(name)
     api_call("POST", "api/v1/users", {"name": name, "role": "operator"})
     key = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "ui-test"})["token"]

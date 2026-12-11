@@ -72,9 +72,12 @@ type User struct {
 	HasFactor bool
 	RoleID    int64
 	Role      string // the role's key
-	Disabled  bool
-	ExpiresAt time.Time // guests: disabled from then on; zero for none
-	InvitedBy int64     // the user that created this one; 0 for none
+	// RoleRequiresFactor says that the user's role requires a second factor
+	// (Role.SecondFactor), whether the user has one or not.
+	RoleRequiresFactor bool
+	Disabled           bool
+	ExpiresAt          time.Time // guests: disabled from then on; zero for none
+	InvitedBy          int64     // the user that created this one; 0 for none
 	// IntegrationID is the integration whose user this is, 0 for none
 	// (integrations.go).
 	IntegrationID int64
@@ -91,7 +94,7 @@ func (u User) Expired(now time.Time) bool { return !u.ExpiresAt.IsZero() && !now
 
 const userColumns = `u.id, u.uuid, u.name, u.display_name, (u.password_hash <> '' OR u.opaque_record IS NOT NULL), u.role_id, r.key, u.disabled, u.expires_at, u.invited_by,
 	coalesce(u.integration_id, 0), u.created_at, u.updated_at, u.last_login_at, u.auth_version, u.version, u.origin,
-	EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id)`
+	EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id), r.second_factor`
 
 const userFrom = ` FROM users u JOIN roles r ON r.id = u.role_id `
 
@@ -100,7 +103,7 @@ func scanUser(row scanner) (User, error) {
 	var expires, created, updated, last sql.NullString
 	var invited sql.NullInt64
 	if err := row.Scan(&u.ID, &u.UUID, &u.Name, &u.DisplayName, &u.HasPassword, &u.RoleID, &u.Role, &u.Disabled, &expires, &invited,
-		&u.IntegrationID, &created, &updated, &last, &u.AuthVersion, &u.Version, &u.Origin, &u.HasFactor); err != nil {
+		&u.IntegrationID, &created, &updated, &last, &u.AuthVersion, &u.Version, &u.Origin, &u.HasFactor, &u.RoleRequiresFactor); err != nil {
 		return User{}, err
 	}
 	u.ExpiresAt, u.CreatedAt, u.UpdatedAt, u.LastLoginAt = parseTime(expires), parseTime(created), parseTime(updated), parseTime(last)

@@ -12,8 +12,8 @@ import pytest
 from playwright.sync_api import Error
 
 from conftest import api_call
-from helpers import (safe_route, KEY_COPY, PANEL_TEXTS, VIEWER, assert_busy, copies, css_hidden, grant_clipboard, hold, icon_after_last_line, named_buttons, released, scroll_width,
-                     show_view, unhold, wait_held, wait_until)
+from helpers import (safe_route, KEY_COPY, PANEL_TEXTS, VIEWER, assert_busy, choose_dots, copies, css_hidden, grant_clipboard, hold, icon_after_last_line, named_buttons, released,
+                     scroll_width, show_view, unhold, wait_held, wait_until)
 
 
 def test_settings_open(page, case):
@@ -237,7 +237,8 @@ def test_my_profile_lists_and_creates_own_keys(page, case):
     """My profile lists the own sessions and keys, the suite's among them,
     and Create key shows a new key once, which copies as the page's other
     texts do, named Copy the key and not by the key, its copy icon right
-    after the key's last line (AP KeyLife, D1-A); Revoke takes it again.
+    after the key's last line (AP KeyLife, D1-A); Revoke, asked first,
+    takes it again.
     Fails on the page before: the key a paragraph alone."""
     grant_clipboard(page)
     show_view(page, "profile")
@@ -255,7 +256,8 @@ def test_my_profile_lists_and_creates_own_keys(page, case):
     assert placed, f"its copy icon right after its last line: {m}"
     copies(page, sel, page.locator(sel).inner_text().strip(), KEY_COPY[case.lang])
     row = page.locator("#profile-tokens .user-tokens li", has_text=label)
-    row.locator(".revoke-token").click()
+    choose_dots(row, ".revoke-token")
+    row.locator(".confirm-yes").click()
     assert wait_until(page, "document.querySelectorAll('#profile-tokens .user-tokens li').length === %d" % before, 5), "Revoke takes it"
     show_view(page, "tiles")
 

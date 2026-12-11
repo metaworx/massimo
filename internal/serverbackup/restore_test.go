@@ -407,6 +407,69 @@ func TestRestoreSchemas(t *testing.T) {
 	}
 }
 
+// A backup without opaque.key is refused users and sign-in, in the plan
+// and in the restore, before anything is written: the live secrets stay
+// sealed with this box's key. Its other scopes are restored.
+func TestRestoreNoOpaqueKey(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	old := testStore(t)
+	if _, err := old.AddUser(ctx, store.User{Name: "olga", Role: store.RoleOwner}, "olga's secret", 0); err != nil {
+		t.Fatal(err)
+	}
+	snap := filepath.Join(t.TempDir(), "old")
+	os.MkdirAll(snap, 0o700)
+	if err := old.Backup(ctx, store.Path(snap)); err != nil {
+		t.Fatal(err)
+	}
+	db, err := os.ReadFile(store.Path(snap))
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, _ := GenerateKey(KindX25519)
+	r := k.Recipient
+	r.Label = "safe"
+	keyFile := k.File(time.Now())
+	live, _ := old.SchemaVersion()
+	path, _ := craft(t, r, []innerEntry{{name: store.FileName, data: db}}, nil, nil, func(m *Manifest) { m.Schema.Version = live })
+
+	side := newRestoreSide(t)
+	c := side.c
+	if _, err := c.Store.AddProvider(ctx, store.AuthProvider{Key: "cloud", Issuer: "https://cloud.example.com", ClientID: "massimo",
+		ClientSecret: "live secret", Enabled: true}, 0); err != nil {
+		t.Fatal(err)
+	}
+	opq := store.OpaqueKeyPath(c.Store.Dir())
+	before, err := os.ReadFile(opq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := RestoreOptions{File: path, Key: keyFile, Scopes: []string{ScopeUsers}}
+	p, err := c.Plan(ctx, o)
+	if err != nil || !errors.Is(p.RefusedBy, ErrNoOpaqueKey) || !errors.Is(p.RefusedBy, ErrNotABackup) || !strings.Contains(p.Refused, "no opaque.key") {
+		t.Fatalf("plan: %q %v", p.Refused, err)
+	}
+	res, err := c.Restore(ctx, o)
+	if !errors.Is(err, ErrNoOpaqueKey) || res.Committed {
+		t.Fatalf("restore: %+v %v", res, err)
+	}
+	if bs, _ := c.Store.ServerBackups(ctx); len(bs) != 0 {
+		t.Error("a refused restore took a backup")
+	}
+	if _, ok, _ := c.Store.User(ctx, "olga"); ok {
+		t.Error("a refused restore changed the store")
+	}
+	if after, _ := os.ReadFile(opq); !bytes.Equal(after, before) {
+		t.Error("a refused restore changed opaque.key")
+	}
+	if pr, ok, err := c.Store.Provider(ctx, "cloud"); err != nil || !ok || pr.SecretLost || pr.ClientSecret != "live secret" {
+		t.Errorf("the live secret: lost %v, ok %v, %v", pr.SecretLost, ok, err)
+	}
+	if _, err := c.Restore(ctx, RestoreOptions{File: path, Key: keyFile, Scopes: []string{ScopeSettings}}); err != nil {
+		t.Errorf("the settings of a backup without opaque.key: %v", err)
+	}
+}
+
 // The check with the key opens a backup of the catalogue and finds its
 // store sound, changing nothing; a wrong key is refused.
 func TestCheckKey(t *testing.T) {

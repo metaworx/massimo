@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -35,39 +36,22 @@ func scriptShell(t *testing.T) string {
 	return bash
 }
 
-// fakeGH is gh as ci-report.sh calls it: `gh api` GETs answer from
-// $FAKE_GH/latest.json, all.json and comments.json through --jq; a write
-// (-X PATCH or POST) is logged with its body, and fails where
-// $FAKE_GH/fail-writes exists. Every call is logged to $FAKE_GH/calls.
-const fakeGH = `#!/usr/bin/env bash
-set -euo pipefail
-[ "$1" = api ] || exit 2
-shift
-method=GET jqx=. path="" body=""
-while [ $# -gt 0 ]; do
-	case "$1" in
-	-X) method="$2"; shift 2 ;;
-	--jq) jqx="$2"; shift 2 ;;
-	--paginate) shift ;;
-	-F) body="${2#body=@}"; shift 2 ;;
-	*) path="$1"; shift ;;
-	esac
-done
-printf '%s %s\n' "$method" "$path" >>"$FAKE_GH/calls"
-if [ "$method" != GET ]; then
-	[ ! -e "$FAKE_GH/fail-writes" ] || { echo "HTTP 403: Resource not accessible by integration" >&2; exit 1; }
-	{ cat "$body"; echo '<!-- end -->'; } >>"$FAKE_GH/calls"
-	exit 0
-fi
-case "$path" in
-*"/jobs?filter=latest&"*) f=latest ;;
-*"/jobs?filter=all&"*) f=all ;;
-*/comments) f=comments ;;
-*) exit 1 ;;
-esac
-[ -e "$FAKE_GH/$f.json" ] || { echo "HTTP 404" >&2; exit 1; }
-jq -c "$jqx" "$FAKE_GH/$f.json"
-`
+// reportRoutes is gh as ci-report.sh calls it (writeFakeGH): the run's
+// jobs answer from $FAKE_GH/latest.json and all.json, the pull request's
+// comments from comments.json; a write (PATCH or POST) is logged with its
+// body, and fails where $FAKE_GH/fail-writes exists. Every call is logged
+// to $FAKE_GH/calls, a write before it fails.
+var reportRoutes = fakeRoutes{
+	each: `logcall`,
+	paths: `
+"GET "*"/jobs?filter=latest&"*) answer_pages .jobs "$FAKE_GH/latest.json" ;;
+"GET "*"/jobs?filter=all&"*) answer_pages .jobs "$FAKE_GH/all.json" ;;
+"GET "*/comments) answer "$FAKE_GH/comments.json" ;;
+"PATCH "* | "POST "*)
+	[ ! -e "$FAKE_GH/fail-writes" ] || fail "HTTP 403: Resource not accessible by integration"
+	{ cat "$body"; echo '<!-- end -->'; } >>"$FAKE_GH/calls" ;;
+`,
+}
 
 // ciJob is a job of a run as the API lists it, with the fields
 // ci-report.sh reads.
@@ -123,6 +107,7 @@ type ciReportRun struct {
 	failWrites bool
 	unrunJobs  string // UNRUN_JOBS, where not ci.yml's
 	ref        string // GITHUB_REF of a push: refs/heads/main where empty
+	manual     bool   // a manual run (workflow_dispatch) of ref, refs/heads/feature where empty
 }
 
 // ciReportResult is what a run of ci-report.sh left: its output, the
@@ -138,8 +123,8 @@ type ciReportResult struct {
 // jobs, with their caller's id among the needs.
 const ciUnrunJobs = `{"Platforms / macOS LaunchDaemon": "platforms", "Platforms / Windows service": "platforms"}`
 
-// runCIReport runs packaging/ci-report.sh against fakeGH and fails the
-// test where it exits with anything but 0.
+// runCIReport runs packaging/ci-report.sh against reportRoutes and fails
+// the test where it exits with anything but 0.
 func runCIReport(t *testing.T, r ciReportRun) ciReportResult {
 	t.Helper()
 	bash := scriptShell(t)
@@ -148,25 +133,13 @@ func runCIReport(t *testing.T, r ciReportRun) ciReportResult {
 	if err := os.Mkdir(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fakeGH), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	write := func(name string, v any) {
-		t.Helper()
-		b, err := json.Marshal(v)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("latest.json", map[string]any{"jobs": r.latest})
+	writeFakeGH(t, bin, reportRoutes)
+	writeJSON(t, filepath.Join(dir, "latest.json"), map[string]any{"jobs": r.latest})
 	switch {
 	case r.allJSON != nil:
-		write("all.json", r.allJSON)
+		writeJSON(t, filepath.Join(dir, "all.json"), r.allJSON)
 	case r.all != nil:
-		write("all.json", map[string]any{"jobs": r.all})
+		writeJSON(t, filepath.Join(dir, "all.json"), map[string]any{"jobs": r.all})
 	}
 	comments := r.comments
 	if comments == "" {
@@ -189,6 +162,11 @@ func runCIReport(t *testing.T, r ciReportRun) ciReportResult {
 	event, ref := "push", r.ref
 	if r.pr != "" {
 		event, ref = "pull_request", "refs/pull/"+r.pr+"/merge"
+	} else if r.manual {
+		event = "workflow_dispatch"
+		if ref == "" {
+			ref = "refs/heads/feature"
+		}
 	} else if ref == "" {
 		ref = "refs/heads/main"
 	}
@@ -223,6 +201,18 @@ func runCIReport(t *testing.T, r ciReportRun) ciReportResult {
 		return string(b)
 	}
 	return ciReportResult{out: string(out), summary: read("summary.md"), outputs: read("outputs"), calls: read("calls")}
+}
+
+// writeJSON writes v to the file as JSON.
+func writeJSON(t *testing.T, file string, v any) {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // wants fails the test for each of the strings that s does not hold.
@@ -265,7 +255,7 @@ func TestCIReportFirstAttempt(t *testing.T) {
 	wants(t, "summary", res.summary, "### Every test job passed or was skipped\n",
 		"| Vet and test | passed |", "| Fuzz | skipped |")
 	lacks(t, "summary", res.summary, "Build", "| All tests passed", "re-run")
-	if want := "GET repos/owner/repo/actions/runs/100/jobs?filter=latest&per_page=100\n"; res.calls != want {
+	if want := "GET repos/owner/repo/actions/runs/100/jobs?filter=latest&per_page=41\n"; res.calls != want {
 		t.Errorf("calls = %q, want %q", res.calls, want)
 	}
 	lacks(t, "output", res.out, "::")
@@ -318,7 +308,7 @@ func TestCIReportRerunOnAPullRequest(t *testing.T) {
 		"::warning::Platforms / macOS LaunchDaemon passed only on a re-run: attempt 1 cancelled before a runner took it, passed in attempt 2\n")
 	lacks(t, "output", res.out, "::error::")
 	wants(t, "calls", res.calls,
-		"GET repos/owner/repo/actions/runs/100/jobs?filter=all&per_page=100\n",
+		"GET repos/owner/repo/actions/runs/100/jobs?filter=all&per_page=41\n",
 		"PATCH repos/owner/repo/issues/comments/11\n<!-- ci-report -->\n"+
 			"**Every test job passed or was skipped, 2 only on a re-run** on abcdef0, "+
 			"[run 100 attempt 2](https://github.example.invalid/owner/repo/actions/runs/100).\n",
@@ -518,6 +508,32 @@ func testUnrunOnAPullRequest(t *testing.T, needs string) {
 	lacks(t, "output", res.out, "::error::")
 	lacks(t, "summary", res.summary, "Retry")
 	lacks(t, "calls", res.calls, "POST", "PATCH")
+}
+
+// TestCIReportUnrunOnAManualRun: on a manual run (AP BranchCI), a job no
+// runner took counts as not run too, whatever branch it ran on, main
+// included: the run passes, and the summary says that nothing is recorded
+// and that the branch's pull request runs it.
+func TestCIReportUnrunOnAManualRun(t *testing.T) {
+	for _, ref := range []string{"", "refs/heads/main", "refs/heads/maint/0.18"} {
+		for _, result := range []string{"abandoned", "cancelled", "failure"} {
+			t.Run(strings.ReplaceAll(ref, "/", "_")+result, func(t *testing.T) {
+				res := runCIReport(t, ciReportRun{attempt: 1, manual: true, ref: ref, needs: platformsNeeds(result), latest: unrunJobs(false)})
+				if res.outputs != "unrun=platforms\n" {
+					t.Errorf("outputs = %q, want unrun=platforms", res.outputs)
+				}
+				wants(t, "summary", res.summary,
+					"### Every test job passed or was skipped, 1 not run for want of a runner\n",
+					"| Platforms / macOS LaunchDaemon | not run, as no runner took it |",
+					"Not run, as no runner took them; a manual run records nothing, and the branch's pull request or the next manual run runs them:\n\n"+
+						"- Platforms / macOS LaunchDaemon\n")
+				wants(t, "output", res.out,
+					"::warning::Platforms / macOS LaunchDaemon: no runner took it, so it did not run in this manual run; the branch's pull request runs it\n")
+				lacks(t, "output", res.out, "::error::")
+				lacks(t, "calls", res.calls, "comments", "POST", "PATCH")
+			})
+		}
+	}
 }
 
 // TestCIReportUnrunInTheReport: a pull request's report, where there is
@@ -753,8 +769,14 @@ func readWorkflow(t *testing.T, name string) string {
 	return string(b)
 }
 
+// manualRunName matches the name of a job that carries another on a manual
+// run (AP BranchCI, D2-A): its first group is the manual run's name, its
+// second the name everywhere else.
+var manualRunName = regexp.MustCompile(`^\$\{\{ github\.event_name == 'workflow_dispatch' && '([^']+)' \|\| '([^']+)' \}\}$`)
+
 // workflowJobNames returns the names of a workflow's jobs, the lines
-// "    name: " that follow a job's id at two spaces.
+// "    name: " that follow a job's id at two spaces; a name apart for a
+// manual run counts as both.
 func workflowJobNames(t *testing.T, name string) map[string]bool {
 	t.Helper()
 	names := map[string]bool{}
@@ -770,6 +792,11 @@ func workflowJobNames(t *testing.T, name string) map[string]bool {
 			continue
 		}
 		if n, ok := strings.CutPrefix(lines[i+1], "    name: "); ok {
+			if m := manualRunName.FindStringSubmatch(n); m != nil {
+				// A name apart for a manual run (AP BranchCI, D2-A): both.
+				names[m[1]], names[m[2]] = true, true
+				continue
+			}
 			names[n] = true
 		}
 	}
@@ -843,12 +870,19 @@ grep -E "$notwin" <<<"$changed" | out notwin || true
 	return sets["mac"], sets["win"], sets["notmac"], sets["notwin"]
 }
 
-// goFiles lists the Go files under cmd/ and internal/, as paths from the
-// repository's root, leaving out the directories go/build leaves out.
+// goFiles lists the Go files under cmd/ and internal/ (filesUnder).
 func goFiles(t *testing.T) []string {
 	t.Helper()
+	return filesUnder(t, []string{"cmd", "internal"}, ".go")
+}
+
+// filesUnder lists the files under the directories tops whose names end in
+// one of the suffixes, as paths from the repository's root, leaving out the
+// directories go/build leaves out.
+func filesUnder(t *testing.T, tops []string, suffixes ...string) []string {
+	t.Helper()
 	var files []string
-	for _, top := range []string{"cmd", "internal"} {
+	for _, top := range tops {
 		root := filepath.Join("..", top)
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -861,7 +895,7 @@ func goFiles(t *testing.T) []string {
 				}
 				return nil
 			}
-			if strings.HasSuffix(name, ".go") {
+			if slices.ContainsFunc(suffixes, func(s string) bool { return strings.HasSuffix(name, s) }) {
 				rel, err := filepath.Rel("..", path)
 				if err != nil {
 					return err
@@ -1034,9 +1068,12 @@ func TestCIUIGateLeavesOutServerTests(t *testing.T) {
 // TestCIAppGateHoldsTheEmulatorSuite: a pull request that changes the
 // app, its scripts under packaging/, the emulator suite, the
 // work-directory helper the suite's run.sh sources (AP EmulatorRuns,
-// D3-B), a file of the web UI the app bundles or a workflow that builds
-// it runs the Android jobs; the page's files the app leaves out, the UI
-// suite alone and the server alone do not.
+// D3-B), a file of the web UI the app bundles, what the connect page's
+// bundle is made from (its entry point, the shared parts, the bundler and
+// Preact; AP Dropdowns, Block 6), the action that builds that bundle or a
+// workflow that builds the app runs the Android jobs; the page's files the
+// app leaves out, the web page's regions among them, the UI suite alone and
+// the server alone do not.
 func TestCIAppGateHoldsTheEmulatorSuite(t *testing.T) {
 	for _, tc := range []struct {
 		paths []string
@@ -1047,8 +1084,14 @@ func TestCIAppGateHoldsTheEmulatorSuite(t *testing.T) {
 		{[]string{"tools/app-emulator/run.sh"}, "true"},
 		{[]string{"tools/workdir/workdir.sh"}, "true"},
 		{[]string{"internal/server/ui/app.js"}, "true"},
+		{[]string{"internal/server/ui/src/connect.tsx"}, "true"},
+		{[]string{"internal/server/ui/src/shared/popup.ts"}, "true"},
+		{[]string{"tools/uibundle/main.go"}, "true"},
+		{[]string{"third_party/preact/preact/dist/preact.mjs"}, "true"},
+		{[]string{".github/actions/ui-bundle/action.yml"}, "true"},
 		{[]string{".github/workflows/build.yml"}, "true"},
 		{[]string{"internal/server/ui/index.html", "internal/server/ui/src/rooms/tile.tsx"}, "false"},
+		{[]string{"internal/server/ui/src/index.ts", "internal/server/ui/src/model/room.ts"}, "false"},
 		{[]string{"tools/ui-test/test_parts_guard.py"}, "false"},
 		{[]string{"internal/server/rooms.go", "docs/ui.md"}, "false"},
 	} {

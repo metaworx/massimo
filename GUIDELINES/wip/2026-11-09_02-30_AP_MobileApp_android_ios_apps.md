@@ -563,7 +563,7 @@ and `EXEC++`:
   no retirement, no release, no roadmap edit.
 
 **Taken over by AP KeyLife v1.0**
-(`GUIDELINES/wip/2026-11-27_16-53_AP_KeyLife_the_life_of_api_keys.md`),
+("AP KeyLife v1.3: The life of API keys"),
 a plan of the session "Open Items", which has taken over the decisions on
 keys and tokens (the owner, 2026-11-27):
 the owner's decisions on My profile's keys of 2026-11-21,

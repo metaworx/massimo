@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.85.0)
+# Massimo — CI Conventions (v1.97.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -25,7 +25,7 @@ this document is the source of truth for *why*.
 
 | Platform | Files |
 |----------|-------|
-| GitHub Actions | `.github/workflows/ci.yml` (a push to `main`, to a maintenance branch `maint/<x.y>` or of a version tag, a pull request), `.github/workflows/build.yml` (the release's build, called by ci.yml beside its tests and by nightly.yml), `.github/workflows/release.yml` (signing and publishing, called by ci.yml once its tests have passed and the build is done, and by nightly.yml), `.github/workflows/nightly.yml` (the nightly build, daily at 02:30 UTC and by hand on `main`), `.github/workflows/platforms.yml` (the Windows service and macOS LaunchDaemon jobs, called by ci.yml beside its tests and by nightly.yml before its build), `.github/workflows/retry.yml` (a macOS or Windows job no runner took, run again in a tag's run of ci.yml and in a nightly run, once that run has ended), `.github/workflows/publish.yml` (called by release.yml, or run by hand for a tag), `.github/workflows/caches.yml` (CodeQL's overlay databases of older commits deleted from the Actions caches, every hour), `.github/workflows/ui-soak.yml` (the UI suite, each test three times in a shuffled order, daily at 00:20 UTC, by hand and on a pull request that changes the soak; it gates nothing) |
+| GitHub Actions | `.github/workflows/ci.yml` (a push to `main`, to a maintenance branch `maint/<x.y>` or of a version tag, a pull request, a manual run), `.github/workflows/build.yml` (the release's build, called by ci.yml beside its tests and by nightly.yml), `.github/workflows/release.yml` (signing and publishing, called by ci.yml once its tests have passed and the build is done, and by nightly.yml), `.github/workflows/nightly.yml` (the nightly build, daily at 02:30 UTC and by hand on `main`), `.github/workflows/platforms.yml` (the Windows service and macOS LaunchDaemon jobs, called by ci.yml beside its tests and by nightly.yml before its build), `.github/workflows/retry.yml` (a macOS or Windows job no runner took, run again in a tag's run of ci.yml and in a nightly run, once that run has ended), `.github/workflows/publish.yml` (called by release.yml, or run by hand for a tag), `.github/workflows/caches.yml` (CodeQL's overlay databases of older commits deleted from the Actions caches, every hour), `.github/workflows/ui-soak.yml` (the UI suite, each test three times in a shuffled order, daily at 00:20 UTC, by hand and on a pull request that changes the soak; it gates nothing) |
 
 There is no other platform.
 
@@ -37,7 +37,7 @@ the table and the paragraphs below give each step's reasons.
 ```mermaid
 flowchart TD
     start{{"What started the run"}}
-    start -->|"a pull request, a push to main or maint/x.y,<br/>a version tag: ci.yml"| relcommit
+    start -->|"a pull request, a push to main or maint/x.y,<br/>a version tag, or a manual run: ci.yml"| relcommit
     start -->|"02:30 UTC or by hand: nightly.yml"| pick
     start -->|"00:20 UTC, by hand or the soak's change: ui-soak.yml"| soak["UI soak: each test three times, shuffled,<br/>in the four cases; red where one failed,<br/>gating nothing"]
     start -->|"a push to a release branch"| idle["Nothing runs"]
@@ -65,7 +65,7 @@ flowchart TD
     paths["A pull request runs UI test, LAN, Backup targets,<br/>Android app and emulator,<br/>macOS and Windows only where it touches their paths"]
     retest -.- paths
     full -.- paths
-    docs --> atp["All tests passed:<br/>green, it writes the Tested record;<br/>a macOS or Windows job no runner took<br/>is not run on a pull request or main,<br/>run again by Retry on a tag"]
+    docs --> atp["All tests passed:<br/>green, it writes the Tested record;<br/>a macOS or Windows job no runner took<br/>is not run on a pull request, a manual run<br/>or main, run again by Retry on a tag"]
     retest --> atp
     full --> atp
     atp -->|"green, a push to main, site=true"| deploy["Deploy site"]
@@ -118,10 +118,11 @@ flowchart TD
 
 | Trigger | Jobs |
 |---------|------|
-| push to `main`, pull request (each push to its branch) | Vet and test (gofmt, go vet per platform, go test with `-count=1`, its skipped tests and its slowest tests and packages named in the summary, the three tests that need root once more as root, the store's benchmarks once each with `-short`, `make cross-check`, every platform built and none kept); actionlint (`make actionlint`: the workflows by actionlint, their `run:` scripts by the runner's shellcheck); UI types (`make ui-check`: `tsc --noEmit` over the web UI's parts, `internal/server/ui/src/`, then Biome's two hooks rules over them); Race (`make race`, the race detector on `internal/server`, `internal/store`, `internal/cubelan`, `internal/proxy`, `internal/serve`, `internal/announce`, `internal/notify`, `internal/engine`, `internal/cubeio` and `internal/certs`, `-count=1` and `-timeout 30m`, `checkptr` off for the packages under `modernc.org` alone, its skipped and its slowest tests named in the summary); armv6 (ARM runner) (every package's tests with `-short`, `-count=1` and `-timeout 30m` on 32-bit ARM, on GitHub's 64-bit ARM runner `ubuntu-24.04-arm`, whose machine `packaging/arm32-probe.sh` tries first: where it runs 32-bit ARM programs, `make test-armv6 QEMU_ARM=` runs them as they are, then `make test-armv6-qemu` the tests of `internal/certs`, `internal/testkit/storekit` and `internal/protocol/cube` under Ubuntu's `qemu-user` as the Raspberry Pi 1's core; where it does not, `make test-armv6` runs every package's under that emulation; the summary says which, and names the skipped and the slowest tests); Fuzz on a push to `main` only (`make fuzz`, every fuzz target for 10 s, a crash's input kept as the artifact `fuzz-crash`, Go 1.26's own deadline passed with a warning); govulncheck for linux and windows; Debian package (`make packages`, then the amd64 one installed, checked and purged in a trixie and a bookworm container, then under systemd, each case in a container of its own (`make deb-systemd-test`: the first start, the restart, the upgrade from v0.12.0-alpha.1 with the service running), and installed again from an apt repository built with a throwaway key; the packages uploaded as the artifact `packages`); Platforms (platforms.yml, which nightly.yml calls too, its jobs "Platforms / Windows service" and "Platforms / macOS LaunchDaemon"): Windows service (the unit tests of the update, the installer, the command line, the start's guard among them, discovery, `internal/safefile`, the causes of errors, `internal/cause`, and the settings file's parser, `internal/env`; install, run, update from the API and by hand, roll back, remove, on a Windows runner; then a second `serve` announcing itself beside Windows' own mDNS, found by `massimo discover`; on a pull request only when it changes the job's own paths or the announcement's, as the job What to test answers, and not on the merge of a pull request that found it not needed); macOS LaunchDaemon (the unit tests of the update, the installer, the command line, `internal/safefile` and `internal/cause`; first `install` on the template's settings, `packaging/launchd/template-test.sh`: the message and its owner line run as printed, a loaded job restarted, a booted-out one left stopped, the web UI's way, the purge; then the same as Windows on a macOS runner, with a self-signed certificate: the service installed with `-tls self-signed`, the health check and the API over `https://`; then the Homebrew formula rendered for a tarball of the checkout, built from source, tested and checked for the marker; then a second `serve` beside Apple's mDNSResponder, found and resolved by `dns-sd`; on a pull request as the Windows job, with its own paths); UI test (the web UI's pytest suite, two jobs per case, each with half of its tests (`UI_TEST_HALF`), "UI test (1100-en, 1/2)" and "UI test (1100-en, 2/2)" to "UI test (390-de, 2/2)", each its half of its case in four workers, its log naming the 20 slowest phases of the tests; on failure the failed tests' screenshots, and the screenshots, videos and traces of their run once more, as `ui-test-results-<case>-<half>`; and "UI test (screenshots)", the screenshot set in a job of its own, uploaded as the artifact `ui-screenshots`, the PNGs only; on a pull request only when it changes the UI, its bundler (`tools/uibundle`), the vendored Preact, the server's own Go files but for its tests, the OpenAPI file, its suite, the suites' work-directory helper (`tools/workdir/`) or `ci.yml`, as the job What to test answers); LAN against avahi (`make lan-test`: a second `serve`'s searches finding a fake Cube, losing it with its cable pulled and finding it again, then from a box's proxy too; `serve` beside avahi-daemon, `avahi-browse` and `massimo discover` on a client; a third `serve` following the Cube by its serial to another address after the loss; in Docker; on a pull request only when it changes the announcement, discovery, the shared port, the server's own files, the proxy, the Go module, the LAN test or `ci.yml`, as the job What to test answers, and not on the merge of a pull request that found it not needed); Backup targets (`make target-test`: the server backup's SMB target against Samba with signing and encryption required, and its S3 target against MinIO, in Docker, their live tests run with each server's address and account, a skipped one failing the run; on a pull request only when it changes `internal/serverbackup/`, `tools/target-test/`, the Go module or `ci.yml`, as the job What to test answers, and not for code that passed before, as Vet and test); Android app (`app/version.json` against its tag, the debug build with its unit tests and lint, the release APK built at two paths and compared byte for byte, then the AAB and the nightly APK signed with a key made for the run; on a pull request only when it changes `app/`, the web UI's files the app bundles, `packaging/app-*.sh`, `tools/app-emulator/`, the suites' work-directory helper (`tools/workdir/`), `ci.yml`, `build.yml` or `release.yml`, as the job What to test answers, and not on the merge of a pull request that found it not needed); Android emulator (`make app-emulator-test`: the app's instrumented tests on an emulator of the pinned image, KVM given to the runner's user, against two servers on the runner with the fake Cube, the fingerprint simulated, in a step with a time limit of its own, strict: a test skipped or fewer run than the sources declare fail it; its results, the emulator's log, the device's, the servers', the screens of failed tests and Gradle's report and JUnit results, as the artifact `app-emulator-results`, on a failure or a cancellation, and kept seven days on a pass; where Android app runs, its result counted with Android app's under the Tested record's `app=`); Guidelines (section 4); Site (`packaging/site/build.sh --no-apt`: the site's pages and the docs of the commit, every link checked, a document under `docs/` missing from `docs/fragments/_documents.md` failing it; never deployed; also for a change to the site's documents alone); Code result, for a change to documents alone only (`packaging/code-result.sh`: the verdict of the last run that tested the code, below) |
+| push to `main`, pull request (each push to its branch) | Vet and test (gofmt, go vet per platform, go test with `-count=1`, its skipped tests and its slowest tests and packages named in the summary, the three tests that need root once more as root, the store's benchmarks once each with `-short`, `make cross-check`, every platform built and none kept); actionlint (`make actionlint`: the workflows by actionlint, their `run:` scripts by the runner's shellcheck); UI types (`make ui-check`: `tsc --noEmit` over the web UI's parts, `internal/server/ui/src/`, then Biome's two hooks rules over them); Race (`make race`, the race detector on `internal/server`, `internal/store`, `internal/cubelan`, `internal/proxy`, `internal/serve`, `internal/announce`, `internal/notify`, `internal/engine`, `internal/cubeio` and `internal/certs`, `-count=1` and `-timeout 30m`, `checkptr` off for the packages under `modernc.org` alone, its skipped and its slowest tests named in the summary); armv6 (ARM runner) (every package's tests with `-short`, `-count=1` and `-timeout 30m` on 32-bit ARM, on GitHub's 64-bit ARM runner `ubuntu-24.04-arm`, whose machine `packaging/arm32-probe.sh` tries first: where it runs 32-bit ARM programs, `make test-armv6 QEMU_ARM=` runs them as they are, then `make test-armv6-qemu` the tests of `internal/certs`, `internal/testkit/storekit` and `internal/protocol/cube` under Ubuntu's `qemu-user` as the Raspberry Pi 1's core; where it does not, `make test-armv6` runs every package's under that emulation; the summary says which, and names the skipped and the slowest tests); Fuzz on a push to `main` only (`make fuzz`, every fuzz target for 10 s, a crash's input kept as the artifact `fuzz-crash`, Go 1.26's own deadline passed with a warning); govulncheck for linux and windows; Debian package (`make packages`, then the amd64 one installed, checked and purged in a trixie and a bookworm container, then under systemd, each case in a container of its own (`make deb-systemd-test`: the first start, the restart, the upgrade from v0.12.0-alpha.1 with the service running), and installed again from an apt repository built with a throwaway key; the packages uploaded as the artifact `packages`); Platforms (platforms.yml, which nightly.yml calls too, its jobs "Platforms / Windows service" and "Platforms / macOS LaunchDaemon"): Windows service (the unit tests of the update, the installer, the command line, the start's guard among them, discovery, `internal/safefile`, the causes of errors, `internal/cause`, and the settings file's parser, `internal/env`; install, run, update from the API and by hand, roll back, remove, on a Windows runner; then a second `serve` announcing itself beside Windows' own mDNS, found by `massimo discover`; on a pull request only when it changes the job's own paths or the announcement's, as the job What to test answers, and not on the merge of a pull request that found it not needed); macOS LaunchDaemon (the unit tests of the update, the installer, the command line, `internal/safefile` and `internal/cause`; first `install` on the template's settings, `packaging/launchd/template-test.sh`: the message and its owner line run as printed, a loaded job restarted, a booted-out one left stopped, the web UI's way, the purge; then the same as Windows on a macOS runner, with a self-signed certificate: the service installed with `-tls self-signed`, the health check and the API over `https://`; then the Homebrew formula rendered for a tarball of the checkout, built from source, tested and checked for the marker; then a second `serve` beside Apple's mDNSResponder, found and resolved by `dns-sd`; on a pull request as the Windows job, with its own paths); UI test (the web UI's pytest suite, two jobs per case, each with half of its tests (`UI_TEST_HALF`), "UI test (1100-en, 1/2)" and "UI test (1100-en, 2/2)" to "UI test (390-de, 2/2)", each its half of its case in four workers, its log naming the 20 slowest phases of the tests; on failure the failed tests' screenshots, and the screenshots, videos and traces of their run once more, as `ui-test-results-<case>-<half>`; and "UI test (screenshots)", the screenshot set in a job of its own, uploaded as the artifact `ui-screenshots`, the PNGs only; on a pull request only when it changes the UI, its bundler (`tools/uibundle`), the vendored Preact, the server's own Go files but for its tests, the OpenAPI file, its suite, the suites' work-directory helper (`tools/workdir/`) or `ci.yml`, as the job What to test answers); LAN against avahi (`make lan-test`: a second `serve`'s searches finding a fake Cube, losing it with its cable pulled and finding it again, then from a box's proxy too; `serve` beside avahi-daemon, `avahi-browse` and `massimo discover` on a client; a third `serve` following the Cube by its serial to another address after the loss; in Docker; on a pull request only when it changes the announcement, discovery, the shared port, the server's own files, the proxy, the Go module, the LAN test or `ci.yml`, as the job What to test answers, and not on the merge of a pull request that found it not needed); Backup targets (`make target-test`: the server backup's SMB target against Samba with signing and encryption required, and its S3 target against MinIO, in Docker, their live tests run with each server's address and account, a skipped one failing the run; on a pull request only when it changes `internal/serverbackup/`, `tools/target-test/`, the Go module or `ci.yml`, as the job What to test answers, and not for code that passed before, as Vet and test); Android app (`app/version.json` against its tag, Go set up for Gradle, which builds the web UI's bundle itself, the debug build with its unit tests and lint, the release APK built at two paths and compared byte for byte, then the AAB and the nightly APK signed with a key made for the run; on a pull request only when it changes `app/`, the web UI's files the app bundles, what the app's bundle is made from, the action that builds the bundle in the emulator job (`.github/actions/ui-bundle/`), `packaging/app-*.sh`, `tools/app-emulator/`, the suites' work-directory helper (`tools/workdir/`), `ci.yml`, `build.yml` or `release.yml`, as the job What to test answers, and not on the merge of a pull request that found it not needed); Android emulator (`make app-emulator-test`: the app's instrumented tests on an emulator of the pinned image, KVM given to the runner's user, against two servers on the runner with the fake Cube, the fingerprint simulated, in a step with a time limit of its own, strict: a test skipped or fewer run than the sources declare fail it; its results, the emulator's log, the device's, the servers', the screens of failed tests and Gradle's report and JUnit results, as the artifact `app-emulator-results`, on a failure or a cancellation, and kept seven days on a pass; where Android app runs, its result counted with Android app's under the Tested record's `app=`); Guidelines (section 4); Site (`packaging/site/build.sh --no-apt`: the site's pages and the docs of the commit, every link checked, a document under `docs/` missing from `docs/fragments/_documents.md` failing it; never deployed; also for a change to the site's documents alone); Code result, for a change to documents alone only (`packaging/code-result.sh`: the verdict of the last run that tested the code, below) |
 | beside the jobs above, on a push | Build (build.yml): What to release decides what the run releases, then every target built without cgo with the Debian packages, the build record, `SHA256SUMS` and the manifest, the provenance attested; for a version tag the Android app's APK and AAB, for the nightly build its nightly APK, unsigned, attested too; nothing signed (section 6) |
-| after every job above | All tests passed: fails unless none of them failed or was cancelled, but for a macOS or Windows job no runner took on a pull request or a push to `main`, which counts as not run, and names each with its result in its summary, an annotation for each that did not pass, and on a pull request in one comment; a job that passed only on a re-run counts, and is named in a line of the summary, a warning, that comment and, on a pull request, a comment of its own; then, on a push, once Build is done, Release (release.yml): a push to `main` becomes the `devel` build, the GitHub release `release/devel` replaced in place, signed with the rolling key (section 6); then, at every run of release.yml, Site (site.yml): the site built with the newest release's signed apt index and the docs of every channel, and deployed to GitHub Pages; nothing where no release carries the index yet; for a push to `main` of the site's documents alone, which has no Build and so no Release, Deploy site (site.yml) instead |
+| after every job above | All tests passed: fails unless none of them failed or was cancelled, but for a macOS or Windows job no runner took on a pull request, a manual run or a push to `main`, which counts as not run, and names each with its result in its summary, an annotation for each that did not pass, and on a pull request in one comment; a job that passed only on a re-run counts, and is named in a line of the summary, a warning, that comment and, on a pull request, a comment of its own; then, on a push, once Build is done, Release (release.yml): a push to `main` becomes the `devel` build, the GitHub release `release/devel` replaced in place, signed with the rolling key (section 6); then, at every run of release.yml, Site (site.yml): the site built with the newest release's signed apt index and the docs of every channel, and deployed to GitHub Pages; nothing where no release carries the index yet; for a push to `main` of the site's documents alone, which has no Build and so no Release, Deploy site (site.yml) instead |
 | push to a maintenance branch `maint/<x.y>` (`make freeze`, section 6) | every job of the first row, as for a push to `main`, Fuzz included, and a release commit's push runs What to test alone, as on `main`; All tests passed writes the Tested record, but a macOS or Windows job no runner took fails it, as on a tag, since no nightly build follows the branch; no Build and no Release: the `devel` and nightly builds and the site stay `main`'s, and release.yml's Site, which runs for a release of nothing too, would deploy the site from the branch |
+| by hand on any branch (`gh workflow run ci.yml --ref <branch>`, `-f only=…`, `-f skip=…`; the paragraph on the manual run, below) | the jobs of the first row, as for a push to `main`, but with no base: What to test answers true for every job, less the groups of jobs the words of `only` and `skip` leave out, and Fuzz never runs; Guidelines reads the commit messages of the branch's own commits (section 4); "Guidelines (manual run)" and "All tests passed (manual run)" are the two checks; no Build, no Release, no Deploy site, no Tested record |
 | push to a release branch (`release/alpha`, later `release/beta` and `release/stable`) | nothing: ci.yml listens to `main`, the maintenance branches and the tags; the release moved the branch to a commit ci.yml had tested |
 | a version tag | every job above, as for a push to `main`, Build included, a macOS or Windows job no runner took failing it, which Retry runs again; then release.yml: sign the manifest and `SHA256SUMS` with the release key, verify the signatures against the public key compiled into `massimo`, publish the GitHub release; with the app's keys set, sign the Android app, add it to the release and its lines to `SHA256SUMS`, sign that again and attest the signed files (section 6); then, with the deploy key set, the Homebrew formula of the release's channel rendered and pushed to the tap (publish.yml, section 6), and, with the apt key set, the apt repository rebuilt from the releases and deployed to GitHub Pages |
 | daily at 02:30 UTC, or by hand (`gh workflow run nightly.yml --ref main`) | nightly.yml: What to ship (`packaging/nightly-pick.sh`) picks the newest commit of `main` whose suite passed and that is newer than the one the nightly build carries, and Platforms runs the macOS or Windows job first, on `main`'s head, where the Tested records say the job did not run for its code, the night skipped where that commit is not `main`'s head; once Platforms passed or was not needed (Platforms passed), build.yml, then release.yml: the nightly build, `release/nightly`; nothing where there is no such commit, and nothing, the site included, where Platforms did not pass (section 6). By hand, `dry_run` ships nothing and `platforms` runs both jobs on `main`'s head |
@@ -129,6 +130,71 @@ flowchart TD
 | a tag's run of ci.yml or a nightly run that ended failed | retry.yml: where a macOS or Windows job no runner took is all that failed, the run's failed jobs and those after them run again, about 20 minutes later, at most twice (`packaging/ci-retry.sh`; below) |
 | by hand (`gh workflow run publish.yml -f tag=<tag>`) | publish.yml: the formula of a release already out, such as the one published before the tap existed |
 | every hour at :23, or by hand (`gh workflow run caches.yml`, `-f dry_run=true` to delete nothing) | caches.yml: CodeQL's overlay databases of all but the three newest commits of `main` deleted from the Actions caches, for each language (`packaging/cache-prune.sh`; section 3) |
+
+**The manual run.**
+A branch that is not ready for a pull request gets CI by hand:
+`gh workflow run ci.yml --ref <branch>`,
+and `gh run watch <id> --exit-status` follows the run it started,
+the id being that of the branch's newest manual run:
+`gh run list --workflow ci.yml --branch <branch> --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId'`.
+The branch may be any whose `ci.yml` has the trigger (below),
+and no pull request is needed.
+The run has no base to compare with and no record to read,
+so What to test answers true for every job and the run tests all of it,
+less what the two inputs leave out.
+
+- **The words.**
+  `-f only='go ui'` runs the groups it names,
+  and `-f skip='android macos windows'` runs all but the groups it names;
+  both empty run everything,
+  and both set, or a word that is none of those below,
+  fails What to test with every other job skipped, and the run is red
+  (`packaging/ci-words.sh`).
+  The words are `go` (Vet and test), `race`, `armv6`,
+  `ui` (the UI test jobs and the screenshots), `lan`, `targets` (Backup targets),
+  `android` (Android app and Android emulator), `macos`, `windows`,
+  `vuln` (govulncheck), `deb`, `actionlint`, `uitypes` (UI types) and `site`.
+  Guidelines always runs, and Fuzz never does on a manual run.
+  The summary of What to test names the groups left out.
+- **The names apart.**
+  The rulesets of `main` and `maint/*` require "All tests passed" and "Guidelines"
+  by name from GitHub Actions on a pull request's head commit.
+  A manual run of that commit, which may leave jobs out,
+  must not stand in for the pull request's own result, green or red,
+  so its two jobs are named "Guidelines (manual run)" and "All tests passed (manual run)",
+  and a check of the old names is not satisfied by them.
+  A job that was skipped or cancelled before it started shows the text of its name expression,
+  never the plain name, so it satisfies no required check either;
+  Code result (`packaging/code-result.sh`) knows that text and leaves such a job out.
+- **The Guidelines range.**
+  A manual run reads the commit messages of the branch's own commits,
+  from the closest of `origin/main` and `origin/maint/*` to `HEAD`:
+  the branch with the fewest commits in `<branch>..HEAD`, `origin/main` on a tie
+  (`packaging/ci-base.sh`; the job's checkout holds every branch).
+  Against `origin/main` alone, a branch of `maint/0.18`
+  would bring in the maintenance commits `main` has not yet received.
+- **The concurrency group.**
+  A manual run has a group of its own, `CI-manual-<ref>`,
+  so that it never takes the place of a push run of `main` that waits;
+  a newer manual run of a branch cancels the older.
+- **What it leaves alone.**
+  Nothing is built, released or deployed (Fuzz, Build, Release and Deploy site
+  name `github.event_name == 'push'`, which a test holds),
+  no Tested status is written (that record is a pull request's and a push's),
+  and the jobs' own caches (`packaging/go-cache.sh`, the Gradle cache)
+  are saved by pushes to `main` alone;
+  setup-go's own cache, still on in some jobs,
+  saves into the ref's own scope, as on a pull request.
+  A macOS or Windows job no runner took counts as not run, as on a pull request.
+- **When GitHub offers it.**
+  A run uses the `ci.yml` of the ref it runs,
+  and `gh workflow run ci.yml --ref <branch>` is accepted for any branch
+  whose own `ci.yml` has the trigger, before `main` has it
+  (shown by a run of the branch that built it).
+  Only the Run button of the Actions page needs the trigger
+  in the default branch's `ci.yml`.
+  A branch has the trigger once it holds `ci.yml`'s change,
+  by a merge of `main` or of `maint/0.18` that has it.
 
 Each commit runs the workflow once:
 a push to a pull request's branch runs it as the pull request's,
@@ -285,7 +351,8 @@ the one `fingerprint.sh same` compared,
 and `fingerprint.sh shipped` finds no shipped path among the changes.
 An unknown base fails `git diff` and counts as code,
 and so does a list value that opens with `:`,
-since the gate puts `:!` in front of each.
+since the library puts `:!` in front of each (`ci_not_code`, below);
+a blank value is left out, as `:!` alone would exclude every path.
 Deploy site calls `site.yml` as release.yml's Site does for every other push,
 in the same `pages` concurrency group.
 A change to documents alone tests no code,
@@ -300,7 +367,12 @@ It runs nothing again, since a known result is known (D70-B):
 while a commit holds the same code,
 no path differing but those of `[ci] untested` and `[ci] site`,
 and reads ci.yml's push runs on each, a tag's among them,
-the latest attempt of each, so that a failed job re-run green counts.
+the jobs the latest attempt lists, so that a failed job re-run green counts
+(a re-run lists every job of the run, the jobs it leaves alone copied).
+An earlier attempt is read only for a failure of a name the latest one shares;
+a name of an earlier attempt alone,
+such as the raw name of a matrix job cancelled before it started,
+is left out (AP LatestAttempt, D1-A).
 A run's code jobs are all but What to test, Guidelines, Site, Code result,
 All tests passed, Deploy site and the called Build and Release.
 A run still going is waited for, up to an hour (D74-A).
@@ -420,7 +492,8 @@ Code result takes such a job for no verdict on the code (`packaging/code-result.
 from the same `UNRUN_JOBS`),
 so that a change to documents after such a push is not red for it;
 it reads every attempt's jobs,
-and a failure in an earlier attempt that no runner's later run passed is red.
+and a failure in an earlier attempt that no runner's later run passed is red,
+where the latest attempt lists that job's name.
 A tag is not spared: its release needs both jobs,
 and a job no runner took fails All tests passed there,
 in its first attempt as before.
@@ -447,7 +520,8 @@ a re-run that leaves out a job it was to take fails with an error naming it,
 as GitHub's documentation names failed jobs alone and a job no runner took is cancelled.
 The summary of a tag's All tests passed says Retry will run such a job again;
 the re-run attempt's names it as passed only on a re-run (below).
-It runs from `main`'s copy of the workflow and the script,
+It runs from `main`'s copy of the workflow, the script
+and the library the script sources (below),
 checks out no code of the run, holds no secret,
 and passes the event's values through `env` alone.
 A pull request can add a workflow of any name, or change one,
@@ -489,7 +563,8 @@ by which a failure carried so counts once.
 A push to `main` gets the summary and the warnings alone.
 The step is `packaging/ci-report.sh`, its test `packaging/ci_scripts_test.go`
 with the API's answers made up and a stand-in for `gh`;
-the job checks out that one file for it, which takes `contents: read`,
+the job checks out the script and the library it sources (below),
+which takes `contents: read`,
 and a checkout that fails leaves the report undone and fails nothing.
 The step fails nothing (`continue-on-error`):
 the verdict is the next step's, from `needs`,
@@ -504,6 +579,43 @@ Runs share a concurrency group per ref:
 a new push to a pull request cancels the run it supersedes,
 while a run of `main` is never cancelled,
 so every commit of `main` keeps its result.
+
+What CI's scripts share is in `packaging/ci-lib.sh` (owner, 2026-12-11,
+AP CILibrary, D2-A), which a script sources from its own directory;
+sourcing it sets no shell option and runs nothing.
+A run's jobs are listed by its function `ci_run_jobs` alone,
+which reads every page, 41 jobs each (`CI_JOBS_PER_PAGE`, D1-C).
+GitHub answered the second page of 100 jobs of run 48332053039,
+a tag's run with 252 jobs over 7 attempts,
+with HTTP 502 after about 10 s, three times in three (2026-12-11),
+so a retry would only have met the same page again;
+every page of 41 was answered, the slowest in 8.3 s.
+That looks like a time limit of GitHub's, which nothing documents,
+so the margin is thin, and the number is changed in that one place.
+A run's latest attempt alone can pass one page,
+a push to `main` listing 43 jobs on 2026-12-11,
+so a listing that reads the first page alone misses jobs.
+A sparse checkout of a script that sources the library lists the library too:
+without it the script fails at its first lines,
+and where its step fails nothing, as the report's,
+the run stays green with the work undone.
+`packaging/ci_lib_test.go` fails a script or workflow that lists a run's jobs by itself,
+and a sparse checkout that leaves the library out.
+A rule that more than one script applies has one definition there too (D3-A),
+so that no two of them can come to read it differently.
+Whether no runner took a job is the jq definition `not_taken`,
+one of those a script puts before its program (`CI_JQ_DEFS`),
+for All tests passed's report, Retry and Code result.
+How the last run of a job that a runner took ended is another, `last_ran`,
+by which neither the report nor Code result
+lets a re-run that no runner took hide a failure.
+A commit's `Tested` status is read by `ci_tested_status`,
+which takes it only where it is green and written by `github-actions[bot]`,
+for What to test, Code result and the nightly build's What to ship.
+ci.yml's runs that a push started on a commit are listed by `ci_push_runs`,
+up to 100, for Code result and What to ship.
+The paths that are not code are read by `ci_not_code`,
+for What to test's site check and Code result's walk.
 
 Every job that runs on a runner has a time limit (`timeout-minutes`;
 AP TestInfrastructure, Block 9), since GitHub's own is six hours:
@@ -868,12 +980,29 @@ Block 4) builds `app/android` with the image's JDK 17 and Android SDK (platform 
 build-tools 36.0.0), Gradle through the committed wrapper,
 its downloads from the job's cache (section 3).
 It checks `app/version.json` against its tag (`packaging/app-version.sh check`),
+sets up Go for Gradle (below),
 runs `:app:assembleFossDebug :app:testFossDebugUnitTest :app:lintFossDebug`
 and `:app:lintNightlyDebug`,
 then builds the release APK in the checkout and in a copy at another path
 and compares the two byte for byte,
 as F-Droid compares its build of a tag with ours;
+the copy is a `git archive` of `app/`, `internal/server/ui/`,
+`tools/uibundle/` and `third_party/preact/`,
+which holds no bundle, so Gradle's bundler runs there too,
+and the comparison holds the bundle the same at both paths;
 on a difference both APKs are the artifact `app-repro`.
+It fails too where the release APK does not list `assets/ui/connect-parts.js`.
+Go is for the bundle the app carries, `connect-parts.js`,
+which git does not keep:
+Gradle's task `makeUi` runs the bundler, `make ui`'s command,
+before `BundleUi` copies the files, at every build,
+so that no build carries a bundle older than its sources (AP Dropdowns,
+Block 6).
+No step of the job builds it before Gradle,
+and `makeUi` stops the build with a message that names Go
+and the version in `tools/uibundle/go.mod` where Go is missing or older.
+The action `.github/actions/ui-bundle` stays in the emulator job,
+which builds the servers too.
 Last it builds the AAB and the nightly APK
 and signs the three with a key made for the run (`packaging/app-sign.sh`),
 which must match its certificate and must be refused against another one,
@@ -882,13 +1011,18 @@ A pull request runs it only when it changes `app/`,
 a file of `internal/server/ui/` the app bundles (all but `index.html`,
 `partials/`, `src/`, `parts.js` and `vendor/`,
 which `BundleUi` in `app/android/app/build.gradle.kts` leaves out),
-`packaging/app-*.sh`, the emulator suite's `tools/app-emulator/`,
+what the app's bundle is made from (its entry point `src/connect.tsx`,
+the shared parts in `src/shared/`, the bundler in `tools/uibundle/`
+and Preact in `third_party/preact/`),
+the action that builds the bundle in the emulator job,
+`.github/actions/ui-bundle/`, `packaging/app-*.sh`,
+the emulator suite's `tools/app-emulator/`,
 the suites' work-directory helper `tools/workdir/`, which its `run.sh` sources,
 `ci.yml`, `build.yml` or `release.yml`; a push to `main` always,
 but for the merge of a pull request that found it not needed (`app=unneeded`),
 as LAN (owner, 2026-11-17, D17-A).
-Block 1 adds `make ui` and `make app-core-android` (Go, the NDK,
-gomobile) before Gradle, here and in build.yml's job, and `app/core/`,
+AP MobileApp's Block 1 adds `make app-core-android` (the NDK, gomobile)
+before Gradle, here and in build.yml's job, and `app/core/`,
 `internal/serve/` with what it imports, `go.mod` and `go.sum` to the filter;
 the comparison then covers the `.aar` too.
 
@@ -936,7 +1070,7 @@ the suite's own `tools/app-emulator/` among the paths,
 and `tools/workdir/`, the work-directory helper it shares with the UI suite.
 Its servers are built from the tree and the suite drives their page,
 but a change to the server alone does not run it on a pull request,
-the page's `index.html`, `partials/` and `src/` among it,
+the page's `index.html`, `partials/` and the regions under `src/` among it,
 which the app does not bundle:
 the push to `main` does, and a change to the page that breaks the suite
 turns `main` red there.
@@ -1001,6 +1135,10 @@ Where CI differs, and why:
   It runs `make ui`'s command written out, `go -C tools/uibundle run .`,
   because the UI test's image has no `make`,
   and the same on the Linux, Windows and macOS runners, under bash.
+  The jobs that build the app, Android app and `build.yml`'s,
+  run no such step: they set up Go, and Gradle's task `makeUi`
+  runs the same command for the connect page's bundle (AP Dropdowns,
+  Block 6).
   The make targets a job runs after it build the bundle again,
   which leaves it as it is.
   The macOS job's Homebrew formula is built from `git archive`,
@@ -1087,7 +1225,8 @@ Where CI differs, and why:
   that was Guidelines, which builds one small package,
   so every job restored 13 MB and compiled everything again,
   Vet and test's `go vet` 95 s and its cross build 204 s of it.
-  Guidelines has setup-go's cache off too;
+  Guidelines has setup-go's cache off too,
+  and so has Android app, which compiles the bundler alone;
   the other jobs keep it,
   and its 13 MB entry stays until the next Go or `go.sum`.
   A job's key is its name (Race's `-race` build and armv6's 32-bit one are their own),
@@ -1302,8 +1441,8 @@ The job checks out with the submodule and the full history with the tags,
 because the changelog check compares the released sections with the tag messages.
 
 The commit-message check reads a range,
-and the job gives it one on pull requests only:
-`base..head` of the pull request, not `..HEAD`,
+and the job gives it one on pull requests and on manual runs.
+On a pull request it is `base..head` of the pull request, not `..HEAD`,
 because on a pull request HEAD is the merge commit GitHub makes for the run,
 whose message is not the project's to write.
 On a push to `main` the check is given an empty range, `HEAD..HEAD`,
@@ -1315,6 +1454,11 @@ follow COMMIT.md either and is not rewritten.
 A pull request of Dependabot's is given the empty range too,
 since its messages cannot take the project's form (section 8);
 every other check runs on it.
+A manual run is given the range of the branch's own commits,
+from the closest of `origin/main` and `origin/maint/*` to `HEAD`
+(`packaging/ci-base.sh`;
+section 2, the manual run);
+a branch is checked as its pull request would be.
 The range is named rather than left out:
 without one the check reads every commit not on the remote's default branch
 wherever the checkout has an `origin/HEAD`,
@@ -1456,6 +1600,9 @@ The Android app (AP MobileApp, Block 4) is built by build.yml's job of its own,
 attested and handed over as the artifact `release-app`,
 apart from `release`, whose files `sign` publishes as they are;
 a devel build has none.
+It sets up Go, without a cache as the binaries' job does,
+and Gradle builds the connect page's bundle itself (AP Dropdowns,
+Block 6).
 A tag's `app/version.json` must name the tag with the tag's versionCode
 (`packaging/app-version.sh check <tag>`), which `make release` wrote:
 `app-version.sh release` asks for the code first,
@@ -1550,6 +1697,10 @@ a commit without a record goes on where its code is its parent's (documents alon
 passed where it is a release commit whose tag's run passed,
 and runs the job otherwise, as the walk's end does;
 the commit the nightly build carries, or one before it, passed.
+A record that cannot be read counts as none,
+so that a failed request never stands for a job that passed:
+`gh api` writes an HTTP error's body to stdout,
+which, taken for a description, was a record from before `mac=` and `win=`.
 The jobs check out what the run checks out, `main`'s head (`github.sha`),
 and no commit an input or an output names:
 a scheduled run holds the default branch's caches,
@@ -1630,6 +1781,10 @@ The other two wait for "Sign and publish" to succeed,
 and stop when it ended otherwise (`packaging/wait-for-job.sh`);
 reading the run's jobs takes `actions: read`,
 which ci.yml's and nightly.yml's `release` jobs grant.
+A listing of them that fails, as at an HTTP 502 or a rate limit,
+is asked for again at the next poll, 15 s later,
+so that one such answer fails no release:
+a listing that keeps failing ends the wait at its deadline, 30 minutes.
 With `needs: sign` they reached the environment after it,
 and GitHub asked again.
 An approval cannot be handed from one job to another,

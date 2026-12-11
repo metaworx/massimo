@@ -219,6 +219,8 @@ func TestGivingRoutesAsk(t *testing.T) {
 	give("a capability added to a role", "PUT", "/api/v1/roles/night", `{"capabilities":["read","setpoint"]}`, 200)
 	take("a role disabled", "PUT", "/api/v1/roles/night/disabled", `{"disabled":true}`, 200)
 	give("a role enabled", "PUT", "/api/v1/roles/night/disabled", `{"disabled":false}`, 200)
+	take("a second factor required of a role", "PUT", "/api/v1/roles/night/second-factor", `{"required":true}`, 200)
+	give("a second factor no longer required of a role", "PUT", "/api/v1/roles/night/second-factor", `{"required":false}`, 200)
 	take("a capability disabled", "PUT", "/api/v1/capabilities/lock", `{"disabled":true}`, 200)
 	give("a capability enabled", "PUT", "/api/v1/capabilities/lock", `{"disabled":false}`, 200)
 

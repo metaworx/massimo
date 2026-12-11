@@ -24,9 +24,10 @@ import (
 )
 
 // The web UI: HTML, CSS and plain JavaScript, and the page's parts,
-// TypeScript that make ui bundles from ui/src/ into ui/parts.js
-// (tools/uibundle, docs/ui.md). git does not keep the bundle: it is named
-// here, so that a build without it stops with its name. The UI is
+// TypeScript that make ui bundles from ui/src/ into ui/parts.js, and for
+// the apps' connect page into ui/connect-parts.js (tools/uibundle,
+// docs/ui.md). git does not keep the bundles: they are named here, so
+// that a build without one stops with its name. The UI is
 // served at / (the page, assembled from index.html and the partials at
 // start) and /ui/ (the files, the translations under /ui/i18n/, Massimo's
 // mark under /ui/brand/, which make ui-brand writes from tools/brand,
@@ -40,7 +41,7 @@ import (
 // /favicon.ico is where browsers look for an icon. /ui/connect.html is the
 // apps' connect page, a page of its own (docs/app.md).
 //
-//go:embed ui/index.html ui/connect.html ui/connect.js ui/i18n.js ui/components.js ui/app.js ui/header.js ui/home.js ui/rooms.js ui/tiles.js ui/week-program.js ui/config.js ui/login.js ui/providers.js ui/theme.js ui/notify.js ui/notifytext.js ui/sw.js ui/manifest.webmanifest ui/style.css ui/i18n/*.json ui/brand/*.svg ui/brand/*.css ui/brand/*.png ui/brand/*.ico ui/partials/*.html ui/vendor/opaque.js ui/vendor/opaque.LICENSE ui/words-en.txt ui/parts.js
+//go:embed ui/index.html ui/connect.html ui/connect.js ui/i18n.js ui/components.js ui/app.js ui/header.js ui/home.js ui/rooms.js ui/tiles.js ui/week-program.js ui/config.js ui/login.js ui/providers.js ui/theme.js ui/notify.js ui/notifytext.js ui/sw.js ui/manifest.webmanifest ui/style.css ui/i18n/*.json ui/brand/*.svg ui/brand/*.css ui/brand/*.png ui/brand/*.ico ui/partials/*.html ui/vendor/opaque.js ui/vendor/opaque.LICENSE ui/words-en.txt ui/parts.js ui/connect-parts.js
 var uiFiles embed.FS
 
 // uiPartials are the frames of the page's skeleton in ui/partials/, a

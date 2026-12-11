@@ -85,19 +85,25 @@ token=fixture-token-not-a-secret
 serial=KEQ0000100
 api=http://127.0.0.1:$api_port/api/v1
 
+# run command [arg…]: a command run to its end in serve's directory, with
+# its clean environment. A program that runs on in the background is
+# started by workdir_start, never by run with &: $! would then be a
+# subshell, which the cleanup's kill would end in the program's place.
 run() { (cd "$data" && env -i PATH="$PATH" HOME="$work" "$@"); }
 
 # shellcheck source=serve-flags.sh
 . "$(dirname "${BASH_SOURCE[0]}")/serve-flags.sh"
+# shellcheck source=../workdir/workdir.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../workdir/workdir.sh"
 serve_flags "$m" "$api_port" "$disc_port" "$work/no-update-status.json"
 
-
-run "$m" fakecube -greeting "$root/tools/ui-test/greeting.txt" \
-	-listen "127.0.0.1:$cube_port" -discovery "127.0.0.1:$disc_port" > "$work/fakecube.log" 2>&1 &
+workdir_start "$data" "$work/fakecube.log" HOME="$work" \
+	"$m" fakecube -greeting "$root/tools/ui-test/greeting.txt" \
+	-listen "127.0.0.1:$cube_port" -discovery "127.0.0.1:$disc_port"
 pids="$pids $!"
-(cd "$data" && env -i PATH="$PATH" HOME="$work" MASSIMO_API_TOKEN="$token" \
+workdir_start "$data" "$work/serve.log" HOME="$work" MASSIMO_API_TOKEN="$token" \
 	MASSIMO_CUBE_${serial}_ADDRESS="127.0.0.1:$cube_port" MASSIMO_CUBE_${serial}_NAME="Fake Cube" \
-	"$m" serve "${flags[@]}") > "$work/serve.log" 2>&1 &
+	"$m" serve "${flags[@]}"
 serve=$!
 pids="$pids $serve"
 
@@ -123,8 +129,6 @@ devices_known() {
 # Waited for as long as serve runs, for two minutes at most, since a
 # busy machine took more than 20 s to migrate a new store (workdir_until;
 # AP SteadyTests v2.8, Block 25).
-# shellcheck source=../workdir/workdir.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../workdir/workdir.sh"
 cubejson=""
 rc=0
 workdir_until "$serve" 120 devices_known || rc=$?

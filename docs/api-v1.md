@@ -103,7 +103,7 @@ with a filter box and a clear that only empties the view;
 the tiles keep their state meanwhile.
 The short server version stands next to the brand;
 the Cube selector shows the Cube's name when one is configured.
-My settings, on the personal page the header's 👤 opens,
+My settings, on the personal page ☰'s Personal settings opens,
 has the poll interval (10 s by default;
 the header is refreshed on it,
 and the rooms as well while the event stream is down;
@@ -162,12 +162,30 @@ those that are not an integration's, disabled ones included:
   A disabled user, a guest past its end date or a disabled role is `403` too,
   with the reason.
   A user with a second factor gets a session by a password only after its code
-  ("The second step").
+  ("The second step"),
+  and one whose role requires a factor and who has none sets one up there
+  before it gets a session.
   A sign-in through a provider, an API key, a session made from one
   and the command line on the box ask for no code.
 - **Open**, a store without regular users, the state before the first owner:
   every request from the local network may do everything,
   as the original software can on the LAN.
+  It answers only its own addresses and names,
+  so that no web page reaches it under a name of the page's (DNS rebinding):
+  an address, `localhost`, the host's name,
+  the host name's first label bare (`massimo`) or followed by exactly one private suffix,
+  nothing after it:
+  one of [`internal/server/private-suffixes.txt`](../internal/server/private-suffixes.txt)
+  (`massimo.local`, `massimo.lan`, `massimo.home.arpa`)
+  or a `search` or `domain` suffix of the box's `/etc/resolv.conf`
+  of two labels or more (`massimo.fritz.box`; none on Windows and macOS);
+  the name its announcement gives it (`massimo-<node>.local`),
+  the host of `MASSIMO_PUBLIC_URL`, a name of its own certificate,
+  and the names of `MASSIMO_ALLOWED_HOSTS` (comma-separated).
+  A host name of `localhost` gives no first label.
+  Behind a trusted proxy the host the proxy forwards is judged alike,
+  so a proxy's public name needs `MASSIMO_ALLOWED_HOSTS`.
+  Another name gets 403 `server_open_host_refused`.
   A regular user is every user that is not an integration's,
   a disabled one included;
   an integration's users do not count, so a server with an integration
@@ -195,14 +213,17 @@ those that are not an integration's, disabled ones included:
   else left by an owner since removed (AP AccessEnds, Block 3):
   the integrations active with a key, or one still to be collected,
   the sign-in providers enabled, the roles added or changed,
-  and the capabilities turned off, by name, never a key or a secret.
+  the capabilities turned off, the server-backup keys confirmed
+  and the server-backup targets enabled (the local one the server makes
+  itself apart), by name, never a key or a secret.
   The log's `open_setup` line at `warn` says it,
   an alert until a person marks it seen, with its line in the server's log,
   `the first regular user was made; what was set up before it still works: check it`,
   and the first owner's answer of `POST /api/v1/users` holds it as `open_setup`.
   The setting `auth.keep_open` says the server is kept open on purpose,
   so that the web UI does not ask for the first owner;
-  it changes nothing about who is let in,
+  it changes nothing about who is let in:
+  the local network, under the server's own names only (above),
   and goes with the first regular user (GET and PUT /api/v1/settings).
 - **Token**, no store (`serve -addr`):
   `MASSIMO_API_TOKEN` (or `-token`) is the one token, as before the store;
@@ -293,9 +314,9 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
 | `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
-| `users` | every user: create, role, disable, password, tokens, the identities they sign in with; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
+| `users` | every user: create, role, disable, password, tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
 | `passwords` | set the password of a user (the manager's by default) | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
-| `roles` | a role's capabilities and name, create and delete roles | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}` |
+| `roles` | a role's capabilities and name, create and delete roles, require a second factor of a role | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}`, `PUT /api/v1/roles/{key}/second-factor` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
 | `capabilities` | disable and enable a capability for every role but `owner` | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}` |
 | `cubes` | add, configure and remove Cubes, and set the clocks of a Cube and its devices (`POST /api/v1/cubes/{sn}/clock`, below) | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}`, `POST /api/v1/cubes/{sn}/clock` |
@@ -449,6 +470,10 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/users/{name}` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed | the display name; disabling; a narrower role; an earlier end; a password removed |
 | `DELETE /api/v1/users/{name}` | – | always |
 | `POST /api/v1/users/{name}/register` | – | always: it stores nothing |
+| `POST /api/v1/users/{name}/second-factor` | always | – |
+| `PUT /api/v1/users/{name}/second-factor` | – | always: its secret was asked for |
+| `DELETE /api/v1/users/{name}/second-factor` | always, from a session alone | – |
+| `POST /api/v1/users/{name}/second-factor/recovery` | always, from a session alone | – |
 | `POST /api/v1/users/{name}/tokens` | a session; idle_exempt true; manages_users true | a key used directly otherwise |
 | `PUT /api/v1/users/{name}/tokens/{id}` | always | – |
 | `POST /api/v1/users/{name}/tokens/{id}/rekey` | always | – |
@@ -466,6 +491,7 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/roles/{key}` | a capability added | the name; capabilities removed |
 | `DELETE /api/v1/roles/{key}` | – | always |
 | `PUT /api/v1/roles/{key}/disabled` | false | true |
+| `PUT /api/v1/roles/{key}/second-factor` | false | true |
 | `PUT /api/v1/capabilities/{key}` | enabling | disabling |
 | `POST /api/v1/integrations/{uuid}/approve` | always | – |
 | `POST /api/v1/integrations/{uuid}/refuse` | – | always |
@@ -762,7 +788,10 @@ which its setpoint, its configuration and its week programme go to:
 | `room_thermostat_unplaced` | 409, 404 | `room`, `device` | the Cube's list has a thermostat in the room, `device` the first, but its C line names another room or none, so that the Cube has no thermostat there; the repair `…/devices/{rf}/repair/place` puts it there |
 
 **Rooms and devices**, their names, the rooms they are in,
-and the Cube's structure, which one change at a time writes:
+and the Cube's structure, which one change at a time writes.
+A restore (`POST …/restore?plan=`) holds the structure from its plan to its end,
+so a rename, move, removal, room delete or repair asked for while it runs
+waits for it, and is refused with `structure_change_running` once its own wait is over:
 
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
@@ -873,7 +902,7 @@ and a change of a Cube that has not said its serial:
 | `backup_no_history` | 503 | – | the Cube has no row in the store, so the server keeps no backups of it |
 | `cube_not_served` | 409 | `cube` | a backup or a restore of a Cube whose row the store keeps and that the server does not serve |
 | `backup_unknown` | 404 | `backup`, `cube` | the Cube has no stored backup of that id |
-| `restore_running` | 409 | – | a restore to the Cube is running already |
+| `restore_running` | 409 | – | a restore to the Cube is running already, also one that started while this one waited for the structure |
 | `restore_plan_changed` | 409 | – | the plan made again from the request differs from its `plan`: the Cube or the backup has changed; `error` names both |
 | `restore_duty_cycle` | 409 | `duty`, `max` | the Cube's radio duty cycle is at `duty` percent, above `max`, and the plan sends by radio |
 | `restore_backup_no_cube` | 400 | `cube` | the backup names no Cube; `cube` is this one |
@@ -885,6 +914,8 @@ and a change of a Cube that has not said its serial:
 
 A backup taken or a restore planned while the server is not connected to the Cube
 is refused with `503` and `cube_not_connected`.
+A restore that waited 2 minutes for another change of the Cube's rooms and devices
+is refused with `503` and `structure_change_running` (Rooms and devices, above).
 
 **The computer's reboot, the server's restart and the settings file's reload**
 (`/api/v1/reboot`, `/api/v1/restart`, `/api/v1/reload`):
@@ -1026,9 +1057,9 @@ answers its code with `502`:
 | `server_backup_copies_broken_off` | – | – | the backup was made and no target holds it yet: a stop or a crash broke its copies off |
 | `backup_copy_missing_at_scan` | – | – | the target did not hold the copy at its scan |
 | `backup_copy_missing_at_check` | – | – | the target did not hold the copy at its check |
-| `backup_copy_wrong_size` | – | `path`, `target`, `size`, `want` | a check found the file `path` on the target `target` of `size` bytes, not the backup's `want` |
-| `backup_copy_other_backup` | – | `path`, `target`, `backup` | a check found the file `path` on `target` to be the backup `backup` |
-| `backup_copy_changed` | – | `path`, `target` | a check found the file `path` on `target` not the one of its hash |
+| `backup_copy_wrong_size` | 422 | `path`, `target`, `size`, `want` | a check found the file `path` on the target `target` of `size` bytes, not the backup's `want`; refused where it is the last copy a restore, its plan, `check-key`, a download from the file's start, or a push or pull would read |
+| `backup_copy_other_backup` | 422 | `path`, `target`, `backup` | a check found the file `path` on `target` to be the backup `backup`; refused as `backup_copy_wrong_size` |
+| `backup_copy_changed` | 422 | `path`, `target` | a check or a scan found the file `path` on `target` not the one of its hash, or one that does not verify, its cause in `error`; refused as `backup_copy_wrong_size`, and for an upload of another file under a backup's uuid, `path` the copy's name |
 | `backup_target_secret_lost` | – | `target` | the target's sealed secret does not open (`opaque.key` changed): enter it again |
 | `backup_target_host_key_unconfirmed` | – | `key_type`, `key` | an SFTP host's key, `key`, is not confirmed yet as the target's `host_key` |
 | `backup_target_host_key_changed` | – | `key_type`, `key`, `pinned` | an SFTP host shows the key `key`, not the one confirmed, `pinned` |
@@ -1099,6 +1130,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `server_open_local_only` | 403 | – | the server is open and the client is beyond its local network |
+| `server_open_host_refused` | 403 | – | the server is open and the request's `Host` (behind a trusted proxy the forwarded host) is not one of its own names (see "Authentication", open) |
 | `cross_origin_refused` | 403 | – | another site's page sent the write |
 | `token_wrong` | 401 | – | the token is missing, nobody's, or ended: revoked, logged out or expired; and the bearer key of `POST …/tokens` or `POST /api/v1/login/key` revoked or ended after the request was let in |
 | `address_locked_out` | 429 | – | too many failed token checks or sign-ins from the address; `Retry-After` says for how long |
@@ -1124,9 +1156,18 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `second_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user or factor changed since |
 | `second_wrong` | 401 | `tries` | a wrong code or recovery code; the pending step takes `tries` more |
 | `second_code_needed` | 403 | – | one's own password change by `current_password` without `code`, for a user with a second factor |
-| `second_code_wrong` | 403 | – | the `code` beside `current_password` is wrong |
+| `second_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, of a route of the second factor (there a recovery code too), or the first one of a sign-in that sets a factor up |
 | `second_codes_closed` | 403 | – | 30 wrong codes in a row: a recovery code alone is taken |
+| `second_on_no_session` | 500 | – | a sign-in that set a factor up stored it and then made no session: the factor is on, its recovery codes were given to nobody |
 | `second_factor_lost` | 403 | – | the user's second factor cannot be read, and is to be reset |
+| `second_own_only` | 403 | – | a secret, its first code or new recovery codes asked for by anyone but the user |
+| `second_exists` | 409 | – | the user has a second factor already |
+| `second_none` | 404 | – | the user has no second factor |
+| `second_enrol_not_started` | 409 | – | no secret waits for a code of this token, or it took too long |
+| `second_reset_session` | 403 | – | another user's factor reset by an API key, an integration or a server without users |
+| `second_own_session` | 403 | – | one's own factor turned off, or new recovery codes asked for, with an API key used directly |
+| `second_code_used` | 403 | – | the right `code` of those two routes, used already: the next one is taken |
+| `second_needed_for_key` | 403 | – | `POST …/tokens` or `POST …/tokens/{id}/rekey` by a token that did not pass the second factor its user has, or its user's role requires |
 | `password_busy` | 503 | – | the store runs as many password checks as it takes; `Retry-After` is 5 |
 | `oidc_code_unknown` | 401 | – | no sign-in through a provider under the code, or it took too long |
 | `oidc_user_gone` | 401 | – | the user of the sign-in through a provider was removed since |
@@ -1158,6 +1199,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `role_beyond_integration` | 403 | `role` | a role beyond the maximum of the user's integration |
 | `role_integration_only` | 403 | – | the role `integration` for a user that is no integration's |
 | `role_owner_only` | 403 | – | the role `owner` given by one who is no owner |
+| `role_second_owner_only` | 403 | – | whether the role `owner` requires a second factor set by one who is no owner |
 | `capability_required_to_give` | 403 | `capability`, `role` | the role given needs `capability` of the caller |
 | `capability_required_to_create` | 403 | `capability`, `role` | the user created with the role needs `capability` of the caller |
 | `password_needed` | 403 | `user`, `way` | a change that gives access, without a password entered on the session in the last 5 minutes or a proof in `X-Massimo-Password-Proof`; `way` is `password`, `provider`, `first` or `none` (Authentication, "The password asked again") |
@@ -1251,6 +1293,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `preference_no_user` | 409 | – | no user is signed in: an open server, or its one token |
 | `preference_unknown` | 404, 400 | `preference` | the user has no preference of that key; a key the store refuses `400` |
 | `push_link_ended` | 403 | – | `POST …/me/push` through an integration for one of its users whose link ended while the subscription was made |
+| `push_subscriptions_full` | 409 | `limit` | `POST …/me/push` of a new endpoint for a user who has 16 subscriptions; a live known endpoint of the user's own still updates |
 | `push_subscription_unknown` | 404 | `subscription` | the user has no subscription of that id |
 | `idempotency_running` | 409 | – | the request of the same `Idempotency-Key` still runs |
 | `idempotency_reused` | 422 | – | the `Idempotency-Key` was used for another request |
@@ -1281,7 +1324,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `clock_off` | 401 | `offset` | a request whose `X-Massimo-Key-Proof`, or a `bind_proof` at `POST …/tokens`, names a time more than 30 s from the server's, whatever its token, known or not; `offset` the difference in seconds, the `t` of the header less the server's time, signed; counted toward no lockout |
 | `key_bind_bad` | 400 | – | `bind_key` at `POST …/tokens` that is no EC P-256 public key as an SPKI in base64url, or whose `bind_proof` of purpose `make` is missing or does not match it |
 | `key_bind_list` | 400 | – | `bind_key` at `POST …/tokens` beside `allowed_from` or `manages_users`, whatever their value, or with the list a bearer held to addresses would give the key |
-| `key_bound` | 409 | `key` | `PUT …/tokens/{id}` with `allowed_from` or `manages_users`, or `POST …/tokens/{id}/rekey`, for a key bound to its phone |
+| `key_bound` | 409 | `key` | `PUT …/tokens/{id}` with `allowed_from` or `manages_users`, or `POST …/tokens/{id}/rekey`, for a key bound to its phone; `POST …/tokens` with a bound key as bearer, `key` naming it |
 
 **What the next start refuses of the settings**
 (`refused` of `GET /api/v1/restart` and `POST /api/v1/reload`),
@@ -1429,8 +1472,9 @@ answers a session:
   "token": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
   "expires_at": "2026-12-06T10:42:00Z",
   "user": {"name": "anna", "display_name": "Anna", "role": "operator", "disabled": false, "has_password": true,
-           "auth_version": 1, "created_at": "…", "updated_at": "…", "last_login_at": "…"},
-  "role": {"key": "operator", "name": "", "disabled": false},
+           "auth_version": 1, "second_factor": false, "second_factor_required": false,
+           "created_at": "…", "updated_at": "…", "last_login_at": "…"},
+  "role": {"key": "operator", "name": "", "disabled": false, "second_factor": false},
   "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"]
 }
 ```
@@ -1482,6 +1526,8 @@ For a user with a second factor both the sign-in and the proof are answered by
 the pending step instead ("The second step", below),
 and the right password counts once toward the lockout, as a wrong one does,
 until the code clears it.
+A sign-in by a user without a factor whose role requires one is answered by the
+step that sets one up (there too); the proof is not.
 
 `POST /api/v1/logout` revokes the session that makes the call, `{"ok": true}`.
 An API key answers `400`; a key is revoked under the user's tokens,
@@ -1691,6 +1737,8 @@ a proof of the password, good once for five minutes,
 for one's own password change.
 For a user with a second factor the finish answers the pending step instead,
 for a session as for a proof, and clears nothing the start counted.
+For a user without a factor whose role requires one, a finish that asks for a
+session answers the step that sets one up.
 
 ### The second step: POST /api/v1/login/second
 
@@ -1749,6 +1797,46 @@ One's own password change by `current_password` takes `code` beside it
 ("The password asked again").
 Its audit action is `login`, or `login.failed` for a wrong code;
 neither the pending step nor a code is kept.
+
+#### Setting a factor up at the sign-in
+
+A role may require a second factor ("Roles").
+A password sign-in by a user of such a role who has none
+(AP SecondFactor v1.5, Block 8) answers, where the password matches,
+neither a session nor a code's step, but a new secret to set an authenticator
+app up with:
+
+```json
+{"second": "enrol", "pending": "…", "expires_at": "…",
+ "secret": "JBSW Y3DP …", "uri": "otpauth://totp/…", "qr": "data:image/svg+xml;base64,…"}
+```
+
+`secret`, `uri` and `qr` are those of "The second factor", below.
+`POST /api/v1/login/second` with `pending` and `code`, the app's first code,
+stores the factor and answers the session, marked as having passed it,
+with `recovery_codes`, the ten codes, shown this once.
+`"end_others": true` beside them ends the user's other sessions and API keys,
+with `ended` and `end_failed` as `PUT …/second-factor` answers them.
+No session exists before.
+
+- The step lasts **5 minutes** and is held to the address, as a code's step is.
+- A wrong code is `403 second_code_wrong`: it is a code of a secret the caller
+  was just given, so it counts nowhere and takes none of the step.
+  `recovery` is `400`.
+- A factor set up meanwhile, by another sign-in of the user's,
+  ends the step (`401 second_not_started`).
+- The factor is turned on as in My profile: a line of the log
+  (`second_factor.on`, by the user) and a notification.
+  The audit log has a row `second_factor.on` beside the sign-in's `login`.
+- Where no session can be made once the factor is stored,
+  the answer is `500 second_on_no_session`:
+  the user signs in again with a code of the app,
+  and makes new recovery codes in My profile.
+- Only a sign-in that makes a session sets a factor up.
+  The password asked again (`"purpose": "proof"`) gives its proof as before,
+  and the sessions the user has stay.
+- A sign-in through a provider, by an API key, and the command line on the box
+  are not asked.
 
 ### Sign-in through OpenID Connect: /api/v1/login/providers, /api/v1/login/oidc/…
 
@@ -1850,6 +1938,8 @@ with `", as <login name>"` where it is linked to a Massimo user
 (`"Home › Anna, as anna"`),
 and `integration`, with the integration's `uuid`.
 `display_name` stays as it is.
+`second_factor` says whether the user has one ("The second factor", below),
+`second_factor_required` whether its role requires one ("Roles").
 
 `POST /api/v1/users` creates one:
 
@@ -1923,7 +2013,9 @@ its registration (below) kept nothing, so nothing is left of it.
 Its answer holds `open_setup` where anything set up before it still works
 (Authentication):
 `integrations` (`uuid`, `name`), `providers` (`key`, `name`, `auto_create`),
-`roles` (`key`, `name`) and `capabilities_off`, each where it lists any.
+`roles` (`key`, `name`), `capabilities_off`, `backup_keys` (`label`,
+`fingerprint`) and `backup_targets` (`name`, `kind`, `host`),
+each where it lists any.
 From then on the server is in users mode (Authentication).
 
 `GET /api/v1/users/{name}` is one user.
@@ -2001,6 +2093,118 @@ and the next start would not add it back, its hash being taken;
 the key is changed or removed in the settings file first (AP MobileApp v1.4,
 D89-A).
 
+### The second factor: /api/v1/users/{name}/second-factor
+
+A user's second factor, the codes of an authenticator app that a password
+sign-in then asks for ("The second step"; AP SecondFactor v1.2).
+A user turns it on and off itself;
+whoever manages users can only take it away.
+
+| Route | Who |
+|---|---|
+| `GET …/second-factor` | the user, and whoever sees the user |
+| `POST …/second-factor`, `PUT …/second-factor` | the user alone, asked for the password |
+| `DELETE …/second-factor` | the user, signed in, with a code; a signed-in holder of `users` who outranks the user |
+| `POST …/second-factor/recovery` | the user alone, signed in, with a code |
+
+**"The user alone"** means a session or an API key of that user:
+anyone else, a server without users included,
+is `403 second_own_only`, and a call through an integration has none of the
+rights of a user's own name.
+
+`GET` answers `{"enabled": false}`, or
+
+```json
+{"enabled": true, "kind": "totp", "since": "2026-12-10T18:00:00Z", "recovery_left": 10}
+```
+
+with `"secret_lost": true` where the server cannot read the factor, which is
+then reset only, and `"codes_closed": true` after 30 wrong codes in a row,
+when a recovery code alone is taken.
+
+**Turning it on** takes two requests.
+`POST` with no body makes a secret and stores nothing.
+It asks for the password ("The password asked again"):
+a session is not asked within 5 minutes of a password entered on it,
+an API key used directly is asked every time.
+
+```json
+{"secret": "GEZD GNBV GY3T QOJQ GEZD GNBV GY3T QOJQ",
+ "uri": "otpauth://totp/Massimo:anna@…?issuer=Massimo&secret=…",
+ "qr": "data:image/svg+xml;base64,…",
+ "expires_at": "…"}
+```
+
+`secret` is for typing into the app, `uri` is the link an app on the same
+device opens, and `qr` is that link as a QR code, for an `<img>`.
+The secret waits **10 minutes** in the server's memory; another `POST`
+replaces it.
+
+`PUT` with `{"code": "123456", "end_others": false}`, the app's first code,
+stores the factor.
+Only the session or key that asked for the secret may send it
+(`409 second_enrol_not_started` for another, or after 10 minutes);
+a wrong code is `403 second_code_wrong` and may be sent again.
+
+```json
+{"recovery_codes": ["abcde-fghij", "…"], "ended": [7, 9]}
+```
+
+The ten recovery codes are shown **once**.
+With `end_others` true every other session and API key of the user ends,
+`ended` naming them
+(the key a calling session was made from stays, as does the settings file's);
+should that fail after the factor was stored,
+the answer has `end_failed` true in its place.
+The calling session is marked as having passed the factor;
+an API key used directly is not.
+Proofs of the user's password given before are dropped,
+and the user's other sessions are asked for the password again,
+since neither came with a code.
+
+**Turning it off, and new recovery codes**, take a **session** of the user's,
+of a sign-in or made from a key, with the password entered on it in the last
+5 minutes or its proof ("The password asked again"), as turning it on does
+(D90-A).
+An API key used directly is `403 second_own_session`.
+Both are asked before a code is looked at, so that nobody without the
+password can send wrong codes until the 30 that close the user's.
+
+The password's dialog takes a code itself, and a code passes once:
+right after it the change waits for the app's next one, up to 30 seconds.
+The code the dialog took is `403 second_code_used` and counts nothing.
+
+**Turning it off** is `DELETE` with `{"code": "123456"}` or
+`{"recovery": "abcde-fghij"}`; without either it is `400`, whoever the user.
+It answers `{"ok": true}`; the user's sessions and keys stay.
+
+**New recovery codes** are `POST …/second-factor/recovery` with
+`{"code": "123456"}`, answered `{"recovery_codes": […]}`;
+the old ones are gone.
+
+Any other wrong code of these two counts as at the sign-in:
+toward the lockout, toward the 30 in a row, and in the log as a
+`login_failed` line with `"step": "code"`.
+
+**A reset** is `DELETE` of another user's factor, with no body.
+It needs `users` and a role that outranks the user's,
+a **session** of a sign-in or made from a key, and the password as above.
+An API key used directly never resets a factor,
+one switched to manage users neither (`403 second_reset_session`),
+nor does a call through an integration.
+It ends the user's sessions; its API keys stay.
+On the box, `massimo user totp <name> off` does the same.
+A user who lost the phone signs in with a recovery code, or has the factor
+reset.
+
+Each change is a line of the log (`second_factor.on`, `.off`, `.reset`,
+`.renew`) and a notification `second_factor` to that user.
+A reset ends the sessions and with them what they subscribed to push;
+those subscriptions are read before it and told of it once it has happened,
+as the user's API keys' are (AP SecondFactor, D88-A).
+No answer of these routes is kept for an `Idempotency-Key`:
+a retry is a new request.
+
 ### Tokens: /api/v1/users/{name}/tokens
 
 `GET` and `POST /api/v1/users/{name}/tokens`;
@@ -2026,6 +2230,22 @@ from who manages the user alone (`403` for anyone else);
 `"allowed_from"` holds it to a list of addresses and ranges (below),
 and `"manages_users": true` switches such a key to manage users (below);
 an integration's user gets none (`403`, "Acting for an integration's users").
+
+**A key needs the second factor** (AP SecondFactor v1.2, Block 5;
+D70-A, D77-A).
+Where the caller has one ("The second factor"), or its role requires one,
+the token that asks must have passed it, else `403` `second_needed_for_key`,
+and no key is made; a password's proof does not help.
+It has passed it as a session of a sign-in that gave a code,
+or through a provider, as the session that turned the factor on,
+as a key made by such a token, by `massimo user token`
+or by the settings file, and as a session made from such a key.
+A session and a key from before the factor was turned on have not:
+signed in again with the code, the user makes its keys.
+The rule is the caller's, whoever the key is for:
+who manages users needs its own factor, not the other user's.
+The key made has passed it where the token that made it had.
+
 A key made asks for the password of a session not marked,
 and one kept from the idle limit of every bearer, an API key used directly too
 (Authentication, "The password asked again"; AP KeyLife v1.3, D21-A):
@@ -2341,6 +2561,10 @@ an empty list and `false` included (`null` is as absent),
 or beside the list a bearer held to addresses would give the key,
 is `400` `key_bind_list`; `PUT …/tokens/{id}` with `allowed_from` or
 `manages_users`, and `POST …/tokens/{id}/rekey`, are `409` `key_bound`.
+A bound key used itself makes no key: `POST /api/v1/users/{name}/tokens`
+with it as bearer is `409` `key_bound`, whatever the body, so that a copy
+of it and one signature make no bearer that needs no phone;
+the app makes its keys with a session.
 Its end date and its exclusion from the idle limit change as any key's.
 The phone renews its key by keeping its login anew.
 The key's view, in the list and in the answers of `POST`, adds `bound`,
@@ -2362,6 +2586,12 @@ and a retry with its `Idempotency-Key` answering without it and giving no other:
 ```json
 {"token": "…", "id": 4, "kind": "api", "label": "Loxone", "created_at": "…"}
 ```
+
+A new secret needs the second factor as a new key does
+(`403` `second_needed_for_key`, above; D77-A),
+the key itself among the callers.
+The key then counts as having passed it where the token that asked had,
+and no longer where it had not.
 
 The key keeps its row: its id, label, making, last use, end date,
 exclusion from the idle limit, maker and heirs stay.
@@ -2467,12 +2697,15 @@ an unknown, used or old code is `404`, and a restart drops it.
 
 ### Roles: /api/v1/roles and /api/v1/roles/{key}
 
-A role added, a capability added to one and a role enabled again ask for the password
+A role added, a capability added to one, a role enabled again
+and a second factor no longer required ask for the password
 ("The password asked again");
-a name, a capability taken away, disabling and a removal never do.
+a name, a capability taken away, disabling, a removal
+and requiring a second factor never do.
 
 `GET` and `POST /api/v1/roles`; `PUT` and `DELETE /api/v1/roles/{key}`;
-`PUT /api/v1/roles/{key}/disabled`.
+`PUT /api/v1/roles/{key}/disabled`;
+`PUT /api/v1/roles/{key}/second-factor`.
 A role is a set of capabilities (Authentication).
 The six default roles keep their keys; each can be renamed (`name`,
 empty shows the key's translated default) and given another set,
@@ -2486,7 +2719,7 @@ and every capability with whether it is disabled, for a roles editor:
 ```json
 {
   "roles": [
-    {"key": "owner", "builtin": true, "disabled": false, "capabilities": ["read", "setpoint", …], "users": 1, "created_at": "…", "updated_at": "…"},
+    {"key": "owner", "builtin": true, "disabled": false, "capabilities": ["read", "setpoint", …], "users": 1, "second_factor": false, "without_second_factor": 1, "created_at": "…", "updated_at": "…"},
     {"key": "operator", "name": "", "builtin": true, "disabled": false, "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"], "users": 2, …},
     {"key": "night", "name": "Night shift", "builtin": false, "disabled": false, "capabilities": ["read", "setpoint"], "users": 0, …}
   ],
@@ -2505,6 +2738,19 @@ starting with a letter, kept in lower case; `201` with the role,
 `PUT /api/v1/roles/{key}/disabled` with `{"disabled": true}` disables a role:
 its users keep their login and are refused every route, with the reason,
 until it is enabled again.
+
+`PUT /api/v1/roles/{key}/second-factor` with `{"required": true}` requires a
+second factor of the role's users (AP SecondFactor, D26-B, D69-A),
+`false` no longer; `200` with the role.
+It needs `roles`; for `owner`, an owner (`403 role_second_owner_only`);
+`integration` takes none (`403 role_immutable`),
+its users signing in by no password.
+It holds from the next password sign-in: a user without a factor sets one up
+there ("The second step").
+The sessions the role's users have stay, and so do their API keys,
+but none of them makes a new key before it passed a factor ("Tokens").
+Each role carries `second_factor`, and `without_second_factor`,
+how many of its users sign in by a password and have no factor.
 
 ### Capabilities: /api/v1/capabilities
 
@@ -2968,7 +3214,7 @@ keep the default:
 | `cube_found` | discovery found a Cube that is not configured | off |
 | `update` | the server's own check, after its start and every six hours, or `GET /api/v1/update` saw a newer release; once per release | off |
 | `server_backup_failed` | a backup of the server, or its copy to a target, still failed after its three retries ("Server backups"); told only to a user who holds `backup.retry` beside `notifications`, and never through an integration (Delivery, below) | on |
-| `second_factor` | a wrong code was given after the user's right password (once per half hour), a recovery code of the user's was used, or 30 wrong codes in a row closed the factor to codes ("The second step"); told to that user alone | on |
+| `second_factor` | the user's second factor was turned on, off or reset, or its recovery codes renewed ("The second factor"); a wrong code was given after the user's right password (once per half hour), a recovery code of the user's was used, or 30 wrong codes in a row closed the factor to codes ("The second step"); told to that user alone | on |
 
 `after_min` is 1 to 1440, `below_c` −10 to 20.
 A `PUT` of a document the rules cannot read (an unknown kind,
@@ -2996,9 +3242,11 @@ for `cube_offline`, `cube_online` and `window_open`; `values` are the kind's:
 `type` (`paired`), `address` (`cube_found`, whose `cube` is the one found),
 `version` (`update`), `step`, `target` and `backup` (`server_backup_failed`:
 `make` or `copy`, the target's name, the backup's uuid),
-`event` (`second_factor`: `wrong_code`, `recovery_used` or `codes_closed`),
+`event` (`second_factor`: `wrong_code`, `recovery_used`, `codes_closed`,
+`on`, `off`, `reset` or `renewed`),
 with `address`, the client's, for the first two,
-and `left`, the recovery codes left, for `recovery_used`.
+`left`, the recovery codes left, for `recovery_used`,
+and `by`, the name of who reset it, for `reset`.
 A `device_error` names the flags set then:
 `error` the communication error, with `failed_radiogram`,
 the type of the radiogram that failed, where the device gives it
@@ -3121,6 +3369,11 @@ an unlink or a link to another user (AP IntegrationLeftovers, Block 1).
 A link that ends while the call makes it refuses the subscription,
 `403` with `push_link_ended`;
 the next call acts as the link stands then.
+A user keeps at most 16 subscriptions: a new endpoint past that is
+refused, `409` with `push_subscriptions_full`;
+a live known endpoint of the user's own still updates its row;
+one of another user's, or of an ended session, counts as new.
+Rows whose session ended do not count.
 One an earlier version made so names nobody and is removed at the update:
 the integration's next subscription of its endpoint makes it again.
 `GET /api/v1/me/push` lists the caller's, without their keys,
@@ -5869,6 +6122,11 @@ a restore without radio commands, names and clock only,
 is sent whatever the duty cycle);
 `400` without `plan` and for everything the plan request refuses with `400`;
 `409`, `413` and `503` as for the plan.
+The restore writes the Cube's structure one change at a time, as a rename or move does:
+after its body is read it waits for a change still running,
+and is refused with `503` and `structure_change_running` when that did not end within 2 minutes,
+or with `409` and `restore_running` when another restore started meanwhile;
+a structure change asked for while the restore runs waits for its end.
 The Cube changes a device's configuration only once the device acknowledged the
 write (one to four minutes),
 so a plan made right after a restore still lists the radio steps until the
@@ -6020,7 +6278,7 @@ where the Cube took a line of the run (`cube_changed` `true`),
 the store's refusal its `reason`;
 where it took none, the answer keeps the store's own status.
 Room repairs and placements run under the Cube's structure lock,
-as moves and removals do.
+as moves, removals and restores do.
 A room is its members by their C lines, the Cube's own idea of it.
 `400` for a bad device or room, a virtual wall thermostat
 (repair its room) and the Cube itself; `404` for a hidden or unknown one;
@@ -6035,7 +6293,7 @@ A room is its members by their C lines, the Cube's own idea of it.
 | `…/cubes/{sn}/rooms/{id}/repair/unlink-relink` | "unlink all and re-link" (D163-B), with `structure` as well as `repair`, its preview too: for each member that takes part in links, a command of its own after a wakeup of the room, the 0x21 remove link partner radiograms of a move's unlink half without its 0x23 (one with the room flag naming it to the room's addressee, one to each window contact among its partners, one to the member for each partner), the room's flagged members reset in the first; then the re-link of every member, as above, whose 0x22 sets each group again. **Not yet run on hardware**: its preview says so (`untested`, a note), and a run that stops halfway, at a discarded radiogram or a lost connection, leaves the room's devices without their partners until it is run again. Nothing to send as the re-link | about twice a re-link's: 25 radiograms, about 31 %, for the room above; a room of five members far more, which the duty-cycle refusal may stop before it starts |
 | `…/cubes/{sn}/devices/{rf}/repair/config` | after a wakeup of the room, the days of the room's week programme that differ from the device's (0x10), then 0x11 with the room's temperatures (comfort, eco, maximum, minimum, window open), the device's own offset and window-open minutes kept; its C line read again. The room's are those the report of members that differ names (`programme`, `temperatures`; RoomMajority.D9, the copy's one rule), by the C lines of every thermostat of the room, the device's included: each day and the temperatures what more than half of them share, else what the first of the room's order has, one the Cube holds no valid state for passed over. Nothing to send where the room has no other thermostat the Cube holds a valid state for (`nothing` says how many it passed over), the device has the room's configuration already, or the Cube and its list have it in different rooms | one or two radiograms per day, one 0x11 |
 | `…/cubes/{sn}/devices/{rf}/repair/place` | where the device's C line names another room than the metadata, or none: a move into the metadata's room (`PUT …/devices/{rf}` with `room_id`, without the copy), from none the placement's link half alone; its C line read again. The metadata stays. A thermostat's run holds the room's state from before it for the room checks, as an add does (RoomMajority.D15-A; "The room checks"). Nothing to send where the list does not list the device, has it in no room or where the Cube has it, or the room has a wall thermostat already | about 8 % for a move |
-| `…/cubes/{sn}/devices/{rf}/repair/list` | the metadata, the device's entry moved to the room its C line names, or one made for a device the list does not have, named by `name` (a query parameter) or by default (below); a room the list does not have is made with `room_name` (a query parameter), its master the room's wall thermostat, else its first radiator thermostat, as the repair of a room's master names it, and asked for (above) where it is not given. Nothing to send where the Cube has the device in no room, or its list where the Cube has it | none: metadata only |
+| `…/cubes/{sn}/devices/{rf}/repair/list` | the metadata, the device's entry moved to the room its C line names, or one made for a device the list does not have, named by `name` (a query parameter) or by default (below); a room the list does not have is made with `room_name` (a query parameter), its master the room's wall thermostat, else its first radiator thermostat, as the repair of a room's master names it, and asked for (above) where it is not given. The room the entry leaves, where the device was its master, and a room it enters whose master is 000000 get their masters by the owner's rule (2026-12-08), as a move writes them: a master still a radiator or wall thermostat of the room by the list stays, else the room's wall thermostat, else its first radiator thermostat, 000000 where none is left; the other rooms' masters stay, as a master the list has elsewhere may still be in its room by its C line. Nothing to send where the Cube has the device in no room, or its list where the Cube has it | none: metadata only |
 
 `details` holds, per repair:
 `devices`, those reset;
@@ -7551,11 +7809,19 @@ The other routes of a backup, `backup.server`'s:
   target holds none.
   A copy not there is `missing`, its `error` "not on the target at its check".
 - `GET …/server-backups/{id}/file` downloads it from a target that holds it,
-  the local ones first, a `Range` answered.
+  the local ones first, a `Range` answered;
+  a request that may get the file's first byte reads the copy back first,
+  its hash against the catalogue's,
+  and answers `422` with its `backup_copy_*` code where it is not the file:
+  all but a request of one byte range from an explicit byte above 0,
+  `bytes=N-` or `bytes=N-M`, without `If-Range`:
+  a download resumed, which is not checked again.
 - `POST /api/v1/server-backups/upload`, the file as the body (at most 8 GiB),
   takes a backup made elsewhere to the local target, pulled;
   `400` for a file that is no backup,
-  `422` for one of a newer format or changed since it was made.
+  `422` for one of a newer format or changed since it was made,
+  and `422` `backup_copy_changed` for another file
+  under the uuid of a backup the catalogue holds.
 - `PUT …/server-backups/{id}/copies/{target}` pushes it to the target,
   a uuid or a name, from a copy that is there;
   `DELETE` removes the copy, the file included,
@@ -7605,6 +7871,10 @@ is added or changed (`backup_target_settings_bad`, its reason with an example).
 a name unique without regard to case (`409`), and scans it at once:
 `{"target": {…}, "found": 2, "skipped": ["notes.zip"]}`, the backups it holds
 added to the catalogue by their manifests, read without the key,
+a file of a backup whose hash the catalogue knows read whole
+(not where it is that copy's file there already),
+one that is not that file kept as no copy there
+and one that does not read among `skipped`;
 or `scan_error`, with `scan_error_code` and `scan_error_params`,
 where it could not be scanned.
 `PUT …/server-backup-targets/{uuid}` changes what it is given,

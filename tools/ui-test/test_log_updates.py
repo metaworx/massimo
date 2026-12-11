@@ -24,8 +24,8 @@ from helpers import LOG_CMD_DETAIL as DETAIL
 from helpers import LOG_CMD_LINE as CMD_LINE
 from helpers import LOG_FIRST as FIRST
 from helpers import LOG_TEXT_LINE as TEXT_LINE
-from helpers import (OPERATOR_PASSWORD, StubLog, frames, isolate_log, mark, released, replaced, safe_route, sent_requests, show_view, sign_out, undo,
-                     wait_until)
+from helpers import (OPERATOR_PASSWORD, StubLog, frames, isolate_log, mark, released, remove_user, replaced, safe_route, sent_requests, show_view, sign_out,
+                     undo, wait_until)
 from helpers import log_event as ev
 from helpers import log_lines as lines
 from helpers import stub_log_command as stub_command
@@ -567,7 +567,7 @@ def test_the_same_user_after_a_401_keeps_the_log(new_context, case, watch, guard
     assert page.evaluate("MassimoParts.log.state.lines.filter((l) => l.id >= 990000 && l.id < 990010).length") == 3, "the held page drawn"
 
 
-def test_a_log_shown_follows_a_change_of_who_is_in(new_context, case, watch, guard):
+def test_a_log_shown_follows_a_change_of_who_is_in(new_context, case, watch, guard, after_pages):
     """A viewer signed in, the log shown without the who choice, which a
     viewer may not have; the viewer made an owner at the server and who
     is in read again while the log stays shown: the users are read once
@@ -605,7 +605,7 @@ def test_a_log_shown_follows_a_change_of_who_is_in(new_context, case, watch, gua
         show_view(page, "tiles")
         sign_out(page)
     finally:
-        undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
+        after_pages(lambda: remove_user(name))
 
 
 def test_a_log_shown_while_nobody_is_known_reads_the_users_once_who_is_in_is(new_context, case, watch, guard):

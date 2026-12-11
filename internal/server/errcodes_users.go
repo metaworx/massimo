@@ -44,16 +44,17 @@ func withRetryAfter(err error, seconds int) error {
 // that may not use the API now; a capability the caller lacks, and a
 // route that is the owner's alone (capOwner).
 var (
-	codeServerOpenLocalOnly = errorCode("server_open_local_only", openRefused)
-	codeCrossOriginRefused  = errorCode("cross_origin_refused", "cross-origin request refused")
-	codeTokenWrong          = errorCode("token_wrong", "missing or wrong token")
-	codeAddressLockedOut    = errorCode("address_locked_out", "too many failed token checks from this address; try again later")
-	codeUserLockedOut       = errorCode("user_locked_out", "too many failed logins for this user; try again later")
-	codeUserAccountDisabled = errorCode("user_account_disabled", "user %s is disabled", "user")
-	codeUserAccountExpired  = errorCode("user_account_expired", "user %s has expired", "user")
-	codeRoleDisabled        = errorCode("role_disabled", "role %s is disabled", "role")
-	codeCapabilityRequired  = errorCode("capability_required", "capability %q required", "capability")
-	codeCapabilityOwnerOnly = errorCode("capability_owner_only", ownerOnly)
+	codeServerOpenLocalOnly   = errorCode("server_open_local_only", openRefused)
+	codeServerOpenHostRefused = errorCode("server_open_host_refused", openHostRefused)
+	codeCrossOriginRefused    = errorCode("cross_origin_refused", "cross-origin request refused")
+	codeTokenWrong            = errorCode("token_wrong", "missing or wrong token")
+	codeAddressLockedOut      = errorCode("address_locked_out", "too many failed token checks from this address; try again later")
+	codeUserLockedOut         = errorCode("user_locked_out", "too many failed logins for this user; try again later")
+	codeUserAccountDisabled   = errorCode("user_account_disabled", "user %s is disabled", "user")
+	codeUserAccountExpired    = errorCode("user_account_expired", "user %s has expired", "user")
+	codeRoleDisabled          = errorCode("role_disabled", "role %s is disabled", "role")
+	codeCapabilityRequired    = errorCode("capability_required", "capability %q required", "capability")
+	codeCapabilityOwnerOnly   = errorCode("capability_owner_only", ownerOnly)
 )
 
 // The sign-ins by password, by OPAQUE, by an API key and through a
@@ -87,6 +88,22 @@ var (
 	codeSecondCodeWrong   = errorCode("second_code_wrong", "code is wrong")
 	codeSecondCodesClosed = errorCode("second_codes_closed", "too many wrong codes in a row: use a recovery code")
 	codeSecondFactorLost  = errorCode("second_factor_lost", "this user's second factor cannot be read: it has to be reset, by an administrator or with massimo on the server")
+	codeSecondOnNoSession = errorCode("second_on_no_session", "your second factor is on, but the sign-in failed: sign in again with a code of your app, then make new recovery codes in My profile")
+)
+
+// A second factor turned on, off and reset (second_api.go; AP
+// SecondFactor, Block 4): what a user alone does; a factor there already,
+// or none; a secret not asked for by this token, or too long ago; and a
+// reset by anything but a signed-in user.
+var (
+	codeSecondOwnOnly         = errorCode("second_own_only", "only the user sets up its own second factor and its recovery codes")
+	codeSecondExists          = errorCode("second_exists", "this user has a second factor already: turn it off first")
+	codeSecondNone            = errorCode("second_none", "this user has no second factor")
+	codeSecondEnrolNotStarted = errorCode("second_enrol_not_started", "no second factor is being set up here, or it took too long; start again")
+	codeSecondResetSession    = errorCode("second_reset_session", "another user's second factor is reset by a signed-in user, never with an API key, or with massimo on the server")
+	codeSecondOwnSession      = errorCode("second_own_session", "your second factor is turned off, and its recovery codes renewed, by a signed-in session, never with an API key")
+	codeSecondCodeUsed        = errorCode("second_code_used", "this code was used already: wait for the next one")
+	codeSecondNeededForKey    = errorCode("second_needed_for_key", "sign in with your second factor to make a key")
 )
 
 // The first owner, made on an open server (users_api.go, opaque_api.go).
@@ -117,6 +134,7 @@ var (
 	codeRoleBeyondIntegration      = errorCode("role_beyond_integration", "the role %s lies beyond the maximum of its integration", "role")
 	codeRoleIntegrationOnly        = errorCode("role_integration_only", "the role integration is an integration's and its users' alone")
 	codeRoleOwnerOnly              = errorCode("role_owner_only", "only an owner gives the role owner")
+	codeRoleSecondOwnerOnly        = errorCode("role_second_owner_only", "only an owner sets whether the role owner requires a second factor")
 	codeCapabilityRequiredToGive   = errorCode("capability_required_to_give", "capability %q required to give the role %s", "capability", "role")
 	codeCapabilityRequiredToCreate = errorCode("capability_required_to_create", "capability %q required to create a user with the role %s", "capability", "role")
 	codePasswordProofWrong         = errorCode("password_proof_wrong", "proof is wrong, used or too old: sign in again to prove the current password")
@@ -198,6 +216,7 @@ var (
 	codePreferenceUnknown       = errorCode("preference_unknown", "no preference %q", "preference")
 	codePushLinkEnded           = errorCode("push_link_ended", "the link of the integration's user ended while the subscription was made; subscribe again")
 	codePushSubscriptionUnknown = errorCode("push_subscription_unknown", "no subscription %d of yours", "subscription")
+	codePushSubscriptionsFull   = errorCode("push_subscriptions_full", "you have the most notification subscriptions (%d); remove one first", "limit")
 	codeIdempotencyRunning      = errorCode("idempotency_running", "a request with this Idempotency-Key is still running")
 	codeIdempotencyReused       = errorCode("idempotency_reused", "Idempotency-Key reused for another request")
 	codeCommandUnknown          = errorCode("command_unknown", "no command %q", "command")

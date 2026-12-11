@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 The Massimo Authors
 
-// Command uibundle builds the web UI's parts: internal/server/ui/src/index.ts
-// and what it imports, TypeScript and TSX, bundled by esbuild into
-// internal/server/ui/parts.js, one classic script that the page loads after
-// its plain scripts and the server embeds (docs/ui.md, "How the page is
-// built"). Preact and its signals come from third_party/preact/, never from
-// a node_modules; an import of anything else is an error.
+// Command uibundle builds the web UI's parts, TypeScript and TSX under
+// internal/server/ui/src/, bundled by esbuild into two classic scripts
+// that the server embeds (docs/ui.md, "How the page is built"):
+// internal/server/ui/parts.js, which the page loads after its plain
+// scripts, from src/index.ts and what it imports; and
+// internal/server/ui/connect-parts.js, which the apps' connect page loads
+// and the app carries (docs/app.md), from src/connect.tsx and what it
+// imports, the shared parts alone. Preact and its signals come from
+// third_party/preact/, never from a node_modules; an import of anything
+// else is an error.
 //
 // It runs from anywhere inside the checkout, the repository's top being
 // the nearest directory above that holds the sources, as make ui runs it:
@@ -14,7 +18,7 @@
 //	go -C tools/uibundle run .
 //
 // The same sources give the same bytes. On an error it prints esbuild's
-// messages and exits 1, and leaves an existing bundle as it was.
+// messages and exits 1, and leaves the existing bundles as they were.
 package main
 
 import (
@@ -29,20 +33,28 @@ import (
 	"github.com/evanw/esbuild/pkg/api"
 )
 
-// Where the sources, the vendored library and the bundle are, from the
-// repository's top.
-const (
-	entry  = "internal/server/ui/src/index.ts"
-	out    = "internal/server/ui/parts.js"
-	vendor = "third_party/preact"
-)
+// vendor is where the vendored library is, from the repository's top.
+const vendor = "third_party/preact"
 
-// banner opens the bundle: the licence of Massimo's own code, and where
+// A target is one bundle: its entry point and the file made of it, both
+// from the repository's top, and what its banner says it is.
+type target struct{ entry, out, what string }
+
+// targets are the bundles make ui makes: the web page's, whose entry
+// point marks the repository's top, and the apps' connect page's.
+var targets = []target{
+	{"internal/server/ui/src/index.ts", "internal/server/ui/parts.js", "The web UI's parts"},
+	{"internal/server/ui/src/connect.tsx", "internal/server/ui/connect-parts.js", "The connect page's parts"},
+}
+
+// banner opens a bundle: the licence of Massimo's own code, and where
 // the file comes from.
-const banner = `// SPDX-License-Identifier: AGPL-3.0-or-later
+func banner(what string) string {
+	return `// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 The Massimo Authors
-// The web UI's parts, bundled by make ui (tools/uibundle) from
+// ` + what + `, bundled by make ui (tools/uibundle) from
 // internal/server/ui/src/; built, not committed, not edited by hand.`
+}
 
 // vendored are the modules the parts may import, each with its file
 // under third_party/preact/, and the package it is of with that
@@ -62,7 +74,8 @@ func main() {
 	}
 }
 
-// run finds the repository's top, bundles and writes the bundle.
+// run finds the repository's top, bundles every target, and only then
+// writes them, so that an error in one leaves each as it was.
 func run() error {
 	wd, err := os.Getwd()
 	if err != nil {
@@ -72,11 +85,23 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	b, err := bundle(root)
-	if err != nil {
-		return err
+	made := make([][]byte, len(targets))
+	for i, t := range targets {
+		if made[i], err = bundle(root, t); err != nil {
+			return err
+		}
 	}
-	dst := filepath.Join(root, filepath.FromSlash(out))
+	for i, t := range targets {
+		if err := write(filepath.Join(root, filepath.FromSlash(t.out)), made[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// write puts a bundle's bytes at dst, which is left untouched where it
+// holds them already.
+func write(dst string, b []byte) error {
 	if old, err := os.ReadFile(dst); err == nil && bytes.Equal(old, b) {
 		return nil
 	}
@@ -99,9 +124,10 @@ func run() error {
 	return os.Rename(tmp.Name(), dst)
 }
 
-// findRoot is the nearest directory at or above dir that holds the entry
-// point.
+// findRoot is the nearest directory at or above dir that holds the web
+// page's entry point.
 func findRoot(dir string) (string, error) {
+	entry := targets[0].entry
 	for d := dir; ; {
 		if _, err := os.Stat(filepath.Join(d, filepath.FromSlash(entry))); err == nil {
 			return d, nil
@@ -114,12 +140,12 @@ func findRoot(dir string) (string, error) {
 	}
 }
 
-// bundle is the bundle's bytes, made from the sources under root.
-func bundle(root string) ([]byte, error) {
+// bundle is a target's bytes, made from the sources under root.
+func bundle(root string, t target) ([]byte, error) {
 	res := api.Build(api.BuildOptions{
 		AbsWorkingDir: root,
-		EntryPoints:   []string{entry},
-		Outfile:       out,
+		EntryPoints:   []string{t.entry},
+		Outfile:       t.out,
 		Bundle:        true,
 		Write:         false,
 		Format:        api.FormatIIFE,
@@ -137,7 +163,7 @@ func bundle(root string) ([]byte, error) {
 		// The type check's tsconfig.json (src/) maps the imports to the
 		// vendored types; the bundle takes none of it.
 		TsconfigRaw: `{"compilerOptions":{}}`,
-		Banner:      map[string]string{"js": banner},
+		Banner:      map[string]string{"js": banner(t.what)},
 		Sourcemap:   api.SourceMapNone,
 		LogLevel:    api.LogLevelSilent,
 		Plugins:     []api.Plugin{vendoredOnly(root)},

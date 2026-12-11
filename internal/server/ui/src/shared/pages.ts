@@ -19,7 +19,8 @@
  * hands over (ownAddress), a card's with what its address holds after
  * the "?" through what its region hands over (readCardAddress, My
  * profile's key to mark), so that a reload or a link opens it again as
- * chosen and the browser's back and forward move between the pages. Each
+ * chosen and the browser's back and forward move between the pages. A
+ * change of page closes every floating box (popup.ts). Each
  * page comes back at the scroll it was left at. The pages are the page's
  * skeleton, shown and hidden here by the ids the page's chrome hands over
  * as it starts (definePages, chrome/pages.ts), with each page's address,
@@ -30,6 +31,7 @@
 import { signal } from "@preact/signals";
 import { showCard } from "./card";
 import { me } from "./me";
+import { dismissPopups } from "./popup";
 
 /** The page shown: page.value in a drawing follows it, page.peek() and isShown ask once. */
 export const page = signal("tiles");
@@ -191,7 +193,10 @@ export function showView(view: string, address = "push", card?: string): void {
   }
   const was = page.peek();
   const left = view !== was ? was : null;
-  if (left) viewScroll[left] = window.scrollY;
+  if (left) {
+    viewScroll[left] = window.scrollY;
+    dismissPopups(); // after the scroll is noted: a box closed shortens the page it lengthened
+  }
   const c = cards.find((x) => x.card === card);
   if (!c || c.view !== view || (c.may && !c.may())) card = undefined;
   const own = owned[view];

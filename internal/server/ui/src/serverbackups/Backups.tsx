@@ -33,6 +33,7 @@ import type { Ref, TargetedMouseEvent } from "preact";
 import type { ServerBackup, ServerBackupCopy, ServerBackupTargetState } from "../api";
 import { Badge, ResultLine } from "../shared/badge";
 import { Copy } from "../shared/copy";
+import { Dots } from "../shared/dots";
 import { Fold, FoldHead } from "../shared/fold";
 import { Icon, Mark } from "../shared/icon";
 import { useLook } from "../shared/look";
@@ -65,7 +66,7 @@ function pinnedText(b: ServerBackup): string {
 /** The items of a backup's menus the arrow keys move between, as the shared menus' (menuArrows of components.js). */
 const MENU_ITEMS = ".menu-items button:not(:disabled)";
 
-/** A row's question in its own place, whose button gives the focus back (useAsk). */
+/** A row's question, which floats from its menu's button (useAsk). */
 type Ask = ReturnType<typeof useAsk<HTMLElement>>;
 
 /** A copy's tone, by its state: green where it is there, amber where it never was, red where it is missing or failed. */
@@ -91,9 +92,9 @@ function StateIcon({ tone }: { tone: "ok" | "warn" | "bad" }) {
  * is the backup's, with when it was pushed and last checked; a failed or
  * missing one's error and next try; then, with backup.server, Push where
  * it is not there, Pull to this box from another target, Verify (POST
- * …/{id}/check with its target) and Delete, which asks under the button,
- * saying where no other copy is there (alone); last is the backup's last
- * copy of any state, which takes the backup from the list.
+ * …/{id}/check with its target) and Delete, which asks first under the
+ * button, saying where no other copy is there (alone); last is the backup's
+ * last copy of any state, which takes the backup from the list.
  */
 function CopyRow({ b, target, c, alone, last, localThere }: {
   b: ServerBackup;
@@ -167,8 +168,8 @@ function CopyRow({ b, target, c, alone, last, localThere }: {
         {server && c && <MenuItem cls="sb-copy-delete" label={t("action.delete")} disabled={busy.busy} onClick={ask.ask} />}
       </Dropdown>
       {ask.asking && c && (
-        <Question text={t(alone ? "serverbackup.deleteLastAsk" : "serverbackup.deleteAsk", { target: name })} yes={t("action.delete")} no={t("action.cancel")}
-          boxRef={ask.box} onNo={() => ask.done()} onYes={async () => {
+        <Question ask={ask} kind="warning" text={t(alone ? "serverbackup.deleteLastAsk" : "serverbackup.deleteAsk", { target: name })} yes={t("action.delete")}
+          onYes={async () => {
             // refused, the question stays, the message under the backup; done, the focus back on the button where its row stays
             if (await deleteCopy(b, c, last)) ask.done(!last);
           }} />
@@ -183,11 +184,11 @@ function keepFold(ev: TargetedMouseEvent<HTMLDetailsElement>) {
 }
 
 /**
- * BackupMenu is a backup's ⋯ in its head (D28-A): with backup.server
+ * BackupMenu is a backup's ⋯ in its head (Dots, D28-A): with backup.server
  * Download, Check all (each copy read back for its size and hash) and Pin
  * or Unpin; for the owner Restore… and Check with the key…; with
- * backup.server Delete where no target holds a copy, which asks inside
- * the fold (ask, DeleteQuestion). Nothing where it offers nothing. Its
+ * backup.server Delete where no target holds a copy, which asks under ⋯,
+ * the fold opened (ask, DeleteQuestion). Nothing where it offers nothing. Its
  * choice gives the focus back to ⋯; the fold opens where its line says
  * how the request went.
  */
@@ -199,56 +200,46 @@ function BackupMenu({ b, there, ask }: { b: ServerBackup; there: number; ask: As
   const owner = ownerOf();
   const made = b.state === "made";
   const pinned = pinnedText(b);
-  const offers = (server && made) || (owner && made && there > 0) || (server && !there);
-  if (!offers) return null;
-  const back = () => ask.ref.current?.focus();
   // the request, the fold opened where its line says how it went: always, or where it failed (said)
   const run = (fn: () => Promise<boolean>, said = false) => () => {
-    back();
     if (!said) ui.open = true;
     void busy.run(async () => {
       if (!(await fn()) && said) ui.open = true;
     });
   };
   return (
-    <Dropdown cls="sb-backup-menu" summaryCls="sb-backup-menu-sum" summaryRef={ask.ref} busy={busy.busy} arrows={MENU_ITEMS} onClick={keepFold}
-      label={t("serverbackup.backupMenu", { when: b.time ? fmtWhen(b.time) : "" })} summary="⋯">
+    <Dots cls="sb-backup-menu" summaryCls="sb-backup-menu-sum" summaryRef={ask.ref} busy={busy.busy} onClick={keepFold}
+      label={t("serverbackup.backupMenu", { when: b.time ? fmtWhen(b.time) : "" })}>
       {server && made && there > 0 && <MenuItem cls="sb-download" label={t("serverbackup.download")} disabled={busy.busy} onClick={run(() => download(b), true)} />}
       {server && made && there > 0 && <MenuItem cls="sb-check" label={t("serverbackup.checkAll")} disabled={busy.busy} onClick={run(() => check(b))} />}
       {server && made && <MenuItem cls="sb-pin" label={t(pinned ? "serverbackup.unpin" : "serverbackup.pin")} disabled={busy.busy}
         onClick={run(() => pin(b, !pinned))} />}
       {owner && made && there > 0 && (
         <>
-          <MenuItem cls="sb-restore" label={t("serverbackup.restore")} onClick={() => {
-            back();
-            openRestore(b, "restore");
-          }} />
-          <MenuItem cls="sb-check-key" label={t("serverbackup.checkKey")} onClick={() => {
-            back();
-            openRestore(b, "check");
-          }} />
+          <MenuItem cls="sb-restore" label={t("serverbackup.restore")} onClick={() => openRestore(b, "restore")} />
+          <MenuItem cls="sb-check-key" label={t("serverbackup.checkKey")} onClick={() => openRestore(b, "check")} />
         </>
       )}
       {server && !there && <MenuItem cls="sb-backup-delete" label={t("action.delete")} onClick={() => {
         ui.open = true;
         ask.ask();
       }} />}
-    </Dropdown>
+    </Dots>
   );
 }
 
 /**
- * DeleteQuestion asks, inside the fold, whether to delete a backup no
+ * DeleteQuestion asks, under the menu ⋯, whether to delete a backup no
  * target holds a copy of, one that failed or whose copies are missing
- * (DELETE …/{id}): No gives the focus back to the menu ⋯ that asked;
- * deleted, the backup goes from the list, the focus going to the list's
- * next backup, else the one before, else Back up now or Upload a
- * backup…; refused, the question stays, the message under the backup.
+ * (DELETE …/{id}): Cancel gives the focus back to ⋯; deleted, the backup
+ * goes from the list, the focus going to the list's next backup, else the
+ * one before, else Back up now or Upload a backup…; refused, the question
+ * stays, the message under the backup.
  */
 function DeleteQuestion({ b, ask }: { b: ServerBackup; ask: Ask }) {
   return (
-    <Question text={t("serverbackup.deleteBackupAsk", { when: b.time ? fmtWhen(b.time) : "" })} yes={t("action.delete")} no={t("action.cancel")}
-      boxRef={ask.box} onNo={() => ask.done()} onYes={async () => {
+    <Question ask={ask} kind="warning" text={t("serverbackup.deleteBackupAsk", { when: b.time ? fmtWhen(b.time) : "" })} yes={t("action.delete")}
+      onYes={async () => {
         // where the focus goes once the backup's fold has left the list, found while it is there
         const fold = ask.box.current?.closest(".sb-backup");
         const body = fold?.closest(".sb-backups")?.parentElement;
@@ -321,12 +312,12 @@ function BackupRow({ b, targets }: { b: ServerBackup; targets: ServerBackupTarge
               last={copies.length <= 1 && !!r.c} localThere={localThere} />)}
         </ul>
       )}
-      {(mayRetry || ask.asking) && (
+      {mayRetry && (
         <div class="actions sb-backup-actions">
-          {mayRetry && <BusyButton cls="small sb-retry" label={t("serverbackup.retry")} run={() => retry(b)} />}
-          {ask.asking && <DeleteQuestion b={b} ask={ask} />}
+          <BusyButton cls="small sb-retry" label={t("serverbackup.retry")} run={() => retry(b)} />
         </div>
       )}
+      {ask.asking && <DeleteQuestion b={b} ask={ask} />}
       <ResultLine cls="small cubes-msg sb-backup-msg" role="status" res={ui.said} />
     </Fold>
   );

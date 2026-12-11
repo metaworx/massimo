@@ -13,7 +13,16 @@ import (
 // password (password.Check).
 const testHost = "kitchen.example.org"
 
+// testSearchDomain is the search domain of resolv.conf the tests give
+// the box (searchDomains).
+const testSearchDomain = "fritz.box"
+
 func TestMain(m *testing.M) {
 	hostName = func() (string, error) { return testHost, nil }
+	// An open server answers its own names only (openHostAllowed), and
+	// httptest.NewRequest names example.com.
+	ownHostNames = func() []string { return append(hostNames(), "example.com") }
+	// The box's search domains, not the machine's resolv.conf.
+	searchDomains = func() []string { return []string{testSearchDomain} }
 	os.Exit(m.Run())
 }

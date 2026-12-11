@@ -29,6 +29,7 @@ function notifyText(n, t, num) {
     version: v.version || "",
     address: v.address || "",
     left: v.left === undefined ? "" : String(v.left),
+    by: v.by || "",
   };
   const kind = String((n && n.kind) || "");
   const title = t("notify." + kind + ".title", params);

@@ -54,7 +54,7 @@ from typing import Callable
 
 import pytest
 
-from helpers import (LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, log_lines,
+from helpers import (LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, choose_dots, log_lines,
                      open_main_menu, reads_of, safe_route, scaled_ms, scrolled_to, show_view, stub_log_command, wait_until, expert, GUARD_IG,
                      IG_STUB, IG_USER, INTEGRATION_USERS, REQ_STUB, long_page, open_house)
 
@@ -554,7 +554,7 @@ def users(page):
     system(page)
     panel = page.locator(".user-panel[data-name='operator']")
     if not panel.evaluate("(d) => d.open"):  # open already in a view before
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
     assert wait_until(page, "document.querySelectorAll(\".user-panel[data-name='operator'] .user-tokens li\").length >= 1", 5), \
         "the operator's tokens are listed"
     if page.locator("#user-add").is_visible():  # shown already in a view before
@@ -637,7 +637,7 @@ def backups_question(page):
     backups_cube(page)
     row = page.locator("#cube-backup-body .backup-row").first
     row.wait_for(timeout=scaled_ms(10))
-    row.locator(".backup-actions button").last.click()
+    choose_dots(row, ".backup-row-delete")
     row.locator(".confirm-box").wait_for()
 
 
@@ -829,6 +829,24 @@ def profile(page):
         page.locator("#me-password-title").click()
 
 
+FACTOR_STUB = {"enabled": True, "kind": "totp", "since": "2026-11-15T10:00:00Z", "recovery_left": 10}
+
+
+def factor_off(page):
+    """My profile's second factor on (its reads stubbed, so that nothing is
+    stored), Turn off chosen and a code typed."""
+    name = page.evaluate("state.me.user.name")
+    reads_of(page).change(f"**/api/v1/users/{name}", lambda body: dict(body, has_password=True, second_factor=True))
+    safe_route(page, "**/second-factor", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(FACTOR_STUB)))
+    show_view(page, "tiles")
+    personal("profile")(page)
+    if not page.locator("#me-factor-code").is_visible():  # chosen already in a view before
+        if not page.locator("#me-factor-off").is_visible():
+            page.locator("#me-factor-title").click()
+        page.locator("#me-factor-off").click()
+    page.locator("#me-factor-code").fill("123456")
+
+
 def scheme_editor(page):
     personal("prefs")(page)
     page.locator("#scheme-customise").click()
@@ -901,6 +919,18 @@ def sign_in_menu(page):
     page.locator("#login-ways .login-way[data-way='password']").click()
     page.locator("#login-menu > summary").click()
     page.locator("#login-lang").wait_for(state="visible")
+
+
+def code_step(page):
+    """The card's code step (AP SecondFactor), the sign-in stubbed in the
+    page to answer a pending step, so that nothing is sent; a code typed."""
+    page.keyboard.press("Escape")  # the ☰ of the view before
+    page.evaluate("""() => { window.signIn = (user, password, purpose, second) =>
+      second({ second: 'totp', pending: 'guard', expires_at: '2031-01-01T00:00:00Z', recovery_left: 10 }); }""")
+    page.locator("#login-user").fill("operator")
+    page.locator("#login-password").fill("typed-password")
+    page.locator("#login-form button[type=submit]").click()
+    page.locator("#login-code").fill("123456")
 
 
 def users_fold(folded):
@@ -1118,7 +1148,10 @@ REGIONS = (
         View("the scheme editor open", scheme_editor),
     )),
     Region("notifications", ("#notify-sec",), (View("Notifications", personal("notify")),), sources=("the page shown again: me",)),
-    Region("my-profile", ("#profile-sec",), (View("My profile", profile),), sources=("the page shown again: me",)),
+    Region("my-profile", ("#profile-sec",), (
+        View("My profile", profile),
+        View("its second factor being turned off, a code typed", factor_off, "#me-factor-code"),
+    ), sources=("the page shown again: me",)),
     # The pages' rows are parts (AP UiParts, Block 14), drawn from who is
     # in as well, and the cards' folds are the skeleton's, their badges and
     # pills parts: a card folded, the focus on its fold, passed on the page
@@ -1150,6 +1183,7 @@ REGIONS = (
         View("the sign-in's card, a name and a password typed", sign_in_card),
         View("its API key's way chosen, a key typed", key_way_chosen, "#login-token"),
         View("its ☰ open", sign_in_menu, "#login-lang"),
+        View("its code step, a code typed", code_step, "#login-code"),
     ), sources=("askLogin()", "renderLoginProviders()", "applyLanguage()")),
     # ↑, the way back to the top a screen down (ui/src/chrome/ToTop.tsx,
     # UiParts D221): a part since Block 14, drawn from the page's scroll

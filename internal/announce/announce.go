@@ -100,6 +100,11 @@ func InstanceName(hostname string) string {
 	return name
 }
 
+// HostName is the host name the announcement gives the node: the SRV
+// target and the TXT url's host without MASSIMO_PUBLIC_URL,
+// massimo-<8 hex>.local, without the root's dot.
+func HostName(node string) string { return hostLabel(node) + ".local" }
+
 // hostLabel is the label of the SRV target: massimo- and the last eight
 // hex digits of the node, which a UUIDv7 holds in its random part.
 func hostLabel(node string) string {

@@ -4,7 +4,6 @@
 package packaging
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -17,40 +16,26 @@ import (
 	"time"
 )
 
-// fakeCacheGH is gh as cache-prune.sh calls it: a GET of the caches
-// answers $FAKE_GH/caches.json through --jq, whatever its key and ref
-// filters ask, so that the script's own choice is what the test sees; a
-// DELETE is logged to $FAKE_GH/calls, and fails where $FAKE_GH/<kind>-<id>
-// exists: gone with HTTP 404, fail with 500, rate with 429, limit with a
-// 403 for the secondary rate limit, forbid with a 403 for the permission.
-const fakeCacheGH = `#!/usr/bin/env bash
-set -euo pipefail
-[ "$1" = api ] || exit 2
-shift
-method=GET jqx=. path=""
-while [ $# -gt 0 ]; do
-	case "$1" in
-	-X) method="$2"; shift 2 ;;
-	--jq) jqx="$2"; shift 2 ;;
-	--paginate) shift ;;
-	*) path="$1"; shift ;;
-	esac
-done
-if [ "$method" = DELETE ]; then
+// cacheRoutes is gh as cache-prune.sh calls it (writeFakeGH): a GET of the
+// caches answers $FAKE_GH/caches.json, whatever its key and ref filters
+// ask, so that the script's own choice is what the test sees; a DELETE
+// fails where $FAKE_GH/<kind>-<id> exists: gone with HTTP 404, fail with
+// 500, rate with 429, limit with a 403 for the secondary rate limit, forbid
+// with a 403 for the permission. A DELETE that succeeds, and no other call,
+// is logged to $FAKE_GH/calls.
+var cacheRoutes = fakeRoutes{
+	paths: `
+"GET "*"/actions/caches?"*) answer "$FAKE_GH/caches.json" ;;
+"DELETE "*)
 	id="${path##*/}"
-	[ ! -e "$FAKE_GH/gone-$id" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
-	[ ! -e "$FAKE_GH/fail-$id" ] || { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
-	[ ! -e "$FAKE_GH/rate-$id" ] || { echo "gh: Too Many Requests (HTTP 429)" >&2; exit 1; }
-	[ ! -e "$FAKE_GH/limit-$id" ] || { echo "gh: You have exceeded a secondary rate limit. (HTTP 403)" >&2; exit 1; }
-	[ ! -e "$FAKE_GH/forbid-$id" ] || { echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; }
-	echo "DELETE $path" >>"$FAKE_GH/calls"
-	exit 0
-fi
-case "$path" in
-*"/actions/caches?"*) jq -r "$jqx" "$FAKE_GH/caches.json" ;;
-*) exit 1 ;;
-esac
-`
+	[ ! -e "$FAKE_GH/gone-$id" ] || not_found
+	[ ! -e "$FAKE_GH/fail-$id" ] || fail "gh: Server Error (HTTP 500)"
+	[ ! -e "$FAKE_GH/rate-$id" ] || fail "gh: Too Many Requests (HTTP 429)"
+	[ ! -e "$FAKE_GH/limit-$id" ] || fail "gh: You have exceeded a secondary rate limit. (HTTP 403)"
+	[ ! -e "$FAKE_GH/forbid-$id" ] || fail "gh: Resource not accessible by integration (HTTP 403)"
+	logcall ;;
+`,
+}
 
 // actionsCache is a cache entry as the API lists it.
 type actionsCache struct {
@@ -69,8 +54,8 @@ func overlay(id int64, lang string, n int) actionsCache {
 		Ref: "refs/heads/main", Created: fmt.Sprintf("2026-11-18T10:%02d:00Z", n), Size: 40_000_000}
 }
 
-// runCachePrune runs packaging/cache-prune.sh against fakeCacheGH with the
-// entries, the deletes that fail by kind (fakeCacheGH), no pause between
+// runCachePrune runs packaging/cache-prune.sh against cacheRoutes with the
+// entries, the deletes that fail by kind (cacheRoutes), no pause between
 // deletes and the environment's additions; it returns the script's
 // output, the summary, the ids it deleted, and its exit error.
 func runCachePrune(t *testing.T, caches []actionsCache, failing map[string][]int64, env ...string) (out, summary string, deleted []int64, err error) {
@@ -81,16 +66,8 @@ func runCachePrune(t *testing.T, caches []actionsCache, failing map[string][]int
 	if err := os.Mkdir(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fakeCacheGH), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	b, err := json.Marshal(map[string]any{"total_count": len(caches), "actions_caches": caches})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "caches.json"), b, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeFakeGH(t, bin, cacheRoutes)
+	writeJSON(t, filepath.Join(dir, "caches.json"), map[string]any{"total_count": len(caches), "actions_caches": caches})
 	for kind, ids := range failing {
 		for _, id := range ids {
 			if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%s-%d", kind, id)), nil, 0o644); err != nil {

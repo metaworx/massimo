@@ -4,11 +4,13 @@
 # The test suites' work directories (tools/workdir/README.md): a POSIX sh
 # library that the UI suite's run.sh (sh) and the emulator suite's run.sh
 # (bash) source, so that both make, sweep and keep theirs alike (AP
-# EmulatorRuns, D3-B). Every name it uses starts with workdir_, so that
-# it takes none of the caller's. It is safe under set -eu and set -euo
-# pipefail, and inside $(…) whether set -e holds there or not, since
-# workdir_make and the sweep test each step that can fail themselves;
+# EmulatorRuns, D3-B); both, and the store fixture's make.sh, also start
+# their programs and wait for them with it. Every name it uses starts with
+# workdir_, so that it takes none of the caller's. It is safe under set -eu
+# and set -euo pipefail, and inside $(…) whether set -e holds there or not,
+# since workdir_make and the sweep test each step that can fail themselves;
 # workdir_pid and workdir_done leave a failure to the caller's set -e.
+# workdir_start alone is never called inside $(…).
 #
 # workdir_make name: sweeps (workdir_sweep name), then makes the run's
 # work directory, name.XXXXXX under TMPDIR (default /tmp), writes the
@@ -26,6 +28,19 @@
 #
 # workdir_done dir who: at the run's end, removes dir, or under KEEP=1
 # keeps it and says so, its path named, the line opened by who.
+#
+# workdir_start dir log [NAME=value…] program [arg…]: the suites' start
+# of a program in the background: in dir, with a clean environment
+# (env -i) of PATH, the caller's HOME and the NAME=values, a HOME= among
+# them taking the caller's place, its standard output and error into log,
+# a path from the caller's directory. The program takes the subshell's
+# place (exec), so that $! right after the call is its own PID and a kill
+# of it stops it: where $! was a subshell around it, the kill ended the
+# subshell alone, and the store fixture's fake Cube ran on after its
+# script had ended. It is called directly, never inside $(…), in a pipe or
+# with &, each of which leaves the caller without the program's PID in $!.
+# The UI suite's run.sh, the emulator suite's servers.sh and the store
+# fixture's make.sh start so.
 #
 # workdir_until pid seconds command [arg…]: the suites' wait for a program
 # they started (AP SteadyTests v2.8, Block 25): runs command until it
@@ -114,6 +129,15 @@ workdir_done() {
 	else
 		rm -rf "$1"
 	fi
+}
+
+# workdir_start dir log [NAME=value…] program [arg…]: program started in
+# the background, $! its own PID (above).
+workdir_start() {
+	workdir_sdir=$1
+	workdir_slog=$2
+	shift 2
+	(cd "$workdir_sdir" && exec env -i PATH="$PATH" HOME="$HOME" "$@") >"$workdir_slog" 2>&1 &
 }
 
 # workdir_until pid seconds command [arg…]: command run until it

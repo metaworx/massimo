@@ -8,6 +8,7 @@
  * its Cube, live, the tab shown, the room's configuration and week
  * programme as loaded with the programme's tag, the result line and the
  * write under way, the tab and the Copy tab's choice kept across a close;
+ * which of its tabs the room and the user can open;
  * its opening, which loads both, and its closing, which keeps every
  * form's edit (each tab but Copy, a command, a form of its own,
  * shared/forms.ts, by cfgFormKey); a tab's form opened from
@@ -21,7 +22,7 @@
 
 import type { Budget, Device, DeviceResult, ProgramWithTag, RoomConfig } from "../api";
 import type { Outcome } from "../shared/action";
-import { focusForm, useForm, type Form, type FormName } from "../shared/forms";
+import { focusForm, hasChanges, useForm, type Form, type FormName } from "../shared/forms";
 import { liveMap } from "../shared/live";
 import { byteLength, NAME_BYTES } from "../shared/name";
 import { session, stillSession } from "../shared/session";
@@ -68,8 +69,10 @@ export interface ConfigState {
   error: string;
   /** The room's configuration as loaded, and as the writes since changed it. */
   cfg: RoomConfig | null;
-  /** The week programme as loaded, with its tag; null before. */
+  /** The week programme as loaded, with its tag; null before, and where its read failed (programError). */
   program: Programme | null;
+  /** Why the programme could not be read, "" while it could; then it is neither copied nor sent. */
+  programError: string;
   /** The result line of the last write. */
   result: ConfigResult | null;
   /** The Copy tab's choice, a command's and no settings form: the rooms chosen by their ids, and which settings, kept across a close. */
@@ -88,6 +91,7 @@ const configs = liveMap<ConfigState>(() => ({
   error: "",
   cfg: null,
   program: null,
+  programError: "",
   result: null,
   copyRooms: [],
   copyWhat: ["temps", "radiator"],
@@ -100,14 +104,37 @@ export function configOf(id: number): ConfigState {
   return configs.of((state.roomsOf || "") + ":" + id);
 }
 
-/** The tab a configuration opens on where none is asked for: the Room tab is a rename, which the role may not do, so the temperatures come first then. */
-function firstTab(): string {
-  return can("rename") ? "room" : "temps";
+/** The configuration's tabs in their order, each with the names of its settings forms (cfgFormKey), those under one included; Copy, a command, has none. */
+const TAB_FORMS: Record<string, string[]> = { room: ["room"], temps: ["temps"], devices: ["valves", "device"], program: ["program"], copy: [] };
+
+/**
+ * tabOff says whether the room cannot use a tab (AP Dropdowns v1.0, Block
+ * 1, D1-A, D2-A): in a room without an RT or WT, Temperatures, Week
+ * programme and Copy, and in a room without any device Devices too, which
+ * can add none; never Room, a rename, and never a tab that holds changes
+ * not saved, so that they can be reset (its Send off meanwhile).
+ */
+export function tabOff(room: PageRoom, tab: string): boolean {
+  if (tab === "room" || roomThermostat(room) || (tab === "devices" && room.devices.length > 0)) return false;
+  const serial = state.roomsOf || "";
+  return !TAB_FORMS[tab].some((form) => hasChanges(cfgFormKey(serial, room.id, form)));
+}
+
+/**
+ * shownTab is the tab a configuration shows that is on tab: tab where the
+ * room can use it and the user may open it, else the first that can be,
+ * "" where none can (a room without any device, for a role that may not
+ * rename). The Room tab is a rename, which the role may not do.
+ */
+export function shownTab(room: PageRoom, tab: string): string {
+  const open = (k: string) => k in TAB_FORMS && (k !== "room" || can("rename")) && !tabOff(room, k);
+  return open(tab) ? tab : Object.keys(TAB_FORMS).find(open) || "";
 }
 
 /**
  * openConfig opens the room's configuration on tab, else on the tab it
- * was on when it closed, else on its first,
+ * was on when it closed where it can still be used, else on the first
+ * that can (shownTab),
  * the device list closed (one of the two at a time) and the tile's menus
  * (el) closed, and loads the room's configuration and its week programme.
  */
@@ -116,22 +143,30 @@ export async function openConfig(room: PageRoom, el: HTMLElement | null, tab?: s
   const ui = roomUI(room);
   ui.open = false;
   const cs = configOf(room.id);
-  cs.tab = tab || (cs.tab && (cs.tab !== "room" || can("rename")) ? cs.tab : firstTab());
+  cs.tab = tab || shownTab(room, cs.tab);
   cs.loading = true;
   cs.error = "";
+  cs.programError = "";
   cs.result = null;
   cs.sending = null;
   const seq = ++cs.seq;
   const n = session();
   ui.config = true;
   try {
+    let programError = "";
     const [cfg, prog] = await Promise.all([
       api<RoomConfig>("GET", base() + "/rooms/" + room.id + "/config"),
-      api<ProgramWithTag>("GET", base() + "/rooms/" + room.id + "/program").catch(() => null),
+      api<ProgramWithTag>("GET", base() + "/rooms/" + room.id + "/program").catch((e: Error & { code?: string }) => {
+        // a room with no thermostat has no programme: every day 17 °C as before; any other failure, a 404 of an unplaced thermostat too, is no programme at all
+        if (e.code !== "room_no_thermostat") programError = e.message;
+        return null;
+      }),
     ]);
     if (seq !== cs.seq || !stillSession(n)) return; // a later opening's, or an answer after a sign-out
     cs.cfg = cfg;
-    cs.program = programmeOf(prog); // its tag sent back with the write (docs/api-v1.md, "The programme's tag")
+    cs.programError = programError;
+    if (programError) cs.copyWhat = cs.copyWhat.filter((w) => w !== "program"); // a choice kept from before: the Copy tab's error line says why it is gone
+    cs.program = programError ? null : programmeOf(prog); // its tag sent back with the write (docs/api-v1.md, "The programme's tag")
   } catch (e) {
     if (seq !== cs.seq || !stillSession(n)) return;
     cs.error = (e as Error).message;
@@ -489,6 +524,7 @@ export async function reloadProgram(room: PageRoom, cs: ConfigState): Promise<vo
     const prog = await api<ProgramWithTag>("GET", base() + "/rooms/" + room.id + "/program");
     if (!stillSession(n)) return; // an answer after a sign-out: nothing of it for the next user
     cs.program = programmeOf(prog, true);
+    cs.programError = "";
     say(cs, t("prog.reloaded"), true);
   } catch (e) {
     if (!stillSession(n)) return;

@@ -341,6 +341,18 @@ func TestOpaqueRegister(t *testing.T) {
 			t.Errorf("%s for %s, %s: %d %s", c.token, c.name, c.body, code, body)
 		}
 	}
+	// A body past the limit is refused unread, whose valid JSON would
+	// otherwise be read to its end: the answer is the body's own refusal.
+	big := strings.Repeat("A", 2*maxOpaqueBody)
+	for _, c := range []struct{ path, token, body, want string }{
+		{"/api/v1/users/otto/register", "secret", `{"request":"` + big + `"}`, `body must have "request"`},
+		{"/api/v1/login/start", "", `{"user":"otto","ke1":"` + big + `"}`, `body must have "user" and "ke1"`},
+		{"/api/v1/login/finish", "", `{"login":"x","ke3":"` + big + `"}`, `body must have "login" and "ke3"`},
+	} {
+		if code, body := callAPI(t, ts, "POST", c.path, c.token, c.body); code != 400 || errorOf(body) != c.want {
+			t.Errorf("%s with a body of %d bytes: %d %s, want 400 %q", c.path, len(c.body), code, body, c.want)
+		}
+	}
 	rec = opaqueRecord(t, ts, "secret", "anna", "pw")
 	for _, body := range []string{
 		`{"name":"anna","record":"` + rec + `","ksf":"m=1024,t=1,p=1"}`,

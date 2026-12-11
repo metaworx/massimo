@@ -53,8 +53,9 @@ __pycache__/
 
 # The web UI's parts, bundled by make ui from internal/server/ui/src/
 # (tools/uibundle) and embedded; built wherever Go is compiled, never
-# committed (AP UiParts, D172-A).
+# committed (AP UiParts, D172-A). The second is the apps' connect page's.
 /internal/server/ui/parts.js
+/internal/server/ui/connect-parts.js
 # The type check's TypeScript and Biome (make ui-check), where npm ci
 # installs them into a checkout (tools/ui-check/README.md).
 node_modules/

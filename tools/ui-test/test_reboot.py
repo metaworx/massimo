@@ -42,7 +42,7 @@ def test_reboot_asks_with_its_delay(page):
             delay.fill(value)
             btn.click()
             box = page.locator(".reboot .confirm-box")
-            assert box.is_visible() and btn.is_hidden(), "the reboot asks in the page"
+            assert box.is_visible() and btn.is_visible(), "the reboot asks in the page, its button staying"
             assert box.locator(".confirm-text").inner_text() == page.evaluate(want), f"the question for {value} s"
             box.locator(".confirm-no").click()
             assert page.locator(".reboot .confirm-box").count() == 0 and btn.is_visible(), "Cancel takes it back"

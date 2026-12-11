@@ -290,6 +290,92 @@ func TestDoneRemovesOrKeeps(t *testing.T) {
 	}
 }
 
+// startedProg is a stand-in for a program a suite starts with
+// workdir_start: it says its PID, its directory, what its environment
+// holds and its argument, a line on standard error among them, then
+// ready, and runs on in the same process until it is stopped, for a
+// minute at most.
+const startedProg = `echo "pid=$$"
+echo "dir=$(pwd -P)"
+echo "path=$PATH"
+echo "home=${HOME-unset}"
+echo "given=${GIVEN-unset}"
+echo "callers=${CALLERS_OWN-unset}"
+echo "arg=$1"
+echo "on standard error" >&2
+echo ready
+exec sleep 60`
+
+// startScript starts startedProg with workdir_start in the directory
+// dir, from TMPDIR, its log named from there, with GIVEN and, where
+// there is one, the NAME=value in MORE; once it is ready it kills the
+// PID in $!, and prints workdir_until's code, that PID, and whether the
+// program still ran after the kill, in which case it stops it.
+const startScript = `cd "$TMPDIR"
+workdir_start dir prog.log GIVEN='a value' ${MORE:+"$MORE"} sh -c "$PROG" prog 'an argument'
+p=$!
+rc=0
+workdir_until "$p" 30 grep -qx ready prog.log || rc=$?
+kill "$p" 2>/dev/null || :
+wait "$p" 2>/dev/null || :
+prog=$(sed -n 's/^pid=//p' prog.log)
+left=gone
+if [ -n "$prog" ] && kill -0 "$prog" 2>/dev/null; then
+	left=running
+	kill "$prog" 2>/dev/null || :
+fi
+echo "$rc $p $left"`
+
+// TestStartGivesTheProgramsOwnPID: after workdir_start, $! is the PID of
+// the program itself, so that a kill of it leaves nothing running; the
+// program runs in the directory given, its environment PATH, the
+// caller's HOME or the one given, and the NAME=values alone, nothing else
+// of the caller's, and its output and errors go into the log.
+func TestStartGivesTheProgramsOwnPID(t *testing.T) {
+	for _, shell := range shells(t) {
+		for _, given := range []bool{false, true} {
+			tmp := t.TempDir()
+			dir := filepath.Join(tmp, "dir")
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			resolved, err := filepath.EvalSymlinks(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			home, more := filepath.Join(tmp, "callers-home"), ""
+			wantHome := home
+			if given {
+				wantHome = filepath.Join(tmp, "given-home")
+				more = "HOME=" + wantHome
+			}
+			out, errs, code := run(t, shell, tmp, startScript, "PROG="+startedProg, "HOME="+home, "MORE="+more, "CALLERS_OWN=set")
+			said := strings.Fields(out)
+			if code != 0 || len(said) != 3 || said[0] != "0" {
+				t.Fatalf("%s, HOME given %v: exit %d, output %q, errors %q", shell, given, code, out, errs)
+			}
+			pid, left := said[1], said[2]
+			if left != "gone" {
+				t.Errorf("%s, HOME given %v: the program still ran after the kill of $!", shell, given)
+			}
+			want := strings.Join([]string{
+				"pid=" + pid,
+				"dir=" + resolved,
+				"path=" + os.Getenv("PATH"),
+				"home=" + wantHome,
+				"given=a value",
+				"callers=unset",
+				"arg=an argument",
+				"on standard error",
+				"ready",
+			}, "\n") + "\n"
+			if b, err := os.ReadFile(filepath.Join(tmp, "prog.log")); err != nil || string(b) != want {
+				t.Errorf("%s, HOME given %v: the log (%v):\n%s\nwant:\n%s", shell, given, err, b, want)
+			}
+		}
+	}
+}
+
 // untilScript starts a stand-in for a program a suite starts, the shell
 // commands prog in the background, its output in a log, and waits for
 // its line "listening" with workdir_until, limit seconds at most; it

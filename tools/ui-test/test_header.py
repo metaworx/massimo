@@ -595,8 +595,8 @@ def test_refresh_now_keeps_the_list_open(page, case):
 def test_pile_list_as_wide_as_its_content(page, case):
     """The pile's list is as wide as its entries need, up to the page's
     width (the body's, less its gutters), under the pill, inside the
-    window, once placed: components.js placeMenu sets its height's cap
-    as it places it, as test_menu_fit.py waits for it. Before, the list
+    window, once placed: the floating box (ui/src/shared/popup.ts) sets
+    its height's cap as it places it, as test_menu_fit.py waits for it. Before, the list
     is where the style sheet puts it, right-aligned to the pill, which
     at 390 px is out of the window."""
     page.locator("#cube-problems .problems-sum").click()
@@ -629,9 +629,9 @@ def test_cube_choice_list_shows_problems(page, case, reads):
         assert any("cog" in h for h in hrefs), f"the settings' cog after the name: {hrefs}"
         assert "#icon-net" in hrefs[0], f"its link's sign first after the name: {hrefs}"
         assert sum("#icon-net" in h for h in hrefs) == 1, f"its link once, its sign: {hrefs}"
-        # Both boxes at once, once the list is placed: placeMenu
-        # (components.js) moves it into the window on the frame after it
-        # opens, and two reads apart could straddle the move.
+        # Both boxes at once, once the list is placed: the floating box
+        # (ui/src/shared/popup.ts) places it again on the frame after it
+        # opens, and two reads apart could straddle a move.
         name, line = item.evaluate("""(e) => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => {
             const box = (el) => { const b = el.getBoundingClientRect(); return {x: b.x, y: b.y, width: b.width, height: b.height}; };
             done([box(e.querySelector('.menu-item-label')), box(e.querySelector('.menu-item-icons > svg'))]);

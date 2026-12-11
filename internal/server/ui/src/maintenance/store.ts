@@ -68,7 +68,7 @@ export const restart = live({
   reloaded: null as Outcome | null,
 });
 
-/** The restart's question in place of its button. */
+/** The restart's question, under its button. */
 export const restartAsk = live({ asking: false });
 
 /** The reboot's row, as the last answers left it. */
@@ -89,7 +89,7 @@ export const reboot = live({
   delay: "60",
 });
 
-/** The reboot's question in place of its button, and the delay it names. */
+/** The reboot's question, under its button, and the delay it names. */
 export const rebootAsk = live({ asking: false, delay: 0 });
 
 /** How a row's last change went, or, with read, that the settings' last read failed, which a read that succeeds takes back. */

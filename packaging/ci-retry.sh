@@ -20,7 +20,7 @@
 # It is started for RUN_ID's first attempt, once that has ended. Where
 # every job of the attempt passed or was skipped, but for jobs of
 # RETRY_JOBS that no runner took (cancelled with no runner and no step,
-# as ci-report.sh tells them) and the verdict job, which failed for them,
+# the library's not_taken) and the verdict job, which failed for them,
 # it waits RETRY_WAIT seconds and asks GitHub to re-run the run's failed
 # jobs: those, and every job that depends on them, the release among them.
 # It then waits for the new attempt's jobs of RETRY_JOBS to end: where a
@@ -42,6 +42,8 @@
 # that two of them and both waits end within the job's time limit) are
 # optional; GITHUB_STEP_SUMMARY where GitHub sets it.
 set -euo pipefail
+# shellcheck source=packaging/ci-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/ci-lib.sh"
 
 repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}"
 run="${RUN_ID:?RUN_ID is not set}"
@@ -152,10 +154,10 @@ check_run() {
 # state "pending" before a job ends, "not taken" for one cancelled with no
 # runner and no step, "passed", "skipped", or its conclusion.
 jobs() {
-	gh api --paginate "repos/${repo}/actions/runs/${run}/jobs?filter=latest&per_page=100" --jq '.jobs[]' |
-		jq -s 'map({name, attempt: (.run_attempt // 1), state: (
+	ci_run_jobs "$run" latest |
+		jq -s "${CI_JQ_DEFS}"'map({name, attempt: (.run_attempt // 1), state: (
 			if .status != "completed" then "pending"
-			elif .conclusion == "cancelled" and (.runner_name // "") == "" and (.steps // [] | length) == 0 then "not taken"
+			elif not_taken then "not taken"
 			elif .conclusion == "success" or .conclusion == "neutral" then "passed"
 			else .conclusion // "no conclusion" end)})'
 }

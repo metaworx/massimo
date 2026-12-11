@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""Menus kept in the window (components.js dropdown, placeMenu): the
+"""Menus kept in the window (ui/src/shared/popup.ts): the
 header's problem list, long, opens inside the window at every width, as
 high as the room below it, and scrolls in itself without the page; its
 badges stay inside it, and it stays inside the window as its pill moves,
@@ -73,7 +73,7 @@ def test_problem_list_fits(page, case):
         state = page.evaluate("(sel) => ({ list: document.querySelector(sel).scrollTop, page: scrollY })", sel)
         assert state["list"] > 0, f"the wheel scrolls the list ({state})"
         assert state["page"] == 0, f"and not the page ({state})"
-        # a read, as the poll's: the header's row fitted again, the list placed again (placeMenus)
+        # a read, as the poll's: the header's row fitted again, the list placed again (placePopups)
         page.evaluate("loadCubes()")
         page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
         kept = page.evaluate("(sel) => document.querySelector(sel).scrollTop", sel)
@@ -99,8 +99,9 @@ def test_pile_list_follows_its_pill(page, case, reads):
     pill moves: problems come while it is open (a poll, Refresh now),
     the pill grows to the left, and at 390 px the row folds the pile onto
     a row of its own (ui/src/header/fold.ts); then they go, and the row
-    unfolds. The list is placed again each time (components.js
-    placeMenus), not left at the offset from the pill it was placed at."""
+    unfolds. The list is placed again each time (placePopups of
+    ui/src/shared/popup.ts), not left at the offset from the pill it was
+    placed at."""
     sel = "#cube-problems .problems-list"
     page.locator("#cube-problems .problems-sum").click()
     assert wait_until(page, "document.querySelector(%r).style.maxHeight !== ''" % sel, 3), "the list placed"

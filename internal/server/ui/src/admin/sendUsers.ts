@@ -7,7 +7,8 @@
  * What System settings → Users reads and sends, line for line as users.js
  * and providers.js did: the users (GET /api/v1/users) with the enabled
  * sign-in providers and, where they may be read, the roles; a user's
- * change and removal (PUT and DELETE …/users/{name}), a new user (POST)
+ * change and removal (PUT and DELETE …/users/{name}), the reset of its
+ * second factor, a new user (POST)
  * and the password sign-in (the setting auth.password_login) and the
  * password fields' eye (auth.password_reveal); a user's
  * sessions, keys and identities send theirs through this list's runner
@@ -164,6 +165,11 @@ export function saveUser(u: User, body: Record<string, unknown>, password: strin
 /** removeUser deletes a user (DELETE). */
 export function removeUser(u: User): Promise<boolean> {
   return run(u.name, () => api("DELETE", userPath(u.name)), t("users.removed", { name: u.name }));
+}
+
+/** resetSecondFactor takes another user's second factor away (DELETE), which signs that user out; the password is asked first. */
+export function resetSecondFactor(u: User): Promise<boolean> {
+  return run(u.name, () => api("DELETE", userPath(u.name, "/second-factor")), t("users.secondReset", { name: u.name }));
 }
 
 /**

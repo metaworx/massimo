@@ -25,8 +25,8 @@ def test_restart_not_offered(page):
 
 
 def test_restart_asks_in_the_page(page):
-    """The button asks in System settings → Maintenance, and Cancel takes
-    the question back without a request."""
+    """The button asks in System settings → Maintenance, staying where it
+    is, and Cancel takes the question back without a request."""
     posts = []
     stub_restart(page, RESTART_AVAILABLE, posts)
     show_view(page, "maint")
@@ -36,7 +36,7 @@ def test_restart_asks_in_the_page(page):
     assert page.locator("#restart-text").inner_text() == want, "what a restart does"
     btn.click()
     box = page.locator(".restart .confirm-box")
-    assert box.is_visible() and btn.is_hidden(), "the restart asks in the page"
+    assert box.is_visible() and btn.is_visible(), "the restart asks in the page, its button staying"
     box.locator(".confirm-no").click()
     assert page.locator(".restart .confirm-box").count() == 0 and btn.is_visible() and not posts, "Cancel takes it back, nothing sent"
     page.unroute("**/api/v1/restart")

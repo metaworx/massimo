@@ -186,16 +186,11 @@ func startMismatchCube(t *testing.T, greeting []cube.Message, cfg func(*CubeConf
 }
 
 // checks is how many checks the server ran.
-func (c *mismatchCube) checks() int {
-	cg := &c.rt.cong
-	cg.mu.Lock()
-	defer cg.mu.Unlock()
-	return cg.checks
-}
+func (c *mismatchCube) checks() int { return c.rt.cong.checks.n() }
 
 func (c *mismatchCube) waitChecks(t *testing.T, n int) {
 	t.Helper()
-	testkit.Eventually(t, fmt.Sprintf("check %d", n), func() bool { return c.checks() >= n })
+	waitStepsAtLeast(t, fmt.Sprintf("check %d", n), &c.rt.cong.checks, n)
 }
 
 // greet makes the server read greeting and waits for its check.

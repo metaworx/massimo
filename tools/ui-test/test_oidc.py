@@ -13,7 +13,7 @@ import json
 import pytest
 
 from conftest import URL, api_call
-from helpers import (safe_route, OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, cleanup, frames, named_buttons, proofs_of, released, scaled_ms,
+from helpers import (safe_route, OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, frames, named_buttons, proofs_of, released, remove_user, scaled_ms,
                      show_view, undo, wait_held, wait_rooms, wait_until, sign_in, OIDC_CLIENT_ID, OIDC_SECRET, own_page, DIALOG_OPEN)
 
 
@@ -24,7 +24,7 @@ def back_at_page(url):
 
 
 @pytest.mark.fresh_session
-def test_sign_in_through_a_provider(page, case, new_context, provider):
+def test_sign_in_through_a_provider(page, case, new_context, provider, after_pages):
     """The owner adds the provider and assigns the e-mail; signed out,
     its button signs the user in through it. The page holds a session of
     the owner's, its password just entered (fresh_session), so that
@@ -74,8 +74,8 @@ def test_sign_in_through_a_provider(page, case, new_context, provider):
         identities = api_call("GET", f"api/v1/users/{user}/identities")
         assert len(identities) == 1 and identities[0]["bound"], f"the identity is bound: {identities}"
     finally:
-        cleanup(lambda: undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}")),
-                lambda: api_call("DELETE", f"api/v1/users/{user}"))
+        after_pages(lambda: remove_user(user))
+        undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}"))
 
 
 def test_a_provider_added_is_asked(page, case, watch, provider):
@@ -130,7 +130,7 @@ def sign_in_through(new_context, key, user, name):
 
 
 @pytest.mark.fresh_session
-def test_assign_by_user_id(page, case, new_context, provider):
+def test_assign_by_user_id(page, case, new_context, provider, after_pages):
     """The owner assigns the user id at the provider, which signs in at
     once (AP Oidc v1.1, Block 6). The page holds a session of the owner's,
     its password just entered (fresh_session), so that nothing is asked
@@ -168,7 +168,7 @@ def test_assign_by_user_id(page, case, new_context, provider):
         sign_in_through(new_context, key, user, "By id")
     finally:
         api_call("DELETE", f"api/v1/providers/{key}")
-        api_call("DELETE", f"api/v1/users/{user}")
+        after_pages(lambda: remove_user(user))
 
 
 def test_a_refused_account(new_context, case, guard, watch, provider):
@@ -363,7 +363,7 @@ def test_link_from_my_profile(page, case, provider):
         api_call("DELETE", f"api/v1/providers/{key}")
 
 
-def test_groups_admitted(page, new_context, case, provider):
+def test_groups_admitted(page, new_context, case, provider, after_pages):
     """A provider that admits only some groups (AP Oidc v1.1, Block 8):
     its form shows them, and an account in none of them comes back to the
     card, which says so."""
@@ -394,4 +394,4 @@ def test_groups_admitted(page, new_context, case, provider):
         ctx.close()
     finally:
         api_call("DELETE", f"api/v1/providers/{key}")
-        api_call("DELETE", f"api/v1/users/{user}")
+        after_pages(lambda: remove_user(user))

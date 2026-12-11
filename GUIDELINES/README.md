@@ -56,7 +56,7 @@ Editing a generated file is wasted work — change the fragment and re-run
 
 ---
 
-# Massimo — Project Contract (v1.31.0)
+# Massimo — Project Contract (v1.32.0)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -329,13 +329,14 @@ the ones an agent trips over most come first:
     connect page's own inputs aside).
     It looks up the skeleton's ids alone (`TestUIPage`),
     and in the whole page only what every element of a kind shares,
-    a part's too: the menus,
-    one open at a time and closed by Escape and by a click outside (`components.js`),
-    the help slots of the cards' heads (`app.js`),
+    a part's too: the help slots of the cards' heads (`app.js`),
     the static texts (`applyI18n`,
     which finds none in a part) and the brand's marks (`brandMarks`,
     which passes over one a part has drawn);
     `TestUIPage` refuses any other `document.querySelector` of a plain script.
+    A menu is one open at a time and closed by Escape and by a click outside:
+    a part's by `shared/popup.ts`, as every box that floats,
+    and those of the connect page by `components.js`, which makes them.
     Anything else of a part it is handed by the part,
     or reaches through `window.MassimoParts`,
     which is also the UI tests' one handle.

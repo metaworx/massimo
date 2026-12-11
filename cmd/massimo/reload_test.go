@@ -197,6 +197,7 @@ func TestSettingsReloader(t *testing.T) {
 		t.Fatalf("pending %q", got)
 	}
 	req := httptest.NewRequest("GET", "/api/v1/restart", nil)
+	req.Host = "127.0.0.1:8099" // an open server answers its own names only
 	req.RemoteAddr = "127.0.0.1:5000"
 	req.Header.Set("Authorization", "Bearer placeholder-token-1")
 	rec := httptest.NewRecorder()
@@ -264,6 +265,7 @@ func TestReloadWarnsOfARefusedSetting(t *testing.T) {
 	apiCall := func(method, path string, v any) {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader("{}"))
+		req.Host = "127.0.0.1:8099" // an open server answers its own names only
 		req.RemoteAddr = "127.0.0.1:5000"
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req)
@@ -575,6 +577,7 @@ func TestReloadWarnsOfAnUnreadableFile(t *testing.T) {
 	api := func(method, path string, v any) int {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader("{}"))
+		req.Host = "127.0.0.1:8099" // an open server answers its own names only
 		req.RemoteAddr = "127.0.0.1:5000"
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req)
@@ -743,6 +746,7 @@ func TestReloadWarnsAsTheBoxChanges(t *testing.T) {
 	apiGet := func(path string, v any) {
 		t.Helper()
 		req := httptest.NewRequest("GET", path, nil)
+		req.Host = "127.0.0.1:8099" // an open server answers its own names only
 		req.RemoteAddr = "127.0.0.1:5000"
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req)
@@ -840,6 +844,7 @@ func TestReloadTellsTheNotes(t *testing.T) {
 	api := func(method, path string, v any) {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader("{}"))
+		req.Host = "127.0.0.1:8099" // an open server answers its own names only
 		req.RemoteAddr = "127.0.0.1:5000"
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req)

@@ -93,7 +93,7 @@ type clockWatch struct {
 	mu     sync.Mutex
 	seeded bool      // the store's newest cube_clock event read
 	off    *clockOff // the warning that stands; nil for none
-	checks int       // the greetings checked, which the tests wait for
+	checks stepCount // the greetings checked, counted once their events are out; the tests wait for it
 }
 
 // cubeClockNow is the server's clock the Cubes' clocks are checked
@@ -167,7 +167,6 @@ func (s *Server) clockRead(rt *runtime, read, local, at time.Time) {
 	off := lo > clockLimit || lo+time.Minute <= -clockLimit
 	w := &rt.clockCheck
 	w.mu.Lock()
-	w.checks++
 	reading := clockOff{OffsetS: int((lo + 30*time.Second).Round(time.Second) / time.Second),
 		CubeTime: read.Format("2006-01-02 15:04"), ServerTime: local.Format(time.DateTime)}
 	var ev *event
@@ -188,6 +187,7 @@ func (s *Server) clockRead(rt *runtime, read, local, at time.Time) {
 	if ev != nil {
 		rt.emit(*ev)
 	}
+	w.checks.done()
 }
 
 // event is the cube_clock event of a state, with the reading; w.mu is

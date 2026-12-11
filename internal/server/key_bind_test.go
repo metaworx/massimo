@@ -262,6 +262,23 @@ func TestKeyBoundRefusals(t *testing.T) {
 		t.Errorf("the bound key after the refused new secret: %d, want its secret to hold", resp.StatusCode)
 	}
 
+	// The bound key used itself, with the phone's signature, makes no key:
+	// neither one without bind_key nor one bound to another key pair.
+	thief := newTestPhone(t)
+	for what, body := range map[string]string{
+		"a key":                  `{"label":"copy"}`,
+		"a key bound to another": `{"label":"copy","bind_key":"` + thief.spki + `"}`,
+	} {
+		resp, text := callWith(t, ts, "POST", "/api/v1/users/anna/tokens", secret, body, proofHeaders(ph.request(key.ID, proofAt)))
+		want := `{"key":` + strconv.FormatInt(key.ID, 10) + `}`
+		if got := answerRefusal(text); resp.StatusCode != 409 || got.Code != "key_bound" || string(got.Params) != want {
+			t.Errorf("the bound key makes %s: %d %s, want 409 key_bound %s", what, resp.StatusCode, text, want)
+		}
+	}
+	if keys, err := st.Tokens(ctx, anna.ID); err != nil || len(keys) != 2 {
+		t.Errorf("anna's tokens after the refused makes: %d %v, want the bound key and the plain one", len(keys), err)
+	}
+
 	// A key without bind_key takes the list, the switch and a new secret.
 	if code, text := callAPI(t, ts, "PUT", path(plain.ID), "secret", `{"allowed_from":["127.0.0.1"],"manages_users":true}`); code != 200 {
 		t.Errorf("a list and the switch on a key without bind_key: %d %s", code, text)

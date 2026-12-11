@@ -15,7 +15,7 @@ import urllib.error
 import pytest
 
 from conftest import URL, address_failures, api_call, fresh_session, password_proof, keys_only_page
-from helpers import (ASK_OPEN, OWNER_PASSWORD, answer_ask, frames, named_buttons, proofs_of, scroll_width, show_view, wait_rooms, wait_until,
+from helpers import (ASK_OPEN, OWNER_PASSWORD, answer_ask, choose_dots, frames, named_buttons, proofs_of, scroll_width, show_view, wait_rooms, wait_until,
                      remove_user, revoke_keys, own_page)
 
 KEY_TOKENS = "/users/operator/tokens/"
@@ -34,7 +34,7 @@ def key_form(panel, key):
     """In the panel, key's Change… form opened; the form."""
     row = panel.locator(f".user-tokens li[data-id='{key['id']}']")
     row.wait_for()
-    row.locator(".change-key").click()
+    choose_dots(row, ".change-key")
     form = row.locator("form.token-change")
     form.wait_for()
     return form
@@ -86,7 +86,7 @@ def test_a_pasted_key_is_asked_at_every_change(page, case, watch):
         assert not address_failures(), "the right password forgets the wrong one's failed check"
 
         # the next change asks again; Cancel makes none
-        assert wait_until(page, "!document.querySelector(%r)" % f"li[data-id='{key['id']}'] form.token-change", 5), "the form closed once saved"
+        form.wait_for(state="hidden")  # closed once saved
         form = key_form(panel, key)
         form.locator("label.switch .slider").click()
         form.locator("button[type=submit]").click()
@@ -181,7 +181,7 @@ def test_the_app_forgets_the_password_as_it_leaves_the_screen(new_context, case,
     assert api_call("GET", "api/v1/settings")["auth.key_idle_days"]["value"] == "0", "and not made"
 
 
-def test_a_user_with_keys_alone_is_told_who_can_help(new_context, case, watch, guard):
+def test_a_user_with_keys_alone_is_told_who_can_help(new_context, case, watch, guard, after_pages):
     """A user with keys alone, the owner having a password (OWNER_PASSWORD),
     changing its own key's end date in My profile, is told in the dialog
     who can give it a password (way none), with Close alone, which makes
@@ -194,7 +194,7 @@ def test_a_user_with_keys_alone_is_told_who_can_help(new_context, case, watch, g
         show_view(page, "profile")
         row = page.locator(f"#profile-tokens li[data-id='{own}']")
         row.wait_for()
-        row.locator(".change-key").click()
+        choose_dots(row, ".change-key")
         form = row.locator("form.token-change")
         form.wait_for()
         form.locator(".token-end-input").fill("2031-02-03T12:30")
@@ -212,7 +212,7 @@ def test_a_user_with_keys_alone_is_told_who_can_help(new_context, case, watch, g
         stored = [tk for tk in api_call("GET", f"api/v1/users/{name}/tokens") or [] if tk["id"] == own]
         assert stored and "expires_at" not in stored[0], f"no end date made: {stored}"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
 # The dialog cancelled and asked for again before the browser has sent the

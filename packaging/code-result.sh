@@ -10,9 +10,14 @@
 # those [ci] untested and [ci] site name in GUIDELINES/config.ini, as What to
 # test's site check compares. For each such commit, newest first, it reads
 # ci.yml's push runs on it, a tag's among them (this run left out), and of
-# each run the latest attempt's code jobs: all but What to test, Guidelines,
-# Site, Code result, All tests passed, Deploy site and the called Build and
+# each run the code jobs the latest attempt lists (a re-run lists every job,
+# the jobs it leaves alone copied): all but What to test, Guidelines, Site,
+# Code result, All tests passed, Deploy site and the called Build and
 # Release.
+# An earlier attempt is read only for a failure of a name the latest one
+# shares; a name of an earlier attempt alone, such as the raw name of a
+# matrix job skipped or cancelled before it started there, is left out
+# (AP LatestAttempt, D1-A).
 #   - a run still going: it waits for it (CODE_DEADLINE seconds, 3600);
 #   - a cancelled run (main's group keeps one run waiting, so a push
 #     replaces the run before it that has not started), a run in which Code
@@ -50,6 +55,8 @@
 # object whose names are those jobs, optional. CODE_HEAD (HEAD) names the
 # commit to judge, for a test by hand.
 set -euo pipefail
+# shellcheck source=packaging/ci-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/ci-lib.sh"
 
 head="$(git rev-parse --verify "${CODE_HEAD:-HEAD}^{commit}")"
 deadline="${CODE_DEADLINE:-3600}"
@@ -98,27 +105,27 @@ unreadable() { # <message>
 
 # The paths that are not code, as exclusions; a value with pathspec magic
 # cannot be negated by a prefix, so the code cannot be compared.
-skip=()
-while IFS= read -r p; do
-	[ -n "$p" ] || continue
-	case "$p" in :*) unreadable "${cfg} has a [ci] value with pathspec magic (${p}): the code cannot be compared." ;; esac
-	skip+=(":!${p}")
-done < <(git config -f "$cfg" --get-all ci.untested || true; git config -f "$cfg" --get-all ci.site || true)
+ci_not_code "$cfg" ||
+	unreadable "${cfg} has a [ci] value with pathspec magic (${CI_NOT_CODE_BAD}): the code cannot be compared."
 
-# A run's jobs, one "<conclusion>\t<name>" a line, as the latest attempt
-# left each: "not taken" for a job cancelled with no runner and no step,
-# "earlier <conclusion>" for one no runner took whose last run that a
-# runner took, in an earlier attempt, did not pass.
+# A run's jobs, one "<conclusion>\t<name>" a line, of the names the latest
+# attempt (the highest run_attempt) lists, as it left each: "not taken" for
+# a job cancelled with no runner and no step, "earlier <conclusion>" for one
+# no runner took whose last run that a runner took, in an earlier attempt,
+# did not pass. A name no job of the latest attempt carries is left out.
 jobs_of() { # <run id>
-	gh api --paginate "repos/${repo}/actions/runs/${1}/jobs?filter=all&per_page=100" --jq '.jobs[]' |
-		jq -rs '
+	ci_run_jobs "$1" all |
+		jq -rs "${CI_JQ_DEFS}"'
 			def state: if .status != "completed" then .status
-				elif .conclusion == "cancelled" and (.runner_name // "") == "" and (.steps // [] | length) == 0 then "not taken"
+				elif not_taken then "not taken"
 				else .conclusion // "no conclusion" end;
-			map(select((.name | type) == "string")) | group_by(.name)[]
+			map(select((.name | type) == "string")) as $all
+			| ([$all[] | .run_attempt // 1] | max) as $latest
+			| ([$all[] | select((.run_attempt // 1) == $latest) | .name]) as $names
+			| $all | group_by(.name)[] | select(.[0].name | IN($names[]))
 			| sort_by(.run_attempt // 1)
 			| (last | state) as $now
-			| ([.[] | state | select(. != "not taken" and . != "skipped")] | last // "success") as $ran
+			| (last_ran // "success") as $ran
 			| "\(if $now == "not taken" and ($ran | IN("success", "neutral") | not) then "earlier \($ran)" else $now end)\t\(.[0].name)"'
 }
 
@@ -133,6 +140,11 @@ is_code_job() { # <name>
 	case "$1" in
 	"What to test" | Guidelines | Site | "Code result" | "All tests passed" | "Deploy site") return 1 ;;
 	Build | "Build / "* | Release | "Release / "*) return 1 ;;
+	# A job skipped, or cancelled before it started, shows the text of its
+	# name expression, not the name it evaluates to (AP BranchCI, D2-A):
+	# the verdict job and Guidelines then carry the manual run's name quoted
+	# inside it, whatever GitHub makes of the rest.
+	*"'All tests passed (manual run)'"* | *"'Guidelines (manual run)'"*) return 1 ;;
 	esac
 	return 0
 }
@@ -140,12 +152,12 @@ is_code_job() { # <name>
 # The run that wrote a commit's Tested status, where it is green, written by
 # this workflow and for HEAD's code: the fingerprint opens its description.
 tested_by() { # <sha>
-	local line
+	local status description
 	[ -n "$fp" ] || return 1
-	line="$(gh api "repos/${repo}/commits/${1}/statuses?per_page=100" \
-		--jq '[.[] | select(.context == "Tested")][0] | select(.state == "success" and .creator.login == "github-actions[bot]") | "\(.description) \(.target_url)"' 2>/dev/null || true)"
-	[ "${line%% *}" = "$fp" ] || return 1
-	echo "${line##* }"
+	status="$(ci_tested_status "$1")"
+	description="${status%%$'\t'*}"
+	[ "${description%% *}" = "$fp" ] || return 1
+	echo "${status##*$'\t'}"
 }
 
 # HEAD's code, as What to test fingerprints it; none, and no record counts.
@@ -156,11 +168,10 @@ commit="$(git rev-parse --verify --quiet "${head}^1^{commit}")" ||
 	unknown "${head:0:12} has no parent: no run tested its code."
 n=0
 while :; do
-	git diff --quiet "$commit" "$head" -- . "${skip[@]}" ||
+	git diff --quiet "$commit" "$head" -- . "${CI_NOT_CODE[@]}" ||
 		unknown "No run tested this code: the walk reached ${commit:0:12}, which holds other code, without a verdict."
 	carried_any=false
-	runs="$(gh api "repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${commit}&event=push&per_page=100" \
-		--jq '.workflow_runs[] | "\(.id)\t\(.html_url)"')" ||
+	runs="$(ci_push_runs "$commit")" ||
 		unreadable "The runs on ${commit:0:12} could not be read."
 	while IFS=$'\t' read -r id url; do
 		{ [ -n "$id" ] && [ "$id" != "$self" ]; } || continue

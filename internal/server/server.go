@@ -62,7 +62,8 @@
 //	GET|POST /api/v1/users, /users/{name}, /users/{name}/tokens    the users and their tokens (users_api.go)
 //	POST /api/v1/users/{name}/tokens/{id}/rekey      a new secret for an API key, shown once, its id and label kept
 //	POST /api/v1/users/{name}/register               a registration by OPAQUE, its first step (opaque_api.go)
-//	GET|POST /api/v1/roles, /roles/{key}, /roles/{key}/disabled   the roles and their sets (roles_api.go)
+//	GET|POST|PUT|DELETE /api/v1/users/{name}/second-factor, POST …/recovery    the second factor (second_api.go)
+//	GET|POST /api/v1/roles, /roles/{key}, /roles/{key}/disabled, /roles/{key}/second-factor   the roles and their sets (roles_api.go)
 //	GET|PUT /api/v1/capabilities, /capabilities/{key}              the capabilities, disabled or not
 //	GET  /api/v1/audit                               every request that changed something (audit.go)
 //	GET  /api/v1/commands/{id}                       a write request with its steps on the queue (commands.go)
@@ -385,6 +386,10 @@ type Options struct {
 	// X-Real-IP name the client (clientIP); empty, the headers are
 	// ignored.
 	TrustedProxies []netip.Prefix
+	// AllowedHosts are the names, in lower case, an open server answers
+	// to besides its own (openHostAllowed): MASSIMO_ALLOWED_HOSTS
+	// (ParseAllowedHosts) and the host of MASSIMO_PUBLIC_URL.
+	AllowedHosts []string
 	// BackupTLSFiles are the TLS files a server backup carries beside
 	// the store and the settings file (SettingsFile), with their roles,
 	// read at each backup: what serve was started with (internal/serve,
@@ -469,10 +474,13 @@ type Server struct {
 	integFound          foundIntegrations // integrations_found.go
 	logins              opaqueLogins      // the sign-ins started or waiting for a second factor, and the proofs given
 	factorMu            sync.Mutex        // one code of a second factor judged at a time (second_api.go)
-	marks               passwordMarks     // when a password was last entered on each session (asks.go)
-	oidc                oidcFlows         // the sign-ins through a provider started, and their codes (oidc.go)
-	tickets             *ticketStore
-	refusals            *refusalAudit // nil without a store
+	// enrolments are the new secrets waiting for their first code, by
+	// user; under factorMu.
+	enrolments map[int64]pendingEnrolment
+	marks      passwordMarks // when a password was last entered on each session (asks.go)
+	oidc       oidcFlows     // the sign-ins through a provider started, and their codes (oidc.go)
+	tickets    *ticketStore
+	refusals   *refusalAudit // nil without a store
 	// keyProofs and keyRefusals are the phone's signatures checked per
 	// key and the throttle of the refusals written to a key's row
 	// (keyproof.go).
@@ -1737,6 +1745,11 @@ func (s *Server) routes() {
 	api("POST /api/v1/users/{name}/tokens/{id}/rekey", "users", s.rekeyToken)
 	api("DELETE /api/v1/users/{name}/tokens/{id}", "users", s.deleteToken)
 	api("POST /api/v1/users/{name}/register", "users", s.registerOpaque)
+	api("GET /api/v1/users/{name}/second-factor", "users", s.getSecondFactor)
+	api("POST /api/v1/users/{name}/second-factor", "users", s.startSecondFactor)
+	api("PUT /api/v1/users/{name}/second-factor", "users", s.confirmSecondFactor)
+	api("DELETE /api/v1/users/{name}/second-factor", "users", s.deleteSecondFactor)
+	api("POST /api/v1/users/{name}/second-factor/recovery", "users", s.renewRecovery)
 	api("GET /api/v1/users/{name}/identities", "users", s.listIdentities)
 	api("POST /api/v1/users/{name}/identities", "users", s.postIdentity)
 	api("PUT /api/v1/users/{name}/identities/{id}", "users", s.putIdentity)
@@ -1765,6 +1778,7 @@ func (s *Server) routes() {
 	api("PUT /api/v1/roles/{key}", "roles", s.putRole)
 	api("DELETE /api/v1/roles/{key}", "roles", s.deleteRole)
 	api("PUT /api/v1/roles/{key}/disabled", "roles.disable", s.putRoleDisabled)
+	api("PUT /api/v1/roles/{key}/second-factor", "roles", s.putRoleSecondFactor)
 	api("GET /api/v1/capabilities", "capabilities", s.listCapabilities)
 	api("PUT /api/v1/capabilities/{key}", "capabilities", s.putCapability)
 	api("POST /api/v1/cubes", "cubes", s.postCube)

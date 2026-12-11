@@ -66,7 +66,7 @@ function LimitRow({ lim }: { lim: LimitSetting }) {
   useLook();
   const held = limitAsk(lim.key);
   const asks = lim.asks;
-  const ask = held && asks ? { held, when: (n: number | null) => limitLowers(lim, n), text: (value: string) => t(asks, { value }), yes: t("limits.keepShorten") } : undefined;
+  const ask = held && asks ? { held, when: (n: number | null) => limitLowers(lim, n), text: (value: string) => t(asks, { value }), yes: t("limits.keepShorten"), kind: "warning" as const } : undefined;
   useEffect(() => () => {
     if (held) Object.assign(held, { asking: false, choice: "" });
   }, [held]);

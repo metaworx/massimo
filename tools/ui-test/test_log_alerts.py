@@ -16,7 +16,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from conftest import api_call
-from helpers import AlertsStub, cleanup, named_buttons, scroll_width, show_view, undo, wait_until, alerts_route
+from helpers import AlertsStub, answered, named_buttons, scroll_width, show_view, undo, wait_until, alerts_route
 
 
 # ☰'s Log entry's sign in a tone, as wait_until takes it
@@ -335,7 +335,7 @@ def test_mark_shown_then_show_all_alerts(page):
     show_view(page, "tiles")
 
 
-def test_this_cube_points_to_the_others(page, case):
+def test_this_cube_points_to_the_others(page, case, after_pages):
     """Two Cubes, Open alerts under this Cube, the alerts another Cube's
     and the server's: this Cube's lines alone are drawn, none; the Cubes
     choice turns amber, its All Cubes option says "all Cubes (2 more)",
@@ -367,9 +367,14 @@ def test_this_cube_points_to_the_others(page, case):
         assert "log-cubes-more" not in (choice.get_attribute("class") or ""), "the choice plain again"
         assert choice.locator("option[value='all']").inner_text() == page.evaluate("t('log.allCubes')"), "all Cubes"
         assert scroll_width(page) <= case.width, "no horizontal scroll"
+        stub.off()
+        answered(page)  # nothing of the second Cube's still being read as it goes
+        api_call("DELETE", f"api/v1/cubes/{SECOND_CUBE}")
+        page.evaluate("loadCubes()")
+        page.evaluate("MassimoParts.log.loadAlerts()")
     finally:
-        cleanup(stub.off, lambda: undo(f"the Cube {SECOND_CUBE}", lambda: api_call("DELETE", f"api/v1/cubes/{SECOND_CUBE}")),
-                lambda: page.evaluate("loadCubes()"), lambda: page.evaluate("MassimoParts.log.loadAlerts()"))
+        after_pages(lambda: undo(f"the Cube {SECOND_CUBE}", lambda: api_call("DELETE", f"api/v1/cubes/{SECOND_CUBE}")))
+        stub.off()
     page.locator("#log-clear").click()
     assert wait_until(page, "state.cubes.length === 1", 5), "one Cube again"
     show_view(page, "tiles")

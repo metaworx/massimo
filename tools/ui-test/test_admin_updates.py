@@ -18,8 +18,9 @@ import pytest
 from conftest import URL, api_call, case_ended, raw_call
 from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route, scaled_ms,
                      sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked,
+                     choose_dots,
                      sign_off, remove_user, revoke_keys, IG_STUB, LEAVING_DIALOG, OIDC_CLIENT_ID, OIDC_SECRET, REQ_STUB, alerts_route, menu_mark,
-                     stub_integrations, own_page, request_taken)
+                     stub_integrations, own_page, request_taken, remove_role, answered)
 
 OP = ".user-panel[data-name='operator']"
 
@@ -52,7 +53,7 @@ def leave(page):
     frames(page)
 
 
-def test_a_users_draft_stays_through_another_panel_and_a_reload(page, case):
+def test_a_users_draft_stays_through_another_panel_and_a_reload(page, case, after_pages):
     """The operator's display name typed and its role chosen, not saved:
     a save in another user's panel and a reload of the list keep the
     operator's panel, its fields and Save the elements they were, with
@@ -88,7 +89,7 @@ def test_a_users_draft_stays_through_another_panel_and_a_reload(page, case):
         assert name.input_value() == stored, "Reset takes the stored name back"
         page.locator("#user-new .form-cancel").click()
     finally:
-        remove_user(other)
+        after_pages(lambda: remove_user(other))
     show_view(page, "tiles")
 
 
@@ -150,7 +151,7 @@ def test_a_users_pill_and_the_menu_say_unsaved(page, case, watch):
     show_view(page, "tiles")
 
 
-def test_a_user_gone_forgets_its_form(page, case):
+def test_a_user_gone_forgets_its_form(page, case, after_pages):
     """A user removed by another client while its form holds a change: the
     next load of the list drops its panel and its disk."""
     other = f"gone-{case.width}-{case.lang}"
@@ -160,13 +161,14 @@ def test_a_user_gone_forgets_its_form(page, case):
         panel.locator("input[name=display_name]").fill("Typed and gone")
         leave(page)
         assert wait_until(page, "!!document.querySelector('#sys-users .section-pill .problems')", 5), "its disk"
-        api_call("DELETE", "api/v1/users/" + other)
+        answered(page)  # the open panel's reads over before its user goes
+        remove_user(other)
         reload_users(page)
         assert wait_until(page, f"!document.querySelector(\".user-panel[data-name='{other}']\")", 5), "its panel gone"
         assert wait_until(page, "!document.querySelector('#sys-users .section-pill .problems')", 5), "and its disk"
         assert not page.evaluate("MassimoParts.leaving.changes()"), "nothing left to lose"
     finally:
-        remove_user(other)
+        after_pages(lambda: remove_user(other))
     show_view(page, "tiles")
 
 
@@ -237,10 +239,6 @@ def make_role(key):
     """A role the test makes with read alone, gone first where a run before left it."""
     remove_role(key)
     api_call("POST", "api/v1/roles", {"key": key, "capabilities": ["read"]})
-
-
-def remove_role(key):
-    undo(f"the role {key}", lambda: api_call("DELETE", "api/v1/roles/" + key))
 
 
 def test_a_roles_draft_stays_through_another_panel_and_a_reload(page, case):
@@ -509,9 +507,10 @@ def first_row(page, where):
 
 def test_a_backup_box_keeps_its_question(page, case):
     """On Cube settings a backup's Delete asking and the format chosen: the
-    list read again, as Cube settings shown again reads it, keeps the
-    question, the row's buttons and the choice the elements they were
-    (backup.js drew the list again and dropped the question). A restore's
+    list read again keeps the question, the row's buttons and the choice
+    the elements they were (backup.js drew the list again and dropped the
+    question); a change of page takes the question back (AP Dropdowns
+    v1.0), the row's menu and the choice staying. A restore's
     plan asked for there shows in Maintenance's fold of the same Cube
     (Cube backups) as well, as backup.js had it too, and Cancel takes it
     away in both.
@@ -521,19 +520,23 @@ def test_a_backup_box_keeps_its_question(page, case):
         show_view(page, "cube")
         row = first_row(page, CUBE_BOX)
         page.locator(CUBE_BOX + " .backup-bar select").select_option("json")
-        row.locator(".backup-actions button").last.click()
+        choose_dots(row, ".backup-row-delete")
         row.locator(".confirm-box").wait_for()
-        sels = [CUBE_BOX + " .backup-row .confirm-no", CUBE_BOX + " .backup-row .backup-actions button", CUBE_BOX + " .backup-bar select"]
+        sels = [CUBE_BOX + " .backup-row .confirm-no", CUBE_BOX + " .backup-row .backup-menu > summary", CUBE_BOX + " .backup-row .backup-menu button",
+                CUBE_BOX + " .backup-bar select"]
         mark(page, sels)
+        page.evaluate("MassimoParts.backups.cubeChanged()")  # the list read again, the page not left
+        answered(page)
+        frames(page)
+        assert replaced(page, sels) == [], f"the same elements: {replaced(page, sels)}"
+        assert page.locator(CUBE_BOX + " .backup-bar select").input_value() == "json", "the format kept"
         show_view(page, "tiles")
         show_view(page, "cube")
         first_row(page, CUBE_BOX)
         frames(page)
-        assert replaced(page, sels) == [], f"the same elements: {replaced(page, sels)}"
-        assert page.locator(CUBE_BOX + " .backup-bar select").input_value() == "json", "the format kept"
-        row.locator(".confirm-no").click()
-        assert row.locator(".confirm-box").count() == 0, "No takes the question back"
-        row.locator(".backup-actions button").nth(1).click()
+        assert row.locator(".confirm-box").count() == 0, "a change of page takes the question back"
+        assert replaced(page, sels[1:]) == [], f"the row's menu and the choice stay: {replaced(page, sels[1:])}"
+        choose_dots(row, ".backup-row-restore")
         page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=scaled_ms(10))
         show_view(page, "maint")
         fold = page.locator(f"#backups-cubes > .backup-fold[data-serial='{SERIAL}']")
@@ -556,7 +559,7 @@ def test_sign_out_forgets_the_backups(new_context, case, watch, guard):
     try:
         show_view(page, "cube")
         row = first_row(page, CUBE_BOX)
-        row.locator(".backup-actions button").nth(1).click()
+        choose_dots(row, ".backup-row-restore")
         page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=scaled_ms(10))
         sign_out(page)
         sign_in(page, "operator", OPERATOR_PASSWORD)
@@ -613,29 +616,39 @@ def test_the_pill_opens_a_folded_card(page, case):
 
 
 def remove_question(page, panel, remove_sel, other_save, reload):
-    """An item's Remove asking: it stays through a save in another panel,
-    the list read again and System settings shown again; its Yes is
-    there."""
+    """An item's Remove asking: it stays through a save in another panel and
+    the list read again; System settings left, it is taken back (AP
+    Dropdowns v1.0); asked again, its Yes is there."""
     panel.locator(remove_sel).click()
     panel.locator(".confirm-box").wait_for()
     mark(page, [".confirm-box .confirm-yes"])
     other_save()
     reload()
-    show_view(page, "tiles")
-    show_view(page, "system")
     frames(page)
     assert panel.locator(".confirm-box").is_visible(), "the question stays"
     assert replaced(page, [".confirm-box .confirm-yes"]) == [], "the same question"
+    show_view(page, "tiles")
+    show_view(page, "system")
+    frames(page)
+    assert panel.locator(".confirm-box").count() == 0, "a change of page takes it back"
+    panel.locator(remove_sel).click()
+    panel.locator(".confirm-box").wait_for()
+
+
+def submit_quietly(field):
+    """The field's form sent without a click, which would close an open
+    question."""
+    field.evaluate("(e) => { e.form.requestSubmit(); }")
 
 
 def deletes_of(page, sent):
     page.on("request", lambda r: sent.append(r.url) if r.method == "DELETE" else None)
 
 
-def test_a_users_remove_question_stays_and_removes_that_user(page, case):
-    """A4: a user's Remove asking stays through a save in another panel, a
-    reload and System settings shown again; its Yes sends that user's
-    DELETE and nothing else."""
+def test_a_users_remove_question_stays_and_removes_that_user(page, case, after_pages):
+    """A4: a user's Remove asking stays through a save in another panel and
+    a reload, and goes with a change of page; asked again, its Yes sends
+    that user's DELETE and nothing else."""
     victim, other = f"rmq-{case.width}-{case.lang}", f"rmo-{case.width}-{case.lang}"
     make_user(victim)
     make_user(other)
@@ -646,19 +659,16 @@ def test_a_users_remove_question_stays_and_removes_that_user(page, case):
 
         def save_other():
             mine.locator("input[name=display_name]").fill("Saved meanwhile")
-            mine.locator("button[type=submit]").click()
+            submit_quietly(mine.locator("input[name=display_name]"))
             assert wait_until(page, "document.getElementById('users-msg').classList.contains('ok')", 5), "the other saved"
 
         remove_question(page, panel, ".remove-user", save_other, lambda: reload_users(page))
         deletes_of(page, sent)
-        # the list read after the DELETE, then the other's open panel's keys: waited for before the cleanup removes it
-        with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith(f"/users/{other}/tokens")):
-            panel.locator(".confirm-yes").click()
+        panel.locator(".confirm-yes").click()
         assert wait_until(page, f"!document.querySelector(\".user-panel[data-name='{victim}']\")", 5), "the user removed"
         assert [u for u in sent if "/users/" in u] == [URL.rstrip("/") + f"/api/v1/users/{victim}"], f"its DELETE alone: {sent}"
     finally:
-        remove_user(victim)
-        remove_user(other)
+        after_pages(lambda: remove_user(victim), lambda: remove_user(other))
     show_view(page, "tiles")
 
 
@@ -674,7 +684,7 @@ def test_a_roles_remove_question_stays_and_removes_that_role(page, case):
 
         def save_other():
             mine.locator("input[name=name]").fill("Saved meanwhile")
-            mine.locator("button[type=submit]").click()
+            submit_quietly(mine.locator("input[name=name]"))
             assert wait_until(page, "document.getElementById('roles-msg').classList.contains('ok')", 5), "the other saved"
 
         remove_question(page, panel, ".remove-role", save_other, lambda: None)
@@ -706,7 +716,7 @@ def test_a_providers_remove_question_stays_and_removes_that_provider(page, case)
 
         def save_other():
             mine.locator("input[name=name]").fill("Saved meanwhile")
-            mine.locator("button[type=submit]").click()
+            submit_quietly(mine.locator("input[name=name]"))
             assert wait_until(page, "document.getElementById('providers-msg').classList.contains('ok')", 5), "the other saved"
 
         remove_question(page, panel, ".remove-provider", save_other, lambda: None)
@@ -721,7 +731,7 @@ def test_a_providers_remove_question_stays_and_removes_that_provider(page, case)
     show_view(page, "tiles")
 
 
-def test_a_remove_question_goes_with_its_user(page, case):
+def test_a_remove_question_goes_with_its_user(page, case, after_pages):
     """C2: a user's Remove asking, the user removed by another client: the
     list read again drops the panel, and no question and no Yes is left."""
     victim = f"rmg-{case.width}-{case.lang}"
@@ -730,12 +740,13 @@ def test_a_remove_question_goes_with_its_user(page, case):
         panel = open_panel(page, f".user-panel[data-name='{victim}']")
         panel.locator(".remove-user").click()
         panel.locator(".confirm-box").wait_for()
-        api_call("DELETE", "api/v1/users/" + victim)
+        answered(page)  # the open panel's reads over before its user goes
+        remove_user(victim)
         reload_users(page)
         assert wait_until(page, f"!document.querySelector(\".user-panel[data-name='{victim}']\")", 5), "its panel gone"
         assert page.locator("#sys-users-body .confirm-box, #sys-users-body .confirm-yes").count() == 0, "no question, no Yes"
     finally:
-        remove_user(victim)
+        after_pages(lambda: remove_user(victim))
     show_view(page, "tiles")
 
 
@@ -826,7 +837,7 @@ def test_two_capabilities_switched_while_one_saves(page, case, watch):
     show_view(page, "tiles")
 
 
-def test_an_identity_form_goes_with_its_provider(page, case, provider):
+def test_an_identity_form_goes_with_its_provider(page, case, provider, after_pages):
     """C4: a draft in an identity's Change form, its provider removed in
     Sign-in providers: no pill, nothing on ☰."""
     user, key = f"idp-{case.width}-{case.lang}", f"idp{case.width}{case.lang}"
@@ -851,12 +862,12 @@ def test_an_identity_form_goes_with_its_provider(page, case, provider):
         assert wait_until(page, "!document.querySelector('#sys-users .section-pill .problems')", 5), "no pill"
         assert menu_mark(page) == "", "nothing on ☰"
     finally:
-        remove_user(user)
+        after_pages(lambda: remove_user(user))
         undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}"))
     show_view(page, "tiles")
 
 
-def test_a_closed_panel_reads_no_identities(page, case, provider):
+def test_a_closed_panel_reads_no_identities(page, case, provider, after_pages):
     """D3: a user's panel with an identity opened and closed again, no
     draft in its forms: a change in another panel sends no GET of its
     identities."""
@@ -876,13 +887,13 @@ def test_a_closed_panel_reads_no_identities(page, case, provider):
         page.on("request", lambda r: gets.append(r.url) if r.method == "GET" and r.url.endswith(f"/users/{user}/identities") else None)
         mine = open_panel(page, f".user-panel[data-name='{other}']")
         mine.locator("input[name=display_name]").fill("Saved elsewhere")
+        answered(page)  # the reads of the panel as it opened, which are not the change's
         with request_taken(page, f"/users/{other}/identities"):  # the change's reads
             mine.locator("button[type=submit]").click()
-        frames(page)
+        answered(page)  # and every other read the change set off
         assert gets == [], f"no read of the closed panel's identities: {gets}"
     finally:
-        remove_user(user)
-        remove_user(other)
+        after_pages(lambda: remove_user(user), lambda: remove_user(other))
         undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}"))
     show_view(page, "tiles")
 
@@ -977,7 +988,7 @@ def test_a_setting_saved_at_once_waits_for_its_read(page, case, view, controls):
 
 @pytest.mark.clock
 @pytest.mark.fresh_session
-def test_an_identitys_change(page, case, provider):
+def test_an_identitys_change(page, case, provider, after_pages):
     """A2, A3: an identity at an enabled provider, its Change typed and
     left: the pill names it; saved with another e-mail, the form closes;
     changed again and the identity removed, nothing names it any more:
@@ -999,8 +1010,21 @@ def test_an_identitys_change(page, case, provider):
         row.locator(".change-identity").click()
         field = row.locator(".identity-change input[name=account]")
         field.fill(f"second-{case.width}{case.lang}@example.org")
-        row.locator(".identity-change button[type=submit]").click()
-        assert wait_until(page, f"!document.querySelector(\".user-panel[data-name='{user}'] .identity-change\")", 5), "saved, the form closes"
+        held, sent = [], []
+        url = f"**/api/v1/users/{user}/identities/*"
+        hold(page, url, "PUT", held, sent)
+        try:
+            row.locator(".identity-change button[type=submit]").click()
+            assert wait_held(page, held), "Save sends"
+            row.locator(".change-identity").click()
+            frames(page)
+            assert row.locator(".identity-change").is_visible(), "while it saves, Change leaves the box open"
+            assert row.locator(".remove-identity").is_disabled(), "and Remove is off, no second box beside it"
+            held[0].continue_()
+            row.locator(".identity-change").wait_for(state="hidden")  # saved, the box closes
+        finally:
+            unhold(page, url, held)
+        assert row.locator(".remove-identity").is_enabled(), "Remove on again"
         row.locator(".change-identity").click()
         sel = f".user-panel[data-name='{user}'] .user-identities li[data-id]"
         # the clock paused: the page's next frame comes only when the test runs it, so that
@@ -1009,7 +1033,7 @@ def test_an_identitys_change(page, case, provider):
         try:
             back = focus_in_turn(page, sel + " .identity-change .form-cancel", sel + " .change-identity")
             page.keyboard.press("Enter")  # at once, before the next frame: Change, where the focus is, opens again
-            opened = page.evaluate("(s) => !!document.querySelector(s)", sel + " .identity-change")
+            opened = page.evaluate("(s) => !!document.querySelector(s)?.getClientRects().length", sel + " .identity-change")
             page.clock.run_for(200)
         finally:
             page.clock.resume()
@@ -1019,12 +1043,15 @@ def test_an_identitys_change(page, case, provider):
         leave(page)
         assert wait_until(page, "!!document.querySelector('#sys-users .section-pill .problems')", 5), "the pill names it"
         row.locator(".remove-identity").click()
+        asked = page.evaluate("([e, p]) => t('users.identityRemoveAsk', { email: e, provider: p })", ["second-%d%s@example.org" % (case.width, case.lang), "Ident"])
+        assert row.locator(".confirm-box .confirm-text").inner_text() == asked, "Remove asks, naming the account"
+        row.locator(".confirm-box .confirm-yes").click()
         assert wait_until(page, f"!document.querySelector(\".user-panel[data-name='{user}'] .user-identities li[data-id]\")", 5), "removed"
         assert wait_until(page, "!document.querySelector('#sys-users .section-pill .problems')", 5), "no pill"
         assert menu_mark(page) == "", "nothing on ☰"
         assert not page.evaluate("MassimoParts.leaving.changes()"), "nothing for the leaving dialog"
     finally:
-        remove_user(user)
+        after_pages(lambda: remove_user(user))
         undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}"))
     show_view(page, "tiles")
 
@@ -1122,7 +1149,7 @@ def test_another_user_after_a_401_finds_no_backups(new_context, case, watch, gua
     bid = take_backup()
     try:
         show_view(page, "cube")
-        first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).click()
+        choose_dots(first_row(page, CUBE_BOX), ".backup-row-restore")
         page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=scaled_ms(10))
         expire(page)
         sign_in(page, "operator", OPERATOR_PASSWORD)
@@ -1166,7 +1193,7 @@ def test_a_late_plan_reaches_nothing_of_the_next_user(new_context, case, watch, 
     try:
         show_view(page, "cube")
         hold(page, "**/restore/plan*", "POST", plans, [])
-        first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).click()
+        choose_dots(first_row(page, CUBE_BOX), ".backup-row-restore")
         assert wait_held(page, plans), "the plan asked for"
         sign_off(page, how)
         for r in plans:
@@ -1197,13 +1224,13 @@ def test_a_running_restore_stays_in_sight(page, case):
     safe_route(page, f"**/cubes/{SERIAL}/restore?*", restore)
     try:
         show_view(page, "cube")
-        first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).click()
+        choose_dots(first_row(page, CUBE_BOX), ".backup-row-restore")
         page.locator(CUBE_BOX + " .restore-plan .restore-actions button.primary").click()
         assert wait_held(page, restores), "the restore sent to its stub, before the test goes on and its route goes"
         page.evaluate("(s) => MassimoParts.backups.restoreEvent({kind: 'restore_step', cube: s, restore: {id: 'rw-run', step: 1, ok: true}})", SERIAL)
         frames(page)
         assert page.locator(CUBE_BOX + " .restore-file").is_disabled(), "Restore from file… off"
-        assert first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).is_disabled(), "Restore… off"
+        assert first_row(page, CUBE_BOX).locator(".backup-row-restore").is_disabled(), "Restore… off"
         show_view(page, "maint")
         fold = page.locator(f"#backups-cubes > .backup-fold[data-serial='{SERIAL}']")
         if not fold.evaluate("(d) => d.open"):
@@ -1234,7 +1261,7 @@ def test_a_restore_unseen_at_a_resync(page, case):
     safe_route(page, f"**/cubes/{SERIAL}/restore?*", restore)
     try:
         show_view(page, "cube")
-        first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).click()
+        choose_dots(first_row(page, CUBE_BOX), ".backup-row-restore")
         page.locator(CUBE_BOX + " .restore-plan .restore-actions button.primary").click()
         assert wait_held(page, restores), "the restore sent to its stub, before the test goes on and its route goes"
         page.evaluate("(s) => MassimoParts.backups.restoreEvent({kind: 'restore_step', cube: s, restore: {id: 'rw-lost', step: 1, ok: true}})", SERIAL)
@@ -1243,7 +1270,7 @@ def test_a_restore_unseen_at_a_resync(page, case):
         want = page.evaluate("t('restore.unseen')")
         assert wait_until(page, f"document.querySelector('{CUBE_BOX} .restore-result')?.textContent === {json.dumps(want)}", 5), "its end not seen, said"
         assert page.locator(CUBE_BOX + " .restore-file").is_enabled(), "Restore from file… back"
-        assert first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).is_enabled(), "Restore… back"
+        assert first_row(page, CUBE_BOX).locator(".backup-row-restore").is_enabled(), "Restore… back"
         page.locator(CUBE_BOX + " .restore-actions button").first.click()
     finally:
         page.unroute("**/restore/plan*")
@@ -1258,7 +1285,7 @@ def test_a_plan_goes_with_its_backup(page, case):
     bid = take_backup()
     try:
         show_view(page, "cube")
-        first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).click()
+        choose_dots(first_row(page, CUBE_BOX), ".backup-row-restore")
         page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=scaled_ms(10))
         api_call("DELETE", f"api/v1/cubes/{SERIAL}/backups/{bid}")
         show_view(page, "tiles")
@@ -1270,7 +1297,7 @@ def test_a_plan_goes_with_its_backup(page, case):
 
 
 @pytest.mark.parametrize("how", ["session", "key"])
-def test_own_panel_says_this_device_and_revoke_signs_out(new_context, case, watch, guard, how):
+def test_own_panel_says_this_device_and_revoke_signs_out(new_context, case, watch, guard, how, after_pages):
     """Main's "this device" (AP MobileApp, Block 13) in the part: one's own
     panel in System settings → Users marks the token the page is signed
     in with "this device", and, for a session made from a key, that key
@@ -1300,7 +1327,10 @@ def test_own_panel_says_this_device_and_revoke_signs_out(new_context, case, watc
         deletes, logouts = [], []
         page.on("request", lambda r: deletes.append(r.url) if r.method == "DELETE" and "/tokens/" in r.url else None)
         page.on("request", lambda r: logouts.append(r.url) if r.method == "POST" and r.url.endswith("/api/v1/logout") else None)
-        row.locator(".revoke-token").click()
+        choose_dots(row, ".revoke-token")
+        asked = page.evaluate("(l) => t('users.revokeAskOwn', { label: l })", "phone" if how == "key" else "ui-test")
+        assert row.locator(".confirm-box .confirm-text").inner_text() == asked, "Revoke asks, saying that it signs out here"
+        row.locator(".confirm-box .confirm-yes").click()
         assert wait_until(page, "document.getElementById('login-dialog').open", 10), "signed out"
         assert page.evaluate("state.token") is None, "the token forgotten"
         left = [tk["id"] for tk in api_call("GET", f"api/v1/users/{name}/tokens") or []]
@@ -1311,7 +1341,7 @@ def test_own_panel_says_this_device_and_revoke_signs_out(new_context, case, watc
         else:
             assert (len(deletes), len(logouts)) == (1, 0), f"the key revoked, no session to end: {deletes}, {logouts}"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
 def test_the_new_users_role_follows_who_is_in(page, case):

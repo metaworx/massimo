@@ -138,7 +138,7 @@ func dataDir() string {
 // snFlag registers -sn on a command's flag set, so that both
 // "massimo -sn X cube" and "massimo cube -sn X" work.
 func snFlag(fs *flag.FlagSet) {
-	fs.Func("sn", "serial number of the Cube to use (selects "+env.Prefix+"<SN>_KEY etc.; default "+env.SN+")", func(v string) error {
+	fs.Func("sn", "serial number of the Cube to use (default "+env.SN+")", func(v string) error {
 		selectedSN, snExplicit = v, true
 		return nil
 	})

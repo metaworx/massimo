@@ -1,0 +1,9 @@
+# The users and Cubes the UI suite's test files remove in a finally,
+# where the page is still open: the kit's remove_user, or a DELETE of
+# api/v1/users/{name} or api/v1/cubes/{serial} (idioms_test.go): a test
+# file and its count a line. A read the page has under way, or one that
+# follows an answer, then meets a 404 for what is gone, which fails the
+# test now and then; a test hands the removal to the after_pages fixture
+# of conftest.py, which runs it once the test's pages are closed
+# (docs/ui-testing.md, section 1). A count may fall and may not rise, as
+# in the other lists. None is left.

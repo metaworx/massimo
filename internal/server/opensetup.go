@@ -30,10 +30,55 @@ const openSetupMessage = "the first regular user was made; what was set up befor
 // owner's POST /api/v1/users and the open_setup line say it; an empty
 // list is left out.
 type openSetupView struct {
-	Integrations    openIntegrations `json:"integrations,omitempty"`
-	Providers       openProviders    `json:"providers,omitempty"`
-	Roles           openRoles        `json:"roles,omitempty"`
-	CapabilitiesOff []string         `json:"capabilities_off,omitempty"`
+	Integrations    openIntegrations  `json:"integrations,omitempty"`
+	Providers       openProviders     `json:"providers,omitempty"`
+	Roles           openRoles         `json:"roles,omitempty"`
+	CapabilitiesOff []string          `json:"capabilities_off,omitempty"`
+	BackupKeys      openBackupKeys    `json:"backup_keys,omitempty"`
+	BackupTargets   openBackupTargets `json:"backup_targets,omitempty"`
+}
+
+// openBackupKey is a server-backup recipient key an open server left:
+// its label and its fingerprint, never the key.
+type openBackupKey struct {
+	Label       string `json:"label,omitempty"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+// openBackupKeys are the server-backup keys an open server left.
+type openBackupKeys []openBackupKey
+
+// LogValue names the keys in a line of serve's log by their labels,
+// else their fingerprints.
+func (l openBackupKeys) LogValue() slog.Value {
+	names := make([]string, len(l))
+	for i, k := range l {
+		names[i] = k.Label
+		if names[i] == "" {
+			names[i] = k.Fingerprint
+		}
+	}
+	return slog.StringValue(strings.Join(names, ","))
+}
+
+// openBackupTarget is a server-backup target an open server left: its
+// name, its kind and its host where it has one.
+type openBackupTarget struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Host string `json:"host,omitempty"`
+}
+
+// openBackupTargets are the server-backup targets an open server left.
+type openBackupTargets []openBackupTarget
+
+// LogValue names the targets in a line of serve's log by their names.
+func (l openBackupTargets) LogValue() slog.Value {
+	names := make([]string, len(l))
+	for i, x := range l {
+		names[i] = x.Name
+	}
+	return slog.StringValue(strings.Join(names, ","))
 }
 
 // openIntegration is an integration an open server left: its uuid and
@@ -110,6 +155,12 @@ func openSetupOf(set store.OpenSetup) *openSetupView {
 	for _, p := range set.Providers {
 		v.Providers = append(v.Providers, openProvider{Key: p.Key, Name: p.Name, AutoCreate: p.AutoCreate})
 	}
+	for _, k := range set.BackupKeys {
+		v.BackupKeys = append(v.BackupKeys, openBackupKey{Label: k.Label, Fingerprint: k.Fingerprint})
+	}
+	for _, t := range set.BackupTargets {
+		v.BackupTargets = append(v.BackupTargets, openBackupTarget{Name: t.Name, Kind: t.Kind, Host: t.Host})
+	}
 	return v
 }
 
@@ -132,6 +183,12 @@ func OpenSetupSummary(user, role string, set store.OpenSetup, via string) map[st
 	}
 	if len(v.CapabilitiesOff) > 0 {
 		summary["capabilities_off"] = v.CapabilitiesOff
+	}
+	if len(v.BackupKeys) > 0 {
+		summary["backup_keys"] = v.BackupKeys
+	}
+	if len(v.BackupTargets) > 0 {
+		summary["backup_targets"] = v.BackupTargets
 	}
 	if via != "" {
 		summary["via"] = via

@@ -12,7 +12,9 @@
  * typed outlives an action in another panel, a reload of the list and
  * the panel's closing, with Reset, Save by its state and the disk in the
  * section's pill where it is unsaved; its sessions and keys; its
- * identities at the providers. A new password, one's current one and a
+ * identities at the providers; for a user with a second factor its badge
+ * and, for who may and is signed in by a session, Reset second factor,
+ * which asks first. A new password, one's current one and a
  * key just made are a part's own state alone, never in the forms' store.
  */
 
@@ -24,16 +26,16 @@ import { hid } from "../shared/cls";
 import { DateTime, Field, FormFooter, NumberField, numberNorm, Select, Switch, TextField, useDraft } from "../shared/field";
 import { Fold, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
-import { BusyButton, Question, busyProps, useAsk, useBusy, useSetAtOnce, useSetOnceRead } from "../shared/question";
+import { Question, busyProps, useAsk, useBusy, useSetAtOnce, useSetOnceRead } from "../shared/question";
 import { isoOf, localOf } from "../shared/time";
 import { type Changes, Identities } from "../shared/identities";
 import { Tokens } from "../shared/tokens";
 import { UserNameField, useNameCheck } from "../shared/username";
 import { PasswordField, passwordRefusal, useListWait } from "../shared/password";
-import { firstOwnerOf, isMe, me, needsCurrent } from "../shared/me";
+import { can, firstOwnerOf, isMe, me, needsCurrent, own as ownToken } from "../shared/me";
 import { askOwner, keptOpen } from "../shared/owner";
 import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordLogin, passwordReveal, reads, said, userFormKey, userUI, users } from "./store";
-import { createUser, keepOpenOff, mayManage, mayPassword, removeUser, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, usersAdmin, usersMsg } from "./sendUsers";
+import { createUser, keepOpenOff, mayManage, mayPassword, removeUser, resetSecondFactor, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, usersAdmin, usersMsg } from "./sendUsers";
 import { cardBadges, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 import { useLook } from "../shared/look";
@@ -48,16 +50,21 @@ function userName(u: User): string {
  * page: System settings shown, the user's panel open.
  */
 function openUser(name: string): void {
+  showUser(name);
+  focusForm(userFormKey(name));
+}
+
+/** showUser brings a user's panel into sight from any page: System settings shown, the card unfolded, the panel open. */
+function showUser(name: string): void {
   if (!isShown("system")) showView("system");
   showCard("sys-users"); // a folded card unfolded, its form in sight
   userUI.of(name).open = true;
-  focusForm(userFormKey(name));
 }
 
 /**
  * changesOf are the change forms of a user's identities as this list
  * keeps them (store.ts identityUI, by identityFormKey), each brought into
- * sight by its user's panel opened (openUser).
+ * sight by its user's panel opened (showUser).
  */
 function changesOf(name: string): Changes {
   return {
@@ -65,11 +72,7 @@ function changesOf(name: string): Changes {
     under: userFormKey(name) + ":identity",
     ui: (key) => identityUI.of(key),
     forget: (key) => identityUI.forget(key),
-    show: () => {
-      if (!isShown("system")) showView("system");
-      showCard("sys-users"); // a folded card unfolded, its form in sight
-      userUI.of(name).open = true;
-    },
+    show: () => showUser(name),
   };
 }
 
@@ -82,6 +85,8 @@ function badges(u: User) {
   else if (u.expires_at && Date.parse(u.expires_at) <= Date.now()) out.push(<Badge key="state" kind="bad" text={t("users.state.expired")} />);
   else if (u.expires_at) out.push(<Badge key="state" kind="warn" text={t("users.state.until", { date: fmtShortTime(Date.parse(u.expires_at)) })} />);
   if (!u.has_password) out.push(<Badge key="keys" kind="mode" text={t("users.keysOnly")} />);
+  if (u.second_factor) out.push(<Badge key="second" kind="ok" text={t("users.secondFactor")} />);
+  else if (u.second_factor_required && u.has_password) out.push(<Badge key="second-missing" kind="warn" text={t("users.secondFactorMissing")} />);
   // an integration's user, and the integrations' users that act as this one
   const ig = u.integration;
   if (ig) out.push(<Badge key="ig" kind="mode" text={t(ig.id ? "users.integrationUser" : "users.integrationOwn")} />);
@@ -98,8 +103,9 @@ const trim = (v: string) => v.trim();
  * within its integration's maximum, AP AccessEnds, D3; a stored role or
  * one chosen beyond it kept, with a line under it, D4), whether it is
  * disabled and a guest's end; a new password and, for one's own without
- * managing it, the current one; Remove, which asks in place of the
- * actions, Reset and Save. The fields that show what is stored keep their
+ * managing it, the current one; Remove, which asks first, Reset and Save;
+ * Reset second factor and Remove the password ask first too (Question), the
+ * form's buttons off while what was asked is sent. The fields that show what is stored keep their
  * drafts by the user's name; Save sends those that differ from the user as
  * the list last gave it. open is the panel's: a password shown is hidden
  * again as the panel closes or opens. An integration's user gets no
@@ -131,6 +137,10 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
   const [refused, setRefused] = useState(0);
   const listWait = useListWait();
   const ask = useAsk<HTMLButtonElement>();
+  const reset = useAsk<HTMLButtonElement>();
+  const unset = useAsk<HTMLButtonElement>();
+  // while what one of the form's questions asked is being sent, the form's buttons are off
+  const asked = ask.sending.busy || reset.sending.busy || unset.sending.busy;
   const body: Record<string, unknown> = {};
   if ((manage || self) && display.changed) body.display_name = display.value.trim();
   if (manage) {
@@ -191,7 +201,13 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
           <p class="muted small user-no-sign-in">{t("users.integrationNoSignIn")}</p>
           {mayPassword(u) && u.has_password && (
             <div class="actions">
-              <BusyButton cls="remove-password" label={t("users.removePassword")} run={() => saveUser(u, { password: "" }, "", null)} />
+              <button ref={unset.ref} type="button" class="remove-password" disabled={asked} onClick={unset.ask}>{t("users.removePassword")}</button>
+              {unset.asking && (
+                <Question ask={unset} kind="warning" text={t("users.removePasswordConfirm", { name: userName(u) })} yes={t("users.removePassword")} onYes={async () => {
+                  await saveUser(u, { password: "" }, "", null);
+                  unset.done(); // taken, the button is gone with the password
+                }} />
+              )}
             </div>
           )}
         </>
@@ -207,14 +223,23 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
         </>
       )}
       {listWait.question}
-      {ask.asking ? (
-        <Question text={t("users.removeConfirm", { name: u.name })} yes={t("users.remove")} no={t("action.keep")} onNo={() => ask.done()}
-          onYes={async () => {
-            if (!(await removeUser(u))) ask.done();
-          }} />
-      ) : (
-        <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed}
-          extra={<button ref={ask.ref} type="button" class={"remove-user" + hid(!manage || own)} onClick={ask.ask}>{t("users.remove")}</button>} />
+      {u.second_factor && manage && !self && can("users") && ownToken.value?.kind === "session" && (
+        <div class="actions">
+          <button ref={reset.ref} type="button" class="reset-second" disabled={asked} onClick={reset.ask}>{t("users.resetSecond")}</button>
+          {reset.asking && (
+            <Question ask={reset} kind="warning" text={t("users.resetSecondConfirm", { name: u.name })} yes={t("users.resetSecond")} onYes={async () => {
+              const taken = await resetSecondFactor(u);
+              reset.done(!taken); // taken, the button is gone with the factor
+            }} />
+          )}
+        </div>
+      )}
+      <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed} held={asked}
+        extra={<button ref={ask.ref} type="button" class={"remove-user" + hid(!manage || own)} disabled={asked} onClick={ask.ask}>{t("users.remove")}</button>} />
+      {ask.asking && (
+        <Question ask={ask} kind="warning" text={t("users.removeConfirm", { name: u.name })} yes={t("users.remove")} onYes={async () => {
+          if (!(await removeUser(u))) ask.done();
+        }} />
       )}
     </form>
   );
@@ -245,7 +270,7 @@ function UserPanel({ u }: { u: User }) {
       {links && <p class="muted small user-integration-links">{t("users.linksList", { users: links })}</p>}
       <UserForm u={u} off={locked} open={ui.open} />
       <Tokens u={u} off={!manage && !self} open={ui.open} reads={reads.value} run={run} say={usersMsg} labelId={"user-key-label-" + u.name}
-        listOnly={!!u.integration} keeps={manage && !u.integration} ends={manage || (self && !u.integration)} manages={manage} />
+        forms={{ under: userFormKey(u.name) + ":key", show: () => showUser(u.name) }} listOnly={!!u.integration} keeps={manage && !u.integration} ends={manage || (self && !u.integration)} manages={manage} />
       <Identities u={u} off={!manage || !enabled.value.length} open={ui.open} reads={reads.value} providers={enabled.value} run={run} say={usersMsg}
         title={t("users.identities")} none={t("users.identitiesNone")} changes={u.integration ? undefined : changes} assign={!u.integration} />
       {locked && <p class="muted small">{t(u.role === "owner" ? "users.ownerOnly" : "users.outranked")}</p>}

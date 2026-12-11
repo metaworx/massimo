@@ -1,4 +1,4 @@
-# Testing the web UI (v1.68.0)
+# Testing the web UI (v1.71.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -86,6 +86,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the page's width with what sticks out of it.
 - `named_buttons`:
   every button of the page has an accessible name.
+- `ax_name`:
+  the accessible name Chromium gives an element, as a screen reader is told it.
 - `found_text`:
   the text of the found-Cubes line in a language.
 - `open_found`:
@@ -96,7 +98,7 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   a route handler that gives the first ticket request a used ticket.
 - `hold`:
   holds the requests of a method to a pattern until the test lets them go.
-  ("The page's read after one of its own")
+  ("The page's read after one of its own", "A held write")
 - `unhold`:
   the cleanup of a route that holds writes.
   ("A held write")
@@ -211,6 +213,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   an entry of the Cube choice by its value.
 - `choose_cube`:
   the Cube choice opened and an entry chosen, as a user does.
+- `dots_button`:
+  the button ⋯ of a row, or of what else has one such menu.
+- `choose_dots`:
+  opens a ⋯ menu and chooses an item of it.
 - `open_main_menu`:
   the main menu opened, as a user does.
 - `press_watched`:
@@ -338,9 +344,22 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `remove_user`:
   a user the test made, gone again.
   ("The near-copies of helpers")
+- `remove_role`:
+  a role the test made, gone again.
 - `revoke_keys`:
   the operator's API keys with a label, or labelled with a prefix, revoked.
   ("The near-copies of helpers")
+
+**helpers.py, a second factor**
+
+- `FACTOR_PASSWORD`:
+  the password of the users a test gives a second factor.
+- `totp_code`:
+  the code an authenticator app shows for a secret, now or steps from now.
+- `wrong_totp`:
+  six digits the server does not take now.
+- `factor_user`:
+  a user made anew with a second factor, its secret and recovery codes.
 
 **helpers.py, the password asked again**
 
@@ -644,7 +663,7 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 **helpers.py, a room's tile and its configuration**
 
 - `AUTO_TILE`:
-  the selector of a room tile in automatic mode.
+  the selector of a room tile with an RT or WT, whose AUTO is not greyed.
   ("The helpers the test files shared")
 - `first_tile`:
   the first tile with a thermostat and its selector.
@@ -664,6 +683,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `config_tab`:
   a tile's configuration open on a tab, its first form.
   ("The helpers the test files shared")
+- `vwt_room`:
+  the first room with a virtual wall thermostat,
+  its id, name and the thermostat's API path.
+- `open_vwt`:
+  a room's device list open on its virtual wall thermostat's settings,
+  their form.
 
 **helpers.py, the server backups' page**
 
@@ -839,6 +864,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the checks every test ends with.
 - `guard`:
   the fixture of the guard.
+- `after_pages`:
+  the fixture that takes a user or a Cube off the server once the test's pages are closed.
+  ("Data removed under the page")
 
 **helpers.py, small helpers of many tests**
 
@@ -1899,6 +1927,12 @@ the server's and the test's, in order,
   where another route of the test's answers the reads,
   it hands the write on with `route.fallback()` to the `hold` beneath it
   (`test_update.py`, AP SteadyTests v1.11, Block 55).
+  Where the read and the write have one address,
+  as a device's configuration and its removal have,
+  both are held by `hold`, the write's second and with `fallback=True`,
+  which hands every other method to the read's beneath it;
+  `unhold` of that address removes both (`test_shell_updates.py`,
+  AP SteadyTests v2.14, Block 31).
   A route a test never removes needs none of it:
   the context's close at the test's end aborts what it holds.
 - **A setting read, not a control disabled**
@@ -2011,6 +2045,9 @@ the server's and the test's, in order,
   and with them the loops that counted their looks, such as
   `for _ in range(25)` with a pause,
   and the times that page scripts gave up after (2026-12-05).
+  One more counts a user or a Cube removed in a `finally`,
+  where the page is still open ("Data removed under the page"):
+  its list, `removal_in_finally.txt`, is empty.
   A helper several files need goes into `helpers.py` under a name of its own,
   and a file's helper that only shares a name with one of the kit's takes another;
   the files' copies went so before the guard came:
@@ -2052,8 +2089,7 @@ the server's and the test's, in order,
   so it is checked against the kit only, as above.
   Both lists start with what the suite had when the guard came
   (224 names imported in 40 files, 26 pairs: 2026-12-10);
-  a line of `copies.txt` names the block of AP TestHelpers that removes its pair,
-  or says why it is only alike;
+  a line of `copies.txt` says why its pair is only alike;
   they only fall.
   The imports are counted in the kit's files too, which take none from a test file.
   A new line is not added to get past the test:
@@ -2264,6 +2300,36 @@ the server's and the test's, in order,
   in its memory, so a run of the three tests that make one,
   each case three times on one server, meets its 429 (2026-11-27);
   the soak's, a case a job, makes nine at most.
+- **Data removed under the page** (`after_pages`, `conftest.py`; `answered`):
+  a user or a Cube taken off the server while a page still shows it may be read once more,
+  and the answer is a 404,
+  which the browser writes to the console, so that the guard fails the test.
+  An open user's panel in System settings → Users
+  reads the user's keys and identities again after every change made in that page,
+  and the page reads the data of every Cube it knows.
+  A removal in a test's `finally` races those reads,
+  which a wait for one of them does not end.
+  So a test hands the removal to the fixture:
+  `after_pages(lambda: remove_user(name))`,
+  several steps in one call in their order, a user before its role.
+  The steps run as `cleanup` runs them,
+  once the test's pages are closed, those of its own contexts too:
+  the fixture `guard` asks for `after_pages`,
+  so that it is set up before any page and torn down after them all.
+  A test that removes such a thing and then looks at the page
+  (a user gone by another client, one Cube less in the header)
+  calls `answered(page)` first, so that no read is on its way,
+  and removes it in its body;
+  where its `finally` has to take it too, it hands `after_pages` an `undo`.
+  Roles, providers and server backups the page reads as lists alone,
+  so their removal cannot give such a 404.
+  It failed in CI on 2026-12-10 (`test_a_closed_panel_reads_no_identities`):
+  its wait for the reads of a save ended on the read the panel sends as it opens,
+  and its cleanup removed the users with the save's reads on their way.
+  `go test ./tools/ui-test/idioms` fails a user or a Cube removed in a `finally`
+  (`removal_in_finally.txt`);
+  a removal in the middle of a test
+  it cannot tell from one before the page shows anything.
 - **A test's sessions ended** (`ended_sessions`, `conftest.py`, AP SteadyTests,
   Block 11): a sign-in makes a session on the server,
   in a context of the test's own (`new_context`, `own_page`) or in its page,
@@ -2303,6 +2369,7 @@ the server's and the test's, in order,
   and a file where they differ fails at its last test's tear-down,
   naming each: added, removed, or changed, with what it was and is.
   A test undoes what it made, in its `finally`, with `undo` and `cleanup`,
+  a user or a Cube through `after_pages` ("Data removed under the page"),
   and the kit what several do alike: `ended_sessions` the sessions,
   `clear_preferences` the token's user's preferences.
   What no API takes back is not counted,
@@ -2558,8 +2625,8 @@ which builds `massimo`, starts the fake Cube with `tools/ui-test/greeting.txt`
 starts `massimo serve` against it with the API token `ui-test-token`,
 both in an empty temporary directory under `env -i`,
 waits until the server reports the Cube connected,
-and runs `tools/ui-test/smoke.py` with Playwright for Python and Chromium.
-`tools/ui-test/README.md` lists what the script checks.
+and runs the pytest suite (`tools/ui-test/test_*.py`) with Playwright for Python and Chromium.
+`tools/ui-test/README.md` lists what the tests check.
 
 ### Coverage
 
@@ -2976,7 +3043,7 @@ In all three the page's own setting is simpler and tests the page's path:
   the whole matrix of every run, kept for the artifact's retention,
   for review of a UI pull request without checking it out.
 - **Both** is the recommendation: the artifact always, the committed set by hand
-  (a `make screenshots` target) when a pull request changes what it shows.
+  (a `make ui-screenshots` target) when a pull request changes what it shows.
 
 ### A slideshow
 

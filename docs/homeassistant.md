@@ -63,11 +63,13 @@ What Massimo provides for it, and for every other integration:
 - **An API key under the role `integration`**, which reads, sets,
   locks and configures ([store.md](store.md) section 6; [api-v1.md](api-v1.md),
   "Authentication").
-  Create a user with that role and a key for it in System settings → Users,
-  or on the server:
-  ```bash
-  massimo user add homeassistant -role integration
-  ```
+  The owner does not create that user or its key by hand:
+  the API refuses a user of this role made directly
+  (`403 role_integration_only`).
+  The integration asks for registration (`POST /api/v1/integrations/requests`),
+  shows a code, and the owner compares it and approves the request;
+  the integration then collects its key
+  ([api-v1.md](api-v1.md), "Integrations").
   An integration that registers itself waits under System settings → Integrations;
   approving it, accepting a new installation of it,
   widening its maximum and linking its users to Massimo users ask for your

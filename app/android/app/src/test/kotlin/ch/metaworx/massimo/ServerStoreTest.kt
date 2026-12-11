@@ -354,6 +354,13 @@ class ServerStoreTest {
         st.untrade(a.id, 56)
         st.leaveHeld { false }
         assertEquals("with no record of it as held too", 0L, st.get(a.id)!!.untraded)
+        // D168-A: a waiver, the key's id negative, is kept and goes as a note does
+        st.untrade(a.id, -56)
+        assertEquals(-56L, ServerStore(file()).get(a.id)!!.untraded)
+        assertEquals(-56L, st.get(a.id)!!.fileJson().optLong("untraded"))
+        assertFalse(st.get(a.id)!!.toJson().has("untraded"))
+        st.leaveHeld { false }
+        assertEquals("a waiver gone with the session", 0L, ServerStore(file()).get(a.id)!!.untraded)
     }
 
     @Test

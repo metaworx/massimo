@@ -316,6 +316,12 @@ makes, sweeps and keeps it (`tools/workdir/README.md`; AP EmulatorRuns, D3-B).
   the sessions on the server that it made,
   by a sign-in in a context of its own or in its page,
   are ended (`docs/ui-testing.md`, section 1);
+- `after_pages`:
+  takes the steps that remove a user or a Cube the test made
+  and runs them once the test's pages are closed,
+  `after_pages(lambda: remove_user(name))`,
+  so that no read of a page meets a 404 for what is gone (`docs/ui-testing.md`,
+  section 1);
 - `reads`:
   the page's own reads answered with the server's data and what the test put in
   (`helpers.Reads`),
@@ -355,11 +361,11 @@ the stubbed answers, `wait_until`, `named_buttons` and `found_text`,
 `scroll_settled`, which waits for a smooth scroll to end
 before a test scrolls on its own
 (Chromium's compositor can undo an instant scroll sent during it),
-`open_user_menu` and `sign_out` for the header's 👤 menu,
+`open_main_menu` (the header's ☰) and `sign_out` (on the personal page),
 and `show_view`, which opens a page as a user does:
 Rooms, the log and System settings with their header button,
 or the log and System settings from ☰ on a narrow screen,
-My profile and My settings from the 👤 menu.
+My profile and My settings from ☰'s Personal settings.
 It also holds what the fixtures `reads` and `stream` are made of,
 and `isolate_log` (the log holds the test's own lines alone),
 `AlertsStub` (the log's open alerts and their settle answered from the test's list,
@@ -432,6 +438,24 @@ hence `failed_checks_forgotten`.
   and the tile is the one it was, also once the focus has left;
   a switch point's time typed part by part keeps the focus,
   marks the day as changed, and Send right after it sends the time (stubbed).
+- `test_room_unset.py`, a room without an RT or WT (AP Dropdowns, Block 1),
+  its devices taken out of the page's read of the rooms,
+  one room left empty and one with its window contact alone:
+  the card keeps IS – and SET –,
+  its stepper, SET's list, AUTO, MANU and MORE greyed,
+  each saying why in a tip by a click, Enter or Space, nothing sent,
+  and MORE's menu not opening by the arrow keys either;
+  Delete, in the empty room's ⋯, asks with the focus on its action;
+  the configuration greys the tabs it cannot use, a rename still works,
+  a role without `rename` reads the reason in the tabs' place,
+  a tab left on that is no longer available gives way,
+  its result line with it,
+  but not that of the write that removed the last device,
+  one with unsaved changes stays until they are reset and sends none of them;
+  what is open or waits on a card closes as the room loses its last thermostat,
+  nothing sent;
+  the tip follows its button and goes when a thermostat comes back;
+  a room with an RT or WT greys nothing.
 - `test_header.py`:
   the Log button's symbol is a sheet, taller than wide;
   the 👤 menu names the owner by the suite's key and offers Forget key,
@@ -665,6 +689,10 @@ hence `failed_checks_forgotten`.
   an offset saved while that read is unanswered is what the device list shows
   afterwards, the old answer neither shown nor kept,
   whether it comes before the new one or after it;
+  the same where the thermostat is removed meanwhile
+  and the rooms still have it,
+  and where a virtual wall thermostat's settings are saved while they are read
+  (AP SteadyTests v2.14, Block 31);
   two loads of the Cubes that overlap ask for the Cube's daylight-saving rules once,
   a connected Cube without any is asked once,
   and a read that failed, or a Cube the server has not read yet, is asked again;
@@ -741,6 +769,19 @@ hence `failed_checks_forgotten`.
   and a menu with no item on opens at ArrowDown, the focus on its summary,
   where the arrow keys then scroll nothing;
   the kit's watch of a key returns with Playwright's clock paused.
+- `test_dots.py`, the menu **⋯** (AP Dropdowns, Block 5):
+  an API key's row reads top down, ⋯ at the right of its first line
+  and a line after it, at 390 px in all six languages;
+  its ⋯ holds Change…, New secret and Revoke, a session's Revoke alone,
+  in a user's panel and in My profile, and the settings file's key has none;
+  a Cube backup's ⋯ holds Download, Restore…, Compare with the one before and Delete,
+  turns while the comparison is read (the test holds the request),
+  and Delete asks under it;
+  Revoke's and Delete's questions have the focus on their action,
+  and they and Change…'s form end where ⋯ does,
+  or start 16 px from the window's left where it lacks the room;
+  the arrow keys move between the items, of a room tile's ⋯ too,
+  and Escape gives the focus back to ⋯.
 - `test_settings.py`:
   My settings and System settings open, each alone, with their parts;
   with the Cube's panel open in System settings,
@@ -767,6 +808,8 @@ hence `failed_checks_forgotten`.
   a role with `backup` alone (`/me` stubbed) has Maintenance with Cube backups
   and no System settings.
 - `test_users.py`, System settings → Users and Roles as the owner:
+  **Reset second factor** of a user who has one asks first and takes it away,
+  badge and button with it;
   the owner and the operator the runner creates (`massimo user add operator`,
   password `op-password`) are listed with the operator's tokens,
   and the six default roles with the operator's eight capabilities,
@@ -833,6 +876,22 @@ hence `failed_checks_forgotten`.
   a page marked `fresh_session` changes unasked;
   in the app a page leaving the screen sends `DELETE api/v1/me/password-mark`;
   a user with keys alone is told who can give it a password.
+- `test_second_factor.py`, the second factor (AP SecondFactor v1.4),
+  its codes computed by the test from the user's secret:
+  after the password the sign-in card asks for the code in the form's place,
+  a wrong one said with the tries left, the right one signing in;
+  **Back**, a recovery code, the third wrong code and a step too old,
+  the clocks' notice, a code answered after the card moved on,
+  whose session is ended; the code asked in the password's dialog and,
+  for My profile's Change password, in a dialog of its own;
+  with the password sign-in off, Change password of an old-kind password
+  sending the code beside the current one;
+  the card's measures with the step in six languages;
+  My profile turns the factor on, a wrong first code refused,
+  the other sessions and keys ended and the ten recovery codes shown once
+  and copied; new recovery codes; **Turn off**;
+  a code the password's dialog took said to be used;
+  a secret that took too long starting again.
 - `test_password_eye.py`, the password fields' eye (AP MobileApp, D84-A):
   the sign-in's password, My profile's current one and the new user's have it,
   and a new password typed twice, the first owner's and My profile's,
@@ -1282,7 +1341,8 @@ Node is not needed.
   so that a failing test stores nothing.
 - A test starts on a fresh page, so it opens what it needs (the settings,
   a panel) and does not rely on an earlier test;
-  what it changes on the server it puts back;
+  what it changes on the server it puts back,
+  a user or a Cube through the fixture `after_pages`, once its pages are closed;
   a step of the cleanup that may find nothing to undo goes through `undo`,
   never a `try` that swallows its error, so that a step that fails says so,
   and a cleanup of several steps through `cleanup`, so that a failed step
@@ -1306,7 +1366,8 @@ Node is not needed.
   its plain routes (`.route(`, not `safe_route`),
   its own definitions of a name `helpers.py` defines, its page scripts'
   writes of the page's `state`, its fills followed by a change event of
-  its own (not `commit_field`) and its deadlines of its own on the host's clock,
+  its own (not `commit_field`), its deadlines of its own on the host's clock
+  and the users and Cubes it removes in a `finally` (not `after_pages`),
   and per file of the suite its literal timeouts of 1000 ms or more,
   against the lists in `idioms/`,
   which may only fall: a new one fails it, and so does one taken out,

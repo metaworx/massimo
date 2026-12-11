@@ -68,16 +68,45 @@ type Reader struct {
 // messages), so the buffer is sized generously.
 func NewReader(r io.Reader) *Reader { return &Reader{r: bufio.NewReaderSize(r, 16<<10)} }
 
-// ReadRaw returns the next line without CR LF.
+// MaxLineLength is the longest line, without its CR LF, that ReadRaw
+// accepts. The longest legitimate line is an M message with one metadata
+// block (MetadataBlockSize base64 characters plus a short header, about
+// 2 KiB); 64 KiB leaves a wide margin and still bounds what a peer that
+// never sends a newline can make the process buffer.
+const MaxLineLength = 64 << 10
+
+// ErrLineTooLong is returned by ReadRaw when a line exceeds MaxLineLength.
+// The stream is then in the middle of that line and cannot be read on: the
+// caller closes the connection.
+var ErrLineTooLong = errors.New("cube protocol line too long")
+
+// ReadRaw returns the next line without CR LF. It never buffers more than
+// MaxLineLength bytes of a line (plus CR LF): a longer line returns
+// ErrLineTooLong.
 func (r *Reader) ReadRaw() (string, error) {
-	line, err := r.r.ReadString('\n')
-	if err != nil {
-		if errors.Is(err, io.EOF) && line != "" {
-			return strings.TrimRight(line, "\r\n"), nil
+	var line []byte
+	for {
+		frag, err := r.r.ReadSlice('\n')
+		if len(line)+len(frag) > MaxLineLength+2 {
+			return "", ErrLineTooLong
 		}
-		return "", err
+		line = append(line, frag...)
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) && len(line) > 0 {
+				break
+			}
+			return "", err
+		}
+		break
 	}
-	return strings.TrimRight(line, "\r\n"), nil
+	text := strings.TrimRight(string(line), "\r\n")
+	if len(text) > MaxLineLength {
+		return "", ErrLineTooLong
+	}
+	return text, nil
 }
 
 // Read returns the next message.

@@ -61,6 +61,13 @@ def test_schemes_editor_export_import(page, case, tmp_path):
     assert doc.get("format") == "massimo-scheme/1" and doc.get("name") == "Test scheme" and doc["light"]["bg"] == "#112233" \
         and len(doc["light"]) == 20 and len(doc["dark"]) == 20 and doc["dark"]["bg"] == "#000000", "export is the scheme document"
     editor.locator("#scheme-delete").click()
+    question = editor.locator(".confirm-box")
+    asked = page.evaluate("t('appearance.deleteAsk', { name: 'Test scheme' })")
+    assert question.locator(".confirm-text").inner_text() == asked, "Delete asks, naming the scheme"
+    question.locator(".confirm-no").click()
+    assert question.count() == 0 and sel.input_value() == "custom:Test scheme", "Cancel keeps the scheme"
+    editor.locator("#scheme-delete").click()
+    question.locator(".confirm-yes").click()
     assert sel.input_value() == "massimo" and bg() == default_bg and editor.is_hidden(), "Delete goes back to the default"
     assert page.evaluate("localStorage.getItem('massimo.schemes')") is None, "nothing stored after Delete"
     doc["name"] = "Round trip"

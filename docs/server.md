@@ -136,11 +136,11 @@ The envelope is one format for everything: the columns,
 the backups in the store,
 and the passphrase-encrypted export that design.md section 7 already asks for
 (argon2id and AES-GCM).
-One package, `internal/seal`, with the envelope (version, key id, nonce,
-ciphertext, the associated data by convention),
-the key wrapping and the passphrase derivation, tested once;
-stage (e) of docs/store.md uses it first for the encrypted backup download,
-the columns come when the owner turns encryption on.
+This plan was replaced, and no `internal/seal` exists:
+`internal/store/secret.go` seals the secrets in the database
+(AES-GCM under a key derived from `opaque.key`),
+and `internal/serverbackup` encrypts the server backups with age.
+Column encryption has not come.
 
 ## Where the data lives on the server
 
@@ -422,9 +422,9 @@ They are small; together they are a day in stages (a) and (b) of docs/store.md.
    the schema's indexes against them.
    Cost: nothing but the discipline.
    Saves: queries that would have to be rewritten when a column becomes ciphertext.
-5. **`internal/seal` in stage (e) of docs/store.md** for the encrypted backup
-   download that design.md section 7 asks for anyway: the envelope,
-   the passphrase derivation, the key wrapping, tested once.
+5. **`internal/seal`, replaced:** no such package exists;
+   the secrets are sealed in `internal/store/secret.go`
+   and the server backups are encrypted with age in `internal/serverbackup`.
    Cost: a small package.
    Saves: a second format when the columns are encrypted.
 6. **A password flow that can move to the client**:

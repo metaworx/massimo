@@ -249,6 +249,7 @@ Stays in `.env`, because it is needed before the store is open, or is a secret:
 | `MASSIMO_REBOOT`, `-allow-reboot` | the owner's switch for the reboot of the computer, which the API must not be able to turn on (`docs/api-v1.md`, "GET /api/v1/reboot, …") |
 | `MASSIMO_ANNOUNCE`, `-announce` | the announcement on the LAN by mDNS, which goes with the listener and starts with it, over the setting `announce` where given (README.md, "Server") |
 | `MASSIMO_COMMON_PASSWORDS`, `-common-passwords` | the switch of the refusal of common passwords, on without it, which the API must not be able to turn off; `massimo user` reads the variable too (README.md, "Server") |
+| `MASSIMO_ALLOWED_HOSTS` | the names an open server answers to besides its own (docs/api-v1.md, "Authentication"), read by the listener before the store matters |
 | `MASSIMO_PUBLIC_URL` | the announcement's `url`, where the clients reach the API, before the address the trusted reverse proxy serves it at (README.md, "Server") |
 | `MASSIMO_CUBE_SN` | selects a Cube for the commands, which do not open the store |
 
@@ -1991,7 +1992,11 @@ the roles and their sets are rows (section 5), seeded by the first migration.
   the sign-in providers enabled,
   the roles added or changed (one that is not a default role,
   or a default one past its first version;
-  never owner or integration) and the capabilities turned off;
+  never owner or integration), the capabilities turned off,
+  the server-backup keys confirmed (label and fingerprint; every later
+  backup is encrypted for them) and the server-backup targets enabled
+  (name, kind and host, never a user or a secret; every later backup
+  goes to them), the local target the server makes itself apart;
   a request still waiting is not listed (AP AccessEnds, D15).
   It is the log's `open_setup` line at warn,
   a log alert until a person settles it,
@@ -1999,7 +2004,8 @@ the roles and their sets are rows (section 5), seeded by the first migration.
   "Authentication").
   The setting `auth.keep_open` (false by default) keeps such a server open on purpose:
   the web UI does not ask for the first owner (AP FirstOwner, D11),
-  and nothing changes about who is let in.
+  and nothing changes about who is let in: the local network,
+  under the server's own names only (docs/api-v1.md, "Authentication").
   It counts only while there are no users:
   every transaction of the store that makes a user removes it,
   the API's first owner, `massimo user add`, the owner of `MASSIMO_API_TOKEN`
@@ -2441,6 +2447,10 @@ migration 0201).
   whose fixed window a patient guesser stays under.
 - **A role may require one** (`roles.second_factor`),
   the owner's too; the integration's role cannot.
+  A user of such a role who has none sets it up inside the next password
+  sign-in, before a session is made
+  (docs/api-v1.md, "Setting a factor up at the sign-in");
+  the sessions running when the requirement is switched on stay.
 - **A token says that it passed** (`tokens.factor`):
   a session made after the second step or marked since,
   a key made by a token that has the mark,
@@ -2448,11 +2458,21 @@ migration 0201).
   a session made from a key copies its key's,
   and a key given a new secret takes the mark of the token that asked for it,
   or loses it.
+  A key of `massimo user token` has it too.
   The tokens of before have 0.
+- **Only a token with the mark makes a key or gives one a new secret**,
+  where its user has a factor or its role requires one
+  (`403 second_needed_for_key`).
 - The enrolment may end the user's other sessions and keys (`RevokeOtherTokens`):
   all but the calling one,
   the key a calling session was made from, and the settings file's key,
   with the keys the ended ones made.
+- **Turned on, off and reset** under the user's name
+  (docs/api-v1.md, "The second factor"), and on the box by
+  `massimo user totp <name> off`.
+  Turning it off and new recovery codes take a session asked for the
+  password, before a code is judged or counted (D90-A).
+  A new secret waits ten minutes in the server's memory for its first code.
 
 ### The commands
 
@@ -2461,6 +2481,7 @@ password twice, or `-no-password` for a key-only user), `user list`,
 `user passwd <name>`,
 `user rename <name> <new name>` (asks for the password again,
 or `-no-password`), `user disable <name>`, `user enable <name>`,
+`user totp <name> off` (the second factor away, the sessions ended),
 `user token <name> -label <text>` (prints a new API key once),
 `user tokens <name>` (the sessions and keys with their ids),
 `user revoke <name> [<token id>]`.
@@ -3217,13 +3238,23 @@ a table added later is placed there, or a restore would leave it out.
 
 | Scope | Rows | File |
 |-------|------|------|
-| `settings` | the settings but `node.id` and `tenant.id`, the targets of the server's backups with their sealed secrets, their keys | – |
+| `settings` | the settings but `node.id` and `tenant.id`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
 | `users` | the users that are not an integration's, `user_factors`, `recovery_codes`, `roles`, `role_capabilities`, `capabilities_disabled`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `opaque.key` |
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms and their devices, Cube backups and their files, and its commands | – |
 | `history` | `audit`, `log` (with its `room_id` and `device_id`, set to NULL where the rooms or devices are gone), the commands of no Cube | – |
 | the identity, ticked | `node.id`, `tenant.id` | `node.key` |
 | never | the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue | – |
+
+A restore undoes no revocation:
+an API key revoked or rotated since the backup stays revoked
+(its hash is revoked again after the scope is replaced),
+so a user deleted since and brought back comes back without the API keys
+the delete revoked.
+On a running box, `settings` takes from the backup only the server backup keys
+whose fingerprint the store holds now, and keeps those added since:
+a key deleted since stays deleted.
+A new box (one started from a backup) holds no key and takes the backup's.
 
 The env file and the TLS files are restored only where ticked, each on its own,
 since a new box's paths can differ:
@@ -3503,7 +3534,8 @@ work (AP StoreUsers v1.0).
   `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE /api/v1/users/{name}`,
   `GET`/`POST /api/v1/users/{name}/tokens`,
   `DELETE /api/v1/users/{name}/tokens/{id}`; `GET`/`POST /api/v1/roles`,
-  `PUT`/`DELETE /api/v1/roles/{key}`, `PUT /api/v1/roles/{key}/disabled`;
+  `PUT`/`DELETE /api/v1/roles/{key}`, `PUT /api/v1/roles/{key}/disabled`,
+  `PUT /api/v1/roles/{key}/second-factor`;
   `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}`;
   `GET /api/v1/audit?before=&limit=&user=`; `GET /api/v1/commands/{id}` and
   `Idempotency-Key` on every write route.
@@ -3843,7 +3875,7 @@ From docs/server.md, the later questions:
     The choice shapes what the server mode may ever do with the data;
     it does not change version 1 of the store.
 13. **Local encryption at rest on the box** as a stage (f) with the key in a
-    file in the state directory, once `internal/seal` exists,
+    file in the state directory, once column encryption exists,
     or left to the filesystem.
     Either way, the plaintext log file is the hole to close first.
 14. **Tombstones, `version`,

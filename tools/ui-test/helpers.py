@@ -61,6 +61,7 @@ a fixed pause.
 import base64
 import contextlib
 import hashlib
+import hmac
 import json
 import math
 import os
@@ -493,6 +494,20 @@ def named_buttons(page, where):
     assert not nameless, f"every button has a name on {where}: {nameless}"
 
 
+def ax_name(page, selector):
+    """The accessible name Chromium gives the element selector finds,
+    as a screen reader is told it (its accessibility tree, through CDP)."""
+    cdp = page.context.new_cdp_session(page)
+    try:
+        cdp.send("Accessibility.enable")
+        root = cdp.send("DOM.getDocument", {"depth": 0})["root"]["nodeId"]
+        node = cdp.send("DOM.querySelector", {"nodeId": root, "selector": selector})["nodeId"]
+        nodes = cdp.send("Accessibility.getPartialAXTree", {"nodeId": node, "fetchRelatives": False})["nodes"]
+        return nodes[0].get("name", {}).get("value")
+    finally:
+        cdp.detach()
+
+
 def found_text(lang, n):
     return FOUND_N[lang].format(n=n, s="" if n == 1 else "s")
 
@@ -531,12 +546,16 @@ def used_ticket_first(refused):
     return handle
 
 
-def hold(page, pattern, method, held, sent, after=0):
+def hold(page, pattern, method, held, sent, after=0, fallback=False):
     """Holds the requests of a method to pattern until the test lets them
     go (route.continue_() or route.fulfill()), as a slow server would,
     and counts them in sent; other methods go through. With after, the
     first after requests of the method go through, neither held nor
     counted, for a read the page makes after one the test lets through.
+    With fallback, a request of another method goes on to the route
+    beneath (route.fallback()), not to the server, so that a read and a
+    write of one address are each held: the read's hold first, then the
+    write's with fallback.
     A held write is cleaned up with unhold. The route is safe_route's, so
     that a request the handler takes up while the page's last route goes
     (unhold, page.unroute) and Playwright lets it through itself is let
@@ -544,14 +563,17 @@ def hold(page, pattern, method, held, sent, after=0):
     passed = []
 
     def handle(route):
-        if route.request.method == method and len(passed) < after:
+        if route.request.method != method:
+            if fallback:
+                route.fallback()
+            else:
+                route.continue_()
+        elif len(passed) < after:
             passed.append(route.request.url)
             route.continue_()
-        elif route.request.method == method:
+        else:
             sent.append(route.request.post_data_json if route.request.post_data else route.request.url)
             held.append(route)
-        else:
-            route.continue_()
 
     safe_route(page, pattern, handle)
 
@@ -1718,6 +1740,21 @@ def choose_cube(page, value):
     cube_item(page, value).click()
 
 
+def dots_button(at):
+    """The button ⋯ (shared/dots.tsx) of at, a locator of what has one such
+    menu: a row of a user's sessions and keys, a Cube backup's row, a room's
+    tile."""
+    return at.locator("details.dots > summary")
+
+
+def choose_dots(at, item):
+    """The menu ⋯ of at opened and the item of the selector item chosen, as a
+    user does."""
+    if at.locator("details.dots").get_attribute("open") is None:
+        dots_button(at).click()
+    at.locator("details.dots " + item).click()
+
+
 def open_main_menu(page):
     """☰ in the header opened, as a user does."""
     menu = page.locator("#nav-menu")
@@ -1833,9 +1870,15 @@ def open_personal_page(page):
 
 
 def sign_out(page):
-    """Sign out (or Forget key) at the top of the personal page."""
+    """Sign out (or Forget key) at the top of the personal page, the
+    question Forget key asks answered with Yes."""
     open_personal_page(page)
-    page.locator("#logout-btn").click()
+    button = page.locator("#logout-btn")
+    button.wait_for(state="visible")  # who is in is known, and so are its words
+    key = page.evaluate("document.getElementById('logout-label').textContent === t('me.forgetKey')")
+    button.click()
+    if key:
+        page.locator(".page-bar .confirm-yes").click()
 
 
 # The sign-in card's box and its title's middle, and the room the
@@ -2486,6 +2529,12 @@ def remove_user(name):
     undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
 
 
+def remove_role(key):
+    """A role the test made, gone again once no user has it; none is fine (a 404)."""
+    from conftest import api_call  # conftest imports this file
+    undo(f"the role {key}", lambda: api_call("DELETE", "api/v1/roles/" + key))
+
+
 def revoke_keys(label, *, exact=False):
     """The operator's API keys whose label starts with label (with exact,
     whose label is label) revoked, so that the four cases leave the server
@@ -2495,6 +2544,54 @@ def revoke_keys(label, *, exact=False):
         got = tk.get("label") or ""
         if (got == label) if exact else got.startswith(label):
             api_call("DELETE", "api/v1/users/operator/tokens/%d" % tk["id"])
+
+
+# --- a second factor -------------------------------------------------------
+
+# The password of the users a test gives a second factor: neither a user's
+# name nor massimo in it, which the password's rule refuses.
+FACTOR_PASSWORD = "violet-harbour-lamp"
+
+
+def totp_code(secret, offset=0):
+    """The six digits an authenticator app shows for secret (base32, in
+    groups) at the time step of now, or offset steps of 30 s from it (RFC
+    6238, HMAC-SHA-1). The server takes the step before and after now's,
+    and each step once: after a code at one offset, only a higher one is
+    taken."""
+    key = base64.b32decode(secret.replace(" ", ""))
+    step = int(time.time()) // 30 + offset
+    mac = hmac.new(key, step.to_bytes(8, "big"), hashlib.sha1).digest()
+    at = mac[-1] & 0xF
+    return "%06d" % ((int.from_bytes(mac[at:at + 4], "big") & 0x7FFFFFFF) % 1000000)
+
+
+def wrong_totp(secret):
+    """Six digits that are none of the codes the server takes now."""
+    right = {totp_code(secret, n) for n in (-2, -1, 0, 1, 2)}
+    return next(c for c in ("000000", "111111", "222222", "333333", "444444", "555555") if c not in right)
+
+
+def factor_user(name, password=FACTOR_PASSWORD, role="operator"):
+    """A user made anew with a password and a second factor turned on,
+    as the user itself does it, by the API; (its secret, its recovery
+    codes). The factor's first code is the step before now's, so that the
+    test has now's and the next left (totp_code, offsets 0 and 1). The
+    test removes the user (remove_user)."""
+    from conftest import api_call  # conftest imports this file
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": role, "password": password})
+    session = api_call("POST", "api/v1/login", {"user": name, "password": password, "label": "ui-test-enrol"})["token"]
+    path = f"api/v1/users/{name}/second-factor"
+    secret = api_call("POST", path, token=session, password=password)["secret"]
+    try:
+        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=session)
+    except urllib.error.HTTPError as e:
+        if e.code != 403:
+            raise
+        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=session)  # a step passed meanwhile
+    api_call("POST", "api/v1/logout", token=session)
+    return secret, done["recovery_codes"]
 
 
 # --- the password asked again ---------------------------------------------
@@ -3723,7 +3820,8 @@ def head_shows(room, want, what, tone=None):
 
 # --- a room's tile and its configuration -----------------------------------------
 
-AUTO_TILE = ".room:has(.mode-auto:not(.hidden))"
+# A tile whose room has an RT or WT: one without it greys AUTO (aria-disabled).
+AUTO_TILE = ".room:has(.mode-auto:not([aria-disabled]))"
 
 
 def first_tile(page):
@@ -3771,6 +3869,27 @@ def config_tab(tile, tab):
 def first_thermostat_room(page):
     """The first room with a thermostat: {id, name}."""
     return page.evaluate("(() => { const r = state.rooms.find(roomThermostat); return {id: r.id, name: r.name}; })()")
+
+
+def vwt_room(page):
+    """The first room with a virtual wall thermostat: {id, name, path (its
+    device's API path, a glob)}."""
+    return page.evaluate("""() => {
+      const r = state.rooms.find((x) => x.vwt);
+      return {id: r.id, name: r.name, path: '**/api/v1/cubes/' + state.roomsOf + '/devices/' + r.vwt.serial};
+    }""")
+
+
+def open_vwt(page, room):
+    """The room's (vwt_room) device list open with the virtual
+    thermostat's settings drawn; their form. The row is an expert's
+    (expert)."""
+    tile = page.locator(in_tile(room))
+    if tile.locator(".devices .device.virtual").count() == 0:
+        tile.locator(".tile-info").click()
+    form = tile.locator(".devices .device.virtual form.vwt-settings")
+    form.wait_for(state="attached")
+    return form
 
 
 # --- the server backups' page ----------------------------------------------------

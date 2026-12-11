@@ -49,6 +49,10 @@ type Options struct {
 	// HoldHeard ends a hold once discovery has heard the Cube (Heard)
 	// this long without the connection resuming; 0 is DefaultHoldHeard.
 	HoldHeard time.Duration
+
+	// readSpare is readDeadline's margin over three polls: 0 is 30 s;
+	// tests set less.
+	readSpare time.Duration
 }
 
 // Client is a persistent, reconnecting connection to one Cube.
@@ -549,7 +553,7 @@ func (c *Client) session(ctx context.Context, st *runState) (end ending, err err
 		defer close(readerDone)
 		dropped := false // a greeting found the connection taken away
 		for {
-			conn.SetReadDeadline(time.Now().Add(c.readDeadline()))
+			conn.SetReadDeadline(c.readUntil(time.Now()))
 			m, err := r.Read()
 			if err != nil {
 				// The connection's end ends the reply a command waits
@@ -635,6 +639,9 @@ func (c *Client) session(ctx context.Context, st *runState) (end ending, err err
 		held = true
 		linesAtHold = lines.Load()
 		c.beginHold(st, why)
+		// Nothing is read while held: the read deadline must not end
+		// the hold before HeldUntil does (readUntil).
+		conn.SetReadDeadline(c.readUntil(time.Now()))
 		holdTicker = time.NewTicker(c.holdCheckEvery())
 		holdTick = holdTicker.C
 	}
@@ -658,6 +665,7 @@ func (c *Client) session(ctx context.Context, st *runState) (end ending, err err
 				holdTicker, holdTick = nil, nil
 				missed = 0
 				c.resumeHold(st)
+				conn.SetReadDeadline(c.readUntil(time.Now()))
 			}
 		case now := <-holdTick:
 			switch {
@@ -765,9 +773,25 @@ func (c *Client) greet(conn net.Conn, greeted *atomic.Bool) bool {
 // the connection to a dead Cube sooner; the deadline is the backstop.
 func (c *Client) readDeadline() time.Duration {
 	if c.opts.PollInterval > 0 {
-		return 3*c.opts.PollInterval + 30*time.Second
+		spare := c.opts.readSpare
+		if spare <= 0 {
+			spare = 30 * time.Second
+		}
+		return 3*c.opts.PollInterval + spare
 	}
 	return 24 * time.Hour
+}
+
+// readUntil is the read deadline of a read that starts at now:
+// readDeadline from now, and while a hold lasts no sooner than
+// readDeadline past HeldUntil, so that the hold's own end (its check in
+// the session loop) ends it, not the reader's timeout.
+func (c *Client) readUntil(now time.Time) time.Time {
+	until := now.Add(c.readDeadline())
+	if held := c.HeldUntil(); !held.IsZero() && held.Add(c.readDeadline()).After(until) {
+		until = held.Add(c.readDeadline())
+	}
+	return until
 }
 
 // handle routes a line the Cube sent: an N line to the pairing, a reply
