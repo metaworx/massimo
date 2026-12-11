@@ -129,7 +129,7 @@ jobs_of() { # <run id>
 			| $all | group_by(.name)[] | select(.[0].name | IN($names[]))
 			| sort_by(.run_attempt // 1)
 			| (last | state) as $now
-			| ([.[] | state | select(. != "not taken" and . != "skipped")] | last // "success") as $ran
+			| (last_ran // "success") as $ran
 			| "\(if $now == "not taken" and ($ran | IN("success", "neutral") | not) then "earlier \($ran)" else $now end)\t\(.[0].name)"'
 }
 

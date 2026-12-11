@@ -4,6 +4,7 @@
 package packaging
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,6 +34,64 @@ func ciFiles(t *testing.T) map[string]string {
 		files[path] = string(b)
 	}
 	return files
+}
+
+// runCILib runs the bash commands given once they have sourced the library,
+// under the shell options of CI's scripts, with the input on stdin and the
+// variables of env besides the test's own; it returns the standard output,
+// the standard error and the exit code.
+func runCILib(t *testing.T, commands, input string, env ...string) (out, stderr string, code int) {
+	t.Helper()
+	bash := scriptShell(t)
+	lib, err := filepath.Abs("ci-lib.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bash, "-euo", "pipefail", "-c", ". \"$1\"\n"+commands, "bash", lib)
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdin = strings.NewReader(input)
+	var o, e strings.Builder
+	cmd.Stdout, cmd.Stderr = &o, &e
+	if err := cmd.Run(); err != nil {
+		ee, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatalf("ci-lib.sh: %v\n%s", err, e.String())
+		}
+		code = ee.ExitCode()
+	}
+	return o.String(), e.String(), code
+}
+
+// TestCILastRan: of one job's runs, the library's last_ran gives how the
+// last one that a runner took ended, by the attempts and not the order they
+// are listed in; a skipped run and one no runner took say nothing, and
+// where a runner took none, it gives null.
+func TestCILastRan(t *testing.T) {
+	const job = "Race"
+	failed := ran(1, 1, job, "failure", 1)
+	for _, tc := range []struct {
+		name string
+		runs []ciJob
+		want string
+	}{
+		{"no run", []ciJob{}, "null"},
+		{"skipped, and no runner", []ciJob{notRun(1, 1, job, "skipped"), notRun(2, 2, job, "cancelled")}, "null"},
+		{"failed, then skipped and no runner", []ciJob{failed, notRun(2, 2, job, "skipped"), notRun(3, 3, job, "cancelled")}, `"failure"`},
+		{"the later attempt listed first", []ciJob{ran(2, 2, job, "success", 2), failed}, `"success"`},
+		{"cancelled once a runner had taken it", []ciJob{ran(1, 1, job, "cancelled", 1)}, `"cancelled"`},
+		{"not ended", []ciJob{failed, {ID: 2, Name: job, RunAttempt: 2, Status: "in_progress"}}, `"in_progress"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runs, err := json.Marshal(tc.runs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, stderr, code := runCILib(t, `jq -c "${CI_JQ_DEFS}last_ran"`, string(runs))
+			if code != 0 || out != tc.want+"\n" {
+				t.Errorf("last_ran = %q (exit %d, stderr %q), want %s", out, code, stderr, tc.want)
+			}
+		})
+	}
 }
 
 // jobsListing matches a line that lists a run's jobs: the API's path, an

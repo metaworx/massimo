@@ -16,9 +16,16 @@ CI_JOBS_PER_PAGE=41
 #   not_taken: whether no runner took the job, which then says nothing of
 #     the code (AP TestSpeed, D5-A, D16-A): it ended cancelled, with no
 #     runner and no step.
+#   last_ran: of an array of one job's runs, how the last one that a runner
+#     took ended, skipped runs left out: its conclusion, or its status while
+#     it has not ended; null where a runner took none. By it a re-run that no
+#     runner took does not hide the failure before it (D16-A).
 # shellcheck disable=SC2034 # read by the scripts that source this file
 CI_JQ_DEFS='
 def not_taken: .conclusion == "cancelled" and (.runner_name // "") == "" and (.steps // [] | length) == 0;
+def last_ran:
+	map(select(.conclusion != "skipped" and (not_taken | not))) | sort_by(.run_attempt // 1) | last
+	| if . == null then null elif .status != "completed" then .status else .conclusion // "no conclusion" end;
 '
 
 # ci_run_jobs <run id> <latest|all>: the run's jobs, one JSON object a

@@ -131,11 +131,9 @@ if [ -n "$spare" ] && [ -n "$unrun_jobs" ] && [ "$all_read" = true ] &&
 		([.[] | select($ok[.name] != null)] | group_by($ok[.name])
 			| map({key: $ok[.[0].name], value: all(.[]; .result | IN("passed", "skipped", "cancelled before a runner took it"))})
 			| from_entries) as $clean
-		| ([$all[] | select((.name | type) == "string" and (.run_attempt // 1) < $attempt and .status == "completed"
-				and .conclusion != "skipped"
-				and (not_taken | not))]
+		| ([$all[] | select((.name | type) == "string" and (.run_attempt // 1) < $attempt and .status == "completed")]
 			| group_by(.name)
-			| map({key: .[0].name, value: (sort_by(.run_attempt // 1) | last | .conclusion | IN("success", "neutral"))})
+			| map({key: .[0].name, value: (last_ran // "success" | IN("success", "neutral"))})
 			| from_entries) as $earlier
 		| map(if .result == "cancelled before a runner took it" and $ok[.name] != null and $clean[$ok[.name]]
 			and $earlier[.name] != false

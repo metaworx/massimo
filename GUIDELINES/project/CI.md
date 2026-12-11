@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.89.0)
+# Massimo — CI Conventions (v1.90.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -605,6 +605,9 @@ so that no two of them can come to read it differently.
 Whether no runner took a job is the jq definition `not_taken`,
 one of those a script puts before its program (`CI_JQ_DEFS`),
 for All tests passed's report, Retry and Code result.
+How the last run of a job that a runner took ended is another, `last_ran`,
+by which neither the report nor Code result
+lets a re-run that no runner took hide a failure.
 
 Every job that runs on a runner has a time limit (`timeout-minutes`;
 AP TestInfrastructure, Block 9), since GitHub's own is six hours:
