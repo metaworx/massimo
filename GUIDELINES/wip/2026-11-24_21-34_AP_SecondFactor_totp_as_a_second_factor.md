@@ -1,4 +1,4 @@
-# AP SecondFactor v1.13: TOTP as a second factor
+# AP SecondFactor v1.14: TOTP as a second factor
 
 ## TL;DR
 
@@ -22,7 +22,7 @@ the place of a password that a new user or a reset does not have.
 - error codes `second_…` → `2fa_…`
 - build order: 13, 14, 21, 23, 22, 25, 24, 15 to 20
 - no release from #660's merge until Block 20, which waits for AP Dropdowns
-- open: D113 to D115 and D117, written as recommended
+- open: D113 to D115, D117 and D118, written as recommended
 
 ### Blocks
 
@@ -70,6 +70,22 @@ the place of a password that a new user or a reset does not have.
     integration, the capabilities you currently have yourself
 
 ## Discussion
+
+### Open at v1.14
+
+From the security review of Blocks 13 to 16 and 21 to 25: whoever may switch
+roles or capabilities off and on could switch one on again and so hand out
+what they do not have.
+
+- **D118. Should the grant rule also cover switching a disabled role or
+  capability back on?** (Block 25)
+  - **A (recommended).** Yes.
+    A role is switched on only by who has every capability it holds.
+    A capability is switched on only by an owner, or by who holds it in their
+    own role, and never by a limited session.
+    An integration's user is enabled again only by who has what that gives it.
+  - **B.** No: enabling stays held by `roles.disable`, `capabilities`,
+    `users` and `integrations` alone.
 
 ### Decided at v1.13
 
@@ -2334,7 +2350,17 @@ Built after Block 23.
     and the whole maximum where it is made active again;
   - `POST /api/v1/integrations/{uuid}/accept-instance`: its maximum.
 - Not asked: capabilities taken away, a name, an integration disabled or
-  refused; a role or a capability enabled again.
+  refused.
+- **Enabling again** (D118, built as A):
+  - `PUT /api/v1/roles/{key}/disabled` with `false`: every capability of the
+    role, asked again inside the store's write;
+  - `PUT /api/v1/capabilities/{key}` with `{"disabled": false}`:
+    `403 2fa_full_session` for a limited session, and
+    `403 capability_required` for who is no owner and whose role does not
+    hold it;
+  - `PUT /api/v1/users/{name}` that enables an integration's user again, or
+    moves its end later: what its role gives within the integration's maximum,
+    since `integrations` reaches such a user with no rule of rank.
 - **Tests:**
   `grant_own_test.go`: each route with a capability the caller has, has not,
   and has not for want of the factor; an API key; an owner; taking away and
@@ -2701,7 +2727,7 @@ Waits for AP Dropdowns, Block 3, on main; it is built on its `Question`.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.13`
+The plan: `chore(aps): +SecondFactor v1.14`
 
 Block 13:
 
@@ -2800,3 +2826,5 @@ Assisted-by: claude-code:claude-sonnet-5-5
   capabilities one has are added to a role or an integration (Block 25), and
   D116-A.
   D117 asked.
+- v1.14 (2026-12-11): D118 asked after the security review, whether the grant
+  rule covers enabling again; built as it does.
