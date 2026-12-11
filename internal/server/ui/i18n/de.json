@@ -2164,6 +2164,7 @@
   "factor.endFailed": "Der zweite Faktor ist an, aber deine anderen Sitzungen und Schlüssel konnten nicht beendet werden. Widerrufe sie in der Liste unten.",
   "factor.offText": "Dein Konto ist dann nur noch durch das Passwort geschützt.",
   "factor.renewText": "Neue Codes ersetzen die alten, die dann nicht mehr gelten.",
+  "factor.offCode": "Code aus deiner App oder ein Wiederherstellungscode",
   "factor.wrongCode": "Falscher Code. Gib den ein, den die App jetzt zeigt.",
   "factor.turnedOff": "Der zweite Faktor ist aus.",
   "factor.lost": "Der Server kann deinen zweiten Faktor nicht mehr lesen. Jemand, der Benutzer verwaltet, muss ihn zurücksetzen.",

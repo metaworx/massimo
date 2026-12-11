@@ -163,7 +163,7 @@ func (s *Server) revokeKeys(r *http.Request, st *store.Store, u store.User) ([]m
 	p := principalOf(r)
 	out := []map[string]any{}
 	for _, k := range ended {
-		s.marks.forget(k.ID)
+		s.forgetMarks(k.ID)
 		detail, _ := json.Marshal(map[string]any{"user": u.Name, "with": actionFactorReset})
 		e := store.AuditEntry{Time: time.Now(), Remote: s.clientIP(r), Action: "token.revoke", Target: "token:" + strconv.FormatInt(k.ID, 10),
 			Detail: detail, Result: store.ResultOK, EffectiveUserID: p.user.ID, RealUserID: p.realUserID(), TokenID: p.token.ID}

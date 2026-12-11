@@ -12,10 +12,10 @@
  * the user's other sessions and keys; the ten recovery codes then come,
  * once, until the user says they are kept (both shared/factor.tsx). On, it says since when and how
  * many recovery codes are left, and gives new codes or turns the factor
- * off, each once confirmed. Neither takes a code of its own: the server
- * asks for the password as for any change that gives access, unless one
- * was entered a moment before (D90-C), and the dialog that asks takes the
- * code. The address #profile?factor starts Turn on by itself, once the
+ * off, each once confirmed. The server asks for the password as for any
+ * change that gives access, unless one was entered a moment before, and
+ * for a code of the factor: where none was entered in the last 5 minutes,
+ * the confirmation has a field for one (D90-D). The address #profile?factor starts Turn on by itself, once the
  * factor is read to be off (AP SecondFactor v1.8, Block 12). The secret
  * and the codes are this part's own state alone, and go with it.
  */
@@ -30,6 +30,7 @@ import { Switch } from "../shared/field";
 import { Fold } from "../shared/fold";
 import { useLang } from "../shared/lang";
 import { busyProps, useBusy } from "../shared/question";
+import { me } from "../shared/me";
 import { session, stillSession } from "../shared/session";
 import { confirmFactor, factorChanged, readFactor, renewCodes, startFactor, turnOffFactor } from "./send";
 import { profile } from "./store";
@@ -95,26 +96,38 @@ function CodeEntry({ submit, send, onCancel, children }: {
 
 /**
  * Confirm asks before a change of the factor: what it does, Cancel, which
- * is off while the request runs, and the button that sends it. A refusal
- * is said under the text, and the form stays.
+ * is off while the request runs, and the button that sends it, with a
+ * field for a code of the factor where none was just entered, or the server
+ * says it wants one. The field may stay empty: the password's question,
+ * where it comes, takes a code too. A refusal is said under the text, and
+ * the form stays.
  */
-function Confirm({ text, submit, send, onCancel }: { text: string; submit: string; send: () => Promise<void>; onCancel: () => void }) {
+function Confirm({ text, submit, send, onCancel }: { text: string; submit: string; send: (code: string) => Promise<void>; onCancel: () => void }) {
   const [error, setError] = useState("");
+  const [asks, setAsks] = useState(() => !(Date.parse(me.peek()?.code_until || "") > Date.now()));
+  const [code, setCode] = useState("");
   const sending = useBusy();
   const onSubmit = (ev: Event) => {
     ev.preventDefault();
     sending.run(async () => {
       setError("");
       try {
-        await send();
+        await send(code.trim());
       } catch (e) {
-        setError((e as Error).message);
+        const err = e as Refusal;
+        if (err.code === "2fa_code_needed") setAsks(true);
+        if (err.code === "2fa_code_wrong") setCode("");
+        setError(err.code === "2fa_code_wrong" ? t("factor.wrongCode") : err.message);
       }
     });
   };
   return (
     <form class="second-form factor-form" onSubmit={onSubmit}>
       <p>{text}</p>
+      {asks && (
+        <label><span>{t("factor.offCode")}</span> <input type="text" id="me-factor-again" class="mono" name="code" autocomplete="one-time-code"
+          maxLength={16} value={code} onInput={(ev) => setCode(ev.currentTarget.value)} /></label>
+      )}
       <p class="small bad second-error" role="alert">{error}</p>
       <div class="actions">
         <span class="actions-right">
@@ -217,18 +230,18 @@ export function Factor({ u }: { u: User }) {
       view(); // the secret is gone at the server: Turn on gives a new one
     }
   };
-  const turnOff = async () => {
+  const turnOff = async (code: string) => {
     const n = session();
-    await turnOffFactor(u.name);
+    await turnOffFactor(u.name, code);
     if (!stillSession(n)) return;
     setFactor({ enabled: false });
     setSaid({ text: t("factor.turnedOff"), ok: true });
     view();
     factorChanged();
   };
-  const renew = async () => {
+  const renew = async (code: string) => {
     const n = session();
-    const got = await renewCodes(u.name);
+    const got = await renewCodes(u.name, code);
     if (!stillSession(n)) return;
     setStep({ at: "codes", codes: got.recovery_codes, endFailed: false });
     factorChanged();

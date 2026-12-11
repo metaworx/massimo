@@ -218,6 +218,7 @@ func (s *Server) endCodeSignIn(r *http.Request, p *pendingSecond, u store.User, 
 		return none, userFail(err)
 	}
 	s.logins.endSecond(req.Pending)
+	p.factorCode = p.factorCode || in.Secret != nil
 	ip := s.clientIP(r)
 	// Rows and lines of their own say what was made, by its user; the
 	// request's row stays the sign-in's.

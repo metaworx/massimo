@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
 )
@@ -58,7 +59,7 @@ func (s *Server) unlockSession(w http.ResponseWriter, r *http.Request) error {
 	}
 	answer := map[string]any{"ok": true}
 	if has {
-		if err := s.codeOfFactor(w, r, u, f, req.Code); err != nil {
+		if err := s.codeOfFactor(w, r, u, f, req.Code, s.wrongCode); err != nil {
 			return err
 		}
 		if err := st.MarkTokenFactor(context.WithoutCancel(ctx), p.token.ID); err != nil {
@@ -90,7 +91,7 @@ func (s *Server) unlockSession(w http.ResponseWriter, r *http.Request) error {
 // codeOfFactor takes a code or recovery code of u's factor f in a running
 // session, judged and counted as at the sign-in. Its refusals are 403,
 // never 401, which would sign the page out. The caller holds factorMu.
-func (s *Server) codeOfFactor(w http.ResponseWriter, r *http.Request, u store.User, f store.Factor, typed string) error {
+func (s *Server) codeOfFactor(w http.ResponseWriter, r *http.Request, u store.User, f store.Factor, typed string, wrong func(context.Context, store.User, string, int) []string) error {
 	ctx := r.Context()
 	ip := s.clientIP(r)
 	if err := s.lockedOut(w, ctx, store.LockoutAddr(ip), store.LockoutUser(u.Name)); err != nil {
@@ -115,12 +116,13 @@ func (s *Server) codeOfFactor(w http.ResponseWriter, r *http.Request, u store.Us
 	case err != nil:
 		return userFail(err)
 	case !right:
-		s.wrongCode(ctx, u, ip, failures)
+		wrong(ctx, u, ip, failures)
 		return refuse(http.StatusForbidden, code2FACodeWrong)
 	}
 	if recovery != "" {
 		s.recoveryUsed(ctx, u, ip)
 	}
+	s.codeEntered(r, s.askNow())
 	return nil
 }
 
@@ -146,10 +148,14 @@ func (s *Server) oneTimeCodeOf(w http.ResponseWriter, r *http.Request, u store.U
 
 // provedWithFactor marks the request's session as having passed a second
 // factor, once it redeemed a proof of the password that was given with the
-// factor's code: the code was entered for it.
-func (s *Server) provedWithFactor(r *http.Request) {
+// factor's code at: the code was entered for it.
+func (s *Server) provedWithFactor(r *http.Request, at time.Time) {
 	p := principalOf(r)
-	if !p.named() || p.token.Kind != store.TokenSession || !p.user.HasFactor || p.token.Factor {
+	if !p.named() || p.token.Kind != store.TokenSession || !p.user.HasFactor {
+		return
+	}
+	s.codeEntered(r, at)
+	if p.token.Factor {
 		return
 	}
 	if err := s.opts.Store.MarkTokenFactor(context.WithoutCancel(r.Context()), p.token.ID); err != nil {
@@ -168,6 +174,11 @@ func (s *Server) provedWithFactor(r *http.Request) {
 // and a session made from one, needs it whatever its mark.
 func (s *Server) needsSetupCode(ctx context.Context, p *principal, u store.User) (bool, error) {
 	if p.token.Kind == store.TokenSession && p.token.ParentID == 0 && p.token.Factor {
+		return false, nil
+	}
+	// A code of a factor entered a moment ago: so a user who has just
+	// turned the factor off sets up a new one (D90-D).
+	if s.freshOn(p) {
 		return false, nil
 	}
 	_, has, err := s.opts.Store.SetupCodeOf(ctx, u.ID)

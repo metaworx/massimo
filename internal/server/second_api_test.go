@@ -392,7 +392,8 @@ func TestSecondFactorOpenServer(t *testing.T) {
 }
 
 // One's own factor is turned off from a session whose password was just
-// entered, with no code and no body (AP SecondFactor, D90-C).
+// entered, with no body where the sign-in gave a code a moment ago (AP
+// SecondFactor, D90-D).
 func TestTurnSecondFactorOff(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
@@ -413,21 +414,22 @@ func TestTurnSecondFactorOff(t *testing.T) {
 	}
 }
 
-// A sign-in through a provider counts as the password just entered, so
-// such a session turns the factor off without any code (D90-C, D23-A).
+// A sign-in through a provider counts as the password just entered
+// (D23-A), and not as a code: the request brings one (D90-D).
 func TestTurnSecondFactorOffByProviderSession(t *testing.T) {
 	t.Parallel()
 	idp := newFakeIdP(t)
 	r := newSecondRig(t)
-	u, _ := r.withSecond(t, "anna", store.RoleOperator)
+	u, codes := r.withSecond(t, "anna", store.RoleOperator)
 	sess := providerSession(t, r, idp, u.ID)
-	factorCall(t, r, "POST", factorPath("anna")+"/recovery", sess, "", "").want(t, "new codes", 200, "")
-	factorCall(t, r, "DELETE", factorPath("anna"), sess, "", "").want(t, "turned off", 200, "")
+	factorCall(t, r, "POST", factorPath("anna")+"/recovery", sess, "", "").want(t, "new codes without one", 403, "2fa_code_needed")
+	factorCall(t, r, "DELETE", factorPath("anna"), sess, "", "").want(t, "turned off without one", 403, "2fa_code_needed")
+	factorCall(t, r, "DELETE", factorPath("anna"), sess, `{"code":"`+codes[0]+`"}`, "").want(t, "turned off with a recovery code", 200, "")
 }
 
 // A factor closed to codes after 30 wrong ones is turned off, and given
-// new recovery codes, as any: neither takes a code. The lockout holds
-// neither, since nothing is guessed there.
+// new recovery codes, with a code entered a moment ago as any is. The
+// lockout holds neither then, since nothing is guessed there.
 func TestTurnSecondFactorOffClosedToCodes(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
@@ -447,7 +449,7 @@ func TestTurnSecondFactorOffClosedToCodes(t *testing.T) {
 	factorCall(t, r, "DELETE", f, sess, "", "").want(t, "turned off, closed", 200, "")
 }
 
-// New recovery codes end the old ones, and take no code.
+// New recovery codes end the old ones.
 func TestRenewRecoveryCodes(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
@@ -489,8 +491,10 @@ func TestOwnSecondFactorNeedsPasswordSession(t *testing.T) {
 	if left, err := r.st.RecoveryLeft(t.Context(), u.ID); err != nil || left != store.RecoveryCodeCount-1 || !hasFactor(t, r.st, "anna") {
 		t.Fatalf("after the refusals: %d recovery codes left, %v", left, err)
 	}
-	// the proof the dialog gives passes, and marks the session
-	factorCall(t, r, "POST", f+"/recovery", stale, "", proofFor(t, r.s, u.ID)).want(t, "new codes with a proof", 200, "")
+	// the proof the dialog gives passes, and marks the session; a proof
+	// without a code leaves the code to give
+	factorCall(t, r, "POST", f+"/recovery", stale, "", proofFor(t, r.s, u.ID)).want(t, "new codes with a proof alone", 403, "2fa_code_needed")
+	factorCall(t, r, "POST", f+"/recovery", stale, `{"code":"`+codes[1]+`"}`, "").want(t, "new codes with a code", 200, "")
 	factorCall(t, r, "DELETE", f, stale, "", "").want(t, "turned off after it", 200, "")
 	if hasFactor(t, r.st, "anna") {
 		t.Error("the factor is still there")

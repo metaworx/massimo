@@ -204,6 +204,10 @@ type meView struct {
 	// entered on it (asks.go; AP KeyLife, D29-A); absent for none, and for
 	// an API key, which is asked at every such change.
 	PasswordUntil *time.Time `json:"password_until,omitempty"`
+	// CodeUntil is until when the caller's session turns its second factor
+	// off, or takes new recovery codes, without another code; absent for
+	// none and for a key.
+	CodeUntil *time.Time `json:"code_until,omitempty"`
 	// FirstPassword says that the server has never had a password or a
 	// provider's account: the first one is set without being asked (AP
 	// KeyLife, D23-A, D36-A). Only for a user of the store.
@@ -488,6 +492,9 @@ type signIn struct {
 	// made, where not nil, is the session, made already by the store with
 	// the end of a step that sets a factor up.
 	made *store.CodeSignedIn
+	// factorCode says that a code of the user's factor was entered in the
+	// sign-in.
+	factorCode bool
 }
 
 // needsSecond reports whether the sign-in of u gives nothing until the
@@ -576,6 +583,9 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 			// one, or by a provider is a password entered on the session; a
 			// key's session starts unmarked (asks.go; AP KeyLife, D29-A).
 			s.marks.mark(tok.ID, s.askNow())
+		}
+		if in.factorCode {
+			s.codeMarks.mark(tok.ID, s.askNow())
 		}
 		if in.upgrade && u.AuthVersion == 1 {
 			upgrade, _ = s.logins.issueProof(u.ID, s.askNow())
@@ -706,7 +716,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
 	if _, err := s.opts.Store.RevokeToken(r.Context(), p.token.ID); err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	s.marks.forget(p.token.ID)
+	s.forgetMarks(p.token.ID)
 	s.log.Info("api: logout", "user", p.user.Name, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	return nil
@@ -760,7 +770,7 @@ func (s *Server) deleteMyToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return userFail(err)
 	}
-	s.marks.forget(p.token.ID)
+	s.forgetMarks(p.token.ID)
 	s.revoked(w, r, p.token, p.user, heirs, "user", s.logUserName(r.Context(), p.user), "token", p.token.ID, "kind", p.token.Kind, "by", "itself", "remote", s.clientIP(r))
 	return nil
 }
@@ -933,6 +943,9 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 	if p.token.Kind == store.TokenSession {
 		if until, ok := s.marks.until(p.token.ID, s.askNow()); ok {
 			me.PasswordUntil = &until
+		}
+		if until, ok := s.codeMarks.until(p.token.ID, s.askNow()); ok {
+			me.CodeUntil = &until
 		}
 	}
 	if ever, err := st.WayInEver(ctx); err == nil {

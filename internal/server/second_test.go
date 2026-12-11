@@ -689,6 +689,9 @@ func TestSecondFactorCurrentPassword(t *testing.T) {
 	if a := change(`,"code":"` + r.code(0) + `"`); a.status != 200 {
 		t.Fatalf("with the code: %d %s", a.status, a.text)
 	}
+	if !r.fresh(t, sess) {
+		t.Error("the code beside current_password does not count as just entered")
+	}
 	// the code is used: no sign-in with it
 	if err := r.st.SetPassword(t.Context(), "anna", secondPassword, 0); err != nil {
 		t.Fatal(err)

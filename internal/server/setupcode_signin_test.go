@@ -227,6 +227,9 @@ func TestResetSignIn(t *testing.T) {
 	if !hasFactor(t, r.st, "anna") || !sessionToken(t, r.st, a.Token).Factor || sessionsOf(t, r.st, anna.ID) != 1 {
 		t.Error("want the factor and one session, marked")
 	}
+	if !r.fresh(t, a.Token) {
+		t.Error("the first code of the sign-in's setup does not count as just entered")
+	}
 	if _, has, _ := r.st.SetupCodeOf(t.Context(), anna.ID); has {
 		t.Error("the code stayed")
 	}
@@ -245,6 +248,9 @@ func TestResetSignInSkipped(t *testing.T) {
 	r.wantSkipped(t, "skip", first, anna)
 	if me := r.me(t, first.Token); len(me.Withheld) != 0 || !sessionToken(t, r.st, first.Token).Factor {
 		t.Errorf("the session lacks %v", me.Withheld)
+	}
+	if r.fresh(t, first.Token) {
+		t.Error("a one-time code counts as a code of the factor")
 	}
 	if r.codeIs(t, anna, code) {
 		t.Error("the used code still passes")

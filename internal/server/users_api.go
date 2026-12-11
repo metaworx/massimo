@@ -1554,7 +1554,7 @@ func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return userFail(err)
 	}
-	s.marks.forget(id) // a session's mark goes with it (asks.go)
+	s.forgetMarks(id) // a session's mark goes with it (asks.go)
 	s.revoked(w, r, tok, u, heirs, "user", s.logUserName(r.Context(), u), "token", id, "kind", tok.Kind, "remote", s.clientIP(r))
 	return nil
 }

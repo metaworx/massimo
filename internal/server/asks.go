@@ -282,7 +282,7 @@ func (s *Server) noteWayIn(ctx context.Context) {
 func (s *Server) forgetPasswordMark(w http.ResponseWriter, r *http.Request) error {
 	if p := principalOf(r); p.named() && p.token.Kind == store.TokenSession {
 		auditTarget(r, "user:"+p.user.Name)
-		s.marks.forget(p.token.ID)
+		s.forgetMarks(p.token.ID)
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil

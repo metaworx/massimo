@@ -123,8 +123,13 @@ type pendingSecond struct {
 	// choice to stay with codes; neither is stored before the last step.
 	password  *store.NewPassword
 	keepCodes bool
+	// factorCode says that a code of the user's factor was entered in the
+	// sign-in, which the session it gives then counts as fresh
+	// (second_fresh.go).
+	factorCode bool
 	// tries counts the wrong codes. It, asks, setup, code, password,
-	// keepCodes and login.locked change under Server.factorMu alone.
+	// keepCodes, factorCode and login.locked change under Server.factorMu
+	// alone.
 	tries   int
 	expires time.Time
 }
@@ -310,7 +315,7 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	p, u := passed.p, passed.u
-	in := signIn{by: bySecondFactor, label: p.label, attempt: &p.login, upgrade: p.upgrade, made: passed.made}
+	in := signIn{by: bySecondFactor, label: p.label, attempt: &p.login, upgrade: p.upgrade, made: passed.made, factorCode: p.factorCode}
 	factorSet := passed.made != nil && passed.made.RecoveryCodes != nil
 	if passed.made != nil {
 		in.extra = map[string]any{}
@@ -433,6 +438,7 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 	if recovery != "" {
 		s.recoveryUsed(ctx, u, ip)
 	}
+	p.factorCode = true
 	if p.byCode {
 		// The factor passed, the password is next (D112-A).
 		p.asks, p.tries = asksPassword, 0
@@ -467,7 +473,7 @@ func (s *Server) factorStored(ctx context.Context, u store.User, keep int64, end
 	} else {
 		for _, t := range tokens {
 			if t.ID != keep {
-				s.marks.forget(t.ID)
+				s.forgetMarks(t.ID)
 			}
 		}
 	}
@@ -513,6 +519,12 @@ func (s *Server) judgeFactor(ctx context.Context, f store.Factor, code, recovery
 // keys it locked out.
 func (s *Server) wrongCode(ctx context.Context, u store.User, ip string, failures int) []string {
 	s.tellFactor(u.ID, factorWrongCode, map[string]any{"address": ip})
+	return s.countWrongCode(ctx, u, ip, failures)
+}
+
+// countWrongCode is wrongCode without telling the user of the one wrong
+// code, as where they change their own factor from a session (D89-A).
+func (s *Server) countWrongCode(ctx context.Context, u store.User, ip string, failures int) []string {
 	locked := s.countFailure(ctx, store.LockoutUser(u.Name), store.LockoutAddr(ip), ip)
 	s.logWrongCode(u.Name, ip, "code")
 	if failures == store.FactorMaxFailures {
@@ -629,6 +641,7 @@ func (s *Server) currentCode(w http.ResponseWriter, r *http.Request, u store.Use
 		s.wrongCode(ctx, u, ip, failures)
 		return refuse(http.StatusForbidden, code2FACodeWrong)
 	}
+	s.codeEntered(r, s.askNow())
 	return nil
 }
 
@@ -695,8 +708,11 @@ type pendingEnrolment struct {
 	secret  []byte
 	expires time.Time
 	// code is the uuid of the one-time code the setup was started with,
-	// which storing the factor spends; "" where none was needed.
-	code string
+	// which storing the factor spends; "" where none was needed. fresh
+	// says that none was needed since a code of a factor had just been
+	// entered on the session.
+	code  string
+	fresh bool
 }
 
 // secondFactorView is the answer of GET /api/v1/users/{name}/second-factor;
@@ -791,7 +807,7 @@ func (s *Server) startSecondFactor(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	e := pendingEnrolment{token: principalOf(r).token.ID, secret: secret, expires: s.askNow().Add(enrolTTL), code: uuid}
+	e := pendingEnrolment{token: principalOf(r).token.ID, secret: secret, expires: s.askNow().Add(enrolTTL), code: uuid, fresh: s.codeFresh(r)}
 	s.factorMu.Lock()
 	if s.enrolments == nil {
 		s.enrolments = map[int64]pendingEnrolment{}
@@ -861,7 +877,7 @@ func (s *Server) confirmSecondFactor(w http.ResponseWriter, r *http.Request) err
 	}
 	// A code made, or a factor needed, since the secret was asked for holds
 	// as it would have then.
-	if e.code == "" {
+	if e.code == "" && !e.fresh {
 		needs, err := s.needsSetupCode(r.Context(), p, u)
 		if err != nil {
 			return userFail(err)
@@ -891,6 +907,7 @@ func (s *Server) confirmSecondFactor(w http.ResponseWriter, r *http.Request) err
 	// The factor is stored: what follows is done, and the codes answered,
 	// whether or not the client still waits.
 	ctx := context.WithoutCancel(r.Context())
+	s.codeEntered(r, s.askNow())
 	delete(s.enrolments, u.ID)
 	s.logins.dropProofs(u.ID)
 	if p.token.Kind == store.TokenSession {
@@ -947,11 +964,18 @@ func (s *Server) deleteSecondFactor(w http.ResponseWriter, r *http.Request) erro
 	if !a.self {
 		return s.resetSecondFactor(w, r, st, u, a)
 	}
+	typed, err := optionalCode(r)
+	if err != nil {
+		return err
+	}
 	if err := s.ownChange(r, u); err != nil {
 		return err
 	}
 	s.factorMu.Lock()
 	defer s.factorMu.Unlock()
+	if err := s.freshCodeOr(w, r, u, typed); err != nil {
+		return err
+	}
 	err = st.DropFactor(context.WithoutCancel(r.Context()), u.ID, false)
 	if errors.Is(err, store.ErrNoFactor) {
 		return refuse(http.StatusNotFound, code2FANone)
@@ -1040,11 +1064,18 @@ func (s *Server) renewRecovery(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	typed, err := optionalCode(r)
+	if err != nil {
+		return err
+	}
 	if err := s.ownChange(r, u); err != nil {
 		return err
 	}
 	s.factorMu.Lock()
 	defer s.factorMu.Unlock()
+	if err := s.freshCodeOr(w, r, u, typed); err != nil {
+		return err
+	}
 	codes, err := st.RenewRecovery(context.WithoutCancel(r.Context()), u.ID)
 	switch {
 	case errors.Is(err, store.ErrNoFactor):

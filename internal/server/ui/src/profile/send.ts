@@ -189,14 +189,14 @@ export function confirmFactor(name: string, code: string, endOthers: boolean): P
   return api<SecondFactorOn>("PUT", factorPath(name), { code, end_others: endOthers });
 }
 
-/** turnOffFactor turns the own factor off (DELETE), the password asked first where the server wants it (D90-C). */
-export function turnOffFactor(name: string): Promise<unknown> {
-  return api("DELETE", factorPath(name));
+/** turnOffFactor turns the own factor off (DELETE) with the code typed, none where one was just entered, the password asked first where the server wants it (D90-D). */
+export function turnOffFactor(name: string, code: string): Promise<unknown> {
+  return api("DELETE", factorPath(name), code ? { code } : undefined);
 }
 
-/** renewCodes replaces the recovery codes (POST …/recovery), the password asked first as for turnOffFactor. */
-export function renewCodes(name: string): Promise<RecoveryCodes> {
-  return api<RecoveryCodes>("POST", factorPath(name, "/recovery"));
+/** renewCodes replaces the recovery codes (POST …/recovery), with the code and the password as for turnOffFactor. */
+export function renewCodes(name: string, code: string): Promise<RecoveryCodes> {
+  return api<RecoveryCodes>("POST", factorPath(name, "/recovery"), code ? { code } : undefined);
 }
 
 /** factorChanged reads again what a change of the factor changes: who is in, the users where they may be read, and My profile with its sessions and keys. */

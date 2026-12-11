@@ -2219,6 +2219,7 @@
   "factor.endFailed": "Drugi składnik jest włączony, ale nie udało się zakończyć innych sesji i kluczy. Unieważnij je na liście poniżej.",
   "factor.offText": "Twoje konto będzie chronione tylko hasłem.",
   "factor.renewText": "Nowe kody zastępują stare, które przestają działać.",
+  "factor.offCode": "Kod z aplikacji lub kod odzyskiwania",
   "factor.wrongCode": "Błędny kod. Wpisz ten, który aplikacja pokazuje teraz.",
   "factor.turnedOff": "Drugi składnik jest wyłączony.",
   "factor.lost": "Serwer nie może już odczytać Twojego drugiego składnika. Musi go zresetować osoba zarządzająca użytkownikami.",

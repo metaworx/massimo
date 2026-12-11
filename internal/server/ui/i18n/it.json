@@ -2166,6 +2166,7 @@
   "factor.endFailed": "Il secondo fattore è attivo, ma non è stato possibile terminare le altre sessioni e chiavi. Revocale nell’elenco qui sotto.",
   "factor.offText": "Il tuo account sarà protetto solo dalla password.",
   "factor.renewText": "I nuovi codici sostituiscono i vecchi, che non funzionano più.",
+  "factor.offCode": "Codice dalla tua app, o un codice di recupero",
   "factor.wrongCode": "Codice errato. Inserisci quello che l’app mostra ora.",
   "factor.turnedOff": "Il secondo fattore è disattivato.",
   "factor.lost": "Il server non riesce più a leggere il tuo secondo fattore. Deve reimpostarlo chi gestisce gli utenti.",

@@ -476,9 +476,12 @@ type Server struct {
 	// user; under factorMu.
 	enrolments map[int64]pendingEnrolment
 	marks      passwordMarks // when a password was last entered on each session (asks.go)
-	oidc       oidcFlows     // the sign-ins through a provider started, and their codes (oidc.go)
-	tickets    *ticketStore
-	refusals   *refusalAudit // nil without a store
+	// codeMarks are when a code of the second factor was last entered on a
+	// session, kept as marks keeps the password's (second_fresh.go).
+	codeMarks passwordMarks
+	oidc      oidcFlows // the sign-ins through a provider started, and their codes (oidc.go)
+	tickets   *ticketStore
+	refusals  *refusalAudit // nil without a store
 	// keyProofs and keyRefusals are the phone's signatures checked per
 	// key and the throttle of the refusals written to a key's row
 	// (keyproof.go).

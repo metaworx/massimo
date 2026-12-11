@@ -2164,6 +2164,7 @@
   "factor.endFailed": "The second factor is on, but your other sessions and keys could not be ended. Revoke them in the list below.",
   "factor.offText": "Your account will be protected by the password alone.",
   "factor.renewText": "New codes replace the old ones, which stop working.",
+  "factor.offCode": "Code from your app, or a recovery code",
   "factor.wrongCode": "Wrong code. Enter the one the app shows now.",
   "factor.turnedOff": "The second factor is off.",
   "factor.lost": "The server cannot read your second factor any more. Someone who manages users has to reset it.",

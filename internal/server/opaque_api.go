@@ -252,7 +252,7 @@ func (s *Server) redeemOwn(r *http.Request, id string, user int64, now time.Time
 		return time.Time{}, false
 	}
 	if p.factor {
-		s.provedWithFactor(r)
+		s.provedWithFactor(r, p.expires.Add(-proofTTL))
 	}
 	return p.expires.Add(-proofTTL), true
 }
@@ -396,7 +396,7 @@ func (s *Server) givePasswordProof(w http.ResponseWriter, r *http.Request, u sto
 	var end time.Time
 	give := func() {
 		now := s.askNow()
-		proof, end = s.logins.issue(passwordProof{user: u.ID, expires: now.Add(proofTTL), factor: in.by == bySecondFactor}, now)
+		proof, end = s.logins.issue(passwordProof{user: u.ID, expires: now.Add(proofTTL), factor: in.factorCode}, now)
 	}
 	if in.by == byPassword {
 		has, err := s.unlessFactor(r.Context(), u.ID, give)

@@ -2166,6 +2166,7 @@
   "factor.endFailed": "Le second facteur est activé, mais vos autres sessions et clés n’ont pas pu être fermées. Révoquez-les dans la liste ci-dessous.",
   "factor.offText": "Votre compte ne sera plus protégé que par le mot de passe.",
   "factor.renewText": "Les nouveaux codes remplacent les anciens, qui ne fonctionnent plus.",
+  "factor.offCode": "Code de votre application, ou un code de secours",
   "factor.wrongCode": "Code erroné. Saisissez celui que l’application affiche maintenant.",
   "factor.turnedOff": "Le second facteur est désactivé.",
   "factor.lost": "Le serveur ne peut plus lire votre second facteur. Une personne qui gère les utilisateurs doit le réinitialiser.",

@@ -1188,7 +1188,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `login_integration_key` | 403 | – | a registered integration's key asks for a session |
 | `2fa_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user, factor or one-time code changed since |
 | `2fa_wrong` | 401 | `tries` | a wrong code or recovery code; the pending step takes `tries` more |
-| `2fa_code_needed` | 403 | – | without `code`: one's own password change by `current_password`, for a user with a second factor, or switching the factor on at the provider sign-in |
+| `2fa_code_needed` | 403 | – | without `code`: one's own password change by `current_password`, for a user with a second factor, or switching the factor on at the provider sign-in; and, with no code entered in the last 5 minutes, turning the factor off, off at the provider sign-in, or new recovery codes |
 | `2fa_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, to unlock a session, or the first one of a secret, in My profile or at a sign-in that sets a factor up |
 | `2fa_codes_closed` | 403 | – | 30 wrong codes in a row: a recovery code alone is taken |
 | `2fa_on_no_session` | 500 | – | a sign-in that set a factor up stored it and then made no session: the factor is on, its recovery codes were given to nobody |
@@ -1669,6 +1669,8 @@ the server may start from a backup instead ("A new box from a backup").
 2, that the user signs in by OPAQUE (below) and the server never sees it.
 `password_until` is when the caller's session stops being taken as having just
 entered a password, absent for none and for a key;
+`code_until` the same for a code of the second factor
+("The second factor", "Turning it off");
 `withheld` lists the capabilities the caller's second factor would add,
 absent where there are none ("Needing a second factor");
 `first_password` is true while the server has never had a password or an account
@@ -2396,26 +2398,43 @@ since neither came with a code.
 **Turning it off, and new recovery codes**, take a **session** of the user's,
 of a sign-in or made from a key, with the password entered on it in the last
 5 minutes or its proof ("The password asked again"), as turning it on does,
-and no code of their own (AP SecondFactor, D90-C):
-the dialog that asks for the password asks for a code, or a recovery code,
-with it.
-A sign-in through a provider counts as a password just entered,
-the provider's own factor standing in,
-so such a session needs no code at all.
+and a **code of the factor** (AP SecondFactor v1.12, Block 16, D90-D).
+A code entered on the session in the last 5 minutes serves;
+else the request brings one, `{"code": "123456"}`,
+the app's code or a recovery code.
+Without either, `403 2fa_code_needed`.
+A wrong one is `403 2fa_code_wrong`, counted against the factor and the
+lockout and logged; no notification tells of it,
+since it comes from the user's own session, asked for the password.
+
+A code counts as entered
+
+- at the second step of a sign-in, and with a proof of the password that was
+  given with a code, once the session uses it;
+- with the first code of a factor, in My profile or at the sign-in;
+- with `current_password` and its code, and with `POST /api/v1/me/second-factor`
+  and a code of the factor; and
+- with a code in a request named here.
+
+A password alone, a sign-in through a provider and a one-time code never
+count.
+`GET /api/v1/me` says until when it stands (`code_until`);
+it is kept and forgotten as the password's mark is.
+Within those 5 minutes a session sets a new factor up without a one-time code,
+so that turning it off and on again needs none.
 An API key used directly is `403 2fa_own_session`, with a proof too.
 
-**Turning it off** is `DELETE` with no body.
+**Turning it off** is `DELETE`.
 It answers `{"ok": true}`; the user's sessions and keys stay.
 Every session loses its mark, the calling one too,
 so that one of a user who needs a factor is limited from then on;
 keys keep their mark.
 
-**New recovery codes** are `POST …/second-factor/recovery` with no body,
+**New recovery codes** are `POST …/second-factor/recovery`,
 answered `{"recovery_codes": […]}`;
 the old ones are gone.
 
-Neither reads a body, so a factor closed to codes after 30 wrong ones is
-turned off and given new recovery codes as any other.
+A factor closed to codes after 30 wrong ones takes a recovery code here too.
 
 **A reset** is `DELETE` of another user's factor, with no body.
 It needs `users` and a role that outranks the user's,
@@ -2505,6 +2524,8 @@ a retry is a new request.
 (AP SecondFactor v1.12, Block 24, D104-C):
 `PUT …/second-factor/provider` with `{"required": true, "code": "123456"}`
 switches it on, `{"required": false}` off;
+off takes a code as turning the factor off does, in `code` or one entered in
+the last 5 minutes, where the user has a factor;
 `200` with `{"ok": true, "required": …}`.
 It is off at first, and the user's own: from a signed-in session of the user
 (`403 2fa_own_only`, `403 2fa_own_session` for an API key),
@@ -2512,7 +2533,8 @@ asked for the password both ways.
 On takes a factor (`404 2fa_none`) and the app's code or a recovery code in
 the request (`403 2fa_code_needed` without, `2fa_code_wrong` for a wrong one,
 counted as to unlock a session); the code marks the session.
-So whoever holds the provider's account alone does not switch it.
+So whoever holds the provider's account alone does not switch it, either
+way.
 A reset of the factor keeps it, and the sign-in then asks the one-time code;
 turning the factor off switches it off.
 The user and `GET /api/v1/me` say `provider_2fa`.

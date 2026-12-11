@@ -82,6 +82,8 @@ type providerFactorRequest struct {
 // signed-in session asked for the password. Switching it on takes a code of
 // the factor, which marks the session: whoever holds the provider's account
 // alone does not lock the user out with it, nor get a marked session.
+// Switching it off takes a code of the last five minutes, or one in the
+// request.
 func (s *Server) putProviderFactor(w http.ResponseWriter, r *http.Request) error {
 	st, u, err := s.ownSecondFactor(r)
 	if err != nil {
@@ -125,8 +127,19 @@ func (s *Server) putProviderFactor(w http.ResponseWriter, r *http.Request) error
 		if !has {
 			return refuse(http.StatusNotFound, code2FANone)
 		}
-		if err := s.codeOfFactor(w, r, u, f, req.Code); err != nil {
+		if err := s.codeOfFactor(w, r, u, f, req.Code, s.wrongCode); err != nil {
 			return err
+		}
+	}
+	if !on {
+		// Off takes what turning the factor off takes (D115-A), where
+		// there is a factor to give a code of: after a reset there is none.
+		if _, has, err := st.Factor(ctx, u.ID); err != nil {
+			return userFail(err)
+		} else if has {
+			if err := s.freshCodeOr(w, r, u, req.Code); err != nil {
+				return err
+			}
 		}
 	}
 	err = st.SetProviderFactor(context.WithoutCancel(ctx), u.ID, on)

@@ -464,20 +464,23 @@ def test_the_codes_stay_when_who_is_in_cannot_be_read(new_context, case, watch, 
 
 
 def test_new_recovery_codes_and_off(new_context, case, watch, guard, after_pages):
-    """New recovery codes, confirmed, shows ten new ones; Turn off,
-    confirmed, turns the factor off and says so. Neither asks for a code of
-    its own. Where the server asks for the password (Turn off's first
-    request answered so by the test), its dialog takes it with a code, and
-    the change goes on by itself."""
+    """Right after the sign-in with a code, New recovery codes, confirmed,
+    asks for no code and shows ten new ones. Where the server wants a code
+    after all (the first request answered so by the test), the confirmation
+    gets its field, and sends what is typed. Once the server has forgotten
+    the password and the code, Turn off asks for both in the password's
+    dialog, and goes on by itself."""
     name = user_name(case, "off")
-    asked = []
+    sent = []
 
-    def ask_first(route):
-        if route.request.method != "DELETE" or asked:
+    def want_code(route):
+        if route.request.method != "POST":
             return route.fallback()
-        asked.append(True)
+        sent.append(route.request.post_data)
+        if len(sent) > 1:
+            return route.fallback()
         route.fulfill(status=403, content_type="application/json",
-                      body=json.dumps({"error": "enter your password", "code": "password_needed", "params": {"user": name, "way": "password"}}))
+                      body=json.dumps({"error": "give a code", "code": "2fa_code_needed"}))
 
     try:
         secret, old = factor_user(name)
@@ -491,11 +494,21 @@ def test_new_recovery_codes_and_off(new_context, case, watch, guard, after_pages
         assert not set(new) & set(old), "none of the old ones"
         page.locator(".factor-kept").click()
 
-        safe_route(page, FACTOR, ask_first)
+        safe_route(page, FACTOR + "/recovery", want_code)
+        page.locator("#me-factor-renew").click()
+        page.locator(SEND).click()
+        page.locator("#me-factor-again").wait_for()
+        says(page, ".factor-renew .second-error", "err.2fa_code_needed")
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        page.locator("#me-factor-again").fill(new[0])
+        page.locator(SEND).click()
+        codes_shown(page)
+        assert sent[0] is None and json.loads(sent[1]) == {"code": new[0]}, f"sent: {sent}"
+        page.locator(".factor-kept").click()
+
+        page.evaluate("() => api('DELETE', '/api/v1/me/password-mark')")
         page.locator("#me-factor-off").click()
         says(page, ".factor-off p:not(.second-error)", "factor.offText")
-        assert not page.locator(".factor-form input").count(), "no code asked"
-        assert scroll_width(page) <= case.width, "no horizontal scroll"
         page.locator(SEND).click()
         assert wait_until(page, ASK_OPEN, 5), "the password asked"
         page.locator("#password-ask-input").fill(FACTOR_PASSWORD)

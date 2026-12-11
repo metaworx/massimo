@@ -2020,8 +2020,10 @@ the line keeps it once the toast has gone:
   On, the fold says since when and how many recovery codes are left, with
   **Turn off** and **New recovery codes**,
   each saying what it does before it is confirmed.
-  Neither takes a code of its own (D90-C):
-  the password is asked, with its code, where it was not just entered.
+  The password is asked where it was not just entered, and both take a code
+  of the factor (D90-D): where none was entered in the last 5 minutes,
+  as at the sign-in or with that password,
+  the confirmation has a field for the app's code or a recovery code.
   Where the server can no longer read the factor, a notice says
   that someone who manages users has to reset it;
   after 30 wrong codes, that signing in takes a recovery code

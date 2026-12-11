@@ -536,6 +536,14 @@ export interface SecondFactorSecret {
   expires_at: string;
 }
 
+export interface SecondFactorAgain {
+  /**
+   * The app's code or a recovery code; left out within 5 minutes of one entered
+   * on the session
+   */
+  code?: string;
+}
+
 export interface SecondFactorFirstCode {
   /** The six digits the app shows for the new secret */
   code: string;
@@ -1154,6 +1162,12 @@ export interface Me {
    * @format date-time
    */
   password_until?: string;
+  /**
+   * Until when the caller's session turns its second factor off, or takes new
+   * recovery codes, without another code; absent for none and for a key
+   * @format date-time
+   */
+  code_until?: string;
   /**
    * The server has never had a password or an account at a sign-in provider:
    * one's own first password is set unasked

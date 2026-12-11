@@ -1327,17 +1327,23 @@ paths:
       summary: Turn the second factor off, or reset another user's
       x-capability: users
       description: |
-        The user, from a session asked for the password, with no code of
-        its own; never with an API key (403 2fa_own_session). Another
+        The user, from a session asked for the password, with a code of the
+        factor entered on it within 5 minutes or in the body (403
+        2fa_code_needed, 2fa_code_wrong); never with an API key (403
+        2fa_own_session). Another
         user's by a holder of users who outranks the user, from a session
         and asked for the password; never with an API key (403
         2fa_reset_session) or a limited session (403 2fa_full_session). A
         reset ends that user's sessions, not its keys unless revoke_keys is
-        1, and answers a one-time code the user then needs. No body is read.
+        1, and answers a one-time code the user then needs; it reads no body.
       parameters:
         - {$ref: "#/components/parameters/name"}
         - {$ref: "#/components/parameters/passwordProof"}
         - {name: revoke_keys, in: query, required: false, description: "Of a reset: 1 revokes the user's API keys too, the settings file's excepted", schema: {type: string, enum: ["0", "1"]}}
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SecondFactorAgain"}
       responses:
         "200":
           description: Off; a reset answers the code and, with revoke_keys, the keys it revoked
@@ -1375,7 +1381,9 @@ paths:
         The user's own, from a signed-in session of theirs (403 2fa_own_only,
         2fa_own_session), asked for the password. On takes a factor (404
         2fa_none) and the app's code or a recovery code (403
-        2fa_code_needed, 2fa_code_wrong), which marks the session.
+        2fa_code_needed, 2fa_code_wrong), which marks the session. Off, where
+        there is a factor, takes a code too, or one entered on the session
+        within 5 minutes.
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
@@ -1387,7 +1395,7 @@ paths:
               required: [required]
               properties:
                 required: {type: boolean}
-                code: {type: string, description: "The app's code or a recovery code, to switch it on"}
+                code: {type: string, description: "The app's code or a recovery code; off needs none within 5 minutes of one"}
       responses:
         "200":
           description: As asked
@@ -1457,10 +1465,15 @@ paths:
       summary: New recovery codes
       x-capability: users
       description: |
-        The user alone, from a session asked for the password, with no code
-        of its own; never with an API key (403 2fa_own_session). The old
-        recovery codes are gone. No body is read.
+        The user alone, from a session asked for the password, with a code
+        of the factor entered on it within 5 minutes or in the body (403
+        2fa_code_needed, 2fa_code_wrong); never with an API key (403
+        2fa_own_session). The old recovery codes are gone.
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SecondFactorAgain"}
       responses:
         "200":
           description: Ten new codes, shown once
@@ -6900,6 +6913,11 @@ components:
         uri: {type: string, description: The otpauth link}
         qr: {type: string, description: "The link's QR code, a data:image/svg+xml URL"}
         expires_at: {type: string, format: date-time, description: Ten minutes from now}
+    SecondFactorAgain:
+      type: object
+      additionalProperties: false
+      properties:
+        code: {type: string, description: "The app's code or a recovery code; left out within 5 minutes of one entered on the session", example: "123456"}
     SecondFactorFirstCode:
       type: object
       required: [code]
@@ -7278,6 +7296,7 @@ components:
         kept_open: {type: boolean, description: "An open server kept open on purpose (the setting auth.keep_open): the web UI does not ask for the first owner"}
         new_box: {type: boolean, description: "With setup, a store that holds no configured Cube, room or integration: the server may start from a backup (POST /api/v1/setup/backup)"}
         password_until: {type: string, format: date-time, description: "Until when the caller's session is taken as having just entered a password, so that a change that gives access does not ask for it; absent for none and for a key"}
+        code_until: {type: string, format: date-time, description: "Until when the caller's session turns its second factor off, or takes new recovery codes, without another code; absent for none and for a key"}
         first_password: {type: boolean, description: "The server has never had a password or an account at a sign-in provider: one's own first password is set unasked"}
         setup_without_code: {type: boolean, description: "The user signs in only through a provider, was never given a one-time code, and may set a second factor up without one; absent where false"}
         token: {$ref: "#/components/schemas/Token"}

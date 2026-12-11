@@ -389,7 +389,7 @@ func TestKeyNeedsPassedSessionAndTurnOffUnmarks(t *testing.T) {
 	r.wantCode(t, "a key, a limited session", "POST", "/api/v1/users/olga/tokens", r.session(t, r.olga, false), `{"label":"x"}`, 403, "2fa_needed_for_key")
 	passed, other := r.session(t, r.olga, true), r.session(t, r.olga, true)
 	r.wantCode(t, "a key, passed", "POST", "/api/v1/users/olga/tokens", passed, `{"label":"x"}`, 201, "")
-	factorCall(t, r.secondRig, "DELETE", factorPath("olga"), passed, "", "").want(t, "turned off", 200, "")
+	factorCall(t, r.secondRig, "DELETE", factorPath("olga"), passed, `{"code":"`+r.code(0)+`"}`, "").want(t, "turned off", 200, "")
 	for what, bearer := range map[string]string{"the calling session": passed, "another": other} {
 		if me := r.me(t, bearer); !slices.Contains(me.Withheld, "lock") {
 			t.Errorf("%s after the turn-off: withheld %v", what, me.Withheld)

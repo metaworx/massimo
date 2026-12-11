@@ -2165,6 +2165,7 @@
   "factor.endFailed": "De tweede factor staat aan, maar je andere sessies en sleutels konden niet worden beëindigd. Trek ze in via de lijst hieronder.",
   "factor.offText": "Je account is dan alleen nog met het wachtwoord beschermd.",
   "factor.renewText": "Nieuwe codes vervangen de oude, die niet meer werken.",
+  "factor.offCode": "Code uit je app, of een herstelcode",
   "factor.wrongCode": "Verkeerde code. Voer de code in die de app nu toont.",
   "factor.turnedOff": "De tweede factor staat uit.",
   "factor.lost": "De server kan je tweede factor niet meer lezen. Iemand die gebruikers beheert moet hem resetten.",
