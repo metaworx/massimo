@@ -3370,6 +3370,12 @@ paths:
         room's wall thermostat, else its first radiator thermostat, as the
         repair of a room's master names it; without
         the name the preview asks for it (details code room_name_needed and room).
+        The room the entry leaves, where the device was its master, and a
+        room it enters whose master is 000000 get their masters by the
+        owner's rule, as a move writes them: a master still a radiator or
+        wall thermostat of the room by the list stays, else the room's wall
+        thermostat, else its first radiator thermostat, 000000 where none
+        is left. The other rooms' masters stay.
         A device the list does not have gets the name name gives, else
         "<room name> <type> <n>", the type in English and n the lowest
         number no device of the room takes in a name of that form, and

@@ -763,7 +763,12 @@ func (s *Server) buildPlace(r *http.Request, rt *runtime) (*repairAction, error)
 // defaultDeviceName (D185). A room the list does not have is made with
 // room_name, its master the room's wall thermostat, else its first
 // radiator thermostat, a dead one passed over (cubeio.MasterCandidate);
-// without the name the request is refused.
+// without the name the request is refused. A room left whose master
+// was the device, and a room entered at 000000, have their masters
+// settled (cubeio.SettleMasters, the owner's rule of 2026-12-08); the
+// other rooms' masters stay: the list and the C lines disagree where
+// this repair runs, and a master the list misplaces may still be a
+// thermostat of its room by its C line (cubeio.MasterValid).
 func (s *Server) buildList(r *http.Request, rt *runtime) (*repairAction, error) {
 	c, listed, md, err := s.repairDevice(r, rt)
 	if err != nil {
@@ -810,6 +815,9 @@ func (s *Server) buildList(r *http.Request, rt *runtime) (*repairAction, error) 
 				cp.Devices[i].RoomID = to
 			}
 		}
+		if roomMasterOf(md, from) == c.RFAddress {
+			cubeio.SettleMasters(&cp, from) // the master left
+		}
 	} else {
 		name := strings.TrimSpace(r.URL.Query().Get("name"))
 		if name != "" {
@@ -822,8 +830,22 @@ func (s *Server) buildList(r *http.Request, rt *runtime) (*repairAction, error) 
 		cp.Devices = append(cp.Devices, cube.DeviceMeta{Type: c.Type, RFAddress: c.RFAddress, Serial: c.Serial, Name: name, RoomID: to})
 		details["name"], details["room_name"], details["type"] = name, roomName, c.Type.String()
 	}
+	if !newRoom && roomMasterOf(md, to) == 0 {
+		cubeio.SettleMasters(&cp, to) // the room entered had none; a new one has its master already
+	}
 	details["from"] = from
 	return &repairAction{name: "list", device: c.RFAddress, metadata: &cp, rooms: []uint8{from, to}, structure: true, details: details}, nil
+}
+
+// roomMasterOf is the master md names for room, 0 where it names none or
+// does not have the room.
+func roomMasterOf(md *cube.Metadata, room uint8) cube.RFAddress {
+	for _, r := range md.Rooms {
+		if r.ID == room {
+			return r.RFAddress
+		}
+	}
+	return 0
 }
 
 // deviceTypeWords are the device types' words in a default name, as the
