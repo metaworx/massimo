@@ -438,7 +438,7 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
               </button>
             )}
             {asking && (
-              <Question ask={ask} text={heirs ? t("users.newSecretAskHeirs", { label: name, n: heirs }) : t("users.newSecretAsk", { label: name })} yes={t("users.newSecret")}
+              <Question ask={ask} kind="warning" text={heirs ? t("users.newSecretAskHeirs", { label: name, n: heirs }) : t("users.newSecretAsk", { label: name })} yes={t("users.newSecret")}
                 onYes={async () => {
                   await rekeyToken(run, u.name, tk, (key) => rekeyed(key, tk.id));
                   ask.done();
@@ -448,7 +448,7 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
               {t("users.revoke")}
             </button>
             {revoke.asking && (
-              <Question ask={revoke} text={revokeText} yes={t("users.revoke")}
+              <Question ask={revoke} kind="warning" text={revokeText} yes={t("users.revoke")}
                 onYes={async () => {
                   await (current ? revokeOwn(u.name, tk) : revokeToken(run, u.name, tk));
                   revoke.done();

@@ -165,7 +165,7 @@ function Menu({ view }: { view: string }) {
           onClick={() => askOwner(mainMenuButton.current)} />
       </Dropdown>
       {forget.asking && who.keyOnly && (
-        <Question ask={forget} text={t("me.forgetKeyAsk")} yes={t("me.forgetKey")}
+        <Question ask={forget} kind="warning" text={t("me.forgetKeyAsk")} yes={t("me.forgetKey")}
           onYes={() => {
             forget.done(false);
             return logout();

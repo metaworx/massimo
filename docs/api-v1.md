@@ -1369,7 +1369,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `clock_off` | 401 | `offset` | a request whose `X-Massimo-Key-Proof`, or a `bind_proof` at `POST …/tokens`, names a time more than 30 s from the server's, whatever its token, known or not; `offset` the difference in seconds, the `t` of the header less the server's time, signed; counted toward no lockout |
 | `key_bind_bad` | 400 | – | `bind_key` at `POST …/tokens` that is no EC P-256 public key as an SPKI in base64url, or whose `bind_proof` of purpose `make` is missing or does not match it |
 | `key_bind_list` | 400 | – | `bind_key` at `POST …/tokens` beside `allowed_from` or `manages_users`, whatever their value, or with the list a bearer held to addresses would give the key |
-| `key_bound` | 409 | `key` | `PUT …/tokens/{id}` with `allowed_from` or `manages_users`, or `POST …/tokens/{id}/rekey`, for a key bound to its phone |
+| `key_bound` | 409 | `key` | `PUT …/tokens/{id}` with `allowed_from` or `manages_users`, or `POST …/tokens/{id}/rekey`, for a key bound to its phone; `POST …/tokens` with a bound key as bearer, `key` naming it |
 
 **What the next start refuses of the settings**
 (`refused` of `GET /api/v1/restart` and `POST /api/v1/reload`),
@@ -2922,6 +2922,10 @@ an empty list and `false` included (`null` is as absent),
 or beside the list a bearer held to addresses would give the key,
 is `400` `key_bind_list`; `PUT …/tokens/{id}` with `allowed_from` or
 `manages_users`, and `POST …/tokens/{id}/rekey`, are `409` `key_bound`.
+A bound key used itself makes no key: `POST /api/v1/users/{name}/tokens`
+with it as bearer is `409` `key_bound`, whatever the body, so that a copy
+of it and one signature make no bearer that needs no phone;
+the app makes its keys with a session.
 Its end date and its exclusion from the idle limit change as any key's.
 The phone renews its key by keeping its login anew.
 The key's view, in the list and in the answers of `POST`, adds `bound`,

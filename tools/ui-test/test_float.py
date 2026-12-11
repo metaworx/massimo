@@ -11,8 +11,10 @@ window's top, the page does not scroll, and an open box that grows is
 placed again inside the window. Escape closes a box and gives the focus
 back to its button, and goes no further; where a dialog lies over the box,
 it is the dialog's. A click outside and a change of page close a box; one
-opened from a button inside another leaves that one open. The apps'
-connect page's menu is not on this base (test_connect.py)."""
+opened from a button inside another leaves that one open. A question lines
+up with its button's right edge, and is moved right just far enough where
+the window lacks the room to its left. The apps' connect page's menu is not
+on this base (test_connect.py)."""
 from helpers import frames, settled, show_view, wait_until
 
 # A button and its box: the window, the header pinned at its top, where the
@@ -24,6 +26,15 @@ AT = """([button, box]) => {
     box: { t: r.top, b: r.bottom, l: r.left, r: r.right }, scrolls: el.scrollHeight > el.clientHeight + 1,
     y: scrollY, length: document.documentElement.scrollHeight };
 }"""
+
+# A button's and its box's left and right edges, and the window's width.
+SIDES = """([button, box]) => {
+  const b = document.querySelector(button).getBoundingClientRect(), r = document.querySelector(box)?.getBoundingClientRect();
+  return r && { button: [b.left, b.right], box: [r.left, r.right], window: document.documentElement.clientWidth };
+}"""
+# The Cube settings' buttons that ask, and the question they open.
+ACTIONS = "#cube-page .cube-panel[data-serial='KEQ0000100'] "
+QUESTION = ".float.confirm-box"
 
 # The page scrolled so that an element's top is at a height in the window.
 PUT = """([sel, at]) => window.scrollTo({ top: scrollY + document.querySelector(sel).getBoundingClientRect().top - at, behavior: "instant" })"""
@@ -87,6 +98,45 @@ def placed(page, button, box, ok, what):
     held, m = settled(page, lambda: page.evaluate(AT, [button, box]), ok)
     assert held, f"{what}: {m}"
     return m
+
+
+def test_a_question_ends_where_its_button_does(page, case):
+    """With room to its left, a question's right edge is its button's:
+    Reboot's, the button put at the end of its row, in a window 1100 px
+    wide."""
+    size = page.viewport_size
+    button = ACTIONS + ".cube-reboot-btn"
+    try:
+        page.set_viewport_size({"width": 1100, "height": size["height"]})
+        show_view(page, "cube")
+        page.locator(button).evaluate("(b) => { b.style.marginLeft = 'auto'; }")
+        page.locator(button).click()
+        ok, got = settled(page, lambda: page.evaluate(SIDES, [button, QUESTION]), lambda g: g and abs(g["box"][1] - g["button"][1]) <= 1)
+        assert ok, f"the right edges in line: {got}"
+        assert got["box"][0] > 16.5 and got["box"][0] < got["button"][0], f"there was room, and it reaches left of the button: {got}"
+        page.keyboard.press("Escape")
+        page.locator(QUESTION).wait_for(state="detached")
+    finally:
+        page.locator(button).evaluate("(b) => { b.style.marginLeft = ''; }")
+        page.set_viewport_size(size)
+        show_view(page, "tiles")
+
+
+def test_a_question_near_the_windows_left_moves_right_just_far_enough(page, case):
+    """Set the clocks stands so near the window's left edge that a question
+    ending where it does would run out of the window: it is moved right to
+    16 px from that edge, and no further."""
+    button = ACTIONS + ".cube-clock-btn"
+    show_view(page, "cube")
+    page.locator(button).click()
+    ok, got = settled(page, lambda: page.evaluate(SIDES, [button, QUESTION]), lambda g: g and abs(g["box"][0] - 16) <= 1)
+    assert ok, f"16 px from the window's left: {got}"
+    width = got["box"][1] - got["box"][0]
+    assert got["button"][1] - width < 16, f"in line with the button's right edge it would have run out: {got}"
+    assert got["box"][1] <= got["window"] - 15.5, f"inside at the right too: {got}"
+    page.keyboard.press("Escape")
+    page.locator(QUESTION).wait_for(state="detached")
+    show_view(page, "tiles")
 
 
 def test_a_box_low_in_the_window_scrolls_the_page(page, case):

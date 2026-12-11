@@ -1334,6 +1334,15 @@ button.subtle { color: var(--muted); }
 .float.confirm-box { max-width: min(380px, calc(100vw - 32px)); }
 .confirm-box .float-body > * + * { margin-top: 8px; }
 .float .confirm-text { margin: 0; overflow-wrap: anywhere; }
+/* A warning's amber mark and an error's red one, beside the first line of
+   its text. */
+.float.confirm-warning .confirm-text, .float.confirm-error .confirm-text { position: relative; padding-left: 28px; }
+.confirm-text > .confirm-mark { position: absolute; top: 1px; left: 0; stroke-width: 2.1; color: var(--warn-mark); }
+.confirm-error .confirm-text > .confirm-mark { color: var(--bad); }
+/* A confirmation's amber button (white is a button's own, the accent
+   .primary): the card's colour on --warn reads as --warn's text does on a
+   card, so in every colour scheme. */
+.float-foot button.amber { background: var(--warn); color: var(--card); border-color: var(--warn); }
 /* The "Change" forms in it, of a key and of a linked account (shared/tokens.tsx, identities.tsx). */
 .float.token-change-box { width: min(360px, calc(100vw - 32px)); }
 .float.identity-change-box { width: min(320px, calc(100vw - 32px)); }
@@ -2766,7 +2775,6 @@ massimo-week-program { display: contents; }
 .repair-lines pre { margin: 4px 0 0; white-space: pre-wrap; word-break: break-all; }
 .repair-lines summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
 .repair-actions { justify-content: flex-start; }
-.float.repair-warning { border-left: 3px solid var(--warn-mark); } /* the warning before unlink all and re-link */
 .repair-result.ok { color: var(--ok); }
 .repair-result.bad, .repair-refused { color: var(--bad); }
 

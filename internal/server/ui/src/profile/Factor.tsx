@@ -54,10 +54,12 @@ type Refusal = Error & { code?: string };
  * (Question): what it does, and a field for a code of the factor where none
  * was just entered, the change wants one in any case (always), or the
  * server says so. The field may stay empty: the password's question, where
- * it comes, takes a code too. Enter in the field sends. A refusal is said under the text, and the question
+ * it comes, takes a code too. Enter in the field sends. warns marks a
+ * change that weakens the account, which the question then shows as a
+ * warning. A refusal is said under the text, and the question
  * stays; cls names it.
  */
-function FactorQuestion({ ask, cls, text, yes, send, always }: { ask: Asked; cls: string; text: string; yes: string; send: (code: string) => Promise<void>; always?: boolean }) {
+function FactorQuestion({ ask, cls, text, yes, send, always, warns }: { ask: Asked; cls: string; text: string; yes: string; send: (code: string) => Promise<void>; always?: boolean; warns?: boolean }) {
   const [error, setError] = useState("");
   const [asks, setAsks] = useState(() => always || !(Date.parse(me.peek()?.code_until || "") > Date.now()));
   const [code, setCode] = useState("");
@@ -73,7 +75,7 @@ function FactorQuestion({ ask, cls, text, yes, send, always }: { ask: Asked; cls
     }
   };
   return (
-    <Question ask={ask} cls={"factor-ask " + cls} text={text} yes={yes} onYes={go}>
+    <Question ask={ask} kind={warns ? "warning" : undefined} cls={"factor-ask " + cls} text={text} yes={yes} onYes={go}>
       <form class="second-form factor-form" onSubmit={(ev) => {
         ev.preventDefault();
         ask.sending.run(go);
@@ -164,7 +166,7 @@ function AtProvider({ u, enabled }: { u: User; enabled: boolean }) {
         ask.ask();
       }} />
       {ask.asking && <FactorQuestion ask={ask} cls="factor-provider-ask" text={t(on ? "factor.providerOffText" : "factor.providerOnText")}
-        yes={t(on ? "factor.providerOffYes" : "factor.providerOnYes")} send={send} always={!on} />}
+        yes={t(on ? "factor.providerOffYes" : "factor.providerOnYes")} send={send} always={!on} warns={on} />}
     </div>
   );
 }
@@ -294,12 +296,12 @@ export function Factor({ u }: { u: User }) {
                 setSaid(null);
                 offAsk.ask();
               }}>{t("factor.turnOff")}</button>
-              {offAsk.asking && <FactorQuestion ask={offAsk} cls="factor-off" text={t("factor.offText")} yes={t("factor.turnOff")} send={turnOff} />}
+              {offAsk.asking && <FactorQuestion ask={offAsk} cls="factor-off" text={t("factor.offText")} yes={t("factor.turnOff")} send={turnOff} warns />}
               <button type="button" id="me-factor-renew" ref={renewAsk.ref} disabled={offAsk.sending.busy || renewAsk.sending.busy} onClick={() => {
                 setSaid(null);
                 renewAsk.ask();
               }}>{t("factor.newCodes")}</button>
-              {renewAsk.asking && <FactorQuestion ask={renewAsk} cls="factor-renew" text={t("factor.renewText")} yes={t("factor.newCodes")} send={renew} />}
+              {renewAsk.asking && <FactorQuestion ask={renewAsk} cls="factor-renew" text={t("factor.renewText")} yes={t("factor.newCodes")} send={renew} warns />}
             </span>
           </div>
         )}

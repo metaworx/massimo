@@ -1546,7 +1546,8 @@ paths:
         caller's own, and a key that does not read or a proof that is missing or fails is 400 key_bind_bad; beside allowed_from or manages_users, whatever their value, or with the
         list a bearer held to addresses would give it, 400 key_bind_list (D156-C). A bound key, and a
         session made from it, answer a request only with the phone's signature in X-Massimo-Key-Proof
-        (401 token_wrong without it, 401 clock_off for a time more than 30 s off the server's).
+        (401 token_wrong without it, 401 clock_off for a time more than 30 s off the server's). A bound
+        key used itself as the bearer makes no key, 409 key_bound: the app makes its keys with a session.
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}, {$ref: "#/components/parameters/keyProof"}]
       requestBody:
         required: true
@@ -1573,6 +1574,11 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NoUser"}
+        "409":
+          description: The bearer is a key bound to its phone, used itself (key_bound)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/users/{name}/tokens/{id}:

@@ -203,7 +203,7 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
           }} />
       )}
       {remove.asking && (
-        <Question ask={remove} text={t("device.removeConfirm", { device: label })} yes={t("device.remove")} onYes={async () => {
+        <Question ask={remove} kind="warning" text={t("device.removeConfirm", { device: label })} yes={t("device.remove")} onYes={async () => {
           if (cs.sending) return;
           await configWrite(cs, "remove", () => removeDevice(room, cs, d));
           remove.done(false);

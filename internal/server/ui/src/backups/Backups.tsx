@@ -76,7 +76,7 @@ function Row({ place, serial, b, older, served }: { place: string; serial: strin
         {older && <BusyButton cls="small" label={t("backup.compare")} run={() => compareBackup(place, serial, b, older)} />}
         <button ref={ask.ref} type="button" class="small needs-restore" onClick={ask.ask}>{t("action.delete")}</button>
         {ask.asking && (
-          <Question ask={ask} text={t("backup.deleteAsk", { when: fmtWhen(b.taken_at) })} yes={t("action.delete")} onYes={async () => {
+          <Question ask={ask} kind="warning" text={t("backup.deleteAsk", { when: fmtWhen(b.taken_at) })} yes={t("action.delete")} onYes={async () => {
             // refused, the question stays, the message under the list
             if (await deleteBackup(place, serial, b)) ask.done(false);
           }} />

@@ -267,7 +267,7 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
             <div class="actions">
               <button ref={unset.ref} type="button" class="remove-password" disabled={asked} onClick={unset.ask}>{t("users.removePassword")}</button>
               {unset.asking && (
-                <Question ask={unset} text={t("users.removePasswordConfirm", { name: userName(u) })} yes={t("users.removePassword")} onYes={async () => {
+                <Question ask={unset} kind="warning" text={t("users.removePasswordConfirm", { name: userName(u) })} yes={t("users.removePassword")} onYes={async () => {
                   await saveUser(u, { password: "" }, "", null, affected.send);
                   unset.done(); // taken, the button is gone with the password
                 }} />
@@ -294,13 +294,13 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
           )}
           {others && mayPassword(u) && <button ref={instead.ref} type="button" class="code-instead" disabled={asked} onClick={instead.ask}>{t("users.codeInstead")}</button>}
           {code.asking && (
-            <Question ask={code} text={t("users.replaceCodeConfirm", { name: u.name })} yes={t("users.makeCode")} onYes={async () => {
+            <Question ask={code} kind="warning" text={t("users.replaceCodeConfirm", { name: u.name })} yes={t("users.makeCode")} onYes={async () => {
               await newCode();
               code.done();
             }} />
           )}
           {instead.asking && (
-            <Question ask={instead} text={t("users.codeInsteadConfirm", { name: u.name })} yes={t("users.codeInsteadYes")} onYes={async () => {
+            <Question ask={instead} kind="warning" text={t("users.codeInsteadConfirm", { name: u.name })} yes={t("users.codeInsteadYes")} onYes={async () => {
               await makeCode(u, true);
               instead.done();
             }} />
@@ -314,7 +314,7 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
             reset.ask();
           }}>{t("users.resetSecond")}</button>
           {reset.asking && (
-            <Question ask={reset} text={t("users.resetSecondConfirm", { name: u.name })} yes={t("users.resetSecond")} onYes={async () => {
+            <Question ask={reset} kind="warning" text={t("users.resetSecondConfirm", { name: u.name })} yes={t("users.resetSecond")} onYes={async () => {
               const taken = await resetSecondFactor(u, removeKeys);
               reset.done(!taken); // taken, the button is gone with the factor
             }}>
@@ -327,7 +327,7 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
       <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed} held={asked}
         extra={<button ref={ask.ref} type="button" class={"remove-user" + hid(!manage || own)} disabled={asked} onClick={ask.ask}>{t("users.remove")}</button>} />
       {ask.asking && (
-        <Question ask={ask} text={t("users.removeConfirm", { name: u.name })} yes={t("users.remove")} onYes={async () => {
+        <Question ask={ask} kind="warning" text={t("users.removeConfirm", { name: u.name })} yes={t("users.remove")} onYes={async () => {
           if (!(await removeUser(u))) ask.done();
         }} />
       )}

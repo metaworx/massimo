@@ -9,7 +9,7 @@ import json
 import re
 from urllib.parse import parse_qs, urlparse
 
-from helpers import REPAIR_BUDGET, RepairStub, boxes, change_room, focus_in_turn, named_buttons, repair_nothing, safe_route, scroll_width, settled, show_view, wait_until
+from helpers import REPAIR_BUDGET, RepairStub, boxes, change_room, focus_in_turn, frames, named_buttons, repair_nothing, safe_route, scroll_width, settled, show_view, wait_until
 
 ROOMS = "**/rooms?devices=all"
 PANEL = ".cube-panel[data-serial='KEQ0000100']"
@@ -66,6 +66,7 @@ def test_room_repairs(page, case):
         question = relink.locator(".confirm-box .confirm-text")
         assert question.inner_text() == page.evaluate("t('repair.confirm', {what: t('repair.relink'), cost: %s})" % json.dumps(want)), \
             "Run… asks, naming the cost"
+        assert relink.locator(".confirm-warning, .confirm-mark").count() == 0, "a re-link, which only adds, asks as normal"
         assert focus_in_turn(page, ".room .repair-item[data-repair=relink] .confirm-no", ".room .repair-item[data-repair=relink] .repair-run"), \
             "Cancel gives the focus back to Run… in the drawing that shows it"
         assert not stub.runs and relink.locator(".repair-run").is_visible(), "Cancel sends nothing"
@@ -384,8 +385,10 @@ def test_cube_repairs(page, case):
 
 def test_unlink_relink_warns_and_asks_twice(page, case):
     """"Unlink all and re-link" warns first, naming its cost and what a
-    run that stops halfway leaves; Continue asks once more, and only its
-    Yes sends the run; Cancel at either step sends nothing."""
+    run that stops halfway leaves; Continue asks once more, a warning too,
+    and only its Yes sends the run; Cancel at either step sends nothing. At
+    each step the answer that goes on has the focus (AP Dropdowns v1.2,
+    Block 4), and an Enter held down on Continue answers nothing."""
     stub = RepairStub(page, {"reset": NONE, "master": NONE, "relink": RELINK, "unlink-relink": UNLINK})
     try:
         tile = page.locator(".room").first
@@ -393,9 +396,10 @@ def test_unlink_relink_warns_and_asks_twice(page, case):
         tile.locator(".menu-repair").click()
         item = tile.locator(".repair-item[data-repair=unlinkRelink]")
         item.locator(".repair-run").wait_for(state="visible")
-        assert focus_in_turn(page, ".room .repair-item[data-repair=unlinkRelink] .repair-run", ".room .repair-item[data-repair=unlinkRelink] .repair-warning .confirm-no"), \
-            "the warning's Cancel takes the focus in the drawing that shows it"
+        assert focus_in_turn(page, ".room .repair-item[data-repair=unlinkRelink] .repair-run", ".room .repair-item[data-repair=unlinkRelink] .repair-warning .confirm-yes"), \
+            "the warning's Continue takes the focus in the drawing that shows it"
         warning = item.locator(".repair-warning")
+        assert item.locator(".repair-warning.confirm-warning .confirm-mark").count() == 1, "a warning, with its mark"
         want = page.evaluate("(c) => t('repair.unlinkRelinkWarning', {cost: c})", cost(page, UNLINK))
         assert warning.locator(".confirm-text").inner_text() == want, "the warning names the cost and the risk"
         assert scroll_width(page) <= case.width, "no horizontal scroll with the warning"
@@ -406,11 +410,21 @@ def test_unlink_relink_warns_and_asks_twice(page, case):
         item.locator(".repair-warning .confirm-yes").click()
         box = item.locator(".confirm-box")
         assert box.locator(".confirm-text").inner_text() == page.evaluate("t('repair.unlinkRelinkConfirm')"), "the second question"
+        assert item.locator(".confirm-box.confirm-warning").count() == 1, "a warning too"
+        second_yes = "document.activeElement === document.querySelector('.repair-item[data-repair=unlinkRelink] .confirm-box:not(.repair-warning) .confirm-yes')"
+        assert wait_until(page, second_yes, 5), "its Yes has the focus"
         box.locator(".confirm-no").click()
         assert not stub.runs and item.locator(".repair-run").is_visible(), "Cancel at the second question sends nothing"
         item.locator(".repair-run").click()
-        item.locator(".repair-warning .confirm-yes").click()
-        item.locator(".confirm-yes").click()
+        assert wait_until(page, "document.activeElement.classList.contains('confirm-yes')", 5), "Continue has the focus"
+        page.keyboard.down("Enter")  # Continue, and held
+        assert wait_until(page, second_yes, 5), "the second question, its Yes in focus"
+        for _ in range(3):
+            page.keyboard.down("Enter")  # the key repeats
+        page.keyboard.up("Enter")
+        frames(page)
+        assert not stub.runs and box.is_visible(), f"the held Enter answers nothing more: {stub.runs}"
+        page.keyboard.press("Enter")
         assert wait_until(page, "document.querySelector('.repair-item[data-repair=unlinkRelink] .repair-result.ok') !== null", 5), "it ran"
         assert len(stub.runs) == 1 and stub.runs[0][1].get("plan") == ["plan-unlink"], f"one run with its plan: {stub.runs}"
     finally:

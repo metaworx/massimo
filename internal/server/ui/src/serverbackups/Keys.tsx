@@ -127,7 +127,7 @@ function LabelForm({ k, ask }: { k: ServerBackupKey; ask: Ask }) {
       <FormFooter submit={t("serverbackup.key.saveLabel")} look={form.look} reset={form.reset} off={!label.changed} held={ask.sending.busy}
         extra={<button ref={ask.ref} type="button" class="sb-key-remove" disabled={ask.sending.busy} onClick={ask.ask}>{t("serverbackup.key.remove")}</button>} />
       {ask.asking && (
-        <Question ask={ask} text={t("serverbackup.key.removeAsk", { name: keyName(k) })} yes={t("serverbackup.key.remove")} onYes={async () => {
+        <Question ask={ask} kind="warning" text={t("serverbackup.key.removeAsk", { name: keyName(k) })} yes={t("serverbackup.key.remove")} onYes={async () => {
           if (!(await removeKey(k))) ask.done();
         }} />
       )}

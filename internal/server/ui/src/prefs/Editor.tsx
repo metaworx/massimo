@@ -185,7 +185,7 @@ export function Editor() {
           <button type="button" class="scheme-reset form-reset" onClick={form.reset}>{t("appearance.reset")}</button>
           <button ref={remove.ref} type="button" id="scheme-delete" disabled={!own || own.builtin} onClick={remove.ask}>{t("action.delete")}</button>
           {remove.asking && own && !own.builtin && (
-            <Question ask={remove} text={t("appearance.deleteAsk", { name: own.name })} yes={t("action.delete")}
+            <Question ask={remove} kind="warning" text={t("appearance.deleteAsk", { name: own.name })} yes={t("action.delete")}
               onYes={() => {
                 remove.done(false); // the editor goes with the scheme
                 deleteDraft();

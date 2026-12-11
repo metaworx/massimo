@@ -439,7 +439,7 @@ function TargetForm({ tg }: { tg: ServerBackupTarget }) {
           </>
         )} />
       {ask.asking && (
-        <Question ask={ask} text={t("serverbackup.target.removeAsk", { name: tg.name || "" })} yes={t("serverbackup.target.remove")} onYes={async () => {
+        <Question ask={ask} kind="warning" text={t("serverbackup.target.removeAsk", { name: tg.name || "" })} yes={t("serverbackup.target.remove")} onYes={async () => {
           if (!(await removeTarget(tg))) ask.done();
         }} />
       )}
