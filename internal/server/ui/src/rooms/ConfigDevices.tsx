@@ -5,7 +5,8 @@
  * @file internal/server/ui/src/rooms/ConfigDevices.tsx
  *
  * The Devices tab of a room's configuration (Config.tsx): the radiator
- * thermostats' settings where the room has one, then a form per device,
+ * thermostats' settings where the room has one, or holds changes of them
+ * not saved, to be reset, then a form per device,
  * its name, type and identifiers, what it has not confirmed, its name, its
  * offset and a wall thermostat's display, its room, which asks before a
  * move, and Remove from the Cube, which asks in the form. Each field that
@@ -21,6 +22,7 @@ import type { Device } from "../api";
 import { Notice } from "../shared/badge";
 import { DeviceIds } from "../shared/device";
 import { Field, FormFooter, Meanwhile, NumberField, Select, Switch, TextField, numberNorm, useDraft, type Draft } from "../shared/field";
+import { hasChanges } from "../shared/forms";
 import { Icon } from "../shared/icon";
 import { NAME_BYTES } from "../shared/name";
 import { Question, useAsk } from "../shared/question";
@@ -40,6 +42,8 @@ import {
   type ConfigState,
   type DeviceChanges,
 } from "./configuration";
+import { unsetReason } from "./facts";
+import { cfgFormKey } from "./store";
 import { useLook } from "../shared/look";
 import { confirmFieldsText, confirmItem } from "../model/room";
 
@@ -68,7 +72,8 @@ export function NumberRows({ room, rows, drafts }: { room: PageRoom; rows: Numbe
 /**
  * Valves are the radiator thermostats' settings of the room: boost, its
  * valve, the day and hour of descaling, the valve's maximum and offset,
- * each a draft against the configuration as loaded, with their Send.
+ * each a draft against the configuration as loaded, with their Send, off
+ * in a room that cannot be set.
  */
 function Valves({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   useLook();
@@ -88,9 +93,10 @@ function Valves({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   const day = drafts.decalc_day;
   const hour = drafts.decalc_hour;
   const id = (f: string) => "cfg-" + room.id + "-" + f;
+  const unset = !!unsetReason(room); // kept for its changes alone, once the thermostats have left
   const submit = (ev: Event) => {
     ev.preventDefault();
-    if (cs.sending || !changed) return;
+    if (cs.sending || !changed || unset) return;
     form.save(() => configWrite(cs, "valves", () => sendRoomConfig(room, cs, body, t("cfg.deviceSettings"))));
   };
   return (
@@ -112,7 +118,7 @@ function Valves({ room, cs }: { room: PageRoom; cs: ConfigState }) {
         { f: "max_valve_pct", label: "cfg.maxValve", help: "maxValve", min: 0, max: 100, step: 1, unit: "%" },
         { f: "valve_offset_pct", label: "cfg.valveOffset", help: "valveOffset", min: 0, max: 100, step: 1, unit: "%" },
       ]} />
-      <FormFooter cancel={cancelOf(form, room)} reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other} />
+      <FormFooter cancel={cancelOf(form, room)} reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || unset} />
     </form>
   );
 }
@@ -212,13 +218,14 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
 
 /**
  * ConfigDevices is the Devices tab: the radiator settings where the room
- * has a thermostat, then its devices, each a form, or that it has none.
+ * has a thermostat or changes of them wait, then its devices, each a form,
+ * or that it has none.
  */
 export function ConfigDevices({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   useLook();
   return (
     <div>
-      {room.devices.some(isThermostat) && <Valves room={room} cs={cs} />}
+      {(room.devices.some(isThermostat) || hasChanges(cfgFormKey(state.roomsOf || "", room.id, "valves"))) && <Valves room={room} cs={cs} />}
       <h4>{t("cfg.devices")}</h4>
       {room.devices.length === 0 && <p class="muted">{t("room.noDevices")}</p>}
       {room.devices.map((d) => <DeviceForm key={d.rf_address} room={room} cs={cs} d={d} />)}

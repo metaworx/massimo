@@ -33,7 +33,7 @@ import pytest
 
 from conftest import (URL, api_call, clear_preferences, server_holds_settings, token_user, clear_user, forget_rules, operator_key, server_ui,
                       wait_server)
-from helpers import (safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock,
+from helpers import (AUTO_TILE, safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock,
                      sent_requests, settled, show_view, sign_out, start_pushed, started_again, stream_tickets, wait_held, wait_rooms, wait_until,
                      sign_in, expire, sessions_of, own_page, STALE_ROW, flip_stale, notify_puts, notify_shown, save_state, wait_save, DIALOG_OPEN)
 
@@ -79,9 +79,6 @@ def ok(route):
 def settings_pushes(page):
     """The page's pushes of its settings, a list that grows (sent_requests)."""
     return sent_requests(page, "PUT", "**/api/v1/me/preferences/ui")
-
-
-THERMOSTAT_ROOM = ".room:has(.setpoint-row:not(.hidden))"
 
 
 def shows_not_sent(page, case):
@@ -334,7 +331,7 @@ def test_stepped_setpoint_dropped_at_the_sign_in(new_context, case, watch, guard
     sign_in(page, "operator", OPERATOR_PASSWORD)
     writes = Refusal(page, "**/api/v1/cubes/*/rooms/*/setpoint", "PUT", armed=0, answer=ok)
     reads = Refusal(page, "**/api/v1/me?again=1", "GET", armed=0)
-    tile = page.locator(THERMOSTAT_ROOM).first
+    tile = page.locator(AUTO_TILE).first
     for user, password in (("operator", OPERATOR_PASSWORD), ("guest1", "visit-pass")):
         reads.armed = 1  # the read sent again after the sign-in is answered
         tile.locator(".step-plus").click()
@@ -345,7 +342,7 @@ def test_stepped_setpoint_dropped_at_the_sign_in(new_context, case, watch, guard
         assert NOT_SENT[case.lang] in tile.locator(".tile-result").inner_text(), "its tile says it was not sent"
         sign_in(page, user, password)
         assert writes.sent == [], f"no setpoint sent after the sign-in of {user}: {writes.sent}"
-        tile = page.locator(THERMOSTAT_ROOM).first
+        tile = page.locator(AUTO_TILE).first
     assert not shows_not_sent(page, case), "the other user sees nothing of it"
 
 
@@ -364,7 +361,7 @@ def test_another_user_gets_nothing_of_the_first(new_context, case, watch, guard)
     Refusal(page, "**/api/v1/users/operator", "PUT", armed=0, answer=ok)
     pushes = settings_pushes(page)
     prefs = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
-    page.locator(THERMOSTAT_ROOM).first.locator(".mode-auto").click()
+    page.locator(AUTO_TILE).first.locator(".mode-auto").click()
     assert wait_until(page, DIALOG_OPEN, 5), "the setpoint's 401 opens the sign-in"
     page.evaluate("setSetting('poll', 37)")
     assert wait_held(page, prefs.sent), "the settings push meets the 401"
@@ -435,16 +432,16 @@ def test_two_tiles_one_sign_in(page, case, watch):
     sign-in go without one and are refused too."""
     watch.expected.extend([("/setpoint", 401), ("/api/v1/cubes", 401)])
     writes = Refusal(page, "**/api/v1/cubes/*/rooms/*/setpoint", "PUT", armed=2, answer=ok)
-    tiles = page.locator(THERMOSTAT_ROOM)
+    tiles = page.locator(AUTO_TILE)
     assert tiles.count() >= 2, "two rooms with a thermostat"
     tiles.nth(0).locator(".mode-auto").click()
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens"
     # the page is hidden behind the sign-in: the second tile's button clicked as the page would be
-    page.evaluate("document.querySelectorAll(%s)[1].querySelector('.mode-auto').click()" % json.dumps(THERMOSTAT_ROOM))
+    page.evaluate("document.querySelectorAll(%s)[1].querySelector('.mode-auto').click()" % json.dumps(AUTO_TILE))
     assert wait_held(page, writes.sent, n=2), f"both setpoints meet the 401: {len(writes.sent)}"
     for i in (0, 1):
         assert wait_until(page, "document.querySelectorAll(%s)[%d].querySelector('.tile-result').textContent.includes(%s)"
-                          % (json.dumps(THERMOSTAT_ROOM), i, json.dumps(NOT_SENT[case.lang])), 5), f"tile {i + 1} says it was not sent"
+                          % (json.dumps(AUTO_TILE), i, json.dumps(NOT_SENT[case.lang])), 5), f"tile {i + 1} says it was not sent"
     sign_in(page, key=True, wait="started")
     assert len(writes.sent) == 2, f"neither is sent again: {len(writes.sent)}"
     for i in (0, 1):

@@ -3785,7 +3785,8 @@ def head_shows(room, want, what, tone=None):
 
 # --- a room's tile and its configuration -----------------------------------------
 
-AUTO_TILE = ".room:has(.mode-auto:not(.hidden))"
+# A tile whose room has an RT or WT: one without it greys AUTO (aria-disabled).
+AUTO_TILE = ".room:has(.mode-auto:not([aria-disabled]))"
 
 
 def first_tile(page):

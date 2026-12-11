@@ -1081,6 +1081,8 @@
   "room.deleted": "Raum {name} gelöscht.",
   "room.deleteFailed": "Raum {name} löschen: {error}",
   "room.noDevices": "Keine Geräte in diesem Raum.",
+  "room.needsDevice": "Dieser Raum hat noch kein Gerät. Füge eines hinzu, um seine Temperaturen und sein Programm einzustellen.",
+  "room.needsThermostat": "Dieser Raum hat kein Thermostat. Füge eines hinzu, um seine Temperaturen und sein Programm einzustellen.",
 
   "label.boost": "Boost",
 

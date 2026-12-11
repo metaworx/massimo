@@ -5,7 +5,8 @@
  * @file internal/server/ui/src/rooms/facts.ts
  *
  * What the rooms' parts show of a room and its devices beside their
- * fields, which no other region reads: a mode's badge, the problems of a
+ * fields, which no other region reads: why a room cannot be set, a
+ * mode's badge, the problems of a
  * tile's head and of a device's row with the label that names them, the
  * unsaved settings of a room's virtual wall thermostat and of its
  * configuration's forms among them, the room's notices among them, and a
@@ -25,6 +26,17 @@ import { confirmItem, staleText } from "../model/room";
 
 /** The kinds of problems a tile's head and a device's row name, in their order there; a holiday is listed with its end. */
 const KINDS = ["radio", "battery", "clock", "window", "unconfirmed", "mixed", "unsaved", "notready", "stale", "mismatch"];
+
+/**
+ * unsetReason says why a room's temperatures and week programme cannot be
+ * set, in the page's language: it has no device (the virtual wall
+ * thermostat is none, splitVirtual of app.js), or devices but no RT or
+ * WT; "" for a room with one (AP Dropdowns v1.0, Block 1, D1-A, D2-A).
+ */
+export function unsetReason(room: PageRoom): string {
+  if (roomThermostat(room)) return "";
+  return t(room.devices.length ? "room.needsThermostat" : "room.needsDevice");
+}
 
 /** MODE_TONE colours a mode's badge: auto green, manual (and boost) amber, holiday violet. */
 const MODE_TONE: Record<string, string> = { auto: "fill-ok", manual: "fill-warn", holiday: "fill-info" };

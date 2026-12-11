@@ -898,7 +898,9 @@ addEventListener("resize", () => placeMenus());
 // Alt+ArrowUp and F4 too, as a select opens its list: the key's default,
 // a scroll of the page, prevented, the list placed, and the focus on a
 // choice's item marked current, else on the first item; with none on,
-// the focus stays on the summary. Open, down and up move the focus
+// the focus stays on the summary. A summary greyed with aria-disabled (a
+// menu that cannot be used now) is not opened by them, the page still not
+// scrolling. Open, down and up move the focus
 // between the items, round at the ends, from its summary down to the
 // first and up to the last; on the summary of a menu with none on they
 // scroll nothing. An element of the menu that takes the arrow keys itself
@@ -924,6 +926,7 @@ function menuArrows(details, selector, choice = false) {
     if (!details.open) {
       if (ev.target !== summary || !opens(ev)) return;
       ev.preventDefault();
+      if (summary.getAttribute("aria-disabled") === "true") return;
       details.open = true;
       placeMenu(details);
       const items = shown();

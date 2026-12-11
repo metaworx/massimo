@@ -19,10 +19,15 @@
  * configuration closes, and whose Save says its state, with Reset beside
  * it and Cancel, which resets and closes; the week programme keeps its own
  * resets. The Copy tab is a command, as the House panel is, and no
- * settings form. What it keeps and sends is configuration.ts.
+ * settings form. A tab the room cannot use, as it has no RT or WT, or no
+ * device at all, is greyed and says why (configuration.ts tabOff); the
+ * configuration shows the first tab that can be used, and where none can,
+ * the reason in the tabs' place. A tab such a room keeps for changes not
+ * saved sends none of them: its Send is off, Reset and Cancel work. What
+ * it keeps and sends is configuration.ts.
  */
 
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Draft } from "../shared/field";
 import { ResultLine } from "../shared/badge";
 import { Choices } from "../shared/choices";
@@ -31,6 +36,7 @@ import { Island } from "../shared/island";
 import { NAME_BYTES } from "../shared/name";
 import { Tabs } from "../shared/tabs";
 import { ConfigDevices, NumberRows, type NumberRow } from "./ConfigDevices";
+import { unsetReason } from "./facts";
 import {
   cancelOf,
   changedFields,
@@ -43,8 +49,10 @@ import {
   sendProgram,
   sendRoomConfig,
   sendRoomName,
+  shownTab,
   sourceName,
   stored,
+  tabOff,
   TEMP_FIELDS,
   useConfigForm,
   type ConfigField,
@@ -96,7 +104,7 @@ function tempRows(): NumberRow[] {
 /**
  * TempsTab is the room's temperatures, each a draft against the
  * configuration as loaded, where its values come from, and its Send,
- * which writes the fields that differ.
+ * which writes the fields that differ, off in a room that cannot be set.
  */
 function TempsTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   useLook();
@@ -116,16 +124,17 @@ function TempsTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   form.track(changed, Object.values(drafts));
   const s = sending(cs, "temps");
   const src = cs.cfg?.source;
+  const unset = !!unsetReason(room); // the tab kept for its changes alone (tabOff)
   const submit = (ev: Event) => {
     ev.preventDefault();
-    if (cs.sending || !changed) return;
+    if (cs.sending || !changed || unset) return;
     form.save(() => configWrite(cs, "temps", () => sendRoomConfig(room, cs, body, t("cfg.tab.temps"))));
   };
   return (
     <form {...form.props} class="cfg-form" onSubmit={submit}>
       <NumberRows room={room} rows={rows} drafts={drafts} />
       <p class="muted small">{src ? t("cfg.valuesFrom", { device: sourceName(cs.cfg, src) }) : t("cfg.noThermostat")}</p>
-      <FormFooter cancel={cancelOf(form, room)} reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other} />
+      <FormFooter cancel={cancelOf(form, room)} reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || unset} />
     </form>
   );
 }
@@ -155,7 +164,8 @@ function kept(slot: { base: Programme | null; value: Programme | null; stored: P
  * to it and given the model again where another replaced it, its two
  * resets beside Cancel and Send; Send is on while a day differs from the
  * programme loaded, and from a key typed in the editor until its change
- * says whether it does. Its form's Cancel puts every day back as loaded.
+ * says whether it does, never in a room that cannot be set. Its form's
+ * Cancel puts every day back as loaded.
  */
 function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   useLook();
@@ -179,9 +189,10 @@ function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
     },
   }]);
   const s = sending(cs, "program");
+  const unset = !!unsetReason(room); // the tab kept for its changes alone (tabOff)
   const submit = (ev: Event) => {
     ev.preventDefault();
-    if (cs.sending || !prog || !changed) return;
+    if (cs.sending || !prog || !changed || unset) return;
     form.save(() => configWrite(cs, "program", () => sendProgram(room, cs, prog)).then((ok) => {
       editor.current?.render(); // the days taken are no longer marked changed
       redraw((n) => n + 1);
@@ -209,7 +220,7 @@ function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
         if (ed.parentElement !== el) el.replaceChildren(ed); // connected, it draws itself
         else ed.render();
       }} />
-      <FormFooter cancel={cancelOf(form, room)} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other}
+      <FormFooter cancel={cancelOf(form, room)} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || unset}
         extra={<Island tag="span" cls="prog-resets" keys={[p]} fill={(el) => el.replaceChildren(...(editor.current?.resetControls() || []))} />} />
     </form>
   );
@@ -260,22 +271,41 @@ function CopyTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
  * Body is the open configuration: its tabs and the close, then the tab
  * shown, or that it loads, or why it could not be loaded with Close; the
  * result line of the last write under the tab, with Load the current
- * programme where the programme changed elsewhere.
+ * programme where the programme changed elsewhere. A tab the room cannot
+ * use is greyed and says why; the tab shown gives way to the first that
+ * can be used where it no longer can, the result line going with it as at
+ * a pick, and where none can, the reason is in the tabs' place.
  */
 function Body({ room }: { room: PageRoom }) {
   useLook();
   const cs = configOf(room.id);
-  const tab = cs.tab;
+  const tab = shownTab(room, cs.tab);
+  const why = unsetReason(room);
   const res = cs.result;
+  // kept as the one shown, so that it stays where a device gives the room the other back
+  useLayoutEffect(() => {
+    if (cs.tab === tab) return;
+    cs.tab = tab;
+    // the result was the tab's that gave way; not that of a write under way, which took it away (the room's last device removed or moved) and is still to be read
+    if (!cs.sending) cs.result = null;
+  }, [cs, tab]);
+  const close = <button type="button" class="tab close" aria-label={t("cfg.close")} title={t("cfg.closeTitle")} onClick={() => closeConfig(room)}>×</button>;
   return (
     <>
-      <Tabs cls="config-tabs" listCls="config-tablist" label={t("cfg.sections")} current={tab}
-        tabs={TABS.map((tb) => ({ ...tb, label: t("cfg.tab." + tb.key) }))} onPick={(key) => {
-          cs.tab = key;
-          cs.result = null;
-        }}>
-        <button type="button" class="tab close" aria-label={t("cfg.close")} title={t("cfg.closeTitle")} onClick={() => closeConfig(room)}>×</button>
-      </Tabs>
+      {tab ? (
+        <Tabs cls="config-tabs" listCls="config-tablist" label={t("cfg.sections")} current={tab} why={why}
+          tabs={TABS.map((tb) => ({ ...tb, label: t("cfg.tab." + tb.key), off: tabOff(room, tb.key) }))} onPick={(key) => {
+            cs.tab = key;
+            cs.result = null;
+          }}>
+          {close}
+        </Tabs>
+      ) : (
+        <div class="config-tabs">
+          <p class="muted config-why">{why}</p>
+          {close}
+        </div>
+      )}
       <div class="config-body">
         {cs.loading && <p class="muted">{t("cfg.loading")}</p>}
         {!cs.loading && cs.error && (

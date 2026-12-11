@@ -1277,6 +1277,14 @@ button.subtle { color: var(--muted); }
   box-shadow: var(--menu-shadow);
 }
 .tip-text::first-letter { text-transform: uppercase; }
+/* the tip of a greyed button (useTipOn), a whole sentence, placed under
+   the button pressed by placeUnder */
+.tip-text.tip-on { max-width: min(260px, calc(100vw - 32px)); padding: 6px 10px; font-size: 0.85rem; }
+/* While it is open, what holds its box (a tile, a row of tabs) is what
+   it is placed against, so that it moves with its button where a tile
+   above grows, and is a layer above what follows, as the setpoint row is
+   while a tip of its own is open. */
+.tile:has(> .tip-on:not(.hidden)), .config-tabs:has(> .tip-on:not(.hidden)) { position: relative; z-index: 1; }
 
 .tile .notice { margin: 10px 14px 0; width: auto; font-size: 0.9rem; }
 /* Rooms without a connected Cube (home.js renderHomeNotice) */
@@ -1425,7 +1433,7 @@ button.subtle { color: var(--muted); }
    rooms/SetValue.tsx). */
 .set-open[aria-disabled="true"], .set-item[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 @media (hover: hover) {
-  .set-open:hover { color: var(--accent); }
+  .set-open:not([aria-disabled="true"]):hover { color: var(--accent); }
 }
 /* SET's list: under the chevron from the value's left edge, kept in the
    window by placePopup (shared/popup.ts), which opens it upward over the
@@ -1724,6 +1732,19 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
 .mode-row .tool-btn.active { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .tool-btn .ni { width: 18px; height: 18px; flex: none; }
 .mode-row .mode-group > button.partial { border-color: var(--accent); border-style: dashed; }
+/* What a room without an RT or WT cannot use (Tile.tsx, SetValue.tsx,
+   the configuration's tabs): greyed as a disabled button looks, but with
+   aria-disabled, so that a click still opens the tip that says why
+   (shared/tip.tsx useTipOn); no hover lights it up. The chevrons stay
+   hidden under a pointer that hovers until the tile is under it, as they
+   do where they can be used. */
+.mode-row .mode-group > button[aria-disabled="true"], .mode-group .more-sum[aria-disabled="true"], .tab[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.mode-row .mode-group > button[aria-disabled="true"]:hover, .mode-group .more-sum[aria-disabled="true"]:hover, .tab[aria-disabled="true"]:hover { border-color: var(--line); }
+.stepper .step[aria-disabled="true"] { opacity: 0.5; cursor: default; filter: none; }
+@media (hover: hover) and (pointer: fine) {
+  .stepper .step[aria-disabled="true"] { opacity: 0; }
+  .tile:hover .stepper .step[aria-disabled="true"], .tile:focus-within .stepper .step[aria-disabled="true"], .stepper .step[aria-disabled="true"]:focus-visible { opacity: 0.5; }
+}
 .house-modes {
   display: flex;
   align-items: center;
@@ -2058,6 +2079,8 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 .config-tablist { display: contents; }
 .config-tabs .tab { padding: 4px 10px; font-size: 0.85rem; }
 .config-tabs .tab.close { margin-left: auto; font-weight: 400; }
+/* the reason in the tabs' place where none can be used (Config.tsx) */
+.config-tabs .config-why { flex: 1 1 0; min-width: 0; margin: 0; align-self: center; font-size: 0.9rem; }
 .config-body h4 { margin: 12px 0 6px; font-size: 0.95rem; }
 .cfg-form { display: flex; flex-direction: column; gap: 8px; }
 /* The week editor (week-program.js) lays its parts out in the form, as if
