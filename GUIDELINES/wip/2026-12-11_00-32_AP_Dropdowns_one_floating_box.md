@@ -1,4 +1,4 @@
-# AP Dropdowns v1.1: One floating box everywhere
+# AP Dropdowns v1.2: One floating box everywhere
 
 ## TL;DR
 
@@ -13,6 +13,8 @@ thermostat greys out what needs one and says why.
 - 29 confirmations that push the page around → float from their button;
   "Keep" → "Cancel"
 - Revoke and four other removals → ask first
+- confirmations all alike, Cancel focused → normal, warning or error,
+  buttons white, amber or accent; Enter takes the action
 - "Change" in My profile → floats, keeps what was typed
 - rows of sessions and keys: one wrapping line with buttons → name on the
   second line, last use last, buttons in a ⋯ menu
@@ -25,10 +27,12 @@ thermostat greys out what needs one and says why.
 1. A room without a radiator or wall thermostat (done)
 2. The floating box, and the menus on it (built)
 3. Confirmations and the "Change" forms (built)
-4. The ⋯ menu, on sessions, keys and Cube backups
-5. The components in the app
+4. Kinds of confirmations and of buttons
+5. The ⋯ menu, on sessions, keys and Cube backups
+6. The components in the app
 
-Four pull requests into `main`: Block 1; Blocks 2 and 3; Block 4; Block 5.
+Five pull requests into `main`: Block 1; Blocks 2 and 3; Block 4, on top of
+them and merged with them; Block 5; Block 6.
 
 ## Discussion
 
@@ -73,6 +77,17 @@ last used from 192.0.2.10, 3 min ago
 ---------------------------------------------------------
 ```
 
+Later that day, with Blocks 2 and 3 built:
+
+- the confirmation should be marked as normal, warning or error, by a flag
+  or by parts derived from it;
+- its buttons should have a type, normal, default or escape, and a colour:
+  white for normal, amber for warning, the accent for default;
+- "Use it anyway", for a password that could not be checked against the
+  common ones, should be a warning button on a warning dialog;
+- all this should be in before session "SecondFactor" is told, as it will
+  use it.
+
 ### What is decided
 
 The owner, 2026-12-10 and 2026-12-11:
@@ -112,10 +127,23 @@ The owner, 2026-12-10 and 2026-12-11:
   that it is merged.
   That session can build on them sooner, and the app's build changes cannot
   hold them up.
-- **D14-A.** Block 4 gets a pull request of its own, after Blocks 2 and 3
-  are merged and before the app's block, so that "SecondFactor" does not
-  wait for it.
+  D16-C changes this for Block 4, which is built before the merge: the
+  merge and the message wait for it.
+- **D14-A.** The ⋯ menu, now Block 5, gets a pull request of its own, after
+  Blocks 2 to 4 are merged and before the app's block, so that
+  "SecondFactor" does not wait for it.
   The agent does not merge it.
+- **D15-C.** Enter presses the default button, which is always the action,
+  on a warning too.
+  Not taken: Cancel on warnings and errors (A), or on every confirmation, as
+  Block 3 built it (B).
+- **D16-C.** The kinds of confirmations and buttons are built next, before
+  the ⋯ menu, in a pull request of their own on top of that of Blocks 2
+  and 3.
+  The agent merges the two together once CI is green, and only then tells
+  "SecondFactor".
+  Not taken: in the ⋯ menu's pull request (A), or in one of their own after
+  it (B) or after Blocks 2 and 3 are merged (D).
 
 This plan reads D7-C as both "Change" buttons of My profile, a key's and a
 linked account's.
@@ -174,47 +202,62 @@ beside it.
 
 ### The confirmations
 
-Asking today in the web UI, paths under `src/`:
+Asking today in the web UI, paths under `src/`, each with the kind Block 4
+gives it:
 
-| # | Place | Asks about | Opens from | No today | Code |
-|---|---|---|---|---|---|
-| 1 | Room tile | delete an empty room | the ⋯ menu | Keep | `rooms/Tile.tsx:268` |
-| 2 | Room settings, Devices | move a device | Send | Keep | `rooms/ConfigDevices.tsx:186` |
-| 3 | Room settings, Devices | remove a device from the Cube | Remove from the Cube | Keep | `rooms/ConfigDevices.tsx:198` |
-| 4 | Devices without a room | remove a device from the Cube | Remove from the Cube | Keep | `rooms/Unlisted.tsx:92` |
-| 5 | Cube settings | set the clocks | Set the clocks | Cancel | `cubes/Actions.tsx:77` |
-| 6 | Cube settings | reboot the Cube | Reboot the Cube | Cancel | `cubes/Actions.tsx:109` |
-| 7 | Cube settings | remove the Cube | Remove | Keep | `cubes/Actions.tsx:128` |
-| 8 | Repairs | run a repair | the repair's button | Cancel | `shared/repair.tsx:426` |
-| 9 | Repairs | unlink all and re-link | Continue, in 28 | Cancel | `shared/repair.tsx:433` |
-| 10 | Cube backups | delete a backup | Delete | Cancel | `backups/Backups.tsx:81` |
-| 11 | Server backups | delete one target's copy | the copy's menu | Cancel | `serverbackups/Backups.tsx:170` |
-| 12 | Server backups | delete a backup | the backup's menu | Cancel | `serverbackups/Backups.tsx:250` |
-| 13 | Server backups | remove a target | Remove | Keep | `serverbackups/Targets.tsx:433` |
-| 14 | Server backups | remove a key | Remove | Keep | `serverbackups/Keys.tsx:128` |
-| 15 | Sign-in card | start a new box from a backup | its start button | Cancel | `signin/FromBackup.tsx:434` |
-| 16 | Users | remove a user | Remove | Keep | `admin/Users.tsx:227` |
-| 17 | Users | reset a user's second factor | its reset button | Keep | `admin/Users.tsx:216` |
-| 18 | Roles | remove a role | Remove | Keep | `admin/Roles.tsx:110` |
-| 19 | Sign-in providers | remove a provider | Remove | Keep | `admin/Providers.tsx:147` |
-| 20 | My profile, Users | give a key a new secret | New secret | Cancel | `shared/tokens.tsx:381` |
-| 21 | Integrations | refuse a request | Refuse | Keep | `integrations/Integrations.tsx:163` |
-| 22 | Integrations | revoke an integration's key | Revoke | Keep | `integrations/Integrations.tsx:357` |
-| 23 | Software update | update the server | Update | Cancel | `software/Software.tsx:331` |
-| 24 | Automatic update's question, in a banner and on the Software card | update now | its button | Cancel | `software/Ask.tsx:77` |
-| 25 | Maintenance | restart the server | Restart | Cancel | `maintenance/Maintenance.tsx:174` |
-| 26 | Maintenance | reboot the host | Reboot | Cancel | `maintenance/Maintenance.tsx:231` |
-| 27 | Limits | keep something for a shorter time | a list, not a button | Cancel | `shared/steps.tsx:107` |
-| 28 | Repairs | the warning before unlink all and re-link | the repair's button | Cancel | `shared/repair.tsx:466` |
-| 29 | Forms that set a password | use a password that could not be checked | Save | Cancel, beside Try again | `shared/password.tsx:216` |
+| # | Place | Asks about | Opens from | No today | Code | Kind |
+|---|---|---|---|---|---|---|
+| 1 | Room tile | delete an empty room | the ⋯ menu | Keep | `rooms/Tile.tsx:268` | warning |
+| 2 | Room settings, Devices | move a device | Send | Keep | `rooms/ConfigDevices.tsx:186` | normal |
+| 3 | Room settings, Devices | remove a device from the Cube | Remove from the Cube | Keep | `rooms/ConfigDevices.tsx:198` | warning |
+| 4 | Devices without a room | remove a device from the Cube | Remove from the Cube | Keep | `rooms/Unlisted.tsx:92` | warning |
+| 5 | Cube settings | set the clocks | Set the clocks | Cancel | `cubes/Actions.tsx:77` | normal |
+| 6 | Cube settings | reboot the Cube | Reboot the Cube | Cancel | `cubes/Actions.tsx:109` | warning |
+| 7 | Cube settings | remove the Cube | Remove | Keep | `cubes/Actions.tsx:128` | warning |
+| 8 | Repairs | run a repair | the repair's button | Cancel | `shared/repair.tsx:426` | by the repair |
+| 9 | Repairs | unlink all and re-link | Continue, in 28 | Cancel | `shared/repair.tsx:433` | warning |
+| 10 | Cube backups | delete a backup | Delete | Cancel | `backups/Backups.tsx:81` | warning |
+| 11 | Server backups | delete one target's copy | the copy's menu | Cancel | `serverbackups/Backups.tsx:170` | warning |
+| 12 | Server backups | delete a backup | the backup's menu | Cancel | `serverbackups/Backups.tsx:250` | warning |
+| 13 | Server backups | remove a target | Remove | Keep | `serverbackups/Targets.tsx:433` | warning |
+| 14 | Server backups | remove a key | Remove | Keep | `serverbackups/Keys.tsx:128` | warning |
+| 15 | Sign-in card | start a new box from a backup | its start button | Cancel | `signin/FromBackup.tsx:434` | warning |
+| 16 | Users | remove a user | Remove | Keep | `admin/Users.tsx:227` | warning |
+| 17 | Users | reset a user's second factor | its reset button | Keep | `admin/Users.tsx:216` | warning |
+| 18 | Roles | remove a role | Remove | Keep | `admin/Roles.tsx:110` | warning |
+| 19 | Sign-in providers | remove a provider | Remove | Keep | `admin/Providers.tsx:147` | warning |
+| 20 | My profile, Users | give a key a new secret | New secret | Cancel | `shared/tokens.tsx:381` | warning |
+| 21 | Integrations | refuse a request | Refuse | Keep | `integrations/Integrations.tsx:163` | warning |
+| 22 | Integrations | revoke an integration's key | Revoke | Keep | `integrations/Integrations.tsx:357` | warning |
+| 23 | Software update | update the server | Update | Cancel | `software/Software.tsx:331` | warning |
+| 24 | Automatic update's question, in a banner and on the Software card | update now | its button | Cancel | `software/Ask.tsx:77` | warning |
+| 25 | Maintenance | restart the server | Restart | Cancel | `maintenance/Maintenance.tsx:174` | warning |
+| 26 | Maintenance | reboot the host | Reboot | Cancel | `maintenance/Maintenance.tsx:231` | warning |
+| 27 | Limits | keep something for a shorter time | a list, not a button | Cancel | `shared/steps.tsx:107` | warning |
+| 28 | Repairs | the warning before unlink all and re-link | the repair's button | Cancel | `shared/repair.tsx:466` | warning |
+| 29 | Forms that set a password | use a password that could not be checked | Save | Cancel, beside Try again | `shared/password.tsx:216` | warning |
+
+A confirmation is a warning where its action removes, ends, restarts or
+overwrites something, or goes against advice, and normal where nothing is
+lost.
+An error is for a failure, and none of these is one.
+A move (2) is normal: nothing is lost, and the owner was shown it as the
+example of a normal confirmation.
+8 asks for seven repairs.
+It is a warning for "Re-send the configuration", which overwrites the
+device's own settings, and for "Place in its listed room", which takes the
+device out of the room it is in.
+It is normal for the others: the two resets of communication errors, naming
+the room's master, re-linking, which only adds, and listing a device where
+the Cube has it.
 
 Asking today on the app's page (`connect.js`):
 
-| # | Asks about | Opens from | No today | Code |
-|---|---|---|---|---|
-| A1 | remove a server | Remove | Cancel | `connect.js:760` |
-| A2 | turn off every stored login | the ☰ | Cancel | `connect.js:1618` |
-| A3 | discard a server's unsaved settings | leaving them | Stay | `connect.js:687` |
+| # | Asks about | Opens from | No today | Code | Kind |
+|---|---|---|---|---|---|
+| A1 | remove a server | Remove | Cancel | `connect.js:760` | warning |
+| A2 | turn off every stored login | the ☰ | Cancel | `connect.js:1618` | warning |
+| A3 | discard a server's unsaved settings | leaving them | Stay | `connect.js:687` | warning |
 
 Asking nothing today:
 
@@ -229,6 +272,8 @@ Asking nothing today:
 | N7 | Notifications | remove a device | `src/notify/Notify.tsx:88` | as it is (D12-A) |
 | N8 | App, a server | sign out | `connect.js:960` | as it is (D12-A) |
 | N9 | The ☰, and the top row of Personal settings, signed in with an API key | forget the key | `src/chrome/Menu.tsx:150`; `#logout-btn`, `src/chrome/Bar.tsx` | asks, in both places (D12-A) |
+
+Each of these that asks is a warning.
 
 Not confirmations, and left as they are:
 
@@ -267,7 +312,7 @@ As the code is with Blocks 2 and 3:
   Only the second moves through its items by the arrow keys.
 - AP SecondFactor's pull request 660, open on 2026-12-11, touches neither
   list.
-  It and Block 4 both change `style.css`, the language files,
+  It and Block 5 both change `style.css`, the language files,
   `test_parts_guard.py` and `test_second_factor.py`:
   whoever merges second adapts those.
 
@@ -287,7 +332,8 @@ As the code is with Blocks 2 and 3:
 
 ## Implementation Plan
 
-Each block is built by a Sonnet sub-agent on a branch from `origin/main`,
+Each block is built by a Sonnet sub-agent on a branch from `origin/main`
+(Block 4 on a branch from that of Blocks 2 and 3),
 and an Opus sub-agent reviews its diff before the push.
 Every block carries its texts in all six languages, its part of
 `docs/ui.md`, and a CHANGELOG fragment.
@@ -296,14 +342,16 @@ current when the block ran, and end with `Assisted-by:` alone.
 Locally the new and changed UI test files run, in the four cases;
 the whole suite is CI's.
 
-Four pull requests go into `main`:
+Five pull requests go into `main`:
 
 - Block 1;
-- Blocks 2 and 3, which the agent merges once CI is green, then telling
-  session "SecondFactor" (D13-A);
-- Block 4, started once those are merged, which the agent does not merge
+- Blocks 2 and 3 (D13-A);
+- Block 4, on top of Blocks 2 and 3: the agent merges the two together once
+  CI is green, and only then tells session "SecondFactor" that they are
+  merged (D13-A, D16-C);
+- Block 5, started once those are merged, which the agent does not merge
   (D14-A);
-- Block 5.
+- Block 6.
 
 ### Block 1: A room without a radiator or wall thermostat
 
@@ -378,7 +426,8 @@ upward. `make ui-check`.
      This replaces the wording of the retired AP CommonPasswords that made
      Try again the default; CommonPasswords.D13-C itself says nothing about
      the focus.
-2. Cancel has the focus when it opens. Escape, a click outside and a change
+2. Cancel has the focus when it opens (until Block 4, D15-C).
+   Escape, a click outside and a change
    of page are Cancel, also for the questions that stay open across pages
    today (23 to 27). While Yes is being sent nothing closes it but a
    sign-out, and the buttons of its form are off. Where the box scrolls
@@ -410,7 +459,47 @@ a confirmation moves none of the buttons around it, on Cube settings and on
 a device's form; Revoke asks, and sends nothing at Cancel; a key's
 "Change…" closed by a tap outside comes back as typed. `make ui-check`.
 
-### Block 4: The ⋯ menu, on sessions, keys and Cube backups
+### Block 4: Kinds of confirmations and of buttons
+
+1. `Question` (`src/shared/question.tsx`) takes a kind, a flag rather than
+   parts derived from it: normal, where its caller names none, warning or
+   error.
+   A warning carries an amber mark, an error a red one.
+2. Each button of the box has a type (default, escape or normal) and a
+   colour: white (normal), amber (warning) or the accent (default).
+   The kind fills both in:
+   - Cancel is the escape button, white;
+   - the action is the default button, in the accent on a normal
+     confirmation and on an error, in amber on a warning.
+3. The default button has the focus when the box opens, so that Enter
+   presses it (D15-C); this replaces "Cancel has the focus" of Block 3.
+   A held-down Enter that opened the box does not press it too, nor does
+   one that pressed Continue (28) go on to answer 9.
+   Escape, a click outside and a change of page press the escape button.
+   Where the focus stays on a list while the box is open (27), it still does.
+4. 29 (`src/shared/password.tsx`) is a warning with three buttons: Cancel
+   (escape, white), Use it anyway (normal, amber) and Try again (default,
+   accent).
+5. Every confirmation gets its kind, as "The confirmations" lists them.
+6. `docs/ui.md`, on what `Question` takes and where the focus goes; a
+   CHANGELOG fragment.
+
+**Verification:** UI tests, in the four cases:
+
+- a normal confirmation (5) and a warning (6): the mark or none, the
+  buttons' colours, the focus on the action, which Enter presses; Escape and
+  a click outside send nothing;
+- a box opened by a held-down Enter stays open and sends nothing;
+- 29: its mark and three buttons, and Enter tries again;
+- 28, then 9: the focus on the action of each; 27: the focus stays on the
+  list.
+
+The test files that expect the focus on Cancel today, found by `grep`,
+change with it: `test_maint_updates.py`, `test_password_rule.py`,
+`test_question.py`, `test_repair.py`, `test_update.py` and `test_users.py`.
+`make ui-check`.
+
+### Block 5: The ⋯ menu, on sessions, keys and Cube backups
 
 1. The ⋯ menu becomes a shared part of its own, `src/shared/dots.tsx`, a
    `Dropdown` and so on the floating box: the button ⋯, named after what it
@@ -440,7 +529,7 @@ a device's form; Revoke asks, and sends nothing at Cancel; a key's
    settings file's key, which has none of them, has no ⋯.
    Change… opens its form, with Cancel and Save, in the floating box under
    ⋯, and keeps what was typed as before (D7-C).
-   New secret and Revoke ask first, as Block 3 built it, under ⋯.
+   New secret and Revoke ask first, as Blocks 3 and 4 built it, under ⋯.
 5. A Cube backup's row (`src/backups/Backups.tsx`): Download, Restore…,
    Compare with the one before and Delete move into ⋯ at the right end of
    its first line, each only where offered today, Restore… off while a
@@ -468,7 +557,7 @@ it: `test_admin_updates.py`, `test_backup.py`, `test_connect.py`,
 `test_users.py`.
 `make ui-check`.
 
-### Block 5: The components in the app
+### Block 6: The components in the app
 
 1. `tools/uibundle` writes a second bundle for the app's page: the floating
    box, the confirmation and what they need, no region of the web page.
@@ -490,29 +579,32 @@ same-APK check among them, and the emulator job pass.
 ### The app's pages, handed on
 
 Not built under this plan. For session "MobileApp, Block 8", sent only on
-the owner's word, to start once Block 5 is merged:
+the owner's word, to start once Block 6 is merged:
 
 - ask before a login is turned off (N2) and before "Sign out of all" (N3);
-- float the confirmations the page has (A1 to A3);
+- float the confirmations the page has (A1 to A3), and give each of the
+  five its kind, warning;
 - make the certificate's SHA-256 fingerprint copiable on a server's Info
   page (this one needs nothing from this plan);
 - move the page's ☰ to the shared components, as the rest of the page is to
   move under a plan of its own (D10-A);
 - note that building the app, also for F-Droid, needs Go and `make ui` once
-  Block 5 is in.
+  Block 6 is in.
 
 ## Proposed commit messages
 
-- The plan: `chore(aps): +Dropdowns v1.1`
+- The plan: `chore(aps): +Dropdowns v1.2`
 - Block 1: `feat(ui): A room without an RT or WT greys out what needs one,
   and says why`
 - Block 2: `feat(ui): Menus and tips are one floating box that scrolls into
   view`
 - Block 3: `feat(ui): Confirmations float from their button, and Revoke asks
   first`
-- Block 4: `feat(ui): A key's row reads top down, and its actions and a Cube
+- Block 4: `feat(ui): A confirmation shows whether it warns, and Enter
+  presses its default button`
+- Block 5: `feat(ui): A key's row reads top down, and its actions and a Cube
   backup's are in a ⋯ menu`
-- Block 5: `build(app): The app carries the shared floating box and its
+- Block 6: `build(app): The app carries the shared floating box and its
   confirmation`
 
 ## Change History
@@ -526,3 +618,9 @@ the owner's word, to start once Block 5 is merged:
   the app's block now Block 5; as Block 3 was built, "Forget key" asks in
   both its places (N9), confirmation 29 gives Cancel the focus, and a box
   in a modal dialog may move up over its button.
+- v1.2 (2026-12-11): by `PLAN++`, with D15-C and D16-C; Block 4 added,
+  kinds of confirmations and of buttons, with a kind for every
+  confirmation; the default button gets the focus that Cancel had, and Try
+  again is 29's default; Block 4 is merged together with Blocks 2 and 3,
+  and "SecondFactor" told after that; the ⋯ menu's block is now Block 5,
+  the app's Block 6.
