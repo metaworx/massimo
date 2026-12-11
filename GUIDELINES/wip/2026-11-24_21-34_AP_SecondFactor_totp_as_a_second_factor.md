@@ -1,4 +1,4 @@
-# AP SecondFactor v1.7: TOTP as a second factor
+# AP SecondFactor v1.8: TOTP as a second factor
 
 ## TL;DR
 
@@ -27,13 +27,13 @@ for a user who turned it on in My profile or whose role requires it.
 - turning it on also forgets the password entered on the other sessions
   (D87-A); "End my other sessions and keys" starts off (D91-A)
 - reset: Users' panel, `massimo user totp <name> off`; log and push
-- a reset in Users is pushed to the sessions it ends, and the user's next
-  sign-in says who reset it and when (D88-C)
-- the box's reset leaves that notice too, and it stays until closed
-  (D93-A, D94-A, answers pending)
+- a reset, the box's too, writes a warning in the log that stays an open alert
+  (D88-C, D93-A): the user is told at the top of every page until they dismiss
+  it or set a new factor up (D94-C), as of a failed sign-in
+- a missing required factor shows in the header's pill with an icon chosen
+  under Appearance: two keys, a shield, a phone and a key (D95-A)
 - clock: the card warns past 30 s; `/api/v1/system` says if synchronised
-- migration 0201 raises `min_reader`: no older binary opens the store;
-  0202, additive, keeps the notice of a reset
+- migration 0201 raises `min_reader`: no older binary opens the store
 - `GODEBUG=fips140=only` → SHA-1 allowed for the codes and the common-password
   lookup, said in System info, in the code and in the docs;
   one notice, the lookup named "(if enabled)" (D85-A)
@@ -55,8 +55,10 @@ for a user who turned it on in My profile or whose role requires it.
    `fips140=only`, and System info's notice of it
 10. NoCodeAgain: turning one's own factor off, and new recovery codes,
     without a code of their own
-11. ResetNotice: the next sign-in says that the factor was reset
-12. MissingFactor: the header's warning and the entry that open the setup
+11. ResetNotice: a reset is an open alert, which the user is told of
+    as of a failed sign-in
+12. MissingFactor: the header's warning, with the icon the user chose,
+    and the entry that open the setup
 
 ## Discussion
 
@@ -437,7 +439,8 @@ The owner, 2026-12-10 and 2026-12-11, on what was built:
   so keep it".
 - **D88-C.
   A reset is pushed, as D88-A has it, and the user's next sign-in says that the
-  second factor was reset, by whom and when** (Block 11).
+  second factor was reset, by whom and when** (Block 11;
+  how it is told and when it goes is D94-C, v1.8).
   Not chosen: A, the push alone; B, the log line and the API keys'
   subscriptions only.
 - **D89-A** is confirmed.
@@ -471,23 +474,37 @@ The owner, 2026-12-10 and 2026-12-11, on what was built:
   Not chosen: A, nothing but the notice in My profile and the badge in Users;
   B, the password's dialog makes the user set the factor up first.
 
-Open, found in writing Block 11; the blocks are written as recommended:
+### Decided at v1.8
 
-- **D93.
-  Does a reset on the box leave the notice too?**
-  It sends no push (D88-A), the command line running beside the server.
-  - A (recommended): yes, the notice saying "on the server's command line".
-    The user's sessions end either way, and the user should learn why.
-  - B: no, a reset in Users alone leaves it.
-- **D94.
-  When does the notice go?**
-  - A (recommended): it stays, over sign-ins and reloads,
-    until the user closes it in a signed-in session;
-    a later reset replaces it.
-    Cost: whoever else signs in as the user first can close it;
-    the log and the audit log keep the reset.
-  - B: it is told once, in the first sign-in after the reset, and cleared then.
-    Cost: a reload or a sign-in the user did not look at loses it.
+The owner, 2026-12-11, on the questions of v1.7 and on Block 12's icon:
+
+- **D93-A.
+  A reset on the server's command line leaves the notice too**,
+  saying "on the server's command line".
+  Not chosen: B, a reset in Users alone leaves it.
+- **D94-C.
+  The notice stays until the user dismisses it, and is handled as a failed
+  sign-in is** (Block 11).
+  The owner: "once dismissed. Like the warning about the password attempt.
+  It should use the same components and path, with a log entry that gets
+  settled", and: "D94 also gets settled by adding a new 2FA".
+  A reset writes a warning into the log that is an open alert
+  (`logalerts.go`), listed to its user in `GET /api/v1/me` and in the notice at
+  the top of every page, settled by the same route and by the same rights as a
+  failed sign-in; setting a factor up settles it too.
+  Who may settle it sees it among the open alerts until then.
+  This takes the place of the table `factor_resets` and its migration 0202,
+  which v1.7 planned: the log holds it already.
+  Not chosen: A, a row of its own that stays until closed, replaced by a later
+  reset; B, told once, in the first sign-in after the reset.
+- **D95-A.
+  The pill's icon for a missing factor is the user's choice under Appearance**,
+  as the radio's is, with its preview (Block 12):
+  two keys, parallel and diagonal (the default);
+  a shield with a keyhole; a phone with a key beside it.
+  Only one part of it blinks, the second key, the keyhole or the key,
+  and nothing of it where the device asks for reduced motion,
+  whatever "Blinking signs" says.
 
 ### What stays as it is
 
@@ -613,12 +630,23 @@ Read against main on 2026-12-11, with Blocks 1 to 9 merged.
 - **A reset** is `resetSecondFactor` and `massimo user totp <name> off`
   (`cmd/massimo/user.go`), both through `DropFactor(ctx, id, true)`;
   one's own turning off is `DropFactor(ctx, id, false)`.
-  Nothing keeps that a reset happened but the log and the audit log,
-  which a user without their capabilities does not read.
-- **The store** is at 0201, and no branch has a 0202:
-  **0202** is the next free.
-  A migration after 0201 keeps `min_reader` 201 and brings a down part
-  (`docs/store.md`, "Rules").
+  Each writes an audit row and its `change` line at `info`,
+  neither of which is an alert.
+- **A failed sign-in** is a line of the log at `warn`, of the audit's
+  visibility, whose summary's `user` is the name.
+  `logalerts.go` keeps it open until a `settled` line names it
+  (`settleLogAlert`), says who may write one (`signInRights`: `users`,
+  `guests` for a guest's name, the user of the name since the account was
+  made), shows it to `users` and `guests` without `audit`,
+  and lists one's own for `GET /api/v1/me` (`failed_sign_ins`),
+  which a sign-in's answer repeats.
+  The page's notice is `signin/FailedSignIns.tsx` with `failed.ts`.
+  The command line writes lines of the log itself (`logChange`,
+  `InsertEvent`).
+- **A sign's mark** (`components.js`, `ICON_CHOICES`, `signEl`; the parts'
+  `Sign`) is a `use` of its own, `.mark`, which is what blinks
+  (`style.css`, `html.blink-on` and `blink-first`; "on" ignores the device's
+  wish for reduced motion), its phase kept by `keepBlink`.
 - **`/api/v1/me`** (`meView`, `meOf`) already carries `user.second_factor`,
   `user.second_factor_required` and `user.has_password`,
   and a sign-in's answer repeats what `me` has for `failed_sign_ins`.
@@ -1129,70 +1157,66 @@ Built first.
 ### Block 11: ResetNotice
 
 - **Goal:**
-  a user whose second factor was reset is told at their next sign-in,
-  by whom and when (D88-C; D93-A and D94-A as recommended).
-- **Store:**
-  - `internal/store/migrations/0202_factor_reset.sql` and its down part:
-    a table `factor_resets`, one row at most per user
-    (`user_id` primary key, cascade on delete; `reset_at`;
-    `reset_by`, the resetting user's name as it was, empty for the box).
-    Additive: `min_reader` stays 201, no copy of the file is made,
-    and a binary of 201 opens it; the down part drops the table.
-    `store.sql` written again.
-  - `factors.go`: `ResetFactor(ctx, userID, by)` removes the factor and its
-    recovery codes, ends the sessions and writes the row, replacing an older
-    one, in one transaction; `DropFactor` loses `endSessions`;
-    `FactorReset(ctx, userID)` and `ForgetFactorReset(ctx, userID)`.
-  - `restore.go`: the table in the users' scope (`scopeTables`).
+  a user whose second factor was reset is told, by whom and when,
+  until they dismiss it or set a new factor up;
+  who may settle it sees it as an open alert until then
+  (D88-C, D93-A, D94-C).
+- **The log:**
+  a new kind, `second_factor_reset`, at `warn`, of the server's,
+  of the audit's visibility as `login_failed` is;
+  its summary has `user`, the name reset, and `by`, the resetting user's name,
+  or `via: "cli"` for the box.
+  `second_api.go` (`resetSecondFactor`) writes it, and `cmd/massimo/user.go`
+  (`totp`) writes it into the store, as `logChange` does.
+  No table and no migration.
 - **API:**
-  - `GET /api/v1/me` has `factor_reset`, `{"at", "by"}`, `by` absent for the
-    box; for a session of the user's alone, absent where there is none.
-    A sign-in's answer carries it as it does `failed_sign_ins`.
-  - `DELETE /api/v1/me/factor-reset` closes it: `204`, with nothing to close
-    too; an API key used directly is `403 second_notice_session`.
-    No password is asked.
-  - `second_api.go` and `cmd/massimo/user.go` reset through `ResetFactor`.
-    `server.go` (the route, capability `any`), `login_api.go` (`meView`,
-    `meOf`, the sign-in's answer), `errcodes_users.go`, `audit.go`
-    (`second_factor.reset_seen`).
-    Turning the factor on again leaves the notice.
+  - `logalerts.go`: what holds for `login_failed` holds for this kind, one
+    function saying which kinds go by a name: settled by a person alone,
+    by `signInRights`; shown to `users` and `guests` without `audit`;
+    its `settled` line the audit's.
+  - `GET /api/v1/me` has `factor_resets`, `[{"id", "time", "by"}]`, newest
+    first, `by` absent for the box; for whom `failed_sign_ins` is given,
+    absent where there is none.
+    A sign-in's answer carries it too.
+  - `POST /api/v1/log/alerts/{id}/settle` settles it; no new route.
+  - Setting a factor up, in My profile or at the sign-in, settles the user's
+    open ones, by a `settled` line naming the user.
 - **UI:**
   `signin/FactorReset.tsx` (new), in a slot `#factor-reset-slot` of
-  `index.html` above the failed sign-ins:
-  "Your second factor was reset by <name> on <time>. If you did not ask for it,
-  tell whoever manages the users.", or "… was reset on the server's command
-  line on <time>.", with **Close**, which sends the `DELETE`;
-  then the focus goes to ☰'s button, as the failed sign-ins' Hide does.
-  `shared/me.ts` follows `me.factor_reset`.
+  `index.html` above the failed sign-ins, built from the same notice as theirs:
+  "Your second factor was reset", a line per reset,
+  "By <name> on <time>" or "On the server's command line, <time>", each with
+  **Dismiss**, which settles it; and the sentence "If you did not ask for it,
+  tell whoever manages the users."
+  The failed sign-ins' notice shares its line, its settle and its focus
+  (`signin/failed.ts`).
+  The log names the line (`log/kinds.ts`, `log/text.ts`).
 - **Translations** (six languages):
-  `factorReset.by`, `factorReset.box`, `factorReset.close`,
-  `err.second_notice_session`.
+  `factorReset.title`, `factorReset.by`, `factorReset.box`,
+  `factorReset.hint`, `factorReset.dismiss`, `log.kind.second_factor_reset`,
+  `log.sum.factorReset`.
 - **Tests:**
-  `internal/store/factor_reset_test.go`: `additiveMigration(t, 201, 202, …)`;
-  `factors_test.go`: a reset writes the row, a second one replaces it,
-  one's own turning off writes none, closing removes it, it goes with the user;
-  `restore_test.go` with the users' scope.
-  `second_api_test.go`: after a reset the next sign-in and `/me` carry it,
-  closed once for good; a key neither reads nor closes it;
-  `cmd/massimo/user_test.go`: the box's reset, `by` empty.
-  `test_second_factor.py`: the notice after a reset, closed, gone after a
-  reload; at 390 px in six languages; the guard's region.
+  `internal/server`: after a reset the next sign-in and `/me` carry it;
+  it is an open alert for `users` and `audit`, dismissed by the user once for
+  everyone; another user without those rights neither sees nor settles it;
+  a new factor settles it, set up in My profile and at the sign-in;
+  `cmd/massimo/user_test.go`: the box's reset writes the line.
+  `test_second_factor.py`: the notice after a reset, dismissed, gone after a
+  reload; at 390 px in six languages.
 - **Documents:**
-  `docs/api-v1.md` (`/api/v1/me`, "The second factor", the error table),
-  the OpenAPI file, `api.d.ts`, `docs/store.md` (the schema, "Migrations",
-  "The second factor", the restore's scopes), `docs/ui.md` (the notices at the
-  top), `README.md` (the `user totp` command).
+  `docs/api-v1.md` (`/api/v1/me`, the log's kinds and alerts,
+  "The second factor"), the OpenAPI file, `api.d.ts`,
+  `docs/ui.md` (the notices at the top), `README.md` (the `user totp` command).
 - **CHANGELOG:**
   `CHANGELOG.d/Added/claude-second-factor-profile.md` amended:
   "- My profile turns a second factor on with a QR code, and Users resets it,
-  which the user is told by push and at their next sign-in."
+  which the user is told by push and by a notice they dismiss."
 - **Commit:**
-  `feat(api): A user is told at the next sign-in that their second factor was reset`
+  `feat(api): A user is told that their second factor was reset`
 - **Verification:**
   the local gate, with `test_second_factor.py` and `test_failed_sign_ins.py`;
-  `TestStoreSQL`, `TestEveryTableInAScope`,
-  `TestRaisingMigrationsHaveDownParts`, `TestOpenAPICoversRoutes`,
-  `TestErrorCodes`; screenshots at 390 and 1100 px.
+  `TestSettleRulesKnowTheirKinds`, `TestLogKinds`, `TestOpenAPICoversRoutes`;
+  screenshots at 390 and 1100 px.
 
 ### Block 12: MissingFactor
 
@@ -1214,6 +1238,11 @@ Built first.
     The pill then shows its icon in amber, and not the green check;
     its words name it, with no Cube too (`KINDS` in `model/cube.tsx`).
     The Cube choice's icons stay the Cubes'.
+  - The icon (D95-A): a sign `factor` of `ICON_CHOICES` (`components.js`),
+    three drawings in `index.html`, each a still part and the part that blinks
+    as its mark; the setting `iconFactor` (`keys`, `shield`, `phone`), kept as
+    `iconRadio` is, chosen in `prefs/Appearance.tsx` beside its preview;
+    `style.css` stops its blinking under `prefers-reduced-motion`.
   - `signin/FactorMissing.tsx` (new), in a slot `#factor-missing-slot` of
     `index.html` under the failed sign-ins:
     "Your role requires a second factor, and you have none." with the button
@@ -1227,17 +1256,22 @@ Built first.
     (`factorChanged`).
 - **Translations** (six languages):
   `problem.factor`, `factor.setUp` (the pill's item), `factor.missing`,
-  `factor.setUpNow`.
+  `factor.setUpNow`, `appearance.iconFactor`, `appearance.iconFactorKeys`,
+  `appearance.iconFactorShield`, `appearance.iconFactorPhone`,
+  `help.iconFactor`.
 - **Tests:**
   `test_second_factor.py`: a session running when the role starts to require a
   factor shows the pill's item and the entry; each opens the setup;
   both gone once it is on, and back after it is turned off;
   neither for a user whose role requires none, for one with a factor or for one
   with providers only; the entry and the pill at 390 px in six languages;
+  each of the three icons in the pill and its choice under Appearance,
+  one part blinking, none under reduced motion;
   the guard's regions; `test_header.py` still green.
 - **Documents:**
   `docs/ui.md` (Header, "The pile"; the notices at the top; My profile and its
-  `#profile?factor`; the sign-in's sentence that a running session stays).
+  `#profile?factor`; Appearance; the sign-in's sentence that a running session
+  stays).
 - **CHANGELOG:**
   `CHANGELOG.d/Added/claude-second-factor-roles-page.md` amended:
   "- Roles has the switch that requires a second factor; whoever lacks a
@@ -1252,7 +1286,7 @@ Built first.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.7`
+The plan: `chore(aps): +SecondFactor v1.8`
 
 Block 1:
 
@@ -1310,3 +1344,8 @@ Assisted-by: claude-code:claude-sonnet-5-5
   to turn the factor off or renew its recovery codes; D92-C, a warning and an
   entry that open the setup; Blocks 10 to 12 added, for one pull request;
   D93 and D94 asked.
+- v1.8 (2026-12-11): the owner's answers: D93-A; D94-C, a reset is a warning of
+  the log, an open alert handled as a failed sign-in is, settled by Dismiss or
+  by a new factor, in place of v1.7's table and its migration 0202, Block 11
+  rewritten; D95-A, the pill's icon for a missing factor, chosen under
+  Appearance, in Block 12.
