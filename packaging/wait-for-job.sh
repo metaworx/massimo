@@ -14,6 +14,8 @@
 # Needs GH_TOKEN with actions: read, GITHUB_REPOSITORY, GITHUB_RUN_ID and
 # GITHUB_RUN_ATTEMPT, which GitHub sets.
 set -euo pipefail
+# shellcheck source=packaging/ci-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/ci-lib.sh"
 
 usage() {
 	echo "usage: $0 <job name> [<deadline seconds>]" >&2
@@ -28,12 +30,15 @@ attempt="${GITHUB_RUN_ATTEMPT:-1}"
 end=$((SECONDS + deadline))
 
 while :; do
-	# One line per job: attempt, status, conclusion, name.
-	jobs="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?filter=latest&per_page=100" \
-		--jq '.jobs[] | "\(.run_attempt)\t\(.status)\t\(.conclusion // "")\t\(.name)"')"
+	# One line per job: attempt, status, conclusion, name. A job that has
+	# not ended has no conclusion, written "-": read takes tabs in a row for
+	# one, so an empty field would put the name in its place.
+	jobs="$(ci_run_jobs "$GITHUB_RUN_ID" latest |
+		jq -r '"\(.run_attempt)\t\(.status)\t\(.conclusion // "-")\t\(.name)"')"
 	seen=""
 	while IFS=$'\t' read -r at status conclusion name; do
 		[ "$name" = "$job" ] || [ "${name% / "$job"}" != "$name" ] || continue
+		[ "$conclusion" != - ] || conclusion=""
 		if [ "$conclusion" = success ]; then
 			echo "wait-for-job: ${name} succeeded (attempt ${at})"
 			exit 0

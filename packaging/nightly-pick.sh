@@ -26,10 +26,11 @@
 #   - false: it did not run for this code, and runs;
 #   - unneeded: the commit's pull request did not touch the job's paths,
 #     so its code for the job is its parent's: on to the parent;
-#   - no record: a release commit whose tag's run passed passed, as a tag
-#     runs both jobs and fails without them; one whose code is its
-#     parent's (fingerprint.sh same: documents alone, which write no
-#     record) goes on to the parent; any other commit's job runs;
+#   - no record, as where it cannot be read: a release commit whose tag's
+#     run passed passed, as a tag runs both jobs and fails without them;
+#     one whose code is its parent's (fingerprint.sh same: documents
+#     alone, which write no record) goes on to the parent; any other
+#     commit's job runs;
 #   - the commit release/nightly carries, or one before it: it passed,
 #     since the nightly build shipped it under this rule, or when a push
 #     to main still failed without both jobs;
@@ -47,8 +48,10 @@
 # where GitHub sets it. NIGHTLY_MAIN (GITHUB_SHA, main's head at the run)
 # is where the walk starts.
 set -euo pipefail
+# shellcheck source=packaging/ci-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/ci-lib.sh"
 
-repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}"
+: "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}" # the library reads it
 head="${GITHUB_SHA:?GITHUB_SHA is not set}"
 output="${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
 summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
@@ -73,19 +76,20 @@ version_tag() {
 # main, or a tag's) had its job "All tests passed" succeed.
 passed() {
 	local id ok
-	for id in $(gh api "repos/${repo}/actions/workflows/ci.yml/runs?head_sha=$1&event=push&per_page=20" --jq '.workflow_runs[].id' || true); do
-		ok="$(gh api "repos/${repo}/actions/runs/${id}/jobs?per_page=100" \
-			--jq '.jobs[] | select(.name == "All tests passed" and .conclusion == "success") | .id' || true)"
+	for id in $(ci_push_runs "$1" | cut -f1 || true); do
+		ok="$(ci_run_jobs "$id" latest |
+			jq -r 'select(.name == "All tests passed" and .conclusion == "success") | .id' || true)"
 		[ -z "$ok" ] || return 0
 	done
 	return 1
 }
 
 # record <commit>: the description of its Tested status, green and written
-# by ci.yml's runs; nothing where there is none.
+# by ci.yml's runs; nothing where there is none, or it cannot be read.
 record() {
-	gh api "repos/${repo}/commits/${1}/statuses?per_page=100" \
-		--jq '[.[] | select(.context == "Tested")][0] | select(.state == "success" and .creator.login == "github-actions[bot]") | .description' 2>/dev/null || true
+	local status
+	status="$(ci_tested_status "$1")"
+	echo "${status%%$'\t'*}" # without the run's URL
 }
 
 # runs <word> <job>: whether the job runs before the nightly build ships

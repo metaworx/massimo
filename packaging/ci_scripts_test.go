@@ -36,39 +36,22 @@ func scriptShell(t *testing.T) string {
 	return bash
 }
 
-// fakeGH is gh as ci-report.sh calls it: `gh api` GETs answer from
-// $FAKE_GH/latest.json, all.json and comments.json through --jq; a write
-// (-X PATCH or POST) is logged with its body, and fails where
-// $FAKE_GH/fail-writes exists. Every call is logged to $FAKE_GH/calls.
-const fakeGH = `#!/usr/bin/env bash
-set -euo pipefail
-[ "$1" = api ] || exit 2
-shift
-method=GET jqx=. path="" body=""
-while [ $# -gt 0 ]; do
-	case "$1" in
-	-X) method="$2"; shift 2 ;;
-	--jq) jqx="$2"; shift 2 ;;
-	--paginate) shift ;;
-	-F) body="${2#body=@}"; shift 2 ;;
-	*) path="$1"; shift ;;
-	esac
-done
-printf '%s %s\n' "$method" "$path" >>"$FAKE_GH/calls"
-if [ "$method" != GET ]; then
-	[ ! -e "$FAKE_GH/fail-writes" ] || { echo "HTTP 403: Resource not accessible by integration" >&2; exit 1; }
-	{ cat "$body"; echo '<!-- end -->'; } >>"$FAKE_GH/calls"
-	exit 0
-fi
-case "$path" in
-*"/jobs?filter=latest&"*) f=latest ;;
-*"/jobs?filter=all&"*) f=all ;;
-*/comments) f=comments ;;
-*) exit 1 ;;
-esac
-[ -e "$FAKE_GH/$f.json" ] || { echo "HTTP 404" >&2; exit 1; }
-jq -c "$jqx" "$FAKE_GH/$f.json"
-`
+// reportRoutes is gh as ci-report.sh calls it (writeFakeGH): the run's
+// jobs answer from $FAKE_GH/latest.json and all.json, the pull request's
+// comments from comments.json; a write (PATCH or POST) is logged with its
+// body, and fails where $FAKE_GH/fail-writes exists. Every call is logged
+// to $FAKE_GH/calls, a write before it fails.
+var reportRoutes = fakeRoutes{
+	each: `logcall`,
+	paths: `
+"GET "*"/jobs?filter=latest&"*) answer_pages .jobs "$FAKE_GH/latest.json" ;;
+"GET "*"/jobs?filter=all&"*) answer_pages .jobs "$FAKE_GH/all.json" ;;
+"GET "*/comments) answer "$FAKE_GH/comments.json" ;;
+"PATCH "* | "POST "*)
+	[ ! -e "$FAKE_GH/fail-writes" ] || fail "HTTP 403: Resource not accessible by integration"
+	{ cat "$body"; echo '<!-- end -->'; } >>"$FAKE_GH/calls" ;;
+`,
+}
 
 // ciJob is a job of a run as the API lists it, with the fields
 // ci-report.sh reads.
@@ -140,8 +123,8 @@ type ciReportResult struct {
 // jobs, with their caller's id among the needs.
 const ciUnrunJobs = `{"Platforms / macOS LaunchDaemon": "platforms", "Platforms / Windows service": "platforms"}`
 
-// runCIReport runs packaging/ci-report.sh against fakeGH and fails the
-// test where it exits with anything but 0.
+// runCIReport runs packaging/ci-report.sh against reportRoutes and fails
+// the test where it exits with anything but 0.
 func runCIReport(t *testing.T, r ciReportRun) ciReportResult {
 	t.Helper()
 	bash := scriptShell(t)
@@ -150,25 +133,13 @@ func runCIReport(t *testing.T, r ciReportRun) ciReportResult {
 	if err := os.Mkdir(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fakeGH), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	write := func(name string, v any) {
-		t.Helper()
-		b, err := json.Marshal(v)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("latest.json", map[string]any{"jobs": r.latest})
+	writeFakeGH(t, bin, reportRoutes)
+	writeJSON(t, filepath.Join(dir, "latest.json"), map[string]any{"jobs": r.latest})
 	switch {
 	case r.allJSON != nil:
-		write("all.json", r.allJSON)
+		writeJSON(t, filepath.Join(dir, "all.json"), r.allJSON)
 	case r.all != nil:
-		write("all.json", map[string]any{"jobs": r.all})
+		writeJSON(t, filepath.Join(dir, "all.json"), map[string]any{"jobs": r.all})
 	}
 	comments := r.comments
 	if comments == "" {
@@ -232,6 +203,18 @@ func runCIReport(t *testing.T, r ciReportRun) ciReportResult {
 	return ciReportResult{out: string(out), summary: read("summary.md"), outputs: read("outputs"), calls: read("calls")}
 }
 
+// writeJSON writes v to the file as JSON.
+func writeJSON(t *testing.T, file string, v any) {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // wants fails the test for each of the strings that s does not hold.
 func wants(t *testing.T, what, s string, subs ...string) {
 	t.Helper()
@@ -272,7 +255,7 @@ func TestCIReportFirstAttempt(t *testing.T) {
 	wants(t, "summary", res.summary, "### Every test job passed or was skipped\n",
 		"| Vet and test | passed |", "| Fuzz | skipped |")
 	lacks(t, "summary", res.summary, "Build", "| All tests passed", "re-run")
-	if want := "GET repos/owner/repo/actions/runs/100/jobs?filter=latest&per_page=100\n"; res.calls != want {
+	if want := "GET repos/owner/repo/actions/runs/100/jobs?filter=latest&per_page=41\n"; res.calls != want {
 		t.Errorf("calls = %q, want %q", res.calls, want)
 	}
 	lacks(t, "output", res.out, "::")
@@ -325,7 +308,7 @@ func TestCIReportRerunOnAPullRequest(t *testing.T) {
 		"::warning::Platforms / macOS LaunchDaemon passed only on a re-run: attempt 1 cancelled before a runner took it, passed in attempt 2\n")
 	lacks(t, "output", res.out, "::error::")
 	wants(t, "calls", res.calls,
-		"GET repos/owner/repo/actions/runs/100/jobs?filter=all&per_page=100\n",
+		"GET repos/owner/repo/actions/runs/100/jobs?filter=all&per_page=41\n",
 		"PATCH repos/owner/repo/issues/comments/11\n<!-- ci-report -->\n"+
 			"**Every test job passed or was skipped, 2 only on a re-run** on abcdef0, "+
 			"[run 100 attempt 2](https://github.example.invalid/owner/repo/actions/runs/100).\n",
@@ -887,12 +870,19 @@ grep -E "$notwin" <<<"$changed" | out notwin || true
 	return sets["mac"], sets["win"], sets["notmac"], sets["notwin"]
 }
 
-// goFiles lists the Go files under cmd/ and internal/, as paths from the
-// repository's root, leaving out the directories go/build leaves out.
+// goFiles lists the Go files under cmd/ and internal/ (filesUnder).
 func goFiles(t *testing.T) []string {
 	t.Helper()
+	return filesUnder(t, []string{"cmd", "internal"}, ".go")
+}
+
+// filesUnder lists the files under the directories tops whose names end in
+// one of the suffixes, as paths from the repository's root, leaving out the
+// directories go/build leaves out.
+func filesUnder(t *testing.T, tops []string, suffixes ...string) []string {
+	t.Helper()
 	var files []string
-	for _, top := range []string{"cmd", "internal"} {
+	for _, top := range tops {
 		root := filepath.Join("..", top)
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -905,7 +895,7 @@ func goFiles(t *testing.T) []string {
 				}
 				return nil
 			}
-			if strings.HasSuffix(name, ".go") {
+			if slices.ContainsFunc(suffixes, func(s string) bool { return strings.HasSuffix(name, s) }) {
 				rel, err := filepath.Rel("..", path)
 				if err != nil {
 					return err

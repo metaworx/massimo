@@ -51,6 +51,8 @@
 # of job names and their ids among the needs, optional. Exits 0 but where
 # one of them is missing or NEEDS is no JSON.
 set -euo pipefail
+# shellcheck source=packaging/ci-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/ci-lib.sh"
 
 repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}"
 run="${GITHUB_RUN_ID:?GITHUB_RUN_ID is not set}"
@@ -83,23 +85,17 @@ warn() { # <message>
 	printf -- '- **Warning:** %s\n' "$1" >>"$summary"
 }
 
-# How a job of the API ended, in the report's words.
-jq_result='def result:
+# How a job of the API ended, in the report's words, after the library's
+# definitions.
+jq_result="${CI_JQ_DEFS}"'def result:
 	if .status != "completed" then .status | gsub("_"; " ")
-	elif .conclusion == "cancelled" and (.runner_name // "") == "" and (.steps // [] | length) == 0
-		then "cancelled before a runner took it"
+	elif not_taken then "cancelled before a runner took it"
 	elif .conclusion == "success" then "passed"
 	elif .conclusion == "failure" then "failed"
 	else .conclusion // "no conclusion" | gsub("_"; " ") end;'
 
-# The jobs of a run's attempts, one JSON object a line: filter=latest gives
-# each job's last run, filter=all its runs in every attempt.
-api_jobs() { # <latest|all>
-	gh api --paginate "repos/${repo}/actions/runs/${run}/jobs?filter=${1}&per_page=100" --jq '.jobs[]'
-}
-
 verdict=$(jq -r 'if all(.[]; .result == "success" or .result == "skipped") then "passed" else "failed" end' <<<"$needs")
-jobs=$(api_jobs latest |
+jobs=$(ci_run_jobs "$run" latest |
 	jq -s --arg self "$self" --arg called "$called" "${jq_result}"'
 		map(select(.name != $self and (.name | test($called) | not)) | {name, result: result})') || jobs='[]'
 if [ "$jobs" = '[]' ] || { [ "$verdict" = failed ] && jq -e 'all(.[]; .result == "passed" or .result == "skipped")' <<<"$jobs" >/dev/null; }; then
@@ -113,7 +109,7 @@ fi
 all='[]'
 all_read=true
 if [ "$attempt" -gt 1 ]; then
-	all=$(api_jobs all | jq -s .) || { all='[]'; all_read=false; }
+	all=$(ci_run_jobs "$run" all | jq -s .) || { all='[]'; all_read=false; }
 fi
 
 # On a pull request, a manual run and a push to main, a job of UNRUN_JOBS
@@ -131,15 +127,13 @@ unrun_result="not run, as no runner took it"
 unrun='[]'
 if [ -n "$spare" ] && [ -n "$unrun_jobs" ] && [ "$all_read" = true ] &&
 	marked=$(jq --argjson ok "$unrun_jobs" --argjson needs "$needs" --arg not "$unrun_result" \
-		--argjson all "$all" --argjson attempt "$attempt" '
+		--argjson all "$all" --argjson attempt "$attempt" "${CI_JQ_DEFS}"'
 		([.[] | select($ok[.name] != null)] | group_by($ok[.name])
 			| map({key: $ok[.[0].name], value: all(.[]; .result | IN("passed", "skipped", "cancelled before a runner took it"))})
 			| from_entries) as $clean
-		| ([$all[] | select((.name | type) == "string" and (.run_attempt // 1) < $attempt and .status == "completed"
-				and .conclusion != "skipped"
-				and ((.conclusion == "cancelled" and (.runner_name // "") == "" and (.steps // [] | length) == 0) | not))]
+		| ([$all[] | select((.name | type) == "string" and (.run_attempt // 1) < $attempt and .status == "completed")]
 			| group_by(.name)
-			| map({key: .[0].name, value: (sort_by(.run_attempt // 1) | last | .conclusion | IN("success", "neutral"))})
+			| map({key: .[0].name, value: (last_ran // "success" | IN("success", "neutral"))})
 			| from_entries) as $earlier
 		| map(if .result == "cancelled before a runner took it" and $ok[.name] != null and $clean[$ok[.name]]
 			and $earlier[.name] != false

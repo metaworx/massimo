@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.87.0)
+# Massimo — CI Conventions (v1.94.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -351,7 +351,8 @@ the one `fingerprint.sh same` compared,
 and `fingerprint.sh shipped` finds no shipped path among the changes.
 An unknown base fails `git diff` and counts as code,
 and so does a list value that opens with `:`,
-since the gate puts `:!` in front of each.
+since the library puts `:!` in front of each (`ci_not_code`, below);
+a blank value is left out, as `:!` alone would exclude every path.
 Deploy site calls `site.yml` as release.yml's Site does for every other push,
 in the same `pages` concurrency group.
 A change to documents alone tests no code,
@@ -519,7 +520,8 @@ a re-run that leaves out a job it was to take fails with an error naming it,
 as GitHub's documentation names failed jobs alone and a job no runner took is cancelled.
 The summary of a tag's All tests passed says Retry will run such a job again;
 the re-run attempt's names it as passed only on a re-run (below).
-It runs from `main`'s copy of the workflow and the script,
+It runs from `main`'s copy of the workflow, the script
+and the library the script sources (below),
 checks out no code of the run, holds no secret,
 and passes the event's values through `env` alone.
 A pull request can add a workflow of any name, or change one,
@@ -561,7 +563,8 @@ by which a failure carried so counts once.
 A push to `main` gets the summary and the warnings alone.
 The step is `packaging/ci-report.sh`, its test `packaging/ci_scripts_test.go`
 with the API's answers made up and a stand-in for `gh`;
-the job checks out that one file for it, which takes `contents: read`,
+the job checks out the script and the library it sources (below),
+which takes `contents: read`,
 and a checkout that fails leaves the report undone and fails nothing.
 The step fails nothing (`continue-on-error`):
 the verdict is the next step's, from `needs`,
@@ -576,6 +579,43 @@ Runs share a concurrency group per ref:
 a new push to a pull request cancels the run it supersedes,
 while a run of `main` is never cancelled,
 so every commit of `main` keeps its result.
+
+What CI's scripts share is in `packaging/ci-lib.sh` (owner, 2026-12-11,
+AP CILibrary, D2-A), which a script sources from its own directory;
+sourcing it sets no shell option and runs nothing.
+A run's jobs are listed by its function `ci_run_jobs` alone,
+which reads every page, 41 jobs each (`CI_JOBS_PER_PAGE`, D1-C).
+GitHub answered the second page of 100 jobs of run 48332053039,
+a tag's run with 252 jobs over 7 attempts,
+with HTTP 502 after about 10 s, three times in three (2026-12-11),
+so a retry would only have met the same page again;
+every page of 41 was answered, the slowest in 8.3 s.
+That looks like a time limit of GitHub's, which nothing documents,
+so the margin is thin, and the number is changed in that one place.
+A run's latest attempt alone can pass one page,
+a push to `main` listing 43 jobs on 2026-12-11,
+so a listing that reads the first page alone misses jobs.
+A sparse checkout of a script that sources the library lists the library too:
+without it the script fails at its first lines,
+and where its step fails nothing, as the report's,
+the run stays green with the work undone.
+`packaging/ci_lib_test.go` fails a script or workflow that lists a run's jobs by itself,
+and a sparse checkout that leaves the library out.
+A rule that more than one script applies has one definition there too (D3-A),
+so that no two of them can come to read it differently.
+Whether no runner took a job is the jq definition `not_taken`,
+one of those a script puts before its program (`CI_JQ_DEFS`),
+for All tests passed's report, Retry and Code result.
+How the last run of a job that a runner took ended is another, `last_ran`,
+by which neither the report nor Code result
+lets a re-run that no runner took hide a failure.
+A commit's `Tested` status is read by `ci_tested_status`,
+which takes it only where it is green and written by `github-actions[bot]`,
+for What to test, Code result and the nightly build's What to ship.
+ci.yml's runs that a push started on a commit are listed by `ci_push_runs`,
+up to 100, for Code result and What to ship.
+The paths that are not code are read by `ci_not_code`,
+for What to test's site check and Code result's walk.
 
 Every job that runs on a runner has a time limit (`timeout-minutes`;
 AP TestInfrastructure, Block 9), since GitHub's own is six hours:
@@ -1627,6 +1667,10 @@ a commit without a record goes on where its code is its parent's (documents alon
 passed where it is a release commit whose tag's run passed,
 and runs the job otherwise, as the walk's end does;
 the commit the nightly build carries, or one before it, passed.
+A record that cannot be read counts as none,
+so that a failed request never stands for a job that passed:
+`gh api` writes an HTTP error's body to stdout,
+which, taken for a description, was a record from before `mac=` and `win=`.
 The jobs check out what the run checks out, `main`'s head (`github.sha`),
 and no commit an input or an output names:
 a scheduled run holds the default branch's caches,

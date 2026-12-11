@@ -295,6 +295,9 @@ jobs:
             fi
             ;;
           esac
+          # What CI's scripts share (GUIDELINES/project/CI.md, section 2).
+          # shellcheck source=packaging/ci-lib.sh
+          . packaging/ci-lib.sh
           # Documents alone (GUIDELINES/config.ini, [ci] untested): the
           # same code as the base; exit 2, an unknown base included, tests.
           if [ -n "$base" ] && same="$("$fpsh" -q same "$base" HEAD)" && [ "$same" = true ]; then
@@ -307,14 +310,10 @@ jobs:
           if [ "$code" = true ] && [ -n "$base" ]; then
             cfg=GUIDELINES/config.ini
             mapfile -t sites < <(git config -f "$cfg" --get-all ci.site || true)
-            mapfile -t untested < <(git config -f "$cfg" --get-all ci.untested || true)
-            skip=() plain=true
-            for p in "${untested[@]}" "${sites[@]}"; do
-              case "$p" in :*) plain=false ;; esac
-              skip+=(":!${p}")
-            done
+            plain=true
+            ci_not_code "$cfg" || plain=false
             if [ "${#sites[@]}" -gt 0 ] && [ "$plain" = true ] &&
-              git diff --quiet "$base" HEAD -- . "${skip[@]}" &&
+              git diff --quiet "$base" HEAD -- . "${CI_NOT_CODE[@]}" &&
               shipped="$("$fpsh" -q shipped "${base}..HEAD")" && [ "$shipped" = false ]; then
               say "the site's documents alone since ${base}: Site checks them."
               code=false site=true
@@ -339,8 +338,8 @@ jobs:
           # request's head's parent; a merge's second parent, the pull
           # request's head), green and written by this workflow.
           if [ "$suite" = true ] && [ "$code" = true ] && fp="$("$fpsh" -q fingerprint HEAD)" && [ -n "$prev" ]; then
-            desc="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${prev}/statuses?per_page=100" \
-              --jq '[.[] | select(.context == "Tested")][0] | select(.state == "success" and .creator.login == "github-actions[bot]") | .description' 2>/dev/null || true)"
+            desc="$(ci_tested_status "$prev")"
+            desc="${desc%%$'\t'*}" # without the run's URL
             read -r -a words <<<"$desc"
             if [ "${words[0]:-}" = "$fp" ]; then
               say "${fp} passed at ${prev}: ${desc}"
@@ -1457,9 +1456,10 @@ jobs:
       pull-requests: write
       statuses: write
     steps:
-      # The report's and the record's scripts alone: this job builds
-      # nothing. A checkout that fails leaves the report and the record
-      # undone, and the verdict to the step after.
+      # The report's and the record's scripts alone, with the library the
+      # report sources: this job builds nothing. A checkout that fails
+      # leaves the report and the record undone, and the verdict to the
+      # step after.
       # Each step that calls GitHub has a time limit of its own, within
       # the job's: continue-on-error lets the job go on after a step that
       # failed, and the job's limit would cut the verdict off with a hung one.
@@ -1468,6 +1468,7 @@ jobs:
         timeout-minutes: 2
         with:
           sparse-checkout: |
+            packaging/ci-lib.sh
             packaging/ci-report.sh
             packaging/tested-record.sh
           sparse-checkout-cone-mode: false
