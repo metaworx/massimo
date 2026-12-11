@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.90.0)
+# Massimo — CI Conventions (v1.91.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -608,6 +608,9 @@ for All tests passed's report, Retry and Code result.
 How the last run of a job that a runner took ended is another, `last_ran`,
 by which neither the report nor Code result
 lets a re-run that no runner took hide a failure.
+A commit's `Tested` status is read by `ci_tested_status`,
+which takes it only where it is green and written by `github-actions[bot]`,
+for What to test, Code result and the nightly build's What to ship.
 
 Every job that runs on a runner has a time limit (`timeout-minutes`;
 AP TestInfrastructure, Block 9), since GitHub's own is six hours:

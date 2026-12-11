@@ -578,8 +578,8 @@ func TestRetryLeftOut(t *testing.T) {
 
 // codeResultRoutes is gh as code-result.sh calls it (writeFakeGH) for a
 // commit $FAKE_C1 with one run of ci.yml, 500, completed, whose jobs of
-// every attempt are $FAKE_GH/jobs.json; no other commit has runs or
-// statuses. It takes no write.
+// every attempt are $FAKE_GH/jobs.json; no other commit has runs, and every
+// commit's statuses are $FAKE_GH/statuses.json. It takes no write.
 var codeResultRoutes = fakeRoutes{
 	each: `logcall`,
 	paths: `
@@ -588,14 +588,15 @@ var codeResultRoutes = fakeRoutes{
 "GET "*"/actions/workflows/ci.yml/runs?"*) answer <<<'{"workflow_runs":[]}' ;;
 "GET "*/actions/runs/500) answer <<<'{"status":"completed","conclusion":"success"}' ;;
 "GET "*"/actions/runs/500/jobs?filter=all&"*) answer_pages .jobs "$FAKE_GH/jobs.json" ;;
-"GET "*/statuses*) answer <<<'[]' ;;
+"GET "*/statuses*) answer "$FAKE_GH/statuses.json" ;;
 `,
 }
 
 // runCodeResult runs packaging/code-result.sh for a documents' commit on
-// one whose run 500 left the jobs given, every attempt's, and returns its
-// exit code and output.
-func runCodeResult(t *testing.T, jobs []ciJob) (int, string) {
+// one whose run 500 left the jobs given, every attempt's, with the commit
+// statuses given, and returns its exit code and output. The code's
+// fingerprint is fp1:test.
+func runCodeResult(t *testing.T, jobs []ciJob, statuses ...any) (int, string) {
 	t.Helper()
 	r := newNightlyRepo(t) // a history; its first two commits stand in
 	script, err := filepath.Abs("code-result.sh")
@@ -612,6 +613,7 @@ func runCodeResult(t *testing.T, jobs []ciJob) (int, string) {
 		t.Fatal(err)
 	}
 	writeJSON(t, filepath.Join(fake, "jobs.json"), map[string]any{"jobs": jobs})
+	writeJSON(t, filepath.Join(fake, "statuses.json"), append([]any{}, statuses...))
 	cmd := exec.Command(scriptShell(t), script)
 	cmd.Dir = r.dir
 	cmd.Env = append(slices.Clone(r.env),
@@ -682,6 +684,26 @@ func TestCodeResultUnrun(t *testing.T) {
 			wants(t, tc.name, out, mac+" (failure in an earlier attempt, no runner since)")
 		}
 	}
+}
+
+// TestCodeResultTestedRecord: where the runs on a commit tested no code, a
+// green Tested status that opens with the code's fingerprint gives the
+// verdict, the run that wrote it named; one for other code gives none.
+func TestCodeResultTestedRecord(t *testing.T) {
+	skipped := []ciJob{notRun(1, 1, "Vet and test", "skipped")}
+	record := func(description string) any {
+		return commitStatus("Tested", "success", "github-actions[bot]", description)
+	}
+	code, out := runCodeResult(t, skipped, record("fp1:test ui=true"))
+	if code != 0 {
+		t.Errorf("the code's record: exit %d, want 0\n%s", code, out)
+	}
+	wants(t, "the code's record", out, "written by https://example.invalid/runs/Tested, holds this code's fingerprint.")
+	code, out = runCodeResult(t, skipped, record("fp1:other ui=true"))
+	if code != 1 {
+		t.Errorf("other code's record: exit %d, want 1\n%s", code, out)
+	}
+	wants(t, "other code's record", out, "::error::No run tested this code")
 }
 
 // nightlyRoutes is gh as nightly-pick.sh calls it (writeFakeGH):

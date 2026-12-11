@@ -301,8 +301,9 @@ type whatToTestRun struct {
 }
 
 // runWhatToTestManually runs the step's script in a directory that holds
-// packaging/ci-words.sh alone, as a manual run of a branch: its arm for
-// workflow_dispatch reads no repository.
+// packaging/ci-words.sh and the library the step sources, and no more, as a
+// manual run of a branch: its arm for workflow_dispatch reads no
+// repository.
 func runWhatToTestManually(t *testing.T, only, skip string) whatToTestRun {
 	t.Helper()
 	bash := scriptShell(t)
@@ -310,12 +311,14 @@ func runWhatToTestManually(t *testing.T, only, skip string) whatToTestRun {
 	if err := os.Mkdir(filepath.Join(dir, "packaging"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	words, err := os.ReadFile("ci-words.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "packaging", "ci-words.sh"), words, 0o755); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"ci-words.sh", filepath.Base(ciLib)} {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "packaging", name), b, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	summary, outputs := filepath.Join(dir, "summary.md"), filepath.Join(dir, "outputs")
 	cmd := exec.Command(bash, "-e", "-c", stepScript(t, "ci.yml", "What to test"))

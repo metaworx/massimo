@@ -94,6 +94,58 @@ func TestCILastRan(t *testing.T) {
 	}
 }
 
+// ciLibGH writes the fake gh with the routes given, and returns the
+// directory of its answers and the variables with which runCILib calls it.
+func ciLibGH(t *testing.T, routes fakeRoutes) (dir string, env []string) {
+	t.Helper()
+	dir = t.TempDir()
+	writeFakeGH(t, dir, routes)
+	return dir, []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH"), "FAKE_GH=" + dir,
+		"GITHUB_REPOSITORY=owner/repo"}
+}
+
+// statusRoutes is gh as ci_tested_status calls it (writeFakeGH): the
+// statuses of commit abc answer from $FAKE_GH/statuses.json.
+var statusRoutes = fakeRoutes{
+	paths: `"GET repos/owner/repo/commits/abc/statuses?per_page=100") answer "$FAKE_GH/statuses.json" ;;`,
+}
+
+// commitStatus is a commit's status as the API lists it, its target the run
+// that its context names.
+func commitStatus(context, state, by string, description any) map[string]any {
+	return map[string]any{"context": context, "state": state, "creator": map[string]string{"login": by},
+		"description": description, "target_url": "https://example.invalid/runs/" + context}
+}
+
+// TestCITestedStatus: ci_tested_status gives the description and the run's
+// URL of the newest Tested status where it is a success that
+// github-actions[bot] wrote, and nothing otherwise.
+func TestCITestedStatus(t *testing.T) {
+	const bot = "github-actions[bot]"
+	green := commitStatus("Tested", "success", bot, "fp1:ab ui=true")
+	for _, tc := range []struct {
+		name     string
+		statuses []any
+		want     string
+	}{
+		{"green, after another context", []any{commitStatus("Other", "success", bot, "x"), green},
+			"fp1:ab ui=true\thttps://example.invalid/runs/Tested\n"},
+		{"without a description", []any{commitStatus("Tested", "success", bot, nil)}, "\thttps://example.invalid/runs/Tested\n"},
+		{"the newest is not green", []any{commitStatus("Tested", "failure", bot, "fp1:cd"), green}, ""},
+		{"someone else's", []any{commitStatus("Tested", "success", "someone", "fp1:ab")}, ""},
+		{"none", []any{}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, env := ciLibGH(t, statusRoutes)
+			writeJSON(t, filepath.Join(dir, "statuses.json"), tc.statuses)
+			out, stderr, code := runCILib(t, "ci_tested_status abc", "", env...)
+			if code != 0 || out != tc.want {
+				t.Errorf("ci_tested_status = %q (exit %d, stderr %q), want %q", out, code, stderr, tc.want)
+			}
+		})
+	}
+}
+
 // jobsListing matches a line that lists a run's jobs: the API's path, an
 // attempt's among them, or gh run view's field.
 var jobsListing = regexp.MustCompile(`actions/runs/.*/jobs\b|\brun view\b.*--json[ =]\S*\bjobs\b`)

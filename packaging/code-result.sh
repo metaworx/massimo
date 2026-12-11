@@ -156,12 +156,12 @@ is_code_job() { # <name>
 # The run that wrote a commit's Tested status, where it is green, written by
 # this workflow and for HEAD's code: the fingerprint opens its description.
 tested_by() { # <sha>
-	local line
+	local status description
 	[ -n "$fp" ] || return 1
-	line="$(gh api "repos/${repo}/commits/${1}/statuses?per_page=100" \
-		--jq '[.[] | select(.context == "Tested")][0] | select(.state == "success" and .creator.login == "github-actions[bot]") | "\(.description) \(.target_url)"' 2>/dev/null || true)"
-	[ "${line%% *}" = "$fp" ] || return 1
-	echo "${line##* }"
+	status="$(ci_tested_status "$1")"
+	description="${status%%$'\t'*}"
+	[ "${description%% *}" = "$fp" ] || return 1
+	echo "${status##*$'\t'}"
 }
 
 # HEAD's code, as What to test fingerprints it; none, and no record counts.

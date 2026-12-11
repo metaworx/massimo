@@ -37,3 +37,12 @@ def last_ran:
 ci_run_jobs() { # <run id> <latest|all>
 	gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${1}/jobs?filter=${2}&per_page=${CI_JOBS_PER_PAGE}" --jq '.jobs[]'
 }
+
+# ci_tested_status <sha>: the commit's Tested status where it is green and
+# written by ci.yml's runs, as github-actions[bot]: "<description><TAB><URL>",
+# the URL naming the run that wrote it; else nothing. gh's errors are
+# silenced. Needs GH_TOKEN with statuses: read, and GITHUB_REPOSITORY.
+ci_tested_status() { # <sha>
+	gh api "repos/${GITHUB_REPOSITORY}/commits/${1}/statuses?per_page=100" \
+		--jq '[.[] | select(.context == "Tested")][0] | select(.state == "success" and .creator.login == "github-actions[bot]") | "\(.description // "")\t\(.target_url)"' 2>/dev/null || true
+}

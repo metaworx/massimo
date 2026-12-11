@@ -86,8 +86,9 @@ passed() {
 # record <commit>: the description of its Tested status, green and written
 # by ci.yml's runs; nothing where there is none.
 record() {
-	gh api "repos/${repo}/commits/${1}/statuses?per_page=100" \
-		--jq '[.[] | select(.context == "Tested")][0] | select(.state == "success" and .creator.login == "github-actions[bot]") | .description' 2>/dev/null || true
+	local status
+	status="$(ci_tested_status "$1")"
+	echo "${status%%$'\t'*}" # without the run's URL
 }
 
 # runs <word> <job>: whether the job runs before the nightly build ships
