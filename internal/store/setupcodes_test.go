@@ -82,6 +82,43 @@ func TestSetupCode(t *testing.T) {
 	}
 }
 
+// Where there is no good code to judge, a code is opened and compared all
+// the same, once, so that the time an answer takes does not say whether a
+// name has one.
+func TestSetupCodeJudgedWhereThereIsNone(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	anna, code, c := codeUser(t, s, "anna", SetupCodeUse{})
+	bert, err := s.AddUser(ctx, User{Name: "bert", Role: RoleOperator}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	judged := func(what string, userID int64) {
+		t.Helper()
+		before := s.codesJudged.Load()
+		if passes(t, s, userID, "aaaaa-aaaaa") {
+			t.Errorf("%s: a wrong code passes", what)
+		}
+		if n := s.codesJudged.Load() - before; n != 1 {
+			t.Errorf("%s: %d codes compared, want 1", what, n)
+		}
+	}
+	judged("a code", anna.ID)
+	judged("a user without one", bert.ID)
+	judged("nobody", 0)
+	if spent, err := s.SpendSetupCode(ctx, c.UUID); err != nil || !spent {
+		t.Fatal(spent, err)
+	}
+	judged("a code spent", anna.ID)
+	if passes(t, s, anna.ID, code) {
+		t.Error("a spent code passes")
+	}
+	if _, opens := s.codeMatches(decoyUUID, s.decoyKey(), "", code); !opens {
+		t.Error("the decoy does not open")
+	}
+}
+
 // A new code replaces the one there is, keeping what the sign-in asks of
 // it; a spend that names the replaced one changes nothing.
 func TestSetupCodeReplaced(t *testing.T) {

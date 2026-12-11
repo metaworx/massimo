@@ -168,7 +168,10 @@ func (s *Store) SetupCodeOf(ctx context.Context, userID int64) (SetupCode, bool,
 // nothing. With count, a wrong code counts against the one there is, and
 // FactorMaxFailures in a row make that void; failures is the count with
 // it, 0 where nothing was counted. A user without a code, an expired or
-// void one and a key that does not open are all just not right.
+// void one and a key that does not open are all just not right; where there
+// is no good code, a user ID of nobody included, the same is read, opened
+// and compared as where there is one, so that the time an answer takes does
+// not tell.
 func (s *Store) JudgeSetupCode(ctx context.Context, userID int64, code string, count bool) (c SetupCode, ok bool, failures int, err error) {
 	if err := s.writable(); err != nil {
 		return SetupCode{}, false, 0, err
@@ -180,22 +183,27 @@ func (s *Store) JudgeSetupCode(ctx context.Context, userID int64, code string, c
 	if err != nil {
 		return failed(err)
 	}
-	if !has || !c.Good(s.now()) {
-		return SetupCode{}, false, 0, nil
+	good := has && c.Good(s.now())
+	if !good {
+		c.UUID = decoyUUID // no row has it
 	}
 	var sealed, mac string
 	err = s.db.QueryRowContext(ctx, `SELECT key, mac FROM setup_codes WHERE uuid = ?`, c.UUID).Scan(&sealed, &mac)
+	if !good && (err == nil || errors.Is(err, sql.ErrNoRows)) {
+		s.codeMatches(decoyUUID, s.decoyKey(), "", code)
+		return SetupCode{}, false, 0, nil
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return SetupCode{}, false, 0, nil // replaced meanwhile
 	}
 	if err != nil {
 		return failed(err)
 	}
-	key, opens := s.openFactorBox(c.UUID, sealed)
-	if !opens || len(key) != recoveryKeySize {
+	matches, opens := s.codeMatches(c.UUID, sealed, mac, code)
+	if !opens {
 		return SetupCode{}, false, 0, nil
 	}
-	if hmac.Equal([]byte(recoveryMAC(key, code)), []byte(mac)) {
+	if matches {
 		return c, true, 0, nil
 	}
 	if !count {
@@ -206,6 +214,31 @@ func (s *Store) JudgeSetupCode(ctx context.Context, userID int64, code string, c
 		return failed(err)
 	}
 	return SetupCode{}, false, failures, nil
+}
+
+// codeMatches opens the sealed key of the row uuid, which opens reports,
+// and says whether code is the one mac was made of under it.
+func (s *Store) codeMatches(uuid, sealed, mac, code string) (matches, opens bool) {
+	s.codesJudged.Add(1)
+	key, opens := s.openFactorBox(uuid, sealed)
+	if !opens || len(key) != recoveryKeySize {
+		return false, false
+	}
+	return hmac.Equal([]byte(recoveryMAC(key, code)), []byte(mac)), true
+}
+
+// decoyUUID names the row of a code that is none (decoyKey).
+const decoyUUID = "decoy"
+
+// decoyKey is a key sealed as a code's row has one, made once; "" where it
+// cannot be sealed, as no code's could.
+func (s *Store) decoyKey() string {
+	s.decoyOnce.Do(func() {
+		key := make([]byte, recoveryKeySize)
+		rand.Read(key)
+		s.decoy, _ = s.sealSecret(decoyUUID, string(key))
+	})
+	return s.decoy
 }
 
 // SpendSetupCode takes away the code of the uuid judged: true where it was

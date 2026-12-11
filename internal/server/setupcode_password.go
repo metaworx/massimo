@@ -60,14 +60,13 @@ func (s *Server) loginCode(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	var c store.SetupCode
-	right := false
-	if known {
-		if c, right, _, err = st.JudgeSetupCode(ctx, u.ID, req.Code, false); err != nil {
-			return userFail(err)
-		}
+	// judged for a name nobody has too, so that the time taken does not say
+	// which names there are
+	c, right, _, err := st.JudgeSetupCode(ctx, u.ID, req.Code, false)
+	if err != nil {
+		return userFail(err)
 	}
-	if !right || !c.ReplacesPassword {
+	if !known || !right || !c.ReplacesPassword {
 		s.countFailure(ctx, userKey, addrKey, ip)
 		auditAction(r, "login.failed")
 		s.logSignIn("login_failed", name, 0, ip)
