@@ -775,7 +775,7 @@ makes a key only with a session that passed it
 a sign-in through a provider passes none (v1.12, D100-C),
 so such a session makes no key before it has given a code.
 With a session from before, `keep` and `login.keep` are refused
-with `403 second_needed_for_key`, nothing kept,
+with `403 2fa_needed_for_key`, nothing kept,
 and the app shows the refusal's English text the same way,
 "sign in with your second factor to make a key";
 signed out and in again with the code, Store login makes its key.

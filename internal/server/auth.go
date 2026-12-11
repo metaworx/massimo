@@ -1412,7 +1412,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 	if !s.allowed(p, capability, r) {
 		if capability == capOwner {
 			if p.limited && p.user.Role == store.RoleOwner {
-				writeRefusal(w, refuse(http.StatusForbidden, codeSecondFullSession))
+				writeRefusal(w, refuse(http.StatusForbidden, code2FAFullSession))
 				return p, false
 			}
 			writeRefusal(w, refuse(http.StatusForbidden, codeCapabilityOwnerOnly))

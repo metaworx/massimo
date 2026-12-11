@@ -117,10 +117,10 @@ func (s *Server) askSecond(w http.ResponseWriter, r *http.Request, u store.User,
 	case err != nil:
 		return fail(http.StatusInternalServerError, "%v", err)
 	case !ok: // reset since the user was read
-		return refuse(http.StatusUnauthorized, codeSecondNotStarted)
+		return refuse(http.StatusUnauthorized, code2FANotStarted)
 	case f.SecretLost:
 		s.log.Warn("api: a second factor does not open with this opaque.key; reset it", "user", u.Name)
-		return refuse(http.StatusForbidden, codeSecondFactorLost)
+		return refuse(http.StatusForbidden, code2FAFactorLost)
 	}
 	left, err := st.RecoveryLeft(ctx, u.ID)
 	if err != nil {
@@ -229,7 +229,7 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 	// says so, and how to get new ones.
 	s.log.Error("api: no session after a second factor was set up", "user", u.Name, "error", err)
 	s.factorStored(context.WithoutCancel(r.Context()), u, 0, false)
-	return refuse(http.StatusInternalServerError, codeSecondOnNoSession)
+	return refuse(http.StatusInternalServerError, code2FAOnNoSession)
 }
 
 // passSecond judges the code of a pending step and, where it is right,
@@ -246,7 +246,7 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 	ip := s.clientIP(r)
 	p, ok := s.logins.second(req.Pending, s.askNow())
 	if !ok || p.login.addrKey != store.LockoutAddr(ip) {
-		return nil, none, nil, refuse(http.StatusUnauthorized, codeSecondNotStarted)
+		return nil, none, nil, refuse(http.StatusUnauthorized, code2FANotStarted)
 	}
 	auditTarget(r, "user:"+p.login.name)
 	// The lockout holds the codes as it holds the passwords, but not by
@@ -264,7 +264,7 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 		s.logins.endSecond(req.Pending)
 		return nil, none, nil, err
 	}
-	gone := refuse(http.StatusUnauthorized, codeSecondNotStarted)
+	gone := refuse(http.StatusUnauthorized, code2FANotStarted)
 	if !st.PasswordLogin(ctx) {
 		return end(refuse(http.StatusForbidden, codeLoginPasswordOff))
 	}
@@ -293,18 +293,18 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 	case !ok:
 		return end(gone)
 	case f.SecretLost:
-		return end(refuse(http.StatusForbidden, codeSecondFactorLost))
+		return end(refuse(http.StatusForbidden, code2FAFactorLost))
 	case req.Code != "" && f.CodesClosed():
 		// Not judged, so neither counted nor a try: a recovery code is
 		// still taken.
-		return nil, none, nil, refuse(http.StatusForbidden, codeSecondCodesClosed)
+		return nil, none, nil, refuse(http.StatusForbidden, code2FACodesClosed)
 	}
 	right, failures, err := s.judgeFactor(ctx, f, req.Code, req.Recovery)
 	switch {
 	case errors.Is(err, store.ErrNoFactor): // reset meanwhile
 		return end(gone)
 	case errors.Is(err, store.ErrFactorLost):
-		return end(refuse(http.StatusForbidden, codeSecondFactorLost))
+		return end(refuse(http.StatusForbidden, code2FAFactorLost))
 	case err != nil:
 		return nil, none, nil, fail(http.StatusInternalServerError, "%v", err)
 	}
@@ -317,7 +317,7 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 		if p.tries >= secondTries {
 			s.logins.endSecond(req.Pending)
 		}
-		return nil, none, nil, refuse(http.StatusUnauthorized, codeSecondWrong, secondTries-p.tries)
+		return nil, none, nil, refuse(http.StatusUnauthorized, code2FAWrong, secondTries-p.tries)
 	}
 	s.logins.endSecond(req.Pending)
 	if req.Recovery != "" {
@@ -338,7 +338,7 @@ func (s *Server) setUpFactor(r *http.Request, p *pendingSecond, u store.User, re
 	now := s.askNow()
 	step, ok := totp.Check(p.setup, req.Code, now, 0)
 	if !ok {
-		return nil, refuse(http.StatusForbidden, codeSecondCodeWrong)
+		return nil, refuse(http.StatusForbidden, code2FACodeWrong)
 	}
 	// Nothing is stored for a user who gets no session, and so would never
 	// see the recovery codes.
@@ -514,7 +514,7 @@ func (s *Server) currentCode(w http.ResponseWriter, r *http.Request, u store.Use
 	case !ok:
 		return nil
 	case f.SecretLost:
-		return refuse(http.StatusForbidden, codeSecondFactorLost)
+		return refuse(http.StatusForbidden, code2FAFactorLost)
 	}
 	ip := s.clientIP(r)
 	addrKey, userKey := store.LockoutAddr(ip), store.LockoutUser(u.Name)
@@ -525,19 +525,19 @@ func (s *Server) currentCode(w http.ResponseWriter, r *http.Request, u store.Use
 	switch {
 	case code == "":
 		s.countFailure(ctx, userKey, addrKey, ip)
-		return refuse(http.StatusForbidden, codeSecondCodeNeeded)
+		return refuse(http.StatusForbidden, code2FACodeNeeded)
 	case f.CodesClosed():
-		return refuse(http.StatusForbidden, codeSecondCodesClosed)
+		return refuse(http.StatusForbidden, code2FACodesClosed)
 	}
 	right, failures, err := s.judgeFactor(ctx, f, code, "")
 	switch {
 	case errors.Is(err, store.ErrNoFactor): // reset meanwhile: nothing is proven
-		return refuse(http.StatusForbidden, codeSecondCodeWrong)
+		return refuse(http.StatusForbidden, code2FACodeWrong)
 	case err != nil:
 		return fail(http.StatusInternalServerError, "%v", err)
 	case !right:
 		s.wrongCode(ctx, u, ip, failures)
-		return refuse(http.StatusForbidden, codeSecondCodeWrong)
+		return refuse(http.StatusForbidden, code2FACodeWrong)
 	}
 	return nil
 }
@@ -574,7 +574,7 @@ func (s *Server) mayGiveKey(ctx context.Context, p *principal) error {
 			return nil
 		}
 	}
-	return refuse(http.StatusForbidden, codeSecondNeededForKey)
+	return refuse(http.StatusForbidden, code2FANeededForKey)
 }
 
 // byOwnFactor runs give, which writes a key's secret for p, once
@@ -592,7 +592,7 @@ func (s *Server) byOwnFactor(ctx context.Context, p *principal, give func()) err
 		return userFail(err)
 	}
 	if has {
-		return refuse(http.StatusForbidden, codeSecondNeededForKey)
+		return refuse(http.StatusForbidden, code2FANeededForKey)
 	}
 	return nil
 }
@@ -661,7 +661,7 @@ func (s *Server) ownSecondFactor(r *http.Request) (*store.Store, store.User, err
 		return nil, store.User{}, err
 	}
 	if !a.self {
-		return nil, store.User{}, refuse(http.StatusForbidden, codeSecondOwnOnly)
+		return nil, store.User{}, refuse(http.StatusForbidden, code2FAOwnOnly)
 	}
 	auditTarget(r, "user:"+u.Name)
 	return st, u, nil
@@ -681,7 +681,7 @@ func (s *Server) startSecondFactor(w http.ResponseWriter, r *http.Request) error
 	if _, has, err := st.Factor(r.Context(), u.ID); err != nil {
 		return userFail(err)
 	} else if has {
-		return refuse(http.StatusConflict, codeSecondExists)
+		return refuse(http.StatusConflict, code2FAExists)
 	}
 	if err := s.asks(r, askGive); err != nil {
 		return err
@@ -750,18 +750,18 @@ func (s *Server) confirmSecondFactor(w http.ResponseWriter, r *http.Request) err
 	now := s.askNow()
 	e, ok := s.enrolments[u.ID]
 	if !ok || e.token != p.token.ID || !now.Before(e.expires) {
-		return refuse(http.StatusConflict, codeSecondEnrolNotStarted)
+		return refuse(http.StatusConflict, code2FAEnrolNotStarted)
 	}
 	// A wrong first code counts nowhere: it is a code of a secret the
 	// caller was just given, so there is nothing to guess.
 	step, ok := totp.Check(e.secret, req.Code, now, 0)
 	if !ok {
-		return refuse(http.StatusForbidden, codeSecondCodeWrong)
+		return refuse(http.StatusForbidden, code2FACodeWrong)
 	}
 	codes, err := st.SetFactor(r.Context(), u.ID, e.secret, step)
 	if errors.Is(err, store.ErrHasFactor) {
 		delete(s.enrolments, u.ID)
-		return refuse(http.StatusConflict, codeSecondExists)
+		return refuse(http.StatusConflict, code2FAExists)
 	}
 	if err != nil {
 		return userFail(err)
@@ -794,16 +794,16 @@ func (s *Server) confirmSecondFactor(w http.ResponseWriter, r *http.Request) err
 // so first, so that no password is spent on it.
 func (s *Server) ownChange(r *http.Request, u store.User) error {
 	if principalOf(r).token.Kind != store.TokenSession {
-		return refuse(http.StatusForbidden, codeSecondOwnSession)
+		return refuse(http.StatusForbidden, code2FAOwnSession)
 	}
 	f, ok, err := s.opts.Store.Factor(r.Context(), u.ID)
 	switch {
 	case err != nil:
 		return userFail(err)
 	case !ok:
-		return refuse(http.StatusNotFound, codeSecondNone)
+		return refuse(http.StatusNotFound, code2FANone)
 	case f.SecretLost:
-		return refuse(http.StatusForbidden, codeSecondFactorLost)
+		return refuse(http.StatusForbidden, code2FAFactorLost)
 	}
 	return s.asks(r, askGive)
 }
@@ -832,7 +832,7 @@ func (s *Server) deleteSecondFactor(w http.ResponseWriter, r *http.Request) erro
 	defer s.factorMu.Unlock()
 	err = st.DropFactor(context.WithoutCancel(r.Context()), u.ID, false)
 	if errors.Is(err, store.ErrNoFactor) {
-		return refuse(http.StatusNotFound, codeSecondNone)
+		return refuse(http.StatusNotFound, code2FANone)
 	}
 	if err != nil {
 		return userFail(err)
@@ -854,7 +854,7 @@ func (s *Server) deleteSecondFactor(w http.ResponseWriter, r *http.Request) erro
 // command line on the box does (massimo user totp <name> off).
 func (s *Server) resetSecondFactor(w http.ResponseWriter, r *http.Request, st *store.Store, u store.User, a access) error {
 	if principalOf(r).limited {
-		return refuse(http.StatusForbidden, codeSecondFullSession)
+		return refuse(http.StatusForbidden, code2FAFullSession)
 	}
 	if !a.all {
 		return refuseCapability(a.p, "users", refuse(http.StatusForbidden, codeCapabilityRequired, "users"))
@@ -864,12 +864,12 @@ func (s *Server) resetSecondFactor(w http.ResponseWriter, r *http.Request, st *s
 	}
 	p := principalOf(r)
 	if !p.named() || p.throughIntegration() || p.token.Kind != store.TokenSession {
-		return refuse(http.StatusForbidden, codeSecondResetSession)
+		return refuse(http.StatusForbidden, code2FAResetSession)
 	}
 	if _, has, err := st.Factor(r.Context(), u.ID); err != nil {
 		return userFail(err)
 	} else if !has {
-		return refuse(http.StatusNotFound, codeSecondNone)
+		return refuse(http.StatusNotFound, code2FANone)
 	}
 	if err := s.asks(r, askGive); err != nil {
 		return err
@@ -883,7 +883,7 @@ func (s *Server) resetSecondFactor(w http.ResponseWriter, r *http.Request, st *s
 	tellSessions := s.partingPush(r.Context(), u.ID, factorReset, values)
 	err := st.DropFactor(r.Context(), u.ID, true)
 	if errors.Is(err, store.ErrNoFactor) {
-		return refuse(http.StatusNotFound, codeSecondNone)
+		return refuse(http.StatusNotFound, code2FANone)
 	}
 	if err != nil {
 		return userFail(err)
@@ -913,9 +913,9 @@ func (s *Server) renewRecovery(w http.ResponseWriter, r *http.Request) error {
 	codes, err := st.RenewRecovery(context.WithoutCancel(r.Context()), u.ID)
 	switch {
 	case errors.Is(err, store.ErrNoFactor):
-		return refuse(http.StatusNotFound, codeSecondNone)
+		return refuse(http.StatusNotFound, code2FANone)
 	case errors.Is(err, store.ErrFactorLost):
-		return refuse(http.StatusForbidden, codeSecondFactorLost)
+		return refuse(http.StatusForbidden, code2FAFactorLost)
 	case err != nil:
 		return userFail(err)
 	}

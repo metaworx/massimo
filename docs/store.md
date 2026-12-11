@@ -2392,7 +2392,7 @@ migration 0201).
   theirs; keys keep it.
 - **Only a token marked 1 makes a key or gives one a new secret**,
   where its user has a factor or needs one
-  (`403 second_needed_for_key`).
+  (`403 2fa_needed_for_key`).
 - The enrolment may end the user's other sessions and keys (`RevokeOtherTokens`):
   all but the calling one,
   the key a calling session was made from, and the settings file's key,

@@ -81,13 +81,13 @@ var (
 // with a wrong one; a factor closed to codes after too many wrong ones;
 // and one whose secret does not open, which is reset only (D83-A).
 var (
-	codeSecondNotStarted  = errorCode("second_not_started", "no sign-in is waiting for this code, or it took too long; sign in again")
-	codeSecondWrong       = errorCode("second_wrong", "wrong code (tries left: %d)", "tries")
-	codeSecondCodeNeeded  = errorCode("second_code_needed", "this user has a second factor: give its code beside current_password, in code")
-	codeSecondCodeWrong   = errorCode("second_code_wrong", "code is wrong")
-	codeSecondCodesClosed = errorCode("second_codes_closed", "too many wrong codes in a row: use a recovery code")
-	codeSecondFactorLost  = errorCode("second_factor_lost", "this user's second factor cannot be read: it has to be reset, by an administrator or with massimo on the server")
-	codeSecondOnNoSession = errorCode("second_on_no_session", "your second factor is on, but the sign-in failed: sign in again with a code of your app, then make new recovery codes in My profile")
+	code2FANotStarted  = errorCode("2fa_not_started", "no sign-in is waiting for this code, or it took too long; sign in again")
+	code2FAWrong       = errorCode("2fa_wrong", "wrong code (tries left: %d)", "tries")
+	code2FACodeNeeded  = errorCode("2fa_code_needed", "this user has a second factor: give its code beside current_password, in code")
+	code2FACodeWrong   = errorCode("2fa_code_wrong", "code is wrong")
+	code2FACodesClosed = errorCode("2fa_codes_closed", "too many wrong codes in a row: use a recovery code")
+	code2FAFactorLost  = errorCode("2fa_factor_lost", "this user's second factor cannot be read: it has to be reset, by an administrator or with massimo on the server")
+	code2FAOnNoSession = errorCode("2fa_on_no_session", "your second factor is on, but the sign-in failed: sign in again with a code of your app, then make new recovery codes in My profile")
 )
 
 // A second factor turned on, off and reset (second_api.go; AP
@@ -95,21 +95,21 @@ var (
 // or none; a secret not asked for by this token, or too long ago; and a
 // reset by anything but a signed-in user.
 var (
-	codeSecondOwnOnly         = errorCode("second_own_only", "only the user sets up its own second factor and its recovery codes")
-	codeSecondExists          = errorCode("second_exists", "this user has a second factor already: turn it off first")
-	codeSecondNone            = errorCode("second_none", "this user has no second factor")
-	codeSecondEnrolNotStarted = errorCode("second_enrol_not_started", "no second factor is being set up here, or it took too long; start again")
-	codeSecondResetSession    = errorCode("second_reset_session", "another user's second factor is reset by a signed-in user, never with an API key, or with massimo on the server")
-	codeSecondOwnSession      = errorCode("second_own_session", "your second factor is turned off, and its recovery codes renewed, by a signed-in session, never with an API key")
-	codeSecondNeededForKey    = errorCode("second_needed_for_key", "sign in with your second factor to make a key")
+	code2FAOwnOnly         = errorCode("2fa_own_only", "only the user sets up its own second factor and its recovery codes")
+	code2FAExists          = errorCode("2fa_exists", "this user has a second factor already: turn it off first")
+	code2FANone            = errorCode("2fa_none", "this user has no second factor")
+	code2FAEnrolNotStarted = errorCode("2fa_enrol_not_started", "no second factor is being set up here, or it took too long; start again")
+	code2FAResetSession    = errorCode("2fa_reset_session", "another user's second factor is reset by a signed-in user, never with an API key, or with massimo on the server")
+	code2FAOwnSession      = errorCode("2fa_own_session", "your second factor is turned off, and its recovery codes renewed, by a signed-in session, never with an API key")
+	code2FANeededForKey    = errorCode("2fa_needed_for_key", "sign in with your second factor to make a key")
 )
 
 // The capabilities that need a second factor (second_marks.go; AP
 // SecondFactor v1.12, Block 13): what a limited session lacks for want of
 // it, and what such a session does not do at all.
 var (
-	codeCapabilityNeedsSecond = errorCode("capability_needs_second", "capability %q needs your second factor", "capability")
-	codeSecondFullSession     = errorCode("second_full_session", "give your second factor first: this session has not got all your rights")
+	codeCapabilityNeeds2FA = errorCode("capability_needs_2fa", "capability %q needs your second factor", "capability")
+	code2FAFullSession     = errorCode("2fa_full_session", "give your second factor first: this session has not got all your rights")
 )
 
 // The first owner, made on an open server (users_api.go, opaque_api.go).

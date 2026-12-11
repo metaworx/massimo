@@ -215,10 +215,10 @@ paths:
         For a step that sets a factor up, code is the app's first code for
         the secret the step showed: it stores the factor and answers the
         session with its recovery codes, end_others ending the user's other
-        sessions and keys. A wrong one is 403 second_code_wrong, counts
+        sessions and keys. A wrong one is 403 2fa_code_wrong, counts
         nowhere and takes none of the step; recovery is 400. Where no
         session can be made once the factor is stored, it is 500
-        second_on_no_session: the factor is on, and new recovery codes are
+        2fa_on_no_session: the factor is on, and new recovery codes are
         made in My profile.
       security: []
       requestBody:
@@ -238,8 +238,8 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401":
           description: >-
-            A wrong code (second_wrong, with how many tries are left), or no sign-in waits under pending
-            (second_not_started)
+            A wrong code (2fa_wrong, with how many tries are left), or no sign-in waits under pending
+            (2fa_not_started)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -1128,7 +1128,7 @@ paths:
       summary: A new secret to set an authenticator app up with
       x-capability: users
       description: |
-        The user alone (403 second_own_only for anyone else). Asks for the
+        The user alone (403 2fa_own_only for anyone else). Asks for the
         password: not of a session a password was entered on within 5
         minutes. Nothing is stored; the secret waits 10 minutes for PUT
         with its first code, from the same session or key.
@@ -1143,7 +1143,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NoUser"}
         "409":
-          description: The user has a second factor already (second_exists)
+          description: The user has a second factor already (2fa_exists)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -1174,7 +1174,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NoUser"}
         "409":
-          description: No secret waits for a code (second_enrol_not_started), or the user has a factor already (second_exists)
+          description: No secret waits for a code (2fa_enrol_not_started), or the user has a factor already (2fa_exists)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -1185,10 +1185,10 @@ paths:
       x-capability: users
       description: |
         The user, from a session asked for the password, with no code of
-        its own; never with an API key (403 second_own_session). Another
+        its own; never with an API key (403 2fa_own_session). Another
         user's by a holder of users who outranks the user, from a session
         and asked for the password; never with an API key (403
-        second_reset_session). A reset ends that user's sessions, not its
+        2fa_reset_session). A reset ends that user's sessions, not its
         keys. No body is read.
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
       responses:
@@ -1204,7 +1204,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404":
-          description: No such user (user_unknown), or it has no second factor (second_none)
+          description: No such user (user_unknown), or it has no second factor (2fa_none)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -1216,7 +1216,7 @@ paths:
       x-capability: users
       description: |
         The user alone, from a session asked for the password, with no code
-        of its own; never with an API key (403 second_own_session). The old
+        of its own; never with an API key (403 2fa_own_session). The old
         recovery codes are gone. No body is read.
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
       responses:
@@ -1229,7 +1229,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404":
-          description: No such user (user_unknown), or it has no second factor (second_none)
+          description: No such user (user_unknown), or it has no second factor (2fa_none)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -1258,7 +1258,7 @@ paths:
       x-capability: users
       description: >-
         Where the caller has a second factor, or its role requires one, the
-        token must have passed it (403 second_needed_for_key; AP
+        token must have passed it (403 2fa_needed_for_key; AP
         SecondFactor v1.2, Block 5), and the key made has then passed it too.
         The key is shown once, in token; the store keeps its hash. expires_at gives it an end date, a time
         in the future (one that has passed is 400 and makes no key), null or absent none (AP KeyLife,
@@ -1450,7 +1450,7 @@ paths:
         to its phone 409 key_bound, since a new secret would go to someone without the
         phone's private key (AP MobileApp v1.7, D156-C). Where
         the caller has a second factor, or its role requires one, the token
-        must have passed it (403 second_needed_for_key; AP SecondFactor
+        must have passed it (403 2fa_needed_for_key; AP SecondFactor
         v1.2, Block 5), the key itself among the callers; the key then
         counts as having passed it where that token had. The
         request has no body. A retry with the same Idempotency-Key
@@ -2279,7 +2279,7 @@ paths:
       description: >-
         A session of a user whose role holds a marked capability, and that has given no second factor, has the
         marked capabilities off. Asks for the password both ways. A limited session switches it neither way
-        (403 second_full_session).
+        (403 2fa_full_session).
       parameters:
         - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}

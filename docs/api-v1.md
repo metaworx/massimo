@@ -586,7 +586,7 @@ the command line on the box asks nothing either.
   `current_password` as the ask's proof as well,
   and the header's proof in place of `current_password`.
   A user with a second factor gives its code beside `current_password`,
-  in `code` (`403 second_code_needed`, `second_code_wrong`),
+  in `code` (`403 2fa_code_needed`, `2fa_code_wrong`),
   judged and counted as at the sign-in ("The second step");
   a wrong `current_password` counts as a failed sign-in towards the lockout,
   of the address and of the user (`429 address_locked_out`, `user_locked_out`).
@@ -1142,22 +1142,22 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `login_wrong` | 401 | – | a wrong name or password |
 | `login_not_started` | 401 | – | no sign-in by OPAQUE was started under `login`, or it took too long |
 | `login_integration_key` | 403 | – | a registered integration's key asks for a session |
-| `second_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user or factor changed since |
-| `second_wrong` | 401 | `tries` | a wrong code or recovery code; the pending step takes `tries` more |
-| `second_code_needed` | 403 | – | one's own password change by `current_password` without `code`, for a user with a second factor |
-| `second_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, or the first one of a secret, in My profile or at a sign-in that sets a factor up |
-| `second_codes_closed` | 403 | – | 30 wrong codes in a row: a recovery code alone is taken |
-| `second_on_no_session` | 500 | – | a sign-in that set a factor up stored it and then made no session: the factor is on, its recovery codes were given to nobody |
-| `second_factor_lost` | 403 | – | the user's second factor cannot be read, and is to be reset |
-| `second_own_only` | 403 | – | a secret, its first code or new recovery codes asked for by anyone but the user |
-| `second_exists` | 409 | – | the user has a second factor already |
-| `second_none` | 404 | – | the user has no second factor |
-| `second_enrol_not_started` | 409 | – | no secret waits for a code of this token, or it took too long |
-| `second_reset_session` | 403 | – | another user's factor reset by an API key, an integration or a server without users |
-| `second_own_session` | 403 | – | one's own factor turned off, or new recovery codes asked for, with an API key used directly |
-| `second_needed_for_key` | 403 | – | `POST …/tokens` or `POST …/tokens/{id}/rekey` by a token that did not pass the second factor its user has, or needs |
-| `capability_needs_second` | 403 | `capability` | the session lacks the capability only because it has given no second factor ("Needing a second factor") |
-| `second_full_session` | 403 | – | a route of the owner's alone, a reset of a second factor, or switching a capability's requirement, by a limited session |
+| `2fa_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user or factor changed since |
+| `2fa_wrong` | 401 | `tries` | a wrong code or recovery code; the pending step takes `tries` more |
+| `2fa_code_needed` | 403 | – | one's own password change by `current_password` without `code`, for a user with a second factor |
+| `2fa_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, or the first one of a secret, in My profile or at a sign-in that sets a factor up |
+| `2fa_codes_closed` | 403 | – | 30 wrong codes in a row: a recovery code alone is taken |
+| `2fa_on_no_session` | 500 | – | a sign-in that set a factor up stored it and then made no session: the factor is on, its recovery codes were given to nobody |
+| `2fa_factor_lost` | 403 | – | the user's second factor cannot be read, and is to be reset |
+| `2fa_own_only` | 403 | – | a secret, its first code or new recovery codes asked for by anyone but the user |
+| `2fa_exists` | 409 | – | the user has a second factor already |
+| `2fa_none` | 404 | – | the user has no second factor |
+| `2fa_enrol_not_started` | 409 | – | no secret waits for a code of this token, or it took too long |
+| `2fa_reset_session` | 403 | – | another user's factor reset by an API key, an integration or a server without users |
+| `2fa_own_session` | 403 | – | one's own factor turned off, or new recovery codes asked for, with an API key used directly |
+| `2fa_needed_for_key` | 403 | – | `POST …/tokens` or `POST …/tokens/{id}/rekey` by a token that did not pass the second factor its user has, or needs |
+| `capability_needs_2fa` | 403 | `capability` | the session lacks the capability only because it has given no second factor ("Needing a second factor") |
+| `2fa_full_session` | 403 | – | a route of the owner's alone, a reset of a second factor, or switching a capability's requirement, by a limited session |
 | `password_busy` | 503 | – | the store runs as many password checks as it takes; `Retry-After` is 5 |
 | `oidc_code_unknown` | 401 | – | no sign-in through a provider under the code, or it took too long |
 | `oidc_user_gone` | 401 | – | the user of the sign-in through a provider was removed since |
@@ -1777,7 +1777,7 @@ version 1), or `{"proof": "…", "expires_at": "…"}`.
 - A **code** is taken for the time step of now, the one before or the one
   after (30 seconds each), and **once**: the same code, or an older one,
   is wrong after it.
-- A **wrong** code or recovery code is `401 second_wrong` with `tries`,
+- A **wrong** code or recovery code is `401 2fa_wrong` with `tries`,
   how many the pending step still takes.
   It counts as a failed sign-in toward the lockout of the address and of the
   name (`429 address_locked_out`, `user_locked_out`),
@@ -1788,15 +1788,15 @@ version 1), or `{"proof": "…", "expires_at": "…"}`.
   the code that passes clears them.
 - After **30 wrong codes in a row** the factor takes a recovery code alone,
   until one passes or the factor is reset:
-  `code` is then `403 second_codes_closed`, not judged and not counted.
+  `code` is then `403 2fa_codes_closed`, not judged and not counted.
 - A pending step that is unknown, used, spent, too old,
   asked for from another address, or whose user, password or factor changed
-  since, is `401 second_not_started`: sign in again.
+  since, is `401 2fa_not_started`: sign in again.
   A restart of the server ends every pending step.
   With the password sign-in switched off meanwhile it is
   `403 login_password_off`.
 - A factor whose secret the server cannot read (`opaque.key` lost) is
-  **reset only**: the password is answered `403 second_factor_lost`,
+  **reset only**: the password is answered `403 2fa_factor_lost`,
   and no code or recovery code is taken.
 
 One's own password change by `current_password` takes `code` beside it
@@ -1827,16 +1827,16 @@ with `ended` and `end_failed` as `PUT …/second-factor` answers them.
 No session exists before.
 
 - The step lasts **5 minutes** and is held to the address, as a code's step is.
-- A wrong code is `403 second_code_wrong`: it is a code of a secret the caller
+- A wrong code is `403 2fa_code_wrong`: it is a code of a secret the caller
   was just given, so it counts nowhere and takes none of the step.
   `recovery` is `400`.
 - A factor set up meanwhile, by another sign-in of the user's,
-  ends the step (`401 second_not_started`).
+  ends the step (`401 2fa_not_started`).
 - The factor is turned on as in My profile: a line of the log
   (`second_factor.on`, by the user) and a notification.
   The audit log has a row `second_factor.on` beside the sign-in's `login`.
 - Where no session can be made once the factor is stored,
-  the answer is `500 second_on_no_session`:
+  the answer is `500 2fa_on_no_session`:
   the user signs in again with a code of the app,
   and makes new recovery codes in My profile.
 - Only a sign-in that makes a session sets a factor up.
@@ -2114,7 +2114,7 @@ whoever manages users can only take it away.
 
 **"The user alone"** means a session or an API key of that user:
 anyone else, a server without users included,
-is `403 second_own_only`, and a call through an integration has none of the
+is `403 2fa_own_only`, and a call through an integration has none of the
 rights of a user's own name.
 
 `GET` answers `{"enabled": false}`, or
@@ -2148,8 +2148,8 @@ replaces it.
 `PUT` with `{"code": "123456", "end_others": false}`, the app's first code,
 stores the factor.
 Only the session or key that asked for the secret may send it
-(`409 second_enrol_not_started` for another, or after 10 minutes);
-a wrong code is `403 second_code_wrong` and may be sent again.
+(`409 2fa_enrol_not_started` for another, or after 10 minutes);
+a wrong code is `403 2fa_code_wrong` and may be sent again.
 
 ```json
 {"recovery_codes": ["abcde-fghij", "…"], "ended": [7, 9]}
@@ -2177,7 +2177,7 @@ with it.
 A sign-in through a provider counts as a password just entered,
 the provider's own factor standing in,
 so such a session needs no code at all.
-An API key used directly is `403 second_own_session`, with a proof too.
+An API key used directly is `403 2fa_own_session`, with a proof too.
 
 **Turning it off** is `DELETE` with no body.
 It answers `{"ok": true}`; the user's sessions and keys stay.
@@ -2196,7 +2196,7 @@ turned off and given new recovery codes as any other.
 It needs `users` and a role that outranks the user's,
 a **session** of a sign-in or made from a key, and the password as above.
 An API key used directly never resets a factor,
-one switched to manage users neither (`403 second_reset_session`),
+one switched to manage users neither (`403 2fa_reset_session`),
 nor does a call through an integration.
 It ends the user's sessions; its API keys stay.
 On the box, `massimo user totp <name> off` does the same.
@@ -2248,7 +2248,7 @@ an integration's user gets none (`403`, "Acting for an integration's users").
 D70-A, D77-A).
 Where the caller has one ("The second factor"), or needs one
 ("Needing a second factor"),
-the token that asks must have passed it, else `403` `second_needed_for_key`,
+the token that asks must have passed it, else `403` `2fa_needed_for_key`,
 and no key is made; a password's proof does not help.
 It has passed it as a session of a sign-in that gave a code,
 as the session that turned the factor on,
@@ -2598,7 +2598,7 @@ and a retry with its `Idempotency-Key` answering without it and giving no other:
 ```
 
 A new secret needs the second factor as a new key does
-(`403` `second_needed_for_key`, above; D77-A),
+(`403` `2fa_needed_for_key`, above; D77-A),
 the key itself among the callers.
 The key then counts as having passed it where the token that asked had,
 and no longer where it had not.
@@ -2773,7 +2773,7 @@ away; `200` with the capability, `404 capability_unknown`.
 It holds at once, for running sessions too:
 those that gave no factor lose the capability.
 Both ways take the password, and a limited session switches neither
-(`403 second_full_session`; D107-A).
+(`403 2fa_full_session`; D107-A).
 
 ### Integrations: /api/v1/integrations
 

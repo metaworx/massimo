@@ -153,7 +153,7 @@ def test_a_step_that_ends_goes_back_to_the_password(new_context, case, watch, gu
 
         page.locator("#login-form button[type=submit]").click()
         page.locator("#login-code").wait_for()
-        late = json.dumps({"error": "no sign-in is waiting for this code", "code": "second_not_started"})
+        late = json.dumps({"error": "no sign-in is waiting for this code", "code": "2fa_not_started"})
         safe_route(page, SECOND, lambda route: route.fulfill(status=401, content_type="application/json", body=late))
         page.locator("#login-code").fill("123456")
         page.locator(SUBMIT).click()
@@ -556,7 +556,7 @@ def test_a_secret_that_took_too_long_starts_again(new_context, case, watch, guar
     """A first code for a secret the server no longer holds (ten minutes
     passed) says so and shows Turn on again; Cancel leaves it off too."""
     name = user_name(case, "slow")
-    gone = json.dumps({"error": "no second factor is being set up here", "code": "second_enrol_not_started"})
+    gone = json.dumps({"error": "no second factor is being set up here", "code": "2fa_enrol_not_started"})
     try:
         with_password(name)
         watch.expected += [("/second-factor", 409)]
@@ -570,7 +570,7 @@ def test_a_secret_that_took_too_long_starts_again(new_context, case, watch, guar
         page.locator("#me-factor-code").fill("123456")
         page.locator(SEND).click()
         page.locator(".factor-qr").wait_for(state="detached")
-        says(page, "#me-factor-msg", "err.second_enrol_not_started")
+        says(page, "#me-factor-msg", "err.2fa_enrol_not_started")
         page.locator("#me-factor-on").wait_for()
     finally:
         after_pages(lambda: remove_user(name))
@@ -703,11 +703,11 @@ def test_a_factor_on_without_a_session_is_said(new_context, case, watch, guard, 
         page = own_page(new_context, guard, watch, ready="card")
         secret = at_the_setup(page, name)
         safe_route(page, SECOND, lambda route: route.fulfill(status=500, content_type="application/json",
-                                                             body='{"error":"test","code":"second_on_no_session"}'))
+                                                             body='{"error":"test","code":"2fa_on_no_session"}'))
         page.locator("#login-code").fill(totp_code(secret))
         page.locator(SUBMIT).click()
         back_at_the_password(page)
-        says(page, "#login-error", "err.second_on_no_session")
+        says(page, "#login-error", "err.2fa_on_no_session")
     finally:
         after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
 

@@ -168,7 +168,7 @@ func TestLimitedSession(t *testing.T) {
 	}
 	for _, path := range []string{"/api/v1/audit", "/api/v1/restart"} {
 		status, text := callAPI(t, r.ts, "GET", path, limited, "")
-		if status != 403 || answerCode(text) != "capability_needs_second" {
+		if status != 403 || answerCode(text) != "capability_needs_2fa" {
 			t.Errorf("GET %s, limited: %d %s", path, status, text)
 		}
 		if status, text := callAPI(t, r.ts, "GET", path, passed, ""); status != 200 {
@@ -217,14 +217,14 @@ func TestLimitedOwner(t *testing.T) {
 	r.withSecond(t, "vera", store.RoleViewer)
 	requireFactor(t, r.st, "lock")
 
-	r.wantCode(t, "a route of the owner's alone", "DELETE", "/api/v1/server-backup-keys/none", limited, "", 403, "second_full_session")
+	r.wantCode(t, "a route of the owner's alone", "DELETE", "/api/v1/server-backup-keys/none", limited, "", 403, "2fa_full_session")
 	if status, text := callAPI(t, r.ts, "DELETE", "/api/v1/server-backup-keys/none", passed, ""); status == 403 {
 		t.Errorf("the owner's route, passed: %d %s", status, text)
 	}
-	r.wantCode(t, "another owner's password", "PUT", "/api/v1/users/olga", limited, `{"password":"copper-lane-9"}`, 403, "capability_needs_second")
-	r.wantCode(t, "a user whose role holds the marked one", "PUT", "/api/v1/users/opal", limited, `{"disabled":true}`, 403, "capability_needs_second")
-	r.wantCode(t, "a reset", "DELETE", factorPath("vera"), limited, "", 403, "second_full_session")
-	r.wantCode(t, "a capability marked", "PUT", "/api/v1/capabilities/pair/second-factor", limited, `{"required":true}`, 403, "second_full_session")
+	r.wantCode(t, "another owner's password", "PUT", "/api/v1/users/olga", limited, `{"password":"copper-lane-9"}`, 403, "capability_needs_2fa")
+	r.wantCode(t, "a user whose role holds the marked one", "PUT", "/api/v1/users/opal", limited, `{"disabled":true}`, 403, "capability_needs_2fa")
+	r.wantCode(t, "a reset", "DELETE", factorPath("vera"), limited, "", 403, "2fa_full_session")
+	r.wantCode(t, "a capability marked", "PUT", "/api/v1/capabilities/pair/second-factor", limited, `{"required":true}`, 403, "2fa_full_session")
 	if !hasFactor(t, r.st, "vera") {
 		t.Error("reset all the same")
 	}
@@ -242,12 +242,12 @@ func TestLimitedSessionOnEveryRoute(t *testing.T) {
 	limited := r.session(t, otto, false)
 	requireFactor(t, r.st, capabilities...)
 	for _, route := range registeredRoutes(t) {
-		want := "capability_needs_second"
+		want := "capability_needs_2fa"
 		switch route.capability {
 		case capNone, capAny:
 			continue
 		case capOwner:
-			want = "second_full_session"
+			want = "2fa_full_session"
 		}
 		body := ""
 		if route.method == "PUT" || route.method == "POST" {
@@ -274,7 +274,7 @@ func TestLimitedSessionRefusedInside(t *testing.T) {
 	r.role(t, "plain", "read")
 	r.withPassword(t, "vera", "plain")
 	requireFactor(t, r.st, "structure", "audit", "lock")
-	const needs = "capability_needs_second"
+	const needs = "capability_needs_2fa"
 	for _, c := range []struct{ what, method, path, body, code string }{
 		{"a move on the rename route", "PUT", "/api/v1/cubes/KEQ0000100/devices/0a010d", `{"room_id":6}`, needs},
 		{"a setting with a capability of its own", "PUT", "/api/v1/settings", `{"audit.keep_days":30}`, needs},
@@ -354,7 +354,7 @@ func TestCapabilityMarkSwitch(t *testing.T) {
 	r.wantCode(t, "off again", "PUT", path, limited, `{"required":false}`, 200, "")
 	requireFactor(t, r.st, "pair", "lock")
 	for _, body := range []string{`{"required":false}`, `{"required":true}`} {
-		r.wantCode(t, "a limited session, "+body, "PUT", path, limited, body, 403, "second_full_session")
+		r.wantCode(t, "a limited session, "+body, "PUT", path, limited, body, 403, "2fa_full_session")
 	}
 	if got := marks(); len(got) != 2 {
 		t.Fatalf("a limited session switched: %v", got)
@@ -395,7 +395,7 @@ func TestKeyNeedsPassedSessionAndTurnOffUnmarks(t *testing.T) {
 	t.Parallel()
 	r := newMarksRig(t)
 	requireFactor(t, r.st, "lock")
-	r.wantCode(t, "a key, a limited session", "POST", "/api/v1/users/olga/tokens", r.session(t, r.olga, false), `{"label":"x"}`, 403, "second_needed_for_key")
+	r.wantCode(t, "a key, a limited session", "POST", "/api/v1/users/olga/tokens", r.session(t, r.olga, false), `{"label":"x"}`, 403, "2fa_needed_for_key")
 	passed, other := r.session(t, r.olga, true), r.session(t, r.olga, true)
 	r.wantCode(t, "a key, passed", "POST", "/api/v1/users/olga/tokens", passed, `{"label":"x"}`, 201, "")
 	factorCall(t, r.secondRig, "DELETE", factorPath("olga"), passed, "", "").want(t, "turned off", 200, "")

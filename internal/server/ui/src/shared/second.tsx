@@ -192,13 +192,13 @@ function SetupForm({ wait, step, id, cancel, onCancel }: { wait: CodeWait; step:
       if (wait.hold(a)) setOn(a);
     } catch (e) {
       const err = e as Refusal;
-      if (err.code === "second_code_wrong") {
+      if (err.code === "2fa_code_wrong") {
         setError(t("factor.wrongCode"));
         setValue("");
         input.current?.focus();
-      } else if (err.code === "second_not_started") wait.ended(t("second.expired"));
+      } else if (err.code === "2fa_not_started") wait.ended(t("second.expired"));
       // the factor is on and the step spent: back to the password, with what to do
-      else if (err.code === "login_password_off" || err.code === "second_on_no_session") wait.ended(err.message);
+      else if (err.code === "login_password_off" || err.code === "2fa_on_no_session") wait.ended(err.message);
       else setError(err.message);
     } finally {
       wait.sending.value = false;
@@ -267,16 +267,16 @@ function CodeForm({ wait, step, id, submit, cancel, onCancel }: { wait: CodeWait
       wait.passed(await send({ pending: step.pending, [recovery ? "recovery" : "code"]: given }));
     } catch (e) {
       const err = e as Refusal;
-      if (err.code === "second_wrong") {
+      if (err.code === "2fa_wrong") {
         const tries = err.params?.tries || 0;
         if (!tries) wait.ended(t("second.spent"));
         setError(t("second.wrong", { tries }));
         setValue("");
         input.current?.focus();
-      } else if (err.code === "second_not_started") wait.ended(t("second.expired"));
-      else if (err.code === "second_factor_lost" || err.code === "login_password_off") wait.ended(err.message);
+      } else if (err.code === "2fa_not_started") wait.ended(t("second.expired"));
+      else if (err.code === "2fa_factor_lost" || err.code === "login_password_off") wait.ended(err.message);
       else {
-        if (err.code === "second_codes_closed") turn(true);
+        if (err.code === "2fa_codes_closed") turn(true);
         setError(err.message);
       }
     } finally {

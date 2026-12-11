@@ -71,8 +71,8 @@ function CodeEntry({ submit, send, onCancel, children }: {
         await send(given);
       } catch (e) {
         const err = e as Refusal;
-        if (err.code === "second_code_wrong") setValue("");
-        setError(err.code === "second_code_wrong" ? t("factor.wrongCode") : err.message);
+        if (err.code === "2fa_code_wrong") setValue("");
+        setError(err.code === "2fa_code_wrong" ? t("factor.wrongCode") : err.message);
         input.current?.focus();
       }
     });
@@ -211,7 +211,7 @@ export function Factor({ u }: { u: User }) {
       setStep({ at: "codes", codes: on.recovery_codes, endFailed: !!on.end_failed });
       factorChanged();
     } catch (e) {
-      if ((e as Refusal).code !== "second_enrol_not_started") throw e;
+      if ((e as Refusal).code !== "2fa_enrol_not_started") throw e;
       if (!stillSession(n)) return;
       setSaid({ text: (e as Error).message, ok: false });
       view(); // the secret is gone at the server: Turn on gives a new one

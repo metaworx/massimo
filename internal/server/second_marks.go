@@ -136,7 +136,7 @@ func (p *principal) needsSecondFor(caps ...string) string {
 // refuseCapability is the refusal of a missing capability, every one of the
 // server's (TestCapabilityRefusalsGoThroughOne): where the caller lacks it,
 // or one of instead, which would have served as well, only for want of its
-// second factor, 403 capability_needs_second with that one, else
+// second factor, 403 capability_needs_2fa with that one, else
 // otherwise.
 func refuseCapability(p *principal, capability string, otherwise error, instead ...string) error {
 	if c := p.needsSecondFor(append([]string{capability}, instead...)...); c != "" {
@@ -148,7 +148,7 @@ func refuseCapability(p *principal, capability string, otherwise error, instead 
 // needsSecondRefusal says that the second factor would give the
 // capability.
 func needsSecondRefusal(capability string) error {
-	return refuse(http.StatusForbidden, codeCapabilityNeedsSecond, capability)
+	return refuse(http.StatusForbidden, codeCapabilityNeeds2FA, capability)
 }
 
 // putCapabilitySecondFactor handles PUT
@@ -174,7 +174,7 @@ func (s *Server) putCapabilitySecondFactor(w http.ResponseWriter, r *http.Reques
 		return fail(http.StatusBadRequest, "body must be {\"required\": true|false}")
 	}
 	if principalOf(r).limited {
-		return refuse(http.StatusForbidden, codeSecondFullSession)
+		return refuse(http.StatusForbidden, code2FAFullSession)
 	}
 	if err := s.asks(r, askGive); err != nil {
 		return err

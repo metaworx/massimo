@@ -1939,8 +1939,8 @@ func TestKeyNeedsSecondFactor(t *testing.T) {
 			}
 			status, text := callAPI(t, c.r.ts, "POST", "/api/v1/users/"+k.of+"/tokens", c.bearers[k.who], `{"label":"new"}`)
 			if !k.may {
-				if status != 403 || !strings.Contains(text, `"second_needed_for_key"`) {
-					t.Errorf("%d %s, want 403 second_needed_for_key", status, text)
+				if status != 403 || !strings.Contains(text, `"2fa_needed_for_key"`) {
+					t.Errorf("%d %s, want 403 2fa_needed_for_key", status, text)
 				}
 				if after, _ := c.r.st.Tokens(t.Context(), c.users[k.of].ID); len(after) != len(before) {
 					t.Errorf("a key was made all the same: %d tokens, %d before", len(after), len(before))
@@ -1969,8 +1969,8 @@ func TestNewSecretNeedsSecondFactor(t *testing.T) {
 			key, secret := keyOf(t, c.r.st, c.users[k.of].ID, !k.marked)
 			status, text := callAPI(t, c.r.ts, "POST", fmt.Sprintf("/api/v1/users/%s/tokens/%d/rekey", k.of, key.ID), c.bearers[k.who], "")
 			if !k.may {
-				if status != 403 || !strings.Contains(text, `"second_needed_for_key"`) {
-					t.Errorf("%d %s, want 403 second_needed_for_key", status, text)
+				if status != 403 || !strings.Contains(text, `"2fa_needed_for_key"`) {
+					t.Errorf("%d %s, want 403 2fa_needed_for_key", status, text)
 				}
 				if got := sessionToken(t, c.r.st, secret); got.Factor != key.Factor {
 					t.Errorf("the key changed: %+v", got)
@@ -1997,7 +1997,7 @@ func TestKeyRekeysItselfWithSecondFactor(t *testing.T) {
 		key, secret := keyOf(t, r.st, anna.ID, marked)
 		status, text := callAPI(t, r.ts, "POST", fmt.Sprintf("/api/v1/users/anna/tokens/%d/rekey", key.ID), secret, "")
 		if !marked {
-			if status != 403 || !strings.Contains(text, `"second_needed_for_key"`) {
+			if status != 403 || !strings.Contains(text, `"2fa_needed_for_key"`) {
 				t.Errorf("a key from before: %d %s", status, text)
 			}
 			if code, _ := callAPI(t, r.ts, "GET", "/api/v1/me", secret, ""); code != 200 {
@@ -2026,7 +2026,7 @@ func TestKeyOvertakenByEnrolment(t *testing.T) {
 	gave := false
 	err := r.s.byOwnFactor(t.Context(), p, func() { gave = true })
 	var refused *httpError
-	if gave || !errors.As(err, &refused) || refused.code != codeSecondNeededForKey {
+	if gave || !errors.As(err, &refused) || refused.code != code2FANeededForKey {
 		t.Errorf("gave %v, %v", gave, err)
 	}
 }
@@ -2040,7 +2040,7 @@ func TestKeyAsksNothingWhereRefused(t *testing.T) {
 	_, plain := keyOf(t, r.st, anna.ID, false)
 	key, marked := keyOf(t, r.st, anna.ID, true)
 	rekey := fmt.Sprintf("/api/v1/users/anna/tokens/%d/rekey", key.ID)
-	factorCall(t, r, "POST", rekey, plain, "", "").want(t, "a new secret without the factor", 403, "second_needed_for_key")
+	factorCall(t, r, "POST", rekey, plain, "", "").want(t, "a new secret without the factor", 403, "2fa_needed_for_key")
 	factorCall(t, r, "POST", rekey, marked, "", "").want(t, "a new secret with it", 403, "password_needed")
-	factorCall(t, r, "POST", "/api/v1/users/anna/tokens", signedIn(t, r.st, "anna"), `{"label":"new"}`, "").want(t, "a key by a session without the factor", 403, "second_needed_for_key")
+	factorCall(t, r, "POST", "/api/v1/users/anna/tokens", signedIn(t, r.st, "anna"), `{"label":"new"}`, "").want(t, "a key by a session without the factor", 403, "2fa_needed_for_key")
 }
