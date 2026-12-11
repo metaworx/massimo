@@ -656,6 +656,54 @@ func (s *Server) openAllowed(r *http.Request) bool {
 	return localPeer(s.clientIP(r))
 }
 
+// openHostRefused is what a server that asks for no key answers a
+// request to a name that is not its own, with the code
+// server_open_host_refused (errcodes_users.go).
+const openHostRefused = "this server is open and answers only requests to its own address or name; create a user or set MASSIMO_API_TOKEN"
+
+// ownHostNames are the host's names an open server answers to, beside
+// addresses and localhost: the host's name; the tests add the host
+// httptest.NewRequest names.
+var ownHostNames = func() []string {
+	h, _ := hostName()
+	return []string{h}
+}
+
+// openHostAllowed reports whether a server that asks for no key answers
+// a request for the host it names: an address, localhost, the host's
+// name with and without its domain, <name>.local, or a name of the
+// server's own certificate. A web page that rebinds its own name to the
+// box's address names its own host, so it is refused (DNS rebinding).
+// Behind a trusted proxy the host the proxy names (forwardedTarget)
+// counts, judged alike.
+func (s *Server) openHostAllowed(r *http.Request) bool {
+	host := r.Host
+	if s.trustedProxy(peerIP(r.RemoteAddr)) {
+		_, host, _ = forwardedTarget(r.Header, r.Host)
+	} else if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+	if host == "" || host == "localhost" || net.ParseIP(host) != nil {
+		return true
+	}
+	for _, h := range ownHostNames() {
+		h = strings.TrimSuffix(strings.ToLower(h), ".")
+		first, _, _ := strings.Cut(h, ".")
+		if h != "" && (host == h || host == first || host == first+".local") {
+			return true
+		}
+	}
+	if s.opts.TLS != nil {
+		for _, n := range s.opts.TLS.Status().Names {
+			if strings.EqualFold(strings.TrimSuffix(n, "."), host) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // forwarded reports whether a request carries a header that names
 // another client than its TCP peer.
 func forwarded(r *http.Request) bool {
@@ -1207,6 +1255,10 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 		// A server that asks for no key answers its local network only.
 		if !s.openAllowed(r) {
 			writeRefusal(w, refuse(http.StatusForbidden, codeServerOpenLocalOnly))
+			return nil, false
+		}
+		if !s.openHostAllowed(r) {
+			writeRefusal(w, refuse(http.StatusForbidden, codeServerOpenHostRefused))
 			return nil, false
 		}
 		return &principal{mode: mode}, true

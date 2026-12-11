@@ -59,6 +59,7 @@ func TestConfigHidesASecretInAnyCase(t *testing.T) {
 	srv := server.New(server.Options{Store: storekit.Open(t, ""), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	srv.SetConfigView(func() server.ConfigView { return configView(":8099", "off") })
 	req := httptest.NewRequest("GET", "/api/v1/config", nil)
+	req.Host = "127.0.0.1:8099"       // an open server answers its own names only
 	req.RemoteAddr = "127.0.0.1:5000" // the open server answers its local network
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)

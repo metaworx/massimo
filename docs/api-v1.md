@@ -1051,6 +1051,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `server_open_local_only` | 403 | – | the server is open and the client is beyond its local network |
+| `server_open_host_refused` | 403 | – | the server is open and the request's `Host` (behind a trusted proxy the forwarded host) is a name not its own: not an address, `localhost`, the host's name, `<name>.local` or a name of its certificate |
 | `cross_origin_refused` | 403 | – | another site's page sent the write |
 | `token_wrong` | 401 | – | the token is missing, nobody's, or ended: revoked, logged out or expired; and the bearer key of `POST …/tokens` or `POST /api/v1/login/key` revoked or ended after the request was let in |
 | `address_locked_out` | 429 | – | too many failed token checks or sign-ins from the address; `Retry-After` says for how long |

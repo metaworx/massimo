@@ -100,3 +100,57 @@ func TestOpenLegacyServerAnswersItsNetwork(t *testing.T) {
 		t.Errorf("with the token from the internet: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// A server that asks for no key answers a request to its own address
+// or name only: a web page that rebinds its own name to the box's
+// address (DNS rebinding) names its own host and gets 403 with the
+// reason. Behind a trusted proxy the host it forwards counts alike.
+// Users mode does not look at the host.
+func TestOpenServerAnswersItsOwnNames(t *testing.T) {
+	t.Parallel()
+	s := startServer(t, withOptions(storeOptions(t, t.TempDir(), ""))).s
+	get := func(s *Server, host string, headers map[string]string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "/api/v1/cubes", nil)
+		r.RemoteAddr = "192.168.1.20:5000"
+		r.Host = host
+		for k, v := range headers {
+			r.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, r)
+		return rec
+	}
+	for host, want := range map[string]int{
+		"192.168.1.5:8099": 200, "[fd00::5]:8099": 200, "127.0.0.1": 200, "localhost:8099": 200, "LocalHost": 200,
+		testHost + ":8099": 200, "kitchen:8099": 200, "kitchen.local:8099": 200, "kitchen.local.": 200,
+		"attacker.example:8099": 403, "attacker.example": 403, "kitchen.attacker.example": 403, "localhost.attacker.example": 403,
+	} {
+		rec := get(s, host, nil)
+		if rec.Code != want || want == 403 && !isRefusal(rec.Code, rec.Body.String(), 403, "server_open_host_refused", "", openHostRefused) {
+			t.Errorf("%s: %d %s, want %d", host, rec.Code, rec.Body.String(), want)
+		}
+	}
+
+	opts := storeOptions(t, t.TempDir(), "")
+	trusted, err := ParseTrustedProxies("192.168.1.20")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.TrustedProxies = trusted
+	p := startServer(t, withOptions(opts)).s
+	lan := map[string]string{"X-Forwarded-For": "192.168.1.30"}
+	if rec := get(p, "localhost:8099", lan); rec.Code != 200 {
+		t.Errorf("through the trusted proxy to localhost: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := get(p, "attacker.example", lan); rec.Code != 403 {
+		t.Errorf("through the trusted proxy to another name: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := get(p, "127.0.0.1:8099", map[string]string{"X-Forwarded-For": "192.168.1.30", "X-Forwarded-Host": "attacker.example"}); rec.Code != 403 {
+		t.Errorf("a forwarded host of another name: %d %s", rec.Code, rec.Body.String())
+	}
+
+	u := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret"))).s
+	if rec := get(u, "attacker.example", map[string]string{"Authorization": "Bearer secret"}); rec.Code != 200 {
+		t.Errorf("users mode with another name: %d %s", rec.Code, rec.Body.String())
+	}
+}
