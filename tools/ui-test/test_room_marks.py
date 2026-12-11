@@ -1422,7 +1422,9 @@ def test_escape_closes_the_list_alone(page, case, reads):
 
 def test_sets_list_by_keyboard(page, case, reads):
     """Tab reaches SET's chevron after SET's tip; Enter opens the list,
-    the focus on the value shown; the arrow keys move between the
+    the focus on the value shown, the page scrolled until the list ends
+    16 px above the window's bottom, the chevron still under the header
+    (AP Dropdowns v1.0, D11-A); the arrow keys move between the
     entries, Home and End to the first and the last, each in the list's
     view and the page not moving, also where the page was scrolled under
     the open list so that its end lies below the window's bottom; up from
@@ -1436,9 +1438,9 @@ def test_sets_list_by_keyboard(page, case, reads):
     held, sent = [], []
     hold(page, PUT, "PUT", held, sent)
     try:
-        # the page longer than the window, the chevron 200 px from its top:
-        # the list opens downward to near the window's bottom
-        page.set_viewport_size({"width": size["width"], "height": 520})
+        # the page longer than the window, the chevron 200 px from its top,
+        # too little room under it for the list: the page scrolls for it
+        page.set_viewport_size({"width": size["width"], "height": 480})
         tile.locator(".room-name-btn").click()
         y = page.evaluate("(s) => { const b = document.querySelector(s).getBoundingClientRect(); return scrollY + b.bottom; }", sel + " .set-open")
         page.evaluate("(y) => window.scrollTo(0, y)", y - 200)
@@ -1448,7 +1450,10 @@ def test_sets_list_by_keyboard(page, case, reads):
         y = page.evaluate("scrollY")
         page.keyboard.press("Enter")
         m = set_list(page, sel)
-        assert m["shown"] and m["focus"] == "20.5" and m["y"] == y, f"Enter opens it, the focus on the value shown, the page still: {m}"
+        chevron = page.evaluate("(s) => document.querySelector(s).getBoundingClientRect().top", sel + " .set-open")
+        assert m["shown"] and m["focus"] == "20.5", f"Enter opens it, the focus on the value shown: {m}"
+        assert m["y"] > y and abs(m["box"]["b"] - (m["vh"] - 16)) <= 2 and chevron >= m["pinned"] - 0.5, \
+            f"the page scrolled until the list ends 16 px above the window's bottom, the chevron under the header: {y}, {chevron}, {m}"
         page.evaluate("window.scrollBy(0, -150)")
         y = page.evaluate("scrollY")
         assert set_list(page, sel)["box"]["b"] > m["vh"], "the page scrolled under the open list, its end below the window's bottom"

@@ -24,21 +24,25 @@ import { signOuts, useFloating } from "./popup";
 
 /**
  * Float draws the box: button is the ref of the button it floats from, whose
- * region sets its aria-expanded and aria-controls (id) and moves the focus
- * into the box as it opens, in a layout effect, which runs once the box is
- * placed, and back to the button where an action of the box closes it (Escape
- * does by itself). open and onClose are the caller's state; onClose is asked
- * by Escape, a click outside, a change of page and a sign-out, and by another
- * box opening. held, while something is being sent, keeps it open against all
- * of these but the sign-out. role is the box's, "dialog" by default, and
- * label or labelledBy name it; cls is added to its class "float".
+ * region sets its aria-expanded and aria-controls (id) and gives the focus
+ * back to it where an action of the box closes it (Escape does by itself).
+ * The focus moves into the box as it opens in one of two ways, both once the
+ * box is placed: focus, a selector of what in it takes it, or a layout effect
+ * of the component that draws Float. One of the box's content would run
+ * before the box is placed, and the page would scroll to where it is not yet.
+ * open and onClose are the caller's state; onClose is asked by Escape, a
+ * click outside, a change of page and a sign-out, and by another box opening.
+ * held, while something is being sent, keeps it open against all of these but
+ * the sign-out. role is the box's, "dialog" by default, and label or
+ * labelledBy name it; cls is added to its class "float".
  */
-export function Float({ button, open, onClose, held, keep, id, cls, role, label, labelledBy, foot, children }: {
+export function Float({ button, open, onClose, held, keep, focus, id, cls, role, label, labelledBy, foot, children }: {
   button: RefObject<HTMLElement | null>;
   open: boolean;
   onClose: () => void;
   held?: boolean;
   keep?: boolean;
+  focus?: string;
   id?: string;
   cls?: string;
   role?: "dialog" | "alertdialog" | "group";
@@ -53,6 +57,11 @@ export function Float({ button, open, onClose, held, keep, id, cls, role, label,
   useLayoutEffect(() => {
     place();
   });
+  // after the effects above, which have placed it
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the focus goes in as it opens, not again where the caller's selector changes
+  useLayoutEffect(() => {
+    if (open && focus) box.current?.querySelector<HTMLElement>(focus)?.focus();
+  }, [open]);
   const outs = signOuts.value;
   const openedAt = useRef(-1);
   if (open) openedAt.current = outs;

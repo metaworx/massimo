@@ -31,13 +31,21 @@ export const mainMenuButton = createRef<HTMLElement>();
 
 /**
  * onFloat makes a details.menu's list a floating box (popup.ts) while the
- * details is open, closed at a click on any of its buttons but one marked
- * data-keep-open. sync takes a change of the details' open at once, for a
- * key that opens it (menuArrows of components.js), which then gives the focus
- * to an item; off takes the menu away.
+ * details is open, placed again, the page not scrolled, where its list
+ * changes its size (new data in it), and closed at a click on any of its
+ * buttons but one marked data-keep-open. sync takes a change of the details'
+ * open at once, for a key that opens it (menuArrows of components.js), which
+ * then gives the focus to an item; off takes the menu away.
  */
 function onFloat(details: HTMLDetailsElement): { sync: () => void; off: () => void } {
   let floated: Floated | null = null;
+  // a frame later: placing it sets its height, which the observer must not take within its own turn
+  const grown = new ResizeObserver(() => requestAnimationFrame(() => floated?.place()));
+  const off = () => {
+    grown.disconnect();
+    floated?.off();
+    floated = null;
+  };
   const sync = () => {
     if (details.open && !floated) {
       floated = float({
@@ -48,10 +56,9 @@ function onFloat(details: HTMLDetailsElement): { sync: () => void; off: () => vo
           sync();
         },
       });
-    } else if (!details.open && floated) {
-      floated.off();
-      floated = null;
-    }
+      const list = details.querySelector(":scope > .menu-items");
+      if (list) grown.observe(list);
+    } else if (!details.open && floated) off();
   };
   // placed as it opens, before it is first drawn: the toggle event comes a task later, after a frame may
   // have drawn the list where the style sheet puts it
@@ -69,8 +76,7 @@ function onFloat(details: HTMLDetailsElement): { sync: () => void; off: () => vo
     sync,
     off: () => {
       seen.disconnect();
-      floated?.off();
-      floated = null;
+      off();
     },
   };
 }

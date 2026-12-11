@@ -16,9 +16,12 @@
  * takes the focus (leave), the focus moving out of it. Escape closes the one
  * opened last and nothing else, seen on its way down, before any other
  * listener of the page, it goes no further, and the focus goes back to the
- * box's button where it was in the box. A change of page (pages.ts,
+ * box's button where it was in the box; under a modal dialog that the box is
+ * not in, the Escape is the dialog's. A change of page (pages.ts,
  * dismissPopups) and a sign-out (closePopups) close them. A box that is held
- * (while something is being sent) is closed by a sign-out alone.
+ * (while something is being sent) is closed by a sign-out alone, and takes an
+ * Escape pressed in it without doing anything. A box whose button is gone
+ * from the page is closed as it would be placed.
  *
  * Its place (D11-A): under its button, as wide as its content, kept EDGE
  * inside the window's sides. Where it does not fit above the window's
@@ -113,7 +116,7 @@ export function float(f: Floating): Floated {
   stack.push(o);
   place(o, true);
   // a box placed by script follows its button where the page above it grows or shrinks
-  if (f.under) {
+  if (f.under && stack.includes(o)) {
     o.watch = new ResizeObserver(() => place(o, false));
     o.watch.observe(document.body);
   }
@@ -159,7 +162,7 @@ export function closePopups(): void {
 
 /** placePopups places again, without scrolling the page, the open boxes whose button is in root: where the header's row has changed (header/fold.ts). */
 export function placePopups(root: Node): void {
-  for (const o of stack) {
+  for (const o of [...stack]) {
     const b = o.f.button();
     if (b && root.contains(b)) place(o, false);
   }
@@ -197,17 +200,21 @@ function focused(ev: Event): void {
 
 // Marked and stopped, so that no listener after it takes the Escape too: not
 // the room tiles' open panels (closePanels of rooms.js), nor a card or a
-// field that Escape leaves.
+// field that Escape leaves. A modal dialog that the box is not in lies over
+// it and keeps its Escape: the password prompt that a held box's send opens.
 function pressed(ev: Event): void {
   if ((ev as KeyboardEvent).key !== "Escape") return;
   // the one opened last that is seen: one left on a page not shown, a held one, is not
   const o = [...stack].reverse().find((x) => x.f.box()?.getClientRects().length);
-  if (!o) return;
+  const box = o?.f.box();
+  if (!o || !box || [...document.querySelectorAll("dialog:modal")].some((d) => !d.contains(box))) return;
+  const held = !!o.f.held?.();
+  if (held && !box.contains(ev.target as Node)) return;
   ev.preventDefault();
   ev.stopPropagation();
-  if (o.f.held?.()) return;
+  if (held) return;
   const button = o.f.button();
-  const had = !!o.f.box()?.contains(document.activeElement) || !!button?.contains(document.activeElement);
+  const had = box.contains(document.activeElement) || !!button?.contains(document.activeElement);
   shut(o);
   if (had) button?.focus({ preventScroll: true });
 }
@@ -225,7 +232,7 @@ function toggled(ev: Event): void {
 }
 
 function resized(): void {
-  for (const o of stack) place(o, false);
+  for (const o of [...stack]) place(o, false);
 }
 
 /** listen adds the page's listeners while a box is open, and takes them away. */
@@ -248,7 +255,12 @@ function listen(on: boolean): void {
 function place(o: Open, page: boolean): void {
   const box = o.f.box();
   const button = o.f.button();
-  if (!box || !button || !box.getClientRects().length) return;
+  // nothing left to float from
+  if (!button?.isConnected) {
+    dismiss(o);
+    return;
+  }
+  if (!box?.getClientRects().length) return;
   const part = o.f.scroll?.() || box;
   const scrolled = part.scrollTop;
   part.style.maxHeight = "";
@@ -274,11 +286,11 @@ function pageUnder(o: Open, box: HTMLElement): void {
   if (!o.foot) {
     o.foot = document.createElement("div");
     o.foot.setAttribute("aria-hidden", "true");
-    Object.assign(o.foot.style, { position: "absolute", left: "0", width: "1px", height: EDGE + "px", visibility: "hidden", pointerEvents: "none" });
+    Object.assign(o.foot.style, { position: "absolute", left: "0", top: "0px", width: "1px", height: EDGE + "px", visibility: "hidden", pointerEvents: "none" });
   }
   if (!o.foot.isConnected) document.body.append(o.foot);
-  o.foot.style.top = "0px";
-  o.foot.style.top = box.getBoundingClientRect().bottom - o.foot.getBoundingClientRect().top + "px";
+  // moved from where it is, never by way of the page's start: a page made shorter for that moment would be scrolled up
+  o.foot.style.top = parseFloat(o.foot.style.top) + box.getBoundingClientRect().bottom - o.foot.getBoundingClientRect().top + "px";
 }
 
 /**

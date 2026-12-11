@@ -980,6 +980,10 @@ def test_connect_menu_and_add_card(new_context, case, watch, guard):
     assert_axe(page, "the list's ☰")
     page.keyboard.press("Escape")
     assert wait_until(page, "!document.getElementById('servers-menu').open", 3), "Escape closes the ☰"
+    page.locator("#servers-menu > summary").click()
+    page.locator("#menu-add").wait_for(state="visible")
+    page.mouse.click(3, page.viewport_size["height"] - 3)
+    assert wait_until(page, "!document.getElementById('servers-menu').open", 3), "a click outside closes the ☰"
     for key in ("ArrowDown", "Alt+ArrowDown"):
         open_by_key(page, "#servers-menu", key, "#menu-add")
         page.keyboard.press("Escape")

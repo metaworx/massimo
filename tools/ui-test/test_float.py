@@ -6,8 +6,12 @@ button. Where it does not fit above the window's bottom, the page scrolls
 until it does, grown by the box where that ends it, but no further than
 its button just under the header; only then does the box scroll inside.
 Under a button in the header or in a page's row, which stay at the
-window's top, the page does not scroll. Escape closes a box and gives the
-focus back to its button, and a change of page closes it."""
+window's top, the page does not scroll, and an open box that grows is
+placed again inside the window. Escape closes a box and gives the focus
+back to its button, and goes no further; where a dialog lies over the box,
+it is the dialog's. A click outside and a change of page close a box; one
+opened from a button inside another leaves that one open. The apps'
+connect page's menu is not on this base (test_connect.py)."""
 from helpers import frames, settled, show_view, wait_until
 
 # A button and its box: the window, the header pinned at its top, where the
@@ -65,6 +69,16 @@ def whole(m):
     return under(m) and above_the_end(m) and not m["scrolls"]
 
 
+def three_boxes(room):
+    """A menu, a tip and the list of temperatures of the tile room: for each
+    its name, its button and its box in the tile, and an expression true once
+    it is closed."""
+    hidden = "document.querySelector(%r).classList.contains('hidden')"
+    return (("a menu", " .more-menu > summary", " .more-menu > .menu-items", "!document.querySelector(%r).open" % (room + " .more-menu")),
+            ("a tip", " .setpoint-row .tip-btn", " .setpoint-row .tip-btn + .tip-text", hidden % (room + " .setpoint-row .tip-btn + .tip-text")),
+            ("the list of temperatures", " .set-open", " .set-pop", hidden % (room + " .set-pop")))
+
+
 def placed(page, button, box, ok, what):
     """The button and its box, as AT reads them, once ok holds of them: a
     menu is placed as it opens, and again once what it loads then is in its
@@ -99,6 +113,9 @@ def test_a_box_low_in_the_window_scrolls_the_page(page, case):
         length = page.evaluate("document.documentElement.scrollHeight")
         page.locator(button).click()
         placed(page, button, box, lambda m: whole(m) and m["length"] > length, "the list at the page's end whole, the page grown by it")
+        y = page.evaluate("scrollY")
+        page.evaluate("window.dispatchEvent(new Event('resize'))")
+        assert page.evaluate("scrollY") == y, "placed again, the page stays where it is"
         page.keyboard.press("Escape")
         assert wait_until(page, "document.documentElement.scrollHeight === %d" % length, 5), "the page as long as before once it is closed"
     finally:
@@ -169,15 +186,140 @@ def test_escape_and_a_change_of_page_close_a_box(page, case):
     page.keyboard.press("Escape")
     assert not page.locator(room + " .more-menu").evaluate("(e) => e.open"), "Escape closes it"
     assert summary.evaluate("(e) => e === document.activeElement"), "the focus back on its button"
-    for what, button, shown, closed in (
-            ("a menu", " .more-menu > summary", " .more-menu > .menu-items", "!document.querySelector(%r).open" % (room + " .more-menu")),
-            ("a tip", " .setpoint-row .tip-btn", " .setpoint-row .tip-btn + .tip-text",
-             "document.querySelector(%r).classList.contains('hidden')" % (room + " .setpoint-row .tip-btn + .tip-text")),
-            ("the list of temperatures", " .set-open", " .set-pop",
-             "document.querySelector(%r).classList.contains('hidden')" % (room + " .set-pop"))):
+    for what, button, shown, closed in three_boxes(room):
         page.locator(room + button).first.click()
         page.locator(room + shown).first.wait_for(state="visible")
         page.evaluate("() => { MassimoParts.pages.showView('info'); }")
         page.evaluate("() => { MassimoParts.pages.showView('tiles'); }")
         page.locator(room).wait_for(state="visible")
         assert wait_until(page, closed, 5), f"{what} closed by the change of page"
+
+
+def test_a_click_outside_closes_a_box(page, case):
+    """A click on the page beside a menu, a tip and the list of temperatures
+    closes each."""
+    room = tile(page, 0)
+    for what, button, shown, closed in three_boxes(room):
+        page.locator(room + button).first.click()
+        page.locator(room + shown).first.wait_for(state="visible")
+        page.mouse.click(3, 3)
+        assert wait_until(page, closed, 5), f"{what} closed by a click outside"
+
+
+def test_an_escape_that_closes_a_menu_goes_no_further(page, case):
+    """A tile's holiday form open, then its More menu: Escape closes the menu
+    and leaves the form, which the next Escape closes."""
+    room = tile(page, 0)
+    page.locator(room + " .more-menu > summary").click()
+    page.locator(room + " .menu-holiday").click()
+    form = page.locator(room + " .vacation-panel")
+    form.wait_for(state="visible")
+    menu = page.locator(room + " .more-menu")
+    page.locator(room + " .more-menu > summary").click()
+    page.locator(room + " .menu-holiday").wait_for(state="visible")
+    page.keyboard.press("Escape")
+    assert not menu.evaluate("(e) => e.open"), "Escape closes the menu"
+    assert form.is_visible(), "and leaves the holiday form open"
+    page.keyboard.press("Escape")
+    form.wait_for(state="hidden")
+
+
+# A tile's tip of IS moved into its More menu's list, so that a button inside
+# an open box opens a box of its own; window.__tipBack() puts it back.
+INSIDE = """(room) => {
+  const list = document.querySelector(room + " .more-menu > .menu-items");
+  const tip = document.querySelector(room + " .setpoint-row .tip");
+  const button = tip.querySelector("button");
+  const place = document.createComment("");
+  tip.before(place);
+  list.append(tip);
+  button.setAttribute("data-keep-open", "");
+  window.__tipBack = () => {
+    place.replaceWith(tip);
+    button.removeAttribute("data-keep-open");
+  };
+}"""
+
+
+def test_a_box_opened_inside_another_leaves_it(page, case):
+    """A button inside an open menu opens a tip: both are open, and Escape
+    closes the tip alone, then the menu."""
+    room = tile(page, 0)
+    menu = page.locator(room + " .more-menu")
+    page.locator(room + " .more-menu > summary").click()
+    page.locator(room + " .menu-holiday").wait_for(state="visible")
+    page.evaluate(INSIDE, room)
+    try:
+        page.locator(room + " .more-menu .tip-btn").click()
+        tip = page.locator(room + " .more-menu .tip-text")
+        tip.wait_for(state="visible")
+        assert menu.evaluate("(e) => e.open"), "the menu stays open"
+        page.keyboard.press("Escape")
+        assert tip.is_hidden() and menu.evaluate("(e) => e.open"), "Escape closes the tip alone"
+        page.keyboard.press("Escape")
+        assert not menu.evaluate("(e) => e.open"), "then the menu"
+    finally:
+        page.keyboard.press("Escape")
+        page.evaluate("window.__tipBack()")
+
+
+# A modal dialog of the page, opened by script, as the password prompt opens
+# over what has sent a request.
+OVER = """() => {
+  const d = document.createElement("dialog");
+  d.id = "float-dialog";
+  d.append(document.createElement("button"));
+  document.body.append(d);
+  d.showModal();
+}"""
+
+
+def test_escape_under_a_dialog_is_the_dialogs(page, case):
+    """A modal dialog over an open menu: Escape closes the dialog and leaves
+    the menu, which the next Escape closes."""
+    room = tile(page, 0)
+    menu = page.locator(room + " .more-menu")
+    page.locator(room + " .more-menu > summary").click()
+    page.locator(room + " .menu-holiday").wait_for(state="visible")
+    page.evaluate(OVER)
+    try:
+        page.keyboard.press("Escape")
+        assert wait_until(page, "!document.getElementById('float-dialog').open", 5), "Escape closes the dialog"
+        assert menu.evaluate("(e) => e.open"), "and leaves the menu open"
+        page.keyboard.press("Escape")
+        assert not menu.evaluate("(e) => e.open"), "the next one closes the menu"
+    finally:
+        page.evaluate("document.getElementById('float-dialog')?.remove()")
+        page.keyboard.press("Escape")
+
+
+# An open list made as wide as the window may hold it by a line added to it,
+# as new data widens one; NARROW undoes it.
+WIDER = """(box) => {
+  const list = document.querySelector(box);
+  list.style.maxWidth = "calc(100vw - 32px)";
+  const p = document.createElement("p");
+  p.id = "float-wide";
+  p.style.whiteSpace = "nowrap";
+  p.textContent = "W".repeat(80);
+  list.append(p);
+}"""
+NARROW = """(box) => {
+  document.getElementById("float-wide")?.remove();
+  document.querySelector(box).style.maxWidth = "";
+}"""
+
+
+def test_a_menu_that_grows_stays_in_the_window(page, case):
+    """An open menu whose list grows to the window's width is placed again,
+    16 px inside the window's sides, the page not scrolled."""
+    button, box = tile(page, 0) + " .more-menu > summary", tile(page, 0) + " .more-menu > .menu-items"
+    page.locator(button).click()
+    first = placed(page, button, box, under, "the menu open")
+    try:
+        page.evaluate(WIDER, box)
+        placed(page, button, box, lambda m: under(m) and m["box"]["r"] - m["box"]["l"] >= m["vw"] - 34 and m["y"] == first["y"],
+               "as wide as the window may hold it, inside it, the page where it was")
+    finally:
+        page.evaluate(NARROW, box)
+        page.keyboard.press("Escape")
