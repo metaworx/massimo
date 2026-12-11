@@ -27,6 +27,10 @@ var winsock = sync.OnceValue(func() error {
 // there without SO_EXCLUSIVEADDRUSE fails as at any port held. release
 // closes the socket.
 //
+// Windows answers a SYN at a port that a socket only binds with a reset,
+// so that the socket stays bound alone: unlike macOS and the BSDs, which
+// drop it, so that refused_unix.go connects its socket to a second one.
+//
 // The handle is made not inheritable, under syscall.ForkLock, as Go's own
 // sockets are, so that a child the test starts at the same time does not
 // hold the port.

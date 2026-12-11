@@ -17,5 +17,6 @@
 // test file that opens a listener or a test server for its address alone,
 // closes it and uses the address after fails, unless refused.txt (empty)
 // names its function; the dead address of a test is testkit.RefusedAddr,
-// whose port a socket that never listens holds until the test ends.
+// whose port a TCP socket holds until the test ends: bound and connected to
+// a second socket on unix, bound alone on Windows.
 package helpers

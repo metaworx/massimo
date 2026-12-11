@@ -315,7 +315,7 @@ a port another program takes, the tests running beside it.
 |-------|--------|----------------------|---------|
 | Go | `testkit.Listen(t)`, `testkit.ListenPacket(t)`; `testkit.Ports` with `Hold`, `Taken`, `Keep`, its `Listen` handed to a product's listen hook (`server.Options.ProxyListen`) | a port the test uses, held from its first listen to its end; a port a product listens on, held until the product's listen, or `Keep`'s across a stop and a new start | "Ports" |
 | Go | `testkit.BindOrSkip(t, err)` | a listen that failed: a skip only where the platform lacks the address | "Ports" |
-| Go | `testkit.RefusedAddr(t)` | an address where a dial is to be refused, for a Cube, a proxy or a server that is not there: held by a socket that never listens until the test ends, never a listener closed, whose freed port another package's test, running beside this one, can take and answer (a 404 where the test expected a refusal) | "Ports" |
+| Go | `testkit.RefusedAddr(t)` | an address where a dial is to be refused, for a Cube, a proxy or a server that is not there: held by a socket until the test ends (on unix bound and connected to a second socket, on Windows bound alone), never a listener closed, whose freed port another package's test, running beside this one, can take and answer (a 404 where the test expected a refusal) | "Ports" |
 | Go | the host's load per core, the scale where `MASSIMO_TEST_SCALE` is not set; `testkit.TimedOut` in a failure of the test's own words | a local run beside other runs, on a loaded host: no test sets it, and a wait's failure names the scale it used | "The scale" |
 | Go | `make race`, with its scale and `RACEGCFLAGS` | a `-race` run, by hand too | "The scale"; "The race detector" |
 | Scripts | `workdir_start <dir> <log> [NAME=value…] <program> [<arg>…]` of `tools/workdir/workdir.sh` | a script that starts a program in the background and stops it later, never with a `&` of its own around a subshell or a function: in `<dir>`, with a clean environment, its output in `<log>`, and `$!` the program's own PID, so that its `kill` stops the program | [tools/workdir/README.md](../tools/workdir/README.md), "The functions" |
@@ -421,7 +421,7 @@ or a row names one that is gone):
 | `testkit.HeldRequest`, `testkit.HeldRequest.Held()`, `testkit.HeldRequest.Finish(what)`, `testkit.HeldRequest.Mark(what)`, `testkit.HeldRequest.MarkAt(what, at)` | what `HoldRequest` returns and its calls, as described in its row |
 | `testkit.Moments`, `testkit.Moments.Mark(what)`, `testkit.Moments.MarkAt(what, at)` | the times of a test's steps and the calls that mark one |
 | `testkit.Listen(t)`, `testkit.ListenPacket(t)`, `testkit.BindOrSkip(t, err)` | a loopback listener or UDP socket at a port the system chose, open until the test ends, to hand to a fake Cube or a product's listen hook; the skip of a platform that lacks the address, a failure on any other error |
-| `testkit.RefusedAddr(t)` | an address of the loopback where a dial is refused until the test ends, for a Cube, a proxy or a server that is not there: its port is held by a TCP socket that is bound and never listens, so that no other program takes it, as one can the port of a listener closed ("Ports") |
+| `testkit.RefusedAddr(t)` | an address of the loopback where a dial is refused until the test ends, for a Cube, a proxy or a server that is not there: its port is held by a TCP socket, bound and connected to a second socket on unix and bound alone on Windows, so that no other program takes it, as one can the port of a listener closed ("Ports") |
 | `testkit.Ports`, `testkit.Ports.Hold(t)`, `testkit.Ports.Taken(t)`, `testkit.Ports.Keep(t)`, `testkit.Ports.Listens(addr)`, `testkit.Ports.Listen(addr)` | a product's listen hook for ports the test holds: one handed once (`Hold`), one that the test gives (`Taken`), one kept through stops and starts (`Keep`); the count of listens and the hook itself ("Ports") |
 | `testkit.Swapping(t)`, `testkit.SwapVar` | marks a test that swaps a package variable, so that a swap in a parallel test fails at once ("Parallel tests") |
 | `testkit.ParallelOrListed(t, dir, serial)` | a package's check that each test runs in parallel or is listed with its reason ("Parallel tests") |
@@ -1527,22 +1527,34 @@ such as another package's tests under `make race`.
   (`goneFake` in `internal/cubelan`'s tests).
 - **An address where a dial is refused**, for a client, a proxy or a server
   that is to fail where no fake Cube stands for it, is `testkit.RefusedAddr(t)`:
-  `127.0.0.1:<port>`, held until the test ends by a TCP socket
-  that is bound and never listens,
+  `127.0.0.1:<port>`, held until the test ends by a TCP socket,
   so that a dial gets "connection refused" and no program can take the port,
   as one can the port of a listener closed.
   A test that closed a listener or a test server and dialled its old address was flaky:
   another package's test, running beside it under `go test ./...`,
   took the port, and its server answered 404 where the test expected a refusal.
-  `RefusedAddr` sets no `SO_REUSEADDR`, which a Go listener does,
-  so that a listener at its address fails as at any port held,
-  and the socket is made close-on-exec,
+  How the socket holds the port differs by system:
+  - **On unix** it is bound and connected to a second socket the helper holds
+    (a listener that nothing accepts from or serves),
+    with `SO_LINGER` and no time, so that its close sends a reset
+    and leaves no `TIME_WAIT`, and the port is free at once at the test's end.
+    A socket that is only bound does not do there:
+    macOS and the BSDs drop a SYN at a port that a socket only binds,
+    so that a dial times out instead of being refused;
+    a connected socket's port is answered with a reset, on Linux too.
+  - **On Windows** it is bound and never connects or listens:
+    Windows answers a SYN at a bound port with a reset,
+    after the system's retries, so that a dial takes a second or two.
+  - **Elsewhere** the address is a listener's closed at once,
+    which holds nothing.
+
+  The socket sets neither `SO_REUSEADDR` nor `SO_REUSEPORT`,
+  so that a listener at its address fails as at any port held
+  (two sockets share a port only where both set one,
+  and a Go listener sets `SO_REUSEADDR`),
+  and it is made close-on-exec,
   so that a child the test starts does not hold the port.
   The port is free again at the test's end.
-  On Windows a dial to it is refused after the system's retries,
-  a second or two.
-  Where the platform is neither unix nor Windows
-  the address is a listener's closed at once, which holds nothing.
   `go test ./tools/helpers` fails a test file that opens a listener
   or a test server for its address alone, closes it and uses the address after
   (`TestNoHandMadeRefusedAddr`, its list `tools/helpers/refused.txt`, empty).
