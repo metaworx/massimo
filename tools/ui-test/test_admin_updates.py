@@ -18,6 +18,7 @@ import pytest
 from conftest import URL, api_call, case_ended, raw_call
 from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route, scaled_ms,
                      sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked,
+                     choose_dots,
                      sign_off, remove_user, revoke_keys, IG_STUB, LEAVING_DIALOG, OIDC_CLIENT_ID, OIDC_SECRET, REQ_STUB, alerts_route, menu_mark,
                      stub_integrations, own_page, request_taken, remove_role, answered)
 
@@ -509,7 +510,7 @@ def test_a_backup_box_keeps_its_question(page, case):
     list read again keeps the question, the row's buttons and the choice
     the elements they were (backup.js drew the list again and dropped the
     question); a change of page takes the question back (AP Dropdowns
-    v1.0), the buttons and the choice staying. A restore's
+    v1.0), the row's menu and the choice staying. A restore's
     plan asked for there shows in Maintenance's fold of the same Cube
     (Cube backups) as well, as backup.js had it too, and Cancel takes it
     away in both.
@@ -519,9 +520,10 @@ def test_a_backup_box_keeps_its_question(page, case):
         show_view(page, "cube")
         row = first_row(page, CUBE_BOX)
         page.locator(CUBE_BOX + " .backup-bar select").select_option("json")
-        row.locator(".backup-actions button").last.click()
+        choose_dots(row, ".backup-row-delete")
         row.locator(".confirm-box").wait_for()
-        sels = [CUBE_BOX + " .backup-row .confirm-no", CUBE_BOX + " .backup-row .backup-actions button", CUBE_BOX + " .backup-bar select"]
+        sels = [CUBE_BOX + " .backup-row .confirm-no", CUBE_BOX + " .backup-row .backup-menu > summary", CUBE_BOX + " .backup-row .backup-menu button",
+                CUBE_BOX + " .backup-bar select"]
         mark(page, sels)
         page.evaluate("MassimoParts.backups.cubeChanged()")  # the list read again, the page not left
         answered(page)
@@ -533,8 +535,8 @@ def test_a_backup_box_keeps_its_question(page, case):
         first_row(page, CUBE_BOX)
         frames(page)
         assert row.locator(".confirm-box").count() == 0, "a change of page takes the question back"
-        assert replaced(page, sels[1:]) == [], f"the row's buttons and the choice stay: {replaced(page, sels[1:])}"
-        row.locator(".backup-actions button").nth(1).click()
+        assert replaced(page, sels[1:]) == [], f"the row's menu and the choice stay: {replaced(page, sels[1:])}"
+        choose_dots(row, ".backup-row-restore")
         page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=scaled_ms(10))
         show_view(page, "maint")
         fold = page.locator(f"#backups-cubes > .backup-fold[data-serial='{SERIAL}']")
@@ -557,7 +559,7 @@ def test_sign_out_forgets_the_backups(new_context, case, watch, guard):
     try:
         show_view(page, "cube")
         row = first_row(page, CUBE_BOX)
-        row.locator(".backup-actions button").nth(1).click()
+        choose_dots(row, ".backup-row-restore")
         page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=scaled_ms(10))
         sign_out(page)
         sign_in(page, "operator", OPERATOR_PASSWORD)
@@ -1147,7 +1149,7 @@ def test_another_user_after_a_401_finds_no_backups(new_context, case, watch, gua
     bid = take_backup()
     try:
         show_view(page, "cube")
-        first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).click()
+        choose_dots(first_row(page, CUBE_BOX), ".backup-row-restore")
         page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=scaled_ms(10))
         expire(page)
         sign_in(page, "operator", OPERATOR_PASSWORD)
@@ -1191,7 +1193,7 @@ def test_a_late_plan_reaches_nothing_of_the_next_user(new_context, case, watch, 
     try:
         show_view(page, "cube")
         hold(page, "**/restore/plan*", "POST", plans, [])
-        first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).click()
+        choose_dots(first_row(page, CUBE_BOX), ".backup-row-restore")
         assert wait_held(page, plans), "the plan asked for"
         sign_off(page, how)
         for r in plans:
@@ -1222,13 +1224,13 @@ def test_a_running_restore_stays_in_sight(page, case):
     safe_route(page, f"**/cubes/{SERIAL}/restore?*", restore)
     try:
         show_view(page, "cube")
-        first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).click()
+        choose_dots(first_row(page, CUBE_BOX), ".backup-row-restore")
         page.locator(CUBE_BOX + " .restore-plan .restore-actions button.primary").click()
         assert wait_held(page, restores), "the restore sent to its stub, before the test goes on and its route goes"
         page.evaluate("(s) => MassimoParts.backups.restoreEvent({kind: 'restore_step', cube: s, restore: {id: 'rw-run', step: 1, ok: true}})", SERIAL)
         frames(page)
         assert page.locator(CUBE_BOX + " .restore-file").is_disabled(), "Restore from file… off"
-        assert first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).is_disabled(), "Restore… off"
+        assert first_row(page, CUBE_BOX).locator(".backup-row-restore").is_disabled(), "Restore… off"
         show_view(page, "maint")
         fold = page.locator(f"#backups-cubes > .backup-fold[data-serial='{SERIAL}']")
         if not fold.evaluate("(d) => d.open"):
@@ -1259,7 +1261,7 @@ def test_a_restore_unseen_at_a_resync(page, case):
     safe_route(page, f"**/cubes/{SERIAL}/restore?*", restore)
     try:
         show_view(page, "cube")
-        first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).click()
+        choose_dots(first_row(page, CUBE_BOX), ".backup-row-restore")
         page.locator(CUBE_BOX + " .restore-plan .restore-actions button.primary").click()
         assert wait_held(page, restores), "the restore sent to its stub, before the test goes on and its route goes"
         page.evaluate("(s) => MassimoParts.backups.restoreEvent({kind: 'restore_step', cube: s, restore: {id: 'rw-lost', step: 1, ok: true}})", SERIAL)
@@ -1268,7 +1270,7 @@ def test_a_restore_unseen_at_a_resync(page, case):
         want = page.evaluate("t('restore.unseen')")
         assert wait_until(page, f"document.querySelector('{CUBE_BOX} .restore-result')?.textContent === {json.dumps(want)}", 5), "its end not seen, said"
         assert page.locator(CUBE_BOX + " .restore-file").is_enabled(), "Restore from file… back"
-        assert first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).is_enabled(), "Restore… back"
+        assert first_row(page, CUBE_BOX).locator(".backup-row-restore").is_enabled(), "Restore… back"
         page.locator(CUBE_BOX + " .restore-actions button").first.click()
     finally:
         page.unroute("**/restore/plan*")
@@ -1283,7 +1285,7 @@ def test_a_plan_goes_with_its_backup(page, case):
     bid = take_backup()
     try:
         show_view(page, "cube")
-        first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).click()
+        choose_dots(first_row(page, CUBE_BOX), ".backup-row-restore")
         page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=scaled_ms(10))
         api_call("DELETE", f"api/v1/cubes/{SERIAL}/backups/{bid}")
         show_view(page, "tiles")
@@ -1325,7 +1327,7 @@ def test_own_panel_says_this_device_and_revoke_signs_out(new_context, case, watc
         deletes, logouts = [], []
         page.on("request", lambda r: deletes.append(r.url) if r.method == "DELETE" and "/tokens/" in r.url else None)
         page.on("request", lambda r: logouts.append(r.url) if r.method == "POST" and r.url.endswith("/api/v1/logout") else None)
-        row.locator(".revoke-token").click()
+        choose_dots(row, ".revoke-token")
         asked = page.evaluate("(l) => t('users.revokeAskOwn', { label: l })", "phone" if how == "key" else "ui-test")
         assert row.locator(".confirm-box .confirm-text").inner_text() == asked, "Revoke asks, saying that it signs out here"
         row.locator(".confirm-box .confirm-yes").click()

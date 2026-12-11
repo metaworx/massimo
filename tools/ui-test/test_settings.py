@@ -12,8 +12,8 @@ import pytest
 from playwright.sync_api import Error
 
 from conftest import api_call
-from helpers import (safe_route, KEY_COPY, PANEL_TEXTS, VIEWER, assert_busy, copies, css_hidden, grant_clipboard, hold, icon_after_last_line, named_buttons, released, scroll_width,
-                     show_view, unhold, wait_held, wait_until)
+from helpers import (safe_route, KEY_COPY, PANEL_TEXTS, VIEWER, assert_busy, choose_dots, copies, css_hidden, grant_clipboard, hold, icon_after_last_line, named_buttons, released,
+                     scroll_width, show_view, unhold, wait_held, wait_until)
 
 
 def test_settings_open(page, case):
@@ -256,7 +256,7 @@ def test_my_profile_lists_and_creates_own_keys(page, case):
     assert placed, f"its copy icon right after its last line: {m}"
     copies(page, sel, page.locator(sel).inner_text().strip(), KEY_COPY[case.lang])
     row = page.locator("#profile-tokens .user-tokens li", has_text=label)
-    row.locator(".revoke-token").click()
+    choose_dots(row, ".revoke-token")
     row.locator(".confirm-yes").click()
     assert wait_until(page, "document.querySelectorAll('#profile-tokens .user-tokens li').length === %d" % before, 5), "Revoke takes it"
     show_view(page, "tiles")

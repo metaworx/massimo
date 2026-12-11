@@ -15,7 +15,7 @@ import urllib.error
 import pytest
 
 from conftest import URL, address_failures, api_call, fresh_session, password_proof, keys_only_page
-from helpers import (ASK_OPEN, OWNER_PASSWORD, answer_ask, frames, named_buttons, proofs_of, scroll_width, show_view, wait_rooms, wait_until,
+from helpers import (ASK_OPEN, OWNER_PASSWORD, answer_ask, choose_dots, frames, named_buttons, proofs_of, scroll_width, show_view, wait_rooms, wait_until,
                      remove_user, revoke_keys, own_page)
 
 KEY_TOKENS = "/users/operator/tokens/"
@@ -34,7 +34,7 @@ def key_form(panel, key):
     """In the panel, key's Change… form opened; the form."""
     row = panel.locator(f".user-tokens li[data-id='{key['id']}']")
     row.wait_for()
-    row.locator(".change-key").click()
+    choose_dots(row, ".change-key")
     form = row.locator("form.token-change")
     form.wait_for()
     return form
@@ -194,7 +194,7 @@ def test_a_user_with_keys_alone_is_told_who_can_help(new_context, case, watch, g
         show_view(page, "profile")
         row = page.locator(f"#profile-tokens li[data-id='{own}']")
         row.wait_for()
-        row.locator(".change-key").click()
+        choose_dots(row, ".change-key")
         form = row.locator("form.token-change")
         form.wait_for()
         form.locator(".token-end-input").fill("2031-02-03T12:30")

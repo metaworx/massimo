@@ -211,6 +211,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   an entry of the Cube choice by its value.
 - `choose_cube`:
   the Cube choice opened and an entry chosen, as a user does.
+- `dots_button`:
+  the button ⋯ of a row, or of what else has one such menu.
+- `choose_dots`:
+  opens a ⋯ menu and chooses an item of it.
 - `open_main_menu`:
   the main menu opened, as a user does.
 - `press_watched`:

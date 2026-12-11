@@ -21,8 +21,8 @@ its box stays and New secret and Revoke are off."""
 import pytest
 
 from conftest import URL, api_call
-from helpers import (DIALOG_OPEN, LEAVING_DIALOG, answered, click_aside, config_tab, first_thermostat_room, frames, hold, in_tile,
-                     open_main_menu, open_personal_page, own_page, safe_route, scroll_width, sent_requests, settled, show_view, sign_out, undo,
+from helpers import (DIALOG_OPEN, LEAVING_DIALOG, answered, choose_dots, click_aside, config_tab, dots_button, first_thermostat_room, frames, hold,
+                     in_tile, open_main_menu, open_personal_page, own_page, safe_route, scroll_width, sent_requests, settled, show_view, sign_out, undo,
                      unhold, wait_held, wait_rooms, wait_until)
 
 PAGE_PANEL = "#cube-page .cube-panel[data-serial='KEQ0000100']"
@@ -118,14 +118,15 @@ def kind_of(box):
     return box.evaluate("(b) => ['warning', 'error'].find((k) => b.classList.contains('confirm-' + k)) || 'normal'")
 
 
-def asks_in_place(page, case, around, button, what, kind="warning"):
+def asks_in_place(page, case, around, button, what, kind="warning", press=None):
     """The button's press opens its question, of kind, under it, uncovered,
     the focus on the action, and moves no button of around; Escape closes
-    it, the focus back on the button."""
+    it, the focus back on the button. press, where given, is how the question
+    is asked from the button in its place: an item chosen in its menu."""
     button.scroll_into_view_if_needed()
     answered(page)
     before = around.evaluate(PLACES)
-    button.click()
+    (press or button.click)()
     box = question(page)
     box.wait_for(state="visible")
     focus_comes(page, box.locator(".confirm-yes"), f"{what}: the focus on the action")
@@ -429,24 +430,25 @@ def test_only_a_sign_out_closes_a_question_while_yes_is_sent(new_context, case, 
 
 
 def test_revoke_asks_and_sends_nothing_at_cancel(page, case, after_pages):
-    """Revoke asks under its button, naming the key; Cancel sends nothing,
-    Yes revokes."""
+    """Revoke, in a key's ⋯, asks under ⋯, naming the key; Cancel sends
+    nothing, Yes revokes."""
     label = f"ui-test-ask-{case.width}-{case.lang}"
     key = own_key(after_pages, label)
     sent = sent_requests(page, "DELETE", "**/api/v1/users/owner/tokens/*")
     show_view(page, "profile")
     row = page.locator(f"#profile-tokens li[data-id='{key['id']}']")
     row.wait_for()
-    revoke = row.locator(".revoke-token")
-    asks_in_place(page, case, row, revoke, "Revoke")
-    revoke.click()
+    def revoke():
+        choose_dots(row, ".revoke-token")
+    asks_in_place(page, case, row, dots_button(row), "Revoke", press=revoke)
+    revoke()
     box = question(page)
     assert box.locator(".confirm-text").inner_text() == page.evaluate("(l) => t('users.revokeAsk', {label: l})", label), "what it ends"
     box.locator(".confirm-no").click()
     box.wait_for(state="detached")
     frames(page)
     assert sent == [], f"nothing sent: {[r.url for r in sent]}"
-    revoke.click()
+    revoke()
     box.locator(".confirm-yes").click()
     row.wait_for(state="detached")
     assert [r.url.rsplit("/", 1)[1] for r in sent] == [str(key["id"])], "one DELETE, at Yes"
@@ -454,34 +456,38 @@ def test_revoke_asks_and_sends_nothing_at_cancel(page, case, after_pages):
 
 
 def test_a_keys_change_closed_outside_comes_back_as_typed(page, case, after_pages):
-    """A tap outside Change…'s box, or Escape, closes it and keeps what was
-    typed, and the dialog before a sign-out lists the form and opens it;
-    Cancel drops it. Save stays in view as what is typed makes the form
-    longer."""
+    """Change…'s box is a dialog named after the key while it is open. A tap
+    outside it, or Escape, closes it and keeps what was typed, and the dialog
+    before a sign-out lists the form and opens it; Cancel drops it. Save stays
+    in view as what is typed makes the form longer."""
     label = f"ui-test-keep-{case.width}-{case.lang}"
     key = own_key(after_pages, label)
     sent = sent_requests(page, "PUT", "**/api/v1/users/owner/tokens/*")
     show_view(page, "profile")
     row = page.locator(f"#profile-tokens li[data-id='{key['id']}']")
     row.wait_for()
-    change = row.locator(".change-key")
+    dots = dots_button(row)
+
+    def change():
+        choose_dots(row, ".change-key")
     form = row.locator("form.token-change")
     addresses = form.locator("input[name=allowed_from]")
-    change.click()
-    form.wait_for(state="visible")
+    named = page.get_by_role("dialog", name=page.evaluate("(l) => t('users.changeKeyLabel', { label: l })", label), exact=True)
+    assert named.count() == 0, "no dialog of the key before it is asked for"
+    change()
+    named.wait_for(state="visible")
     addresses.fill("192.0.2.10")  # the switch for managing users comes under it
     assert scroll_width(page) <= case.width, "no horizontal scroll with the box"
     ok, _ = settled(page, lambda: form.locator("button[type=submit]").evaluate(SEEN), bool)
     assert ok, "Save in view, nothing over it"
     click_aside(page)
-    form.wait_for(state="hidden")
-    assert change.get_attribute("aria-expanded") == "false", "closed"
-    change.click()
+    named.wait_for(state="hidden")
+    change()
     form.wait_for(state="visible")
     assert addresses.input_value() == "192.0.2.10", "as typed"
     page.keyboard.press("Escape")
     form.wait_for(state="hidden")
-    focus_comes(page, change, "Escape gives the focus back to Change…")
+    focus_comes(page, dots, "Escape gives the focus back to ⋯")
     sign_out(page)
     listed = page.locator(LEAVING_DIALOG + " .dialog-form", has_text=label)
     listed.wait_for(state="visible")
@@ -490,7 +496,7 @@ def test_a_keys_change_closed_outside_comes_back_as_typed(page, case, after_page
     assert addresses.input_value() == "192.0.2.10", "the dialog opens it as typed"
     form.locator(".form-cancel").click()
     form.wait_for(state="hidden")
-    change.click()
+    change()
     form.wait_for(state="visible")
     assert addresses.input_value() == "", "Cancel drops it"
     form.locator(".form-cancel").click()
@@ -499,10 +505,10 @@ def test_a_keys_change_closed_outside_comes_back_as_typed(page, case, after_page
 
 
 def test_a_keys_change_stays_while_it_saves(page, case, after_pages):
-    """While Change…'s Save is sent, a press of Change… leaves the box open,
-    and New secret and Revoke are off, so that no second box opens beside
-    it; the save failed, the box is still there with what was typed, and
-    they are on again."""
+    """While Change…'s Save is sent, ⋯ turns, its Change… leaves the box
+    open, and New secret and Revoke are off, so that no second box opens
+    beside it; the save failed, the box is still there with what was typed,
+    and they are on again."""
     key = own_key(after_pages, f"ui-test-saving-{case.width}-{case.lang}")
     url = f"**/api/v1/users/owner/tokens/{key['id']}"
     held, sent = [], []
@@ -511,16 +517,22 @@ def test_a_keys_change_stays_while_it_saves(page, case, after_pages):
         show_view(page, "profile")
         row = page.locator(f"#profile-tokens li[data-id='{key['id']}']")
         row.wait_for()
-        change, form = row.locator(".change-key"), row.locator("form.token-change")
+        form = row.locator("form.token-change")
         others = row.locator(".new-secret, .revoke-token")
-        change.click()
+        choose_dots(row, ".change-key")
         addresses = form.locator("input[name=allowed_from]")
         addresses.fill("192.0.2.10")
         form.locator("button[type=submit]").click()
         assert wait_held(page, held), "Save sends"
-        change.click()
+        assert dots_button(row).get_attribute("aria-busy") == "true", "⋯ turns while the key's change is sent"
+        dots_button(row).click()
+        items = row.locator(".menu-items button")
+        items.first.wait_for(state="visible")
+        ok, _ = settled(page, lambda: all(b.evaluate(SEEN) for b in items.all()), bool)
+        assert ok, "⋯ opens over the box: nothing lies over its items"
+        row.locator(".change-key").click()
         frames(page)
-        assert form.is_visible() and change.get_attribute("aria-expanded") == "true", "the box stays"
+        assert form.is_visible(), "the box stays"
         assert others.count() == 2 and all(b.is_disabled() for b in others.all()), "New secret and Revoke off"
         held[0].abort("aborted")  # the code Chromium writes no console error for
         ok, _ = settled(page, lambda: all(b.is_enabled() for b in others.all()), bool)

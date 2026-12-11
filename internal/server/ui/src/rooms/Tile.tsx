@@ -29,6 +29,7 @@ import { Fragment } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Age, Notice, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
+import { Dots } from "../shared/dots";
 import { DateTime, FormFooter, Stepper, Switch } from "../shared/field";
 import { Icon, IconButton } from "../shared/icon";
 import { Dropdown, MenuItem } from "../shared/menu";
@@ -51,6 +52,9 @@ const MORE_ITEMS = ".menu-items button:not(:disabled), .menu-items .switch:not(.
 
 /** The tile's writes that set the room's setpoint (tileWrite's keys), beside those that lock. */
 const SETPOINT_WRITES = new Set(["setpoint", "auto", "manual", "vacation", "boost", "eco", "comfort"]);
+
+/** The tile's writes that its ⋯ menu sends, while one of which runs ⋯ turns. */
+const MENU_WRITES = new Set(["boost", "lock", "unlock", "wakeup"]);
 
 /**
  * settling says whether the room's thermostats may show different
@@ -133,7 +137,7 @@ function NotReadyLine({ room, tile }: { room: PageRoom; tile: () => HTMLElement 
 }
 
 /**
- * RoomMenu is the tile's ⋯ menu: a Boost, lock and unlock of the room's
+ * RoomMenu is the tile's ⋯ menu (Dots): a Boost, lock and unlock of the room's
  * thermostats, the deletion of an empty room, which asks first, under ⋯
  * (Question), Wake up, a wakeup on demand of a room with devices (AP
  * ClockWakeup v1.1, Block 2), and Repair…,
@@ -157,8 +161,8 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
   });
   return (
     <>
-      <Dropdown cls={(thermostats === 0 && room.devices.length > 0 && !master) ? "hidden" : undefined} label={t("room.actions")} title={t("room.actionsTitle")} summary="⋯"
-        summaryRef={remove.ref}>
+      <Dots cls={(thermostats === 0 && room.devices.length > 0 && !master) ? "hidden" : undefined} label={t("room.actions")} title={t("room.actionsTitle")}
+        summaryRef={remove.ref} busy={MENU_WRITES.has(ui.sending || "") || remove.sending.busy}>
         <MenuItem cls={"menu-boost needs-setpoint" + hid(!thermostats)} label={t("room.boost")} busy={ui.sending === "boost"} disabled={off} onClick={() => {
           // A boost opens the valves by the thermostats' boost settings for
           // their boost time; they then return to the mode they had.
@@ -180,7 +184,7 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
           closeMenu(tile());
           toggleRepair(repairScope(state.roomsOf || "", "room", room.id), "room", cubePath(state.roomsOf || "") + "/rooms/" + room.id);
         }} />
-      </Dropdown>
+      </Dots>
       {remove.asking && (
         <Question ask={remove} kind="warning" text={t("room.deleteConfirm")} yes={t("action.delete")} onYes={async () => {
           await deleteRoom(room);

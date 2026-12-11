@@ -17,8 +17,8 @@ room.
 import pytest
 
 from conftest import CUBE, api_call
-from helpers import (ROOMS, cleanup, click_aside, frames, in_tile, named_buttons, pause_clock, press_prevented, safe_route, scroll_width,
-                     sent_requests, settled, stub_me, wait_until)
+from helpers import (ROOMS, choose_dots, cleanup, click_aside, frames, has_focus, in_tile, named_buttons, pause_clock, press_prevented, safe_route,
+                     scroll_width, sent_requests, settled, stub_me, wait_until)
 
 REASON = {
     "empty": {"en": "This room has no device yet. Add one to set its temperatures and programme.",
@@ -146,6 +146,22 @@ def greyed_tabs(page, room):
 def result_line(page, room):
     """The result line under the configuration's tab."""
     return page.locator(in_tile(room, ".config-body > .tile-result"))
+
+
+def test_empty_rooms_delete_asks_with_the_focus_on_it(page, case, reads):
+    """Delete, chosen in an empty room's ⋯, asks first, the focus on the
+    question's action; Escape closes it, the focus back on ⋯, nothing sent."""
+    room = rooms_to_change(page)["empty"]
+    make(page, reads, without_thermostats(room), room)
+    sent = sent_requests(page, "DELETE", "**/api/v1/cubes/*/rooms/*")
+    choose_dots(page.locator(in_tile(room)), ".menu-delete")
+    box = page.locator(".float.confirm-box")
+    box.wait_for(state="visible")
+    assert wait_until(page, "document.activeElement.classList.contains('confirm-yes')", 5), "the focus on the question's Delete"
+    page.keyboard.press("Escape")
+    box.wait_for(state="detached")
+    assert has_focus(page, in_tile(room, ".tile-head > details.dots > summary")), "the focus back on ⋯"
+    assert sent == [], f"nothing sent: {sent}"
 
 
 def test_empty_room_card(page, case, reads):
