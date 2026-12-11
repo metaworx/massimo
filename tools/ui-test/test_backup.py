@@ -20,8 +20,8 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from conftest import api_call
-from helpers import (VIEWER, assert_busy, busy_state, css_hidden, hold, named_buttons, open_main_menu, safe_route, scaled_ms, show_view, unhold,
-                     wait_held, wait_until)
+from helpers import (VIEWER, assert_busy, busy_state, choose_dots, css_hidden, dots_button, hold, named_buttons, open_main_menu, safe_route, scaled_ms,
+                     show_view, unhold, wait_held, wait_until)
 
 SERIAL = "KEQ0000100"
 SECOND = "KEQ0000200"
@@ -72,10 +72,10 @@ def test_backup_box_on_cube_settings(page, case):
     assert row.locator(".backup-reason").inner_text() == REASON_MANUAL[case.lang], "its reason"
 
     with page.expect_download() as stored:
-        row.locator(".backup-actions button").nth(0).click()
+        choose_dots(row, ".backup-row-download")
     assert stored.value.suggested_filename.endswith(".yaml"), stored.value.suggested_filename
 
-    row.locator(".backup-actions button").nth(1).click()
+    choose_dots(row, ".backup-row-restore")
     assert wait_until(page, f"!!document.querySelector('{BOX} .restore-box .restore-plan')", 10), "the plan"
     plan = box.locator(".restore-box .restore-plan")
     assert plan.locator(".restore-result").inner_text() == NOTHING[case.lang], "the Cube holds it already"
@@ -84,11 +84,11 @@ def test_backup_box_on_cube_settings(page, case):
     assert wait_until(page, f"!document.querySelector('{BOX} .restore-box .restore-plan')", 5), "the plan closed"
 
     if len(kept()) > index + 1:
-        row.locator(".backup-actions button").nth(2).click()
+        choose_dots(row, ".backup-row-compare")
         row = box.locator(".backups-list .backup-row").nth(index)
         row.locator(".backup-diff").wait_for(state="visible", timeout=scaled_ms(10))
 
-    row.locator(".backup-actions button").last.click()
+    choose_dots(row, ".backup-row-delete")
     left = len(kept()) - 1
     row.locator(".confirm-yes").click()
     assert rows(page, left) and not any(b["id"] == taken for b in kept()), "the backup deleted"
@@ -378,25 +378,29 @@ def test_backups_of_a_cube_not_served(page, case, reads):
         assert box.locator(".backup-clean, .restore-plan").count() == 0, "no clean Cube's line, no plan"
         words = page.evaluate("[t('backup.downloadOne'), t('backup.compare'), t('action.delete')]")
         newest, oldest = box.locator(".backups-list .backup-row").nth(0), box.locator(".backups-list .backup-row").nth(1)
-        assert newest.locator(".backup-actions button").all_inner_texts() == words, "Download, Compare with the one before and Delete"
-        assert oldest.locator(".backup-actions button").all_inner_texts() == [words[0], words[2]], "the oldest without Compare"
+        for row, offered, what in ((newest, words, "Download, Compare with the one before and Delete"), (oldest, [words[0], words[2]], "the oldest without Compare")):
+            dots_button(row).click()
+            items = row.locator(".backup-menu .menu-items button")
+            items.first.wait_for()
+            assert items.all_inner_texts() == offered, what
+            page.keyboard.press("Escape")
         named_buttons(page, "the fold of a Cube not served")
 
         with page.expect_download() as file:
-            newest.locator(".backup-actions button").nth(0).click()
+            choose_dots(newest, ".backup-row-download")
         assert file.value.suggested_filename.startswith(f"massimo-backup-{OTHER}-"), file.value.suggested_filename
-        newest.locator(".backup-actions button").nth(1).click()
+        choose_dots(newest, ".backup-row-compare")
         newest.locator(".backup-diff").wait_for(state="visible", timeout=scaled_ms(10))
         assert "write room and device names" in newest.locator(".backup-diff").inner_text(), "what changed from the one before"
 
         mark = len(unserved_reads)
-        oldest.locator(".backup-actions button").last.click()
+        choose_dots(oldest, ".backup-row-delete")
         oldest.locator(".confirm-yes").click()
         assert rows(page, 1, OTHER_BOX), "the backup deleted"
         assert wait_held(page, unserved_reads, n=mark + 1), "the list of the Cubes not served read again after the delete"
         assert fold.count() == 1, "the fold kept while a backup is left"
         row = box.locator(".backups-list .backup-row").nth(0)
-        row.locator(".backup-actions button").last.click()
+        choose_dots(row, ".backup-row-delete")
         row.locator(".confirm-yes").click()
         assert wait_until(page, f"!document.querySelector('{folds}[data-serial=\"{OTHER}\"]')", 10), "the last one deleted, the fold gone"
     finally:

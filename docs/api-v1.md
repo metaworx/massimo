@@ -103,7 +103,7 @@ with a filter box and a clear that only empties the view;
 the tiles keep their state meanwhile.
 The short server version stands next to the brand;
 the Cube selector shows the Cube's name when one is configured.
-My settings, on the personal page the header's 👤 opens,
+My settings, on the personal page ☰'s Personal settings opens,
 has the poll interval (10 s by default;
 the header is refreshed on it,
 and the rooms as well while the event stream is down;
@@ -170,6 +170,22 @@ those that are not an integration's, disabled ones included:
 - **Open**, a store without regular users, the state before the first owner:
   every request from the local network may do everything,
   as the original software can on the LAN.
+  It answers only its own addresses and names,
+  so that no web page reaches it under a name of the page's (DNS rebinding):
+  an address, `localhost`, the host's name,
+  the host name's first label bare (`massimo`) or followed by exactly one private suffix,
+  nothing after it:
+  one of [`internal/server/private-suffixes.txt`](../internal/server/private-suffixes.txt)
+  (`massimo.local`, `massimo.lan`, `massimo.home.arpa`)
+  or a `search` or `domain` suffix of the box's `/etc/resolv.conf`
+  of two labels or more (`massimo.fritz.box`; none on Windows and macOS);
+  the name its announcement gives it (`massimo-<node>.local`),
+  the host of `MASSIMO_PUBLIC_URL`, a name of its own certificate,
+  and the names of `MASSIMO_ALLOWED_HOSTS` (comma-separated).
+  A host name of `localhost` gives no first label.
+  Behind a trusted proxy the host the proxy forwards is judged alike,
+  so a proxy's public name needs `MASSIMO_ALLOWED_HOSTS`.
+  Another name gets 403 `server_open_host_refused`.
   A regular user is every user that is not an integration's,
   a disabled one included;
   an integration's users do not count, so a server with an integration
@@ -197,14 +213,17 @@ those that are not an integration's, disabled ones included:
   else left by an owner since removed (AP AccessEnds, Block 3):
   the integrations active with a key, or one still to be collected,
   the sign-in providers enabled, the roles added or changed,
-  and the capabilities turned off, by name, never a key or a secret.
+  the capabilities turned off, the server-backup keys confirmed
+  and the server-backup targets enabled (the local one the server makes
+  itself apart), by name, never a key or a secret.
   The log's `open_setup` line at `warn` says it,
   an alert until a person marks it seen, with its line in the server's log,
   `the first regular user was made; what was set up before it still works: check it`,
   and the first owner's answer of `POST /api/v1/users` holds it as `open_setup`.
   The setting `auth.keep_open` says the server is kept open on purpose,
   so that the web UI does not ask for the first owner;
-  it changes nothing about who is let in,
+  it changes nothing about who is let in:
+  the local network, under the server's own names only (above),
   and goes with the first regular user (GET and PUT /api/v1/settings).
 - **Token**, no store (`serve -addr`):
   `MASSIMO_API_TOKEN` (or `-token`) is the one token, as before the store;
@@ -835,7 +854,10 @@ which its setpoint, its configuration and its week programme go to:
 | `room_thermostat_unplaced` | 409, 404 | `room`, `device` | the Cube's list has a thermostat in the room, `device` the first, but its C line names another room or none, so that the Cube has no thermostat there; the repair `…/devices/{rf}/repair/place` puts it there |
 
 **Rooms and devices**, their names, the rooms they are in,
-and the Cube's structure, which one change at a time writes:
+and the Cube's structure, which one change at a time writes.
+A restore (`POST …/restore?plan=`) holds the structure from its plan to its end,
+so a rename, move, removal, room delete or repair asked for while it runs
+waits for it, and is refused with `structure_change_running` once its own wait is over:
 
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
@@ -946,7 +968,7 @@ and a change of a Cube that has not said its serial:
 | `backup_no_history` | 503 | – | the Cube has no row in the store, so the server keeps no backups of it |
 | `cube_not_served` | 409 | `cube` | a backup or a restore of a Cube whose row the store keeps and that the server does not serve |
 | `backup_unknown` | 404 | `backup`, `cube` | the Cube has no stored backup of that id |
-| `restore_running` | 409 | – | a restore to the Cube is running already |
+| `restore_running` | 409 | – | a restore to the Cube is running already, also one that started while this one waited for the structure |
 | `restore_plan_changed` | 409 | – | the plan made again from the request differs from its `plan`: the Cube or the backup has changed; `error` names both |
 | `restore_duty_cycle` | 409 | `duty`, `max` | the Cube's radio duty cycle is at `duty` percent, above `max`, and the plan sends by radio |
 | `restore_backup_no_cube` | 400 | `cube` | the backup names no Cube; `cube` is this one |
@@ -958,6 +980,8 @@ and a change of a Cube that has not said its serial:
 
 A backup taken or a restore planned while the server is not connected to the Cube
 is refused with `503` and `cube_not_connected`.
+A restore that waited 2 minutes for another change of the Cube's rooms and devices
+is refused with `503` and `structure_change_running` (Rooms and devices, above).
 
 **The computer's reboot, the server's restart and the settings file's reload**
 (`/api/v1/reboot`, `/api/v1/restart`, `/api/v1/reload`):
@@ -1099,9 +1123,9 @@ answers its code with `502`:
 | `server_backup_copies_broken_off` | – | – | the backup was made and no target holds it yet: a stop or a crash broke its copies off |
 | `backup_copy_missing_at_scan` | – | – | the target did not hold the copy at its scan |
 | `backup_copy_missing_at_check` | – | – | the target did not hold the copy at its check |
-| `backup_copy_wrong_size` | – | `path`, `target`, `size`, `want` | a check found the file `path` on the target `target` of `size` bytes, not the backup's `want` |
-| `backup_copy_other_backup` | – | `path`, `target`, `backup` | a check found the file `path` on `target` to be the backup `backup` |
-| `backup_copy_changed` | – | `path`, `target` | a check found the file `path` on `target` not the one of its hash |
+| `backup_copy_wrong_size` | 422 | `path`, `target`, `size`, `want` | a check found the file `path` on the target `target` of `size` bytes, not the backup's `want`; refused where it is the last copy a restore, its plan, `check-key`, a download from the file's start, or a push or pull would read |
+| `backup_copy_other_backup` | 422 | `path`, `target`, `backup` | a check found the file `path` on `target` to be the backup `backup`; refused as `backup_copy_wrong_size` |
+| `backup_copy_changed` | 422 | `path`, `target` | a check or a scan found the file `path` on `target` not the one of its hash, or one that does not verify, its cause in `error`; refused as `backup_copy_wrong_size`, and for an upload of another file under a backup's uuid, `path` the copy's name |
 | `backup_target_secret_lost` | – | `target` | the target's sealed secret does not open (`opaque.key` changed): enter it again |
 | `backup_target_host_key_unconfirmed` | – | `key_type`, `key` | an SFTP host's key, `key`, is not confirmed yet as the target's `host_key` |
 | `backup_target_host_key_changed` | – | `key_type`, `key`, `pinned` | an SFTP host shows the key `key`, not the one confirmed, `pinned` |
@@ -1172,6 +1196,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `server_open_local_only` | 403 | – | the server is open and the client is beyond its local network |
+| `server_open_host_refused` | 403 | – | the server is open and the request's `Host` (behind a trusted proxy the forwarded host) is not one of its own names (see "Authentication", open) |
 | `cross_origin_refused` | 403 | – | another site's page sent the write |
 | `token_wrong` | 401 | – | the token is missing, nobody's, or ended: revoked, logged out or expired; and the bearer key of `POST …/tokens` or `POST /api/v1/login/key` revoked or ended after the request was let in |
 | `address_locked_out` | 429 | – | too many failed token checks or sign-ins from the address; `Retry-After` says for how long |
@@ -1339,6 +1364,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `preference_no_user` | 409 | – | no user is signed in: an open server, or its one token |
 | `preference_unknown` | 404, 400 | `preference` | the user has no preference of that key; a key the store refuses `400` |
 | `push_link_ended` | 403 | – | `POST …/me/push` through an integration for one of its users whose link ended while the subscription was made |
+| `push_subscriptions_full` | 409 | `limit` | `POST …/me/push` of a new endpoint for a user who has 16 subscriptions; a live known endpoint of the user's own still updates |
 | `push_subscription_unknown` | 404 | `subscription` | the user has no subscription of that id |
 | `idempotency_running` | 409 | – | the request of the same `Idempotency-Key` still runs |
 | `idempotency_reused` | 422 | – | the `Idempotency-Key` was used for another request |
@@ -2215,7 +2241,9 @@ its registration (below) kept nothing, so nothing is left of it.
 Its answer holds `open_setup` where anything set up before it still works
 (Authentication):
 `integrations` (`uuid`, `name`), `providers` (`key`, `name`, `auto_create`),
-`roles` (`key`, `name`) and `capabilities_off`, each where it lists any.
+`roles` (`key`, `name`), `capabilities_off`, `backup_keys` (`label`,
+`fingerprint`) and `backup_targets` (`name`, `kind`, `host`),
+each where it lists any.
 From then on the server is in users mode (Authentication).
 
 `GET /api/v1/users/{name}` is one user.
@@ -3765,6 +3793,11 @@ an unlink or a link to another user (AP IntegrationLeftovers, Block 1).
 A link that ends while the call makes it refuses the subscription,
 `403` with `push_link_ended`;
 the next call acts as the link stands then.
+A user keeps at most 16 subscriptions: a new endpoint past that is
+refused, `409` with `push_subscriptions_full`;
+a live known endpoint of the user's own still updates its row;
+one of another user's, or of an ended session, counts as new.
+Rows whose session ended do not count.
 One an earlier version made so names nobody and is removed at the update:
 the integration's next subscription of its endpoint makes it again.
 `GET /api/v1/me/push` lists the caller's, without their keys,
@@ -6267,6 +6300,11 @@ a restore without radio commands, names and clock only,
 is sent whatever the duty cycle);
 `400` without `plan` and for everything the plan request refuses with `400`;
 `409`, `413` and `503` as for the plan.
+The restore writes the Cube's structure one change at a time, as a rename or move does:
+after its body is read it waits for a change still running,
+and is refused with `503` and `structure_change_running` when that did not end within 2 minutes,
+or with `409` and `restore_running` when another restore started meanwhile;
+a structure change asked for while the restore runs waits for its end.
 The Cube changes a device's configuration only once the device acknowledged the
 write (one to four minutes),
 so a plan made right after a restore still lists the radio steps until the
@@ -6405,7 +6443,7 @@ A step the Cube discarded or that failed stops the run there:
 so that a client sees how far it got; its `code` is `repair_stopped`,
 the refusal that stopped it its `reason`.
 Room repairs and placements run under the Cube's structure lock,
-as moves and removals do.
+as moves, removals and restores do.
 A room is its members by their C lines, the Cube's own idea of it.
 `400` for a bad device or room, a virtual wall thermostat
 (repair its room) and the Cube itself; `404` for a hidden or unknown one;
@@ -6420,7 +6458,7 @@ A room is its members by their C lines, the Cube's own idea of it.
 | `…/cubes/{sn}/rooms/{id}/repair/unlink-relink` | "unlink all and re-link" (D163-B), with `structure` as well as `repair`, its preview too: for each member that takes part in links, a command of its own after a wakeup of the room, the 0x21 remove link partner radiograms of a move's unlink half without its 0x23 (one with the room flag naming it to the room's addressee, one to each window contact among its partners, one to the member for each partner), the room's flagged members reset in the first; then the re-link of every member, as above, whose 0x22 sets each group again. **Not yet run on hardware**: its preview says so (`untested`, a note), and a run that stops halfway, at a discarded radiogram or a lost connection, leaves the room's devices without their partners until it is run again. Nothing to send as the re-link | about twice a re-link's: 25 radiograms, about 31 %, for the room above; a room of five members far more, which the duty-cycle refusal may stop before it starts |
 | `…/cubes/{sn}/devices/{rf}/repair/config` | after a wakeup of the room, the days of the room's week programme that differ from the device's (0x10), then 0x11 with the room's temperatures (comfort, eco, maximum, minimum, window open), the device's own offset and window-open minutes kept; its C line read again. The room's are those the report of members that differ names (`programme`, `temperatures`; RoomMajority.D9, the copy's one rule), by the C lines of every thermostat of the room, the device's included: each day and the temperatures what more than half of them share, else what the first of the room's order has, one the Cube holds no valid state for passed over. Nothing to send where the room has no other thermostat the Cube holds a valid state for (`nothing` says how many it passed over), the device has the room's configuration already, or the Cube and its list have it in different rooms | one or two radiograms per day, one 0x11 |
 | `…/cubes/{sn}/devices/{rf}/repair/place` | where the device's C line names another room than the metadata, or none: a move into the metadata's room (`PUT …/devices/{rf}` with `room_id`, without the copy), from none the placement's link half alone; its C line read again. The metadata stays. A thermostat's run holds the room's state from before it for the room checks, as an add does (RoomMajority.D15-A; "The room checks"). Nothing to send where the list does not list the device, has it in no room or where the Cube has it, or the room has a wall thermostat already | about 8 % for a move |
-| `…/cubes/{sn}/devices/{rf}/repair/list` | the metadata, the device's entry moved to the room its C line names, or one made for a device the list does not have, named by `name` (a query parameter) or by default (below); a room the list does not have is made with `room_name` (a query parameter), its master the room's wall thermostat, else its first radiator thermostat, as the repair of a room's master names it, and asked for (above) where it is not given. Nothing to send where the Cube has the device in no room, or its list where the Cube has it | none: metadata only |
+| `…/cubes/{sn}/devices/{rf}/repair/list` | the metadata, the device's entry moved to the room its C line names, or one made for a device the list does not have, named by `name` (a query parameter) or by default (below); a room the list does not have is made with `room_name` (a query parameter), its master the room's wall thermostat, else its first radiator thermostat, as the repair of a room's master names it, and asked for (above) where it is not given. The room the entry leaves, where the device was its master, and a room it enters whose master is 000000 get their masters by the owner's rule (2026-12-08), as a move writes them: a master still a radiator or wall thermostat of the room by the list stays, else the room's wall thermostat, else its first radiator thermostat, 000000 where none is left; the other rooms' masters stay, as a master the list has elsewhere may still be in its room by its C line. Nothing to send where the Cube has the device in no room, or its list where the Cube has it | none: metadata only |
 
 `details` holds, per repair:
 `devices`, those reset;
@@ -7940,11 +7978,19 @@ The other routes of a backup, `backup.server`'s:
   target holds none.
   A copy not there is `missing`, its `error` "not on the target at its check".
 - `GET …/server-backups/{id}/file` downloads it from a target that holds it,
-  the local ones first, a `Range` answered.
+  the local ones first, a `Range` answered;
+  a request that may get the file's first byte reads the copy back first,
+  its hash against the catalogue's,
+  and answers `422` with its `backup_copy_*` code where it is not the file:
+  all but a request of one byte range from an explicit byte above 0,
+  `bytes=N-` or `bytes=N-M`, without `If-Range`:
+  a download resumed, which is not checked again.
 - `POST /api/v1/server-backups/upload`, the file as the body (at most 8 GiB),
   takes a backup made elsewhere to the local target, pulled;
   `400` for a file that is no backup,
-  `422` for one of a newer format or changed since it was made.
+  `422` for one of a newer format or changed since it was made,
+  and `422` `backup_copy_changed` for another file
+  under the uuid of a backup the catalogue holds.
 - `PUT …/server-backups/{id}/copies/{target}` pushes it to the target,
   a uuid or a name, from a copy that is there;
   `DELETE` removes the copy, the file included,
@@ -7994,6 +8040,10 @@ is added or changed (`backup_target_settings_bad`, its reason with an example).
 a name unique without regard to case (`409`), and scans it at once:
 `{"target": {…}, "found": 2, "skipped": ["notes.zip"]}`, the backups it holds
 added to the catalogue by their manifests, read without the key,
+a file of a backup whose hash the catalogue knows read whole
+(not where it is that copy's file there already),
+one that is not that file kept as no copy there
+and one that does not read among `skipped`;
 or `scan_error`, with `scan_error_code` and `scan_error_params`,
 where it could not be scanned.
 `PUT …/server-backup-targets/{uuid}` changes what it is given,

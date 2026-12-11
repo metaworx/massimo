@@ -10,7 +10,9 @@
  * click until its request has answered, and the second click of a double
  * click presses nothing.
  * A confirmation is normal, a warning or an error (Kind), and each of its
- * buttons has a type and a colour (ConfirmBox, AP Dropdowns v1.2, Block 4).
+ * buttons has a type and a colour (ConfirmBox, AP Dropdowns v1.2, Block 4);
+ * a warning and an error also say what they are to a screen reader, as the
+ * first word of the box's name.
  * A setting saved at once, and the row it stands in (useSetRow, AP
  * ServerLimits v1.1, D18-A): the control, the line saying how its last
  * change went, which names the value saved and fades, and the question a
@@ -138,6 +140,19 @@ export function busyProps(cls: string, busy: boolean, off?: boolean) {
  */
 export type Kind = "normal" | "warning" | "error";
 
+/** The number of the last word of a kind given an id (ConfirmBox). */
+let kindSeq = 0;
+
+/**
+ * The word that says a kind to a screen reader, "Warning:" or "Error:", for
+ * the start of a box's name: the mark says it to the eye and is hidden from a
+ * screen reader, so that a warning and an error would sound as a normal
+ * question does. None for a normal one.
+ */
+function kindWord(kind: Kind): string | null {
+  return kind === "normal" ? null : kind === "error" ? t("question.kindError") : t("question.kindWarning");
+}
+
 /**
  * What a button of a confirmation does: the "default" one has the focus as
  * the box opens, so that Enter presses it (D15-C); the "escape" one is what
@@ -211,6 +226,13 @@ function elsewhere(button: Element | null, box: Element | null, from: Element | 
  * While held, a request under way, a sign-out alone closes it. boxRef, where
  * given, holds the box; align is Float's; cls is added to its classes and
  * textCls to its text's.
+ * A warning and an error say what they are to a screen reader too:
+ * the box's name, which it reads as the box opens, is the word of the kind
+ * (kindWord) and then the text. The word is an element of its own that is not
+ * drawn and not read as content (hidden, which a name taken by id from it
+ * still reads), so that it is said first and once, and the text's own element
+ * holds the text alone; it stands after the text, where it moves nothing, the
+ * children following it. A normal one has the text alone.
  */
 export function ConfirmBox({ button, boxRef, from, align, kind = "normal", text, textCls, cls, answers, held, stay, step = "", children }: {
   button: RefObject<HTMLElement | null>;
@@ -228,6 +250,9 @@ export function ConfirmBox({ button, boxRef, from, align, kind = "normal", text,
   children?: ComponentChildren;
 }) {
   const id = useId();
+  // from a counter, as useId restarts in each root the page draws, so that the id could be another element's
+  const [kindId] = useState(() => "confirm-kind-" + ++kindSeq);
+  const word = kindWord(kind);
   const own = useRef<HTMLDivElement>(null);
   const box = boxRef || own;
   const first = useRef<HTMLButtonElement>(null);
@@ -240,7 +265,7 @@ export function ConfirmBox({ button, boxRef, from, align, kind = "normal", text,
     if (!elsewhere(button.current, box.current, from)) first.current?.focus();
   });
   return (
-    <Float button={button} boxRef={box} align={align} open held={held} onClose={() => answers[0].press(false)} role="alertdialog" labelledBy={id}
+    <Float button={button} boxRef={box} align={align} open held={held} onClose={() => answers[0].press(false)} role="alertdialog" labelledBy={word ? kindId + " " + id : id}
       cls={"confirm-box" + (kind === "normal" ? "" : " confirm-" + kind) + (cls ? " " + cls : "")}
       foot={answers.map((a) => {
         const colour = a.colour || (a.type !== "default" ? "normal" : kind === "warning" ? "warning" : "default");
@@ -259,6 +284,7 @@ export function ConfirmBox({ button, boxRef, from, align, kind = "normal", text,
         {kind !== "normal" && <Icon symbol={kind === "error" ? "mark-x" : "mark-warn"} cls="ni confirm-mark" />}
         {text}
       </p>
+      {word && <span id={kindId} hidden>{word}</span>}
       {children}
     </Float>
   );

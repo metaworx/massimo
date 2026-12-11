@@ -413,7 +413,8 @@ func (s *Server) serverBackupRoutes(api func(pattern, capability string, h func(
 // sbFail maps an error of the catalogue to the refusal a page meets,
 // its English text the error's own: a refusal as it is; one of sbCodes
 // with its status and code, a copy the target keeps (ErrRetained, an
-// S3 bucket's object lock) a conflict, not a target that failed; any
+// S3 bucket's object lock) a conflict, not a target that failed, a
+// copy's error with its params (sbOwnCode); any
 // other a 502, server_backup_failed with its reason.
 func sbFail(err error) error {
 	var he *httpError
@@ -427,6 +428,10 @@ func sbFail(err error) error {
 		if errors.Is(err, m.sentinel) {
 			he = m.code.refusal(m.status)
 			he.msg = err.Error()
+			if c, params := sbOwnCode(err, sbResults); c == m.code {
+				// a copy's error names its file and its target
+				he.params = params
+			}
 			return he
 		}
 	}
@@ -865,6 +870,10 @@ func (s *Server) checkServerBackup(w http.ResponseWriter, r *http.Request) error
 
 // serverBackupFile handles GET /api/v1/server-backups/{id}/file: the
 // file, from a target that holds it, the local ones first, by ranges.
+// A request that may get the file's first byte (fromStart) gets a copy
+// checked against the catalogue (OpenCopy), as a new box restoring it
+// has no hash to check it with; one range that starts later, a
+// download resumed, is not checked again.
 func (s *Server) serverBackupFile(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.cubeStore()
 	if err != nil {
@@ -877,7 +886,11 @@ func (s *Server) serverBackupFile(w http.ResponseWriter, r *http.Request) error 
 	if !ok {
 		return refuse(http.StatusNotFound, codeServerBackupUnknown, r.PathValue("id"))
 	}
-	f, size, name, err := s.catalogue().OpenCopy(r.Context(), b.UUID)
+	open := s.catalogue().OpenDownload
+	if fromStart(r.Header.Get("Range"), r.Header.Get("If-Range")) {
+		open = s.catalogue().OpenCopy
+	}
+	f, size, name, err := open(r.Context(), b.UUID)
 	if err != nil {
 		return sbFail(err)
 	}
@@ -886,6 +899,21 @@ func (s *Server) serverBackupFile(w http.ResponseWriter, r *http.Request) error 
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	http.ServeContent(w, r, name, b.Time, io.NewSectionReader(f, 0, size))
 	return nil
+}
+
+// fromStart reports whether a request, by its Range header, rng, and its
+// If-Range, ifRange, may get the file's first byte: all but a request
+// of one byte range with an explicit start above 0 and without If-Range
+// (whose mismatch sends the whole file). A suffix range may reach the
+// start, and ranges of several may too: http.ServeContent sends the
+// whole file where their sizes sum to more than it.
+func fromStart(rng, ifRange string) bool {
+	spec, ok := strings.CutPrefix(strings.TrimSpace(rng), "bytes=")
+	if !ok || ifRange != "" || strings.Contains(spec, ",") {
+		return true
+	}
+	start, _, _ := strings.Cut(strings.TrimSpace(spec), "-")
+	return start == "" || strings.Trim(start, "0123456789") != "" || strings.TrimLeft(start, "0") == ""
 }
 
 // retryServerBackup handles POST /api/v1/server-backups/{id}/retry: a

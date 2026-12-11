@@ -65,6 +65,8 @@ const conn = {
   probes: {}, // by server id: {state, url, fingerprint, cert, bind, error}, the state probing, lan, remote, cert or offline
   probeSeq: {}, // by server id: the latest probe, whose answer alone counts
   seen: {}, // by node: the URL discovery found it at
+  moveAsking: false, // the move sheet shows (askMove)
+  moveNo: new Set(), // "<id> <url>": a move answered Not now, not asked again until the page loads again
   heard: {}, // by node: the name discovery heard for it, "" for none
   found: [], // the servers discovery found that are not in the list: {name, url, node}
   searching: false,
@@ -326,17 +328,121 @@ function probeAll() {
   return Promise.all(conn.servers.map(probeServer));
 }
 
+// moveableLan reports whether url may become s's LAN address without
+// weakening the server: a private host's; http where its saved lan is
+// http itself (the owner's choice of 2026-12-11: plain at home beside a
+// TLS proxy outside; a pin covers only https), else only where it has no
+// pin and no https address; https with its pinned certificate where it
+// has one; and it answered with the server's node, under its pin with
+// that very certificate where it is https.
+async function moveableLan(s, url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch (e) {
+    return false;
+  }
+  const https = u.protocol === "https:";
+  if (!isPrivateHost(u.hostname)) return false;
+  const lanPlain = String(s.lan || "").startsWith("http://");
+  if (!https && !lanPlain && (s.fp || [s.lan, s.remote].some((a) => String(a || "").startsWith("https://")))) return false;
+  const pin = https ? s.fp || "" : "";
+  let r;
+  try {
+    [r] = (await conn.bridge.probe([url], pin)) || [];
+  } catch (e) {
+    return false;
+  }
+  return !!r && r.ok === true && r.node === s.node && (!pin || r.fingerprint === pin);
+}
+
 // maybeMoveLan takes the address discovery found a saved server at as
 // its LAN address, where the one it had did not answer: a LAN address
-// that changed is found again.
-function maybeMoveLan(s) {
+// that changed is found again, where moveableLan allows it. The move goes
+// to the server as it is saved once that probe answered, and only while
+// its LAN address, pin and node are as they were and it still does not
+// answer there. A pinned server moves at once to an https address, its
+// certificate proving it; any other move waits for the user's tap
+// (askMove, H7-move: A), a pinned server's to http too, which its pin
+// does not cover.
+async function maybeMoveLan(s) {
   const url = s && s.node && conn.seen[s.node];
   const p = (s && conn.probes[s.id]) || {};
   if (!url || url === s.lan || (p.state !== "offline" && p.state !== "remote")) return;
+  const proven = !!s.fp && url.startsWith("https://");
+  if (!proven && (conn.moveAsking || conn.moveNo.has(s.id + " " + url))) return;
+  if (!(await moveableLan(s, url))) return;
+  const now = serverById(s.id);
+  const q = (now && conn.probes[now.id]) || {};
+  if (!now || now.lan !== s.lan || now.fp !== s.fp || now.node !== s.node || conn.seen[now.node] !== url) return;
+  if (q.state !== "offline" && q.state !== "remote") return;
+  if (proven) saveMove(now, url);
+  else askMove(now, url);
+}
+
+// saveMove saves url as s's LAN address and probes it there.
+function saveMove(s, url) {
   conn.bridge
     .save(Object.assign({}, s, { lan: url }))
     .then((saved) => probeServer(keepServer(saved)))
     .catch(() => {});
+}
+
+// askMove asks whether a server takes the LAN address discovery found it
+// at, which no pinned certificate proves its own, only the node it
+// answered with (the move sheet). One sheet at a time, and none
+// while another sheet shows: such a move is dropped, and asked at the
+// server's next probe (probeServer), as a network event, ↻ or a search
+// brings it. Not now, Escape and Back change nothing, and the same
+// address is not asked again for the server until the page loads again;
+// Use it saves it, where the server, its LAN address, pin and node are
+// still as they were.
+async function askMove(s, url) {
+  const key = s.id + " " + url;
+  if (conn.moveAsking || conn.moveNo.has(key) || document.querySelector("dialog[open]")) return;
+  conn.moveAsking = true;
+  let yes;
+  try {
+    yes = await moveSheet(s, url);
+  } finally {
+    conn.moveAsking = false;
+  }
+  if (!yes) {
+    conn.moveNo.add(key);
+    return;
+  }
+  const now = serverById(s.id);
+  if (!now || now.lan !== s.lan || now.fp !== s.fp || now.node !== s.node) return;
+  saveMove(now, url);
+}
+
+// moveSheet shows the move sheet for s and the address found, and
+// resolves true at Use it. While it shows, the page has its history
+// entry, and Back closes it as Not now does.
+function moveSheet(s, url) {
+  const dlg = $("move-dialog");
+  $("move-title").textContent = t("connect.moveTitle", { name: s.name });
+  $("move-text").textContent = s.lan
+    ? t("connect.moveText", { found: hostOf(url), saved: hostOf(s.lan) })
+    : t("connect.moveTextNone", { found: hostOf(url) });
+  return new Promise((resolve) => {
+    let yes = false;
+    $("move-yes").onclick = () => {
+      yes = true;
+      dlg.close();
+    };
+    $("move-no").onclick = () => dlg.close();
+    dlg.onclose = () => {
+      $("move-yes").onclick = null;
+      $("move-no").onclick = null;
+      dlg.onclose = null;
+      resolve(yes);
+      syncBack();
+    };
+    dlg.showModal();
+    $("move-no").focus();
+    syncBack(); // Back closes the sheet as its Not now does (onPopState)
+  });
 }
 
 // stateBadge says what a server's probe found.
@@ -1904,7 +2010,7 @@ function counts(name) {
 
 // anyOpen reports whether a menu or a panel is open, which Back closes.
 function anyOpen() {
-  return $("servers-menu").open || $("fp-dialog").open || $("password-ask").open || conn.panels.some(counts);
+  return $("servers-menu").open || $("fp-dialog").open || $("password-ask").open || $("move-dialog").open || conn.panels.some(counts);
 }
 
 // syncBack brings the page's own history entry up to date (back): one
@@ -1982,6 +2088,7 @@ function onPopState() {
   keepHash();
   if ($("fp-dialog").open) $("fp-dialog").close();
   else if ($("password-ask").open) $("password-ask").close();
+  else if ($("move-dialog").open) $("move-dialog").close();
   else closeTop();
   syncBack();
 }
@@ -2061,7 +2168,7 @@ function askTrust({ url, old, fresh }) {
 // addServer probes the addresses of a server to add and adds it at the
 // first that answers, after the fingerprint sheet where its certificate
 // is not one the phone trusts; what happened goes to the toast. A server
-// already in the list by its node gets the address instead. It resolves
+// already in the list by its node is left as it is (saveNew). It resolves
 // whether the server is in the list now.
 async function addServer(urls, { name, node }) {
   let results;
@@ -2098,11 +2205,28 @@ async function addServer(urls, { name, node }) {
   return saveNew({ name, url: answer.url || r.url, node: answer.node || node || "", fp });
 }
 
+// fillsKnown reports whether Add may give a server already in the list
+// the address url: only into its empty slot where, an https address that
+// answers with the server's node and the very certificate pinned for it.
+// Anything else (another certificate, http, an address in place of one it
+// has, a server with no pin) is changed in its settings by hand.
+async function fillsKnown(known, where, url) {
+  if (!known.fp || known[where] || !url.startsWith("https://")) return false;
+  let r;
+  try {
+    [r] = (await conn.bridge.probe([url], known.fp)) || [];
+  } catch (e) {
+    return false;
+  }
+  return !!r && r.ok === true && r.node === known.node && r.fingerprint === known.fp;
+}
+
 // saveNew keeps a server that answered: a new one named as discovery
 // heard its node where it did, else by its address, until discovery
 // hears it (takeHeardName), opened at start where it is the first; one
-// in the list by its node takes the address. The Add card closes, and
-// the server's row takes the focus.
+// in the list by its node changes nothing of it (fillsKnown aside), and
+// says where its address and certificate are changed. The Add card
+// closes, and the server's row takes the focus.
 async function saveNew({ name, url, node, fp }) {
   const where = isPrivateHost(new URL(url).hostname) ? "lan" : "remote";
   const known = node ? conn.servers.find((s) => s.node === node) : null;
@@ -2110,11 +2234,15 @@ async function saveNew({ name, url, node, fp }) {
   let saved;
   try {
     if (known) {
+      if (!(await fillsKnown(known, where, url))) {
+        say(t("connect.knownNotChanged", { name: known.name }), { bad: true });
+        return false;
+      }
       saved = await conn.bridge.save(Object.assign({}, known, { [where]: url }));
     } else {
       saved = await conn.bridge.save({ name: name || heard || hostOf(url), node, lan: where === "lan" ? url : "", remote: where === "remote" ? url : "", fp: "", ask: "start", push: false, start: conn.servers.length === 0 });
+      if (fp) await conn.bridge.trust(saved.id, fp);
     }
-    if (fp && fp !== saved.fp) await conn.bridge.trust(saved.id, fp);
   } catch (e) {
     say(t("connect.saveFailed", { error: e.message }), { bad: true });
     return false;

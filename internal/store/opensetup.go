@@ -14,6 +14,8 @@ package store
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"strings"
 	"time"
 )
 
@@ -38,6 +40,28 @@ type OpenSetup struct {
 	// CapabilitiesSecondFactor are the capabilities that need a second
 	// factor (SecondFactorCapabilities).
 	CapabilitiesSecondFactor []string
+	// BackupKeys are the server-backup recipient keys confirmed: every
+	// backup made from now on is encrypted for them.
+	BackupKeys []OpenBackupKey
+	// BackupTargets are the server-backup targets enabled: every
+	// backup made from now on is sent to them.
+	BackupTargets []OpenBackupTarget
+}
+
+// OpenBackupKey is a server-backup recipient key OpenSetup lists: its
+// label and its fingerprint, never the key.
+type OpenBackupKey struct {
+	Label       string
+	Fingerprint string
+}
+
+// OpenBackupTarget is a server-backup target OpenSetup lists: its name,
+// its kind and where it sends to ("" for a kind without a host), never
+// a user, a path or a secret.
+type OpenBackupTarget struct {
+	Name string
+	Kind string
+	Host string
 }
 
 // OpenIntegration is an integration OpenSetup lists: its uuid and its
@@ -65,7 +89,8 @@ type OpenProvider struct {
 
 // Empty reports whether OpenSetup lists nothing.
 func (o OpenSetup) Empty() bool {
-	return len(o.Integrations) == 0 && len(o.Providers) == 0 && len(o.Roles) == 0 && len(o.CapabilitiesOff) == 0 && len(o.CapabilitiesSecondFactor) == 0
+	return len(o.Integrations) == 0 && len(o.Providers) == 0 && len(o.Roles) == 0 && len(o.CapabilitiesOff) == 0 && len(o.CapabilitiesSecondFactor) == 0 &&
+		len(o.BackupKeys) == 0 && len(o.BackupTargets) == 0
 }
 
 // OpenSetup reads what OpenSetup lists, as the store holds it now.
@@ -122,7 +147,67 @@ func (s *Store) OpenSetup(ctx context.Context) (OpenSetup, error) {
 	if len(marked) > 0 {
 		out.CapabilitiesSecondFactor = marked
 	}
+	if out.BackupKeys, out.BackupTargets, err = s.openBackups(ctx); err != nil {
+		return out, err
+	}
 	return out, nil
+}
+
+// defaultLocalBackupDir is the directory of the local target the server
+// makes itself (serverbackup.DefaultLocalDir): a copy there leaves the
+// box nowhere, so it is not listed.
+const defaultLocalBackupDir = "backups"
+
+// openBackups lists the server-backup keys confirmed and the targets
+// enabled: a key makes every later backup readable by its holder, a
+// target receives every later backup. A key still pending encrypts
+// nothing, and the local target the server makes itself, in the data
+// directory, sends nothing out.
+func (s *Store) openBackups(ctx context.Context) ([]OpenBackupKey, []OpenBackupTarget, error) {
+	keys, err := s.ServerBackupKeys(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var ok []OpenBackupKey
+	for _, k := range keys {
+		if !k.Pending {
+			ok = append(ok, OpenBackupKey{Label: k.Label, Fingerprint: k.Fingerprint})
+		}
+	}
+	targets, err := s.ServerBackupTargets(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var ot []OpenBackupTarget
+	for _, t := range targets {
+		if !t.Enabled || (t.Kind == "local" && t.Config["path"] == defaultLocalBackupDir) {
+			continue
+		}
+		ot = append(ot, OpenBackupTarget{Name: t.Name, Kind: t.Kind, Host: targetHost(t)})
+	}
+	return ok, ot, nil
+}
+
+// targetHost is the host a target sends to, from its config's host, or
+// from the address of its url, server or endpoint without any user and
+// password in it; "" where the kind has none.
+func targetHost(t ServerBackupTarget) string {
+	if h := t.Config["host"]; h != "" {
+		return h
+	}
+	for _, f := range []string{"url", "server", "endpoint"} {
+		a := strings.TrimSpace(t.Config[f])
+		if a == "" {
+			continue
+		}
+		if !strings.Contains(a, "://") {
+			a = "https://" + a
+		}
+		if u, err := url.Parse(a); err == nil && u.Host != "" {
+			return u.Host
+		}
+	}
+	return ""
 }
 
 // liveIntegrationKey reports whether an active integration holds a live

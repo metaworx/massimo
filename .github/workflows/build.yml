@@ -250,7 +250,9 @@ jobs:
   # with the tag's versionCode (packaging/app-version.sh, D12-A, which make
   # release wrote); a nightly build's version is git describe's, given to
   # Gradle. The image's JDK 17 and Android SDK, Gradle through the
-  # committed wrapper, no cache, no secret. The files are attested
+  # committed wrapper, Go for the connect page's bundle, which the app
+  # carries and Gradle makes itself (its task makeUi runs the bundler; AP
+  # Dropdowns, Block 6), no cache, no secret. The files are attested
   # unsigned and handed over as the artifact release-app, apart from
   # release, whose files sign publishes as they are. Its failure fails no
   # release (continue-on-error): the boxes' files go out, and the signing
@@ -270,6 +272,14 @@ jobs:
         with:
           ref: ${{ needs.meta.outputs.sha }}
           fetch-depth: 0 # the versionCode counts the commits since a tag
+
+      # As in the build job above: the same toolchain, and no cache. Go is
+      # for Gradle, whose task makeUi bundles the connect page's script.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache: false
 
       - name: Build the app, unsigned
         env:

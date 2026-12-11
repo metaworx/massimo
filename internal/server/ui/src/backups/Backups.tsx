@@ -9,9 +9,9 @@
  * and updated in place, so that a fold open, a question asked and the
  * format chosen stay when data comes in. A box holds the format, Download
  * backup, Take a backup now where the server keeps backups, Restore from
- * file…, the automatic backup pending, the backups kept, each with
- * Download, Restore…, Compare with the one before and Delete, which asks
- * in its row, under them that nothing changed since the newest where none
+ * file…, the automatic backup pending, the backups kept, each with a menu ⋯
+ * of Download, Restore…, Compare with the one before and Delete, which asks
+ * under it, under them that nothing changed since the newest where none
  * is pending, and the restore shown with its steps and Send, then how
  * each step went. A restore is a command, no settings form. After the
  * served Cubes' folds, a fold for each Cube the server keeps backups of
@@ -27,10 +27,12 @@ import type { Cube, StoredBackup, UnservedCube } from "../api";
 import { CubeIcon, CubeSign } from "../model/cube";
 import { Badge, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
+import { Dots } from "../shared/dots";
 import { Select } from "../shared/field";
 import { Fold, FoldHead } from "../shared/fold";
 import { FileButton } from "../shared/file";
-import { BusyButton, Question, useAsk } from "../shared/question";
+import { MenuItem } from "../shared/menu";
+import { BusyButton, Question, useAsk, useBusy } from "../shared/question";
 import { fmtWhen } from "../shared/time";
 import { useLook } from "../shared/look";
 import { isShown } from "../shared/pages";
@@ -52,13 +54,19 @@ function Diff({ d }: { d: { steps?: { what?: string }[] } }) {
 }
 
 /**
- * Row is a stored backup: when, why, the size and who, the note, and its
- * actions; older is the one before it, to compare with; a Cube not served
- * has no Restore….
+ * Row is a stored backup: when, why, the size and who, its menu ⋯ at the
+ * right end of that line (Dots), and the note. The menu: Download, Restore…
+ * (a Cube that is served; off while a restore of it runs), Compare with the
+ * one before (older, where there is one) and Delete, which asks first, under
+ * ⋯; Restore… and Delete with restore. ⋯ turns while one of them runs, and
+ * the item of what runs is off.
  */
 function Row({ place, serial, b, older, served }: { place: string; serial: string; b: StoredBackup; older?: StoredBackup; served: boolean }) {
   useLook();
-  const ask = useAsk<HTMLButtonElement>();
+  const ask = useAsk<HTMLElement>();
+  const downloading = useBusy();
+  const planning = useBusy();
+  const comparing = useBusy();
   const diff = of(serial).diff[b.id];
   const who = [t("backup.size", { size: fmtNum(b.size / 1024, 1) })];
   if (b.user) who.push(t("backup.by", { user: b.user }));
@@ -69,19 +77,27 @@ function Row({ place, serial, b, older, served }: { place: string; serial: strin
         <span class="backup-reason flag mode">{t("backup.reason." + b.reason)}</span>
         <span class="backup-who muted small">{who.join(" · ")}</span>
       </div>
-      <p class={"backup-note muted small" + hid(!b.note)}>{b.note}</p>
-      <div class="actions backup-actions">
-        <BusyButton cls="small" label={t("backup.downloadOne")} run={() => downloadStored(place, serial, b)} />
-        {served && <BusyButton cls="small needs-restore" label={t("backup.restore")} off={running(serial)} run={() => planStored(place, serial, b)} />}
-        {older && <BusyButton cls="small" label={t("backup.compare")} run={() => compareBackup(place, serial, b, older)} />}
-        <button ref={ask.ref} type="button" class="small needs-restore" onClick={ask.ask}>{t("action.delete")}</button>
-        {ask.asking && (
-          <Question ask={ask} kind="warning" text={t("backup.deleteAsk", { when: fmtWhen(b.taken_at) })} yes={t("action.delete")} onYes={async () => {
-            // refused, the question stays, the message under the list
-            if (await deleteBackup(place, serial, b)) ask.done(false);
-          }} />
+      <Dots cls="backup-menu" summaryRef={ask.ref} label={t("backup.menuLabel", { when: fmtWhen(b.taken_at) })}
+        busy={downloading.busy || planning.busy || comparing.busy || ask.sending.busy}>
+        <MenuItem cls="backup-row-download" label={t("backup.downloadOne")} busy={downloading.busy}
+          onClick={() => void downloading.run(() => downloadStored(place, serial, b))} />
+        {served && (
+          <MenuItem cls="backup-row-restore needs-restore" label={t("backup.restore")} busy={planning.busy} disabled={running(serial)}
+            onClick={() => void planning.run(() => planStored(place, serial, b))} />
         )}
-      </div>
+        {older && (
+          <MenuItem cls="backup-row-compare" label={t("backup.compare")} busy={comparing.busy}
+            onClick={() => void comparing.run(() => compareBackup(place, serial, b, older))} />
+        )}
+        <MenuItem cls="backup-row-delete needs-restore" label={t("action.delete")} busy={ask.sending.busy} onClick={ask.ask} />
+      </Dots>
+      {ask.asking && (
+        <Question ask={ask} kind="warning" text={t("backup.deleteAsk", { when: fmtWhen(b.taken_at) })} yes={t("action.delete")} onYes={async () => {
+          // refused, the question stays, the message under the list
+          if (await deleteBackup(place, serial, b)) ask.done(false);
+        }} />
+      )}
+      <p class={"backup-note muted small" + hid(!b.note)}>{b.note}</p>
       <div class="backup-detail">{diff && <Diff d={diff} />}</div>
     </div>
   );

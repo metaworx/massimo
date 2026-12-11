@@ -361,11 +361,11 @@ the stubbed answers, `wait_until`, `named_buttons` and `found_text`,
 `scroll_settled`, which waits for a smooth scroll to end
 before a test scrolls on its own
 (Chromium's compositor can undo an instant scroll sent during it),
-`open_user_menu` and `sign_out` for the header's 👤 menu,
+`open_main_menu` (the header's ☰) and `sign_out` (on the personal page),
 and `show_view`, which opens a page as a user does:
 Rooms, the log and System settings with their header button,
 or the log and System settings from ☰ on a narrow screen,
-My profile and My settings from the 👤 menu.
+My profile and My settings from ☰'s Personal settings.
 It also holds what the fixtures `reads` and `stream` are made of,
 and `isolate_log` (the log holds the test's own lines alone),
 `AlertsStub` (the log's open alerts and their settle answered from the test's list,
@@ -445,6 +445,7 @@ hence `failed_checks_forgotten`.
   its stepper, SET's list, AUTO, MANU and MORE greyed,
   each saying why in a tip by a click, Enter or Space, nothing sent,
   and MORE's menu not opening by the arrow keys either;
+  Delete, in the empty room's ⋯, asks with the focus on its action;
   the configuration greys the tabs it cannot use, a rename still works,
   a role without `rename` reads the reason in the tabs' place,
   a tab left on that is no longer available gives way,
@@ -768,6 +769,19 @@ hence `failed_checks_forgotten`.
   and a menu with no item on opens at ArrowDown, the focus on its summary,
   where the arrow keys then scroll nothing;
   the kit's watch of a key returns with Playwright's clock paused.
+- `test_dots.py`, the menu **⋯** (AP Dropdowns, Block 5):
+  an API key's row reads top down, ⋯ at the right of its first line
+  and a line after it, at 390 px in all six languages;
+  its ⋯ holds Change…, New secret and Revoke, a session's Revoke alone,
+  in a user's panel and in My profile, and the settings file's key has none;
+  a Cube backup's ⋯ holds Download, Restore…, Compare with the one before and Delete,
+  turns while the comparison is read (the test holds the request),
+  and Delete asks under it;
+  Revoke's and Delete's questions have the focus on their action,
+  and they and Change…'s form end where ⋯ does,
+  or start 16 px from the window's left where it lacks the room;
+  the arrow keys move between the items, of a room tile's ⋯ too,
+  and Escape gives the focus back to ⋯.
 - `test_settings.py`:
   My settings and System settings open, each alone, with their parts;
   with the Cube's panel open in System settings,

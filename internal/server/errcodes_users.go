@@ -44,16 +44,17 @@ func withRetryAfter(err error, seconds int) error {
 // that may not use the API now; a capability the caller lacks, and a
 // route that is the owner's alone (capOwner).
 var (
-	codeServerOpenLocalOnly = errorCode("server_open_local_only", openRefused)
-	codeCrossOriginRefused  = errorCode("cross_origin_refused", "cross-origin request refused")
-	codeTokenWrong          = errorCode("token_wrong", "missing or wrong token")
-	codeAddressLockedOut    = errorCode("address_locked_out", "too many failed token checks from this address; try again later")
-	codeUserLockedOut       = errorCode("user_locked_out", "too many failed logins for this user; try again later")
-	codeUserAccountDisabled = errorCode("user_account_disabled", "user %s is disabled", "user")
-	codeUserAccountExpired  = errorCode("user_account_expired", "user %s has expired", "user")
-	codeRoleDisabled        = errorCode("role_disabled", "role %s is disabled", "role")
-	codeCapabilityRequired  = errorCode("capability_required", "capability %q required", "capability")
-	codeCapabilityOwnerOnly = errorCode("capability_owner_only", ownerOnly)
+	codeServerOpenLocalOnly   = errorCode("server_open_local_only", openRefused)
+	codeServerOpenHostRefused = errorCode("server_open_host_refused", openHostRefused)
+	codeCrossOriginRefused    = errorCode("cross_origin_refused", "cross-origin request refused")
+	codeTokenWrong            = errorCode("token_wrong", "missing or wrong token")
+	codeAddressLockedOut      = errorCode("address_locked_out", "too many failed token checks from this address; try again later")
+	codeUserLockedOut         = errorCode("user_locked_out", "too many failed logins for this user; try again later")
+	codeUserAccountDisabled   = errorCode("user_account_disabled", "user %s is disabled", "user")
+	codeUserAccountExpired    = errorCode("user_account_expired", "user %s has expired", "user")
+	codeRoleDisabled          = errorCode("role_disabled", "role %s is disabled", "role")
+	codeCapabilityRequired    = errorCode("capability_required", "capability %q required", "capability")
+	codeCapabilityOwnerOnly   = errorCode("capability_owner_only", ownerOnly)
 )
 
 // The sign-ins by password, by OPAQUE, by an API key and through a
@@ -228,6 +229,7 @@ var (
 	codePreferenceUnknown       = errorCode("preference_unknown", "no preference %q", "preference")
 	codePushLinkEnded           = errorCode("push_link_ended", "the link of the integration's user ended while the subscription was made; subscribe again")
 	codePushSubscriptionUnknown = errorCode("push_subscription_unknown", "no subscription %d of yours", "subscription")
+	codePushSubscriptionsFull   = errorCode("push_subscriptions_full", "you have the most notification subscriptions (%d); remove one first", "limit")
 	codeIdempotencyRunning      = errorCode("idempotency_running", "a request with this Idempotency-Key is still running")
 	codeIdempotencyReused       = errorCode("idempotency_reused", "Idempotency-Key reused for another request")
 	codeCommandUnknown          = errorCode("command_unknown", "no command %q", "command")

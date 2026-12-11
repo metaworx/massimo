@@ -10,8 +10,9 @@ import re
 import pytest
 
 from conftest import TOKEN, URL, address_failures, api_call, case_ended, keys_only_page, raw_call, status_with
-from helpers import (open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, close_fold, copies, frames, grant_clipboard,
-                     held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width, show_view,
+from helpers import (open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
+                     frames, grant_clipboard, held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width,
+                     show_view,
                      sign_out, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
                      INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page, FACTOR_PASSWORD, factor_user, remove_role)
 
@@ -156,7 +157,7 @@ def test_an_integrations_user_has_no_way_in(page, case, reads):
                 row.wait_for()
                 assert row.locator(".revoke-token").count() == 1, "the held key's Revoke"
                 assert row.locator(".new-secret").count() == 0, "no New secret on an integration's key (AP KeyLife, Block 5)"
-                row.locator(".change-key").click()
+                choose_dots(row, ".change-key")
                 form = row.locator("form.token-change")
                 form.wait_for()
                 assert form.locator(".token-end-input").count() == 1, "Change… of an integration's key: its end date"
@@ -395,7 +396,7 @@ def test_profile_failure_in_the_toast(page, case, watch):
         row = page.locator(f"#profile-tokens .user-tokens li[data-id='{other['id']}']")
         row.wait_for()
         with held_timers(page, "toast"):
-            row.locator(".revoke-token").click()
+            choose_dots(row, ".revoke-token")
             row.locator(".confirm-box .confirm-yes").click()
             assert wait_until(page, "!document.getElementById('toast').classList.contains('hidden')", 5), "the toast shows"
             toast = page.evaluate("[document.getElementById('toast-body').textContent, document.getElementById('toast').classList.contains('bad')]")
@@ -531,7 +532,7 @@ def test_a_key_made_by_a_key_names_its_maker(page, case):
         assert heir_row.locator(".token-maker").inner_text() == MADE_BY[case.lang].format(label=prefix + "maker"), "the heir names its maker by its label"
         assert maker_row.locator(".token-maker").inner_text() == MADE_BY[case.lang].format(label="#%d" % file_key), "the maker names its own by its id"
         assert scroll_width(page) <= case.width, "no horizontal scroll"
-        maker_row.locator(".revoke-token").click()
+        choose_dots(maker_row, ".revoke-token")
         asked = page.evaluate("(l) => t('users.revokeAsk', { label: l }) + ' ' + t('users.revokeAskHeirs', { n: 1 })", prefix + "maker")
         assert maker_row.locator(".confirm-box .confirm-text").inner_text() == asked, "Revoke asks, naming how many keys end with it"
         maker_row.locator(".confirm-box .confirm-yes").click()
@@ -766,6 +767,7 @@ def test_keep_while_unused(new_context, case, watch, guard, after_pages):
         row = panel.locator(f".user-tokens li[data-id='{plain['id']}']")
         row.wait_for()
         change = row.locator(".change-key")
+        dots_button(row).click()
         assert change.is_visible() and change.get_attribute("aria-label") == page.evaluate("(l) => t('users.changeKeyLabel', { label: l })", prefix + "plain"), \
             "Change…, named by the key"
         change.click()
@@ -778,9 +780,9 @@ def test_keep_while_unused(new_context, case, watch, guard, after_pages):
         assert save.is_disabled(), "Save off until it is changed"
         form.locator(".form-cancel").click()
         form.wait_for(state="hidden")  # Cancel closes it
-        assert wait_until(page, focused % f"li[data-id='{plain['id']}'] .change-key", 3), "the focus back on Change…"
+        assert wait_until(page, focused % f"li[data-id='{plain['id']}'] .dots > summary", 3), "the focus back on ⋯"
         assert puts == [], f"Cancel sends nothing: {puts}"
-        change.click()
+        choose_dots(row, ".change-key")
         form.wait_for()
         form.locator("label.switch .slider").click()
         with page.expect_request(lambda r: r.method == "PUT" and "/users/operator/tokens/" in r.url):
@@ -788,7 +790,7 @@ def test_keep_while_unused(new_context, case, watch, guard, after_pages):
         assert puts == [{"idle_exempt": True}], f"one PUT with idle_exempt: {puts}"
         kept = page.evaluate("t('users.idleKept')")
         assert wait_until(page, "(document.querySelector(%r) || {}).textContent === %r" % (f"li[data-id='{plain['id']}'] .token-life", kept), 5), "the line follows"
-        assert wait_until(page, focused % f"li[data-id='{plain['id']}'] .change-key", 3), "the focus back on Change… after Save"
+        assert wait_until(page, focused % f"li[data-id='{plain['id']}'] .dots > summary", 3), "the focus back on ⋯ after Save"
         assert api_call("GET", "api/v1/users/operator/tokens") and \
             [tk for tk in api_call("GET", "api/v1/users/operator/tokens") if tk["id"] == plain["id"]][0].get("idle_exempt"), "stored"
         # Create key's switch
@@ -837,7 +839,7 @@ def test_a_key_page_keeps_a_key_with_the_password(page, case, watch):
         row = panel.locator(f".user-tokens li[data-id='{plain['id']}']")
         row.wait_for()
         assert panel.locator("label.switch.key-keep input").is_enabled(), "Create key's switch on offer"
-        row.locator(".change-key").click()
+        choose_dots(row, ".change-key")
         form = row.locator("form.token-change")
         form.wait_for()
         switch = form.locator("input[name=idle_exempt]")
@@ -878,7 +880,7 @@ def test_change_on_the_key_the_page_holds(new_context, case, watch, guard, how, 
         held = f"#profile-tokens li[data-id='{made['id']}']"
         row = page.locator(held)
         row.wait_for()
-        row.locator(".change-key").click()
+        choose_dots(row, ".change-key")
         form = row.locator("form.token-change")
         form.wait_for()
         assert row.locator(".token-held").count() == 0 and page.locator(".key-sign-in").count() == 0, "the form, no line of a sign-in"
@@ -921,7 +923,7 @@ def test_no_keep_for_who_manages_nobody(new_context, case, watch, guard, after_p
         assert row.locator(".new-secret").count() == 1, "New secret on its own key (AP KeyLife, Block 5)"
         assert page.locator("#profile-tokens .create-key").count() == 1, "Create key"
         assert page.locator("#profile-tokens .key-keep").count() == 0, "no Keep while unused"
-        row.locator(".change-key").click()
+        choose_dots(row, ".change-key")
         form = row.locator("form.token-change")
         form.wait_for()
         assert form.locator(".token-end-input").count() == 1, "Change…: the key's end date"
@@ -933,7 +935,7 @@ def test_no_keep_for_who_manages_nobody(new_context, case, watch, guard, after_p
         row.locator(".token-end").wait_for()
         # a key with an end date: no No end, no date after it (D10-A)
         drow = page.locator(f"#profile-tokens li[data-id='{dated['id']}']")
-        drow.locator(".change-key").click()
+        choose_dots(drow, ".change-key")
         dform = drow.locator("form.token-change")
         dform.wait_for()
         end = dform.locator(".token-end-input")
@@ -996,7 +998,7 @@ def test_a_keys_end_date(page, case, watch):
         assert posts[-1] == {"label": prefix + "plain"}, f"a key made with the field empty sends no end: {posts}"
 
         # Change… shows the date and moves it
-        made.locator(".change-key").click()
+        choose_dots(made, ".change-key")
         form = made.locator("form.token-change")
         form.wait_for()
         end = form.locator(".token-end-input")
@@ -1014,7 +1016,7 @@ def test_a_keys_end_date(page, case, watch):
 
         # a date that has passed: refused, the form left open; the refusal is on purpose
         watch.expected.append((f"/api/v1/users/operator/tokens/{made.get_attribute('data-id')}", 400))
-        made.locator(".change-key").click()
+        choose_dots(made, ".change-key")
         form.wait_for()
         end.fill("2020-01-01T00:00")
         with page.expect_response(lambda r: r.request.method == "PUT" and "/users/operator/tokens/" in r.url and r.status == 400) as refused:
@@ -1134,7 +1136,7 @@ def test_a_keys_addresses(page, case):
         assert anywhere.locator(".token-from-line").count() == 0, "a key from anywhere has no such line"
 
         # Change… shows the list and sets another
-        made.locator(".change-key").click()
+        choose_dots(made, ".change-key")
         form = made.locator("form.token-change")
         form.wait_for()
         listed = form.locator(".token-from-input")
@@ -1149,7 +1151,7 @@ def test_a_keys_addresses(page, case):
         assert wait_until(page, "(document.querySelector(%r) || {}).textContent === %r" % (line, only("192.0.2.0/24")), 5), "the line follows"
 
         # emptied: [] sent, the line gone
-        made.locator(".change-key").click()
+        choose_dots(made, ".change-key")
         form.wait_for()
         listed.fill("")
         with page.expect_request(lambda r: r.method == "PUT" and "/users/operator/tokens/" in r.url):
@@ -1203,7 +1205,7 @@ def test_a_keys_switch(page, case):
         assert page.evaluate("t('users.keyManagesBadge')") in made.locator(".token-manages").inner_text(), "the badge manages users"
         assert wait_until(page, "!document.querySelector('#user-key-label-operator-manages')", 3), "the switch gone with the field emptied"
 
-        made.locator(".change-key").click()
+        choose_dots(made, ".change-key")
         form = made.locator("form.token-change")
         form.wait_for()
         on = form.locator(".token-manages-switch input")
@@ -1267,7 +1269,7 @@ def test_a_keys_end_line(page, case, reads):
         assert row("expired").locator(".token-end").count() == 0, "no ends … past it"
         assert row("expired").locator(".new-secret").count() == 0, "no New secret on a key that ended (AP KeyLife, Block 5)"
         assert row("dated").locator(".new-secret").count() == 1, "New secret on a live key"
-        row("dated").locator(".change-key").click()
+        choose_dots(row("dated"), ".change-key")
         row("dated").locator("form.token-change").wait_for()
         langs = ("en", "de", "fr", "it", "nl", "pl") if case.width == 390 else (case.lang,)
         for lang in langs:
@@ -1344,7 +1346,7 @@ def test_a_half_typed_end_is_refused(page, case):
         panel.locator("summary").click()
         row = panel.locator(f".user-tokens li[data-id='{dated['id']}']")
         row.wait_for()
-        row.locator(".change-key").click()
+        choose_dots(row, ".change-key")
         form = row.locator("form.token-change")
         form.wait_for()
         end = form.locator(".token-end-input")
@@ -1403,6 +1405,7 @@ def test_new_secret(page, case):
     page.on("request", lambda r: posts.append(r.url) if r.method == "POST" and r.url.endswith("/rekey") else None)
     rows = ".user-panel[data-name='operator'] .user-tokens"
     button = f"{rows} li[data-id='{key['id']}'] .new-secret"
+    dots = f"{rows} li[data-id='{key['id']}'] .dots > summary"
     try:
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
@@ -1413,11 +1416,12 @@ def test_new_secret(page, case):
         session = panel.locator(".user-tokens li", has_text=session_label)
         session.wait_for()
         assert session.locator(".new-secret").count() == 0, "a session has no New secret"
+        dots_button(row).click()
         assert page.locator(button).inner_text() == page.evaluate("t('users.newSecret')"), "New secret"
         assert page.locator(button).get_attribute("aria-label") == page.evaluate("(l) => t('users.newSecretLabel', { label: l })", prefix + "phone"), \
             "named by the key"
 
-        # asked first; No sends nothing and gives the focus back
+        # asked first, under ⋯; No sends nothing and gives the focus back
         page.locator(button).click()
         box = row.locator(".confirm-box")
         box.wait_for()
@@ -1425,17 +1429,17 @@ def test_new_secret(page, case):
         asked = page.evaluate("(l) => t('users.newSecretAskHeirs', { label: l, n: 1 })", prefix + "phone")
         assert "{n}" not in asked and "(1 " in asked, f"the question's text: {asked!r}"
         assert box.locator(".confirm-text").inner_text() == asked, "the question names the one key made with the key, which stays"
-        assert page.locator(button).is_visible() and row.locator(".revoke-token").is_visible(), "the row's buttons stay"
+        assert dots_button(row).is_visible(), "the row's ⋯ stays"
         assert wait_until(page, FOCUSED % f"li[data-id='{key['id']}'] .confirm-yes", 3), "the focus on the question's Yes"
         named_buttons(page, "System settings → Users, New secret asked")
         assert scroll_width(page) <= case.width, "no horizontal scroll with the question"
         box.locator(".confirm-no").click()
         assert wait_until(page, "!document.querySelector(%r)" % f"{rows} li[data-id='{key['id']}'] .confirm-box", 3), "Cancel takes the question back"
-        assert wait_until(page, FOCUSED % button, 3), "the focus back on New secret"
+        assert wait_until(page, FOCUSED % dots, 3), "the focus back on ⋯"
         assert posts == [], f"Cancel sends nothing: {posts}"
 
         # Yes: one POST, the new secret shown once and copied
-        page.locator(button).click()
+        choose_dots(row, ".new-secret")
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/rekey")) as answer:
             box.locator(".confirm-yes").click()
         assert answer.value.status == 200, f"the new secret: {answer.value.status}"
@@ -1444,7 +1448,7 @@ def test_new_secret(page, case):
             f"shown under its words: {panel.locator('.user-key-what').text_content()!r}"
         secret = panel.locator(".user-key").inner_text().strip()
         assert panel.locator(".user-key-box").is_visible() and secret and secret != key["token"], "the new secret shown"
-        assert wait_until(page, FOCUSED % button, 3), "the focus back on New secret once it is taken"
+        assert wait_until(page, FOCUSED % dots, 3), "the focus back on ⋯ once it is taken"
         copies(page, ".user-panel[data-name='operator'] .user-key", secret, KEY_COPY[case.lang])
         assert wait_until(page, "document.getElementById('users-msg').textContent.includes(%r)" % NEW_SECRET_MADE[case.lang].format(id=key["id"]), 5), \
             f"the users' line: {page.locator('#users-msg').text_content()}"
@@ -1501,9 +1505,9 @@ def test_revoke_ends_after_the_limit(page, case, watch):
         panel.locator("summary").click()
         row = f".user-panel[data-name='operator'] .user-tokens li[data-id='{key['id']}']"
         button, yes = row + " .revoke-token", row + " .confirm-box .confirm-yes"
-        page.locator(button).wait_for()
+        page.locator(row).wait_for()
         hold(page, path, "DELETE", held, sent)
-        page.locator(button).click()
+        choose_dots(page.locator(row), ".revoke-token")
         page.locator(yes).click()
         assert wait_held(page, held), "the revoke is sent"
         assert_busy(page, yes, "the question's Revoke")

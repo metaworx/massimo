@@ -22,7 +22,10 @@ A browser sees it without the bridge and says so:
 a line that the page is the app's, and a link to the web UI.
 
 The shell loads its own copy, bundled from the same `ui/` sources,
-never a second copy in git.
+never a second copy in git,
+among them `connect-parts.js`, which the web UI's bundler makes (`make ui`,
+and the app's Gradle build runs it itself, so that it needs Go; below,
+"A confirmation on the connect page").
 The copy keeps the server's layout:
 the page at `<origin>/ui/connect.html` and the files beside it under `<origin>/ui/`,
 so that `<base href="../">` makes every URL of the page resolve as the server's
@@ -241,6 +244,43 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
 
 The texts are the web UI's, `connect.*` in `ui/i18n/<lang>.json`;
 the language is the phone's, as `auto` is in a browser.
+
+### A confirmation on the connect page
+
+The page loads `ui/connect-parts.js` before `connect.js`:
+the web UI's floating box and its confirmation
+(`ui/src/shared/`, docs/ui.md, "How the page is built"),
+bundled by `make ui` from `ui/src/connect.tsx`, with no region of the web page,
+and by the app's Gradle build, which runs the bundler before it copies the files
+(AP Dropdowns v1.2, Block 6).
+The page's script reaches it as `window.MassimoParts.confirm(from, question)`:
+a box under `from`, an element of the page, which stays where it is,
+its right edge with that of `from`, with Cancel and the action.
+The action gets the focus where that is on `from`,
+on an item of the menu `from` opens, or nowhere;
+a question asked once the user has gone elsewhere,
+as after a read the page waited for, leaves it there.
+Escape, a click outside and another box opening are Cancel,
+and the second click of a double click presses nothing.
+
+| `question` | |
+|---|---|
+| `text` | the question |
+| `yes` | the action's label; the other button is Cancel |
+| `kind` | `"normal"` where not given, `"warning"` with an amber mark, `"error"` with a red one |
+| `onYes()` | the action: its button turns, and nothing closes the box, until the promise it returns has settled; the box then goes |
+| `onNo()` | where given, told once the box has gone without the action |
+
+An element whose question is open or whose answer is still being sent
+is not asked again.
+A menu's question is asked from the menu's button, its `summary`,
+since its items are hidden once one is chosen;
+opening the menu again takes the question back.
+The box draws the symbols `mark-warn` and `mark-x`, which `connect.html` holds.
+
+The page's own questions, Remove, Forget all stored credentials
+and the unsaved settings, still ask in the page (`confirmBox` of
+`components.js`).
 
 ## The bridge, `window.massimo`
 
@@ -539,8 +579,46 @@ An unknown `type` is ignored by the page.
   and the remote one where the LAN one failed,
   or has not answered within a second of it.
   A `found` service whose `node` is a saved server's,
-  at an address that is not its `lan`, becomes its `lan`:
+  at an address that is not its `lan`, becomes its `lan`
+  where the saved addresses do not answer on the LAN:
   a LAN address that changed is found again.
+  The move never weakens the server:
+  the new address is a private host's;
+  an `https://` `lan` never becomes `http://`;
+  an `http://` address is taken where the saved `lan` is `http://` too,
+  whatever the remote one is and whether or not the server has an `fp`,
+  which covers only `https://` (plain at home beside a TLS proxy outside),
+  else only where the server has neither an `fp` nor an `https://` address,
+  so an empty `lan` beside an `https://` remote takes none;
+  an `https://` address, for a server with an `fp`,
+  must show that very certificate;
+  a probe of it, with the server's `fp` for `https://`,
+  must answer with the server's `node`.
+  A server with an `fp` moves to an `https://` address at once,
+  its certificate proving it the server's.
+  Any other move waits for a tap (H7-move: A):
+  the move sheet names the server, the address found and the saved `lan`,
+  and says to take it only on a network one trusts;
+  only **Use it** saves it, so an advert on a foreign network
+  that answers the probe with the server's `node` is not taken unasked.
+  **Not now**, Escape and Back change nothing,
+  and the same address is not asked again for that server
+  until the page loads again (kept in the page, not stored).
+  One sheet shows at a time, and none while another sheet shows;
+  a move that comes meanwhile is dropped,
+  and asked at the server's next probe (a `network` event, ↻, a search).
+  The move is saved onto the server as the list holds it after that probe,
+  and only while its `lan`, `fp` and `node` are unchanged
+  and it still does not answer at its `lan`;
+  after **Use it**, while its `lan`, `fp` and `node` are unchanged.
+  Add, for an address that answers with a saved server's `node`,
+  changes nothing of that server, neither an address nor its `fp`:
+  the toast names the server and says to change its addresses
+  under Connection in its settings,
+  and to trust a changed certificate by a tap on its row.
+  The one exception fills an empty address of a server with an `fp`:
+  an `https://` address that a probe with that `fp`
+  finds answering with the server's `node` and that very certificate.
   The page searches at its start for that, whether or not the Add card shows,
   and again each time the card opens.
   No Wi-Fi name is read.

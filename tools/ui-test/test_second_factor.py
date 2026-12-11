@@ -17,8 +17,9 @@ import json
 import time
 
 from conftest import TOKEN, URL, api_call
-from helpers import (ASK_OPEN, DIALOG_OPEN, FACTOR_PASSWORD, OWNER_PASSWORD, assert_login_card_centred, code_user, each_language, factor_user,
-                     frames, grant_clipboard, hold, named_buttons, open_fold, own_page, released, remove_role, remove_user, reopen, safe_route, scroll_width,
+from helpers import (ASK_OPEN, DIALOG_OPEN, FACTOR_PASSWORD, OWNER_PASSWORD, answer_ask, assert_login_card_centred, choose_dots, code_user, each_language,
+                     factor_user, frames, grant_clipboard, hold, named_buttons, open_fold, own_page, released, remove_role, remove_user, reopen, safe_route,
+                     scroll_width,
                      sessions_of, settled, show_view, sign_in, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
 
 SECOND = "**/api/v1/login/second"
@@ -224,7 +225,7 @@ def test_the_password_dialog_asks_for_the_code(new_context, case, watch, guard, 
         watch.expected += [(f"/tokens/{own}", 403)]
         show_view(page, "profile")
         row = page.locator(f"#profile-tokens li[data-id='{own}']")
-        row.locator(".change-key").click()
+        choose_dots(row, ".change-key")
         form = row.locator("form.token-change")
         form.locator(".token-end-input").fill("2031-02-03T12:30")
         ask = page.locator("dialog.password-ask")

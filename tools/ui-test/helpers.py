@@ -494,6 +494,20 @@ def named_buttons(page, where):
     assert not nameless, f"every button has a name on {where}: {nameless}"
 
 
+def ax_name(page, selector):
+    """The accessible name Chromium gives the element selector finds,
+    as a screen reader is told it (its accessibility tree, through CDP)."""
+    cdp = page.context.new_cdp_session(page)
+    try:
+        cdp.send("Accessibility.enable")
+        root = cdp.send("DOM.getDocument", {"depth": 0})["root"]["nodeId"]
+        node = cdp.send("DOM.querySelector", {"nodeId": root, "selector": selector})["nodeId"]
+        nodes = cdp.send("Accessibility.getPartialAXTree", {"nodeId": node, "fetchRelatives": False})["nodes"]
+        return nodes[0].get("name", {}).get("value")
+    finally:
+        cdp.detach()
+
+
 def found_text(lang, n):
     return FOUND_N[lang].format(n=n, s="" if n == 1 else "s")
 
@@ -1724,6 +1738,21 @@ def choose_cube(page, value):
     if menu.get_attribute("open") is None:
         menu.locator("summary").click()
     cube_item(page, value).click()
+
+
+def dots_button(at):
+    """The button ⋯ (shared/dots.tsx) of at, a locator of what has one such
+    menu: a row of a user's sessions and keys, a Cube backup's row, a room's
+    tile."""
+    return at.locator("details.dots > summary")
+
+
+def choose_dots(at, item):
+    """The menu ⋯ of at opened and the item of the selector item chosen, as a
+    user does."""
+    if at.locator("details.dots").get_attribute("open") is None:
+        dots_button(at).click()
+    at.locator("details.dots " + item).click()
 
 
 def open_main_menu(page):

@@ -595,6 +595,131 @@ func TestServerBackupAPI(t *testing.T) {
 
 }
 
+// An upload of another file under a catalogued backup's uuid is refused
+// with 422 and backup_copy_changed, its file and target named, not as a
+// job that failed (M6).
+func TestServerBackupUploadOtherFile(t *testing.T) {
+	t.Parallel()
+	r, _ := startSB(t, time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC))
+	ctx := t.Context()
+	code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups", "secret", "")
+	var made struct {
+		Backup struct {
+			UUID string `json:"uuid"`
+		} `json:"backup"`
+	}
+	if json.Unmarshal([]byte(text), &made); code != 201 || made.Backup.UUID == "" {
+		t.Fatalf("make: %d %s", code, text)
+	}
+	if b, _, _ := r.st.ServerBackup(ctx, made.Backup.UUID); b.SHA256 == "" {
+		t.Fatalf("made without its hash: %+v", b)
+	}
+	k, err := serverbackup.GenerateKey(serverbackup.KindX25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	twin := filepath.Join(t.TempDir(), "twin.zip")
+	m, err := serverbackup.Write(ctx, serverbackup.Inputs{Store: r.st, Trigger: serverbackup.TriggerManual, UUID: made.Backup.UUID, Label: "other"},
+		[]serverbackup.Recipient{k.Recipient}, twin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, _ := os.ReadFile(twin)
+	req, _ := http.NewRequest("POST", r.ts.URL+"/api/v1/server-backups/upload", bytes.NewReader(file))
+	req.Header.Set("Authorization", "Bearer secret")
+	req.Header.Set("Content-Type", "application/zip")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	var v struct {
+		Code   string         `json:"code"`
+		Params map[string]any `json:"params"`
+	}
+	json.Unmarshal(body, &v)
+	if resp.StatusCode != 422 || v.Code != "backup_copy_changed" || v.Params["path"] != serverbackup.FileName(m) || v.Params["target"] == nil {
+		t.Fatalf("upload of another file: %d %s", resp.StatusCode, body)
+	}
+	// the update's backup error names them too
+	_, _, err = r.s.catalogue().Upload(ctx, twin, 0)
+	if f := updateBackupError(err); f.Code != "backup_copy_changed" || f.Params["path"] != serverbackup.FileName(m) || f.Params["target"] == nil {
+		t.Fatalf("the update's backup error: %+v", f)
+	}
+
+	// The local copy's file replaced: a download from its start is
+	// refused, a later range, a download resumed, is not checked again.
+	b, _, _ := r.st.ServerBackup(ctx, made.Backup.UUID)
+	local := filepath.Join(r.st.Dir(), serverbackup.DefaultLocalDir, b.Copies[0].Path)
+	if _, err := os.Stat(local); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(local, file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	get := func(rng string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", r.ts.URL+"/api/v1/server-backups/"+made.Backup.UUID+"/file", nil)
+		req.Header.Set("Authorization", "Bearer secret")
+		if rng != "" {
+			req.Header.Set("Range", rng)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		var v struct {
+			Code string `json:"code"`
+		}
+		json.Unmarshal(body, &v)
+		return resp.StatusCode, v.Code
+	}
+	for _, rng := range []string{"", "bytes=0-3", "bytes=-500", "bytes=1-,1-"} {
+		if code, c := get(rng); code != 422 || !strings.HasPrefix(c, "backup_copy_") {
+			t.Fatalf("download %q of a replaced copy: %d %s", rng, code, c)
+		}
+	}
+	if code, _ := get("bytes=10-20"); code != 206 {
+		t.Fatalf("a resumed range: %d", code)
+	}
+
+	// A copy of the backup's size that is no zip, damage on the target's
+	// side, is changed: 422, not a client's 400, for a download, a push
+	// and a pull alike.
+	if err := os.WriteFile(local, make([]byte, b.Size), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, c := get(""); code != 422 || c != "backup_copy_changed" {
+		t.Fatalf("download of a damaged copy: %d %s", code, c)
+	}
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backup-targets", "secret", `{"name":"second","kind":"local","config":{"path":"second"}}`); code != 201 {
+		t.Fatalf("a second target: %d %s", code, text)
+	}
+	for _, c := range []struct{ method, path string }{{"PUT", "/copies/second"}, {"POST", "/copies/local/pull"}} {
+		code, text := callAPI(t, r.ts, c.method, "/api/v1/server-backups/"+made.Backup.UUID+c.path, "secret", "")
+		if code != 422 || !strings.Contains(text, `"code": "backup_copy_changed"`) {
+			t.Fatalf("%s %s of a damaged copy: %d %s", c.method, c.path, code, text)
+		}
+	}
+}
+
+func TestFromStart(t *testing.T) {
+	t.Parallel()
+	for rng, want := range map[string]bool{"": true, "bytes=0-": true, "bytes=0-3": true, "bytes=00-3,9-": true, " bytes=0-3": true,
+		"bytes=10-20": false, "bytes=10-": false, "bytes=10-20, 30-": true, "bytes=1-,1-": true, "bytes=-500": true, "bytes=5-,0-3": true, "bytes=5-,-3": true, "bytes=x-3": true, "items=0-1": true} {
+		if got := fromStart(rng, ""); got != want {
+			t.Errorf("fromStart(%q) = %v, want %v", rng, got, want)
+		}
+	}
+	// a mismatching If-Range sends the whole file
+	if !fromStart("bytes=10-20", `"etag"`) {
+		t.Error("a range with If-Range is not checked")
+	}
+}
+
 // lockedTarget is a target whose files are locked, as an S3 bucket's
 // object lock keeps them: it takes every copy and deletes none.
 type lockedTarget struct{ stubTarget }

@@ -33,7 +33,7 @@ import pytest
 
 from conftest import (URL, api_call, clear_preferences, server_holds_settings, token_user, clear_user, forget_rules, operator_key, server_ui,
                       wait_server)
-from helpers import (AUTO_TILE, safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock,
+from helpers import (AUTO_TILE, choose_dots, safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock,
                      sent_requests, settled, show_view, sign_out, start_pushed, started_again, stream_tickets, wait_held, wait_rooms, wait_until,
                      sign_in, expire, sessions_of, own_page, STALE_ROW, flip_stale, notify_puts, notify_shown, save_state, wait_save, DIALOG_OPEN)
 
@@ -413,7 +413,7 @@ def test_delete_not_sent_again(page, case, watch):
         refusal = Refusal(page, f"**/backups/{bid}", "DELETE")
         index = next(i for i, b in enumerate(listed) if b["id"] == bid)
         row = box.locator(".backups-list .backup-row").nth(index)
-        row.locator(".backup-actions button").last.click()
+        choose_dots(row, ".backup-row-delete")
         row.locator(".confirm-yes").click()
         assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens"
         msg = "document.querySelector('#cube-backup .backup-msg')"

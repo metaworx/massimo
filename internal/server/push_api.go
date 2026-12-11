@@ -249,6 +249,8 @@ func (s *Server) addPush(w http.ResponseWriter, r *http.Request) error {
 		// The link ended after the call was let in: the call would no
 		// longer be let in as the user it acted as.
 		return refuse(http.StatusForbidden, codePushLinkEnded)
+	case errors.Is(err, store.ErrTooManyPushSubscriptions):
+		return refuse(http.StatusConflict, codePushSubscriptionsFull, store.MaxPushSubscriptionsPerUser)
 	case err != nil:
 		return fail(http.StatusInternalServerError, "%v", err)
 	}

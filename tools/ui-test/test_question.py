@@ -9,7 +9,9 @@ with an amber mark or an error with a red one, and its buttons are white,
 amber or the accent; Enter presses the one with the focus, but an Enter
 held down presses nothing, nor does the second click of a double click,
 and Escape and a click outside press Cancel. A question asked by Enter in a
-field takes the focus from there.
+field takes the focus from there. A warning and an error are named for a
+screen reader with the word of their kind before their text, a normal one
+by its text alone.
 The question about a password that could not be checked is a warning of
 three answers. Its answers stay in view where its
 content scrolls, and in a modal dialog, whose edge would cut it off, it
@@ -21,8 +23,8 @@ its box stays and New secret and Revoke are off."""
 import pytest
 
 from conftest import URL, api_call
-from helpers import (DIALOG_OPEN, LEAVING_DIALOG, answered, click_aside, config_tab, first_thermostat_room, frames, hold, in_tile,
-                     open_main_menu, open_personal_page, own_page, safe_route, scroll_width, sent_requests, settled, show_view, sign_out, undo,
+from helpers import (DIALOG_OPEN, LEAVING_DIALOG, answered, ax_name, choose_dots, click_aside, config_tab, dots_button, first_thermostat_room, frames, hold,
+                     in_tile, open_main_menu, open_personal_page, own_page, safe_route, scroll_width, sent_requests, settled, show_view, sign_out, undo,
                      unhold, wait_held, wait_rooms, wait_until)
 
 PAGE_PANEL = "#cube-page .cube-panel[data-serial='KEQ0000100']"
@@ -31,6 +33,10 @@ REBOOT = "**/api/v1/cubes/KEQ0000100/reboot"
 # Forget key's question in the page's bundle, as ☰'s and the personal
 # page's are written there: where an error is made up, none being asked yet.
 FORGET = 'kind:"warning",text:t("me.forgetKeyAsk")'
+
+# The word that opens the name of a warning and of an error, in the two
+# languages of the cases.
+KIND_WORDS = {"en": {"warning": "Warning:", "error": "Error:"}, "de": {"warning": "Warnung:", "error": "Fehler:"}}
 
 # How the open question looks: its mark's symbol and colour, each answer's
 # class and background, and the colours of the scheme's tokens they are
@@ -118,14 +124,15 @@ def kind_of(box):
     return box.evaluate("(b) => ['warning', 'error'].find((k) => b.classList.contains('confirm-' + k)) || 'normal'")
 
 
-def asks_in_place(page, case, around, button, what, kind="warning"):
+def asks_in_place(page, case, around, button, what, kind="warning", press=None):
     """The button's press opens its question, of kind, under it, uncovered,
     the focus on the action, and moves no button of around; Escape closes
-    it, the focus back on the button."""
+    it, the focus back on the button. press, where given, is how the question
+    is asked from the button in its place: an item chosen in its menu."""
     button.scroll_into_view_if_needed()
     answered(page)
     before = around.evaluate(PLACES)
-    button.click()
+    (press or button.click)()
     box = question(page)
     box.wait_for(state="visible")
     focus_comes(page, box.locator(".confirm-yes"), f"{what}: the focus on the action")
@@ -292,10 +299,10 @@ def test_the_password_question_is_a_warning_of_three_answers(page, case):
     dialog.wait_for(state="hidden")
 
 
-def test_an_error_has_a_red_mark(new_context, case, watch, guard):
-    """An error, made up here from Forget key's question in the page's
-    bundle, as nothing asks one yet: the red cross, Cancel white and the
-    action, which has the focus, in the accent."""
+def error_question(new_context, guard, watch):
+    """An error, made up from Forget key's question in the page's bundle,
+    as nothing asks one yet: a page of its own with the question open,
+    asked from ☰'s Sign out; the page and the question."""
     page = own_page(new_context, guard, watch, token="first")
     made = []
 
@@ -309,11 +316,62 @@ def test_an_error_has_a_red_mark(new_context, case, watch, guard):
     assert made and made[0], f"Forget key's question found in the bundle: {made}"
     open_main_menu(page)
     page.locator("#menu-logout").click()
-    box = question(page)
+    return page, question(page)
+
+
+def test_an_error_has_a_red_mark(new_context, case, watch, guard):
+    """An error, made up from Forget key's question in the page's
+    bundle, as nothing asks one yet: the red cross, Cancel white and the
+    action, which has the focus, in the accent."""
+    page, box = error_question(new_context, guard, watch)
     focus_comes(page, box.locator(".confirm-yes"), "the focus on the action")
     assert kind_of(box) == "error"
     looks_as(page, "an error", ("#mark-x", "bad"), [("confirm-no", "card"), ("confirm-yes", "accent")])
     assert scroll_width(page) <= case.width, "no horizontal scroll"
+    page.keyboard.press("Escape")
+    box.wait_for(state="detached")
+
+
+def named_by(page, box, case, kind, what):
+    """The open question is named for a screen reader as its kind says, by
+    Chromium's accessibility tree: its text alone where it is normal, and
+    where it is a warning or an error the word of its kind first and once,
+    then the text. The word is not drawn and not part of the text's
+    element."""
+    text = box.locator(".confirm-text").text_content()
+    word = KIND_WORDS[case.lang].get(kind)
+    key = {"warning": "question.kindWarning", "error": "question.kindError"}.get(kind)
+    name = " ".join((ax_name(page, ".float.confirm-box") or "").split())
+    assert name == (word + " " + text if word else text), f"{what}: its name is {name!r}, not {word!r} and then {text!r}"
+    if word:
+        assert page.evaluate("(k) => t(k)", key) == word, f"{what}: the page's word for it"
+        assert name.startswith(word) and name.count(word) == 1, f"{what}: the word first and once: {name!r}"
+        assert word not in box.inner_text(), f"{what}: the word is not drawn: {box.inner_text()!r}"
+        assert word not in text, f"{what}: the word is no part of the text: {text!r}"
+
+
+def test_a_warning_is_named_by_its_kind_and_a_normal_question_is_not(page, case):
+    """Set the clocks, where nothing is lost, is named by its text alone;
+    Reboot, a warning, by "Warning:" and then its text."""
+    show_view(page, "cube")
+    for sel, kind in ((".cube-clock-btn", "normal"), (".cube-reboot-btn", "warning")):
+        page.locator(PAGE_PANEL + " " + sel).click()
+        box = question(page)
+        focus_comes(page, box.locator(".confirm-yes"), f"{kind}: the focus on the action")
+        assert kind_of(box) == kind, f"{kind}, not {kind_of(box)}"
+        named_by(page, box, case, kind, kind)
+        page.keyboard.press("Escape")
+        box.wait_for(state="detached")
+    show_view(page, "tiles")
+
+
+def test_an_error_is_named_by_its_kind(new_context, case, watch, guard):
+    """An error, made up as test_an_error_has_a_red_mark does, is named by
+    "Error:" and then its text."""
+    page, box = error_question(new_context, guard, watch)
+    focus_comes(page, box.locator(".confirm-yes"), "the focus on the action")
+    assert kind_of(box) == "error"
+    named_by(page, box, case, "error", "an error")
     page.keyboard.press("Escape")
     box.wait_for(state="detached")
 
@@ -429,24 +487,25 @@ def test_only_a_sign_out_closes_a_question_while_yes_is_sent(new_context, case, 
 
 
 def test_revoke_asks_and_sends_nothing_at_cancel(page, case, after_pages):
-    """Revoke asks under its button, naming the key; Cancel sends nothing,
-    Yes revokes."""
+    """Revoke, in a key's ⋯, asks under ⋯, naming the key; Cancel sends
+    nothing, Yes revokes."""
     label = f"ui-test-ask-{case.width}-{case.lang}"
     key = own_key(after_pages, label)
     sent = sent_requests(page, "DELETE", "**/api/v1/users/owner/tokens/*")
     show_view(page, "profile")
     row = page.locator(f"#profile-tokens li[data-id='{key['id']}']")
     row.wait_for()
-    revoke = row.locator(".revoke-token")
-    asks_in_place(page, case, row, revoke, "Revoke")
-    revoke.click()
+    def revoke():
+        choose_dots(row, ".revoke-token")
+    asks_in_place(page, case, row, dots_button(row), "Revoke", press=revoke)
+    revoke()
     box = question(page)
     assert box.locator(".confirm-text").inner_text() == page.evaluate("(l) => t('users.revokeAsk', {label: l})", label), "what it ends"
     box.locator(".confirm-no").click()
     box.wait_for(state="detached")
     frames(page)
     assert sent == [], f"nothing sent: {[r.url for r in sent]}"
-    revoke.click()
+    revoke()
     box.locator(".confirm-yes").click()
     row.wait_for(state="detached")
     assert [r.url.rsplit("/", 1)[1] for r in sent] == [str(key["id"])], "one DELETE, at Yes"
@@ -454,34 +513,38 @@ def test_revoke_asks_and_sends_nothing_at_cancel(page, case, after_pages):
 
 
 def test_a_keys_change_closed_outside_comes_back_as_typed(page, case, after_pages):
-    """A tap outside Change…'s box, or Escape, closes it and keeps what was
-    typed, and the dialog before a sign-out lists the form and opens it;
-    Cancel drops it. Save stays in view as what is typed makes the form
-    longer."""
+    """Change…'s box is a dialog named after the key while it is open. A tap
+    outside it, or Escape, closes it and keeps what was typed, and the dialog
+    before a sign-out lists the form and opens it; Cancel drops it. Save stays
+    in view as what is typed makes the form longer."""
     label = f"ui-test-keep-{case.width}-{case.lang}"
     key = own_key(after_pages, label)
     sent = sent_requests(page, "PUT", "**/api/v1/users/owner/tokens/*")
     show_view(page, "profile")
     row = page.locator(f"#profile-tokens li[data-id='{key['id']}']")
     row.wait_for()
-    change = row.locator(".change-key")
+    dots = dots_button(row)
+
+    def change():
+        choose_dots(row, ".change-key")
     form = row.locator("form.token-change")
     addresses = form.locator("input[name=allowed_from]")
-    change.click()
-    form.wait_for(state="visible")
+    named = page.get_by_role("dialog", name=page.evaluate("(l) => t('users.changeKeyLabel', { label: l })", label), exact=True)
+    assert named.count() == 0, "no dialog of the key before it is asked for"
+    change()
+    named.wait_for(state="visible")
     addresses.fill("192.0.2.10")  # the switch for managing users comes under it
     assert scroll_width(page) <= case.width, "no horizontal scroll with the box"
     ok, _ = settled(page, lambda: form.locator("button[type=submit]").evaluate(SEEN), bool)
     assert ok, "Save in view, nothing over it"
     click_aside(page)
-    form.wait_for(state="hidden")
-    assert change.get_attribute("aria-expanded") == "false", "closed"
-    change.click()
+    named.wait_for(state="hidden")
+    change()
     form.wait_for(state="visible")
     assert addresses.input_value() == "192.0.2.10", "as typed"
     page.keyboard.press("Escape")
     form.wait_for(state="hidden")
-    focus_comes(page, change, "Escape gives the focus back to Change…")
+    focus_comes(page, dots, "Escape gives the focus back to ⋯")
     sign_out(page)
     listed = page.locator(LEAVING_DIALOG + " .dialog-form", has_text=label)
     listed.wait_for(state="visible")
@@ -490,7 +553,7 @@ def test_a_keys_change_closed_outside_comes_back_as_typed(page, case, after_page
     assert addresses.input_value() == "192.0.2.10", "the dialog opens it as typed"
     form.locator(".form-cancel").click()
     form.wait_for(state="hidden")
-    change.click()
+    change()
     form.wait_for(state="visible")
     assert addresses.input_value() == "", "Cancel drops it"
     form.locator(".form-cancel").click()
@@ -499,10 +562,10 @@ def test_a_keys_change_closed_outside_comes_back_as_typed(page, case, after_page
 
 
 def test_a_keys_change_stays_while_it_saves(page, case, after_pages):
-    """While Change…'s Save is sent, a press of Change… leaves the box open,
-    and New secret and Revoke are off, so that no second box opens beside
-    it; the save failed, the box is still there with what was typed, and
-    they are on again."""
+    """While Change…'s Save is sent, ⋯ turns, its Change… leaves the box
+    open, and New secret and Revoke are off, so that no second box opens
+    beside it; the save failed, the box is still there with what was typed,
+    and they are on again."""
     key = own_key(after_pages, f"ui-test-saving-{case.width}-{case.lang}")
     url = f"**/api/v1/users/owner/tokens/{key['id']}"
     held, sent = [], []
@@ -511,16 +574,22 @@ def test_a_keys_change_stays_while_it_saves(page, case, after_pages):
         show_view(page, "profile")
         row = page.locator(f"#profile-tokens li[data-id='{key['id']}']")
         row.wait_for()
-        change, form = row.locator(".change-key"), row.locator("form.token-change")
+        form = row.locator("form.token-change")
         others = row.locator(".new-secret, .revoke-token")
-        change.click()
+        choose_dots(row, ".change-key")
         addresses = form.locator("input[name=allowed_from]")
         addresses.fill("192.0.2.10")
         form.locator("button[type=submit]").click()
         assert wait_held(page, held), "Save sends"
-        change.click()
+        assert dots_button(row).get_attribute("aria-busy") == "true", "⋯ turns while the key's change is sent"
+        dots_button(row).click()
+        items = row.locator(".menu-items button")
+        items.first.wait_for(state="visible")
+        ok, _ = settled(page, lambda: all(b.evaluate(SEEN) for b in items.all()), bool)
+        assert ok, "⋯ opens over the box: nothing lies over its items"
+        row.locator(".change-key").click()
         frames(page)
-        assert form.is_visible() and change.get_attribute("aria-expanded") == "true", "the box stays"
+        assert form.is_visible(), "the box stays"
         assert others.count() == 2 and all(b.is_disabled() for b in others.all()), "New secret and Revoke off"
         held[0].abort("aborted")  # the code Chromium writes no console error for
         ok, _ = settled(page, lambda: all(b.is_enabled() for b in others.all()), bool)

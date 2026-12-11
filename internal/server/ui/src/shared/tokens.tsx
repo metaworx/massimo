@@ -5,11 +5,13 @@
  * @file internal/server/ui/src/shared/tokens.tsx
  *
  * A user's sessions and API keys, wherever they are drawn: in a user's
- * panel of System settings → Users and in My profile. Each with its
- * kind, its id, label, the key a session was made from, the key a key
- * was made by (made_by, AP KeyLife, D5-A), when and from where it was
- * last used, and Revoke, which asks first (AP Dropdowns v1.0, N1) and
- * whose message names the keys that went with it; of one's own user the
+ * panel of System settings → Users and in My profile. Each is a row read
+ * top down (AP Dropdowns v1.2, Block 5): its kind and its id, with its menu
+ * ⋯ at the right end; its label; the key a session was made from, the key a
+ * key was made by (made_by, AP KeyLife, D5-A) and the rest said of it; and,
+ * last, when and from where it was last used. In ⋯, Revoke, which asks first
+ * (AP Dropdowns v1.0, N1) and whose message names the keys that went with
+ * it; of one's own user the
  * token the page is signed in with says "this device" and the key that
  * session was made of "its key", and Revoke's question says of either
  * that it signs out; in the app the
@@ -29,25 +31,25 @@
  * and the caller is told of every read drawn, with that row, to bring it
  * into view (My profile's key of its address). The key that is the
  * settings file's MASSIMO_API_TOKEN (from_settings in the list) says so
- * in place of Revoke, which the server refuses for it: it is changed or
- * removed in the file (AP MobileApp v1.4, D86-A). Under the idle limit
+ * and has no ⋯, as the server refuses its Revoke: it is changed or removed
+ * in the file (AP MobileApp v1.4, D86-A). Under the idle limit
  * (AP KeyLife, Block 3) a key's line says when it ends unless used, that
  * it is kept while unused, or, ended, Ended and since when it was unused;
  * for a caller who may keep a key from the limit (keeps: who manages the
  * user, D7-A) Create key has the switch Keep while unused, and a key's
- * row Change…, a small form with that switch, Save and Cancel, in a box
- * that floats from it, on none of an integration's keys nor the settings
+ * ⋯ Change…, a small form with that switch, Save and Cancel, in a box
+ * that floats from ⋯, on none of an integration's keys nor the settings
  * file's key. The form is a settings form (forms.ts): a tap outside, Escape
  * or a change of page closes it and keeps what was typed, until Cancel or
  * a save (AP Dropdowns v1.0, D7-C). A key's end date (Block 4) is on its line, "ends …",
  * or, past it, Ended and when it ended; Create key has the field Ends,
  * empty for none, and for a caller who may move a key's end date (ends:
- * the key's user or who manages it, D4-A) a key's row has Change… with
+ * the key's user or who manages it, D4-A) a key's ⋯ has Change… with
  * that field and No end, on an integration's key too, the switch there
  * for who keeps alone, and never on the settings file's key; a date
  * half typed in Ends, which reads as
  * empty, makes no key and changes no end, the message line saying why.
- * New secret (Block 5), for the same callers, on a live API key's row,
+ * New secret (Block 5), for the same callers, in a live API key's ⋯,
  * asks first, then gives the key a new secret, shown once in the box of
  * the key just made under "The new secret of key …"; never on an
  * integration's key, the settings file's, the key the page is signed in
@@ -74,86 +76,86 @@
  * the users.… keys both places use.
  */
 
-import type { RefObject } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Fragment, type RefObject, type VNode } from "preact";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Token, User } from "../api";
 import { addressList, createKey, loadTokens, rekeyToken, revokeOwn, revokeToken, setTokenLife, type Run, type TokenLife } from "./account";
 import { app, appKeyId, signInRevoked } from "./app";
 import { Age, Badge } from "./badge";
 import { hid } from "./cls";
 import { Copy } from "./copy";
+import { Dots } from "./dots";
 import { DateTime, type Draft, Field, FormFooter, Switch, TextField, useDraft } from "./field";
 import { Float } from "./float";
 import { focusForm, forgetForms, isSaving, useForm } from "./forms";
 import { useHelp } from "./help";
-import { useLang } from "./lang";
+import { joinParts, useLang } from "./lang";
 import { liveMap } from "./live";
 import { isMe, own } from "./me";
+import { MenuItem } from "./menu";
 import { BusyButton, Question, useAsk } from "./question";
 import { session, stillSession } from "./session";
 import { fmtWhen, isoOf, localOf } from "./time";
 
 /**
- * KeyLife is an API key's line of its life (AP KeyLife, Blocks 3 and 4):
- * ended, the badge Ended with since when it was unused (idle) or when its
+ * keyLife is what a row says of an API key's life (AP KeyLife, Blocks 3 and
+ * 4): ended, the badge Ended with since when it was unused (idle) or when its
  * end came (expired); else when its end date comes, where it has one, and
  * kept while unused, or when it ends unless used where the idle limit
  * holds it and that comes before its end date; nothing for a session, nor
- * for the settings file's key, whose own line says where it comes from.
+ * for the settings file's key, whose own words say where it comes from.
  */
-function KeyLife({ tk }: { tk: Token }) {
-  if (tk.kind !== "api" || tk.from_settings) return null;
+function keyLife(tk: Token): VNode[] {
+  if (tk.kind !== "api" || tk.from_settings) return [];
   if (tk.ended) {
     const text = tk.ended === "idle" ? t("users.endedIdle", { date: fmtWhen(tk.last_used_at || tk.created_at) })
       : t("users.endedExpired", { date: tk.expires_at ? fmtWhen(tk.expires_at) : "?" });
-    return (
-      <>
-        <Badge kind="bad" text={t("users.ended")} />
+    return [
+      <Fragment key="ended">
+        <Badge kind="bad" text={t("users.ended")} />{" "}
         <span class="muted small token-life">{text}</span>
-      </>
-    );
+      </Fragment>,
+    ];
   }
-  const end = tk.expires_at ? <span class="muted small token-end">{t("users.keyEnds", { date: fmtWhen(tk.expires_at) })}</span> : null;
+  const out: VNode[] = [];
+  if (tk.expires_at) out.push(<span key="end" class="muted small token-end">{t("users.keyEnds", { date: fmtWhen(tk.expires_at) })}</span>);
   const first = !tk.expires_at || (!!tk.idle_ends_at && Date.parse(tk.idle_ends_at) < Date.parse(tk.expires_at));
-  const idle = tk.idle_exempt ? <span class="muted small token-life">{t("users.idleKept")}</span>
-    : tk.idle_ends_at && first ? <span class="muted small token-life">{t("users.idleEnds", { date: fmtWhen(tk.idle_ends_at) })}</span>
-    : null;
-  return end || idle ? <>{end}{idle}</> : null;
+  if (tk.idle_exempt) out.push(<span key="idle" class="muted small token-life">{t("users.idleKept")}</span>);
+  else if (tk.idle_ends_at && first) out.push(<span key="idle" class="muted small token-life">{t("users.idleEnds", { date: fmtWhen(tk.idle_ends_at) })}</span>);
+  return out;
 }
 
 /**
- * OnlyFrom is an API key's line of the addresses it is held to (AP KeyLife
- * v1.3, D44-A), with the badge manages users where its switch is on
+ * onlyFrom is what a row says of the addresses an API key is held to (AP
+ * KeyLife v1.3, D44-A), with the badge manages users where its switch is on
  * (D45-A); nothing for a key let in from anywhere.
  */
-function OnlyFrom({ tk }: { tk: Token }) {
-  if (tk.kind !== "api" || !tk.allowed_from?.length) return null;
-  return (
-    <>
+function onlyFrom(tk: Token): VNode[] {
+  if (tk.kind !== "api" || !tk.allowed_from?.length) return [];
+  return [
+    <Fragment key="from">
       <span class="muted small token-from-line">{t("users.keyOnlyFrom", { list: tk.allowed_from.join(", ") })}</span>
-      {tk.manages_users && <span class="token-manages"><Badge kind="warn" text={t("users.keyManagesBadge")} /></span>}
-    </>
-  );
+      {tk.manages_users && <> <span class="token-manages"><Badge kind="warn" text={t("users.keyManagesBadge")} /></span></>}
+    </Fragment>,
+  ];
 }
 
 /**
- * BoundLine is an API key's line of its binding to the phone that made it
- * (AP MobileApp v1.7, Block 22; D147-E): "bound to its phone", and where a
+ * boundLine is what a row says of an API key's binding to the phone that made
+ * it (AP MobileApp v1.7, Block 22; D147-E): "bound to its phone", and where a
  * request of the key or of a session made from it was refused (without the
  * phone's signature, or from an address outside its list) when and from
  * which address, last (D150-F); nothing for a key not bound that was never
  * refused, and for a session.
  */
-function BoundLine({ tk }: { tk: Token }) {
-  if (tk.kind !== "api") return null;
-  const refused = tk.refused_at ? t("users.keyRefused", { date: fmtWhen(tk.refused_at), from: tk.refused_from || "?" }) : "";
-  if (!tk.bound && !refused) return null;
-  return (
-    <>
-      {tk.bound && <span class="muted small token-bound">{t("users.keyBound")}</span>}
-      {refused && <span class="small token-refused warn-text">{refused}</span>}
-    </>
-  );
+function boundLine(tk: Token): VNode[] {
+  if (tk.kind !== "api") return [];
+  const out: VNode[] = [];
+  if (tk.bound) out.push(<span key="bound" class="muted small token-bound">{t("users.keyBound")}</span>);
+  if (tk.refused_at) {
+    out.push(<span key="refused" class="small token-refused warn-text">{t("users.keyRefused", { date: fmtWhen(tk.refused_at), from: tk.refused_from || "?" })}</span>);
+  }
+  return out;
 }
 
 /**
@@ -214,9 +216,9 @@ const changeBoxes = liveMap(() => ({ changing: false }));
  * box once it is taken; Cancel, which takes the stored values again and
  * closes it. Whatever else closes the box (a tap outside, Escape, a
  * change of page) keeps what was typed (AP Dropdowns v1.0, D7-C); while
- * a save is sent nothing but a sign-out closes it. button is Change…, open
- * whether the box shows, onClose closes it, done closes it giving the
- * focus back to Change…; the box's first control on takes the focus as it
+ * a save is sent nothing but a sign-out closes it. button is the row's ⋯,
+ * open whether the box shows, onClose closes it, done closes it giving the
+ * focus back to ⋯; the box's first control on takes the focus as it
  * opens. show opens it from anywhere, as the unsaved changes name it. id
  * is the end field's, and the start of the switch's line's. A date half
  * typed reads as empty, as one emptied by No end does, but is no choice of
@@ -228,7 +230,7 @@ function KeyChange({ u, tk, run, button, open, onClose, done, show, formKey, kee
   u: User;
   tk: Token;
   run: Run;
-  button: RefObject<HTMLButtonElement | null>;
+  button: RefObject<HTMLElement | null>;
   open: boolean;
   onClose: () => void;
   done: () => void;
@@ -308,38 +310,42 @@ function KeyChange({ u, tk, run, button, open, onClose, done, show, formKey, kee
 }
 
 /**
- * TokenRow is one session or key, with its id and Revoke; labels names a
- * session's key and a key's maker by the list's labels, else by its id;
- * marked tints it (token-marked). Of
- * one's own user, the token the page is signed in with says "this
- * device", the key that session was made of "its key"; in the app the key
- * the phone keeps, of the id deviceKey, says "this device's key" in its
- * place. Revoke asks first (AP Dropdowns v1.0, N1): of those three that it
- * signs out here, of another that whatever uses it is refused, and, heirs
- * by number where the list holds keys it made (made_by), that those end
- * with it; "this device" is then ended as Sign out ends it. The settings
- * file's key has no Revoke, and says where it is changed in its place. A
- * key's line says its life (KeyLife); where keeps or ends, an API key's
- * row has Change… (KeyChange), with the switch where keeps and the end date
- * where ends, but the settings file's key, the key the page is signed in
- * with among them, which the password's ask lets change (AP KeyLife,
- * D39-A); Cancel and a Save taken give the focus back to Change…. manages
- * goes to the form (KeyChange). Where rekeys, a live API key's row has New
- * secret (AP KeyLife, Block 5), which asks first (Question) and, at Yes,
+ * TokenRow is one session or key, read top down (AP Dropdowns v1.2, Block 5):
+ * its kind, its id and its tag, with its menu ⋯ at the right end (Dots); its
+ * name; what else it says; and when and from where it was last used. labels
+ * names a session's key and a key's maker by the list's labels, else by its
+ * id; marked tints it (token-marked). Of one's own user, the token the page
+ * is signed in with says "this device", the key that session was made of "its
+ * key"; in the app the key the phone keeps, of the id deviceKey, says "this
+ * device's key" in its place. What else it says: the key a session was made
+ * from, the key a key was made by, its life (keyLife), the addresses it is
+ * held to (onlyFrom), its binding to a phone (boundLine), and of the
+ * settings file's key where it is changed. ⋯ holds Change…, New secret and
+ * Revoke, each where offered, and turns while what one of them sent runs;
+ * the settings file's key offers none, and so has no ⋯. Revoke asks first,
+ * under ⋯ (AP Dropdowns v1.0, N1): of those three that it signs out here, of
+ * another that whatever uses it is refused, and, heirs by number where the
+ * list holds keys it made (made_by), that those end with it; "this device" is
+ * then ended as Sign out ends it. Where keeps or ends, an API key has
+ * Change… (KeyChange, its form in a box under ⋯), with the switch where keeps
+ * and the end date where ends, but the settings file's key, the key the page
+ * is signed in with among them, which the password's ask lets change (AP
+ * KeyLife, D39-A); Cancel and a Save taken give the focus back to ⋯. manages
+ * goes to the form (KeyChange). Where rekeys, a live API key has New secret
+ * (AP KeyLife, Block 5), which asks first under ⋯ (Question) and, at Yes,
  * gives the key a new secret (rekeyToken), handed to rekeyed with the key's
- * id, the focus back on New secret once the question goes; never on the
- * settings file's key, the key the page is signed in with, the key its
- * session was made from, nor, in the app, the key the phone keeps, which
- * would hold the old secret; nor, where the caller does not manage the
- * user, on a key kept while unused (D10-A). The question says that the
- * keys made with the key stay, heirs of them by number where the list
- * holds some, and that Revoke ends a key and the keys made with it. While
- * what a question asked is sent, the row's buttons are off; while Change…'s
- * save is sent, New secret and Revoke are, and Change… leaves its box open,
- * so that no second box opens beside it and a failed save says so in it.
- * idBase is the
- * start of the ids of its fields; forms is how the caller keeps the change
- * forms; say is the caller's message line, for what Change… refuses itself.
+ * id, the focus back on ⋯ once the question goes; never on the settings
+ * file's key, the key the page is signed in with, the key its session was
+ * made from, nor, in the app, the key the phone keeps, which would hold the
+ * old secret; nor, where the caller does not manage the user, on a key kept
+ * while unused (D10-A). The question says that the keys made with the key
+ * stay, heirs of them by number where the list holds some, and that Revoke
+ * ends a key and the keys made with it. While what a question asked is sent,
+ * the menu's items are off; while Change…'s save is sent, New secret and
+ * Revoke are, and Change… leaves its box open, so that no second box opens
+ * beside it and a failed save says so in it. idBase is the start of the ids
+ * of its fields; forms is how the caller keeps the change forms; say is the
+ * caller's message line, for what Change… refuses itself.
  */
 function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, manages, rekeys, rekeyed, idBase, forms, say }: {
   u: User;
@@ -360,9 +366,13 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
 }) {
   const formKey = forms.under + ":" + tk.id;
   const box = changeBoxes.of(formKey);
-  const ask = useAsk<HTMLButtonElement>();
-  const revoke = useAsk<HTMLButtonElement>();
-  const changeRef = useRef<HTMLButtonElement>(null);
+  const ask = useAsk<HTMLElement>();
+  const revoke = useAsk<HTMLElement>();
+  const dots = useRef<HTMLElement | null>(null);
+  // the row's ⋯, which Change…'s box and both questions float from and give the focus back to
+  const dotsAre = useCallback((el: HTMLElement | null) => {
+    dots.current = ask.ref.current = revoke.ref.current = el;
+  }, [ask.ref, revoke.ref]);
   const back = useRef(false);
   const kind = t("users.kind." + tk.kind);
   const name = tk.label || kind;
@@ -378,6 +388,7 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
   // a live key's, but the one this page or the phone holds: its holder would keep the old secret; a kept one, who manages the user's alone
   // a key bound to its phone takes no new secret (D156-C)
   const renewable = rekeys && tk.kind === "api" && !tk.from_settings && !tk.ended && !tk.bound && !held && !device && (manages || !tk.idle_exempt);
+  const revocable = !tk.from_settings;
   const asking = renewable && ask.asking;
   const changing = changeable && box.changing;
   const saving = changeable && isSaving(formKey);
@@ -390,11 +401,11 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
     back.current = true;
     box.changing = false;
   };
-  // the box closed by Cancel or a save: the focus back on Change…
+  // the box closed by Cancel or a save: the focus back on ⋯
   useLayoutEffect(() => {
     if (!changing && back.current) {
       back.current = false;
-      changeRef.current?.focus();
+      dots.current?.focus();
     }
   }, [changing]);
   const show = () => {
@@ -402,60 +413,59 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
     changeBoxes.of(formKey).changing = true;
     focusForm(formKey);
   };
+  const details = [
+    !!tk.key_id && <span key="key" class="muted small token-key">{t("users.fromKey", { label: labels.get(tk.key_id) || "#" + tk.key_id })}</span>,
+    !!tk.made_by && <span key="maker" class="muted small token-maker">{t("users.madeBy", { label: labels.get(tk.made_by) || "#" + tk.made_by })}</span>,
+    ...keyLife(tk),
+    ...onlyFrom(tk),
+    ...boundLine(tk),
+    !!tk.from_settings && <span key="settings" class="muted small token-settings">{t("users.fromSettings")}</span>,
+  ].filter(Boolean);
   return (
     <li data-id={String(tk.id)} class={cls}>
-      <span class="flag mode token-kind">{kind}</span>
-      <span class="muted small token-id">{t("users.tokenId", { id: tk.id })}</span>
-      {tag && <Badge kind="ok" text={t(tag)} />}
-      <span class="token-label">{tk.label || ""}</span>
-      <span class={"muted small token-key" + hid(!tk.key_id)}>{tk.key_id ? t("users.fromKey", { label: labels.get(tk.key_id) || "#" + tk.key_id }) : ""}</span>
-      <span class={"muted small token-maker" + hid(!tk.made_by)}>{tk.made_by ? t("users.madeBy", { label: labels.get(tk.made_by) || "#" + tk.made_by }) : ""}</span>
-      <span class="muted small token-used">
-        {tk.last_used_at ? <>{t("users.lastUsed", { from: tk.last_used_from || "?" }) + " "}<Age at={tk.last_used_at} plain /></> : t("users.neverUsed")}
-      </span>
-      <KeyLife tk={tk} />
-      <OnlyFrom tk={tk} />
-      <BoundLine tk={tk} />
-      {tk.from_settings
-        ? <span class="muted small token-settings">{t("users.fromSettings")}</span>
-        : (
-          <span class="token-buttons">
-            {changeable && (
-              <button ref={changeRef} type="button" class="change-key" aria-label={t("users.changeKeyLabel", { label: name })} aria-expanded={changing} disabled={sending}
-                onClick={() => {
-                  if (!(saving && box.changing)) box.changing = !box.changing;
-                }}>
-                {t("users.changeKey")}
-              </button>
-            )}
-            {changeable && (
-              <KeyChange u={u} tk={tk} run={run} button={changeRef} open={changing} onClose={() => { box.changing = false; }} done={closed} show={show} formKey={formKey}
-                keeps={keeps} ends={ends} manages={manages} id={idBase + "-end-" + tk.id} say={say} />
-            )}
-            {renewable && (
-              <button ref={ask.ref} type="button" class="new-secret" aria-label={t("users.newSecretLabel", { label: name })} disabled={sending || saving} onClick={ask.ask}>
-                {t("users.newSecret")}
-              </button>
-            )}
-            {asking && (
-              <Question ask={ask} kind="warning" text={heirs ? t("users.newSecretAskHeirs", { label: name, n: heirs }) : t("users.newSecretAsk", { label: name })} yes={t("users.newSecret")}
-                onYes={async () => {
-                  await rekeyToken(run, u.name, tk, (key) => rekeyed(key, tk.id));
-                  ask.done();
-                }} />
-            )}
-            <button ref={revoke.ref} type="button" class="revoke-token" aria-label={t("users.revokeLabel", { label: name })} disabled={sending || saving} onClick={revoke.ask}>
-              {t("users.revoke")}
-            </button>
-            {revoke.asking && (
-              <Question ask={revoke} kind="warning" text={revokeText} yes={t("users.revoke")}
-                onYes={async () => {
-                  await (current ? revokeOwn(u.name, tk) : revokeToken(run, u.name, tk));
-                  revoke.done();
-                }} />
-            )}
-          </span>
+      <div class="token-head">
+        <span class="token-what">
+          <span class="flag mode token-kind">{kind}</span>
+          <span class="muted small token-id">{t("users.tokenId", { id: tk.id })}</span>
+          {tag && <Badge kind="ok" text={t(tag)} />}
+        </span>
+        {/* before ⋯ in the page, so that ⋯'s list, on the same layer, lies over the box, which stays while it saves */}
+        {changeable && (
+          <KeyChange u={u} tk={tk} run={run} button={dots} open={changing} onClose={() => { box.changing = false; }} done={closed} show={show} formKey={formKey}
+            keeps={keeps} ends={ends} manages={manages} id={idBase + "-end-" + tk.id} say={say} />
         )}
+        <Dots cls="token-menu" summaryRef={dotsAre} label={t("users.menuLabel", { label: name })} busy={sending || saving}>
+          {changeable && (
+            <MenuItem cls="change-key" aria={t("users.changeKeyLabel", { label: name })} label={t("users.changeKey")} disabled={sending}
+              onClick={() => { box.changing = true; }} />
+          )}
+          {renewable && (
+            <MenuItem cls="new-secret" aria={t("users.newSecretLabel", { label: name })} label={t("users.newSecret")} disabled={sending || saving} onClick={ask.ask} />
+          )}
+          {revocable && (
+            <MenuItem cls="revoke-token" aria={t("users.revokeLabel", { label: name })} label={t("users.revoke")} disabled={sending || saving} onClick={revoke.ask} />
+          )}
+        </Dots>
+        {asking && (
+          <Question ask={ask} kind="warning" text={heirs ? t("users.newSecretAskHeirs", { label: name, n: heirs }) : t("users.newSecretAsk", { label: name })} yes={t("users.newSecret")}
+            onYes={async () => {
+              await rekeyToken(run, u.name, tk, (key) => rekeyed(key, tk.id));
+              ask.done();
+            }} />
+        )}
+        {revocable && revoke.asking && (
+          <Question ask={revoke} kind="warning" text={revokeText} yes={t("users.revoke")}
+            onYes={async () => {
+              await (current ? revokeOwn(u.name, tk) : revokeToken(run, u.name, tk));
+              revoke.done();
+            }} />
+        )}
+      </div>
+      <div class="token-label">{tk.label || ""}</div>
+      {details.length > 0 && <div class="muted small token-details">{joinParts(details)}</div>}
+      <div class="muted small token-used">
+        {tk.last_used_at ? <>{t("users.lastUsed", { from: tk.last_used_from || "?" }) + " "}<Age at={tk.last_used_at} plain /></> : t("users.neverUsed")}
+      </div>
     </li>
   );
 }
@@ -478,7 +488,7 @@ interface Shown {
  * whose row is tinted, a session of that id marking nothing; drawn, where
  * given, is told each time the list a read gave is drawn, with the row
  * marked or null (My profile's); listOnly lists them, each with its
- * Revoke, and offers no new key (an integration's user's); keeps says
+ * ⋯, and offers no new key (an integration's user's); keeps says
  * that the caller may keep the user's keys from the idle limit, who
  * manages the user (AP KeyLife, D7-A): Create key's switch Keep while
  * unused, the part's own state until a key is made, and each key's

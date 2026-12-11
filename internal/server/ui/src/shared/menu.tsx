@@ -99,13 +99,14 @@ function onFloat(details: HTMLDetailsElement): { sync: () => void; off: () => vo
  * arrows, and with arrows too it opens as a choice does, also at
  * Alt+ArrowUp and F4, the focus on that item at every key. A click
  * on any button of its list closes it, but on one marked keepOpen
- * (MenuItem). summaryRef holds its
+ * (MenuItem); with focusBack such a click puts the focus on its summary
+ * first, before the item acts (Dots). summaryRef holds its
  * summary, for an item whose result gives the focus back there (☰'s
  * Create the owner…). greyed (useTipOn, tip.tsx) makes it a menu that
  * cannot be used now: its summary greyed, its click and its arrow keys
  * opening nothing but the reason, and a menu left open closed.
  */
-export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, title, summary, listCls, arrows, focusCurrent, busy, greyed, onClick, onOpen, onClose, children }: {
+export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, title, summary, listCls, arrows, focusCurrent, focusBack, busy, greyed, onClick, onOpen, onClose, children }: {
   id?: string;
   summaryRef?: Ref<HTMLElement>;
   cls?: string;
@@ -117,6 +118,7 @@ export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, ti
   listCls?: string;
   arrows?: string;
   focusCurrent?: boolean;
+  focusBack?: boolean;
   busy?: boolean;
   greyed?: Greyed;
   onClick?: (ev: TargetedMouseEvent<HTMLDetailsElement>) => void;
@@ -129,7 +131,7 @@ export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, ti
   opened.current = onOpen;
   const closed = useRef(onClose);
   closed.current = onClose;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the listeners are added once to the details, which is made once; arrows and focusCurrent are a menu's for its life, and listed they would add the listeners again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the listeners are added once to the details, which is made once; arrows, focusCurrent and focusBack are a menu's for its life, and listed they would add the listeners again.
   useLayoutEffect(() => {
     const details = ref.current;
     if (!details) return;
@@ -148,6 +150,13 @@ export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, ti
       });
     }
     if (arrows) menuArrows(details, arrows, !!focusCurrent, menu.sync);
+    // on its way down, before the item's own handler, which may open what takes the focus from the summary
+    if (focusBack) {
+      details.addEventListener("click", (ev) => {
+        const b = (ev.target as Element).closest(".menu-items button");
+        if (b && !b.hasAttribute("data-keep-open")) details.querySelector<HTMLElement>(":scope > summary")?.focus({ preventScroll: true });
+      }, true);
+    }
     return menu.off;
   }, []);
   const closedOff = !!greyed;

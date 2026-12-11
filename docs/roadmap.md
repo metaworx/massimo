@@ -118,3 +118,19 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     once Apartments and HeatSource have landed, one general cleanup splits
     the source files that have grown long,
     such as `internal/server/repair_api.go` and `internal/server/logalerts.go`.
+21. **Signed proof of the server for the app** (optional, no plan yet;
+    the owner, 2026-12-11):
+    the app remembers a public key of the server at its first sign-in;
+    when discovery finds a saved server at a new address,
+    the app sends a random number with its probe,
+    the server signs it, and the address is taken only where the signature fits.
+    That proves a server reached over plain http
+    the way a pinned certificate proves one over https,
+    and the tap that asks before a found address is taken (pull request 681,
+    the whole-code review of 2026-12-11, finding H7)
+    would no longer be needed for such a server.
+    Open points for its plan:
+    which key the server uses and where the app keeps it;
+    a relay of the question through the server's remote address
+    (the signature would have to cover the server's own addresses);
+    traffic over http stays readable on that network either way.

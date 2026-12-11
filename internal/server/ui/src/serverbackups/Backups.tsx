@@ -33,6 +33,7 @@ import type { Ref, TargetedMouseEvent } from "preact";
 import type { ServerBackup, ServerBackupCopy, ServerBackupTargetState } from "../api";
 import { Badge, ResultLine } from "../shared/badge";
 import { Copy } from "../shared/copy";
+import { Dots } from "../shared/dots";
 import { Fold, FoldHead } from "../shared/fold";
 import { Icon, Mark } from "../shared/icon";
 import { useLook } from "../shared/look";
@@ -183,7 +184,7 @@ function keepFold(ev: TargetedMouseEvent<HTMLDetailsElement>) {
 }
 
 /**
- * BackupMenu is a backup's ⋯ in its head (D28-A): with backup.server
+ * BackupMenu is a backup's ⋯ in its head (Dots, D28-A): with backup.server
  * Download, Check all (each copy read back for its size and hash) and Pin
  * or Unpin; for the owner Restore… and Check with the key…; with
  * backup.server Delete where no target holds a copy, which asks under ⋯,
@@ -199,41 +200,31 @@ function BackupMenu({ b, there, ask }: { b: ServerBackup; there: number; ask: As
   const owner = ownerOf();
   const made = b.state === "made";
   const pinned = pinnedText(b);
-  const offers = (server && made) || (owner && made && there > 0) || (server && !there);
-  if (!offers) return null;
-  const back = () => ask.ref.current?.focus();
   // the request, the fold opened where its line says how it went: always, or where it failed (said)
   const run = (fn: () => Promise<boolean>, said = false) => () => {
-    back();
     if (!said) ui.open = true;
     void busy.run(async () => {
       if (!(await fn()) && said) ui.open = true;
     });
   };
   return (
-    <Dropdown cls="sb-backup-menu" summaryCls="sb-backup-menu-sum" summaryRef={ask.ref} busy={busy.busy} arrows={MENU_ITEMS} onClick={keepFold}
-      label={t("serverbackup.backupMenu", { when: b.time ? fmtWhen(b.time) : "" })} summary="⋯">
+    <Dots cls="sb-backup-menu" summaryCls="sb-backup-menu-sum" summaryRef={ask.ref} busy={busy.busy} onClick={keepFold}
+      label={t("serverbackup.backupMenu", { when: b.time ? fmtWhen(b.time) : "" })}>
       {server && made && there > 0 && <MenuItem cls="sb-download" label={t("serverbackup.download")} disabled={busy.busy} onClick={run(() => download(b), true)} />}
       {server && made && there > 0 && <MenuItem cls="sb-check" label={t("serverbackup.checkAll")} disabled={busy.busy} onClick={run(() => check(b))} />}
       {server && made && <MenuItem cls="sb-pin" label={t(pinned ? "serverbackup.unpin" : "serverbackup.pin")} disabled={busy.busy}
         onClick={run(() => pin(b, !pinned))} />}
       {owner && made && there > 0 && (
         <>
-          <MenuItem cls="sb-restore" label={t("serverbackup.restore")} onClick={() => {
-            back();
-            openRestore(b, "restore");
-          }} />
-          <MenuItem cls="sb-check-key" label={t("serverbackup.checkKey")} onClick={() => {
-            back();
-            openRestore(b, "check");
-          }} />
+          <MenuItem cls="sb-restore" label={t("serverbackup.restore")} onClick={() => openRestore(b, "restore")} />
+          <MenuItem cls="sb-check-key" label={t("serverbackup.checkKey")} onClick={() => openRestore(b, "check")} />
         </>
       )}
       {server && !there && <MenuItem cls="sb-backup-delete" label={t("action.delete")} onClick={() => {
         ui.open = true;
         ask.ask();
       }} />}
-    </Dropdown>
+    </Dots>
   );
 }
 

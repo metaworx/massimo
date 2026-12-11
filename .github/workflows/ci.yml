@@ -129,10 +129,15 @@ jobs:
   # pull request when it
   # touches app/, the files of the web UI the app bundles (all but
   # index.html, partials/, src/, parts.js and vendor/, as BundleUi in
-  # app/android/app/build.gradle.kts leaves them out), the app's scripts
+  # app/android/app/build.gradle.kts leaves them out), what the app's own
+  # bundle, connect-parts.js, is made from (its entry point
+  # src/connect.tsx, the shared parts in src/shared/, the bundler in
+  # tools/uibundle/ and Preact in third_party/preact/; AP Dropdowns,
+  # Block 6), the app's scripts
   # under packaging/, the emulator suite's (tools/app-emulator/) and the
-  # suites' work-directory helper (tools/workdir/), or this file, build.yml
-  # or release.yml; app=unneeded
+  # suites' work-directory helper (tools/workdir/), the action that builds
+  # the bundle in the emulator job (.github/actions/ui-bundle/), or this
+  # file, build.yml or release.yml; app=unneeded
   # is carried as lan's is (AP MobileApp, D17-A). target, for Backup
   # targets, is true for a push and a tag; for a pull request when it
   # touches internal/serverbackup/, tools/target-test/, the Go module or
@@ -389,7 +394,7 @@ jobs:
             [ -n "$macfiles" ] || macos=false
             winfiles="$(grep -vE "$notwin" <<<"$changed" | grep -E "^(${announce}|internal/(install|update|safefile|cubelan|env|cause)/|internal/server/(discovery|hostnets|runtimes|update_api|update_history)[^/]*\.go$|internal/proxy/proxy\.go$|cmd/massimo/(install|update|service|restart|reboot|discover|startchecks|notes|reload)[^/]*\.go$|cmd/massimo/serve_stop_test\.go$|(cmd|internal)/.*_(windows|other)[^/]*\.go$|packaging/(embed\.go|env\.template)$|\.github/workflows/(ci|platforms)\.yml$|\.github/actions/|tools/uibundle/)" || true)"
             [ -n "$winfiles" ] || windows=false
-            appfiles="$(grep -E '^(app/|packaging/app-[a-z-]+\.sh$|tools/app-emulator/|tools/workdir/|\.github/workflows/(ci|build|release)\.yml$)' <<<"$changed" || true)"
+            appfiles="$(grep -E '^(app/|packaging/app-[a-z-]+\.sh$|tools/app-emulator/|tools/workdir/|internal/server/ui/src/(shared/|connect\.tsx$)|tools/uibundle/|third_party/preact/|\.github/actions/ui-bundle/|\.github/workflows/(ci|build|release)\.yml$)' <<<"$changed" || true)"
             bundled="$(grep -E '^internal/server/ui/' <<<"$changed" | grep -vE '^internal/server/ui/(index\.html$|partials/|src/|parts\.js$|vendor/)' || true)"
             [ -n "${appfiles}${bundled}" ] || app=false
             # The backup targets against real servers: the targets, their
@@ -956,10 +961,16 @@ jobs:
   # (packaging/app-sign.sh), so that the release's signing path is proven
   # before a tag needs it. The image's JDK 17 and Android SDK, Gradle
   # through the committed wrapper, its downloads from the job's cache.
+  # The app carries the connect page's bundle, which git does not keep:
+  # Gradle makes it itself (the task makeUi, which runs the bundler as
+  # make ui does; AP Dropdowns, Block 6), so the job sets up Go and
+  # no step builds the bundle before it, in the checkout or in the tree at
+  # the other path; Go's cache is off, as this job builds the bundler
+  # alone and, ending early, would save setup-go's for every job.
   # It runs for a pull request whose What to test answered app=true and
   # for a push to main, as LAN does, but for the merge of a pull request
-  # that found it not needed for the same code (app=unneeded). Block 1
-  # adds make ui and make app-core-android before Gradle, here and in
+  # that found it not needed for the same code (app=unneeded). MobileApp's
+  # Block 1 adds make app-core-android before Gradle, here and in
   # build.yml (GUIDELINES/project/CI.md, section 2).
   android:
     name: Android app
@@ -1002,6 +1013,13 @@ jobs:
       - name: The version file
         run: packaging/app-version.sh check
 
+      # Go for Gradle, whose task makeUi runs the bundler.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache: false
+
       - name: Debug build, unit tests and lint
         working-directory: app/android
         run: ./gradlew --no-daemon --console=plain :app:assembleFossDebug :app:testFossDebugUnitTest :app:lintFossDebug :app:lintNightlyDebug
@@ -1010,7 +1028,10 @@ jobs:
         run: |
           other="${RUNNER_TEMP}/elsewhere/massimo"
           mkdir -p "$other"
-          git archive HEAD app internal/server/ui | tar -x -C "$other"
+          # The tree there has no bundle either, and Gradle makes it there,
+          # as F-Droid's build makes it from a tag: the bundler's own files
+          # are in the archive.
+          git archive HEAD app internal/server/ui tools/uibundle third_party/preact | tar -x -C "$other"
           apk=app/android/app/build/outputs/apk/foss/release/app-foss-release-unsigned.apk
           for d in "$GITHUB_WORKSPACE" "$other"; do
             (cd "${d}/app/android" && ./gradlew --no-daemon --no-build-cache --console=plain -q :app:assembleFossRelease)
@@ -1021,6 +1042,11 @@ jobs:
             cp "$apk" app-repro/here.apk
             cp "${other}/${apk}" app-repro/elsewhere.apk
             echo "::error::the release APK differs between two paths, so F-Droid's build of a tag would not match ours (artifact app-repro)"
+            exit 1
+          fi
+          # unzip fails where the APK lists no such file.
+          if ! unzip -l "$apk" assets/ui/connect-parts.js; then
+            echo "::error::the release APK does not hold assets/ui/connect-parts.js, the connect page's bundle"
             exit 1
           fi
 

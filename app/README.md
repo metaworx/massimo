@@ -34,22 +34,37 @@ repository and Maven Central; the JVM tests add JUnit and org.json.
 The web UI's files are copied into the app's assets under `ui/` at build
 time from `internal/server/ui/` (the task `bundleUi<Variant>`), never a
 second copy in git:
-everything but `index.html`, `partials/` and the parts (`src/` and the
+everything but `index.html`, `partials/` and the web page's parts (`src/` and the
 `parts.js` that `make ui` bundles from it),
 which are the server's page and served by the server.
 `vendor/`, the OPAQUE client with its licences (but its `README.md`), comes along:
 the connect page makes the proof of the password Store login may ask for with it
 (AP MobileApp, D162-A).
-The connect page is plain HTML and JavaScript and needs no `make ui`.
-`-Pmassimo.ui=<dir>` takes them from another checkout,
-for a page that is not merged yet.
+
+So does `connect-parts.js`, the shared floating box and its confirmation
+(`docs/app.md`, "A confirmation on the connect page"),
+which `make ui` bundles from TypeScript and git does not keep:
+building the app needs Go, of the version in `tools/uibundle/go.mod`,
+and Gradle makes the bundle itself.
+Its task `makeUi` runs the bundler, `make ui`'s command, before
+`bundleUi<Variant>` copies the files, at every build,
+so that no build carries a bundle older than `src/shared/` or `src/connect.tsx`,
+whether it runs from the command line or from Android Studio
+(which needs Go on the PATH it starts Gradle with);
+the bundler leaves a bundle that would not change as it is.
+Where Go is missing or older, the build stops with a message that says so.
+`bundleUi<Variant>` still fails where the file is missing,
+so that no APK goes out without it.
+`-Pmassimo.ui=<dir>` takes the files from another checkout,
+for a page that is not merged yet: `<dir>` is its `internal/server/ui`,
+and `makeUi` runs that checkout's bundler, which writes its bundles there.
 
 What the shell is, by class (`android/app/src/main/kotlin/ch/metaworx/massimo/`):
 
 | Class | What it does |
 |---|---|
 | `MainActivity` | an `AppCompatActivity` with the one WebView: the connect page from `https://appassets.androidplatform.net/ui/connect.html` (`WebViewAssetLoader`), then the server's page; at a start, the server marked Open at start in place of the list, where it answers (`Addresses`); the pinned certificate in `onReceivedSslError`; links to another origin open in the browser; for a server whose login is asked at each return, the cover while the app is hidden and no picture in Recents (`setRecentsScreenshotEnabled`, before Android 13 `FLAG_SECURE`); the app's appearance as AppCompat's night mode, set before the theme is applied |
-| `Bridge`, `res/raw/bridge.js` | `window.massimo` (docs/app.md, contract version 5): the script, injected at the document's start by `addDocumentStartJavaScript`, makes each call a message over `addWebMessageListener`'s channel; `Bridge` answers it after checking its origin (`Origins`): the connect page gets the server list, the sessions the app holds and the app's settings, a server's page its own session, its login by fingerprint and `connect`, any other page nothing |
+| `Bridge`, `res/raw/bridge.js` | `window.massimo` (docs/app.md, contract version 7): the script, injected at the document's start by `addDocumentStartJavaScript`, makes each call a message over `addWebMessageListener`'s channel; `Bridge` answers it after checking its origin (`Origins`): the connect page gets the server list, the sessions the app holds and the app's settings, a server's page its own session, its login by fingerprint and `connect`, any other page nothing |
 | `ServerStore` | the servers, in a JSON file of the app's own, each with when its fingerprint is asked (`ask`), whether it opens at start (`start`, one at most, the first added until the user chooses), when its fingerprint was trusted (`trusted_at`) and the keys and the sessions of the phone's left valid there (`unrevoked`, `unended`, user and id, no secret); version 1's switch is reset once, its session forgotten |
 | `TokenStore`, `KeystoreSealer` | a session per server, sealed with AES-256-GCM under a key of the Android Keystore, the server's id bound into the seal |
 | `SessionKeeper` | where a server's session is kept: in memory alone for a kept login asked at each return or start, else in `TokenStore` |
@@ -182,6 +197,8 @@ All of it lives in WSL (D10-A of the plan); nothing needs Windows.
   on the `PATH` (in `~/.profile`); then
   `sdkmanager "platforms;android-37.0" "build-tools;36.0.0" platform-tools`.
   The NDK comes with Block 1's `make app-core-android`, not before.
+- Go, of the version in `tools/uibundle/go.mod`, on the `PATH`:
+  Gradle runs the web UI's bundler with it (above, `makeUi`).
 - Gradle comes through the wrapper, `android/gradlew`, pinned by its
   SHA-256 in `gradle/wrapper/gradle-wrapper.properties`;
   the first build downloads it and the dependencies into `~/.gradle`,

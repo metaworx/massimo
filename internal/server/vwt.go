@@ -62,13 +62,15 @@ func (rt *runtime) roomInfo() map[uint8]view.RoomInfo {
 // syncRooms brings the rooms' uids and settings in step with the Cube's
 // metadata: in the store where the Cube has a row there, else in
 // memory, a new room getting a new uid and a room gone losing its own.
+// Every room of the metadata is kept, a hidden one too, so that hiding a
+// room keeps its uid and settings; the views leave hidden rooms out.
 func (s *Server) syncRooms(ctx context.Context, rt *runtime) {
 	md := rt.client.Snapshot().Metadata()
 	if md == nil {
 		return
 	}
 	var ids []uint8
-	for _, r := range rt.hidden().VisibleRooms(md) {
+	for _, r := range md.Rooms {
 		ids = append(ids, r.ID)
 	}
 	info := map[uint8]view.RoomInfo{}

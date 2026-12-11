@@ -54,7 +54,7 @@ from typing import Callable
 
 import pytest
 
-from helpers import (LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, log_lines,
+from helpers import (LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, choose_dots, log_lines,
                      open_main_menu, reads_of, safe_route, scaled_ms, scrolled_to, show_view, stub_log_command, wait_until, expert, GUARD_IG,
                      IG_STUB, IG_USER, INTEGRATION_USERS, REQ_STUB, long_page, open_house)
 
@@ -587,7 +587,7 @@ def users(page):
     system(page)
     panel = page.locator(".user-panel[data-name='operator']")
     if not panel.evaluate("(d) => d.open"):  # open already in a view before
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
     assert wait_until(page, "document.querySelectorAll(\".user-panel[data-name='operator'] .user-tokens li\").length >= 1", 5), \
         "the operator's tokens are listed"
     if page.locator("#user-add").is_visible():  # shown already in a view before
@@ -670,7 +670,7 @@ def backups_question(page):
     backups_cube(page)
     row = page.locator("#cube-backup-body .backup-row").first
     row.wait_for(timeout=scaled_ms(10))
-    row.locator(".backup-actions button").last.click()
+    choose_dots(row, ".backup-row-delete")
     row.locator(".confirm-box").wait_for()
 
 

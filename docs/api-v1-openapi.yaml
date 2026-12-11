@@ -958,7 +958,8 @@ paths:
         or key, and goes with them. The same endpoint again updates its
         row (200), which then belongs to the caller. A label left out is
         the request's User-Agent. An audit row (push.subscribe), no
-        command.
+        command. A user keeps at most 16 subscriptions: a new endpoint
+        past that is refused (409, push_subscriptions_full).
       requestBody:
         required: true
         content:
@@ -3616,7 +3617,12 @@ paths:
         plan, and radio commands while the duty cycle is above 80 %
         answer 409. A Cube with a row in the store keeps a backup of its
         configuration before the first step (before_restore; 503 when it
-        cannot be stored) and the file of the body (upload).
+        cannot be stored) and the file of the body (upload). The restore
+        holds the Cube's structure from its plan to its end, as a rename
+        or move does: it waits for such a change still running, and
+        answers 503 structure_change_running when that did not end within
+        2 minutes; a rename, move, removal, room delete or repair asked
+        for while it runs waits for its end.
       parameters:
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/sn"}
@@ -3651,7 +3657,11 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "413": {$ref: "#/components/responses/TooLarge"}
-        "503": {$ref: "#/components/responses/NotConnected"}
+        "503":
+          description: The Cube is not connected, the backup before the restore was not stored, or another change of the Cube's rooms and devices did not end within 2 minutes (structure_change_running)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
     get:
       summary: The last restore of the Cube
       x-capability: read
@@ -3924,6 +3934,12 @@ paths:
         room's wall thermostat, else its first radiator thermostat, as the
         repair of a room's master names it; without
         the name the preview asks for it (details code room_name_needed and room).
+        The room the entry leaves, where the device was its master, and a
+        room it enters whose master is 000000 get their masters by the
+        owner's rule, as a move writes them: a master still a radiator or
+        wall thermostat of the room by the list stays, else the room's wall
+        thermostat, else its first radiator thermostat, 000000 where none
+        is left. The other rooms' masters stay.
         A device the list does not have gets the name name gives, else
         "<room name> <type> <n>", the type in English and n the lowest
         number no device of the room takes in a name of that form, and
@@ -5234,9 +5250,10 @@ paths:
       description: |
         The body is the file, at most 8 GiB. It is refused where it is no
         backup (400), of a newer format, or changed since it was made, its
-        signature or its payload (422). It stays on the local target until
-        it is deleted (pulled), its trigger in the catalogue uploaded, its
-        manifest keeping the one it was made with.
+        signature or its payload (422), or another file under the uuid of a
+        backup the catalogue holds (422, backup_copy_changed). It stays on
+        the local target until it is deleted (pulled), its trigger in the
+        catalogue uploaded, its manifest keeping the one it was made with.
       requestBody:
         required: true
         content:
@@ -5253,11 +5270,16 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "413": {description: Larger than 8 GiB}
         "422":
-          description: Of a newer format, or changed since it was made
+          description: Of a newer format, or changed since it was made; or another file under a catalogued backup's uuid (backup_copy_changed)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: A target, the store or a file could not be read (server_backup_failed, with its reason)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/{id}:
     delete:
       summary: Remove a server backup of which no target holds a copy
@@ -5341,7 +5363,11 @@ paths:
     get:
       summary: Download a server backup
       x-capability: backup.server
-      description: From a target that holds it, the local ones first; a Range is answered.
+      description: |
+        From a target that holds it, the local ones first; a Range is
+        answered. A request that may get the file's first byte reads the
+        copy back first against the catalogue: all but one byte range from
+        an explicit byte above 0 without If-Range, a download resumed.
       parameters: [{$ref: "#/components/parameters/serverBackupID"}]
       responses:
         "200":
@@ -5358,7 +5384,17 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+        "422":
+          description: No copy read back is the backup's file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed; one that does not verify is changed)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: A target, the store or a file could not be read (server_backup_failed, with its reason)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/{id}/restore/plan:
     post:
       summary: What a restore of a server backup would do; the owner's alone
@@ -5401,11 +5437,16 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "422":
-          description: The key does not open the backup, its file was changed, or its store is newer than this server's (update first)
+          description: The key does not open the backup, its file was changed or no copy read back is its file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed), or its store is newer than this server's (update first)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: A target, the store or a file could not be read (server_backup_failed, with its reason)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/{id}/restore:
     post:
       summary: Restore scopes of a server backup, then restart; the owner's alone
@@ -5466,11 +5507,16 @@ paths:
                   params: {type: object, additionalProperties: true}
                   report: {$ref: "#/components/schemas/ServerRestoreReport"}
         "422":
-          description: The key does not open the backup, its file was changed, or its store is newer than this server's (update first)
+          description: The key does not open the backup, its file was changed or no copy read back is its file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed), or its store is newer than this server's (update first)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: A target, the store or a file could not be read (server_backup_failed, with its reason)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/{id}/check-key:
     post:
       summary: Check a server backup with the key; the owner's alone
@@ -5523,11 +5569,16 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "422":
-          description: The key does not open the backup, or its file was changed
+          description: The key does not open the backup, or its file was changed or no copy read back is its file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: A target, the store or a file could not be read (server_backup_failed, with its reason)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/{id}/retry:
     post:
       summary: Retry a failed server backup, or its failed copies
@@ -5572,6 +5623,11 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
           description: No target holds a copy to push from
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "422":
+          description: The copy read back is not the backup's file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed; one that does not verify is changed)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -5623,6 +5679,11 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
           description: The target holds no copy, or it is the only local target
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "422":
+          description: The copy read back is not the backup's file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed; one that does not verify is changed)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -7216,6 +7277,25 @@ components:
           type: array
           description: The capabilities that need a second factor
           items: {type: string}
+        backup_keys:
+          type: array
+          description: The server-backup recipient keys confirmed; every backup made from now on is encrypted for them. Never the key
+          items:
+            type: object
+            required: [fingerprint]
+            properties:
+              label: {type: string, description: The name given to the key; absent where none}
+              fingerprint: {type: string}
+        backup_targets:
+          type: array
+          description: The server-backup targets enabled, but the local one the server makes itself; every backup made from now on is sent to them. Never a user, a path or a secret
+          items:
+            type: object
+            required: [name, kind]
+            properties:
+              name: {type: string}
+              kind: {type: string}
+              host: {type: string, description: The host or address it sends to; absent for a kind without one}
     RoleRef:
       type: object
       properties:

@@ -943,6 +943,26 @@ export interface OpenSetup {
   capabilities_off?: string[];
   /** The capabilities that need a second factor */
   capabilities_second_factor?: string[];
+  /**
+   * The server-backup recipient keys confirmed; every backup made from now on
+   * is encrypted for them. Never the key
+   */
+  backup_keys?: {
+    /** The name given to the key; absent where none */
+    label?: string;
+    fingerprint: string;
+  }[];
+  /**
+   * The server-backup targets enabled, but the local one the server makes
+   * itself; every backup made from now on is sent to them. Never a user, a path
+   * or a secret
+   */
+  backup_targets?: {
+    name: string;
+    kind: string;
+    /** The host or address it sends to; absent for a kind without one */
+    host?: string;
+  }[];
 }
 
 export interface RoleRef {

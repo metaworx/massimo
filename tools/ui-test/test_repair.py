@@ -9,7 +9,7 @@ import json
 import re
 from urllib.parse import parse_qs, urlparse
 
-from helpers import REPAIR_BUDGET, RepairStub, boxes, change_room, focus_in_turn, frames, named_buttons, repair_nothing, safe_route, scroll_width, settled, show_view, wait_until
+from helpers import REPAIR_BUDGET, RepairStub, ax_name, boxes, change_room, focus_in_turn, frames, named_buttons, repair_nothing, safe_route, scroll_width, settled, show_view, wait_until
 
 ROOMS = "**/rooms?devices=all"
 PANEL = ".cube-panel[data-serial='KEQ0000100']"
@@ -402,6 +402,10 @@ def test_unlink_relink_warns_and_asks_twice(page, case):
         assert item.locator(".repair-warning.confirm-warning .confirm-mark").count() == 1, "a warning, with its mark"
         want = page.evaluate("(c) => t('repair.unlinkRelinkWarning', {cost: c})", cost(page, UNLINK))
         assert warning.locator(".confirm-text").inner_text() == want, "the warning names the cost and the risk"
+        said = page.evaluate("t('question.kindWarning')")
+        name = " ".join(ax_name(page, ".repair-item[data-repair=unlinkRelink] .repair-warning").split())
+        assert name == said + " " + want, f"the warning's name is its kind and its text: {name!r}"
+        assert not re.match(r"[^\W\d_]+( [^\W\d_]+)? ?:", want), f"the text does not say its kind again, as the word before it does: {want[:40]!r}"
         assert scroll_width(page) <= case.width, "no horizontal scroll with the warning"
         named_buttons(page, "the warning")
         warning.locator(".confirm-no").click()

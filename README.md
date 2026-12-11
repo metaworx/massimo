@@ -200,6 +200,10 @@ in its sign-in card at each load:
 **Skip for now** shows the page without an owner until the next load,
 and **Keep it open…**, once the page's address is entered there,
 stops the asking and leaves the server open to the local network;
+an open server answers only its own addresses and names (its host name,
+alone or under a private suffix such as `massimo.lan` or the router's `massimo.fritz.box`:
+docs/api-v1.md, "Authentication"),
+and another name the page is opened by goes into `MASSIMO_ALLOWED_HOSTS`;
 and System settings → Cubes lists the Cubes the server finds,
 each added with **Add**.
 The settings take what discovery and the web UI cannot give:
@@ -309,7 +313,7 @@ asked with the key of the service's settings file ([docs/store.md](docs/store.md
 without a key for the server's backups it goes on,
 where the backup fails it stops, and `-no-backup` installs without one;
 the button under System settings → Software in the web UI asks the helper to do the same,
-which needs `MASSIMO_API_TOKEN`.
+which needs a user created, or `MASSIMO_API_TOKEN` set.
 Running `install` again from a newer binary replaces the binary and the units
 and keeps the settings.
 Details: [Install with
@@ -443,7 +447,8 @@ in
 Running `install` again from a newer downloaded binary also replaces the binary
 and keeps the settings.
 The Update button under System settings → Software works as on Linux (with
-`MASSIMO_API_TOKEN` set): the server starts the same `update` in the background,
+a user created or `MASSIMO_API_TOKEN` set):
+the server starts the same `update` in the background,
 which stops and starts the service,
 rolls back when the new version does not come up,
 and logs to `C:\ProgramData\Massimo\update.log`
@@ -905,6 +910,10 @@ as the last signed-in request through it said, else the server's own),
 the installation's name (`loc`),
 whether integrations may ask to be registered (`reg`), and `api=1`,
 `GET /healthz` listing the features.
+An open server answers that name and the host of `MASSIMO_PUBLIC_URL`
+beside its addresses and host name;
+`MASSIMO_ALLOWED_HOSTS` (comma-separated) adds others,
+such as a CNAME or a container's name (docs/api-v1.md, "Authentication").
 A server that announces itself also looks for Home Assistant on the LAN (`docs/api-v1.md`,
 "Integrations").
 It is on by default where `-listen` is reachable from the LAN,

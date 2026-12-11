@@ -185,6 +185,9 @@ func TestEveryTableInAScope(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, `INSERT OR IGNORE INTO temp.restore_serials SELECT serial FROM cubes`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := conn.ExecContext(ctx, `CREATE TEMP TABLE restore_live_keys AS SELECT fingerprint FROM main.server_backup_keys`); err != nil {
+		t.Fatal(err)
+	}
 	for _, tb := range tables {
 		var parts []string
 		for _, e := range scopeTables {
@@ -661,5 +664,82 @@ func TestRestoreFactor(t *testing.T) {
 				t.Errorf("the key's mark %+v %v", tok, ok)
 			}
 		})
+	}
+}
+
+// A restore undoes no revocation: an API key revoked since the backup
+// stays revoked, a backup key deleted since stays deleted.
+func TestRestoreKeepsRevocations(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a := newRestoreBox(t)
+	s := a.s
+	k, err := s.AddServerBackupKey(ctx, ServerBackupKey{Label: "laptop", Recipient: "age1aaa", Fingerprint: "SHA256:a", Kind: "x25519"}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := backupDir(t, s)
+	tok, ok, _ := s.TokenByHash(ctx, HashToken(a.bobKey))
+	if !ok {
+		t.Fatal("bob's key")
+	}
+	if _, err := s.RevokeToken(ctx, tok.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteServerBackupKey(ctx, k.UUID); err != nil {
+		t.Fatal(err)
+	}
+	if rep, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers, ScopeSettings}, Source: from, OpaqueKey: true}); err != nil {
+		t.Fatalf("%v %+v", err, rep)
+	}
+	if tok, ok, _ := s.TokenByHash(ctx, HashToken(a.bobKey)); ok && tok.DeletedAt.IsZero() {
+		t.Error("a key revoked since the backup is live again")
+	}
+	if keys, _ := s.ServerBackupKeys(ctx); len(keys) != 0 {
+		t.Errorf("a backup key deleted since the backup is back: %+v", keys)
+	}
+}
+
+// A running box keeps the backup keys added since the backup and takes
+// none it deleted since; a new box takes the backup's keys.
+func TestRestoreBackupKeys(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a := newRestoreBox(t)
+	s := a.s
+	old, err := s.AddServerBackupKey(ctx, ServerBackupKey{Label: "old", Recipient: "age1aaa", Fingerprint: "SHA256:a", Kind: "x25519"}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddServerBackupKey(ctx, ServerBackupKey{Label: "kept", Recipient: "age1ccc", Fingerprint: "SHA256:c", Kind: "x25519"}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	from := backupDir(t, s)
+
+	fresh := open(t, t.TempDir())
+	if rep, err := fresh.Restore(ctx, RestoreSelection{Scopes: []string{ScopeSettings}, Source: from, NoUsers: true, NoData: true}); err != nil {
+		t.Fatalf("new box: %v %+v", err, rep)
+	}
+	if keys, _ := fresh.ServerBackupKeys(ctx); len(keys) != 2 {
+		t.Errorf("a new box took the keys %+v, not the backup's two", keys)
+	}
+
+	if err := s.DeleteServerBackupKey(ctx, old.UUID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddServerBackupKey(ctx, ServerBackupKey{Label: "new", Recipient: "age1bbb", Fingerprint: "SHA256:b", Kind: "x25519"}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if rep, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeSettings}, Source: from}); err != nil {
+		t.Fatalf("running box: %v %+v", err, rep)
+	}
+	keys, _ := s.ServerBackupKeys(ctx)
+	var got []string
+	for _, k := range keys {
+		got = append(got, k.Fingerprint)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"SHA256:b", "SHA256:c"}) {
+		t.Errorf("a running box ends with the keys %v, not the one added since and the one it kept", got)
 	}
 }
