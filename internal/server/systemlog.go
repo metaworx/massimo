@@ -14,10 +14,12 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"sort"
 	"strings"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/update"
 )
 
@@ -204,6 +206,37 @@ func (s *Server) logSignIn(kind, name string, userID int64, remote string) {
 func (s *Server) logWrongCode(name, remote string) {
 	s.logServer(event{Kind: "login_failed", Source: "server", Level: "warn", Time: time.Now(), audit: true,
 		Summary: map[string]any{"user": name, "remote": remote, "step": "code"}})
+}
+
+// kindFactorReset is the kind of a reset of a user's second factor.
+const kindFactorReset = "second_factor_reset"
+
+// factorResetEvent is a reset of the second factor of the user name, as a
+// line at warn that only a user with audit sees, as a failed sign-in is:
+// an open alert until a person settles it or the user sets a factor up
+// (AP SecondFactor, D94-C; logalerts.go). by says who reset it: the
+// resetting user's name under "by", or "via": "cli" for the server's
+// command line.
+func factorResetEvent(name string, by map[string]any) event {
+	summary := map[string]any{"user": name}
+	maps.Copy(summary, by)
+	// the kind as a literal, which TestWrittenKindsAreListed reads
+	return event{Kind: "second_factor_reset", Source: "server", Level: "warn", Time: time.Now(), audit: true, Summary: summary}
+}
+
+// logFactorReset writes the line of a reset of name's second factor by
+// the signed-in user by.
+func (s *Server) logFactorReset(name string, by store.User) {
+	ev := factorResetEvent(name, map[string]any{"by": by.Name})
+	ev.userID = by.ID
+	s.logServer(ev)
+}
+
+// CommandLineFactorReset is the log's line of a reset of name's second
+// factor made on the server's command line (massimo user totp <name>
+// off), for the command to write into the store (D93-A).
+func CommandLineFactorReset(name string) store.Event {
+	return storedEvent(0, factorResetEvent(name, map[string]any{"via": "cli"}))
 }
 
 // logLockout writes locked_out at warn, as a line only a user with audit

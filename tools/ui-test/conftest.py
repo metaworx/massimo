@@ -780,12 +780,12 @@ def address_failures():
 
 
 def settle_failed_sign_ins():
-    """Settles, with the token, every failed sign-in the set's server
-    holds open, the ones marked seen too (POST
-    /api/v1/log/alerts/{id}/settle, undo)."""
+    """Settles, with the token, every failed sign-in and every reset of a
+    second factor the set's server holds open, the ones marked seen too
+    (POST /api/v1/log/alerts/{id}/settle, undo)."""
     alerts = (api_call("GET", "api/v1/log/alerts?seen=true") or {}).get("alerts") or []
-    cleanup(*[lambda line=a["id"]: undo(f"the failed sign-in of line {line}", lambda: api_call("POST", f"api/v1/log/alerts/{line}/settle"))
-              for a in alerts if a.get("kind") == "login_failed"])
+    cleanup(*[lambda line=a["id"]: undo(f"the alert of line {line}", lambda: api_call("POST", f"api/v1/log/alerts/{line}/settle"))
+              for a in alerts if a.get("kind") in ("login_failed", "second_factor_reset")])
 
 
 @pytest.fixture(autouse=True)

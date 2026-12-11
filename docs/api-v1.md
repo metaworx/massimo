@@ -1026,8 +1026,8 @@ answers its code with `502`:
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `log_after_beyond` | 409 | `after` | `after` is beyond the log's newest line: the client reads the log again |
-| `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in on their own name (no line of that id, one settled already, or an audit's line that the caller does not see) |
-| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself |
+| `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in or second factor's reset on their own name (no line of that id, one settled already, or an audit's line that the caller does not see) |
+| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in, or a second factor's reset, among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
 | `proxy_no_certificate` | – | – | `GET /api/v1/system`, the `error_code` of `proxy.certificate`: the proxy presented no certificate |
@@ -1427,7 +1427,8 @@ answers a session:
 The token is shown once; the client sends it as the bearer header.
 Where failed sign-ins on the name are open,
 the answer has `failed_sign_ins` too, as `GET /api/v1/me` lists them (below),
-and so has the answer of a sign-in by OPAQUE, through a provider or by a key.
+and `factor_resets` where a reset of the user's second factor is open;
+so has the answer of a sign-in by OPAQUE, through a provider or by a key.
 A session lasts 30 days from its last use;
 its end and its last use are written at most once an hour.
 Case does not matter in the name.
@@ -1602,6 +1603,20 @@ a later sign-in settles none.
 Only a regular user signed in has them:
 the field is absent where there are none, through an integration,
 for an integration's user and outside users mode.
+
+`factor_resets` lists the resets of the user's second factor that nobody has
+settled yet, newest first, to the same callers,
+each with the `id` of its line in the log, its `time`
+and `by`, the name of the user who reset it,
+absent for a reset on the server's command line:
+
+```json
+"factor_resets": [{"id": 4780, "time": "…", "by": "olga"}]
+```
+
+They are the log's `second_factor_reset` lines of the user's name,
+and are settled as a failed sign-in is,
+and by the user's setting a factor up.
 
 ### POST /api/v1/login/key
 
@@ -2134,6 +2149,13 @@ one switched to manage users neither (`403 second_reset_session`),
 nor does a call through an integration.
 It ends the user's sessions; its API keys stay.
 On the box, `massimo user totp <name> off` does the same.
+
+Either writes a `second_factor_reset` warning into the log,
+an open alert as a failed sign-in is ("GET /api/v1/log/alerts"):
+the user is told of it by `factor_resets` of `GET /api/v1/me`,
+and whoever may settle it sees it,
+until someone who may settles it or the user sets a factor up
+(AP SecondFactor, D94-C).
 A user who lost the phone signs in with a recovery code, or has the factor
 reset.
 
@@ -6221,6 +6243,7 @@ of the same Cube, or of the server for the server's own:
 | `disagree`, a room's thermostats differing or its state not sent again | a `disagree` of the same `room` whose `outcome` is `agree` |
 | `drift`, a thermostat off its week programme | a `drift` of the same device whose `outcome` is `follows` or `left_auto` |
 | `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below) |
+| `second_factor_reset`, a user's second factor reset | a person's settle, of who may settle it (below), or the user's setting a factor up |
 | `locked_out` | its end |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
@@ -6255,6 +6278,9 @@ for whoever may settle it through `users` or `guests`;
 it carries `"settle": true` for a caller who may settle it.
 The ones on a user's own name, where none of these shows them,
 are not among the user's alerts but in `GET /api/v1/me` (`failed_sign_ins`).
+A reset of a user's second factor (`second_factor_reset`) goes by the name in
+its `user` in all of this, as a failed sign-in does,
+and is listed to its user in `factor_resets`.
 A Cube removed (`DELETE /api/v1/cubes/{sn}`) takes its row,
 and its alerts go with it, its disconnect among them.
 The alerts the signed-in user marked seen are left out:
@@ -6295,7 +6321,8 @@ and a removal's link (0x21) failing after that names the link's.
 `after` leaves out the alerts up to that id.
 The audit's lines (`login_failed`,
 `locked_out`) are there for a holder of `audit` only,
-but for the failed sign-ins that a holder of `users` or `guests` may settle (above).
+but for the failed sign-ins and the resets of a second factor
+that a holder of `users` or `guests` may settle (above).
 A Cube without a row in the store yet adds nothing;
 without a store, there are none.
 `400` for a bad `after`, `seen` or `lines`;
@@ -6564,7 +6591,9 @@ A room setpoint's warning, its re-send's included, is settled by a later
 and every write's warning by a person's settle (POST /api/v1/log/alerts/{id}/settle).
 The server's sign-ins, source `server`, only on the pages and streams of a
 user with `audit`: `login` (`user`, `remote`), `login_failed` at `warn`,
-and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`).
+and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`);
+and `second_factor_reset` at `warn`, a user's second factor reset
+(`user`, and `by`, the name of who reset it, or `via`: `cli`).
 A `login_failed` has in `user` the name its sign-in gave,
 which need be no user's:
 the name typed, or, through a provider, the user's name,

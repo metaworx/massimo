@@ -1863,6 +1863,21 @@ A value the page does not know is dropped from the address,
 and so is a device the Cube does not have, once its devices are loaded.
 The filter's text is not in the address.
 
+### A reset of one's second factor
+
+The page tells a signed-in user that their second factor was reset
+(`factor_resets` of `GET /api/v1/me`; AP SecondFactor v1.8, D94-C):
+a notice at the top of every page, above the failed sign-ins' and built as it
+is, **Your second factor was reset**,
+with each reset's date and time and who did it
+("on the server's command line" where nobody signed in did),
+and under them "If you did not ask for it, tell whoever manages the users."
+**Dismiss**, each reset's own, settles it for everyone,
+as the log's **Settle** does, the focus going on as with **That was me**.
+There is no Hide.
+The notice also goes once the user sets a new second factor up.
+Whoever may settle it has it among the log's open alerts until then.
+
 ### Failed sign-ins on one's own name
 
 The page tells a signed-in user of the failed sign-ins on their own name
@@ -3981,7 +3996,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 | My settings | `prefs/` | `#prefs-rows`, `#appearance` | — |
 | Notifications | `notify/` | `#notify-sec` | `notify.render`, `notify.save`, `notify.takeSave`, `notify.sendNow`, `notify.ruleChanges`, `notify.canKeep`, `notify.rulesOf`, `notify.keepRules` (app.js, login.js) |
 | My profile | `profile/` | `#profile-sec` | — |
-| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#failed-sign-ins-slot` (the notice of failed sign-ins, `FailedSignIns.tsx`), `#kept-changes-slot` (the notice of the changes a sign-in did not save, `KeptChanges.tsx`), `#open-banner-slot` | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn`, `signIn.keptNotice` (login.js, header.js) |
+| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#factor-reset-slot` (the notice of a second factor's reset, `FactorReset.tsx`), `#failed-sign-ins-slot` (the notice of failed sign-ins, `FailedSignIns.tsx`), `#kept-changes-slot` (the notice of the changes a sign-in did not save, `KeptChanges.tsx`), `#open-banner-slot` | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn`, `signIn.keptNotice` (login.js, header.js) |
 | leaving the page | `leaving/` | `#leaving` | `leaving.changes`, `leaving.signOut` (header.js, login.js) |
 
 Beside them, `MassimoParts` carries what every part shares:

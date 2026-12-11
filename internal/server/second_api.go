@@ -364,12 +364,14 @@ func (s *Server) setUpFactor(r *http.Request, p *pendingSecond, u store.User, re
 }
 
 // factorStored is what follows a factor stored, for the user u whose
-// session keep set it up: every other session forgets that a password was
+// session keep set it up: the resets of the one before are settled
+// (D94-C), every other session forgets that a password was
 // entered on it, since none came with a code (D87-A), and with endOthers
 // the user's other sessions and API keys end (D23-A). It returns what the
 // answer says of that.
 func (s *Server) factorStored(ctx context.Context, u store.User, keep int64, endOthers bool) map[string]any {
 	st := s.opts.Store
+	s.settleFactorResets(ctx, u)
 	if tokens, err := st.Tokens(ctx, u.ID); err != nil {
 		s.log.Warn("api: the other sessions not read", "user", u.Name, "error", err)
 	} else {
@@ -843,7 +845,8 @@ func (s *Server) deleteSecondFactor(w http.ResponseWriter, r *http.Request) erro
 }
 
 // resetSecondFactor takes another user's factor away and ends that user's
-// sessions; its API keys stay (D25-A, D84-A). It is a holder of users'
+// sessions; its API keys stay (D25-A, D84-A). A warning in the log says
+// so, which the user is told of until it is settled (D88-C, D94-C). It is a holder of users'
 // who outranks the user, signed in, and asked for the password; an API key
 // used directly never does it, one switched to manage users neither, nor
 // does an open server or a call through an integration (D79-A). The
@@ -883,7 +886,7 @@ func (s *Server) resetSecondFactor(w http.ResponseWriter, r *http.Request, st *s
 	}
 	delete(s.enrolments, u.ID)
 	auditSubject(r, userSubject(u))
-	s.log.Info("second factor reset", "user", u.Name, "by", p.user.Name, "remote", s.clientIP(r))
+	s.logFactorReset(u.Name, p.user)
 	tellSessions()
 	s.tellFactor(u.ID, factorReset, values)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

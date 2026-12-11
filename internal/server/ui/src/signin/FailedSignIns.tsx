@@ -12,8 +12,11 @@
  * whoever has My profile a link that opens its Change password (a user
  * with keys only: Set a password). Hidden in its place while there are
  * none. What it is drawn from, and what its buttons do, is failed.ts.
+ * Its line and its focus (NoticeLine, useNoticeFocus) are the notice of a
+ * second factor's reset's too (FactorReset.tsx).
  */
 
+import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { FailedSignIn } from "../api";
 import { hid } from "../shared/cls";
@@ -24,21 +27,59 @@ import { busyProps, useBusy } from "../shared/question";
 import { fmtWhen } from "../shared/time";
 import { attempts, failed, hideAttempts, LISTED, settleAttempt } from "./failed";
 
-/** Attempt is one failed sign-in's line: its time and the address it came from, which describe its That was me. */
-function Attempt({ a }: { a: FailedSignIn }) {
-  useLang();
+/**
+ * NoticeLine is a line of a notice of one's own alerts: its time and what
+ * happened (children), which describe its button; the button is busy while
+ * its request runs. what is the id of the description, cls the button's.
+ */
+export function NoticeLine({ id, time, what, cls, button, onClick, children }: {
+  id: number;
+  time: string;
+  what: string;
+  cls: string;
+  button: string;
+  onClick: () => Promise<void>;
+  children?: ComponentChildren;
+}) {
   const sending = useBusy();
-  const what = "failed-sign-in-" + a.id;
   return (
-    <li data-id={a.id}>
+    <li data-id={id}>
       <span id={what} class="failed-sign-in-what">
-        <time dateTime={a.time}>{fmtWhen(a.time)}</time>
-        {a.remote && <span class="failed-sign-in-address">{t("signins.from", { address: a.remote })}</span>}
+        <time dateTime={time}>{fmtWhen(time)}</time>
+        {children}
       </span>
-      <button type="button" {...busyProps("failed-sign-in-mine", sending.busy)} aria-describedby={what} onClick={() => sending.run(() => settleAttempt(a.id))}>
-        {t("signins.mine")}
+      <button type="button" {...busyProps(cls, sending.busy)} aria-describedby={what} onClick={() => sending.run(onClick)}>
+        {button}
       </button>
     </li>
+  );
+}
+
+/**
+ * useNoticeFocus gives the focus once a line's button has taken its line
+ * away, in the drawing that shows the line in its place: to the line of
+ * the id wanted, else to ☰'s button, unless the user has put it elsewhere
+ * meanwhile. taken says that the wish is done with.
+ */
+export function useNoticeFocus(box: RefObject<HTMLDivElement | null>, wanted: number | null, taken: () => void): void {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the effect is for each focus asked for; box and taken are the same for a notice's life.
+  useLayoutEffect(() => {
+    if (wanted === null) return;
+    taken();
+    const at = document.activeElement;
+    if (at && at !== document.body && !box.current?.contains(at)) return;
+    const next = wanted ? box.current?.querySelector<HTMLElement>('li[data-id="' + wanted + '"] button') : null;
+    (next || mainMenuButton.current)?.focus();
+  }, [wanted]);
+}
+
+/** Attempt is one failed sign-in's line: its time and the address it came from, and That was me. */
+function Attempt({ a }: { a: FailedSignIn }) {
+  useLang();
+  return (
+    <NoticeLine id={a.id} time={a.time} what={"failed-sign-in-" + a.id} cls="failed-sign-in-mine" button={t("signins.mine")} onClick={() => settleAttempt(a.id)}>
+      {a.remote && <span class="failed-sign-in-address">{t("signins.from", { address: a.remote })}</span>}
+    </NoticeLine>
   );
 }
 
@@ -49,18 +90,7 @@ export function FailedSignIns() {
   const all = attempts.value;
   const older = all.length - LISTED;
   const box = useRef<HTMLDivElement>(null);
-  const wanted = failed.focus;
-  // after a That was me took its line away, in the drawing that shows the line in its place: the focus there, else on
-  // ☰'s button, unless the user has put it elsewhere meanwhile
-  // biome-ignore lint/correctness/useExhaustiveDependencies: wanted is read from the notice's store, which Biome takes for a stable import; the effect is for each focus asked for, so it is listed.
-  useLayoutEffect(() => {
-    if (wanted === null) return;
-    failed.focus = null;
-    const at = document.activeElement;
-    if (at && at !== document.body && !box.current?.contains(at)) return;
-    const next = wanted ? box.current?.querySelector<HTMLElement>('li[data-id="' + wanted + '"] button') : null;
-    (next || mainMenuButton.current)?.focus();
-  }, [wanted]);
+  useNoticeFocus(box, failed.focus, () => { failed.focus = null; });
   return (
     <div ref={box} id="failed-sign-ins" class={"notice failed-sign-ins" + hid(!all.length)} role="region" aria-labelledby="failed-sign-ins-title">
       {all.length > 0 && (

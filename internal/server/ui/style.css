@@ -2691,7 +2691,9 @@ massimo-week-program { display: contents; }
    (ui/src/signin/FailedSignIns.tsx): a notice edged as the open server's
    warning is, a line per attempt with That was me after it, in a column
    where there is room; on a phone the address goes under the time, the
-   button staying beside both. Hide and Change password below. */
+   button staying beside both. Hide and Change password below. The notice
+   of a second factor's reset (FactorReset.tsx) is the same, with Dismiss
+   on its lines and a sentence below. */
 .notice.failed-sign-ins { border: 1px solid var(--warn); border-left-width: 4px; margin: 12px 0; overflow-wrap: anywhere; }
 .failed-sign-ins-list { list-style: none; margin: 6px 0; padding: 0; }
 .failed-sign-ins-list li {
@@ -2705,6 +2707,7 @@ massimo-week-program { display: contents; }
 .failed-sign-in-what { display: flex; flex-wrap: wrap; flex: 1 1 11em; max-width: 24em; gap: 0 10px; min-width: 0; font-variant-numeric: tabular-nums; }
 .failed-sign-ins-list button { white-space: nowrap; }
 .failed-sign-ins-older { margin: 0 0 8px; }
+.factor-reset-hint { margin: 0; }
 .failed-sign-ins-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 /* The changes from before a sign-in that it did not save, at the top of
    every page (ui/src/signin/KeptChanges.tsx): edged as the failed

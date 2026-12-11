@@ -342,6 +342,23 @@ def failed_sign_ins_notice(page):
     page.locator("#failed-sign-ins li button").first.wait_for(state="visible")
 
 
+def told_factor_resets(me):
+    """GET /api/v1/me as the server answers it, with two resets of the
+    user's second factor."""
+    return dict(me, factor_resets=[{"id": 990202, "time": "2026-11-15T10:01:00Z", "by": "olga"},
+                                   {"id": 990201, "time": "2026-11-15T10:00:00Z"}])
+
+
+def factor_reset_notice(page):
+    """The notice of a reset of the token's user's second factor (AP
+    SecondFactor v1.8), two told (told_factor_resets), which who is in
+    read again (loadMe(), one of SOURCES) tells too."""
+    reads_of(page).change("**/api/v1/me", told_factor_resets)
+    on_rooms(page)
+    page.evaluate("() => { loadMe(); }")
+    page.locator("#factor-reset li button").first.wait_for(state="visible")
+
+
 def kept_changes_notice(page):
     """The notice of the changes a sign-in did not save (AP SteadyTests
     v2.5, Block 18), two told for the token's user as the settings' read
@@ -981,6 +998,11 @@ REGIONS = (
     # again (one of SOURCES) and the language applied again are its sources.
     Region("failed-sign-ins", ("#failed-sign-ins",), (View("two failed sign-ins on the user's name, the focus on That was me",
                                                           failed_sign_ins_notice, "#failed-sign-ins li button"),),
+           sources=("applyLanguage()",)),
+    # The notice of a reset of one's second factor (AP SecondFactor v1.8,
+    # Block 11), drawn as the failed sign-ins' is.
+    Region("factor-reset", ("#factor-reset",), (View("two resets of the second factor, the focus on Dismiss",
+                                                    factor_reset_notice, "#factor-reset li button"),),
            sources=("applyLanguage()",)),
     # The notice of the changes a sign-in did not save (AP SteadyTests
     # v2.5, Block 18), drawn from who is in and what it was told: who is

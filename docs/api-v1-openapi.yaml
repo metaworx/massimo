@@ -574,7 +574,8 @@ paths:
         that nobody has settled yet, which the user may settle (POST
         /api/v1/log/alerts/{id}/settle); absent where there are none, and
         through an integration, for an integration's user and outside users
-        mode.
+        mode. factor_resets lists the resets of the user's second factor
+        that nobody has settled yet, to the same callers.
       responses:
         "200":
           description: The caller
@@ -4104,14 +4105,15 @@ paths:
         wall_reset's counterpart is its room's members agreeing again (a
         disagree of its room, outcome agree). A failed sign-in
         (login_failed) is settled by a person's settle alone, of who may
-        settle it, which a later sign-in of the name does not do. The
-        audit's lines for a holder of audit only, but for the failed
-        sign-ins, which are there also for whoever may settle them with
+        settle it, which a later sign-in of the name does not do. A reset
+        of a user's second factor (second_factor_reset) goes as a failed
+        sign-in does in all of this, and is settled too once the user sets
+        a factor up. The audit's lines for a holder of audit only, but for
+        these two, which are there also for whoever may settle them with
         users, every one, or with guests, those on the name of a guest it
-        reaches; a failed sign-in carries settle for a caller who may
-        settle it. One on the caller's own name that none of audit, users
-        and guests shows the caller is not listed here but in GET
-        /api/v1/me. The alerts the signed-in user marked seen
+        reaches; each carries settle for a caller who may settle it. One
+        on the caller's own name that none of audit, users and guests
+        shows the caller is not listed here but in GET /api/v1/me. The alerts the signed-in user marked seen
         (the preference log.seen) are left out, unless seen asks for them.
         A Cube without a row in the store adds nothing, and a Cube removed
         takes its alerts with its row; without a store, none.
@@ -4145,8 +4147,8 @@ paths:
         name's; by a holder of guests, one on the name of a guest it
         reaches; and by the user of that name, signed in and not through
         an integration, for one since the account was made, also where it
-        is not among their alerts; its settled line is the audit's. No
-        body. Sends nothing to a Cube; audited as log.settle, target
+        is not among their alerts; its settled line is the audit's. So is
+        a reset of a second factor (second_factor_reset). No body. Sends nothing to a Cube; audited as log.settle, target
         line:<id>.
       parameters:
         - {name: id, in: path, required: true, description: "The alert's line, its id in the log", schema: {type: integer, minimum: 1, example: 4717}}
@@ -4244,8 +4246,10 @@ paths:
         and drift, source device (a thermostat off
         its week programme: outcome not_following, follows or left_auto);
         the server's sign-ins, source server, for a
-        user with audit alone: login, login_failed, locked_out, and the
-        settled line of a failed sign-in; the LAN
+        user with audit alone: login, login_failed, locked_out,
+        second_factor_reset (a second factor reset, at warn: user, and by
+        or via cli), and the settled line of a failed sign-in or a reset;
+        the LAN
         proxy's, source proxy: proxy_connected, proxy_disconnected,
         proxy_refused, proxy_discarded, proxy_deleted, proxy_delete_refused,
         proxy_pairing, proxy_warning. A state
@@ -6721,6 +6725,10 @@ components:
           type: array
           description: "As GET /api/v1/me lists them; absent where there are none"
           items: {$ref: "#/components/schemas/FailedSignIn"}
+        factor_resets:
+          type: array
+          description: "As GET /api/v1/me lists them; absent where there are none"
+          items: {$ref: "#/components/schemas/FactorResetNotice"}
     RowUser:
       type: object
       description: >-
@@ -6903,6 +6911,14 @@ components:
         id: {type: integer, description: "Its line's id in the log, which POST /api/v1/log/alerts/{id}/settle settles"}
         time: {type: string, format: date-time}
         remote: {type: string, description: The address it came from}
+    FactorResetNotice:
+      type: object
+      description: A reset of the user's own second factor that nobody has settled yet
+      required: [id, time]
+      properties:
+        id: {type: integer, description: "Its line's id in the log, which POST /api/v1/log/alerts/{id}/settle settles"}
+        time: {type: string, format: date-time}
+        by: {type: string, description: "The name of the user who reset it; absent for a reset on the server's command line"}
     Me:
       type: object
       properties:
@@ -6927,6 +6943,10 @@ components:
           type: array
           description: "The failed sign-ins on a regular user's own name since the account was made that nobody has settled yet, newest first; absent where there are none, through an integration, for an integration's user and outside users mode"
           items: {$ref: "#/components/schemas/FailedSignIn"}
+        factor_resets:
+          type: array
+          description: "The resets of the user's second factor that nobody has settled yet, newest first; absent as failed_sign_ins is"
+          items: {$ref: "#/components/schemas/FactorResetNotice"}
         integration:
           type: object
           nullable: true

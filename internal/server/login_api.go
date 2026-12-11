@@ -203,6 +203,10 @@ type meView struct {
 	// signed in and not through an integration; absent for anyone else
 	// and where there are none.
 	FailedSignIns []failedSignIn `json:"failed_sign_ins,omitempty"`
+	// FactorResets are the resets of the person's second factor that
+	// nobody has settled yet, newest first (AP SecondFactor v1.8, D94-C):
+	// for whom FailedSignIns is, and absent as it is.
+	FactorResets []factorResetNotice `json:"factor_resets,omitempty"`
 }
 
 // failedSignIn is a failed sign-in on one's own name as GET /api/v1/me
@@ -211,6 +215,14 @@ type failedSignIn struct {
 	ID     int64     `json:"id"` // its line in the log, which settles it (settleLogAlert)
 	Time   time.Time `json:"time"`
 	Remote string    `json:"remote"` // the address it came from
+}
+
+// factorResetNotice is a reset of one's own second factor as GET
+// /api/v1/me lists it.
+type factorResetNotice struct {
+	ID   int64     `json:"id"` // its line in the log, which settles it (settleLogAlert)
+	Time time.Time `json:"time"`
+	By   string    `json:"by,omitempty"` // who reset it; absent for the server's command line
 }
 
 func optTime(t time.Time) *time.Time {
@@ -584,6 +596,9 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	if len(me.FailedSignIns) > 0 {
 		answer["failed_sign_ins"] = me.FailedSignIns
 	}
+	if len(me.FactorResets) > 0 {
+		answer["factor_resets"] = me.FactorResets
+	}
 	maps.Copy(answer, extra)
 	writeJSON(w, http.StatusOK, answer)
 	return nil
@@ -870,11 +885,15 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 	}
 	// A sign-in answers with them too, and does not fail over the log:
 	// where it cannot be read, the answer goes without them.
-	own, err := s.ownFailedSignIns(ctx, st, p)
+	own, err := s.ownAlerts(ctx, st, p)
 	if err != nil {
-		s.log.Warn("api: the failed sign-ins on a user's name not read", "user", p.user.Name, "error", err)
+		s.log.Warn("api: the alerts on a user's name not read", "user", p.user.Name, "error", err)
 	}
 	for _, a := range own {
+		if a.Kind == kindFactorReset {
+			me.FactorResets = append(me.FactorResets, factorResetNotice{ID: a.ID, Time: a.Time, By: summaryText(a.line, "by")})
+			continue
+		}
 		me.FailedSignIns = append(me.FailedSignIns, failedSignIn{ID: a.ID, Time: a.Time, Remote: summaryText(a.line, "remote")})
 	}
 	return me, nil

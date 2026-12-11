@@ -6,7 +6,9 @@
  *
  * The sign-in as parts (AP UiParts, Block 14): the card into the
  * skeleton's #login-dialog, with the first owner's form in it on a server
- * without users (AP FirstOwner), the notice of the failed sign-ins on the
+ * without users (AP FirstOwner), the notice of a reset of the person's
+ * second factor into #factor-reset-slot (AP SecondFactor), the notice of
+ * the failed sign-ins on the
  * person's own name into #failed-sign-ins-slot (AP FailedSignIns), the
  * notice of the changes a sign-in did not save into #kept-changes-slot
  * (AP SteadyTests v2.5, Block 18), and the open server's warning into
@@ -25,6 +27,7 @@ import { register, mounter } from "../shared/region";
 import { readApp } from "../shared/app";
 import { Banner } from "./Banner";
 import { Card } from "./Card";
+import { FactorReset } from "./FactorReset";
 import { forgetFailed, readHidden } from "./failed";
 import { FailedSignIns } from "./FailedSignIns";
 import { forgetKept, type KeptChange, tellKept } from "./kept";
@@ -32,6 +35,7 @@ import { KeptChanges } from "./KeptChanges";
 import { asksOwner, card, closed, forgetCard, open, settled, toSignIn, type Way } from "./store";
 
 mounter("login-dialog", () => <Card />)();
+mounter("factor-reset-slot", () => <FactorReset />)();
 mounter("failed-sign-ins-slot", () => <FailedSignIns />)();
 mounter("kept-changes-slot", () => <KeptChanges />)();
 mounter("open-banner-slot", () => <Banner />)();

@@ -509,6 +509,49 @@ def test_new_recovery_codes_and_off(new_context, case, watch, guard, after_pages
         after_pages(lambda: remove_user(name))
 
 
+def test_a_reset_is_told_until_dismissed(new_context, case, watch, guard, after_pages):
+    """A user whose factor was reset is told at the top of the next
+    sign-in, by whom and when, in every language without a sideways
+    scroll; Dismiss settles it at the server, and it is gone after a
+    reload."""
+    name = user_name(case, "reset")
+    notice = "#factor-reset"
+    try:
+        factor_user(name)
+        # the reset is a signed-in person's, not a key's
+        owner = api_call("POST", "api/v1/login", {"user": "owner", "password": OWNER_PASSWORD, "label": "ui-test-reset"})["token"]
+        api_call("DELETE", f"api/v1/users/{name}/second-factor", token=owner, password=OWNER_PASSWORD)
+        api_call("POST", "api/v1/logout", token=owner)
+        page = own_page(new_context, guard, watch, ready="card")
+        sign_in(page, name, FACTOR_PASSWORD)
+        page.locator(notice + " li").wait_for()
+        reset, = api_call("GET", "api/v1/me", token=page.evaluate("state.token"))["factor_resets"]
+        says(page, "#factor-reset-title", "factorReset.title")
+        assert reset["by"] == "owner", f"who reset it: {reset}"
+        says(page, notice + " .factor-reset-by", "factorReset.by", {"name": "owner"})
+        says(page, notice + " .factor-reset-hint", "factorReset.hint")
+        says(page, notice + " li button", "factorReset.dismiss")
+        assert page.locator(notice).bounding_box()["y"] < page.locator(".room").first.bounding_box()["y"], "over the rooms"
+        named_buttons(page, "the notice of a reset")
+        for lang in ("en", "de", "fr", "it", "nl", "pl"):
+            page.evaluate("(l) => changeLanguage(l).then(applyLanguage)", lang)
+            says(page, "#factor-reset-title", "factorReset.title")
+            frames(page)
+            assert scroll_width(page) <= case.width, f"no sideways scroll in {lang}: {scroll_width(page)} px"
+        page.evaluate("() => changeLanguage('auto').then(applyLanguage)")
+
+        page.locator(notice + " li button").click()
+        page.locator(notice + " li").wait_for(state="detached")
+        assert not page.locator(notice).is_visible(), "the notice gone"
+        assert "factor_resets" not in api_call("GET", "api/v1/me", token=page.evaluate("state.token")), "settled at the server"
+        page.reload()
+        wait_rooms(page)
+        frames(page)
+        assert not page.locator(notice + " li").count(), "and after a reload"
+    finally:
+        after_pages(lambda: remove_user(name))
+
+
 def test_a_secret_that_took_too_long_starts_again(new_context, case, watch, guard, after_pages):
     """A first code for a secret the server no longer holds (ten minutes
     passed) says so and shows Turn on again; Cancel leaves it off too."""

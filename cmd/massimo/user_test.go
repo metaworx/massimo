@@ -884,4 +884,15 @@ func TestUserSecondFactorOff(t *testing.T) {
 	if err != nil || !slices.ContainsFunc(rows, func(r store.Event) bool { return strings.Contains(fmt.Sprintf("%s", r.Data), "second_factor.reset") }) {
 		t.Errorf("no line of the reset among %d: %v", len(rows), err)
 	}
+	// the warning the user is told of, as a reset through the API writes it
+	// (AP SecondFactor, D93-A)
+	rows, err = st.Events(ctx, store.EventQuery{Server: true, Kind: "second_factor_reset", Audit: true, Limit: 10})
+	if err != nil || len(rows) != 1 || rows[0].Level != store.LevelWarn || rows[0].Visibility != store.VisibilityAudit {
+		t.Fatalf("the warning of the reset: %+v %v", rows, err)
+	}
+	for _, want := range []string{`"user":"anna"`, `"via":"cli"`} {
+		if !strings.Contains(string(rows[0].Data), want) {
+			t.Errorf("the warning has no %s: %s", want, rows[0].Data)
+		}
+	}
 }

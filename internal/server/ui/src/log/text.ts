@@ -452,6 +452,9 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
       return t("log.sum.login", { user: s.user || "–", remote: s.remote || "–" });
     case "login_failed":
       return t("log.sum.loginFailed", { user: s.user || "–", remote: s.remote || "–" });
+    case "second_factor_reset":
+      if (s.via === "cli") return t("log.viaCli", { text: t("log.sum.factorResetCli", { user: s.user || "–" }) });
+      return t("log.sum.factorReset", { user: s.user || "–", by: s.by || "–" });
     case "proxy_connected":
       return t("log.sum.proxyConnected", { remote: s.remote || "–" });
     case "proxy_disconnected":
