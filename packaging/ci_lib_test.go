@@ -394,29 +394,39 @@ func TestCISparseCheckoutsTakeTheLibrary(t *testing.T) {
 }
 
 // waitRoutes is gh as wait-for-job.sh calls it (writeFakeGH): the latest
-// jobs of run 100 answer from $FAKE_GH/jobs.json. Every call is logged to
-// $FAKE_GH/calls. It takes no write.
+// jobs of run 100 answer from $FAKE_GH/jobs.json, once the first
+// $FAKE_GH_FAILURES listings have failed with HTTP 502. Every call is
+// logged to $FAKE_GH/calls. It takes no write.
 var waitRoutes = fakeRoutes{
-	each:  `logcall`,
-	paths: `"GET repos/owner/repo/actions/runs/100/jobs?filter=latest&"*) answer_pages .jobs "$FAKE_GH/jobs.json" ;;`,
+	each: `logcall`,
+	paths: `"GET repos/owner/repo/actions/runs/100/jobs?filter=latest&"*)
+	[ "$(grep -c '^GET ' "$FAKE_GH/calls")" -gt "$FAKE_GH_FAILURES" ] || fail "gh: Bad Gateway (HTTP 502)"
+	answer_pages .jobs "$FAKE_GH/jobs.json" ;;`,
 }
 
 // runWaitForJob runs packaging/wait-for-job.sh for "Sign and publish" in
-// the second attempt of run 100, with no time to wait, the run's latest
-// jobs those given, nil for a listing that fails; it returns the exit code,
-// the output and the calls of gh.
-func runWaitForJob(t *testing.T, jobs []ciJob) (code int, out, calls string) {
+// the second attempt of run 100, with the deadline given, in seconds. The
+// run's first listings fail with HTTP 502, as many as failures says, and
+// those after give the latest jobs given, nil for a listing that is a 404.
+// A sleep that returns at once stands in for the wait between two polls. It
+// returns the exit code, the output, and the calls of gh and of sleep.
+func runWaitForJob(t *testing.T, deadline string, failures int, jobs []ciJob) (code int, out, calls string) {
 	t.Helper()
 	bash := scriptShell(t)
 	dir := t.TempDir()
 	writeFakeGH(t, dir, waitRoutes)
+	sleep := "#!/usr/bin/env bash\necho \"sleep $*\" >>\"$FAKE_GH/calls\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "sleep"), []byte(sleep), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if jobs != nil {
 		writeJSON(t, filepath.Join(dir, "jobs.json"), map[string]any{"jobs": jobs})
 	}
-	cmd := exec.Command(bash, "wait-for-job.sh", "Sign and publish", "0")
+	cmd := exec.Command(bash, "wait-for-job.sh", "Sign and publish", deadline)
 	cmd.Env = append(os.Environ(),
 		"PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"FAKE_GH="+dir,
+		"FAKE_GH_FAILURES="+strconv.Itoa(failures),
 		"GITHUB_REPOSITORY=owner/repo",
 		"GITHUB_RUN_ID=100",
 		"GITHUB_RUN_ATTEMPT=2",
@@ -438,37 +448,48 @@ func runWaitForJob(t *testing.T, jobs []ciJob) (code int, out, calls string) {
 
 // TestWaitForJob: wait-for-job.sh succeeds once the job it names has, in
 // this attempt or an earlier one, and where a workflow calls it; it fails
-// where the job ended otherwise in this attempt, where the deadline passes,
-// naming the status of a job that has not ended, and where the run's jobs
-// cannot be listed.
+// where the job ended otherwise in this attempt, and where the deadline
+// passes, naming the status of a job that has not ended, or saying that the
+// run's jobs cannot be listed. A listing that fails before the deadline is
+// logged and asked for again at the next poll.
 func TestWaitForJob(t *testing.T) {
 	const job = "Sign and publish"
+	const failed = "gh: Bad Gateway (HTTP 502)\nwait-for-job: the run's jobs could not be listed; trying again\n"
+	const listing = "GET repos/owner/repo/actions/runs/100/jobs?filter=latest&per_page=41\n"
 	other := ran(1, 2, "Vet and test", "success", 1)
 	for _, tc := range []struct {
-		name string
-		jobs []ciJob
-		code int
-		says string
+		name     string
+		deadline string
+		failures int // the listings that fail before one answers
+		jobs     []ciJob
+		code     int
+		polls    int
+		says     []string
 	}{
-		{"succeeded in an earlier attempt", []ciJob{other, ran(2, 1, job, "success", 2)}, 0,
-			"wait-for-job: Sign and publish succeeded (attempt 1)\n"},
-		{"ended otherwise in this attempt", []ciJob{other, ran(2, 2, job, "failure", 2)}, 1,
-			"::error::Sign and publish ended failure; nothing follows it.\n"},
-		{"a called workflow's", []ciJob{other, ran(2, 2, "Release / "+job, "success", 2)}, 0,
-			"wait-for-job: Release / Sign and publish succeeded (attempt 2)\n"},
-		{"the deadline passes", []ciJob{other}, 1,
-			"::error::Sign and publish did not succeed within 0 s (not seen in this run).\n"},
-		{"still queued at the deadline", []ciJob{other, pending(2, 2, job)}, 1,
-			"::error::Sign and publish did not succeed within 0 s (queued).\n"},
-		{"the listing fails", nil, 1, "(HTTP 404)"},
+		{"succeeded in an earlier attempt", "0", 0, []ciJob{other, ran(2, 1, job, "success", 2)}, 0, 1,
+			[]string{"wait-for-job: Sign and publish succeeded (attempt 1)\n"}},
+		{"ended otherwise in this attempt", "0", 0, []ciJob{other, ran(2, 2, job, "failure", 2)}, 1, 1,
+			[]string{"::error::Sign and publish ended failure; nothing follows it.\n"}},
+		{"a called workflow's", "0", 0, []ciJob{other, ran(2, 2, "Release / "+job, "success", 2)}, 0, 1,
+			[]string{"wait-for-job: Release / Sign and publish succeeded (attempt 2)\n"}},
+		{"the deadline passes", "0", 0, []ciJob{other}, 1, 1,
+			[]string{"::error::Sign and publish did not succeed within 0 s (not seen in this run).\n"}},
+		{"still queued at the deadline", "0", 0, []ciJob{other, pending(2, 2, job)}, 1, 1,
+			[]string{"::error::Sign and publish did not succeed within 0 s (queued).\n"}},
+		{"the listing still fails at the deadline", "0", 0, nil, 1, 1,
+			[]string{"(HTTP 404)", "::error::Sign and publish did not succeed within 0 s (the run's jobs could not be listed).\n"}},
+		{"succeeded once the listing answers again", "60", 2, []ciJob{other, ran(2, 2, job, "success", 2)}, 0, 3,
+			[]string{failed + failed + "wait-for-job: Sign and publish succeeded (attempt 2)\n"}},
+		{"ended otherwise once the listing answers again", "60", 1, []ciJob{other, ran(2, 2, job, "failure", 2)}, 1, 2,
+			[]string{failed + "::error::Sign and publish ended failure; nothing follows it.\n"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code, out, calls := runWaitForJob(t, tc.jobs)
+			code, out, calls := runWaitForJob(t, tc.deadline, tc.failures, tc.jobs)
 			if code != tc.code {
 				t.Errorf("exit %d, want %d\n%s", code, tc.code, out)
 			}
-			wants(t, "output", out, tc.says)
-			if want := "GET repos/owner/repo/actions/runs/100/jobs?filter=latest&per_page=41\n"; calls != want {
+			wants(t, "output", out, tc.says...)
+			if want := listing + strings.Repeat("sleep 15\n"+listing, tc.polls-1); calls != want {
 				t.Errorf("calls = %q, want %q", calls, want)
 			}
 		})
