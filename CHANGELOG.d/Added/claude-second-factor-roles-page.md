@@ -1,2 +1,3 @@
-- Roles has the switch that requires a second factor; My profile and
-  Users say where one is required and missing.
+- Roles has the switch that requires a second factor; whoever lacks a
+  required one is warned and led to set it up, and Users says who lacks
+  it.

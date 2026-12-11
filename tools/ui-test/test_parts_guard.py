@@ -359,6 +359,22 @@ def factor_reset_notice(page):
     page.locator("#factor-reset li button").first.wait_for(state="visible")
 
 
+def told_factor_missing(me):
+    """GET /api/v1/me as the server answers it, the user's role requiring
+    a second factor that it has not."""
+    return dict(me, user=dict(me["user"], second_factor_required=True, second_factor=False, has_password=True))
+
+
+def factor_missing_notice(page):
+    """The notice of a second factor still to set up (AP SecondFactor
+    v1.8), told by who is in (told_factor_missing), which a read of it
+    again (loadMe(), one of SOURCES) tells too."""
+    reads_of(page).change("**/api/v1/me", told_factor_missing)
+    on_rooms(page)
+    page.evaluate("() => { loadMe(); }")
+    page.locator("#factor-missing-setup").wait_for(state="visible")
+
+
 def kept_changes_notice(page):
     """The notice of the changes a sign-in did not save (AP SteadyTests
     v2.5, Block 18), two told for the token's user as the settings' read
@@ -1004,6 +1020,10 @@ REGIONS = (
     Region("factor-reset", ("#factor-reset",), (View("two resets of the second factor, the focus on Dismiss",
                                                     factor_reset_notice, "#factor-reset li button"),),
            sources=("applyLanguage()",)),
+    # The notice of a second factor still to set up (AP SecondFactor v1.8,
+    # Block 12), drawn from who is in.
+    Region("factor-missing", ("#factor-missing",), (View("the user's second factor to set up, the focus on Set it up",
+                                                        factor_missing_notice, "#factor-missing-setup"),), sources=("applyLanguage()",)),
     # The notice of the changes a sign-in did not save (AP SteadyTests
     # v2.5, Block 18), drawn from who is in and what it was told: who is
     # in read again (one of SOURCES) and the language applied again are

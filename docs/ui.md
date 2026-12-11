@@ -762,7 +762,10 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   a pill that starts with the server's sign (below),
   then a green check where nothing is wrong on any Cube; where something is,
   an icon per kind (a Cube's link, the radio, a battery, a window open too long,
-  the settings).
+  the settings),
+  and, first, your own second factor where your role requires one and you have
+  none: two keys, or the icon chosen under Appearance, in amber,
+  one part of it blinking.
   The pill opens a list, whatever is wrong or not.
   Its first item is **Refresh now**,
   which asks the server for the current state now,
@@ -776,6 +779,9 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   While the server's sign offers something to do,
   that is the list's second item: **Software update** with the version,
   or the reload for the server's new version.
+  A second factor to set up is listed first, under your name,
+  as **Set up your second factor**, which opens the setup
+  (`#profile?factor`, see My profile).
   Then the list says that nothing is wrong,
   or it lists every Cube with a problem as a heading,
   the cube before its name and its sign after it, its link's badge,
@@ -880,7 +886,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   A role that may open one of them alone sees its title there, and no button.
 - The page shown is in the address, Rooms without one: `#log`,
   `#me` (Personal settings, or at a card `#profile`, `#prefs` and `#notify`;
-  `#profile?key=<id>` marks a key and `#profile?password` opens Change password,
+  `#profile?key=<id>` marks a key, `#profile?password` opens Change password
+  and `#profile?factor` sets a second factor up,
   see My profile), `#cube` (Cube settings),
   `#system` (System settings),
   `#maintenance` (Maintenance) and `#info` (System info),
@@ -1878,6 +1885,22 @@ There is no Hide.
 The notice also goes once the user sets a new second factor up.
 Whoever may settle it has it among the log's open alerts until then.
 
+### A second factor to set up
+
+Where your role requires a second factor and you have none,
+and you have a password,
+a notice at the top of every page says
+"Your role requires a second factor, and you have none."
+with **Set it up**, which opens the setup
+(`#profile?factor`; AP SecondFactor v1.8, D92-C).
+It has no Hide, and goes once the factor is on, as the sign in the header's pill
+does.
+A sign-in has you set the factor up before you are in;
+the notice is for a session that was running when the role began to require one,
+which stays signed in and shows it once the page next reads who is signed in,
+as when it is loaded.
+A user who signs in through a provider only is not asked.
+
 ### Failed sign-ins on one's own name
 
 The page tells a signed-in user of the failed sign-ins on their own name
@@ -1982,6 +2005,9 @@ the line keeps it once the toast has gone:
   (AP SecondFactor v1.4, Block 7), a fold that says whether it is on.
   Where the user's role requires one and a user with a password has none,
   a notice above the fold says so (Block 8).
+  Opened at `#profile?factor`, the fold is open and **Turn on** starts by itself;
+  where the password is asked and the question is cancelled,
+  the fold stays open with its button.
   The recovery codes it shows stay
   where the read of who is signed in fails meanwhile.
   **Turn on** asks for the password first where it was not just entered (D78-B),
@@ -2145,7 +2171,7 @@ A setting is saved as it is chosen, Poll every as its field is left,
 and a poll being typed stays when your settings arrive from the server.
 Beside each of **Poll every**, **Expert mode**, **Cube clock shown in**,
 **Language**, **Mode**, **Colour scheme**, **Blinking signs**,
-**Window icon** and **Radio icon**,
+**Window icon**, **Radio icon** and **Second factor icon**,
 in a column of its own at the right headed **only on this device**,
 a switch keeps that setting's value in this browser instead (its tooltip names
 the setting),
@@ -2199,6 +2225,11 @@ without the switches.
   a window contact's icon follows.
   **Radio icon**: a radio fault drawn as the Wi-Fi fan (the default)
   or as the tower of the thermostats' display, its mark at the bottom right.
+  **Second factor icon**: how the header's pill warns of a second factor you
+  have to set up, two keys (the default), a shield with a keyhole,
+  or a phone with a key.
+  One part of it blinks, the second key, the keyhole or the key,
+  as **Blinking signs** says, but never where the device asks for reduced motion.
   Beside each choice it is drawn as the page shows it, plain and with its marks,
   and the page is drawn again at once.
   Next to each colour input is its hex value, `#f6f6f4`, in a text field:
@@ -2347,7 +2378,9 @@ by the code's form as the sign-in card has it, with **Cancel** and **Confirm**.
 Where the page signs in through this dialog and the user is to set a factor up,
 as the first owner of a server whose role owner requires one,
 the dialog, titled **Set up your second factor**, shows the same steps.
-The password asked again on a running session asks for no setup.
+The password asked again on a running session asks for no setup;
+the session stays, and the page warns of the missing factor
+(see "A second factor to set up").
 **Change password** in My profile, and one's own in a user's panel,
 which prove the current password themselves,
 ask for the code in the dialog **Enter your code**;
@@ -3996,7 +4029,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 | My settings | `prefs/` | `#prefs-rows`, `#appearance` | — |
 | Notifications | `notify/` | `#notify-sec` | `notify.render`, `notify.save`, `notify.takeSave`, `notify.sendNow`, `notify.ruleChanges`, `notify.canKeep`, `notify.rulesOf`, `notify.keepRules` (app.js, login.js) |
 | My profile | `profile/` | `#profile-sec` | — |
-| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#factor-reset-slot` (the notice of a second factor's reset, `FactorReset.tsx`), `#failed-sign-ins-slot` (the notice of failed sign-ins, `FailedSignIns.tsx`), `#kept-changes-slot` (the notice of the changes a sign-in did not save, `KeptChanges.tsx`), `#open-banner-slot` | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn`, `signIn.keptNotice` (login.js, header.js) |
+| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#factor-reset-slot` (the notice of a second factor's reset, `FactorReset.tsx`), `#failed-sign-ins-slot` (the notice of failed sign-ins, `FailedSignIns.tsx`), `#factor-missing-slot` (the notice of a second factor still to set up, `FactorMissing.tsx`), `#kept-changes-slot` (the notice of the changes a sign-in did not save, `KeptChanges.tsx`), `#open-banner-slot` | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn`, `signIn.keptNotice` (login.js, header.js) |
 | leaving the page | `leaving/` | `#leaving` | `leaving.changes`, `leaving.signOut` (header.js, login.js) |
 
 Beside them, `MassimoParts` carries what every part shares:
@@ -4964,7 +4997,9 @@ the two message lines' outcomes and the API key marked, `marked`:
 the pages' store hands `index.tsx` what the card's address holds after its `?`
 as it reads an address, before the page is shown,
 null for another address (`readCardAddress` of `shared/pages.ts`),
-which sets the key `#profile?key=<id>` names, or none (`markKey`);
+which sets the key `#profile?key=<id>` names, or none (`markKey`),
+and asks the second factor's fold to start the setup for `#profile?factor`
+(`askFactor`);
 the first drawing of the keys after it brings its row into the middle of the
 window and keeps it there for two seconds (`keysDrawn` of `Profile.tsx`,
 `keepInView` of `shared/card.ts`), and the next page shown after that,

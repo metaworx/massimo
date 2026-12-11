@@ -25,7 +25,7 @@ import { forgetForms } from "../shared/forms";
 import { session, stillSession } from "../shared/session";
 import { loadUsers } from "./sendUsers";
 import { roleFormKey, roleUI, roles, said } from "./store";
-import { can } from "../shared/me";
+import { can, me } from "../shared/me";
 
 /** rolePath is a role's path in the API, rest after it. */
 function rolePath(key: string, rest = ""): string {
@@ -102,12 +102,14 @@ export function disableRole(r: Role): Promise<boolean> {
 /**
  * setRoleFactor requires a second factor of a role's users, or no longer
  * (PUT …/second-factor), and reads the users again, whose list marks who
- * is without a required one.
+ * is without a required one; one's own role, who is in too, so that the
+ * page warns of one's own missing factor at once.
  */
 export async function setRoleFactor(r: Role, required: boolean): Promise<boolean> {
   const ok = await run(r.key, () => api("PUT", rolePath(r.key, "/second-factor"), { required }),
     t(required ? "roles.factorRequired" : "roles.factorNotRequired", { role: r.key }));
   if (ok) void loadUsers();
+  if (ok && me.peek()?.role?.key === r.key) loadMe();
   return ok;
 }
 

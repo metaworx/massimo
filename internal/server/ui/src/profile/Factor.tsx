@@ -15,8 +15,9 @@
  * off, each once confirmed. Neither takes a code of its own: the server
  * asks for the password as for any change that gives access, unless one
  * was entered a moment before (D90-C), and the dialog that asks takes the
- * code. The secret and the codes are this part's own state alone, and go
- * with it.
+ * code. The address #profile?factor starts Turn on by itself, once the
+ * factor is read to be off (AP SecondFactor v1.8, Block 12). The secret
+ * and the codes are this part's own state alone, and go with it.
  */
 
 import type { ComponentChildren } from "preact";
@@ -191,6 +192,16 @@ export function Factor({ u }: { u: User }) {
       if (stillSession(n)) setSaid({ text: (e as Error).message, ok: false });
     }
   });
+  // the setup asked for by the page's address: started once the factor is
+  // read to be off; nothing to start where it is on or a step is under way
+  const asked = profile.factorAsked;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: turnOn is of this drawing
+  useEffect(() => {
+    if (!asked) return;
+    if (!u.second_factor && step.at === "view" && (!factor || factor.enabled)) return; // not read yet, or read before a reset
+    profile.factorAsked = false;
+    if (!u.second_factor && step.at === "view") turnOn();
+  }, [asked, factor, step.at, u.second_factor]);
   const confirm = async (code: string, endOthers: boolean) => {
     const n = session();
     try {

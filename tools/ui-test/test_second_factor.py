@@ -723,6 +723,137 @@ def test_my_profile_says_it_is_missing(new_context, case, watch, guard, after_pa
         after_pages(lambda: remove_user(name), lambda: remove_role(key))
 
 
+# The pill's drawing of a second factor not set up, and the notice and its button.
+PILL = "#cube-problems .problems-sum"
+MISSING = "#factor-missing"
+SET_UP = "#factor-missing-setup"
+# The parts of a factor's sign in the pill: each use's symbol and whether it blinks.
+PARTS = """() => [...document.querySelectorAll('#cube-problems .problems-sum svg.sign use')]
+  .filter((u) => u.getAttribute('href').includes('factor'))
+  .map((u) => [u.getAttribute('href'), getComputedStyle(u).animationName])"""
+
+
+def pill_parts(page, icon, blinks):
+    """The pill draws the factor as icon, its still part, and the part that
+    blinks, which blinks where blinks says."""
+    want = [[f"#icon-factor-{icon}-base", "none"], [f"#mark-factor-{icon}", "markblink" if blinks else "none"]]
+    ok, got = settled(page, lambda: page.evaluate(PARTS), lambda got: got == want)
+    assert ok, f"the pill's {icon}: {want}, not {got}"
+
+
+def led_to_it(page):
+    """The notice and the pill's sign are there."""
+    page.locator(MISSING).wait_for(state="visible")
+    says(page, MISSING + " p", "factor.missing")
+    says(page, SET_UP, "factor.setUpNow")
+    page.locator(PILL + " use[href='#mark-factor-keys']").wait_for(state="attached")
+    assert page.evaluate("document.querySelector('#cube-problems .problems-sum').getAttribute('aria-label').includes(t('problem.factor'))"), \
+        "the pill's words name it"
+
+
+def not_led(page, what):
+    frames(page)
+    assert not page.locator(MISSING).is_visible(), f"no notice {what}"
+    assert not page.locator(PILL + " use[href*='factor']").count(), f"nothing in the pill {what}"
+
+
+def pill_item(page):
+    """The pill's list opened and its item of the factor."""
+    page.locator(PILL).click()
+    item = page.locator("#cube-problems .problems-list button.problem-action", has_text=page.evaluate("t('factor.setUp')"))
+    item.wait_for()
+    return item
+
+
+def test_a_running_session_is_led_to_the_setup(new_context, case, watch, guard, after_pages):
+    """A session running when its role starts to require a second factor
+    shows a notice at the top of the page and an item in the header's pill,
+    in every language without a sideways scroll; each opens My profile's
+    setup; both go once the factor is on and come back when it is turned
+    off. A user without a password is asked for none."""
+    key, name = role_key(case, "led"), user_name(case, "led")
+    try:
+        role_with_user(key, name, False)
+        page = own_page(new_context, guard, watch, ready="card")
+        sign_in(page, name, FACTOR_PASSWORD)
+        not_led(page, "while the role requires none")
+        require(key, True)
+        page.reload()
+        wait_rooms(page)
+        led_to_it(page)
+        assert page.locator(MISSING).bounding_box()["y"] < page.locator(".room").first.bounding_box()["y"], "over the rooms"
+        named_buttons(page, "the notice of a missing factor")
+        for lang in ("en", "de", "fr", "it", "nl", "pl"):
+            page.evaluate("(l) => changeLanguage(l).then(applyLanguage)", lang)
+            says(page, MISSING + " p", "factor.missing")
+            frames(page)
+            assert scroll_width(page) <= case.width, f"no sideways scroll in {lang}: {scroll_width(page)} px"
+            item = pill_item(page)
+            assert scroll_width(page) <= case.width, f"nor with the pill's list open in {lang}"
+            page.keyboard.press("Escape")
+            item.wait_for(state="hidden")
+        page.evaluate("() => changeLanguage('auto').then(applyLanguage)")
+
+        page.locator(SET_UP).click()
+        page.locator(".factor-qr").wait_for()
+        page.locator(".factor-cancel").click()
+        show_view(page, "tiles")
+        pill_item(page).click()
+        page.locator(".factor-qr").wait_for()
+        page.locator("#me-factor-code").fill(totp_code(page.locator("#me-factor-secret").inner_text()))
+        page.locator(SEND).click()
+        codes_shown(page)
+        page.locator(MISSING).wait_for(state="hidden")
+        not_led(page, "with the factor on")
+        page.locator(".factor-kept").click()
+        page.locator("#me-factor-off").click()
+        page.locator(SEND).click()
+        says(page, "#me-factor-msg", "factor.turnedOff")
+        led_to_it(page)
+
+        def no_password(route):
+            answer = route.fetch()
+            body = answer.json()
+            body["user"]["has_password"] = False
+            route.fulfill(response=answer, json=body)
+
+        safe_route(page, "**/api/v1/me", no_password)
+        page.evaluate("() => { loadMe(); }")
+        page.locator(MISSING).wait_for(state="hidden")
+        not_led(page, "for a user with no password")
+    finally:
+        after_pages(lambda: remove_user(name), lambda: remove_role(key))
+
+
+def test_the_icon_is_chosen_under_appearance(new_context, case, watch, guard, after_pages):
+    """The factor's icon in the pill is two keys, or the shield or the
+    phone chosen under Appearance, with a preview; one part of it blinks,
+    and none where the device asks for reduced motion."""
+    key, name = role_key(case, "icon"), user_name(case, "icon")
+    try:
+        role_with_user(key, name, False)
+        page = own_page(new_context, guard, watch, ready="card")
+        sign_in(page, name, FACTOR_PASSWORD)
+        require(key, True)
+        page.reload()
+        wait_rooms(page)
+        page.evaluate("() => chooseBlink('on')")
+        pill_parts(page, "keys", True)
+        show_view(page, "prefs")
+        choice = page.locator("#icon-factor-select")
+        assert choice.input_value() == "keys", "two keys by default"
+        for icon in ("shield", "phone", "keys"):
+            choice.select_option(icon)
+            pill_parts(page, icon, True)
+            uses = page.evaluate("[...document.querySelectorAll('#icon-factor-preview use')].map((u) => u.getAttribute('href'))")
+            assert uses == [f"#icon-factor-{icon}", f"#icon-factor-{icon}-base", f"#mark-factor-{icon}"], f"previewed: {uses}"
+            assert scroll_width(page) <= case.width, f"no sideways scroll with {icon}"
+        page.emulate_media(reduced_motion="reduce")
+        pill_parts(page, "keys", False)
+    finally:
+        after_pages(lambda: remove_user(name), lambda: remove_role(key))
+
+
 def test_roles_has_the_switch(page, case, watch, after_pages):
     """A role's panel switches the requirement on at once and says how many
     of its users have no factor yet; Users marks such a user. Switching it

@@ -9,7 +9,9 @@
  * without users (AP FirstOwner), the notice of a reset of the person's
  * second factor into #factor-reset-slot (AP SecondFactor), the notice of
  * the failed sign-ins on the
- * person's own name into #failed-sign-ins-slot (AP FailedSignIns), the
+ * person's own name into #failed-sign-ins-slot (AP FailedSignIns), that
+ * of a second factor still to set up into #factor-missing-slot (AP
+ * SecondFactor), the
  * notice of the changes a sign-in did not save into #kept-changes-slot
  * (AP SteadyTests v2.5, Block 18), and the open server's warning into
  * #open-banner-slot, each drawn once as
@@ -27,6 +29,7 @@ import { register, mounter } from "../shared/region";
 import { readApp } from "../shared/app";
 import { Banner } from "./Banner";
 import { Card } from "./Card";
+import { FactorMissing } from "./FactorMissing";
 import { FactorReset } from "./FactorReset";
 import { forgetFailed, readHidden } from "./failed";
 import { FailedSignIns } from "./FailedSignIns";
@@ -37,6 +40,7 @@ import { asksOwner, card, closed, forgetCard, open, settled, toSignIn, type Way 
 mounter("login-dialog", () => <Card />)();
 mounter("factor-reset-slot", () => <FactorReset />)();
 mounter("failed-sign-ins-slot", () => <FailedSignIns />)();
+mounter("factor-missing-slot", () => <FactorMissing />)();
 mounter("kept-changes-slot", () => <KeptChanges />)();
 mounter("open-banner-slot", () => <Banner />)();
 

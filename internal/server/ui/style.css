@@ -1536,6 +1536,12 @@ html.blink-on .tone-warn use.mark, html.blink-on .tone-bad use.mark { animation:
 html.blink-first .tone-warn use.mark, html.blink-first .tone-bad use.mark { animation: markblink 1s ease-in-out 5; }
 html.blink-on .server-icon.state-new use.mark, html.blink-on .server-icon.state-down { animation: markblink 1.1s ease-in-out infinite; }
 html.blink-first .server-icon.state-new use.mark, html.blink-first .server-icon.state-down { animation: markblink 1s ease-in-out 5; }
+/* A second factor's sign has a part of itself for its mark
+   (components.js ICON_CHOICES), which stays still where the device asks
+   for reduced motion, whatever "Blinking signs" says. */
+@media (prefers-reduced-motion: reduce) {
+  html[class] .tone-warn use.mark[href^="#mark-factor-"] { animation: none; }
+}
 .tone-info { color: var(--fill-info); }
 .menu-items.problems-list { min-width: 240px; padding: 2px 0; gap: 0; } /* as wide as the window allows, less 32 px (.menu-items) */
 /* One entry of a problem list, the same at every level (components.js
@@ -2708,6 +2714,10 @@ massimo-week-program { display: contents; }
 .failed-sign-ins-list button { white-space: nowrap; }
 .failed-sign-ins-older { margin: 0 0 8px; }
 .factor-reset-hint { margin: 0; }
+/* The notice of a second factor still to set up (FactorMissing.tsx): its
+   sentence, its button beside it or below. */
+.notice.factor-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.factor-missing p { margin: 0; }
 .failed-sign-ins-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 /* The changes from before a sign-in that it did not save, at the top of
    every page (ui/src/signin/KeptChanges.tsx): edged as the failed

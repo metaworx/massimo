@@ -19,7 +19,9 @@
  * the page's words (whoOf): the personal page's row, ☰'s Sign out and
  * Personal settings' tooltip, and the sign-out's question say it alike;
  * and whether the first owner can be created from here (firstOwnerOf);
- * and whether one's own new password needs the current one (needsCurrent).
+ * and whether one's own new password needs the current one (needsCurrent);
+ * and whether a second factor a role requires is still to be set up
+ * (factorMissing, factorMissingOf).
  */
 
 import { computed, signal } from "@preact/signals";
@@ -143,6 +145,25 @@ export function isMe(name: string, m: Me | null = me.value): boolean {
 export function needsCurrent(u: User, m: Me | null = me.value): boolean {
   return u.has_password && (u.auth_version === 2 || !can("users", m));
 }
+
+/**
+ * factorMissing says whether a user has to set a second factor up: a
+ * regular user whose role requires one, who has none, and who has a
+ * password, the sign-in that asks for it (AP SecondFactor v1.8, D92-C; a
+ * sign-in through a provider asks for none, D23-A).
+ */
+export function factorMissing(u: User): boolean {
+  return !u.integration && !!u.second_factor_required && !u.second_factor && u.has_password;
+}
+
+/** factorMissingOf is who is in where they have to set a second factor up (factorMissing), else null: what the header's pill and the notice at the top of the page warn of. */
+export function factorMissingOf(m: Me | null = me.value): User | null {
+  const u = profileOf(m) ? m?.user || null : null;
+  return u && factorMissing(u) ? u : null;
+}
+
+/** The address that shows My profile and starts setting a second factor up (profile/index.tsx). */
+export const FACTOR_SETUP = "#profile?factor";
 
 /**
  * firstOwnerOf says whether the first owner can be created from here: an

@@ -34,17 +34,18 @@ function schemeOptions() {
 /**
  * Preview is a drawing beside its choice as the page shows it: the
  * window closed, open, and with a warning's and a failure's marks; the
- * radio with them.
+ * radio with them; the second factor's whole and as the header warns of
+ * it.
  */
-function Preview({ id, kind }: { id: string; kind: "window" | "radio" }) {
+function Preview({ id, kind }: { id: string; kind: "window" | "radio" | "factor" }) {
   useIcons();
   const type = kind === "window" ? iconChoice("window").type : undefined;
   return (
     <span id={id} class="icon-preview" aria-hidden="true">
       {type && <Icon symbol={type} cls="ni" />}
-      {kind === "window" && <Sign kind="window" state="" />}
+      {kind !== "radio" && <Sign kind={kind} state="" />}
       <Sign kind={kind} state="warn" />
-      <Sign kind={kind} state="bad" />
+      {kind !== "factor" && <Sign kind={kind} state="bad" />}
     </span>
   );
 }
@@ -81,6 +82,11 @@ export function Appearance() {
       <DevRow setting="iconRadio">
         <Select label={t("appearance.iconRadio")} id="icon-radio-select" help="iconRadio" value={s.iconRadio} onChange={(v) => chooseIcon("iconRadio", v)}
           options={[["wifi", t("appearance.iconRadioWifi")], ["tower", t("appearance.iconRadioTower")]]} before={<Preview id="icon-radio-preview" kind="radio" />} />
+      </DevRow>
+      <DevRow setting="iconFactor">
+        <Select label={t("appearance.iconFactor")} id="icon-factor-select" help="iconFactor" value={s.iconFactor} onChange={(v) => chooseIcon("iconFactor", v)}
+          options={[["keys", t("appearance.iconFactorKeys")], ["shield", t("appearance.iconFactorShield")], ["phone", t("appearance.iconFactorPhone")]]}
+          before={<Preview id="icon-factor-preview" kind="factor" />} />
       </DevRow>
       <DevRow last>
         <div class="scheme-actions">

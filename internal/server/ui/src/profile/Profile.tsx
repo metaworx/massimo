@@ -29,7 +29,7 @@ import { useHelp } from "../shared/help";
 import { Identities } from "../shared/identities";
 import { useLang } from "../shared/lang";
 import { NewPassword, newPasswordProblem, PasswordField, useListWait } from "../shared/password";
-import { can, me, needsCurrent, profileOf } from "../shared/me";
+import { can, factorMissing, me, needsCurrent, profileOf } from "../shared/me";
 import { BusyButton } from "../shared/question";
 import { Tokens } from "../shared/tokens";
 import { Factor } from "./Factor";
@@ -242,7 +242,7 @@ function Mine({ who }: { who: User }) {
     <>
       <div id="profile-name">{u && <NameForm u={u} />}</div>
       {ofIntegration ? <p id="me-no-sign-in" class="muted small user-no-sign-in">{t("users.integrationNoSignIn")}</p> : <PasswordForm who={who} />}
-      {u && !ofIntegration && u.second_factor_required && !u.second_factor && u.has_password && (
+      {u && !ofIntegration && factorMissing(u) && (
         <Notice id="me-factor-required" cls="small" role="note" text={t("factor.required")} />
       )}
       {u && !ofIntegration && (u.has_password || u.second_factor) && <Factor u={u} />}

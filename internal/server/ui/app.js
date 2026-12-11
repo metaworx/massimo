@@ -24,7 +24,7 @@ const state = {
   me: null, // GET /api/v1/me: the mode, the user, the role, the capabilities, setup (login.js)
   events: null,
   eventsOpen: false,
-  settings: { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi" },
+  settings: { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys" },
   device: {}, // the settings kept for this device alone (deviceOverrides), as last stored
   tz: {}, // per serial: {winter, summer} time zone rules from the cube detail
   details: {}, // device detail by rf address, fetched on demand
@@ -228,7 +228,7 @@ function clockOffSent(resp, data, sent) {
 // the capability preferences also keeps on the server, so that it follows
 // the user to every browser (login.js, loadPreferences); a setting can be
 // kept for this device only instead, in massimo.device, which then wins.
-const SETTING_KEYS = ["poll", "expert", "clock", "lang", "theme", "scheme", "blink", "iconWindow", "iconRadio"];
+const SETTING_KEYS = ["poll", "expert", "clock", "lang", "theme", "scheme", "blink", "iconWindow", "iconRadio", "iconFactor"];
 
 // SETTING_LABELS name each setting's row, for its "only on this device"
 // switch.
@@ -242,6 +242,7 @@ const SETTING_LABELS = {
   blink: "appearance.blink",
   iconWindow: "appearance.iconWindow",
   iconRadio: "appearance.iconRadio",
+  iconFactor: "appearance.iconFactor",
 };
 
 // SETTING_STORE writes a value as massimo.<key> has always held it; the
@@ -256,6 +257,7 @@ const SETTING_STORE = {
   blink: (v) => (v === "system" ? null : v),
   iconWindow: (v) => (v === "sash" ? null : v),
   iconRadio: (v) => (v === "wifi" ? null : v),
+  iconFactor: (v) => (v === "keys" ? null : v),
 };
 
 // validSetting is a value of a setting when it is one, else undefined.
@@ -281,6 +283,8 @@ function validSetting(key, v) {
       return Object.keys(ICON_CHOICES.window).includes(v) ? v : undefined; // components.js
     case "iconRadio":
       return Object.keys(ICON_CHOICES.radio).includes(v) ? v : undefined;
+    case "iconFactor":
+      return Object.keys(ICON_CHOICES.factor).includes(v) ? v : undefined;
   }
   return undefined;
 }
@@ -288,11 +292,11 @@ function validSetting(key, v) {
 // storedSettings are the user's values as the browser keeps them, the
 // defaults where it keeps none.
 function storedSettings() {
-  const s = { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi" };
+  const s = { poll: 10, expert: false, clock: "browser", lang: "auto", theme: "system", scheme: "massimo", blink: "system", iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys" };
   const poll = validSetting("poll", readStored("massimo.poll"));
   if (poll !== undefined) s.poll = poll;
   s.expert = readStored("massimo.expert") === "1";
-  for (const k of ["clock", "lang", "theme", "scheme", "blink", "iconWindow", "iconRadio"]) {
+  for (const k of ["clock", "lang", "theme", "scheme", "blink", "iconWindow", "iconRadio", "iconFactor"]) {
     const v = validSetting(k, readStored("massimo." + k));
     if (v !== undefined) s[k] = v;
   }
