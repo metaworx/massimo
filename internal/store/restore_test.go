@@ -603,3 +603,47 @@ func TestRestoreKeepsRevocations(t *testing.T) {
 		t.Errorf("a backup key deleted since the backup is back: %+v", keys)
 	}
 }
+
+// A running box keeps the backup keys added since the backup and takes
+// none it deleted since; a new box takes the backup's keys.
+func TestRestoreBackupKeys(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a := newRestoreBox(t)
+	s := a.s
+	old, err := s.AddServerBackupKey(ctx, ServerBackupKey{Label: "old", Recipient: "age1aaa", Fingerprint: "SHA256:a", Kind: "x25519"}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddServerBackupKey(ctx, ServerBackupKey{Label: "kept", Recipient: "age1ccc", Fingerprint: "SHA256:c", Kind: "x25519"}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	from := backupDir(t, s)
+
+	fresh := open(t, t.TempDir())
+	if rep, err := fresh.Restore(ctx, RestoreSelection{Scopes: []string{ScopeSettings}, Source: from, NoUsers: true, NoData: true}); err != nil {
+		t.Fatalf("new box: %v %+v", err, rep)
+	}
+	if keys, _ := fresh.ServerBackupKeys(ctx); len(keys) != 2 {
+		t.Errorf("a new box took the keys %+v, not the backup's two", keys)
+	}
+
+	if err := s.DeleteServerBackupKey(ctx, old.UUID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddServerBackupKey(ctx, ServerBackupKey{Label: "new", Recipient: "age1bbb", Fingerprint: "SHA256:b", Kind: "x25519"}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if rep, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeSettings}, Source: from}); err != nil {
+		t.Fatalf("running box: %v %+v", err, rep)
+	}
+	keys, _ := s.ServerBackupKeys(ctx)
+	var got []string
+	for _, k := range keys {
+		got = append(got, k.Fingerprint)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"SHA256:b", "SHA256:c"}) {
+		t.Errorf("a running box ends with the keys %v, not the one added since and the one it kept", got)
+	}
+}

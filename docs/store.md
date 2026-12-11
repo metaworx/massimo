@@ -2954,7 +2954,7 @@ a table added later is placed there, or a restore would leave it out.
 
 | Scope | Rows | File |
 |-------|------|------|
-| `settings` | the settings but `node.id` and `tenant.id`, the targets of the server's backups with their sealed secrets, their keys | – |
+| `settings` | the settings but `node.id` and `tenant.id`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
 | `users` | the users that are not an integration's, `roles`, `role_capabilities`, `capabilities_disabled`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `opaque.key` |
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms, Cube backups and their files, and its commands | – |
@@ -2965,8 +2965,12 @@ a table added later is placed there, or a restore would leave it out.
 A restore undoes no revocation:
 an API key revoked or rotated since the backup stays revoked
 (its hash is revoked again after the scope is replaced),
-and a server backup key deleted since is not taken from the backup
-(`settings` restores only the keys whose fingerprint the store holds now).
+so a user deleted since and brought back comes back without the API keys
+the delete revoked.
+On a running box, `settings` takes from the backup only the server backup keys
+whose fingerprint the store holds now, and keeps those added since:
+a key deleted since stays deleted.
+A new box (one started from a backup) holds no key and takes the backup's.
 
 The env file and the TLS files are restored only where ticked, each on its own,
 since a new box's paths can differ:

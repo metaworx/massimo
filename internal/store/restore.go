@@ -158,7 +158,8 @@ type scopeTable struct {
 	// keep selects, over this store, the live rows the backup lacks that
 	// stay as they are, {now} the store's time: a target that holds a
 	// copy of a pinned backup, the one taken before the restore among
-	// them, so that its copies stay in the catalogue.
+	// them, so that its copies stay in the catalogue; every backup key
+	// added since the backup.
 	keep string
 	// keepLive leaves out a row of the backup that a live row outside
 	// the scopes holds a unique value of: a push subscription's endpoint
@@ -187,7 +188,7 @@ const pinnedCopyTargets = `id IN (SELECT c.target_id FROM main.server_backup_cop
 var scopeTables = []scopeTable{
 	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `')`},
 	{table: "server_backup_targets", scope: ScopeSettings, match: []string{"name"}, keep: pinnedCopyTargets},
-	{table: "server_backup_keys", scope: ScopeSettings, match: []string{"fingerprint"}, where: `fingerprint IN (SELECT fingerprint FROM temp.restore_live_keys)`},
+	{table: "server_backup_keys", scope: ScopeSettings, match: []string{"fingerprint"}, where: `fingerprint IN (SELECT fingerprint FROM temp.restore_live_keys)`, keep: `1`},
 
 	{table: "roles", scope: ScopeUsers, match: []string{"key"}},
 	{table: "role_capabilities", scope: ScopeUsers},
@@ -678,8 +679,13 @@ func (r *restorer) run(ctx context.Context) error {
 		return err
 	}
 	// A backup key deleted since the backup stays deleted: the restore
-	// takes only the keys the store holds now.
-	if err := r.temp(ctx, "restore_live_keys", `AS SELECT fingerprint FROM main.server_backup_keys`); err != nil {
+	// takes only the keys the store holds now, and keeps those the backup
+	// lacks. A new box (NoData) holds none and takes the backup's.
+	keys := `AS SELECT fingerprint FROM main.server_backup_keys`
+	if r.sel.NoData {
+		keys += ` UNION SELECT fingerprint FROM bk.server_backup_keys`
+	}
+	if err := r.temp(ctx, "restore_live_keys", keys); err != nil {
 		return err
 	}
 	// An API key revoked or rotated since the backup stays revoked: its
