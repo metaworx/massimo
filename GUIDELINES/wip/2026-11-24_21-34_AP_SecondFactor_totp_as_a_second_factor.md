@@ -1,4 +1,4 @@
-# AP SecondFactor v1.14: TOTP as a second factor
+# AP SecondFactor v1.15: TOTP as a second factor
 
 ## TL;DR
 
@@ -22,7 +22,7 @@ the place of a password that a new user or a reset does not have.
 - error codes `second_…` → `2fa_…`
 - build order: 13, 14, 21, 23, 22, 25, 24, 15 to 20
 - no release from #660's merge until Block 20, which waits for AP Dropdowns
-- open: D113 to D115, D117 and D118, written as recommended
+- open: D113 to D115 and D117 to D119, written as recommended
 
 ### Blocks
 
@@ -70,6 +70,22 @@ the place of a password that a new user or a reset does not have.
     integration, the capabilities you currently have yourself
 
 ## Discussion
+
+### Open at v1.15
+
+From building the UI blocks: the password question comes up for a user who
+has no password.
+
+- **D119. A user who signs in only with OTPs has no password: what answers
+  the password question?** (Blocks 18 and 23)
+  - **A (recommended).** Their current one-time code, and they are shown the
+    next one.
+    A user with a second factor gives its code too, as one with a password
+    does.
+    The refusal's `way` is `code`, and `POST /api/v1/me/second-factor` takes
+    `proof` for it.
+  - **B.** Nothing: they must set a password first, which only whoever may
+    set passwords can do for them.
 
 ### Open at v1.14
 
@@ -2727,7 +2743,7 @@ Waits for AP Dropdowns, Block 3, on main; it is built on its `Question`.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.14`
+The plan: `chore(aps): +SecondFactor v1.15`
 
 Block 13:
 
@@ -2828,3 +2844,6 @@ Assisted-by: claude-code:claude-sonnet-5-5
   D117 asked.
 - v1.14 (2026-12-11): D118 asked after the security review, whether the grant
   rule covers enabling again; built as it does.
+- v1.15 (2026-12-11): D119 asked while building the UI blocks, what answers
+  the password question of a user who has no password; built as their
+  one-time code does.
