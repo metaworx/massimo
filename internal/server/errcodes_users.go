@@ -183,6 +183,7 @@ var (
 	codePreferenceUnknown       = errorCode("preference_unknown", "no preference %q", "preference")
 	codePushLinkEnded           = errorCode("push_link_ended", "the link of the integration's user ended while the subscription was made; subscribe again")
 	codePushSubscriptionUnknown = errorCode("push_subscription_unknown", "no subscription %d of yours", "subscription")
+	codePushSubscriptionsFull   = errorCode("push_subscriptions_full", "you have the most notification subscriptions (%d); remove one first", "limit")
 	codeIdempotencyRunning      = errorCode("idempotency_running", "a request with this Idempotency-Key is still running")
 	codeIdempotencyReused       = errorCode("idempotency_reused", "Idempotency-Key reused for another request")
 	codeCommandUnknown          = errorCode("command_unknown", "no command %q", "command")

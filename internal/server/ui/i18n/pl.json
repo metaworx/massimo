@@ -310,6 +310,7 @@
   "err.proxy_no_certificate": "od proxy nie otrzymano żadnego certyfikatu",
   "err.push_link_ended": "powiązanie użytkownika integracji zakończyło się podczas tworzenia subskrypcji; zasubskrybuj ponownie",
   "err.push_subscription_unknown": "nie masz subskrypcji powiadomień {subscription}",
+  "err.push_subscriptions_full": "masz maksymalną liczbę subskrypcji powiadomień ({limit}); najpierw usuń jedną",
   "err.reboot_begun": "ponowne uruchomienie komputera się rozpoczęło",
   "err.reboot_delay_bad": "opóźnienie wynosi od 0 do {max} sekund",
   "err.reboot_failed": "restart nie powiódł się: {reason}",

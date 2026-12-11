@@ -32,6 +32,17 @@ var ErrNoPushSubscription = errors.New("store: no such push subscription")
 // when it is written: the link ended after the call was let in.
 var ErrPushLinkEnded = errors.New("store: the integration's user no longer acts for the subscription's user")
 
+// ErrTooManyPushSubscriptions is the error of a new subscription for a
+// user who already has MaxPushSubscriptionsPerUser.
+var ErrTooManyPushSubscriptions = errors.New("store: the user has the most push subscriptions")
+
+// MaxPushSubscriptionsPerUser is the most subscriptions one user keeps:
+// the phones and browsers of one person fit well under it, and each
+// subscription is one POST at every notification, so that a count
+// without a bound lets a dead endpoint list hold the delivery slots.
+// A subscription of a known endpoint is an update and always passes.
+const MaxPushSubscriptionsPerUser = 16
+
 // PushSubscription is one row of push_subscriptions.
 type PushSubscription struct {
 	ID       int64
@@ -99,7 +110,9 @@ func scanPush(row scanner) (PushSubscription, error) {
 // any other caller. An identity that no longer acts for p's user, the
 // link ended since the call was let in, is ErrPushLinkEnded, read in the
 // transaction that writes the row, so that the end of a link does not
-// fall between.
+// fall between. A new row for a user who has MaxPushSubscriptionsPerUser
+// is ErrTooManyPushSubscriptions; the row of a known endpoint is
+// updated whatever the count.
 func (s *Store) AddPushSubscription(ctx context.Context, p PushSubscription) (PushSubscription, bool, error) {
 	if err := s.writable(); err != nil {
 		return PushSubscription{}, false, err
@@ -123,6 +136,15 @@ func (s *Store) AddPushSubscription(ctx context.Context, p PushSubscription) (Pu
 	err = tx.QueryRowContext(ctx, `SELECT id FROM push_subscriptions WHERE endpoint = ?`, p.Endpoint).Scan(&id)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
+		// Counted in the transaction that inserts, so that two calls
+		// at once do not both pass the last place.
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM push_subscriptions WHERE user_id = ?`, p.UserID).Scan(&n); err != nil {
+			return PushSubscription{}, false, fmt.Errorf("store: add push subscription: %w", err)
+		}
+		if n >= MaxPushSubscriptionsPerUser {
+			return PushSubscription{}, false, fmt.Errorf("%w: user %d has %d", ErrTooManyPushSubscriptions, p.UserID, n)
+		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO push_subscriptions (uuid, user_id, token_id, endpoint, p256dh, auth, label, created_at, identity_id, instance_id)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			newUUID(), p.UserID, p.TokenID, p.Endpoint, p.P256dh, p.Auth, p.Label, s.nowText(), nullID(p.IdentityID), p.InstanceID)
