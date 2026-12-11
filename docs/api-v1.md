@@ -978,7 +978,7 @@ answers its code with `502`:
 | `server_backup_copies_broken_off` | – | – | the backup was made and no target holds it yet: a stop or a crash broke its copies off |
 | `backup_copy_missing_at_scan` | – | – | the target did not hold the copy at its scan |
 | `backup_copy_missing_at_check` | – | – | the target did not hold the copy at its check |
-| `backup_copy_wrong_size` | 422 | `path`, `target`, `size`, `want` | a check found the file `path` on the target `target` of `size` bytes, not the backup's `want`; refused where it is the last copy a restore, its plan, `check-key` or a push or pull would read |
+| `backup_copy_wrong_size` | 422 | `path`, `target`, `size`, `want` | a check found the file `path` on the target `target` of `size` bytes, not the backup's `want`; refused where it is the last copy a restore, its plan, `check-key`, a download from the file's start, or a push or pull would read |
 | `backup_copy_other_backup` | 422 | `path`, `target`, `backup` | a check found the file `path` on `target` to be the backup `backup`; refused as `backup_copy_wrong_size` |
 | `backup_copy_changed` | 422 | `path`, `target` | a check or a scan found the file `path` on `target` not the one of its hash; refused as `backup_copy_wrong_size`, and for an upload of another file under a backup's uuid, `path` the copy's name |
 | `backup_target_secret_lost` | – | `target` | the target's sealed secret does not open (`opaque.key` changed): enter it again |
