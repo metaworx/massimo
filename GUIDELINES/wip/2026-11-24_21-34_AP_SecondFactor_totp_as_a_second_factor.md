@@ -1,30 +1,27 @@
-# AP SecondFactor v1.10: TOTP as a second factor
+# AP SecondFactor v1.11: TOTP as a second factor
 
 ## TL;DR
 
 A password sign-in asks for a code from an authenticator app before it gives a
 session, for a user who turned it on; which users need one now follows from
-their capabilities, and a one-time setup code, handed over by whoever manages
-the users, secures setting one up.
+their capabilities, and a one-time code (OTP) secures setting one up and takes
+the place of a password that a new user or a reset does not have.
 
 - built (1 to 12): store, codes, second step, enrolment, recovery codes, key
   rule, reset and its notice, warning and icon
-- requirement: per role → per capability, once for all roles; without a passed
-  factor only the marked capabilities are off in a session
-- no code asked at sign-in; the setup code sets 2FA up, or unlocks one session
-  and gives the next code
-- first sign-in: set up, or take a code for later
-- reset: new setup code; password alone no longer signs in; the user's keys
-  listed, removal offered
-- codes: 7 days, once, hashed, never logged
-- provider sign-in: through, marked capabilities off until the app's code
-- API keys: unchanged
-- turning off: a code from the last 5 minutes
-- granting a marked capability, dropping a requirement, making a key: a factor,
-  not the password or a setup code
-- build order: 13, 14, 21, 22, 15 to 20
+- requirement: per role → per capability; without a second factor in the
+  session only the marked capabilities are off, with an error of its own
+- OTP: one a user, once, 7 days, spent only when what it serves succeeds
+- password sign-in goes through, except after a 2FA reset (password and OTP)
+- new user, password reset: OTP instead of password, then create a password or
+  take a new OTP; a manager may still set a password
+- one field for the app's code, a recovery code and an OTP
+- provider sign-in: through, unless the user switched "ask 2FA" on
+- granting needs no second factor; an unlocked session may make API keys
+- error codes `second_…` → `2fa_…`
+- build order: 13, 14, 21, 23, 22, 24, 15 to 20
 - no release from #660's merge until Block 20, which waits for AP Dropdowns
-- open: D104 to D110, written as recommended
+- open: D113 to D115, written as recommended
 
 ### Blocks
 
@@ -48,7 +45,7 @@ the users, secures setting one up.
     and the entry that open the setup
 13. CapabilityMark: capabilities need a second factor, in place of the role's
     flag; a session without one has them off (store, API; migration 0202)
-14. SetupCode: the one-time code, who makes it, the reset that gives one
+14. SetupCode: the one-time code (OTP), who makes it, the reset that gives one
     (store, API, command line)
 15. AffectedUsers: a change that makes users need a factor names them first
     (API)
@@ -62,8 +59,12 @@ the users, secures setting one up.
     the confirmations naming who is affected, codes and resets in Users
 21. CodeSignIn (built after 14): the sign-in's steps after a reset and at a
     first sign-in
-22. CodeUnlock (built after 21): unlocking a session, and who needs a code to
+22. CodeUnlock (built after 23): unlocking a session, and who needs a code to
     set a factor up
+23. CodePassword (built after 21): a new user and a password reset get a code
+    in place of a password
+24. ProviderFactor (built after 22): a user can have the provider sign-in ask
+    the second factor
 
 ## Discussion
 
@@ -563,7 +564,8 @@ The owner, 2026-12-11, after Blocks 10 to 12 were built:
   Each use spends the code and shows the next;
   each is valid 7 days (D102-A);
   an expired or lost one is replaced by whoever manages the users.
-- **A new user** (the owner's design):
+- **A new user** (the owner's design; with a code in place of a password since
+  v1.11):
   one whose capabilities need a factor sets it up at the first sign-in without
   a code, or skips by taking a code there, and then gets the warning and sets
   up later with it.
@@ -613,7 +615,7 @@ The owner, 2026-12-11, after Blocks 10 to 12 were built:
   screenshot of that column).
   "consider building a List component with the second column for setting a
   boolean. Or at least a component for the column itself?"
-  Block 17 builds the column (the reason is in "For Blocks 13 to 22").
+  Block 17 builds the column (the reason is in "For Blocks 13 to 24").
 - **The UI builds on AP Dropdowns' confirmations** once its Block 3 is
   merged.
 
@@ -636,9 +638,9 @@ code; each the owner's to change:
 - **The store's downgrade keeps a requirement**, as a flag of each role that
   held a marked capability (Block 13).
 
-### Open at v1.10
+### Asked at v1.10
 
-Each is written into its block as recommended, and is the owner's to change.
+Answered at v1.11, below.
 
 - **D104. Does a sign-in through a provider ask for the setup code after a
   reset?** (Block 21)
@@ -691,11 +693,106 @@ Each is written into its block as recommended, and is the owner's to change.
     the first, and may set a factor up, or take a code, without one.
   - **B.** No: they always need a code from whoever manages the users.
 
+### Decided at v1.11
+
+The owner, 2026-12-11, while Block 13 was being built.
+
+- **D104-C. A sign-in through a provider goes through, unless the user chose
+  that it asks the second factor** (Block 24).
+  The owner: "A, unless a user selects to enforce 2FA-login on their
+  sign-in-provider (a new setting: `disabled`, while 2FA is off, `off`
+  (default) / `on`)".
+  On, a provider sign-in asks the second factor as a password sign-in does.
+  The setting survives a reset, so that such a sign-in then needs the OTP
+  (read so, told to the owner, not objected to).
+- **D105-C. A code a manager made is needed only for the marked capabilities
+  and to set a factor up**; the password alone signs in to the rest
+  (Blocks 21 and 22).
+  The owner: "if a user has not yet heard of or received the OTP created by the
+  admin after requiring 2FA, they will not be able to use the entire system. so
+  if the could still log in to an unpriviledged interface, that would help."
+  Two cases need the code to sign in: after a reset of the factor, the password
+  and the code; and a new user or a password reset, the code in place of the
+  password.
+- **A new user, and a password reset by a manager, get a code in place of a
+  password** (Block 23).
+  The owner: they "would automatically receive an OTP instead of a password for
+  their first sign in. then they have to create a password at sign-in - or opt
+  to generate a new OTP. if they're also required to set up 2FA, this will be
+  asked after the password creation prompt (if the user chose OTP instead of
+  creating a password, they can now skip 2FA-setup rather than creating a new
+  OTP)".
+- **There is only ever one valid code a user.**
+  The owner: "there's only ever one valid OTP"; "every OTP is only ever usable
+  once (as the name implies) and has max 7 days validity".
+  It is spent only once the sign-in or action it serves succeeds, never by an
+  attempt abandoned or failed (proposed, accepted with D112-A).
+- **D106-A. A manager affected by their own change who takes a code loses the
+  marked capabilities at once** (Block 14): "both their current session as well
+  as ANY of their active sessions on ANY device".
+- **D107-A. Whoever holds `capabilities` switches a requirement, on and off,
+  from a session that has nothing off** (Block 13).
+  C was recommended.
+- **D108-B. Granting a marked capability needs no second factor** (Block 13).
+  Nothing beyond the capability that the route asks for, and the password.
+- **D109-B. A session unlocked by a code may make API keys** (Block 13).
+  The owner: "the OTP's TTL is not the same as session validity. also the
+  session outlives the OTP with 30 days".
+- **D110-C. A new user who signs in only through a provider sets a factor up
+  without a code, as long as none has been made for them** (Block 22).
+- **D111-B. A manager can still set a password, or make a code** (Blocks 20
+  and 23).
+- **D112-A. A user with a factor who signs in with a code after a password
+  reset is asked the app's code too**, a recovery code serving
+  (Block 23).
+  The code is not spent until the sign-in succeeds.
+  Who has neither asks the manager to reset the factor too, and the one code
+  then signs in alone.
+- **Every check of a capability asks whether this session has given a second
+  factor** (Block 13).
+  The owner: "whenever a capability is checked/required, the test must check if
+  the session has a 2FA provided this time otherwise the API must return a
+  different error so the client knows to ask for 2FA."
+- **One field** takes the app's code, a recovery code and a one-time code:
+  asked "OTP and TOTP should use the same OTP-field, right?", yes.
+  A one-time code looks as a recovery code does, and the server tells them
+  apart (Blocks 21, 22, 16 and 18).
+- **`capability_needs_second` is `capability_needs_2fa`**, "to avoid ambiguity
+  with the time unit second", and every other error code `second_…` is
+  `2fa_…`, those merged on main and in no release too (Block 13).
+
+### Open at v1.11
+
+Each is written into its block as recommended, and is the owner's to change.
+
+- **D113. A sign-in with a code in place of the password, and no factor set
+  up: has the session the marked capabilities?** (Block 23)
+  - **A (recommended).** Yes, as after a reset (D96-B): the session was given a
+    one-time code, which is what unlocks (D101-C).
+  - **B.** No: it is limited until the code is entered again, which is the next
+    one the user was shown, or none where they created a password.
+- **D114. Where does the sign-in card take a code in place of the password?**
+  (Blocks 23 and 18)
+  - **A (recommended).** Behind a link **Sign in with a one-time code**, with
+    the name and the code.
+    No typed password ever reaches the server as it is.
+  - **B.** In the password's field: what has a code's form and is refused as a
+    password is sent as a code.
+    One field fewer to find; a mistyped password of that form reaches the
+    server in clear.
+- **D115. What does switching "ask my second factor at the provider sign-in"
+  off take?** (Block 24)
+  - **A (recommended).** What turning the factor off takes: the password where
+    the user has one, and a code of the last five minutes (D90-D).
+    Turning the factor off switches it off too.
+  - **B.** The password alone.
+
 ### What stays as it is
 
 - `POST /api/v1/login/key`, the API keys, an integration's key and
   `MASSIMO_API_TOKEN` (D23, D99-A).
-  A sign-in through a provider goes through as before (D100-C).
+  A sign-in through a provider goes through as before (D100-C), unless the
+  user chose otherwise (D104-C).
 - The lockout's limits, and its counts surviving a restart.
 - The page's sign-in by key in the card, which is a key.
 - The app's bridge: its login by fingerprint uses `login/key`.
@@ -849,7 +946,7 @@ Read against main on 2026-12-11, with Blocks 1 to 9 merged.
   where `second_factor_required`, no factor and `has_password`,
   an integration's user left out.
 
-### For Blocks 13 to 22
+### For Blocks 13 to 24
 
 Read on 2026-12-11 on the branch of #660 (Blocks 10 to 12), not yet merged.
 
@@ -892,6 +989,17 @@ Read on 2026-12-11 on the branch of #660 (Blocks 10 to 12), not yet merged.
   session, which D100-C ends.
   `mayGiveKey` reads it, so that a provider's session then makes no key until
   the app's code is entered.
+- **Capability refusals are made in several places**, not only at the route:
+  `require` (`auth.go`), `authorize`, `rankFail`, `assignFail` and the user
+  routes (`users_api.go`), a setting's own capability (`settings_api.go`),
+  and the second factor's routes (`second_api.go`).
+  Each answers `capability_required` or a sibling of it.
+- **An error code may hold no digit today:** `TestErrorCodes` wants
+  `^[a-z]+(_[a-z]+)*$` (`codeName`, `errcodes_test.go`), which `2fa_wrong`
+  fails.
+  Nothing else minds: a Go constant is `code2FAWrong`, a translation key
+  `err.2fa_wrong` is a JSON string, the page compares codes as strings, and
+  the OpenAPI file names them in text.
 - **The integration's role.**
   An integration's user gets no session (`mayOpen`, `noWayIn`) and calls by
   key, also for a linked Massimo user (`actingFor`, which reads
@@ -908,7 +1016,7 @@ Read on 2026-12-11 on the branch of #660 (Blocks 10 to 12), not yet merged.
 - **Migration 0201 is on main and in no release.**
   A development store may be at 201, so it is not edited:
   0202, 0.19's third, drops `roles.second_factor`, adds two tables and a
-  column of `tokens`.
+  column of `users`.
   It raises `min_reader` to 202, with a down part:
   a binary for 201 would read neither the marks nor a reset's lock on the
   password, and so ask less than this one (D74-A's reason);
@@ -956,12 +1064,12 @@ The order is Block 9, then 1 to 8, each block's pull request stacked on the one
 before; the merges are the owner's.
 Blocks 10 to 12 follow in that order, in one pull request into main.
 
-Blocks 13 to 22 are stacked on #660, built in this order:
-13, 14, 21, 22, 15, 16, then 17, 18, 19 and 20.
+Blocks 13 to 24 are stacked on #660, built in this order:
+13, 14, 21, 23, 22, 24, 15, 16, then 17, 18, 19 and 20.
 
 | Pull request | Blocks | Base | When |
 |---|---|---|---|
-| 1 | the plan, 13, 14, 21, 22, 15, 16 | #660's branch, main once it is merged | built now |
+| 1 | the plan, 13, 14, 21, 23, 22, 24, 15, 16 | #660's branch, main once it is merged | built now |
 | 2 | 17 to 19 | pull request 1 | built now |
 | 3 | 20 | pull request 2 | built once AP Dropdowns, Block 3, is on main |
 
@@ -1591,22 +1699,24 @@ Built first.
 ### Block 13: CapabilityMark
 
 - [ ] **Goal:**
-  capabilities are marked as needing a second factor, and a session that has
-  given none has the marked ones off, and can neither hand them on nor drop
-  the requirement (D98-C, D99-A, D100-C, D101-C, D107-C, D108-A, D109-A).
+  capabilities are marked as needing a second factor, a session that has given
+  none has the marked ones off and is told so by an error of its own, and the
+  second factor's error codes begin with `2fa_` (D98-C, D99-A, D100-C,
+  D101-C, D107-A, D108-B, D109-B).
 - **Words used from here on:**
   - A user **needs** a factor where what their role holds, includes counted,
     has a marked capability.
-  - A token's **mark** (`tokens.factor`) is 0 for none, 1 for a **factor**
-    (the second step, a first code that stores a factor, the app's or a
-    recovery code in the session, a key made with it, as D61-A has it), or 2
-    for a **setup code**.
-    `store.Token.Factor` becomes a type of these three.
-  - A session **passed a factor** where its mark is 1.
-  - A session is **limited** where it is a session without a parent key, its
-    mark is 0 and its user needs a factor.
+  - A session is **marked** (`tokens.factor` 1) once it has given a second
+    factor: the second step, a first code that stores a factor, the app's, a
+    recovery or a one-time code in the session, a sign-in with a one-time code
+    (Block 23). A key keeps its maker's mark (D61-A).
+    There is one mark, not one for a factor and one for a code.
+  - A session is **limited** where it is a session without a parent key, it
+    is not marked and its user needs a factor.
     An API key, a key's session, an integration's call, the settings file's
     key, an open server and a server without a store are never limited.
+  - **OTP**, or setup code in names of the code, is the one-time code of
+    Block 14.
 - **Store:**
   - `internal/store/migrations/0202_second_factor_marks.sql`,
     `min_reader: 202`:
@@ -1616,8 +1726,10 @@ Built first.
     `uuid TEXT NOT NULL UNIQUE`, `key TEXT NOT NULL` (sealed),
     `mac TEXT NOT NULL`, `expires_at TEXT NOT NULL`,
     `failures INTEGER NOT NULL DEFAULT 0`,
-    `at_sign_in INTEGER NOT NULL DEFAULT 0`, `created_at TEXT NOT NULL`;
-    `tokens.first_session`, an integer defaulting to 0 (Block 22);
+    `at_sign_in INTEGER NOT NULL DEFAULT 0`,
+    `replaces_password INTEGER NOT NULL DEFAULT 0` (Block 23),
+    `created_at TEXT NOT NULL`;
+    `users.provider_2fa`, an integer defaulting to 0 (Block 24);
     `ALTER TABLE roles DROP COLUMN second_factor`;
     and `factor = 0` for every session without a parent whose user has no
     factor, so that none made by a build of 201 stays marked (a provider's).
@@ -1626,11 +1738,13 @@ Built first.
     integration's left out, that holds a marked capability or one that
     includes a marked one (the pairs of `includes`, written out), and for the
     owner's where anything is marked;
-    it sets a mark of 2 to 0, drops `first_session` and the two tables.
+    it drops `users.provider_2fa` and the two tables.
     Lost, and said in its head and in `docs/store.md`:
     which capabilities were marked (a role requires the factor in their
-    place), and the setup codes, so that a user a reset locked to a code
-    signs in with the password alone unless their role requires a factor.
+    place), the setup codes, so that a user a reset locked to a code signs
+    in with the password alone unless their role requires a factor, and a
+    user with a code in place of a password cannot sign in until a password
+    is set; and who had the provider sign-in ask the factor.
     `store.sql` written again.
   - `roles.go`: `Role.SecondFactor`, `Role.WithoutFactor` and
     `SetRoleSecondFactor` go; `SecondFactorCapabilities` and
@@ -1645,15 +1759,26 @@ Built first.
   - `auth.go`: `principalFor` takes the marked capabilities out of a limited
     session's set and adds them to `off`, so that nothing includes them;
     `principal.withheld` lists what that took.
-    A route refused for one of them answers `403 capability_needs_second`
-    with the capability, in place of `capability_required`.
   - `auth.go`, `allowed`: a limited session passes no `capOwner` route.
   - `users_api.go`, `accessOf`: for a limited session the caller's side of
     the rank rule is its role's stored set (every capability for the owner)
     less the marked ones, compared with the target role's stored set as today;
     the owner's name outranks nothing.
   - A limited session is refused a reset and making another's code
-    (Block 14), with `403 second_full_session`.
+    (Block 14), with `403 2fa_full_session`.
+- **Every refusal for want of the factor says so** (the owner):
+  one function, `refuseCapability(p, capability, otherwise)`, makes every
+  refusal of a missing capability; where the capability is in `p.withheld` it
+  answers `403 capability_needs_2fa` with it, else `otherwise`.
+  Through it go `require`, `authorize`, `rankFail`, `assignFail`, the user
+  routes' own `capability_required…` refusals (`users_api.go`), a setting's
+  capability (`settings_api.go`) and the second factor's routes.
+  A refusal by rank that a full session would not get answers it too, with
+  the first withheld capability the target role holds;
+  a route of the owner's alone answers `403 2fa_full_session`.
+  A client takes both as "ask for the second factor".
+  What is only left out of a list (the audit's lines, a stream's events) has
+  no error: `me.withheld` says it.
 - **Push and event streams** follow the token:
   - `push_api.go`, `admitPush`: every subscription's token is judged through
     `principalFor` (`admittedNow`), a regular user's too, in place of
@@ -1666,27 +1791,15 @@ Built first.
     `holdsAll` of every stream.
   - A mark switched, and a session marked or unmarked, nudges the streams
     (`streamNudge`), so that none waits for its keep-alive.
-- **Granting** (D108-A):
-  a session that did not pass a factor, limited or not, gives nobody a marked
-  capability (`403 second_passed_session`):
-  - `postRole`, `putRole`: a marked capability added;
-  - `putRoleDisabled`, `putCapability`: switched on again, where that gives a
-    marked one back;
-  - `postUser`, `putUser`: a role that holds one, a user enabled again or
-    their end moved later where the role does;
-  - `putIntegrationUser`: a link to such a user;
-  - `approveIntegration`, `acceptInstance` and `putIntegration` (a capability
-    added, active again), where the maximum then holds a marked one;
-    approving and accepting make or move a key.
-  One function (`grantsMarked`) beside `asks`, after the rights' checks and
-  before the password is asked.
-  Taking away is never refused.
-  An API key used directly, an open server and the command line are as before
-  (D99-A).
-- **Keys** (D109-A):
+- **Granting** (D108-B): no check of its own.
+  A session adds, switches on or hands over a marked capability as any other.
+  So a limited session with an unmarked `roles` can add a marked capability
+  to its own role, and the keys of that role's users have it: the owner's
+  choice.
+- **Keys:**
   `mayGiveKey` lets a session make a key, or give one a new secret, where its
-  user has a factor or needs one, only with a mark of 1.
-  A key keeps its maker's mark (D61-A).
+  user has a factor or needs one, only where the session is marked, by a
+  factor or by a one-time code (D109-B).
 - **Other changes:**
   - One function, `needsFactor(ctx, role)`, replaces every read of the role's
     flag: `mayGiveKey`, `signIn.needsSetup`, the views.
@@ -1698,10 +1811,8 @@ Built first.
   - `PUT /api/v1/capabilities/{key}/second-factor` `{"required": bool}`,
     capability `capabilities`, audit `capability.second_factor`;
     asked for the password both ways (D97-A; `askRoutes`: always).
-    On: refused to a limited session (`second_full_session`).
-    Off (D107-C): only a session that passed a factor
-    (`second_passed_session`; an API key used directly too), whose user's
-    role holds that capability (`capability_required`).
+    On and off alike (D107-A): refused to a limited session
+    (`2fa_full_session`).
     `GET /api/v1/capabilities` gives `second_factor` per capability.
   - `PUT /api/v1/roles/{key}/second-factor` goes, with `errcodes`'
     `role_second_owner_only`.
@@ -1710,10 +1821,38 @@ Built first.
     account and no factor.
   - `/api/v1/me`: `capabilities` is what the session holds,
     `withheld` lists what the factor would add, absent where nothing;
-    `second_factor_required` of a user's view means that the user needs one;
-    `passed` is `"factor"` or `"code"` for a marked session.
+    `second_factor_required` of a user's view means that the user needs one.
 - **Page**, only so that it builds and works:
   `admin/Roles.tsx`, `sendRoles.ts`: the switch per role (`RoleFactor`) goes.
+- **The error codes** are renamed here, in a commit of their own;
+  `codeName` (`errcodes_test.go`) is widened to `^[a-z0-9]+(_[a-z0-9]+)*$`.
+
+  | Today | Becomes |
+  |---|---|
+  | `second_not_started` | `2fa_not_started` |
+  | `second_wrong` | `2fa_wrong` |
+  | `second_code_needed` | `2fa_code_needed` |
+  | `second_code_wrong` | `2fa_code_wrong` |
+  | `second_code_used` (on main, newer than this branch's base) | `2fa_code_used` |
+  | `second_codes_closed` | `2fa_codes_closed` |
+  | `second_factor_lost` | `2fa_factor_lost` |
+  | `second_on_no_session` | `2fa_on_no_session` |
+  | `second_own_only` | `2fa_own_only` |
+  | `second_exists` | `2fa_exists` |
+  | `second_none` | `2fa_none` |
+  | `second_enrol_not_started` | `2fa_enrol_not_started` |
+  | `second_reset_session` | `2fa_reset_session` |
+  | `second_own_session` | `2fa_own_session` |
+  | `second_needed_for_key` | `2fa_needed_for_key` |
+  | `capability_needs_second` (new in this block) | `capability_needs_2fa` |
+  | `second_full_session` (new in this block) | `2fa_full_session` |
+
+  `role_second_owner_only` goes with the role's route.
+  Each with its Go name (`code2FAWrong`), its `err.` key in the six tables,
+  its row in `docs/api-v1.md`, the OpenAPI file and the page's and the tests'
+  comparisons.
+  Field names, routes and audit actions (`second_factor`, `/second-factor`,
+  `"second"`) stay.
 - **Tests:**
   store: the migration up, with a marked session of a user without a factor;
   down, each role that held a marked capability or an including one
@@ -1723,16 +1862,19 @@ Built first.
   a role with and without a marked capability; the owner;
   `update` marked takes `restart` with it, `restart` marked is not included;
   a disabled capability needs nothing;
-  a session with a factor has everything, one without lacks exactly the
-  marked ones, a provider's lacks them too;
+  a marked session has everything, one unmarked lacks exactly the marked
+  ones, a provider's lacks them too;
   an API key, a key's session and an integration's call have everything;
-  a limited owner refused a `capOwner` route, another owner's password and a
-  reset; the rank rule less the marked ones;
-  each grant refused without a factor and with a setup code's mark, passing
-  with a factor and with an API key; taking away passing;
-  the requirement off by a passed holder, refused to a code's mark, to a key
-  and to a user who does not hold it;
-  a key refused to a code's mark;
+  every route of a marked capability, walked as a limited session, answers
+  `capability_needs_2fa` or `2fa_full_session`, and so does each refusal
+  made inside a handler;
+  a test of the source finds no `capability_required…` refusal made outside
+  `refuseCapability`;
+  the rank rule less the marked ones;
+  a grant passes from a limited session that holds the route's capability;
+  the requirement on and off, refused to a limited session, passing for a
+  marked one and an API key;
+  a key refused to a limited session, made by a marked one;
   `read` marked: `me`, one's own second factor and signing out still work;
   turning off unmarks every session.
   Push: a limited session's subscription gets nothing of a marked
@@ -1749,16 +1891,17 @@ Built first.
   the OpenAPI file, `api.d.ts`, `docs/store.md` (schema, "Migrations",
   "The second factor", the restore's scopes),
   `docs/app.md` (a provider's session makes no key before the code).
-- **Translations:** `err.capability_needs_second`, `err.second_full_session`,
-  `err.second_passed_session`, `log.action.capability.second_factor`;
+- **Translations:** `err.capability_needs_2fa`, `err.2fa_full_session`, the
+  renamed keys, `log.action.capability.second_factor`;
   the role's switch texts go.
 - **CHANGELOG:**
   `CHANGELOG.d/Added/claude-second-factor-roles.md` rewritten:
   "- A capability can need a second factor: until a session has given one,
   what is marked so is off."
   `claude-second-factor-store.md` amended to say capability, not role.
-- **Commit:**
-  `feat(api)!: Capabilities need a second factor, in place of a role's flag`
+- **Commits:**
+  `feat(api)!: Capabilities need a second factor, in place of a role's flag`,
+  `refactor(api)!: The second factor's error codes begin with 2fa_`
 - **Verification:**
   the local gate; `go run ./tools/apitypes -check`,
   `TestOpenAPICoversRoutes`, `TestAskTableCoversRoutes`, `TestErrorCodes`,
@@ -1767,8 +1910,8 @@ Built first.
 ### Block 14: SetupCode
 
 - [ ] **Goal:**
-  the store keeps one-time setup codes; whoever manages the users makes them,
-  and a reset gives one (D96-B, D102-A).
+  the store keeps one-time codes; whoever manages the users makes them, and a
+  reset of a factor gives one (D96-B, D102-A, D106-A).
 - **The code:**
   ten characters of base32 (50 bits), shown as `xxxxx-xxxxx`, typed in any
   form, as a recovery code is.
@@ -1777,20 +1920,26 @@ Built first.
   Kept as HMAC-SHA-256 under 32 random bytes of the row's own, sealed under
   `opaque.key` with the `uuid` as additional data (D65-B's way), so that a
   copy of `massimo.db` cannot be searched.
-  Good for 7 days from when it was made, once.
-  A user with a factor has none: storing a factor deletes the row, and making
-  a code for such a user is refused (`409 second_exists`).
-  `at_sign_in` is set by a reset, stays through every new code, and goes with
-  the row, that is when a factor is stored.
-  An expired or void code leaves the row, so that the sign-in stays locked
-  until another is made.
+  Good for 7 days from when it was made, once; there is never a second one.
+  It is spent only when the sign-in or action it serves succeeds.
+  Two flags say what the sign-in asks:
+  `at_sign_in`, set by a reset of the factor: the password and the code;
+  `replaces_password`, for a new user or a password reset (Block 23):
+  the code in place of the password.
+  A new code keeps both flags of the one it replaces.
+  A user with a factor has a code only in place of a password:
+  storing a factor clears `at_sign_in` and deletes the row unless
+  `replaces_password` is set, and making another kind for such a user is
+  refused (`409 2fa_exists`).
+  An expired or void code leaves the row, so that the sign-in stays as locked
+  as it was until another is made.
 - **Store** (`internal/store/setupcodes.go`, new):
   make, read, judge, and **spend by compare-and-swap**: spending, and
   replacing a used one, name the `uuid` that was judged and change nothing
   where the row has another or is gone.
   `ResetFactor` drops the factor, ends the sessions and makes the code with
   `at_sign_in`, in one transaction.
-  `SetFactor` deletes the row.
+  `SetFactor` deletes the row, or keeps it for `replaces_password`.
   `DeleteUser` deletes it explicitly, as it drops the factor, since the
   user's row stays.
 - **Guessing:**
@@ -1800,14 +1949,14 @@ Built first.
   after 30 wrong in a row on one code (D75-C's number) the code is void.
   Judged under `factorMu`.
   One refusal for wrong, expired, void and none
-  (`403 second_setup_code_wrong`), so that it tells nothing about the user.
+  (`403 2fa_setup_code_wrong`), so that it tells nothing about the user.
 - **Who may make one:**
 
   | Whose | Who |
   |---|---|
   | another user's | a signed-in session, not limited, with `users`, which outranks the user, asked for the password; never an API key used directly, an integration or an open server (as a reset, D79-A) |
-  | one's own | a signed-in session that is not limited, asked for the password: for the dialog of a manager affected by their own change (Block 20); and a user's first session (Block 22) |
-  | inside a sign-in | the first sign-in's step, and the step after a reset's code (Block 21) |
+  | one's own | a signed-in session that is not limited, asked for the password: for the dialog of a manager affected by their own change (Block 20), which unmarks every session of theirs (D106-A); and a provider's user without a code (Block 22) |
+  | inside a sign-in | the first sign-in's step, and the step after a reset's code (Block 21); the password's step (Block 23) |
   | when used to unlock | the server, as the next one (Block 22) |
   | on the server | `massimo user totp <name> code`, and `off` |
 
@@ -1841,11 +1990,13 @@ Built first.
 - **Tests:**
   `internal/store/setupcodes_test.go` (new): sealed and unreadable with
   another `opaque.key`, once, expired, replaced, a spend naming a replaced
-  one changing nothing, `at_sign_in` kept by a new one, void after 30, gone
-  with a factor, with a user removed, restored.
+  one changing nothing, both flags kept by a new one, void after 30, gone
+  with a factor unless it stands for the password, gone with a user removed,
+  restored.
   `internal/server/setupcode_test.go` (new): each row of the table, by rank
   (an owner's code by an owner alone), by a limited session, an API key, an
-  integration; the reset's answer, with and without the keys revoked.
+  integration; one's own code unmarking every session; the reset's answer,
+  with and without the keys revoked.
   `cmd/massimo/user_test.go`: `off` prints the code and the keys,
   `-revoke-keys`, `code`, `list`.
 - **Documents:**
@@ -1870,109 +2021,181 @@ Built first.
 Built after Block 14.
 
 - [ ] **Goal:**
-  after a reset the password signs in only with the setup code, and a first
-  sign-in sets a factor up or takes a code for later (D96-B, D103-A, D94-E,
-  D104-A, D105-A).
+  after a reset of the factor the password signs in only with the one-time
+  code, a first sign-in sets a factor up or takes a code for later, and one
+  field takes any code (D96-B, D103-A, D94-E, D105-C).
 - **The sign-in** (`second_api.go`, `login_api.go`), by password:
 
   | The user | The password gives |
   |---|---|
   | has a factor | the step that asks its code, as today |
   | no factor, `at_sign_in` | `{"second": "setup_code", "pending", "expires_at"}` |
-  | no factor, needs one, never signed in, no setup code (D105-A) | the step `"enrol"` |
-  | anything else | a session, limited where the user needs a factor (D101-C) |
+  | no factor, needs one, never signed in, no code made | the step `"enrol"` |
+  | anything else, a user whose code a manager made included | a session, limited where the user needs a factor (D101-C, D105-C) |
 
-- **`POST /api/v1/login/second`:**
-  - to a `setup_code` step, `{"pending", "setup_code"}`: right, the same
-    pending step becomes an `enrol` step, **keeping the code's `uuid`**, and
-    answers its secret, with `reset: {"time", "by"}` of the newest open
-    reset, `by` absent for the command line (D94-E).
+- **One field:** `POST /api/v1/login/second` takes `{"pending", "code"}` for
+  every step; `recovery` goes.
+  The server reads what was typed by the step and its form:
+  six digits are the app's code;
+  ten characters of base32 are a recovery code where the user has a factor,
+  and the one-time code where the step waits for that.
+  A wrong one is counted once.
+- **The steps:**
+  - to a `setup_code` step, the one-time code: right, the same pending step
+    becomes an `enrol` step, **keeping the code's `uuid`**, and answers its
+    secret, with `reset: {"time", "by"}` of the newest open reset, `by` absent
+    for the command line (D94-E).
     Nothing is spent yet. The step takes three tries (D63-A).
   - to an `enrol` step, `{"pending", "code", "end_others"}`: the factor is
-    stored and the setup code spent; the session's mark is 1.
+    stored and the one-time code spent; the session is marked.
   - to an `enrol` step, `{"pending", "skip": true}`: a new code is made in
     the used one's place, and the answer is a session with `setup_code` and
     `setup_code_expires_at`.
-    Where the step was opened by a code, the session's mark is 2, so that it
-    has everything (D96-B), keys excepted (D109-A);
-    on a first sign-in it has no mark and is limited.
+    Where the step was opened by a code, the session is marked, so that it
+    has everything (D96-B); on a first sign-in by password it is limited.
 - **One code, one session:**
   `skip` and the first code spend the step's code by compare-and-swap under
   `factorMu`, in the transaction that stores the factor or the next code.
   Of several pending steps opened with one code, the first to finish gets a
-  session; the others are ended (`second_setup_code_wrong`) and get nothing.
-  A step abandoned spends nothing.
-- A sign-in through a provider or by a key asks none of this (D104-A,
-  D99-A).
-  The password asked again (`purpose: proof`) asks no setup code and sets
+  session; the others are ended (`2fa_setup_code_wrong`) and get nothing.
+  A step abandoned or failed spends nothing.
+- A sign-in by a key asks none of this (D99-A), nor one through a provider
+  unless the user chose it (Block 24).
+  The password asked again (`purpose: proof`) asks no one-time code and sets
   nothing up (D92-A).
 - **Tests:**
-  `internal/server/setupcode_signin_test.go` (new): each row; the three
-  steps and `skip`; a step abandoned; the next code after a skip, which the
-  next sign-in wants; the lockout and the three tries; two pending steps with
-  one code, finished at once, one session; a code replaced while a step
-  waits; a provider's sign-in after a reset; and one test that walks reset,
-  sign-in and skip, then reads the log, the audit, the command rows and the
-  events for every code it got, finding none.
+  `internal/server/setupcode_signin_test.go` (new): each row; the steps and
+  `skip`; the app's code and a recovery code in the one field; a step
+  abandoned, the code still good; the next code after a skip, which the next
+  sign-in wants; the lockout and the three tries; two pending steps with one
+  code, finished at once, one session; a code replaced while a step waits;
+  and one test that walks reset, sign-in and skip, then reads the log, the
+  audit, the command rows and the events for every code it got, finding none.
 - **Documents:**
   `docs/api-v1.md` ("The second step", "Setting a factor up at the
   sign-in", errors), the OpenAPI file, `api.d.ts`, `docs/store.md`.
 - **Translations:** the new errors.
 - **CHANGELOG:** with Block 14's.
 - **Commit:**
-  `feat(api): After a reset the password signs in only with the setup code`
+  `feat(api): After a reset the password signs in only with the one-time code`
 - **Verification:**
   the local gate.
 
-### Block 22: CodeUnlock
+### Block 23: CodePassword
 
 Built after Block 21.
 
 - [ ] **Goal:**
-  a running session is unlocked by a factor's code or a setup code, and
-  setting a factor up takes a setup code wherever the password alone would
-  not be enough (D100-C, D101-C, D102-A, D110-A).
-- **`POST /api/v1/me/second-factor`**, a session alone, one of
-  `{"code"}`, `{"recovery"}` or `{"setup_code"}`;
-  audit `second_factor.session`.
-  - `code` and `recovery` are judged exactly as at the sign-in, under
-    `factorMu`: the lockout asked first (`lockedOut`), a factor closed to
-    codes (`CodesClosed`, D75-C) taking a recovery code alone, a lost secret
-    refused (D83-A), `judgeFactor`, `wrongCode` on a wrong one (counted,
-    logged, pushed), `recoveryUsed` for a recovery code.
-    Right: the session's mark is 1.
-    A user whose phone is lost unlocks with a recovery code.
-  - `setup_code`: judged and counted as Block 14 says, spent by
-    compare-and-swap with the next one made in the same transaction, so that
-    two requests with one code unlock one session.
-    The session's mark is 2; the answer holds the next code and its end
-    (D101-C, D102-A); the user is told by push.
+  a new user, and a user whose password a manager resets, sign in once with a
+  one-time code in place of a password, and then create one or take a new code
+  (D111-B, D112-A, D113-A, D114-A).
+- **Making it:**
+  - `POST /api/v1/users` takes `"one_time_code": true` in place of a
+    password, and answers the code;
+    `POST /api/v1/users/{name}/second-factor/code` takes
+    `{"replaces_password": true}`.
+    Each for whoever may set that user's password, by a signed-in session
+    (Block 14's table), asked as setting a password is.
+  - It removes the password and ends the user's sessions, as a password set by
+    another does, in the transaction that stores the code.
+    API keys stay.
+  - Setting a password, which a manager still can (D111-B), deletes the code,
+    or where `at_sign_in` is set only clears `replaces_password`.
+  - `massimo user add <name> -code`, `massimo user passwd <name> -code`.
+- **The sign-in:** `POST /api/v1/login/code` `{"user", "code"}`, without a
+  session; wrong, expired, void, none and no such user are one refusal
+  (`2fa_setup_code_wrong`), counted by the lockout.
+  Right, it opens pending steps, each answered by `POST /api/v1/login/second`:
+  1. **with a factor** (D112-A): `{"second": "code"}`, the app's code or a
+     recovery code;
+  2. **the password**: `{"second": "password"}`, answered by a new password
+     (`record` and `ksf`, as a password is set) or by `{"new_code": true}`:
+     the user keeps signing in with a one-time code, the next one;
+  3. **the factor**, where the user has none and needs one, or the code came
+     from a reset of it: the `enrol` step with `skip`.
+     After `new_code` a skip makes no further code: the one just made serves.
+     After a password a skip makes a code for setting the factor up later,
+     which after a reset the next sign-in asks beside the password (D103-A).
+- **Nothing is spent, stored or changed until the last step:**
+  one transaction spends the code by compare-and-swap, stores the password or
+  the next code, the factor where one was set up, and makes the session,
+  which is marked (D113-A).
+  A new code is shown once, with the session's answer.
+- A user with neither factor nor recovery code left asks the manager to reset
+  the factor too; the code then signs in alone (D112-A).
+- A code that stands for the password does not unlock a running session of a
+  user with a factor (Block 22).
+- **Tests:**
+  `internal/server/setupcode_password_test.go` (new): a new user and a reset;
+  each step's both answers; with a factor, the code not spent after a wrong
+  app code; a step abandoned; two sign-ins with one code, one session;
+  the reset of both; the old password refused; a manager's password taking the
+  code away; who may make one; the codes in no log.
+  `cmd/massimo/user_test.go`: both flags.
+- **Documents:**
+  `docs/api-v1.md` (a section "Signing in with a one-time code", Users, the
+  errors, the ask table), the OpenAPI file, `api.d.ts`, `docs/store.md`,
+  `README.md`.
+- **Translations:** the new errors.
+- **CHANGELOG:**
+  `CHANGELOG.d/Added/claude-second-factor-code-password.md`:
+  "- A new user, or one whose password is reset, can be given a one-time code
+  in place of a password, and chooses a password at the first sign-in."
+- **Commit:**
+  `feat(api): A one-time code stands in for a new or reset password`
+- **Verification:**
+  the local gate; the route and error tests of Block 13.
+
+### Block 22: CodeUnlock
+
+Built after Block 23.
+
+- [ ] **Goal:**
+  a running session is unlocked by the app's code, a recovery code or a
+  one-time code, and setting a factor up takes a one-time code wherever the
+  password alone would not be enough (D100-C, D101-C, D102-A, D105-C,
+  D110-C).
+- **`POST /api/v1/me/second-factor`** `{"code"}`, a session alone; audit
+  `second_factor.session`.
+  - For a user with a factor, the app's code or a recovery code, judged
+    exactly as at the sign-in, under `factorMu`: the lockout asked first
+    (`lockedOut`), a factor closed to codes (`CodesClosed`, D75-C) taking a
+    recovery code alone, a lost secret refused (D83-A), `judgeFactor`,
+    `wrongCode` on a wrong one (counted, logged, pushed), `recoveryUsed` for
+    a recovery code.
+  - For a user without one, the one-time code: judged and counted as Block 14
+    says, spent by compare-and-swap with the next one made in the same
+    transaction, its flags kept, so that two requests with one code unlock one
+    session.
+    The answer holds the next code and its end (D101-C, D102-A);
+    the user is told by push.
+  - Right, the session is marked.
 - **A password proof given with a factor's code** marks the session that
-  redeems it with 1: the code was entered for it.
+  redeems it: the code was entered for it.
 - **Setting a factor up:**
-  `POST /api/v1/users/{name}/second-factor` (start) takes `{"setup_code"}`,
-  and needs it (`403 second_setup_code_needed`) where the user has a setup
-  code or needs a factor, unless the calling session is marked or is the
-  user's first.
+  `POST /api/v1/users/{name}/second-factor` (start) takes `{"code"}`, the
+  one-time code, and needs it (`403 2fa_setup_code_needed`) where the user
+  has one made for them or needs a factor, unless
+  - the calling session is marked, or has a code of the last five minutes
+    (Block 16 adds this), or
+  - the user signs in only through a provider, with no password, and no code
+    was ever made for them (D110-C): no row in `setup_codes`.
   The rule applies to an API key used directly too, whatever its mark:
   a key and the password must not tie a phone to the account.
   The enrolment keeps the code's `uuid`, and the `PUT` that stores the factor
   spends it by compare-and-swap, refused where another has replaced it.
   A user who needs none and has no code turns one on as today.
-- **A first session** (D110-A):
-  `openSessionFrom` sets `tokens.first_session` on a provider's session of a
-  user who never signed in before, has no password, no factor and no setup
-  code.
-  Such a session may start the setup without a code, and may make its own
-  setup code although limited, until the user has a factor or a code.
-- **API:** `me` has `first_session`, absent where false.
+- Such a provider's user may also take a code for later, although limited.
+- **API:** `me` has `setup_without_code`, absent where false.
 - **Tests:**
-  `internal/server/second_unlock_test.go` (new): each of the three; a wrong
-  one counted and logged; the lockout; a factor closed to codes; a lost
-  secret; the next code and its use; two unlocks with one setup code at once;
+  `internal/server/second_unlock_test.go` (new): each of the three codes; a
+  wrong one counted and logged; the lockout; a factor closed to codes; a lost
+  secret; the next code and its use; two unlocks with one code at once;
+  a one-time code refused to a user with a factor;
   the start refused without the code, by a limited session and by an API key;
-  a marked session passing; a provider user's first session setting up or
-  taking a code, their second session not; the proof marking.
+  a marked session passing; a provider's user without a code setting up in a
+  first and in a later session, and refused once a code was made; the proof
+  marking.
 - **Documents:**
   `docs/api-v1.md` ("The second factor", `me`, errors), the OpenAPI file,
   `api.d.ts`.
@@ -1983,15 +2206,60 @@ Built after Block 21.
 - **Verification:**
   the local gate.
 
+### Block 24: ProviderFactor
+
+Built after Block 22.
+
+- [ ] **Goal:**
+  a user can have their sign-in through a provider ask the second factor
+  (D104-C, D115-A).
+- **The setting:** `users.provider_2fa` (0202), off at first, the user's own.
+  It can be switched on only with a factor (`2fa_none` without).
+  A reset of the factor keeps it; the user's turning their factor off
+  switches it off.
+- **API:**
+  `PUT /api/v1/users/{name}/second-factor/provider` `{"required": bool}`,
+  the user's own signed-in session alone (`2fa_own_only`,
+  `2fa_own_session`), asked for the password where they have one.
+  On: the session is marked.
+  Off: a code of the last five minutes (D115-A; Block 16's rule, whose block
+  adds the check here).
+  The user's view and `me` have `provider_2fa`.
+- **The sign-in:** where it is on, the route that trades the provider's
+  one-time answer for a session gives a pending step as a password does:
+  the factor's code, or after a reset the `setup_code` step and then
+  `enrol` or `skip` (Block 21).
+  The session is marked.
+  Where it is off, the sign-in goes through as before (D100-C).
+  A key's sign-in is not touched.
+- **Tests:**
+  `internal/server/second_provider_test.go` (new): off, through and limited;
+  on, the step, a wrong code, the session marked; after a reset the one-time
+  code; switching on without a factor; off without a fresh code; turned off
+  with the factor; another user and an API key refused.
+- **Documents:**
+  `docs/api-v1.md` ("Signing in through a provider", "The second factor"),
+  the OpenAPI file, `api.d.ts`, `docs/store.md`, `docs/app.md` (the app's
+  provider sign-in meets the step).
+- **Translations:** the log's action.
+- **CHANGELOG:**
+  `CHANGELOG.d/Added/claude-second-factor-provider.md`:
+  "- A user with a second factor can have it asked at their sign-in through a
+  provider too."
+- **Commit:**
+  `feat(api): A user can have the provider sign-in ask the second factor`
+- **Verification:**
+  the local gate.
+
 ### Block 15: AffectedUsers
 
 - [ ] **Goal:**
   a change that makes existing users need a factor says who they are before it
   happens, and a manager among them chooses first (D97-A).
 - **Who is affected:**
-  regular users, enabled, not past their end, with a password or a provider's
-  account and no factor, who did not need one before the change and do after
-  it.
+  regular users, enabled, not past their end, with a password, a one-time
+  code in place of one or a provider's account, and no factor, who did not
+  need one before the change and do after it.
 - **The changes:**
   `PUT /api/v1/capabilities/{key}/second-factor` switched on;
   `PUT /api/v1/capabilities/{key}` enabled again, for a marked one;
@@ -2004,20 +2272,16 @@ Built after Block 21.
   (Block 19).
 - **API**, one function for the five (`second_affected.go`, new):
   - The caller's own session first: where the caller is among them, with no
-    factor and no good setup code, `409 second_choose_first`.
+    factor and no good setup code, `409 2fa_choose_first`.
     The page shows the dialog, and sends the change again once the caller has
     set a factor up or taken a code; nothing is changed before that.
     An API key used directly is never limited and is not asked this.
-  - Then, where anyone else is affected, `409 second_affects` with
+  - Then, where anyone else is affected, `409 2fa_affects` with
     `affected`: `[{"name", "display", "never_signed_in", "has_code"}]` of the
     users the caller may see, and `others`, the count of the rest.
   - The same request with `?second_factor=confirmed` makes the change.
-  - Both come after the rights' checks, Block 13's refusal of a grant
-    (D108-A) among them, and before the password is asked, so that nobody
-    types it for a change they then cancel.
-    So a change that grants a marked capability reaches them only from a
-    session that passed a factor; `second_choose_first` is met by switching a
-    requirement on.
+  - Both come after the rights' checks and before the password is asked, so
+    that nobody types it for a change they then cancel.
   - The line of the change in the log says how many it affected.
 - **Tests:**
   `internal/server/second_affected_test.go` (new): each of the five, with
@@ -2027,7 +2291,7 @@ Built after Block 21.
 - **Documents:**
   `docs/api-v1.md` (a section "A change that asks for confirmation", the
   routes, the errors), the OpenAPI file, `api.d.ts`.
-- **Translations:** `err.second_affects`, `err.second_choose_first`.
+- **Translations:** `err.2fa_affects`, `err.2fa_choose_first`.
 - **CHANGELOG:**
   none of its own: Block 13's bullet covers it.
 - **Commit:**
@@ -2046,17 +2310,18 @@ Built after Block 21.
   Set by: the second step of a sign-in (code or recovery code), a password
   proof given with a code, when the session redeems it, the first code that
   stores a factor, `current_password` with its `code`, and
-  `POST /api/v1/me/second-factor` with `code` or `recovery`.
-  Never by a password alone, a provider's sign-in or a setup code.
+  `POST /api/v1/me/second-factor` with the app's or a recovery code.
+  Never by a password alone, a provider's sign-in or a one-time code.
   **A new enrolment starts from it:** a session with a fresh code needs no
   setup code to start one (Block 22's rule), so that a user who turned their
   factor off, which took such a code, can set up a new phone, although the
   session's mark is gone.
 - **API:**
   `DELETE …/second-factor` of one's own and `POST …/second-factor/recovery`
-  take an optional `{"code"}` or `{"recovery"}`.
+  take an optional `{"code"}`, the app's or a recovery code in the one field.
+  Switching the provider's setting off (Block 24) takes it the same way.
   After the password's ask (`ownChange`), a session without a fresh code and a
-  request without one get `403 second_code_needed`.
+  request without one get `403 2fa_code_needed`.
   It is judged as in Block 22 (the lockout, `CodesClosed`, a lost secret,
   `judgeFactor`); a wrong one counts toward the lockout and the factor's
   count and is logged, with no push (D89-A).
@@ -2064,8 +2329,8 @@ Built after Block 21.
   `/api/v1/me` has `code_until`, as `password_until`.
 - **UI:**
   `profile/Factor.tsx`: the confirmation of Turn off and of New recovery codes
-  shows the code's field, with "Use a recovery code", where no fresh code
-  stands (`code_until`, and the refusal); `profile/send.ts` sends it.
+  shows the code's field where no fresh code stands (`code_until`, and the
+  refusal); `profile/send.ts` sends it.
 - **Tests:**
   `second_api_test.go`: fresh from each of the five sources, stale after five
   minutes, none from a password or a provider; the code and the recovery code
@@ -2122,8 +2387,10 @@ Built after Block 21.
 - [ ] **Goal:**
   one dialog sets a factor up or takes a code, for a new user, a reset user
   and a warned one, and the sign-in card takes the new steps (D94-E, D96-B,
-  D100-C, D101-C, D103-A).
+  D100-C, D101-C, D103-A, D104-C, D110-C, D113-A, D114-A).
 - **UI:**
+  - **One field** for the app's code, a recovery code and a one-time code,
+    its label saying which fit; "Use a recovery code" goes.
   - `shared/second.tsx`: `SetupForm` gets the choice: **Set up now** (the
     secret and the first code, then the recovery codes, as today) or
     **Later, with a code** (sends `skip`).
@@ -2132,16 +2399,20 @@ Built after Block 21.
     ask for it, tell your administrator."
   - `shared/setupcode.tsx` (new): `NewCode`, a code shown once with its end,
     Copy and "I have kept it" (as `RecoveryCodes`, which the wait holds until
-    then); `CodeField`, the field a setup code is typed in.
+    then).
   - `login.js`, `signin/`: the step `setup_code`: the field, "Ask your
     administrator for a new one if it no longer works", Back.
+    A link **Sign in with a one-time code** (name and code), and the step
+    `password`: a new password twice, or **Use one-time codes instead**;
+    then the setup with its choice, **Skip** where a new code was just taken.
+    A provider's sign-in shows the same steps where the server asks them.
   - `signin/Unlock.tsx` (new), a dialog:
     a user with a factor enters the app's code or a recovery code;
-    a user without one enters the setup code and picks **Set up 2FA** or
+    a user without one enters the one-time code and picks **Set up 2FA** or
     **Only this time** (then `NewCode`);
     a user who has none to enter is told to ask the administrator;
-    a user's first session (`me.first_session`) gets **Set up now** and
-    **Later, with a code** without a field (D110-A).
+    where `me.setup_without_code`, **Set up now** and **Later, with a code**
+    without a field (D110-C).
     After it `me` is read again and the event stream opened again.
   - `shared/me.ts`: `limitedOf(me)` (`withheld` not empty) beside
     `factorMissingOf`.
@@ -2150,19 +2421,21 @@ Built after Block 21.
     "Some of what you may do is off until you give your second factor." with
     **Enter code**, or the missing factor's text with **Set it up**; both open
     the dialog.
-  - A `403 capability_needs_second`, `second_needed_for_key` or
-    `second_passed_session` opens the dialog and sends the request again once
-    it passed (`api()`, as the password's ask).
-    For the last two a setup code is not enough (D108-A, D109-A): the dialog
-    offers the app's code, or setting a factor up, and says why.
-  - `profile/Factor.tsx`: Turn on asks the setup code where the server needs
-    it.
+  - A `403 capability_needs_2fa`, `2fa_full_session` or `2fa_needed_for_key`
+    opens the dialog and sends the request again once it passed (`api()`, as
+    the password's ask).
+  - `profile/Factor.tsx`: Turn on asks the one-time code where the server
+    needs it;
+    a switch **Ask it when I sign in through <provider> too**, for a user with
+    a provider's account, greyed without a factor, off at first (D104-C).
 - **Tests:**
   `test_second_factor.py`: a new user sets up, and one skips, is warned,
   unlocks with the code and sees the next; a reset user's three steps with the
   reset shown, set up (the notice gone) and skipped (the next sign-in wants the
   new code); a wrong and an expired code; unlocking by the app's code; a
-  provider's session warned; the dialog at 390 px in six languages.
+  provider's session warned; a sign-in with a one-time code, with a password
+  created and with a new code kept; the provider's switch, greyed, on, and the
+  step it brings; the dialog at 390 px in six languages.
   The kit gets a helper that makes a user with a code, listed in its index.
   `test_header.py`, `test_login.py`, `test_password_ask.py`.
 - **Documents:** `docs/ui.md` (the sign-in, the dialog, the warning, the
@@ -2185,10 +2458,10 @@ Built after Block 21.
   the page shows who has a second factor, who has a code, who lacks one, and
   what needs one.
 - **UI:**
-  - `admin/Users.tsx`, in a user's head, one of these, in this order:
+  - `admin/Users.tsx`, in a user's head:
     **2FA**, green, with a factor ("Has a second factor");
-    **OTP**, amber, with a good setup code and no factor ("Has a setup code,
-    good until <time>");
+    **OTP**, amber, with a good one-time code, beside **2FA** where it stands
+    for the password ("Has a one-time code, good until <time>");
     the second factor's icon in red where the user needs a factor, or the
     sign-in wants a code (`setup_code_at_sign_in`), and has neither
     ("Needs a second factor and has none").
@@ -2225,10 +2498,8 @@ Waits for AP Dropdowns, Block 3, on main; it is built on its `Question`.
     switch for every role on the left, and in a column headed **needs 2FA**
     (its tooltip: "Off for a session until it has given a second factor") a
     switch saved at once.
-    A limited session cannot change them; a switch that is on can be switched
-    off only where the session passed a factor and holds the capability
-    (D107-C), its tooltip saying so otherwise.
-  - `shared/affected.tsx` (new): `409 second_affects` becomes a `Question`
+    A limited session cannot change them, either way (D107-A).
+  - `shared/affected.tsx` (new): `409 2fa_affects` becomes a `Question`
     from the control that asked, its text, the read-only list of the affected
     (a name each, "has a code", "sets it up at the first sign-in"), "and
     <n> others", Cancel and **Require it**; Yes sends again, confirmed.
@@ -2236,12 +2507,16 @@ Waits for AP Dropdowns, Block 3, on main; it is built on its `Question`.
     children, added here if Dropdowns' Block 3 has no place for it.
     The mark's switch, a role's Save, enabling a capability or a role, and a
     user's Save use it.
-  - `409 second_choose_first` opens the dialog of Block 18 for oneself
+  - `409 2fa_choose_first` opens the dialog of Block 18 for oneself
     ("This change needs a second factor of yours too"): **Set up now**, or
     **Later, with a code** (`POST …/users/{own}/second-factor/code`, then
     `NewCode`); then the change is sent again, and its confirmation follows.
-    Cancel changes nothing and the switch goes back (D97-A, D106-A).
+    Cancel changes nothing and the switch goes back (D97-A).
+    Where a code was taken, the change leaves this and every other session of
+    theirs limited (D106-A) until the code is entered.
   - `admin/Users.tsx`, `sendUsers.ts`:
+    a new user and **Set password** offer **One-time code**, chosen at first,
+    or **Password** (D111-B); a code is shown by `NewCode`;
     **Create setup code** in a user's panel, for whom the server allows it,
     asked by a `Question` where a good code would be replaced, then `NewCode`;
     **Reset second factor** says that the sessions end, that the user will
@@ -2253,7 +2528,8 @@ Waits for AP Dropdowns, Block 3, on main; it is built on its `Question`.
   list, cancelled and confirmed; the manager's own choice, both ways and
   cancelled; a role's Save and a user's role.
   `test_users.py`: a code made and replaced; a reset's code, which then signs
-  the user in; the reset's list of keys, kept and removed.
+  the user in; the reset's list of keys, kept and removed; a new user with a
+  code and with a password.
   `test_admin_updates.py`.
 - **Documents:** `docs/ui.md` (Roles, Capabilities for every role, Users).
 - **Translations:** six languages, marked as in Block 18.
@@ -2270,14 +2546,14 @@ Waits for AP Dropdowns, Block 3, on main; it is built on its `Question`.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.10`
+The plan: `chore(aps): +SecondFactor v1.11`
 
 Block 13:
 
 ```text
 feat(api)!: Capabilities need a second factor, in place of a role's flag
 
-AP SecondFactor v1.10, Block 13, SecondFactor D98-C to D101-C: a second
+AP SecondFactor v1.11, Block 13, SecondFactor D98-C to D101-C: a second
 factor was required per role, and a user of such a role could not sign in
 without setting one up. A capability is now marked as needing it, once
 for all roles, and a session that has given none has the marked
@@ -2288,8 +2564,8 @@ Key changes:
   the setup codes' table; roles.second_factor dropped; min_reader 202
 - internal/server/auth.go, users_api.go: a limited session's
   capabilities, rank and owner's routes
-- internal/server: push and event streams follow the token; granting a
-  marked capability takes a session that passed a factor
+- internal/server: push and event streams follow the token; every refusal
+  for want of the factor answers capability_needs_2fa or 2fa_full_session
 - PUT /api/v1/capabilities/{key}/second-factor in place of the role's
   route
 
@@ -2345,3 +2621,12 @@ Assisted-by: claude-code:claude-sonnet-5-5
   0202's down part keeps a requirement as the roles' flag;
   a setup code spent by compare-and-swap;
   Block 14 split into 14, 21 and 22.
+- v1.11 (2026-12-11): by `PLAN++`, the owner's D104-C, D105-C, D106-A,
+  D107-A, D108-B, D109-B, D110-C, D111-B and D112-A:
+  a one-time code in place of a new or reset password (Block 23);
+  a user's choice that the provider sign-in asks the factor (Block 24);
+  one field for every code; no check of its own on granting;
+  one mark of a session, and no mark of a first session;
+  every capability refusal for want of the factor says so;
+  the error codes `second_…` renamed `2fa_…`.
+  D113 to D115 asked.
