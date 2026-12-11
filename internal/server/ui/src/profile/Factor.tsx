@@ -12,10 +12,11 @@
  * the user's other sessions and keys; the ten recovery codes then come,
  * once, until the user says they are kept (both shared/factor.tsx). On, it says since when and how
  * many recovery codes are left, and gives new codes or turns the factor
- * off, each for a code. Both take the password first (D90-A), whose
- * dialog takes a code too, so the code typed here is then used up: the
- * form says to enter the next one. The secret and the codes are this
- * part's own state alone, and go with it.
+ * off, each once confirmed. Neither takes a code of its own: the server
+ * asks for the password as for any change that gives access, unless one
+ * was entered a moment before (D90-C), and the dialog that asks takes the
+ * code. The secret and the codes are this part's own state alone, and go
+ * with it.
  */
 
 import type { ComponentChildren } from "preact";
@@ -29,7 +30,7 @@ import { Fold } from "../shared/fold";
 import { useLang } from "../shared/lang";
 import { busyProps, useBusy } from "../shared/question";
 import { session, stillSession } from "../shared/session";
-import { confirmFactor, factorChanged, type Proof, readFactor, renewCodes, startFactor, turnOffFactor } from "./send";
+import { confirmFactor, factorChanged, readFactor, renewCodes, startFactor, turnOffFactor } from "./send";
 import { profile } from "./store";
 
 /** What the fold shows: where it stands, or one of its steps. */
@@ -43,31 +44,22 @@ type Step =
 type Refusal = Error & { code?: string };
 
 /**
- * CodeEntry is the field for a code and the button that sends it, Cancel
- * beside it, which is off while the request runs, so that recovery codes
- * on their way are not dropped. recovery offers a recovery code in the
- * code's place; only, that nothing else is taken. A code the server
- * refuses as wrong, or as used already, empties the field and says so;
- * send handles what else ends the step.
+ * CodeEntry is the field for the app's first code and the button that
+ * sends it, Cancel beside it, which is off while the request runs, so
+ * that recovery codes on their way are not dropped. A code the server
+ * refuses as wrong empties the field and says so; send handles what else
+ * ends the step.
  */
-function CodeEntry({ submit, send, onCancel, recovery, only, children }: {
+function CodeEntry({ submit, send, onCancel, children }: {
   submit: string;
-  send: (p: Proof) => Promise<void>;
+  send: (code: string) => Promise<void>;
   onCancel: () => void;
-  recovery?: boolean;
-  only?: boolean;
   children?: ComponentChildren;
 }) {
-  const [other, setOther] = useState(!!only);
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
   const sending = useBusy();
   const input = useRef<HTMLInputElement>(null);
-  const turn = () => {
-    setOther(!other);
-    setValue("");
-    setError("");
-  };
   const onSubmit = (ev: Event) => {
     ev.preventDefault();
     const given = value.trim();
@@ -75,36 +67,58 @@ function CodeEntry({ submit, send, onCancel, recovery, only, children }: {
     sending.run(async () => {
       setError("");
       try {
-        await send(other ? { recovery: given } : { code: given });
+        await send(given);
       } catch (e) {
         const err = e as Refusal;
-        const used = err.code === "second_code_used";
-        if (used || err.code === "second_code_wrong") setValue("");
-        setError(used ? t("factor.codeUsed") : err.code === "second_code_wrong" ? t("factor.wrongCode") : err.message);
+        if (err.code === "second_code_wrong") setValue("");
+        setError(err.code === "second_code_wrong" ? t("factor.wrongCode") : err.message);
         input.current?.focus();
       }
     });
   };
   return (
     <form class="second-form factor-form" onSubmit={onSubmit}>
-      {other ? (
-        <label key="recovery"><span>{t("second.recovery")}</span> <input ref={input} type="text" id="me-factor-code" class="mono" name="recovery" autocomplete="off"
-          autocapitalize="none" spellcheck={false} value={value} onInput={(ev) => setValue(ev.currentTarget.value)} /></label>
-      ) : (
-        <label key="code"><span>{t("second.code")}</span> <input ref={input} type="text" id="me-factor-code" class="mono" name="code" autocomplete="one-time-code"
-          inputMode="numeric" maxLength={7} value={value} onInput={(ev) => setValue(ev.currentTarget.value)} /></label>
-      )}
+      <label><span>{t("second.code")}</span> <input ref={input} type="text" id="me-factor-code" class="mono" name="code" autocomplete="one-time-code"
+        inputMode="numeric" maxLength={7} value={value} onInput={(ev) => setValue(ev.currentTarget.value)} /></label>
       <p class="small bad second-error" role="alert">{error}</p>
-      {recovery && !only && (
-        <p class="second-other">
-          <button type="button" class="second-switch" onClick={turn}>{t(other ? "second.useCode" : "second.useRecovery")}</button>
-        </p>
-      )}
       {children}
       <div class="actions">
         <span class="actions-right">
           <button type="button" class="factor-cancel" disabled={sending.busy} onClick={onCancel}>{t("action.cancel")}</button>
           <button type="submit" {...busyProps("primary", sending.busy, !value.trim())}>{submit}</button>
+        </span>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Confirm asks before a change of the factor: what it does, Cancel, which
+ * is off while the request runs, and the button that sends it. A refusal
+ * is said under the text, and the form stays.
+ */
+function Confirm({ text, submit, send, onCancel }: { text: string; submit: string; send: () => Promise<void>; onCancel: () => void }) {
+  const [error, setError] = useState("");
+  const sending = useBusy();
+  const onSubmit = (ev: Event) => {
+    ev.preventDefault();
+    sending.run(async () => {
+      setError("");
+      try {
+        await send();
+      } catch (e) {
+        setError((e as Error).message);
+      }
+    });
+  };
+  return (
+    <form class="second-form factor-form" onSubmit={onSubmit}>
+      <p>{text}</p>
+      <p class="small bad second-error" role="alert">{error}</p>
+      <div class="actions">
+        <span class="actions-right">
+          <button type="button" class="factor-cancel" disabled={sending.busy} onClick={onCancel}>{t("action.cancel")}</button>
+          <button type="submit" {...busyProps("primary", sending.busy)}>{submit}</button>
         </span>
       </div>
     </form>
@@ -123,7 +137,7 @@ function Enrol({ secret, send, onCancel }: { secret: SecondFactorSecret; send: (
     <div class="factor-enrol">
       <Secret secret={secret} id="me-factor-secret" top={top} />
       <p>{t("factor.firstCode")}</p>
-      <CodeEntry submit={t("factor.turnOn")} onCancel={onCancel} send={(p) => send(p.code || "", endOthers)}>
+      <CodeEntry submit={t("factor.turnOn")} onCancel={onCancel} send={(code) => send(code, endOthers)}>
         <Switch id="me-factor-end-others" name="end_others" label={t("factor.endOthers")} checked={endOthers} onChange={setEndOthers} />
         <p class="muted small">{t("factor.endOthersHint")}</p>
       </CodeEntry>
@@ -192,18 +206,18 @@ export function Factor({ u }: { u: User }) {
       view(); // the secret is gone at the server: Turn on gives a new one
     }
   };
-  const turnOff = async (p: Proof) => {
+  const turnOff = async () => {
     const n = session();
-    await turnOffFactor(u.name, p);
+    await turnOffFactor(u.name);
     if (!stillSession(n)) return;
     setFactor({ enabled: false });
     setSaid({ text: t("factor.turnedOff"), ok: true });
     view();
     factorChanged();
   };
-  const renew = async (p: Proof) => {
+  const renew = async () => {
     const n = session();
-    const got = await renewCodes(u.name, p.code || "");
+    const got = await renewCodes(u.name);
     if (!stillSession(n)) return;
     setStep({ at: "codes", codes: got.recovery_codes, endFailed: false });
     factorChanged();
@@ -216,10 +230,8 @@ export function Factor({ u }: { u: User }) {
     const off = step.at === "off";
     body = (
       <div class={"factor-" + step.at}>
-        <p>{t(off ? "factor.offText" : "factor.renewText")}</p>
-        <p class="muted small factor-asked">{t("factor.askedHint")}</p>
-        <CodeEntry key={step.at} submit={t(off ? "factor.turnOff" : "factor.newCodes")} send={off ? turnOff : renew} onCancel={view}
-          recovery={off && !!factor?.recovery_left} only={off && !!factor?.codes_closed} />
+        <Confirm key={step.at} text={t(off ? "factor.offText" : "factor.renewText")} submit={t(off ? "factor.turnOff" : "factor.newCodes")}
+          send={off ? turnOff : renew} onCancel={view} />
       </div>
     );
   } else if (factor && !factor.enabled) {
@@ -246,7 +258,7 @@ export function Factor({ u }: { u: User }) {
           <div class="actions">
             <span class="actions-right">
               <button type="button" id="me-factor-off" onClick={() => go({ at: "off" })}>{t("factor.turnOff")}</button>
-              {!factor.codes_closed && <button type="button" id="me-factor-renew" onClick={() => go({ at: "renew" })}>{t("factor.newCodes")}</button>}
+              <button type="button" id="me-factor-renew" onClick={() => go({ at: "renew" })}>{t("factor.newCodes")}</button>
             </span>
           </div>
         )}

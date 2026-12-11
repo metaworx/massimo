@@ -169,9 +169,6 @@ export async function cancelLink(name: string, c: { code: string; p: PendingLink
   profileMsg(t("profile.linkCancelled"), true);
 }
 
-/** What turns a factor off: the app's code, or a recovery code. */
-export type Proof = { code?: string; recovery?: string };
-
 /** factorPath is the path of a user's second factor. */
 function factorPath(name: string, rest = ""): string {
   return userPath(name, "/second-factor" + rest);
@@ -192,14 +189,14 @@ export function confirmFactor(name: string, code: string, endOthers: boolean): P
   return api<SecondFactorOn>("PUT", factorPath(name), { code, end_others: endOthers });
 }
 
-/** turnOffFactor turns the own factor off (DELETE). */
-export function turnOffFactor(name: string, p: Proof): Promise<unknown> {
-  return api("DELETE", factorPath(name), p);
+/** turnOffFactor turns the own factor off (DELETE), the password asked first where the server wants it (D90-C). */
+export function turnOffFactor(name: string): Promise<unknown> {
+  return api("DELETE", factorPath(name));
 }
 
-/** renewCodes replaces the recovery codes (POST …/recovery). */
-export function renewCodes(name: string, code: string): Promise<RecoveryCodes> {
-  return api<RecoveryCodes>("POST", factorPath(name, "/recovery"), { code });
+/** renewCodes replaces the recovery codes (POST …/recovery), the password asked first as for turnOffFactor. */
+export function renewCodes(name: string): Promise<RecoveryCodes> {
+  return api<RecoveryCodes>("POST", factorPath(name, "/recovery"));
 }
 
 /** factorChanged reads again what a change of the factor changes: who is in, the users where they may be read, and My profile with its sessions and keys. */

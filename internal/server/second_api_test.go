@@ -390,46 +390,44 @@ func TestSecondFactorOpenServer(t *testing.T) {
 	factorCall(t, r, "DELETE", f, "", "", "").want(t, "a reset on an open server", 403, "second_reset_session")
 }
 
-// One's own factor is turned off with its code or a recovery code, and
-// with nothing else: not the password, which is no code.
+// One's own factor is turned off from a session whose password was just
+// entered, with no code and no body (AP SecondFactor, D90-C).
 func TestTurnSecondFactorOff(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
 	u, codes := r.withSecond(t, "anna", store.RoleOwner)
 	sess := passedSession(t, r, "anna", codes[0])
 	f := factorPath("anna")
-	factorCall(t, r, "DELETE", f, sess, "", "").want(t, "no code, an owner's marked session", 400, "")
-	factorCall(t, r, "DELETE", f, sess, `{}`, "").want(t, "an empty body", 400, "")
-	factorCall(t, r, "DELETE", f, sess, `{"code":"1","recovery":"2"}`, "").want(t, "both", 400, "")
-	factorCall(t, r, "DELETE", f, sess, `{"code":"`+r.wrongCode()+`"}`, "").want(t, "a wrong code", 403, "second_code_wrong")
-	factorCall(t, r, "DELETE", f, sess, `{"recovery":"`+codes[0]+`"}`, "").want(t, "a used recovery code", 403, "second_code_wrong")
-	if got, _, _ := r.st.Factor(t.Context(), u.ID); got.Failures != 2 {
-		t.Errorf("%d wrong codes counted, want 2", got.Failures)
-	}
-	testkit.Eventually(t, "the wrong code in the log", func() bool {
-		_, text := callAPI(t, r.ts, "GET", "/api/v1/log?kind=login_failed", "secret", "")
-		return strings.Contains(strings.Join(strings.Fields(text), ""), `"step":"code"`)
-	})
-	factorCall(t, r, "DELETE", f, sess, `{"code":"`+r.code(0)+`"}`, "").want(t, "the code", 200, "")
+	factorCall(t, r, "DELETE", f, sess, "", "").want(t, "a session with the password just entered", 200, "")
 	if hasFactor(t, r.st, "anna") {
 		t.Fatal("the factor is still there")
 	}
 	if status, _ := callAPI(t, r.ts, "GET", "/api/v1/me", sess, ""); status != 200 {
 		t.Errorf("the session after turning off: %d", status)
 	}
-	factorCall(t, r, "DELETE", f, sess, `{"code":"123456"}`, "").want(t, "none left", 404, "second_none")
-
-	// a recovery code does it too
-	_, codes = r.withSecond(t, "bert", store.RoleViewer)
-	factorCall(t, r, "DELETE", factorPath("bert"), passedSession(t, r, "bert", codes[0]), `{"recovery":"`+codes[3]+`"}`, "").want(t, "a recovery code", 200, "")
-	if hasFactor(t, r.st, "bert") {
-		t.Error("bert's factor is still there")
+	factorCall(t, r, "DELETE", f, sess, "", "").want(t, "none left", 404, "second_none")
+	factorCall(t, r, "POST", f+"/recovery", sess, "", "").want(t, "no codes without one", 404, "second_none")
+	if left, err := r.st.RecoveryLeft(t.Context(), u.ID); err != nil || left != 0 {
+		t.Errorf("%d recovery codes left, %v", left, err)
 	}
 }
 
-// The codes closed after 30 wrong ones turn off by a recovery code alone,
-// and the lockout holds the codes of these routes too.
-func TestTurnSecondFactorOffClosedAndLockedOut(t *testing.T) {
+// A sign-in through a provider counts as the password just entered, so
+// such a session turns the factor off without any code (D90-C, D23-A).
+func TestTurnSecondFactorOffByProviderSession(t *testing.T) {
+	t.Parallel()
+	idp := newFakeIdP(t)
+	r := newSecondRig(t)
+	u, _ := r.withSecond(t, "anna", store.RoleOperator)
+	sess := providerSession(t, r, idp, u.ID)
+	factorCall(t, r, "POST", factorPath("anna")+"/recovery", sess, "", "").want(t, "new codes", 200, "")
+	factorCall(t, r, "DELETE", factorPath("anna"), sess, "", "").want(t, "turned off", 200, "")
+}
+
+// A factor closed to codes after 30 wrong ones is turned off, and given
+// new recovery codes, as any: neither takes a code. The lockout holds
+// neither, since nothing is guessed there.
+func TestTurnSecondFactorOffClosedToCodes(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
 	u, codes := r.withSecond(t, "anna", store.RoleViewer)
@@ -444,40 +442,23 @@ func TestTurnSecondFactorOffClosedAndLockedOut(t *testing.T) {
 	if a := factorCall(t, r, "GET", f, sess, "", ""); !a.CodesClosed {
 		t.Errorf("closed: %s", a.text)
 	}
-	factorCall(t, r, "DELETE", f, sess, `{"code":"`+r.code(0)+`"}`, "").want(t, "a code, closed", 403, "second_codes_closed")
-	factorCall(t, r, "POST", f+"/recovery", sess, `{"code":"`+r.code(0)+`"}`, "").want(t, "new codes, closed", 403, "second_codes_closed")
-	factorCall(t, r, "DELETE", f, sess, `{"recovery":"`+codes[1]+`"}`, "").want(t, "a recovery code, closed", 200, "")
-
-	locked := newSecondRig(t, func(o *Options) { o.AuthFailures = 3 })
-	_, codes = locked.withSecond(t, "anna", store.RoleViewer)
-	sess = passedSession(t, locked, "anna", codes[0])
-	for range 3 {
-		factorCall(t, locked, "DELETE", f, sess, `{"code":"`+locked.wrongCode()+`"}`, "").want(t, "a wrong code", 403, "second_code_wrong")
-	}
-	if a := factorCall(t, locked, "DELETE", f, sess, `{"code":"`+locked.code(0)+`"}`, ""); a.status != 429 {
-		t.Errorf("the right code, locked out: %d %s", a.status, a.text)
-	}
-	if !hasFactor(t, locked.st, "anna") {
-		t.Error("turned off while locked out")
-	}
+	factorCall(t, r, "POST", f+"/recovery", sess, "", "").want(t, "new codes, closed", 200, "")
+	factorCall(t, r, "DELETE", f, sess, "", "").want(t, "turned off, closed", 200, "")
 }
 
-// New recovery codes take the code, once, and end the old ones.
+// New recovery codes end the old ones, and take no code.
 func TestRenewRecoveryCodes(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
-	_, codes := r.withSecond(t, "anna", store.RoleViewer)
+	u, codes := r.withSecond(t, "anna", store.RoleViewer)
 	sess := passedSession(t, r, "anna", codes[0])
-	f := factorPath("anna") + "/recovery"
-	factorCall(t, r, "POST", f, sess, `{}`, "").want(t, "no code", 400, "")
-	factorCall(t, r, "POST", f, sess, `{"recovery":"`+codes[1]+`"}`, "").want(t, "a recovery code", 400, "")
-	factorCall(t, r, "POST", f, sess, `{"code":"`+r.wrongCode()+`"}`, "").want(t, "a wrong code", 403, "second_code_wrong")
-	code := r.code(0)
-	a := factorCall(t, r, "POST", f, sess, `{"code":"`+code+`"}`, "")
+	a := factorCall(t, r, "POST", factorPath("anna")+"/recovery", sess, "", "")
 	if a.status != 200 || len(a.RecoveryCodes) != store.RecoveryCodeCount || slices.Contains(a.RecoveryCodes, codes[1]) {
 		t.Fatalf("new codes: %d %s", a.status, a.text)
 	}
-	factorCall(t, r, "POST", f, sess, `{"code":"`+code+`"}`, "").want(t, "the same code again", 403, "second_code_used")
+	if got, _, _ := r.st.Factor(t.Context(), u.ID); got.Failures != 0 {
+		t.Errorf("%d wrong codes counted", got.Failures)
+	}
 	step := pendingFor(t, r.ts, "anna", "")
 	wantRefused(t, "an old recovery code", answerSecond(t, r.ts, step.Pending, "recovery", codes[1]), 401, "second_wrong")
 	if got := answerSecond(t, r.ts, step.Pending, "recovery", a.RecoveryCodes[0]); got.status != 200 {
@@ -486,61 +467,30 @@ func TestRenewRecoveryCodes(t *testing.T) {
 }
 
 // A user's factor is turned off, and its recovery codes renewed, from a
-// session whose password was just entered, and nothing of a code is judged
-// or counted before that (D90-A): else any key of the user's that leaked
-// could send wrong codes until 30 closed them, without the password.
+// session whose password was just entered (D90-C): not by an API key used
+// directly, with a proof neither, and not by a session that has not
+// entered it, which the password's dialog then answers.
 func TestOwnSecondFactorNeedsPasswordSession(t *testing.T) {
 	t.Parallel()
-	r := newSecondRig(t, func(o *Options) { o.AuthFailures = 3 })
+	r := newSecondRig(t)
 	u, codes := r.withSecond(t, "anna", store.RoleOwner)
 	f := factorPath("anna")
 	key := userKeyOf(t, r.st, "anna")
 	stale := passedSession(t, r, "anna", codes[0])
 	r.clock.step(passwordFresh + time.Second)
 	never := signedIn(t, r.st, "anna")
-	untouched := func(what string) {
-		t.Helper()
-		got, ok, err := r.st.Factor(t.Context(), u.ID)
-		if err != nil || !ok || got.Failures != 0 {
-			t.Fatalf("%s: the factor %v, %d wrong codes counted, %v", what, ok, got.Failures, err)
-		}
-		if left, err := r.st.RecoveryLeft(t.Context(), u.ID); err != nil || left != store.RecoveryCodeCount-1 {
-			t.Fatalf("%s: %d recovery codes left, %v", what, left, err)
-		}
+	for _, c := range []struct{ method, path string }{{"DELETE", f}, {"POST", f + "/recovery"}} {
+		factorCall(t, r, c.method, c.path, key, "", "").want(t, "a key, "+c.method, 403, "second_own_session")
+		factorCall(t, r, c.method, c.path, key, "", proofFor(t, r.s, u.ID)).want(t, "a key with a proof, "+c.method, 403, "second_own_session")
+		factorCall(t, r, c.method, c.path, stale, "", "").want(t, "a session past 5 minutes, "+c.method, 403, "password_needed")
+		factorCall(t, r, c.method, c.path, never, "", "").want(t, "a session without a password, "+c.method, 403, "password_needed")
 	}
-	// more tries than the lockout takes, each way, none counted
-	for range 4 {
-		for _, c := range []struct{ method, path, body string }{
-			{"DELETE", f, `{"code":"` + r.wrongCode() + `"}`},
-			{"DELETE", f, `{"recovery":"aaaaa-aaaaa"}`},
-			{"DELETE", f, `{"recovery":"` + codes[1] + `"}`},
-			{"POST", f + "/recovery", `{"code":"` + r.wrongCode() + `"}`},
-		} {
-			factorCall(t, r, c.method, c.path, key, c.body, "").want(t, "a key "+c.body, 403, "second_own_session")
-			factorCall(t, r, c.method, c.path, stale, c.body, "").want(t, "a session past 5 minutes "+c.body, 403, "password_needed")
-			factorCall(t, r, c.method, c.path, never, c.body, "").want(t, "a session without a password "+c.body, 403, "password_needed")
-		}
+	if left, err := r.st.RecoveryLeft(t.Context(), u.ID); err != nil || left != store.RecoveryCodeCount-1 || !hasFactor(t, r.st, "anna") {
+		t.Fatalf("after the refusals: %d recovery codes left, %v", left, err)
 	}
-	// a key with a proof of the password is a key still
-	proof := proofFor(t, r.s, u.ID)
-	factorCall(t, r, "DELETE", f, key, `{"recovery":"`+codes[1]+`"}`, proof).want(t, "a key with a proof", 403, "second_own_session")
-	untouched("after the refusals")
-
-	// the password dialog takes a code, which the change then cannot take:
-	// said so, not counted, and the next one does it
-	r.clock.step(time.Minute)
-	step := pendingFor(t, r.ts, "anna", `,"purpose":"proof"`)
-	given := r.code(0)
-	a := answerSecond(t, r.ts, step.Pending, "code", given)
-	if a.status != 200 || a.Proof == "" {
-		t.Fatalf("the dialog: %d %s", a.status, a.text)
-	}
-	factorCall(t, r, "DELETE", f, stale, `{"code":"`+given+`"}`, a.Proof).want(t, "the dialog's code", 403, "second_code_used")
-	// the proof marked the session
-	factorCall(t, r, "DELETE", f, stale, `{"code":"`+given+`"}`, "").want(t, "the dialog's code again", 403, "second_code_used")
-	untouched("after the used code")
-	r.clock.step(30 * time.Second)
-	factorCall(t, r, "DELETE", f, stale, `{"code":"`+r.code(0)+`"}`, "").want(t, "the next code", 200, "")
+	// the proof the dialog gives passes, and marks the session
+	factorCall(t, r, "POST", f+"/recovery", stale, "", proofFor(t, r.s, u.ID)).want(t, "new codes with a proof", 200, "")
+	factorCall(t, r, "DELETE", f, stale, "", "").want(t, "turned off after it", 200, "")
 	if hasFactor(t, r.st, "anna") {
 		t.Error("the factor is still there")
 	}
@@ -560,8 +510,8 @@ func TestSecondFactorLostIsResetOnly(t *testing.T) {
 	if a := factorCall(t, r, "GET", f, sess, "", ""); !a.SecretLost {
 		t.Errorf("lost: %s", a.text)
 	}
-	factorCall(t, r, "DELETE", f, sess, `{"recovery":"`+codes[1]+`"}`, "").want(t, "turned off", 403, "second_factor_lost")
-	factorCall(t, r, "POST", f+"/recovery", sess, `{"code":"123456"}`, "").want(t, "new codes", 403, "second_factor_lost")
+	factorCall(t, r, "DELETE", f, sess, "", "").want(t, "turned off", 403, "second_factor_lost")
+	factorCall(t, r, "POST", f+"/recovery", sess, "", "").want(t, "new codes", 403, "second_factor_lost")
 	r.withPassword(t, "olga", store.RoleOwner)
 	factorCall(t, r, "DELETE", f, signedInSession(t, r, "olga"), "", "").want(t, "a reset", 200, "")
 }
@@ -712,13 +662,13 @@ func TestResetSecondFactorTellsTheSessions(t *testing.T) {
 
 // Nobody else resets a factor: no API key used directly, one switched to
 // manage users neither, no lower role, no holder of passwords or guests,
-// no integration, and not the user itself without a code.
+// and no integration.
 func TestResetSecondFactorRefused(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
 	ctx := t.Context()
-	_, annas := r.withSecond(t, "anna", store.RoleOperator)
-	_, olgas := r.withSecond(t, "olga", store.RoleOwner)
+	r.withSecond(t, "anna", store.RoleOperator)
+	r.withSecond(t, "olga", store.RoleOwner)
 	r.withSecond(t, "gina", store.RoleGuest)
 	r.withSecond(t, "max", store.RoleManager)
 	mona := r.withKeeper(t, "mona")
@@ -752,8 +702,6 @@ func TestResetSecondFactorRefused(t *testing.T) {
 		{"a holder of guests, of a guest", factorPath("gina"), signedInSession(t, r, "host"), "", 403, "capability_required"},
 		{"a viewer", anna, signedInSession(t, r, "vera"), "", 403, "capability_required"},
 		{"an integration", anna, integKey, "", 403, "capability_required"},
-		{"the user itself", anna, passedSession(t, r, "anna", annas[0]), "", 400, ""},
-		{"an owner itself, with a proof", factorPath("olga"), passedSession(t, r, "olga", olgas[0]), "olga", 400, ""},
 	} {
 		proof := ""
 		if c.proofOf != "" {
@@ -806,10 +754,8 @@ func TestSecondFactorChangesTold(t *testing.T) {
 	code := r.codeFrom(t, start.Secret, 0)
 	on := idem("two", "PUT", f, `{"code":"`+code+`"}`)
 	r.clock.step(30 * time.Second)
-	renewed := idem("three", "POST", f+"/recovery", `{"code":"`+r.codeFrom(t, start.Secret, 0)+`"}`)
-	r.clock.step(30 * time.Second)
-	last := r.codeFrom(t, start.Secret, 0)
-	off := idem("four", "DELETE", f, `{"code":"`+last+`"}`)
+	renewed := idem("three", "POST", f+"/recovery", "")
+	off := idem("four", "DELETE", f, "")
 	for what, a := range map[string]factorAnswer{"a secret": start, "on": on, "renewed": renewed, "off": off} {
 		if a.status != 200 {
 			t.Fatalf("%s: %d %s", what, a.status, a.text)
@@ -835,11 +781,11 @@ func TestSecondFactorChangesTold(t *testing.T) {
 	}
 	for _, key := range []string{"one", "two", "three", "four"} {
 		// no command row: a retry runs the request again and replays nothing
-		if resp, _ := callWith(t, r.ts, "POST", f+"/recovery", sess, `{"code":"000000"}`, map[string]string{"Idempotency-Key": key}); resp.Header.Get("Idempotent-Replayed") != "" {
+		if resp, _ := callWith(t, r.ts, "POST", f+"/recovery", sess, "", map[string]string{"Idempotency-Key": key}); resp.Header.Get("Idempotent-Replayed") != "" {
 			t.Errorf("the answer of %s is kept for a replay", key)
 		}
 	}
-	secrets := append([]string{start.Secret, strings.ReplaceAll(start.Secret, " ", ""), code, last}, on.RecoveryCodes...)
+	secrets := append([]string{start.Secret, strings.ReplaceAll(start.Secret, " ", ""), code}, on.RecoveryCodes...)
 	for _, secret := range append(secrets, renewed.RecoveryCodes...) {
 		if strings.Contains(kept, secret) {
 			t.Errorf("the audit or the log keeps %q", secret)

@@ -2348,7 +2348,7 @@ migration 0201).
   (docs/api-v1.md, "The second factor"), and on the box by
   `massimo user totp <name> off`.
   Turning it off and new recovery codes take a session asked for the
-  password, before a code is judged or counted (D90-A).
+  password, and no code of their own (D90-C).
   A new secret waits ten minutes in the server's memory for its first code.
 
 ### The commands

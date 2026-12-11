@@ -1103,7 +1103,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `second_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user or factor changed since |
 | `second_wrong` | 401 | `tries` | a wrong code or recovery code; the pending step takes `tries` more |
 | `second_code_needed` | 403 | – | one's own password change by `current_password` without `code`, for a user with a second factor |
-| `second_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, of a route of the second factor (there a recovery code too), or the first one of a sign-in that sets a factor up |
+| `second_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, or the first one of a secret, in My profile or at a sign-in that sets a factor up |
 | `second_codes_closed` | 403 | – | 30 wrong codes in a row: a recovery code alone is taken |
 | `second_on_no_session` | 500 | – | a sign-in that set a factor up stored it and then made no session: the factor is on, its recovery codes were given to nobody |
 | `second_factor_lost` | 403 | – | the user's second factor cannot be read, and is to be reset |
@@ -1113,7 +1113,6 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `second_enrol_not_started` | 409 | – | no secret waits for a code of this token, or it took too long |
 | `second_reset_session` | 403 | – | another user's factor reset by an API key, an integration or a server without users |
 | `second_own_session` | 403 | – | one's own factor turned off, or new recovery codes asked for, with an API key used directly |
-| `second_code_used` | 403 | – | the right `code` of those two routes, used already: the next one is taken |
 | `second_needed_for_key` | 403 | – | `POST …/tokens` or `POST …/tokens/{id}/rekey` by a token that did not pass the second factor its user has, or its user's role requires |
 | `password_busy` | 503 | – | the store runs as many password checks as it takes; `Retry-After` is 5 |
 | `oidc_code_unknown` | 401 | – | no sign-in through a provider under the code, or it took too long |
@@ -2048,8 +2047,8 @@ whoever manages users can only take it away.
 |---|---|
 | `GET …/second-factor` | the user, and whoever sees the user |
 | `POST …/second-factor`, `PUT …/second-factor` | the user alone, asked for the password |
-| `DELETE …/second-factor` | the user, signed in, with a code; a signed-in holder of `users` who outranks the user |
-| `POST …/second-factor/recovery` | the user alone, signed in, with a code |
+| `DELETE …/second-factor` | the user, signed in and asked for the password; a signed-in holder of `users` who outranks the user |
+| `POST …/second-factor/recovery` | the user alone, signed in and asked for the password |
 
 **"The user alone"** means a session or an API key of that user:
 anyone else, a server without users included,
@@ -2108,27 +2107,24 @@ since neither came with a code.
 
 **Turning it off, and new recovery codes**, take a **session** of the user's,
 of a sign-in or made from a key, with the password entered on it in the last
-5 minutes or its proof ("The password asked again"), as turning it on does
-(D90-A).
-An API key used directly is `403 second_own_session`.
-Both are asked before a code is looked at, so that nobody without the
-password can send wrong codes until the 30 that close the user's.
+5 minutes or its proof ("The password asked again"), as turning it on does,
+and no code of their own (AP SecondFactor, D90-C):
+the dialog that asks for the password asks for a code, or a recovery code,
+with it.
+A sign-in through a provider counts as a password just entered,
+the provider's own factor standing in,
+so such a session needs no code at all.
+An API key used directly is `403 second_own_session`, with a proof too.
 
-The password's dialog takes a code itself, and a code passes once:
-right after it the change waits for the app's next one, up to 30 seconds.
-The code the dialog took is `403 second_code_used` and counts nothing.
-
-**Turning it off** is `DELETE` with `{"code": "123456"}` or
-`{"recovery": "abcde-fghij"}`; without either it is `400`, whoever the user.
+**Turning it off** is `DELETE` with no body.
 It answers `{"ok": true}`; the user's sessions and keys stay.
 
-**New recovery codes** are `POST …/second-factor/recovery` with
-`{"code": "123456"}`, answered `{"recovery_codes": […]}`;
+**New recovery codes** are `POST …/second-factor/recovery` with no body,
+answered `{"recovery_codes": […]}`;
 the old ones are gone.
 
-Any other wrong code of these two counts as at the sign-in:
-toward the lockout, toward the 30 in a row, and in the log as a
-`login_failed` line with `"step": "code"`.
+Neither reads a body, so a factor closed to codes after 30 wrong ones is
+turned off and given new recovery codes as any other.
 
 **A reset** is `DELETE` of another user's factor, with no body.
 It needs `users` and a role that outranks the user's,

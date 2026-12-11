@@ -669,6 +669,24 @@ func TestSecondFactorCurrentPasswordLockout(t *testing.T) {
 	wantRefused(t, "locked", change(r.code(0)), 429, "user_locked_out")
 }
 
+// providerSession adds the fake provider, links the user userID to it and
+// signs in through it.
+func providerSession(t *testing.T, r secondRig, f *fakeIdP, userID int64) string {
+	t.Helper()
+	if _, err := r.st.AddProvider(t.Context(), store.AuthProvider{Key: "cloud", Issuer: f.srv.URL, ClientID: fakeClientID, ClientSecret: f.secret, Enabled: true}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.st.AddSubjectIdentity(t.Context(), userID, "cloud", "sub-1", 0); err != nil {
+		t.Fatal(err)
+	}
+	status, out := finish(t, r.ts, f.signIn(t, r.ts, "cloud", nil))
+	token, _ := out["token"].(string)
+	if status != 200 || token == "" {
+		t.Fatalf("the provider's sign-in: %d %v", status, out)
+	}
+	return token
+}
+
 // A sign-in through a provider and by a key ask for no code; the
 // provider's session is marked, a key's takes its key's mark (D61-A).
 func TestSecondStepNotForProviderAndKey(t *testing.T) {
@@ -676,17 +694,7 @@ func TestSecondStepNotForProviderAndKey(t *testing.T) {
 	f := newFakeIdP(t)
 	r := newSecondRig(t)
 	u, _ := r.withSecond(t, "anna", store.RoleOperator)
-	if _, err := r.st.AddProvider(t.Context(), store.AuthProvider{Key: "cloud", Issuer: f.srv.URL, ClientID: fakeClientID, ClientSecret: f.secret, Enabled: true}, 0); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.st.AddSubjectIdentity(t.Context(), u.ID, "cloud", "sub-1", 0); err != nil {
-		t.Fatal(err)
-	}
-	status, out := finish(t, r.ts, f.signIn(t, r.ts, "cloud", nil))
-	provided, _ := out["token"].(string)
-	if status != 200 || provided == "" {
-		t.Fatalf("the provider's sign-in: %d %v", status, out)
-	}
+	provided := providerSession(t, r, f, u.ID)
 	if !sessionToken(t, r.st, provided).Factor {
 		t.Error("the provider's session is not marked")
 	}

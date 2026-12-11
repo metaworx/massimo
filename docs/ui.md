@@ -1977,15 +1977,14 @@ the line keeps it once the toast has gone:
   The ten recovery codes then show, once, with **Copy**,
   until **I have kept them**.
   On, the fold says since when and how many recovery codes are left, with
-  **Turn off**, which takes a code or a recovery code,
-  and **New recovery codes**, which takes a code.
-  Both ask for the password first (D90-A);
-  its dialog takes a code too, which is then used up,
-  so the form says to enter the next one.
+  **Turn off** and **New recovery codes**,
+  each saying what it does before it is confirmed.
+  Neither takes a code of its own (D90-C):
+  the password is asked, with its code, where it was not just entered.
   Where the server can no longer read the factor, a notice says
   that someone who manages users has to reset it;
-  after 30 wrong codes, that it is turned off with a recovery code
-  and turned on again.
+  after 30 wrong codes, that signing in takes a recovery code
+  until the factor is turned off and on again.
 - **Sessions and keys**:
   the own sessions and API keys, each with its id (AP MobileApp, D66-A),
   where and when it was last used and **Revoke**,

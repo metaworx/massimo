@@ -101,7 +101,6 @@ var (
 	codeSecondEnrolNotStarted = errorCode("second_enrol_not_started", "no second factor is being set up here, or it took too long; start again")
 	codeSecondResetSession    = errorCode("second_reset_session", "another user's second factor is reset by a signed-in user, never with an API key, or with massimo on the server")
 	codeSecondOwnSession      = errorCode("second_own_session", "your second factor is turned off, and its recovery codes renewed, by a signed-in session, never with an API key")
-	codeSecondCodeUsed        = errorCode("second_code_used", "this code was used already: wait for the next one")
 	codeSecondNeededForKey    = errorCode("second_needed_for_key", "sign in with your second factor to make a key")
 )
 

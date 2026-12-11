@@ -28,8 +28,14 @@ package server
 //	GET    /api/v1/users/{name}/second-factor            what the user has
 //	POST   /api/v1/users/{name}/second-factor            oneself: a new secret to set an app up with
 //	PUT    /api/v1/users/{name}/second-factor            oneself: its first code stores the factor
-//	DELETE /api/v1/users/{name}/second-factor            oneself with a code; another's: a reset
-//	POST   /api/v1/users/{name}/second-factor/recovery   oneself with a code: new recovery codes
+//	DELETE /api/v1/users/{name}/second-factor            oneself: turned off; another's: a reset
+//	POST   /api/v1/users/{name}/second-factor/recovery   oneself: new recovery codes
+//
+// One's own is turned off, and given new recovery codes, with what other
+// changes that give access take, and no code of its own (D90-C): a
+// session whose password was entered within five minutes (asks.go), which
+// the dialog that asks takes with a code. A sign-in through a provider
+// counts as one, the provider's own factor standing in (D23-A).
 //
 // A secret not confirmed yet is kept in memory for enrolTTL, one per user,
 // and is confirmed by the token that asked for it, which is the one that
@@ -411,16 +417,10 @@ func (s *Server) judgeFactor(ctx context.Context, f store.Factor, code, recovery
 // counts toward the lockout as a failed sign-in, is a failed sign-in in
 // the log with its step, and the user is told, since whoever gave it
 // knows the password (D25-A, D72-A). failures is the factor's count with
-// it. It returns the keys it locked out.
+// it; the one that closes the factor to codes is told too. It returns the
+// keys it locked out.
 func (s *Server) wrongCode(ctx context.Context, u store.User, ip string, failures int) []string {
 	s.tellFactor(u.ID, factorWrongCode, map[string]any{"address": ip})
-	return s.countWrongCode(ctx, u, ip, failures)
-}
-
-// countWrongCode counts a wrong code, whoever gave it: toward the lockout,
-// in the log, and, where it is the one that closes the factor to codes,
-// with the user told. It returns the keys it locked out.
-func (s *Server) countWrongCode(ctx context.Context, u store.User, ip string, failures int) []string {
 	locked := s.countFailure(ctx, store.LockoutUser(u.Name), store.LockoutAddr(ip), ip)
 	s.logWrongCode(u.Name, ip)
 	if failures == store.FactorMaxFailures {
@@ -784,20 +784,12 @@ func (s *Server) confirmSecondFactor(w http.ResponseWriter, r *http.Request) err
 	return nil
 }
 
-// factorProof is the body of a change of one's own factor: its code, or
-// where the route takes one a recovery code.
-type factorProof struct {
-	Code     string `json:"code,omitempty"`
-	Recovery string `json:"recovery,omitempty"`
-}
-
-// ownChange is what a change of one's own factor takes before a code is
-// looked at (D90-A): a session, never an API key used directly, with the
-// password entered on it as for turning the factor on (D78-B). Without
-// it, whoever holds a key of the user's could send wrong codes until 30
-// close the user's, without knowing the password. A user without a factor,
-// or with one that cannot be read, is told so first, so that no password
-// is spent on it.
+// ownChange is what a change of one's own factor takes (D90-C): a
+// session, never an API key used directly, with the password entered on it
+// as for turning the factor on (D78-B), which the password's dialog asks
+// for with a code of the factor. A sign-in through a provider satisfies it
+// too. A user without a factor, or with one that cannot be read, is told
+// so first, so that no password is spent on it.
 func (s *Server) ownChange(r *http.Request, u store.User) error {
 	if principalOf(r).token.Kind != store.TokenSession {
 		return refuse(http.StatusForbidden, codeSecondOwnSession)
@@ -814,60 +806,10 @@ func (s *Server) ownChange(r *http.Request, u store.User) error {
 	return s.asks(r, askGive)
 }
 
-// ownCode judges what a signed-in user gives to change its own factor, a
-// code or else a recovery code, and takes it where it is right. It is held
-// by the lockout and counted as a code at the sign-in is, but sends no
-// notification of a wrong code after the password. A right code that was
-// used already, as the one the password's dialog took a moment before, is
-// said to be so and counts nothing: it passes nowhere again, and the app
-// shows the next one within 30 s. Its refusals are 403, never 401, which
-// would sign the page out. The caller holds factorMu and has asked
-// ownChange.
-func (s *Server) ownCode(w http.ResponseWriter, r *http.Request, u store.User, given factorProof) error {
-	ctx := r.Context()
-	f, ok, err := s.opts.Store.Factor(ctx, u.ID)
-	switch {
-	case err != nil:
-		return userFail(err)
-	case !ok:
-		return refuse(http.StatusNotFound, codeSecondNone)
-	case f.SecretLost:
-		return refuse(http.StatusForbidden, codeSecondFactorLost)
-	}
-	ip := s.clientIP(r)
-	if err := s.lockedOut(w, ctx, store.LockoutAddr(ip), store.LockoutUser(u.Name)); err != nil {
-		return err
-	}
-	if given.Recovery == "" {
-		if f.CodesClosed() {
-			return refuse(http.StatusForbidden, codeSecondCodesClosed)
-		}
-		if step, ok := totp.Check(f.Secret, given.Code, s.askNow(), 0); ok && step <= f.LastStep {
-			return refuse(http.StatusForbidden, codeSecondCodeUsed)
-		}
-	}
-	right, failures, err := s.judgeFactor(ctx, f, given.Code, given.Recovery)
-	switch {
-	case errors.Is(err, store.ErrNoFactor): // reset meanwhile
-		return refuse(http.StatusNotFound, codeSecondNone)
-	case errors.Is(err, store.ErrFactorLost):
-		return refuse(http.StatusForbidden, codeSecondFactorLost)
-	case err != nil:
-		return userFail(err)
-	case !right:
-		s.countWrongCode(ctx, u, ip, failures)
-		return refuse(http.StatusForbidden, codeSecondCodeWrong)
-	}
-	if given.Recovery != "" {
-		s.recoveryUsed(ctx, u, ip)
-	}
-	return nil
-}
-
 // deleteSecondFactor handles DELETE /api/v1/users/{name}/second-factor:
-// one's own is turned off with a code or a recovery code, from a session
-// asked for the password (ownChange), and nothing else does it (D25-A,
-// D71-A, D90-A); another's is reset (resetSecondFactor).
+// one's own is turned off from a session asked for the password
+// (ownChange), no body read (D90-C); another's is reset
+// (resetSecondFactor).
 func (s *Server) deleteSecondFactor(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -881,20 +823,11 @@ func (s *Server) deleteSecondFactor(w http.ResponseWriter, r *http.Request) erro
 	if !a.self {
 		return s.resetSecondFactor(w, r, st, u, a)
 	}
-	var req factorProof
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil || (req.Code == "") == (req.Recovery == "") {
-		return fail(http.StatusBadRequest, "body must have \"code\" or \"recovery\": your own second factor is turned off with one")
-	}
 	if err := s.ownChange(r, u); err != nil {
 		return err
 	}
 	s.factorMu.Lock()
 	defer s.factorMu.Unlock()
-	if err := s.ownCode(w, r, u, req); err != nil {
-		return err
-	}
 	err = st.DropFactor(context.WithoutCancel(r.Context()), u.ID, false)
 	if errors.Is(err, store.ErrNoFactor) {
 		return refuse(http.StatusNotFound, codeSecondNone)
@@ -958,30 +891,18 @@ func (s *Server) resetSecondFactor(w http.ResponseWriter, r *http.Request, st *s
 }
 
 // renewRecovery handles POST /api/v1/users/{name}/second-factor/recovery:
-// with a code of one's own factor, from a session asked for the password
-// (ownChange), ten new recovery codes in place of the old ones, shown
-// once.
+// from a session asked for the password (ownChange), ten new recovery
+// codes in place of the old ones, shown once, no body read (D90-C).
 func (s *Server) renewRecovery(w http.ResponseWriter, r *http.Request) error {
 	st, u, err := s.ownSecondFactor(r)
 	if err != nil {
 		return err
-	}
-	var req struct {
-		Code string `json:"code"`
-	}
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil || req.Code == "" {
-		return fail(http.StatusBadRequest, "body must have \"code\"")
 	}
 	if err := s.ownChange(r, u); err != nil {
 		return err
 	}
 	s.factorMu.Lock()
 	defer s.factorMu.Unlock()
-	if err := s.ownCode(w, r, u, factorProof{Code: req.Code}); err != nil {
-		return err
-	}
 	codes, err := st.RenewRecovery(context.WithoutCancel(r.Context()), u.ID)
 	switch {
 	case errors.Is(err, store.ErrNoFactor):

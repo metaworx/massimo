@@ -1183,20 +1183,13 @@ paths:
       summary: Turn the second factor off, or reset another user's
       x-capability: users
       description: |
-        The user, with code or recovery in the body, from a session asked
-        for the password before the code is looked at; never with an API
-        key (403 second_own_session). A code used already, as the one the
-        password's dialog took, is 403 second_code_used and counts nothing.
-        Another user's, with no body, by a holder of users who outranks the
-        user, from a session and asked for the password; never with an API
-        key (403 second_reset_session). A reset ends that user's sessions,
-        not its keys.
+        The user, from a session asked for the password, with no code of
+        its own; never with an API key (403 second_own_session). Another
+        user's by a holder of users who outranks the user, from a session
+        and asked for the password; never with an API key (403
+        second_reset_session). A reset ends that user's sessions, not its
+        keys. No body is read.
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/SecondFactorProof"}
       responses:
         "200":
           description: Off
@@ -1221,17 +1214,10 @@ paths:
       summary: New recovery codes
       x-capability: users
       description: |
-        The user alone, with a code, from a session asked for the password
-        before the code is looked at; never with an API key (403
-        second_own_session). A code used already, as the one the password's
-        dialog took, is 403 second_code_used and counts nothing. The old
-        recovery codes are gone.
+        The user alone, from a session asked for the password, with no code
+        of its own; never with an API key (403 second_own_session). The old
+        recovery codes are gone. No body is read.
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/SecondFactorCode"}
       responses:
         "200":
           description: Ten new codes, shown once
@@ -6596,17 +6582,6 @@ components:
         recovery_codes: {type: array, items: {type: string}, description: Shown once}
         ended: {type: array, items: {type: integer}, description: "With end_others: the ids of the sessions and keys ended"}
         end_failed: {type: boolean, description: "The factor is on, but the others could not be ended"}
-    SecondFactorProof:
-      type: object
-      description: Either code or recovery.
-      properties:
-        code: {type: string, description: The six digits of the authenticator app}
-        recovery: {type: string, description: One of the recovery codes}
-    SecondFactorCode:
-      type: object
-      required: [code]
-      properties:
-        code: {type: string, description: The six digits of the authenticator app}
     RecoveryCodes:
       type: object
       required: [recovery_codes]

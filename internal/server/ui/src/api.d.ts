@@ -463,19 +463,6 @@ export interface SecondFactorOn {
   end_failed?: boolean;
 }
 
-/** Either code or recovery. */
-export interface SecondFactorProof {
-  /** The six digits of the authenticator app */
-  code?: string;
-  /** One of the recovery codes */
-  recovery?: string;
-}
-
-export interface SecondFactorCode {
-  /** The six digits of the authenticator app */
-  code: string;
-}
-
 export interface RecoveryCodes {
   /** Shown once */
   recovery_codes: string[];

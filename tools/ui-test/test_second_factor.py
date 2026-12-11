@@ -464,39 +464,12 @@ def test_the_codes_stay_when_who_is_in_cannot_be_read(new_context, case, watch, 
 
 
 def test_new_recovery_codes_and_off(new_context, case, watch, guard, after_pages):
-    """New recovery codes, with a code of the app, shows ten new ones;
-    Turn off, with a recovery code, turns the factor off and says so."""
+    """New recovery codes, confirmed, shows ten new ones; Turn off,
+    confirmed, turns the factor off and says so. Neither asks for a code of
+    its own. Where the server asks for the password (Turn off's first
+    request answered so by the test), its dialog takes it with a code, and
+    the change goes on by itself."""
     name = user_name(case, "off")
-    try:
-        secret, old = factor_user(name)
-        page = at_my_factor(new_context, guard, watch, name, old[0])
-        page.locator("#me-factor-renew").click()
-        assert not page.locator(".factor-form .second-switch").count(), "new codes take the app's code alone"
-        page.locator("#me-factor-code").fill(totp_code(secret))
-        page.locator(SEND).click()
-        new = codes_shown(page)
-        assert not set(new) & set(old), "none of the old ones"
-        page.locator(".factor-kept").click()
-
-        page.locator("#me-factor-off").click()
-        says(page, ".factor-off .factor-asked", "factor.askedHint")
-        page.locator(".factor-form .second-switch").click()
-        page.locator("#me-factor-code").fill(new[0])
-        assert scroll_width(page) <= case.width, "no horizontal scroll"
-        page.locator(SEND).click()
-        says(page, "#me-factor-msg", "factor.turnedOff")
-        says(page, "#me-factor .factor-state", "factor.isOff")
-        assert not factor_of(name)["enabled"], "off at the server"
-    finally:
-        after_pages(lambda: remove_user(name))
-
-
-def test_a_code_the_password_dialog_took_is_said_to_be_used(new_context, case, watch, guard, after_pages):
-    """Turn off asked for the password first (the first request answered
-    so by the test): the dialog takes the password and a code, after which
-    the code typed in the form before is used up. The form says so and to
-    enter the next one, and stays."""
-    name = user_name(case, "used")
     asked = []
 
     def ask_first(route):
@@ -507,27 +480,31 @@ def test_a_code_the_password_dialog_took_is_said_to_be_used(new_context, case, w
                       body=json.dumps({"error": "enter your password", "code": "password_needed", "params": {"user": name, "way": "password"}}))
 
     try:
-        secret, codes = factor_user(name)
+        secret, old = factor_user(name)
         watch.expected += [("/second-factor", 403)]
-        page = at_my_factor(new_context, guard, watch, name, codes[0])
+        page = at_my_factor(new_context, guard, watch, name, old[0])
+        page.locator("#me-factor-renew").click()
+        says(page, ".factor-renew p:not(.second-error)", "factor.renewText")
+        assert not page.locator(".factor-form input").count(), "no code asked"
+        page.locator(SEND).click()
+        new = codes_shown(page)
+        assert not set(new) & set(old), "none of the old ones"
+        page.locator(".factor-kept").click()
+
         safe_route(page, FACTOR, ask_first)
         page.locator("#me-factor-off").click()
-        field = page.locator("#me-factor-code")
-        field.fill(totp_code(secret))
+        says(page, ".factor-off p:not(.second-error)", "factor.offText")
+        assert not page.locator(".factor-form input").count(), "no code asked"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
         page.locator(SEND).click()
         assert wait_until(page, ASK_OPEN, 5), "the password asked"
         page.locator("#password-ask-input").fill(FACTOR_PASSWORD)
         page.locator("dialog.password-ask button[type=submit]").click()
-        page.locator("#password-ask-code").fill(totp_code(secret, 1))
+        page.locator("#password-ask-code").fill(totp_code(secret))
         page.locator("dialog.password-ask button[type=submit]").click()
-        says(page, REFUSED, "factor.codeUsed")
-        assert field.input_value() == "", "the field emptied"
-        assert factor_of(name)["enabled"], "still on"
-
-        page.locator(".factor-form .second-switch").click()  # no waiting for the app's next code: a recovery code
-        field.fill(codes[1])
-        page.locator(SEND).click()
         says(page, "#me-factor-msg", "factor.turnedOff")
+        says(page, "#me-factor .factor-state", "factor.isOff")
+        assert not factor_of(name)["enabled"], "off at the server"
     finally:
         after_pages(lambda: remove_user(name))
 
