@@ -657,7 +657,7 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 **helpers.py, a room's tile and its configuration**
 
 - `AUTO_TILE`:
-  the selector of a room tile in automatic mode.
+  the selector of a room tile with an RT or WT, whose AUTO is not greyed.
   ("The helpers the test files shared")
 - `first_tile`:
   the first tile with a thermostat and its selector.

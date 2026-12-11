@@ -1083,6 +1083,8 @@
   "room.deleted": "Pièce {name} supprimée.",
   "room.deleteFailed": "Supprimer la pièce {name} : {error}",
   "room.noDevices": "Aucun appareil dans cette pièce.",
+  "room.needsDevice": "Cette pièce n'a pas encore d'appareil. Ajoutez-en un pour régler ses températures et son programme.",
+  "room.needsThermostat": "Cette pièce n'a pas de thermostat. Ajoutez-en un pour régler ses températures et son programme.",
 
   "label.boost": "boost",
 

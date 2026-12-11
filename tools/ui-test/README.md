@@ -438,6 +438,23 @@ hence `failed_checks_forgotten`.
   and the tile is the one it was, also once the focus has left;
   a switch point's time typed part by part keeps the focus,
   marks the day as changed, and Send right after it sends the time (stubbed).
+- `test_room_unset.py`, a room without an RT or WT (AP Dropdowns, Block 1),
+  its devices taken out of the page's read of the rooms,
+  one room left empty and one with its window contact alone:
+  the card keeps IS – and SET –,
+  its stepper, SET's list, AUTO, MANU and MORE greyed,
+  each saying why in a tip by a click, Enter or Space, nothing sent,
+  and MORE's menu not opening by the arrow keys either;
+  the configuration greys the tabs it cannot use, a rename still works,
+  a role without `rename` reads the reason in the tabs' place,
+  a tab left on that is no longer available gives way,
+  its result line with it,
+  but not that of the write that removed the last device,
+  one with unsaved changes stays until they are reset and sends none of them;
+  what is open or waits on a card closes as the room loses its last thermostat,
+  nothing sent;
+  the tip follows its button and goes when a thermostat comes back;
+  a room with an RT or WT greys nothing.
 - `test_header.py`:
   the Log button's symbol is a sheet, taller than wide;
   the 👤 menu names the owner by the suite's key and offers Forget key,

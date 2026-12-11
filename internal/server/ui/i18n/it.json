@@ -1083,6 +1083,8 @@
   "room.deleted": "Locale {name} eliminato.",
   "room.deleteFailed": "Eliminazione del locale {name}: {error}",
   "room.noDevices": "Nessun dispositivo in questo locale.",
+  "room.needsDevice": "Questo locale non ha ancora un dispositivo. Aggiungine uno per impostarne le temperature e il programma.",
+  "room.needsThermostat": "Questo locale non ha un termostato. Aggiungine uno per impostarne le temperature e il programma.",
 
   "label.boost": "boost",
 

@@ -16,6 +16,7 @@ import { createRef, type ComponentChildren, type Ref, type TargetedMouseEvent } 
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { Icon } from "./icon";
 import { busyProps } from "./question";
+import type { Greyed } from "./tip";
 
 /**
  * MENU_BUTTONS are the items of a menu whose items are its list's own buttons (MenuItem), for Dropdown's arrows: those
@@ -46,9 +47,11 @@ export const mainMenuButton = createRef<HTMLElement>();
  * on any button of its list closes it (dropdown), as every menu of the
  * page, but on one marked keepOpen (MenuItem). summaryRef holds its
  * summary, for an item whose result gives the focus back there (☰'s
- * Create the owner…).
+ * Create the owner…). greyed (useTipOn, tip.tsx) makes it a menu that
+ * cannot be used now: its summary greyed, its click and its arrow keys
+ * opening nothing but the reason, and a menu left open closed.
  */
-export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, title, summary, listCls, arrows, focusCurrent, busy, onClick, onOpen, onClose, children }: {
+export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, title, summary, listCls, arrows, focusCurrent, busy, greyed, onClick, onOpen, onClose, children }: {
   id?: string;
   summaryRef?: Ref<HTMLElement>;
   cls?: string;
@@ -61,6 +64,7 @@ export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, ti
   arrows?: string;
   focusCurrent?: boolean;
   busy?: boolean;
+  greyed?: Greyed;
   onClick?: (ev: TargetedMouseEvent<HTMLDetailsElement>) => void;
   onOpen?: () => void;
   onClose?: () => void;
@@ -91,11 +95,15 @@ export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, ti
     }
     if (arrows) menuArrows(details, arrows, !!focusCurrent);
   }, []);
+  const closedOff = !!greyed;
+  useLayoutEffect(() => {
+    if (closedOff && ref.current) ref.current.open = false;
+  }, [closedOff]);
   const sum = summaryCls || "";
   return (
     <details ref={ref} id={id} class={cls ? "menu " + cls : "menu"} onClick={onClick}>
       <summary ref={summaryRef} id={summaryId} class={(busy ? sum + " busy" : sum) || undefined} title={title || label} aria-label={label}
-        aria-busy={busy ? "true" : undefined}>{summary}</summary>
+        aria-busy={busy ? "true" : undefined} {...greyed}>{summary}</summary>
       <div class={listCls ? "menu-items " + listCls : "menu-items"}>{children}</div>
     </details>
   );

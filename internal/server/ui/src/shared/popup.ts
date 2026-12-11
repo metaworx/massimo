@@ -5,7 +5,8 @@
  * @file internal/server/ui/src/shared/popup.ts
  *
  * A popup: a box that its button opens beside itself, such as a tip's
- * text (tip.tsx) or a room tile's list of temperatures. One popup is
+ * text (tip.tsx, of a button of its own or of one that is there) or a
+ * room tile's list of temperatures. One popup is
  * open at a time, and one with the page's menus: the click that opens
  * one closes an open menu or popup, as every click outside them does
  * (dropdown of components.js), and a menu that opens, by a click, by the
@@ -17,6 +18,8 @@
  * box in the window, and, where asked, under what is pinned at the
  * window's top (a page's header), upward where it fits only above, else
  * downward with its height capped to the room below, not under LEAST.
+ * placeUnder puts a box the style sheet cannot place, as it belongs to
+ * no one button, under the button that opened it.
  */
 
 import { signal } from "@preact/signals";
@@ -157,4 +160,20 @@ export function placePopup(box: HTMLElement, scroll?: HTMLElement, pinned = 0): 
     }
   }
   scroll.scrollTop = kept;
+}
+
+/**
+ * placeUnder puts an open popup's box under anchor, the button that opened
+ * it, GAP below it and from its left edge, moved just inside the window at
+ * a side, EDGE from it: for a box that is not in a holder around its
+ * button, as one box serves several (useTipOn of tip.tsx). The box is
+ * placed where its left and top of 0 put it first, so that whatever holds
+ * it does not matter.
+ */
+export function placeUnder(box: HTMLElement, anchor: Element): void {
+  Object.assign(box.style, { left: "0px", top: "0px" });
+  const a = anchor.getBoundingClientRect();
+  const r = box.getBoundingClientRect();
+  const x = Math.max(EDGE, Math.min(a.left, document.documentElement.clientWidth - EDGE - r.width));
+  Object.assign(box.style, { left: x - r.left + "px", top: a.bottom + GAP - r.top + "px" });
 }

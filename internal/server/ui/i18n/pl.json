@@ -1094,6 +1094,8 @@
   "room.deleted": "Usunięto pomieszczenie {name}.",
   "room.deleteFailed": "Usuwanie pomieszczenia {name}: {error}",
   "room.noDevices": "Brak urządzeń w tym pomieszczeniu.",
+  "room.needsDevice": "W tym pomieszczeniu nie ma jeszcze urządzenia. Dodaj je, aby ustawić temperatury i program.",
+  "room.needsThermostat": "W tym pomieszczeniu nie ma termostatu. Dodaj go, aby ustawić temperatury i program.",
 
   "label.boost": "boost",
 

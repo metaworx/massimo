@@ -1081,6 +1081,8 @@
   "room.deleted": "Room {name} deleted.",
   "room.deleteFailed": "Delete room {name}: {error}",
   "room.noDevices": "No devices in this room.",
+  "room.needsDevice": "This room has no device yet. Add one to set its temperatures and programme.",
+  "room.needsThermostat": "This room has no thermostat. Add one to set its temperatures and programme.",
 
   "label.boost": "boost",
 

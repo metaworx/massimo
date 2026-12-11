@@ -1082,6 +1082,8 @@
   "room.deleted": "Ruimte {name} verwijderd.",
   "room.deleteFailed": "Ruimte {name} verwijderen: {error}",
   "room.noDevices": "Geen apparaten in deze ruimte.",
+  "room.needsDevice": "Deze ruimte heeft nog geen apparaat. Voeg er een toe om de temperaturen en het programma in te stellen.",
+  "room.needsThermostat": "Deze ruimte heeft geen thermostaat. Voeg er een toe om de temperaturen en het programma in te stellen.",
 
   "label.boost": "boost",
 
