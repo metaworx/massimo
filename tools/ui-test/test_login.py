@@ -212,6 +212,8 @@ def test_no_poll_behind_the_sign_in_card(new_context, case, watch, guard):
 
 SIGN_IN_WITH = {"en": "Sign in with", "de": "Anmelden mit"}
 PASSWORD = {"en": "Password", "de": "Passwort"}
+# the API key's way in each language, which tells that the card has changed its language
+KEY_WAY = {"en": "API key", "de": "API-Schlüssel", "fr": "Clé API", "it": "Chiave API", "nl": "API-sleutel", "pl": "Klucz API"}
 
 
 def test_sign_in_ways(new_context, case, watch, guard):
@@ -232,6 +234,15 @@ def test_sign_in_ways(new_context, case, watch, guard):
     assert page.locator("#login-ways").get_attribute("aria-label") == SIGN_IN_WITH[case.lang], "the group named for a screen reader"
     assert page.get_by_text(SIGN_IN_WITH[case.lang], exact=True).count() == 0, "no label Sign in with in view"
     assert_login_row(page, "the sign-in in a browser")
+    # the row, with the way OTP, on one line in every language: chosen in the card's ☰, then back to the browser's
+    page.locator("#login-menu summary").click()
+    for lang, label in KEY_WAY.items():
+        page.locator("#login-lang").select_option(lang)
+        assert wait_until(page, f"document.querySelector(\"#login-ways .login-way[data-way='key']\").textContent === {label!r}", 5), f"the card in {lang}"
+        assert_login_row(page, f"the sign-in in a browser in {lang}")
+    page.locator("#login-lang").select_option("auto")
+    assert wait_until(page, f"document.querySelector(\"#login-ways .login-way[data-way='key']\").textContent === {KEY_WAY[case.lang]!r}", 5), "the browser's language again"
+    page.keyboard.press("Escape")
     assert password.get_attribute("aria-pressed") == "true" and key.get_attribute("aria-pressed") == "false", "Password is chosen at first"
     assert page.locator("#login-form").is_visible() and page.locator("#login-key-form").is_hidden()
     assert page.locator("#login-way-fp").is_hidden(), "no fingerprint in a browser"
