@@ -186,47 +186,29 @@ func TestTestedRecord(t *testing.T) {
 	}
 }
 
-// fakeRetryGH is gh as ci-retry.sh calls it, a run in stages: $FAKE_GH/stage
-// names the stage, whose run.<stage>.json and jobs.<stage>.json answer
-// through --jq, the run failing where its file is missing; a look at the
-// jobs moves on to the stage next.<stage> names, where there is one, and
-// the re-run (POST) to the one rerun.<stage> names, or fails where there
-// is none. Any other GET answers from $FAKE_GH/api/<path>.json, or 404.
-// Every call is logged to $FAKE_GH/calls with the stage it met.
-const fakeRetryGH = `#!/usr/bin/env bash
-set -euo pipefail
-[ "$1" = api ] || exit 2
-shift
-method=GET jqx=. path=""
-while [ $# -gt 0 ]; do
-	case "$1" in
-	-X) method="$2"; shift 2 ;;
-	--jq) jqx="$2"; shift 2 ;;
-	--paginate) shift ;;
-	*) path="$1"; shift ;;
-	esac
-done
-stage="$(cat "$FAKE_GH/stage")"
-printf '%s %s @%s\n' "$method" "$path" "$stage" >>"$FAKE_GH/calls"
-if [ "$method" != GET ]; then
-	[ -e "$FAKE_GH/rerun.$stage" ] || { echo "HTTP 403: no re-run here" >&2; exit 1; }
-	cp "$FAKE_GH/rerun.$stage" "$FAKE_GH/stage"
-	exit 0
-fi
-case "$path" in
-*/actions/runs/100/jobs\?*) f="$FAKE_GH/jobs.$stage.json" ;;
-*/actions/runs/100) f="$FAKE_GH/run.$stage.json" ;;
-*) f="$FAKE_GH/api/${path#repos/owner/repo/}.json" ;;
-esac
-[ -e "$f" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
-out="$(jq -rc "$jqx" "$f")"
-if [ "$f" = "$FAKE_GH/jobs.$stage.json" ] && [ -e "$FAKE_GH/next.$stage" ]; then
-	cp "$FAKE_GH/next.$stage" "$FAKE_GH/stage"
-fi
-printf '%s\n' "$out"
-`
+// retryRoutes is gh as ci-retry.sh calls it (writeFakeGH), a run in
+// stages: $FAKE_GH/stage names the stage, whose run.<stage>.json and
+// jobs.<stage>.json answer, the run failing where its file is missing; a
+// look at the jobs moves on to the stage next.<stage> names, where there is
+// one, and the re-run (POST) to the one rerun.<stage> names, or fails where
+// there is none. Any other GET answers from $FAKE_GH/api/<path>.json, or
+// 404. Every call is logged to $FAKE_GH/calls with the stage it met.
+var retryRoutes = fakeRoutes{
+	each: `stage="$(cat "$FAKE_GH/stage")"
+logcall "@$stage"`,
+	paths: `
+"GET "*/actions/runs/100/jobs\?*)
+	answer_pages .jobs "$FAKE_GH/jobs.$stage.json"
+	[ ! -e "$FAKE_GH/next.$stage" ] || cp "$FAKE_GH/next.$stage" "$FAKE_GH/stage" ;;
+"GET "*/actions/runs/100) answer "$FAKE_GH/run.$stage.json" ;;
+"GET "*) answer "$FAKE_GH/api/${path#repos/owner/repo/}.json" ;;
+"POST "*)
+	[ -e "$FAKE_GH/rerun.$stage" ] || fail "HTTP 403: no re-run here"
+	cp "$FAKE_GH/rerun.$stage" "$FAKE_GH/stage" ;;
+`,
+}
 
-// retryStage is a stage of a run as fakeRetryGH gives it.
+// retryStage is a stage of a run as retryRoutes gives it.
 type retryStage struct {
 	attempt int
 	status  string
@@ -297,9 +279,7 @@ func runRetry(t *testing.T, s retrySetup) retryResult {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fakeRetryGH), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeFakeGH(t, bin, retryRoutes)
 	write("stage", []byte("1\n"))
 	files := s.files
 	if files == nil {
@@ -604,32 +584,21 @@ func TestRetryLeftOut(t *testing.T) {
 	}
 }
 
-// fakeCodeResultGH is gh as code-result.sh calls it for a commit
-// $FAKE_C1 with one run of ci.yml, 500, completed, whose jobs of every
-// attempt are $FAKE_GH/jobs.json; no other commit has runs or statuses.
-const fakeCodeResultGH = `#!/usr/bin/env bash
-set -euo pipefail
-[ "$1" = api ] || exit 2
-shift
-jqx=. path=""
-while [ $# -gt 0 ]; do
-	case "$1" in
-	--jq) jqx="$2"; shift 2 ;;
-	--paginate) shift ;;
-	-X) exit 3 ;;
-	*) path="$1"; shift ;;
-	esac
-done
-printf 'GET %s\n' "$path" >>"$FAKE_GH/calls"
-case "$path" in
-*"/actions/workflows/ci.yml/runs?head_sha=${FAKE_C1}&"*) echo '{"workflow_runs":[{"id":500,"html_url":"https://example.invalid/runs/500"}]}' ;;
-*"/actions/workflows/ci.yml/runs?"*) echo '{"workflow_runs":[]}' ;;
-*/actions/runs/500) echo '{"status":"completed","conclusion":"success"}' ;;
-*"/actions/runs/500/jobs?filter=all&"*) cat "$FAKE_GH/jobs.json" ;;
-*/statuses*) echo '[]' ;;
-*) exit 1 ;;
-esac | jq -rc "$jqx"
-`
+// codeResultRoutes is gh as code-result.sh calls it (writeFakeGH) for a
+// commit $FAKE_C1 with one run of ci.yml, 500, completed, whose jobs of
+// every attempt are $FAKE_GH/jobs.json; no other commit has runs or
+// statuses. It takes no write.
+var codeResultRoutes = fakeRoutes{
+	each: `logcall`,
+	paths: `
+"GET "*"/actions/workflows/ci.yml/runs?head_sha=${FAKE_C1}&"*)
+	answer <<<'{"workflow_runs":[{"id":500,"html_url":"https://example.invalid/runs/500"}]}' ;;
+"GET "*"/actions/workflows/ci.yml/runs?"*) answer <<<'{"workflow_runs":[]}' ;;
+"GET "*/actions/runs/500) answer <<<'{"status":"completed","conclusion":"success"}' ;;
+"GET "*"/actions/runs/500/jobs?filter=all&"*) answer_pages .jobs "$FAKE_GH/jobs.json" ;;
+"GET "*/statuses*) answer <<<'[]' ;;
+`,
+}
 
 // runCodeResult runs packaging/code-result.sh for a documents' commit on
 // one whose run 500 left the jobs given, every attempt's, and returns its
@@ -642,9 +611,7 @@ func runCodeResult(t *testing.T, jobs []ciJob) (int, string) {
 		t.Fatal(err)
 	}
 	fake := t.TempDir()
-	if err := os.WriteFile(filepath.Join(r.bin, "gh"), []byte(fakeCodeResultGH), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeFakeGH(t, r.bin, codeResultRoutes)
 	tools := filepath.Join(r.dir, "GUIDELINES", "shared", "tools")
 	if err := os.MkdirAll(tools, 0o755); err != nil {
 		t.Fatal(err)
@@ -731,37 +698,27 @@ func TestCodeResultUnrun(t *testing.T) {
 	}
 }
 
-// fakeNightlyGH is gh as nightly-pick.sh calls it: $FAKE_GH/runs.json maps
-// a commit to its runs of ci.yml, [{id, conclusion}], the conclusion
-// being All tests passed's; records.json maps a commit to its Tested
-// record's description. Every call is logged to $FAKE_GH/calls.
-const fakeNightlyGH = `#!/usr/bin/env bash
-set -euo pipefail
-[ "$1" = api ] || exit 2
-shift
-jqx=. path=""
-while [ $# -gt 0 ]; do
-	case "$1" in
-	--jq) jqx="$2"; shift 2 ;;
-	--paginate) shift ;;
-	-X) exit 3 ;;
-	*) path="$1"; shift ;;
-	esac
-done
-printf 'GET %s\n' "$path" >>"$FAKE_GH/calls"
-case "$path" in
-*"/actions/workflows/ci.yml/runs?head_sha="*)
+// nightlyRoutes is gh as nightly-pick.sh calls it (writeFakeGH):
+// $FAKE_GH/runs.json maps a commit to its runs of ci.yml,
+// [{id, conclusion}], the conclusion being All tests passed's;
+// records.json maps a commit to its Tested record's description. Every call
+// is logged to $FAKE_GH/calls. It takes no write.
+var nightlyRoutes = fakeRoutes{
+	each: `logcall`,
+	paths: `
+"GET "*"/actions/workflows/ci.yml/runs?head_sha="*)
 	sha="${path#*head_sha=}" sha="${sha%%&*}"
-	jq -c --arg s "$sha" '{workflow_runs: [(.[$s] // [])[] | {id}]}' "$FAKE_GH/runs.json" ;;
-*"/actions/runs/"*"/jobs?"*)
+	jq -c --arg s "$sha" '{workflow_runs: [(.[$s] // [])[] | {id}]}' "$FAKE_GH/runs.json" | answer ;;
+"GET "*"/actions/runs/"*"/jobs?"*)
 	id="${path#*/actions/runs/}" id="${id%%/*}"
-	jq -c --argjson id "$id" '{jobs: [.[][] | select(.id == $id) | {id: 1, name: "All tests passed", conclusion}]}' "$FAKE_GH/runs.json" ;;
-*"/commits/"*"/statuses"*)
+	jq -c --argjson id "$id" '{jobs: [.[][] | select(.id == $id) | {id: 1, name: "All tests passed", conclusion}]}' "$FAKE_GH/runs.json" |
+		answer_pages .jobs ;;
+"GET "*"/commits/"*"/statuses"*)
 	sha="${path#*/commits/}" sha="${sha%%/*}"
-	jq -c --arg s "$sha" '[.[$s] // empty | {context: "Tested", state: "success", creator: {login: "github-actions[bot]"}, description: .}]' "$FAKE_GH/records.json" ;;
-*) exit 1 ;;
-esac | jq -rc "$jqx"
-`
+	jq -c --arg s "$sha" '[.[$s] // empty | {context: "Tested", state: "success", creator: {login: "github-actions[bot]"}, description: .}]' "$FAKE_GH/records.json" |
+		answer ;;
+`,
+}
 
 // fakeFingerprint is fingerprint.sh's same as nightly-pick.sh asks it: the
 // same code where the later commit's summary opens with "docs".
@@ -796,10 +753,9 @@ func newNightlyRepo(t *testing.T) *nightlyRepo {
 			t.Fatal(err)
 		}
 	}
-	for name, body := range map[string]string{"gh": fakeNightlyGH, "fingerprint.sh": fakeFingerprint} {
-		if err := os.WriteFile(filepath.Join(r.bin, name), []byte(body), 0o755); err != nil {
-			t.Fatal(err)
-		}
+	writeFakeGH(t, r.bin, nightlyRoutes)
+	if err := os.WriteFile(filepath.Join(r.bin, "fingerprint.sh"), []byte(fakeFingerprint), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	r.git(t, "init", "-q", "-b", "main")
 	for _, name := range []string{"c1", "c2", "c3", "docs4", "c5", "c6", "c7", "docs8"} {

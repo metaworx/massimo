@@ -36,39 +36,22 @@ func scriptShell(t *testing.T) string {
 	return bash
 }
 
-// fakeGH is gh as ci-report.sh calls it: `gh api` GETs answer from
-// $FAKE_GH/latest.json, all.json and comments.json through --jq; a write
-// (-X PATCH or POST) is logged with its body, and fails where
-// $FAKE_GH/fail-writes exists. Every call is logged to $FAKE_GH/calls.
-const fakeGH = `#!/usr/bin/env bash
-set -euo pipefail
-[ "$1" = api ] || exit 2
-shift
-method=GET jqx=. path="" body=""
-while [ $# -gt 0 ]; do
-	case "$1" in
-	-X) method="$2"; shift 2 ;;
-	--jq) jqx="$2"; shift 2 ;;
-	--paginate) shift ;;
-	-F) body="${2#body=@}"; shift 2 ;;
-	*) path="$1"; shift ;;
-	esac
-done
-printf '%s %s\n' "$method" "$path" >>"$FAKE_GH/calls"
-if [ "$method" != GET ]; then
-	[ ! -e "$FAKE_GH/fail-writes" ] || { echo "HTTP 403: Resource not accessible by integration" >&2; exit 1; }
-	{ cat "$body"; echo '<!-- end -->'; } >>"$FAKE_GH/calls"
-	exit 0
-fi
-case "$path" in
-*"/jobs?filter=latest&"*) f=latest ;;
-*"/jobs?filter=all&"*) f=all ;;
-*/comments) f=comments ;;
-*) exit 1 ;;
-esac
-[ -e "$FAKE_GH/$f.json" ] || { echo "HTTP 404" >&2; exit 1; }
-jq -c "$jqx" "$FAKE_GH/$f.json"
-`
+// reportRoutes is gh as ci-report.sh calls it (writeFakeGH): the run's
+// jobs answer from $FAKE_GH/latest.json and all.json, the pull request's
+// comments from comments.json; a write (PATCH or POST) is logged with its
+// body, and fails where $FAKE_GH/fail-writes exists. Every call is logged
+// to $FAKE_GH/calls, a write before it fails.
+var reportRoutes = fakeRoutes{
+	each: `logcall`,
+	paths: `
+"GET "*"/jobs?filter=latest&"*) answer_pages .jobs "$FAKE_GH/latest.json" ;;
+"GET "*"/jobs?filter=all&"*) answer_pages .jobs "$FAKE_GH/all.json" ;;
+"GET "*/comments) answer "$FAKE_GH/comments.json" ;;
+"PATCH "* | "POST "*)
+	[ ! -e "$FAKE_GH/fail-writes" ] || fail "HTTP 403: Resource not accessible by integration"
+	{ cat "$body"; echo '<!-- end -->'; } >>"$FAKE_GH/calls" ;;
+`,
+}
 
 // ciJob is a job of a run as the API lists it, with the fields
 // ci-report.sh reads.
@@ -140,8 +123,8 @@ type ciReportResult struct {
 // jobs, with their caller's id among the needs.
 const ciUnrunJobs = `{"Platforms / macOS LaunchDaemon": "platforms", "Platforms / Windows service": "platforms"}`
 
-// runCIReport runs packaging/ci-report.sh against fakeGH and fails the
-// test where it exits with anything but 0.
+// runCIReport runs packaging/ci-report.sh against reportRoutes and fails
+// the test where it exits with anything but 0.
 func runCIReport(t *testing.T, r ciReportRun) ciReportResult {
 	t.Helper()
 	bash := scriptShell(t)
@@ -150,9 +133,7 @@ func runCIReport(t *testing.T, r ciReportRun) ciReportResult {
 	if err := os.Mkdir(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fakeGH), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeFakeGH(t, bin, reportRoutes)
 	write := func(name string, v any) {
 		t.Helper()
 		b, err := json.Marshal(v)
