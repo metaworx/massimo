@@ -442,6 +442,7 @@ def test_backup_without_copy_deleted(page, case):
         delete.click()
         when = fold.locator(":scope > summary .panel-name").inner_text()
         assert fold.locator(".confirm-text").inner_text() == page_text(page, "serverbackup.deleteBackupAsk", when=when), "it asks first"
+        assert wait_until(page, "document.activeElement.classList.contains('confirm-yes')", 5), "the focus on its action"
         assert page.evaluate("document.documentElement.scrollWidth") <= case.width, "no horizontal scroll"
         fold.locator(".confirm-no").click()
         assert gone["uuid"] in backup_ids(), "Cancel keeps it"
