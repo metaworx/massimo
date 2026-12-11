@@ -436,7 +436,7 @@ export function FromBackup() {
           <button ref={ask.ref} type="button" id="new-box-start" {...busyProps("primary", false, working || !plan || !!refused)} onClick={ask.ask}>
             {t("newBox.start")}
           </button>
-          {ask.asking && <Question ask={ask} text={t("newBox.confirm")} yes={t("newBox.start")} onYes={restore} />}
+          {ask.asking && <Question ask={ask} kind="warning" text={t("newBox.confirm")} yes={t("newBox.start")} onYes={restore} />}
         </span>
       </div>
     </div>

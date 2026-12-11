@@ -1426,7 +1426,7 @@ def test_new_secret(page, case):
         assert "{n}" not in asked and "(1 " in asked, f"the question's text: {asked!r}"
         assert box.locator(".confirm-text").inner_text() == asked, "the question names the one key made with the key, which stays"
         assert page.locator(button).is_visible() and row.locator(".revoke-token").is_visible(), "the row's buttons stay"
-        assert wait_until(page, FOCUSED % f"li[data-id='{key['id']}'] .confirm-no", 3), "the focus on Cancel"
+        assert wait_until(page, FOCUSED % f"li[data-id='{key['id']}'] .confirm-yes", 3), "the focus on the question's Yes"
         named_buttons(page, "System settings → Users, New secret asked")
         assert scroll_width(page) <= case.width, "no horizontal scroll with the question"
         box.locator(".confirm-no").click()

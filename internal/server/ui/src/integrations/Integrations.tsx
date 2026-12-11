@@ -175,7 +175,7 @@ function RequestPanel({ r }: { r: Integration }) {
             }} />
           </span>
           {ask.asking && (
-            <Question ask={ask} text={t("integrations.refuseConfirm", { name: r.name })} yes={t("integrations.refuse")} onYes={async () => {
+            <Question ask={ask} kind="warning" text={t("integrations.refuseConfirm", { name: r.name })} yes={t("integrations.refuse")} onYes={async () => {
               await run(r.name, () => api("POST", integrationPath(r.uuid, "/refuse")), t("integrations.refused", { name: r.name }));
               ask.done();
             }} />
@@ -357,7 +357,7 @@ function IntegrationPanel({ i }: { i: Integration }) {
         <div class="actions">
           <span class="actions-left"><button ref={ask.ref} type="button" class="revoke-integration" onClick={ask.ask}>{t("integrations.revoke")}</button></span>
           {ask.asking && (
-            <Question ask={ask} text={t("integrations.revokeConfirm", { name: i.name })} yes={t("integrations.revoke")} onYes={async () => {
+            <Question ask={ask} kind="warning" text={t("integrations.revokeConfirm", { name: i.name })} yes={t("integrations.revoke")} onYes={async () => {
               await run(i.name, () => api("DELETE", integrationPath(i.uuid)), t("integrations.revoked", { name: i.name }));
               ask.done(); // revoked, the integration stays listed, disabled
             }} />

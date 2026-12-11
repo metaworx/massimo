@@ -20,7 +20,7 @@ import { ResultLine } from "./badge";
 import { daysLabel, durationLabel } from "./duration";
 import { Select, type SelectOption } from "./field";
 import { useLook } from "./look";
-import { Question, type RowLine, useSetRow } from "./question";
+import { type Kind, Question, type RowLine, useSetRow } from "./question";
 
 /** STEP_DEFAULT is the value of a list's first choice, the server's default, which is sent as null. */
 const STEP_DEFAULT = "default";
@@ -35,13 +35,15 @@ export function stepOf(choice: string): number | null {
  * The question a list of steps asks before a choice (useSetRow's ask):
  * held is whether it asks and the choice it names, a store's live state;
  * when says whether a step, or null for the default, asks first; text is
- * the question naming its value, yes Yes's label.
+ * the question naming its value, yes Yes's label, kind what the question
+ * is (Question's).
  */
 export interface StepAsk {
   held: { asking: boolean; choice: string };
   when(n: number | null): boolean;
   text(value: string): string;
   yes: string;
+  kind?: Kind;
 }
 
 /**
@@ -90,7 +92,7 @@ export function StepSelect({ id, title, cls, setting, read, steps, kind, zero, a
     line,
     named: listed,
     failed,
-    ask: ask && { held: ask.held, when: (c) => ask.when(stepOf(c)), text: (c) => ask.text(label(valueOf(c))), yes: ask.yes },
+    ask: ask && { held: ask.held, when: (c) => ask.when(stepOf(c)), text: (c) => ask.text(label(valueOf(c))), yes: ask.yes, kind: ask.kind },
   });
   const off = (n: number) => !!allowed && !allowed(n);
   // a count of days' 0, for ever, after every number of days

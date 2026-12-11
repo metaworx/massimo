@@ -7,17 +7,20 @@
  * A question before an action, as a part, and a button's request under way:
  * the question floats under the button that asked, which stays where it is,
  * with Cancel and Yes; Yes is busy and nothing closes the question from its
- * click until its request has answered, so that a double click sends one. A
- * setting saved at once, and the row it stands in (useSetRow, AP
+ * click until its request has answered, so that a double click sends one.
+ * A confirmation is normal, a warning or an error (Kind), and each of its
+ * buttons has a type and a colour (ConfirmBox, AP Dropdowns v1.2, Block 4).
+ * A setting saved at once, and the row it stands in (useSetRow, AP
  * ServerLimits v1.1, D18-A): the control, the line saying how its last
  * change went, which names the value saved and fades, and the question a
  * choice asks first.
  */
 
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { fader, type Outcome } from "./action";
 import { Float } from "./float";
+import { Icon } from "./icon";
 import { session, stillSession } from "./session";
 
 /**
@@ -127,30 +130,138 @@ export function busyProps(cls: string, busy: boolean, off?: boolean) {
 }
 
 /**
- * Question asks whether to go on, in a floating box (Float) under the button
- * that asked, which stays where it is (AP Dropdowns v1.0, Block 3, D3-C):
- * text, then the children where given, content that scrolls with the text
- * where the box does not fit the window (a list of what the action would end),
- * then Cancel and Yes (its label), Yes the primary, both always in view. ask
- * is the question's state (useAsk), whose ref holds the button; the caller
- * draws the question while it asks, beside the button:
- * {ask.asking && <Question ask={ask} … />}. Yes runs onYes, which returns
- * the request's promise and takes the question back (ask.done) where the
- * button stays once it is answered. Cancel takes it back, the focus on the
- * button; so do Escape, a click outside, which leaves the focus where it
- * went, a change of page, a sign-out and another box opening. From Yes's
- * click until its request has answered (ask.sending) Cancel and Yes are off
- * and a sign-out alone closes the box. The focus goes to Cancel when it
- * comes, but with stay, where it stays where it is: on a list whose choice
- * the question follows as the arrow keys move through it (the Limits card's
- * log), Cancel and Yes reached by Tab. step names the question where one box
- * asks more than one in turn (a repair's warning, then its confirmation): at
- * each the focus goes to Cancel again. off keeps Yes off while something it
- * waits for runs (the row's own save still under way). cls is added to the
- * box's classes.
+ * What a confirmation is (AP Dropdowns v1.2, Block 4): "normal", where
+ * nothing is lost; "warning", with an amber mark, where its action removes,
+ * ends, restarts or overwrites something, or goes against advice; "error",
+ * with a red mark, for a failure.
  */
-export function Question({ ask, text, yes, onYes, stay, off, step = "", cls, children }: {
+export type Kind = "normal" | "warning" | "error";
+
+/**
+ * What a button of a confirmation does: the "default" one has the focus as
+ * the box opens, so that Enter presses it (D15-C); the "escape" one is what
+ * Escape, a click outside and a change of page press; a "normal" one is
+ * neither.
+ */
+export type ButtonType = "default" | "escape" | "normal";
+
+/** A button's colour: "normal" is white, "warning" amber, "default" the accent. */
+export type ButtonColour = "normal" | "warning" | "default";
+
+/** A button of a ConfirmBox. */
+export interface Answer {
+  label: string;
+  /** Its class, which names it: one of its own in its box. */
+  cls: string;
+  /** "normal" where not given. A box has one "default" and one "escape". */
+  type?: ButtonType;
+  /** Where not given: white, but for the default button, amber on a warning and the accent otherwise. */
+  colour?: ButtonColour;
+  /**
+   * What the button does. clicked is false where Escape, a click outside or a
+   * change of page pressed the escape button: the focus is then left where it
+   * went.
+   */
+  press(clicked: boolean): void;
+  /** Off: disabled. */
+  off?: boolean;
+  /** Turning, while what it sends runs; where not off too, it keeps the focus and a press does nothing. */
+  busy?: boolean;
+  /** Described by the box's text, for a screen reader. */
+  described?: boolean;
+}
+
+/** The class that draws each colour but white, which a button is by itself. */
+const COLOUR_CLASS: Record<ButtonColour, string> = { normal: "", warning: " amber", default: " primary" };
+
+/** A held-down Enter presses no button: still held, the one that opened the box, or that answered the question before, would answer too. */
+function noRepeat(ev: KeyboardEvent): void {
+  if (ev.key === "Enter" && ev.repeat) ev.preventDefault();
+}
+
+/**
+ * ConfirmBox is the box of a confirmation, a floating box (Float) under
+ * button: its mark where kind is "warning" or "error", its text, then the
+ * children where given, content that scrolls with the text where the box does
+ * not fit the window, and its buttons (answers, in their order), always in
+ * view. Question is the one with Cancel and Yes; a box with other buttons
+ * draws this. It is shown while it is drawn, and closed by its escape
+ * button's press. The focus goes to the default button when it comes, so that
+ * Enter presses it, but with stay, where it stays where it is: on a list whose
+ * choice the question follows as the arrow keys move through it (the Limits
+ * card's log), the buttons reached by Tab. step names the question where one
+ * box asks more than one in turn (a repair's warning, then its
+ * confirmation): at each the focus goes to the default button again. A
+ * held-down Enter presses nothing. While held, a request under way, a sign-out
+ * alone closes it. boxRef, where given, holds the box; cls is added to its
+ * classes and textCls to its text's.
+ */
+export function ConfirmBox({ button, boxRef, kind = "normal", text, textCls, cls, answers, held, stay, step = "", children }: {
+  button: RefObject<HTMLElement | null>;
+  boxRef?: RefObject<HTMLDivElement | null>;
+  kind?: Kind;
+  text: string;
+  textCls?: string;
+  cls?: string;
+  answers: Answer[];
+  held?: boolean;
+  stay?: boolean;
+  step?: string;
+  children?: ComponentChildren;
+}) {
+  const id = useId();
+  const first = useRef<HTMLButtonElement>(null);
+  const focused = useRef<string | null>(null);
+  const main = answers.find((a) => a.type === "default");
+  const escape = answers.find((a) => a.type === "escape");
+  // in the drawing's own turn, once Float has placed the box (its effects run before its parent's); a next step waits until the button is on
+  useLayoutEffect(() => {
+    if (stay || held || main?.off || focused.current === step) return;
+    focused.current = step;
+    first.current?.focus();
+  });
+  return (
+    <Float button={button} boxRef={boxRef} open held={held} onClose={() => escape?.press(false)} role="alertdialog" labelledBy={id}
+      cls={"confirm-box" + (kind === "normal" ? "" : " confirm-" + kind) + (cls ? " " + cls : "")}
+      foot={answers.map((a) => {
+        const colour = a.colour || (a.type !== "default" ? "normal" : kind === "warning" ? "warning" : "default");
+        const waits = !!a.busy && !a.off; // busy but not disabled, which would take the focus from it to the page
+        return (
+          <button key={a.cls} ref={a === main ? first : undefined} type="button" class={a.cls + COLOUR_CLASS[colour] + (a.busy ? " busy" : "")}
+            disabled={!!a.off} aria-busy={a.busy ? "true" : undefined} aria-disabled={waits ? "true" : undefined}
+            aria-describedby={a.described ? id : undefined} onKeyDown={noRepeat} onClick={waits ? undefined : () => a.press(true)}>{a.label}</button>
+        );
+      })}>
+      <p id={id} class={"confirm-text" + (textCls ? " " + textCls : "")}>
+        {kind !== "normal" && <Icon symbol={kind === "error" ? "mark-x" : "mark-warn"} cls="ni confirm-mark" />}
+        {text}
+      </p>
+      {children}
+    </Float>
+  );
+}
+
+/**
+ * Question asks whether to go on, in a ConfirmBox under the button that
+ * asked, which stays where it is (AP Dropdowns v1.0, Block 3, D3-C): text,
+ * then the children where given (a list of what the action would end), then
+ * Cancel, the escape button, white, and Yes (its label), the default button,
+ * which has the focus, amber on a warning and the accent otherwise. kind says
+ * what it is (Kind), "normal" where not given. ask is the question's state
+ * (useAsk), whose ref holds the button; the caller draws the question while it
+ * asks, beside the button: {ask.asking && <Question ask={ask} … />}. Yes runs
+ * onYes, which returns the request's promise and takes the question back
+ * (ask.done) where the button stays once it is answered. Cancel takes it
+ * back, the focus on the button; so do Escape, a click outside, which leaves
+ * the focus where it went, a change of page, a sign-out and another box
+ * opening. From Yes's click until its request has answered (ask.sending)
+ * Cancel and Yes are off and a sign-out alone closes the box. stay, step and
+ * cls are ConfirmBox's. off keeps Yes off while something it waits for runs
+ * (the row's own save still under way).
+ */
+export function Question({ ask, kind, text, yes, onYes, stay, off, step, cls, children }: {
   ask: Asked;
+  kind?: Kind;
   text: string;
   yes: string;
   onYes: () => Promise<unknown>;
@@ -160,25 +271,14 @@ export function Question({ ask, text, yes, onYes, stay, off, step = "", cls, chi
   cls?: string;
   children?: ComponentChildren;
 }) {
-  const id = useId();
-  const cancel = useRef<HTMLButtonElement>(null);
   const busy = ask.sending.busy;
-  const focused = useRef<string | null>(null);
-  // in the drawing's own turn, once Float has placed the box (its effects run before its parent's); a next step waits until Cancel is on
-  useLayoutEffect(() => {
-    if (stay || busy || focused.current === step) return;
-    focused.current = step;
-    cancel.current?.focus();
-  });
   return (
-    <Float button={ask.ref} boxRef={ask.box} open held={busy} onClose={() => ask.done(false)} role="alertdialog" labelledBy={id}
-      cls={cls ? "confirm-box " + cls : "confirm-box"} foot={[
-        <button key="no" ref={cancel} type="button" class="confirm-no" disabled={busy} onClick={() => ask.done()}>{t("action.cancel")}</button>,
-        <button key="yes" type="button" {...busyProps("confirm-yes primary", busy, off)} onClick={() => ask.sending.run(onYes)}>{yes}</button>,
-      ]}>
-      <p id={id} class="confirm-text">{text}</p>
+    <ConfirmBox button={ask.ref} boxRef={ask.box} kind={kind} text={text} cls={cls} held={busy} stay={stay} step={step} answers={[
+      { type: "escape", cls: "confirm-no", label: t("action.cancel"), off: busy, press: (clicked) => ask.done(clicked) },
+      { type: "default", cls: "confirm-yes", label: yes, off: busy || off, busy, press: () => ask.sending.run(onYes) },
+    ]}>
       {children}
-    </Float>
+    </ConfirmBox>
   );
 }
 
@@ -281,13 +381,14 @@ export interface RowLine {
  * it asks and the choice it names, a store's live state, so that the
  * store takes it back where the choice needs asking no more; when says
  * whether a choice asks first, text is the question naming it, yes Yes's
- * label.
+ * label, kind what the question is (Question's).
  */
 export interface RowAsk<T> {
   held: { asking: boolean; choice: T };
   when(v: T): boolean;
   text(v: T): string;
   yes: string;
+  kind?: Kind;
 }
 
 /** The properties of a Question, as useSetRow gives them while its row asks. */
@@ -362,6 +463,7 @@ export function useSetRow<T, E extends HTMLElement = HTMLSelectElement>(stored: 
   };
   const question: QuestionProps | null = !ask || !asking.asking ? null : {
     ask: asking,
+    kind: ask.kind,
     text: ask.text(ask.held.choice),
     yes: ask.yes,
     stay: true,

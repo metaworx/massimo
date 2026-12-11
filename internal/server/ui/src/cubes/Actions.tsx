@@ -113,7 +113,7 @@ function Reboot({ c }: { c: Cube }) {
     <div class="actions cube-reboot needs-cubes-reboot">
       <button ref={ask.ref} type="button" class="cube-reboot-btn" onClick={ask.ask}>{t("cubes.reboot")}</button>
       {ask.asking && (
-        <Question ask={ask} text={question()} yes={t("cubes.reboot")} onYes={async () => {
+        <Question ask={ask} kind="warning" text={question()} yes={t("cubes.reboot")} onYes={async () => {
           await rebootCube(c.serial, n);
           ask.done();
         }} />
@@ -129,7 +129,7 @@ function Remove({ serial }: { serial: string }) {
     <div class="cube-remove needs-cubes">
       <button ref={ask.ref} type="button" class="remove-cube" onClick={ask.ask}>{t("cubes.remove")}</button>
       {ask.asking && (
-        <Question ask={ask} text={t("cubes.removeConfirm", { serial })} yes={t("cubes.remove")} onYes={async () => {
+        <Question ask={ask} kind="warning" text={t("cubes.removeConfirm", { serial })} yes={t("cubes.remove")} onYes={async () => {
           cubeUI.of(serial).open = false;
           if (!(await removeCube(serial))) ask.done();
         }} />

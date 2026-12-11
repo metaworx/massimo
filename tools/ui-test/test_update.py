@@ -667,8 +667,8 @@ def install_now_asks(page, place, puts):
     """Install now pressed in place, the banner (update-ask) or the card's
     copy (update-card-ask), while the next start refuses the settings
     file: it asks under the button, the three answers staying, the focus
-    on Cancel, with the update's question and the sentence; Cancel takes it
-    back, the focus on Install now, with nothing sent."""
+    on its Install now, with the update's question and the sentence; Cancel
+    takes it back, the focus on Install now, with nothing sent."""
     now = page.locator(f"#{place}-now")
     now.click()
     box = page.locator(f"#{place} .confirm-box")
@@ -677,7 +677,7 @@ def install_now_asks(page, place, puts):
     assert box.locator(".confirm-text").text_content() == want, "the question with the sentence: %r" % box.text_content()
     assert box.locator(".confirm-yes").text_content() == page.evaluate("t('update.ask.now')"), "Yes is Install now"
     assert box.locator(".confirm-no").text_content() == page.evaluate("t('action.cancel')"), "No is Cancel"
-    assert wait_until(page, f"document.activeElement === document.querySelector('#{place} .confirm-no')", 5), "the focus on Cancel"
+    assert wait_until(page, f"document.activeElement === document.querySelector('#{place} .confirm-yes')", 5), "the focus on the question's Install now"
     assert all(page.locator(f"#{place}-{a}").is_visible() for a in ("now", "tonight", "skip")), "the three answers stay"
     box.locator(".confirm-no").click()
     assert page.locator(f"#{place} .confirm-box").count() == 0, "Cancel takes it back"

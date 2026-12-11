@@ -596,7 +596,7 @@ def test_the_arrow_keys_move_through_the_log_while_it_asks(page, case):
             "Escape on the list takes the question back"
         assert page.evaluate("document.activeElement.id") == KEEP[1:], "the focus on the list"
         page.keyboard.press("ArrowUp")
-        row.locator(".confirm-box").wait_for()
+        row.locator(".confirm-box.confirm-warning").wait_for()  # a shorter time drops what is kept
         page.keyboard.press("Tab")
         assert page.evaluate("document.activeElement.classList.contains('confirm-no')"), "Tab reaches Cancel"
         page.keyboard.press("Tab")

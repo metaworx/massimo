@@ -167,7 +167,7 @@ function CopyRow({ b, target, c, alone, last, localThere }: {
         {server && c && <MenuItem cls="sb-copy-delete" label={t("action.delete")} disabled={busy.busy} onClick={ask.ask} />}
       </Dropdown>
       {ask.asking && c && (
-        <Question ask={ask} text={t(alone ? "serverbackup.deleteLastAsk" : "serverbackup.deleteAsk", { target: name })} yes={t("action.delete")}
+        <Question ask={ask} kind="warning" text={t(alone ? "serverbackup.deleteLastAsk" : "serverbackup.deleteAsk", { target: name })} yes={t("action.delete")}
           onYes={async () => {
             // refused, the question stays, the message under the backup; done, the focus back on the button where its row stays
             if (await deleteCopy(b, c, last)) ask.done(!last);
@@ -247,7 +247,7 @@ function BackupMenu({ b, there, ask }: { b: ServerBackup; there: number; ask: As
  */
 function DeleteQuestion({ b, ask }: { b: ServerBackup; ask: Ask }) {
   return (
-    <Question ask={ask} text={t("serverbackup.deleteBackupAsk", { when: b.time ? fmtWhen(b.time) : "" })} yes={t("action.delete")}
+    <Question ask={ask} kind="warning" text={t("serverbackup.deleteBackupAsk", { when: b.time ? fmtWhen(b.time) : "" })} yes={t("action.delete")}
       onYes={async () => {
         // where the focus goes once the backup's fold has left the list, found while it is there
         const fold = ask.box.current?.closest(".sb-backup");

@@ -146,7 +146,7 @@ function ProviderForm({ p }: { p: Provider }) {
       <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed} held={ask.sending.busy}
         extra={<button ref={ask.ref} type="button" class="remove-provider" disabled={ask.sending.busy} onClick={ask.ask}>{t("providers.remove")}</button>} />
       {ask.asking && (
-        <Question ask={ask} text={t("providers.removeConfirm", { name: p.name || p.key })} yes={t("providers.remove")} onYes={async () => {
+        <Question ask={ask} kind="warning" text={t("providers.removeConfirm", { name: p.name || p.key })} yes={t("providers.remove")} onYes={async () => {
           if (!(await removeProvider(p))) ask.done();
         }} />
       )}

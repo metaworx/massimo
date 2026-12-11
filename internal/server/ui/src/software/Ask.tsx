@@ -73,7 +73,7 @@ export function AskButtons({ prefix, version }: { prefix: AskPlace; version: str
         <button type="button" id={prefix + "-tonight"} disabled={off} onClick={() => answerUpdate(version, "tonight")}>{t("update.ask.tonight")}</button>
         <button type="button" id={prefix + "-skip"} disabled={off} onClick={() => answerUpdate(version, "skip")}>{t("update.ask.skip")}</button>
         {asking.asking && (
-          <Question ask={asking} text={updateQuestion(update.value, askedAbout, true)} yes={t("update.ask.now")}
+          <Question ask={asking} kind="warning" text={updateQuestion(update.value, askedAbout, true)} yes={t("update.ask.now")}
             onYes={async () => {
               await answerUpdate(askedAbout, "now");
               asking.done(false);
