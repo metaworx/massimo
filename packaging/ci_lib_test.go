@@ -352,7 +352,8 @@ func runWaitForJob(t *testing.T, jobs []ciJob) (code int, out, calls string) {
 // TestWaitForJob: wait-for-job.sh succeeds once the job it names has, in
 // this attempt or an earlier one, and where a workflow calls it; it fails
 // where the job ended otherwise in this attempt, where the deadline passes,
-// and where the run's jobs cannot be listed.
+// naming the status of a job that has not ended, and where the run's jobs
+// cannot be listed.
 func TestWaitForJob(t *testing.T) {
 	const job = "Sign and publish"
 	other := ran(1, 2, "Vet and test", "success", 1)
@@ -370,6 +371,8 @@ func TestWaitForJob(t *testing.T) {
 			"wait-for-job: Release / Sign and publish succeeded (attempt 2)\n"},
 		{"the deadline passes", []ciJob{other}, 1,
 			"::error::Sign and publish did not succeed within 0 s (not seen in this run).\n"},
+		{"still queued at the deadline", []ciJob{other, pending(2, 2, job)}, 1,
+			"::error::Sign and publish did not succeed within 0 s (queued).\n"},
 		{"the listing fails", nil, 1, "(HTTP 404)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

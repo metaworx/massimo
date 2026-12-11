@@ -30,12 +30,15 @@ attempt="${GITHUB_RUN_ATTEMPT:-1}"
 end=$((SECONDS + deadline))
 
 while :; do
-	# One line per job: attempt, status, conclusion, name.
+	# One line per job: attempt, status, conclusion, name. A job that has
+	# not ended has no conclusion, written "-": read takes tabs in a row for
+	# one, so an empty field would put the name in its place.
 	jobs="$(ci_run_jobs "$GITHUB_RUN_ID" latest |
-		jq -r '"\(.run_attempt)\t\(.status)\t\(.conclusion // "")\t\(.name)"')"
+		jq -r '"\(.run_attempt)\t\(.status)\t\(.conclusion // "-")\t\(.name)"')"
 	seen=""
 	while IFS=$'\t' read -r at status conclusion name; do
 		[ "$name" = "$job" ] || [ "${name% / "$job"}" != "$name" ] || continue
+		[ "$conclusion" != - ] || conclusion=""
 		if [ "$conclusion" = success ]; then
 			echo "wait-for-job: ${name} succeeded (attempt ${at})"
 			exit 0
