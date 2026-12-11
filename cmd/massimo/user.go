@@ -376,6 +376,20 @@ func openSetupLine(set store.OpenSetup) string {
 	if len(set.CapabilitiesOff) > 0 {
 		parts = append(parts, "capabilities off: "+strings.Join(set.CapabilitiesOff, ", "))
 	}
+	if len(set.BackupKeys) > 0 {
+		names := make([]string, len(set.BackupKeys))
+		for i, k := range set.BackupKeys {
+			names[i] = terminalText(k.Label + " " + k.Fingerprint)
+		}
+		parts = append(parts, "server backups are encrypted for these keys: "+strings.Join(names, ", "))
+	}
+	if len(set.BackupTargets) > 0 {
+		names := make([]string, len(set.BackupTargets))
+		for i, x := range set.BackupTargets {
+			names[i] = terminalText(strings.TrimSpace(x.Name + " (" + x.Kind + " " + x.Host + ")"))
+		}
+		parts = append(parts, "server backups are sent to: "+strings.Join(names, ", "))
+	}
 	return "still in effect from before this user: " + strings.Join(parts, "; ") + "; check them in System settings"
 }
 

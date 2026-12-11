@@ -402,7 +402,8 @@ and in the app that the login by fingerprint was not kept where it was not.
 Where the server's answer lists what was set up before the owner and still works,
 as a rule while the server was open (`open_setup`: an integration with its key,
 or one whose key may still be collected, a sign-in provider,
-a role added or changed, a capability turned off), the toast says that too,
+a role added or changed, a capability turned off, a server-backup key or target),
+the toast says that too,
 "Still in effect from before you: …", by name, in the warn tone, for 30 seconds,
 its **Show** under the text at phone width and beside it from 760 px,
 never taller than the window;

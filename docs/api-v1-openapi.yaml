@@ -6380,6 +6380,25 @@ components:
           type: array
           description: The capabilities turned off for every role but owner
           items: {type: string}
+        backup_keys:
+          type: array
+          description: The server-backup recipient keys confirmed; every backup made from now on is encrypted for them. Never the key
+          items:
+            type: object
+            required: [fingerprint]
+            properties:
+              label: {type: string, description: The name given to the key; absent where none}
+              fingerprint: {type: string}
+        backup_targets:
+          type: array
+          description: The server-backup targets enabled, but the local one the server makes itself; every backup made from now on is sent to them. Never a user, a path or a secret
+          items:
+            type: object
+            required: [name, kind]
+            properties:
+              name: {type: string}
+              kind: {type: string}
+              host: {type: string, description: The host or address it sends to; absent for a kind without one}
     RoleRef:
       type: object
       properties:

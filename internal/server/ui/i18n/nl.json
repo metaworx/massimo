@@ -1570,6 +1570,8 @@
   "openSetup.createsUsers": "{name} (maakt gebruikers aan)",
   "openSetup.roles": "rollen toegevoegd of gewijzigd: {names}",
   "openSetup.capabilities": "bevoegdheden uitgezet: {names}",
+  "openSetup.backupKeys": "serverback-ups worden versleuteld voor deze sleutels: {names}",
+  "openSetup.backupTargets": "serverback-ups gaan naar: {names}",
   "log.sum.addressChanged": "adres {from} → {to}",
   "log.sum.cubeGone": "Cube {serial} niet meer in het LAN ({address})",
   "log.list.room_added": "Ruimte “{name}” toegevoegd",

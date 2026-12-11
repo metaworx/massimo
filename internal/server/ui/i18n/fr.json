@@ -1571,6 +1571,8 @@
   "openSetup.createsUsers": "{name} (crée des utilisateurs)",
   "openSetup.roles": "rôles ajoutés ou modifiés : {names}",
   "openSetup.capabilities": "capacités désactivées : {names}",
+  "openSetup.backupKeys": "les sauvegardes du serveur sont chiffrées pour ces clés : {names}",
+  "openSetup.backupTargets": "les sauvegardes du serveur sont envoyées à : {names}",
   "log.sum.addressChanged": "adresse {from} → {to}",
   "log.sum.cubeGone": "Cube {serial} disparu du réseau local ({address})",
   "log.list.room_added": "Pièce « {name} » ajoutée",

@@ -96,9 +96,36 @@ func TestOpenSetup(t *testing.T) {
 	if err := s.SetCapabilityDisabled(ctx, "update", true, 0); err != nil {
 		t.Fatal(err)
 	}
+	// a backup key and a target, as a caller of the open server may add:
+	// listed, a key by its label and fingerprint, a target by its name,
+	// kind and host without its user and secret; a pending key, a key
+	// deleted, a target switched off and the default local target not
+	for _, k := range []struct{ label, fp, hash string }{{"laptop", "SHA256:a", ""}, {"made", "SHA256:b", "hash-b"}, {"gone", "SHA256:c", ""}} {
+		if _, err := s.AddServerBackupKey(ctx, ServerBackupKey{Label: k.label, Recipient: "age1" + k.fp, Fingerprint: k.fp, Kind: "x25519"}, k.hash, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys, _ := s.ServerBackupKeys(ctx)
+	if err := s.DeleteServerBackupKey(ctx, keys[2].UUID); err != nil {
+		t.Fatal(err)
+	}
+	for _, tg := range []ServerBackupTarget{
+		{Name: "NAS", Kind: "webdav", Config: map[string]string{"url": "https://massimo:hunter2@nas.example:8443/dav"}, Secret: "hunter2", Enabled: true},
+		{Name: "Share", Kind: "smb", Config: map[string]string{"host": "10.0.0.5", "share": "x", "user": "u"}, Enabled: true},
+		{Name: "Off", Kind: "sftp", Config: map[string]string{"host": "off.example"}},
+		{Name: "local", Kind: "local", Config: map[string]string{"path": "backups"}, Enabled: true},
+		{Name: "Stick", Kind: "local", Config: map[string]string{"path": "/mnt/stick"}, Enabled: true},
+	} {
+		if _, err := s.AddServerBackupTarget(ctx, tg, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
 	set, err := s.OpenSetup(ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got, want := fmt.Sprintf("%v %v", set.BackupKeys, set.BackupTargets), "[{laptop SHA256:a}] [{NAS webdav nas.example:8443} {Share smb 10.0.0.5} {Stick local }]"; got != want {
+		t.Fatalf("backups listed:\n%s\nwant\n%s", got, want)
 	}
 	want := fmt.Sprintf("integrations [{%s Garage} {%s Küche}] providers [{cloud Nextcloud true}] roles [{guest } {viewer } {integration-v0 } {night Night shift}] off [update]",
 		garage.UUID, kitchen.UUID)
