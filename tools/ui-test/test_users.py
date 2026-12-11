@@ -9,7 +9,7 @@ import re
 
 import pytest
 
-from conftest import URL, address_failures, api_call, case_ended, keys_only_page, raw_call, status_with
+from conftest import TOKEN, URL, address_failures, api_call, case_ended, keys_only_page, raw_call, status_with
 from helpers import (KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, close_fold, copies, frames, grant_clipboard,
                      held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width, show_view,
                      sign_out, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
@@ -2044,6 +2044,64 @@ def test_profile_offers_a_first_password(new_context, case, watch, guard, after_
         after_pages(lambda: remove_user(name))
 
 
+def test_second_factor_badges(new_context, case, watch, guard, after_pages):
+    """A user's head in Users says what the user has of a second factor
+    (AP SecondFactor v1.14, Block 19): 2FA with a factor, OTP with a good
+    one-time code, both where the code stands for the password, and the
+    factor's sign in red where the user needs one, or the sign-in asks for
+    a code, and has neither; an expired code counts as none, and a user of
+    keys alone has none of them. Each says in its tooltip what it stands
+    for. The users are the owner's copies, the list's read rewritten by the
+    test."""
+    soon, past = "2999-01-01T00:00:00Z", "2000-01-01T00:00:00Z"
+    plain = {"second_factor": False, "second_factor_required": False, "has_password": True}
+    # name: what the list says of it, and the badges it then has
+    users = {
+        "b-factor": ({"second_factor": True}, ["2FA"]),
+        "b-code": ({"setup_code_expires_at": soon}, ["OTP"]),
+        "b-both": ({"second_factor": True, "setup_code_expires_at": soon, "has_password": False}, ["2FA", "OTP"]),
+        "b-missing": ({"second_factor_required": True}, ["sign"]),
+        "b-expired": ({"second_factor_required": True, "setup_code_expires_at": past}, ["sign"]),
+        "b-reset": ({"setup_code_at_sign_in": True}, ["sign"]),
+        "b-keys": ({"second_factor_required": True, "has_password": False}, []),
+        "b-none": ({}, []),
+    }
+
+    def listed(route):
+        if route.request.method != "GET":
+            return route.fallback()
+        answer = route.fetch()
+        real = answer.json()
+        base = {k: v for k, v in real[0].items() if k not in ("setup_code_expires_at", "setup_code_at_sign_in", "links", "may")}
+        route.fulfill(response=answer, json=real + [{**base, **plain, **more, "name": name, "display": name, "display_name": ""}
+                                                    for name, (more, _) in users.items()])
+
+    page = own_page(new_context, guard, watch, token=TOKEN, ready="started")
+    safe_route(page, "**/api/v1/users", listed)
+    show_view(page, "system")
+    page.locator(".user-panel[data-name='b-none']").wait_for(state="attached")
+    for name, (_, want) in users.items():
+        head = page.locator(f".user-panel[data-name='{name}'] summary").first
+        got = []
+        for text in ("2FA", "OTP"):
+            if head.locator(".flag", has_text=text).count():
+                got.append(text)
+        if head.locator(".flag-sign").count():
+            got.append("sign")
+        assert got == want, f"{name}: {got}"
+    keys = page.evaluate("t('users.keysOnly')")
+    assert page.locator(".user-panel[data-name='b-keys'] summary .flag", has_text=keys).count(), "keys only"
+    assert not page.locator(".user-panel[data-name='b-both'] summary .flag", has_text=keys).count(), "not with a code in place of a password"
+    head = page.locator(".user-panel[data-name='b-both'] summary").first
+    assert head.locator(".flag", has_text="2FA").get_attribute("title") == page.evaluate("t('users.has2fa')")
+    until = page.evaluate("(at) => t('users.hasCode', { time: fmtShortTime(Date.parse(at)) })", soon)
+    assert head.locator(".flag", has_text="OTP").get_attribute("title") == until
+    sign = page.locator(".user-panel[data-name='b-missing'] summary .flag-sign")
+    needs = page.evaluate("t('users.needs2fa')")
+    assert (sign.get_attribute("title"), sign.get_attribute("aria-label"), sign.get_attribute("role")) == (needs, needs, "img"), "named"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+
+
 def test_reset_second_factor(new_context, case, watch, guard, after_pages):
     """A user with a second factor has a badge in Users, and who manages
     it Reset second factor, which asks first, saying the user's sessions
@@ -2059,7 +2117,7 @@ def test_reset_second_factor(new_context, case, watch, guard, after_pages):
         keyed = own_page(new_context, guard, watch, token=key, ready="started")
         show_view(keyed, "system")
         panel = keyed.locator(f".user-panel[data-name='{name}']")
-        panel.locator("summary .flag", has_text=keyed.evaluate("t('users.secondFactor')")).wait_for()
+        panel.locator("summary .flag", has_text="2FA").wait_for()
         panel.locator("summary").first.click()
         panel.locator(".user-form .remove-user").wait_for()
         assert not panel.locator(".reset-second").count(), "no Reset for a page signed in with a key"
@@ -2068,7 +2126,7 @@ def test_reset_second_factor(new_context, case, watch, guard, after_pages):
         sign_in(page, boss, FACTOR_PASSWORD)
         show_view(page, "system")
         panel = page.locator(f".user-panel[data-name='{name}']")
-        badge = panel.locator("summary .flag", has_text=page.evaluate("t('users.secondFactor')"))
+        badge = panel.locator("summary .flag", has_text="2FA")
         badge.wait_for()
         panel.locator("summary").first.click()
         reset = panel.locator(".reset-second")

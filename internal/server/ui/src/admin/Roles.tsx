@@ -13,17 +13,17 @@
  * Disable and its Remove, which asks first; the form
  * that adds a role; and the switch per capability that disables it for
  * every role but the owner, saved at once and off while its request
- * runs. The owner has every capability and cannot be changed. Each panel
- * but the integration's has the switch that requires a second factor of
- * the role's users, saved at once, the owner's an owner's alone, with how
- * many of them still have none (AP SecondFactor v1.5, Block 8).
+ * runs. The owner has every capability and cannot be changed. A role that
+ * holds a capability that needs a second factor has the factor's sign in
+ * its head, and every such capability has it after its label
+ * (AP SecondFactor v1.14, Block 19).
  */
 
 import { useLayoutEffect, useState } from "preact/hooks";
 import type { Role } from "../api";
 import { capLabel, includedHint } from "../model/cap";
 import { Adder } from "../shared/adder";
-import { Badge, ResultLine } from "../shared/badge";
+import { Badge, FactorBadge, ResultLine } from "../shared/badge";
 import { type Choice, ChoiceGroup, Choices } from "../shared/choices";
 import { hid } from "../shared/cls";
 import { FormFooter, Meanwhile, Switch, TextField, useDraft } from "../shared/field";
@@ -56,7 +56,12 @@ function capChoices(chosen: string[], lock = false): Choice[] {
     title: c.key,
     lock,
     held: lock ? undefined : includedHint(c.key, chosen),
-    badge: c.disabled ? <Badge kind="warn" text={t("roles.capOff")} /> : undefined,
+    badge: c.disabled || c.second_factor ? (
+      <>
+        {c.second_factor && <FactorBadge title={t("roles.needs2fa")} />}
+        {c.disabled && <Badge kind="warn" text={t("roles.capOff")} />}
+      </>
+    ) : undefined,
   }]);
 }
 
@@ -123,6 +128,7 @@ function RolePanel({ r }: { r: Role }) {
   const badges = [];
   if (r.builtin) badges.push(<Badge key="builtin" kind="mode" text={t("roles.builtin")} />);
   if (r.disabled) badges.push(<Badge key="disabled" kind="bad" text={t("roles.disabled")} />);
+  if (r.second_factor) badges.push(<FactorBadge key="second" title={t("roles.needs2fa")} />);
   badges.push(<Badge key="users" kind="mode" text={tn("roles.users", r.users || 0)} />);
   return (
     <Fold cls="panel role-panel" open={ui.open} onToggle={(o) => { ui.open = o; }} data={{ key: r.key }}
@@ -192,9 +198,10 @@ export function RolesCard() {
  * capability's switch goes on as it is, and refused it shows the
  * capability as stored again.
  */
-function CapSwitch({ k, disabled }: { k: string; disabled: boolean }) {
+function CapSwitch({ k, disabled, factor }: { k: string; disabled: boolean; factor: boolean }) {
   const on = useSetAtOnce(!disabled);
-  return <Switch row={false} label={capLabel(k)} title={k} checked={on.value} onChange={(v) => on.set(v, (now) => setCapability(k, now))} />;
+  return <Switch row={false} label={capLabel(k)} title={k} checked={on.value} onChange={(v) => on.set(v, (now) => setCapability(k, now))}
+    badge={factor ? <FactorBadge title={t("roles.needs2fa")} /> : undefined} />;
 }
 
 /**
@@ -214,7 +221,7 @@ export function CapsCard() {
   return (
     <div id="caps-list">
       <ChoiceGroup cls="cap-grid" label={t("roles.capsTitle")}>
-        {caps.map((c) => <CapSwitch key={c.key} k={c.key} disabled={c.disabled} />)}
+        {caps.map((c) => <CapSwitch key={c.key} k={c.key} disabled={c.disabled} factor={c.second_factor} />)}
       </ChoiceGroup>
     </div>
   );

@@ -2991,9 +2991,16 @@ settings forms and have none of it.
   and a new user's no `integration`, which no new user is given.
   Every user in a panel whose head shows the display name,
   the login apart from it and, at the right edge, the badges: **you** first,
-  the role, the state, **keys only** and **second factor**,
-  or **second factor missing** where the role requires one
-  and a user with a password has none;
+  the role, the state, **keys only**, and what the user has of a second factor
+  (AP SecondFactor v1.14, Block 19), each saying it in its tooltip:
+  **2FA**, green, with a factor;
+  **OTP**, amber, with a one-time code that is still good,
+  beside **2FA** where the code stands for the password;
+  and the second factor's icon, in red,
+  where the user needs a factor, or the sign-in asks for a one-time code,
+  and the user has neither.
+  A user with API keys alone and an integration's user have none of them,
+  nor does a user who signs in through a provider alone show the red icon;
   where a user has a second factor, a holder of `users` who outranks it,
   signed in with a session (not an API key), has
   **Reset second factor** in its panel, which asks first, saying that the
@@ -3261,15 +3268,14 @@ settings forms and have none of it.
   **Disable** (with `roles.disable`), **Remove**, which asks first,
   for a created role nobody has,
   and **Add a role**; the owner cannot be changed.
-  Above them every role but the integration's has the switch
-  **Requires a second factor**, saved at once, apart from **Save**
-  (AP SecondFactor v1.5, Block 8);
-  switching it off asks for the password.
-  The owner's is off for anyone but an owner, and says so.
-  Under it, how many of the role's users with a password have no second factor
-  yet.
+  A role that holds a capability that needs a second factor has the factor's
+  icon as a badge in its head, and every such capability has it after its
+  label, in a new role's form too (AP SecondFactor v1.14, Block 19);
+  the icon is the one chosen under Appearance,
+  its tooltip "Needs a second factor".
 - **Capabilities for every role** (with `capabilities`):
-  a switch per capability, which switches it off for every role but the owner,
+  a switch per capability, the second factor's icon after the label of one that
+  needs it, which switches it off for every role but the owner,
   saved at once and off while its request runs;
   refused, it shows the capability as stored again and the roles' line says why.
 ## Maintenance
@@ -4590,6 +4596,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `CountIcon` | `icon.tsx` | an icon with a number in its corner | `symbol`, `n`, `cls` |
 | `IconButton` | `icon.tsx` | a button that is an icon alone, named for a screen reader (`iconButton`): a tile's info and cog, the copy icon, help's question mark | `symbol`, `label` (its name, and its tooltip without `title`), `title`, `cls`, `iconCls` (the icon's class, `ni` by default, `hi` for help's line drawing), `mark`, and the button's own attributes (`id`, `aria-expanded`, `aria-controls`, `data-…`, the handlers) |
 | `Badge` | `badge.tsx` | a `.flag` led by its mark for a warning or a failure (`badgeEl`); a state, never a control | `kind`, `text`, `blink`, `title` (its tooltip, null for none), `sign` (a drawing that is the badge's whole content, named for a screen reader by `title`), children after the text |
+| `FactorBadge` | `badge.tsx` | the second factor's icon as a `Badge`, in the drawing chosen under Appearance: that a role or a capability needs a factor, or, of kind `bad`, that a user needs one and has none | `kind` (`mode` by default), `title` |
 | `ColumnHead`, `ColumnRow`, `ColumnGroup` | `column.tsx` | a column of its own at the right of rows, a tinted band with a heading: My settings' **only on this device** (`DevRow`) and Capabilities for every role's **needs 2FA** | `label`, `title` (the heading's tooltip); `cell` (the column's content, none for an empty cell), `last` (the column's rounded foot), children on the left; `title` (a group's); `cls`, `cellCls` (the caller's classes on the row and on the cell) |
 | `Notice` | `badge.tsx` | a lasting warning with since when | `text`, `since`, `next`, `cls`, `id`, `role`, `hidden` (the class `hidden`, the line kept in its place), children after |
 | `Age` | `badge.tsx` | how old a value is, by the page's minute (`minuteNow` of `shared/data.ts`), its exact time in expert mode and as its tooltip | `at`, `stale`, `plain` |

@@ -13,7 +13,7 @@
 import type { ComponentChildren } from "preact";
 import type { Outcome } from "./action";
 import { minuteNow } from "./data";
-import { Mark } from "./icon";
+import { Mark, Sign } from "./icon";
 
 /**
  * Badge is a small label (.flag) of a kind (ok, warn, bad, mode, fill-…):
@@ -46,6 +46,15 @@ export function Badge({ kind, text, blink, title, sign, children }: {
       {children}
     </span>
   );
+}
+
+/**
+ * FactorBadge is the second factor's sign as a badge, in the drawing
+ * chosen under Appearance: that a role or a capability needs a factor, or,
+ * of kind bad, that a user needs one and has none. title says which.
+ */
+export function FactorBadge({ kind = "mode", title }: { kind?: string; title: string }) {
+  return <Badge kind={kind} title={title} sign={<Sign kind="factor" state="" />} />;
 }
 
 /**

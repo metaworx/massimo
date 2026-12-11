@@ -12,16 +12,16 @@
  * typed outlives an action in another panel, a reload of the list and
  * the panel's closing, with Reset, Save by its state and the disk in the
  * section's pill where it is unsaved; its sessions and keys; its
- * identities at the providers; for a user with a second factor its badge
- * and, for who may and is signed in by a session, Reset second factor,
- * which asks first. A new password, one's current one and a
+ * identities at the providers; badges for what a user has of a second
+ * factor (AP SecondFactor v1.14, Block 19) and, for who may and is signed
+ * in by a session, Reset second factor, which asks first. A new password, one's current one and a
  * key just made are a part's own state alone, never in the forms' store.
  */
 
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { User } from "../api";
 import { Adder } from "../shared/adder";
-import { Badge, ResultLine } from "../shared/badge";
+import { Badge, FactorBadge, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { DateTime, Field, FormFooter, NumberField, numberNorm, Select, Switch, TextField, useDraft } from "../shared/field";
 import { Fold, FoldHead } from "../shared/fold";
@@ -76,7 +76,29 @@ function changesOf(name: string): Changes {
   };
 }
 
-/** Badges are a user's badges in its panel's head: you first, the role, the state, keys only, and an integration's. */
+/**
+ * factorBadges are what a user has of a second factor: 2FA with a factor,
+ * OTP with a one-time code that is still good, and the factor's sign in
+ * red where it has neither and needs one, or its sign-in asks for a code.
+ * An integration's user, and one with keys alone, has none of them.
+ */
+function factorBadges(u: User) {
+  if (u.integration) return [];
+  const out = [];
+  const until = Date.parse(u.setup_code_expires_at || "");
+  const code = until > Date.now();
+  if (u.second_factor) out.push(<Badge key="second" kind="ok" text="2FA" title={t("users.has2fa")} />);
+  if (code) out.push(<Badge key="code" kind="warn" text="OTP" title={t("users.hasCode", { time: fmtShortTime(until) })} />);
+  if (!u.second_factor && !code && ((u.second_factor_required && u.has_password) || u.setup_code_at_sign_in)) {
+    out.push(<FactorBadge key="second-missing" kind="bad" title={t("users.needs2fa")} />);
+  }
+  return out;
+}
+
+/**
+ * badges are a user's badges in its panel's head: you first, the role, the
+ * state, keys only, what it has of a second factor, and an integration's.
+ */
 function badges(u: User) {
   const out = [];
   if (isMe(u.name)) out.push(<Badge key="you" kind="ok" text={t("users.you")} />);
@@ -84,9 +106,9 @@ function badges(u: User) {
   if (u.disabled) out.push(<Badge key="state" kind="bad" text={t("users.state.disabled")} />);
   else if (u.expires_at && Date.parse(u.expires_at) <= Date.now()) out.push(<Badge key="state" kind="bad" text={t("users.state.expired")} />);
   else if (u.expires_at) out.push(<Badge key="state" kind="warn" text={t("users.state.until", { date: fmtShortTime(Date.parse(u.expires_at)) })} />);
-  if (!u.has_password) out.push(<Badge key="keys" kind="mode" text={t("users.keysOnly")} />);
-  if (u.second_factor) out.push(<Badge key="second" kind="ok" text={t("users.secondFactor")} />);
-  else if (u.second_factor_required && u.has_password) out.push(<Badge key="second-missing" kind="warn" text={t("users.secondFactorMissing")} />);
+  // not one who signs in with a one-time code in place of a password
+  if (!u.has_password && !(Date.parse(u.setup_code_expires_at || "") > Date.now())) out.push(<Badge key="keys" kind="mode" text={t("users.keysOnly")} />);
+  out.push(...factorBadges(u));
   // an integration's user, and the integrations' users that act as this one
   const ig = u.integration;
   if (ig) out.push(<Badge key="ig" kind="mode" text={t(ig.id ? "users.integrationUser" : "users.integrationOwn")} />);

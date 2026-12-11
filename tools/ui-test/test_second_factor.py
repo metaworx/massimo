@@ -16,9 +16,9 @@ import email.utils
 import json
 import time
 
-from conftest import URL, api_call
+from conftest import TOKEN, URL, api_call
 from helpers import (ASK_OPEN, DIALOG_OPEN, FACTOR_PASSWORD, OWNER_PASSWORD, assert_login_card_centred, code_user, each_language, factor_user,
-                     frames, grant_clipboard, hold, named_buttons, own_page, released, remove_role, remove_user, reopen, safe_route, scroll_width,
+                     frames, grant_clipboard, hold, named_buttons, open_fold, own_page, released, remove_role, remove_user, reopen, safe_route, scroll_width,
                      sessions_of, settled, show_view, sign_in, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
 
 SECOND = "**/api/v1/login/second"
@@ -1204,6 +1204,37 @@ def test_a_running_session_is_led_to_the_setup(new_context, case, watch, guard, 
         led_to_it(page)  # a provider's user too
     finally:
         after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
+
+
+def test_roles_show_what_needs_a_factor(new_context, case, watch, guard, after_pages):
+    """A role that holds a capability needing a second factor has the
+    factor's sign in its head, and the capability has it after its label,
+    in the role's list, a new role's and "Capabilities for every role";
+    nothing else has it, and each sign says what it stands for."""
+    key, plain = role_key(case, "sign"), role_key(case, "nosign")
+    try:
+        remove_role(key)
+        remove_role(plain)
+        api_call("POST", "api/v1/roles", {"key": plain, "capabilities": ["read"]})
+        api_call("POST", "api/v1/roles", {"key": key, "capabilities": ["read"]})
+        require(key, True)
+        page = own_page(new_context, guard, watch, token=TOKEN, ready="started")
+        show_view(page, "system")
+        role = page.locator(f".role-panel[data-key='{key}']")
+        role.wait_for(state="attached")
+        needs = page.evaluate("t('roles.needs2fa')")
+        sign = role.locator("summary .flag-sign")
+        assert (sign.count(), sign.get_attribute("title"), sign.get_attribute("aria-label")) == (1, needs, needs), "in the role's head"
+        assert not page.locator(f".role-panel[data-key='{plain}'] summary .flag-sign").count(), "none where nothing needs it"
+        open_fold(page, f".role-panel[data-key='{key}']")
+        page.locator("#role-add").click()
+        for where in (f".role-panel[data-key='{key}'] .role-caps", ".role-new .role-caps", "#caps-list"):
+            signs = page.locator(where + " .flag-sign")
+            signs.first.wait_for(state="attached")
+            assert signs.count() == 1 and signs.get_attribute("title") == needs, f"one marked capability in {where}"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+    finally:
+        after_pages(lambda: remove_role(key), lambda: remove_role(plain), unmark)
 
 
 def test_the_icon_is_chosen_under_appearance(new_context, case, watch, guard, after_pages):
