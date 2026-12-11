@@ -114,6 +114,11 @@ type pendingSecond struct {
 	// password (setupcode_password.go), and fromReset that its factor was
 	// reset besides.
 	byCode, fromReset bool
+	// provider says that the sign-in is a provider's, whose account the
+	// user chose to have the factor asked at (second_provider.go), and
+	// extra are the fields its session's answer has.
+	provider bool
+	extra    map[string]any
 	// password is the one chosen in a sign-in by a code, and keepCodes the
 	// choice to stay with codes; neither is stored before the last step.
 	password  *store.NewPassword
@@ -193,6 +198,7 @@ func (s *Server) askSetup(w http.ResponseWriter, r *http.Request, u store.User, 
 // 1, which no start has counted, counts here (D62-A).
 func (s *Server) holdSecond(ctx context.Context, p *pendingSecond, u store.User, in signIn) (string, error) {
 	p.login, p.user, p.version, p.label, p.upgrade = *in.attempt, u.ID, u.Version, in.label, in.upgrade
+	p.provider, p.extra = in.by == byProvider, in.extra
 	if !in.counted {
 		p.login.locked = s.countFailure(ctx, p.login.userKey, p.login.addrKey, p.login.ip)
 	}
@@ -312,6 +318,12 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 			in.extra = codeAnswer(passed.made.Code, passed.made.Next)
 		}
 	}
+	if len(p.extra) > 0 {
+		if in.extra == nil {
+			in.extra = map[string]any{}
+		}
+		maps.Copy(in.extra, p.extra)
+	}
 	if factorSet {
 		in.extra["recovery_codes"] = passed.made.RecoveryCodes
 		in.then = func(ctx context.Context, session store.Token) map[string]any {
@@ -364,9 +376,9 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 		return none, err
 	}
 	gone := refuse(http.StatusUnauthorized, code2FANotStarted)
-	// A sign-in by a code in place of the password sends none, and so goes
-	// on where the password sign-in is off.
-	if !p.byCode && !st.PasswordLogin(ctx) {
+	// A sign-in by a code in place of the password, and a provider's, send
+	// none, and so go on where the password sign-in is off.
+	if !p.byCode && !p.provider && !st.PasswordLogin(ctx) {
 		return end(refuse(http.StatusForbidden, codeLoginPasswordOff))
 	}
 	u, ok, err := st.User(ctx, p.login.name)

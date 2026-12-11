@@ -1371,6 +1371,7 @@
   "log.action.second_factor.reset": "second factor reset",
   "log.action.second_factor.code": "one-time code made",
   "log.action.second_factor.session": "session unlocked with a code",
+  "log.action.second_factor.provider": "second factor at the provider sign-in set",
   "log.action.second_factor.renew": "recovery codes renewed",
   "log.action.provider.add": "sign-in provider added",
   "log.action.provider.update": "sign-in provider changed",

@@ -436,7 +436,9 @@ paths:
       description: |
         The callback's one-time code traded for the session of POST
         /api/v1/login, with the provider's key; from the address the
-        callback came from, once, within a minute.
+        callback came from, once, within a minute. Where the user has the
+        sign-in through a provider ask the second factor, a pending step for
+        POST /api/v1/login/second in its place.
       security: []
       requestBody:
         required: true
@@ -445,10 +447,14 @@ paths:
             schema: {$ref: "#/components/schemas/OIDCFinish"}
       responses:
         "200":
-          description: The session
+          description: The session, or the second step
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Session"}
+              schema:
+                oneOf:
+                  - {$ref: "#/components/schemas/Session"}
+                  - {$ref: "#/components/schemas/SecondStep"}
+                  - {$ref: "#/components/schemas/SecondCodeStep"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401":
           description: No sign-in under the code, or it took too long, or the user is gone
@@ -1357,6 +1363,44 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/users/{name}/second-factor/provider:
+    put:
+      summary: Whether the sign-in through a provider asks the second factor
+      x-capability: users
+      description: |
+        The user's own, from a signed-in session of theirs (403 2fa_own_only,
+        2fa_own_session), asked for the password. On takes a factor (404
+        2fa_none) and the app's code or a recovery code (403
+        2fa_code_needed, 2fa_code_wrong), which marks the session.
+      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [required]
+              properties:
+                required: {type: boolean}
+                code: {type: string, description: "The app's code or a recovery code, to switch it on"}
+      responses:
+        "200":
+          description: As asked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, required]
+                properties:
+                  ok: {type: boolean}
+                  required: {type: boolean}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/users/{name}/second-factor/code:
@@ -7001,7 +7045,7 @@ components:
           example: "Home › Anna, as anna"
     User:
       type: object
-      required: [name, role, disabled, has_password, auth_version, second_factor, second_factor_required, created_at, updated_at]
+      required: [name, role, disabled, has_password, auth_version, second_factor, second_factor_required, provider_2fa, created_at, updated_at]
       properties:
         name: {type: string, description: "The login name, lower case; an integration's users' are <the integration's uuid>:, <uuid>:system and <uuid>:<its id there>"}
         display_name: {type: string}
@@ -7019,6 +7063,7 @@ components:
         auth_version: {type: integer, description: "1: the server hashes the password; 2: OPAQUE, the server keeps a record and never sees the password"}
         second_factor: {type: boolean, description: The user has a second factor}
         second_factor_required: {type: boolean, description: "The user needs a second factor: their role holds a capability that does"}
+        provider_2fa: {type: boolean, description: "The user's sign-in through a provider asks the second factor too"}
         setup_code_expires_at: {type: string, format: date-time, description: "When the user's one-time code ends; absent where it has none that is still good"}
         setup_code_at_sign_in: {type: boolean, description: "The password signs in only with a one-time code, as after a reset"}
         created_at: {type: string, format: date-time}

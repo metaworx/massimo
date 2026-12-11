@@ -668,6 +668,9 @@ func (s *Server) viewUserOf(r *http.Request, st *store.Store, n *store.Namer, u 
 		s.log.Warn("api: whether a user needs a second factor not read", "user", u.Name, "error", err)
 	}
 	v := viewUser(u, invitedBy, needs)
+	if v.Provider2FA, err = st.ProviderFactor(r.Context(), u.ID); err != nil {
+		s.log.Warn("api: a user's choice for the provider sign-in not read", "user", u.Name, "error", err)
+	}
 	if c, ok, err := st.SetupCodeOf(r.Context(), u.ID); err != nil {
 		s.log.Warn("api: a user's one-time code not read", "user", u.Name, "error", err)
 	} else if ok {

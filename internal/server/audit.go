@@ -116,6 +116,7 @@ var actions = map[string]string{
 	"POST /api/v1/users/{name}/second-factor/recovery":           "second_factor.renew",
 	"POST /api/v1/users/{name}/second-factor/code":               "second_factor.code",
 	"POST /api/v1/me/second-factor":                              "second_factor.session",
+	"PUT /api/v1/users/{name}/second-factor/provider":            "second_factor.provider",
 	"PUT /api/v1/users/{name}/tokens/{id}":                       "token.update",
 	"POST /api/v1/users/{name}/tokens/{id}/rekey":                "token.rekey",
 	"DELETE /api/v1/users/{name}/tokens/{id}":                    "token.revoke",
@@ -211,7 +212,7 @@ var changeLines = map[string]string{
 	"integration.update": "change", "integration.revoke": "change", "integration.link": "change",
 	"role.add": "change", "role.update": "change", "role.remove": "change", "role.disable": "change", "capability.disable": "change", "capability.second_factor": "change",
 	// a secret asked for changes nothing until its first code
-	"second_factor.start": "", "second_factor.on": "change", "second_factor.off": "change", "second_factor.renew": "change", actionFactorReset: "change", "second_factor.code": "change", "second_factor.session": "change",
+	"second_factor.start": "", "second_factor.on": "change", "second_factor.off": "change", "second_factor.renew": "change", actionFactorReset: "change", "second_factor.code": "change", "second_factor.session": "change", "second_factor.provider": "change",
 	// the server's backups: a job writes its own server_backup lines
 	// (serverbackups.go), a test of a target none
 	"serverbackup.make": "system", "serverbackup.upload": "system", "serverbackup.check": "system", "serverbackup.retry": "system",
@@ -244,7 +245,7 @@ var noCommand = map[string]bool{"login": true, "login.start": true, "login.key":
 	"serverbackup.newbox_restore": true,
 	// a second factor's answers hold its secret, its recovery codes or a
 	// one-time code, shown once: no command row keeps them
-	"second_factor.start": true, "second_factor.on": true, "second_factor.off": true, "second_factor.renew": true, "second_factor.code": true, "second_factor.session": true}
+	"second_factor.start": true, "second_factor.on": true, "second_factor.off": true, "second_factor.renew": true, "second_factor.code": true, "second_factor.session": true, "second_factor.provider": true}
 
 // secretFields are the body fields an audit row never keeps, and the
 // answer's a command row never keeps: a server backup target's secret, a

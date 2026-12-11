@@ -2388,6 +2388,9 @@ migration 0201).
   and a key given a new secret takes the mark of the token that asked for it.
   A key of `massimo user token` has 1 too.
   A session through a provider has 0.
+  `users.provider_2fa` is the user's choice that a sign-in through a provider
+  asks the factor: set only while the user has one (`SetProviderFactor`),
+  kept by a reset, 0 again where the user turns the factor off.
   `users.factor_begun` is 1 once a factor has been stored or a one-time code
   made for the user, and nothing sets it back.
   The tokens of before have 0.

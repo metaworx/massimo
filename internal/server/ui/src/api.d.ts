@@ -821,6 +821,8 @@ export interface User {
   second_factor: boolean;
   /** The user needs a second factor: their role holds a capability that does */
   second_factor_required: boolean;
+  /** The user's sign-in through a provider asks the second factor too */
+  provider_2fa: boolean;
   /**
    * When the user's one-time code ends; absent where it has none that is still
    * good

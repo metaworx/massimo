@@ -1372,6 +1372,7 @@
   "log.action.second_factor.reset": "tweede factor gereset",
   "log.action.second_factor.code": "eenmalige code aangemaakt",
   "log.action.second_factor.session": "sessie ontgrendeld met een code",
+  "log.action.second_factor.provider": "tweede factor bij het aanmelden via een provider ingesteld",
   "log.action.second_factor.renew": "herstelcodes vernieuwd",
   "log.action.provider.add": "aanmeldprovider toegevoegd",
   "log.action.provider.update": "aanmeldprovider gewijzigd",

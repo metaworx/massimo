@@ -1416,6 +1416,7 @@
   "log.action.second_factor.reset": "zresetowano drugi składnik",
   "log.action.second_factor.code": "utworzono kod jednorazowy",
   "log.action.second_factor.session": "sesja odblokowana kodem",
+  "log.action.second_factor.provider": "ustawiono drugi składnik przy logowaniu przez dostawcę",
   "log.action.second_factor.renew": "odnowiono kody odzyskiwania",
   "log.action.provider.add": "dodano dostawcę logowania",
   "log.action.provider.update": "zmieniono dostawcę logowania",

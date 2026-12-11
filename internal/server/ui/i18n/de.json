@@ -1371,6 +1371,7 @@
   "log.action.second_factor.reset": "zweiter Faktor zurückgesetzt",
   "log.action.second_factor.code": "Einmalcode erstellt",
   "log.action.second_factor.session": "Sitzung mit einem Code freigeschaltet",
+  "log.action.second_factor.provider": "Zweiter Faktor bei der Anmeldung über einen Anbieter eingestellt",
   "log.action.second_factor.renew": "Wiederherstellungscodes erneuert",
   "log.action.provider.add": "Anmeldedienst hinzugefügt",
   "log.action.provider.update": "Anmeldedienst geändert",

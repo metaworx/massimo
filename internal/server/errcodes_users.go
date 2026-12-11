@@ -83,7 +83,7 @@ var (
 var (
 	code2FANotStarted  = errorCode("2fa_not_started", "no sign-in is waiting for this code, or it took too long; sign in again")
 	code2FAWrong       = errorCode("2fa_wrong", "wrong code (tries left: %d)", "tries")
-	code2FACodeNeeded  = errorCode("2fa_code_needed", "this user has a second factor: give its code beside current_password, in code")
+	code2FACodeNeeded  = errorCode("2fa_code_needed", "this user has a second factor: give its code, in code")
 	code2FACodeWrong   = errorCode("2fa_code_wrong", "code is wrong")
 	code2FACodesClosed = errorCode("2fa_codes_closed", "too many wrong codes in a row: use a recovery code")
 	code2FAFactorLost  = errorCode("2fa_factor_lost", "this user's second factor cannot be read: it has to be reset, by an administrator or with massimo on the server")

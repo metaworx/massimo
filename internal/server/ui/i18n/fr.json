@@ -1373,6 +1373,7 @@
   "log.action.second_factor.reset": "second facteur réinitialisé",
   "log.action.second_factor.code": "code à usage unique créé",
   "log.action.second_factor.session": "session déverrouillée avec un code",
+  "log.action.second_factor.provider": "second facteur à la connexion par un fournisseur réglé",
   "log.action.second_factor.renew": "codes de récupération renouvelés",
   "log.action.provider.add": "fournisseur de connexion ajouté",
   "log.action.provider.update": "fournisseur de connexion modifié",

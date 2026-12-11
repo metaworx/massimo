@@ -112,6 +112,12 @@ func (s *Server) passOneTimeCode(r *http.Request, p *pendingSecond, u store.User
 		s.tried(req.Pending, p, s.wrongOneTimeCode(ctx, u, s.clientIP(r), failures))
 		return secondPassed{}, refuse(http.StatusForbidden, code2FASetupCodeWrong)
 	}
+	if c.ReplacesPassword {
+		// Only a provider's sign-in asks such a code here; as at the
+		// sign-in with it, the password is next (D112-A).
+		p.asks, p.code, p.byCode, p.fromReset, p.tries = asksPassword, c.UUID, true, c.AtSignIn, 0
+		return secondPassed{next: passwordStep(req.Pending, p)}, nil
+	}
 	secret, next, err := s.newSecret(u)
 	if err != nil {
 		return secondPassed{}, err

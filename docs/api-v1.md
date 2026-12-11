@@ -295,7 +295,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
 | `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
-| `users` | every user: create, role, disable, password, tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
+| `users` | every user: create, role, disable, password, tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `PUT …/users/{name}/second-factor/provider`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
 | `passwords` | set the password of a user (the manager's by default) | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
 | `roles` | a role's capabilities and name, create and delete roles | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
@@ -501,6 +501,7 @@ the command line on the box asks nothing either.
 | `DELETE /api/v1/users/{name}/second-factor` | always, from a session alone | – |
 | `POST /api/v1/users/{name}/second-factor/recovery` | always, from a session alone | – |
 | `POST /api/v1/users/{name}/second-factor/code` | always, from a session alone | – |
+| `PUT /api/v1/users/{name}/second-factor/provider` | always, from a session alone | – |
 | `POST /api/v1/users/{name}/tokens` | a session; idle_exempt true; manages_users true | a key used directly otherwise |
 | `PUT /api/v1/users/{name}/tokens/{id}` | always | – |
 | `POST /api/v1/users/{name}/tokens/{id}/rekey` | always | – |
@@ -1148,7 +1149,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `login_integration_key` | 403 | – | a registered integration's key asks for a session |
 | `2fa_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user, factor or one-time code changed since |
 | `2fa_wrong` | 401 | `tries` | a wrong code or recovery code; the pending step takes `tries` more |
-| `2fa_code_needed` | 403 | – | one's own password change by `current_password` without `code`, for a user with a second factor |
+| `2fa_code_needed` | 403 | – | without `code`: one's own password change by `current_password`, for a user with a second factor, or switching the factor on at the provider sign-in |
 | `2fa_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, to unlock a session, or the first one of a secret, in My profile or at a sign-in that sets a factor up |
 | `2fa_codes_closed` | 403 | – | 30 wrong codes in a row: a recovery code alone is taken |
 | `2fa_on_no_session` | 500 | – | a sign-in that set a factor up stored it and then made no session: the factor is on, its recovery codes were given to nobody |
@@ -1467,7 +1468,7 @@ answers a session:
   "token": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
   "expires_at": "2026-12-06T10:42:00Z",
   "user": {"name": "anna", "display_name": "Anna", "role": "operator", "disabled": false, "has_password": true,
-           "auth_version": 1, "second_factor": false, "second_factor_required": false,
+           "auth_version": 1, "second_factor": false, "second_factor_required": false, "provider_2fa": false,
            "created_at": "…", "updated_at": "…", "last_login_at": "…"},
   "role": {"key": "operator", "name": "", "disabled": false, "second_factor": false},
   "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"]
@@ -2017,6 +2018,21 @@ A state is good once.
 as `POST /api/v1/login` answers it, with `"provider"` its key;
 from the address the callback came from, once.
 The session's token so never sits in a URL, a history or a proxy's log.
+The session has not passed a second factor, so one of a user who needs one is
+limited ("Needing a second factor").
+
+**Where the user switched it on** ("The second factor"), the finish asks the
+second factor as a password sign-in does (AP SecondFactor v1.12, Block 24,
+D104-C): in place of the session it answers a pending step for
+`POST /api/v1/login/second` ("The second step"),
+`"totp"` for the factor's code,
+or after a reset of the factor `"setup_code"` for the one-time code,
+followed by a new factor or `skip`,
+and where that code also stands in place of a password, first by the
+password's step ("Signing in with a one-time code").
+The session it ends in is marked and carries `"provider"`.
+It works where the password sign-in is off.
+A sign-in by an API key is not touched.
 
 ### Users: /api/v1/users and /api/v1/users/{name}
 
@@ -2056,7 +2072,8 @@ with `", as <login name>"` where it is linked to a Massimo user
 and `integration`, with the integration's `uuid`.
 `display_name` stays as it is.
 `second_factor` says whether the user has one ("The second factor", below),
-`second_factor_required` whether it needs one ("Needing a second factor").
+`second_factor_required` whether it needs one ("Needing a second factor"),
+`provider_2fa` whether its sign-in through a provider asks the factor too.
 
 `POST /api/v1/users` creates one:
 
@@ -2253,6 +2270,7 @@ whoever manages users can only take it away.
 | `POST …/second-factor`, `PUT …/second-factor` | the user alone, asked for the password |
 | `DELETE …/second-factor` | the user, signed in and asked for the password; a signed-in holder of `users` who outranks the user |
 | `POST …/second-factor/recovery` | the user alone, signed in and asked for the password |
+| `PUT …/second-factor/provider` | the user alone, signed in and asked for the password |
 | `POST …/second-factor/code` | a signed-in holder of `users` who outranks the user, asked for the password; never the user. With `replaces_password`, whoever may set the user's password |
 
 **"The user alone"** means a session or an API key of that user:
@@ -2441,6 +2459,23 @@ those subscriptions are read before it and told of it once it has happened,
 as the user's API keys' are (AP SecondFactor, D88-A).
 No answer of these routes is kept for an `Idempotency-Key`:
 a retry is a new request.
+
+**Asked at the sign-in through a provider too**
+(AP SecondFactor v1.12, Block 24, D104-C):
+`PUT …/second-factor/provider` with `{"required": true, "code": "123456"}`
+switches it on, `{"required": false}` off;
+`200` with `{"ok": true, "required": …}`.
+It is off at first, and the user's own: from a signed-in session of the user
+(`403 2fa_own_only`, `403 2fa_own_session` for an API key),
+asked for the password both ways.
+On takes a factor (`404 2fa_none`) and the app's code or a recovery code in
+the request (`403 2fa_code_needed` without, `2fa_code_wrong` for a wrong one,
+counted as to unlock a session); the code marks the session.
+So whoever holds the provider's account alone does not switch it.
+A reset of the factor keeps it, and the sign-in then asks the one-time code;
+turning the factor off switches it off.
+The user and `GET /api/v1/me` say `provider_2fa`.
+The audit action is `second_factor.provider`.
 
 ### Tokens: /api/v1/users/{name}/tokens
 

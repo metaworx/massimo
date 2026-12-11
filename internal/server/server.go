@@ -1708,6 +1708,7 @@ func (s *Server) routes() {
 	api("DELETE /api/v1/users/{name}/second-factor", "users", s.deleteSecondFactor)
 	api("POST /api/v1/users/{name}/second-factor/recovery", "users", s.renewRecovery)
 	api("POST /api/v1/users/{name}/second-factor/code", "users", s.postFactorCode)
+	api("PUT /api/v1/users/{name}/second-factor/provider", "users", s.putProviderFactor)
 	api("GET /api/v1/users/{name}/identities", "users", s.listIdentities)
 	api("POST /api/v1/users/{name}/identities", "users", s.postIdentity)
 	api("PUT /api/v1/users/{name}/identities/{id}", "users", s.putIdentity)

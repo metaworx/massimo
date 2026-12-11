@@ -1373,6 +1373,7 @@
   "log.action.second_factor.reset": "secondo fattore reimpostato",
   "log.action.second_factor.code": "codice monouso creato",
   "log.action.second_factor.session": "sessione sbloccata con un codice",
+  "log.action.second_factor.provider": "secondo fattore all'accesso tramite un provider impostato",
   "log.action.second_factor.renew": "codici di recupero rinnovati",
   "log.action.provider.add": "provider di accesso aggiunto",
   "log.action.provider.update": "provider di accesso modificato",

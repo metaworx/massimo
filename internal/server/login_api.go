@@ -51,6 +51,9 @@ type userView struct {
 	// capability that does.
 	SecondFactor         bool `json:"second_factor"`
 	SecondFactorRequired bool `json:"second_factor_required"`
+	// Provider2FA says that the user chose to have the second factor asked
+	// at a sign-in through a provider (second_provider.go).
+	Provider2FA bool `json:"provider_2fa"`
 	// SetupCodeExpiresAt is when the user's one-time code ends, absent
 	// where it has none that is still good; SetupCodeAtSignIn says that
 	// the password signs in only with a code, as after a reset, good or
@@ -454,7 +457,8 @@ const (
 	byPassword signInBy = iota
 	// bySecondFactor is the password and then the second factor.
 	bySecondFactor
-	// byProvider is a sign-in provider's, whose own factor stands (D23-A).
+	// byProvider is a sign-in provider's, whose own factor stands (D23-A)
+	// unless the user chose to have Massimo's asked too (D104-C).
 	byProvider
 	// byKey is an API key's (POST /api/v1/login/key).
 	byKey
@@ -592,6 +596,15 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 			return s.askOneTimeCode(w, r, u, in)
 		case held == heldWithoutPassword:
 			return refuse(http.StatusUnauthorized, codeLoginWrong)
+		}
+	} else if in.by == byProvider {
+		// The user may have chosen to have the factor asked here too.
+		held, herr := s.unlessProviderHeld(ctx, u.ID, add)
+		switch {
+		case herr != nil:
+			return fail(http.StatusInternalServerError, "%v", herr)
+		case held != heldByNothing:
+			return s.askAtProvider(w, r, u, in, label, held)
 		}
 	} else {
 		add()
@@ -884,6 +897,9 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 		}
 	}
 	u := viewUser(p.user, invitedBy, needs)
+	if u.Provider2FA, err = st.ProviderFactor(ctx, p.user.ID); err != nil {
+		return me, fail(http.StatusInternalServerError, "%v", err)
+	}
 	u.Display, u.Integration = userDisplay(ctx, st.Namer(), p.user)
 	// The token as this request leaves it: the row it was let in with is
 	// the one before its use was written (touch), so a key's idle end

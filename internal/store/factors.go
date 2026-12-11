@@ -459,8 +459,15 @@ func (s *Store) DropFactor(ctx context.Context, userID int64, endSessions bool) 
 		if err := s.revokeSessions(ctx, tx, userID); err != nil {
 			return err
 		}
-	} else if err := s.unmarkSessions(ctx, tx, userID); err != nil {
-		return err
+	} else {
+		if err := s.unmarkSessions(ctx, tx, userID); err != nil {
+			return err
+		}
+		// The user turns the factor off: nothing is left to ask at a
+		// provider's sign-in.
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET provider_2fa = 0 WHERE id = ?`, userID); err != nil {
+			return fmt.Errorf("store: second factor of user %d: %w", userID, err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: second factor of user %d: %w", userID, err)
