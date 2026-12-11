@@ -2161,7 +2161,7 @@
   "code.ask": "Non hai un codice, o non funziona più? Chiedine uno all’amministratore.",
   "login.otp": "OTP",
   "login.forgot": "Password dimenticata?",
-  "login.codeText": "Inserisci il codice monouso ricevuto dall’amministratore. Poi sceglierai una nuova password.",
+  "login.codeText": "Inserisci il codice monouso ricevuto dall’amministratore. Poi sceglierai una password, oppure continuerai con i codici monouso.",
   "login.codeNone": "Non ne hai uno? Chiedilo all’amministratore.",
   "login.codeMissing": "Inserisci il nome e il codice.",
   "passwordAsk.codeText": "Per confermare che sei tu, {user}, inserisci il codice monouso. Poi vedrai il successivo.",

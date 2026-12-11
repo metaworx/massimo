@@ -383,8 +383,8 @@ The server may ask other steps in the same place (docs/api-v1.md,
 - **OTP**, a way beside **Password** and **API key** (AP SecondFactor v1.17,
   Block 27), takes the name and the one-time code of a user who has one in
   place of a password: "Enter the one-time code your administrator gave you.
-  You'll then choose a new password." and "Don't have one? Ask your
-  administrator."
+  You'll then choose a password, or keep using one-time codes." and "Don't
+  have one? Ask your administrator."
   **Forgot password?**, under the password's **Sign in**, opens it with the
   name typed.
   After the code (and the factor's code, where the user has one) the card asks
@@ -2032,14 +2032,21 @@ Each opens one dialog:
 
 - With a factor it takes the app's code or a recovery code, with **Unlock**.
 - Without one, in a session that has capabilities off, it takes your one-time
-  code, then **Set up 2FA**, which shows the setup in the dialog,
-  or **Only this time**, which shows your next code.
+  code, then **Set up 2FA** (what Enter does), which shows the setup in the
+  dialog, or **Only this time**, which shows your next code.
+  Where you sign in with codes alone and entered none in the last five minutes,
+  **Set up 2FA** takes the code in the password's place too,
+  shows your next one, and goes on to the setup.
 - Where no code is needed, in a session that has nothing off, or as a user of a
   provider alone who was never given one:
   **Set up now**, or **Later**, which closes the dialog.
 
 A change refused for want of the second factor opens the same dialog by itself,
 and is sent again once the session has it.
+A code the dialog shows stays until **I have kept it**:
+what else would open the dialog waits for that,
+and a sign-out leaves the code on the screen, as the password's dialog does,
+since it may be the only way back in.
 A page signed in with an API key has no session to unlock:
 its **Set it up** opens My profile's setup (`#profile?factor`).
 

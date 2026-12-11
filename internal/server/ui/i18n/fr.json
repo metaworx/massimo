@@ -2161,7 +2161,7 @@
   "code.ask": "Pas de code, ou il ne fonctionne plus ? Demandez-en un à votre administrateur.",
   "login.otp": "OTP",
   "login.forgot": "Mot de passe oublié ?",
-  "login.codeText": "Saisissez le code à usage unique que votre administrateur vous a donné. Vous choisirez ensuite un nouveau mot de passe.",
+  "login.codeText": "Saisissez le code à usage unique que votre administrateur vous a donné. Vous choisirez ensuite un mot de passe, ou continuerez avec des codes à usage unique.",
   "login.codeNone": "Vous n’en avez pas ? Demandez à votre administrateur.",
   "login.codeMissing": "Saisissez votre nom et le code.",
   "passwordAsk.codeText": "Pour confirmer que c’est bien vous, {user}, saisissez votre code à usage unique. Le suivant s’affiche ensuite.",

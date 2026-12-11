@@ -712,6 +712,8 @@ def test_a_user_stays_with_one_time_codes(new_context, case, watch, guard, after
         page = own_page(new_context, guard, watch, ready="card")
         at_the_code_sign_in(page, name, code)
         page.locator("#login-second .second-codes").click()
+        page.locator(".new-code-value").wait_for()
+        says(page, "#login-title", "code.label")  # the card says what it shows now
         second = new_code_shown(page)
         signed_in(page, name)
 
@@ -729,11 +731,103 @@ def test_a_user_stays_with_one_time_codes(new_context, case, watch, guard, after
         assert scroll_width(again) <= case.width, "no horizontal scroll"
         again.locator("#password-ask-one-time").fill(third)
         again.locator("dialog.password-ask button[type=submit]").click()
+        fourth = again.locator(".new-code-value").inner_text()
         assert new_code_shown(again) != third, "the next code"
         assert wait_until(again, "!" + ASK_OPEN, 5), "the dialog closes"
         assert again.evaluate("() => window.made.then((k) => !!k.token)"), "the change made"
+
+        # a sign-out while the next code is shown leaves it on the screen
+        again.evaluate("() => api('DELETE', '/api/v1/me/password-mark')")
+        again.evaluate("(name) => { api('POST', `api/v1/users/${name}/tokens`, { label: 'ui-test-2' }).catch(() => {}); }", name)
+        again.locator("#password-ask-one-time").fill(fourth)
+        again.locator("dialog.password-ask button[type=submit]").click()
+        again.locator(".new-code-value").wait_for()
+        sign_out_under(again)
+        assert again.locator(".new-code-value").is_visible(), "the code outlives the sign-out"
+        new_code_shown(again)
+        assert wait_until(again, "!" + ASK_OPEN, 5), "kept, the dialog goes"
     finally:
         after_pages(lambda: remove_user(name))
+
+
+def sign_out_under(page):
+    """The page forgets who was in, as at another user's sign-in after a
+    refused session."""
+    page.evaluate("() => forgetSession(false)")
+    frames(page)
+
+
+def test_a_shown_code_waits_for_whoever_keeps_it(new_context, case, watch, guard, after_pages):
+    """While a one-time code made for somebody is shown, what else would
+    open the dialog waits, and comes once the code is kept; a sign-out
+    leaves the code on the screen until then."""
+    boss, other = user_name(case, "shows"), user_name(case, "shown")
+    try:
+        remove_user(boss)
+        remove_user(other)
+        api_call("POST", "api/v1/users", {"name": boss, "role": "owner", "password": FACTOR_PASSWORD})
+        api_call("POST", "api/v1/users", {"name": other, "role": "viewer", "password": FACTOR_PASSWORD})
+        page = own_page(new_context, guard, watch, ready="card")
+        sign_in(page, boss, FACTOR_PASSWORD)
+        show_view(page, "system")
+        panel = page.locator(f".user-panel[data-name='{other}']")
+        panel.locator("summary").first.click()
+        panel.locator(".make-code").click()
+        value = page.locator("dialog.unlock-ask .new-code-value")
+        value.wait_for()
+        code = value.inner_text()
+        page.evaluate("() => { window.asked = MassimoParts.askUnlock(); }")
+        frames(page)
+        assert value.inner_text() == code, "the code stays"
+        page.locator(".new-code-kept").click()
+        says(page, "dialog.unlock-ask .unlock-text", "unlock.setupText")  # what waited
+        page.locator("dialog.unlock-ask .unlock-later").click()
+        assert page.evaluate("() => window.asked") is False, "closed without unlocking"
+
+        panel.locator(".make-code").click()
+        page.locator(".confirm-yes").click()  # in place of the good one
+        value.wait_for()
+        code = value.inner_text()
+        page.evaluate("() => { window.asked = MassimoParts.askUnlock(); }")
+        sign_out_under(page)
+        assert value.is_visible() and value.inner_text() == code, "the code outlives the sign-out"
+        page.locator(".new-code-kept").click()
+        page.locator("dialog.unlock-ask").wait_for(state="hidden")
+        assert page.evaluate("() => window.asked") is False, "nothing asked of whoever left"
+    finally:
+        after_pages(lambda: remove_user(boss), lambda: remove_user(other))
+
+
+def test_set_up_takes_the_one_time_code_once(new_context, case, watch, guard, after_pages):
+    """A user who signs in with codes alone, a while after the sign-in:
+    the code typed once, and Enter, which is "Set up 2FA", shows the next
+    code and then the setup, with no dialog asking for the password."""
+    key, name = role_key(case, "one"), user_name(case, "onetime")
+    try:
+        role_with_user(key, name, False)
+        code = code_user(name, key)
+        require(key, True)
+        page = own_page(new_context, guard, watch, ready="card")
+        at_the_code_sign_in(page, name, code)
+        page.locator("#login-second .second-codes").click()
+        page.locator("#login-second .second-later").click()
+        mine = new_code_shown(page)
+        signed_in(page, name)
+        page.evaluate("() => api('DELETE', '/api/v1/me/password-mark').then(() => loadMe())")
+        page.locator(SET_UP).click()
+        page.locator("#unlock-code").fill(mine)
+        page.locator("#unlock-code").press("Enter")
+        assert new_code_shown(page) != mine, "the next code first"
+        page.locator("dialog.unlock-ask .factor-qr").wait_for()
+        assert not page.evaluate(ASK_OPEN), "the code asked once"
+        page.locator("#unlock-factor-code").fill(totp_code(page.locator("#unlock-factor-secret").inner_text()))
+        page.locator("dialog.unlock-ask .factor-form button[type=submit]").click()
+        codes_shown(page)
+        page.locator(".factor-kept").click()
+        page.locator("dialog.unlock-ask").wait_for(state="hidden")
+        assert factor_of(name)["enabled"], "the factor is on"
+    finally:
+        after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
 
 
 def test_a_new_user_who_needs_a_factor_sets_it_up_or_skips(new_context, case, watch, guard, after_pages):
@@ -952,6 +1046,14 @@ def role_with_user(key, name, required):
     if required:
         require(key, True)
 
+
+# The capability rows whose words run into the column beside them.
+SPILLED = """() => [...document.querySelectorAll('#caps-list .col-row')].filter((row) => {
+  const edge = row.querySelector('.col-cell').getBoundingClientRect().left;
+  const words = document.createRange();
+  words.selectNodeContents(row.querySelector('.cap-on .switch-label'));
+  return [...words.getClientRects()].some((r) => r.right > edge + 0.5);
+}).map((row) => row.dataset.key)"""
 
 # The capability the tests mark as needing a second factor: no role is
 # seeded with it, so that only the test's role and the owner hold it.
@@ -1321,6 +1423,7 @@ def test_a_mark_names_whom_it_affects(new_context, case, watch, guard, after_pag
         role_with_user(late, other, False)
         _, codes = factor_user(boss, role="owner")
         page = at_capabilities(new_context, guard, watch, boss, codes[0])
+        assert page.evaluate(SPILLED) == [], "each label beside the column"
         says(page, "#caps-list .col-colhead", "roles.needsColumn")
         assert page.locator("#caps-list .col-colhead").get_attribute("title") == page.evaluate("t('roles.needsColumnTitle')")
         assert scroll_width(page) <= case.width, "no horizontal scroll"

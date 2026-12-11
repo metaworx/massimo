@@ -2214,7 +2214,7 @@
   "code.ask": "Nie masz kodu albo już nie działa? Poproś o niego administratora.",
   "login.otp": "OTP",
   "login.forgot": "Nie pamiętasz hasła?",
-  "login.codeText": "Wpisz kod jednorazowy otrzymany od administratora. Potem wybierzesz nowe hasło.",
+  "login.codeText": "Wpisz kod jednorazowy otrzymany od administratora. Potem wybierzesz hasło albo nadal będziesz używać kodów jednorazowych.",
   "login.codeNone": "Nie masz kodu? Poproś administratora.",
   "login.codeMissing": "Wpisz nazwę i kod.",
   "passwordAsk.codeText": "Aby potwierdzić, że to ty, {user}, wpisz kod jednorazowy. Potem zobaczysz następny.",

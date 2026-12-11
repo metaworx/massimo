@@ -340,7 +340,7 @@ export function Card() {
     <>
       <BrandName />
       <ServerLine />
-      <h3 id="login-title" class="login-title">{!owner ? (code && stepTitle(code.step.value)) || t("login.title")
+      <h3 id="login-title" class="login-title">{!owner ? (code && stepTitle(code)) || t("login.title")
         : t(card.ownerStep === "keep" ? "keepOpen.title" : card.ownerStep === "backup" ? "newBox.title" : "setup.title")}</h3>
       <div id="login-providers" class={"login-providers" + hid(owner || (!card.providers.length && !card.providersSaid))}>
         <div id="login-provider-buttons" class="login-provider-buttons">

@@ -2159,7 +2159,7 @@
   "code.ask": "No code, or it no longer works? Ask your administrator for one.",
   "login.otp": "OTP",
   "login.forgot": "Forgot password?",
-  "login.codeText": "Enter the one-time code your administrator gave you. You’ll then choose a new password.",
+  "login.codeText": "Enter the one-time code your administrator gave you. You’ll then choose a password, or keep using one-time codes.",
   "login.codeNone": "Don’t have one? Ask your administrator.",
   "login.codeMissing": "Enter your name and the code.",
   "passwordAsk.codeText": "To confirm it is you, {user}, enter your one-time code. You are then shown the next one.",

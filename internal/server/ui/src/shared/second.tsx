@@ -150,8 +150,11 @@ export function codeWait(first: Step): { wait: CodeWait; answer: Promise<Passed 
   return { wait, answer };
 }
 
-/** The title of a step that has one of its own; null for the code of a factor, which the sign-in's or the dialog's title covers. */
-export function stepTitle(step: Step): string | null {
+/** The title of what a wait shows, where it has one of its own: the next one-time code, or the step's; null for the code of a factor, which the sign-in's or the dialog's title covers. */
+export function stepTitle(wait: CodeWait): string | null {
+  const got = wait.shown.value;
+  if (got?.setup_code && !got.recovery_codes) return t("code.label");
+  const step = wait.step.value;
   if (step.second === "enrol") return t("second.setupTitle");
   if (step.second === "password") return t("second.passwordTitle");
   if (step.second === "setup_code") return t("second.setupCodeTitle");
@@ -227,9 +230,13 @@ export function StepForm(props: FormProps) {
 
 /** Codes shows what the end of a sign-in shows once, the recovery codes and then the new one-time code, and passes the wait once both are kept. */
 function Codes({ wait, got }: { wait: CodeWait; got: Passed }) {
-  const [kept, setKept] = useState(false);
-  if (got.recovery_codes && !kept) {
-    return <RecoveryCodes codes={got.recovery_codes} endFailed={!!got.end_failed} done={() => (got.setup_code ? setKept(true) : wait.passed(got))} />;
+  if (got.recovery_codes) {
+    // the recovery codes kept, the wait shows the one-time code alone, which its title then says (stepTitle)
+    const next = () => {
+      if (got.setup_code) wait.shown.value = { ...got, recovery_codes: undefined };
+      else wait.passed(got);
+    };
+    return <RecoveryCodes codes={got.recovery_codes} endFailed={!!got.end_failed} done={next} />;
   }
   return <NewCode code={got.setup_code || ""} until={got.setup_code_expires_at} done={() => wait.passed(got)} />;
 }

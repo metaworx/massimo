@@ -2160,7 +2160,7 @@
   "code.ask": "Geen code, of werkt hij niet meer? Vraag je beheerder om een nieuwe.",
   "login.otp": "OTP",
   "login.forgot": "Wachtwoord vergeten?",
-  "login.codeText": "Voer de eenmalige code in die je van je beheerder hebt gekregen. Daarna kies je een nieuw wachtwoord.",
+  "login.codeText": "Voer de eenmalige code in die je van je beheerder hebt gekregen. Daarna kies je een wachtwoord, of blijf je eenmalige codes gebruiken.",
   "login.codeNone": "Heb je er geen? Vraag het je beheerder.",
   "login.codeMissing": "Voer je naam en de code in.",
   "passwordAsk.codeText": "Voer ter bevestiging, {user}, je eenmalige code in. Daarna zie je de volgende.",

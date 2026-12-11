@@ -2159,7 +2159,7 @@
   "code.ask": "Kein Code, oder er gilt nicht mehr? Bitte deine Verwaltung um einen.",
   "login.otp": "OTP",
   "login.forgot": "Passwort vergessen?",
-  "login.codeText": "Gib den Einmalcode ein, den du von deiner Verwaltung bekommen hast. Danach wählst du ein neues Passwort.",
+  "login.codeText": "Gib den Einmalcode ein, den du von deiner Verwaltung bekommen hast. Danach wählst du ein Passwort oder bleibst bei Einmalcodes.",
   "login.codeNone": "Du hast keinen? Bitte deine Verwaltung um einen.",
   "login.codeMissing": "Gib deinen Namen und den Code ein.",
   "passwordAsk.codeText": "Zur Bestätigung, {user}: Gib deinen Einmalcode ein. Danach siehst du den nächsten.",

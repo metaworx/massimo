@@ -13,8 +13,11 @@
  *
  * - a user with a factor: the app's code or a recovery code, in one field;
  * - a user without one whose session lacks something: the one-time code,
- *   with "Set up 2FA" or "Only this time", after which the next code is
- *   shown;
+ *   with "Set up 2FA", which Enter does too, or "Only this time", after
+ *   which the next code is shown. Where the user signs in with codes alone
+ *   and entered nothing in the last five minutes, "Set up 2FA" gives that
+ *   code as the password too, shows the next one and then sets up, so that
+ *   it is typed once;
  * - a user who needs no code to set one up (a session that lacks nothing,
  *   or one of a provider's user never given a code; D110-C): "Set up now",
  *   or "Later", which closes the dialog and makes no code.
@@ -27,12 +30,16 @@
  * Once the session has given its code, who is in is read again and the
  * event stream opened anew, which from then on carries what the session
  * may see.
+ *
+ * A code given once is never taken off the screen but by the user: an ask
+ * that comes while one is shown waits for it, and a sign-out leaves it
+ * until it is kept.
  */
 
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SecondFactorSecret } from "../api";
-import { userPath } from "../shared/account";
+import { loadIdentities, userPath } from "../shared/account";
 import { Modal } from "../shared/dialog";
 import { Enrol, RecoveryCodes } from "../shared/factor";
 import { FormFooter } from "../shared/field";
@@ -40,6 +47,7 @@ import { useLang } from "../shared/lang";
 import { me } from "../shared/me";
 import { busyProps } from "../shared/question";
 import { mounter } from "../shared/region";
+import { session, stillSession } from "../shared/session";
 import { NewCode } from "../shared/setupcode";
 
 /** How the dialog ended: the session unlocked or the factor set up (true), a one-time code chosen for later, or closed (false). */
@@ -63,12 +71,24 @@ const keeping = signal(false);
 
 let asks = 0;
 
-/** show puts the dialog up for what, in place of one that is up, and answers once it ends; false at once where nobody is in. */
+/** The answer of the ask shown last, which one that has to wait waits for. */
+let last: Promise<Answer> = Promise.resolve(false);
+
+/**
+ * show puts the dialog up for what, in place of one that is up, and answers
+ * once it ends; false at once where nobody is in. While the one that is up
+ * shows or waits for codes given once, it comes after it instead, and not
+ * at all where the user has signed out meanwhile.
+ */
 function show(what: Mode): Promise<Answer> {
   const m = me.peek();
   if (!m?.user || !mount()) return Promise.resolve(false);
+  if (keeping.peek()) {
+    const n = session();
+    return last.then(() => (stillSession(n) ? show(what) : false));
+  }
   asking.peek()?.done(false);
-  return new Promise<Answer>((resolve) => {
+  last = new Promise<Answer>((resolve) => {
     const mine: Asking = {
       ...what,
       id: ++asks,
@@ -83,6 +103,7 @@ function show(what: Mode): Promise<Answer> {
     keeping.value = what.mode === "keep";
     asking.value = mine;
   });
+  return last;
 }
 
 let open: Promise<boolean> | null = null;
@@ -117,9 +138,9 @@ export async function keepCode(code: string, until?: string, text?: string): Pro
   await show({ mode: "keep", code, until, text });
 }
 
-/** closeUnlock closes the dialog as Cancel does: at a sign-out. */
+/** closeUnlock closes the dialog as Cancel does, at a sign-out; but not while it shows or waits for codes given once, which may be the only way back in. */
 export function closeUnlock(): void {
-  asking.peek()?.done(false);
+  if (!keeping.peek()) asking.peek()?.done(false);
 }
 
 /** unlocked reads again what the session may do now, and opens its event stream anew. */
@@ -134,7 +155,10 @@ type At =
   | { at: "ask" }
   | { at: "enrol"; secret: SecondFactorSecret }
   | { at: "codes"; codes: string[]; endFailed: boolean }
-  | { at: "code"; code: string; until?: string };
+  | { at: "code"; code: string; until?: string; proof?: string };
+
+/** The next one-time code, as unlocking answers it, with a proof of the password where one was asked. */
+type Unlocked = { setup_code?: string; setup_code_expires_at?: string; proof?: string };
 
 /** The dialog's content for one ask. */
 function Content({ a }: { a: Asking }) {
@@ -161,6 +185,8 @@ function Content({ a }: { a: Asking }) {
       await fn();
     } catch (e) {
       keeping.value = false;
+      // signed out meanwhile: there is nothing left to ask
+      if (!me.peek()) a.done(false);
       const err = e as Error & { code?: string };
       setError(err.code === "2fa_code_wrong" ? t("factor.wrongCode") : err.message);
       if (err.code === "2fa_code_wrong" || err.code === "2fa_setup_code_wrong") {
@@ -171,33 +197,63 @@ function Content({ a }: { a: Asking }) {
       setBusy(false);
     }
   };
+  // the next code first on the screen, and only then who is in read again: a read that fails must not lose it
+  const showCode = (got: Unlocked & { setup_code: string }) => {
+    setAt({ at: "code", code: got.setup_code, until: got.setup_code_expires_at, proof: got.proof });
+    unlocked().catch(() => {});
+  };
   // the session unlocked with what was typed: a factor's code, or a one-time code, whose next one the answer holds
   const unlock = () => run(async () => {
     keeping.value = true;
-    const got = await apiRequest<{ setup_code?: string; setup_code_expires_at?: string }>("POST", "api/v1/me/second-factor", { code: value.trim() });
+    const got = await apiRequest<Unlocked>("POST", "api/v1/me/second-factor", { code: value.trim() });
+    if (got.setup_code) {
+      showCode({ ...got, setup_code: got.setup_code });
+      return;
+    }
     await unlocked();
-    if (!got.setup_code) a.done(true);
-    else setAt({ at: "code", code: got.setup_code, until: got.setup_code_expires_at });
+    a.done(true);
   });
-  const setUp = () => run(async () => {
-    const secret = await api<SecondFactorSecret>("POST", userPath(name) + "/second-factor", free ? undefined : { code: value.trim() });
+  // a user who signs in with codes alone and has to give the password again: their code is that too
+  const codeIsPassword = async () =>
+    !m?.user?.has_password && !(m?.password_until && Date.parse(m.password_until) > Date.now()) && !(await loadIdentities(name)).length;
+  const start = async (body?: { code: string }, proof?: string) => {
+    const secret = await api<SecondFactorSecret>("POST", userPath(name) + "/second-factor", body, proof ? { "X-Massimo-Password-Proof": proof } : undefined);
     setAt({ at: "enrol", secret });
+  };
+  const setUp = () => run(async () => {
+    if (free) return start();
+    if (!(await codeIsPassword())) return start({ code: value.trim() });
+    keeping.value = true;
+    const got = await apiRequest<Unlocked & { setup_code: string }>("POST", "api/v1/me/second-factor", { code: value.trim(), proof: true });
+    showCode(got);
   });
+  // the code kept: on to the setup where it was asked for, else done
+  const kept = (proof?: string) => {
+    if (!proof) {
+      a.done(true);
+      return;
+    }
+    keeping.value = false;
+    setAt({ at: "ask" });
+    if (!me.peek()) a.done(false);
+    else run(() => start(undefined, proof));
+  };
   const confirm = async (code: string, endOthers: boolean) => {
     keeping.value = true;
     try {
       const on = await api<{ recovery_codes: string[]; end_failed?: boolean }>("PUT", userPath(name) + "/second-factor", { code, end_others: endOthers });
-      await unlocked();
       setAt({ at: "codes", codes: on.recovery_codes, endFailed: !!on.end_failed });
+      unlocked().catch(() => {});
     } catch (e) {
       keeping.value = false;
+      if (!me.peek()) a.done(false);
       throw e;
     }
   };
   if (a.mode === "keep") return <NewCode code={a.code} until={a.until} text={a.text} done={() => a.done(true)} />;
   if (at.at === "enrol") return <Enrol id="unlock-factor" secret={at.secret} send={confirm} onCancel={() => a.done(false)} />;
   if (at.at === "codes") return <RecoveryCodes codes={at.codes} endFailed={at.endFailed} done={() => a.done(true)} />;
-  if (at.at === "code") return <NewCode code={at.code} until={at.until} done={() => a.done(true)} />;
+  if (at.at === "code") return <NewCode code={at.code} until={at.until} done={() => kept(at.proof)} />;
   if (free) {
     return (
       <div class="unlock-form">
@@ -215,7 +271,9 @@ function Content({ a }: { a: Asking }) {
   return (
     <form class="unlock-form" onSubmit={(ev) => {
       ev.preventDefault();
-      if (given) unlock();
+      if (!given) return;
+      if (factor) unlock();
+      else setUp();
     }}>
       <p class="unlock-text">{t(factor ? "unlock.codeText" : "unlock.oneTimeText")}</p>
       <label><span>{t(factor ? "factor.offCode" : "code.label")}</span> <input ref={input} type="text" id="unlock-code" class="mono"
@@ -226,8 +284,8 @@ function Content({ a }: { a: Asking }) {
       {factor ? <FormFooter submit={t("unlock.submit")} busy={busy} off={!given} cancel={() => a.done(false)} /> : (
         <div class="actions unlock-choice">
           <button type="button" class="unlock-cancel" onClick={() => a.done(false)}>{t("action.cancel")}</button>
-          <button type="submit" {...busyProps("unlock-once", busy, !given)}>{t("unlock.once")}</button>
-          <button type="button" {...busyProps("primary unlock-setup", busy, !given)} onClick={setUp}>{t("unlock.setUp")}</button>
+          <button type="button" {...busyProps("unlock-once", busy, !given)} onClick={unlock}>{t("unlock.once")}</button>
+          <button type="submit" {...busyProps("primary unlock-setup", busy, !given)}>{t("unlock.setUp")}</button>
         </div>
       )}
     </form>

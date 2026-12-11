@@ -130,9 +130,14 @@ export function askCode(step: Step): Promise<Passed | null> {
   return answer;
 }
 
-/** closeAsk answers the ask shown as Cancel does: at a sign-out, whose user it asked (index.ts signedOut). */
+/**
+ * closeAsk answers the ask shown as Cancel does: at a sign-out, whose user
+ * it asked (index.ts signedOut); but not while it shows or waits for codes
+ * given once, which may be the only way back in.
+ */
 export function closeAsk(): void {
-  asking.peek()?.done(null);
+  const a = asking.peek();
+  if (!keeping.peek() && !a?.wait?.sending.peek() && !a?.wait?.shown.peek()) a?.done(null);
 }
 
 /**
@@ -366,6 +371,7 @@ function WithOneTimeCode({ a }: { a: Asking }) {
       loadMe(); // the session has given a second factor now
     } catch (e) {
       keeping.value = false;
+      if (!me.peek()) a.done(null); // signed out meanwhile
       setError((e as Error).message);
     } finally {
       setBusy(false);
@@ -409,7 +415,7 @@ function PasswordAsk() {
   const a = asking.value;
   const first = a?.way === "first";
   return (
-    <Modal shown={!!a} title={a?.wait ? stepTitle(a.wait.step.value) || t("second.title") : t(first ? "passwordAsk.firstTitle" : "passwordAsk.title")} cls="password-ask"
+    <Modal shown={!!a} title={a?.wait ? stepTitle(a.wait) || t("second.title") : t(first ? "passwordAsk.firstTitle" : "passwordAsk.title")} cls="password-ask"
       held={keeping.value || !!a?.wait?.sending.value || !!a?.wait?.shown.value} onClose={() => a?.done(null)}>
       {a && (a.wait ? <Code key={a.id} wait={a.wait} onCancel={() => a.done(null)} />
         : first ? <FirstPassword key={a.id} a={a} />
