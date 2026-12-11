@@ -40,9 +40,15 @@ ci_run_jobs() { # <run id> <latest|all>
 
 # ci_tested_status <sha>: the commit's Tested status where it is green and
 # written by ci.yml's runs, as github-actions[bot]: "<description><TAB><URL>",
-# the URL naming the run that wrote it; else nothing. gh's errors are
-# silenced. Needs GH_TOKEN with statuses: read, and GITHUB_REPOSITORY.
+# the URL naming the run that wrote it; else nothing, as where the statuses
+# cannot be read, and it succeeds either way. gh api writes an HTTP error's
+# body to stdout, so what it printed counts only where it succeeded: taken
+# for a description, the body was a record without mac= and win=, which the
+# nightly pick reads as both jobs passed. Needs GH_TOKEN with statuses:
+# read, and GITHUB_REPOSITORY.
 ci_tested_status() { # <sha>
-	gh api "repos/${GITHUB_REPOSITORY}/commits/${1}/statuses?per_page=100" \
-		--jq '[.[] | select(.context == "Tested")][0] | select(.state == "success" and .creator.login == "github-actions[bot]") | "\(.description // "")\t\(.target_url)"' 2>/dev/null || true
+	local status
+	status="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${1}/statuses?per_page=100" \
+		--jq '[.[] | select(.context == "Tested")][0] | select(.state == "success" and .creator.login == "github-actions[bot]") | "\(.description // "")\t\(.target_url)"' 2>/dev/null)" || return 0
+	[ -z "$status" ] || printf '%s\n' "$status"
 }

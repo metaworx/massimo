@@ -119,7 +119,8 @@ func commitStatus(context, state, by string, description any) map[string]any {
 
 // TestCITestedStatus: ci_tested_status gives the description and the run's
 // URL of the newest Tested status where it is a success that
-// github-actions[bot] wrote, and nothing otherwise.
+// github-actions[bot] wrote, and nothing otherwise, as where the statuses
+// cannot be read: gh writes an HTTP error's body to stdout.
 func TestCITestedStatus(t *testing.T) {
 	const bot = "github-actions[bot]"
 	green := commitStatus("Tested", "success", bot, "fp1:ab ui=true")
@@ -134,10 +135,13 @@ func TestCITestedStatus(t *testing.T) {
 		{"the newest is not green", []any{commitStatus("Tested", "failure", bot, "fp1:cd"), green}, ""},
 		{"someone else's", []any{commitStatus("Tested", "success", "someone", "fp1:ab")}, ""},
 		{"none", []any{}, ""},
+		{"cannot be read", nil, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, env := ciLibGH(t, statusRoutes)
-			writeJSON(t, filepath.Join(dir, "statuses.json"), tc.statuses)
+			if tc.statuses != nil {
+				writeJSON(t, filepath.Join(dir, "statuses.json"), tc.statuses)
+			}
 			out, stderr, code := runCILib(t, "ci_tested_status abc", "", env...)
 			if code != 0 || out != tc.want {
 				t.Errorf("ci_tested_status = %q (exit %d, stderr %q), want %q", out, code, stderr, tc.want)

@@ -26,10 +26,11 @@
 #   - false: it did not run for this code, and runs;
 #   - unneeded: the commit's pull request did not touch the job's paths,
 #     so its code for the job is its parent's: on to the parent;
-#   - no record: a release commit whose tag's run passed passed, as a tag
-#     runs both jobs and fails without them; one whose code is its
-#     parent's (fingerprint.sh same: documents alone, which write no
-#     record) goes on to the parent; any other commit's job runs;
+#   - no record, as where it cannot be read: a release commit whose tag's
+#     run passed passed, as a tag runs both jobs and fails without them;
+#     one whose code is its parent's (fingerprint.sh same: documents
+#     alone, which write no record) goes on to the parent; any other
+#     commit's job runs;
 #   - the commit release/nightly carries, or one before it: it passed,
 #     since the nightly build shipped it under this rule, or when a push
 #     to main still failed without both jobs;
@@ -84,7 +85,7 @@ passed() {
 }
 
 # record <commit>: the description of its Tested status, green and written
-# by ci.yml's runs; nothing where there is none.
+# by ci.yml's runs; nothing where there is none, or it cannot be read.
 record() {
 	local status
 	status="$(ci_tested_status "$1")"

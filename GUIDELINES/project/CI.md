@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.91.0)
+# Massimo — CI Conventions (v1.92.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -1662,6 +1662,10 @@ a commit without a record goes on where its code is its parent's (documents alon
 passed where it is a release commit whose tag's run passed,
 and runs the job otherwise, as the walk's end does;
 the commit the nightly build carries, or one before it, passed.
+A record that cannot be read counts as none,
+so that a failed request never stands for a job that passed:
+`gh api` writes an HTTP error's body to stdout,
+which, taken for a description, was a record from before `mac=` and `win=`.
 The jobs check out what the run checks out, `main`'s head (`github.sha`),
 and no commit an input or an output names:
 a scheduled run holds the default branch's caches,

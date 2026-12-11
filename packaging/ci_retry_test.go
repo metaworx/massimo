@@ -710,7 +710,8 @@ func TestCodeResultTestedRecord(t *testing.T) {
 // $FAKE_GH/runs.json maps a commit to its runs of ci.yml,
 // [{id, conclusion, others}], the conclusion being All tests passed's and
 // others the number of jobs the run lists before it; records.json maps a
-// commit to its Tested record's description. Every call is logged to
+// commit to its Tested record's description, and no commit's statuses can
+// be read where $FAKE_GH/fail-statuses exists. Every call is logged to
 // $FAKE_GH/calls. It takes no write.
 var nightlyRoutes = fakeRoutes{
 	each: `logcall`,
@@ -725,6 +726,7 @@ var nightlyRoutes = fakeRoutes{
 			{id: 1, name: "All tests passed", conclusion}]}' "$FAKE_GH/runs.json" |
 		answer_pages .jobs ;;
 "GET "*"/commits/"*"/statuses"*)
+	[ ! -e "$FAKE_GH/fail-statuses" ] || fail "gh: Server Error (HTTP 502)"
 	sha="${path#*/commits/}" sha="${sha%%/*}"
 	jq -c --arg s "$sha" '[.[$s] // empty | {context: "Tested", state: "success", creator: {login: "github-actions[bot]"}, description: .}]' "$FAKE_GH/records.json" |
 		answer ;;
@@ -811,14 +813,16 @@ func (r *nightlyRepo) git(t *testing.T, args ...string) string {
 }
 
 // nightlyCase is one run of What to ship: main's head, the commits whose
-// suite passed, the records by commit name, PLATFORMS, and the number of
-// jobs a passed run lists before All tests passed.
+// suite passed, the records by commit name, PLATFORMS, the number of jobs a
+// passed run lists before All tests passed, and whether reading a record
+// fails.
 type nightlyCase struct {
-	head      string
-	passed    []string
-	records   map[string]string
-	platforms string
-	others    int
+	head        string
+	passed      []string
+	records     map[string]string
+	platforms   string
+	others      int
+	failRecords bool
 }
 
 // pick runs nightly-pick.sh for the case and returns its outputs and the
@@ -846,6 +850,11 @@ func (r *nightlyRepo) pick(t *testing.T, tc nightlyCase) (map[string]string, str
 	}
 	writeJSON(t, filepath.Join(fake, "runs.json"), runs)
 	writeJSON(t, filepath.Join(fake, "records.json"), records)
+	if tc.failRecords {
+		if err := os.WriteFile(filepath.Join(fake, "fail-statuses"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	bash := scriptShell(t)
 	head := r.commits[tc.head]
 	output, summary := filepath.Join(fake, "outputs"), filepath.Join(fake, "summary.md")
@@ -887,6 +896,7 @@ func (r *nightlyRepo) pick(t *testing.T, tc nightlyCase) (map[string]string, str
 // for its code (AP TestSpeed, D15-B); where that commit is older than
 // main's head, the night is skipped, and no output names a commit to
 // check out. All tests passed is found past the first page of a run's jobs.
+// A record that cannot be read is none, and says nothing of a job passed.
 func TestNightlyPick(t *testing.T) {
 	r := newNightlyRepo(t)
 	words := func(mac, win string) string {
@@ -937,6 +947,10 @@ func TestNightlyPick(t *testing.T) {
 		{"a record from before mac= and win=",
 			nightlyCase{head: "c3", passed: []string{"c3"}, records: map[string]string{"c3": "ui=true lan=true fuzz=true app=true"}},
 			outputs{"c3", "true", "false", "false", false}, ""},
+		{"the records cannot be read",
+			nightlyCase{head: "c3", passed: []string{"c3"}, records: map[string]string{"c3": words("true", "true")}, failRecords: true},
+			outputs{"c3", "true", "true", "true", false},
+			"macOS LaunchDaemon: " + short("c3") + " has no record and code of its own: it runs."},
 		{"no record, code of its own",
 			nightlyCase{head: "c6", passed: []string{"c6"}, records: map[string]string{"c5": words("true", "true")}},
 			outputs{"c6", "true", "true", "true", false},

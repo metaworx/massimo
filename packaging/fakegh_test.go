@@ -46,8 +46,10 @@ done
 # logcall [<more>]: a line of $FAKE_GH/calls, "<method> <path> <more>".
 logcall() { printf '%s\n' "$method $path${1:+ $1}" >>"$FAKE_GH/calls"; }
 
-# fail <message>: the call fails, as gh does at an HTTP error.
-fail() { echo "$1" >&2; exit 1; }
+# fail <message>: the call fails, as gh api does at an HTTP error: the
+# response's body on stdout, which --jq does not filter, the message on
+# stderr, and exit 1.
+fail() { printf '%s' '{"message":"refused","documentation_url":"https://docs.github.com/rest"}'; echo "$1" >&2; exit 1; }
 not_found() { fail "gh: Not Found (HTTP 404)"; }
 
 # answer [<file>]: the JSON of the file, or without one of stdin, through
