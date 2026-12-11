@@ -21,7 +21,8 @@ import { Icon, Sign } from "../shared/icon";
 import { ModeSelect } from "../shared/mode";
 import { useIcons, useLook } from "../shared/look";
 import { Editor } from "./Editor";
-import { DevRow } from "./rows";
+import { ColumnGroup } from "../shared/column";
+import { DEVICE_CELL, DevRow } from "./rows";
 import { closeEditor, editor, exportScheme, importScheme, openEditor, said, schemeMessage } from "./scheme";
 
 /** schemeOptions are the scheme's choices: the built-in schemes by their translated names, then the user's own under a group. */
@@ -57,10 +58,7 @@ export function Appearance() {
   const open = editor.open;
   return (
     <>
-      <div class="dev-group">
-        <span>{t("appearance.title")}</span>
-        <span class="dev-cell needs-sync" />
-      </div>
+      <ColumnGroup cls="dev-group" cellCls={DEVICE_CELL} title={t("appearance.title")} />
       <DevRow setting="theme">
         <ModeSelect id="theme-select" label={t("appearance.mode")} help="theme" />
       </DevRow>
