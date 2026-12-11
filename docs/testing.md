@@ -1555,6 +1555,9 @@ such as another package's tests under `make race`.
   and it is made close-on-exec,
   so that a child the test starts does not hold the port.
   The port is free again at the test's end.
+  CI's Windows and macOS jobs run the kit's own tests (`./internal/testkit/`),
+  since each system treats the held port in its own way (`GUIDELINES/project/CI.md`,
+  section 3).
   `go test ./tools/helpers` fails a test file that opens a listener
   or a test server for its address alone, closes it and uses the address after
   (`TestNoHandMadeRefusedAddr`, its list `tools/helpers/refused.txt`, empty).
