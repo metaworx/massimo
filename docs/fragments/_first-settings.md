@@ -10,6 +10,9 @@ in its sign-in card at each load:
 **Skip for now** shows the page without an owner until the next load,
 and **Keep it open…**, once the page's address is entered there,
 stops the asking and leaves the server open to the local network;
+an open server answers only its own addresses and names
+(its host name under any domain, such as `massimo.fritz.box`),
+and another name the page is opened by goes into `MASSIMO_ALLOWED_HOSTS`;
 and System settings → Cubes lists the Cubes the server finds,
 each added with **Add**.
 The settings take what discovery and the web UI cannot give:

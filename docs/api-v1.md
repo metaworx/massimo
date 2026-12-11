@@ -173,6 +173,16 @@ those that are not an integration's, disabled ones included:
   `X-MassimoHA-On-Behalf-Of` not read, its maximum not applied,
   and `GET /api/v1/me` with its key says `"mode": "open"`;
   an installation beyond the local network is refused.
+  It answers only its own addresses and names, so that a web page cannot
+  reach it under the page's own name (DNS rebinding):
+  an address, `localhost`, any name whose first label is the host's name
+  (`massimo`, `massimo.local`, `massimo.fritz.box`, `massimo.lan`),
+  the name its announcement gives it (`massimo-<node>.local`),
+  the host of `MASSIMO_PUBLIC_URL`, a name of its own certificate,
+  and the names of `MASSIMO_ALLOWED_HOSTS` (comma-separated);
+  behind a trusted proxy the host the proxy forwards is judged alike,
+  so a proxy's public name needs `MASSIMO_ALLOWED_HOSTS`.
+  Another name gets 403 `server_open_host_refused`.
   Its chain of rights begins with the first owner.
   The start of a server whose only users are an integration's warns
   `the server is open: its only users are an integration's; create the owner`,
@@ -198,7 +208,8 @@ those that are not an integration's, disabled ones included:
   and the first owner's answer of `POST /api/v1/users` holds it as `open_setup`.
   The setting `auth.keep_open` says the server is kept open on purpose,
   so that the web UI does not ask for the first owner;
-  it changes nothing about who is let in,
+  it changes nothing about who is let in:
+  the local network, under the server's own names only (above),
   and goes with the first regular user (GET and PUT /api/v1/settings).
 - **Token**, no store (`serve -addr`):
   `MASSIMO_API_TOKEN` (or `-token`) is the one token, as before the store;
@@ -1051,7 +1062,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `server_open_local_only` | 403 | – | the server is open and the client is beyond its local network |
-| `server_open_host_refused` | 403 | – | the server is open and the request's `Host` (behind a trusted proxy the forwarded host) is a name not its own: not an address, `localhost`, the host's name, `<name>.local` or a name of its certificate |
+| `server_open_host_refused` | 403 | – | the server is open and the request's `Host` (behind a trusted proxy the forwarded host) is not one of its own names (see "Authentication", open) |
 | `cross_origin_refused` | 403 | – | another site's page sent the write |
 | `token_wrong` | 401 | – | the token is missing, nobody's, or ended: revoked, logged out or expired; and the bearer key of `POST …/tokens` or `POST /api/v1/login/key` revoked or ended after the request was let in |
 | `address_locked_out` | 429 | – | too many failed token checks or sign-ins from the address; `Retry-After` says for how long |

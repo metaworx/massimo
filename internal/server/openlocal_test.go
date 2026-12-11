@@ -6,7 +6,10 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
+
+	"go.metaworx.ch/massimo/internal/announce"
 )
 
 // serveFrom answers a request as if it came from addr, with the headers.
@@ -108,7 +111,9 @@ func TestOpenLegacyServerAnswersItsNetwork(t *testing.T) {
 // Users mode does not look at the host.
 func TestOpenServerAnswersItsOwnNames(t *testing.T) {
 	t.Parallel()
-	s := startServer(t, withOptions(storeOptions(t, t.TempDir(), ""))).s
+	opts := storeOptions(t, t.TempDir(), "")
+	opts.AllowedHosts = ParseAllowedHosts("Heizung.Example.net:8099, alias.lan.")
+	s := startServer(t, withOptions(opts)).s
 	get := func(s *Server, host string, headers map[string]string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", "/api/v1/cubes", nil)
 		r.RemoteAddr = "192.168.1.20:5000"
@@ -122,8 +127,15 @@ func TestOpenServerAnswersItsOwnNames(t *testing.T) {
 	}
 	for host, want := range map[string]int{
 		"192.168.1.5:8099": 200, "[fd00::5]:8099": 200, "127.0.0.1": 200, "localhost:8099": 200, "LocalHost": 200,
+		"[fe80::1%25eth0]:8099": 200, "[fe80::1%25eth0]": 200,
 		testHost + ":8099": 200, "kitchen:8099": 200, "kitchen.local:8099": 200, "kitchen.local.": 200,
-		"attacker.example:8099": 403, "attacker.example": 403, "kitchen.attacker.example": 403, "localhost.attacker.example": 403,
+		// The router's name for the box: the host name's first label
+		// under any domain (the owner's open decision, option A).
+		"kitchen.lan:8099": 200, "kitchen.fritz.box": 200, "KITCHEN.home": 200,
+		announce.HostName(s.opts.Store.NodeID()) + ":8099": 200,
+		"heizung.example.net":                              200, "alias.lan:8099": 200,
+		"attacker.example:8099": 403, "attacker.example": 403, "kitchenevil.example": 403, "localhost.attacker.example": 403,
+		"massimo-00000000.local": 403, "other.example.net": 403, "fe80::1%25eth0.attacker.example": 403,
 	} {
 		rec := get(s, host, nil)
 		if rec.Code != want || want == 403 && !isRefusal(rec.Code, rec.Body.String(), 403, "server_open_host_refused", "", openHostRefused) {
@@ -131,7 +143,7 @@ func TestOpenServerAnswersItsOwnNames(t *testing.T) {
 		}
 	}
 
-	opts := storeOptions(t, t.TempDir(), "")
+	opts = storeOptions(t, t.TempDir(), "")
 	trusted, err := ParseTrustedProxies("192.168.1.20")
 	if err != nil {
 		t.Fatal(err)
@@ -152,5 +164,29 @@ func TestOpenServerAnswersItsOwnNames(t *testing.T) {
 	u := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret"))).s
 	if rec := get(u, "attacker.example", map[string]string{"Authorization": "Bearer secret"}); rec.Code != 200 {
 		t.Errorf("users mode with another name: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// MASSIMO_ALLOWED_HOSTS is a list of names separated by commas,
+// semicolons or spaces; a port, brackets, case and the root's dot are
+// left out.
+func TestParseAllowedHosts(t *testing.T) {
+	t.Parallel()
+	got := ParseAllowedHosts(" Heizung.example.net:8099,alias.lan.; [fd00::5]  box ")
+	if want := []string{"heizung.example.net", "alias.lan", "fd00::5", "box"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := ParseAllowedHosts(""); len(got) != 0 {
+		t.Errorf("empty: %q", got)
+	}
+}
+
+// The host names the check reads are the host's: hostNames asks
+// hostName, which is os.Hostname outside the tests (internal/serve's
+// TestOpenServerAnswersTheMachineName runs the real one).
+func TestOpenServerReadsTheHostName(t *testing.T) {
+	t.Parallel()
+	if got := hostNames(); !slices.Equal(got, []string{testHost}) {
+		t.Errorf("hostNames %q, want the host's name %q", got, testHost)
 	}
 }

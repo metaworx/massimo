@@ -35,6 +35,7 @@ import (
 	"sync"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/announce"
 	"go.metaworx.ch/massimo/internal/store"
 )
 
@@ -659,40 +660,75 @@ func (s *Server) openAllowed(r *http.Request) bool {
 // openHostRefused is what a server that asks for no key answers a
 // request to a name that is not its own, with the code
 // server_open_host_refused (errcodes_users.go).
-const openHostRefused = "this server is open and answers only requests to its own address or name; create a user or set MASSIMO_API_TOKEN"
+const openHostRefused = "this server is open and answers only its own address and names: open it by the box's address or host name, or add the name to MASSIMO_ALLOWED_HOSTS"
 
-// ownHostNames are the host's names an open server answers to, beside
-// addresses and localhost: the host's name; the tests add the host
+// ownHostNames are the host's names whose first label an open server
+// answers to (openHostAllowed): hostNames; the tests add the host
 // httptest.NewRequest names.
-var ownHostNames = func() []string {
+var ownHostNames = hostNames
+
+// hostNames is the host's name, as hostName reads it.
+func hostNames() []string {
 	h, _ := hostName()
 	return []string{h}
 }
 
+// ParseAllowedHosts reads MASSIMO_ALLOWED_HOSTS: the names, separated by
+// commas or spaces, an open server answers to besides its own
+// (openHostAllowed), in lower case, without a port or the root's dot.
+func ParseAllowedHosts(v string) []string {
+	var out []string
+	for _, f := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == ';' }) {
+		if n := hostOnly(f); n != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// hostOnly is the host of a Host header or a name: without its port,
+// brackets or the root's dot, in lower case.
+func hostOnly(h string) string {
+	if hp, _, err := net.SplitHostPort(h); err == nil {
+		h = hp
+	}
+	return strings.TrimSuffix(strings.ToLower(strings.Trim(h, "[]")), ".")
+}
+
 // openHostAllowed reports whether a server that asks for no key answers
-// a request for the host it names: an address, localhost, the host's
-// name with and without its domain, <name>.local, or a name of the
-// server's own certificate. A web page that rebinds its own name to the
-// box's address names its own host, so it is refused (DNS rebinding).
-// Behind a trusted proxy the host the proxy names (forwardedTarget)
-// counts, judged alike.
+// a request for the host it names: an address (an IPv6 one with its
+// zone too), localhost, any name whose first label is the host name's
+// first label (massimo, massimo.local, massimo.fritz.box, massimo.lan),
+// the name the announcement gives the box (massimo-<8 hex>.local), a
+// name of the server's own certificate, or one of Options.AllowedHosts
+// (MASSIMO_ALLOWED_HOSTS and the host of MASSIMO_PUBLIC_URL). A web page
+// that rebinds its own name to the box's address names its own host, so
+// it is refused (DNS rebinding). Behind a trusted proxy the host the
+// proxy names (forwardedTarget) counts, judged alike.
 func (s *Server) openHostAllowed(r *http.Request) bool {
 	host := r.Host
 	if s.trustedProxy(peerIP(r.RemoteAddr)) {
 		_, host, _ = forwardedTarget(r.Header, r.Host)
-	} else if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
 	}
-	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
-	if host == "" || host == "localhost" || net.ParseIP(host) != nil {
+	host = hostOnly(host)
+	// An IPv6 address may carry its zone, %25eth0 in a Host; a zone holds
+	// no dot, so that no name passes as one.
+	addr, zone, zoned := strings.Cut(host, "%")
+	if host == "" || host == "localhost" || net.ParseIP(addr) != nil && (!zoned || strings.Contains(addr, ":") && !strings.Contains(zone, ".")) {
 		return true
 	}
+	first, _, _ := strings.Cut(host, ".")
 	for _, h := range ownHostNames() {
-		h = strings.TrimSuffix(strings.ToLower(h), ".")
-		first, _, _ := strings.Cut(h, ".")
-		if h != "" && (host == h || host == first || host == first+".local") {
+		own, _, _ := strings.Cut(strings.ToLower(h), ".")
+		if own != "" && first == own {
 			return true
 		}
+	}
+	if s.opts.Store != nil && host == announce.HostName(s.opts.Store.NodeID()) {
+		return true
+	}
+	if slices.Contains(s.opts.AllowedHosts, host) {
+		return true
 	}
 	if s.opts.TLS != nil {
 		for _, n := range s.opts.TLS.Status().Names {

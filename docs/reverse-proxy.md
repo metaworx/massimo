@@ -35,6 +35,10 @@ or no store and no token),
 which refuses a request that carries them:
 it answers its local network only, and behind a proxy it needs the option
 to know whether the client is on it.
+It also answers only its own names, the host the proxy forwards included:
+an open server behind a proxy answers the proxy's public name only
+where `MASSIMO_ALLOWED_HOSTS` or `MASSIMO_PUBLIC_URL` names it
+(docs/api-v1.md, "Authentication").
 
 ```bash
 massimo serve -trusted-proxies 127.0.0.1          # a proxy on the box

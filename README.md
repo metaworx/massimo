@@ -193,13 +193,15 @@ openssl pkeyutl -verify -pubin -inkey internal/update/release-key.pem -rawin -in
 directory it is started from (see [Cube variables](#cube-variables)).
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_first-settings.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 On the Cubes' LAN the server needs no settings to begin with:
-while there are no users,
-the web UI, `http://<the box>:8099/`,
+while there are no users, the web UI, `http://<the box>:8099/`,
 asks whoever opens it from the local network to create the first owner,
 in its sign-in card at each load:
 **Skip for now** shows the page without an owner until the next load,
 and **Keep it open…**, once the page's address is entered there,
 stops the asking and leaves the server open to the local network;
+an open server answers only its own addresses and names (its host name under any domain,
+such as `massimo.fritz.box`),
+and another name the page is opened by goes into `MASSIMO_ALLOWED_HOSTS`;
 and System settings → Cubes lists the Cubes the server finds,
 each added with **Add**.
 The settings take what discovery and the web UI cannot give:
@@ -904,6 +906,10 @@ as the last signed-in request through it said, else the server's own),
 the installation's name (`loc`),
 whether integrations may ask to be registered (`reg`), and `api=1`,
 `GET /healthz` listing the features.
+An open server answers that name and the host of `MASSIMO_PUBLIC_URL`
+beside its addresses and host name;
+`MASSIMO_ALLOWED_HOSTS` (comma-separated) adds others,
+such as a CNAME or a container's name (docs/api-v1.md, "Authentication").
 A server that announces itself also looks for Home Assistant on the LAN (`docs/api-v1.md`,
 "Integrations").
 It is on by default where `-listen` is reachable from the LAN,

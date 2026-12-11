@@ -248,6 +248,7 @@ Stays in `.env`, because it is needed before the store is open, or is a secret:
 | `MASSIMO_UPDATE_REQUEST`, `MASSIMO_UPDATE_CHANNEL`, `MASSIMO_GITHUB_TOKEN` | the update helper's contract with root and a secret |
 | `MASSIMO_REBOOT`, `-allow-reboot` | the owner's switch for the reboot of the computer, which the API must not be able to turn on (`docs/api-v1.md`, "GET /api/v1/reboot, …") |
 | `MASSIMO_ANNOUNCE`, `-announce` | the announcement on the LAN by mDNS, which goes with the listener and starts with it, over the setting `announce` where given (README.md, "Server") |
+| `MASSIMO_ALLOWED_HOSTS` | the names an open server answers to besides its own (docs/api-v1.md, "Authentication"), read by the listener before the store matters |
 | `MASSIMO_PUBLIC_URL` | the announcement's `url`, where the clients reach the API, before the address the trusted reverse proxy serves it at (README.md, "Server") |
 | `MASSIMO_CUBE_SN` | selects a Cube for the commands, which do not open the store |
 
@@ -1815,7 +1816,8 @@ the roles and their sets are rows (section 5), seeded by the first migration.
   "Authentication").
   The setting `auth.keep_open` (false by default) keeps such a server open on purpose:
   the web UI does not ask for the first owner (AP FirstOwner, D11),
-  and nothing changes about who is let in.
+  and nothing changes about who is let in: the local network,
+  under the server's own names only (docs/api-v1.md, "Authentication").
   It counts only while there are no users:
   every transaction of the store that makes a user removes it,
   the API's first owner, `massimo user add`, the owner of `MASSIMO_API_TOKEN`

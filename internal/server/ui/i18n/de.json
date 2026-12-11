@@ -400,6 +400,7 @@
   "err.server_backup_unknown": "es gibt keine Server-Sicherung {backup}: sie wurde wohl inzwischen gelöscht",
   "err.server_no_store": "dieser Server hat keinen Speicher",
   "err.server_open_local_only": "dieser Server ist offen und antwortet nur seinem lokalen Netz: den ersten Eigentümer von einem Gerät in diesem Netz aus anlegen",
+  "err.server_open_host_refused": "dieser Server ist offen und antwortet nur unter seiner eigenen Adresse und seinen Namen: die Seite über die Adresse oder den Hostnamen der Box öffnen oder diesen Namen in MASSIMO_ALLOWED_HOSTS eintragen",
   "err.server_restarted": "der Server wurde neu gestartet, bevor die Anfrage erledigt war",
   "err.server_restore_files_failed": "nicht jede Datei ist an ihrem Platz: {reason}",
   "err.server_restore_missing": "die Zeilen der Sicherung nennen Zeilen anderer Teile, die diesem Server fehlen: diese mit wiederherstellen",

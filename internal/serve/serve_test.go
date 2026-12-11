@@ -688,3 +688,46 @@ func TestStopTakesThePendingBackup(t *testing.T) {
 		t.Fatalf("windows kept after the stop's backup: %+v %v", p, err)
 	}
 }
+
+// An open server answers MASSIMO_ALLOWED_HOSTS and the host of
+// MASSIMO_PUBLIC_URL, the name the announcement gives the clients.
+func TestAllowedHosts(t *testing.T) {
+	t.Parallel()
+	cfg := Config{AllowedHosts: "alias.lan, Box.Example.net", Announce: Announce{PublicURL: "https://Heizung.example.org:8443/massimo"}}
+	got := allowedHosts(cfg)
+	want := []string{"alias.lan", "box.example.net", "heizung.example.org"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := allowedHosts(Config{Announce: Announce{PublicURL: "not a URL"}}); len(got) != 0 {
+		t.Errorf("a public URL without a host: %q", got)
+	}
+}
+
+// An open server answers the machine's real host name, which
+// os.Hostname reads (internal/server's tests give it a fixed one),
+// under any domain, and the host of MASSIMO_PUBLIC_URL; it refuses
+// another name.
+func TestOpenServerAnswersTheMachineName(t *testing.T) {
+	t.Parallel()
+	h, err := os.Hostname()
+	if err != nil || h == "" {
+		t.Skipf("no host name: %v", err)
+	}
+	first, _, _ := strings.Cut(h, ".")
+	srv := server.New(server.Options{Store: storekit.Open(t, ""), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		AllowedHosts: allowedHosts(Config{Announce: Announce{PublicURL: "https://heizung.example.org/"}})})
+	for host, want := range map[string]int{
+		first + ".lan:8099": 200, h: 200, "heizung.example.org": 200,
+		"attacker.example:8099": 403, first + "evil.example": 403,
+	} {
+		req := httptest.NewRequest("GET", "/api/v1/cubes", nil)
+		req.Host = host
+		req.RemoteAddr = "192.168.1.20:5000"
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("%s: %d %s, want %d", host, rec.Code, rec.Body.String(), want)
+		}
+	}
+}

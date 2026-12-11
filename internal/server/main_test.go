@@ -17,6 +17,6 @@ func TestMain(m *testing.M) {
 	hostName = func() (string, error) { return testHost, nil }
 	// An open server answers its own names only (openHostAllowed), and
 	// httptest.NewRequest names example.com.
-	ownHostNames = func() []string { return []string{testHost, "example.com"} }
+	ownHostNames = func() []string { return append(hostNames(), "example.com") }
 	os.Exit(m.Run())
 }
