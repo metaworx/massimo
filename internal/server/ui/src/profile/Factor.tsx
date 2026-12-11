@@ -159,8 +159,10 @@ function AtProvider({ u, enabled }: { u: User; enabled: boolean }) {
   };
   return (
     <div class="factor-provider">
-      <Switch id="me-factor-provider" label={t("factor.provider", { name: providers })} checked={on} disabled={!enabled || ask.sending.busy} onChange={() => ask.ask()} />
-      <button type="button" ref={ask.ref} class="hidden" tabIndex={-1} aria-hidden="true" />
+      <Switch id="me-factor-provider" label={t("factor.provider", { name: providers })} checked={on} disabled={!enabled || ask.sending.busy} onChange={() => {
+        ask.ref.current = document.getElementById("me-factor-provider") as HTMLButtonElement | null; // the question floats from the switch
+        ask.ask();
+      }} />
       {ask.asking && <FactorQuestion ask={ask} cls="factor-provider-ask" text={t(on ? "factor.providerOffText" : "factor.providerOnText")}
         yes={t(on ? "factor.providerOffYes" : "factor.providerOnYes")} send={send} always={!on} />}
     </div>
