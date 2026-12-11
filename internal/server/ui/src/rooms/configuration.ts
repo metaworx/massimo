@@ -69,8 +69,10 @@ export interface ConfigState {
   error: string;
   /** The room's configuration as loaded, and as the writes since changed it. */
   cfg: RoomConfig | null;
-  /** The week programme as loaded, with its tag; null before. */
+  /** The week programme as loaded, with its tag; null before, and where its read failed (programError). */
   program: Programme | null;
+  /** Why the programme could not be read, "" while it could; then it is neither copied nor sent. */
+  programError: string;
   /** The result line of the last write. */
   result: ConfigResult | null;
   /** The Copy tab's choice, a command's and no settings form: the rooms chosen by their ids, and which settings, kept across a close. */
@@ -89,6 +91,7 @@ const configs = liveMap<ConfigState>(() => ({
   error: "",
   cfg: null,
   program: null,
+  programError: "",
   result: null,
   copyRooms: [],
   copyWhat: ["temps", "radiator"],
@@ -143,19 +146,27 @@ export async function openConfig(room: PageRoom, el: HTMLElement | null, tab?: s
   cs.tab = tab || shownTab(room, cs.tab);
   cs.loading = true;
   cs.error = "";
+  cs.programError = "";
   cs.result = null;
   cs.sending = null;
   const seq = ++cs.seq;
   const n = session();
   ui.config = true;
   try {
+    let programError = "";
     const [cfg, prog] = await Promise.all([
       api<RoomConfig>("GET", base() + "/rooms/" + room.id + "/config"),
-      api<ProgramWithTag>("GET", base() + "/rooms/" + room.id + "/program").catch(() => null),
+      api<ProgramWithTag>("GET", base() + "/rooms/" + room.id + "/program").catch((e: Error & { code?: string }) => {
+        // a room with no thermostat has no programme: every day 17 °C as before; any other failure, a 404 of an unplaced thermostat too, is no programme at all
+        if (e.code !== "room_no_thermostat") programError = e.message;
+        return null;
+      }),
     ]);
     if (seq !== cs.seq || !stillSession(n)) return; // a later opening's, or an answer after a sign-out
     cs.cfg = cfg;
-    cs.program = programmeOf(prog); // its tag sent back with the write (docs/api-v1.md, "The programme's tag")
+    cs.programError = programError;
+    if (programError) cs.copyWhat = cs.copyWhat.filter((w) => w !== "program"); // a choice kept from before: the Copy tab's error line says why it is gone
+    cs.program = programError ? null : programmeOf(prog); // its tag sent back with the write (docs/api-v1.md, "The programme's tag")
   } catch (e) {
     if (seq !== cs.seq || !stillSession(n)) return;
     cs.error = (e as Error).message;
@@ -513,6 +524,7 @@ export async function reloadProgram(room: PageRoom, cs: ConfigState): Promise<vo
     const prog = await api<ProgramWithTag>("GET", base() + "/rooms/" + room.id + "/program");
     if (!stillSession(n)) return; // an answer after a sign-out: nothing of it for the next user
     cs.program = programmeOf(prog, true);
+    cs.programError = "";
     say(cs, t("prog.reloaded"), true);
   } catch (e) {
     if (!stillSession(n)) return;

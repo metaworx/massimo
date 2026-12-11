@@ -185,6 +185,26 @@ func TestAHoldEndsAtItsTime(t *testing.T) {
 	}
 }
 
+// A hold that lasts longer than the reader's deadline (readDeadline)
+// still lasts its Options.Hold: nothing is read while held, and the
+// read's timeout must not end the hold first. The deadline is above the
+// two polls that lose the Cube, so that the hold begins at all.
+func TestAHoldOutlivesTheReadDeadline(t *testing.T) {
+	t.Parallel()
+	hold := testkit.Scale(5 * time.Second)
+	c, srv, logs, _ := heldClient(t, Options{Hold: hold, readSpare: testkit.Scale(3 * time.Second)})
+	if c.readDeadline() >= hold {
+		t.Fatalf("readDeadline %s, want below the hold of %s", c.readDeadline(), hold)
+	}
+	srv.SetSilent(true)
+	testkit.Eventually(t, "the loss", c.Held)
+	until := c.HeldUntil()
+	logs.Await(t, 0, "the hold's end at its time", holdEnded, testkit.For(hold+testkit.Wait))
+	if early := time.Until(until); early > 0 {
+		t.Errorf("the hold ended %s before HeldUntil", early)
+	}
+}
+
 // A hold ends once discovery has heard the Cube for HoldHeard without
 // the connection resuming.
 func TestAHoldEndsOnceTheCubeIsHeard(t *testing.T) {

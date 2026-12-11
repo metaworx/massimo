@@ -235,6 +235,10 @@ type loginStartRequest struct {
 	Purpose string `json:"purpose,omitempty"`
 }
 
+// maxOpaqueBody bounds the body of an OPAQUE request, whose messages are
+// a few hundred bytes: more is refused unread.
+const maxOpaqueBody = 8 << 10
+
 // loginStart handles POST /api/v1/login/start: the server's answer to a
 // client's KE1 for a name. A name without a record of version 2 is
 // answered from a fake one, so that the answer does not say which names
@@ -248,7 +252,7 @@ func (s *Server) loginStart(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var req loginStartRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.User == "" || req.KE1 == "" {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxOpaqueBody)).Decode(&req); err != nil || req.User == "" || req.KE1 == "" {
 		return fail(http.StatusBadRequest, "body must have \"user\" and \"ke1\"")
 	}
 	if req.Purpose != "" && req.Purpose != purposeProof {
@@ -317,7 +321,7 @@ func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var req loginFinishRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Login == "" || req.KE3 == "" {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxOpaqueBody)).Decode(&req); err != nil || req.Login == "" || req.KE3 == "" {
 		return fail(http.StatusBadRequest, "body must have \"login\" and \"ke3\"")
 	}
 	now := time.Now()
@@ -402,7 +406,7 @@ func (s *Server) registerOpaque(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var req registerRequest
-	dec := json.NewDecoder(r.Body)
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxOpaqueBody))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil || req.Request == "" {
 		return fail(http.StatusBadRequest, "body must have \"request\"")

@@ -465,6 +465,14 @@ func TestFirstOwnerSaysWhatWasSetUp(t *testing.T) {
 					ClientSecret: "provider-secret-1", AutoCreate: true, Enabled: true}, 0); err != nil {
 					t.Fatal(err)
 				}
+				// a backup key and a target, as a caller of the open server may add them
+				if _, err := st.AddServerBackupKey(ctx, store.ServerBackupKey{Label: "laptop", Recipient: "age1aaa", Fingerprint: "SHA256:a", Kind: "x25519"}, "", 0); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := st.AddServerBackupTarget(ctx, store.ServerBackupTarget{Name: "NAS", Kind: "webdav", Config: map[string]string{"url": "https://nas.example/dav", "user": "massimo"},
+					Secret: "target-secret-1", Enabled: true}, 0); err != nil {
+					t.Fatal(err)
+				}
 				uuid, key = req.ID, got.Key
 			}
 			m := r.log.Mark()
@@ -498,16 +506,16 @@ func TestFirstOwnerSaysWhatWasSetUp(t *testing.T) {
 				}
 				return
 			}
-			want := fmt.Sprintf("[{%s Casa Esempio}] [{cloud Nextcloud true}] [{viewer } {night Night shift}] [update]", uuid)
+			want := fmt.Sprintf("[{%s Casa Esempio}] [{cloud Nextcloud true}] [{viewer } {night Night shift}] [update] [{laptop SHA256:a}] [{NAS webdav nas.example}]", uuid)
 			o := answer.OpenSetup
-			if o == nil || fmt.Sprintf("%v %v %v %v", o.Integrations, o.Providers, o.Roles, o.CapabilitiesOff) != want || answer.Name != "root" {
+			if o == nil || fmt.Sprintf("%v %v %v %v %v %v", o.Integrations, o.Providers, o.Roles, o.CapabilitiesOff, o.BackupKeys, o.BackupTargets) != want || answer.Name != "root" {
 				t.Fatalf("the answer: %s, want open_setup %s", text, want)
 			}
 			if len(lines) != 1 || lines[0]["level"] != "warn" || lines[0]["source"] != "system" {
 				t.Fatalf("the log's lines: %v", lines)
 			}
 			summary, _ := json.Marshal(lines[0]["summary"])
-			wantSummary := `{"capabilities_off":["update"],"integrations":[{"name":"Casa Esempio","uuid":"` + uuid + `"}],` +
+			wantSummary := `{"backup_keys":[{"fingerprint":"SHA256:a","label":"laptop"}],"backup_targets":[{"host":"nas.example","kind":"webdav","name":"NAS"}],"capabilities_off":["update"],"integrations":[{"name":"Casa Esempio","uuid":"` + uuid + `"}],` +
 				`"providers":[{"auto_create":true,"key":"cloud","name":"Nextcloud"}],"role":"owner","roles":[{"key":"viewer"},{"key":"night","name":"Night shift"}],"user":"root"}`
 			if string(summary) != wantSummary {
 				t.Fatalf("the line's summary %s, want %s", summary, wantSummary)
@@ -519,13 +527,13 @@ func TestFirstOwnerSaysWhatWasSetUp(t *testing.T) {
 				t.Fatalf("serve's log: %v", r.log.Since(m, nil))
 			}
 			for k, v := range map[string]string{"kind": "open_setup", "integrations": "Casa Esempio", "providers": "cloud (creates users)", "roles": "viewer,night",
-				"capabilities_off": "update", "user": "root", "role": "owner"} {
+				"capabilities_off": "update", "backup_keys": "laptop", "backup_targets": "NAS", "user": "root", "role": "owner"} {
 				if warned[0].Attrs[k] != v {
 					t.Errorf("serve's line: %s %q, want %q: %s", k, warned[0].Attrs[k], v, warned[0].Line)
 				}
 			}
 			raw, _ := json.Marshal(lines)
-			for _, secret := range []string{key, "r-pass-001", "provider-secret-1"} {
+			for _, secret := range []string{key, "r-pass-001", "provider-secret-1", "target-secret-1", "age1aaa"} {
 				if strings.Contains(text, secret) || strings.Contains(string(raw), secret) || strings.Contains(warned[0].Line, secret) {
 					t.Fatalf("a secret said: %s; %s; %s", text, raw, warned[0].Line)
 				}

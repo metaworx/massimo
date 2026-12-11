@@ -329,6 +329,21 @@ func (p *Plan) planNames(f *File, snap *cubelan.Snapshot, present []Device) erro
 		used[d.RoomID] = true
 	}
 	want.Rooms = slices.DeleteFunc(want.Rooms, func(r cube.RoomMeta) bool { return !used[r.ID] && !hasRoom(cur.Rooms, r.ID) })
+	// A room whose members the restore changes gets its master by the
+	// owner's rule (2026-12-08): no master that left stays, a room with
+	// no RT or WT gets 000000. A room the Cube has with the same members
+	// keeps its master. A room only the backup has is always settled:
+	// the backup's master stays where it is still an RT or WT of the
+	// room, but a backup can hold a master that is not.
+	var settle []uint8
+	for _, r := range want.Rooms {
+		if !hasRoom(cur.Rooms, r.ID) || !slices.Equal(roomMembers(cur.Devices, r.ID), roomMembers(want.Devices, r.ID)) {
+			settle = append(settle, r.ID)
+		}
+	}
+	if len(settle) > 0 {
+		cubeio.SettleMasters(want, settle...)
+	}
 
 	a, err := want.Encode()
 	if err != nil {
@@ -386,6 +401,18 @@ func (p *Plan) planNames(f *File, snap *cubelan.Snapshot, present []Device) erro
 	}
 	p.add(what, engine.Command{Key: "restore:names", Lines: cmds})
 	return nil
+}
+
+// roomMembers is the sorted addresses of the devices of room in devices.
+func roomMembers(devices []cube.DeviceMeta, room uint8) []cube.RFAddress {
+	var out []cube.RFAddress
+	for _, d := range devices {
+		if d.RoomID == room {
+			out = append(out, d.RFAddress)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 func hasRoom(rooms []cube.RoomMeta, id uint8) bool {

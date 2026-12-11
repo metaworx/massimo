@@ -2623,8 +2623,8 @@ which builds `massimo`, starts the fake Cube with `tools/ui-test/greeting.txt`
 starts `massimo serve` against it with the API token `ui-test-token`,
 both in an empty temporary directory under `env -i`,
 waits until the server reports the Cube connected,
-and runs `tools/ui-test/smoke.py` with Playwright for Python and Chromium.
-`tools/ui-test/README.md` lists what the script checks.
+and runs the pytest suite (`tools/ui-test/test_*.py`) with Playwright for Python and Chromium.
+`tools/ui-test/README.md` lists what the tests check.
 
 ### Coverage
 
@@ -3041,7 +3041,7 @@ In all three the page's own setting is simpler and tests the page's path:
   the whole matrix of every run, kept for the artifact's retention,
   for review of a UI pull request without checking it out.
 - **Both** is the recommendation: the artifact always, the committed set by hand
-  (a `make screenshots` target) when a pull request changes what it shows.
+  (a `make ui-screenshots` target) when a pull request changes what it shows.
 
 ### A slideshow
 

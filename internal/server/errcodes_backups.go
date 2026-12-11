@@ -23,7 +23,8 @@ import (
 // The catalogue's and the store's errors of the server's backups, as
 // sbCodes maps them: a backup, a target or a key that is none, and a
 // target without the copy a check names; what a job cannot do now; a file that is no backup, or one of a newer format
-// or changed; a key's last six characters that are not its; a job
+// or changed, or a copy or an upload that is not the backup's file (its
+// codes errcodes_sbresults.go's, with their params); a key's last six characters that are not its; a job
 // whose time ran out; and any other error of a job, its reason.
 var (
 	codeServerBackupNotFound        = errorCode("server_backup_not_found", "no such server backup")
@@ -73,6 +74,11 @@ var sbCodes = []struct {
 	{serverbackup.ErrRetained, http.StatusConflict, codeBackupTargetKeepsFile},
 	{store.ErrServerBackupTargetExists, http.StatusConflict, codeBackupTargetExists},
 	{store.ErrServerBackupKeyExists, http.StatusConflict, codeServerBackupKeyExists},
+	// a copy's error first: one that changed keeps its cause, a file no
+	// backup on the target's side being no client's error
+	{serverbackup.ErrCopySize, http.StatusUnprocessableEntity, codeBackupCopyWrongSize},
+	{serverbackup.ErrCopyOther, http.StatusUnprocessableEntity, codeBackupCopyOtherBackup},
+	{serverbackup.ErrCopyChanged, http.StatusUnprocessableEntity, codeBackupCopyChanged},
 	{serverbackup.ErrNotABackup, http.StatusBadRequest, codeServerBackupNotABackup},
 	{serverbackup.ErrNewerFormat, http.StatusUnprocessableEntity, codeServerBackupNewerFormat},
 	{serverbackup.ErrBadSignature, http.StatusUnprocessableEntity, codeServerBackupBadSignature},

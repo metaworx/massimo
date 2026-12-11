@@ -386,6 +386,10 @@ type Options struct {
 	// X-Real-IP name the client (clientIP); empty, the headers are
 	// ignored.
 	TrustedProxies []netip.Prefix
+	// AllowedHosts are the names, in lower case, an open server answers
+	// to besides its own (openHostAllowed): MASSIMO_ALLOWED_HOSTS
+	// (ParseAllowedHosts) and the host of MASSIMO_PUBLIC_URL.
+	AllowedHosts []string
 	// BackupTLSFiles are the TLS files a server backup carries beside
 	// the store and the settings file (SettingsFile), with their roles,
 	// read at each backup: what serve was started with (internal/serve,

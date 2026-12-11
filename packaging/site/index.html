@@ -128,6 +128,10 @@ in its sign-in card at each load:
 <strong>Skip for now</strong> shows the page without an owner until the next load,
 and <strong>Keep it open…</strong>, once the page's address is entered there,
 stops the asking and leaves the server open to the local network;
+an open server answers only its own addresses and names (its host name,
+alone or under a private suffix such as <code>massimo.lan</code> or the router's <code>massimo.fritz.box</code>:
+docs/api-v1.md, &quot;Authentication&quot;),
+and another name the page is opened by goes into <code>MASSIMO_ALLOWED_HOSTS</code>;
 and System settings → Cubes lists the Cubes the server finds,
 each added with <strong>Add</strong>.
 The settings take what discovery and the web UI cannot give:

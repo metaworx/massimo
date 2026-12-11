@@ -160,6 +160,7 @@ func TestReloadAppliesTheRebootSwitch(t *testing.T) {
 	available := func(srv *server.Server) bool {
 		t.Helper()
 		req := httptest.NewRequest("GET", "/api/v1/reboot", nil)
+		req.Host = "127.0.0.1:8099" // an open server answers its own names only
 		req.RemoteAddr = "127.0.0.1:5000"
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req)

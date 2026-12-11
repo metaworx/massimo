@@ -249,6 +249,7 @@ Stays in `.env`, because it is needed before the store is open, or is a secret:
 | `MASSIMO_REBOOT`, `-allow-reboot` | the owner's switch for the reboot of the computer, which the API must not be able to turn on (`docs/api-v1.md`, "GET /api/v1/reboot, …") |
 | `MASSIMO_ANNOUNCE`, `-announce` | the announcement on the LAN by mDNS, which goes with the listener and starts with it, over the setting `announce` where given (README.md, "Server") |
 | `MASSIMO_COMMON_PASSWORDS`, `-common-passwords` | the switch of the refusal of common passwords, on without it, which the API must not be able to turn off; `massimo user` reads the variable too (README.md, "Server") |
+| `MASSIMO_ALLOWED_HOSTS` | the names an open server answers to besides its own (docs/api-v1.md, "Authentication"), read by the listener before the store matters |
 | `MASSIMO_PUBLIC_URL` | the announcement's `url`, where the clients reach the API, before the address the trusted reverse proxy serves it at (README.md, "Server") |
 | `MASSIMO_CUBE_SN` | selects a Cube for the commands, which do not open the store |
 
@@ -1874,7 +1875,11 @@ the roles and their sets are rows (section 5), seeded by the first migration.
   the sign-in providers enabled,
   the roles added or changed (one that is not a default role,
   or a default one past its first version;
-  never owner or integration) and the capabilities turned off;
+  never owner or integration), the capabilities turned off,
+  the server-backup keys confirmed (label and fingerprint; every later
+  backup is encrypted for them) and the server-backup targets enabled
+  (name, kind and host, never a user or a secret; every later backup
+  goes to them), the local target the server makes itself apart;
   a request still waiting is not listed (AP AccessEnds, D15).
   It is the log's `open_setup` line at warn,
   a log alert until a person settles it,
@@ -1882,7 +1887,8 @@ the roles and their sets are rows (section 5), seeded by the first migration.
   "Authentication").
   The setting `auth.keep_open` (false by default) keeps such a server open on purpose:
   the web UI does not ask for the first owner (AP FirstOwner, D11),
-  and nothing changes about who is let in.
+  and nothing changes about who is let in: the local network,
+  under the server's own names only (docs/api-v1.md, "Authentication").
   It counts only while there are no users:
   every transaction of the store that makes a user removes it,
   the API's first owner, `massimo user add`, the owner of `MASSIMO_API_TOKEN`
@@ -3115,13 +3121,23 @@ a table added later is placed there, or a restore would leave it out.
 
 | Scope | Rows | File |
 |-------|------|------|
-| `settings` | the settings but `node.id` and `tenant.id`, the targets of the server's backups with their sealed secrets, their keys | – |
+| `settings` | the settings but `node.id` and `tenant.id`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
 | `users` | the users that are not an integration's, `user_factors`, `recovery_codes`, `roles`, `role_capabilities`, `capabilities_disabled`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `opaque.key` |
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms, Cube backups and their files, and its commands | – |
 | `history` | `audit`, `log`, the commands of no Cube | – |
 | the identity, ticked | `node.id`, `tenant.id` | `node.key` |
 | never | the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue | – |
+
+A restore undoes no revocation:
+an API key revoked or rotated since the backup stays revoked
+(its hash is revoked again after the scope is replaced),
+so a user deleted since and brought back comes back without the API keys
+the delete revoked.
+On a running box, `settings` takes from the backup only the server backup keys
+whose fingerprint the store holds now, and keeps those added since:
+a key deleted since stays deleted.
+A new box (one started from a backup) holds no key and takes the backup's.
 
 The env file and the TLS files are restored only where ticked, each on its own,
 since a new box's paths can differ:
@@ -3742,7 +3758,7 @@ From docs/server.md, the later questions:
     The choice shapes what the server mode may ever do with the data;
     it does not change version 1 of the store.
 13. **Local encryption at rest on the box** as a stage (f) with the key in a
-    file in the state directory, once `internal/seal` exists,
+    file in the state directory, once column encryption exists,
     or left to the filesystem.
     Either way, the plaintext log file is the hole to close first.
 14. **Tombstones, `version`,

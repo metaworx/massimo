@@ -122,7 +122,14 @@ unpack_index() { # <index tarball> <dir>
 # release_index downloads the index a release carries into <dir>, and
 # prints its path; it prints nothing where the release has none.
 release_index() { # <tag> <dir>
-	if gh release view "$1" --repo "$repo" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx massimo-apt-index.tar.gz; then
+	local names
+	# A failed gh is an error (the build fails); a release without the
+	# asset is not.
+	names=$(gh release view "$1" --repo "$repo" --json assets --jq '.assets[].name') || {
+		echo "build.sh: the assets of $1 not listed" >&2
+		return 1
+	}
+	if printf '%s\n' "$names" | grep -qx massimo-apt-index.tar.gz; then
 		mkdir -p "$2"
 		gh release download "$1" --repo "$repo" --pattern massimo-apt-index.tar.gz --dir "$2" &&
 			printf '%s\n' "$2/massimo-apt-index.tar.gz"

@@ -577,8 +577,46 @@ An unknown `type` is ignored by the page.
   and the remote one where the LAN one failed,
   or has not answered within a second of it.
   A `found` service whose `node` is a saved server's,
-  at an address that is not its `lan`, becomes its `lan`:
+  at an address that is not its `lan`, becomes its `lan`
+  where the saved addresses do not answer on the LAN:
   a LAN address that changed is found again.
+  The move never weakens the server:
+  the new address is a private host's;
+  an `https://` `lan` never becomes `http://`;
+  an `http://` address is taken where the saved `lan` is `http://` too,
+  whatever the remote one is and whether or not the server has an `fp`,
+  which covers only `https://` (plain at home beside a TLS proxy outside),
+  else only where the server has neither an `fp` nor an `https://` address,
+  so an empty `lan` beside an `https://` remote takes none;
+  an `https://` address, for a server with an `fp`,
+  must show that very certificate;
+  a probe of it, with the server's `fp` for `https://`,
+  must answer with the server's `node`.
+  A server with an `fp` moves to an `https://` address at once,
+  its certificate proving it the server's.
+  Any other move waits for a tap (H7-move: A):
+  the move sheet names the server, the address found and the saved `lan`,
+  and says to take it only on a network one trusts;
+  only **Use it** saves it, so an advert on a foreign network
+  that answers the probe with the server's `node` is not taken unasked.
+  **Not now**, Escape and Back change nothing,
+  and the same address is not asked again for that server
+  until the page loads again (kept in the page, not stored).
+  One sheet shows at a time, and none while another sheet shows;
+  a move that comes meanwhile is dropped,
+  and asked at the server's next probe (a `network` event, ↻, a search).
+  The move is saved onto the server as the list holds it after that probe,
+  and only while its `lan`, `fp` and `node` are unchanged
+  and it still does not answer at its `lan`;
+  after **Use it**, while its `lan`, `fp` and `node` are unchanged.
+  Add, for an address that answers with a saved server's `node`,
+  changes nothing of that server, neither an address nor its `fp`:
+  the toast names the server and says to change its addresses
+  under Connection in its settings,
+  and to trust a changed certificate by a tap on its row.
+  The one exception fills an empty address of a server with an `fp`:
+  an `https://` address that a probe with that `fp`
+  finds answering with the server's `node` and that very certificate.
   The page searches at its start for that, whether or not the Add card shows,
   and again each time the card opens.
   No Wi-Fi name is read.

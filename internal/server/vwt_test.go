@@ -461,3 +461,76 @@ func TestProxyVirtualOption(t *testing.T) {
 		t.Fatal("still on")
 	}
 }
+
+// A room whose devices are all hidden keeps its store row, its uid and
+// its virtual wall thermostat's settings, and is still left out of the
+// views; unhidden, it is back with both. In the fixture 0a010d is the
+// only device of room 6.
+func TestHiddenRoomKeepsItsRow(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, stored())
+	ts, st := r.ts, r.st
+	ctx := context.Background()
+	room6 := func() (uid, method string, live bool) {
+		t.Helper()
+		rows, err := st.Rooms(ctx, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			if row.RoomID == 6 {
+				return row.UUID, row.TempMethod, true
+			}
+		}
+		return "", "", false
+	}
+	listed := func() (string, bool) {
+		t.Helper()
+		var rooms []view.Room
+		if code := getJSON(t, ts, "", "/api/v1/cubes/KEQ0000100/rooms", &rooms); code != 200 {
+			t.Fatalf("rooms: %d", code)
+		}
+		for _, rm := range rooms {
+			if rm.ID == 6 {
+				return rm.UID, true
+			}
+		}
+		return "", false
+	}
+	if !testkit.Within(5*time.Second, func() bool { _, _, ok := room6(); return ok }) {
+		t.Fatal("room 6 has no row")
+	}
+	if code, body := do(t, ts, "PUT", "/api/v1/cubes/KEQ0000100/devices/room-6/config", `{"temp_method":"mean"}`); code != 200 {
+		t.Fatalf("settings %d %v", code, body)
+	}
+	uid, method, _ := room6()
+	if method != view.TempMean {
+		t.Fatalf("room 6's temp_method %q", method)
+	}
+
+	if code, out := do(t, ts, "PUT", "/api/v1/cubes/KEQ0000100", `{"hidden":["0a010d"]}`); code != 200 {
+		t.Fatalf("hide %d %v", code, out)
+	}
+	r.s.syncRooms(ctx, r.rt) // as the next connect or metadata event does
+	if _, ok := listed(); ok {
+		t.Fatal("hidden room listed")
+	}
+	if code := getJSON(t, ts, "", "/api/v1/cubes/KEQ0000100/devices/room-6", nil); code != 404 {
+		t.Fatalf("hidden room's virtual wall thermostat: %d", code)
+	}
+	if got, m, ok := room6(); !ok || got != uid || m != view.TempMean {
+		t.Fatalf("hidden room 6's row: %q %q %v, want %q mean", got, m, ok, uid)
+	}
+
+	if code, out := do(t, ts, "PUT", "/api/v1/cubes/KEQ0000100", `{"hidden":[]}`); code != 200 {
+		t.Fatalf("unhide %d %v", code, out)
+	}
+	r.s.syncRooms(ctx, r.rt)
+	if got, ok := listed(); !ok || got != uid {
+		t.Fatalf("unhidden room 6: uid %q listed %v, want %q", got, ok, uid)
+	}
+	var d vwtDetail
+	if code := getJSON(t, ts, "", "/api/v1/cubes/KEQ0000100/devices/room-6", &d); code != 200 || d.Settings.TempMethod != view.TempMean || d.RoomUID != uid {
+		t.Fatalf("unhidden room 6's virtual wall thermostat: %d %+v", code, d)
+	}
+}

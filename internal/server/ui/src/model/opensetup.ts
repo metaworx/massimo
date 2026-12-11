@@ -31,5 +31,9 @@ export function openSetupText(o: OpenSetup): string {
   if (roles.length) parts.push(t("openSetup.roles", { names: roles.map((r) => roleLabel(r.key, r.name)).join(", ") }));
   const off = o.capabilities_off || [];
   if (off.length) parts.push(t("openSetup.capabilities", { names: off.map(capLabel).join(", ") }));
+  const keys = o.backup_keys || [];
+  if (keys.length) parts.push(t("openSetup.backupKeys", { names: keys.map((k) => k.label || k.fingerprint).join(", ") }));
+  const targets = o.backup_targets || [];
+  if (targets.length) parts.push(t("openSetup.backupTargets", { names: targets.map((x) => (x.host ? `${x.name} (${x.host})` : x.name)).join(", ") }));
   return parts.join("; ");
 }
