@@ -707,10 +707,17 @@ func TestCodeResultUnrun(t *testing.T) {
 		{"another job no runner took", []ciJob{vet(1), notRun(4, 1, "Race", "cancelled")}, 1,
 			"Race (cancelled before a runner took it)"},
 		// Skipped or cancelled unstarted, the verdict job and Guidelines show
-		// their name expressions (AP BranchCI): no code job, so no verdict.
+		// their name expressions (AP BranchCI): no code job, so no verdict. A
+		// single attempt, as the latest attempt lists them.
 		{"raw verdict and Guidelines names", []ciJob{vet(1),
-			notRun(4, 1, "github.event_name == 'workflow_dispatch' && 'All tests passed (manual run)' || 'All tests passed'", "cancelled"), notRun(5, 1, "(github.event_name == 'workflow_dispatch') && 'Guidelines (manual run)' || 'Guidelines'", "cancelled"),
-			ran(14, 2, "All tests passed", "success", 20), ran(15, 2, "Guidelines", "success", 20)}, 0,
+			notRun(4, 1, "github.event_name == 'workflow_dispatch' && 'All tests passed (manual run)' || 'All tests passed'", "cancelled"), notRun(5, 1, "(github.event_name == 'workflow_dispatch') && 'Guidelines (manual run)' || 'Guidelines'", "cancelled")}, 0,
+			"The code passed in run"},
+		// Run 48666084189 (AP LatestAttempt): attempt 1 cancelled unstarted,
+		// a matrix job under its raw name; attempt 2 ran it under its
+		// evaluated names. The raw name is no job of the latest attempt.
+		{"a matrix job's raw name in a cancelled first attempt", []ciJob{
+			notRun(4, 1, "Vet and test", "cancelled"), notRun(5, 1, "govulncheck (${{ matrix.goos }})", "cancelled"),
+			vet(2), ran(15, 2, "govulncheck (linux)", "success", 20), ran(16, 2, "govulncheck (windows)", "success", 20)}, 0,
 			"The code passed in run"},
 	} {
 		code, out := runCodeResult(t, tc.jobs)

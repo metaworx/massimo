@@ -10,9 +10,14 @@
 # those [ci] untested and [ci] site name in GUIDELINES/config.ini, as What to
 # test's site check compares. For each such commit, newest first, it reads
 # ci.yml's push runs on it, a tag's among them (this run left out), and of
-# each run the latest attempt's code jobs: all but What to test, Guidelines,
-# Site, Code result, All tests passed, Deploy site and the called Build and
+# each run the code jobs the latest attempt lists (a re-run lists every job,
+# the jobs it leaves alone copied): all but What to test, Guidelines, Site,
+# Code result, All tests passed, Deploy site and the called Build and
 # Release.
+# An earlier attempt is read only for a failure of a name the latest one
+# shares; a name of an earlier attempt alone, such as the raw name of a
+# matrix job skipped or cancelled before it started there, is left out
+# (AP LatestAttempt, D1-A).
 #   - a run still going: it waits for it (CODE_DEADLINE seconds, 3600);
 #   - a cancelled run (main's group keeps one run waiting, so a push
 #     replaces the run before it that has not started), a run in which Code
@@ -105,17 +110,21 @@ while IFS= read -r p; do
 	skip+=(":!${p}")
 done < <(git config -f "$cfg" --get-all ci.untested || true; git config -f "$cfg" --get-all ci.site || true)
 
-# A run's jobs, one "<conclusion>\t<name>" a line, as the latest attempt
-# left each: "not taken" for a job cancelled with no runner and no step,
-# "earlier <conclusion>" for one no runner took whose last run that a
-# runner took, in an earlier attempt, did not pass.
+# A run's jobs, one "<conclusion>\t<name>" a line, of the names the latest
+# attempt (the highest run_attempt) lists, as it left each: "not taken" for
+# a job cancelled with no runner and no step, "earlier <conclusion>" for one
+# no runner took whose last run that a runner took, in an earlier attempt,
+# did not pass. A name no job of the latest attempt carries is left out.
 jobs_of() { # <run id>
 	gh api --paginate "repos/${repo}/actions/runs/${1}/jobs?filter=all&per_page=100" --jq '.jobs[]' |
 		jq -rs '
 			def state: if .status != "completed" then .status
 				elif .conclusion == "cancelled" and (.runner_name // "") == "" and (.steps // [] | length) == 0 then "not taken"
 				else .conclusion // "no conclusion" end;
-			map(select((.name | type) == "string")) | group_by(.name)[]
+			map(select((.name | type) == "string")) as $all
+			| ([$all[] | .run_attempt // 1] | max) as $latest
+			| ([$all[] | select((.run_attempt // 1) == $latest) | .name]) as $names
+			| $all | group_by(.name)[] | select(.[0].name | IN($names[]))
 			| sort_by(.run_attempt // 1)
 			| (last | state) as $now
 			| ([.[] | state | select(. != "not taken" and . != "skipped")] | last // "success") as $ran
