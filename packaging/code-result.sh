@@ -55,6 +55,8 @@
 # object whose names are those jobs, optional. CODE_HEAD (HEAD) names the
 # commit to judge, for a test by hand.
 set -euo pipefail
+# shellcheck source=packaging/ci-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/ci-lib.sh"
 
 head="$(git rev-parse --verify "${CODE_HEAD:-HEAD}^{commit}")"
 deadline="${CODE_DEADLINE:-3600}"
@@ -116,7 +118,7 @@ done < <(git config -f "$cfg" --get-all ci.untested || true; git config -f "$cfg
 # no runner took whose last run that a runner took, in an earlier attempt,
 # did not pass. A name no job of the latest attempt carries is left out.
 jobs_of() { # <run id>
-	gh api --paginate "repos/${repo}/actions/runs/${1}/jobs?filter=all&per_page=100" --jq '.jobs[]' |
+	ci_run_jobs "$1" all |
 		jq -rs '
 			def state: if .status != "completed" then .status
 				elif .conclusion == "cancelled" and (.runner_name // "") == "" and (.steps // [] | length) == 0 then "not taken"

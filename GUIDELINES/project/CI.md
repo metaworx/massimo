@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.87.0)
+# Massimo — CI Conventions (v1.88.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -519,7 +519,8 @@ a re-run that leaves out a job it was to take fails with an error naming it,
 as GitHub's documentation names failed jobs alone and a job no runner took is cancelled.
 The summary of a tag's All tests passed says Retry will run such a job again;
 the re-run attempt's names it as passed only on a re-run (below).
-It runs from `main`'s copy of the workflow and the script,
+It runs from `main`'s copy of the workflow, the script
+and the library the script sources (below),
 checks out no code of the run, holds no secret,
 and passes the event's values through `env` alone.
 A pull request can add a workflow of any name, or change one,
@@ -561,7 +562,8 @@ by which a failure carried so counts once.
 A push to `main` gets the summary and the warnings alone.
 The step is `packaging/ci-report.sh`, its test `packaging/ci_scripts_test.go`
 with the API's answers made up and a stand-in for `gh`;
-the job checks out that one file for it, which takes `contents: read`,
+the job checks out the script and the library it sources (below),
+which takes `contents: read`,
 and a checkout that fails leaves the report undone and fails nothing.
 The step fails nothing (`continue-on-error`):
 the verdict is the next step's, from `needs`,
@@ -576,6 +578,28 @@ Runs share a concurrency group per ref:
 a new push to a pull request cancels the run it supersedes,
 while a run of `main` is never cancelled,
 so every commit of `main` keeps its result.
+
+What CI's scripts share is in `packaging/ci-lib.sh` (owner, 2026-12-11,
+AP CILibrary, D2-A), which a script sources from its own directory;
+sourcing it sets no shell option and runs nothing.
+A run's jobs are listed by its function `ci_run_jobs` alone,
+which reads every page, 41 jobs each (`CI_JOBS_PER_PAGE`, D1-C).
+GitHub answered the second page of 100 jobs of run 48332053039,
+a tag's run with 252 jobs over 7 attempts,
+with HTTP 502 after about 10 s, three times in three (2026-12-11),
+so a retry would only have met the same page again;
+every page of 41 was answered, the slowest in 8.3 s.
+That looks like a time limit of GitHub's, which nothing documents,
+so the margin is thin, and the number is changed in that one place.
+A run's latest attempt alone can pass one page,
+a push to `main` listing 43 jobs on 2026-12-11,
+so a listing that reads the first page alone misses jobs.
+A sparse checkout of a script that sources the library lists the library too:
+without it the script fails at its first lines,
+and where its step fails nothing, as the report's,
+the run stays green with the work undone.
+`packaging/ci_lib_test.go` fails a script or workflow that lists a run's jobs by itself,
+and a sparse checkout that leaves the library out.
 
 Every job that runs on a runner has a time limit (`timeout-minutes`;
 AP TestInfrastructure, Block 9), since GitHub's own is six hours:

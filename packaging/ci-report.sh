@@ -51,6 +51,8 @@
 # of job names and their ids among the needs, optional. Exits 0 but where
 # one of them is missing or NEEDS is no JSON.
 set -euo pipefail
+# shellcheck source=packaging/ci-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/ci-lib.sh"
 
 repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}"
 run="${GITHUB_RUN_ID:?GITHUB_RUN_ID is not set}"
@@ -92,14 +94,8 @@ jq_result='def result:
 	elif .conclusion == "failure" then "failed"
 	else .conclusion // "no conclusion" | gsub("_"; " ") end;'
 
-# The jobs of a run's attempts, one JSON object a line: filter=latest gives
-# each job's last run, filter=all its runs in every attempt.
-api_jobs() { # <latest|all>
-	gh api --paginate "repos/${repo}/actions/runs/${run}/jobs?filter=${1}&per_page=100" --jq '.jobs[]'
-}
-
 verdict=$(jq -r 'if all(.[]; .result == "success" or .result == "skipped") then "passed" else "failed" end' <<<"$needs")
-jobs=$(api_jobs latest |
+jobs=$(ci_run_jobs "$run" latest |
 	jq -s --arg self "$self" --arg called "$called" "${jq_result}"'
 		map(select(.name != $self and (.name | test($called) | not)) | {name, result: result})') || jobs='[]'
 if [ "$jobs" = '[]' ] || { [ "$verdict" = failed ] && jq -e 'all(.[]; .result == "passed" or .result == "skipped")' <<<"$jobs" >/dev/null; }; then
@@ -113,7 +109,7 @@ fi
 all='[]'
 all_read=true
 if [ "$attempt" -gt 1 ]; then
-	all=$(api_jobs all | jq -s .) || { all='[]'; all_read=false; }
+	all=$(ci_run_jobs "$run" all | jq -s .) || { all='[]'; all_read=false; }
 fi
 
 # On a pull request, a manual run and a push to main, a job of UNRUN_JOBS

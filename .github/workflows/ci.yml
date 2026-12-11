@@ -1457,9 +1457,10 @@ jobs:
       pull-requests: write
       statuses: write
     steps:
-      # The report's and the record's scripts alone: this job builds
-      # nothing. A checkout that fails leaves the report and the record
-      # undone, and the verdict to the step after.
+      # The report's and the record's scripts alone, with the library the
+      # report sources: this job builds nothing. A checkout that fails
+      # leaves the report and the record undone, and the verdict to the
+      # step after.
       # Each step that calls GitHub has a time limit of its own, within
       # the job's: continue-on-error lets the job go on after a step that
       # failed, and the job's limit would cut the verdict off with a hung one.
@@ -1468,6 +1469,7 @@ jobs:
         timeout-minutes: 2
         with:
           sparse-checkout: |
+            packaging/ci-lib.sh
             packaging/ci-report.sh
             packaging/tested-record.sh
           sparse-checkout-cone-mode: false

@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package packaging
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// The library CI's scripts share, packaging/ci-lib.sh (AP CILibrary): that
+// it alone lists a run's jobs, that a sparse checkout of a script takes it
+// along, and wait-for-job.sh, which lists them through it.
+
+// ciLib is the library, as a path from the repository's root.
+const ciLib = "packaging/ci-lib.sh"
+
+// ciFiles returns CI's shell scripts and workflows, each file's text by its
+// path from the repository's root.
+func ciFiles(t *testing.T) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	for _, path := range filesUnder(t, []string{".github", "packaging", "tools"}, ".sh", ".yml", ".yaml") {
+		b, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(path)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[path] = string(b)
+	}
+	return files
+}
+
+// jobsListing matches a line that lists a run's jobs: the API's path, an
+// attempt's among them, or gh run view's field.
+var jobsListing = regexp.MustCompile(`actions/runs/.*/jobs\b|\brun view\b.*--json[ =]\S*\bjobs\b`)
+
+// TestCIJobListingIsTheLibrarys: no script or workflow but the library
+// lists a run's jobs. A listing of its own asks pages that GitHub answers
+// with HTTP 502 on a run with many attempts, or reads the first page alone.
+func TestCIJobListingIsTheLibrarys(t *testing.T) {
+	files := ciFiles(t)
+	if !jobsListing.MatchString(files[ciLib]) {
+		t.Fatalf("%s lists no run's jobs, as the guard reads it", ciLib)
+	}
+	for path, text := range files {
+		if path == ciLib {
+			continue
+		}
+		for i, line := range strings.Split(text, "\n") {
+			if !strings.HasPrefix(strings.TrimSpace(line), "#") && jobsListing.MatchString(line) {
+				t.Errorf("%s:%d lists a run's jobs by itself; ci_run_jobs of %s does it:\n%s", path, i+1, ciLib, line)
+			}
+		}
+	}
+}
+
+// sparseCheckouts returns the paths of each sparse-checkout in a workflow's
+// text: the one on its line, or those of the | block under it.
+func sparseCheckouts(workflow string) [][]string {
+	indent := func(line string) int { return len(line) - len(strings.TrimLeft(line, " ")) }
+	var all [][]string
+	lines := strings.Split(workflow, "\n")
+	for i, line := range lines {
+		value, ok := strings.CutPrefix(strings.TrimSpace(line), "sparse-checkout:")
+		if !ok {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		if !strings.HasPrefix(value, "|") {
+			all = append(all, []string{value})
+			continue
+		}
+		var paths []string
+		for _, next := range lines[i+1:] {
+			if strings.TrimSpace(next) == "" {
+				continue
+			}
+			if indent(next) <= indent(line) {
+				break
+			}
+			paths = append(paths, strings.TrimSpace(next))
+		}
+		all = append(all, paths)
+	}
+	return all
+}
+
+// sourcesCILib matches the line with which a script sources the library.
+var sourcesCILib = regexp.MustCompile(`(?m)^[ \t]*(\.|source)[ \t].*/ci-lib\.sh"?$`)
+
+// TestCISparseCheckoutsTakeTheLibrary: a sparse checkout that takes a
+// script which sources the library takes the library too. Without it the
+// script fails at its first lines, and where its step may fail, as the
+// report's, the run stays green with the work undone.
+func TestCISparseCheckoutsTakeTheLibrary(t *testing.T) {
+	forms := "        with:\n          sparse-checkout: one.sh\n          sparse-checkout-cone-mode: false\n" +
+		"        with:\n          sparse-checkout: |\n            two.sh\n            three.sh\n          sparse-checkout-cone-mode: false\n"
+	if got, want := sparseCheckouts(forms), [][]string{{"one.sh"}, {"two.sh", "three.sh"}}; !slices.EqualFunc(got, want, slices.Equal) {
+		t.Fatalf("sparseCheckouts = %q, want %q", got, want)
+	}
+	files := ciFiles(t)
+	checked := 0
+	for path, text := range files {
+		if !strings.HasPrefix(path, ".github/") {
+			continue
+		}
+		for _, paths := range sparseCheckouts(text) {
+			for _, script := range paths {
+				if !sourcesCILib.MatchString(files[script]) {
+					continue
+				}
+				checked++
+				if !slices.Contains(paths, ciLib) {
+					t.Errorf("%s: a sparse checkout takes %s, which sources the library, without %s: %q", path, script, ciLib, paths)
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no sparse checkout of a script that sources the library: the guard read too little")
+	}
+}
+
+// waitRoutes is gh as wait-for-job.sh calls it (writeFakeGH): the latest
+// jobs of run 100 answer from $FAKE_GH/jobs.json. Every call is logged to
+// $FAKE_GH/calls. It takes no write.
+var waitRoutes = fakeRoutes{
+	each:  `logcall`,
+	paths: `"GET repos/owner/repo/actions/runs/100/jobs?filter=latest&"*) answer_pages .jobs "$FAKE_GH/jobs.json" ;;`,
+}
+
+// runWaitForJob runs packaging/wait-for-job.sh for "Sign and publish" in
+// the second attempt of run 100, with no time to wait, the run's latest
+// jobs those given, nil for a listing that fails; it returns the exit code,
+// the output and the calls of gh.
+func runWaitForJob(t *testing.T, jobs []ciJob) (code int, out, calls string) {
+	t.Helper()
+	bash := scriptShell(t)
+	dir := t.TempDir()
+	writeFakeGH(t, dir, waitRoutes)
+	if jobs != nil {
+		writeJSON(t, filepath.Join(dir, "jobs.json"), map[string]any{"jobs": jobs})
+	}
+	cmd := exec.Command(bash, "wait-for-job.sh", "Sign and publish", "0")
+	cmd.Env = append(os.Environ(),
+		"PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"FAKE_GH="+dir,
+		"GITHUB_REPOSITORY=owner/repo",
+		"GITHUB_RUN_ID=100",
+		"GITHUB_RUN_ATTEMPT=2",
+	)
+	got, err := cmd.CombinedOutput()
+	if err != nil {
+		ee, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatalf("wait-for-job.sh: %v\n%s", err, got)
+		}
+		code = ee.ExitCode()
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "calls"))
+	if err != nil {
+		t.Fatalf("wait-for-job.sh asked gh nothing: %v\n%s", err, got)
+	}
+	return code, string(got), string(b)
+}
+
+// TestWaitForJob: wait-for-job.sh succeeds once the job it names has, in
+// this attempt or an earlier one, and where a workflow calls it; it fails
+// where the job ended otherwise in this attempt, where the deadline passes,
+// and where the run's jobs cannot be listed.
+func TestWaitForJob(t *testing.T) {
+	const job = "Sign and publish"
+	other := ran(1, 2, "Vet and test", "success", 1)
+	for _, tc := range []struct {
+		name string
+		jobs []ciJob
+		code int
+		says string
+	}{
+		{"succeeded in an earlier attempt", []ciJob{other, ran(2, 1, job, "success", 2)}, 0,
+			"wait-for-job: Sign and publish succeeded (attempt 1)\n"},
+		{"ended otherwise in this attempt", []ciJob{other, ran(2, 2, job, "failure", 2)}, 1,
+			"::error::Sign and publish ended failure; nothing follows it.\n"},
+		{"a called workflow's", []ciJob{other, ran(2, 2, "Release / "+job, "success", 2)}, 0,
+			"wait-for-job: Release / Sign and publish succeeded (attempt 2)\n"},
+		{"the deadline passes", []ciJob{other}, 1,
+			"::error::Sign and publish did not succeed within 0 s (not seen in this run).\n"},
+		{"the listing fails", nil, 1, "(HTTP 404)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out, calls := runWaitForJob(t, tc.jobs)
+			if code != tc.code {
+				t.Errorf("exit %d, want %d\n%s", code, tc.code, out)
+			}
+			wants(t, "output", out, tc.says)
+			if want := "GET repos/owner/repo/actions/runs/100/jobs?filter=latest&per_page=41\n"; calls != want {
+				t.Errorf("calls = %q, want %q", calls, want)
+			}
+		})
+	}
+}

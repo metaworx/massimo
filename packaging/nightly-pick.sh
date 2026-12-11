@@ -47,6 +47,8 @@
 # where GitHub sets it. NIGHTLY_MAIN (GITHUB_SHA, main's head at the run)
 # is where the walk starts.
 set -euo pipefail
+# shellcheck source=packaging/ci-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/ci-lib.sh"
 
 repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}"
 head="${GITHUB_SHA:?GITHUB_SHA is not set}"
@@ -74,8 +76,8 @@ version_tag() {
 passed() {
 	local id ok
 	for id in $(gh api "repos/${repo}/actions/workflows/ci.yml/runs?head_sha=$1&event=push&per_page=20" --jq '.workflow_runs[].id' || true); do
-		ok="$(gh api "repos/${repo}/actions/runs/${id}/jobs?per_page=100" \
-			--jq '.jobs[] | select(.name == "All tests passed" and .conclusion == "success") | .id' || true)"
+		ok="$(ci_run_jobs "$id" latest |
+			jq -r 'select(.name == "All tests passed" and .conclusion == "success") | .id' || true)"
 		[ -z "$ok" ] || return 0
 	done
 	return 1

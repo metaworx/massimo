@@ -4,7 +4,6 @@
 package packaging
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -68,13 +67,7 @@ func runCachePrune(t *testing.T, caches []actionsCache, failing map[string][]int
 		t.Fatal(err)
 	}
 	writeFakeGH(t, bin, cacheRoutes)
-	b, err := json.Marshal(map[string]any{"total_count": len(caches), "actions_caches": caches})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "caches.json"), b, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeJSON(t, filepath.Join(dir, "caches.json"), map[string]any{"total_count": len(caches), "actions_caches": caches})
 	for kind, ids := range failing {
 		for _, id := range ids {
 			if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%s-%d", kind, id)), nil, 0o644); err != nil {

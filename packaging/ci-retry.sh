@@ -42,6 +42,8 @@
 # that two of them and both waits end within the job's time limit) are
 # optional; GITHUB_STEP_SUMMARY where GitHub sets it.
 set -euo pipefail
+# shellcheck source=packaging/ci-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/ci-lib.sh"
 
 repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}"
 run="${RUN_ID:?RUN_ID is not set}"
@@ -152,7 +154,7 @@ check_run() {
 # state "pending" before a job ends, "not taken" for one cancelled with no
 # runner and no step, "passed", "skipped", or its conclusion.
 jobs() {
-	gh api --paginate "repos/${repo}/actions/runs/${run}/jobs?filter=latest&per_page=100" --jq '.jobs[]' |
+	ci_run_jobs "$run" latest |
 		jq -s 'map({name, attempt: (.run_attempt // 1), state: (
 			if .status != "completed" then "pending"
 			elif .conclusion == "cancelled" and (.runner_name // "") == "" and (.steps // [] | length) == 0 then "not taken"

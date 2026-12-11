@@ -291,19 +291,11 @@ func runRetry(t *testing.T, s retrySetup) retryResult {
 	r := s.run
 	for name, st := range s.stages {
 		if !st.gone {
-			run, err := json.Marshal(map[string]any{"id": 100, "run_attempt": st.attempt, "status": st.status,
+			writeJSON(t, filepath.Join(dir, "run."+name+".json"), map[string]any{"id": 100, "run_attempt": st.attempt, "status": st.status,
 				"event": r.event, "path": r.path, "head_branch": r.branch, "head_sha": r.sha,
 				"repository": map[string]string{"full_name": r.repo}, "head_repository": map[string]string{"full_name": r.headRepo}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			write("run."+name+".json", run)
 		}
-		jobs, err := json.Marshal(map[string]any{"jobs": st.jobs})
-		if err != nil {
-			t.Fatal(err)
-		}
-		write("jobs."+name+".json", jobs)
+		writeJSON(t, filepath.Join(dir, "jobs."+name+".json"), map[string]any{"jobs": st.jobs})
 		if st.next != "" {
 			write("next."+name, []byte(st.next+"\n"))
 		}
@@ -619,13 +611,7 @@ func runCodeResult(t *testing.T, jobs []ciJob) (int, string) {
 	if err := os.WriteFile(filepath.Join(tools, "fingerprint.sh"), []byte("#!/usr/bin/env bash\necho fp1:test\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	b, err := json.Marshal(map[string]any{"jobs": jobs})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(fake, "jobs.json"), b, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeJSON(t, filepath.Join(fake, "jobs.json"), map[string]any{"jobs": jobs})
 	cmd := exec.Command(scriptShell(t), script)
 	cmd.Dir = r.dir
 	cmd.Env = append(slices.Clone(r.env),
@@ -700,9 +686,10 @@ func TestCodeResultUnrun(t *testing.T) {
 
 // nightlyRoutes is gh as nightly-pick.sh calls it (writeFakeGH):
 // $FAKE_GH/runs.json maps a commit to its runs of ci.yml,
-// [{id, conclusion}], the conclusion being All tests passed's;
-// records.json maps a commit to its Tested record's description. Every call
-// is logged to $FAKE_GH/calls. It takes no write.
+// [{id, conclusion, others}], the conclusion being All tests passed's and
+// others the number of jobs the run lists before it; records.json maps a
+// commit to its Tested record's description. Every call is logged to
+// $FAKE_GH/calls. It takes no write.
 var nightlyRoutes = fakeRoutes{
 	each: `logcall`,
 	paths: `
@@ -711,7 +698,9 @@ var nightlyRoutes = fakeRoutes{
 	jq -c --arg s "$sha" '{workflow_runs: [(.[$s] // [])[] | {id}]}' "$FAKE_GH/runs.json" | answer ;;
 "GET "*"/actions/runs/"*"/jobs?"*)
 	id="${path#*/actions/runs/}" id="${id%%/*}"
-	jq -c --argjson id "$id" '{jobs: [.[][] | select(.id == $id) | {id: 1, name: "All tests passed", conclusion}]}' "$FAKE_GH/runs.json" |
+	jq -c --argjson id "$id" '{jobs: [.[][] | select(.id == $id)
+		| (range(.others // 0) | {id: 0, name: "Job \(.)", conclusion: "success"}),
+			{id: 1, name: "All tests passed", conclusion}]}' "$FAKE_GH/runs.json" |
 		answer_pages .jobs ;;
 "GET "*"/commits/"*"/statuses"*)
 	sha="${path#*/commits/}" sha="${sha%%/*}"
@@ -800,12 +789,14 @@ func (r *nightlyRepo) git(t *testing.T, args ...string) string {
 }
 
 // nightlyCase is one run of What to ship: main's head, the commits whose
-// suite passed, the records by commit name, and PLATFORMS.
+// suite passed, the records by commit name, PLATFORMS, and the number of
+// jobs a passed run lists before All tests passed.
 type nightlyCase struct {
 	head      string
 	passed    []string
 	records   map[string]string
 	platforms string
+	others    int
 }
 
 // pick runs nightly-pick.sh for the case and returns its outputs and the
@@ -819,7 +810,7 @@ func (r *nightlyRepo) pick(t *testing.T, tc nightlyCase) (map[string]string, str
 	fake := t.TempDir()
 	runs := map[string][]map[string]any{}
 	for i, name := range tc.passed {
-		runs[r.commits[name]] = []map[string]any{{"id": 1000 + i, "conclusion": "success"}}
+		runs[r.commits[name]] = []map[string]any{{"id": 1000 + i, "conclusion": "success", "others": tc.others}}
 	}
 	// A red run on every other commit.
 	for _, sha := range r.commits {
@@ -831,15 +822,8 @@ func (r *nightlyRepo) pick(t *testing.T, tc nightlyCase) (map[string]string, str
 	for name, desc := range tc.records {
 		records[r.commits[name]] = "fp1:" + strings.Repeat("0", 64) + " " + desc
 	}
-	for file, v := range map[string]any{"runs.json": runs, "records.json": records} {
-		b, err := json.Marshal(v)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(fake, file), b, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	writeJSON(t, filepath.Join(fake, "runs.json"), runs)
+	writeJSON(t, filepath.Join(fake, "records.json"), records)
 	bash := scriptShell(t)
 	head := r.commits[tc.head]
 	output, summary := filepath.Join(fake, "outputs"), filepath.Join(fake, "summary.md")
@@ -880,7 +864,7 @@ func (r *nightlyRepo) pick(t *testing.T, tc nightlyCase) (map[string]string, str
 // the records of it and of the commits before it say the job did not run
 // for its code (AP TestSpeed, D15-B); where that commit is older than
 // main's head, the night is skipped, and no output names a commit to
-// check out.
+// check out. All tests passed is found past the first page of a run's jobs.
 func TestNightlyPick(t *testing.T) {
 	r := newNightlyRepo(t)
 	words := func(mac, win string) string {
@@ -917,6 +901,11 @@ func TestNightlyPick(t *testing.T) {
 			"Windows service passed for " + short("c3") + "'s code (win=true): not run."},
 		{"passed",
 			nightlyCase{head: "c3", passed: []string{"c3"}, records: map[string]string{"c3": words("true", "true")}},
+			outputs{"c3", "true", "false", "false", false}, ""},
+		// After as many jobs as GitHub's largest page holds, so that it is on
+		// no first page, whatever size the script asks for.
+		{"All tests passed on a later page of the run's jobs",
+			nightlyCase{head: "c3", passed: []string{"c3"}, records: map[string]string{"c3": words("true", "true")}, others: 100},
 			outputs{"c3", "true", "false", "false", false}, ""},
 		{"unneeded down to the nightly build's commit",
 			nightlyCase{head: "c3", passed: []string{"c3"},
