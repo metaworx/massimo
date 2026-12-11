@@ -215,8 +215,8 @@ const kindFactorReset = "second_factor_reset"
 // line at warn that only a user with audit sees, as a failed sign-in is:
 // an open alert until a person settles it or the user sets a factor up
 // (AP SecondFactor, D94-C; logalerts.go). by says who reset it: the
-// resetting user's name under "by", or "via": "cli" for the server's
-// command line.
+// resetting user's name under "by" with the address it came from under
+// "remote", or "via": "cli" for the server's command line.
 func factorResetEvent(name string, by map[string]any) event {
 	summary := map[string]any{"user": name}
 	maps.Copy(summary, by)
@@ -225,9 +225,9 @@ func factorResetEvent(name string, by map[string]any) event {
 }
 
 // logFactorReset writes the line of a reset of name's second factor by
-// the signed-in user by.
-func (s *Server) logFactorReset(name string, by store.User) {
-	ev := factorResetEvent(name, map[string]any{"by": by.Name})
+// the signed-in user by, from the address remote.
+func (s *Server) logFactorReset(name string, by store.User, remote string) {
+	ev := factorResetEvent(name, map[string]any{"by": by.Name, "remote": remote})
 	ev.userID = by.ID
 	s.logServer(ev)
 }

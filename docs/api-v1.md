@@ -6593,7 +6593,8 @@ The server's sign-ins, source `server`, only on the pages and streams of a
 user with `audit`: `login` (`user`, `remote`), `login_failed` at `warn`,
 and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`);
 and `second_factor_reset` at `warn`, a user's second factor reset
-(`user`, and `by`, the name of who reset it, or `via`: `cli`).
+(`user`, and `by`, the name of who reset it, with `remote`,
+or `via`: `cli`).
 A `login_failed` has in `user` the name its sign-in gave,
 which need be no user's:
 the name typed, or, through a provider, the user's name,

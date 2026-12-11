@@ -886,7 +886,7 @@ func (s *Server) resetSecondFactor(w http.ResponseWriter, r *http.Request, st *s
 	}
 	delete(s.enrolments, u.ID)
 	auditSubject(r, userSubject(u))
-	s.logFactorReset(u.Name, p.user)
+	s.logFactorReset(u.Name, p.user, s.clientIP(r))
 	tellSessions()
 	s.tellFactor(u.ID, factorReset, values)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

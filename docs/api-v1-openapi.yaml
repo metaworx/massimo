@@ -4248,7 +4248,8 @@ paths:
         the server's sign-ins, source server, for a
         user with audit alone: login, login_failed, locked_out,
         second_factor_reset (a second factor reset, at warn: user, and by
-        or via cli), and the settled line of a failed sign-in or a reset;
+        with remote, or via cli), and the settled line of a failed sign-in
+        or a reset;
         the LAN
         proxy's, source proxy: proxy_connected, proxy_disconnected,
         proxy_refused, proxy_discarded, proxy_deleted, proxy_delete_refused,
