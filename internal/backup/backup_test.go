@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -400,6 +401,35 @@ func TestPlanMovesDeviceBetweenRooms(t *testing.T) {
 	}
 	if len(p.Steps) != 3 || !strings.Contains(whats[0], "room 6→3") || !strings.Contains(whats[1], "leave room 6 (0 partners)") || !strings.Contains(whats[2], "join room 3 (1 partners)") {
 		t.Fatalf("steps %v", whats)
+	}
+	// The names step settles the masters (the owner's rule, 2026-12-08):
+	// room 6, left with no RT or WT, gets 000000, not the device that
+	// left; room 3 keeps its RT 0a0108; every other room is untouched.
+	exp := *c.Snapshot().Metadata()
+	exp.Devices = slices.Clone(exp.Devices)
+	exp.Rooms = slices.Clone(exp.Rooms)
+	for i := range exp.Devices {
+		if exp.Devices[i].RFAddress == 0x0a010d {
+			exp.Devices[i].RoomID = 3
+		}
+	}
+	for i := range exp.Rooms {
+		if exp.Rooms[i].ID == 6 {
+			exp.Rooms[i].RFAddress = 0
+		}
+	}
+	wantM, err := cube.WriteMetadataCommands(&exp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := p.Steps[0].Command.Lines
+	if len(names) != len(wantM) {
+		t.Fatalf("names lines %v, want %v", names, wantM)
+	}
+	for i := range wantM {
+		if names[i].String() != wantM[i].String() {
+			t.Fatalf("names line %d: %s, want %s", i, names[i].String(), wantM[i].String())
+		}
 	}
 	// Leaving room 6, which its C line names, after room 6's wakeup alone;
 	// joining room 3 after room 3's and its own (AP FakeGroup, Block 4).
