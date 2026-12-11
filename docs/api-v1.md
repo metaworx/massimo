@@ -1002,9 +1002,9 @@ answers its code with `502`:
 | `server_backup_copies_broken_off` | – | – | the backup was made and no target holds it yet: a stop or a crash broke its copies off |
 | `backup_copy_missing_at_scan` | – | – | the target did not hold the copy at its scan |
 | `backup_copy_missing_at_check` | – | – | the target did not hold the copy at its check |
-| `backup_copy_wrong_size` | – | `path`, `target`, `size`, `want` | a check found the file `path` on the target `target` of `size` bytes, not the backup's `want` |
-| `backup_copy_other_backup` | – | `path`, `target`, `backup` | a check found the file `path` on `target` to be the backup `backup` |
-| `backup_copy_changed` | – | `path`, `target` | a check found the file `path` on `target` not the one of its hash |
+| `backup_copy_wrong_size` | 422 | `path`, `target`, `size`, `want` | a check found the file `path` on the target `target` of `size` bytes, not the backup's `want`; refused where it is the last copy a restore, its plan, `check-key`, a download from the file's start, or a push or pull would read |
+| `backup_copy_other_backup` | 422 | `path`, `target`, `backup` | a check found the file `path` on `target` to be the backup `backup`; refused as `backup_copy_wrong_size` |
+| `backup_copy_changed` | 422 | `path`, `target` | a check or a scan found the file `path` on `target` not the one of its hash, or one that does not verify, its cause in `error`; refused as `backup_copy_wrong_size`, and for an upload of another file under a backup's uuid, `path` the copy's name |
 | `backup_target_secret_lost` | – | `target` | the target's sealed secret does not open (`opaque.key` changed): enter it again |
 | `backup_target_host_key_unconfirmed` | – | `key_type`, `key` | an SFTP host's key, `key`, is not confirmed yet as the target's `host_key` |
 | `backup_target_host_key_changed` | – | `key_type`, `key`, `pinned` | an SFTP host shows the key `key`, not the one confirmed, `pinned` |
@@ -6844,11 +6844,19 @@ The other routes of a backup, `backup.server`'s:
   target holds none.
   A copy not there is `missing`, its `error` "not on the target at its check".
 - `GET …/server-backups/{id}/file` downloads it from a target that holds it,
-  the local ones first, a `Range` answered.
+  the local ones first, a `Range` answered;
+  a request that may get the file's first byte reads the copy back first,
+  its hash against the catalogue's,
+  and answers `422` with its `backup_copy_*` code where it is not the file:
+  all but a request of one byte range from an explicit byte above 0,
+  `bytes=N-` or `bytes=N-M`, without `If-Range`:
+  a download resumed, which is not checked again.
 - `POST /api/v1/server-backups/upload`, the file as the body (at most 8 GiB),
   takes a backup made elsewhere to the local target, pulled;
   `400` for a file that is no backup,
-  `422` for one of a newer format or changed since it was made.
+  `422` for one of a newer format or changed since it was made,
+  and `422` `backup_copy_changed` for another file
+  under the uuid of a backup the catalogue holds.
 - `PUT …/server-backups/{id}/copies/{target}` pushes it to the target,
   a uuid or a name, from a copy that is there;
   `DELETE` removes the copy, the file included,
@@ -6898,6 +6906,10 @@ is added or changed (`backup_target_settings_bad`, its reason with an example).
 a name unique without regard to case (`409`), and scans it at once:
 `{"target": {…}, "found": 2, "skipped": ["notes.zip"]}`, the backups it holds
 added to the catalogue by their manifests, read without the key,
+a file of a backup whose hash the catalogue knows read whole
+(not where it is that copy's file there already),
+one that is not that file kept as no copy there
+and one that does not read among `skipped`;
 or `scan_error`, with `scan_error_code` and `scan_error_params`,
 where it could not be scanned.
 `PUT …/server-backup-targets/{uuid}` changes what it is given,

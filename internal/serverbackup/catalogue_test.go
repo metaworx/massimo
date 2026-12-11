@@ -4,6 +4,7 @@
 package serverbackup
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -515,6 +516,112 @@ func TestUpload(t *testing.T) {
 		t.Fatalf("open %s %d %v", name, size, err)
 	}
 	f.Close()
+}
+
+// An upload of a catalogued backup's UUID with other content is refused,
+// and a copy whose file was replaced is not opened (M6, M50).
+func TestUploadAndOpenCheckTheFile(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c, _ := catalogue(t)
+	other := testStore(t)
+	r, _ := keyOf(t, KindX25519, "laptop")
+	when := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	path, m := write(t, other, Inputs{Trigger: TriggerScheduled, Label: "a", Time: when}, r)
+	twin, _ := write(t, other, Inputs{Trigger: TriggerScheduled, Label: "b", Time: when, UUID: m.UUID}, r)
+	b, _, err := c.Upload(ctx, path, 0)
+	if err != nil || b.SHA256 == "" {
+		t.Fatalf("upload %+v %v", b, err)
+	}
+	if _, _, err := c.Upload(ctx, twin, 0); !errors.Is(err, ErrCopyChanged) {
+		t.Fatalf("twin upload: %v", err)
+	}
+	locals, err := c.localTargets(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, ok := c.LocalFile(locals[0], FileName(m))
+	if !ok {
+		t.Fatal("no local file")
+	}
+	data, err := os.ReadFile(twin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(local, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if f, _, _, err := c.OpenCopy(ctx, b.UUID); !errors.Is(err, ErrCopyChanged) {
+		if f != nil {
+			f.Close()
+		}
+		t.Fatalf("open of a replaced file: %v", err)
+	}
+	// a download opens it unchecked: the user's upload or restore checks it
+	f, _, _, err := c.OpenDownload(ctx, b.UUID)
+	if err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	f.Close()
+}
+
+// A pull of a replaced file on another target leaves the local copy as
+// it is, and a scan neither moves a copy to another file naming its
+// backup nor takes one as a copy there (M6, M50).
+func TestPullAndScanCheckTheFile(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c, _ := catalogue(t)
+	other := testStore(t)
+	r, _ := keyOf(t, KindX25519, "laptop")
+	when := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	path, m := write(t, other, Inputs{Trigger: TriggerScheduled, Label: "a", Time: when}, r)
+	twin, _ := write(t, other, Inputs{Trigger: TriggerScheduled, Label: "b", Time: when, UUID: m.UUID}, r)
+	b, _, err := c.Upload(ctx, path, 0)
+	if err != nil || b.SHA256 == "" {
+		t.Fatalf("upload %+v %v", b, err)
+	}
+	nas := addLocal(t, c, "nas", "nas", TakesEvery, Policy{})
+	if _, o, err := c.Push(ctx, b.UUID, "nas"); err != nil || o.Err != nil {
+		t.Fatalf("push %+v %v", o, err)
+	}
+	genuine, _ := os.ReadFile(path)
+	forged, _ := os.ReadFile(twin)
+	onNas := filepath.Join(c.Store.Dir(), "nas", FileName(m))
+	if err := os.WriteFile(onNas, forged, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.Pull(ctx, b.UUID, "nas"); !errors.Is(err, ErrCopyChanged) {
+		t.Fatalf("pull of a replaced file: %v", err)
+	}
+	locals, _ := c.localTargets(ctx)
+	local, _ := c.LocalFile(locals[0], FileName(m))
+	if got, _ := os.ReadFile(local); !bytes.Equal(got, genuine) {
+		t.Fatal("the pull replaced the local copy")
+	}
+
+	// the genuine file back, another file naming the backup beside it
+	os.WriteFile(onNas, genuine, 0o600)
+	os.WriteFile(filepath.Join(c.Store.Dir(), "nas", "planted.zip"), forged, 0o600)
+	if _, _, err := c.ScanTarget(ctx, nas); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ := c.Store.ServerBackup(ctx, b.UUID)
+	if cp, _ := got.Copy(nas.UUID); cp.Path != FileName(m) || cp.State != store.CopyThere {
+		t.Fatalf("the copy on nas after a scan: %+v", cp)
+	}
+
+	// a target without a copy, holding only the other file
+	spare := addLocal(t, c, "spare", "spare", TakesEvery, Policy{})
+	os.MkdirAll(filepath.Join(c.Store.Dir(), "spare"), 0o700)
+	os.WriteFile(filepath.Join(c.Store.Dir(), "spare", FileName(m)), forged, 0o600)
+	if _, _, err := c.ScanTarget(ctx, spare); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ = c.Store.ServerBackup(ctx, b.UUID)
+	if cp, _ := got.Copy(spare.UUID); cp.State != store.CopyFailed {
+		t.Fatalf("the copy on spare after a scan: %+v", cp)
+	}
 }
 
 // A backup no target takes, its targets switched off, failed: the file

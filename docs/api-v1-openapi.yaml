@@ -4598,9 +4598,10 @@ paths:
       description: |
         The body is the file, at most 8 GiB. It is refused where it is no
         backup (400), of a newer format, or changed since it was made, its
-        signature or its payload (422). It stays on the local target until
-        it is deleted (pulled), its trigger in the catalogue uploaded, its
-        manifest keeping the one it was made with.
+        signature or its payload (422), or another file under the uuid of a
+        backup the catalogue holds (422, backup_copy_changed). It stays on
+        the local target until it is deleted (pulled), its trigger in the
+        catalogue uploaded, its manifest keeping the one it was made with.
       requestBody:
         required: true
         content:
@@ -4617,11 +4618,16 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "413": {description: Larger than 8 GiB}
         "422":
-          description: Of a newer format, or changed since it was made
+          description: Of a newer format, or changed since it was made; or another file under a catalogued backup's uuid (backup_copy_changed)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: A target, the store or a file could not be read (server_backup_failed, with its reason)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/{id}:
     delete:
       summary: Remove a server backup of which no target holds a copy
@@ -4705,7 +4711,11 @@ paths:
     get:
       summary: Download a server backup
       x-capability: backup.server
-      description: From a target that holds it, the local ones first; a Range is answered.
+      description: |
+        From a target that holds it, the local ones first; a Range is
+        answered. A request that may get the file's first byte reads the
+        copy back first against the catalogue: all but one byte range from
+        an explicit byte above 0 without If-Range, a download resumed.
       parameters: [{$ref: "#/components/parameters/serverBackupID"}]
       responses:
         "200":
@@ -4722,7 +4732,17 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+        "422":
+          description: No copy read back is the backup's file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed; one that does not verify is changed)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: A target, the store or a file could not be read (server_backup_failed, with its reason)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/{id}/restore/plan:
     post:
       summary: What a restore of a server backup would do; the owner's alone
@@ -4765,11 +4785,16 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "422":
-          description: The key does not open the backup, its file was changed, or its store is newer than this server's (update first)
+          description: The key does not open the backup, its file was changed or no copy read back is its file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed), or its store is newer than this server's (update first)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: A target, the store or a file could not be read (server_backup_failed, with its reason)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/{id}/restore:
     post:
       summary: Restore scopes of a server backup, then restart; the owner's alone
@@ -4830,11 +4855,16 @@ paths:
                   params: {type: object, additionalProperties: true}
                   report: {$ref: "#/components/schemas/ServerRestoreReport"}
         "422":
-          description: The key does not open the backup, its file was changed, or its store is newer than this server's (update first)
+          description: The key does not open the backup, its file was changed or no copy read back is its file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed), or its store is newer than this server's (update first)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: A target, the store or a file could not be read (server_backup_failed, with its reason)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/{id}/check-key:
     post:
       summary: Check a server backup with the key; the owner's alone
@@ -4887,11 +4917,16 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "422":
-          description: The key does not open the backup, or its file was changed
+          description: The key does not open the backup, or its file was changed or no copy read back is its file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: A target, the store or a file could not be read (server_backup_failed, with its reason)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/{id}/retry:
     post:
       summary: Retry a failed server backup, or its failed copies
@@ -4936,6 +4971,11 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
           description: No target holds a copy to push from
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "422":
+          description: The copy read back is not the backup's file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed; one that does not verify is changed)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -4987,6 +5027,11 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
           description: The target holds no copy, or it is the only local target
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "422":
+          description: The copy read back is not the backup's file (backup_copy_wrong_size, backup_copy_other_backup, backup_copy_changed; one that does not verify is changed)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
