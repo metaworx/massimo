@@ -305,6 +305,7 @@
   "err.proxy_no_certificate": "le proxy n'a présenté aucun certificat",
   "err.push_link_ended": "le lien de l'utilisateur de l'intégration a pris fin pendant la création de l'abonnement ; abonnez-vous à nouveau",
   "err.push_subscription_unknown": "vous n'avez pas d'abonnement aux notifications {subscription}",
+  "err.push_subscriptions_full": "vous avez le nombre maximal d'abonnements aux notifications ({limit}) ; supprimez-en un d'abord",
   "err.reboot_begun": "le redémarrage de l'ordinateur a commencé",
   "err.reboot_delay_bad": "le délai est de 0 à {max} secondes",
   "err.reboot_failed": "le redémarrage a échoué : {reason}",

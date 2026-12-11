@@ -744,7 +744,8 @@ paths:
         or key, and goes with them. The same endpoint again updates its
         row (200), which then belongs to the caller. A label left out is
         the request's User-Agent. An audit row (push.subscribe), no
-        command.
+        command. A user keeps at most 16 subscriptions: a new endpoint
+        past that is refused (409, push_subscriptions_full).
       requestBody:
         required: true
         content:

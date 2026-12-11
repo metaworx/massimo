@@ -303,6 +303,7 @@
   "err.proxy_no_certificate": "the proxy presented no certificate",
   "err.push_link_ended": "the link of the integration's user ended while the subscription was made; subscribe again",
   "err.push_subscription_unknown": "you have no notification subscription {subscription}",
+  "err.push_subscriptions_full": "you have the most notification subscriptions ({limit}); remove one first",
   "err.reboot_begun": "the reboot of the computer has begun",
   "err.reboot_delay_bad": "the delay is 0 to {max} seconds",
   "err.reboot_failed": "the reboot failed: {reason}",
