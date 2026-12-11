@@ -5,6 +5,7 @@ package server
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/store"
@@ -34,5 +35,12 @@ func TestPushSubscriptionCapRefused(t *testing.T) {
 	op := userToken(t, st, "op", store.RoleOperator)
 	if code, text := callAPI(t, ts, "POST", "/api/v1/me/push", op, subscription(t, "https://push.example.net/send/op", "")); code != 201 {
 		t.Errorf("another user: %d %s", code, text)
+	}
+	// Another user's endpoint does not move to a full user.
+	if code, text := callAPI(t, ts, "POST", "/api/v1/me/push", owner, subscription(t, "https://push.example.net/send/op", "")); code != 409 {
+		t.Errorf("another user's endpoint moved to a full user: %d %s", code, text)
+	}
+	if code, text := callAPI(t, ts, "GET", "/api/v1/me/push", op, ""); code != 200 || !strings.Contains(text, "send/op") {
+		t.Errorf("the other user's list: %d %s", code, text)
 	}
 }
