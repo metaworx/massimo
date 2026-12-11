@@ -8,7 +8,7 @@
  * and providers.js did: the users (GET /api/v1/users) with the enabled
  * sign-in providers and, where they may be read, the roles; a user's
  * change and removal (PUT and DELETE …/users/{name}), the reset of its
- * second factor, a new user (POST)
+ * second factor, a one-time code made for it, a new user (POST)
  * and the password sign-in (the setting auth.password_login) and the
  * password fields' eye (auth.password_reveal); a user's
  * sessions, keys and identities send theirs through this list's runner
@@ -24,6 +24,7 @@
 import type { User } from "../api";
 import { type Run, userPath } from "../shared/account";
 import { actionRunner } from "../shared/action";
+import { type Confirmed, dialogs } from "../shared/affected";
 import { forgetForms } from "../shared/forms";
 import { session, stillSession } from "../shared/session";
 import { wordNameError } from "../shared/username";
@@ -146,15 +147,16 @@ export const run: Run = (name, fn, ok) => runner.run(fn, ok, (error) => t("users
 /**
  * saveUser sends a user's change (PUT): body the fields that differ; a
  * new password registered by OPAQUE in the browser first, one's own after
- * proving the current one, neither sent to the server.
+ * proving the current one, neither sent to the server. A role that makes
+ * the user need a second factor is confirmed first (confirmed).
  */
-export function saveUser(u: User, body: Record<string, unknown>, password: string, current: string | null): Promise<boolean> {
+export function saveUser(u: User, body: Record<string, unknown>, password: string, current: string | null, confirmed: Confirmed): Promise<boolean> {
   const send = async () => {
     if (password) {
       if (current !== null) Object.assign(body, await currentPassword(u, current));
       Object.assign(body, await registerPassword(u.name, password));
     }
-    return api("PUT", userPath(u.name), body);
+    return confirmed((q) => api("PUT", userPath(u.name) + q, body));
   };
   return run(u.name, send, t("users.saved", { name: u.name })).then((ok) => {
     if (ok && password && isMe(u.name)) loadMe();
@@ -167,21 +169,55 @@ export function removeUser(u: User): Promise<boolean> {
   return run(u.name, () => api("DELETE", userPath(u.name)), t("users.removed", { name: u.name }));
 }
 
-/** resetSecondFactor takes another user's second factor away (DELETE), which signs that user out; the password is asked first. */
-export function resetSecondFactor(u: User): Promise<boolean> {
-  return run(u.name, () => api("DELETE", userPath(u.name, "/second-factor")), t("users.secondReset", { name: u.name }));
+/** A one-time code as an answer holds it, the one time the server gives it. */
+interface Given {
+  setup_code?: string;
+  setup_code_expires_at?: string;
+}
+
+/** showCode shows the code an answer holds for the user name until it is kept. */
+async function showCode(name: string, got: Given | null | undefined): Promise<void> {
+  if (got?.setup_code) await dialogs.keepCode?.(got.setup_code, got.setup_code_expires_at, t("users.codeFor", { name }));
+}
+
+/**
+ * resetSecondFactor takes another user's second factor away (DELETE), which
+ * signs that user out, with its API keys where removeKeys says so, and
+ * shows the one-time code the reset gives; the password is asked first.
+ */
+export function resetSecondFactor(u: User, removeKeys: boolean): Promise<boolean> {
+  let left = false;
+  return run(u.name, async () => {
+    const got = await api<Given & { revoke_failed?: boolean }>("DELETE", userPath(u.name, "/second-factor" + (removeKeys ? "?revoke_keys=1" : "")));
+    left = !!got?.revoke_failed;
+    await showCode(u.name, got);
+  }, () => t(left ? "users.secondResetKeysLeft" : "users.secondReset", { name: u.name }));
+}
+
+/**
+ * makeCode makes a one-time code for another user (POST
+ * …/second-factor/code) and shows it; with replacesPassword the code takes
+ * the password's place, which goes, and the user's sessions end.
+ */
+export function makeCode(u: User, replacesPassword: boolean): Promise<boolean> {
+  return run(u.name, async () => {
+    await showCode(u.name, await api<Given>("POST", userPath(u.name, "/second-factor/code"), { replaces_password: replacesPassword }));
+  }, t("users.codeMade", { name: u.name }));
 }
 
 /**
  * createUser adds a user (POST), its password registered in the browser
- * first; a refusal of its name is worded as the page's check words it
- * and handed to said, the line under the name.
+ * first, or with oneTime a one-time code in its place, which is then shown;
+ * a refusal of its name is worded as the page's check words it and handed
+ * to said, the line under the name.
  */
-export function createUser(body: Record<string, unknown> & { name: string }, password: string, said: (text: string) => void): Promise<boolean> {
+export function createUser(body: Record<string, unknown> & { name: string }, password: string, oneTime: boolean, said: (text: string) => void): Promise<boolean> {
   const create = async () => {
-    if (password) Object.assign(body, await registerPassword(body.name, password));
+    if (oneTime) body.one_time_code = true;
+    else if (password) Object.assign(body, await registerPassword(body.name, password));
+    let got: Given;
     try {
-      await api("POST", "api/v1/users", body);
+      got = await api<Given>("POST", "api/v1/users", body);
     } catch (e) {
       const worded = wordNameError(e as Error, body.name);
       if (worded) {
@@ -190,6 +226,7 @@ export function createUser(body: Record<string, unknown> & { name: string }, pas
       }
       throw e;
     }
+    await showCode(body.name, got);
   };
   return run(body.name, create, t("users.created", { name: body.name }));
 }

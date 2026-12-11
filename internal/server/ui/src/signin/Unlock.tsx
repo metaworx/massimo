@@ -19,6 +19,11 @@
  *   or one of a provider's user never given a code; D110-C): "Set up now",
  *   or "Later", which closes the dialog and makes no code.
  *
+ * The same dialog asks whoever makes a change that needs a factor of them
+ * too whether to set it up now or later with a one-time code (askChoose,
+ * Block 20), and shows a one-time code made for oneself or another until
+ * it is kept (keepCode).
+ *
  * Once the session has given its code, who is in is read again and the
  * event stream opened anew, which from then on carries what the session
  * may see.
@@ -37,13 +42,19 @@ import { busyProps } from "../shared/question";
 import { mounter } from "../shared/region";
 import { NewCode } from "../shared/setupcode";
 
-/** The ask shown, and its answer: whether the session was unlocked or the factor set up. */
-interface Asking {
+/** How the dialog ended: the session unlocked or the factor set up (true), a one-time code chosen for later, or closed (false). */
+type Answer = boolean | "code";
+
+/** What the dialog is for: the session's unlocking, the choice a change asks for, or a code to be kept. */
+type Mode = { mode: "unlock" } | { mode: "choose" } | { mode: "keep"; code: string; until?: string; text?: string };
+
+/** The ask shown, and its answer. */
+type Asking = Mode & {
   id: number;
   /** The user had a factor as the dialog opened; its title stays by that. */
   factor: boolean;
-  done: (ok: boolean) => void;
-}
+  done: (answer: Answer) => void;
+};
 
 const asking = signal<Asking | null>(null);
 
@@ -51,6 +62,29 @@ const asking = signal<Asking | null>(null);
 const keeping = signal(false);
 
 let asks = 0;
+
+/** show puts the dialog up for what, in place of one that is up, and answers once it ends; false at once where nobody is in. */
+function show(what: Mode): Promise<Answer> {
+  const m = me.peek();
+  if (!m?.user || !mount()) return Promise.resolve(false);
+  asking.peek()?.done(false);
+  return new Promise<Answer>((resolve) => {
+    const mine: Asking = {
+      ...what,
+      id: ++asks,
+      factor: !!m.user?.second_factor,
+      done: (answer) => {
+        if (asking.peek() !== mine) return;
+        keeping.value = false;
+        asking.value = null;
+        resolve(answer);
+      },
+    };
+    keeping.value = what.mode === "keep";
+    asking.value = mine;
+  });
+}
+
 let open: Promise<boolean> | null = null;
 
 /**
@@ -60,23 +94,27 @@ let open: Promise<boolean> | null = null;
  * in with a session.
  */
 export function askUnlock(): Promise<boolean> {
-  const m = me.peek();
-  if (!m?.user || m.token?.kind !== "session" || !mount()) return Promise.resolve(false);
-  open ||= new Promise<boolean>((resolve) => {
-    const mine: Asking = {
-      id: ++asks,
-      factor: !!m.user?.second_factor,
-      done: (ok) => {
-        if (asking.peek() !== mine) return;
-        keeping.value = false;
-        asking.value = null;
-        open = null;
-        resolve(ok);
-      },
-    };
-    asking.value = mine;
+  if (me.peek()?.token?.kind !== "session") return Promise.resolve(false);
+  open ||= show({ mode: "unlock" }).then((answer) => {
+    open = null;
+    return answer === true;
   });
   return open;
+}
+
+/**
+ * askChoose asks how whoever makes a change that needs a second factor of
+ * them too comes by one: "setUp" once they have set it up here, "code" for
+ * later with a one-time code, null where they called it off.
+ */
+export async function askChoose(): Promise<"setUp" | "code" | null> {
+  const answer = await show({ mode: "choose" });
+  return answer === "code" ? "code" : answer ? "setUp" : null;
+}
+
+/** keepCode shows a one-time code until it is kept; text says whose it is, where it is not one's own. */
+export async function keepCode(code: string, until?: string, text?: string): Promise<void> {
+  await show({ mode: "keep", code, until, text });
 }
 
 /** closeUnlock closes the dialog as Cancel does: at a sign-out. */
@@ -104,8 +142,9 @@ function Content({ a }: { a: Asking }) {
   const m = me.peek();
   const name = m?.user?.name || "";
   const factor = !!m?.user?.second_factor;
+  const choose = a.mode === "choose";
   // no code is asked of a setup where the session lacks nothing, or the server says so
-  const free = !factor && (!m?.withheld?.length || !!m?.setup_without_code);
+  const free = choose || (!factor && (!m?.withheld?.length || !!m?.setup_without_code));
   const [at, setAt] = useState<At>({ at: "ask" });
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
@@ -155,16 +194,18 @@ function Content({ a }: { a: Asking }) {
       throw e;
     }
   };
+  if (a.mode === "keep") return <NewCode code={a.code} until={a.until} text={a.text} done={() => a.done(true)} />;
   if (at.at === "enrol") return <Enrol id="unlock-factor" secret={at.secret} send={confirm} onCancel={() => a.done(false)} />;
   if (at.at === "codes") return <RecoveryCodes codes={at.codes} endFailed={at.endFailed} done={() => a.done(true)} />;
   if (at.at === "code") return <NewCode code={at.code} until={at.until} done={() => a.done(true)} />;
   if (free) {
     return (
       <div class="unlock-form">
-        <p class="unlock-text">{t("unlock.setupText")}</p>
+        <p class="unlock-text">{t(choose ? "unlock.chooseText" : "unlock.setupText")}</p>
         <p class="small bad unlock-error" role="alert">{error}</p>
-        <div class="actions">
-          <button type="button" class="unlock-later" onClick={() => a.done(false)}>{t("unlock.later")}</button>
+        <div class="actions unlock-choice">
+          {choose && <button type="button" class="unlock-cancel" onClick={() => a.done(false)}>{t("action.cancel")}</button>}
+          <button type="button" class="unlock-later" onClick={() => a.done(choose ? "code" : false)}>{t(choose ? "second.later" : "unlock.later")}</button>
           <button type="button" {...busyProps("primary unlock-setup", busy)} onClick={setUp}>{t("unlock.setUpNow")}</button>
         </div>
       </div>
@@ -198,7 +239,7 @@ function Unlock() {
   useLang();
   const a = asking.value;
   return (
-    <Modal shown={!!a} title={t(a?.factor ? "second.title" : "second.setupTitle")} cls="unlock-ask" held={keeping.value} onClose={() => a?.done(false)}>
+    <Modal shown={!!a} title={t(a?.mode === "keep" ? "code.label" : a?.factor ? "second.title" : "second.setupTitle")} cls="unlock-ask" held={keeping.value} onClose={() => a?.done(false)}>
       {a && <Content key={a.id} a={a} />}
     </Modal>
   );

@@ -22,7 +22,7 @@ first requests are refused on purpose, as in test_login.py."""
 import json
 
 from conftest import URL
-from helpers import (OPERATOR_PASSWORD, close_fold, frames, named_buttons, open_fold, safe_route, show_view, wait_rooms, wait_until, sign_in,
+from helpers import (open_add_user, OPERATOR_PASSWORD, close_fold, frames, named_buttons, open_fold, safe_route, show_view, wait_rooms, wait_until, sign_in,
                      own_page, EYE_STATE, OPEN_SERVER, eye_of, owner_card, reopen, say_reveal)
 
 SHOW = {"en": "Show password", "de": "Passwort zeigen"}
@@ -304,7 +304,7 @@ def test_the_users_password_eye_and_its_switch(page, case):
         assert s["value"] == "new-pass", f"what is typed kept: {s}"
         page.locator("#user-operator-password").fill("")
         toggle(page, panel)
-        page.locator("#user-add").click()
+        open_add_user(page)
         check_eye(page, case, "user-new-password", "new-pass")
         eye_of(page, "user-new-password").click()
         shown(state(page, "user-new-password"), case, "before the switch turns off")

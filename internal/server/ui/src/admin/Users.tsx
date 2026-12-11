@@ -18,8 +18,8 @@
  * key just made are a part's own state alone, never in the forms' store.
  */
 
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { User } from "../api";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { Token, User } from "../api";
 import { Adder } from "../shared/adder";
 import { Badge, FactorBadge, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
@@ -30,12 +30,14 @@ import { Question, busyProps, useAsk, useBusy, useSetAtOnce, useSetOnceRead } fr
 import { isoOf, localOf } from "../shared/time";
 import { type Changes, Identities } from "../shared/identities";
 import { Tokens } from "../shared/tokens";
+import { useAffected } from "../shared/affected";
+import { loadTokens } from "../shared/account";
 import { UserNameField, useNameCheck } from "../shared/username";
 import { PasswordField, passwordRefusal, useListWait } from "../shared/password";
 import { can, firstOwnerOf, isMe, me, needsCurrent, own as ownToken } from "../shared/me";
 import { askOwner, keptOpen } from "../shared/owner";
 import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordLogin, passwordReveal, reads, said, userFormKey, userUI, users } from "./store";
-import { createUser, keepOpenOff, mayManage, mayPassword, removeUser, resetSecondFactor, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, usersAdmin, usersMsg } from "./sendUsers";
+import { createUser, keepOpenOff, makeCode, mayManage, mayPassword, removeUser, resetSecondFactor, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, usersAdmin, usersMsg } from "./sendUsers";
 import { cardBadges, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 import { useLook } from "../shared/look";
@@ -120,6 +122,36 @@ function badges(u: User) {
 const trim = (v: string) => v.trim();
 
 /**
+ * ResetKeys is what a reset's question says of the user's API keys: they go
+ * on working, each named, with the switch that removes them too, off at
+ * first (AP SecondFactor v1.14, D99-A). Nothing where there is none, or
+ * they cannot be read.
+ */
+function ResetKeys({ name, remove, set }: { name: string; remove: boolean; set: (v: boolean) => void }) {
+  const [keys, setKeys] = useState<Token[]>([]);
+  useEffect(() => {
+    let left = false;
+    loadTokens(name).then(
+      (list) => {
+        if (!left) setKeys(list.filter((k) => k.kind === "api" && !k.from_settings));
+      },
+      () => {},
+    );
+    return () => {
+      left = true;
+    };
+  }, [name]);
+  if (!keys.length) return null;
+  return (
+    <div class="reset-keys">
+      <p>{t("users.resetKeys")}</p>
+      <ul>{keys.map((k) => <li key={k.id}>{k.label || "#" + k.id}</li>)}</ul>
+      <Switch row={false} cls="reset-keys-too" label={t("users.resetKeysToo")} checked={remove} onChange={set} />
+    </div>
+  );
+}
+
+/**
  * UserForm is a user's settings: its display name, and for its manager its
  * role, of those the server says it may give (an integration's user those
  * within its integration's maximum, AP AccessEnds, D3; a stored role or
@@ -161,8 +193,12 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
   const ask = useAsk<HTMLButtonElement>();
   const reset = useAsk<HTMLButtonElement>();
   const unset = useAsk<HTMLButtonElement>();
+  const code = useAsk<HTMLButtonElement>();
+  const instead = useAsk<HTMLButtonElement>();
+  const [removeKeys, setRemoveKeys] = useState(false);
+  const affected = useAffected(() => form.props.ref.current?.querySelector<HTMLElement>("button[type=submit]"));
   // while what one of the form's questions asked is being sent, the form's buttons are off
-  const asked = ask.sending.busy || reset.sending.busy || unset.sending.busy;
+  const asked = ask.sending.busy || reset.sending.busy || unset.sending.busy || code.sending.busy || instead.sending.busy;
   const body: Record<string, unknown> = {};
   if ((manage || self) && display.changed) body.display_name = display.value.trim();
   if (manage) {
@@ -197,12 +233,18 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
       return true;
     };
     if (listWait.stops(ev, () => passRef.current?.value || "", refuses)) return;
-    form.save(() => saveUser(u, { ...body }, password, self && !manage ? current : null));
+    form.save(() => saveUser(u, { ...body }, password, self && !manage ? current : null, affected.send));
   };
   const id = (field: string) => "user-" + u.name + "-" + field;
   const words = () => [u.name, u.display_name || "", display.value.trim()];
   const admin = "admin-only" + hid(!manage);
   const ofIntegration = !!u.integration;
+  // one-time codes are for another user, and a signed-in person's to make, no key's
+  const others = !self && !ofIntegration && ownToken.value?.kind === "session";
+  const goodCode = Date.parse(u.setup_code_expires_at || "") > Date.now();
+  const mayCode = others && manage && can("users") && !u.second_factor && (u.has_password || goodCode || !!u.setup_code_at_sign_in || u.second_factor_required);
+  // a code that stands for the password is replaced by one that does too
+  const newCode = () => makeCode(u, !u.has_password && goodCode);
   // a role beyond the maximum of the user's integration, offered all the same (AP AccessEnds, D4): the stored one as the server says (may.beyond), since
   // may.roles leaves out a role within it the caller does not outrank too (D47-A); one chosen and not saved where the list read again offers it no more
   const beyond = ofIntegration && !!u.may && (role.value === u.role ? !!u.may.beyond : !(u.may.roles || []).includes(role.value));
@@ -226,7 +268,7 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
               <button ref={unset.ref} type="button" class="remove-password" disabled={asked} onClick={unset.ask}>{t("users.removePassword")}</button>
               {unset.asking && (
                 <Question ask={unset} text={t("users.removePasswordConfirm", { name: userName(u) })} yes={t("users.removePassword")} onYes={async () => {
-                  await saveUser(u, { password: "" }, "", null);
+                  await saveUser(u, { password: "" }, "", null, affected.send);
                   unset.done(); // taken, the button is gone with the password
                 }} />
               )}
@@ -245,17 +287,43 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
         </>
       )}
       {listWait.question}
-      {u.second_factor && manage && !self && can("users") && ownToken.value?.kind === "session" && (
-        <div class="actions">
-          <button ref={reset.ref} type="button" class="reset-second" disabled={asked} onClick={reset.ask}>{t("users.resetSecond")}</button>
-          {reset.asking && (
-            <Question ask={reset} text={t("users.resetSecondConfirm", { name: u.name })} yes={t("users.resetSecond")} onYes={async () => {
-              const taken = await resetSecondFactor(u);
-              reset.done(!taken); // taken, the button is gone with the factor
+      {(mayCode || (others && mayPassword(u))) && (
+        <div class="actions user-codes">
+          {mayCode && (
+            <button ref={code.ref} type="button" {...busyProps("make-code", code.sending.busy, asked)} onClick={goodCode ? code.ask : () => code.sending.run(newCode)}>{t("users.makeCode")}</button>
+          )}
+          {others && mayPassword(u) && <button ref={instead.ref} type="button" class="code-instead" disabled={asked} onClick={instead.ask}>{t("users.codeInstead")}</button>}
+          {code.asking && (
+            <Question ask={code} text={t("users.replaceCodeConfirm", { name: u.name })} yes={t("users.makeCode")} onYes={async () => {
+              await newCode();
+              code.done();
+            }} />
+          )}
+          {instead.asking && (
+            <Question ask={instead} text={t("users.codeInsteadConfirm", { name: u.name })} yes={t("users.codeInsteadYes")} onYes={async () => {
+              await makeCode(u, true);
+              instead.done();
             }} />
           )}
         </div>
       )}
+      {u.second_factor && manage && !self && can("users") && ownToken.value?.kind === "session" && (
+        <div class="actions">
+          <button ref={reset.ref} type="button" class="reset-second" disabled={asked} onClick={() => {
+            setRemoveKeys(false);
+            reset.ask();
+          }}>{t("users.resetSecond")}</button>
+          {reset.asking && (
+            <Question ask={reset} text={t("users.resetSecondConfirm", { name: u.name })} yes={t("users.resetSecond")} onYes={async () => {
+              const taken = await resetSecondFactor(u, removeKeys);
+              reset.done(!taken); // taken, the button is gone with the factor
+            }}>
+              <ResetKeys name={u.name} remove={removeKeys} set={setRemoveKeys} />
+            </Question>
+          )}
+        </div>
+      )}
+      {affected.question}
       <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed} held={asked}
         extra={<button ref={ask.ref} type="button" class={"remove-user" + hid(!manage || own)} disabled={asked} onClick={ask.ask}>{t("users.remove")}</button>} />
       {ask.asking && (
@@ -321,6 +389,10 @@ function NewUser() {
   const fallback = usersAdmin() === "guests" ? "guest" : "viewer";
   const role = offered.includes(chosen) ? chosen : offered.includes(fallback) ? fallback : offered[0] || fallback;
   const [password, setPassword] = useState("");
+  // a one-time code in place of a password is a signed-in person's to give, and chosen at first (D111-B)
+  const [how, setHow] = useState("code");
+  const signedIn = ownToken.value?.kind === "session";
+  const oneTime = signedIn && how === "code";
   const [expires, setExpires] = useState("");
   const nameRef = useRef<HTMLInputElement>(null);
   const passRef = useRef<HTMLInputElement>(null);
@@ -339,17 +411,17 @@ function NewUser() {
         return true;
       }
       // a password the rule refuses: nothing sent, its line saying so, the focus in it; empty is a user with keys only
-      if (!password || !passwordRefusal(password, words())) return false;
+      if (oneTime || !password || !passwordRefusal(password, words())) return false;
       setRefused((r) => r + 1);
       passRef.current?.focus();
       return true;
     };
-    if (listWait.stops(ev, () => passRef.current?.value || "", refuses)) return;
+    if (listWait.stops(ev, () => (oneTime ? "" : passRef.current?.value || ""), refuses)) return;
     const body: Record<string, unknown> & { name: string } = { name: name.trim(), role };
     if (display.trim()) body.display_name = display.trim();
     const end = isoOf(expires);
     if (end) body.expires_at = end;
-    create.run(() => createUser(body, password, nc.say)).then((ok) => {
+    create.run(() => createUser(body, password, oneTime, nc.say)).then((ok) => {
       if (ok) adding.user = false;
     });
   };
@@ -359,8 +431,12 @@ function NewUser() {
         placeholder={t("users.nameHint")} inputRef={nameRef} />
       <TextField label={t("users.displayName")} id="user-new-display_name" name="display_name" maxLength={64} value={display} set={setDisplay} />
       <Select label={t("users.role")} id="user-new-role" name="role" wide options={roleOptions()} value={role} onChange={setRole} />
+      {signedIn && (
+        <Select label={t("users.signInWith")} id="user-new-how" wide options={[["code", t("code.label")], ["password", t("login.password")]]} value={how} onChange={setHow}
+          hint={oneTime ? t("users.codeHint") : undefined} hintId="user-new-how-hint" />
+      )}
       <PasswordField label={t("login.password")} id="user-new-password" name="password" autocomplete="new-password" placeholder={t("users.noPasswordHint")}
-        value={password} set={setPassword} inputRef={passRef} rule={words} refused={refused} suggest />
+        cls={oneTime ? "hidden" : undefined} value={password} set={setPassword} inputRef={passRef} rule={words} refused={refused} suggest />
       <Field label={t("users.expires")} id="user-new-expires" wide>
         <DateTime id="user-new-expires" cls="field-control" step={60} value={expires} set={setExpires} />
       </Field>

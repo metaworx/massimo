@@ -2600,6 +2600,15 @@ massimo-week-program { display: contents; }
 .col-last > .col-cell { border-radius: 0 0 8px 8px; }
 .col-group > span:first-child { padding: 12px 0 2px; color: var(--muted); font-weight: 600; }
 .col-last { margin-bottom: 10px; }
+/* Capabilities for every role: a capability a row, its mark in the column */
+#caps-list .col-row > .switch { padding: 6px 0; align-items: center; }
+#caps-list .col-cell > .switch { padding: 4px 0; }
+#caps-list .flag { margin-left: 4px; }
+/* whom a change makes need a second factor, and the keys a reset leaves */
+.affected-list, .reset-keys ul { margin: 6px 0; padding-left: 18px; }
+.affected-name { margin-right: 8px; }
+.reset-keys p { margin: 8px 0 0; }
+.user-codes { flex-wrap: wrap; gap: 8px; }
 /* My settings' rows: no column where the settings do not follow the user */
 .no-sync .dev-row, .no-sync .dev-group { grid-template-columns: minmax(0, 1fr); }
 .settings .dev-row > .field { margin: 0; padding: 10px 0; }

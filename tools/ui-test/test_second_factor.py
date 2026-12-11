@@ -1237,6 +1237,158 @@ def test_roles_show_what_needs_a_factor(new_context, case, watch, guard, after_p
         after_pages(lambda: remove_role(key), lambda: remove_role(plain), unmark)
 
 
+AFFECTED = ".affected-ask"
+NEEDS = f"#caps-list .cap-row[data-key='{MARKED}'] .cap-needs"
+
+
+def needs_of(key):
+    """Whether the capability key needs a second factor, at the server."""
+    return next(c["second_factor"] for c in api_call("GET", "api/v1/roles")["capabilities"] if c["key"] == key)
+
+
+def at_capabilities(new_context, guard, watch, boss, secret_code=None):
+    """boss signed in on a page of its own, with secret_code, a recovery
+    code, where it has a factor, at Capabilities for every role."""
+    page = own_page(new_context, guard, watch, ready="card")
+    if secret_code:
+        password_given(page, boss)
+        page.locator("#login-code").fill(secret_code)
+        page.locator(SUBMIT).click()
+        signed_in(page, boss)
+    else:
+        sign_in(page, boss, FACTOR_PASSWORD)
+    show_view(page, "system")
+    page.locator(NEEDS).wait_for(state="attached")
+    return page
+
+
+def flip(page, selector):
+    """The switch selector pressed."""
+    page.locator(selector + " .slider").click()
+
+
+def stays(page, selector, on):
+    """The switch selector comes to be on, or off."""
+    assert wait_until(page, f"document.querySelector({json.dumps(selector + ' input')}).checked === {json.dumps(on)}", 10), f"{selector} {on}"
+
+
+def test_a_mark_names_whom_it_affects(new_context, case, watch, guard, after_pages):
+    """The column "needs 2FA" marks a capability: the question names those
+    who would need a factor, Cancel changes nothing and the switch goes
+    back, "Require it" marks it. Taking the mark away asks nothing. A role's
+    Save that gives its users the need asks the same."""
+    key, name, boss = role_key(case, "mark"), user_name(case, "marked"), user_name(case, "boss")
+    late = role_key(case, "late")
+    other = user_name(case, "late")
+    try:
+        role_with_user(key, name, False)
+        api_call("POST", "api/v1/roles", {"key": key + "x", "capabilities": ["read"]})
+        api_call("PUT", f"api/v1/roles/{key}", {"capabilities": ["read", MARKED]})
+        role_with_user(late, other, False)
+        _, codes = factor_user(boss, role="owner")
+        page = at_capabilities(new_context, guard, watch, boss, codes[0])
+        says(page, "#caps-list .col-colhead", "roles.needsColumn")
+        assert page.locator("#caps-list .col-colhead").get_attribute("title") == page.evaluate("t('roles.needsColumnTitle')")
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+
+        watch.expected += [("/second-factor", 409), (f"/api/v1/roles/{late}", 409)]
+        flip(page, NEEDS)
+        ask = page.locator(AFFECTED)
+        ask.wait_for()
+        says(page, AFFECTED + " .confirm-text", "affected.text")
+        assert name in ask.locator(".affected-list").inner_text(), "the role's user named"
+        assert page.evaluate("t('affected.atFirst')") in ask.locator(".affected-list").inner_text(), "who never signed in"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the question"
+        named_buttons(page, "the affected")
+        ask.locator(".confirm-no").click()
+        ask.wait_for(state="detached")
+        stays(page, NEEDS, False)
+        assert not needs_of(MARKED), "nothing changed"
+
+        flip(page, NEEDS)
+        ask.locator(".confirm-yes").click()
+        page.locator(f"#caps-list .cap-row[data-key='{MARKED}'] .flag-sign").wait_for()
+        stays(page, NEEDS, True)
+        assert needs_of(MARKED), "at the server"
+
+        # the other role's user needs one once the role holds the capability
+        open_fold(page, f".role-panel[data-key='{late}']")
+        role = page.locator(f".role-panel[data-key='{late}']")
+        role.locator(".role-caps label.switch[title='cubes.reboot'] .slider").click()
+        role.locator("button[type=submit]").click()
+        ask.wait_for()
+        assert other in ask.locator(".affected-list").inner_text(), "the user of the role"
+        ask.locator(".confirm-yes").click()
+        role.locator("summary .flag-sign").wait_for()
+        assert MARKED in next(r for r in api_call("GET", "api/v1/roles")["roles"] if r["key"] == late)["capabilities"], "saved"
+
+        flip(page, NEEDS)
+        stays(page, NEEDS, False)
+        role.locator("summary .flag-sign").wait_for(state="detached")  # the mark gone
+        assert not page.locator(AFFECTED).count()
+    finally:
+        after_pages(unmark, lambda: remove_user(name), lambda: remove_user(other), lambda: remove_user(boss), lambda: remove_role(key),
+                    lambda: remove_role(key + "x"), lambda: remove_role(late))
+
+
+def test_a_mark_asks_whoever_makes_it_first(new_context, case, watch, guard, after_pages):
+    """Whoever marks a capability they hold and has no factor chooses first:
+    Cancel changes nothing; "Later, with a code" makes the change, shows the
+    code once and leaves the session limited, which then changes no mark."""
+    boss = user_name(case, "chooser")
+    try:
+        remove_user(boss)
+        api_call("POST", "api/v1/users", {"name": boss, "role": "owner", "password": FACTOR_PASSWORD})
+        page = at_capabilities(new_context, guard, watch, boss)
+        watch.expected += [("/second-factor", 409)]
+        flip(page, NEEDS)
+        dialog = page.locator("dialog.unlock-ask[open]")
+        dialog.wait_for()
+        says(page, "dialog.unlock-ask .unlock-text", "unlock.chooseText")
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        named_buttons(page, "the choice")
+        dialog.locator(".unlock-cancel").click()
+        stays(page, NEEDS, False)
+        assert not needs_of(MARKED), "nothing changed"
+
+        flip(page, NEEDS)
+        dialog.locator(".unlock-later").click()
+        page.locator(AFFECTED + " .confirm-yes").click()
+        new_code_shown(page)
+        assert wait_until(page, "(state.me.withheld || []).length > 0", 10), "the session limited"
+        led_to_it(page)
+        assert needs_of(MARKED), "marked"
+        show_view(page, "system")
+        assert wait_until(page, f"document.querySelector({json.dumps(NEEDS + ' input')})?.disabled !== false", 10), "a limited session changes no mark"
+    finally:
+        after_pages(unmark, lambda: remove_user(boss))
+
+
+def test_a_mark_after_setting_the_factor_up(new_context, case, watch, guard, after_pages):
+    """"Set up now" turns whoever makes the change a factor on in the dialog;
+    the change then goes on to the question about the others."""
+    boss = user_name(case, "setsup")
+    try:
+        remove_user(boss)
+        api_call("POST", "api/v1/users", {"name": boss, "role": "owner", "password": FACTOR_PASSWORD})
+        page = at_capabilities(new_context, guard, watch, boss)
+        watch.expected += [("/second-factor", 409)]
+        flip(page, NEEDS)
+        dialog = page.locator("dialog.unlock-ask[open]")
+        dialog.locator(".unlock-setup").click()
+        page.locator(".factor-qr").wait_for()
+        page.locator("#unlock-factor-code").fill(totp_code(page.locator("#unlock-factor-secret").inner_text()))
+        dialog.locator(".factor-form button[type=submit]").click()
+        codes_shown(page)
+        page.locator(".factor-kept").click()
+        page.locator(AFFECTED + " .confirm-yes").click()
+        stays(page, NEEDS, True)
+        assert wait_until(page, "!(state.me.withheld || []).length", 10), "not limited"
+        assert needs_of(MARKED), "marked"
+    finally:
+        after_pages(unmark, lambda: remove_user(boss))
+
+
 def test_the_icon_is_chosen_under_appearance(new_context, case, watch, guard, after_pages):
     """The factor's icon in the pill is two keys, or the shield or the
     phone chosen under Appearance, with a preview; one part of it blinks,

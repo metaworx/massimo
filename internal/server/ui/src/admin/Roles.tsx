@@ -16,21 +16,27 @@
  * runs. The owner has every capability and cannot be changed. A role that
  * holds a capability that needs a second factor has the factor's sign in
  * its head, and every such capability has it after its label
- * (AP SecondFactor v1.14, Block 19).
+ * (AP SecondFactor v1.14, Block 19). Capabilities for every role has a
+ * column "needs 2FA" that marks a capability so, saved at once, and a
+ * change that makes users need a factor is confirmed with who they are
+ * (Block 20, shared/affected.tsx).
  */
 
-import { useLayoutEffect, useState } from "preact/hooks";
-import type { Role } from "../api";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { Capability, Role } from "../api";
 import { capLabel, includedHint } from "../model/cap";
 import { Adder } from "../shared/adder";
 import { Badge, FactorBadge, ResultLine } from "../shared/badge";
-import { type Choice, ChoiceGroup, Choices } from "../shared/choices";
+import { type Choice, Choices } from "../shared/choices";
 import { hid } from "../shared/cls";
 import { FormFooter, Meanwhile, Switch, TextField, useDraft } from "../shared/field";
 import { Fold, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { BusyButton, Question, busyProps, useAsk, useBusy, useSetAtOnce } from "../shared/question";
-import { createRole, disableRole, removeRole, rolesMsg, saveRole, setCapability } from "./sendRoles";
+import { createRole, disableRole, removeRole, rolesMsg, saveRole, setCapability, setCapabilityFactor } from "./sendRoles";
+import { useAffected } from "../shared/affected";
+import { ColumnHead, ColumnRow } from "../shared/column";
+import { me } from "../shared/me";
 import { adding, roleFormKey, roleUI, roles, said } from "./store";
 import { cardBadges, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
@@ -80,6 +86,9 @@ function RoleForm({ r }: { r: Role }) {
   const name = useDraft(r.name || "", trim, form.place("name"));
   const set = useDraft(r.capabilities || [], asSet, form.place("capabilities"));
   const ask = useAsk<HTMLButtonElement>();
+  // the button that sent the change which asks about those it affects: Save, or Enable
+  const sent = useRef("button[type=submit]");
+  const affected = useAffected(() => form.props.ref.current?.querySelector<HTMLElement>(sent.current));
   const body: Record<string, unknown> = {};
   if (!owner && name.changed) body.name = name.value.trim();
   if (!owner && set.changed) body.capabilities = set.value;
@@ -92,12 +101,16 @@ function RoleForm({ r }: { r: Role }) {
       rolesMsg(t("users.unchanged"), true);
       return;
     }
-    form.save(() => saveRole(r, body));
+    sent.current = "button[type=submit]";
+    form.save(() => saveRole(r, body, affected.send));
   };
   const asked = ask.sending.busy;
   const left = (
     <>
-      <BusyButton cls={"disable-role needs-roles-disable" + hid(owner)} label={t(r.disabled ? "roles.enable" : "roles.disable")} off={asked} run={() => disableRole(r)} />
+      <BusyButton cls={"disable-role needs-roles-disable" + hid(owner)} label={t(r.disabled ? "roles.enable" : "roles.disable")} off={asked} run={() => {
+        sent.current = ".disable-role";
+        return disableRole(r, affected.send);
+      }} />
       <button ref={ask.ref} type="button" class={"remove-role" + hid(!!r.builtin || (r.users || 0) > 0)} disabled={asked} onClick={ask.ask}>{t("roles.remove")}</button>
     </>
   );
@@ -112,6 +125,7 @@ function RoleForm({ r }: { r: Role }) {
         <Meanwhile draft={set} show={(l) => l.map(capLabel).join(", ")} />
       </div>
       <FormFooter submit={owner ? undefined : t("action.save")} look={form.look} reset={owner ? undefined : form.reset} off={!changed} held={asked} extra={left} />
+      {affected.question}
       {ask.asking && (
         <Question ask={ask} text={t("roles.removeConfirm", { role: r.key })} yes={t("roles.remove")} onYes={async () => {
           if (!(await removeRole(r))) ask.done();
@@ -192,37 +206,60 @@ export function RolesCard() {
 }
 
 /**
- * CapSwitch is one capability's switch for every role, saved at once
+ * CapRow is one capability for every role: its switch, and in the column
+ * the switch that says it needs a second factor, each saved at once
  * (useSetAtOnce) and on its own: the user's position shows while its
  * request runs, a second change of it meanwhile sends nothing, another
- * capability's switch goes on as it is, and refused it shows the
- * capability as stored again.
+ * switch goes on as it is, and refused or called off it shows what is
+ * stored again. limited, a session that has given no second factor,
+ * changes no mark either way (D107-A).
  */
-function CapSwitch({ k, disabled, factor }: { k: string; disabled: boolean; factor: boolean }) {
-  const on = useSetAtOnce(!disabled);
-  return <Switch row={false} label={capLabel(k)} title={k} checked={on.value} onChange={(v) => on.set(v, (now) => setCapability(k, now))}
-    badge={factor ? <FactorBadge title={t("roles.needs2fa")} /> : undefined} />;
+function CapRow({ c, last, limited }: { c: Capability; last: boolean; limited: boolean }) {
+  const on = useSetAtOnce(!c.disabled);
+  const needs = useSetAtOnce(c.second_factor);
+  const row = useRef<HTMLDivElement>(null);
+  const sent = useRef(".cap-on input");
+  const affected = useAffected(() => row.current?.querySelector<HTMLElement>(sent.current));
+  const label = capLabel(c.key);
+  return (
+    <div ref={row} class="cap-row" data-key={c.key}>
+      <ColumnRow last={last} cell={(
+        <Switch row={false} cls="cap-needs" label="" aria={t("roles.needsOf", { cap: label })} title={limited ? t("err.2fa_full_session") : t("roles.needsColumnTitle")}
+          disabled={limited} checked={needs.value} onChange={(v) => needs.set(v, (now) => {
+            sent.current = ".cap-needs input";
+            return setCapabilityFactor(c.key, now, affected.send);
+          })} />
+      )}>
+        <Switch row={false} cls="cap-on" label={label} title={c.key} checked={on.value} badge={c.second_factor ? <FactorBadge title={t("roles.needs2fa")} /> : undefined}
+          onChange={(v) => on.set(v, (now) => {
+            sent.current = ".cap-on input";
+            return setCapability(c.key, now, affected.send);
+          })} />
+      </ColumnRow>
+      {affected.question}
+    </div>
+  );
 }
 
 /**
- * CapsCard is Capabilities for every role: a switch per capability, on
- * while it is enabled for every role, each saved at once on its own
- * (CapSwitch), in the frame of a choice of several (ChoiceGroup).
+ * CapsCard is Capabilities for every role: a row per capability (CapRow),
+ * its switch on while it is enabled for every role, under the heading of
+ * the column "needs 2FA".
  */
 export function CapsCard() {
   useLook();
   const caps = roles.caps;
   const off = caps.filter((c) => c.disabled).length;
   const badge = !roles.loaded ? "" : off ? tn("roles.badge.off", off) : t("roles.badge.allOn");
+  const limited = !!me.value?.withheld?.length;
   // the card's head says how many are off, in the page's language, once they are read; nothing once forgotten
   useLayoutEffect(() => {
     cardBadges("sys-caps", badge ? [{ text: badge, kind: off ? "warn" : "ok" }] : []);
   }, [badge, off]);
   return (
-    <div id="caps-list">
-      <ChoiceGroup cls="cap-grid" label={t("roles.capsTitle")}>
-        {caps.map((c) => <CapSwitch key={c.key} k={c.key} disabled={c.disabled} factor={c.second_factor} />)}
-      </ChoiceGroup>
+    <div id="caps-list" role="group" aria-label={t("roles.capsTitle")}>
+      {caps.length > 0 && <ColumnHead label={t("roles.needsColumn")} title={t("roles.needsColumnTitle")} />}
+      {caps.map((c, i) => <CapRow key={c.key} c={c} last={i === caps.length - 1} limited={limited} />)}
     </div>
   );
 }

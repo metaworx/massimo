@@ -26,6 +26,7 @@ import type { LoginProvider } from "../api";
 import { minuteNow } from "../shared/data";
 import { me } from "../shared/me";
 import { register, mounter } from "../shared/region";
+import { dialogs } from "../shared/affected";
 import { readApp } from "../shared/app";
 import { Banner } from "./Banner";
 import { Card } from "./Card";
@@ -35,6 +36,7 @@ import { forgetFailed, readHidden } from "./failed";
 import { FailedSignIns } from "./FailedSignIns";
 import { forgetKept, type KeptChange, tellKept } from "./kept";
 import { KeptChanges } from "./KeptChanges";
+import { askChoose, keepCode } from "./Unlock";
 import { asksOwner, card, closed, forgetCard, open, providerStep, settled, toSignIn, type Way } from "./store";
 import type { Step } from "../shared/second";
 
@@ -44,6 +46,7 @@ mounter("failed-sign-ins-slot", () => <FailedSignIns />)();
 mounter("factor-missing-slot", () => <FactorMissing />)();
 mounter("kept-changes-slot", () => <KeptChanges />)();
 mounter("open-banner-slot", () => <Banner />)();
+Object.assign(dialogs, { choose: askChoose, keepCode });
 
 // Where who is in lists failed sign-ins, up to which line the person hid
 // them is read at once, before any is drawn, and again at each minute of

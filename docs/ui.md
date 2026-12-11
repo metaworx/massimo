@@ -3004,8 +3004,17 @@ settings forms and have none of it.
   where a user has a second factor, a holder of `users` who outranks it,
   signed in with a session (not an API key), has
   **Reset second factor** in its panel, which asks first, saying that the
-  user's sessions end and the password alone then signs in
-  (AP SecondFactor v1.4, Block 7); one's own is turned off in My profile.
+  user's sessions end and that signing in again takes the one-time code shown
+  next; it lists the user's API keys, which go on working, with the switch
+  **Remove them too**, off at first; then the code is shown, once
+  (AP SecondFactor v1.14, Block 20); one's own is turned off in My profile.
+  Signed in with a session, a panel of another user also has, for who may:
+  **Create setup code** (with `users`, for a user without a factor),
+  which makes a one-time code and shows it once, asking first where it
+  replaces a code that is still good;
+  and **One-time code instead of password** (for who may set the password),
+  which asks first, takes the password away, ends the user's sessions and
+  shows the code.
   In the panel the display name, role,
   whether it is disabled, a guest's end, and a new password,
   which ends the user's sessions and, as every password the page sets,
@@ -3076,6 +3085,10 @@ settings forms and have none of it.
   the letters a to z, digits and `. _ - @`, starting with a letter or a digit,
   at most 64 characters, capitals taken as lower case, and not a name in use;
   spaces alone are no name.
+  Signed in with a session, **Signs in with** offers a **One-time code**,
+  chosen at first, or a **Password**;
+  with the code there is no password field, and after **Create** the code is
+  shown, once (AP SecondFactor v1.14, Block 20).
   **Create** sends nothing while the name is wrong,
   nor while the rule refuses the password, typed once with its line under it,
   the focus then in it; an empty password is a user with keys only, unchecked;
@@ -3274,10 +3287,30 @@ settings forms and have none of it.
   the icon is the one chosen under Appearance,
   its tooltip "Needs a second factor".
 - **Capabilities for every role** (with `capabilities`):
-  a switch per capability, the second factor's icon after the label of one that
-  needs it, which switches it off for every role but the owner,
-  saved at once and off while its request runs;
+  a capability a row, with a switch that switches it off for every role but the
+  owner, the second factor's icon after the label of one that needs it,
+  and in a column headed **needs 2FA** a switch that says so
+  (AP SecondFactor v1.14, Block 20): such a capability is off for a session
+  until it has given a second factor, and such a session changes no switch of
+  the column.
+  Each is saved at once, and off while its request runs;
   refused, it shows the capability as stored again and the roles' line says why.
+
+### A change that makes users need a second factor
+
+Marking a capability, a role's **Save** or **Enable**, enabling a capability
+and a user's **Save** can make users need a second factor who have none
+(AP SecondFactor v1.14, Block 20).
+Where that is you too, a dialog first asks how:
+**Set up now**, which sets your factor up there,
+or **Later, with a code**, after which the code is shown once and your
+sessions have what needs the factor off until you give it;
+**Cancel** changes nothing.
+Then, where it is others, a question floats from the control that asked,
+naming them, with "has a code" or "sets it up at the first sign-in" where that
+holds, and how many more you may not see;
+**Require it** makes the change, **Cancel** leaves everything as it was.
+
 ## Maintenance
 
 ☰ → **Maintenance** keeps the server itself going,
@@ -4644,6 +4677,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `StepForm`, `codeWait`, `stepTitle` | `second.tsx` | the steps of a sign-in (AP SecondFactor v1.14, Blocks 6 and 18): `codeWait` makes the wait for a pending step, which follows the server from step to step and settles once, passed with the server's last answer, ended with why (too many wrong codes, too late) or left (Back, Cancel, the card or dialog closed), a session that comes after it, or one held while codes show, ended at the server; `StepForm` is the form of the step: the factor's code or a recovery code in one field (`autocomplete="one-time-code"`), the one-time code after a reset, a new password or one-time codes, or the setup of a factor, now or later, with the reset that led there; then the recovery codes and the new one-time code until each is kept; the sign-in card's (`signin/`) and the password dialog's; `stepTitle` is the title a step has of its own | `wait`, `id` (the first field's), `submit`, `cancel` (the buttons' labels), `onCancel`; `step` |
 | `Secret`, `RecoveryCodes`, `Enrol` | `factor.tsx` | a new secret of a second factor, as a QR code, as text that copies and as an `otpauth` link; the recovery codes, shown once, with Copy and I have kept them; and `Enrol`, the secret with the field for its first code and the choice to end the other sessions and keys (My profile's `Factor`, `StepForm`'s setup, the unlock dialog) | `secret`, `id`, `top` (the line above, for the focus); `codes`, `endFailed`, `done`; `id`, `secret`, `send`, `onCancel` |
 | `NewCode` | `setupcode.tsx` | a one-time code shown the one time the server gives it, with the time it ends, Copy and I have kept it | `code`, `until`, `text` (whose it is, in place of the line for one's own), `done` |
+| `useAffected` | `affected.tsx` | a change that makes users need a second factor: `send` sends it, asks what the server asks first, in the sign-in region's dialog for oneself (`dialogs`) and in a `Question` naming the others, and fails it as `Cancelled` (`action.ts`), which says nothing, where either is called off; `question` is drawn beside the control | `from` (the element the question floats from) |
 | `startedAt`, `followStart`, `serverBack` | `restart.ts` | the page following the server through a restart (Maintenance's Restart the server, a server backup's restore): the server's start from `/healthz`, which needs no sign-in, read before the request; then read every 2 s until it is another, when `back` runs and the data are read and the stream opened again (`serverBack`), or after `until` `lost`; a sign-out ends it, and so does the function it returns | –; `before`, `until`, `back(now)`, `lost`; – |
 | `burstReader` | `burst.ts` | one read for a burst of the stream's events: a read in flight and at most one more after it, which reads what the events meanwhile asked for, none asked for in the session before (the parts that follow the server while shown) | `read(what)`, the reads by name; gives `ask(...what)` |
 | `sharedReader` | `burst.ts` | one read where several loads ask for the same: a load that reads only what the page does not hold takes the read under way instead of asking again, never one of the session before, whichever of their requests is answered first; a showing or a change reads anew, and after a write `forget` leaves no read under way to be taken (the roles, for the roles card and the user list's role choice; a Cube's backups and its devices; the kinds of server backup target; the plain scripts', as `MassimoParts.sharedReader`: a device's detail, a Cube's daylight-saving rules and the sign-in providers) | `read(key)`, which reads and keeps what it read, or answers it; gives `fresh(key)`, `take(key)`, `forget()` |
@@ -5201,7 +5235,9 @@ of the class `integration-caps`,
 an integration's name and its maximum each a `useForm` of the key
 `integrations:<uuid>:name` and `:max`,
 Acts as a `Select` with its draft beside Link,
-Refuse and Revoke a `useAsk` with a `Question`.
+Refuse and Revoke a `useAsk` with a `Question`;
+a request's maximum has chosen at first what whoever approves has themselves,
+of what an integration may have (AP SecondFactor, D108-C).
 The Cubes' backups (`ui/src/backups/`) draw Maintenance's folds, Cube backups,
 into `#backups-cubes`, when Maintenance is shown, and Cube settings' box,
 Backup and restore, into `#cube-backup-body`, a box per Cube and place,

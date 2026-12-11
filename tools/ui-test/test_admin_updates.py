@@ -16,7 +16,7 @@ import re
 import pytest
 
 from conftest import URL, api_call, case_ended, raw_call
-from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route, scaled_ms,
+from helpers import (open_add_user, OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route, scaled_ms,
                      sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked,
                      sign_off, remove_user, revoke_keys, IG_STUB, LEAVING_DIALOG, OIDC_CLIENT_ID, OIDC_SECRET, REQ_STUB, alerts_route, menu_mark,
                      stub_integrations, own_page, request_taken, remove_role, answered)
@@ -66,7 +66,7 @@ def test_a_users_draft_stays_through_another_panel_and_a_reload(page, case, afte
         typed = f"typed {case.width}"
         name.fill(typed)
         panel.locator("select[name=role]").select_option("guest")
-        page.locator("#user-add").click()
+        open_add_user(page)
         page.locator("#user-new input[name=name]").fill("not-sent")
         sels = [OP + " input[name=display_name]", OP + " select[name=role]", OP + " button[type=submit]", "#user-new input[name=name]"]
         mark(page, sels)
@@ -183,7 +183,7 @@ def type_everything(page, label):
     assert wait_until(page, "!document.querySelector(%r).classList.contains('hidden')" % (OP + " .user-key-box"), 5), "the key shown"
     key = panel.locator(".user-key").inner_text().strip()
     assert key, "a key"
-    page.locator("#user-add").click()
+    open_add_user(page)
     page.locator("#user-new input[name=name]").fill("typed-new-user")
     return key
 
@@ -288,7 +288,7 @@ def test_a_capability_refused_shows_it_as_stored(page, case, watch):
     safe_route(page, "**/api/v1/capabilities/*", lambda r: (sent.append(r), held.append(r)))
     try:
         show_view(page, "system")
-        switch = page.locator("#caps-list .switch").first
+        switch = page.locator("#caps-list .cap-on").first
         switch.wait_for()
         was = switch.locator("input").is_checked()
         switch.click()
@@ -800,7 +800,7 @@ def test_a_capability_switch_keeps_the_focus(page, case, watch):
     while it runs, the focus kept, the stored one after it. Nothing is
     stored."""
     show_view(page, "system")
-    cap = page.locator("#caps-list .switch").first
+    cap = page.locator("#caps-list .cap-on").first
     cap.wait_for()
     switch_saved_at_once(page, cap, "**/api/v1/capabilities/*")
     watch.problems[:] = [p for p in watch.problems if "403" not in p]
@@ -815,7 +815,7 @@ def test_two_capabilities_switched_while_one_saves(page, case, watch):
     hold(page, "**/api/v1/capabilities/*", "PUT", held, sent)
     try:
         show_view(page, "system")
-        first, second = page.locator("#caps-list .switch").nth(0), page.locator("#caps-list .switch").nth(1)
+        first, second = page.locator("#caps-list .cap-on").nth(0), page.locator("#caps-list .cap-on").nth(1)
         first.wait_for()
         was = [first.locator("input").is_checked(), second.locator("input").is_checked()]
         first.click()
@@ -827,7 +827,7 @@ def test_two_capabilities_switched_while_one_saves(page, case, watch):
         assert [first.locator("input").is_checked(), second.locator("input").is_checked()] == [not was[0], not was[1]], "both positions hold"
         for r in held:
             r.fulfill(status=403, content_type="application/json", body='{"error":"refused here"}')
-        assert wait_until(page, "(() => { const s = document.querySelectorAll('#caps-list .switch input'); return s[0].checked === %s && s[1].checked === %s; })()"
+        assert wait_until(page, "(() => { const s = document.querySelectorAll('#caps-list .cap-on input'); return s[0].checked === %s && s[1].checked === %s; })()"
                           % (str(was[0]).lower(), str(was[1]).lower()), 5), "refused: both as stored"
     finally:
         unhold(page, "**/api/v1/capabilities/*", held)
@@ -1349,7 +1349,7 @@ def test_the_new_users_role_follows_who_is_in(page, case):
     once as the form opened: the choice showed nothing and Create sent the
     viewer's."""
     show_view(page, "system")
-    page.locator("#user-add").click()
+    open_add_user(page)
     role = page.locator("#user-new select[name=role]")
     role.wait_for()
     assert role.input_value() == "viewer", "the viewer at first"

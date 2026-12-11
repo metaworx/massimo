@@ -7,10 +7,12 @@
  * What System settings → Roles and Capabilities for every role read and
  * send, line for line as roles.js did: the roles with every capability
  * and whether it is disabled for every role (GET /api/v1/roles), a
- * role's change, its disabling, its requirement of a second factor and its
- * removal (PUT, PUT …/disabled, PUT …/second-factor,
- * DELETE …/roles/{key}), a new role (POST), and a capability switched off
- * or on for every role but the owner (PUT /api/v1/capabilities/{key}). A
+ * role's change, its disabling and its removal (PUT, PUT …/disabled,
+ * DELETE …/roles/{key}), a new role (POST), a capability switched off or on
+ * for every role but the owner (PUT /api/v1/capabilities/{key}) and its
+ * mark as needing a second factor (PUT …/second-factor); where such a
+ * change makes users need a factor, it is confirmed first
+ * (shared/affected.tsx). A
  * change reads the roles again and says how it went under the roles; a
  * role gone from a load that went through forgets its form and its open
  * panel; an answer after a sign-out is dropped (shared/session.ts). The
@@ -19,6 +21,7 @@
 
 import type { Capability, Role } from "../api";
 import { actionRunner } from "../shared/action";
+import type { Confirmed } from "../shared/affected";
 import { sharedReader } from "../shared/burst";
 import { capLabel } from "../model/cap";
 import { forgetForms } from "../shared/forms";
@@ -88,13 +91,13 @@ function run(key: string, fn: () => Promise<unknown>, ok: string): Promise<boole
 }
 
 /** saveRole sends a role's change, its name and its set where they differ (PUT). */
-export function saveRole(r: Role, body: Record<string, unknown>): Promise<boolean> {
-  return run(r.key, () => api("PUT", rolePath(r.key), body), t("roles.saved", { role: r.key }));
+export function saveRole(r: Role, body: Record<string, unknown>, confirmed: Confirmed): Promise<boolean> {
+  return run(r.key, () => confirmed((q) => api("PUT", rolePath(r.key) + q, body)), t("roles.saved", { role: r.key }));
 }
 
 /** disableRole disables a role, or enables it again (PUT …/disabled). */
-export function disableRole(r: Role): Promise<boolean> {
-  return run(r.key, () => api("PUT", rolePath(r.key, "/disabled"), { disabled: !r.disabled }),
+export function disableRole(r: Role, confirmed: Confirmed): Promise<boolean> {
+  return run(r.key, () => confirmed((q) => api("PUT", rolePath(r.key, "/disabled") + q, { disabled: !r.disabled })),
     t(r.disabled ? "roles.enabledNow" : "roles.disabledNow", { role: r.key }));
 }
 
@@ -109,7 +112,13 @@ export function createRole(body: { key: string; capabilities: string[]; name?: s
 }
 
 /** setCapability switches a capability on or off for every role but the owner (PUT /api/v1/capabilities/{key}). */
-export function setCapability(key: string, on: boolean): Promise<boolean> {
-  return run(key, () => api("PUT", "api/v1/capabilities/" + encodeURIComponent(key), { disabled: !on }),
+export function setCapability(key: string, on: boolean, confirmed: Confirmed): Promise<boolean> {
+  return run(key, () => confirmed((q) => api("PUT", "api/v1/capabilities/" + encodeURIComponent(key) + q, { disabled: !on })),
     t(on ? "roles.capEnabled" : "roles.capDisabled", { cap: capLabel(key) }));
+}
+
+/** setCapabilityFactor marks a capability as needing a second factor, or takes the mark away (PUT …/second-factor). */
+export function setCapabilityFactor(key: string, required: boolean, confirmed: Confirmed): Promise<boolean> {
+  return run(key, () => confirmed((q) => api("PUT", "api/v1/capabilities/" + encodeURIComponent(key) + "/second-factor" + q, { required })),
+    t(required ? "roles.capNeeds" : "roles.capNeedsNot", { cap: capLabel(key) }));
 }

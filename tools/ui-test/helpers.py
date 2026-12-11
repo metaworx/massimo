@@ -2565,6 +2565,17 @@ def factor_user(name, password=FACTOR_PASSWORD, role="operator"):
     return secret, done["recovery_codes"]
 
 
+def open_add_user(page):
+    """Add a user pressed and, where the form offers a one-time code (a
+    page signed in with a session), Password chosen, as the tests of the
+    password's field want it."""
+    page.locator("#user-add").click()
+    page.locator("#user-new-name").wait_for()
+    how = page.locator("#user-new-how")
+    if how.count():
+        how.select_option("password")
+
+
 def code_user(name, role="operator"):
     """A user made anew with a one-time code in place of a password, and
     the code. The owner makes it, signed in, since a key makes no code: so
