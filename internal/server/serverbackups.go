@@ -413,7 +413,8 @@ func (s *Server) serverBackupRoutes(api func(pattern, capability string, h func(
 // sbFail maps an error of the catalogue to the refusal a page meets,
 // its English text the error's own: a refusal as it is; one of sbCodes
 // with its status and code, a copy the target keeps (ErrRetained, an
-// S3 bucket's object lock) a conflict, not a target that failed; any
+// S3 bucket's object lock) a conflict, not a target that failed, a
+// copy's error with its params (sbOwnCode); any
 // other a 502, server_backup_failed with its reason.
 func sbFail(err error) error {
 	var he *httpError
@@ -427,6 +428,10 @@ func sbFail(err error) error {
 		if errors.Is(err, m.sentinel) {
 			he = m.code.refusal(m.status)
 			he.msg = err.Error()
+			if c, params := sbOwnCode(err, sbResults); c == m.code {
+				// a copy's error names its file and its target
+				he.params = params
+			}
 			return he
 		}
 	}
@@ -877,7 +882,7 @@ func (s *Server) serverBackupFile(w http.ResponseWriter, r *http.Request) error 
 	if !ok {
 		return refuse(http.StatusNotFound, codeServerBackupUnknown, r.PathValue("id"))
 	}
-	f, size, name, err := s.catalogue().OpenCopy(r.Context(), b.UUID)
+	f, size, name, err := s.catalogue().OpenDownload(r.Context(), b.UUID)
 	if err != nil {
 		return sbFail(err)
 	}

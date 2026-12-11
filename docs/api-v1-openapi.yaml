@@ -4582,9 +4582,10 @@ paths:
       description: |
         The body is the file, at most 8 GiB. It is refused where it is no
         backup (400), of a newer format, or changed since it was made, its
-        signature or its payload (422). It stays on the local target until
-        it is deleted (pulled), its trigger in the catalogue uploaded, its
-        manifest keeping the one it was made with.
+        signature or its payload (422), or another file under the uuid of a
+        backup the catalogue holds (422, backup_copy_changed). It stays on
+        the local target until it is deleted (pulled), its trigger in the
+        catalogue uploaded, its manifest keeping the one it was made with.
       requestBody:
         required: true
         content:

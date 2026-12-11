@@ -542,6 +542,16 @@ func (c *Catalogue) keepFile(ctx context.Context, path string, b store.ServerBac
 	return c.Store.SaveServerBackup(ctx, b)
 }
 
+// scanHash is the hash (fileHash) of the file a scan found on tgt.
+func scanHash(ctx context.Context, tgt Target, e Entry) (string, error) {
+	f, size, err := tgt.Open(ctx, e.Name)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	return fileHash(f, size)
+}
+
 // fileHash is the hex SHA-256 of r's size bytes.
 func fileHash(r io.ReaderAt, size int64) (string, error) {
 	h := sha256.New()
@@ -690,7 +700,7 @@ func (c *Catalogue) retry(ctx context.Context, uuid string, now time.Time) (stor
 // copyFrom copies a backup to a target from a copy that is there on
 // another one, the local ones first.
 func (c *Catalogue) copyFrom(ctx context.Context, b store.ServerBackup, t store.ServerBackupTarget, pulled, auto bool) Outcome {
-	f, size, _, err := c.openCopy(ctx, b, t.UUID)
+	f, size, _, err := c.openCopy(ctx, b, t.UUID, true)
 	if err != nil {
 		return c.copyFailed(ctx, b, t, err, auto)
 	}
@@ -757,6 +767,10 @@ func (c *Catalogue) Pull(ctx context.Context, uuid, from string) (store.ServerBa
 		return b, Outcome{}, err
 	}
 	defer f.Close()
+	// a file that is not the backup's must not replace a local copy
+	if _, err := checkFile(f, size, b, src, cp); err != nil {
+		return b, Outcome{}, err
+	}
 	o := c.put(ctx, b, io.NewSectionReader(f, 0, size), size, locals[0], true, false)
 	o.Step = "pull"
 	b, _, _ = c.Store.ServerBackup(ctx, uuid)
@@ -782,8 +796,22 @@ func (c *Catalogue) copyTo(ctx context.Context, uuid, target string, pulled bool
 }
 
 // OpenCopy opens a copy of a backup that is there, the local targets'
-// first, for a download: the file, its size and its name.
+// first, for a restore: the file, checked against the catalogue
+// (checkFile), its size and its name.
 func (c *Catalogue) OpenCopy(ctx context.Context, uuid string) (File, int64, string, error) {
+	return c.openByUUID(ctx, uuid, true)
+}
+
+// OpenDownload opens a copy of a backup that is there, as OpenCopy, for
+// a download: not checked, as the file only goes to the user, whose
+// upload or restore of it checks it, and a download's every range
+// request opens it anew.
+func (c *Catalogue) OpenDownload(ctx context.Context, uuid string) (File, int64, string, error) {
+	return c.openByUUID(ctx, uuid, false)
+}
+
+// openByUUID opens a copy of the backup of uuid (openCopy).
+func (c *Catalogue) openByUUID(ctx context.Context, uuid string, check bool) (File, int64, string, error) {
 	b, ok, err := c.Store.ServerBackup(ctx, uuid)
 	if err != nil {
 		return nil, 0, "", err
@@ -791,12 +819,13 @@ func (c *Catalogue) OpenCopy(ctx context.Context, uuid string) (File, int64, str
 	if !ok {
 		return nil, 0, "", fmt.Errorf("%w: %s", store.ErrNoServerBackup, uuid)
 	}
-	return c.openCopy(ctx, b, "")
+	return c.openCopy(ctx, b, "", check)
 }
 
 // openCopy opens a copy of b that is there, on a target other than not,
-// the local ones first.
-func (c *Catalogue) openCopy(ctx context.Context, b store.ServerBackup, not string) (File, int64, string, error) {
+// the local ones first; with check, one whose file is not b's
+// (checkFile) is skipped for the next.
+func (c *Catalogue) openCopy(ctx context.Context, b store.ServerBackup, not string, check bool) (File, int64, string, error) {
 	ts, err := c.Store.ServerBackupTargets(ctx)
 	if err != nil {
 		return nil, 0, "", err
@@ -824,6 +853,9 @@ func (c *Catalogue) openCopy(ctx context.Context, b store.ServerBackup, not stri
 			}
 			// the file at the copy's path must still be the backup
 			// catalogued, else its content is not what is asked for
+			if !check {
+				return f, size, cp.Path, nil
+			}
 			if _, err := checkFile(f, size, b, t, cp); err != nil {
 				f.Close()
 				last = err
@@ -975,9 +1007,27 @@ func (c *Catalogue) ScanTarget(ctx context.Context, t store.ServerBackupTarget) 
 		if cp, ok := b.Copy(t.UUID); ok && cp.State == store.CopyThere && cp.Path == f.Entry.Name {
 			continue
 		}
-		prev, _ := b.Copy(t.UUID)
-		if err := c.Store.SaveServerBackupCopy(ctx, b.UUID, store.ServerBackupCopy{TargetUUID: t.UUID, Path: f.Entry.Name, State: store.CopyThere,
-			Pulled: prev.Pulled, PushedAt: f.Entry.Time, CheckedAt: prev.CheckedAt}); err != nil {
+		prev, had := b.Copy(t.UUID)
+		cp := store.ServerBackupCopy{TargetUUID: t.UUID, Path: f.Entry.Name, State: store.CopyThere,
+			Pulled: prev.Pulled, PushedAt: f.Entry.Time, CheckedAt: prev.CheckedAt}
+		if b.SHA256 != "" {
+			// a file naming a backup of a known hash is its copy only
+			// where it is that file: another neither displaces a copy
+			// there nor becomes one
+			sum, err := scanHash(ctx, tgt, f.Entry)
+			if err != nil {
+				return added, skipped, err
+			}
+			if sum != b.SHA256 {
+				if had && prev.State == store.CopyThere {
+					continue
+				}
+				cp.State = store.CopyFailed
+				named := map[string]any{"path": f.Entry.Name, "target": t.Name}
+				cp.Error, cp.ErrorCode, cp.ErrorParams = c.errorOf(fault(ErrCopyChanged, named, "serverbackup: %s on %s is not the file it was", f.Entry.Name, t.Name))
+			}
+		}
+		if err := c.Store.SaveServerBackupCopy(ctx, b.UUID, cp); err != nil {
 			return added, skipped, err
 		}
 	}
@@ -1143,7 +1193,8 @@ func (c *Catalogue) Upload(ctx context.Context, path string, by int64) (store.Se
 			return store.ServerBackup{}, Outcome{}, fmt.Errorf("serverbackup: %w", err)
 		}
 		if sum != b.SHA256 {
-			name := filepath.Base(path)
+			// the name of the copy it would be; path is a temporary file's
+			name := FileName(m)
 			named := map[string]any{"path": name, "target": locals[0].Name}
 			return store.ServerBackup{}, Outcome{}, fault(ErrCopyChanged, named, "serverbackup: %s for %s is not the file it was", name, locals[0].Name)
 		}

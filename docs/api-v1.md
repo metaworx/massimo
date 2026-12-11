@@ -978,9 +978,9 @@ answers its code with `502`:
 | `server_backup_copies_broken_off` | – | – | the backup was made and no target holds it yet: a stop or a crash broke its copies off |
 | `backup_copy_missing_at_scan` | – | – | the target did not hold the copy at its scan |
 | `backup_copy_missing_at_check` | – | – | the target did not hold the copy at its check |
-| `backup_copy_wrong_size` | – | `path`, `target`, `size`, `want` | a check found the file `path` on the target `target` of `size` bytes, not the backup's `want` |
-| `backup_copy_other_backup` | – | `path`, `target`, `backup` | a check found the file `path` on `target` to be the backup `backup` |
-| `backup_copy_changed` | – | `path`, `target` | a check found the file `path` on `target` not the one of its hash |
+| `backup_copy_wrong_size` | 422 | `path`, `target`, `size`, `want` | a check found the file `path` on the target `target` of `size` bytes, not the backup's `want`; refused where it is the last copy a restore, its plan, `check-key` or a push or pull would read |
+| `backup_copy_other_backup` | 422 | `path`, `target`, `backup` | a check found the file `path` on `target` to be the backup `backup`; refused as `backup_copy_wrong_size` |
+| `backup_copy_changed` | 422 | `path`, `target` | a check or a scan found the file `path` on `target` not the one of its hash; refused as `backup_copy_wrong_size`, and for an upload of another file under a backup's uuid, `path` the copy's name |
 | `backup_target_secret_lost` | – | `target` | the target's sealed secret does not open (`opaque.key` changed): enter it again |
 | `backup_target_host_key_unconfirmed` | – | `key_type`, `key` | an SFTP host's key, `key`, is not confirmed yet as the target's `host_key` |
 | `backup_target_host_key_changed` | – | `key_type`, `key`, `pinned` | an SFTP host shows the key `key`, not the one confirmed, `pinned` |
@@ -6806,11 +6806,15 @@ The other routes of a backup, `backup.server`'s:
   target holds none.
   A copy not there is `missing`, its `error` "not on the target at its check".
 - `GET …/server-backups/{id}/file` downloads it from a target that holds it,
-  the local ones first, a `Range` answered.
+  the local ones first, a `Range` answered;
+  the file as the target holds it, not read back first:
+  an upload or a restore of it checks it.
 - `POST /api/v1/server-backups/upload`, the file as the body (at most 8 GiB),
   takes a backup made elsewhere to the local target, pulled;
   `400` for a file that is no backup,
-  `422` for one of a newer format or changed since it was made.
+  `422` for one of a newer format or changed since it was made,
+  and `422` `backup_copy_changed` for another file
+  under the uuid of a backup the catalogue holds.
 - `PUT …/server-backups/{id}/copies/{target}` pushes it to the target,
   a uuid or a name, from a copy that is there;
   `DELETE` removes the copy, the file included,

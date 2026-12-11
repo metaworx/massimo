@@ -595,6 +595,55 @@ func TestServerBackupAPI(t *testing.T) {
 
 }
 
+// An upload of another file under a catalogued backup's uuid is refused
+// with 422 and backup_copy_changed, its file and target named, not as a
+// job that failed (M6).
+func TestServerBackupUploadOtherFile(t *testing.T) {
+	t.Parallel()
+	r, _ := startSB(t, time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC))
+	ctx := t.Context()
+	code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups", "secret", "")
+	var made struct {
+		Backup struct {
+			UUID string `json:"uuid"`
+		} `json:"backup"`
+	}
+	if json.Unmarshal([]byte(text), &made); code != 201 || made.Backup.UUID == "" {
+		t.Fatalf("make: %d %s", code, text)
+	}
+	if b, _, _ := r.st.ServerBackup(ctx, made.Backup.UUID); b.SHA256 == "" {
+		t.Fatalf("made without its hash: %+v", b)
+	}
+	k, err := serverbackup.GenerateKey(serverbackup.KindX25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	twin := filepath.Join(t.TempDir(), "twin.zip")
+	m, err := serverbackup.Write(ctx, serverbackup.Inputs{Store: r.st, Trigger: serverbackup.TriggerManual, UUID: made.Backup.UUID, Label: "other"},
+		[]serverbackup.Recipient{k.Recipient}, twin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, _ := os.ReadFile(twin)
+	req, _ := http.NewRequest("POST", r.ts.URL+"/api/v1/server-backups/upload", bytes.NewReader(file))
+	req.Header.Set("Authorization", "Bearer secret")
+	req.Header.Set("Content-Type", "application/zip")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	var v struct {
+		Code   string         `json:"code"`
+		Params map[string]any `json:"params"`
+	}
+	json.Unmarshal(body, &v)
+	if resp.StatusCode != 422 || v.Code != "backup_copy_changed" || v.Params["path"] != serverbackup.FileName(m) || v.Params["target"] == nil {
+		t.Fatalf("upload of another file: %d %s", resp.StatusCode, body)
+	}
+}
+
 // lockedTarget is a target whose files are locked, as an S3 bucket's
 // object lock keeps them: it takes every copy and deletes none.
 type lockedTarget struct{ stubTarget }
