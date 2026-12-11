@@ -3580,7 +3580,7 @@ From docs/server.md, the later questions:
     The choice shapes what the server mode may ever do with the data;
     it does not change version 1 of the store.
 13. **Local encryption at rest on the box** as a stage (f) with the key in a
-    file in the state directory, once `internal/seal` exists,
+    file in the state directory, once the sealing in `internal/store/secret.go` covers it,
     or left to the filesystem.
     Either way, the plaintext log file is the hole to close first.
 14. **Tombstones, `version`,
