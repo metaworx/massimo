@@ -1838,7 +1838,6 @@ are not asked.
   The six digits the app shows (spaces are left out) or one of the recovery
   codes, however it is typed, where the user has a factor;
   the one-time code where the step waits for it.
-  `recovery` is another name for it.
 - `"skip": true`, at a step that sets a factor up, and `400` elsewhere.
 
 Both or neither is `400`.

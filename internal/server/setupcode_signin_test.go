@@ -297,16 +297,15 @@ func TestSkipOnlyASetup(t *testing.T) {
 }
 
 // One field takes the app's code and a recovery code, told apart by their
-// form, under either name.
+// form.
 func TestOneFieldForEveryCode(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
 	_, codes := r.withSecond(t, "anna", store.RoleOperator)
 	for what, c := range map[string][2]string{
-		"a recovery code as code":     {"code", codes[0]},
-		"typed otherwise":             {"code", strings.ToUpper(strings.ReplaceAll(codes[1], "-", " "))},
-		"a recovery code as recovery": {"recovery", codes[2]},
-		"the app's code as recovery":  {"recovery", r.code(0)},
+		"a recovery code as code": {"code", codes[0]},
+		"typed otherwise":         {"code", strings.ToUpper(strings.ReplaceAll(codes[1], "-", " "))},
+		"the app's code":          {"code", r.code(0)},
 	} {
 		if a := answerSecond(t, r.ts, pendingFor(t, r.ts, "anna", "").Pending, c[0], c[1]); a.status != 200 || a.Token == "" {
 			t.Errorf("%s: %d %s", what, a.status, a.text)

@@ -108,7 +108,7 @@ func signedInSession(t *testing.T, r secondRig, name string) string {
 func passedSession(t *testing.T, r secondRig, name, recovery string) string {
 	t.Helper()
 	step := pendingFor(t, r.ts, name, "")
-	a := answerSecond(t, r.ts, step.Pending, "recovery", recovery)
+	a := answerSecond(t, r.ts, step.Pending, "code", recovery)
 	if a.status != 200 || a.Token == "" {
 		t.Fatalf("the second step of %s: %d %s", name, a.status, a.text)
 	}
@@ -463,8 +463,8 @@ func TestRenewRecoveryCodes(t *testing.T) {
 		t.Errorf("%d wrong codes counted", got.Failures)
 	}
 	step := pendingFor(t, r.ts, "anna", "")
-	wantRefused(t, "an old recovery code", answerSecond(t, r.ts, step.Pending, "recovery", codes[1]), 401, "2fa_wrong")
-	if got := answerSecond(t, r.ts, step.Pending, "recovery", a.RecoveryCodes[0]); got.status != 200 {
+	wantRefused(t, "an old recovery code", answerSecond(t, r.ts, step.Pending, "code", codes[1]), 401, "2fa_wrong")
+	if got := answerSecond(t, r.ts, step.Pending, "code", a.RecoveryCodes[0]); got.status != 200 {
 		t.Errorf("a new one: %d %s", got.status, got.text)
 	}
 }

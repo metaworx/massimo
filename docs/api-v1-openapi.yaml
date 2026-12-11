@@ -6895,7 +6895,6 @@ components:
       properties:
         pending: {type: string}
         code: {type: string, description: "What the step asks: the six digits of the authenticator app or a recovery code, the one-time code, or the first code of a new secret"}
-        recovery: {type: string, description: Another name for code}
         skip: {type: boolean, description: "At a step that sets a factor up: not now, and a new one-time code for later"}
         new_code: {type: boolean, description: "At the step of a new password: none, and a new one-time code in its place"}
         request: {type: string, description: "At that step: an OPAQUE registration request, base64url"}

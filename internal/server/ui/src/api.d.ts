@@ -477,8 +477,6 @@ export interface LoginSecond {
    * code, the one-time code, or the first code of a new secret
    */
   code?: string;
-  /** Another name for code */
-  recovery?: string;
   /**
    * At a step that sets a factor up: not now, and a new one-time code for later
    */

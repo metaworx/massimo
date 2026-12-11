@@ -707,6 +707,28 @@ async function askedAgain(err, again) {
   return again(answer.proof);
 }
 
+// UNLOCK_CODES are the refusals of a session that has given no second
+// factor, which the unlock dialog answers.
+const UNLOCK_CODES = ["capability_needs_2fa", "2fa_full_session", "2fa_needed_for_key"];
+
+// unlockAsked reports whether a refusal is for want of the second factor,
+// of a change made by a session: a read is never held up for it, since the
+// page asks only for what the session may read.
+function unlockAsked(e, method, path) {
+  return e.status === 403 && UNLOCK_CODES.includes(e.code) && method !== "GET" && !path.endsWith("/events/ticket") &&
+    !!(state.me && state.me.token && state.me.token.kind === "session");
+}
+
+// unlockedAgain answers such a refusal, err: the page's dialog takes the
+// code or sets the factor up (MassimoParts.askUnlock, signin/Unlock.tsx),
+// and again sends the request once more; a dialog closed throws the
+// refusal.
+async function unlockedAgain(err, again) {
+  const ask = window.MassimoParts && MassimoParts.askUnlock;
+  if (!ask || !(await ask())) throw err;
+  return again();
+}
+
 // passwordAsked reports whether a refusal is the password's ask, which a request
 // that carried no proof yet answers through the dialog (askedAgain).
 function passwordAsked(e, proof) {
@@ -720,13 +742,16 @@ function passwordAsked(e, proof) {
 // the page's dialog and sends the request once more with its proof
 // (askedAgain). again, where given, answers in place of the read sent
 // again after the sign-in: the read of who is in, which the sign-in read
-// before its card closed (loadMe, login.js).
-async function api(method, path, body, headers, again) {
+// before its card closed (loadMe, login.js). A change refused for want of
+// the second factor opens the unlock dialog and goes once more (unlocked
+// true), but not twice.
+async function api(method, path, body, headers, again, unlocked = false) {
   try {
     return await apiRequest(method, path, body, { headers });
   } catch (e) {
+    if (!unlocked && unlockAsked(e, method, path)) return unlockedAgain(e, () => api(method, path, body, headers, again, true));
     if (passwordAsked(e, headers && headers[PROOF_HEADER])) {
-      return askedAgain(e, (proof) => api(method, path, body, { ...headers, [PROOF_HEADER]: proof }, again)); // its 401 takes again too
+      return askedAgain(e, (proof) => api(method, path, body, { ...headers, [PROOF_HEADER]: proof }, again, unlocked)); // its 401 takes again too
     }
     // a clock the server found off, which the request's one retry did not mend: the session is not at fault, and stays
     if (e.status !== 401 || e.code === "clock_off") throw e;
@@ -745,7 +770,7 @@ async function api(method, path, body, headers, again) {
 // with contentType, and the answer is the Response; an error is thrown
 // as api throws it, a write that met a 401 not sent again, and a 403
 // password_needed asked as api asks it, proof its once more's.
-async function apiRaw(method, path, body, contentType, proof, retried = false) {
+async function apiRaw(method, path, body, contentType, proof, retried = false, unlocked = false) {
   const headers = {};
   const sentWith = state.token;
   if (sentWith) {
@@ -787,7 +812,8 @@ async function apiRaw(method, path, body, contentType, proof, retried = false) {
       // not JSON: the status says it
     }
     const err = refusalError(resp, data, path);
-    if (passwordAsked(err, proof)) return askedAgain(err, (p) => apiRaw(method, path, body, contentType, p));
+    if (!unlocked && unlockAsked(err, method, path)) return unlockedAgain(err, () => apiRaw(method, path, body, contentType, proof, false, true));
+    if (passwordAsked(err, proof)) return askedAgain(err, (p) => apiRaw(method, path, body, contentType, p, false, unlocked));
     throw err;
   }
   return resp;

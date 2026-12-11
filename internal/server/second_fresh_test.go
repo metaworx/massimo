@@ -58,7 +58,7 @@ func TestWhatMakesACodeFresh(t *testing.T) {
 	stale("the unlock", sess)
 
 	step := pendingFor(t, r.ts, "olga", `,"purpose":"proof"`)
-	proof := answerSecond(t, r.ts, step.Pending, "recovery", take())
+	proof := answerSecond(t, r.ts, step.Pending, "code", take())
 	if proof.Proof == "" {
 		t.Fatalf("the proof: %s", proof.text)
 	}

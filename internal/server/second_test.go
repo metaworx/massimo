@@ -345,21 +345,23 @@ func TestSecondStepThreeTries(t *testing.T) {
 	// two wrong, then the right one
 	step = pendingFor(t, r.ts, "anna", "")
 	answerSecond(t, r.ts, step.Pending, "code", r.wrongCode())
-	answerSecond(t, r.ts, step.Pending, "recovery", "aaaaa-aaaaa")
+	answerSecond(t, r.ts, step.Pending, "code", "aaaaa-aaaaa")
 	if a := answerSecond(t, r.ts, step.Pending, "code", r.code(0)); a.status != 200 || a.Token == "" {
 		t.Fatalf("the third try: %d %s", a.status, a.text)
 	}
 }
 
-// A body without a code or a recovery code, or with both, is 400 and
-// spends no try.
+// A body without an answer, with two, or with a recovery code under a name
+// of its own, is 400 and spends no try.
 func TestSecondStepBadBody(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
 	u, codes := r.withSecond(t, "anna", store.RoleOperator)
 	step := pendingFor(t, r.ts, "anna", "")
 	for _, body := range []string{``, `{}`, `{"pending":"` + step.Pending + `"}`, `{"code":"123456"}`,
-		`{"pending":"` + step.Pending + `","code":"` + r.code(0) + `","recovery":"` + codes[0] + `"}`} {
+		`{"pending":"` + step.Pending + `","code":"` + r.code(0) + `","skip":true}`,
+		// the second field of before is none
+		`{"pending":"` + step.Pending + `","recovery":"` + codes[0] + `"}`} {
 		if code, text := callAPI(t, r.ts, "POST", "/api/v1/login/second", "", body); code != 400 {
 			t.Errorf("%q: %d %s", body, code, text)
 		}
@@ -404,7 +406,7 @@ func TestSecondStepRecovery(t *testing.T) {
 	r := newSecondRig(t)
 	_, codes := r.withSecond(t, "anna", store.RoleOperator)
 	step := pendingFor(t, r.ts, "anna", "")
-	a := answerSecond(t, r.ts, step.Pending, "recovery", " "+strings.ToUpper(codes[0])+" ")
+	a := answerSecond(t, r.ts, step.Pending, "code", " "+strings.ToUpper(codes[0])+" ")
 	if a.status != 200 || a.Token == "" {
 		t.Fatalf("a recovery code: %d %s", a.status, a.text)
 	}
@@ -415,7 +417,7 @@ func TestSecondStepRecovery(t *testing.T) {
 	if step.RecoveryLeft != store.RecoveryCodeCount-1 {
 		t.Errorf("recovery_left %d", step.RecoveryLeft)
 	}
-	wantRefused(t, "the code again", answerSecond(t, r.ts, step.Pending, "recovery", codes[0]), 401, "2fa_wrong")
+	wantRefused(t, "the code again", answerSecond(t, r.ts, step.Pending, "code", codes[0]), 401, "2fa_wrong")
 }
 
 // A factor whose secret does not open is reset only: the sign-in is
@@ -429,7 +431,7 @@ func TestSecondStepLostSecret(t *testing.T) {
 	if _, err := storekit.Raw(t, r.st).Exec(`UPDATE user_factors SET secret = 'lost', recovery_key = 'lost' WHERE user_id = ?`, u.ID); err != nil {
 		t.Fatal(err)
 	}
-	wantRefused(t, "a recovery code of a lost factor", answerSecond(t, r.ts, step.Pending, "recovery", codes[0]), 403, "2fa_factor_lost")
+	wantRefused(t, "a recovery code of a lost factor", answerSecond(t, r.ts, step.Pending, "code", codes[0]), 403, "2fa_factor_lost")
 	wantRefused(t, "the sign-in", signInAs(t, r.ts, "anna", ""), 403, "2fa_factor_lost")
 	wantRefused(t, "the proof", signInAs(t, r.ts, "anna", `,"purpose":"proof"`), 403, "2fa_factor_lost")
 	code, text := callAPI(t, r.ts, "PUT", "/api/v1/users/anna", signedIn(t, r.st, "anna"), `{"password":"placeholder-pass-9","current_password":"`+secondPassword+`","code":"`+r.code(0)+`"}`)
@@ -781,7 +783,7 @@ func TestSecondStepCodesClosed(t *testing.T) {
 	}
 	change := readSecond(callAPI(t, r.ts, "PUT", "/api/v1/users/anna", signedIn(t, r.st, "anna"), `{"password":"placeholder-pass-9","current_password":"`+secondPassword+`","code":"`+r.code(0)+`"}`))
 	wantRefused(t, "current_password once closed", change, 403, "2fa_codes_closed")
-	if a := answerSecond(t, r.ts, step.Pending, "recovery", codes[0]); a.status != 200 || a.Token == "" {
+	if a := answerSecond(t, r.ts, step.Pending, "code", codes[0]); a.status != 200 || a.Token == "" {
 		t.Fatalf("a recovery code once closed: %d %s", a.status, a.text)
 	}
 	step = pendingFor(t, r.ts, "anna", "")
@@ -801,7 +803,7 @@ func TestSecondStepAtOnce(t *testing.T) {
 	}
 
 	step := pendingFor(t, r.ts, "anna", "")
-	list := atOnce(8, func(i int) secondAnswer { return postSecond(step.Pending, "recovery", codes[i]) })
+	list := atOnce(8, func(i int) secondAnswer { return postSecond(step.Pending, "code", codes[i]) })
 	if n := passedOf(list); n != 1 {
 		t.Errorf("one pending step, %d sessions", n)
 	}
@@ -866,7 +868,7 @@ func TestSecondFactorTold(t *testing.T) {
 	step := pendingFor(t, r.ts, "anna", "")
 	answerSecond(t, r.ts, step.Pending, "code", r.wrongCode())
 	testkit.Eventually(t, "the wrong code told", func() bool { return got("wrong_code") })
-	if a := answerSecond(t, r.ts, step.Pending, "recovery", codes[0]); a.status != 200 {
+	if a := answerSecond(t, r.ts, step.Pending, "code", codes[0]); a.status != 200 {
 		t.Fatalf("a recovery code: %d %s", a.status, a.text)
 	}
 	testkit.Eventually(t, "the recovery code told", func() bool { return got("recovery_used") })
@@ -902,7 +904,7 @@ func TestSecondStepAudit(t *testing.T) {
 	step := pendingFor(t, r.ts, "anna", "")
 	wrong := r.wrongCode()
 	answerSecond(t, r.ts, step.Pending, "code", wrong)
-	a := answerSecond(t, r.ts, step.Pending, "recovery", codes[0])
+	a := answerSecond(t, r.ts, step.Pending, "code", codes[0])
 	if a.status != 200 {
 		t.Fatalf("a recovery code: %d %s", a.status, a.text)
 	}
@@ -976,7 +978,7 @@ func TestSetUpAtSignIn(t *testing.T) {
 		wantRefused(t, "a wrong first code", answerSecond(t, r.ts, step.Pending, "code", wrong), 403, "2fa_code_wrong")
 	}
 	// one field: a recovery code where there is none yet is a wrong first code
-	wantRefused(t, "a recovery code", answerSecond(t, r.ts, step.Pending, "recovery", "abcde-fghij"), 403, "2fa_code_wrong")
+	wantRefused(t, "a recovery code", answerSecond(t, r.ts, step.Pending, "code", "abcde-fghij"), 403, "2fa_code_wrong")
 	if hasFactor(t, r.st, "anna") || sessionsOf(t, r.st, u.ID) != 0 {
 		t.Fatal("a factor or a session after wrong codes")
 	}

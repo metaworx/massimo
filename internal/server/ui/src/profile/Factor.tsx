@@ -15,7 +15,11 @@
  * off, each once confirmed. The server asks for the password as for any
  * change that gives access, unless one was entered a moment before, and
  * for a code of the factor: where none was entered in the last 5 minutes,
- * the question has a field for one (D90-D). The address #profile?factor starts Turn on by itself, once the
+ * the question has a field for one (D90-D). Where the server wants the
+ * one-time code before a setup, Turn on asks for it first (Block 18). A
+ * user with an account at a provider has a switch that has the provider's
+ * sign-in ask the factor too, off at first and greyed while there is no
+ * factor, each way taking a code. The address #profile?factor starts Turn on by itself, once the
  * factor is read to be off (AP SecondFactor v1.8, Block 12). The secret
  * and the codes are this part's own state alone, and go with it.
  */
@@ -25,84 +29,37 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { SecondFactor, SecondFactorSecret, User } from "../api";
 import type { Outcome } from "../shared/action";
 import { Notice, ResultLine } from "../shared/badge";
-import { RecoveryCodes, Secret } from "../shared/factor";
+import { loadIdentities } from "../shared/account";
+import { Enrol, RecoveryCodes } from "../shared/factor";
 import { Switch } from "../shared/field";
 import { Fold } from "../shared/fold";
 import { useLang } from "../shared/lang";
 import { type Asked, busyProps, Question, useAsk, useBusy } from "../shared/question";
 import { me } from "../shared/me";
 import { session, stillSession } from "../shared/session";
-import { confirmFactor, factorChanged, readFactor, renewCodes, startFactor, turnOffFactor } from "./send";
+import { askAtProvider, confirmFactor, factorChanged, readFactor, renewCodes, startFactor, turnOffFactor } from "./send";
 import { profile } from "./store";
 
 /** What the fold shows: where it stands, or one of its steps. */
 type Step =
   | { at: "view" }
+  | { at: "oneTime" }
   | { at: "enrol"; secret: SecondFactorSecret }
   | { at: "codes"; codes: string[]; endFailed: boolean };
 
 type Refusal = Error & { code?: string };
 
 /**
- * CodeEntry is the field for the app's first code and the button that
- * sends it, Cancel beside it, which is off while the request runs, so
- * that recovery codes on their way are not dropped. A code the server
- * refuses as wrong empties the field and says so; send handles what else
- * ends the step.
- */
-function CodeEntry({ submit, send, onCancel, children }: {
-  submit: string;
-  send: (code: string) => Promise<void>;
-  onCancel: () => void;
-  children?: ComponentChildren;
-}) {
-  const [value, setValue] = useState("");
-  const [error, setError] = useState("");
-  const sending = useBusy();
-  const input = useRef<HTMLInputElement>(null);
-  const onSubmit = (ev: Event) => {
-    ev.preventDefault();
-    const given = value.trim();
-    if (!given) return;
-    sending.run(async () => {
-      setError("");
-      try {
-        await send(given);
-      } catch (e) {
-        const err = e as Refusal;
-        if (err.code === "2fa_code_wrong") setValue("");
-        setError(err.code === "2fa_code_wrong" ? t("factor.wrongCode") : err.message);
-        input.current?.focus();
-      }
-    });
-  };
-  return (
-    <form class="second-form factor-form" onSubmit={onSubmit}>
-      <label><span>{t("second.code")}</span> <input ref={input} type="text" id="me-factor-code" class="mono" name="code" autocomplete="one-time-code"
-        inputMode="numeric" maxLength={7} value={value} onInput={(ev) => setValue(ev.currentTarget.value)} /></label>
-      <p class="small bad second-error" role="alert">{error}</p>
-      {children}
-      <div class="actions">
-        <span class="actions-right">
-          <button type="button" class="factor-cancel" disabled={sending.busy} onClick={onCancel}>{t("action.cancel")}</button>
-          <button type="submit" {...busyProps("primary", sending.busy, !value.trim())}>{submit}</button>
-        </span>
-      </div>
-    </form>
-  );
-}
-
-/**
  * FactorQuestion asks before a change of the factor, under its button
  * (Question): what it does, and a field for a code of the factor where none
- * was just entered, or the server says it wants one. The field may stay
- * empty: the password's question, where it comes, takes a code too. Enter
- * in the field sends. A refusal is said under the text, and the question
+ * was just entered, the change wants one in any case (always), or the
+ * server says so. The field may stay empty: the password's question, where
+ * it comes, takes a code too. Enter in the field sends. A refusal is said under the text, and the question
  * stays; cls names it.
  */
-function FactorQuestion({ ask, cls, text, yes, send }: { ask: Asked; cls: string; text: string; yes: string; send: (code: string) => Promise<void> }) {
+function FactorQuestion({ ask, cls, text, yes, send, always }: { ask: Asked; cls: string; text: string; yes: string; send: (code: string) => Promise<void>; always?: boolean }) {
   const [error, setError] = useState("");
-  const [asks, setAsks] = useState(() => !(Date.parse(me.peek()?.code_until || "") > Date.now()));
+  const [asks, setAsks] = useState(() => always || !(Date.parse(me.peek()?.code_until || "") > Date.now()));
   const [code, setCode] = useState("");
   const go = async () => {
     setError("");
@@ -131,22 +88,81 @@ function FactorQuestion({ ask, cls, text, yes, send }: { ask: Asked; cls: string
   );
 }
 
-/** Enrol shows a new secret (shared/factor.tsx) and takes the app's first code. */
-function Enrol({ secret, send, onCancel }: { secret: SecondFactorSecret; send: (code: string, endOthers: boolean) => Promise<void>; onCancel: () => void }) {
-  const [endOthers, setEndOthers] = useState(false);
-  const top = useRef<HTMLParagraphElement>(null);
-  // the focus on the text above the QR code, not on the field below it, which a phone would scroll to
+/** OneTime asks for the one-time code a setup takes, and starts it with it. */
+function OneTime({ send, onCancel }: { send: (code: string) => Promise<void>; onCancel: () => void }) {
+  const [value, setValue] = useState("");
+  const [error, setError] = useState("");
+  const sending = useBusy();
+  const input = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
-    top.current?.focus();
+    input.current?.focus();
   }, []);
   return (
-    <div class="factor-enrol">
-      <Secret secret={secret} id="me-factor-secret" top={top} />
-      <p>{t("factor.firstCode")}</p>
-      <CodeEntry submit={t("factor.turnOn")} onCancel={onCancel} send={(code) => send(code, endOthers)}>
-        <Switch id="me-factor-end-others" name="end_others" label={t("factor.endOthers")} checked={endOthers} onChange={setEndOthers} />
-        <p class="muted small">{t("factor.endOthersHint")}</p>
-      </CodeEntry>
+    <form class="second-form factor-form factor-one-time" onSubmit={(ev) => {
+      ev.preventDefault();
+      const given = value.trim();
+      if (!given) return;
+      sending.run(async () => {
+        setError("");
+        try {
+          await send(given);
+        } catch (e) {
+          if ((e as Refusal).code === "2fa_setup_code_wrong") setValue("");
+          setError((e as Error).message);
+          input.current?.focus();
+        }
+      });
+    }}>
+      <p>{t("factor.oneTimeText")}</p>
+      <label><span>{t("code.label")}</span> <input ref={input} type="text" id="me-factor-one-time" class="mono" name="setup_code" autocomplete="off"
+        autocapitalize="none" spellcheck={false} value={value} onInput={(ev) => setValue(ev.currentTarget.value)} /></label>
+      <p class="small bad second-error" role="alert">{error}</p>
+      <p class="muted small">{t("code.ask")}</p>
+      <div class="actions">
+        <span class="actions-right">
+          <button type="button" class="factor-cancel" disabled={sending.busy} onClick={onCancel}>{t("action.cancel")}</button>
+          <button type="submit" {...busyProps("primary", sending.busy, !value.trim())}>{t("factor.continue")}</button>
+        </span>
+      </div>
+    </form>
+  );
+}
+
+/** AtProvider is the switch that has the sign-in through the user's providers ask the factor too; nothing for a user without an account at one. */
+function AtProvider({ u, enabled }: { u: User; enabled: boolean }) {
+  const [providers, setProviders] = useState("");
+  const ask = useAsk<HTMLButtonElement>();
+  const reads = profile.reads;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read again with every read of My profile
+  useEffect(() => {
+    let overtaken = false;
+    const n = session();
+    loadIdentities(u.name).then(
+      (list) => {
+        if (overtaken || !stillSession(n)) return;
+        setProviders([...new Set(list.map((i) => profile.providers.find((p) => p.key === i.provider)?.name || i.provider))].join(", "));
+      },
+      () => {},
+    );
+    return () => {
+      overtaken = true;
+    };
+  }, [u.name, reads]);
+  if (!providers) return null;
+  const on = !!u.provider_2fa;
+  const send = async (code: string) => {
+    const n = session();
+    await askAtProvider(u.name, !on, code);
+    if (!stillSession(n)) return;
+    ask.done(true);
+    factorChanged();
+  };
+  return (
+    <div class="factor-provider">
+      <Switch id="me-factor-provider" label={t("factor.provider", { name: providers })} checked={on} disabled={!enabled || ask.sending.busy} onChange={() => ask.ask()} />
+      <button type="button" ref={ask.ref} class="hidden" tabIndex={-1} aria-hidden="true" />
+      {ask.asking && <FactorQuestion ask={ask} cls="factor-provider-ask" text={t(on ? "factor.providerOffText" : "factor.providerOnText")}
+        yes={t(on ? "factor.providerOffYes" : "factor.providerOnYes")} send={send} always={!on} />}
     </div>
   );
 }
@@ -192,9 +208,16 @@ export function Factor({ u }: { u: User }) {
       const secret = await startFactor(u.name);
       if (stillSession(n)) setStep({ at: "enrol", secret });
     } catch (e) {
-      if (stillSession(n)) setSaid({ text: (e as Error).message, ok: false });
+      if (!stillSession(n)) return;
+      if ((e as Refusal).code === "2fa_setup_code_needed") setStep({ at: "oneTime" });
+      else setSaid({ text: (e as Error).message, ok: false });
     }
   });
+  const withCode = async (code: string) => {
+    const n = session();
+    const secret = await startFactor(u.name, code);
+    if (stillSession(n)) setStep({ at: "enrol", secret });
+  };
   // the setup asked for by the page's address: started once the factor is
   // read to be off; nothing to start where it is on or a step is under way
   const asked = profile.factorAsked;
@@ -239,7 +262,8 @@ export function Factor({ u }: { u: User }) {
   };
 
   let body: ComponentChildren = null;
-  if (step.at === "enrol") body = <Enrol secret={step.secret} send={confirm} onCancel={view} />;
+  if (step.at === "enrol") body = <Enrol id="me-factor" secret={step.secret} send={confirm} onCancel={view} />;
+  else if (step.at === "oneTime") body = <OneTime send={withCode} onCancel={view} />;
   else if (step.at === "codes") body = <RecoveryCodes codes={step.codes} endFailed={step.endFailed} done={view} />;
   else if (factor && !factor.enabled) {
     body = (
@@ -283,6 +307,7 @@ export function Factor({ u }: { u: User }) {
   return (
     <Fold id="me-factor" cls="" open={open} onToggle={(o) => { profile.factorOpen = o; }} summary={t("factor.title")} summaryProps={{ id: "me-factor-title" }}>
       {body}
+      {step.at === "view" && factor && <AtProvider u={u} enabled={!!factor.enabled} />}
       <ResultLine id="me-factor-msg" cls="small cubes-msg" role="status" res={said} />
     </Fold>
   );

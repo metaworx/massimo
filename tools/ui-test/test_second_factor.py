@@ -1,22 +1,23 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""The second factor (AP SecondFactor v1.4; docs/api-v1.md, "The second
+"""The second factor (AP SecondFactor v1.14; docs/api-v1.md, "The second
 factor"; docs/ui.md): a user with one signs in by name and password, and
 the sign-in card then asks for the code of the authenticator app, or a
-recovery code, in the password form's place, Back returning to it; the
-password's dialog asks for it after the password, and My profile's
-current password in a dialog of its own. My profile turns it on, with a
-QR code and a first code, gives its recovery codes once, renews them and
-turns it off. A role that requires it has the sign-in of a user without
-one set it up first; Roles has the switch, and My profile and Users say
-where it is missing. The tests compute the codes from the user's secret
-(totp_code)."""
+recovery code, in one field in the password form's place, Back returning
+to it; the password's dialog asks for it after the password, and My
+profile's current password in a dialog of its own. My profile turns it
+on, with a QR code and a first code, gives its recovery codes once, renews
+them and turns it off. The sign-in asks a reset's one-time code, sets a
+factor up or puts it off, and takes a one-time code in place of a
+password. A session that has given no factor is warned, and one dialog
+unlocks it with a code or sets the factor up. The tests compute the codes
+from the user's secret (totp_code)."""
 import email.utils
 import json
 import time
 
-from conftest import api_call
-from helpers import (ASK_OPEN, DIALOG_OPEN, FACTOR_PASSWORD, OWNER_PASSWORD, assert_login_card_centred, each_language, factor_user,
+from conftest import URL, api_call
+from helpers import (ASK_OPEN, DIALOG_OPEN, FACTOR_PASSWORD, OWNER_PASSWORD, assert_login_card_centred, code_user, each_language, factor_user,
                      frames, grant_clipboard, hold, named_buttons, own_page, released, remove_role, remove_user, reopen, safe_route, scroll_width,
                      sessions_of, settled, show_view, sign_in, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
 
@@ -84,11 +85,12 @@ def test_the_card_asks_for_the_code(new_context, case, watch, guard, after_pages
         watch.expected += [("/api/v1/login/second", 401)]
         page = at_the_code(new_context, guard, watch, name)
         field = page.locator("#login-code")
-        assert (field.get_attribute("autocomplete"), field.get_attribute("inputmode")) == ("one-time-code", "numeric"), "a one-time code's field"
+        assert (field.get_attribute("autocomplete"), field.get_attribute("inputmode")) == ("one-time-code", "text"), \
+            "a one-time code's field, which takes a recovery code too"
         assert wait_until(page, "document.activeElement && document.activeElement.id === 'login-code'", 5), "the focus in it"
         assert not page.locator("#login-password").is_visible() and not page.locator("#login-ways").is_visible(), "in the password's place"
         assert not page.locator(".second-skew").count(), "the clocks agree: nothing said of them"
-        says(page, "#login-second .second-text", "second.text")
+        says(page, "#login-second .second-text", "second.textOrRecovery", {"left": 10})
         named_buttons(page, "the code step")
         assert scroll_width(page) <= case.width, "no horizontal scroll"
         assert not sessions_of(name), "no session from the password alone"
@@ -107,9 +109,9 @@ def test_the_card_asks_for_the_code(new_context, case, watch, guard, after_pages
 
 
 def test_back_and_a_recovery_code(new_context, case, watch, guard, after_pages):
-    """Back returns to the password, which is kept, nothing said; Use a
-    recovery code turns the field into one for it, saying how many are
-    left, and the code signs in."""
+    """Back returns to the password, which is kept, nothing said; a
+    recovery code goes into the same field as the app's code and signs
+    in."""
     name = user_name(case, "back")
     try:
         _, codes = factor_user(name)
@@ -122,12 +124,7 @@ def test_back_and_a_recovery_code(new_context, case, watch, guard, after_pages):
         assert page.locator("#login-ways").is_visible(), "the ways again"
 
         page.locator("#login-form button[type=submit]").click()
-        page.locator("#login-code").wait_for()
-        page.locator("#login-second .second-switch").click()
-        says(page, "#login-second .second-text", "second.recoveryText", {"left": 10})
-        field = page.locator("#login-code")
-        assert field.get_attribute("name") == "recovery" and field.get_attribute("inputmode") is None, "a field for a recovery code"
-        field.fill(codes[0])
+        page.locator("#login-code").fill(codes[0])
         page.locator(SUBMIT).click()
         signed_in(page, name)
     finally:
@@ -265,8 +262,7 @@ def test_the_current_password_asks_for_the_code(new_context, case, watch, guard,
     try:
         secret, codes = factor_user(name)
         page = at_the_code(new_context, guard, watch, name)
-        page.locator("#login-second .second-switch").click()  # a recovery code, which leaves both of the app's next codes
-        page.locator("#login-code").fill(codes[0])
+        page.locator("#login-code").fill(codes[0])  # a recovery code, which leaves both of the app's next codes
         page.locator(SUBMIT).click()
         signed_in(page, name)
         show_view(page, "profile")
@@ -314,7 +310,7 @@ def test_a_password_of_the_old_kind_changes_with_the_password_sign_in_off(new_co
         page.locator("#me-again").fill("amber-window-kettle")
         page.locator("#me-password-form button[type=submit]").click()
         page.locator("#password-ask-code").wait_for()
-        assert not page.locator("dialog.password-ask .second-switch").count(), "the app's code alone is taken with the current password"
+        says(page, "dialog.password-ask .second-text", "second.text")  # the app's code alone is taken with the current password
         page.locator("#password-ask-code").fill(totp_code(secret))
         page.locator("dialog.password-ask button[type=submit]").click()
         says(page, "#me-password-msg", "me.passwordChanged")
@@ -324,9 +320,9 @@ def test_a_password_of_the_old_kind_changes_with_the_password_sign_in_off(new_co
 
 
 def test_the_code_step_fits_in_every_language(new_context, case, watch, guard, after_pages):
-    """The card with the code step, and with the recovery code's, in the
-    case's language and in French, Italian, Dutch and Polish: in the
-    middle of the window, nothing cut, no horizontal scroll."""
+    """The card with the code step, and with the sign-in by a one-time
+    code, in the case's language and in French, Italian, Dutch and Polish:
+    in the middle of the window, nothing cut, no horizontal scroll."""
     name = user_name(case, "fit")
     try:
         factor_user(name)
@@ -334,12 +330,15 @@ def test_the_code_step_fits_in_every_language(new_context, case, watch, guard, a
 
         def check(lang):
             assert scroll_width(page) <= case.width, f"no horizontal scroll in {lang}"
-            assert_login_card_centred(page, f"the code step in {lang}")
+            assert_login_card_centred(page, f"the step in {lang}")
 
-        for _ in range(2):  # the app's code, then the recovery code
-            check(case.lang)
-            each_language(page, case, "login.title", check)
-            page.locator("#login-second .second-switch").click()
+        check(case.lang)
+        each_language(page, case, "login.title", check)
+        page.locator("#login-second .second-cancel").click()
+        page.locator("#login-by-code").click()
+        page.locator("#login-one-time").wait_for()
+        check(case.lang)
+        each_language(page, case, "login.title", check)
     finally:
         after_pages(lambda: remove_user(name))
 
@@ -350,7 +349,6 @@ def at_my_factor(new_context, guard, watch, name, recovery=None):
     page = own_page(new_context, guard, watch, ready="card")
     if recovery:
         password_given(page, name)
-        page.locator("#login-second .second-switch").click()
         page.locator("#login-code").fill(recovery)
         page.locator(SUBMIT).click()
         signed_in(page, name)
@@ -523,35 +521,77 @@ def test_new_recovery_codes_and_off(new_context, case, watch, guard, after_pages
         after_pages(lambda: remove_user(name))
 
 
-def signed_in_past_a_reset(name, code):
-    """A session of name's, whose factor was reset: the password, the
-    one-time code, and the factor put off. Over the API, since the card
-    does not ask for the one-time code yet."""
-    step = api_call("POST", "api/v1/login", {"user": name, "password": FACTOR_PASSWORD, "label": "ui-test-past-reset"})
-    assert step["second"] == "setup_code", f"the one-time code asked: {step}"
-    setup = api_call("POST", "api/v1/login/second", {"pending": step["pending"], "code": code})
-    assert setup["second"] == "enrol" and setup["reset"]["by"] == "owner", f"the setup, with who reset it: {setup}"
-    return api_call("POST", "api/v1/login/second", {"pending": setup["pending"], "skip": True})["token"]
+def reset_factor(name):
+    """name's second factor reset by the owner, and the one-time code the
+    reset gives: the reset is a signed-in person's, not a key's."""
+    owner = api_call("POST", "api/v1/login", {"user": "owner", "password": OWNER_PASSWORD, "label": "ui-test-reset"})["token"]
+    code = api_call("DELETE", f"api/v1/users/{name}/second-factor", token=owner, password=OWNER_PASSWORD)["setup_code"]
+    api_call("POST", "api/v1/logout", token=owner)
+    return code
 
 
-def test_a_reset_is_told_until_dismissed(new_context, case, watch, guard, after_pages):
-    """A user whose factor was reset is told at the top of the page once
-    signed in with the one-time code, by whom and when, in every language
-    without a sideways scroll; Dismiss settles it at the server, and it is
-    gone after a reload."""
+def at_the_one_time_code(page, name):
+    """name's password given after a reset: the card asks the one-time
+    code."""
+    sign_in(page, name, FACTOR_PASSWORD, wait=None)
+    page.locator("#login-code[name=setup_code]").wait_for()
+    says(page, "#login-title", "second.setupCodeTitle")
+    says(page, "#login-second .second-text", "second.setupCodeText")
+    says(page, "#login-second .second-hint", "code.ask")
+
+
+def after_the_one_time_code(page, name, code):
+    """The one-time code given: the setup shown, with the reset and who
+    made it."""
+    page.locator("#login-code").fill(code)
+    page.locator(SUBMIT).click()
+    page.locator(".factor-qr").wait_for()
+    reset = page.locator("#login-second .second-reset").inner_text()
+    assert "owner" in reset and page.evaluate("t('second.resetHint')") in reset, f"who reset it, and what to do: {reset!r}"
+
+
+def new_code_shown(page):
+    """The new one-time code the page shows once, kept."""
+    shown = page.locator(".new-code-value")
+    shown.wait_for()
+    code = shown.inner_text()
+    assert len(code) == 11 and code[5] == "-", f"a one-time code: {code!r}"
+    page.locator(".new-code-kept").click()
+    return code
+
+
+def test_a_reset_user_puts_the_setup_off_and_is_told(new_context, case, watch, guard, after_pages):
+    """After a reset the password is followed by the one-time code, a wrong
+    one said; then the setup, with who reset the factor, which "Later, with
+    a code" puts off: the next code is shown once and the user is in, told
+    of the reset at the top of every page, in every language without a
+    sideways scroll, until Dismiss. The next sign-in asks the new code."""
     name = user_name(case, "reset")
     notice = "#factor-reset"
     try:
         factor_user(name)
-        # the reset is a signed-in person's, not a key's
-        owner = api_call("POST", "api/v1/login", {"user": "owner", "password": OWNER_PASSWORD, "label": "ui-test-reset"})["token"]
-        code = api_call("DELETE", f"api/v1/users/{name}/second-factor", token=owner, password=OWNER_PASSWORD)["setup_code"]
-        api_call("POST", "api/v1/logout", token=owner)
-        page = own_page(new_context, guard, watch, token=signed_in_past_a_reset(name, code), ready="started")
+        code = reset_factor(name)
+        watch.expected += [("/api/v1/login/second", 403)]
+        page = own_page(new_context, guard, watch, ready="card")
+        at_the_one_time_code(page, name)
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        page.locator("#login-code").fill("aaaaa-aaaaa")
+        page.locator(SUBMIT).click()
+        says(page, "#login-second .second-error", "err.2fa_setup_code_wrong")
+        after_the_one_time_code(page, name, code)
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the setup"
+        says(page, "#login-second .second-later", "second.later")
+        page.locator("#login-second .second-later").click()
+        page.locator(".new-code-value").wait_for()
+        assert page.evaluate(DIALOG_OPEN), "the card stays while the code is shown"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the new code"
+        named_buttons(page, "a new one-time code")
+        next_code = new_code_shown(page)
+        assert next_code != code, "another one"
+        signed_in(page, name)
+
         page.locator(notice + " li").wait_for()
-        reset, = api_call("GET", "api/v1/me", token=page.evaluate("state.token"))["factor_resets"]
         says(page, "#factor-reset-title", "factorReset.title")
-        assert reset["by"] == "owner", f"who reset it: {reset}"
         says(page, notice + " .factor-reset-by", "factorReset.by", {"name": "owner"})
         says(page, notice + " .factor-reset-hint", "factorReset.hint")
         says(page, notice + " li button", "factorReset.dismiss")
@@ -563,15 +603,279 @@ def test_a_reset_is_told_until_dismissed(new_context, case, watch, guard, after_
             frames(page)
             assert scroll_width(page) <= case.width, f"no sideways scroll in {lang}: {scroll_width(page)} px"
         page.evaluate("() => changeLanguage('auto').then(applyLanguage)")
-
         page.locator(notice + " li button").click()
         page.locator(notice + " li").wait_for(state="detached")
-        assert not page.locator(notice).is_visible(), "the notice gone"
         assert "factor_resets" not in api_call("GET", "api/v1/me", token=page.evaluate("state.token")), "settled at the server"
+
+        again = own_page(new_context, guard, watch, ready="card")
+        at_the_one_time_code(again, name)
+        again.locator("#login-code").fill(next_code)
+        again.locator(SUBMIT).click()
+        again.locator(".factor-qr").wait_for()
+        assert not again.locator("#login-second .second-reset").count(), "the reset dismissed: nothing said of it"
+    finally:
+        after_pages(lambda: remove_user(name))
+
+
+def test_a_reset_user_sets_it_up_again(new_context, case, watch, guard, after_pages):
+    """After the one-time code the setup's first code turns the factor on;
+    the user is in, and no notice of the reset is left."""
+    name = user_name(case, "again")
+    try:
+        factor_user(name)
+        code = reset_factor(name)
+        page = own_page(new_context, guard, watch, ready="card")
+        at_the_one_time_code(page, name)
+        after_the_one_time_code(page, name, code)
+        page.locator("#login-code").fill(totp_code(page.locator("#login-code-secret").inner_text()))
+        page.locator(SUBMIT).click()
+        codes_shown(page)
+        page.locator(".factor-kept").click()
+        signed_in(page, name)
+        frames(page)
+        assert not page.locator("#factor-reset li").count(), "the new factor settles the reset"
+        assert factor_of(name)["enabled"], "on"
+    finally:
+        after_pages(lambda: remove_user(name))
+
+
+def at_the_code_sign_in(page, name, code):
+    """The card's "Sign in with a one-time code", sent for name."""
+    page.locator("#login-by-code").click()
+    says(page, "#login-code-form p", "login.codeText")
+    page.locator("#login-code-user").fill(name)
+    page.locator("#login-one-time").fill(code)
+    page.locator("#login-code-form button[type=submit]").click()
+
+
+def test_a_one_time_code_signs_in_and_a_password_is_chosen(new_context, case, watch, guard, after_pages):
+    """A new user signs in with name and one-time code, a wrong one said;
+    the card then asks a new password, twice, and with it the user is in and
+    signs in by it from then on."""
+    name = user_name(case, "new")
+    try:
+        code = code_user(name)
+        watch.expected += [("/api/v1/login/code", 403)]
+        page = own_page(new_context, guard, watch, ready="card")
+        at_the_code_sign_in(page, name, "aaaaa-aaaaa")
+        says(page, "#login-code-error", "err.2fa_setup_code_wrong")
+        page.locator("#login-one-time").fill(code)
+        page.locator("#login-code-form button[type=submit]").click()
+        page.locator("#login-code-again").wait_for()
+        says(page, "#login-title", "second.passwordTitle")
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        named_buttons(page, "choosing a password")
+        page.locator("#login-code").fill("amber-window-kettle")
+        page.locator("#login-code-again").fill("amber-window-kettle")
+        page.locator(SUBMIT).click()
+        signed_in(page, name)
+        again = own_page(new_context, guard, watch, ready="card")
+        sign_in(again, name, "amber-window-kettle")
+    finally:
+        after_pages(lambda: remove_user(name))
+
+
+def test_a_user_stays_with_one_time_codes(new_context, case, watch, guard, after_pages):
+    """"Use one-time codes instead" shows the next code and signs in; that
+    code signs in the next time. A change that asks for the password takes
+    the current code, shows the next one, and goes on."""
+    name = user_name(case, "codes")
+    try:
+        code = code_user(name)
+        page = own_page(new_context, guard, watch, ready="card")
+        at_the_code_sign_in(page, name, code)
+        page.locator("#login-second .second-codes").click()
+        second = new_code_shown(page)
+        signed_in(page, name)
+
+        again = own_page(new_context, guard, watch, ready="card")
+        at_the_code_sign_in(again, name, second)
+        again.locator("#login-second .second-codes").click()
+        third = new_code_shown(again)
+        signed_in(again, name)
+
+        watch.expected += [("/tokens", 403)]
+        again.evaluate("() => api('DELETE', '/api/v1/me/password-mark')")
+        again.evaluate("(name) => { window.made = api('POST', `api/v1/users/${name}/tokens`, { label: 'ui-test' }); }", name)
+        assert wait_until(again, ASK_OPEN, 5), "the dialog asks"
+        says(again, "dialog.password-ask .password-ask-text", "passwordAsk.codeText", {"user": name})
+        assert scroll_width(again) <= case.width, "no horizontal scroll"
+        again.locator("#password-ask-one-time").fill(third)
+        again.locator("dialog.password-ask button[type=submit]").click()
+        assert new_code_shown(again) != third, "the next code"
+        assert wait_until(again, "!" + ASK_OPEN, 5), "the dialog closes"
+        assert again.evaluate("() => window.made.then((k) => !!k.token)"), "the change made"
+    finally:
+        after_pages(lambda: remove_user(name))
+
+
+def test_a_new_user_who_needs_a_factor_sets_it_up_or_skips(new_context, case, watch, guard, after_pages):
+    """A user whose role needs a factor is led to its setup after the
+    one-time code, with Skip where they just chose to stay with codes:
+    skipped, they are in with the next code and warned. The session has
+    given a code, so the dialog offers the setup without one, or Later."""
+    key, name = role_key(case, "skip"), user_name(case, "skip")
+    try:
+        role_with_user(key, name, False)
+        code = code_user(name, key)
+        require(key, True)
+        page = own_page(new_context, guard, watch, ready="card")
+        at_the_code_sign_in(page, name, code)
+        page.locator("#login-second .second-codes").click()
+        page.locator(".factor-qr").wait_for()
+        says(page, "#login-second .second-later", "second.skip")
+        page.locator("#login-second .second-later").click()
+        new_code_shown(page)
+        signed_in(page, name)
+        led_to_it(page)
+
+        page.locator(SET_UP).click()
+        says(page, "dialog.unlock-ask .unlock-text", "unlock.setupText")
+        page.locator("dialog.unlock-ask .unlock-later").click()
+        page.locator("dialog.unlock-ask").wait_for(state="hidden")
+        page.locator(SET_UP).click()
+        page.locator("dialog.unlock-ask .unlock-setup").click()
+        page.locator(".factor-qr").wait_for()
+    finally:
+        after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
+
+
+def test_a_one_time_code_unlocks_only_this_time(new_context, case, watch, guard, after_pages):
+    """A session that has given no factor, of a user who has none, takes
+    the one-time code: "Only this time" unlocks it and shows the next code,
+    a wrong code said first; the factor is still missing. The dialog fits
+    in every language."""
+    key, name = role_key(case, "once"), user_name(case, "once")
+    try:
+        role_with_user(key, name, False)
+        page = own_page(new_context, guard, watch, ready="card")
+        sign_in(page, name, FACTOR_PASSWORD)
+        code = one_time_code_for(name)
+        require(key, True)
         page.reload()
         wait_rooms(page)
-        frames(page)
-        assert not page.locator(notice + " li").count(), "and after a reload"
+        watch.expected += [("/api/v1/me/second-factor", 403)]
+        page.locator(SET_UP).click()
+        dialog = page.locator("dialog.unlock-ask[open]")
+        dialog.wait_for()
+        says(page, "dialog.unlock-ask .unlock-text", "unlock.oneTimeText")
+        assert dialog.locator(".unlock-once").is_disabled() and dialog.locator(".unlock-setup").is_disabled(), "the code first"
+        for lang in ("en", "de", "fr", "it", "nl", "pl"):
+            page.evaluate("(l) => changeLanguage(l).then(applyLanguage)", lang)
+            says(page, "dialog.unlock-ask .unlock-text", "unlock.oneTimeText")
+            frames(page)
+            assert scroll_width(page) <= case.width, f"no sideways scroll in {lang}"
+        page.evaluate("() => changeLanguage('auto').then(applyLanguage)")
+        page.locator("#unlock-code").fill("aaaaa-aaaaa")
+        dialog.locator(".unlock-once").click()
+        says(page, "dialog.unlock-ask .unlock-error", "err.2fa_setup_code_wrong")
+        page.locator("#unlock-code").fill(code)
+        dialog.locator(".unlock-once").click()
+        assert new_code_shown(page) != code, "the next code"
+        assert wait_until(page, "!document.querySelector('dialog.unlock-ask[open]')", 5), "the dialog closes"
+        assert wait_until(page, "!(state.me.withheld || []).length", 5), "the session unlocked"
+        led_to_it(page)  # still no factor
+    finally:
+        after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
+
+
+def test_a_limited_session_with_a_factor_is_unlocked_by_its_code(new_context, case, watch, guard, after_pages):
+    """A session that has given no factor, of a user who has one, is warned
+    with Enter code; a wrong code is said, the app's code unlocks it and the
+    warning goes. A change refused for want of the factor opens the dialog
+    by itself and is sent again."""
+    key, name = role_key(case, "lim"), user_name(case, "limited")
+    try:
+        role_with_user(key, name, False)
+        enrol, secret = factor_started(name)
+        page = own_page(new_context, guard, watch, ready="card")
+        sign_in(page, name, FACTOR_PASSWORD)
+        # turned on from the other session: the page's has given no code
+        api_call("PUT", f"api/v1/users/{name}/second-factor", {"code": totp_code(secret, -1)}, token=enrol)
+        require(key, True)
+        page.reload()
+        wait_rooms(page)
+        says(page, MISSING + " p", "factor.limited")
+        says(page, SET_UP, "factor.enterCode")
+        watch.expected += [("/api/v1/me/second-factor", 403), (f"/api/v1/users/{name}", 403)]
+        page.locator(SET_UP).click()
+        page.locator("#unlock-code").fill(wrong_totp(secret))
+        page.locator("dialog.unlock-ask button[type=submit]").click()
+        says(page, "dialog.unlock-ask .unlock-error", "factor.wrongCode")
+        page.locator("dialog.unlock-ask .form-cancel").click()
+
+        refused = []
+
+        def want_factor(route):
+            if route.request.method != "PUT" or refused:
+                return route.fallback()
+            refused.append(1)
+            route.fulfill(status=403, content_type="application/json",
+                          body=json.dumps({"error": "needs a second factor", "code": "capability_needs_2fa", "params": {"capability": MARKED}}))
+
+        safe_route(page, f"**/api/v1/users/{name}", want_factor)
+        page.evaluate("(name) => { window.saved = api('PUT', `api/v1/users/${name}`, { display_name: 'Unlocked' }); }", name)
+        page.locator("#unlock-code").fill(totp_code(secret))
+        page.locator("dialog.unlock-ask button[type=submit]").click()
+        assert page.evaluate("() => window.saved.then((u) => u.display_name)") == "Unlocked", "sent again once unlocked"
+        page.locator(MISSING).wait_for(state="hidden")
+        not_led(page, "once unlocked")
+    finally:
+        after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
+
+
+def test_a_provider_sign_in_asks_the_step(new_context, case, watch, guard, after_pages):
+    """A sign-in through a provider that comes back with a pending step (the
+    trade of its code answered by the test with a real step) shows it in the
+    card, and the code signs in."""
+    name = user_name(case, "oidc")
+    try:
+        secret, _ = factor_user(name)
+        step = api_call("POST", "api/v1/login", {"user": name, "password": FACTOR_PASSWORD})
+        page = own_page(new_context, guard, watch)
+        safe_route(page, "**/api/v1/login/oidc/finish", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(step)))
+        page.goto(URL + "#oidc=ui-test")
+        page.locator("#login-code").fill(totp_code(secret))
+        page.locator(SUBMIT).click()
+        signed_in(page, name)
+    finally:
+        after_pages(lambda: remove_user(name))
+
+
+def test_my_profile_has_the_provider_switch(new_context, case, watch, guard, after_pages):
+    """A user with an account at a provider (the read of them answered by
+    the test) has a switch that has its sign-in ask the factor: greyed
+    without a factor; with one off at first, and switching it on asks first
+    and then holds."""
+    name = user_name(case, "prov")
+    account = json.dumps([{"provider": "example", "subject": "ui-test", "created_at": "2026-12-01T10:00:00Z"}])
+    switch = "#me-factor-provider"
+    try:
+        _, codes = factor_user(name)
+        page = own_page(new_context, guard, watch, ready="card")
+        safe_route(page, f"**/api/v1/users/{name}/identities", lambda route: route.fulfill(status=200, content_type="application/json", body=account))
+        password_given(page, name)
+        page.locator("#login-code").fill(codes[0])
+        page.locator(SUBMIT).click()
+        signed_in(page, name)
+        show_view(page, "profile")
+        page.locator("#me-factor-title").click()
+        box = page.locator(switch)
+        box.wait_for(state="attached")
+        assert not box.is_checked() and not box.is_disabled(), "off at first"
+        says(page, ".factor-provider .switch-label", "factor.provider", {"name": "example"})
+        page.locator(".factor-provider .switch").click()
+        says(page, ".factor-provider-ask .confirm-text", "factor.providerOnText")
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        page.locator("#me-factor-again").fill(codes[1])  # switching it on takes a code, however fresh the sign-in
+        page.locator(".factor-provider-ask .confirm-yes").click()
+        assert wait_until(page, f"document.querySelector({switch!r}).checked && !document.querySelector('.factor-provider-ask')", 10), "on"
+        assert api_call("GET", "api/v1/users/" + name)["provider_2fa"], "stored"
+
+        page.locator("#me-factor-off").click()
+        page.locator(YES).click()
+        says(page, "#me-factor-msg", "factor.turnedOff")
+        assert wait_until(page, f"document.querySelector({switch!r}).disabled", 10), "greyed without a factor"
     finally:
         after_pages(lambda: remove_user(name))
 
@@ -747,16 +1051,19 @@ def one_time_code_for(name):
     return code
 
 
-def sending_the_code(page, code):
-    """The page's request for a new secret goes with the one-time code,
-    which My profile does not ask for yet."""
-    safe_route(page, FACTOR, lambda route: route.continue_(post_data=json.dumps({"code": code}))
-               if route.request.method == "POST" else route.fallback())
+def factor_started(name):
+    """A session of name's own with a setup of a second factor begun and
+    not yet turned on, and the secret. Made before the page signs in, which
+    ends the password's use by a plain sign-in."""
+    session = api_call("POST", "api/v1/login", {"user": name, "password": FACTOR_PASSWORD, "label": "ui-test-enrol"})["token"]
+    path = f"api/v1/users/{name}/second-factor"
+    return session, api_call("POST", path, token=session, password=FACTOR_PASSWORD)["secret"]
 
 
 def test_my_profile_says_it_is_missing(new_context, case, watch, guard, after_pages):
     """A user signed in before the role required a factor stays in; My
-    profile then says that one is required and missing, until it is on."""
+    profile then says that one is needed and missing, until it is on. Turn
+    on asks the one-time code first, a wrong one said."""
     key, name = role_key(case, "me"), user_name(case, "missing")
     try:
         role_with_user(key, name, False)
@@ -765,14 +1072,20 @@ def test_my_profile_says_it_is_missing(new_context, case, watch, guard, after_pa
         show_view(page, "profile")
         page.locator("#me-factor-title").wait_for()
         assert not page.locator("#me-factor-required").count(), "nothing said while not required"
-        sending_the_code(page, one_time_code_for(name))
+        code = one_time_code_for(name)
         require(key, True)
+        watch.expected += [("/second-factor", 403)]
         show_view(page, "tiles")
         show_view(page, "profile")  # My profile reads the user again
         says(page, "#me-factor-required", "factor.required")
         assert scroll_width(page) <= case.width, "no horizontal scroll"
         page.locator("#me-factor-title").click()
         page.locator("#me-factor-on").click()
+        page.locator("#me-factor-one-time").fill("aaaaa-aaaaa")
+        page.locator(SEND).click()
+        says(page, REFUSED, "err.2fa_setup_code_wrong")
+        page.locator("#me-factor-one-time").fill(code)
+        page.locator(SEND).click()
         page.locator(".factor-qr").wait_for()
         page.locator("#me-factor-code").fill(totp_code(page.locator("#me-factor-secret").inner_text()))
         page.locator(SEND).click()
@@ -825,18 +1138,19 @@ def pill_item(page):
 
 
 def test_a_running_session_is_led_to_the_setup(new_context, case, watch, guard, after_pages):
-    """A session running when its role starts to require a second factor
-    shows a notice at the top of the page and an item in the header's pill,
-    in every language without a sideways scroll; each opens My profile's
-    setup; both go once the factor is on and come back when it is turned
-    off. A user without a password is asked for none."""
+    """A session running when its role starts to need a second factor shows
+    a warning at the top of the page and an item in the header's pill, in
+    every language without a sideways scroll. Each opens the dialog, which
+    takes the one-time code and sets the factor up; both go once it is on,
+    and come back when it is turned off, then for a user without a password
+    too."""
     key, name = role_key(case, "led"), user_name(case, "led")
     try:
         role_with_user(key, name, False)
         page = own_page(new_context, guard, watch, ready="card")
         sign_in(page, name, FACTOR_PASSWORD)
-        not_led(page, "while the role requires none")
-        sending_the_code(page, one_time_code_for(name))
+        not_led(page, "while the role needs none")
+        code = one_time_code_for(name)
         require(key, True)
         page.reload()
         wait_rooms(page)
@@ -854,18 +1168,25 @@ def test_a_running_session_is_led_to_the_setup(new_context, case, watch, guard, 
             item.wait_for(state="hidden")
         page.evaluate("() => changeLanguage('auto').then(applyLanguage)")
 
+        dialog = page.locator("dialog.unlock-ask[open]")
         page.locator(SET_UP).click()
-        page.locator(".factor-qr").wait_for()
-        page.locator(".factor-cancel").click()
-        show_view(page, "tiles")
+        dialog.wait_for()
+        dialog.locator(".unlock-cancel").click()
+        dialog.wait_for(state="hidden")
         pill_item(page).click()
+        page.locator("#unlock-code").fill(code)
+        dialog.locator(".unlock-setup").click()
         page.locator(".factor-qr").wait_for()
-        page.locator("#me-factor-code").fill(totp_code(page.locator("#me-factor-secret").inner_text()))
-        page.locator(SEND).click()
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the setup"
+        page.locator("#unlock-factor-code").fill(totp_code(page.locator("#unlock-factor-secret").inner_text()))
+        dialog.locator(".factor-form button[type=submit]").click()
         codes_shown(page)
+        page.locator(".factor-kept").click()
         page.locator(MISSING).wait_for(state="hidden")
         not_led(page, "with the factor on")
-        page.locator(".factor-kept").click()
+
+        show_view(page, "profile")
+        page.locator("#me-factor-title").click()
         page.locator("#me-factor-off").click()
         page.locator(YES).click()
         says(page, "#me-factor-msg", "factor.turnedOff")
@@ -879,8 +1200,8 @@ def test_a_running_session_is_led_to_the_setup(new_context, case, watch, guard, 
 
         safe_route(page, "**/api/v1/me", no_password)
         page.evaluate("() => { loadMe(); }")
-        page.locator(MISSING).wait_for(state="hidden")
-        not_led(page, "for a user with no password")
+        frames(page)
+        led_to_it(page)  # a provider's user too
     finally:
         after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
 

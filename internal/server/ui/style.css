@@ -959,12 +959,27 @@ dialog.sb-restore-dialog { width: min(92vw, 560px); }
 .password-ask p { margin: 0 0 8px; overflow-wrap: anywhere; }
 .password-ask .password-ask-error:empty { display: none; }
 .password-ask .password-ask-providers { display: flex; flex-wrap: wrap; gap: 8px; }
-/* the second step's form (shared/second.tsx), in the sign-in card's one
-   place and in the password's dialog: the way to the other kind of code a
-   link in the text's flow */
+/* the steps of a sign-in (shared/second.tsx), in the sign-in card's one
+   place and in the password's dialog: the way past a step a link in the
+   text's flow */
 .second-form p { margin: 0 0 10px; overflow-wrap: anywhere; }
 .second-form .second-error:empty { display: none; }
-button.second-switch { padding: 4px 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-align: left; }
+.second-other { margin: 0 0 10px; }
+.second-other button { padding: 4px 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-align: left; }
+.second-setup .second-reset { margin: 0 0 10px; }
+/* a one-time code shown once (shared/setupcode.tsx): large, taken whole
+   by a tap */
+.new-code p { overflow-wrap: anywhere; }
+.new-code-value { font-size: 1.4rem; text-align: center; letter-spacing: 0.05em; user-select: all; }
+/* the dialog that unlocks a session (signin/Unlock.tsx), and the fields of
+   a one-time code there and in the password's dialog */
+dialog.unlock-ask { width: min(92vw, 440px); }
+.unlock-ask h3 { margin: 0 0 8px; }
+.unlock-ask p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.unlock-ask .unlock-error:empty { display: none; }
+.unlock-form > label, form.password-ask-form > label:not(.switch) { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.unlock-ask .actions { flex-wrap: wrap; }
+.factor-provider { margin-top: 12px; }
 /* the setup of a second factor inside a sign-in (shared/second.tsx): its
    words, and the field, as the code's form has them */
 .second-setup p, .factor-codes p { overflow-wrap: anywhere; }

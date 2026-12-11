@@ -258,9 +258,16 @@ let oidcError = null;
 // or {error}; null for none.
 let oidcLinked = null;
 
+// oidcStep is the step a provider's sign-in came back with in place of a
+// session, for the sign-in card to ask (ui/src/signin/); null for none.
+let oidcStep = null;
+
 // oidcReturn reads the fragment a provider's sign-in comes back with,
 // before the page reads its own (MassimoParts.pages.showAddress): #oidc=<code>,
-// traded for the session, or #oidc-error=<reason>; a link's,
+// traded for the session, or #oidc-error=<reason>; a user who has the
+// provider's sign-in ask the second factor gets a pending step in place of
+// a session (AP SecondFactor, Block 18): the page then holds no token, so
+// that the card shows and asks it (oidcStep); a link's,
 // #oidc-link-confirm=<code> or #oidc-link-error=<reason>, opens My
 // profile, which shows the link to confirm or says why there is none.
 // The fragment goes from the address either way.
@@ -279,7 +286,13 @@ async function oidcReturn() {
   }
   try {
     const session = await apiRequest("POST", "api/v1/login/oidc/finish", { code: m[2] }, { auth: false });
-    setToken(session.token);
+    if (!session.second) {
+      setToken(session.token);
+      return;
+    }
+    oidcStep = session;
+    endSession(state.token); // the sign-in replaces the session held, which the card would otherwise not show over
+    setToken(null);
   } catch (e) {
     oidcError = "failed";
   }
@@ -544,6 +557,10 @@ function askLogin(on) {
     made = ask;
     MassimoParts.signIn.open(way, said, ask); // the fields emptied, the way chosen, the lines cleared, the switch off
     if (!owner) renderLoginProviders();
+    if (!owner && oidcStep) {
+      MassimoParts.signIn.providerStep(oidcStep);
+      oidcStep = null;
+    }
     MassimoParts.signIn.readApp(); // the app's login by fingerprint, as login.status() answers, not awaited (ui/src/shared/app.ts)
     // the close event comes a frame after the close: heard with the dialog open, it is the card's before, closed
     // and opened anew meanwhile, and dismisses nothing (lateClose, ui/src/shared/dialog.tsx)
@@ -659,8 +676,32 @@ async function signIn(user, password, purpose, second) {
   return session;
 }
 
-// secondStep is a password's answer, or where it is a pending step what the
-// code gave: second asks for it. A step the user left throws an error that
+// signInWithCode signs in with a one-time code in place of a password
+// (docs/api-v1.md, "Signing in with a one-time code"): the server answers
+// the first of the steps, which second asks as signIn's.
+async function signInWithCode(user, code, second) {
+  return secondStep(await apiRequest("POST", "api/v1/login/code", { user, code }, { auth: false }), second);
+}
+
+// passwordAtStep sets the password a pending step asks for, kept in the
+// browser as registerPassword keeps it, and answers what follows: the next
+// step, or the session.
+async function passwordAtStep(pending, password) {
+  const opaque = await opaqueModule();
+  const reg = opaque.client.startRegistration({ password });
+  const send = (body) => apiRequest("POST", "api/v1/login/second", { pending, ...body }, { auth: false });
+  const answer = await send({ request: reg.registrationRequest });
+  const done = opaque.client.finishRegistration({
+    clientRegistrationState: reg.clientRegistrationState,
+    registrationResponse: answer.response,
+    password,
+    keyStretching: keyStretching(answer.ksf),
+  });
+  return send({ record: done.registrationRecord, ksf: answer.ksf });
+}
+
+// secondStep is a sign-in's answer, or where it is a pending step what its
+// steps gave: second asks them. A step the user left throws an error that
 // says so, its cancelled true.
 async function secondStep(answer, second) {
   if (!answer || !answer.second) return answer;

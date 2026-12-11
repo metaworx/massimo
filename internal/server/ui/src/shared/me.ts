@@ -20,8 +20,9 @@
  * Personal settings' tooltip, and the sign-out's question say it alike;
  * and whether the first owner can be created from here (firstOwnerOf);
  * and whether one's own new password needs the current one (needsCurrent);
- * and whether a second factor a role requires is still to be set up
- * (factorMissing, factorMissingOf).
+ * and whether a second factor the user needs is still to be set up
+ * (factorMissing, factorMissingOf), or the session has given none and so
+ * lacks something (limitedOf), which the warnings of factorWarningOf say.
  */
 
 import { computed, signal } from "@preact/signals";
@@ -149,12 +150,33 @@ export function needsCurrent(u: User, m: Me | null = me.value): boolean {
 
 /**
  * factorMissing says whether a user has to set a second factor up: a
- * regular user whose role requires one, who has none, and who has a
- * password, the sign-in that asks for it (AP SecondFactor v1.8, D92-C; a
- * sign-in through a provider asks for none, D23-A).
+ * regular user who needs one, by a capability of their role, and has none
+ * (AP SecondFactor v1.14, Block 18).
  */
 export function factorMissing(u: User): boolean {
-  return !u.integration && !!u.second_factor_required && !u.second_factor && u.has_password;
+  return !u.integration && !!u.second_factor_required && !u.second_factor;
+}
+
+/** limitedOf says whether the session of who is in has capabilities off for want of a second factor. */
+export function limitedOf(m: Me | null = me.value): boolean {
+  return profileOf(m) && !!m?.withheld?.length;
+}
+
+/**
+ * factorWarningOf is what the warning of the second factor says of who is
+ * in: "unlock" for a session that lacks something and whose user has a
+ * factor to give, "setUp" for a user who needs one and has none; null for
+ * neither.
+ */
+export function factorWarningOf(m: Me | null = me.value): "unlock" | "setUp" | null {
+  if (factorMissingOf(m)) return "setUp";
+  return limitedOf(m) ? (m?.user?.second_factor ? "unlock" : "setUp") : null;
+}
+
+/** warningAction opens what the warning is about: the unlock dialog, or for a page signed in with a key, which has no session to unlock, the setup in My profile. */
+export function warningAction(): void {
+  if (me.peek()?.token?.kind === "session") window.MassimoParts.askUnlock();
+  else location.hash = FACTOR_SETUP;
 }
 
 /** factorMissingOf is who is in where they have to set a second factor up (factorMissing), else null: what the header's pill and the notice at the top of the page warn of. */

@@ -22,10 +22,11 @@
  * nothing of the card (UiParts D224); for a user with a second factor, in
  * that place once the password matched, the code's form (shared/second.tsx;
  * AP SecondFactor v1.4, Block 6), the ways hidden and the providers off,
- * Back returning to the password; for a user whose role requires a factor
- * and who has none, the form that sets one up there, the title saying so,
- * the page loading once the user says the recovery codes are kept (Block
- * 8); on a server without users, in
+ * Back returning to the password; so are the other steps the server asks
+ * (Block 18), the title saying which, and the page loads once the codes
+ * their end shows are kept; under the password's form "Sign in with a
+ * one-time code" shows the name's and the code's form in its place, for a
+ * user who has a code instead of a password; on a server without users, in
  * their place and the ways', the first owner's form (Owner.tsx), the card
  * at its own height, its title saying that there are no users yet and no
  * provider read (AP FirstOwner, D23); the version at the foot. The forms
@@ -86,12 +87,13 @@ import { Dropdown, MenuItem } from "../shared/menu";
 import { ModeSelect } from "../shared/mode";
 import { PasswordInput } from "../shared/password";
 import { BusyButton, busyProps, useBusy } from "../shared/question";
-import { StepForm } from "../shared/second";
+import { StepForm, stepTitle } from "../shared/second";
 import { VersionRow, version } from "../shared/server";
 import { keepLogin, kept, offer, plainHere } from "./app";
 import { Owner } from "./Owner";
 import { ServerLine } from "./Server";
-import { askCodeHere, askFocus, card, chooseWay, keepChosen, opening, type Way } from "./store";
+import { askCodeHere, askFocus, card, chooseWay, keepChosen, type Opening, opening, type Way } from "./store";
+import type { Passed, Step } from "../shared/second";
 
 /** The ways to sign in by a form, their data-way and their name's key, in the row's order after the fingerprint. */
 const WAYS: [Way, string][] = [["password", "login.password"], ["key", "login.token"]];
@@ -145,12 +147,14 @@ export function Card() {
   const passRef = useRef<HTMLInputElement>(null);
   const keyRef = useRef<HTMLInputElement>(null);
   const retryRef = useRef<HTMLButtonElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const codeRef = useRef<HTMLInputElement>(null);
   // each opening empties the fields and turns the switch off, as askLogin did; a closing empties nothing but after a
   // success, below (AP LooseEnds, D13, which changes UiParts D210's closing that emptied nothing)
   // biome-ignore lint/correctness/useExhaustiveDependencies: opened is read from the card's store, which Biome takes for a stable import; the effect is for each opening, so it is listed.
   useLayoutEffect(() => {
     if (!opened) return;
-    for (const r of [userRef, passRef, keyRef]) if (r.current) r.current.value = "";
+    for (const r of [userRef, passRef, keyRef, nameRef, codeRef]) if (r.current) r.current.value = "";
     setKeep(false);
   }, [opened]);
   // a sign-in done, the card closed and the page's first reads after it settled (store.ts settled): the password and
@@ -160,7 +164,7 @@ export function Card() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: succeeded is read from the card's store, which Biome takes for a stable import; the effect is for each success, so it is listed.
   useLayoutEffect(() => {
     if (!succeeded) return;
-    for (const r of [passRef, keyRef]) if (r.current) r.current.value = "";
+    for (const r of [passRef, keyRef, codeRef]) if (r.current) r.current.value = "";
   }, [succeeded]);
   // the focus asked for, given in the drawing that shows its place: the chosen way's first field at an opening and at a
   // way's click, the password after a refusal, Try again where the login by fingerprint was not kept; the first owner's
@@ -178,7 +182,7 @@ export function Card() {
   // comes when a field is tapped
   function wayFocus(): void {
     if (matchMedia("(pointer: coarse)").matches) return;
-    (card.way === "key" ? keyRef : userRef).current?.focus();
+    (card.way === "key" ? keyRef : card.way === "code" ? nameRef : userRef).current?.focus();
   }
   const fail = (text: string) => {
     card.said = { text, ok: false };
@@ -193,44 +197,56 @@ export function Card() {
     const password = passRef.current?.value || "";
     if (!user || !password) return fail(t("login.missing"));
     card.said = null;
-    pw.run(async () => {
-      let session: { token: string };
+    pw.run(() => enter({ a, still, take }, (steps) => signIn(user, password, undefined, steps), "password"));
+  };
+  const submitCode = (ev: Event) => {
+    ev.preventDefault();
+    if (pw.busy || card.working) return;
+    const o = opening();
+    const user = (nameRef.current?.value || "").trim();
+    const code = (codeRef.current?.value || "").trim();
+    if (!user || !code) return fail(t("login.codeMissing"));
+    card.said = null;
+    pw.run(() => enter(o, (steps) => signInWithCode(user, code, steps), "code"));
+  };
+  // a sign-in by a form of the card, from its first request to the card closed: the steps the server asks are asked in
+  // the card, for the opening it was sent in alone
+  const enter = async ({ a, still, take }: Opening, by: (steps: (step: Step) => Promise<Passed | null>) => Promise<{ token: string }>, way: "password" | "code") => {
+    let session: { token: string };
+    try {
+      session = await by((step) => (still() ? askCodeHere(step) : Promise.resolve(null)));
+    } catch (e) {
+      if (!still()) return;
+      const err = e as Error & { status?: number; cancelled?: boolean; said?: boolean };
+      // the server's 401 in the page's language; any other refusal (too many attempts, a server not ready) says more
+      // in the server's own words than a key would; why a second step ended as it says it, and Back says nothing
+      if (!err.cancelled) fail(err.said || way === "code" ? err.message : err.status === 401 ? t("login.wrong") : t("login.failed", { error: err.message }));
+      askFocus(way === "code" ? "way" : "password");
+      return;
+    }
+    if (!still() || !a) {
+      // a session that came late is no token of the page's, which another way set meanwhile: ended at the server,
+      // so that no live session is left that nobody holds (AP AccessEnds, D2)
+      endSession(session.token);
+      return;
+    }
+    take(); // the opening this sign-in's: another way's answer from now on is late
+    const put = setToken(session.token);
+    const login = appLogin();
+    const rebound = !!app.value?.rebind; // a login kept before binding, which this sign-in replaces (D155-C)
+    if (keep && offer(app.value) && login) {
+      await put; // in the app the session kept by the bridge first, which login.keep reads on another thread (D68-A)
+      if (!(await keepLogin(login))) return;
+    } else if (rebound && !keep && offer(app.value) && login && typeof login.off === "function") {
+      // the switch off: the old login is turned off, its key ended, and nothing is kept
+      await put;
       try {
-        // the code of a second factor asked in the card, for the opening the password was typed in alone
-        session = await signIn(user, password, undefined, (step) => (still() ? askCodeHere(step) : Promise.resolve(null)));
+        await login.off();
       } catch (e) {
-        if (!still()) return;
-        const err = e as Error & { status?: number; cancelled?: boolean; said?: boolean };
-        // the server's 401 in the page's language; any other refusal (too many attempts, a server not ready) says more
-        // in the server's own words than a key would; why a second step ended as it says it, and Back says nothing
-        if (!err.cancelled) fail(err.said ? err.message : err.status === 401 ? t("login.wrong") : t("login.failed", { error: err.message }));
-        askFocus("password");
-        return;
+        // the login stays and the sign-in goes on: the card offers the rebind again at the next opening
       }
-      if (!still() || !a) {
-        // a session that came late is no token of the page's, which another way set meanwhile: ended at the server,
-        // so that no live session is left that nobody holds (AP AccessEnds, D2)
-        endSession(session.token);
-        return;
-      }
-      take(); // the opening this sign-in's: another way's answer from now on is late
-      const put = setToken(session.token);
-      const login = appLogin();
-      const rebound = !!app.value?.rebind; // a login kept before binding, which this sign-in replaces (D155-C)
-      if (keep && offer(app.value) && login) {
-        await put; // in the app the session kept by the bridge first, which login.keep reads on another thread (D68-A)
-        if (!(await keepLogin(login))) return;
-      } else if (rebound && !keep && offer(app.value) && login && typeof login.off === "function") {
-        // the switch off: the old login is turned off, its key ended, and nothing is kept
-        await put;
-        try {
-          await login.off();
-        } catch (e) {
-          // the login stays and the sign-in goes on: the card offers the rebind again at the next opening
-        }
-      }
-      await finishSignIn(a); // an opening that ended while the login was kept: finishSignIn does nothing for it
-    });
+    }
+    await finishSignIn(a); // an opening that ended while the login was kept: finishSignIn does nothing for it
   };
   const submitKey = (ev: Event) => {
     ev.preventDefault();
@@ -324,7 +340,8 @@ export function Card() {
     <>
       <BrandName />
       <ServerLine />
-      <h3 id="login-title" class="login-title">{t(!owner ? (code?.step.second === "enrol" ? "second.setupTitle" : "login.title") : card.ownerStep === "keep" ? "keepOpen.title" : card.ownerStep === "backup" ? "newBox.title" : "setup.title")}</h3>
+      <h3 id="login-title" class="login-title">{!owner ? (code && stepTitle(code.step.value)) || t("login.title")
+        : t(card.ownerStep === "keep" ? "keepOpen.title" : card.ownerStep === "backup" ? "newBox.title" : "setup.title")}</h3>
       <div id="login-providers" class={"login-providers" + hid(owner || (!card.providers.length && !card.providersSaid))}>
         <div id="login-provider-buttons" class="login-provider-buttons">
           {card.providers.map((p) => (
@@ -363,6 +380,24 @@ export function Card() {
           <ResultLine id="login-error" cls="small" role="alert" res={card.said} />
           <div class="actions">
             <button type="button" id="login-cancel" class={"form-cancel" + hid(!servers)} disabled={card.working} onClick={toServers}>{t("action.cancel")}</button>
+            <button type="submit" {...busyProps("primary", pw.busy, card.working)}>{t("login.submit")}</button>
+          </div>
+          <p class="second-other"><button type="button" id="login-by-code" disabled={card.working} onClick={() => {
+            card.said = null;
+            if (nameRef.current) nameRef.current.value = userRef.current?.value || "";
+            chooseWay("code");
+          }}>{t("login.byCode")}</button></p>
+        </form>
+        <form id="login-code-form" method="post" class={hid(way !== "code" || !!keepFailed || !!code).trim() || undefined} onSubmit={submitCode}>
+          <p class="muted">{t("login.codeText")}</p>
+          <label><span>{t("login.user")}</span> <input ref={nameRef} type="text" id="login-code-user" name="username" autocomplete="username" autocapitalize="none" spellcheck={false} /></label>
+          <label><span>{t("code.label")}</span> <input ref={codeRef} type="text" id="login-one-time" class="mono" name="setup_code" autocomplete="off" autocapitalize="none" spellcheck={false} /></label>
+          <ResultLine id="login-code-error" cls="small" role="alert" res={way === "code" ? card.said : null} />
+          <div class="actions">
+            <button type="button" id="login-code-back" disabled={card.working} onClick={() => {
+              card.said = null;
+              chooseWay("password");
+            }}>{t("second.back")}</button>
             <button type="submit" {...busyProps("primary", pw.busy, card.working)}>{t("login.submit")}</button>
           </div>
         </form>

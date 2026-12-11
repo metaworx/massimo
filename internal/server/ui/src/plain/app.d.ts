@@ -88,6 +88,8 @@ declare global {
   function apiRequest<T = unknown>(method: string, path: string, body?: unknown, opts?: { auth?: boolean; token?: string }): Promise<T>;
   /** Opens the chosen Cube's event stream again. */
   function connectEvents(): Promise<void>;
+  /** Closes the page's event stream; connectEvents opens it again. */
+  function closeEvents(): void;
   /** A request to the API with the page's token, headers added to its own; the answer's JSON, or an error as apiRequest throws it. */
   function api<T = unknown>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T>;
   /** Loads the Cubes, the rooms and the log's alerts again. */

@@ -15,8 +15,11 @@
  * the user's password, its wrong entry said in the dialog; provider, a
  * sign-in through the user's providers, which comes back as a new
  * session, the change then to be made again; first, the server's first
- * password, set for the user and then its proof; none, who can give the
- * user a password. Cancel throws the refusal, said in the page's language.
+ * password, set for the user and then its proof; code, for a user who
+ * signs in with one-time codes alone, the current one, and the factor's
+ * code beside it where the user has one, after which the next one is shown
+ * (AP SecondFactor, D119-A); none, who can give the user a password.
+ * Cancel throws the refusal, said in the page's language.
  * For a user with a second factor the password is followed by the code's
  * form in the same dialog (shared/second.tsx; AP SecondFactor v1.4,
  * Block 6). The dialog asks for a code alone too (askCode), for a sign-in
@@ -32,8 +35,10 @@ import { Modal } from "./dialog";
 import { FormFooter } from "./field";
 import { useLang } from "./lang";
 import { NewPassword, newPasswordProblem, PasswordField, useListWait } from "./password";
+import { me } from "./me";
 import { mounter } from "./region";
-import { type CodeWait, codeWait, type Passed, type Step, StepForm } from "./second";
+import { type CodeWait, codeWait, type Passed, type Step, StepForm, stepTitle } from "./second";
+import { NewCode } from "./setupcode";
 
 /** The params of a refusal password_needed: the user asked, and its way. */
 export interface AskParams {
@@ -56,6 +61,9 @@ interface Asking {
 }
 
 const asking = signal<Asking | null>(null);
+
+/** True while the dialog shows a new one-time code, which closing it would lose. */
+const keeping = signal(false);
 
 /** The asks in turn: each waits for the one before it. */
 let queue: Promise<unknown> = Promise.resolve();
@@ -81,6 +89,7 @@ function show(what: Omit<Asking, "id" | "done">): Promise<AskAnswer | null> {
           id: ++asks,
           done: (a) => {
             if (asking.peek() !== mine) return;
+            keeping.value = false;
             asking.value = null;
             resolve(a);
           },
@@ -330,6 +339,60 @@ function WithProvider({ a }: { a: Asking }) {
   );
 }
 
+/**
+ * WithOneTimeCode asks for the one-time code of a user who has no password,
+ * with the factor's code where the user has one, and answers its proof once
+ * the user has kept the next code, which the server gives for the one spent.
+ */
+function WithOneTimeCode({ a }: { a: Asking }) {
+  const factor = !!me.peek()?.user?.second_factor;
+  const [code, setCode] = useState("");
+  const [second, setSecond] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [got, setGot] = useState<{ proof?: string; setup_code: string; setup_code_expires_at?: string } | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    input.current?.focus();
+  }, []);
+  const submit = async (ev: Event) => {
+    ev.preventDefault();
+    if (busy || !code.trim() || (factor && !second.trim())) return;
+    setBusy(true);
+    keeping.value = true;
+    setError("");
+    try {
+      setGot(await apiRequest("POST", "api/v1/me/second-factor", { code: code.trim(), proof: true, factor_code: factor ? second.trim() : undefined }));
+      loadMe(); // the session has given a second factor now
+    } catch (e) {
+      keeping.value = false;
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (got) {
+    return (
+      <div class="password-ask-form">
+        <NewCode code={got.setup_code} until={got.setup_code_expires_at} done={() => a.done(got.proof ? { proof: got.proof } : null)} />
+      </div>
+    );
+  }
+  return (
+    <form class="password-ask-form" onSubmit={submit}>
+      <p class="password-ask-text">{t("passwordAsk.codeText", { user: a.user })}</p>
+      <label><span>{t("code.label")}</span> <input ref={input} type="text" id="password-ask-one-time" class="mono" name="setup_code" autocomplete="off"
+        autocapitalize="none" spellcheck={false} value={code} onInput={(ev) => setCode(ev.currentTarget.value)} /></label>
+      {factor && (
+        <label><span>{t("factor.offCode")}</span> <input type="text" id="password-ask-factor" class="mono" name="code" autocomplete="one-time-code"
+          autocapitalize="none" spellcheck={false} value={second} onInput={(ev) => setSecond(ev.currentTarget.value)} /></label>
+      )}
+      <p class="small bad password-ask-error" role="alert">{error}</p>
+      <FormFooter submit={t("passwordAsk.send")} busy={busy} off={!code.trim() || (factor && !second.trim())} cancel={() => a.done(null)} />
+    </form>
+  );
+}
+
 /** WithNone says who can give the user a password: a manager of users, or the command line on the box. */
 function WithNone({ a }: { a: Asking }) {
   return (
@@ -346,10 +409,12 @@ function PasswordAsk() {
   const a = asking.value;
   const first = a?.way === "first";
   return (
-    <Modal shown={!!a} title={t(a?.wait ? (a.wait.step.second === "enrol" ? "second.setupTitle" : "second.title") : first ? "passwordAsk.firstTitle" : "passwordAsk.title")} cls="password-ask" held={!!a?.wait?.sending.value} onClose={() => a?.done(null)}>
+    <Modal shown={!!a} title={a?.wait ? stepTitle(a.wait.step.value) || t("second.title") : t(first ? "passwordAsk.firstTitle" : "passwordAsk.title")} cls="password-ask"
+      held={keeping.value || !!a?.wait?.sending.value || !!a?.wait?.shown.value} onClose={() => a?.done(null)}>
       {a && (a.wait ? <Code key={a.id} wait={a.wait} onCancel={() => a.done(null)} />
         : first ? <FirstPassword key={a.id} a={a} />
         : a.way === "provider" ? <WithProvider key={a.id} a={a} />
+        : a.way === "code" ? <WithOneTimeCode key={a.id} a={a} />
         : a.way === "none" ? <WithNone key={a.id} a={a} />
         : <WithPassword key={a.id} a={a} />)}
     </Modal>

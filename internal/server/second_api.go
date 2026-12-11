@@ -11,7 +11,7 @@ package server
 //	POST /api/v1/login/second   {pending, code}   → the session, or the proof
 //
 // One field takes the app's code, a recovery code and a one-time code,
-// told apart by the step and their form; recovery is another name of it.
+// told apart by the step and their form.
 //
 // After a reset of the factor the password gives a step that asks for the
 // one-time code, which then becomes a step that sets a factor up; so does
@@ -231,7 +231,7 @@ func (s *Server) countFailure(ctx context.Context, userKey, addrKey, ip string) 
 
 // loginSecondRequest is the body of POST /api/v1/login/second: the
 // pending step, and what it waits for. Code is the one field for every
-// kind of code, Recovery another name of it; Skip answers a step that sets
+// kind of code; Skip answers a step that sets
 // a factor up in place of its first code. EndOthers goes with that code:
 // the user's other sessions and API keys end (D23-A). The step that asks a
 // password takes NewCode, to stay with one-time codes; Request, the first
@@ -240,7 +240,6 @@ func (s *Server) countFailure(ctx context.Context, userKey, addrKey, ip string) 
 type loginSecondRequest struct {
 	Pending   string `json:"pending"`
 	Code      string `json:"code,omitempty"`
-	Recovery  string `json:"recovery,omitempty"`
 	Skip      bool   `json:"skip,omitempty"`
 	EndOthers bool   `json:"end_others,omitempty"`
 	NewCode   bool   `json:"new_code,omitempty"`
@@ -250,13 +249,10 @@ type loginSecondRequest struct {
 	Password  string `json:"password,omitempty"`
 }
 
-// typed is the code the request gave, under either name.
-func (r loginSecondRequest) typed() string { return r.Code + r.Recovery }
-
 // valid reports whether the request names a step and answers it one way.
 func (r loginSecondRequest) valid() bool {
 	given := 0
-	for _, g := range []bool{r.Code != "", r.Recovery != "", r.Skip, r.NewCode, r.Request != "", r.Record != "", r.Password != ""} {
+	for _, g := range []bool{r.Code != "", r.Skip, r.NewCode, r.Request != "", r.Record != "", r.Password != ""} {
 		if g {
 			given++
 		}
@@ -304,7 +300,7 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 	}
 	var req loginSecondRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !req.valid() {
-		return fail(http.StatusBadRequest, "body must have \"pending\" and one answer: \"code\", \"recovery\", \"skip\", \"new_code\", \"request\", \"record\" or \"password\"")
+		return fail(http.StatusBadRequest, "body must have \"pending\" and one answer: \"code\", \"skip\", \"new_code\", \"request\", \"record\" or \"password\"")
 	}
 	passed, err := s.passSecond(w, r, req)
 	if err != nil {
@@ -405,7 +401,7 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 		return s.finishSetup(r, p, u, req)
 	}
 	f, ok, err := st.Factor(ctx, u.ID)
-	code, recovery := req.typed(), ""
+	code, recovery := req.Code, ""
 	if store.RecoveryForm(code) {
 		code, recovery = "", code
 	}

@@ -21,7 +21,7 @@ import type { User } from "../api";
 import { problemsLabelOf } from "../model/cube";
 import { Icon } from "../shared/icon";
 import { MenuItem } from "../shared/menu";
-import { FACTOR_SETUP, factorMissingOf } from "../shared/me";
+import { factorWarningOf, me, warningAction } from "../shared/me";
 import { type Entry, Problems } from "../shared/problems";
 import { useBusy } from "../shared/question";
 import { nowAgain } from "./clock";
@@ -46,12 +46,12 @@ function RefreshNow({ open }: { open: boolean }) {
   );
 }
 
-/** factorEntry is the entry of a second factor the person has yet to set up: their name, and the item that opens the setup. */
-function factorEntry(u: User): Entry {
+/** factorEntry is the entry of the second factor's warning: the person's name, and the item that opens the unlock dialog. */
+function factorEntry(u: User, what: "unlock" | "setUp"): Entry {
   return {
     icon: "icon-user",
     title: u.display_name || u.name,
-    items: [{ kind: "factor", sign: "factor", tone: "warn", text: t("factor.setUp"), action: () => { location.hash = FACTOR_SETUP; } }],
+    items: [{ kind: "factor", sign: "factor", tone: "warn", text: t(what === "unlock" ? "factor.enterCode" : "factor.setUp"), action: warningAction }],
   };
 }
 
@@ -64,8 +64,9 @@ export function Pile() {
     setOpen(true);
   };
   const st = serverState();
-  const who = factorMissingOf();
-  const list = [...(who ? [factorEntry(who)] : []), ...cubeProblems()];
+  const what = factorWarningOf();
+  const who = what ? me.value?.user : null;
+  const list = [...(who && what ? [factorEntry(who, what)] : []), ...cubeProblems()];
   // before there is a Cube, nothing is said of its problems
   const label = [serverWords(st), state.cubes.length || who ? problemsLabelOf(list) : ""].filter(Boolean).join(" · ");
   return (

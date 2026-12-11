@@ -254,7 +254,7 @@ function Mine({ who }: { who: User }) {
       {u && !ofIntegration && factorMissing(u) && (
         <Notice id="me-factor-required" cls="small" role="note" text={t("factor.required")} />
       )}
-      {u && !ofIntegration && (u.has_password || u.second_factor) && <Factor u={u} />}
+      {u && !ofIntegration && (u.has_password || u.second_factor || u.second_factor_required || me.value?.setup_without_code) && <Factor u={u} />}
       <div id="profile-tokens">
         {u && <Tokens u={u} off={false} open reads={profile.reads} run={run} say={profileMsg} labelId={"profile-key-label-" + u.name} forms={keyForms} help="profileTokens"
           marked={profile.marked} drawn={keysDrawn} listOnly={ofIntegration} keeps={!ofIntegration && keepsOwn(u)} ends={!ofIntegration} />}

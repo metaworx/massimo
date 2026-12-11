@@ -354,6 +354,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   six digits the server does not take now.
 - `factor_user`:
   a user made anew with a second factor, its secret and recovery codes.
+- `code_user`:
+  a user made anew with a one-time code in place of a password, and the code.
 
 **helpers.py, the password asked again**
 

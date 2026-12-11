@@ -40,8 +40,8 @@ import { keptOpen, takeAsker } from "../shared/owner";
 import { type CodeWait, codeWait, type Passed, type Step } from "../shared/second";
 import { session, stillSession } from "../shared/session";
 
-/** A way to sign in, by the button's data-way: the name and the password, or an API key. */
-export type Way = "password" | "key";
+/** A way to sign in, by the button's data-way: the name and the password, or an API key; and code, the name and a one-time code, which the password's form leads to. */
+export type Way = "password" | "key" | "code";
 
 /** Where the focus is asked to go: the chosen way's first field, the password, the API key's field after its refusal, Try again, the first owner's name, the confirmation that keeps the server open, the button that opens it, the start from a backup and its button. */
 export type FocusOn = "way" | "password" | "key" | "retry" | "owner" | "keep" | "keepButton" | "backup" | "backupButton";
@@ -137,6 +137,30 @@ export function askCodeHere(step: Step): Promise<Passed | null> {
   return answer.finally(() => {
     if (card.code === wait) card.code = null;
   });
+}
+
+/**
+ * providerStep asks the step a provider's sign-in came back with, in the
+ * card of the opening that is the card's now, and signs in with what it
+ * gives.
+ */
+export function providerStep(step: Step): void {
+  const { a, still, take } = opening();
+  askCodeHere(step).then(
+    async (got) => {
+      if (!got) return;
+      if (!still() || !a) {
+        endSession(got.token);
+        return;
+      }
+      take();
+      await setToken(got.token);
+      await finishSignIn(a);
+    },
+    (e: Error) => {
+      if (still()) card.said = { text: e.message, ok: false };
+    },
+  );
 }
 
 /**

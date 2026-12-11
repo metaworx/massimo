@@ -179,9 +179,14 @@ export function readFactor(name: string): Promise<SecondFactor> {
   return api<SecondFactor>("GET", factorPath(name));
 }
 
-/** startFactor asks for a new secret (POST), the password asked first; nothing is on until its first code. */
-export function startFactor(name: string): Promise<SecondFactorSecret> {
-  return api<SecondFactorSecret>("POST", factorPath(name));
+/** startFactor asks for a new secret (POST), the password asked first, with the one-time code where the server wants it; nothing is on until its first code. */
+export function startFactor(name: string, code?: string): Promise<SecondFactorSecret> {
+  return api<SecondFactorSecret>("POST", factorPath(name), code ? { code } : undefined);
+}
+
+/** askAtProvider has the sign-in through a provider ask the second factor too, or no more, with the code as for turnOffFactor. */
+export function askAtProvider(name: string, required: boolean, code: string): Promise<unknown> {
+  return api("PUT", factorPath(name, "/provider"), code ? { required, code } : { required });
 }
 
 /** confirmFactor turns the factor on with the app's first code (PUT), ending the other sessions and keys with endOthers. */

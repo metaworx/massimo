@@ -103,7 +103,7 @@ func (s *Server) askOneTimeCode(w http.ResponseWriter, r *http.Request, u store.
 // third spends the step. The caller holds factorMu.
 func (s *Server) passOneTimeCode(r *http.Request, p *pendingSecond, u store.User, req loginSecondRequest) (secondPassed, error) {
 	ctx := r.Context()
-	c, ok, failures, err := s.opts.Store.JudgeSetupCode(ctx, u.ID, req.typed(), true)
+	c, ok, failures, err := s.opts.Store.JudgeSetupCode(ctx, u.ID, req.Code, true)
 	if err != nil {
 		return secondPassed{}, userFail(err)
 	}
@@ -178,7 +178,7 @@ func (s *Server) wrongOneTimeCode(ctx context.Context, u store.User, ip string, 
 func (s *Server) finishSetup(r *http.Request, p *pendingSecond, u store.User, req loginSecondRequest) (secondPassed, error) {
 	in := store.CodeSignIn{Skip: req.Skip}
 	if !req.Skip {
-		step, ok := totp.Check(p.setup, req.typed(), s.askNow(), 0)
+		step, ok := totp.Check(p.setup, req.Code, s.askNow(), 0)
 		if !ok {
 			return secondPassed{}, refuse(http.StatusForbidden, code2FACodeWrong)
 		}
