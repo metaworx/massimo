@@ -608,6 +608,65 @@ func TestRepairList(t *testing.T) {
 			t.Fatalf("listed in %d %v", room, ok)
 		}
 	})
+	t.Run("a master that leaves", func(t *testing.T) {
+		// The wall thermostat, room 1's master, is listed in room 6, whose
+		// master is 000000: room 1's goes to its radiator thermostat,
+		// room 6's to the wall thermostat (room master rule, 2026-12-08).
+		rg := startServer(t, repairing(), withFake(func(fc *fakecube.Server) {
+			withConfigRoom(t, fc.Greeting, copyWall, 6)
+			withMetadata(t, fc.Greeting, func(md *cube.Metadata) {
+				for i := range md.Rooms {
+					switch md.Rooms[i].ID {
+					case 1:
+						md.Rooms[i].RFAddress = copyWall
+					case 6:
+						md.Rooms[i].RFAddress = 0
+					}
+				}
+			})
+		}))
+		fc, ts, s := rg.fc, rg.ts, rg.s
+		before := *s.cubes["keq0000100"].client.Snapshot().Metadata()
+		received := cubewatch.Lines(fc)
+		sent := received.Mark()
+		if _, code, out := runRepairOf(t, ts, "/api/v1/cubes/KEQ0000100/devices/0c0d0e/repair/list", ""); code != 200 || out["ok"] != true {
+			t.Fatalf("run: %d %v", code, out)
+		}
+		want := before
+		want.Rooms = append([]cube.RoomMeta(nil), before.Rooms...)
+		want.Devices = append([]cube.DeviceMeta(nil), before.Devices...)
+		seen := 0
+		for i := range want.Rooms {
+			switch want.Rooms[i].ID {
+			case 1:
+				want.Rooms[i].RFAddress, seen = 0x0a010a, seen+1
+			case 6:
+				want.Rooms[i].RFAddress, seen = copyWall, seen+1
+			}
+		}
+		if seen != 2 {
+			t.Fatalf("rooms 1 and 6 not both listed: %+v", want.Rooms)
+		}
+		for i := range want.Devices {
+			if want.Devices[i].RFAddress == copyWall {
+				want.Devices[i].RoomID = 6
+			}
+		}
+		lines, err := cube.WriteMetadataCommands(&want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wantLines, got []string
+		for _, l := range lines {
+			wantLines = append(wantLines, l.String())
+		}
+		for _, m := range received.Since(sent, cubewatch.Except('l')) {
+			got = append(got, m.String())
+		}
+		if strings.Join(got, "\n") != strings.Join(wantLines, "\n") {
+			t.Fatalf("sent\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(wantLines, "\n"))
+		}
+	})
 	t.Run("a new room", func(t *testing.T) {
 		rg := startServer(t, repairing(), withFake(func(fc *fakecube.Server) { withConfigRoom(t, fc.Greeting, copyNew, 7) }))
 		ts, s := rg.ts, rg.s

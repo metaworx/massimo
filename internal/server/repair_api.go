@@ -763,7 +763,8 @@ func (s *Server) buildPlace(r *http.Request, rt *runtime) (*repairAction, error)
 // defaultDeviceName (D185). A room the list does not have is made with
 // room_name, its master the room's wall thermostat, else its first
 // radiator thermostat, a dead one passed over (cubeio.MasterCandidate);
-// without the name the request is refused.
+// without the name the request is refused. The masters of the rooms
+// left and entered are settled (cubeio.SettleMasters).
 func (s *Server) buildList(r *http.Request, rt *runtime) (*repairAction, error) {
 	c, listed, md, err := s.repairDevice(r, rt)
 	if err != nil {
@@ -810,6 +811,7 @@ func (s *Server) buildList(r *http.Request, rt *runtime) (*repairAction, error) 
 				cp.Devices[i].RoomID = to
 			}
 		}
+		cubeio.SettleMasters(&cp, from) // the room left
 	} else {
 		name := strings.TrimSpace(r.URL.Query().Get("name"))
 		if name != "" {
@@ -821,6 +823,9 @@ func (s *Server) buildList(r *http.Request, rt *runtime) (*repairAction, error) 
 		}
 		cp.Devices = append(cp.Devices, cube.DeviceMeta{Type: c.Type, RFAddress: c.RFAddress, Serial: c.Serial, Name: name, RoomID: to})
 		details["name"], details["room_name"], details["type"] = name, roomName, c.Type.String()
+	}
+	if !newRoom {
+		cubeio.SettleMasters(&cp, to) // the room entered; a new one has its master already
 	}
 	details["from"] = from
 	return &repairAction{name: "list", device: c.RFAddress, metadata: &cp, rooms: []uint8{from, to}, structure: true, details: details}, nil
