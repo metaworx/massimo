@@ -175,8 +175,7 @@ while :; do
 	git diff --quiet "$commit" "$head" -- . "${skip[@]}" ||
 		unknown "No run tested this code: the walk reached ${commit:0:12}, which holds other code, without a verdict."
 	carried_any=false
-	runs="$(gh api "repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${commit}&event=push&per_page=100" \
-		--jq '.workflow_runs[] | "\(.id)\t\(.html_url)"')" ||
+	runs="$(ci_push_runs "$commit")" ||
 		unreadable "The runs on ${commit:0:12} could not be read."
 	while IFS=$'\t' read -r id url; do
 		{ [ -n "$id" ] && [ "$id" != "$self" ]; } || continue

@@ -52,3 +52,15 @@ ci_tested_status() { # <sha>
 		--jq '[.[] | select(.context == "Tested")][0] | select(.state == "success" and .creator.login == "github-actions[bot]") | "\(.description // "")\t\(.target_url)"' 2>/dev/null)" || return 0
 	[ -z "$status" ] || printf '%s\n' "$status"
 }
+
+# ci_push_runs <sha>: ci.yml's runs that a push started on the commit, a
+# tag's push among them, "<id><TAB><URL>" a line, as GitHub lists them, up
+# to 100. Fails where the listing fails, and prints nothing then, so that no
+# caller takes the words of an error's body, which gh writes to stdout, for
+# runs. Needs GH_TOKEN with actions: read, and GITHUB_REPOSITORY.
+ci_push_runs() { # <sha>
+	local runs
+	runs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${1}&event=push&per_page=100" \
+		--jq '.workflow_runs[] | "\(.id)\t\(.html_url)"')" || return
+	[ -z "$runs" ] || printf '%s\n' "$runs"
+}

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -145,6 +146,42 @@ func TestCITestedStatus(t *testing.T) {
 			out, stderr, code := runCILib(t, "ci_tested_status abc", "", env...)
 			if code != 0 || out != tc.want {
 				t.Errorf("ci_tested_status = %q (exit %d, stderr %q), want %q", out, code, stderr, tc.want)
+			}
+		})
+	}
+}
+
+// pushRunsRoutes is gh as ci_push_runs calls it (writeFakeGH): the runs of
+// ci.yml that a push started on commit abc answer from $FAKE_GH/runs.json.
+var pushRunsRoutes = fakeRoutes{
+	paths: `"GET repos/owner/repo/actions/workflows/ci.yml/runs?head_sha=abc&event=push&per_page=100") answer "$FAKE_GH/runs.json" ;;`,
+}
+
+// TestCIPushRuns: ci_push_runs gives the id and URL of each run of ci.yml
+// that a push started on the commit, and where they cannot be listed it
+// fails and prints nothing, though gh writes the error's body to stdout.
+func TestCIPushRuns(t *testing.T) {
+	run := func(id int) map[string]any {
+		return map[string]any{"id": id, "html_url": "https://example.invalid/runs/" + strconv.Itoa(id)}
+	}
+	for _, tc := range []struct {
+		name  string
+		runs  []any
+		fails bool
+		want  string
+	}{
+		{"two", []any{run(2), run(1)}, false, "2\thttps://example.invalid/runs/2\n1\thttps://example.invalid/runs/1\n"},
+		{"none", []any{}, false, ""},
+		{"cannot be listed", nil, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, env := ciLibGH(t, pushRunsRoutes)
+			if tc.runs != nil {
+				writeJSON(t, filepath.Join(dir, "runs.json"), map[string]any{"workflow_runs": tc.runs})
+			}
+			out, stderr, code := runCILib(t, "ci_push_runs abc", "", env...)
+			if (code != 0) != tc.fails || out != tc.want {
+				t.Errorf("ci_push_runs = %q (exit %d, stderr %q), want %q, failing %v", out, code, stderr, tc.want, tc.fails)
 			}
 		})
 	}

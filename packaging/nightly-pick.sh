@@ -51,7 +51,7 @@ set -euo pipefail
 # shellcheck source=packaging/ci-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/ci-lib.sh"
 
-repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}"
+: "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}" # the library reads it
 head="${GITHUB_SHA:?GITHUB_SHA is not set}"
 output="${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
 summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
@@ -76,7 +76,7 @@ version_tag() {
 # main, or a tag's) had its job "All tests passed" succeed.
 passed() {
 	local id ok
-	for id in $(gh api "repos/${repo}/actions/workflows/ci.yml/runs?head_sha=$1&event=push&per_page=20" --jq '.workflow_runs[].id' || true); do
+	for id in $(ci_push_runs "$1" | cut -f1 || true); do
 		ok="$(ci_run_jobs "$id" latest |
 			jq -r 'select(.name == "All tests passed" and .conclusion == "success") | .id' || true)"
 		[ -z "$ok" ] || return 0
