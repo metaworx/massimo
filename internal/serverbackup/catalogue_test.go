@@ -517,6 +517,47 @@ func TestUpload(t *testing.T) {
 	f.Close()
 }
 
+// An upload of a catalogued backup's UUID with other content is refused,
+// and a copy whose file was replaced is not opened (M6, M50).
+func TestUploadAndOpenCheckTheFile(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c, _ := catalogue(t)
+	other := testStore(t)
+	r, _ := keyOf(t, KindX25519, "laptop")
+	when := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	path, m := write(t, other, Inputs{Trigger: TriggerScheduled, Label: "a", Time: when}, r)
+	twin, _ := write(t, other, Inputs{Trigger: TriggerScheduled, Label: "b", Time: when, UUID: m.UUID}, r)
+	b, _, err := c.Upload(ctx, path, 0)
+	if err != nil || b.SHA256 == "" {
+		t.Fatalf("upload %+v %v", b, err)
+	}
+	if _, _, err := c.Upload(ctx, twin, 0); !errors.Is(err, ErrCopyChanged) {
+		t.Fatalf("twin upload: %v", err)
+	}
+	locals, err := c.localTargets(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, ok := c.LocalFile(locals[0], FileName(m))
+	if !ok {
+		t.Fatal("no local file")
+	}
+	data, err := os.ReadFile(twin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(local, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if f, _, _, err := c.OpenCopy(ctx, b.UUID); !errors.Is(err, ErrCopyChanged) {
+		if f != nil {
+			f.Close()
+		}
+		t.Fatalf("open of a replaced file: %v", err)
+	}
+}
+
 // A backup no target takes, its targets switched off, failed: the file
 // is gone with the temporary directory, and the backup is retried.
 func TestMakeWithoutATargetOn(t *testing.T) {

@@ -822,6 +822,13 @@ func (c *Catalogue) openCopy(ctx context.Context, b store.ServerBackup, not stri
 				last = err
 				continue
 			}
+			// the file at the copy's path must still be the backup
+			// catalogued, else its content is not what is asked for
+			if _, err := checkFile(f, size, b, t, cp); err != nil {
+				f.Close()
+				last = err
+				continue
+			}
 			return f, size, cp.Path, nil
 		}
 	}
@@ -1055,8 +1062,7 @@ func (c *Catalogue) Check(ctx context.Context, uuid, target string) (store.Serve
 	return b, outs, err
 }
 
-// checkCopy reads one copy back whole: its size, its payload against
-// its signed manifest, and its hash, which it returns.
+// checkCopy reads one copy back whole and checks it (checkFile).
 func (c *Catalogue) checkCopy(ctx context.Context, b store.ServerBackup, t store.ServerBackupTarget, cp store.ServerBackupCopy) (string, error) {
 	tgt, err := c.Open(t)
 	if err != nil {
@@ -1067,6 +1073,13 @@ func (c *Catalogue) checkCopy(ctx context.Context, b store.ServerBackup, t store
 		return "", err
 	}
 	defer f.Close()
+	return checkFile(f, size, b, t, cp)
+}
+
+// checkFile checks an open copy's file against the catalogue's b: its
+// size, its payload against its signed manifest, that manifest's backup
+// and its hash, which it returns.
+func checkFile(f File, size int64, b store.ServerBackup, t store.ServerBackupTarget, cp store.ServerBackupCopy) (string, error) {
 	named := map[string]any{"path": cp.Path, "target": t.Name}
 	if size != b.Size {
 		named["size"], named["want"] = size, b.Size
@@ -1123,6 +1136,18 @@ func (c *Catalogue) Upload(ctx context.Context, path string, by int64) (store.Se
 	}
 	keep := context.WithoutCancel(ctx)
 	fresh := !ok || b.State != store.ServerBackupMade
+	if !fresh && b.SHA256 != "" {
+		// the same backup, by its manifest, must be the same file
+		sum, err := fileHash(f, fi.Size())
+		if err != nil {
+			return store.ServerBackup{}, Outcome{}, fmt.Errorf("serverbackup: %w", err)
+		}
+		if sum != b.SHA256 {
+			name := filepath.Base(path)
+			named := map[string]any{"path": name, "target": locals[0].Name}
+			return store.ServerBackup{}, Outcome{}, fault(ErrCopyChanged, named, "serverbackup: %s for %s is not the file it was", name, locals[0].Name)
+		}
+	}
 	if fresh {
 		// a failed row until its copy is there, as Make keeps one
 		row := store.ServerBackup{Trigger: string(TriggerUploaded), UserID: by, State: store.ServerBackupFailed}
