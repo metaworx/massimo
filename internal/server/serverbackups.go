@@ -870,10 +870,10 @@ func (s *Server) checkServerBackup(w http.ResponseWriter, r *http.Request) error
 
 // serverBackupFile handles GET /api/v1/server-backups/{id}/file: the
 // file, from a target that holds it, the local ones first, by ranges.
-// A request from the file's start, whole or by a range, gets a copy
+// A request that may get the file's first byte (fromStart) gets a copy
 // checked against the catalogue (OpenCopy), as a new box restoring it
-// has no hash to check it with; a later range, a download resumed,
-// is not checked again.
+// has no hash to check it with; ranges that all start later, a
+// download resumed, are not checked again.
 func (s *Server) serverBackupFile(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.cubeStore()
 	if err != nil {
@@ -887,7 +887,7 @@ func (s *Server) serverBackupFile(w http.ResponseWriter, r *http.Request) error 
 		return refuse(http.StatusNotFound, codeServerBackupUnknown, r.PathValue("id"))
 	}
 	open := s.catalogue().OpenDownload
-	if fromStart(r.Header.Get("Range")) {
+	if fromStart(r.Header.Get("Range"), r.Header.Get("If-Range")) {
 		open = s.catalogue().OpenCopy
 	}
 	f, size, name, err := open(r.Context(), b.UUID)
@@ -901,19 +901,23 @@ func (s *Server) serverBackupFile(w http.ResponseWriter, r *http.Request) error 
 	return nil
 }
 
-// fromStart reports whether a request's Range header, rng, asks for the
-// file from its first byte: none, or a first range starting at 0.
-func fromStart(rng string) bool {
-	if rng == "" {
-		return true
-	}
+// fromStart reports whether a request, by its Range header, rng, and its
+// If-Range, ifRange, may get the file's first byte: all but a request
+// of byte ranges without If-Range (whose mismatch sends the whole file)
+// whose every range has an explicit start above 0. A suffix range may
+// reach the start, and so may any range of several.
+func fromStart(rng, ifRange string) bool {
 	spec, ok := strings.CutPrefix(strings.TrimSpace(rng), "bytes=")
-	if !ok {
+	if !ok || ifRange != "" {
 		return true
 	}
-	first, _, _ := strings.Cut(spec, ",")
-	start, _, _ := strings.Cut(strings.TrimSpace(first), "-")
-	return strings.TrimLeft(start, "0") == "" && start != ""
+	for part := range strings.SplitSeq(spec, ",") {
+		start, _, _ := strings.Cut(strings.TrimSpace(part), "-")
+		if start == "" || strings.Trim(start, "0123456789") != "" || strings.TrimLeft(start, "0") == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // retryServerBackup handles POST /api/v1/server-backups/{id}/retry: a

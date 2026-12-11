@@ -6807,10 +6807,12 @@ The other routes of a backup, `backup.server`'s:
   A copy not there is `missing`, its `error` "not on the target at its check".
 - `GET …/server-backups/{id}/file` downloads it from a target that holds it,
   the local ones first, a `Range` answered;
-  a request from the file's start, whole or by a range,
-  reads the copy back first, its hash against the catalogue's,
-  and answers `422` with its `backup_copy_*` code where it is not the file;
-  a later range, a download resumed, is not checked again.
+  a request that may get the file's first byte reads the copy back first,
+  its hash against the catalogue's,
+  and answers `422` with its `backup_copy_*` code where it is not the file:
+  one without `Range` or with `If-Range`, and one whose ranges include
+  one from byte 0 or a suffix range (`bytes=-N`);
+  byte ranges that all start later, a download resumed, are not checked again.
 - `POST /api/v1/server-backups/upload`, the file as the body (at most 8 GiB),
   takes a backup made elsewhere to the local target, pulled;
   `400` for a file that is no backup,
