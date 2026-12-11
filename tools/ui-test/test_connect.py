@@ -375,7 +375,8 @@ SHOW_OFF = {"en": "Off until the server answers", "de": "Aus, bis der Server ant
 def test_connect_discovery(new_context, case, watch, guard):
     """A search lists the servers it finds that are not in the list, and
     one is added from there; a saved server found at another LAN address
-    than the one that did not answer takes that address."""
+    than the one that did not answer takes that address, at Use it of
+    the move sheet."""
     moved = "http://192.168.1.11:8099/"
     found = "http://192.168.1.30:8099/"
     config = {
@@ -388,6 +389,8 @@ def test_connect_discovery(new_context, case, watch, guard):
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'discover')", 3), "the page searches at its start, for the list too"
     assert calls(page, "discover") == [["discover", 5000]]
     assert page.locator("#add").is_hidden(), "the Add card waits for the ☰"
+    page.locator("#move-dialog").wait_for(state="visible")
+    page.locator("#move-yes").click()
     wait_state(page, "Home", STATE[case.lang]["lan"])
     assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the first search ends"
     open_add(page)
@@ -457,6 +460,7 @@ def test_connect_discovery_moves_never_weaken(new_context, case, watch, guard):
     assert probes_started(page, b_new) == 0, "an http address for a server with an https one is not even probed"
     assert probes_started(page, c_new) == 0, "nor an http one for a pinned server"
     assert calls(page, "trust") == [], "no certificate is pinned"
+    assert page.locator("#move-dialog").is_hidden(), "a pinned server moves without a question, and a refusal asks none"
 
 
 def test_connect_discovery_moves_plain_lan_beside_https_remote(new_context, case, watch, guard):
@@ -464,7 +468,9 @@ def test_connect_discovery_moves_plain_lan_beside_https_remote(new_context, case
     one, takes the plain address discovery found it at once a probe there
     answers with its node, pinned or not, the probe without the pin, which
     covers only https (the owner's decision of 2026-12-11, review finding
-    H7); one whose probe answers with another node does not move."""
+    H7), each at Use it of the move sheet, since no pin proves a plain
+    address (H7-move: A): one sheet at a time, the other asked at its next
+    probe; one whose probe answers with another node does not move."""
     proxy_old, proxy_new = "http://192.168.1.60:8099/", "http://192.168.1.61:8099/"
     mixed_old, mixed_new = "http://192.168.1.70:8099/", "http://192.168.1.71:8099/"
     other_old, other_new = "http://192.168.1.80:8099/", "http://192.168.1.81:8099/"
@@ -480,9 +486,19 @@ def test_connect_discovery_moves_plain_lan_beside_https_remote(new_context, case
                   advert("Proxy", "192.168.1.61", 8099, NODE1, False)],
     }
     page = open_connect(new_context, guard, watch, config)
+    sheet = page.locator("#move-dialog")
+    sheet.wait_for(state="visible")
+    assert page.locator("#move-title").inner_text().startswith("Mixed"), "the pinned one with a plain LAN address is asked for first"
+    assert ["probe", [mixed_new], ""] in calls(page, "probe"), "probed without the pin, which covers only https, before it is asked"
+    assert calls(page, "save") == [], "nothing moved before the tap"
+    page.locator("#move-yes").click()
+    assert wait_until(page, f"window.__fakeBridge.servers[1].lan === {mixed_new!r}", 5), "a pinned one whose LAN address is plain moves"
+    assert page.evaluate("window.__fakeBridge.servers[0].lan") == proxy_old, "the other not moved while the first sheet showed"
+    page.locator("#probe-btn").click()  # its next probe asks
+    sheet.wait_for(state="visible")
+    assert page.locator("#move-title").inner_text().startswith("Proxy")
+    page.locator("#move-yes").click()
     assert wait_until(page, f"window.__fakeBridge.servers[0].lan === {proxy_new!r}", 5), "plain at home beside a TLS proxy outside moves"
-    assert wait_until(page, f"window.__fakeBridge.servers[1].lan === {mixed_new!r}", 5), "so does a pinned one whose LAN address is plain"
-    assert ["probe", [proxy_new], ""] in calls(page, "probe"), "probed before the move"
     assert ["probe", [mixed_new], ""] in calls(page, "probe"), "probed without the pin, which covers only https"
     assert ["probe", [other_new], ""] in calls(page, "probe"), "the address found is probed"
     wait_state(page, "Proxy", STATE[case.lang]["lan"])
@@ -493,7 +509,52 @@ def test_connect_discovery_moves_plain_lan_beside_https_remote(new_context, case
     assert calls(page, "trust") == [], "no certificate is pinned"
 
 
-KNOWN_NOT_CHANGED ={"en": "is in the list already, and Add changes nothing of it", "de": "ist schon in der Liste, und Hinzufügen ändert nichts daran"}
+def test_connect_discovery_asks_before_moving(new_context, case, watch, guard):
+    """A saved server with no pinned certificate, found at another LAN
+    address that answers with its node, is asked for in the move sheet,
+    which names it and both addresses, and nothing is saved before the
+    tap; Not now saves nothing, and the same address is not asked again
+    at the next probe nor the next search, until the page loads again;
+    Use it saves it (H7-move: A, review finding H7)."""
+    moved = "http://192.168.1.11:8099/"
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {moved: {"node": NODE1}},
+              "found": [advert("Home", "192.168.1.11", 8099, NODE1, False)]}
+    page = open_connect(new_context, guard, watch, config)
+    sheet = page.locator("#move-dialog")
+    sheet.wait_for(state="visible")
+    assert "Home" in page.locator("#move-title").inner_text()
+    text = page.locator("#move-text").inner_text()
+    assert "192.168.1.11:8099" in text and "192.168.1.10:8099" in text, f"both addresses: {text!r}"
+    assert ["probe", [moved], ""] in calls(page, "probe"), "probed before it is asked"
+    assert calls(page, "save") == [], "nothing is saved before the tap"
+    assert page.evaluate("document.activeElement.id") == "move-no", "Not now has the focus"
+    named_buttons(page, "the move sheet")
+    assert_axe(page, "the move sheet")
+    page.locator("#move-no").click()
+    sheet.wait_for(state="hidden")
+    assert calls(page, "save") == [], "Not now saves nothing"
+
+    asked = probes_started(page, moved)
+    before = probes_started(page, HOME_LAN)
+    page.locator("#probe-btn").click()
+    assert probe_started(page, HOME_LAN, before), "probed again"
+    assert wait_until(page, ALL_PROBED, 5)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the first search ends"
+    open_add(page)
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'discover').length === 2", 3), "the Add card searches"
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "and its search ends"
+    assert sheet.is_hidden(), "not asked again"
+    assert probes_started(page, moved) == asked, "nor probed there again"
+    assert calls(page, "save") == []
+
+    page.reload()
+    sheet.wait_for(state="visible")
+    page.locator("#move-yes").click()
+    assert wait_until(page, f"window.__fakeBridge.servers[0].lan === {moved!r}", 5), "Use it saves the address found"
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+
+
+KNOWN_NOT_CHANGED = {"en": "is in the list already, and Add changes nothing of it", "de": "ist schon in der Liste, und Hinzufügen ändert nichts daran"}
 
 
 def add_typed(page, address):
@@ -1416,9 +1477,9 @@ def test_connect_certificate(new_context, case, watch, guard):
     wait_state(page, "Office", st["offline"])
     wait_state(page, "Shed", st["offline"])
     wait_state(page, "Barn", st["cert"])
-    # the page's dialogs: the fingerprint sheet, and the password Store login may ask for (AP MobileApp, D162-A)
+    # the page's dialogs: the fingerprint sheet, the move sheet (H7-move: A), and the password Store login may ask for (AP MobileApp, D162-A)
     dialogs = page.locator("dialog").evaluate_all("(ds) => ds.map((d) => d.id)")
-    assert page.locator("#cert-dialog").count() == 0 and dialogs == ["fp-dialog", "password-ask"], f"no certificate's dialog: {dialogs!r}"
+    assert page.locator("#cert-dialog").count() == 0 and dialogs == ["fp-dialog", "move-dialog", "password-ask"], f"no certificate's dialog: {dialogs!r}"
     panel = settings_of(page, "Cabin", "certificate")
     sec = panel.locator(".server-certificate")
     assert sec.inner_text() == page_text(page, "connect.certPlain") and sec.locator(".server-cert").count() == 0, f"plain HTTP: none: {sec.inner_text()!r}"

@@ -65,6 +65,8 @@ const conn = {
   probes: {}, // by server id: {state, url, fingerprint, cert, error}, the state probing, lan, remote, cert or offline
   probeSeq: {}, // by server id: the latest probe, whose answer alone counts
   seen: {}, // by node: the URL discovery found it at
+  moveAsking: false, // the move sheet shows (askMove)
+  moveNo: new Set(), // "<id> <url>": a move answered Not now, not asked again until the page loads again
   heard: {}, // by node: the name discovery heard for it, "" for none
   found: [], // the servers discovery found that are not in the list: {name, url, node}
   searching: false,
@@ -350,20 +352,88 @@ async function moveableLan(s, url) {
 // that changed is found again, where moveableLan allows it. The move goes
 // to the server as it is saved once that probe answered, and only while
 // its LAN address, pin and node are as they were and it still does not
-// answer there.
+// answer there. A pinned server moves at once to an https address, its
+// certificate proving it; any other move waits for the user's tap
+// (askMove, H7-move: A), a pinned server's to http too, which its pin
+// does not cover.
 async function maybeMoveLan(s) {
   const url = s && s.node && conn.seen[s.node];
   const p = (s && conn.probes[s.id]) || {};
   if (!url || url === s.lan || (p.state !== "offline" && p.state !== "remote")) return;
+  const proven = !!s.fp && url.startsWith("https://");
+  if (!proven && (conn.moveAsking || conn.moveNo.has(s.id + " " + url))) return;
   if (!(await moveableLan(s, url))) return;
   const now = serverById(s.id);
   const q = (now && conn.probes[now.id]) || {};
   if (!now || now.lan !== s.lan || now.fp !== s.fp || now.node !== s.node || conn.seen[now.node] !== url) return;
   if (q.state !== "offline" && q.state !== "remote") return;
+  if (proven) saveMove(now, url);
+  else askMove(now, url);
+}
+
+// saveMove saves url as s's LAN address and probes it there.
+function saveMove(s, url) {
   conn.bridge
-    .save(Object.assign({}, now, { lan: url }))
+    .save(Object.assign({}, s, { lan: url }))
     .then((saved) => probeServer(keepServer(saved)))
     .catch(() => {});
+}
+
+// askMove asks whether a server takes the LAN address discovery found it
+// at, which no pinned certificate proves its own, only the node it
+// answered with (the move sheet). One sheet at a time, and none
+// while another sheet shows: such a move is dropped, and asked at the
+// server's next probe (probeServer), as a network event, ↻ or a search
+// brings it. Not now, Escape and Back change nothing, and the same
+// address is not asked again for the server until the page loads again;
+// Use it saves it, where the server, its LAN address, pin and node are
+// still as they were.
+async function askMove(s, url) {
+  const key = s.id + " " + url;
+  if (conn.moveAsking || conn.moveNo.has(key) || document.querySelector("dialog[open]")) return;
+  conn.moveAsking = true;
+  let yes;
+  try {
+    yes = await moveSheet(s, url);
+  } finally {
+    conn.moveAsking = false;
+  }
+  if (!yes) {
+    conn.moveNo.add(key);
+    return;
+  }
+  const now = serverById(s.id);
+  if (!now || now.lan !== s.lan || now.fp !== s.fp || now.node !== s.node) return;
+  saveMove(now, url);
+}
+
+// moveSheet shows the move sheet for s and the address found, and
+// resolves true at Use it. While it shows, the page has its history
+// entry, and Back closes it as Not now does.
+function moveSheet(s, url) {
+  const dlg = $("move-dialog");
+  $("move-title").textContent = t("connect.moveTitle", { name: s.name });
+  $("move-text").textContent = s.lan
+    ? t("connect.moveText", { found: hostOf(url), saved: hostOf(s.lan) })
+    : t("connect.moveTextNone", { found: hostOf(url) });
+  return new Promise((resolve) => {
+    let yes = false;
+    $("move-yes").onclick = () => {
+      yes = true;
+      dlg.close();
+    };
+    $("move-no").onclick = () => dlg.close();
+    dlg.onclose = () => {
+      $("move-yes").onclick = null;
+      $("move-no").onclick = null;
+      dlg.onclose = null;
+      resolve(yes);
+      syncBack();
+    };
+    dlg.showModal();
+    $("move-no").focus();
+    syncBack(); // Back closes the sheet as its Not now does (onPopState)
+  });
 }
 
 // stateBadge says what a server's probe found.
@@ -1727,7 +1797,7 @@ function counts(name) {
 
 // anyOpen reports whether a menu or a panel is open, which Back closes.
 function anyOpen() {
-  return $("servers-menu").open || $("fp-dialog").open || $("password-ask").open || conn.panels.some(counts);
+  return $("servers-menu").open || $("fp-dialog").open || $("password-ask").open || $("move-dialog").open || conn.panels.some(counts);
 }
 
 // syncBack brings the page's own history entry up to date (back): one
@@ -1805,6 +1875,7 @@ function onPopState() {
   keepHash();
   if ($("fp-dialog").open) $("fp-dialog").close();
   else if ($("password-ask").open) $("password-ask").close();
+  else if ($("move-dialog").open) $("move-dialog").close();
   else closeTop();
   syncBack();
 }

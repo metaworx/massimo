@@ -147,6 +147,15 @@
   <div class="actions"><button type="button" id="fp-cancel" data-i18n="action.cancel">Cancel</button><button type="button" id="fp-trust" class="primary" data-i18n="connect.trust">Trust</button></div>
 </dialog>
 
+<!-- The move sheet (connect.js askMove, H7-move: A): a saved server found
+     at another LAN address, which its pinned certificate does not prove
+     its own, takes it only at Use it. -->
+<dialog id="move-dialog" aria-labelledby="move-title">
+  <h3 id="move-title"></h3>
+  <p id="move-text"></p>
+  <div class="actions"><button type="button" id="move-no" data-i18n="connect.moveNo">Not now</button><button type="button" id="move-yes" class="primary" data-i18n="connect.moveYes">Use it</button></div>
+</dialog>
+
 <!-- The password asked again (AP MobileApp, D162-A): Store login that the
      server refused 403 password_needed asks here, as a server's page asks
      in its own dialog (src/shared/passwordask.tsx), with its texts and its

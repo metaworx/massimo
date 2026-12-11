@@ -491,12 +491,23 @@ An unknown `type` is ignored by the page.
   must show that very certificate;
   a probe of it, with the server's `fp` for `https://`,
   must answer with the server's `node`.
-  For an `http://` `lan`, as for any server reached by plain HTTP alone,
-  an advert that answers the probe with the server's `node` becomes its `lan`,
-  on a foreign network too.
+  A server with an `fp` moves to an `https://` address at once,
+  its certificate proving it the server's.
+  Any other move waits for a tap (H7-move: A):
+  the move sheet names the server, the address found and the saved `lan`,
+  and says to take it only on a network one trusts;
+  only **Use it** saves it, so an advert on a foreign network
+  that answers the probe with the server's `node` is not taken unasked.
+  **Not now**, Escape and Back change nothing,
+  and the same address is not asked again for that server
+  until the page loads again (kept in the page, not stored).
+  One sheet shows at a time, and none while another sheet shows;
+  a move that comes meanwhile is dropped,
+  and asked at the server's next probe (a `network` event, ↻, a search).
   The move is saved onto the server as the list holds it after that probe,
   and only while its `lan`, `fp` and `node` are unchanged
-  and it still does not answer at its `lan`.
+  and it still does not answer at its `lan`;
+  after **Use it**, while its `lan`, `fp` and `node` are unchanged.
   Add, for an address that answers with a saved server's `node`,
   changes nothing of that server, neither an address nor its `fp`:
   the toast names the server and says to change its addresses
