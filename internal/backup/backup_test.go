@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -401,6 +402,35 @@ func TestPlanMovesDeviceBetweenRooms(t *testing.T) {
 	if len(p.Steps) != 3 || !strings.Contains(whats[0], "room 6→3") || !strings.Contains(whats[1], "leave room 6 (0 partners)") || !strings.Contains(whats[2], "join room 3 (1 partners)") {
 		t.Fatalf("steps %v", whats)
 	}
+	// The names step settles the masters (the owner's rule, 2026-12-08):
+	// room 6, left with no RT or WT, gets 000000, not the device that
+	// left; room 3 keeps its RT 0a0108; every other room is untouched.
+	exp := *c.Snapshot().Metadata()
+	exp.Devices = slices.Clone(exp.Devices)
+	exp.Rooms = slices.Clone(exp.Rooms)
+	for i := range exp.Devices {
+		if exp.Devices[i].RFAddress == 0x0a010d {
+			exp.Devices[i].RoomID = 3
+		}
+	}
+	for i := range exp.Rooms {
+		if exp.Rooms[i].ID == 6 {
+			exp.Rooms[i].RFAddress = 0
+		}
+	}
+	wantM, err := cube.WriteMetadataCommands(&exp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := p.Steps[0].Command.Lines
+	if len(names) != len(wantM) {
+		t.Fatalf("names lines %v, want %v", names, wantM)
+	}
+	for i := range wantM {
+		if names[i].String() != wantM[i].String() {
+			t.Fatalf("names line %d: %s, want %s", i, names[i].String(), wantM[i].String())
+		}
+	}
 	// Leaving room 6, which its C line names, after room 6's wakeup alone;
 	// joining room 3 after room 3's and its own (AP FakeGroup, Block 4).
 	out := p.Steps[1].Command
@@ -464,5 +494,94 @@ func TestConfigHash(t *testing.T) {
 	}
 	if ConfigHash(g) == base {
 		t.Fatal("a setting does not change the hash")
+	}
+}
+
+// restoreNames runs the names step of a restore of f into c's snapshot,
+// checks that a second plan is empty, and returns the rooms' masters.
+func restoreNames(t *testing.T, f *File, c *cubelan.Client) map[uint8]cube.RFAddress {
+	t.Helper()
+	opts := PlanOptions{SkipSettings: true, SkipPrograms: true, SkipClock: true}
+	p, err := NewPlan(f, Current{Snapshot: c.Snapshot()}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range p.Steps {
+		if s.Command.Key == "restore:names" {
+			c.ApplyMetadataWrite(s.Command.Lines)
+		}
+	}
+	p, err = NewPlan(f, Current{Snapshot: c.Snapshot()}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Empty() {
+		t.Errorf("second plan not empty: %+v", p.Steps)
+	}
+	out := map[uint8]cube.RFAddress{}
+	for _, r := range c.Snapshot().Metadata().Rooms {
+		out[r.ID] = r.RFAddress
+	}
+	return out
+}
+
+// A room only the backup has gets its master by the room master rule
+// too: a master from another room gives way to the room's own RT, and
+// the room the RT left gets 000000.
+func TestPlanSettlesBackupOnlyRoomMaster(t *testing.T) {
+	_, c, _, f := take(t)
+	// Room 7's master in the backup is 0a0108, an RT of room 3.
+	f.Rooms = append(f.Rooms, cube.RoomMeta{ID: 7, Name: "Neu", RFAddress: 0x0a0108})
+	for i := range f.Devices {
+		if f.Devices[i].RFAddress == 0x0a010d {
+			f.Devices[i].RoomID = 7
+		}
+	}
+	m := restoreNames(t, f, c)
+	if m[7] != 0x0a010d || m[6] != 0 || m[3] != 0x0a0108 {
+		t.Fatalf("masters %v", m)
+	}
+}
+
+// A room only the backup has keeps the backup's master where it is an
+// RT of the room.
+func TestPlanKeepsBackupOnlyRoomMaster(t *testing.T) {
+	_, c, _, f := take(t)
+	f.Rooms = append(f.Rooms, cube.RoomMeta{ID: 7, Name: "Neu", RFAddress: 0x0a0108})
+	for i := range f.Devices {
+		if a := f.Devices[i].RFAddress; a == 0x0a010d || a == 0x0a0108 {
+			f.Devices[i].RoomID = 7
+		}
+	}
+	m := restoreNames(t, f, c)
+	if m[7] != 0x0a0108 || m[6] != 0 || m[3] != 0 {
+		t.Fatalf("masters %v", m)
+	}
+}
+
+// A room only the backup has with no RT or WT gets 000000, whatever
+// master the backup names.
+func TestPlanZeroMasterForBackupOnlyRoomWithoutThermostat(t *testing.T) {
+	_, addr := cubewatch.Start(t, cubewatch.WithGreeting(withUnlistedDevice(cubewatch.Greeting(t))))
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	c := cubelan.New(cubelan.Options{Addr: addr})
+	go c.Run(ctx)
+	testkit.Ready(t, c)
+	f, err := Take(c.Snapshot(), nil, "test", time.Now(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 0a0101, known to the Cube only by its C line, is a window contact
+	// in the backup's room 7, whose master is 0a0108, an RT of room 3.
+	f.Rooms = append(f.Rooms, cube.RoomMeta{ID: 7, Name: "Neu", RFAddress: 0x0a0108})
+	for i := range f.Devices {
+		if f.Devices[i].RFAddress == 0x0a0101 {
+			f.Devices[i].Name, f.Devices[i].RoomID, f.Devices[i].Type = "Fenster", 7, cube.DeviceShutterContact
+		}
+	}
+	m := restoreNames(t, f, c)
+	if r, ok := m[7]; !ok || r != 0 || m[3] != 0x0a0108 {
+		t.Fatalf("masters %v", m)
 	}
 }
