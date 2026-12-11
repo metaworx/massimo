@@ -1768,6 +1768,7 @@
   "prog.reload": "Aktuelles Programm laden",
   "prog.outdated": "Das Wochenprogramm wurde seit dem Laden anderswo geändert, oder ein Schreiben ist noch unterwegs: Es wurde nichts gesendet. Laden Sie das aktuelle Programm und nehmen Sie Ihre Änderungen erneut vor.",
   "prog.reloaded": "Das aktuelle Wochenprogramm ist geladen.",
+  "prog.cannotLoad": "Wochenprogramm nicht ladbar: {error}",
   "vwt.type": "Virtueller Wandthermostat, von Massimo berechnet",
   "vwt.from": "Temperatur von {devices}",
   "vwt.method": "Ohne Wandthermostat",

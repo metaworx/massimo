@@ -1770,6 +1770,7 @@
   "prog.reload": "Charger le programme actuel",
   "prog.outdated": "Le programme hebdomadaire a été modifié ailleurs depuis son chargement, ou une écriture est encore en cours : rien n'a été envoyé. Chargez le programme actuel, puis refaites vos modifications.",
   "prog.reloaded": "Le programme hebdomadaire actuel est chargé.",
+  "prog.cannotLoad": "Impossible de charger le programme hebdomadaire : {error}",
   "vwt.type": "Thermostat mural virtuel, calculé par Massimo",
   "vwt.from": "Température de {devices}",
   "vwt.method": "Sans thermostat mural",
