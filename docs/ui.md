@@ -667,6 +667,24 @@ a key replaced is not ended: a key is revoked under My profile.
 The page that reloads by itself when the server has a newer version
 waits while there are any.
 
+## Menus and tips
+
+A menu, a tip and a room tile's list of temperatures float over the page,
+under the button that opens them,
+as wide as their content, up to the window less 16 px at each side
+(AP Dropdowns v1.0, D11-A).
+Where one does not fit below its button,
+the page scrolls until it does,
+at most until the button is at the top,
+just under the header and a page's row under it;
+only then does it scroll in itself, the page not taking the scroll over.
+One under a button in the header or in a page's row, which stay at the top,
+leaves the page where it is.
+None opens above its button.
+One is open at a time.
+A tap or a click outside it, Escape, a change of page and a sign-out close it,
+Escape giving the focus back to its button.
+
 ## Header
 
 The header's row has Massimo's logo at the left,
@@ -986,7 +1004,8 @@ Every room has a tile:
   "IS measured temperature".
   The same again or Escape closes it, the focus staying on the button,
   and Escape closes the tip alone: an open holiday form or question stays.
-  A tap outside the tip closes it too, the focus going where the tap went.
+  A tap outside the tip closes it too, the focus going where the tap went,
+  and so does a change of page.
   One tip is open at a time, and one with the page's menus:
   opening a tip closes an open menu, and a menu that opens closes the tip.
 - **IS** is the room's temperature,
@@ -1168,12 +1187,11 @@ Every room has a tile:
   Home and End to its ends, and Enter or Space chooses;
   Escape closes the list alone, the focus back on the chevron;
   a tap outside it closes it, the focus going where the tap went,
-  and so do Tab out of it and a sign-out.
-  The list lies inside the window, 16 px from its edges,
-  and under the page's header:
-  upward over the value where the room below is short and it fits above,
-  else downward, its entries as tall as the room below allows,
-  160 px at least where the window has room for that.
+  and so do Tab out of it, a change of page and a sign-out.
+  The list lies under the value, the page scrolled to make room for it
+  ("Menus and tips");
+  in a window too low for all of it, fewer of its entries are seen at a time,
+  160 px of them at least.
   One list is open at a time, and one with the page's menus and tips;
   what is typed stays while it is open, whatever data comes in.
 - **While the room's thermostats show different setpoints**,
@@ -3974,18 +3992,14 @@ again at a change of language.
 skeleton's (`TestUIPage`),
 and refuses a plain script's `document.querySelector`
 and `document.querySelectorAll` but of what every element of a kind shares,
-a part's too: the menus (`details.menu[open]`: one open at a time,
-closed by Escape,
-which marks an Escape that closed one so that a part that leaves its place by
-Escape leaves it at the next, and by a click outside,
-`components.js`) and the help slots of the cards' heads (`[data-help]`,
+a part's too: the help slots of the cards' heads (`[data-help]`,
 `initHelpSlots` of `app.js`).
 Through a `root` the document is by default, two more look over the whole page,
 which the test does not see: `applyI18n` (`[data-i18n]` and the templates'),
 which finds none in a part, and `brandMarks` (`[data-brand]`),
 which passes over a mark a part has drawn already.
 Anything else of a part a plain script is handed by the part (an element of
-the part's own, which it passes to `dropdown`, `closeMenu` and their like)
+the part's own, which it passes to `closeMenu` and its like)
 or reaches through `window.MassimoParts`.
 
 ### The parts
@@ -4129,8 +4143,10 @@ in the order the page loads them:
   the connect page loads it too;
 - `components.js`, the builders the connect page, `login.js`,
   `config.js`' kit and `app.js`' help build with,
-  and what the parts call of the page's (the menus' placing, a copy, a bubble,
-  a toast, a sign's blinking, a result line);
+  and what the parts call of the page's: the menus' arrow keys,
+  a copy, a bubble, a toast, a sign's blinking, a result line,
+  and the connect page's own menu (`dropdown`);
+  the page's menus are the parts', floating boxes of `shared/popup.ts`;
 - `app.js`, the core: the state, the storage and the settings with their scopes,
   the API with the token and the 401,
   the helpers the plain scripts and the parts share (a temperature, help,
@@ -4425,12 +4441,13 @@ for the first owner's toast and the log's `open_setup` line.
 | `Island` | `island.tsx` | a plain piece inside a part: an element the part draws empty and plain code fills, again where a key or the language changed | `tag` (div, p, span), `cls`, `keys`, `fill(el)` |
 | `Fold`, `FoldHead` | `fold.tsx` | a details that opens and closes, the toggle of its making not passed on; a panel's head | `id` (the plain markup's id, which a region keeps: System info's two folds), `cls`, `open`, `onToggle(open)`, `summary`, `summaryProps`, `data`, the body as children; `before`, `name`, `mono`, `after` (after the monospaced part, a sign of the thing's state), `badges` |
 | `mainMenuButton` | `menu.tsx` | the header's ☰ button, filled by the page's chrome, for a part that gives the focus back there (the open server's Hide, ☰'s Create the owner…) | |
-| `Dropdown` | `menu.tsx` | a menu that drops down (`dropdown`), with `arrows` its arrow keys (`menuArrows`): open, ArrowDown and ArrowUp move between its entries alone, those shown (a box, and not hidden by visibility), round at the ends, while a list, a field or a radio button in it keeps its own arrow keys; closed, ArrowDown and Alt+ArrowDown on its summary open it, the focus on its first item, the key's scroll of the page prevented (AP ServerLimits, D16-A); with no item on, it opens all the same, the focus staying on its summary, where the arrow keys then scroll nothing; with `focusCurrent` the focus on its current item when it opens (among `arrows`' items, else its list's buttons that are on), and with `arrows` too it opens as a choice, at Alt+ArrowUp and F4 as well, the focus on that item at every key; a click on any button of its list closes it, as `dropdown()` of `components.js` does for every menu of the page, but on one marked `data-keep-open` (`MenuItem`'s `keepOpen`); with `greyed` (`useTipOn`'s) it cannot be used now: its summary greyed, its click and its arrow keys opening nothing but the reason, and a menu left open closed (a tile's MORE without an RT or WT) | `id`, `cls`, `summaryId`, `summaryCls`, `label` (without it the summary is named by its text), `title` (where the tooltip is not the label), `summary`, `listCls`, `arrows` (a selector of its items; `MENU_BUTTONS`, the list's own buttons that are on, for a menu of `MenuItem`s: ☰, Sections, the `Picker`), `focusCurrent`, `busy` (the summary turning while a request sent from its list runs), `greyed`, `onClick`, `onOpen` (told each time it opens), `onClose` (told each time it closes), the items as children |
+| `Dropdown` | `menu.tsx` | a menu that drops down, a `details.menu` whose list is a floating box (`float`) while it is open, with `arrows` its arrow keys (`menuArrows`): open, ArrowDown and ArrowUp move between its entries alone, those shown (a box, and not hidden by visibility), round at the ends, while a list, a field or a radio button in it keeps its own arrow keys; closed, ArrowDown and Alt+ArrowDown on its summary open it, the focus on its first item, the key's scroll of the page prevented (AP ServerLimits, D16-A); with no item on, it opens all the same, the focus staying on its summary, where the arrow keys then scroll nothing; with `focusCurrent` the focus on its current item when it opens (among `arrows`' items, else its list's buttons that are on), and with `arrows` too it opens as a choice, at Alt+ArrowUp and F4 as well, the focus on that item at every key; a click on any button of its list closes it, but on one marked `data-keep-open` (`MenuItem`'s `keepOpen`); with `greyed` (`useTipOn`'s) it cannot be used now: its summary greyed, its click and its arrow keys opening nothing but the reason, and a menu left open closed (a tile's MORE without an RT or WT) | `id`, `cls`, `summaryId`, `summaryCls`, `label` (without it the summary is named by its text), `title` (where the tooltip is not the label), `summary`, `listCls`, `arrows` (a selector of its items; `MENU_BUTTONS`, the list's own buttons that are on, for a menu of `MenuItem`s: ☰, Sections, the `Picker`), `focusCurrent`, `busy` (the summary turning while a request sent from its list runs), `greyed`, `onClick`, `onOpen` (told each time it opens), `onClose` (told each time it closes), the items as children |
 | `MenuItem` | `menu.tsx` | a menu's button, its icon, label, the icons after it and a grey second line | `icon`, `blank`, `label`, `icons`, `sub` (the second line, a text or elements, there whenever given, empty too), `subCls` (its class), `cls`, `value` (its `data-value`), `current`, `disabled`, `busy`, `keepOpen` (a click on it leaves the menu open, for an item whose result shows in the list), `onClick`; `current` "page" for the entry of the page shown (☰'s), `id`, `title`, `aria` (its name for a screen reader), `labelId` and `after` (a mark at its end) where the page names them |
 | `Picker` | `menu.tsx` | a menu that chooses one item, its summary the chosen one; closed, it opens at ArrowDown, Alt+ArrowDown, Alt+ArrowUp and F4, the focus on the chosen item (`Dropdown`'s `arrows` and `focusCurrent`) | `id`, `cls`, `summaryId`, `summaryCls`, `entries` (an item `{ value, label, sub, icon, icons, disabled }`, `{ group }` or `{ separator: true }`), `value`, `onPick(value)`, `shown` (`{ icon, label, title, aria }`) |
-| `useTipOn` | `tip.tsx` | a tip for buttons that are there already, which cannot be used now and say why (a room tile's controls without an RT or WT, its configuration's tabs, `Tabs`; AP Dropdowns v1.0, Block 1): `greyed`, spread on each of them in place of what it does, makes it greyed with `aria-disabled` (never `disabled`, which would swallow the tap), names the tip as its description and opens the tip under the button pressed (`placeUnder`), by a click, a tap, Enter or Space, the same button closing it; the tip is placed again at every drawing while open, and what holds its box (a tile, the tabs' row) is positioned meanwhile, so that it follows its button; the click goes no further, a menu's summary opening nothing; `box` is the one tip, drawn once near the buttons; a popup as `Tip`'s | `text` (the tip's, "" for none: the box left out and an open tip closed); gives `{ greyed, box }`; a `Greyed` is what `greyed` is |
-| `Tip` | `tip.tsx` | a button with a short label that shows a text in a small box under itself while open, its first letter a capital (the label's full term: a room tile's IS and SET, the House tile's), named by its label and then the text (`aria-labelledby`, the box's text in the name while hidden too: "IS measured temperature"); a popup (`usePopup`): one open at a time, and one with the menus, Escape closing it alone, the focus staying on the button, a click outside and a sign-out closing it; the box kept in the window (`placePopup`); the button says whether it is open (`aria-expanded`) and names the box as what it controls; no menu, it has no items and takes no focus | `text` (the box's text), `label` (the short label, after the children in the button), `labelCls` (its class), `cls` (the button's classes beside `tip-btn`), the button's content before the label as children (an icon) |
-| `usePopup`, `placePopup`, `placeUnder`, `closePopups` | `popup.ts` | a box that its button opens beside itself (a `Tip`'s text, a room tile's SET list, `useTipOn`'s tip): one popup open at a time, and one with the menus: the click that opens it closes an open menu or popup, as every click outside one does (`dropdown`), and a menu that opens, by a click, the keyboard or the page's code, closes it, as does a click outside it and, with `leave`, the focus moving to an element outside it; Escape closes it and nothing else, seen first and stopped there (`stopPropagation`, marked as the menus' Escape is), `escaped` told whether the focus was in it; placed again at a resize; `placePopup` keeps its box 16 px inside the window's sides, and with the element that scrolls in it inside its height too, 16 px under what is pinned at the window's top (`pinned`, a sticky header's bottom, which the caller reads): upward where the room below is short and the box fits above, else downward, that element's height capped to the room below, 160 px at least where the window has room for that; `placeUnder` puts a box that no holder places under the button that opened it (one box of several buttons, `useTipOn`), 4 px below it from its left edge, 16 px inside the window's sides; `closePopups` closes it at a sign-out (`MassimoParts.signedOut`) | `usePopup(prefix, { within, place, escaped, leave })`, giving `{ id, open, toggle, close }`; `placePopup(box, scroll, pinned)`; `placeUnder(box, anchor)`; `closePopups()` |
+| `useTipOn` | `tip.tsx` | a tip for buttons that are there already, which cannot be used now and say why (a room tile's controls without an RT or WT, its configuration's tabs, `Tabs`; AP Dropdowns v1.0, Block 1): `greyed`, spread on each of them in place of what it does, makes it greyed with `aria-disabled` (never `disabled`, which would swallow the tap), names the tip as its description and opens the tip under the button pressed, by a click, a tap, Enter or Space, the same button closing it; the tip is placed again at every drawing while open, and what holds its box (a tile, the tabs' row) is positioned meanwhile, so that it follows its button; the click goes no further, a menu's summary opening nothing; `box` is the one tip, drawn once near the buttons; a floating box as `Tip`'s | `text` (the tip's, "" for none: the box left out and an open tip closed); gives `{ greyed, box }`; a `Greyed` is what `greyed` is |
+| `Tip` | `tip.tsx` | a button with a short label that shows a text in a small box under itself while open, its first letter a capital (the label's full term: a room tile's IS and SET, the House tile's), named by its label and then the text (`aria-labelledby`, the box's text in the name while hidden too: "IS measured temperature"); a floating box (`usePopup`): one open at a time, the menus among them, Escape closing it alone, the focus staying on the button, a click outside, a change of page and a sign-out closing it; the button says whether it is open (`aria-expanded`) and names the box as what it controls; no menu, it has no items and takes no focus | `text` (the box's text), `label` (the short label, after the children in the button), `labelCls` (its class), `cls` (the button's classes beside `tip-btn`), the button's content before the label as children (an icon) |
+| `usePopup`, `useFloating`, `float`, `placePopups`, `dismissPopups`, `closePopups` | `popup.ts` | the floating box (AP Dropdowns v1.0, Block 2), which every menu, tip and a room tile's SET list is: a box that floats from a button, in its caller's markup beside it, taken while it is open. One is open at a time, but for one opened from a button inside another, which stays. A click outside closes it and, with `leave`, the focus moving out of it; Escape closes the one opened last and nothing else (seen first and stopped there), the focus back on its button where it was in it; a change of page (`dismissPopups`, which `showView` calls) and a sign-out (`closePopups`, `MassimoParts.signedOut`) close them; while `held` (something is being sent) a sign-out alone does. It is placed under its button, kept 16 px inside the window's sides; where it does not fit above the window's bottom the page scrolls until it does, lengthened by an empty element where the box ends it, at most until the button is just under what is pinned at the window's top (`header.top`, `.page-bar`), and only then does it scroll inside, in `scroll`'s element where one is given, 160 px at least; a button that is pinned itself scrolls no page; no box opens upward. It is placed again, the page not scrolled, at a resize, by `placePopups` (the header's row folded) and by `place`. `popup.ts` imports Preact and its signals alone, so that a bundle of its own can have it | `usePopup(prefix, { button, box, scroll, held, leave, under })` for a part whose own button opens it (`button`, `box` and `scroll` functions giving elements; `under` puts a box under the button wherever the markup holds it, else the style sheet places it), giving `{ id, open, toggle, close, place }`; `useFloating(open, { …, close })` where the state is the caller's, giving `place`; `float({ …, close })` outside a drawing (a menu's `details`), giving `{ place(page), off() }`; `place(true)` scrolls the page as at the opening; `placePopups(root)` |
+| `Float` | `float.tsx` | the floating box for any content, on `useFloating`: a `div.float` in the caller's markup beside its button, shown while `open`; its children scroll where the box does not fit the window, `foot` (a question's answers) staying in view under them; `onClose` is asked by Escape, a click outside, a change of page, a sign-out and another box opening, by a sign-out alone while `held`. The caller sets its button's `aria-expanded` and `aria-controls`, moves the focus into it in a layout effect as it opens, and back where one of its actions closes it. With `keep` its content stays drawn, hidden, while it is closed, so that what was typed is there when it opens again, until a sign-out drops it. It imports `popup.ts` and `cls.ts` alone beside Preact | `button` (a ref), `open`, `onClose`, `held`, `keep`, `id`, `cls`, `role` ("dialog" by default), `label`, `labelledBy`, `foot`, the content as children |
 | `actionRunner`, `fader` | `action.ts` | a request, a reload, and its outcome (`Outcome`, `{ text, ok }`) in the region's message line (`showResult`) or in a part's state that a `ResultLine` draws, a success fading where a fade is given; `fader` is that fade alone, for a result set by other means | `where()`, `set(res)`, `fade` (ms), `reload()`, `bound` (an answer after a sign-out reloads and says nothing, `session.ts`); gives `run(fn, ok, fail)`, `ok` a text or a function that makes it once `fn` is done, from what it learnt, and `say(text, ok)`; `set`, `ms` |
 | `Icon` | `icon.tsx` | a symbol of the page (`iconEl`) | `symbol`, `cls`, `mark` (the symbol is a mark, which blinks where the style makes it), `useId` (its `use` element's id, where the page names it) |
 | `Sign` | `icon.tsx` | a kind of `SIGNS` in a state, its mark blinking; `signEl` of `components.js` draws it so for a plain script, the connect page's "changed here" mark | `kind`, `state` ("", ok, warn, bad, open), `cls`, `blink` (the mark's key), `label` (named for a screen reader, else hidden) |
@@ -4683,7 +4700,7 @@ which every time the header shows reads, and `fmtAgo`,
 how long ago in the page's language;
 `fold.ts` measures the row and folds it where it is short (`data-fold` on `.top-line`),
 and after each measure places an open list of the row in the window again
-(`placeMenus` of `components.js`).
+(`placePopups` of `shared/popup.ts`).
 The choice is a `Picker`, the problems a `Problems` with `lead`,
 `always` and `head`,
 Refresh now a `MenuItem` with `keepOpen` and its times as `sub`,

@@ -16,15 +16,15 @@
  * Save sends the stepper's value (rooms.js chooseSetpoint), but for the
  * value the room holds already, which is not sent again, a stepped value
  * waiting dropped then; a value typed outside the range is marked on the
- * field and not sent. The list is a popup (shared/popup.ts): one is open
- * at a time, and one with the page's menus and tips; a click outside it,
- * the focus moving out of it and a sign-out close it; Escape closes it
- * and nothing else, the focus back on the chevron. It lies inside the
- * window and under the page's header, upward where the room below is
- * short and it fits above. The arrow keys move in the list, Enter and
- * Space choose. While a write of the tile runs, the chevron and the
- * entries do nothing but keep the focus (aria-disabled), but for the
- * chevron closing an open list. In a room without an RT or WT the value
+ * field and not sent. The list is a floating box (shared/popup.ts): one is
+ * open at a time, the page's menus and tips among them; a click outside it,
+ * the focus moving out of it, a change of page and a sign-out close it;
+ * Escape closes it and nothing else, the focus back on the chevron. It
+ * lies under the value and inside the window, the page scrolled to make
+ * room, and only then its entries scroll in a shorter list. The arrow
+ * keys move in the list, Enter and Space choose. While a write of the tile
+ * runs, the chevron and the entries do nothing but keep the focus
+ * (aria-disabled), but for the chevron closing an open list. In a room without an RT or WT the value
  * is "–" and the chevron greyed: it opens no list, and says why. Built
  * once per tile and updated in place; what is typed stays while the list
  * is open, whatever data comes in.
@@ -34,7 +34,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { Icon } from "../shared/icon";
-import { placePopup, usePopup } from "../shared/popup";
+import { usePopup } from "../shared/popup";
 import { fmtSetpoint, type Preset, PresetMark, presetOf, TEMP_OFF } from "../shared/setpoint";
 import type { Greyed } from "../shared/tip";
 
@@ -108,17 +108,10 @@ export function SetValue({ room, ui, shown, preset, greyed }: { room: PageRoom; 
   const field = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState("");
   const [bad, setBad] = useState(false);
-  // The list keeps under the page's header, pinned at the window's top
-  // over the page (style.css .top), as it opens upward.
-  const place = () => {
-    if (pop.current && items.current) placePopup(pop.current, items.current, document.querySelector("header.top")?.getBoundingClientRect().bottom ?? 0);
-  };
-  const { id, open, toggle, close } = usePopup("set-list", {
-    within: () => [btn.current, pop.current],
-    place,
-    escaped: (inside) => {
-      if (inside) btn.current?.focus({ preventScroll: true });
-    },
+  const { id, open, toggle, close, place } = usePopup("set-list", {
+    button: () => btn.current,
+    box: () => pop.current,
+    scroll: () => items.current,
     leave: true,
   });
   const off = !!ui.sending;
@@ -130,12 +123,12 @@ export function SetValue({ room, ui, shown, preset, greyed }: { room: PageRoom; 
   useLayoutEffect(() => {
     if (unset) close();
   }, [unset]);
-  // The list placed as it opens, before it is drawn, and again where the
-  // message under the field came or went, which changes its height.
+  // The list is placed as it opens, before it is drawn, and again here where
+  // the message under the field came or went, which changes its height.
   // biome-ignore lint/correctness/useExhaustiveDependencies: bad is not read, but listed so that the list is placed again where its message came or went; place is made at every drawing and reads its elements alone.
   useLayoutEffect(() => {
-    if (open) place();
-  }, [open, bad]);
+    place();
+  }, [bad]);
   // As the list opens, in the drawing that shows it, once it is placed:
   // the field from the value shown, the list scrolled to it in itself,
   // the focus on its entry, or on the nearest where the list has not got

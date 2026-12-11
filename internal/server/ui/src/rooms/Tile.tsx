@@ -115,8 +115,8 @@ function Members({ room, ui }: { room: PageRoom; ui: RoomUI }) {
  */
 function NotReadyLine({ room, tile }: { room: PageRoom; tile: () => HTMLElement | null }) {
   const open = () => {
-    // After the click, which the page's close of an open menu on a click
-    // outside it (components.js) sees first, as every other listener does.
+    // After the click, which the close of an open menu on a click outside
+    // it (shared/popup.ts) sees first, as every other listener does.
     setTimeout(() => {
       const list = tile()?.querySelector<HTMLDetailsElement>(".room-problems details.problems");
       if (!list) return;

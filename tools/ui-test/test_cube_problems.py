@@ -60,7 +60,7 @@ def test_header_problems(page, case):
         assert heads.count() == 2, "the Cube, then the settings"
         assert heads.first.locator(":scope > .problem-flags .flag.warn").count() == 1, "the link's badge"
         assert "0.0.0.0:62910" in heads.last.inner_text(), "the proxy that does not listen"
-        # placed as it opens (components.js dropdown, placeMenu), and again as its pill moves when the
+        # placed as it opens (ui/src/shared/popup.ts), and again as its pill moves when the
         # problems told change the row (ui/src/header/fold.ts): waited for, not read at once
         within = ("(() => { const r = document.querySelector('#cube-problems .problems-list').getBoundingClientRect();"
                   " return r.left >= 0 && r.right <= document.documentElement.clientWidth; })()")

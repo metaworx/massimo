@@ -445,7 +445,8 @@ async function deleteRoom(room) {
 }
 
 // closePanels closes every inline panel (vacation, delete confirm,
-// House), for the Escape key; dropdown (components.js) closes the menus.
+// House), for the Escape key; an Escape that closes a menu or another
+// floating box (ui/src/shared/popup.ts) does not come here.
 function closePanels() {
   if (MassimoParts.rooms.houseOpen()) MassimoParts.rooms.closeHouse();
   for (const room of state.rooms) {
