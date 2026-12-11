@@ -481,10 +481,19 @@ An unknown `type` is ignored by the page.
   a LAN address that changed is found again.
   The move never weakens the server:
   the new address is a private host's;
-  it is `http://` only where neither saved address is `https://`,
-  and `https://` for a server with an `fp`;
-  a probe of it, with the server's `fp` where it has one,
-  must answer with the server's `node`, and with that very certificate.
+  an `https://` `lan` never becomes `http://`;
+  an `http://` address is taken where the saved `lan` is `http://` too,
+  whatever the remote one is and whether or not the server has an `fp`,
+  which covers only `https://` (plain at home beside a TLS proxy outside),
+  else only where the server has neither an `fp` nor an `https://` address,
+  so an empty `lan` beside an `https://` remote takes none;
+  an `https://` address, for a server with an `fp`,
+  must show that very certificate;
+  a probe of it, with the server's `fp` for `https://`,
+  must answer with the server's `node`.
+  For an `http://` `lan`, as for any server reached by plain HTTP alone,
+  an advert that answers the probe with the server's `node` becomes its `lan`,
+  on a foreign network too.
   The move is saved onto the server as the list holds it after that probe,
   and only while its `lan`, `fp` and `node` are unchanged
   and it still does not answer at its `lan`.

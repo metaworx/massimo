@@ -318,10 +318,12 @@ function probeAll() {
 }
 
 // moveableLan reports whether url may become s's LAN address without
-// weakening the server: a private host's; http only where neither saved
-// address is https, and https where the server has a pinned certificate;
-// and it answered with the server's node, under its pin with that very
-// certificate.
+// weakening the server: a private host's; http where its saved lan is
+// http itself (the owner's choice of 2026-12-11: plain at home beside a
+// TLS proxy outside; a pin covers only https), else only where it has no
+// pin and no https address; https with its pinned certificate where it
+// has one; and it answered with the server's node, under its pin with
+// that very certificate where it is https.
 async function moveableLan(s, url) {
   let u;
   try {
@@ -330,15 +332,17 @@ async function moveableLan(s, url) {
     return false;
   }
   const https = u.protocol === "https:";
-  if (!isPrivateHost(u.hostname) || (s.fp && !https)) return false;
-  if (!https && [s.lan, s.remote].some((a) => String(a || "").startsWith("https://"))) return false;
+  if (!isPrivateHost(u.hostname)) return false;
+  const lanPlain = String(s.lan || "").startsWith("http://");
+  if (!https && !lanPlain && (s.fp || [s.lan, s.remote].some((a) => String(a || "").startsWith("https://")))) return false;
+  const pin = https ? s.fp || "" : "";
   let r;
   try {
-    [r] = (await conn.bridge.probe([url], s.fp || "")) || [];
+    [r] = (await conn.bridge.probe([url], pin)) || [];
   } catch (e) {
     return false;
   }
-  return !!r && r.ok === true && r.node === s.node && (!s.fp || r.fingerprint === s.fp);
+  return !!r && r.ok === true && r.node === s.node && (!pin || r.fingerprint === pin);
 }
 
 // maybeMoveLan takes the address discovery found a saved server at as

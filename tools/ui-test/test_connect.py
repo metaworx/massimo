@@ -427,9 +427,9 @@ def test_connect_discovery_moves_never_weaken(new_context, case, watch, guard):
     address discovery found it at only where that keeps it as safe as it
     was: a pinned server moves to an https address that answers with its
     node and its pinned certificate, never to one with another
-    certificate, nor to http; a server with an https address, pinned or
-    not, never takes an http one, which is not even probed (review
-    finding H7)."""
+    certificate, nor from its https LAN address to http; a server with no
+    LAN address beside an https remote one never takes an http one, which
+    is not even probed (review finding H7)."""
     a_old, a_new = "https://192.168.1.10:8443/", "https://192.168.1.11:8443/"
     b_new = "http://192.168.1.21:8099/"
     c_old, c_new = "https://192.168.1.30:8443/", "http://192.168.1.31:8099/"
@@ -459,7 +459,41 @@ def test_connect_discovery_moves_never_weaken(new_context, case, watch, guard):
     assert calls(page, "trust") == [], "no certificate is pinned"
 
 
-KNOWN_NOT_CHANGED = {"en": "is in the list already, and Add changes nothing of it", "de": "ist schon in der Liste, und Hinzufügen ändert nichts daran"}
+def test_connect_discovery_moves_plain_lan_beside_https_remote(new_context, case, watch, guard):
+    """A server whose LAN address is plain http, beside an https remote
+    one, takes the plain address discovery found it at once a probe there
+    answers with its node, pinned or not, the probe without the pin, which
+    covers only https (the owner's decision of 2026-12-11, review finding
+    H7); one whose probe answers with another node does not move."""
+    proxy_old, proxy_new = "http://192.168.1.60:8099/", "http://192.168.1.61:8099/"
+    mixed_old, mixed_new = "http://192.168.1.70:8099/", "http://192.168.1.71:8099/"
+    other_old, other_new = "http://192.168.1.80:8099/", "http://192.168.1.81:8099/"
+    proxy_remote, mixed_remote = "https://proxy.example.net/", "https://mixed.example.net/"
+    config = {
+        "servers": [server("s1", "Proxy", NODE1, lan=proxy_old, remote=proxy_remote),
+                    server("s2", "Mixed", NODE2, lan=mixed_old, remote=mixed_remote, fp=FP1),
+                    server("s3", "Other", NODE3, lan=other_old)],
+        "answers": {proxy_new: {"node": NODE1}, mixed_new: {"node": NODE2}, other_new: {"node": NODE4},
+                    mixed_remote: {"node": NODE2, "fingerprint": FP1, "self_signed": True}},
+        # the refusal first: by the time the last one moved, it was decided
+        "found": [advert("Other", "192.168.1.81", 8099, NODE3, False), advert("Mixed", "192.168.1.71", 8099, NODE2, False),
+                  advert("Proxy", "192.168.1.61", 8099, NODE1, False)],
+    }
+    page = open_connect(new_context, guard, watch, config)
+    assert wait_until(page, f"window.__fakeBridge.servers[0].lan === {proxy_new!r}", 5), "plain at home beside a TLS proxy outside moves"
+    assert wait_until(page, f"window.__fakeBridge.servers[1].lan === {mixed_new!r}", 5), "so does a pinned one whose LAN address is plain"
+    assert ["probe", [proxy_new], ""] in calls(page, "probe"), "probed before the move"
+    assert ["probe", [mixed_new], ""] in calls(page, "probe"), "probed without the pin, which covers only https"
+    assert ["probe", [other_new], ""] in calls(page, "probe"), "the address found is probed"
+    wait_state(page, "Proxy", STATE[case.lang]["lan"])
+    lans = page.evaluate("window.__fakeBridge.servers.map((s) => s.lan)")
+    assert lans == [proxy_new, mixed_new, other_old], f"another node's answer moves nothing: {lans}"
+    assert sorted(c[1]["id"] for c in calls(page, "save")) == ["s1", "s2"], "and nothing else was saved"
+    assert page.evaluate("window.__fakeBridge.servers[1].fp") == FP1, "the pin is kept"
+    assert calls(page, "trust") == [], "no certificate is pinned"
+
+
+KNOWN_NOT_CHANGED ={"en": "is in the list already, and Add changes nothing of it", "de": "ist schon in der Liste, und Hinzufügen ändert nichts daran"}
 
 
 def add_typed(page, address):
