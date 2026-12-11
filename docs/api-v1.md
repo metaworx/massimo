@@ -164,6 +164,22 @@ those that are not an integration's, disabled ones included:
 - **Open**, a store without regular users, the state before the first owner:
   every request from the local network may do everything,
   as the original software can on the LAN.
+  It answers only its own addresses and names,
+  so that no web page reaches it under a name of the page's (DNS rebinding):
+  an address, `localhost`, the host's name,
+  the host name's first label bare (`massimo`) or followed by exactly one private suffix,
+  nothing after it:
+  one of [`internal/server/private-suffixes.txt`](../internal/server/private-suffixes.txt)
+  (`massimo.local`, `massimo.lan`, `massimo.home.arpa`)
+  or a `search` or `domain` suffix of the box's `/etc/resolv.conf`
+  of two labels or more (`massimo.fritz.box`; none on Windows and macOS);
+  the name its announcement gives it (`massimo-<node>.local`),
+  the host of `MASSIMO_PUBLIC_URL`, a name of its own certificate,
+  and the names of `MASSIMO_ALLOWED_HOSTS` (comma-separated).
+  A host name of `localhost` gives no first label.
+  Behind a trusted proxy the host the proxy forwards is judged alike,
+  so a proxy's public name needs `MASSIMO_ALLOWED_HOSTS`.
+  Another name gets 403 `server_open_host_refused`.
   A regular user is every user that is not an integration's,
   a disabled one included;
   an integration's users do not count, so a server with an integration
@@ -173,16 +189,6 @@ those that are not an integration's, disabled ones included:
   `X-MassimoHA-On-Behalf-Of` not read, its maximum not applied,
   and `GET /api/v1/me` with its key says `"mode": "open"`;
   an installation beyond the local network is refused.
-  It answers only its own addresses and names, so that a web page cannot
-  reach it under the page's own name (DNS rebinding):
-  an address, `localhost`, any name whose first label is the host's name
-  (`massimo`, `massimo.local`, `massimo.fritz.box`, `massimo.lan`),
-  the name its announcement gives it (`massimo-<node>.local`),
-  the host of `MASSIMO_PUBLIC_URL`, a name of its own certificate,
-  and the names of `MASSIMO_ALLOWED_HOSTS` (comma-separated);
-  behind a trusted proxy the host the proxy forwards is judged alike,
-  so a proxy's public name needs `MASSIMO_ALLOWED_HOSTS`.
-  Another name gets 403 `server_open_host_refused`.
   Its chain of rights begins with the first owner.
   The start of a server whose only users are an integration's warns
   `the server is open: its only users are an integration's; create the owner`,

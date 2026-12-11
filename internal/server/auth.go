@@ -19,16 +19,20 @@ package server
 // guesses nothing, and is not counted.
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	_ "embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -662,10 +666,102 @@ func (s *Server) openAllowed(r *http.Request) bool {
 // server_open_host_refused (errcodes_users.go).
 const openHostRefused = "this server is open and answers only its own address and names: open it by the box's address or host name, or add the name to MASSIMO_ALLOWED_HOSTS"
 
-// ownHostNames are the host's names whose first label an open server
-// answers to (openHostAllowed): hostNames; the tests add the host
-// httptest.NewRequest names.
+// ownHostNames are the host's names an open server answers to, exactly
+// and by their first label under a private suffix (openHostAllowed):
+// hostNames; the tests add the host httptest.NewRequest names.
 var ownHostNames = hostNames
+
+// privateSuffixesFile lists the suffixes under which an open server
+// answers its host name's first label: names nobody can make resolve on
+// the internet, so that no web page rebinds one of them. The file says
+// the rule for adding one.
+//
+//go:embed private-suffixes.txt
+var privateSuffixesFile string
+
+// privateSuffixes are privateSuffixesFile's suffixes without their
+// leading dot, parsed once; TestPrivateSuffixesFile fails on a line
+// parsePrivateSuffixes refuses.
+var privateSuffixes = sync.OnceValue(func() []string {
+	out, _ := parsePrivateSuffixes(privateSuffixesFile)
+	return out
+})
+
+// parsePrivateSuffixes reads a list of suffixes, one per line with its
+// leading dot, # lines and blank lines aside, in lower case without
+// the dot; a line of another form is left out and named in the error.
+func parsePrivateSuffixes(text string) ([]string, error) {
+	var out []string
+	var errs []error
+	for i, line := range strings.Split(text, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		s, ok := strings.CutPrefix(line, ".")
+		if !ok || s != strings.ToLower(s) || strings.ContainsAny(s, " \t") || slices.Contains(strings.Split(s, "."), "") {
+			errs = append(errs, fmt.Errorf("line %d: %q is not a suffix such as .lan", i+1, line))
+			continue
+		}
+		out = append(out, s)
+	}
+	return out, errors.Join(errs...)
+}
+
+// resolvConf is the resolver's configuration whose search and domain
+// lines give the box's own DNS suffixes; none where it is missing, as on
+// Windows and macOS.
+const resolvConf = "/etc/resolv.conf"
+
+// searchDomains are the box's own DNS suffixes (searchDomainsOf of
+// resolvConf), read once; the tests replace them.
+var searchDomains = sync.OnceValue(func() []string {
+	f, err := os.Open(resolvConf)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	return searchDomainsOf(f)
+})
+
+// searchDomainsOf reads the suffixes of resolv.conf's search and domain
+// lines, in lower case without the root's dot. A suffix of one label
+// alone is left out: one that is private is in privateSuffixes already,
+// and another is a public TLD, under which anyone can register the host
+// name's first label.
+func searchDomainsOf(r io.Reader) []string {
+	var out []string
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) < 2 || f[0] != "search" && f[0] != "domain" {
+			continue
+		}
+		for _, d := range f[1:] {
+			d = strings.Trim(strings.ToLower(d), ".")
+			if strings.Contains(d, ".") && !slices.Contains(out, d) {
+				out = append(out, d)
+			}
+		}
+	}
+	return out
+}
+
+// firstLabelAllowed reports whether host is the first label of own, the
+// host's name, bare or under exactly one of the private suffixes or the
+// box's search domains; nothing may follow the suffix. A host name of
+// localhost or without a first label allows nothing.
+func firstLabelAllowed(host, own string, domains []string) bool {
+	label, _, _ := strings.Cut(strings.TrimSuffix(strings.ToLower(own), "."), ".")
+	if label == "" || label == "localhost" {
+		return false
+	}
+	if host == label {
+		return true
+	}
+	rest, ok := strings.CutPrefix(host, label+".")
+	return ok && (slices.Contains(privateSuffixes(), rest) || slices.Contains(domains, rest))
+}
 
 // hostNames is the host's name, as hostName reads it.
 func hostNames() []string {
@@ -697,11 +793,13 @@ func hostOnly(h string) string {
 
 // openHostAllowed reports whether a server that asks for no key answers
 // a request for the host it names: an address (an IPv6 one with its
-// zone too), localhost, any name whose first label is the host name's
-// first label (massimo, massimo.local, massimo.fritz.box, massimo.lan),
-// the name the announcement gives the box (massimo-<8 hex>.local), a
-// name of the server's own certificate, or one of Options.AllowedHosts
-// (MASSIMO_ALLOWED_HOSTS and the host of MASSIMO_PUBLIC_URL). A web page
+// zone too), localhost, the host's name, its first label bare or under
+// one private suffix or search domain (firstLabelAllowed: massimo,
+// massimo.local, massimo.lan, massimo.fritz.box from resolv.conf), the
+// name the announcement gives the box (massimo-<8 hex>.local), a name of
+// the server's own certificate, or one of Options.AllowedHosts
+// (MASSIMO_ALLOWED_HOSTS and the host of MASSIMO_PUBLIC_URL); the owner's
+// decision M1-names: A. A web page
 // that rebinds its own name to the box's address names its own host, so
 // it is refused (DNS rebinding). Behind a trusted proxy the host the
 // proxy names (forwardedTarget) counts, judged alike.
@@ -717,10 +815,9 @@ func (s *Server) openHostAllowed(r *http.Request) bool {
 	if host == "" || host == "localhost" || net.ParseIP(addr) != nil && (!zoned || strings.Contains(addr, ":") && !strings.Contains(zone, ".")) {
 		return true
 	}
-	first, _, _ := strings.Cut(host, ".")
 	for _, h := range ownHostNames() {
-		own, _, _ := strings.Cut(strings.ToLower(h), ".")
-		if own != "" && first == own {
+		own := strings.TrimSuffix(strings.ToLower(h), ".")
+		if own != "" && host == own || firstLabelAllowed(host, own, searchDomains()) {
 			return true
 		}
 	}

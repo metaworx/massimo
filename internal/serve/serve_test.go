@@ -706,20 +706,21 @@ func TestAllowedHosts(t *testing.T) {
 
 // An open server answers the machine's real host name, which
 // os.Hostname reads (internal/server's tests give it a fixed one),
-// under any domain, and the host of MASSIMO_PUBLIC_URL; it refuses
-// another name.
+// exactly and its first label under a private suffix, and the host of
+// MASSIMO_PUBLIC_URL; it refuses another name, and the first label
+// under a domain of the page's.
 func TestOpenServerAnswersTheMachineName(t *testing.T) {
 	t.Parallel()
 	h, err := os.Hostname()
-	if err != nil || h == "" {
-		t.Skipf("no host name: %v", err)
+	first, _, _ := strings.Cut(strings.ToLower(h), ".")
+	if err != nil || first == "" || first == "localhost" {
+		t.Skipf("no host name with a first label of its own: %q %v", h, err)
 	}
-	first, _, _ := strings.Cut(h, ".")
 	srv := server.New(server.Options{Store: storekit.Open(t, ""), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		AllowedHosts: allowedHosts(Config{Announce: Announce{PublicURL: "https://heizung.example.org/"}})})
 	for host, want := range map[string]int{
 		first + ".lan:8099": 200, h: 200, "heizung.example.org": 200,
-		"attacker.example:8099": 403, first + "evil.example": 403,
+		"attacker.example:8099": 403, first + "evil.example": 403, first + ".attacker.example": 403,
 	} {
 		req := httptest.NewRequest("GET", "/api/v1/cubes", nil)
 		req.Host = host

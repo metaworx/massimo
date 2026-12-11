@@ -6,6 +6,8 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -130,12 +132,19 @@ func TestOpenServerAnswersItsOwnNames(t *testing.T) {
 		"[fe80::1%25eth0]:8099": 200, "[fe80::1%25eth0]": 200,
 		testHost + ":8099": 200, "kitchen:8099": 200, "kitchen.local:8099": 200, "kitchen.local.": 200,
 		// The router's name for the box: the host name's first label
-		// under any domain (the owner's open decision, option A).
-		"kitchen.lan:8099": 200, "kitchen.fritz.box": 200, "KITCHEN.home": 200,
+		// under one private suffix or search domain (the owner's
+		// decision M1-names: A).
+		"kitchen.lan:8099": 200, "KITCHEN.home": 200, "kitchen.home.arpa": 200, "kitchen.internal": 200,
+		"kitchen.localdomain": 200, "kitchen." + testSearchDomain: 200,
 		announce.HostName(s.opts.Store.NodeID()) + ":8099": 200,
 		"heizung.example.net":                              200, "alias.lan:8099": 200,
 		"attacker.example:8099": 403, "attacker.example": 403, "kitchenevil.example": 403, "localhost.attacker.example": 403,
 		"massimo-00000000.local": 403, "other.example.net": 403, "fe80::1%25eth0.attacker.example": 403,
+		// A page's own name that begins with the host's first label or
+		// its private name.
+		"kitchen.attacker.example": 403, "kitchen.attacker.example:8099": 403, "kitchen.lan.attacker.example": 403,
+		"kitchen.fritz.box.attacker.example": 403, "kitchen.box": 403, "example.attacker.example": 403,
+		"kitchen.example.org.attacker.example": 403,
 	} {
 		rec := get(s, host, nil)
 		if rec.Code != want || want == 403 && !isRefusal(rec.Code, rec.Body.String(), 403, "server_open_host_refused", "", openHostRefused) {
@@ -188,5 +197,72 @@ func TestOpenServerReadsTheHostName(t *testing.T) {
 	t.Parallel()
 	if got := hostNames(); !slices.Equal(got, []string{testHost}) {
 		t.Errorf("hostNames %q, want the host's name %q", got, testHost)
+	}
+}
+
+// The first label of the host's name counts bare or under exactly one
+// private suffix or search domain, nothing after it; a host name of
+// localhost or without a first label allows nothing that way.
+func TestFirstLabelAllowed(t *testing.T) {
+	t.Parallel()
+	domains := []string{"fritz.box"}
+	for _, c := range []struct {
+		host, own string
+		want      bool
+	}{
+		{"kitchen", "kitchen", true}, {"kitchen.lan", "kitchen.example.org", true}, {"kitchen.home.arpa", "kitchen", true},
+		{"kitchen.fritz.box", "kitchen", true}, {"kitchen.local", "Kitchen.", true},
+		{"kitchen.attacker.example", "kitchen", false}, {"kitchen.lan.attacker.example", "kitchen", false},
+		{"kitchen.box", "kitchen", false}, {"kitchen.arpa", "kitchen", false}, {"kitchen.", "kitchen", false},
+		{"localhost.attacker.example", "localhost", false}, {"localhost.lan", "localhost", false},
+		{"localhost.lan", "localhost.localdomain", false}, {".lan", ".lan", false}, {"lan", "", false},
+	} {
+		if got := firstLabelAllowed(c.host, c.own, domains); got != c.want {
+			t.Errorf("%q for host name %q: %v, want %v", c.host, c.own, got, c.want)
+		}
+	}
+}
+
+// The private suffixes' file holds the six suffixes, every line of it a
+// comment, blank, or a suffix with its leading dot, in lower case,
+// without spaces or an empty label.
+func TestPrivateSuffixesFile(t *testing.T) {
+	t.Parallel()
+	got, err := parsePrivateSuffixes(privateSuffixesFile)
+	if err != nil {
+		t.Errorf("private-suffixes.txt: %v", err)
+	}
+	for _, want := range []string{"local", "lan", "home", "home.arpa", "internal", "localdomain"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("private-suffixes.txt lacks .%s: %q", want, got)
+		}
+	}
+	if !slices.Equal(privateSuffixes(), got) {
+		t.Errorf("privateSuffixes %q, the file %q", privateSuffixes(), got)
+	}
+	for _, bad := range []string{"lan", ". lan", ".Lan", ".home..arpa", ".", ".lan."} {
+		if _, err := parsePrivateSuffixes("# a comment\n" + bad + "\n"); err == nil {
+			t.Errorf("%q passes as a suffix", bad)
+		}
+	}
+}
+
+// resolv.conf's search and domain lines give the box's suffixes: a
+// suffix of one label alone, such as a public TLD, the root or an empty
+// one is left out.
+func TestSearchDomainsOf(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "resolv.conf")
+	text := "# generated\nnameserver 192.168.178.1\nsearch fritz.box Home.Example.net. lan .\ndomain fritz.box\noptions edns0\nsearch\n"
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if got, want := searchDomainsOf(f), []string{"fritz.box", "home.example.net"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

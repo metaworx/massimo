@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 The Massimo Authors
+#
+# The private suffixes: an open server, one without regular users,
+# answers its host name's first label bare or under exactly one of
+# these, besides its exact names (internal/server/auth.go,
+# openHostAllowed; docs/api-v1.md, "Authentication"). It guards against
+# DNS rebinding, where a web page points a name of its own at the box.
+#
+# Add a suffix only if nobody can register it or make it resolve on the
+# public internet: one reserved for local use, never a public TLD or a
+# name under one. `.fritz.box` is NOT one, `.box` being a public TLD; it
+# comes from the box's own /etc/resolv.conf where the router hands it
+# out.
+#
+# One suffix per line, with its leading dot; lines starting with # are
+# comments. TestPrivateSuffixesFile checks the form of every entry.
+
+# RFC 6762, multicast DNS
+.local
+# customary on home routers
+.lan
+.home
+# RFC 8375, the special-use domain for home networks
+.home.arpa
+# reserved by ICANN for private use (2024)
+.internal
+# the resolver's customary local domain
+.localdomain
