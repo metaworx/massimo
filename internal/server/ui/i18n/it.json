@@ -2179,6 +2179,8 @@
   "affected.others.one": "e {n} altro",
   "affected.others.other": "e altri {n}",
   "factor.limited": "Parte di ciò che puoi fare è disattivata finché non fornisci il secondo fattore.",
+  "factor.limitedCode": "Parte di ciò che puoi fare è disattivata finché non inserisci il codice monouso o configuri un secondo fattore.",
+  "factor.codeOrSetUp": "Inserisci il codice o configura",
   "factor.enterCode": "Inserisci codice",
   "factor.oneTimeText": "Per configurarlo serve prima il codice monouso.",
   "factor.continue": "Continua",

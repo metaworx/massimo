@@ -190,16 +190,18 @@ func (s *Server) finishSetup(r *http.Request, p *pendingSecond, u store.User, re
 // endCodeSignIn is the last step of a sign-in that sets a factor up, skips
 // that, or came with a code in place of the password: the code that opened
 // it is spent, what in says is stored and the session made, all or nothing
-// (store.FinishCodeSignIn). The session is marked where a factor was set up
-// or a code opened the sign-in (D96-B, D113-A), and not where a first
-// sign-in by password skips. A step whose code serves no longer ends. The
-// caller holds factorMu.
+// (store.FinishCodeSignIn). The session is marked where a factor was given
+// or set up, or a code was entered beside the password after a reset
+// (D96-B). It is not marked where the code stood in place of the password
+// (D113-C), which asks the user for the next code or a factor to unlock it,
+// nor where a first sign-in by password skips. A step whose code serves no
+// longer ends. The caller holds factorMu.
 func (s *Server) endCodeSignIn(r *http.Request, p *pendingSecond, u store.User, req loginSecondRequest, in store.CodeSignIn) (secondPassed, error) {
 	var none secondPassed
 	in.UserID, in.Code, in.Label = u.ID, p.code, p.label
 	in.Password, in.KeepCodes = p.password, p.keepCodes
 	in.Expires = time.Now().Add(SessionLifetime)
-	in.Passed = in.Secret != nil || p.code != ""
+	in.Passed = in.Secret != nil || p.factorCode || p.code != "" && !p.byCode
 	// Nothing is stored for a user who gets no session, and so would never
 	// see what the answer shows once.
 	if err := mayOpen(u, s.askNow()); err != nil {

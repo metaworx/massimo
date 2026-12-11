@@ -2178,6 +2178,8 @@
   "affected.others.one": "en {n} andere",
   "affected.others.other": "en {n} anderen",
   "factor.limited": "Een deel van wat je mag staat uit tot je je tweede factor geeft.",
+  "factor.limitedCode": "Een deel van wat je mag, staat uit tot je je eenmalige code invoert of een tweede factor instelt.",
+  "factor.codeOrSetUp": "Code invoeren of instellen",
   "factor.enterCode": "Code invoeren",
   "factor.oneTimeText": "Instellen vraagt eerst je eenmalige code.",
   "factor.continue": "Doorgaan",

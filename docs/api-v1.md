@@ -445,7 +445,8 @@ a disabled capability needs nothing,
 and an integration's users, who sign in by no password, need none.
 
 A session is **marked** once it has given a second factor:
-the second step of a sign-in, a one-time code at a sign-in,
+the second step of a sign-in,
+a one-time code beside the password at a sign-in after a reset,
 the first code that stores a factor, a code that unlocks it
 ("Unlocking a session"),
 or a proof of the password that came with a code.
@@ -1918,10 +1919,12 @@ It is shown only here, behind the code (D94-E).
 - `"skip": true` puts the factor off: it answers the session with
   `setup_code` and `setup_code_expires_at`, a **new one-time code** in the
   used one's place, shown this once.
-  After a one-time code the session is marked, so that it holds everything
-  the user's role does (D96-B),
+  After the password and a one-time code the session is marked, so that it
+  holds everything the user's role does (D96-B),
   and the next password sign-in asks the new code again (D103-A).
-  At a first sign-in, which asked no code, the session is limited,
+  After a one-time code that stood in place of the password it is limited,
+  until the new code or a factor unlocks it (D113-C).
+  At a first sign-in, which asked no code, the session is limited too,
   and the next sign-in asks none.
 
 The code the step was opened with is spent only here,
@@ -2000,7 +2003,11 @@ a sign-in left halfway leaves the one-time code good.
 The last step spends it and stores the password or the next code,
 and the factor, with the session, all or nothing,
 so that one code gives one session.
-The session is **marked** (D113-A).
+The session is marked only where a code of the second factor was given or a
+factor set up.
+Else it is **limited** where the user needs a factor (D113-C):
+`POST /api/v1/me/second-factor` with the new code unlocks it
+("Unlocking a session"), and so does setting a factor up.
 A sign-in by a code sends no password, so it works where the password
 sign-in is off.
 

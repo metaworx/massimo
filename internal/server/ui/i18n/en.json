@@ -2177,6 +2177,8 @@
   "affected.others.one": "and {n} other",
   "affected.others.other": "and {n} others",
   "factor.limited": "Some of what you may do is off until you give your second factor.",
+  "factor.limitedCode": "Some of what you may do is off until you enter your one-time code or set up a second factor.",
+  "factor.codeOrSetUp": "Enter code or set up",
   "factor.enterCode": "Enter code",
   "factor.oneTimeText": "Setting it up takes your one-time code first.",
   "factor.continue": "Continue",

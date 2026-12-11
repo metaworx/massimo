@@ -2177,6 +2177,8 @@
   "affected.others.one": "und {n} weiterer",
   "affected.others.other": "und {n} weitere",
   "factor.limited": "Ein Teil deiner Rechte ist aus, bis du deinen zweiten Faktor angibst.",
+  "factor.limitedCode": "Manches, was du darfst, ist aus, bis du deinen Einmalcode eingibst oder einen zweiten Faktor einrichtest.",
+  "factor.codeOrSetUp": "Code eingeben oder einrichten",
   "factor.enterCode": "Code eingeben",
   "factor.oneTimeText": "Zum Einrichten braucht es zuerst deinen Einmalcode.",
   "factor.continue": "Weiter",

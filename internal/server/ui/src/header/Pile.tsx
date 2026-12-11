@@ -21,7 +21,7 @@ import type { User } from "../api";
 import { problemsLabelOf } from "../model/cube";
 import { Icon } from "../shared/icon";
 import { MenuItem } from "../shared/menu";
-import { factorWarningOf, me, warningAction } from "../shared/me";
+import { FACTOR_WARNINGS, factorWarningOf, me, warningAction } from "../shared/me";
 import { type Entry, Problems } from "../shared/problems";
 import { useBusy } from "../shared/question";
 import { nowAgain } from "./clock";
@@ -47,11 +47,11 @@ function RefreshNow({ open }: { open: boolean }) {
 }
 
 /** factorEntry is the entry of the second factor's warning: the person's name, and the item that opens the unlock dialog. */
-function factorEntry(u: User, what: "unlock" | "setUp"): Entry {
+function factorEntry(u: User, what: keyof typeof FACTOR_WARNINGS): Entry {
   return {
     icon: "icon-user",
     title: u.display_name || u.name,
-    items: [{ kind: "factor", sign: "factor", tone: "warn", text: t(what === "unlock" ? "factor.enterCode" : "factor.setUp"), action: warningAction }],
+    items: [{ kind: "factor", sign: "factor", tone: "warn", text: t(FACTOR_WARNINGS[what].item), action: warningAction }],
   };
 }
 

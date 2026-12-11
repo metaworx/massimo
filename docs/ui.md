@@ -1991,10 +1991,15 @@ with it; it has no Hide:
 - the session has capabilities off and you have a factor:
   "Some of what you may do is off until you give your second factor."
   with **Enter code**;
-- you need a factor and have none, signed in through a provider too:
-  "You need a second factor, and have none yet." with **Set it up**.
+- the session has them off and you have no factor, as after a sign-in with a
+  one-time code in place of the password (D113-C):
+  "Some of what you may do is off until you enter your one-time code or set up
+  a second factor." with **Enter code or set up**;
+- you need a factor, have none and no code is asked, signed in through a
+  provider too: "You need a second factor, and have none yet."
+  with **Set it up**.
 
-Both open one dialog:
+Each opens one dialog:
 
 - With a factor it takes the app's code or a recovery code, with **Unlock**.
 - Without one, in a session that has capabilities off, it takes your one-time

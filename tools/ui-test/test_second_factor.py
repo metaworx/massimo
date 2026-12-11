@@ -712,8 +712,9 @@ def test_a_user_stays_with_one_time_codes(new_context, case, watch, guard, after
 def test_a_new_user_who_needs_a_factor_sets_it_up_or_skips(new_context, case, watch, guard, after_pages):
     """A user whose role needs a factor is led to its setup after the
     one-time code, with Skip where they just chose to stay with codes:
-    skipped, they are in with the next code and warned. The session has
-    given a code, so the dialog offers the setup without one, or Later."""
+    skipped, they are in with the next code, what needs the factor off and
+    warned of it (D113-C). The dialog takes that code: "Only this time"
+    unlocks the session and shows the one after."""
     key, name = role_key(case, "skip"), user_name(case, "skip")
     try:
         role_with_user(key, name, False)
@@ -725,17 +726,21 @@ def test_a_new_user_who_needs_a_factor_sets_it_up_or_skips(new_context, case, wa
         page.locator(".factor-qr").wait_for()
         says(page, "#login-second .second-later", "second.skip")
         page.locator("#login-second .second-later").click()
-        new_code_shown(page)
+        mine = new_code_shown(page)
         signed_in(page, name)
         led_to_it(page)
 
         page.locator(SET_UP).click()
+        says(page, "dialog.unlock-ask .unlock-text", "unlock.oneTimeText")
+        page.locator("#unlock-code").fill(mine)
+        page.locator("dialog.unlock-ask .unlock-once").click()
+        assert new_code_shown(page) != mine, "the next code"
+        assert wait_until(page, "!(state.me.withheld || []).length", 10), "unlocked"
+        led_to_it(page, limited=False)  # still no factor
+        page.locator(SET_UP).click()
         says(page, "dialog.unlock-ask .unlock-text", "unlock.setupText")
         page.locator("dialog.unlock-ask .unlock-later").click()
         page.locator("dialog.unlock-ask").wait_for(state="hidden")
-        page.locator(SET_UP).click()
-        page.locator("dialog.unlock-ask .unlock-setup").click()
-        page.locator(".factor-qr").wait_for()
     finally:
         after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
 
@@ -774,7 +779,7 @@ def test_a_one_time_code_unlocks_only_this_time(new_context, case, watch, guard,
         assert new_code_shown(page) != code, "the next code"
         assert wait_until(page, "!document.querySelector('dialog.unlock-ask[open]')", 5), "the dialog closes"
         assert wait_until(page, "!(state.me.withheld || []).length", 5), "the session unlocked"
-        led_to_it(page)  # still no factor
+        led_to_it(page, limited=False)  # still no factor
     finally:
         after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
 
@@ -1113,11 +1118,13 @@ def pill_parts(page, icon, blinks):
     assert ok, f"the pill's {icon}: {want}, not {got}"
 
 
-def led_to_it(page):
-    """The notice and the pill's sign are there."""
+def led_to_it(page, limited=True):
+    """The notice and the pill's sign are there: of a session that has
+    capabilities off until a one-time code or a factor, or, with limited
+    False, of a factor still to set up and nothing off."""
     page.locator(MISSING).wait_for(state="visible")
-    says(page, MISSING + " p", "factor.missing")
-    says(page, SET_UP, "factor.setUpNow")
+    says(page, MISSING + " p", "factor.limitedCode" if limited else "factor.missing")
+    says(page, SET_UP, "factor.codeOrSetUp" if limited else "factor.setUpNow")
     page.locator(PILL + " use[href='#mark-factor-keys']").wait_for(state="attached")
     assert page.evaluate("document.querySelector('#cube-problems .problems-sum').getAttribute('aria-label').includes(t('problem.factor'))"), \
         "the pill's words name it"
@@ -1132,7 +1139,7 @@ def not_led(page, what):
 def pill_item(page):
     """The pill's list opened and its item of the factor."""
     page.locator(PILL).click()
-    item = page.locator("#cube-problems .problems-list button.problem-action", has_text=page.evaluate("t('factor.setUp')"))
+    item = page.locator("#cube-problems .problems-list button.problem-action", has_text=page.evaluate("t('factor.codeOrSetUp')"))
     item.wait_for()
     return item
 
@@ -1159,7 +1166,7 @@ def test_a_running_session_is_led_to_the_setup(new_context, case, watch, guard, 
         named_buttons(page, "the notice of a missing factor")
         for lang in ("en", "de", "fr", "it", "nl", "pl"):
             page.evaluate("(l) => changeLanguage(l).then(applyLanguage)", lang)
-            says(page, MISSING + " p", "factor.missing")
+            says(page, MISSING + " p", "factor.limitedCode")
             frames(page)
             assert scroll_width(page) <= case.width, f"no sideways scroll in {lang}: {scroll_width(page)} px"
             item = pill_item(page)

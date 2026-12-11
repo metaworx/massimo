@@ -135,7 +135,7 @@ func (r secondRig) passwordWorks(t *testing.T, name, password string) bool {
 
 // A new user has no password and a code: it signs in with the code, asks
 // to register a password, and chooses it by the record the browser makes;
-// nothing is spent before, and the session is marked (D113-A).
+// nothing is spent before, and the session is not marked (D113-C).
 func TestNewUserSignsInWithACode(t *testing.T) {
 	t.Parallel()
 	r := newCodeRig(t)
@@ -167,7 +167,7 @@ func TestNewUserSignsInWithACode(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := r.choose(t, step, map[string]any{"record": opaqueB64.EncodeToString(rec.Serialize()), "ksf": out.KSF})
-	r.wantSession(t, "the record", a, true)
+	r.wantSession(t, "the record", a, false)
 	if u := r.user(t, "nina"); !u.HasPassword || u.AuthVersion != 2 {
 		t.Errorf("the user after: %+v", u)
 	}
@@ -207,7 +207,7 @@ func TestCodeThenTypedPassword(t *testing.T) {
 	if !r.codeIs(t, anna, code) || r.user(t, "anna").HasPassword {
 		t.Fatal("a refused password spent or stored something")
 	}
-	r.wantSession(t, "a good password", r.choose(t, step, typed), true)
+	r.wantSession(t, "a good password", r.choose(t, step, typed), false)
 	if !r.passwordWorks(t, "anna", chosenPassword) {
 		t.Error("the password chosen does not sign in")
 	}
@@ -220,7 +220,7 @@ func TestStayingWithCodes(t *testing.T) {
 	r := newCodeRig(t)
 	nina, code := r.newCodeUser(t, "nina", store.RoleViewer)
 	a := r.choose(t, r.passwordStepWith(t, "nina", code), stay)
-	r.wantSession(t, "a new code", a, true)
+	r.wantSession(t, "a new code", a, false)
 	if a.SetupCode == "" || !r.codeIs(t, nina, a.SetupCode) || r.user(t, "nina").HasPassword {
 		t.Fatalf("the next code: %s", a.text)
 	}
@@ -250,7 +250,7 @@ func TestCodeThenFactor(t *testing.T) {
 	// after a password, skip makes a code for later, asked at no sign-in
 	later, code := r.newCodeUser(t, "later", store.RoleOperator)
 	a = r.choose(t, r.choose(t, r.passwordStepWith(t, "later", code), typed), skipIt)
-	r.wantSession(t, "skip", a, true)
+	r.wantSession(t, "skip", a, false)
 	if c, has, _ := r.st.SetupCodeOf(t.Context(), later.ID); !has || c.AtSignIn || c.ReplacesPassword || !r.codeIs(t, later, a.SetupCode) {
 		t.Errorf("the code for later: %+v", c)
 	}
@@ -262,7 +262,7 @@ func TestCodeThenFactor(t *testing.T) {
 	setup = r.choose(t, r.passwordStepWith(t, "both", code), stay)
 	wantSetup(t, "after new_code", setup)
 	a = r.choose(t, setup, skipIt)
-	r.wantSession(t, "skip", a, true)
+	r.wantSession(t, "skip", a, false)
 	if c, has, _ := r.st.SetupCodeOf(t.Context(), both.ID); !has || !c.ReplacesPassword || !r.codeIs(t, both, a.SetupCode) {
 		t.Errorf("the one code: %+v %s", c, a.text)
 	}
@@ -325,7 +325,7 @@ func TestPasswordAndFactorReset(t *testing.T) {
 		t.Errorf("the reset shown: %s", setup.text)
 	}
 	a := r.choose(t, setup, skipIt)
-	r.wantSession(t, "skip", a, true)
+	r.wantSession(t, "skip", a, false)
 	status, text := callAPI(t, r.ts, "POST", "/api/v1/login", "", `{"user":"anna","password":"`+chosenPassword+`"}`)
 	wantCodeStep(t, "the next sign-in", readSecond(status, text))
 }
@@ -507,7 +507,7 @@ func TestLoginCodeWithThePasswordSignInOff(t *testing.T) {
 	}
 	step := r.passwordStepWith(t, "nina", code)
 	wantRefused(t, "a password as it is", r.choose(t, step, typed), 403, "login_password_off")
-	r.wantSession(t, "the sign-in", r.choose(t, step, stay), true)
+	r.wantSession(t, "the sign-in", r.choose(t, step, stay), false)
 }
 
 // Neither a code nor the password chosen is kept anywhere.
@@ -516,10 +516,10 @@ func TestPasswordCodesAreKeptNowhere(t *testing.T) {
 	r := newCodeRig(t)
 	_, first := r.newCodeUser(t, "nina", store.RoleViewer)
 	a := r.choose(t, r.passwordStepWith(t, "nina", first), stay)
-	r.wantSession(t, "a new code", a, true)
+	r.wantSession(t, "a new code", a, false)
 	second := r.passwordCode(t, r.owner, "nina")
 	r.loginWithCode(t, "nina", "zzzzz-zzzzz")
-	r.wantSession(t, "a password", r.choose(t, r.passwordStepWith(t, "nina", second), typed), true)
+	r.wantSession(t, "a password", r.choose(t, r.passwordStepWith(t, "nina", second), typed), false)
 	testkit.Eventually(t, "the audit's rows", func() bool {
 		_, text := callAPI(t, r.ts, "GET", "/api/v1/audit?limit=100", "secret", "")
 		return strings.Count(text, "/api/v1/login/second") >= 2
@@ -537,4 +537,25 @@ func TestPasswordCodesAreKeptNowhere(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A sign-in whose code stood for the password leaves the marked
+// capabilities off (D113-C): the code it showed unlocks the session, which
+// then shows the next, and a factor set up does too.
+func TestACodeSignInIsLimitedUntilTheNextCode(t *testing.T) {
+	t.Parallel()
+	r := newCodeRig(t)
+	requireFactor(t, r.st, "setpoint")
+	_, code := r.newCodeUser(t, "nina", store.RoleOperator)
+	a := r.choose(t, r.choose(t, r.passwordStepWith(t, "nina", code), stay), skipIt)
+	r.wantSession(t, "skipped", a, false)
+	status, text := callAPI(t, r.ts, "GET", "/api/v1/me", a.Token, "")
+	if status != 200 || !strings.Contains(text, `"withheld"`) {
+		t.Fatalf("not limited: %d %s", status, text)
+	}
+	status, text = callAPI(t, r.ts, "POST", unlockPath, a.Token, `{"code":"`+a.SetupCode+`"}`)
+	if status != 200 || !strings.Contains(text, `"setup_code"`) {
+		t.Fatalf("the unlock by the code shown: %d %s", status, text)
+	}
+	r.wantSession(t, "unlocked", a, true)
 }

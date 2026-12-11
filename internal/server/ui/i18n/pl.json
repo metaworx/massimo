@@ -2234,6 +2234,8 @@
   "affected.others.many": "i {n} innych",
   "affected.others.other": "i {n} innych",
   "factor.limited": "Część uprawnień jest wyłączona, dopóki nie podasz drugiego składnika.",
+  "factor.limitedCode": "Część tego, co możesz robić, jest wyłączona, dopóki nie wpiszesz kodu jednorazowego lub nie ustawisz drugiego składnika.",
+  "factor.codeOrSetUp": "Wpisz kod lub ustaw",
   "factor.enterCode": "Wpisz kod",
   "factor.oneTimeText": "Konfiguracja wymaga najpierw kodu jednorazowego.",
   "factor.continue": "Dalej",

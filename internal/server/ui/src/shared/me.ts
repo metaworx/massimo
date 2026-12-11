@@ -165,13 +165,26 @@ export function limitedOf(m: Me | null = me.value): boolean {
 /**
  * factorWarningOf is what the warning of the second factor says of who is
  * in: "unlock" for a session that lacks something and whose user has a
- * factor to give, "setUp" for a user who needs one and has none; null for
- * neither.
+ * factor to give; "code" for one that lacks something, whose user has none
+ * and takes a one-time code to unlock it or to set one up, as after a
+ * sign-in with a code in place of the password (D113-C); "setUp" for a user
+ * who needs a factor and has none, and no code to give; null for neither.
  */
-export function factorWarningOf(m: Me | null = me.value): "unlock" | "setUp" | null {
-  if (factorMissingOf(m)) return "setUp";
-  return limitedOf(m) ? (m?.user?.second_factor ? "unlock" : "setUp") : null;
+export function factorWarningOf(m: Me | null = me.value): "unlock" | "code" | "setUp" | null {
+  if (limitedOf(m)) {
+    if (m?.user?.second_factor) return "unlock";
+    if (!m?.setup_without_code) return "code";
+    return "setUp";
+  }
+  return factorMissingOf(m) ? "setUp" : null;
 }
+
+/** The warning's words by what it says: its line, its button and its item in the header's pill. */
+export const FACTOR_WARNINGS = {
+  unlock: { line: "factor.limited", button: "factor.enterCode", item: "factor.enterCode" },
+  code: { line: "factor.limitedCode", button: "factor.codeOrSetUp", item: "factor.codeOrSetUp" },
+  setUp: { line: "factor.missing", button: "factor.setUpNow", item: "factor.setUp" },
+} as const;
 
 /** warningAction opens what the warning is about: the unlock dialog, or for a page signed in with a key, which has no session to unlock, the setup in My profile. */
 export function warningAction(): void {

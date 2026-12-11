@@ -2179,6 +2179,8 @@
   "affected.others.one": "et {n} autre",
   "affected.others.other": "et {n} autres",
   "factor.limited": "Une partie de vos droits est désactivée tant que vous n’avez pas donné votre second facteur.",
+  "factor.limitedCode": "Une partie de ce que vous pouvez faire est désactivée tant que vous n’avez pas saisi votre code à usage unique ou configuré un second facteur.",
+  "factor.codeOrSetUp": "Saisir le code ou configurer",
   "factor.enterCode": "Saisir le code",
   "factor.oneTimeText": "La configuration demande d’abord votre code à usage unique.",
   "factor.continue": "Continuer",
