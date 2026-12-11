@@ -5,10 +5,11 @@ package store
 
 // The last step of a sign-in that sets a factor up or takes a code for
 // later (docs/store.md section 6, "The second factor"; AP SecondFactor
-// v1.12, Block 21): one transaction spends the one-time code the sign-in
-// was opened with, stores the factor or makes the next code, and makes the
-// session, so that one code gives one session however many sign-ins were
-// opened with it, and a sign-in that fails spends nothing.
+// v1.12, Blocks 21 and 23): one transaction spends the one-time code the
+// sign-in was opened with, stores the factor and the password chosen, or
+// makes the next code, and makes the session, so that one code gives one
+// session however many sign-ins were opened with it, and a sign-in that
+// fails spends nothing.
 
 import (
 	"context"
@@ -36,6 +37,12 @@ type CodeSignIn struct {
 	// Skip leaves the factor for later: a new code is made in the used
 	// one's place, with its flags.
 	Skip bool
+	// Password is the one chosen at a sign-in with a code in its place, and
+	// KeepCodes the choice to stay with codes instead: the new one then
+	// stands in the password's place as the used one did. Such a code takes
+	// one of the two, and any other neither.
+	Password  *NewPassword
+	KeepCodes bool
 	// Label, Expires and Passed are the session's, Passed the mark that it
 	// has given a second factor.
 	Label   string
@@ -93,9 +100,17 @@ func (s *Store) FinishCodeSignIn(ctx context.Context, in CodeSignIn) (CodeSigned
 		return CodeSignedIn{}, ErrCodeSpent
 	case in.Code != "" && (!had || old.UUID != in.Code || !old.Good(s.now())):
 		return CodeSignedIn{}, ErrCodeSpent
+	case in.Password != nil && in.KeepCodes, old.ReplacesPassword != (in.Password != nil || in.KeepCodes):
+		return failed(errors.New("a code in place of the password takes a password or the next code, and no other code either"))
 	}
 	var out CodeSignedIn
 	use := old.SetupCodeUse
+	if in.Password != nil {
+		if err := s.writePassword(ctx, tx, in.UserID, *in.Password, in.UserID); err != nil {
+			return failed(err)
+		}
+		use.ReplacesPassword = false
+	}
 	if in.Secret != nil {
 		if out.RecoveryCodes, err = s.storeFactor(ctx, tx, in.UserID, factor, in.Step); err != nil {
 			return CodeSignedIn{}, err
@@ -106,7 +121,9 @@ func (s *Store) FinishCodeSignIn(ctx context.Context, in CodeSignIn) (CodeSigned
 	if _, err := tx.ExecContext(ctx, `DELETE FROM setup_codes WHERE user_id = ?`, in.UserID); err != nil {
 		return failed(err)
 	}
-	if in.Skip {
+	// One next code serves both: staying with codes, and setting the factor
+	// up later.
+	if in.Skip || in.KeepCodes {
 		if out.Code, out.Next, err = s.makeSetupCode(ctx, tx, in.UserID, use); err != nil {
 			return CodeSignedIn{}, err
 		}

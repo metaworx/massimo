@@ -490,7 +490,7 @@ the command line on the box asks nothing either.
 
 | Route | Asks | Never |
 |---|---|---|
-| `POST /api/v1/users` | with a password or a record (S); without, a session | a key used directly, a user without a password |
+| `POST /api/v1/users` | with a password, a record or a one-time code (S); without any, a session | a key used directly, a user without a password |
 | `PUT /api/v1/users/{name}` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed | the display name; disabling; a narrower role; an earlier end; a password removed |
 | `DELETE /api/v1/users/{name}` | – | always |
 | `POST /api/v1/users/{name}/register` | – | always: it stores nothing |
@@ -1157,7 +1157,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `2fa_code_not_own` | 403 | – | a one-time code asked for one's own user |
 | `2fa_none` | 404 | – | the user has no second factor |
 | `2fa_enrol_not_started` | 409 | – | no secret waits for a code of this token, or it took too long |
-| `2fa_reset_session` | 403 | – | another user's factor reset, or a one-time code made for them, by an API key, an integration or a server without users |
+| `2fa_reset_session` | 403 | – | another user's factor reset, or a one-time code made for them or for a new user, by an API key, an integration or a server without users |
 | `2fa_own_session` | 403 | – | one's own factor turned off, or new recovery codes asked for, with an API key used directly |
 | `2fa_needed_for_key` | 403 | – | `POST …/tokens` or `POST …/tokens/{id}/rekey` by a token that did not pass the second factor its user has, or needs |
 | `capability_needs_2fa` | 403 | `capability` | the session lacks the capability only because it has given no second factor ("Needing a second factor") |
@@ -1892,6 +1892,63 @@ No session exists before.
   The user signs in again with a code of the app,
   and makes new recovery codes in My profile.
 
+### Signing in with a one-time code: POST /api/v1/login/code
+
+A new user, or one whose password was forgotten, can be given a one-time code
+**in place of a password** (AP SecondFactor v1.12, Block 23; "One-time
+codes").
+The user signs in with it once and then chooses a password,
+or a new code to stay with.
+
+`POST /api/v1/login/code` takes `{"user": "anna", "code": "abcde-fghij"}`,
+with an optional `label` for the session, and needs no token.
+It takes only a code that stands in place of a password.
+Everything else, the right code of a reset or of a factor's setup included,
+no code, a wrong or expired one and no such user,
+is one refusal, `403 2fa_setup_code_wrong`.
+Since anyone can call it, such a failure counts toward the lockout of the
+address and the name and **never against the code**,
+or anybody could void the code of a user who has nothing else.
+
+The right code answers a pending step, which
+`POST /api/v1/login/second` answers as it does a password's
+("The second step"): 5 minutes, held to the address.
+The steps follow one another:
+
+1. **The second factor**, where the user has one (D112-A):
+   `{"second": "code", "pending": "…", "expires_at": "…", "recovery_left": 10}`,
+   answered by `code`, the app's or a recovery code.
+   Whoever has neither any more asks a manager to reset the factor too;
+   the code the reset gives then signs in alone.
+2. **A password**: `{"second": "password", "pending": "…", "expires_at": "…"}`,
+   answered with `pending` and one of:
+   - `"new_code": true`: no password; the session comes with `setup_code`,
+     the next code, which stands in the password's place as this one did.
+   - `request`, an OPAQUE registration request, answered
+     `{"response": "…", "ksf": "…"}` with nothing kept,
+     and then `record` and `ksf`, the registration's record,
+     as `PUT /api/v1/users/{name}` takes them
+     ("Passwords of auth_version 2").
+     The client holds the password to the rule: the server never sees it.
+   - `password`, the password itself, held to the rule by the server;
+     `403 login_password_off` where the password sign-in is off.
+3. **Setting a factor up** ("Setting a factor up at the sign-in"),
+   where the user has none and needs one, or the code came from a reset:
+   the first code of the new secret, or `skip`.
+   After `new_code` a skip makes no further code: the one just made serves.
+   After a password it makes one for setting the factor up later,
+   which after a reset the next sign-in asks beside the password.
+
+**Nothing is spent, stored or changed before the last step**,
+but a code of the second factor, which is used once it is taken:
+a sign-in left halfway leaves the one-time code good.
+The last step spends it and stores the password or the next code,
+and the factor, with the session, all or nothing,
+so that one code gives one session.
+The session is **marked** (D113-A).
+A sign-in by a code sends no password, so it works where the password
+sign-in is off.
+
 ### Sign-in through OpenID Connect: /api/v1/login/providers, /api/v1/login/oidc/…
 
 A user may sign in through an OpenID Connect provider beside the password:
@@ -1958,7 +2015,8 @@ The session's token so never sits in a URL, a history or a proxy's log.
 
 ### Users: /api/v1/users and /api/v1/users/{name}
 
-A user added with a password, another's password set, a role beyond the user's,
+A user added with a password or a one-time code, another's password set or
+replaced by a code, a role beyond the user's,
 a disabled user enabled and an end moved later or removed ask for the password
 ("The password asked again"); a user added without one asks a session alone.
 
@@ -2004,7 +2062,8 @@ and `integration`, with the integration's `uuid`.
 `name` is the login name, 1 to 64 of letters, digits, `.`, `_`, `-` and `@`,
 kept in lower case; `role` is a role's key, `viewer` when absent;
 `password` may be absent for a user that logs in with keys only,
-or replaced by `record` and `ksf`, a password of version 2 (below);
+or replaced by `record` and `ksf`, a password of version 2 (below),
+or by `"one_time_code": true`;
 `disabled` and, for a guest, `expires_at` (RFC 3339) as well.
 A new `password` has 8 to 64 characters, counted in Unicode code points as sent,
 not normalised;
@@ -2053,6 +2112,14 @@ too many password checks at once `503` with `Retry-After`, as for the login.
 The name of a removed user can be used again,
 for a new user in a row of its own,
 which starts without the old one's preferences or history.
+
+With `"one_time_code": true` the user gets a one-time code instead of a
+password, and the answer holds it once, in `setup_code`, with
+`setup_code_expires_at`; the user signs in with it and chooses a password
+("Signing in with a one-time code").
+Only a signed-in session creates such a user, and not a limited one
+(`403 2fa_reset_session`, `2fa_full_session`);
+the first owner needs a password.
 
 On a server without regular users (an integration's do not count),
 `POST /api/v1/users` creates the first owner:
@@ -2158,7 +2225,7 @@ whoever manages users can only take it away.
 | `POST …/second-factor`, `PUT …/second-factor` | the user alone, asked for the password |
 | `DELETE …/second-factor` | the user, signed in and asked for the password; a signed-in holder of `users` who outranks the user |
 | `POST …/second-factor/recovery` | the user alone, signed in and asked for the password |
-| `POST …/second-factor/code` | a signed-in holder of `users` who outranks the user, asked for the password; never the user |
+| `POST …/second-factor/code` | a signed-in holder of `users` who outranks the user, asked for the password; never the user. With `replaces_password`, whoever may set the user's password |
 
 **"The user alone"** means a session or an API key of that user:
 anyone else, a server without users included,
@@ -2282,7 +2349,21 @@ user, with no body, under the rules of a reset:
 {"setup_code": "abcde-fghij", "setup_code_expires_at": "…"}
 ```
 
-A user who has a second factor gets none (`409 2fa_exists`).
+A user who has a second factor gets none (`409 2fa_exists`),
+but one in place of the password.
+
+With `{"replaces_password": true}` the code stands **in place of the
+password** ("Signing in with a one-time code"), as a new user's does:
+the password is removed and the user's sessions end, API keys staying.
+It is for whoever may set that user's password,
+a holder of `passwords` too, by a signed-in session that is not limited,
+and never for oneself.
+A password set afterwards, which a manager still can (D111-B),
+takes the code away; after a reset the sign-in goes on to ask it beside the
+password.
+On the box: `massimo user add <name> -code`,
+`massimo user passwd <name> -code`.
+
 After a reset the user's password signs in only with the code
 ("The second step"), until a factor is set up.
 A code a manager made otherwise is not asked at the sign-in.

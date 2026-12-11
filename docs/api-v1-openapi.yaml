@@ -203,6 +203,58 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "503": {$ref: "#/components/responses/Busy"}
+  /api/v1/login/code:
+    post:
+      summary: Sign in with a one-time code in place of a password
+      x-capability: none
+      description: |
+        Opens the sign-in of a user whose one-time code stands in place of a
+        password: a new user's, or one given for a forgotten password. The
+        answer is a pending step for POST /api/v1/login/second: the code of
+        the second factor where the user has one (a SecondStep whose second
+        is code), else the step that asks a new password (a
+        SecondPasswordStep). Every other case, the right code of a reset or
+        for a setup included, is one refusal, 403 2fa_setup_code_wrong,
+        which counts toward the lockout of the address and the name and
+        never against the code. Nothing is spent before the last step.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user, code]
+              properties:
+                user: {type: string}
+                code: {type: string, example: abcde-fghij}
+                label: {type: string, maxLength: 64, description: Names the session under the user's tokens; the User-Agent when absent}
+      responses:
+        "200":
+          description: The first pending step
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {$ref: "#/components/schemas/SecondStep"}
+                  - {$ref: "#/components/schemas/SecondPasswordStep"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409":
+          description: No users yet, or no store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429":
+          description: The address or the user name is locked out
+          headers:
+            Retry-After:
+              description: Seconds until the lockout ends
+              schema: {type: integer}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/Busy"}
   /api/v1/login/second:
     post:
       summary: Answer the pending step of a password sign-in
@@ -234,6 +286,14 @@ paths:
         403 2fa_setup_code_wrong. 500 2fa_on_no_session says that the
         factor was stored and the session then not given: it is on, and
         new recovery codes are made in My profile.
+        After a code in place of the password (POST /api/v1/login/code),
+        the step that asks a new password takes one of: new_code, to stay
+        with one-time codes; request, an OPAQUE registration request,
+        answered {response, ksf} with nothing kept; record with ksf, the
+        registration's record; or password, the password itself, checked as
+        every new one. A step that sets a factor up follows where the user
+        has none and needs one, or had it reset; else the session, with
+        setup_code after new_code.
       security: []
       requestBody:
         required: true
@@ -242,14 +302,18 @@ paths:
             schema: {$ref: "#/components/schemas/LoginSecond"}
       responses:
         "200":
-          description: The session, the proof, or after a one-time code the step that sets a factor up
+          description: >-
+            The session, the proof, the step that follows (a new password's, or the one that sets a factor up), or
+            the answer to a registration request
           content:
             application/json:
               schema:
                 oneOf:
                   - {$ref: "#/components/schemas/Session"}
                   - {$ref: "#/components/schemas/Proof"}
+                  - {$ref: "#/components/schemas/SecondPasswordStep"}
                   - {$ref: "#/components/schemas/SecondSetupStep"}
+                  - {$ref: "#/components/schemas/PasswordRegistered"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401":
           description: >-
@@ -978,6 +1042,10 @@ paths:
         The first owner's answer holds open_setup where anything set up
         before it still works, as a rule while the server was open, which
         the log's open_setup line at warn says too.
+        With one_time_code the user gets a one-time code in place of a
+        password, answered once in setup_code: by a signed-in session, not
+        limited, asked for the password; never with an API key (403
+        2fa_reset_session) or for the first owner.
       parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
@@ -1248,8 +1316,20 @@ paths:
         the user had, by a holder of users who outranks the user, from a
         session and asked for the password; never with an API key (403
         2fa_reset_session), a limited session (403 2fa_full_session) or for
-        oneself (403 2fa_code_not_own). No body is read.
+        oneself (403 2fa_code_not_own).
+        With replaces_password the code stands in place of the password,
+        which is removed, and the user's sessions end, API keys staying;
+        whoever may set that password may do it, passwords sufficing, and
+        the user may have a factor.
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                replaces_password: {type: boolean, description: The code takes the password's place}
       responses:
         "200":
           description: The code, shown once
@@ -6497,6 +6577,7 @@ components:
         ksf: {type: string, description: "The record's key stretching, as the registration answered it: m=<KiB>,t=<passes>,p=<lanes>", example: "m=19456,t=2,p=1"}
         disabled: {type: boolean}
         expires_at: {type: string, format: date-time, description: "Guests: disabled from then on"}
+        one_time_code: {type: boolean, description: "In place of password and record: the user gets a one-time code, answered in setup_code, signs in with it (POST /api/v1/login/code) and then chooses a password"}
     UserChange:
       type: object
       properties:
@@ -6602,7 +6683,7 @@ components:
       description: A password that matched, of a user with a second factor, waiting for its code.
       required: [second, pending, expires_at, recovery_left]
       properties:
-        second: {type: string, enum: [totp], description: The factor's kind}
+        second: {type: string, enum: [totp, code], description: "The factor's kind, totp; code where the step follows a one-time code in place of the password"}
         pending: {type: string, description: "The pending step, for POST /api/v1/login/second alone; no token"}
         expires_at: {type: string, format: date-time, description: Five minutes from now}
         recovery_left: {type: integer, description: The recovery codes not used yet}
@@ -6614,6 +6695,21 @@ components:
         second: {type: string, enum: [setup_code], description: The one-time code is asked}
         pending: {type: string, description: "The pending step, for POST /api/v1/login/second alone; no token"}
         expires_at: {type: string, format: date-time, description: Five minutes from now}
+    SecondPasswordStep:
+      type: object
+      description: A sign-in by a one-time code in place of a password, waiting for a new password or new_code.
+      required: [second, pending, expires_at]
+      properties:
+        second: {type: string, enum: [password], description: A password is to be chosen}
+        pending: {type: string, description: "The pending step, for POST /api/v1/login/second alone; no token"}
+        expires_at: {type: string, format: date-time, description: Five minutes after the code}
+    PasswordRegistered:
+      type: object
+      description: The answer to a registration request of a pending step; nothing is kept.
+      required: [response, ksf]
+      properties:
+        response: {type: string, description: "The OPAQUE registration response, base64url"}
+        ksf: {type: string, description: The key stretching to run}
     SecondSetupStep:
       type: object
       description: A factor is to be set up, waiting for the first code of a new one or for skip; after a one-time code, or at a first sign-in that needs a factor.
@@ -6634,13 +6730,18 @@ components:
             by: {type: string, description: "Who reset it; absent for the server's command line"}
     LoginSecond:
       type: object
-      description: The pending step and either code or skip.
+      description: "The pending step and one answer: code, skip, or after a code in place of the password new_code, request, record or password."
       required: [pending]
       properties:
         pending: {type: string}
         code: {type: string, description: "What the step asks: the six digits of the authenticator app or a recovery code, the one-time code, or the first code of a new secret"}
         recovery: {type: string, description: Another name for code}
         skip: {type: boolean, description: "At a step that sets a factor up: not now, and a new one-time code for later"}
+        new_code: {type: boolean, description: "At the step of a new password: none, and a new one-time code in its place"}
+        request: {type: string, description: "At that step: an OPAQUE registration request, base64url"}
+        record: {type: string, description: "At that step: the registration record, base64url, with ksf"}
+        ksf: {type: string, description: The record's key stretching}
+        password: {type: string, minLength: 8, maxLength: 64, description: "At that step: the password itself; 403 login_password_off where the password sign-in is off"}
         end_others: {type: boolean, description: "With the first code of a setup step: end the user's other sessions and API keys"}
     SecondFactor:
       type: object
@@ -6899,6 +7000,7 @@ components:
         - type: object
           properties:
             open_setup: {$ref: "#/components/schemas/OpenSetup"}
+            setup_code: {type: string, description: "With one_time_code: the code, shown once; setup_code_expires_at is its end", example: abcde-fghij}
     OpenSetup:
       type: object
       description: >-

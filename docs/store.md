@@ -2420,6 +2420,13 @@ migration 0201).
   one code gives one session.
   `at_sign_in` (a reset's) and `replaces_password` say what the sign-in asks;
   a new code keeps both of the one it replaces.
+  A code with `replaces_password` is a new user's or one given for a
+  forgotten password (`AddCodeUser`, `GivePasswordCode`): the user has no
+  password, and signs in with the code at a route of its own, whose failures
+  count in the lockout alone
+  (docs/api-v1.md, "Signing in with a one-time code").
+  Setting a password deletes it, or where `at_sign_in` is set clears
+  `replaces_password`.
   A user with a factor has a code only in place of a password:
   storing a factor deletes the row, or keeps it for `replaces_password`.
   An expired or void code leaves its row until another is made.

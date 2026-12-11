@@ -304,7 +304,7 @@ type askRoute struct {
 // settings, backup.server or owner, and every write route of the users
 // and their identities, in the order of docs/api-v1.md's table.
 var askRoutes = []askRoute{
-	{"POST /api/v1/users", "with a password or a record (S); without, a session", "a key used directly, a user without a password"},
+	{"POST /api/v1/users", "with a password, a record or a one-time code (S); without any, a session", "a key used directly, a user without a password"},
 	{"PUT /api/v1/users/{name}", "a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed", "the display name; disabling; a narrower role; an earlier end; a password removed"},
 	{"DELETE /api/v1/users/{name}", "–", "always"},
 	{"POST /api/v1/users/{name}/register", "–", "always: it stores nothing"},

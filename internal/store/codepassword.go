@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package store
+
+// The one-time code in place of a password (docs/store.md section 6, "The
+// second factor"; AP SecondFactor v1.12, Block 23): a new user, or one
+// whose password a manager resets, has no password and a code whose
+// replaces_password is set. Its sign-in ends in FinishCodeSignIn, which
+// stores the password the user chose, or the next such code. A password set
+// by anyone else takes the code away.
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+// NewPassword is a password chosen and not stored yet: a registration
+// record of version 2, or the hash of version 1, never the password
+// itself, so that a sign-in can keep it until its last step.
+type NewPassword struct{ c credential }
+
+// RecordPassword is the password of a client's registration record.
+func (s *Store) RecordPassword(record []byte, ksf string) (NewPassword, error) {
+	if err := s.checkRecord(record, ksf); err != nil {
+		return NewPassword{}, err
+	}
+	return NewPassword{credential{record: record, ksf: ksf}}, nil
+}
+
+// TypedPassword is a password given as it is, hashed as SetPassword hashes
+// it, in a slot of the store's gate (ErrBusy).
+func (s *Store) TypedPassword(ctx context.Context, password string) (NewPassword, error) {
+	if password == "" {
+		return NewPassword{}, fmt.Errorf("%w: an empty password", ErrBadMessage)
+	}
+	hash, err := s.hashPassword(ctx, password)
+	if err != nil {
+		return NewPassword{}, err
+	}
+	return NewPassword{credential{hash: hash}}, nil
+}
+
+// writePassword stores p as the user's password within tx, set by the user
+// by.
+func (s *Store) writePassword(ctx context.Context, tx *sql.Tx, userID int64, p NewPassword, by int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, opaque_record = ?, opaque_ksf = ?, auth_version = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1
+		WHERE id = ? AND deleted_at IS NULL`, p.c.hash, p.c.record, p.c.ksf, p.c.authVersion(), s.nowText(), nullID(by), s.nodeID, userID)
+	return err
+}
+
+// AddCodeUser adds a user without a password, with a one-time code in its
+// place, in one transaction, and returns the code, to be shown once.
+func (s *Store) AddCodeUser(ctx context.Context, u User, by int64) (User, string, SetupCode, error) {
+	if err := s.writable(); err != nil {
+		return User{}, "", SetupCode{}, err
+	}
+	u, err := s.newUser(u)
+	if err != nil {
+		return User{}, "", SetupCode{}, err
+	}
+	var code string
+	var c SetupCode
+	u, err = s.addUser(ctx, u, credential{}, by, false, func(tx *sql.Tx, id int64) error {
+		var err error
+		code, c, err = s.makeSetupCode(ctx, tx, id, SetupCodeUse{ReplacesPassword: true})
+		return err
+	})
+	if err != nil {
+		return User{}, "", SetupCode{}, err
+	}
+	return u, code, c, nil
+}
+
+// AddCommandCodeUser is AddCodeUser as the command line adds a user: it
+// reports besides whether the user is the store's first regular one.
+func (s *Store) AddCommandCodeUser(ctx context.Context, u User) (created User, first bool, code string, c SetupCode, err error) {
+	if err := s.writable(); err != nil {
+		return User{}, false, "", SetupCode{}, err
+	}
+	if u, err = s.newUser(u); err != nil {
+		return User{}, false, "", SetupCode{}, err
+	}
+	created, first, err = s.addCommandUser(ctx, u, credential{}, 0, func(tx *sql.Tx, id int64) error {
+		var err error
+		code, c, err = s.makeSetupCode(ctx, tx, id, SetupCodeUse{ReplacesPassword: true})
+		return err
+	})
+	if err != nil {
+		return User{}, false, "", SetupCode{}, err
+	}
+	return created, first, code, c, nil
+}
+
+// GivePasswordCode puts a one-time code in the place of the user's
+// password, in one transaction: the password goes, the sessions end, API
+// keys stay, and the code is returned, to be shown once. A user with a
+// factor keeps it. ErrNoUser for no user, ErrIntegrationUser for an
+// integration's.
+func (s *Store) GivePasswordCode(ctx context.Context, userID, by int64) (string, SetupCode, error) {
+	if err := s.writable(); err != nil {
+		return "", SetupCode{}, err
+	}
+	failed := func(err error) (string, SetupCode, error) {
+		return "", SetupCode{}, fmt.Errorf("store: one-time code of user %d: %w", userID, err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return failed(err)
+	}
+	defer tx.Rollback()
+	// First, as it refuses a user that is not there or an integration's.
+	code, c, err := s.makeSetupCode(ctx, tx, userID, SetupCodeUse{ReplacesPassword: true})
+	if err != nil {
+		return "", SetupCode{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = '', opaque_record = NULL, opaque_ksf = '', auth_version = 1, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
+		s.nowText(), nullID(by), s.nodeID, userID); err != nil {
+		return failed(err)
+	}
+	if err := s.revokeSessions(ctx, tx, userID); err != nil {
+		return "", SetupCode{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return failed(err)
+	}
+	return code, c, nil
+}
+
+// passwordSet settles in tx the code that stood in the place of the
+// password of the user named, once a password is set: it goes, unless the
+// sign-in asks it beside the password as after a reset, where it stays for
+// that alone.
+func passwordSet(ctx context.Context, tx *sql.Tx, name string) error {
+	const whose = `user_id = (SELECT id FROM users WHERE name = ? AND deleted_at IS NULL) AND replaces_password = 1`
+	if _, err := tx.ExecContext(ctx, `DELETE FROM setup_codes WHERE `+whose+` AND at_sign_in = 0`, NormalName(name)); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE setup_codes SET replaces_password = 0 WHERE `+whose, NormalName(name))
+	return err
+}
+
+// setCredential runs the one UPDATE of a user's password and, where it sets
+// one, takes the code that stood in its place away, in one transaction.
+func (s *Store) setCredential(ctx context.Context, name string, sets bool, update string, args ...any) error {
+	failed := func(err error) error { return fmt.Errorf("store: user %s: %w", name, err) }
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return failed(err)
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, update, args...)
+	if err != nil {
+		return failed(err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
+	}
+	if sets {
+		if err := passwordSet(ctx, tx, name); err != nil {
+			return failed(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return failed(err)
+	}
+	return nil
+}

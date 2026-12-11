@@ -53,6 +53,7 @@ var actions = map[string]string{
 	"POST /api/v1/login/start":                                   "login.start",
 	"POST /api/v1/login/finish":                                  "login",
 	"POST /api/v1/login/second":                                  "login",
+	"POST /api/v1/login/code":                                    "login",
 	"POST /api/v1/login/oidc/{key}":                              "login.start",
 	"POST /api/v1/login/oidc/finish":                             "login",
 	"POST /api/v1/login/key":                                     "login.key",
@@ -253,7 +254,7 @@ var secretFields = []string{"password", "current_password", "token", "record", "
 
 // routeSecrets are the body fields that are secret on one route alone,
 // beside secretFields: pending is elsewhere a list or a count.
-var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending"}}
+var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending", "request"}}
 
 // auditInfo is one audited request on its way through the wrapper.
 type auditInfo struct {

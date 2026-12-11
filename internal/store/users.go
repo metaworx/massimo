@@ -411,13 +411,19 @@ func (s *Store) AddCommandUser(ctx context.Context, u User, password string, by 
 	if commandStep != nil {
 		commandStep()
 	}
+	return s.addCommandUser(ctx, u, c, by)
+}
+
+// addCommandUser writes a user of the command line's, with what then does
+// in the same transaction, and reports whether it is the first regular one.
+func (s *Store) addCommandUser(ctx context.Context, u User, c credential, by int64, then ...func(tx *sql.Tx, id int64) error) (User, bool, error) {
 	first := false
 	counted := func(tx *sql.Tx, _ int64) error {
 		n, err := countUsers(ctx, tx)
 		first = n == 1
 		return err
 	}
-	created, err := s.addUser(ctx, u, c, by, false, counted)
+	created, err := s.addUser(ctx, u, c, by, false, append([]func(*sql.Tx, int64) error{counted}, then...)...)
 	if err != nil {
 		return User{}, false, err
 	}
@@ -576,7 +582,9 @@ func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) 
 }
 
 // SetPassword sets a user's password of version 1, or removes it when
-// empty, a record of version 2 with it. Its sessions are the caller's to
+// empty, a record of version 2 with it. A password set takes away a
+// one-time code that stood in its place (passwordSet). Its sessions are the
+// caller's to
 // revoke (RevokeSessions). An integration's user gets none
 // (ErrIntegrationUser); one it holds may be removed.
 func (s *Store) SetPassword(ctx context.Context, name, password string, by int64) error {
@@ -601,15 +609,9 @@ func (s *Store) SetPassword(ctx context.Context, name, password string, by int64
 			return err
 		}
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE users SET password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
+	return s.setCredential(ctx, name, password != "",
+		`UPDATE users SET password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
 		hash, s.nowText(), nullID(by), s.nodeID, NormalName(name))
-	if err != nil {
-		return fmt.Errorf("store: user %s: %w", name, err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
-	}
-	return nil
 }
 
 // CheckPassword verifies a user's password; ErrBadPassword when it is

@@ -1382,10 +1382,13 @@ and the API's in docs/api-v1.md, "Server backups".
 `user add <name> -role operator` asks for the password twice (`-no-password` for
 a user with keys only,
 `-password-stdin` to read it from standard input for scripts,
-`-expires <RFC 3339>` for a guest's end), `user list`,
+`-expires <RFC 3339>` for a guest's end,
+`-code` to print a one-time code, good once for 7 days,
+with which the user signs in and chooses a password), `user list`,
 which shows each user as the page does (SHOWN AS:
 an integration's user by the chain "<the integration's name> › <its display name>",
-with ", as <login name>" where it is linked), `user passwd <name>`,
+with ", as <login name>" where it is linked), `user passwd <name>`
+(with `-code` the password is removed and such a code printed),
 `user rename <name> <new name>`,
 which asks for the password again since it goes with the name (`-no-password` to
 leave the user with its keys), `user disable <name>` and `user enable <name>`,

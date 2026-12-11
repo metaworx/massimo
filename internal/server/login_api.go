@@ -500,6 +500,19 @@ func mayOpen(u store.User, now time.Time) error {
 	return nil
 }
 
+// sessionLabel names a new session: the label asked for, else the
+// User-Agent, cut to maxLabel.
+func sessionLabel(r *http.Request, asked string) string {
+	label := strings.TrimSpace(asked)
+	if label == "" {
+		label = r.UserAgent()
+	}
+	if len(label) > maxLabel {
+		label = label[:maxLabel]
+	}
+	return label
+}
+
 // openSessionFrom answers a sign-in that matched: a user that may sign in
 // gets a session, and the failures of a password's attempt are cleared.
 // A password sign-in by a user with a second factor gets the pending step
@@ -522,13 +535,7 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	if err := mayOpen(u, now); err != nil {
 		return err
 	}
-	label := strings.TrimSpace(in.label)
-	if label == "" {
-		label = r.UserAgent()
-	}
-	if len(label) > maxLabel {
-		label = label[:maxLabel]
-	}
+	label := sessionLabel(r, in.label)
 	if in.needsSecond(u) {
 		in.label = label
 		return s.askSecond(w, r, u, in)

@@ -105,12 +105,19 @@ type pendingSecond struct {
 	asks stepAsks
 	// setup is the new secret of a step that sets a factor up.
 	setup []byte
-	// code is the uuid of the one-time code that opened a step that sets a
-	// factor up, "" for a first sign-in that needed none: what its end
-	// spends.
+	// code is the uuid of the one-time code that opened the sign-in or a
+	// step of it, "" for none: what its end spends.
 	code string
-	// tries counts the wrong codes. It, asks, setup, code and login.locked
-	// change under Server.factorMu alone.
+	// byCode says that the sign-in was opened with a code in place of the
+	// password (setupcode_password.go), and fromReset that its factor was
+	// reset besides.
+	byCode, fromReset bool
+	// password is the one chosen in a sign-in by a code, and keepCodes the
+	// choice to stay with codes; neither is stored before the last step.
+	password  *store.NewPassword
+	keepCodes bool
+	// tries counts the wrong codes. It, asks, setup, code, password,
+	// keepCodes and login.locked change under Server.factorMu alone.
 	tries   int
 	expires time.Time
 }
@@ -125,6 +132,9 @@ const (
 	asksOneTimeCode
 	// asksSetup is the first code of a new secret, or skip.
 	asksSetup
+	// asksPassword is a new password, or a new one-time code to stay with,
+	// after a code in place of the password.
+	asksPassword
 )
 
 // askSecond answers a password sign-in by the user u, who has a second
@@ -210,13 +220,21 @@ func (s *Server) countFailure(ctx context.Context, userKey, addrKey, ip string) 
 // pending step, and what it waits for. Code is the one field for every
 // kind of code, Recovery another name of it; Skip answers a step that sets
 // a factor up in place of its first code. EndOthers goes with that code:
-// the user's other sessions and API keys end (D23-A).
+// the user's other sessions and API keys end (D23-A). The step that asks a
+// password takes NewCode, to stay with one-time codes; Request, the first
+// half of registering a password; Record with KSF, the second; or
+// Password, the password itself.
 type loginSecondRequest struct {
 	Pending   string `json:"pending"`
 	Code      string `json:"code,omitempty"`
 	Recovery  string `json:"recovery,omitempty"`
 	Skip      bool   `json:"skip,omitempty"`
 	EndOthers bool   `json:"end_others,omitempty"`
+	NewCode   bool   `json:"new_code,omitempty"`
+	Request   string `json:"request,omitempty"`
+	Record    string `json:"record,omitempty"`
+	KSF       string `json:"ksf,omitempty"`
+	Password  string `json:"password,omitempty"`
 }
 
 // typed is the code the request gave, under either name.
@@ -225,12 +243,28 @@ func (r loginSecondRequest) typed() string { return r.Code + r.Recovery }
 // valid reports whether the request names a step and answers it one way.
 func (r loginSecondRequest) valid() bool {
 	given := 0
-	for _, g := range []bool{r.Code != "", r.Recovery != "", r.Skip} {
+	for _, g := range []bool{r.Code != "", r.Recovery != "", r.Skip, r.NewCode, r.Request != "", r.Record != "", r.Password != ""} {
 		if g {
 			given++
 		}
 	}
 	return r.Pending != "" && given == 1
+}
+
+// fits reports whether the request answers what a step of asks waits for:
+// a password's step takes none of the codes, and the others take no
+// password; skip is a setup's alone.
+func (r loginSecondRequest) fits(asks stepAsks) bool {
+	ofPassword := r.NewCode || r.Request != "" || r.Record != "" || r.Password != ""
+	switch {
+	case asks == asksPassword:
+		return ofPassword
+	case ofPassword:
+		return false
+	case r.Skip:
+		return asks == asksSetup
+	}
+	return true
 }
 
 // secondPassed is what the answer to a pending step led to.
@@ -257,7 +291,7 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 	}
 	var req loginSecondRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !req.valid() {
-		return fail(http.StatusBadRequest, "body must have \"pending\" and one of \"code\", \"recovery\" and \"skip\"")
+		return fail(http.StatusBadRequest, "body must have \"pending\" and one answer: \"code\", \"recovery\", \"skip\", \"new_code\", \"request\", \"record\" or \"password\"")
 	}
 	passed, err := s.passSecond(w, r, req)
 	if err != nil {
@@ -270,14 +304,17 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 	p, u := passed.p, passed.u
 	in := signIn{by: bySecondFactor, label: p.label, attempt: &p.login, upgrade: p.upgrade, made: passed.made}
 	factorSet := passed.made != nil && passed.made.RecoveryCodes != nil
-	switch {
-	case factorSet:
-		in.extra = map[string]any{"recovery_codes": passed.made.RecoveryCodes}
+	if passed.made != nil {
+		in.extra = map[string]any{}
+		if passed.made.Code != "" {
+			in.extra = codeAnswer(passed.made.Code, passed.made.Next)
+		}
+	}
+	if factorSet {
+		in.extra["recovery_codes"] = passed.made.RecoveryCodes
 		in.then = func(ctx context.Context, session store.Token) map[string]any {
 			return s.factorStored(ctx, u, session.ID, req.EndOthers)
 		}
-	case passed.made != nil:
-		in.extra = codeAnswer(passed.made.Code, passed.made.Next)
 	}
 	if p.login.purpose == purposeProof {
 		return s.givePasswordProof(w, r, u, in)
@@ -325,7 +362,9 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 		return none, err
 	}
 	gone := refuse(http.StatusUnauthorized, code2FANotStarted)
-	if !st.PasswordLogin(ctx) {
+	// A sign-in by a code in place of the password sends none, and so goes
+	// on where the password sign-in is off.
+	if !p.byCode && !st.PasswordLogin(ctx) {
 		return end(refuse(http.StatusForbidden, codeLoginPasswordOff))
 	}
 	u, ok, err := st.User(ctx, p.login.name)
@@ -335,10 +374,12 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 	if !ok || u.ID != p.user || u.Version != p.version {
 		return end(gone)
 	}
-	if req.Skip && p.asks != asksSetup {
-		return none, fail(http.StatusBadRequest, "this step cannot be skipped: give \"code\"")
+	if !req.fits(p.asks) {
+		return none, fail(http.StatusBadRequest, "this step does not take that answer")
 	}
 	switch p.asks {
+	case asksPassword:
+		return s.passPassword(r, p, u, req)
 	case asksOneTimeCode:
 		return s.passOneTimeCode(r, p, u, req)
 	case asksSetup:
@@ -375,10 +416,15 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 		s.tried(req.Pending, p, s.wrongCode(ctx, u, ip, failures))
 		return none, refuse(http.StatusUnauthorized, code2FAWrong, secondTries-p.tries)
 	}
-	s.logins.endSecond(req.Pending)
 	if recovery != "" {
 		s.recoveryUsed(ctx, u, ip)
 	}
+	if p.byCode {
+		// The factor passed, the password is next (D112-A).
+		p.asks, p.tries = asksPassword, 0
+		return secondPassed{next: passwordStep(req.Pending, p)}, nil
+	}
+	s.logins.endSecond(req.Pending)
 	return secondPassed{p: p, u: u}, nil
 }
 

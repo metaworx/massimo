@@ -45,12 +45,16 @@ var (
 func userUsage() {
 	fmt.Fprint(os.Stderr, `usage: massimo [-data <dir>] user <command> [options] [args]
 
-  add <name> [-role <key>] [-display-name <text>] [-expires <time>] [-no-password | -password-stdin]
-                     create a user; the password is asked twice on the terminal
+  add <name> [-role <key>] [-display-name <text>] [-expires <time>] [-no-password | -password-stdin | -code]
+                     create a user; the password is asked twice on the terminal;
+                     with -code the user gets a one-time code in its place,
+                     printed once, and chooses a password at the first sign-in
   list               every user, as the page shows it, with its role, state, password,
                      second factor and tokens
-  passwd <name> [-password-stdin]
-                     set a user's password, which ends its sessions
+  passwd <name> [-password-stdin | -code]
+                     set a user's password, which ends its sessions; with -code
+                     remove it and print a one-time code the user signs in with
+                     in its place
   rename <name> <new name> [-no-password | -password-stdin]
                      rename a user; the password, which goes with the name,
                      is asked again, and the sessions end; API keys stay
@@ -294,6 +298,7 @@ func (u *userCmd) add(args []string) error {
 	expires := fs.String("expires", "", "the end of a guest, RFC 3339")
 	noPassword := fs.Bool("no-password", false, "a user that logs in with keys only")
 	fromStdin := fs.Bool("password-stdin", false, "read the password from standard input")
+	withCode := fs.Bool("code", false, "a one-time code in place of a password")
 	names, err := u.flags("add", args, fs)
 	if err != nil {
 		return err
@@ -301,6 +306,9 @@ func (u *userCmd) add(args []string) error {
 	if len(names) != 1 {
 		userUsage()
 		return errors.New("user add: give the name")
+	}
+	if *withCode && (*noPassword || *fromStdin) {
+		return errors.New("user add: -code goes without -no-password and -password-stdin")
 	}
 	nu := store.User{Name: names[0], DisplayName: *display, Role: *role}
 	if *expires != "" {
@@ -312,7 +320,7 @@ func (u *userCmd) add(args []string) error {
 		return err
 	}
 	pw := ""
-	if !*noPassword {
+	if !*noPassword && !*withCode {
 		if pw, err = readPassword(*fromStdin, nu.Name, nu.DisplayName); err != nil {
 			return fmt.Errorf("user add: %w", err)
 		}
@@ -322,12 +330,26 @@ func (u *userCmd) add(args []string) error {
 	// user, whatever its role, closes an open server, and is told what
 	// was set up before it (AP AccessEnds, D12): the store says whether
 	// it is, in the transaction that writes it.
-	created, first, err := u.st.AddCommandUser(u.ctx, nu, pw, 0)
-	u.audit("user.add", "user:"+store.NormalName(names[0]), map[string]any{"role": *role, "password": pw != ""}, err)
+	var created store.User
+	var first bool
+	var code string
+	var c store.SetupCode
+	detail := map[string]any{"role": *role}
+	if *withCode {
+		created, first, code, c, err = u.st.AddCommandCodeUser(u.ctx, nu)
+		detail["one_time_code"] = true
+	} else {
+		created, first, err = u.st.AddCommandUser(u.ctx, nu, pw, 0)
+		detail["password"] = pw != ""
+	}
+	u.audit("user.add", "user:"+store.NormalName(names[0]), detail, err)
 	if err != nil {
 		return fmt.Errorf("user add: %w", err)
 	}
 	fmt.Fprintf(stdout, "user %s added with the role %s%s\n", created.Name, created.Role, u.where())
+	if code != "" {
+		printCode(created.Name, code, c)
+	}
 	if first {
 		u.tellOpenSetup(created)
 	}
@@ -474,6 +496,7 @@ func (u *userCmd) list(args []string) error {
 func (u *userCmd) passwd(args []string) error {
 	fs := flag.NewFlagSet("user passwd", flag.ContinueOnError)
 	fromStdin := fs.Bool("password-stdin", false, "read the password from standard input")
+	withCode := fs.Bool("code", false, "a one-time code in place of the password")
 	names, err := u.flags("passwd", args, fs)
 	if err != nil {
 		return err
@@ -481,6 +504,9 @@ func (u *userCmd) passwd(args []string) error {
 	if len(names) != 1 {
 		userUsage()
 		return errors.New("user passwd: give the name")
+	}
+	if *withCode && *fromStdin {
+		return errors.New("user passwd: -code goes without -password-stdin")
 	}
 	if err := u.open(); err != nil {
 		return err
@@ -491,6 +517,9 @@ func (u *userCmd) passwd(args []string) error {
 	}
 	if !ok {
 		return fmt.Errorf("user passwd: no user %q", names[0])
+	}
+	if *withCode {
+		return u.passwordCode(us)
 	}
 	pw, err := readPassword(*fromStdin, us.Name, us.DisplayName)
 	if err != nil {
@@ -505,6 +534,20 @@ func (u *userCmd) passwd(args []string) error {
 		return fmt.Errorf("user passwd: %w", err)
 	}
 	fmt.Fprintf(stdout, "password of %s set; its sessions are ended%s\n", us.Name, u.where())
+	return nil
+}
+
+// passwordCode is user passwd <name> -code: the password goes, the
+// sessions end, and a one-time code stands in its place (AP SecondFactor
+// v1.12, Block 23).
+func (u *userCmd) passwordCode(us store.User) error {
+	code, c, err := u.st.GivePasswordCode(u.ctx, us.ID, 0)
+	u.audit("second_factor.code", "user:"+us.Name, map[string]any{"replaces_password": true}, err)
+	if err != nil {
+		return fmt.Errorf("user passwd: %w", err)
+	}
+	fmt.Fprintf(stdout, "password of %s removed; its sessions are ended%s\n", us.Name, u.where())
+	printCode(us.Name, code, c)
 	return nil
 }
 

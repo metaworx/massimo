@@ -51,6 +51,9 @@ type userRequest struct {
 	// Proof is a proof of the current password from a sign-in by OPAQUE,
 	// for one's own change, in place of current_password.
 	Proof string `json:"proof,omitempty"`
+	// OneTimeCode gives a new user a one-time code in place of a password
+	// (POST only).
+	OneTimeCode bool `json:"one_time_code,omitempty"`
 	// ExpiresAt is a guest's end date; null clears it. Decoded apart,
 	// since a null must be told from an absent field.
 	ExpiresAt json.RawMessage `json:"expires_at"`
@@ -794,6 +797,16 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 			return refuseCapability(p, "users", refuse(http.StatusForbidden, codeCapabilityRequiredToCreate, "users", u.Role), reaching(u)...)
 		}
 	}
+	if req.OneTimeCode {
+		// A code in place of the password is a way in that its maker reads:
+		// a signed-in session's to make (AP SecondFactor v1.12, Block 23).
+		if password != "" || req.Record != nil {
+			return fail(http.StatusBadRequest, "a password or a one-time code, not both")
+		}
+		if err := signedInOnly(p); err != nil {
+			return err
+		}
+	}
 	auditTarget(r, "user:"+store.NormalName(u.Name))
 	if password != "" {
 		if err := s.newPassword(r, password, u.Name, u.DisplayName); err != nil {
@@ -813,16 +826,22 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	// v1.3, Block 10, D21-A, D22-A). The open server is never asked. A key
 	// switched to manage users adds one with a password unasked (askManage,
 	// Block 12, D26-A).
-	wayIn := password != "" || req.Record != nil
-	if wayIn {
+	wayIn := password != "" || req.Record != nil || req.OneTimeCode
+	switch {
+	case req.OneTimeCode:
+		err = s.asks(r, askGive)
+	case wayIn:
 		err = s.asksWayIn(r, askManage)
-	} else {
+	default:
 		err = s.asks(r, askMake)
 	}
 	if err != nil {
 		return err
 	}
+	var code string
 	switch {
+	case req.OneTimeCode:
+		created, code, _, err = st.AddCodeUser(ctx, u, by)
 	case p.mode == modeOpen && req.Record != nil:
 		// The first owner once (AP FirstOwner, D15): the mode was read
 		// when the request came, so the store counts the users again as
@@ -849,6 +868,10 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	auditSubject(r, userSubject(created))
 	out := userCreated{userView: s.viewUserOf(r, st, nil, created)}
+	if code != "" {
+		out.SetupCode = code
+		s.log.Info("one-time code made", "user", created.Name, "by", p.user.Name, "replaces_password", true, "remote", s.clientIP(r))
+	}
 	if p.mode == modeOpen {
 		s.log.Info("first owner created", "user", created.Name, "remote", s.clientIP(r))
 		// the owner is written: a client gone now leaves the line to be said all the same
@@ -867,6 +890,9 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 type userCreated struct {
 	userView
 	OpenSetup *openSetupView `json:"open_setup,omitempty"`
+	// SetupCode is the one-time code given in place of a password, shown
+	// this once; setup_code_expires_at of the user's view is its end.
+	SetupCode string `json:"setup_code,omitempty"`
 }
 
 // What a route needs of the user of its path (targetUser).
@@ -945,6 +971,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	if req.Name != "" {
 		return fail(http.StatusBadRequest, "the name is the path's")
+	}
+	if req.OneTimeCode {
+		return fail(http.StatusBadRequest, "one_time_code is for a new user: POST /api/v1/users/{name}/second-factor/code gives one in place of a password")
 	}
 	ctx := r.Context()
 	p := principalOf(r)

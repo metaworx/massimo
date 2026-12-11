@@ -944,3 +944,68 @@ func TestUserSecondFactorOff(t *testing.T) {
 		t.Errorf("tokens left: %+v %v", tokens, err)
 	}
 }
+
+// -code gives a one-time code in place of a password: to a new user with
+// add, to one that had a password with passwd, whose sessions end.
+func TestUserPasswordCode(t *testing.T) {
+	clearCubeEnv(t)
+	dir := t.TempDir()
+	t.Setenv(env.DataVar, dir)
+	ctx := context.Background()
+	codeOf := regexp.MustCompile(`one-time code of \w+: ([a-z2-7]{5}-[a-z2-7]{5})\n`)
+	out, err := runUserWith(t, "", "add", "olga", "-role", "owner", "-code")
+	m := codeOf.FindStringSubmatch(out)
+	if err != nil || m == nil {
+		t.Fatalf("add -code: %q %v", out, err)
+	}
+	st, err := store.Open(dir, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	// stands reports whether code stands in place of name's password.
+	stands := func(name, code string) bool {
+		t.Helper()
+		u, ok, err := st.User(ctx, name)
+		if err != nil || !ok || u.HasPassword {
+			return false
+		}
+		c, right, _, err := st.JudgeSetupCode(ctx, u.ID, code, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return right && c.ReplacesPassword
+	}
+	if !stands("olga", m[1]) {
+		t.Error("the new user's code does not stand for a password")
+	}
+	if _, err := runUserWith(t, "placeholder-pass-1\n", "add", "anna", "-password-stdin"); err != nil {
+		t.Fatal(err)
+	}
+	anna, _, _ := st.User(ctx, "anna")
+	if _, _, err := st.AddSession(ctx, anna.ID, "browser", time.Now().Add(time.Hour), false); err != nil {
+		t.Fatal(err)
+	}
+	out, err = runUserWith(t, "", "passwd", "anna", "-code")
+	if m = codeOf.FindStringSubmatch(out); err != nil || m == nil || !strings.Contains(out, "password of anna removed") {
+		t.Fatalf("passwd -code: %q %v", out, err)
+	}
+	if !stands("anna", m[1]) {
+		t.Error("anna's code does not stand for a password")
+	}
+	if tokens, err := st.Tokens(ctx, anna.ID); err != nil || len(tokens) != 0 {
+		t.Errorf("her sessions: %v %v", tokens, err)
+	}
+	// a password set takes the code away
+	if _, err := runUserWith(t, "placeholder-pass-2\n", "passwd", "anna", "-password-stdin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, has, _ := st.SetupCodeOf(ctx, anna.ID); has {
+		t.Error("the code stayed")
+	}
+	for _, args := range [][]string{{"add", "x", "-code", "-no-password"}, {"add", "x", "-code", "-password-stdin"}, {"passwd", "anna", "-code", "-password-stdin"}} {
+		if _, err := runUserWith(t, "", args...); err == nil {
+			t.Errorf("%v taken", args)
+		}
+	}
+}

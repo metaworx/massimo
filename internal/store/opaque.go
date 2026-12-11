@@ -220,7 +220,8 @@ func (s *Store) checkRecord(record []byte, ksf string) error {
 // SetOpaqueRecord sets a user's password of version 2: the record and
 // its key stretching written, the hash of version 1 emptied. Its
 // sessions are the caller's to revoke (RevokeSessions), as with
-// SetPassword. An integration's user gets none (ErrIntegrationUser).
+// SetPassword; a one-time code that stood in the password's place goes
+// (passwordSet). An integration's user gets none (ErrIntegrationUser).
 func (s *Store) SetOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, by int64) error {
 	if err := s.writable(); err != nil {
 		return err
@@ -231,15 +232,8 @@ func (s *Store) SetOpaqueRecord(ctx context.Context, name string, record []byte,
 	if err := s.checkRecord(record, ksf); err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE users SET password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = 2, updated_at = ?, updated_by = ?, origin = ?, version = version + 1
+	return s.setCredential(ctx, name, true, `UPDATE users SET password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = 2, updated_at = ?, updated_by = ?, origin = ?, version = version + 1
 		WHERE name = ? AND deleted_at IS NULL`, record, ksf, s.nowText(), nullID(by), s.nodeID, NormalName(name))
-	if err != nil {
-		return fmt.Errorf("store: user %s: %w", name, err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
-	}
-	return nil
 }
 
 // opaqueRecordFor runs both halves of a registration in this process, in

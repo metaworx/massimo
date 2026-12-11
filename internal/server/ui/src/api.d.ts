@@ -221,6 +221,12 @@ export interface UserCreate {
    * @format date-time
    */
   expires_at?: string;
+  /**
+   * In place of password and record: the user gets a one-time code, answered in
+   * setup_code, signs in with it (POST /api/v1/login/code) and then chooses a
+   * password
+   */
+  one_time_code?: boolean;
 }
 
 export interface UserChange {
@@ -372,8 +378,11 @@ export interface LoginFinish {
  * code.
  */
 export interface SecondStep {
-  /** The factor's kind */
-  second: "totp";
+  /**
+   * The factor's kind, totp; code where the step follows a one-time code in
+   * place of the password
+   */
+  second: "totp" | "code";
   /** The pending step, for POST /api/v1/login/second alone; no token */
   pending: string;
   /**
@@ -399,6 +408,30 @@ export interface SecondCodeStep {
    * @format date-time
    */
   expires_at: string;
+}
+
+/**
+ * A sign-in by a one-time code in place of a password, waiting for a new
+ * password or new_code.
+ */
+export interface SecondPasswordStep {
+  /** A password is to be chosen */
+  second: "password";
+  /** The pending step, for POST /api/v1/login/second alone; no token */
+  pending: string;
+  /**
+   * Five minutes after the code
+   * @format date-time
+   */
+  expires_at: string;
+}
+
+/** The answer to a registration request of a pending step; nothing is kept. */
+export interface PasswordRegistered {
+  /** The OPAQUE registration response, base64url */
+  response: string;
+  /** The key stretching to run */
+  ksf: string;
 }
 
 /**
@@ -433,7 +466,10 @@ export interface SecondSetupStep {
   };
 }
 
-/** The pending step and either code or skip. */
+/**
+ * The pending step and one answer: code, skip, or after a code in place of the
+ * password new_code, request, record or password.
+ */
 export interface LoginSecond {
   pending: string;
   /**
@@ -447,6 +483,21 @@ export interface LoginSecond {
    * At a step that sets a factor up: not now, and a new one-time code for later
    */
   skip?: boolean;
+  /**
+   * At the step of a new password: none, and a new one-time code in its place
+   */
+  new_code?: boolean;
+  /** At that step: an OPAQUE registration request, base64url */
+  request?: string;
+  /** At that step: the registration record, base64url, with ksf */
+  record?: string;
+  /** The record's key stretching */
+  ksf?: string;
+  /**
+   * At that step: the password itself; 403 login_password_off where the
+   * password sign-in is off
+   */
+  password?: string;
   /**
    * With the first code of a setup step: end the user's other sessions and API
    * keys
@@ -835,6 +886,10 @@ export interface User {
 
 export interface UserCreated extends User {
   open_setup?: OpenSetup;
+  /**
+   * With one_time_code: the code, shown once; setup_code_expires_at is its end
+   */
+  setup_code?: string;
 }
 
 /**

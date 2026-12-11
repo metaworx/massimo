@@ -166,30 +166,41 @@ func (s *Server) wrongOneTimeCode(ctx context.Context, u store.User, ip string, 
 
 // finishSetup ends a pending step that sets a factor up: the first code of
 // its secret stores the factor, or skip makes the next one-time code, and
-// with either the code that opened the step is spent and the session made.
-// The session is marked where a factor was set up or a code opened the
-// step (D96-B), and not where a first sign-in by password skips. A wrong
-// first code counts nowhere and spends nothing, being a code of a secret
-// the caller was just given, as in My profile. A step whose code serves no
-// longer ends. The caller holds factorMu.
+// the sign-in ends (endCodeSignIn). A wrong first code counts nowhere and
+// spends nothing, being a code of a secret the caller was just given, as in
+// My profile. The caller holds factorMu.
 func (s *Server) finishSetup(r *http.Request, p *pendingSecond, u store.User, req loginSecondRequest) (secondPassed, error) {
-	var none secondPassed
-	now := s.askNow()
-	in := store.CodeSignIn{UserID: u.ID, Code: p.code, Skip: req.Skip, Label: p.label,
-		Expires: time.Now().Add(SessionLifetime), Passed: !req.Skip || p.code != ""}
+	in := store.CodeSignIn{Skip: req.Skip}
 	if !req.Skip {
-		step, ok := totp.Check(p.setup, req.typed(), now, 0)
+		step, ok := totp.Check(p.setup, req.typed(), s.askNow(), 0)
 		if !ok {
-			return none, refuse(http.StatusForbidden, code2FACodeWrong)
+			return secondPassed{}, refuse(http.StatusForbidden, code2FACodeWrong)
 		}
 		in.Secret, in.Step = p.setup, step
 	}
+	return s.endCodeSignIn(r, p, u, req, in)
+}
+
+// endCodeSignIn is the last step of a sign-in that sets a factor up, skips
+// that, or came with a code in place of the password: the code that opened
+// it is spent, what in says is stored and the session made, all or nothing
+// (store.FinishCodeSignIn). The session is marked where a factor was set up
+// or a code opened the sign-in (D96-B, D113-A), and not where a first
+// sign-in by password skips. A step whose code serves no longer ends. The
+// caller holds factorMu.
+func (s *Server) endCodeSignIn(r *http.Request, p *pendingSecond, u store.User, req loginSecondRequest, in store.CodeSignIn) (secondPassed, error) {
+	var none secondPassed
+	in.UserID, in.Code, in.Label = u.ID, p.code, p.label
+	in.Password, in.KeepCodes = p.password, p.keepCodes
+	in.Expires = time.Now().Add(SessionLifetime)
+	in.Passed = in.Secret != nil || p.code != ""
 	// Nothing is stored for a user who gets no session, and so would never
 	// see what the answer shows once.
-	if err := mayOpen(u, now); err != nil {
+	if err := mayOpen(u, s.askNow()); err != nil {
 		return none, err
 	}
-	done, err := s.opts.Store.FinishCodeSignIn(r.Context(), in)
+	ctx := r.Context()
+	done, err := s.opts.Store.FinishCodeSignIn(ctx, in)
 	switch {
 	case errors.Is(err, store.ErrCodeSpent) && p.code != "":
 		s.logins.endSecond(req.Pending)
@@ -202,12 +213,23 @@ func (s *Server) finishSetup(r *http.Request, p *pendingSecond, u store.User, re
 	}
 	s.logins.endSecond(req.Pending)
 	ip := s.clientIP(r)
-	// A row and a line of their own say what was made, by its user; the
+	// Rows and lines of their own say what was made, by its user; the
 	// request's row stays the sign-in's.
-	if req.Skip {
+	if in.Password != nil {
+		s.logins.dropProofs(u.ID)
+		s.noteWayIn(ctx)
+		s.auditBeside(r, "user.update", u)
+		s.log.Info("password set", "user", u.Name, "by_self", true, "remote", ip)
+		// The session is made for the user as the password left it.
+		if again, ok, err := s.opts.Store.User(ctx, u.Name); err == nil && ok {
+			u = again
+		}
+	}
+	if done.Code != "" {
 		s.auditBeside(r, "second_factor.code", u)
 		s.log.Info("one-time code made", "user", u.Name, "by", u.Name, "at", "sign-in", "remote", ip)
-	} else {
+	}
+	if in.Secret != nil {
 		delete(s.enrolments, u.ID)
 		s.logins.dropProofs(u.ID) // given without a code (D86-A)
 		s.auditBeside(r, "second_factor.on", u)
