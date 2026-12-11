@@ -378,10 +378,15 @@ The server may ask other steps in the same place (docs/api-v1.md,
   one-time code, with the hint to ask the administrator for a new one;
   then by the setup, which says who reset the factor and when, and
   "If you did not ask for it, tell your administrator."
-- **Sign in with a one-time code**, under the password's **Sign in**,
-  takes the name and the code of a user who has one in place of a password.
-  After it (and the factor's code, where the user has one) the card asks a new
-  password, twice, or **Use one-time codes instead**.
+- **OTP**, a way beside **Password** and **API key** (AP SecondFactor v1.17,
+  Block 27), takes the name and the one-time code of a user who has one in
+  place of a password: "Enter the one-time code your administrator gave you.
+  You'll then choose a new password." and "Don't have one? Ask your
+  administrator."
+  **Forgot password?**, under the password's **Sign in**, opens it with the
+  name typed.
+  After the code (and the factor's code, where the user has one) the card asks
+  a new password, twice, or **Use one-time codes instead**.
 - **The setup** of a factor, for a user who needs one and has none:
   why, the new secret as My profile shows it,
   the app's first code with **End my other sessions and keys**,

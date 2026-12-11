@@ -24,9 +24,9 @@
  * AP SecondFactor v1.4, Block 6), the ways hidden and the providers off,
  * Back returning to the password; so are the other steps the server asks
  * (Block 18), the title saying which, and the page loads once the codes
- * their end shows are kept; under the password's form "Sign in with a
- * one-time code" shows the name's and the code's form in its place, for a
- * user who has a code instead of a password; on a server without users, in
+ * their end shows are kept; the way OTP takes the name and a one-time code,
+ * for a user who has one instead of a password, and the password's "Forgot
+ * password?" leads there (Block 27); on a server without users, in
  * their place and the ways', the first owner's form (Owner.tsx), the card
  * at its own height, its title saying that there are no users yet and no
  * provider read (AP FirstOwner, D23); the version at the foot. The forms
@@ -96,7 +96,7 @@ import { askCodeHere, askFocus, card, chooseWay, keepChosen, type Opening, openi
 import type { Passed, Step } from "../shared/second";
 
 /** The ways to sign in by a form, their data-way and their name's key, in the row's order after the fingerprint. */
-const WAYS: [Way, string][] = [["password", "login.password"], ["key", "login.token"]];
+const WAYS: [Way, string][] = [["password", "login.password"], ["key", "login.token"], ["code", "login.otp"]];
 
 /** Menu is the card's ☰: the version, the language and the mode before anyone signs in, as My settings sets them, and in the app Select server last, off while a request of the card is under way. */
 function Menu() {
@@ -382,22 +382,20 @@ export function Card() {
             <button type="button" id="login-cancel" class={"form-cancel" + hid(!servers)} disabled={card.working} onClick={toServers}>{t("action.cancel")}</button>
             <button type="submit" {...busyProps("primary", pw.busy, card.working)}>{t("login.submit")}</button>
           </div>
-          <p class="second-other"><button type="button" id="login-by-code" disabled={card.working} onClick={() => {
+          <p class="second-other"><button type="button" id="login-forgot" disabled={card.working} onClick={() => {
             card.said = null;
             if (nameRef.current) nameRef.current.value = userRef.current?.value || "";
             chooseWay("code");
-          }}>{t("login.byCode")}</button></p>
+          }}>{t("login.forgot")}</button></p>
         </form>
         <form id="login-code-form" method="post" class={hid(way !== "code" || !!keepFailed || !!code).trim() || undefined} onSubmit={submitCode}>
           <p class="muted">{t("login.codeText")}</p>
+          <p class="muted small">{t("login.codeNone")}</p>
           <label><span>{t("login.user")}</span> <input ref={nameRef} type="text" id="login-code-user" name="username" autocomplete="username" autocapitalize="none" spellcheck={false} /></label>
           <label><span>{t("code.label")}</span> <input ref={codeRef} type="text" id="login-one-time" class="mono" name="setup_code" autocomplete="off" autocapitalize="none" spellcheck={false} /></label>
           <ResultLine id="login-code-error" cls="small" role="alert" res={way === "code" ? card.said : null} />
           <div class="actions">
-            <button type="button" id="login-code-back" disabled={card.working} onClick={() => {
-              card.said = null;
-              chooseWay("password");
-            }}>{t("second.back")}</button>
+            <button type="button" id="login-code-cancel" class={"form-cancel" + hid(!servers)} disabled={card.working} onClick={toServers}>{t("action.cancel")}</button>
             <button type="submit" {...busyProps("primary", pw.busy, card.working)}>{t("login.submit")}</button>
           </div>
         </form>

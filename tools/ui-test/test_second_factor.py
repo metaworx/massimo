@@ -335,7 +335,7 @@ def test_the_code_step_fits_in_every_language(new_context, case, watch, guard, a
         check(case.lang)
         each_language(page, case, "login.title", check)
         page.locator("#login-second .second-cancel").click()
-        page.locator("#login-by-code").click()
+        page.locator("#login-forgot").click()
         page.locator("#login-one-time").wait_for()
         check(case.lang)
         each_language(page, case, "login.title", check)
@@ -640,12 +640,39 @@ def test_a_reset_user_sets_it_up_again(new_context, case, watch, guard, after_pa
 
 
 def at_the_code_sign_in(page, name, code):
-    """The card's "Sign in with a one-time code", sent for name."""
-    page.locator("#login-by-code").click()
+    """The card's way OTP, sent for name."""
+    page.locator("#login-ways .login-way[data-way='code']").click()
     says(page, "#login-code-form p", "login.codeText")
     page.locator("#login-code-user").fill(name)
     page.locator("#login-one-time").fill(code)
     page.locator("#login-code-form button[type=submit]").click()
+
+
+def test_forgot_password_leads_to_the_one_time_code(new_context, case, watch, guard, after_pages):
+    """The card has the way OTP beside Password and API key; "Forgot
+    password?" under the password leads to it with the name typed, and it
+    says where a code comes from, in every language without a sideways
+    scroll."""
+    page = own_page(new_context, guard, watch, ready="card")
+    way = page.locator("#login-ways .login-way[data-way='code']")
+    says(page, "#login-ways .login-way[data-way='code']", "login.otp")
+    says(page, "#login-forgot", "login.forgot")
+    page.locator("#login-user").fill("anna")
+    page.locator("#login-forgot").click()
+    page.locator("#login-one-time").wait_for()
+    assert way.get_attribute("aria-pressed") == "true", "the way OTP chosen"
+    assert page.locator("#login-code-user").input_value() == "anna", "the name with it"
+    says(page, "#login-code-form p.small", "login.codeNone")
+    named_buttons(page, "the way by a one-time code")
+
+    def check(lang):
+        assert scroll_width(page) <= case.width, f"no horizontal scroll in {lang}"
+        assert_login_card_centred(page, f"the way in {lang}")
+
+    check(case.lang)
+    each_language(page, case, "login.title", check)
+    page.locator("#login-ways .login-way[data-way='password']").click()
+    page.locator("#login-password").wait_for(state="visible")
 
 
 def test_a_one_time_code_signs_in_and_a_password_is_chosen(new_context, case, watch, guard, after_pages):
