@@ -870,6 +870,10 @@ func (s *Server) checkServerBackup(w http.ResponseWriter, r *http.Request) error
 
 // serverBackupFile handles GET /api/v1/server-backups/{id}/file: the
 // file, from a target that holds it, the local ones first, by ranges.
+// A request from the file's start, whole or by a range, gets a copy
+// checked against the catalogue (OpenCopy), as a new box restoring it
+// has no hash to check it with; a later range, a download resumed,
+// is not checked again.
 func (s *Server) serverBackupFile(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.cubeStore()
 	if err != nil {
@@ -882,7 +886,11 @@ func (s *Server) serverBackupFile(w http.ResponseWriter, r *http.Request) error 
 	if !ok {
 		return refuse(http.StatusNotFound, codeServerBackupUnknown, r.PathValue("id"))
 	}
-	f, size, name, err := s.catalogue().OpenDownload(r.Context(), b.UUID)
+	open := s.catalogue().OpenDownload
+	if fromStart(r.Header.Get("Range")) {
+		open = s.catalogue().OpenCopy
+	}
+	f, size, name, err := open(r.Context(), b.UUID)
 	if err != nil {
 		return sbFail(err)
 	}
@@ -891,6 +899,21 @@ func (s *Server) serverBackupFile(w http.ResponseWriter, r *http.Request) error 
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	http.ServeContent(w, r, name, b.Time, io.NewSectionReader(f, 0, size))
 	return nil
+}
+
+// fromStart reports whether a request's Range header, rng, asks for the
+// file from its first byte: none, or a first range starting at 0.
+func fromStart(rng string) bool {
+	if rng == "" {
+		return true
+	}
+	spec, ok := strings.CutPrefix(strings.TrimSpace(rng), "bytes=")
+	if !ok {
+		return true
+	}
+	first, _, _ := strings.Cut(spec, ",")
+	start, _, _ := strings.Cut(strings.TrimSpace(first), "-")
+	return strings.TrimLeft(start, "0") == "" && start != ""
 }
 
 // retryServerBackup handles POST /api/v1/server-backups/{id}/retry: a

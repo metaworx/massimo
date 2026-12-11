@@ -6807,8 +6807,10 @@ The other routes of a backup, `backup.server`'s:
   A copy not there is `missing`, its `error` "not on the target at its check".
 - `GET …/server-backups/{id}/file` downloads it from a target that holds it,
   the local ones first, a `Range` answered;
-  the file as the target holds it, not read back first:
-  an upload or a restore of it checks it.
+  a request from the file's start, whole or by a range,
+  reads the copy back first, its hash against the catalogue's,
+  and answers `422` with its `backup_copy_*` code where it is not the file;
+  a later range, a download resumed, is not checked again.
 - `POST /api/v1/server-backups/upload`, the file as the body (at most 8 GiB),
   takes a backup made elsewhere to the local target, pulled;
   `400` for a file that is no backup,
@@ -6864,6 +6866,10 @@ is added or changed (`backup_target_settings_bad`, its reason with an example).
 a name unique without regard to case (`409`), and scans it at once:
 `{"target": {…}, "found": 2, "skipped": ["notes.zip"]}`, the backups it holds
 added to the catalogue by their manifests, read without the key,
+a file of a backup whose hash the catalogue knows read whole
+(not where it is that copy's file there already),
+one that is not that file kept as no copy there
+and one that does not read among `skipped`;
 or `scan_error`, with `scan_error_code` and `scan_error_params`,
 where it could not be scanned.
 `PUT …/server-backup-targets/{uuid}` changes what it is given,

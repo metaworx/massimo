@@ -802,10 +802,9 @@ func (c *Catalogue) OpenCopy(ctx context.Context, uuid string) (File, int64, str
 	return c.openByUUID(ctx, uuid, true)
 }
 
-// OpenDownload opens a copy of a backup that is there, as OpenCopy, for
-// a download: not checked, as the file only goes to the user, whose
-// upload or restore of it checks it, and a download's every range
-// request opens it anew.
+// OpenDownload opens a copy of a backup that is there, as OpenCopy, but
+// unchecked: for a download's later range, a download resumed, whose
+// first request from the file's start was opened by OpenCopy.
 func (c *Catalogue) OpenDownload(ctx context.Context, uuid string) (File, int64, string, error) {
 	return c.openByUUID(ctx, uuid, false)
 }
@@ -976,9 +975,12 @@ func anyThere(b store.ServerBackup) bool {
 
 // ScanTarget finds the backups a target holds (Scan) and keeps them in
 // the catalogue: a backup it does not know as made, by nobody, its hash
-// unknown until a check; a copy there. A copy the catalogue has there
-// that the target does not hold any more is missing. It returns how many
-// backups it added, and the files it skipped.
+// unknown until a check; a copy there. A file of a backup whose hash the
+// catalogue knows is read whole for it, where it is not that copy's file
+// there already: one that differs is no copy there (a failed one where
+// the target has none), one that does not read is skipped. A copy the
+// catalogue has there that the target does not hold any more is missing.
+// It returns how many backups it added, and the files it skipped.
 func (c *Catalogue) ScanTarget(ctx context.Context, t store.ServerBackupTarget) (int, []Skipped, error) {
 	tgt, err := c.Open(t)
 	if err != nil {
@@ -1016,7 +1018,10 @@ func (c *Catalogue) ScanTarget(ctx context.Context, t store.ServerBackupTarget) 
 			// there nor becomes one
 			sum, err := scanHash(ctx, tgt, f.Entry)
 			if err != nil {
-				return added, skipped, err
+				// one file that does not read stops no scan
+				c.log().Warn("server backups: a scan skipped a file it could not read", "target", t.Name, "file", f.Entry.Name, "error", err)
+				skipped = append(skipped, Skipped{Name: f.Entry.Name, Err: err})
+				continue
 			}
 			if sum != b.SHA256 {
 				if had && prev.State == store.CopyThere {
@@ -1048,8 +1053,9 @@ func (c *Catalogue) ScanTarget(ctx context.Context, t store.ServerBackupTarget) 
 }
 
 // Check reads a backup's copies back, each whole, on the target named or
-// on every one: its size, the file's hash and the payload's against the
-// signed manifest (Verify), without the key. A copy that differs is
+// on every one (checkFile): its size and the file's hash, and where that
+// is not known yet or differs, the payload's against the signed manifest
+// (Verify), without the key. A copy that differs is
 // failed, one that is not there missing, its error the scan's words,
 // which name no directory; a copy that checks is there again. A target
 // named that holds no copy of the backup is ErrNoCopyThere. A backup
@@ -1126,14 +1132,26 @@ func (c *Catalogue) checkCopy(ctx context.Context, b store.ServerBackup, t store
 	return checkFile(f, size, b, t, cp)
 }
 
-// checkFile checks an open copy's file against the catalogue's b: its
-// size, its payload against its signed manifest, that manifest's backup
-// and its hash, which it returns.
+// checkFile checks an open copy's file against the catalogue's b and
+// returns its hash: its size; where b's hash is known, the file's, in
+// one read, the same bytes as the file catalogued (made here, or
+// verified when it was uploaded or first checked); else, and to say how
+// one that differs does, its payload against its signed manifest, that
+// manifest's backup and its hash.
 func checkFile(f File, size int64, b store.ServerBackup, t store.ServerBackupTarget, cp store.ServerBackupCopy) (string, error) {
 	named := map[string]any{"path": cp.Path, "target": t.Name}
 	if size != b.Size {
 		named["size"], named["want"] = size, b.Size
 		return "", fault(ErrCopySize, named, "serverbackup: %s on %s has %d bytes, not %d", cp.Path, t.Name, size, b.Size)
+	}
+	if b.SHA256 != "" {
+		sum, err := fileHash(f, size)
+		if err != nil {
+			return "", err
+		}
+		if sum == b.SHA256 {
+			return sum, nil
+		}
 	}
 	m, _, err := Verify(f, size)
 	if err != nil {

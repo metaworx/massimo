@@ -642,6 +642,59 @@ func TestServerBackupUploadOtherFile(t *testing.T) {
 	if resp.StatusCode != 422 || v.Code != "backup_copy_changed" || v.Params["path"] != serverbackup.FileName(m) || v.Params["target"] == nil {
 		t.Fatalf("upload of another file: %d %s", resp.StatusCode, body)
 	}
+	// the update's backup error names them too
+	_, _, err = r.s.catalogue().Upload(ctx, twin, 0)
+	if f := updateBackupError(err); f.Code != "backup_copy_changed" || f.Params["path"] != serverbackup.FileName(m) || f.Params["target"] == nil {
+		t.Fatalf("the update's backup error: %+v", f)
+	}
+
+	// The local copy's file replaced: a download from its start is
+	// refused, a later range, a download resumed, is not checked again.
+	b, _, _ := r.st.ServerBackup(ctx, made.Backup.UUID)
+	local := filepath.Join(r.st.Dir(), serverbackup.DefaultLocalDir, b.Copies[0].Path)
+	if _, err := os.Stat(local); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(local, file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	get := func(rng string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", r.ts.URL+"/api/v1/server-backups/"+made.Backup.UUID+"/file", nil)
+		req.Header.Set("Authorization", "Bearer secret")
+		if rng != "" {
+			req.Header.Set("Range", rng)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		var v struct {
+			Code string `json:"code"`
+		}
+		json.Unmarshal(body, &v)
+		return resp.StatusCode, v.Code
+	}
+	for _, rng := range []string{"", "bytes=0-3"} {
+		if code, c := get(rng); code != 422 || !strings.HasPrefix(c, "backup_copy_") {
+			t.Fatalf("download %q of a replaced copy: %d %s", rng, code, c)
+		}
+	}
+	if code, _ := get("bytes=10-20"); code != 206 {
+		t.Fatalf("a resumed range: %d", code)
+	}
+}
+
+func TestFromStart(t *testing.T) {
+	t.Parallel()
+	for rng, want := range map[string]bool{"": true, "bytes=0-": true, "bytes=0-3": true, "bytes=00-3,9-": true, " bytes=0-3": true,
+		"bytes=10-20": false, "bytes=-500": false, "bytes=5-,0-3": false, "items=0-1": true} {
+		if got := fromStart(rng); got != want {
+			t.Errorf("fromStart(%q) = %v, want %v", rng, got, want)
+		}
+	}
 }
 
 // lockedTarget is a target whose files are locked, as an S3 bucket's
