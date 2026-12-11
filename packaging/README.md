@@ -1087,7 +1087,7 @@ the helper reads nothing else the `_massimo` user can write (in particular
 not `/etc/massimo/env`),
 and the release must verify against the compiled-in key,
 so a compromised server can at most install the newest signed release.
-Starting updates from the API needs `MASSIMO_API_TOKEN` to be set.
+Starting updates from the API needs a user created, or `MASSIMO_API_TOKEN` set.
 
 ```bash
 sudo install -m 0644 massimo-update.path massimo-update.service /etc/systemd/system/

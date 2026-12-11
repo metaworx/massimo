@@ -361,11 +361,11 @@ the stubbed answers, `wait_until`, `named_buttons` and `found_text`,
 `scroll_settled`, which waits for a smooth scroll to end
 before a test scrolls on its own
 (Chromium's compositor can undo an instant scroll sent during it),
-`open_user_menu` and `sign_out` for the header's 👤 menu,
+`open_main_menu` (the header's ☰) and `sign_out` (on the personal page),
 and `show_view`, which opens a page as a user does:
 Rooms, the log and System settings with their header button,
 or the log and System settings from ☰ on a narrow screen,
-My profile and My settings from the 👤 menu.
+My profile and My settings from ☰'s Personal settings.
 It also holds what the fixtures `reads` and `stream` are made of,
 and `isolate_log` (the log holds the test's own lines alone),
 `AlertsStub` (the log's open alerts and their settle answered from the test's list,
