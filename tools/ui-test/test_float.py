@@ -4,7 +4,8 @@
 2, D11-A), on the menus, a tip and SET's list. A box lies under its
 button. Where it does not fit above the window's bottom, the page scrolls
 until it does, grown by the box where that ends it, but no further than
-its button just under the header; only then does the box scroll inside.
+its button just under the header; only then does the box scroll inside. An
+open box that grows past the window's bottom scrolls the page on.
 Under a button in the header or in a page's row, which stay at the
 window's top, the page does not scroll, and an open box that grows is
 placed again inside the window. Escape closes a box and gives the focus
@@ -119,6 +120,39 @@ def test_a_box_low_in_the_window_scrolls_the_page(page, case):
         page.keyboard.press("Escape")
         assert wait_until(page, "document.documentElement.scrollHeight === %d" % length, 5), "the page as long as before once it is closed"
     finally:
+        page.keyboard.press("Escape")
+        page.set_viewport_size(size)
+        page.evaluate("window.scrollTo({ top: 0, behavior: 'instant' })")
+
+
+# An open box grown by something added to it, as what it loads or what is
+# typed in it grows one, and placed again; SHORTER undoes it.
+TALLER = """(box) => {
+  const more = document.createElement("div");
+  more.id = "float-tall";
+  more.style.height = "150px";
+  document.querySelector(box).append(more);
+  window.dispatchEvent(new Event("resize"));
+}"""
+SHORTER = """() => document.getElementById("float-tall")?.remove()"""
+
+
+def test_a_box_that_grows_at_the_windows_end_scrolls_the_page(page, case):
+    """The tip of IS, lower than a box's least height, opened with its button
+    near the window's bottom, so that the page is scrolled just far enough
+    for it, then grown: the page scrolls on, and the whole tip shows again,
+    16 px above the window's bottom."""
+    size = page.viewport_size
+    try:
+        button, box = tile(page, 0) + " .setpoint-row .tip-btn", tile(page, 0) + " .setpoint-row .tip-btn + .tip-text"
+        low(page, button, 24)
+        page.locator(button).first.click()
+        first = placed(page, button, box, lambda m: whole(m) and m["box"]["b"] - m["box"]["t"] < 100, "the tip open, low")
+        page.evaluate(TALLER, box)
+        placed(page, button, box, lambda m: whole(m) and m["y"] > first["y"] and m["top"] >= m["header"] - 0.5,
+               "grown, whole under its button, the page scrolled on")
+    finally:
+        page.evaluate(SHORTER)
         page.keyboard.press("Escape")
         page.set_viewport_size(size)
         page.evaluate("window.scrollTo({ top: 0, behavior: 'instant' })")
@@ -294,14 +328,14 @@ def test_escape_under_a_dialog_is_the_dialogs(page, case):
 
 
 # An open list made as wide as the window may hold it by a line added to it,
-# as new data widens one; NARROW undoes it.
+# as new data widens one: a line wider than the window, whatever the fonts;
+# NARROW undoes it.
 WIDER = """(box) => {
   const list = document.querySelector(box);
   list.style.maxWidth = "calc(100vw - 32px)";
   const p = document.createElement("p");
   p.id = "float-wide";
-  p.style.whiteSpace = "nowrap";
-  p.textContent = "W".repeat(80);
+  p.style.width = "100vw";
   list.append(p);
 }"""
 NARROW = """(box) => {

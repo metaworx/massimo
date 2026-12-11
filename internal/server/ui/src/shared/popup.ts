@@ -29,7 +29,10 @@
  * it, but no further than its button just under what is pinned at the
  * window's top, the header and a page's row under it, as they are after that
  * scroll; only then does the box scroll
- * inside, in the part of it that scrolls, LEAST high at least. A button that
+ * inside, in the part of it that scrolls, LEAST high at least. Placed again,
+ * it leaves the page where it is, but where it fitted the window and has
+ * grown, or the window shrunk, so far that not even LEAST of it fits there:
+ * then the page is scrolled for it as when it opened. A button that
  * is pinned itself, in the header or a page's row, stays where it is
  * whatever the page does, so the page does not scroll for it. No box opens
  * upward, but one in a modal dialog, whose edge would cut it off: a box placed
@@ -88,12 +91,14 @@ export interface Floated {
 
 /**
  * An open box; where in the window its top was when the page was last
- * scrolled for it, what keeps the page long enough under it, and what
- * watches the page for a box placed under its button.
+ * scrolled for it, whether it fitted the window there, what keeps the page
+ * long enough under it, and what watches the page for a box placed under its
+ * button.
  */
 interface Open {
   f: Floating;
   top: number;
+  fitted?: boolean;
   foot?: HTMLElement;
   watch?: ResizeObserver;
 }
@@ -267,8 +272,10 @@ function listen(on: boolean): void {
 /**
  * place puts an open box where the file says; with page, the page scrolled
  * for it first, as when it opens. Without, it is as high at most as where the
- * page had brought it, however the page has been scrolled since. The part
- * that scrolls keeps its scroll.
+ * page had brought it, however the page has been scrolled since, and the page
+ * is scrolled only for a box that fitted there and whose least height no
+ * longer does, which would else end below the window. The part that scrolls
+ * keeps its scroll.
  */
 function place(o: Open, page: boolean): void {
   const box = o.f.box();
@@ -290,13 +297,16 @@ function place(o: Open, page: boolean): void {
   across(box, button, o.f.under);
   const fixed = isPinned(button);
   if (!fixed) pageUnder(o, box);
-  if (page && !fixed) bringUp(box, button);
+  const end = window.innerHeight - EDGE;
+  const bring = !fixed && (page || (!!o.fitted && o.top + Math.min(box.getBoundingClientRect().height, LEAST) > end + 1));
+  if (bring) bringUp(box, button);
   let top = box.getBoundingClientRect().top;
-  if (page || fixed) o.top = top;
+  if (bring || fixed) o.top = top;
   else top = Math.max(Math.min(top, o.top), pinnedBottom() + button.offsetHeight + GAP);
-  cap(box, part, window.innerHeight - EDGE - top);
+  cap(box, part, end - top);
   across(box, button, o.f.under); // a box capped may get a scrollbar, which widens it
   if (!fixed) pageUnder(o, box);
+  if (bring) o.fitted = top + box.getBoundingClientRect().height <= end + 1;
   part.scrollTop = scrolled;
 }
 
