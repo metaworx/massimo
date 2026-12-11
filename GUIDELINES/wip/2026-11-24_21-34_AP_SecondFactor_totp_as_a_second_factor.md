@@ -1,4 +1,4 @@
-# AP SecondFactor v1.15: TOTP as a second factor
+# AP SecondFactor v1.16: TOTP as a second factor
 
 ## TL;DR
 
@@ -22,7 +22,7 @@ the place of a password that a new user or a reset does not have.
 - error codes `second_…` → `2fa_…`
 - build order: 13, 14, 21, 23, 22, 25, 24, 15 to 20
 - no release from #660's merge until Block 20, which waits for AP Dropdowns
-- open: D113 to D115 and D117 to D119, written as recommended
+- open: D113 to D115, written as recommended; D120
 
 ### Blocks
 
@@ -71,37 +71,41 @@ the place of a password that a new user or a reset does not have.
 
 ## Discussion
 
-### Open at v1.15
+### Open at v1.16
 
-From building the UI blocks: the password question comes up for a user who
-has no password.
+From building the UI blocks.
 
-- **D119. A user who signs in only with OTPs has no password: what answers
-  the password question?** (Blocks 18 and 23)
-  - **A (recommended).** Their current one-time code, and they are shown the
-    next one.
-    A user with a second factor gives its code too, as one with a password
-    does.
-    The refusal's `way` is `code`, and `POST /api/v1/me/second-factor` takes
-    `proof` for it.
-  - **B.** Nothing: they must set a password first, which only whoever may
-    set passwords can do for them.
+- **D120. A user who signs in only through a provider needs a factor and has
+  none: does Users show the red icon for them?** (Block 19)
+  - **A (recommended).** Yes: the user list gets a field that says a user
+    signs in through a provider.
+  - **B (built).** No: the list cannot tell such a user from one with API keys
+    alone, which Block 19 gives no badge.
 
-### Open at v1.14
+### Decided at v1.16
 
-From the security review of Blocks 13 to 16 and 21 to 25: whoever may switch
-roles or capabilities off and on could switch one on again and so hand out
-what they do not have.
+The owner, 2026-12-11: "Take D117-A to D119-A".
 
-- **D118. Should the grant rule also cover switching a disabled role or
-  capability back on?** (Block 25)
-  - **A (recommended).** Yes.
-    A role is switched on only by who has every capability it holds.
-    A capability is switched on only by an owner, or by who holds it in their
-    own role, and never by a limited session.
-    An integration's user is enabled again only by who has what that gives it.
-  - **B.** No: enabling stays held by `roles.disable`, `capabilities`,
-    `users` and `integrations` alone.
+- **D117-A. The mark of a session made from an API key does not let it set a
+  factor up without the one-time code** (Block 22), as built: only a session
+  of a sign-in does.
+  A marked key and the password would else tie a phone to the account.
+  Not chosen: B, as any marked session.
+- **D118-A. The grant rule covers switching a disabled role or capability back
+  on** (Block 25), as built.
+  A role is switched on only by who has every capability it holds.
+  A capability is switched on only by an owner, or by who holds it in their
+  own role, and never by a limited session.
+  An integration's user is enabled again only by who has what that gives it.
+  Not chosen: B, enabling held by `roles.disable`, `capabilities`, `users` and
+  `integrations` alone.
+- **D119-A. A user who signs in only with OTPs answers the password question
+  with their current one-time code, and is shown the next one**
+  (Blocks 18 and 23).
+  A user with a second factor gives its code too, as one with a password does.
+  The refusal's `way` is `code`, and `POST /api/v1/me/second-factor` takes
+  `proof` for it.
+  Not chosen: B, they must set a password first.
 
 ### Decided at v1.13
 
@@ -125,14 +129,6 @@ The owner, 2026-12-11, while Block 22 was being built.
   This is its wording as the owner chose it.)
 - **D116-A. A user to whom a manager gave a typed password sets a factor up
   at the first sign-in without a code** (Block 21), as built.
-
-### Open at v1.13
-
-- **D117. Does the mark of a session made from an API key let it set a factor
-  up without the one-time code?** (Block 22)
-  - **A (recommended).** No: only a session of a sign-in does.
-    A marked key and the password would else tie a phone to the account.
-  - **B.** Yes, as any marked session.
 
 ### What is decided
 
@@ -2743,7 +2739,7 @@ Waits for AP Dropdowns, Block 3, on main; it is built on its `Question`.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.15`
+The plan: `chore(aps): +SecondFactor v1.16`
 
 Block 13:
 
@@ -2847,3 +2843,5 @@ Assisted-by: claude-code:claude-sonnet-5-5
 - v1.15 (2026-12-11): D119 asked while building the UI blocks, what answers
   the password question of a user who has no password; built as their
   one-time code does.
+- v1.16 (2026-12-11): the owner's D117-A, D118-A and D119-A; D120 asked, whether
+  Users shows the red icon for a provider's user.
