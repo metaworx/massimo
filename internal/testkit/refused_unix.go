@@ -15,8 +15,9 @@ import (
 // holdRefused holds a port of the loopback with a TCP socket that is bound
 // to it and connected to a second socket this function holds, and returns
 // the port's address: a dial to the port is answered with a reset, as at a
-// port nothing listens on, and the bind stays, so that no other socket
-// takes the port. release closes the two.
+// port nothing listens on, and the bind stays, so that the system gives the
+// port to no other socket that asks for any port (a bind to port 0, as a
+// test's listener makes) while the test runs. release closes the two.
 //
 // A socket that is only bound, as Windows' is, does not do: macOS and the
 // BSDs find its protocol control block in the state CLOSED and drop a SYN
@@ -29,11 +30,16 @@ import (
 // serves: the connection waits in its queue, and a dial to the peer's port
 // is answered, which is no concern of the test's, since the test is given
 // the held port's address alone. The socket sets neither SO_REUSEADDR nor
-// SO_REUSEPORT (a socket that binds the same port shares it only if both
-// set one, and a Go listener sets SO_REUSEADDR), so that a bind to the
-// port fails as at any port held. SO_LINGER with no time makes its close
-// send a reset and leave no TIME_WAIT, so that the port is free at the
-// test's end.
+// SO_REUSEPORT, so that on Linux a bind at the port's own address fails as
+// at any port held. On macOS and the BSDs it can succeed: their bind check
+// refuses a bind at a port that a stream socket holds only where that
+// socket has no foreign address, and this one has, so a listener that sets
+// SO_REUSEADDR, as Go's do, can bind beside it. What holds there is the
+// system's choice of a port: a bind to port 0 never gives the port to
+// another socket, and nothing in the project binds a port it was not given,
+// which is all the refused address needs. SO_LINGER with no time makes
+// the close send a reset and leave no TIME_WAIT, so that the port is free
+// at the test's end.
 //
 // The descriptor is made close-on-exec under syscall.ForkLock, as Go's
 // own sockets are where the system has no SOCK_CLOEXEC, so that a child

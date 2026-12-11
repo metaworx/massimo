@@ -22,10 +22,10 @@ var winsock = sync.OnceValue(func() error {
 // holdRefused binds a TCP socket to a port of the loopback that the
 // system chose and leaves it without a listen: a dial to the port is
 // refused (WSAECONNREFUSED, after the system's retries, a second or two),
-// as at a port nothing listens on, and the bind stays, so that no other
-// socket takes the port: the socket sets no SO_REUSEADDR, and a bind
-// there without SO_EXCLUSIVEADDRUSE fails as at any port held. release
-// closes the socket.
+// as at a port nothing listens on, and the bind stays, so that the system
+// gives the port to no other socket, and a bind at its address fails as at
+// any port held: the socket sets no SO_REUSEADDR, and a bind there without
+// SO_EXCLUSIVEADDRUSE fails. release closes the socket.
 //
 // Windows answers a SYN at a port that a socket only binds with a reset,
 // so that the socket stays bound alone: unlike macOS and the BSDs, which

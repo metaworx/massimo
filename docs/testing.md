@@ -421,7 +421,7 @@ or a row names one that is gone):
 | `testkit.HeldRequest`, `testkit.HeldRequest.Held()`, `testkit.HeldRequest.Finish(what)`, `testkit.HeldRequest.Mark(what)`, `testkit.HeldRequest.MarkAt(what, at)` | what `HoldRequest` returns and its calls, as described in its row |
 | `testkit.Moments`, `testkit.Moments.Mark(what)`, `testkit.Moments.MarkAt(what, at)` | the times of a test's steps and the calls that mark one |
 | `testkit.Listen(t)`, `testkit.ListenPacket(t)`, `testkit.BindOrSkip(t, err)` | a loopback listener or UDP socket at a port the system chose, open until the test ends, to hand to a fake Cube or a product's listen hook; the skip of a platform that lacks the address, a failure on any other error |
-| `testkit.RefusedAddr(t)` | an address of the loopback where a dial is refused until the test ends, for a Cube, a proxy or a server that is not there: its port is held by a TCP socket, bound and connected to a second socket on unix and bound alone on Windows, so that no other program takes it, as one can the port of a listener closed ("Ports") |
+| `testkit.RefusedAddr(t)` | an address of the loopback where a dial is refused until the test ends, for a Cube, a proxy or a server that is not there: its port is held by a TCP socket, bound and connected to a second socket on unix and bound alone on Windows, so that the system gives it to no other socket that asks for any port, as it can give the port of a listener closed (a bind at the exact address fails on Linux and Windows, and can succeed on macOS and the BSDs) ("Ports") |
 | `testkit.Ports`, `testkit.Ports.Hold(t)`, `testkit.Ports.Taken(t)`, `testkit.Ports.Keep(t)`, `testkit.Ports.Listens(addr)`, `testkit.Ports.Listen(addr)` | a product's listen hook for ports the test holds: one handed once (`Hold`), one that the test gives (`Taken`), one kept through stops and starts (`Keep`); the count of listens and the hook itself ("Ports") |
 | `testkit.Swapping(t)`, `testkit.SwapVar` | marks a test that swaps a package variable, so that a swap in a parallel test fails at once ("Parallel tests") |
 | `testkit.ParallelOrListed(t, dir, serial)` | a package's check that each test runs in parallel or is listed with its reason ("Parallel tests") |
@@ -1528,8 +1528,9 @@ such as another package's tests under `make race`.
 - **An address where a dial is refused**, for a client, a proxy or a server
   that is to fail where no fake Cube stands for it, is `testkit.RefusedAddr(t)`:
   `127.0.0.1:<port>`, held until the test ends by a TCP socket,
-  so that a dial gets "connection refused" and no program can take the port,
-  as one can the port of a listener closed.
+  so that a dial gets "connection refused" and the system gives the port
+  to no other socket that asks for any port (a bind to port 0),
+  as it can give the port of a listener closed.
   A test that closed a listener or a test server and dialled its old address was flaky:
   another package's test, running beside it under `go test ./...`,
   took the port, and its server answered 404 where the test expected a refusal.
@@ -1549,11 +1550,20 @@ such as another package's tests under `make race`.
     which holds nothing.
 
   The socket sets neither `SO_REUSEADDR` nor `SO_REUSEPORT`,
-  so that a listener at its address fails as at any port held
-  (two sockets share a port only where both set one,
-  and a Go listener sets `SO_REUSEADDR`),
   and it is made close-on-exec,
   so that a child the test starts does not hold the port.
+  What it holds is the port against the system's choice of a port for another socket,
+  on every system: a bind to port 0 never gives it away.
+  A bind at the exact address, which a Go listener makes with `SO_REUSEADDR`,
+  fails on Linux and Windows, as at any port held,
+  but can succeed on macOS and the BSDs:
+  their bind check refuses a bind at a port that a stream socket holds
+  only where that socket has no foreign address,
+  and the unix socket is connected.
+  Nothing in the project binds a port it was not given,
+  so the address stays refused.
+  `TestRefusedAddr` checks the exact bind on every system but those,
+  where it logs that it does not.
   The port is free again at the test's end.
   CI's Windows and macOS jobs run the kit's own tests (`./internal/testkit/`),
   since each system treats the held port in its own way (`GUIDELINES/project/CI.md`,

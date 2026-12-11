@@ -25,10 +25,19 @@ func refusal(err error) bool {
 	return errors.Is(err, syscall.ECONNREFUSED)
 }
 
+// looseBinds are the systems whose bind check lets a listener that sets
+// SO_REUSEADDR, as Go's do, bind a port that a connected stream socket
+// holds: it refuses a bind at a port a stream socket holds only where that
+// socket has no foreign address, and RefusedAddr's socket has one on unix.
+// The test does not ask a bind at the address to fail there. A bind to port
+// 0 still never gives the port away, and nothing binds a port it was not
+// given.
+var looseBinds = map[string]bool{"darwin": true, "freebsd": true, "netbsd": true, "openbsd": true, "dragonfly": true}
+
 // RefusedAddr's address is on the loopback, refuses a dial with the
-// system's refusal, holds its port against a listener while the test
-// runs, differs from the next call's, and frees the port at the test's
-// end.
+// system's refusal, holds its port against a listener at the address
+// while the test runs (but on the systems of looseBinds), differs from the
+// next call's, and frees the port at the test's end.
 func TestRefusedAddr(t *testing.T) {
 	t.Parallel()
 	var addr string
@@ -46,7 +55,9 @@ func TestRefusedAddr(t *testing.T) {
 		if !refusal(err) {
 			t.Fatalf("a dial to %s failed, but not as refused: %v", addr, err)
 		}
-		if ln, err := net.Listen("tcp", addr); err == nil {
+		if looseBinds[runtime.GOOS] {
+			t.Logf("a bind at %s is not checked on %s: the system lets a listener that sets SO_REUSEADDR bind beside a connected socket; what holds is the system's choice of a port", addr, runtime.GOOS)
+		} else if ln, err := net.Listen("tcp", addr); err == nil {
 			ln.Close()
 			t.Fatalf("a listener took %s while the test holds it", addr)
 		}
