@@ -191,7 +191,9 @@ those that are not an integration's, disabled ones included:
   else left by an owner since removed (AP AccessEnds, Block 3):
   the integrations active with a key, or one still to be collected,
   the sign-in providers enabled, the roles added or changed,
-  and the capabilities turned off, by name, never a key or a secret.
+  the capabilities turned off, the server-backup keys confirmed
+  and the server-backup targets enabled (the local one the server makes
+  itself apart), by name, never a key or a secret.
   The log's `open_setup` line at `warn` says it,
   an alert until a person marks it seen, with its line in the server's log,
   `the first regular user was made; what was set up before it still works: check it`,
@@ -1779,7 +1781,9 @@ its registration (below) kept nothing, so nothing is left of it.
 Its answer holds `open_setup` where anything set up before it still works
 (Authentication):
 `integrations` (`uuid`, `name`), `providers` (`key`, `name`, `auto_create`),
-`roles` (`key`, `name`) and `capabilities_off`, each where it lists any.
+`roles` (`key`, `name`), `capabilities_off`, `backup_keys` (`label`,
+`fingerprint`) and `backup_targets` (`name`, `kind`, `host`),
+each where it lists any.
 From then on the server is in users mode (Authentication).
 
 `GET /api/v1/users/{name}` is one user.

@@ -1807,7 +1807,11 @@ the roles and their sets are rows (section 5), seeded by the first migration.
   the sign-in providers enabled,
   the roles added or changed (one that is not a default role,
   or a default one past its first version;
-  never owner or integration) and the capabilities turned off;
+  never owner or integration), the capabilities turned off,
+  the server-backup keys confirmed (label and fingerprint; every later
+  backup is encrypted for them) and the server-backup targets enabled
+  (name, kind and host, never a user or a secret; every later backup
+  goes to them), the local target the server makes itself apart;
   a request still waiting is not listed (AP AccessEnds, D15).
   It is the log's `open_setup` line at warn,
   a log alert until a person settles it,

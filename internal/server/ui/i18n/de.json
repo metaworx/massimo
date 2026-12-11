@@ -1569,6 +1569,8 @@
   "openSetup.createsUsers": "{name} (legt Benutzer an)",
   "openSetup.roles": "hinzugefügte oder geänderte Rollen: {names}",
   "openSetup.capabilities": "abgeschaltete Fähigkeiten: {names}",
+  "openSetup.backupKeys": "Server-Backups werden für diese Schlüssel verschlüsselt: {names}",
+  "openSetup.backupTargets": "Server-Backups gehen an: {names}",
   "log.sum.addressChanged": "Adresse {from} → {to}",
   "log.sum.cubeGone": "Cube {serial} nicht mehr im LAN ({address})",
   "log.list.room_added": "Raum „{name}“ hinzugefügt",
