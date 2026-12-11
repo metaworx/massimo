@@ -271,11 +271,11 @@ all: test build
 # not keep (AP UiParts, D172-A). Every target that compiles Go needs them,
 # and names this one; without them the go:embed line of
 # internal/server/ui.go stops the build with a bundle's name. The Android
-# app's Gradle build needs them too (app/README.md). go -C runs the bundler
-# from its own module, the same way on every platform; it finds the
-# repository above it, and leaves a bundle untouched when it would not
-# change. It runs on the build machine, whatever GOOS and GOARCH a cross
-# build is given.
+# app's Gradle build runs the bundler itself (app/README.md), with this
+# command. go -C runs the bundler from its own module, the same way on
+# every platform; it finds the repository above it, and leaves a bundle
+# untouched when it would not change. It runs on the build machine,
+# whatever GOOS and GOARCH a cross build is given.
 ui:
 	GOOS= GOARCH= GOARM= go -C tools/uibundle run .
 

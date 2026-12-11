@@ -136,8 +136,8 @@ jobs:
   # Block 6), the app's scripts
   # under packaging/, the emulator suite's (tools/app-emulator/) and the
   # suites' work-directory helper (tools/workdir/), the action that builds
-  # the bundle (.github/actions/ui-bundle/), or this file, build.yml or
-  # release.yml; app=unneeded
+  # the bundle in the emulator job (.github/actions/ui-bundle/), or this
+  # file, build.yml or release.yml; app=unneeded
   # is carried as lan's is (AP MobileApp, D17-A). target, for Backup
   # targets, is true for a push and a tag; for a pull request when it
   # touches internal/serverbackup/, tools/target-test/, the Go module or
@@ -961,11 +961,12 @@ jobs:
   # (packaging/app-sign.sh), so that the release's signing path is proven
   # before a tag needs it. The image's JDK 17 and Android SDK, Gradle
   # through the committed wrapper, its downloads from the job's cache.
-  # The app carries the connect page's bundle, which git does not keep,
-  # so make ui's step runs before Gradle, with Go, and again in the tree
-  # at the other path (AP Dropdowns, Block 6); Go's cache is off, as
-  # this job builds the bundler alone and, ending early, would save
-  # setup-go's for every job.
+  # The app carries the connect page's bundle, which git does not keep:
+  # Gradle makes it itself (the task makeUi, which runs the bundler as
+  # make ui does; AP Dropdowns, Block 6), so the job sets up Go and
+  # no step builds the bundle before it, in the checkout or in the tree at
+  # the other path; Go's cache is off, as this job builds the bundler
+  # alone and, ending early, would save setup-go's for every job.
   # It runs for a pull request whose What to test answered app=true and
   # for a push to main, as LAN does, but for the merge of a pull request
   # that found it not needed for the same code (app=unneeded). MobileApp's
@@ -1012,14 +1013,12 @@ jobs:
       - name: The version file
         run: packaging/app-version.sh check
 
+      # Go for Gradle, whose task makeUi runs the bundler.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           check-latest: true
           cache: false
-
-      # The connect page's bundle, which BundleUi fails without.
-      - uses: ./.github/actions/ui-bundle
 
       - name: Debug build, unit tests and lint
         working-directory: app/android
@@ -1029,10 +1028,10 @@ jobs:
         run: |
           other="${RUNNER_TEMP}/elsewhere/massimo"
           mkdir -p "$other"
+          # The tree there has no bundle either, and Gradle makes it there,
+          # as F-Droid's build makes it from a tag: the bundler's own files
+          # are in the archive.
           git archive HEAD app internal/server/ui tools/uibundle third_party/preact | tar -x -C "$other"
-          # The tree there has no bundle either: made there, as F-Droid
-          # makes it from a tag.
-          go -C "${other}/tools/uibundle" run .
           apk=app/android/app/build/outputs/apk/foss/release/app-foss-release-unsigned.apk
           for d in "$GITHUB_WORKSPACE" "$other"; do
             (cd "${d}/app/android" && ./gradlew --no-daemon --no-build-cache --console=plain -q :app:assembleFossRelease)

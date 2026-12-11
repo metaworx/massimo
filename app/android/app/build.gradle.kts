@@ -2,7 +2,9 @@
 // Copyright (C) 2026 The Massimo Authors
 
 import groovy.json.JsonSlurper
+import java.io.ByteArrayOutputStream
 import javax.inject.Inject
+import org.gradle.process.ExecOperations
 
 plugins {
     alias(libs.plugins.android.application)
@@ -115,14 +117,107 @@ android {
     }
 }
 
+// MakeUi runs the web UI's bundler, what make ui runs, so that the app
+// carries bundles made from the sources in front of it and never ones left
+// from an earlier build: the shared floating box and its confirmation,
+// which the connect page loads as connect-parts.js, are made from
+// src/shared/ and src/connect.tsx, and git keeps neither (AP Dropdowns
+// v1.2, Block 6). It runs whatever has changed, as the bundler
+// leaves a bundle that would not change as it is. The bundler is the one
+// of the checkout the UI is taken from (-Pmassimo.ui, below), a module of
+// its own (tools/uibundle/go.mod) that names the Go it needs; where Go is
+// missing or older, the build stops with a message that says so, and not
+// with the shell's "command not found".
+abstract class MakeUi : DefaultTask() {
+    @get:Internal
+    abstract val bundlerDir: DirectoryProperty
+
+    @get:Inject
+    abstract val exec: ExecOperations
+
+    @TaskAction
+    fun bundle() {
+        val dir = bundlerDir.get().asFile
+        val goMod = File(dir, "go.mod")
+        if (!goMod.isFile) {
+            // Not a checkout's internal/server/ui: its bundle, if it holds
+            // one, is taken as it is, and BundleUi says where it is missing.
+            logger.lifecycle("No bundler at $dir: the UI's bundles are taken as they are")
+            return
+        }
+        val want = Regex("(?m)^go\\s+(\\d+(?:\\.\\d+)*)").find(goMod.readText())?.groupValues?.get(1)
+            ?: throw GradleException("$goMod names no go version")
+        val needs = "The app's build runs the web UI's bundler, which needs Go $want or newer ($goMod)"
+
+        // go -C asks the go command that will run the bundler, a newer one
+        // GOTOOLCHAIN fetches included.
+        val said = ByteArrayOutputStream()
+        var cause: Exception? = null
+        val exit =
+            try {
+                exec.exec {
+                    commandLine("go", "-C", dir.path, "version")
+                    standardOutput = said
+                    errorOutput = said
+                    isIgnoreExitValue = true
+                }.exitValue
+            } catch (e: Exception) {
+                cause = e
+                null
+            }
+        if (exit == null) {
+            throw GradleException(
+                "$needs, and no go runs here (${generateSequence<Throwable>(cause) { it.cause }.last().message}): " +
+                    "put it on the PATH of the process that runs Gradle " +
+                    "(an IDE started from a desktop may not have it; " +
+                    "a Gradle daemon started before Go was on the PATH keeps the PATH it had, " +
+                    "so run with --no-daemon, or from a daemon that has it)",
+                cause,
+            )
+        }
+        if (exit != 0) {
+            throw GradleException("$needs, and `go -C $dir version` failed:\n${said.toString().trim()}")
+        }
+        val have = Regex("go(\\d+(?:\\.\\d+)*)").find(said.toString())?.groupValues?.get(1)
+        if (have != null && compareVersions(have, want) < 0) {
+            throw GradleException("$needs, and this is Go $have (go version: ${said.toString().trim()})")
+        }
+
+        val run =
+            exec.exec {
+                // make ui's command: the bundler runs on the build machine
+                // whatever GOOS and GOARCH the environment holds.
+                environment("GOOS", "")
+                environment("GOARCH", "")
+                environment("GOARM", "")
+                commandLine("go", "-C", dir.path, "run", ".")
+                isIgnoreExitValue = true
+            }
+        if (run.exitValue != 0) {
+            throw GradleException("The web UI's bundler failed (its message is above); make ui at the repository's top runs it alone")
+        }
+    }
+
+    // 1.26 and 1.26.0 are the same version; go1.26rc1 reads as 1.26.
+    private fun compareVersions(a: String, b: String): Int {
+        val x = a.split('.').map { it.toInt() }
+        val y = b.split('.').map { it.toInt() }
+        for (i in 0 until maxOf(x.size, y.size)) {
+            val c = x.getOrElse(i) { 0 }.compareTo(y.getOrElse(i) { 0 })
+            if (c != 0) return c
+        }
+        return 0
+    }
+}
+
 // BundleUi copies the web UI's files into the app's assets under ui/,
 // so the connect page is served as the server serves it (docs/app.md).
 // The server's own page (index.html with its partials) and its parts (the
 // TypeScript under src/ and parts.js, which make ui bundles from it) are
 // the server's to serve, not the app's. The connect page's own bundle,
-// connect-parts.js, comes along: make ui makes it too, git keeps it
-// neither, and without it the task fails, so that no APK goes out whose
-// page cannot ask a question (AP Dropdowns v1.2, Block 6). The OPAQUE
+// connect-parts.js, comes along: MakeUi makes it first, git keeps it not,
+// and without it the task fails, so that no APK goes out whose page cannot
+// ask a question (AP Dropdowns v1.2, Block 6). The OPAQUE
 // client (vendor/, with its licences, but its README) comes along: the
 // connect page makes the proof of the password Store login may ask for
 // with it (AP MobileApp, D162-A).
@@ -142,7 +237,7 @@ abstract class BundleUi : DefaultTask() {
         // sync copies what is there and says nothing of what is missing
         val bundle = uiDir.file("connect-parts.js").get().asFile
         if (!bundle.isFile) {
-            throw GradleException("$bundle is missing: run make ui at the repository's top, which bundles it, before Gradle (app/README.md)")
+            throw GradleException("$bundle is missing, and no bundler (tools/uibundle) is at the top of the checkout that holds ${uiDir.get().asFile} to make it: make ui there does (app/README.md)")
         }
         fs.sync {
             from(uiDir) {
@@ -154,13 +249,19 @@ abstract class BundleUi : DefaultTask() {
 }
 
 // -Pmassimo.ui=<dir> takes the UI from another checkout, for a page not
-// merged yet.
+// merged yet: <dir> is that checkout's internal/server/ui, and its own
+// bundler, three directories up, makes its bundles.
 val uiSource = file(providers.gradleProperty("massimo.ui").getOrElse("../../../internal/server/ui"))
+
+val makeUi = tasks.register<MakeUi>("makeUi") {
+    bundlerDir.set(uiSource.resolve("../../../tools/uibundle").normalize())
+}
 
 androidComponents {
     onVariants { variant ->
         val task = tasks.register<BundleUi>("bundleUi${variant.name.replaceFirstChar { it.uppercase() }}") {
             uiDir.set(uiSource)
+            dependsOn(makeUi)
         }
         variant.sources.assets?.addGeneratedSourceDirectory(task, BundleUi::outputDir)
     }

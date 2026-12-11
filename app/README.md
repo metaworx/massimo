@@ -44,12 +44,20 @@ the connect page makes the proof of the password Store login may ask for with it
 So does `connect-parts.js`, the shared floating box and its confirmation
 (`docs/app.md`, "A confirmation on the connect page"),
 which `make ui` bundles from TypeScript and git does not keep:
-building the app needs Go, of `go.mod`'s version,
-and `make ui` at the repository's top before Gradle,
-again after a change to `src/shared/` or `src/connect.tsx`.
-Without the file the task fails, so that no APK goes out without it.
+building the app needs Go, of the version in `tools/uibundle/go.mod`,
+and Gradle makes the bundle itself.
+Its task `makeUi` runs the bundler, `make ui`'s command, before
+`bundleUi<Variant>` copies the files, at every build,
+so that no build carries a bundle older than `src/shared/` or `src/connect.tsx`,
+whether it runs from the command line or from Android Studio
+(which needs Go on the PATH it starts Gradle with);
+the bundler leaves a bundle that would not change as it is.
+Where Go is missing or older, the build stops with a message that says so.
+`bundleUi<Variant>` still fails where the file is missing,
+so that no APK goes out without it.
 `-Pmassimo.ui=<dir>` takes the files from another checkout,
-for a page that is not merged yet; its `make ui` makes its bundle.
+for a page that is not merged yet: `<dir>` is its `internal/server/ui`,
+and `makeUi` runs that checkout's bundler, which writes its bundles there.
 
 What the shell is, by class (`android/app/src/main/kotlin/ch/metaworx/massimo/`):
 
@@ -189,6 +197,8 @@ All of it lives in WSL (D10-A of the plan); nothing needs Windows.
   on the `PATH` (in `~/.profile`); then
   `sdkmanager "platforms;android-37.0" "build-tools;36.0.0" platform-tools`.
   The NDK comes with Block 1's `make app-core-android`, not before.
+- Go, of the version in `tools/uibundle/go.mod`, on the `PATH`:
+  Gradle runs the web UI's bundler with it (above, `makeUi`).
 - Gradle comes through the wrapper, `android/gradlew`, pinned by its
   SHA-256 in `gradle/wrapper/gradle-wrapper.properties`;
   the first build downloads it and the dependencies into `~/.gradle`,
@@ -200,7 +210,6 @@ opens `app/android` as it is.
 ### Building and testing
 
 ```bash
-make ui
 cd app/android
 ./gradlew :app:assembleFossDebug :app:testFossDebugUnitTest :app:lintFossDebug
 ```

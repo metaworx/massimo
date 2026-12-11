@@ -4146,6 +4146,8 @@ it carries no property of a part made for a test.
 `ui/connect-parts.js`, from `ui/src/connect.tsx` (AP Dropdowns v1.2, Block 6):
 shared parts alone, no region and none of the page's data,
 the floating box and its confirmation with what they import.
+The app's Gradle build runs the same bundler before it copies the page's files,
+so that building the app needs Go (docs/app.md).
 That page's `window.MassimoParts` holds one entry, `confirm`,
 a `Question` under an element the page's script names (docs/app.md,
 "A confirmation on the connect page").
