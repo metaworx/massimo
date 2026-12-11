@@ -414,6 +414,110 @@ def test_connect_discovery(new_context, case, watch, guard):
     assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'discover').length === 4", 3), "Search again"
 
 
+NODE4 = "44444444-4444-4444-8444-444444444444"
+
+
+def advert(name, host, port, node, tls):
+    """A service discovery finds at host and port, with TLS or without."""
+    return {"name": name, "host": host, "port": port, "node": node, "version": "v0.0.0-test", "tls": tls, "fp": ""}
+
+
+def test_connect_discovery_moves_never_weaken(new_context, case, watch, guard):
+    """A saved server that does not answer at its LAN address takes the
+    address discovery found it at only where that keeps it as safe as it
+    was: a pinned server moves to an https address that answers with its
+    node and its pinned certificate, never to one with another
+    certificate, nor to http; a server with an https address, pinned or
+    not, never takes an http one, which is not even probed (review
+    finding H7)."""
+    a_old, a_new = "https://192.168.1.10:8443/", "https://192.168.1.11:8443/"
+    b_new = "http://192.168.1.21:8099/"
+    c_old, c_new = "https://192.168.1.30:8443/", "http://192.168.1.31:8099/"
+    d_old, d_new = "https://192.168.1.40:8443/", "https://192.168.1.41:8443/"
+    config = {
+        "servers": [server("s1", "Pinned", NODE1, lan=a_old, fp=FP1), server("s2", "Plain", NODE2, remote=HOME_REMOTE),
+                    server("s3", "Cabin", NODE3, lan=c_old, fp=FP2), server("s4", "Office", NODE4, lan=d_old, fp=FP2)],
+        "answers": {a_new: {"node": NODE1, "fingerprint": FP1, "self_signed": True},
+                    HOME_REMOTE: {"node": NODE2},
+                    b_new: {"node": NODE2},
+                    c_new: {"node": NODE3},
+                    d_new: {"node": NODE4, "fingerprint": FP1, "self_signed": True}},
+        # the refusals first: by the time the last one moved, the others were decided
+        "found": [advert("Office", "192.168.1.41", 8443, NODE4, True), advert("Plain", "192.168.1.21", 8099, NODE2, False),
+                  advert("Cabin", "192.168.1.31", 8099, NODE3, False), advert("Pinned", "192.168.1.11", 8443, NODE1, True)],
+    }
+    page = open_connect(new_context, guard, watch, config)
+    assert wait_until(page, f"window.__fakeBridge.servers[0].lan === {a_new!r}", 5), "the pinned server moves to an https address under its pin"
+    assert ["probe", [a_new], FP1] in calls(page, "probe"), "probed with its pin before the move"
+    assert ["probe", [d_new], FP2] in calls(page, "probe"), "the pinned server is probed with its pin at the address found"
+    wait_state(page, "Pinned", STATE[case.lang]["lan"])
+    lans = page.evaluate("window.__fakeBridge.servers.map((s) => s.lan)")
+    assert lans == [a_new, "", c_old, d_old], f"nothing else moved: {lans}"
+    assert [c[1]["id"] for c in calls(page, "save")] == ["s1"], "and nothing else was saved"
+    assert probes_started(page, b_new) == 0, "an http address for a server with an https one is not even probed"
+    assert probes_started(page, c_new) == 0, "nor an http one for a pinned server"
+    assert calls(page, "trust") == [], "no certificate is pinned"
+
+
+KNOWN_NOT_CHANGED = {"en": "is in the list already, and Add changes nothing of it", "de": "ist schon in der Liste, und Hinzufügen ändert nichts daran"}
+
+
+def add_typed(page, address):
+    """Adds the address typed in the Add card."""
+    page.locator("#add-address").fill(address)
+    page.locator("#add-form button[type=submit]").click()
+
+
+def test_connect_add_of_a_saved_server_changes_nothing(new_context, case, watch, guard):
+    """Add, at an address that answers with a saved server's node,
+    changes nothing of that server, neither an address nor its pinned
+    certificate, and says so: a self-signed one trusted on the sheet, an
+    http address in an empty slot. The one address it takes fills an
+    empty slot of a pinned server, where it answers with the server's
+    node and its very certificate (review finding M60)."""
+    impostor = "https://192.168.1.50:8443/"
+    plain = "http://192.168.1.51:8099/"
+    cabin_remote = "https://cabin.example.org/"
+    cabin_lan = "https://192.168.1.52:8443/"
+    config = {
+        "servers": [server("s1", "Home", NODE1, remote=HOME_REMOTE), server("s2", "Cabin", NODE3, remote=cabin_remote, fp=FP1)],
+        "answers": {HOME_REMOTE: {"node": NODE1},
+                    cabin_remote: {"node": NODE3, "fingerprint": FP1, "self_signed": True},
+                    impostor: {"node": NODE1, "fingerprint": FP2, "self_signed": True},
+                    plain: {"node": NODE1},
+                    cabin_lan: {"node": NODE3, "fingerprint": FP1, "self_signed": True}},
+    }
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["remote"])
+    wait_state(page, "Cabin", STATE[case.lang]["remote"])
+    open_add(page)
+    dlg = page.locator("#fp-dialog")
+
+    add_typed(page, impostor)
+    dlg.wait_for(state="visible")
+    page.locator("#fp-trust").click()
+    wait_toast(page, KNOWN_NOT_CHANGED[case.lang], bad=True)
+    assert "Home" in page.locator("#toast").inner_text(), "the toast names the saved server"
+    assert calls(page, "save") == [] and calls(page, "trust") == [], "a certificate trusted on the sheet goes to no saved server"
+    close_toast(page)
+
+    add_typed(page, plain)
+    wait_toast(page, KNOWN_NOT_CHANGED[case.lang], bad=True)
+    assert calls(page, "save") == [] and calls(page, "trust") == [], "an http address fills no empty slot"
+    close_toast(page)
+
+    add_typed(page, cabin_lan)
+    dlg.wait_for(state="visible")
+    page.locator("#fp-trust").click()
+    wait_toast(page, "Cabin")
+    assert ["probe", [cabin_lan], FP1] in calls(page, "probe"), "probed with the server's own pin"
+    assert [c[1]["id"] for c in calls(page, "save")] == ["s2"], "the pinned server alone takes an address"
+    servers = page.evaluate("window.__fakeBridge.servers")
+    assert servers[1]["lan"] == cabin_lan and servers[1]["fp"] == FP1, f"into its empty slot, its pin kept: {servers[1]}"
+    assert servers[0]["lan"] == "" and servers[0]["fp"] == "", f"the other untouched: {servers[0]}"
+    assert calls(page, "trust") == [], "no certificate is pinned anew"
+
+
 def service(name, host, node):
     """A service discovery finds, as the adapter sends it."""
     return {"name": name, "host": host, "port": 8099, "node": node, "version": "v0.0.0-test", "tls": False, "fp": ""}

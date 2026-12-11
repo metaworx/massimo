@@ -480,14 +480,22 @@ An unknown `type` is ignored by the page.
   where the saved addresses do not answer on the LAN:
   a LAN address that changed is found again.
   The move never weakens the server:
-  an `https://` `lan` never becomes `http://`;
-  a server with an `fp` moves only to an `https://` address
-  that answered with its `node` under that `fp`;
-  one without moves only to a private host.
-  Add, for a server that answers with a saved server's `node`,
-  takes the address only where it keeps that server's `fp`
-  and does not turn its `https://` address into `http://`;
-  else it changes nothing and says so.
+  the new address is a private host's;
+  it is `http://` only where neither saved address is `https://`,
+  and `https://` for a server with an `fp`;
+  a probe of it, with the server's `fp` where it has one,
+  must answer with the server's `node`, and with that very certificate.
+  The move is saved onto the server as the list holds it after that probe,
+  and only while its `lan`, `fp` and `node` are unchanged
+  and it still does not answer at its `lan`.
+  Add, for an address that answers with a saved server's `node`,
+  changes nothing of that server, neither an address nor its `fp`:
+  the toast names the server and says to change its addresses
+  under Connection in its settings,
+  and to trust a changed certificate by a tap on its row.
+  The one exception fills an empty address of a server with an `fp`:
+  an `https://` address that a probe with that `fp`
+  finds answering with the server's `node` and that very certificate.
   The page searches at its start for that, whether or not the Add card shows,
   and again each time the card opens.
   No Wi-Fi name is read.

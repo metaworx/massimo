@@ -317,38 +317,47 @@ function probeAll() {
   return Promise.all(conn.servers.map(probeServer));
 }
 
-// maybeMoveLan takes the address discovery found a saved server at as
-// its LAN address, where the one it had did not answer: a LAN address
-// that changed is found again. It never weakens the server: an https
-// address never moves to http; a pinned server moves only to an https
-// address that answered with its node under its pin; one with no pin
-// only to a private host.
-async function maybeMoveLan(s) {
-  const url = s && s.node && conn.seen[s.node];
-  const p = (s && conn.probes[s.id]) || {};
-  if (!url || url === s.lan || (p.state !== "offline" && p.state !== "remote")) return;
+// moveableLan reports whether url may become s's LAN address without
+// weakening the server: a private host's; http only where neither saved
+// address is https, and https where the server has a pinned certificate;
+// and it answered with the server's node, under its pin with that very
+// certificate.
+async function moveableLan(s, url) {
   let u;
   try {
     u = new URL(url);
   } catch (e) {
-    return;
+    return false;
   }
   const https = u.protocol === "https:";
-  if (!https && String(s.lan || "").startsWith("https://")) return;
-  if (s.fp) {
-    if (!https) return;
-    let r;
-    try {
-      [r] = (await conn.bridge.probe([url], s.fp)) || [];
-    } catch (e) {
-      return;
-    }
-    if (!r || !r.ok || r.node !== s.node) return;
-  } else if (!isPrivateHost(u.hostname)) {
-    return;
+  if (!isPrivateHost(u.hostname) || (s.fp && !https)) return false;
+  if (!https && [s.lan, s.remote].some((a) => String(a || "").startsWith("https://"))) return false;
+  let r;
+  try {
+    [r] = (await conn.bridge.probe([url], s.fp || "")) || [];
+  } catch (e) {
+    return false;
   }
+  return !!r && r.ok === true && r.node === s.node && (!s.fp || r.fingerprint === s.fp);
+}
+
+// maybeMoveLan takes the address discovery found a saved server at as
+// its LAN address, where the one it had did not answer: a LAN address
+// that changed is found again, where moveableLan allows it. The move goes
+// to the server as it is saved once that probe answered, and only while
+// its LAN address, pin and node are as they were and it still does not
+// answer there.
+async function maybeMoveLan(s) {
+  const url = s && s.node && conn.seen[s.node];
+  const p = (s && conn.probes[s.id]) || {};
+  if (!url || url === s.lan || (p.state !== "offline" && p.state !== "remote")) return;
+  if (!(await moveableLan(s, url))) return;
+  const now = serverById(s.id);
+  const q = (now && conn.probes[now.id]) || {};
+  if (!now || now.lan !== s.lan || now.fp !== s.fp || now.node !== s.node || conn.seen[now.node] !== url) return;
+  if (q.state !== "offline" && q.state !== "remote") return;
   conn.bridge
-    .save(Object.assign({}, s, { lan: url }))
+    .save(Object.assign({}, now, { lan: url }))
     .then((saved) => probeServer(keepServer(saved)))
     .catch(() => {});
 }
@@ -1871,7 +1880,7 @@ function askTrust({ url, old, fresh }) {
 // addServer probes the addresses of a server to add and adds it at the
 // first that answers, after the fingerprint sheet where its certificate
 // is not one the phone trusts; what happened goes to the toast. A server
-// already in the list by its node gets the address instead. It resolves
+// already in the list by its node is left as it is (saveNew). It resolves
 // whether the server is in the list now.
 async function addServer(urls, { name, node }) {
   let results;
@@ -1908,11 +1917,28 @@ async function addServer(urls, { name, node }) {
   return saveNew({ name, url: answer.url || r.url, node: answer.node || node || "", fp });
 }
 
+// fillsKnown reports whether Add may give a server already in the list
+// the address url: only into its empty slot where, an https address that
+// answers with the server's node and the very certificate pinned for it.
+// Anything else (another certificate, http, an address in place of one it
+// has, a server with no pin) is changed in its settings by hand.
+async function fillsKnown(known, where, url) {
+  if (!known.fp || known[where] || !url.startsWith("https://")) return false;
+  let r;
+  try {
+    [r] = (await conn.bridge.probe([url], known.fp)) || [];
+  } catch (e) {
+    return false;
+  }
+  return !!r && r.ok === true && r.node === known.node && r.fingerprint === known.fp;
+}
+
 // saveNew keeps a server that answered: a new one named as discovery
 // heard its node where it did, else by its address, until discovery
 // hears it (takeHeardName), opened at start where it is the first; one
-// in the list by its node takes the address. The Add card closes, and
-// the server's row takes the focus.
+// in the list by its node changes nothing of it (fillsKnown aside), and
+// says where its address and certificate are changed. The Add card
+// closes, and the server's row takes the focus.
 async function saveNew({ name, url, node, fp }) {
   const where = isPrivateHost(new URL(url).hostname) ? "lan" : "remote";
   const known = node ? conn.servers.find((s) => s.node === node) : null;
@@ -1920,17 +1946,15 @@ async function saveNew({ name, url, node, fp }) {
   let saved;
   try {
     if (known) {
-      // Add never changes a saved server's pin, nor its https address to http
-      const was = String(known[where] || "");
-      if ((known.fp && fp && fp !== known.fp) || (was.startsWith("https://") && !url.startsWith("https://"))) {
+      if (!(await fillsKnown(known, where, url))) {
         say(t("connect.knownNotChanged", { name: known.name }), { bad: true });
         return false;
       }
       saved = await conn.bridge.save(Object.assign({}, known, { [where]: url }));
     } else {
       saved = await conn.bridge.save({ name: name || heard || hostOf(url), node, lan: where === "lan" ? url : "", remote: where === "remote" ? url : "", fp: "", ask: "start", push: false, start: conn.servers.length === 0 });
+      if (fp) await conn.bridge.trust(saved.id, fp);
     }
-    if (fp && fp !== saved.fp) await conn.bridge.trust(saved.id, fp);
   } catch (e) {
     say(t("connect.saveFailed", { error: e.message }), { bad: true });
     return false;
