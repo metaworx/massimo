@@ -648,7 +648,10 @@ paths:
         code, judged and counted as at the sign-in (403 2fa_code_wrong,
         2fa_codes_closed, 2fa_factor_lost). A user without one gives the
         one-time code (403 2fa_setup_code_wrong), which is spent with the
-        next one made in its place, answered in setup_code.
+        next one made in its place, answered in setup_code. With proof, a
+        user without a password who signs in with one-time codes answers the
+        password question: code is its one-time code, factor_code its
+        factor's code where it has one, and the answer has a proof too.
       requestBody:
         required: true
         content:
@@ -658,6 +661,8 @@ paths:
               required: [code]
               properties:
                 code: {type: string, description: "The app's code, a recovery code or the one-time code"}
+                proof: {type: boolean, description: "Without a password: ask for a proof of it too; code is then the one-time code"}
+                factor_code: {type: string, description: "With proof, of a user with a factor: the app's code or a recovery code"}
       responses:
         "200":
           description: Unlocked
@@ -668,8 +673,10 @@ paths:
                 required: [ok]
                 properties:
                   ok: {type: boolean}
-                  setup_code: {type: string, description: "Without a factor: the next one-time code, shown once", example: abcde-fghij}
+                  setup_code: {type: string, description: "Where a one-time code was spent: the next one, shown once", example: abcde-fghij}
                   setup_code_expires_at: {type: string, format: date-time}
+                  proof: {type: string, description: "Asked with proof: good once in X-Massimo-Password-Proof"}
+                  expires_at: {type: string, format: date-time, description: When the proof ends}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}

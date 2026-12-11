@@ -50,6 +50,7 @@ const (
 	wayFirst    = "first"
 	wayPassword = "password"
 	wayProvider = "provider"
+	wayCode     = "code"
 	wayNone     = "none"
 )
 
@@ -245,8 +246,9 @@ func (s *Server) provedOwn(r *http.Request, at time.Time) {
 
 // way is how user u can answer an ask (D30-A, D37-A): first while the
 // server has never had a way in (D36-A), password for a user with one,
-// provider for one with an account at a sign-in provider, none else; a
-// store that cannot say counts as password, the common case.
+// provider for one with an account at a sign-in provider, code for one who
+// signs in with one-time codes alone (AP SecondFactor v1.15, D119-A), none
+// else; a store that cannot say counts as password, the common case.
 func (s *Server) way(ctx context.Context, u store.User) string {
 	st := s.opts.Store
 	if ever, err := st.WayInEver(ctx); err == nil && !ever {
@@ -261,6 +263,9 @@ func (s *Server) way(ctx context.Context, u store.User) string {
 		return wayPassword
 	case len(ids) > 0:
 		return wayProvider
+	}
+	if c, ok, err := st.SetupCodeOf(ctx, u.ID); err == nil && ok && c.ReplacesPassword && c.Good(time.Now()) {
+		return wayCode
 	}
 	return wayNone
 }

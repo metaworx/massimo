@@ -645,7 +645,9 @@ the command line on the box asks nothing either.
   which marks the new session, the change then being made again; `first`,
   while the server has never had a password or a provider's account,
   by setting the user's first password, which asks nothing, and then its proof;
-  `none`, a user without either, whom a manager gives a password,
+  `code`, a user without either who signs in with one-time codes, with its
+  current one ("Unlocking a session");
+  `none`, a user without any of these, whom a manager gives a password,
   or `massimo user passwd` on the box.
   Never `401`, which would sign a page out.
   The ask comes after the request is read and the caller's rights and the target
@@ -1245,7 +1247,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `role_owner_only` | 403 | – | the role `owner` given by one who is no owner |
 | `capability_required_to_give` | 403 | `capability`, `role` | the role given needs `capability` of the caller |
 | `capability_required_to_create` | 403 | `capability`, `role` | the user created with the role needs `capability` of the caller |
-| `password_needed` | 403 | `user`, `way` | a change that gives access, without a password entered on the session in the last 5 minutes or a proof in `X-Massimo-Password-Proof`; `way` is `password`, `provider`, `first` or `none` (Authentication, "The password asked again") |
+| `password_needed` | 403 | `user`, `way` | a change that gives access, without a password entered on the session in the last 5 minutes or a proof in `X-Massimo-Password-Proof`; `way` is `password`, `provider`, `first`, `code` or `none` (Authentication, "The password asked again") |
 | `password_proof_wrong` | 403 | – | the proof of the current password is wrong, used or too old |
 | `password_current_wrong` | 403 | – | `current_password` is wrong |
 | `token_label_length` | 400 | `max` | the key's label is empty or longer than `max` bytes |
@@ -2300,6 +2302,18 @@ It is a session's alone (`403 2fa_own_session` for an API key).
   so that one code unlocks one session; the answer holds it, once:
   `{"ok": true, "setup_code": "abcde-fghij", "setup_code_expires_at": "…"}`.
   The user is told by a notification.
+
+**In place of the password.**
+A user who has no password and signs in with one-time codes answers the
+password question with its current code (`way` `code`; D119-A):
+`{"code": "…", "proof": true}`, with the app's code or a recovery code in
+`factor_code` where the user has a factor
+(`403 2fa_code_needed`, `2fa_code_wrong`).
+The code is spent and the session marked as above,
+and the answer holds the next code and a `proof` with its `expires_at`,
+good once in `X-Massimo-Password-Proof`.
+A user with a password, or a code that does not stand in place of one,
+is `403 2fa_setup_code_wrong`, and nothing is spent.
 
 A proof of the password given with a factor's code ("The password asked
 again") marks the session that redeems it too.

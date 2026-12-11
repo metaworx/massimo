@@ -28,6 +28,11 @@ import (
 // unlockRequest is the body of POST /api/v1/me/second-factor.
 type unlockRequest struct {
 	Code string `json:"code"`
+	// Proof asks for a proof of the password too, of a user who has none
+	// and signs in with one-time codes: Code is then the one-time code, and
+	// FactorCode the code of the factor where the user has one.
+	Proof      bool   `json:"proof,omitempty"`
+	FactorCode string `json:"factor_code,omitempty"`
 }
 
 // unlockSession handles POST /api/v1/me/second-factor: the right code marks
@@ -58,7 +63,11 @@ func (s *Server) unlockSession(w http.ResponseWriter, r *http.Request) error {
 		return userFail(err)
 	}
 	answer := map[string]any{"ok": true}
-	if has {
+	if req.Proof {
+		if answer, err = s.proofByCode(w, r, u, f, has, req); err != nil {
+			return err
+		}
+	} else if has {
 		if err := s.codeOfFactor(w, r, u, f, req.Code, s.wrongCode); err != nil {
 			return err
 		}
@@ -70,22 +79,65 @@ func (s *Server) unlockSession(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		code, next, err := st.UnlockWithCode(ctx, u.ID, p.token.ID, c.UUID)
-		if errors.Is(err, store.ErrCodeSpent) {
-			return refuse(http.StatusForbidden, code2FASetupCodeWrong)
+		if answer, err = s.spendForUnlock(r, u, c); err != nil {
+			return err
 		}
-		if err != nil {
-			return userFail(err)
-		}
-		answer = codeAnswer(code, next)
-		answer["ok"] = true
-		s.tellFactor(u.ID, factorUnlocked, map[string]any{"address": s.clientIP(r)})
 	}
 	s.streamNudge.nudge()
 	auditSubject(r, userSubject(u))
-	s.log.Info("session unlocked", "user", u.Name, "one_time_code", !has, "remote", s.clientIP(r))
+	s.log.Info("session unlocked", "user", u.Name, "one_time_code", req.Proof || !has, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusOK, answer)
 	return nil
+}
+
+// spendForUnlock spends the one-time code c of u, makes the next one and
+// marks the request's session, and returns the answer that shows the next
+// one; the user is told. The caller holds factorMu.
+func (s *Server) spendForUnlock(r *http.Request, u store.User, c store.SetupCode) (map[string]any, error) {
+	code, next, err := s.opts.Store.UnlockWithCode(r.Context(), u.ID, principalOf(r).token.ID, c.UUID)
+	if errors.Is(err, store.ErrCodeSpent) {
+		return nil, refuse(http.StatusForbidden, code2FASetupCodeWrong)
+	}
+	if err != nil {
+		return nil, userFail(err)
+	}
+	answer := codeAnswer(code, next)
+	answer["ok"] = true
+	s.tellFactor(u.ID, factorUnlocked, map[string]any{"address": s.clientIP(r)})
+	return answer, nil
+}
+
+// proofByCode answers the password question of a user who has no password
+// with its one-time code (D119-A): the code is spent as an unlock spends
+// it, and the answer holds the next one and a proof for the change asked.
+// A user with a factor gives its code too, as beside a password; a code
+// that does not stand in place of a password proves nothing. The caller
+// holds factorMu.
+func (s *Server) proofByCode(w http.ResponseWriter, r *http.Request, u store.User, f store.Factor, has bool, req unlockRequest) (map[string]any, error) {
+	c, err := s.oneTimeCodeOf(w, r, u, req.Code)
+	if err != nil {
+		return nil, err
+	}
+	if u.HasPassword || !c.ReplacesPassword {
+		return nil, refuse(http.StatusForbidden, code2FASetupCodeWrong)
+	}
+	if has {
+		if req.FactorCode == "" {
+			return nil, refuse(http.StatusForbidden, code2FACodeNeeded)
+		}
+		if err := s.codeOfFactor(w, r, u, f, req.FactorCode, s.wrongCode); err != nil {
+			return nil, err
+		}
+	}
+	answer, err := s.spendForUnlock(r, u, c)
+	if err != nil {
+		return nil, err
+	}
+	now := s.askNow()
+	if proof, end := s.logins.issue(passwordProof{user: u.ID, expires: now.Add(proofTTL), factor: has}, now); proof != "" {
+		answer["proof"], answer["expires_at"] = proof, end
+	}
+	return answer, nil
 }
 
 // codeOfFactor takes a code or recovery code of u's factor f in a running
