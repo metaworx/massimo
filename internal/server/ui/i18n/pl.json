@@ -2738,6 +2738,7 @@
   "connect.notTrusted": "Nie dodano: certyfikat nie został zaufany.",
   "connect.added": "Dodano {name}.",
   "connect.known": "{name} jest już na liście; jego adres został zaktualizowany.",
+  "connect.knownNotChanged": "{name} jest już na liście, z innym certyfikatem lub przez HTTPS: nie zmieniono.",
   "connect.name": "Nazwa",
   "connect.lan": "W sieci LAN",
   "connect.lanHint": "Adres w domu, odnajdywany w sieci, gdy się zmieni; puste, jeśli brak.",

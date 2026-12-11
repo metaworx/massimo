@@ -319,11 +319,34 @@ function probeAll() {
 
 // maybeMoveLan takes the address discovery found a saved server at as
 // its LAN address, where the one it had did not answer: a LAN address
-// that changed is found again.
-function maybeMoveLan(s) {
+// that changed is found again. It never weakens the server: an https
+// address never moves to http; a pinned server moves only to an https
+// address that answered with its node under its pin; one with no pin
+// only to a private host.
+async function maybeMoveLan(s) {
   const url = s && s.node && conn.seen[s.node];
   const p = (s && conn.probes[s.id]) || {};
   if (!url || url === s.lan || (p.state !== "offline" && p.state !== "remote")) return;
+  let u;
+  try {
+    u = new URL(url);
+  } catch (e) {
+    return;
+  }
+  const https = u.protocol === "https:";
+  if (!https && String(s.lan || "").startsWith("https://")) return;
+  if (s.fp) {
+    if (!https) return;
+    let r;
+    try {
+      [r] = (await conn.bridge.probe([url], s.fp)) || [];
+    } catch (e) {
+      return;
+    }
+    if (!r || !r.ok || r.node !== s.node) return;
+  } else if (!isPrivateHost(u.hostname)) {
+    return;
+  }
   conn.bridge
     .save(Object.assign({}, s, { lan: url }))
     .then((saved) => probeServer(keepServer(saved)))
@@ -1897,6 +1920,12 @@ async function saveNew({ name, url, node, fp }) {
   let saved;
   try {
     if (known) {
+      // Add never changes a saved server's pin, nor its https address to http
+      const was = String(known[where] || "");
+      if ((known.fp && fp && fp !== known.fp) || (was.startsWith("https://") && !url.startsWith("https://"))) {
+        say(t("connect.knownNotChanged", { name: known.name }), { bad: true });
+        return false;
+      }
       saved = await conn.bridge.save(Object.assign({}, known, { [where]: url }));
     } else {
       saved = await conn.bridge.save({ name: name || heard || hostOf(url), node, lan: where === "lan" ? url : "", remote: where === "remote" ? url : "", fp: "", ask: "start", push: false, start: conn.servers.length === 0 });

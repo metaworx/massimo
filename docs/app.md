@@ -476,8 +476,18 @@ An unknown `type` is ignored by the page.
   and the remote one where the LAN one failed,
   or has not answered within a second of it.
   A `found` service whose `node` is a saved server's,
-  at an address that is not its `lan`, becomes its `lan`:
+  at an address that is not its `lan`, becomes its `lan`
+  where the saved addresses do not answer on the LAN:
   a LAN address that changed is found again.
+  The move never weakens the server:
+  an `https://` `lan` never becomes `http://`;
+  a server with an `fp` moves only to an `https://` address
+  that answered with its `node` under that `fp`;
+  one without moves only to a private host.
+  Add, for a server that answers with a saved server's `node`,
+  takes the address only where it keeps that server's `fp`
+  and does not turn its `https://` address into `http://`;
+  else it changes nothing and says so.
   The page searches at its start for that, whether or not the Add card shows,
   and again each time the card opens.
   No Wi-Fi name is read.

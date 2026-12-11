@@ -2664,6 +2664,7 @@
   "connect.notTrusted": "Niet toegevoegd: het certificaat werd niet vertrouwd.",
   "connect.added": "{name} toegevoegd.",
   "connect.known": "{name} staat al in de lijst; het adres is bijgewerkt.",
+  "connect.knownNotChanged": "{name} staat al in de lijst, met een ander certificaat of via HTTPS: niet gewijzigd.",
   "connect.name": "Naam",
   "connect.lan": "Op het LAN",
   "connect.lanHint": "Het adres thuis, op het netwerk teruggevonden als het verandert; leeg voor geen.",

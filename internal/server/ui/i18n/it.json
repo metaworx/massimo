@@ -2665,6 +2665,7 @@
   "connect.notTrusted": "Non aggiunto: il certificato non è stato accettato.",
   "connect.added": "{name} aggiunto.",
   "connect.known": "{name} è già nell'elenco; il suo indirizzo è aggiornato.",
+  "connect.knownNotChanged": "{name} è già nell'elenco, con un altro certificato o via HTTPS: non modificato.",
   "connect.name": "Nome",
   "connect.lan": "Nella LAN",
   "connect.lanHint": "L'indirizzo a casa, ritrovato nella rete quando cambia; vuoto per nessuno.",

@@ -2663,6 +2663,7 @@
   "connect.notTrusted": "Nicht hinzugefügt: dem Zertifikat wurde nicht vertraut.",
   "connect.added": "{name} hinzugefügt.",
   "connect.known": "{name} ist schon in der Liste; seine Adresse ist nachgeführt.",
+  "connect.knownNotChanged": "{name} ist schon in der Liste, mit einem anderen Zertifikat oder über HTTPS: nicht geändert.",
   "connect.name": "Name",
   "connect.lan": "Im LAN",
   "connect.lanHint": "Die Adresse zu Hause, im Netz wiedergefunden, wenn sie sich ändert; leer für keine.",
