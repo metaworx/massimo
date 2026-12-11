@@ -7,7 +7,8 @@
  * A question before an action, as a part, and a button's request under way:
  * the question floats under the button that asked, which stays where it is,
  * with Cancel and Yes; Yes is busy and nothing closes the question from its
- * click until its request has answered, so that a double click sends one.
+ * click until its request has answered, and the second click of a double
+ * click presses nothing.
  * A confirmation is normal, a warning or an error (Kind), and each of its
  * buttons has a type and a colour (ConfirmBox, AP Dropdowns v1.2, Block 4).
  * A setting saved at once, and the row it stands in (useSetRow, AP
@@ -153,7 +154,7 @@ export interface Answer {
   label: string;
   /** Its class, which names it: one of its own in its box. */
   cls: string;
-  /** "normal" where not given. A box has one "default" and one "escape". */
+  /** "normal" where not given. A box has one "default" and one "escape", the escape button first. */
   type?: ButtonType;
   /** Where not given: white, but for the default button, amber on a warning and the accent otherwise. */
   colour?: ButtonColour;
@@ -180,48 +181,66 @@ function noRepeat(ev: KeyboardEvent): void {
 }
 
 /**
+ * Whether the user has gone elsewhere since the question was asked: the focus
+ * is on something, and that is neither the button that asked, nor in the box,
+ * nor what had it as the question was asked (from: a field whose Enter sent a
+ * form, a menu's item). A question that comes late, once a read has answered,
+ * leaves it there, so that an Enter or a Space typed there answers nothing.
+ */
+function elsewhere(button: Element | null, box: Element | null, from: Element | null | undefined): boolean {
+  const at = document.activeElement;
+  return !!at && at !== document.body && at !== from && !button?.contains(at) && !box?.contains(at);
+}
+
+/**
  * ConfirmBox is the box of a confirmation, a floating box (Float) under
  * button: its mark where kind is "warning" or "error", its text, then the
  * children where given, content that scrolls with the text where the box does
  * not fit the window, and its buttons (answers, in their order), always in
  * view. Question is the one with Cancel and Yes; a box with other buttons
  * draws this. It is shown while it is drawn, and closed by its escape
- * button's press. The focus goes to the default button when it comes, so that
- * Enter presses it, but with stay, where it stays where it is: on a list whose
- * choice the question follows as the arrow keys move through it (the Limits
- * card's log), the buttons reached by Tab. step names the question where one
- * box asks more than one in turn (a repair's warning, then its
- * confirmation): at each the focus goes to the default button again. A
- * held-down Enter presses nothing. While held, a request under way, a sign-out
- * alone closes it. boxRef, where given, holds the box; cls is added to its
- * classes and textCls to its text's.
+ * button's press, which is why the answers start with that one. The focus goes
+ * to the default button when it comes, so that Enter presses it, unless the
+ * user has gone elsewhere meanwhile (elsewhere; from is what had the focus as
+ * the question was asked), and but with stay, where it stays where it is: on a
+ * list whose choice the question follows as the arrow keys move through it
+ * (the Limits card's log), the buttons reached by Tab. step names the question
+ * where one box asks more than one in turn (a repair's warning, then its
+ * confirmation): at each the focus goes to the default button again. Neither a
+ * held-down Enter nor the second click of a double click presses anything.
+ * While held, a request under way, a sign-out alone closes it. boxRef, where
+ * given, holds the box; align is Float's; cls is added to its classes and
+ * textCls to its text's.
  */
-export function ConfirmBox({ button, boxRef, kind = "normal", text, textCls, cls, answers, held, stay, step = "", children }: {
+export function ConfirmBox({ button, boxRef, from, align, kind = "normal", text, textCls, cls, answers, held, stay, step = "", children }: {
   button: RefObject<HTMLElement | null>;
   boxRef?: RefObject<HTMLDivElement | null>;
+  from?: Element | null;
+  align?: "left" | "right";
   kind?: Kind;
   text: string;
   textCls?: string;
   cls?: string;
-  answers: Answer[];
+  answers: [Answer & { type: "escape" }, ...Answer[]];
   held?: boolean;
   stay?: boolean;
   step?: string;
   children?: ComponentChildren;
 }) {
   const id = useId();
+  const own = useRef<HTMLDivElement>(null);
+  const box = boxRef || own;
   const first = useRef<HTMLButtonElement>(null);
   const focused = useRef<string | null>(null);
   const main = answers.find((a) => a.type === "default");
-  const escape = answers.find((a) => a.type === "escape");
   // in the drawing's own turn, once Float has placed the box (its effects run before its parent's); a next step waits until the button is on
   useLayoutEffect(() => {
     if (stay || held || main?.off || focused.current === step) return;
     focused.current = step;
-    first.current?.focus();
+    if (!elsewhere(button.current, box.current, from)) first.current?.focus();
   });
   return (
-    <Float button={button} boxRef={boxRef} open held={held} onClose={() => escape?.press(false)} role="alertdialog" labelledBy={id}
+    <Float button={button} boxRef={box} align={align} open held={held} onClose={() => answers[0].press(false)} role="alertdialog" labelledBy={id}
       cls={"confirm-box" + (kind === "normal" ? "" : " confirm-" + kind) + (cls ? " " + cls : "")}
       foot={answers.map((a) => {
         const colour = a.colour || (a.type !== "default" ? "normal" : kind === "warning" ? "warning" : "default");
@@ -229,7 +248,11 @@ export function ConfirmBox({ button, boxRef, kind = "normal", text, textCls, cls
         return (
           <button key={a.cls} ref={a === main ? first : undefined} type="button" class={a.cls + COLOUR_CLASS[colour] + (a.busy ? " busy" : "")}
             disabled={!!a.off} aria-busy={a.busy ? "true" : undefined} aria-disabled={waits ? "true" : undefined}
-            aria-describedby={a.described ? id : undefined} onKeyDown={noRepeat} onClick={waits ? undefined : () => a.press(true)}>{a.label}</button>
+            aria-describedby={a.described ? id : undefined} onKeyDown={noRepeat}
+            onClick={waits ? undefined : (ev) => {
+              // the second click of a double click: in a modal dialog the box moves up over its button, where that click would answer it
+              if (ev.detail <= 1) a.press(true);
+            }}>{a.label}</button>
         );
       })}>
       <p id={id} class={"confirm-text" + (textCls ? " " + textCls : "")}>
@@ -246,8 +269,9 @@ export function ConfirmBox({ button, boxRef, kind = "normal", text, textCls, cls
  * asked, which stays where it is (AP Dropdowns v1.0, Block 3, D3-C): text,
  * then the children where given (a list of what the action would end), then
  * Cancel, the escape button, white, and Yes (its label), the default button,
- * which has the focus, amber on a warning and the accent otherwise. kind says
- * what it is (Kind), "normal" where not given. ask is the question's state
+ * which gets the focus (ConfirmBox's rule), amber on a warning and the accent
+ * otherwise. kind says what it is (Kind), "normal" where not given; align is
+ * Float's. ask is the question's state
  * (useAsk), whose ref holds the button; the caller draws the question while it
  * asks, beside the button: {ask.asking && <Question ask={ask} … />}. Yes runs
  * onYes, which returns the request's promise and takes the question back
@@ -259,9 +283,10 @@ export function ConfirmBox({ button, boxRef, kind = "normal", text, textCls, cls
  * cls are ConfirmBox's. off keeps Yes off while something it waits for runs
  * (the row's own save still under way).
  */
-export function Question({ ask, kind, text, yes, onYes, stay, off, step, cls, children }: {
+export function Question({ ask, kind, align, text, yes, onYes, stay, off, step, cls, children }: {
   ask: Asked;
   kind?: Kind;
+  align?: "left" | "right";
   text: string;
   yes: string;
   onYes: () => Promise<unknown>;
@@ -273,7 +298,7 @@ export function Question({ ask, kind, text, yes, onYes, stay, off, step, cls, ch
 }) {
   const busy = ask.sending.busy;
   return (
-    <ConfirmBox button={ask.ref} boxRef={ask.box} kind={kind} text={text} cls={cls} held={busy} stay={stay} step={step} answers={[
+    <ConfirmBox button={ask.ref} boxRef={ask.box} from={ask.from.current} align={align} kind={kind} text={text} cls={cls} held={busy} stay={stay} step={step} answers={[
       { type: "escape", cls: "confirm-no", label: t("action.cancel"), off: busy, press: (clicked) => ask.done(clicked) },
       { type: "default", cls: "confirm-yes", label: yes, off: busy || off, busy, press: () => ask.sending.run(onYes) },
     ]}>
@@ -284,7 +309,8 @@ export function Question({ ask, kind, text, yes, onYes, stay, off, step, cls, ch
 
 /**
  * useAsk is the state of a button that asks before it acts (Question): asking
- * while the question is shown; ask shows it, done takes it back and puts the
+ * while the question is shown; ask shows it, keeping in from what has the
+ * focus then (the question may take it from there), done takes it back and puts the
  * focus on the element ref holds, the button that asked, in that drawing's
  * own turn (a layout effect); done(false) leaves the focus where it is.
  * sending is the request Yes sends: while sending.busy, the caller keeps the
@@ -311,6 +337,7 @@ export function useAsk<E extends HTMLElement>(held?: { asking: boolean }) {
   const ref = useRef<E>(null);
   const row = useRef<HTMLElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const from = useRef<Element | null>(null);
   const sending = useBusy();
   const quiet = useRef(false);
   const inside = useRef(false);
@@ -351,8 +378,12 @@ export function useAsk<E extends HTMLElement>(held?: { asking: boolean }) {
     ref,
     row,
     box,
+    from,
     sending,
-    ask: () => setAsking(true),
+    ask: () => {
+      from.current = document.activeElement;
+      setAsking(true);
+    },
     done: (focus = true) => {
       back.current = focus;
       quiet.current = !focus;

@@ -181,9 +181,10 @@ async function canCheck(): Promise<boolean> {
   return checkable();
 }
 
-/** A submit held for the list: its form, the session it was made in, the new password as its field holds it now, and as it held it at the submit. */
+/** A submit held for the list: its form, the session it was made in, the new password as its field holds it now, and as it held it at the submit, and what had the focus then. */
 interface HeldSubmit {
   form: HTMLFormElement;
+  from: Element | null;
   n: number;
   password: () => string;
   typed: string;
@@ -210,16 +211,18 @@ function keepFocus(form: HTMLFormElement): void {
  * a box that floats from the form's submit button (AP Dropdowns v1.0,
  * Block 3), a warning with three answers (AP Dropdowns v1.2, Block 4):
  * Cancel, white; Use it anyway, amber, as it goes against advice; and Try
- * again, the default, in the accent, which has the focus as the question
- * comes, so that Enter tries again. Try again is busy while trying, when
+ * again, the default, in the accent, which gets the focus as the question
+ * comes, so that Enter tries again, unless the user has left what sent the
+ * form (from) for something else meanwhile. Try again is busy while trying, when
  * it keeps the focus, so that Escape still reaches the question, and a
  * press does nothing. cancel is Cancel's press; dismiss is what else
  * closes the box, Escape, a click outside and a change of page, which
  * leaves the focus where it went. Its buttons are no submit buttons of
  * the form they stand in.
  */
-function ListQuestion({ form, trying, retry, use, cancel, dismiss }: {
+function ListQuestion({ form, from, trying, retry, use, cancel, dismiss }: {
   form: HTMLFormElement;
+  from: Element | null;
   trying: boolean;
   retry: () => void;
   use: () => void;
@@ -234,7 +237,7 @@ function ListQuestion({ form, trying, retry, use, cancel, dismiss }: {
     },
   };
   return (
-    <ConfirmBox button={button} kind="warning" text={t("password.unchecked")} textCls="pw-ask-text" cls="pw-ask" answers={[
+    <ConfirmBox button={button} from={from} kind="warning" text={t("password.unchecked")} textCls="pw-ask-text" cls="pw-ask" answers={[
       { type: "escape", cls: "pw-ask-cancel", label: t("action.cancel"), press: (clicked) => (clicked ? cancel() : dismiss()) },
       { colour: "warning", cls: "pw-ask-use", label: t("password.useAnyway"), press: use },
       { type: "default", colour: "default", cls: "pw-ask-retry", label: t("password.tryAgain"), busy: trying, described: true, press: retry },
@@ -382,7 +385,7 @@ export function useListWait(): { stops: (ev: Event, password: () => string, refu
       if (latest.current) drop();
       return false;
     }
-    const h = { form: ev.currentTarget as HTMLFormElement, n: session(), password, typed };
+    const h = { form: ev.currentTarget as HTMLFormElement, from: document.activeElement, n: session(), password, typed };
     if (asked) retry(h);
     else wait(h);
     return true;
@@ -390,6 +393,7 @@ export function useListWait(): { stops: (ev: Event, password: () => string, refu
   const question = asked && !come && (
     <ListQuestion
       form={asked.form}
+      from={asked.from}
       trying={trying}
       retry={() => {
         // by a submit, so that a form changed since says what it refuses now

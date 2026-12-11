@@ -24,7 +24,9 @@
  * whose button is gone from the page is closed as it would be placed.
  *
  * Its place (D11-A): under its button, as wide as its content, kept EDGE
- * inside the window's sides. Where it does not fit above the window's
+ * inside the window's sides; one placed by script (under) lines up with its
+ * button's left edge, or with align "right" its right one, and is moved from
+ * there just as far as it takes to be inside. Where it does not fit above the window's
  * bottom, the page scrolls until it does, grown by the box where that ends
  * it, but no further than its button just under what is pinned at the
  * window's top, the header and a page's row under it, as they are after that
@@ -77,8 +79,10 @@ export interface Floating {
   held?: () => boolean;
   /** Closes it where the focus moves out of it too, for a box that takes the focus. */
   leave?: boolean;
-  /** Puts it under its button's left edge, for a box that the style sheet does not place there; without it the style's place is moved only where it runs out of the window. */
+  /** Puts it under its button, for a box that the style sheet does not place there; without it the style's place is moved only where it runs out of the window. */
   under?: boolean;
+  /** With under, the button's edge the box lines up with; "left" where not given. */
+  align?: "left" | "right";
 }
 
 /** A box float has taken. */
@@ -290,11 +294,11 @@ function place(o: Open, page: boolean): void {
   const scrolled = part.scrollTop;
   part.style.maxHeight = "";
   if (o.f.under && modalOf(button)) {
-    inWindow(box, button, part);
+    inWindow(box, button, part, o.f.align);
     part.scrollTop = scrolled;
     return;
   }
-  across(box, button, o.f.under);
+  across(box, button, o.f.under, o.f.align);
   const fixed = isPinned(button);
   if (!fixed) pageUnder(o, box);
   const end = window.innerHeight - EDGE;
@@ -304,7 +308,7 @@ function place(o: Open, page: boolean): void {
   if (bring || fixed) o.top = top;
   else top = Math.max(Math.min(top, o.top), pinnedBottom() + button.offsetHeight + GAP);
   cap(box, part, end - top);
-  across(box, button, o.f.under); // a box capped may get a scrollbar, which widens it
+  across(box, button, o.f.under, o.f.align); // a box capped may get a scrollbar, which widens it
   if (!fixed) pageUnder(o, box);
   if (bring) o.fitted = top + box.getBoundingClientRect().height <= end + 1;
   part.scrollTop = scrolled;
@@ -327,25 +331,30 @@ function pageUnder(o: Open, box: HTMLElement): void {
 }
 
 /**
- * across puts a box inside the window's sides, EDGE from them: where its
- * place runs out of the window, from its button's other edge where it fits
- * there, else just inside. With under, it is put GAP under its button first,
- * from the button's left edge, wherever the markup holds it: placed where a
- * left and top of 0 put it, and moved from there.
+ * across puts a box inside the window's sides, EDGE from them. With under, it
+ * is put GAP under its button, wherever the markup holds it (placed where a
+ * left and top of 0 put it, and moved from there), its left edge with the
+ * button's, or with align "right" its right one, and from there just as far
+ * as it takes to be inside. Without under it stays where the style sheet puts
+ * it; where that runs out of the window, it goes to its button's other edge
+ * where it fits there, else just inside.
  */
-function across(box: HTMLElement, button: HTMLElement, under?: boolean): void {
+function across(box: HTMLElement, button: HTMLElement, under?: boolean, align?: Floating["align"]): void {
   Object.assign(box.style, under ? { left: "0px", right: "auto", top: "0px" } : { left: "", right: "" });
   const b = button.getBoundingClientRect();
   const r = box.getBoundingClientRect();
   const width = document.documentElement.clientWidth;
-  const fits = (x: number) => x >= EDGE - 0.5 && x + r.width <= width - EDGE + 0.5;
-  let x = under ? b.left : r.left;
-  if (!fits(x)) {
-    const other = Math.abs(x + r.width - b.right) < 1 ? b.left : b.right - r.width;
-    x = fits(other) ? other : Math.max(EDGE, Math.min(x, width - EDGE - r.width));
+  const inside = (x: number) => Math.max(EDGE, Math.min(x, width - EDGE - r.width));
+  if (under) {
+    const x = inside(align === "right" ? b.right - r.width : b.left);
+    Object.assign(box.style, { left: x - r.left + "px", top: b.bottom + GAP - r.top + "px" });
+    return;
   }
-  if (under) Object.assign(box.style, { left: x - r.left + "px", top: b.bottom + GAP - r.top + "px" });
-  else if (Math.abs(x - r.left) > 0.5) Object.assign(box.style, { left: parseFloat(getComputedStyle(box).left) + x - r.left + "px", right: "auto" });
+  const fits = (x: number) => x >= EDGE - 0.5 && x + r.width <= width - EDGE + 0.5;
+  if (fits(r.left)) return;
+  const other = Math.abs(r.left + r.width - b.right) < 1 ? b.left : b.right - r.width;
+  const x = fits(other) ? other : inside(r.left);
+  if (Math.abs(x - r.left) > 0.5) Object.assign(box.style, { left: parseFloat(getComputedStyle(box).left) + x - r.left + "px", right: "auto" });
 }
 
 /** modalOf is the modal dialog an element is in, null for none. */
@@ -359,11 +368,11 @@ function modalOf(el: Element | null | undefined): Element | null {
  * high as the window less EDGE above and below, and moved up, over its button
  * if need be, where it would end below that.
  */
-function inWindow(box: HTMLElement, button: HTMLElement, part: HTMLElement): void {
+function inWindow(box: HTMLElement, button: HTMLElement, part: HTMLElement, align?: Floating["align"]): void {
   box.style.position = "fixed";
-  across(box, button, true);
+  across(box, button, true, align);
   cap(box, part, window.innerHeight - 2 * EDGE);
-  across(box, button, true);
+  across(box, button, true, align);
   const over = box.getBoundingClientRect().bottom - (window.innerHeight - EDGE);
   if (over > 0) box.style.top = parseFloat(box.style.top) - over + "px";
 }
@@ -442,6 +451,7 @@ export function useFloating(shown: boolean, f: Floating): (page?: boolean) => vo
       held: () => !!now.current.held?.(),
       leave: now.current.leave,
       under: now.current.under,
+      align: now.current.align,
     });
     taken.current = floated;
     return () => {

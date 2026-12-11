@@ -7,7 +7,9 @@ around it, on Cube settings and on a device's form; there the Repairs box
 opens under the whole row of actions. A confirmation is normal, a warning
 with an amber mark or an error with a red one, and its buttons are white,
 amber or the accent; Enter presses the one with the focus, but an Enter
-held down presses nothing, and Escape and a click outside press Cancel.
+held down presses nothing, nor does the second click of a double click,
+and Escape and a click outside press Cancel. A question asked by Enter in a
+field takes the focus from there.
 The question about a password that could not be checked is a warning of
 three answers. Its answers stay in view where its
 content scrolls, and in a modal dialog, whose edge would cut it off, it
@@ -233,6 +235,32 @@ def test_an_enter_held_down_does_not_answer(page, case):
     show_view(page, "tiles")
 
 
+def test_the_second_click_of_a_double_click_does_not_answer(page, case):
+    """A click that is the second of a double click presses neither answer:
+    in a modal dialog a question moves up over its button, where the second
+    click on that button would meet one. A click of its own does."""
+    held, sent = [], []
+    hold(page, REBOOT, "POST", held, sent)
+    try:
+        show_view(page, "cube")
+        page.locator(PAGE_PANEL + " .cube-reboot-btn").click()
+        box = question(page)
+        focus_comes(page, box.locator(".confirm-yes"), "the focus on the action")
+        for answer in (".confirm-no", ".confirm-yes"):
+            at = box.locator(answer).bounding_box()
+            page.mouse.move(at["x"] + at["width"] / 2, at["y"] + at["height"] / 2)
+            page.mouse.down(click_count=2)
+            page.mouse.up(click_count=2)
+            frames(page)
+            assert box.is_visible() and sent == [], f"{answer} not pressed: {sent}"
+        box.locator(".confirm-yes").click()
+        assert wait_held(page, held), "a click of its own presses it"
+    finally:
+        unhold(page, REBOOT, held)
+    box.wait_for(state="detached")
+    show_view(page, "tiles")
+
+
 def test_the_password_question_is_a_warning_of_three_answers(page, case):
     """A new password that could not be checked against the common ones:
     the amber mark; Cancel white, Use it anyway amber, as it goes against
@@ -341,6 +369,10 @@ def test_a_question_on_a_devices_form_moves_no_button(page, case):
     click_aside(page)
     question(page).wait_for(state="detached")
     assert select.input_value() == other, "and a click outside"
+    form.locator("input[name=name]").press("Enter")  # sends the form: the question takes the focus from the field
+    focus_comes(page, question(page).locator(".confirm-yes"), "asked by Enter in a field, the focus on the action")
+    page.keyboard.press("Escape")
+    question(page).wait_for(state="detached")
     form.locator(".form-reset").click()
     ok, got = settled(page, select.input_value, lambda v: v == here)
     assert ok, f"Reset puts the room back: {got}"
