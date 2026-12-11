@@ -175,6 +175,9 @@ func (s *Store) SetFactor(ctx context.Context, userID int64, secret []byte, step
 	if err := s.beginFactor(ctx, tx, userID); err != nil {
 		return nil, fmt.Errorf("store: second factor of user %d: %w", userID, err)
 	}
+	if err := factorStored(ctx, tx, userID); err != nil {
+		return nil, fmt.Errorf("store: second factor of user %d: %w", userID, err)
+	}
 	codes, err := newRecoveryCodes(ctx, tx, userID, key)
 	if err != nil {
 		return nil, fmt.Errorf("store: second factor of user %d: %w", userID, err)

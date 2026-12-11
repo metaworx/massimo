@@ -49,11 +49,17 @@ type userView struct {
 	// SecondFactor says that the user has a second factor,
 	// SecondFactorRequired that the user needs one: its role holds a
 	// capability that does.
-	SecondFactor         bool       `json:"second_factor"`
-	SecondFactorRequired bool       `json:"second_factor_required"`
-	CreatedAt            time.Time  `json:"created_at"`
-	UpdatedAt            time.Time  `json:"updated_at"`
-	LastLoginAt          *time.Time `json:"last_login_at,omitempty"`
+	SecondFactor         bool `json:"second_factor"`
+	SecondFactorRequired bool `json:"second_factor_required"`
+	// SetupCodeExpiresAt is when the user's one-time code ends, absent
+	// where it has none that is still good; SetupCodeAtSignIn says that
+	// the password signs in only with a code, as after a reset, good or
+	// not. In the users routes' answers.
+	SetupCodeExpiresAt *time.Time `json:"setup_code_expires_at,omitempty"`
+	SetupCodeAtSignIn  bool       `json:"setup_code_at_sign_in,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
+	LastLoginAt        *time.Time `json:"last_login_at,omitempty"`
 	// May is what the caller may do with the user, in the users routes'
 	// answers (users_api.go); absent elsewhere.
 	May *userMay `json:"may,omitempty"`

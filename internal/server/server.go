@@ -62,7 +62,7 @@
 //	GET|POST /api/v1/users, /users/{name}, /users/{name}/tokens    the users and their tokens (users_api.go)
 //	POST /api/v1/users/{name}/tokens/{id}/rekey      a new secret for an API key, shown once, its id and label kept
 //	POST /api/v1/users/{name}/register               a registration by OPAQUE, its first step (opaque_api.go)
-//	GET|POST|PUT|DELETE /api/v1/users/{name}/second-factor, POST …/recovery    the second factor (second_api.go)
+//	GET|POST|PUT|DELETE /api/v1/users/{name}/second-factor, POST …/recovery, …/code    the second factor (second_api.go)
 //	GET|POST /api/v1/roles, /roles/{key}, /roles/{key}/disabled    the roles and their sets (roles_api.go)
 //	GET|PUT /api/v1/capabilities, /capabilities/{key}, /capabilities/{key}/second-factor    the capabilities, disabled or not, and needing a second factor
 //	GET  /api/v1/audit                               every request that changed something (audit.go)
@@ -1704,6 +1704,7 @@ func (s *Server) routes() {
 	api("PUT /api/v1/users/{name}/second-factor", "users", s.confirmSecondFactor)
 	api("DELETE /api/v1/users/{name}/second-factor", "users", s.deleteSecondFactor)
 	api("POST /api/v1/users/{name}/second-factor/recovery", "users", s.renewRecovery)
+	api("POST /api/v1/users/{name}/second-factor/code", "users", s.postFactorCode)
 	api("GET /api/v1/users/{name}/identities", "users", s.listIdentities)
 	api("POST /api/v1/users/{name}/identities", "users", s.postIdentity)
 	api("PUT /api/v1/users/{name}/identities/{id}", "users", s.putIdentity)

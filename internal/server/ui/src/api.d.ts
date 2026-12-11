@@ -727,6 +727,14 @@ export interface User {
   second_factor: boolean;
   /** The user needs a second factor: their role holds a capability that does */
   second_factor_required: boolean;
+  /**
+   * When the user's one-time code ends; absent where it has none that is still
+   * good
+   * @format date-time
+   */
+  setup_code_expires_at?: string;
+  /** The password signs in only with a one-time code, as after a reset */
+  setup_code_at_sign_in?: boolean;
   /** @format date-time */
   created_at: string;
   /** @format date-time */

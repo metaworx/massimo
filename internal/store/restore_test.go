@@ -652,6 +652,11 @@ func TestRestoreFactor(t *testing.T) {
 			if plain, ok := to.openFactorBox(uuid, box); !ok || string(plain) != string(testSecret) {
 				t.Error("the setup code's key does not open under this store's opaque.key")
 			}
+			// and it comes back expired: one spent since the backup must not
+			// work again
+			if c, ok, err := to.SetupCodeOf(ctx, u.ID); err != nil || !ok || c.Good(time.Now()) {
+				t.Errorf("the restored code: %+v %v %v, want expired", c, ok, err)
+			}
 			if tok, ok, _ := to.TokenByHash(ctx, HashToken(key)); !ok || !tok.Factor {
 				t.Errorf("the key's mark %+v %v", tok, ok)
 			}

@@ -1188,23 +1188,72 @@ paths:
         its own; never with an API key (403 2fa_own_session). Another
         user's by a holder of users who outranks the user, from a session
         and asked for the password; never with an API key (403
-        2fa_reset_session). A reset ends that user's sessions, not its
-        keys. No body is read.
-      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
+        2fa_reset_session) or a limited session (403 2fa_full_session). A
+        reset ends that user's sessions, not its keys unless revoke_keys is
+        1, and answers a one-time code the user then needs. No body is read.
+      parameters:
+        - {$ref: "#/components/parameters/name"}
+        - {$ref: "#/components/parameters/passwordProof"}
+        - {name: revoke_keys, in: query, required: false, description: "Of a reset: 1 revokes the user's API keys too, the settings file's excepted", schema: {type: string, enum: ["0", "1"]}}
       responses:
         "200":
-          description: Off
+          description: Off; a reset answers the code and, with revoke_keys, the keys it revoked
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   ok: {type: boolean}
+                  setup_code: {type: string, description: "A reset: the one-time code, shown once", example: abcde-fghij}
+                  setup_code_expires_at: {type: string, format: date-time}
+                  revoked:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        label: {type: string}
+                  revoke_failed: {type: boolean, description: The factor was reset and the keys could not be revoked}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404":
           description: No such user (user_unknown), or it has no second factor (2fa_none)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/users/{name}/second-factor/code:
+    post:
+      summary: A one-time code for another user
+      x-capability: users
+      description: |
+        Makes a new one-time code, good once and for 7 days, in place of any
+        the user had, by a holder of users who outranks the user, from a
+        session and asked for the password; never with an API key (403
+        2fa_reset_session), a limited session (403 2fa_full_session) or for
+        oneself (403 2fa_code_not_own). No body is read.
+      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
+      responses:
+        "200":
+          description: The code, shown once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  setup_code: {type: string, example: abcde-fghij}
+                  setup_code_expires_at: {type: string, format: date-time}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such user (user_unknown)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: The user has a second factor (2fa_exists)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -6774,6 +6823,8 @@ components:
         auth_version: {type: integer, description: "1: the server hashes the password; 2: OPAQUE, the server keeps a record and never sees the password"}
         second_factor: {type: boolean, description: The user has a second factor}
         second_factor_required: {type: boolean, description: "The user needs a second factor: their role holds a capability that does"}
+        setup_code_expires_at: {type: string, format: date-time, description: "When the user's one-time code ends; absent where it has none that is still good"}
+        setup_code_at_sign_in: {type: boolean, description: "The password signs in only with a one-time code, as after a reset"}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
         last_login_at: {type: string, format: date-time}

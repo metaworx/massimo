@@ -97,6 +97,7 @@ var (
 var (
 	code2FAOwnOnly         = errorCode("2fa_own_only", "only the user sets up its own second factor and its recovery codes")
 	code2FAExists          = errorCode("2fa_exists", "this user has a second factor already: turn it off first")
+	code2FACodeNotOwn      = errorCode("2fa_code_not_own", "nobody makes their own one-time code: someone else who manages the users does")
 	code2FANone            = errorCode("2fa_none", "this user has no second factor")
 	code2FAEnrolNotStarted = errorCode("2fa_enrol_not_started", "no second factor is being set up here, or it took too long; start again")
 	code2FAResetSession    = errorCode("2fa_reset_session", "another user's second factor is reset by a signed-in user, never with an API key, or with massimo on the server")

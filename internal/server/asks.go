@@ -312,6 +312,7 @@ var askRoutes = []askRoute{
 	{"PUT /api/v1/users/{name}/second-factor", "–", "always: its secret was asked for"},
 	{"DELETE /api/v1/users/{name}/second-factor", "always, from a session alone", "–"},
 	{"POST /api/v1/users/{name}/second-factor/recovery", "always, from a session alone", "–"},
+	{"POST /api/v1/users/{name}/second-factor/code", "always, from a session alone", "–"},
 	{"POST /api/v1/users/{name}/tokens", "a session; idle_exempt true; manages_users true", "a key used directly otherwise"},
 	{"PUT /api/v1/users/{name}/tokens/{id}", "always", "–"},
 	{"POST /api/v1/users/{name}/tokens/{id}/rekey", "always", "–"},

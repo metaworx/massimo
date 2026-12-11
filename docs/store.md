@@ -2403,6 +2403,21 @@ migration 0201).
   Turning it off and new recovery codes take a session asked for the
   password, and no code of their own (D90-C).
   A new secret waits ten minutes in the server's memory for its first code.
+- **One-time codes** (`setup_codes`, migration 0202), one a user at most,
+  ten characters of base32, good once for 7 days, void after 30 wrong ones in
+  a row.
+  The row keeps the code's HMAC-SHA-256 under 32 random bytes of its own,
+  sealed under `opaque.key` with the row's `uuid` as additional data, so that
+  a copy of the file cannot be searched.
+  The `uuid` names that one code: it is spent by deleting the row of that
+  `uuid`, so that a code replaced meanwhile is not taken for it.
+  `at_sign_in` (a reset's) and `replaces_password` say what the sign-in asks;
+  a new code keeps both of the one it replaces.
+  A user with a factor has a code only in place of a password:
+  storing a factor deletes the row, or keeps it for `replaces_password`.
+  An expired or void code leaves its row until another is made.
+  Removing a user deletes it; a restore of the users sets the expiry of every
+  code it brings back to the moment of the restore.
 
 ### The commands
 

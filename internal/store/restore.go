@@ -722,6 +722,9 @@ func (r *restorer) run(ctx context.Context) error {
 	if err := r.reseal(ctx); err != nil {
 		return err
 	}
+	if err := r.expireCodes(ctx); err != nil {
+		return err
+	}
 	if err := r.repair(ctx, baseline); err != nil {
 		return err
 	}
@@ -1219,6 +1222,17 @@ func (r *restorer) fromBackup(t string) string {
 		return `key IN (SELECT key FROM bk.settings WHERE ` + r.selOf(t, "bk") + `)`
 	}
 	return "0"
+}
+
+// expireCodes ends every one-time code the restore brought back, so that
+// one spent or replaced since the backup does not work again; what the
+// sign-in asks of it stays, until a new one is made.
+func (r *restorer) expireCodes(ctx context.Context) error {
+	if _, ok := r.info["setup_codes"]; !ok {
+		return nil
+	}
+	_, err := r.exec(ctx, `UPDATE main.setup_codes SET expires_at = ? WHERE `+r.fromBackup("setup_codes"), r.s.nowText())
+	return err
 }
 
 // reseal opens the sealed secrets of the rows taken with the backup's

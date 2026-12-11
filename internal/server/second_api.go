@@ -78,6 +78,7 @@ const (
 	factorOn           = "on"            // a factor turned on
 	factorOff          = "off"           // turned off by its user
 	factorReset        = "reset"         // reset by someone else, with the value by
+	factorCode         = "code"          // a one-time code made by someone else, with the value by
 	factorRenewed      = "renewed"       // new recovery codes
 )
 
@@ -846,25 +847,24 @@ func (s *Server) deleteSecondFactor(w http.ResponseWriter, r *http.Request) erro
 }
 
 // resetSecondFactor takes another user's factor away and ends that user's
-// sessions; its API keys stay (D25-A, D84-A). A warning in the log says
-// so, which the user is told of until it is settled (D88-C, D94-C). It is a holder of users'
-// who outranks the user, signed in, and asked for the password; an API key
-// used directly never does it, one switched to manage users neither, nor
-// does an open server or a call through an integration (D79-A). The
-// command line on the box does (massimo user totp <name> off).
+// sessions; its API keys stay (D25-A, D84-A), unless the request asks
+// with ?revoke_keys=1 for them to go too (D99-A). The answer holds the
+// one-time code the user then signs in with, beside the password (AP
+// SecondFactor v1.12, Block 14, D96-B). A warning in the log says so,
+// which the user is told of until it is settled (D88-C, D94-C). It is
+// for whoever mayReset lets, asked for the password; the command line on
+// the box does it too (massimo user totp <name> off).
 func (s *Server) resetSecondFactor(w http.ResponseWriter, r *http.Request, st *store.Store, u store.User, a access) error {
-	if principalOf(r).limited {
-		return refuse(http.StatusForbidden, code2FAFullSession)
+	if err := s.mayReset(r, u, a); err != nil {
+		return err
 	}
-	if !a.all {
-		return refuseCapability(a.p, "users", refuse(http.StatusForbidden, codeCapabilityRequired, "users"))
-	}
-	if !a.ranks(u.Role) {
-		return a.rankFail(u.Role, "users")
-	}
-	p := principalOf(r)
-	if !p.named() || p.throughIntegration() || p.token.Kind != store.TokenSession {
-		return refuse(http.StatusForbidden, code2FAResetSession)
+	var revoke bool
+	switch r.URL.Query().Get("revoke_keys") {
+	case "", "0":
+	case "1":
+		revoke = true
+	default:
+		return fail(http.StatusBadRequest, "revoke_keys is 1 or 0")
 	}
 	if _, has, err := st.Factor(r.Context(), u.ID); err != nil {
 		return userFail(err)
@@ -875,13 +875,14 @@ func (s *Server) resetSecondFactor(w http.ResponseWriter, r *http.Request, st *s
 		return err
 	}
 	auditAction(r, actionFactorReset)
+	p := principalOf(r)
 	values := map[string]any{"by": p.user.Name}
 	s.factorMu.Lock()
 	defer s.factorMu.Unlock()
 	// read before the reset ends the sessions, and their subscriptions with
 	// them (D88-A)
 	tellSessions := s.partingPush(r.Context(), u.ID, factorReset, values)
-	err := st.DropFactor(r.Context(), u.ID, true)
+	code, c, err := st.ResetFactor(r.Context(), u.ID)
 	if errors.Is(err, store.ErrNoFactor) {
 		return refuse(http.StatusNotFound, code2FANone)
 	}
@@ -893,7 +894,20 @@ func (s *Server) resetSecondFactor(w http.ResponseWriter, r *http.Request, st *s
 	s.logFactorReset(u.Name, p.user, s.clientIP(r))
 	tellSessions()
 	s.tellFactor(u.ID, factorReset, values)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	answer := codeAnswer(code, c)
+	answer["ok"] = true
+	if revoke {
+		// The factor is reset and the code exists whatever comes of this:
+		// the answer shows the code, and says where the keys stayed.
+		revoked, err := s.revokeKeys(r, st, u)
+		if err != nil {
+			s.log.Error("api: the keys not revoked with a reset", "user", u.Name, "error", err)
+			answer["revoke_failed"] = true
+		} else {
+			answer["revoked"] = revoked
+		}
+	}
+	writeJSON(w, http.StatusOK, answer)
 	return nil
 }
 

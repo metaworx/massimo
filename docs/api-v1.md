@@ -295,7 +295,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
 | `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
-| `users` | every user: create, role, disable, password, tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
+| `users` | every user: create, role, disable, password, tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
 | `passwords` | set the password of a user (the manager's by default) | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
 | `roles` | a role's capabilities and name, create and delete roles | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
@@ -497,6 +497,7 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/users/{name}/second-factor` | – | always: its secret was asked for |
 | `DELETE /api/v1/users/{name}/second-factor` | always, from a session alone | – |
 | `POST /api/v1/users/{name}/second-factor/recovery` | always, from a session alone | – |
+| `POST /api/v1/users/{name}/second-factor/code` | always, from a session alone | – |
 | `POST /api/v1/users/{name}/tokens` | a session; idle_exempt true; manages_users true | a key used directly otherwise |
 | `PUT /api/v1/users/{name}/tokens/{id}` | always | – |
 | `POST /api/v1/users/{name}/tokens/{id}/rekey` | always | – |
@@ -1151,9 +1152,10 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `2fa_factor_lost` | 403 | – | the user's second factor cannot be read, and is to be reset |
 | `2fa_own_only` | 403 | – | a secret, its first code or new recovery codes asked for by anyone but the user |
 | `2fa_exists` | 409 | – | the user has a second factor already |
+| `2fa_code_not_own` | 403 | – | a one-time code asked for one's own user |
 | `2fa_none` | 404 | – | the user has no second factor |
 | `2fa_enrol_not_started` | 409 | – | no secret waits for a code of this token, or it took too long |
-| `2fa_reset_session` | 403 | – | another user's factor reset by an API key, an integration or a server without users |
+| `2fa_reset_session` | 403 | – | another user's factor reset, or a one-time code made for them, by an API key, an integration or a server without users |
 | `2fa_own_session` | 403 | – | one's own factor turned off, or new recovery codes asked for, with an API key used directly |
 | `2fa_needed_for_key` | 403 | – | `POST …/tokens` or `POST …/tokens/{id}/rekey` by a token that did not pass the second factor its user has, or needs |
 | `capability_needs_2fa` | 403 | `capability` | the session lacks the capability only because it has given no second factor ("Needing a second factor") |
@@ -2111,6 +2113,7 @@ whoever manages users can only take it away.
 | `POST …/second-factor`, `PUT …/second-factor` | the user alone, asked for the password |
 | `DELETE …/second-factor` | the user, signed in and asked for the password; a signed-in holder of `users` who outranks the user |
 | `POST …/second-factor/recovery` | the user alone, signed in and asked for the password |
+| `POST …/second-factor/code` | a signed-in holder of `users` who outranks the user, asked for the password; never the user |
 
 **"The user alone"** means a session or an API key of that user:
 anyone else, a server without users included,
@@ -2197,9 +2200,50 @@ It needs `users` and a role that outranks the user's,
 a **session** of a sign-in or made from a key, and the password as above.
 An API key used directly never resets a factor,
 one switched to manage users neither (`403 2fa_reset_session`),
-nor does a call through an integration.
-It ends the user's sessions; its API keys stay.
-On the box, `massimo user totp <name> off` does the same.
+nor does a call through an integration, nor a limited session
+(`403 2fa_full_session`).
+It ends the user's sessions; its API keys stay,
+unless the request has `?revoke_keys=1`:
+they are then revoked, each with its sessions and the keys it made,
+the settings file's key excepted.
+It answers the one-time code the user then needs ("One-time codes"):
+
+```json
+{"ok": true, "setup_code": "abcde-fghij", "setup_code_expires_at": "…",
+ "revoked": [{"id": 12, "label": "script"}]}
+```
+
+`revoked` is there with `revoke_keys=1`, each key of it a row of the audit;
+should revoking fail after the factor was reset,
+the answer has `revoke_failed` true in its place.
+On the box, `massimo user totp <name> off` does the same,
+with `-revoke-keys`.
+
+#### One-time codes
+
+A one-time code is ten letters and digits, shown as `xxxxx-xxxxx` and typed
+in any form, good **once** and for **7 days** (AP SecondFactor v1.12,
+Block 14).
+A user has one at most: a new one replaces it.
+30 wrong codes in a row void it.
+The server keeps only its MAC, and shows it in the one answer that made it:
+no log, audit row, notification or later answer holds it.
+A restore expires the codes it brings back.
+
+A reset gives one, and `POST …/second-factor/code` makes one for another
+user, with no body, under the rules of a reset:
+
+```json
+{"setup_code": "abcde-fghij", "setup_code_expires_at": "…"}
+```
+
+A user who has a second factor gets none (`409 2fa_exists`).
+**Nobody makes their own** (`403 2fa_code_not_own`),
+or a limited session would unlock itself with the password alone.
+On the box, `massimo user totp <name> code` makes one for any user,
+the only owner included.
+A user's view in "Users" has `setup_code_expires_at` while the code is good,
+and `setup_code_at_sign_in` after a reset.
 
 Either writes a `second_factor_reset` warning into the log,
 an open alert as a failed sign-in is ("GET /api/v1/log/alerts"):
@@ -2211,7 +2255,7 @@ A user who lost the phone signs in with a recovery code, or has the factor
 reset.
 
 Each change is a line of the log (`second_factor.on`, `.off`, `.reset`,
-`.renew`) and a notification `second_factor` to that user.
+`.renew`, `.code`) and a notification `second_factor` to that user.
 A reset ends the sessions and with them what they subscribed to push;
 those subscriptions are read before it and told of it once it has happened,
 as the user's API keys' are (AP SecondFactor, D88-A).

@@ -725,6 +725,10 @@ func (s *Store) DeleteUser(ctx context.Context, name string, by int64) error {
 	if _, err := dropFactor(ctx, tx, u.ID); err != nil {
 		return fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
+	// The user's row stays, so nothing cascades.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM setup_codes WHERE user_id = ?`, u.ID); err != nil {
+		return fmt.Errorf("store: user %s: %w", u.Name, err)
+	}
 	if err := s.removePreferences(ctx, tx, u.ID, now); err != nil {
 		return fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
