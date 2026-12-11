@@ -170,7 +170,7 @@ function Restart() {
             {t("restart.button")}
           </button>
           {asking.asking && (
-            <Question ask={asking} text={downUntilFixed(t("restart.confirm"))} yes={t("restart.button")}
+            <Question ask={asking} kind="warning" text={downUntilFixed(t("restart.confirm"))} yes={t("restart.button")}
               onYes={async () => {
                 await runRestart();
                 asking.done(false);
@@ -227,7 +227,7 @@ function Reboot() {
         <button ref={asking.ref} type="button" id="reboot-btn" class={reboot.shown ? undefined : "hidden"} disabled={reboot.off} onClick={start}>{t("reboot.button")}</button>
         <BusyButton id="reboot-cancel" cls={reboot.cancel ? "" : "hidden"} label={t("reboot.cancel")} run={cancelReboot} />
         {asking.asking && (
-          <Question ask={asking} text={downUntilFixed(delay === 0 ? t("reboot.confirmNow") : tn("reboot.confirm", delay))} yes={t("reboot.button")}
+          <Question ask={asking} kind="warning" text={downUntilFixed(delay === 0 ? t("reboot.confirmNow") : tn("reboot.confirm", delay))} yes={t("reboot.button")}
             onYes={async () => {
               await runReboot(delay);
               asking.done(false);

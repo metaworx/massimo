@@ -26,6 +26,9 @@ import { signOuts, useFloating } from "./popup";
  * Float draws the box: button is the ref of the button it floats from, whose
  * region sets its aria-expanded and aria-controls (id) and gives the focus
  * back to it where an action of the box closes it (Escape does by itself).
+ * align is the button's edge the box lines up with, "right" where not given,
+ * or "left"; where the window lacks the room for that, it is moved just far
+ * enough to be inside.
  * The focus moves into the box as it opens in one of two ways, both once the
  * box is placed: focus, a selector of what in it takes it, or a layout effect
  * of the component that draws Float. One of the box's content would run
@@ -37,9 +40,10 @@ import { signOuts, useFloating } from "./popup";
  * labelledBy name it; cls is added to its class "float"; boxRef, where
  * given, holds the box.
  */
-export function Float({ button, boxRef, open, onClose, held, keep, focus, id, cls, role, label, labelledBy, foot, children }: {
+export function Float({ button, boxRef, align = "right", open, onClose, held, keep, focus, id, cls, role, label, labelledBy, foot, children }: {
   button: RefObject<HTMLElement | null>;
   boxRef?: RefObject<HTMLDivElement | null>;
+  align?: "left" | "right";
   open: boolean;
   onClose: () => void;
   held?: boolean;
@@ -55,7 +59,7 @@ export function Float({ button, boxRef, open, onClose, held, keep, focus, id, cl
 }) {
   const own = useRef<HTMLDivElement>(null);
   const box = boxRef || own;
-  const place = useFloating(open, { button: () => button.current, box: () => box.current, close: onClose, held: () => !!held, under: true });
+  const place = useFloating(open, { button: () => button.current, box: () => box.current, close: onClose, held: () => !!held, under: true, align });
   // placed again at every drawing: its content changes, and what lies above its button comes and goes
   useLayoutEffect(() => {
     place();

@@ -663,12 +663,66 @@ def test_update_question_through_apt_says_the_server_stays_down(page):
         page.unroute("**/api/v1/restart")
 
 
+# A field the user goes to while a question's read runs.
+ELSEWHERE = """() => {
+  const field = document.body.appendChild(document.createElement("input"));
+  field.id = "elsewhere";
+  field.focus();
+}"""
+
+
+@pytest.mark.parametrize("which", ["update", "install"])
+def test_a_question_that_comes_late_leaves_the_focus(page, which):
+    """Update, and Install now while the next start refuses the settings
+    file, ask once they have read it. The user gone to a field meanwhile,
+    the question comes without taking the focus from there, so that an
+    Enter or a Space typed in the field updates nothing."""
+    answer, reads, held, sent = {"refused": REFUSAL}, [], [], []
+    restart_route(page, answer, reads)
+    if which == "update":
+        hold(page, UPDATE, "POST", held, sent)
+        safe_route(page, UPDATE, lambda route: route.fallback() if route.request.method == "POST" else route.fulfill(
+            status=200, content_type="application/json", body=update_json("up-to-date", "v0.0.1-test", True)))
+        button, box = page.locator("#update-btn"), page.locator(".update .confirm-box")
+    else:
+        sent = ask_routes(page)
+        button, box = page.locator("#update-card-ask-now"), page.locator("#update-card-ask .confirm-box")
+    try:
+        maint_read(page)
+        page.locator("#update-check").click()
+        button.wait_for(state="visible")
+        answer["hold"] = True
+        button.click()
+        assert wait_held(page, reads), "it reads GET /api/v1/restart"
+        page.evaluate(ELSEWHERE)
+        answer["hold"] = False
+        restart_answer(reads[0], REFUSAL)
+        box.wait_for()
+        frames(page)
+        assert page.evaluate("document.activeElement.id") == "elsewhere", \
+            "the focus stays in the field: %r" % page.evaluate("document.activeElement.outerHTML.slice(0, 80)")
+        page.keyboard.press("Enter")
+        page.keyboard.press("Space")
+        frames(page)
+        assert box.is_visible() and sent == [], "nothing sent: %r" % sent
+        assert page.locator("#elsewhere").input_value() == " ", "the Space is the field's"
+        box.locator(".confirm-no").click()
+        box.wait_for(state="detached")
+    finally:
+        page.evaluate("document.getElementById('elsewhere')?.remove()")
+        if which == "update":
+            unhold(page, UPDATE, held)  # the stub's route with the hold's
+        else:
+            unroute_ask(page)
+        page.unroute("**/api/v1/restart")
+
+
 def install_now_asks(page, place, puts):
     """Install now pressed in place, the banner (update-ask) or the card's
     copy (update-card-ask), while the next start refuses the settings
     file: it asks under the button, the three answers staying, the focus
-    on Cancel, with the update's question and the sentence; Cancel takes it
-    back, the focus on Install now, with nothing sent."""
+    on its Install now, with the update's question and the sentence; Cancel
+    takes it back, the focus on Install now, with nothing sent."""
     now = page.locator(f"#{place}-now")
     now.click()
     box = page.locator(f"#{place} .confirm-box")
@@ -677,7 +731,7 @@ def install_now_asks(page, place, puts):
     assert box.locator(".confirm-text").text_content() == want, "the question with the sentence: %r" % box.text_content()
     assert box.locator(".confirm-yes").text_content() == page.evaluate("t('update.ask.now')"), "Yes is Install now"
     assert box.locator(".confirm-no").text_content() == page.evaluate("t('action.cancel')"), "No is Cancel"
-    assert wait_until(page, f"document.activeElement === document.querySelector('#{place} .confirm-no')", 5), "the focus on Cancel"
+    assert wait_until(page, f"document.activeElement === document.querySelector('#{place} .confirm-yes')", 5), "the focus on the question's Install now"
     assert all(page.locator(f"#{place}-{a}").is_visible() for a in ("now", "tonight", "skip")), "the three answers stay"
     box.locator(".confirm-no").click()
     assert page.locator(f"#{place} .confirm-box").count() == 0, "Cancel takes it back"

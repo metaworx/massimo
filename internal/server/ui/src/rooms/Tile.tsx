@@ -182,7 +182,7 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
         }} />
       </Dropdown>
       {remove.asking && (
-        <Question ask={remove} text={t("room.deleteConfirm")} yes={t("action.delete")} onYes={async () => {
+        <Question ask={remove} kind="warning" text={t("room.deleteConfirm")} yes={t("action.delete")} onYes={async () => {
           await deleteRoom(room);
           remove.done();
         }} />

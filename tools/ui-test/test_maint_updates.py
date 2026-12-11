@@ -114,7 +114,7 @@ def test_software_keeps_a_selection_and_its_question_through_a_load(page, case):
 
 def test_a_newer_release_takes_the_question_back(page, case):
     """Update asks about v0.0.1-test; a check that finds v0.0.2-test takes
-    the question back, the focus, which was on its No, back on Update, and
+    the question back, the focus, which was on its Yes, back on Update, and
     Update names the newer one: the question never names a release the
     page knows to be gone."""
     now = {"version": "v0.0.1-test"}
@@ -125,7 +125,7 @@ def test_a_newer_release_takes_the_question_back(page, case):
         box = page.locator(".update .confirm-box")
         box.wait_for()
         assert "v0.0.1-test" in box.inner_text(), "the question names the release"
-        assert wait_until(page, "document.activeElement.classList.contains('confirm-no')", 5), "the focus on No"
+        assert wait_until(page, "document.activeElement.classList.contains('confirm-yes')", 5), "the focus on Yes"
         now["version"] = "v0.0.2-test"
         page.evaluate("MassimoParts.software.load(false)")
         assert wait_until(page, "!document.querySelector('.update .confirm-box')", 5), "the question taken back"
@@ -830,10 +830,10 @@ def test_a_settings_read_warning_reads_what_the_next_start_refuses(page, case):
 
 
 def test_a_refusal_while_a_question_is_open(page, case):
-    """The restart's question open, the focus on its Cancel: a settings_read
+    """The restart's question open, the focus on its Restart: a settings_read
     event at warn, whose read of the restart's row finds the next start
     refuses the file, adds the sentence to its text in place, no box nor
-    Cancel drawn anew, and the focus stays; one at info takes the sentence
+    Restart drawn anew, and the focus stays; one at info takes the sentence
     away the same way; and so for the reboot's question (AP
     StartConfiguration, D10-C)."""
     answer = {"body": RESTART_AVAILABLE}
@@ -847,23 +847,23 @@ def test_a_refusal_while_a_question_is_open(page, case):
         plain = page.evaluate("[t('restart.confirm'), tn('reboot.confirm', 60)]")
         sentence = page.evaluate("t('restart.confirmRefused')")
         for button, row, text in (("#restart-btn", ".restart", plain[0]), ("#reboot-btn", ".reboot", plain[1])):
-            sels = [row + " .confirm-box", row + " .confirm-no"]
+            sels = [row + " .confirm-box", row + " .confirm-yes"]
             said = "document.querySelector(%s).textContent === " % json.dumps(row + " .confirm-text")
             page.locator(button).click()
             page.locator(row + " .confirm-box").wait_for()
             assert page.evaluate(said + json.dumps(text)), f"{row}: its question, without the sentence"
-            assert page.evaluate("(s) => document.activeElement === document.querySelector(s)", sels[1]), f"{row}: the focus on its Cancel"
+            assert page.evaluate("(s) => document.activeElement === document.querySelector(s)", sels[1]), f"{row}: the focus on its Yes"
             mark(page, sels)
             answer["body"] = json.dumps(dict(json.loads(RESTART_AVAILABLE), refused=[RESTART_UNPARSED]))
             settings_read(page, "warn", read)
             assert wait_until(page, said + json.dumps(text + " " + sentence), 5), f"{row}: the sentence in the question"
-            assert replaced(page, sels) == [], f"{row}: the box and its Cancel kept"
+            assert replaced(page, sels) == [], f"{row}: the box and its Yes kept"
             answer["body"] = RESTART_AVAILABLE
             settings_read(page, "", read)
             assert wait_until(page, said + json.dumps(text), 5), f"{row}: the sentence gone"
-            assert replaced(page, sels) == [], f"{row}: the box and its Cancel kept again"
-            assert page.evaluate("(s) => document.activeElement === document.querySelector(s)", sels[1]), f"{row}: the focus still on Cancel"
-            page.locator(sels[1]).click()
+            assert replaced(page, sels) == [], f"{row}: the box and its Yes kept again"
+            assert page.evaluate("(s) => document.activeElement === document.querySelector(s)", sels[1]), f"{row}: the focus still on Yes"
+            page.locator(row + " .confirm-no").click()
             assert page.locator(row + " .confirm-box").count() == 0, f"{row}: taken back"
         assert not stub.requests, "nothing asked for"
     finally:

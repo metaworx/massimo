@@ -28,7 +28,7 @@ import { Fold } from "./fold";
 import { useLang } from "./lang";
 import { live } from "./live";
 import { defaultDeviceName, NAME_BYTES, nameFits } from "./name";
-import { busyProps, Question, useAsk } from "./question";
+import { busyProps, type Kind, Question, useAsk } from "./question";
 import { session, stillSession } from "./session";
 import { can } from "./me";
 
@@ -39,15 +39,19 @@ export type RepairKind = "cube" | "room" | "device";
  * A repair a box offers: key names its texts (repair.<key>,
  * repair.<key>Help), route is the end of its path, needs a capability it
  * needs besides repair, and warn says that Run… warns first and asks
- * twice ("unlink all and re-link", D163-B); direct says that it has no
- * preview and no plan, and its button (repair.<key>Run) sends it at once,
- * as a device's wakeup on demand (AP ClockWakeup v1.1, Block 2).
+ * twice ("unlink all and re-link", D163-B); confirm is what its questions
+ * are (Question's kind), a warning where the run overwrites or takes away
+ * something (AP Dropdowns v1.2, Block 4), normal where not given; direct
+ * says that it has no preview and no plan, and its button (repair.<key>Run)
+ * sends it at once, as a device's wakeup on demand (AP ClockWakeup v1.1,
+ * Block 2).
  */
 interface Repair {
   key: string;
   route: string;
   needs?: string;
   warn?: boolean;
+  confirm?: Kind;
   direct?: boolean;
 }
 
@@ -58,11 +62,11 @@ const REPAIRS: Record<RepairKind, Repair[]> = {
     { key: "roomReset", route: "/repair/reset" },
     { key: "master", route: "/repair/master" },
     { key: "relink", route: "/repair/relink" },
-    { key: "unlinkRelink", route: "/repair/unlink-relink", needs: "structure", warn: true },
+    { key: "unlinkRelink", route: "/repair/unlink-relink", needs: "structure", warn: true, confirm: "warning" },
   ],
   device: [
-    { key: "config", route: "/repair/config" },
-    { key: "place", route: "/repair/place" },
+    { key: "config", route: "/repair/config", confirm: "warning" },
+    { key: "place", route: "/repair/place", confirm: "warning" },
     { key: "list", route: "/repair/list" },
     { key: "wakeup", route: "/wakeup", direct: true },
   ],
@@ -429,7 +433,7 @@ function Preview({ box, r, item, p }: { box: Box; r: Repair; item: Item; p: Repa
         <div class="actions repair-actions">
           <button ref={ask.ref} type="button" {...busyProps("repair-run", item.state === "running")} onClick={ask.ask}>{t("repair.run")}</button>
           {ask.asking && (
-            <Question ask={ask} step={item.ask} cls={warns ? "repair-warning" : undefined}
+            <Question ask={ask} kind={r.confirm} step={item.ask} cls={warns ? "repair-warning" : undefined}
               text={warns ? t("repair.unlinkRelinkWarning", { cost: repairCost(p) })
                 : again ? t("repair.unlinkRelinkConfirm") : t("repair.confirm", { what: t("repair." + r.key), cost: repairCost(p) })}
               yes={warns ? t("repair.continue") : again ? t("repair.unlinkRelinkNow") : t("repair.runNow")}

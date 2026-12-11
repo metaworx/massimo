@@ -43,14 +43,14 @@
 
 import { signal } from "@preact/signals";
 import type { ComponentChildren, Ref } from "preact";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { app, serverOf } from "./app";
 import { Copy } from "./copy";
 import { Field } from "./field";
-import { Float } from "./float";
 import { Icon } from "./icon";
 import { useLang } from "./lang";
 import { page } from "./pages";
+import { ConfirmBox } from "./question";
 import { session, stillSession } from "./session";
 import { sha1 } from "./sha1";
 import { ListError, type SuggestKind, suggestPassword } from "./suggest";
@@ -181,9 +181,10 @@ async function canCheck(): Promise<boolean> {
   return checkable();
 }
 
-/** A submit held for the list: its form, the session it was made in, the new password as its field holds it now, and as it held it at the submit. */
+/** A submit held for the list: its form, the session it was made in, the new password as its field holds it now, and as it held it at the submit, and what had the focus then. */
 interface HeldSubmit {
   form: HTMLFormElement;
+  from: Element | null;
   n: number;
   password: () => string;
   typed: string;
@@ -208,16 +209,20 @@ function keepFocus(form: HTMLFormElement): void {
  * ListQuestion is the question a form asks where the new password could
  * not be checked against the common ones (AP CommonPasswords, D13-C), in
  * a box that floats from the form's submit button (AP Dropdowns v1.0,
- * Block 3): Cancel, which has the focus as the question comes; Use it
- * anyway; and Try again, the primary, busy while trying, when it keeps
- * the focus, so that Escape still reaches the question, and a press does
- * nothing. cancel is Cancel's press; dismiss is what else closes the box,
- * Escape, a click outside and a change of page, which leaves the focus
- * where it went. Its buttons are no submit buttons of the form they stand
- * in.
+ * Block 3), a warning with three answers (AP Dropdowns v1.2, Block 4):
+ * Cancel, white; Use it anyway, amber, as it goes against advice; and Try
+ * again, the default, in the accent, which gets the focus as the question
+ * comes, so that Enter tries again, unless the user has left what sent the
+ * form (from) for something else meanwhile. Try again is busy while trying, when
+ * it keeps the focus, so that Escape still reaches the question, and a
+ * press does nothing. cancel is Cancel's press; dismiss is what else
+ * closes the box, Escape, a click outside and a change of page, which
+ * leaves the focus where it went. Its buttons are no submit buttons of
+ * the form they stand in.
  */
-function ListQuestion({ form, trying, retry, use, cancel, dismiss }: {
+function ListQuestion({ form, from, trying, retry, use, cancel, dismiss }: {
   form: HTMLFormElement;
+  from: Element | null;
   trying: boolean;
   retry: () => void;
   use: () => void;
@@ -225,28 +230,18 @@ function ListQuestion({ form, trying, retry, use, cancel, dismiss }: {
   dismiss: () => void;
 }) {
   useLang();
-  const id = useId();
-  const first = useRef<HTMLButtonElement>(null);
   // the form's submit button, found as it is asked for
   const button = {
     get current() {
       return form.querySelector<HTMLElement>('[type="submit"]');
     },
   };
-  // in the drawing that shows it, once the box is placed
-  useLayoutEffect(() => {
-    first.current?.focus();
-  }, []);
   return (
-    <Float button={button} open onClose={dismiss} role="alertdialog" labelledBy={id} cls="confirm-box pw-ask" foot={[
-      <button key="no" ref={first} type="button" class="pw-ask-cancel" onClick={cancel}>{t("action.cancel")}</button>,
-      <button key="use" type="button" class="pw-ask-use" onClick={use}>{t("password.useAnyway")}</button>,
-      // busy but not disabled, which would take the focus from it to the page
-      <button key="retry" type="button" class={"pw-ask-retry primary" + (trying ? " busy" : "")} aria-busy={trying ? "true" : undefined}
-        aria-disabled={trying ? "true" : undefined} aria-describedby={id} onClick={trying ? undefined : retry}>{t("password.tryAgain")}</button>,
-    ]}>
-      <p id={id} class="confirm-text pw-ask-text">{t("password.unchecked")}</p>
-    </Float>
+    <ConfirmBox button={button} from={from} kind="warning" text={t("password.unchecked")} textCls="pw-ask-text" cls="pw-ask" answers={[
+      { type: "escape", cls: "pw-ask-cancel", label: t("action.cancel"), press: (clicked) => (clicked ? cancel() : dismiss()) },
+      { colour: "warning", cls: "pw-ask-use", label: t("password.useAnyway"), press: use },
+      { type: "default", colour: "default", cls: "pw-ask-retry", label: t("password.tryAgain"), busy: trying, described: true, press: retry },
+    ]} />
   );
 }
 
@@ -390,7 +385,7 @@ export function useListWait(): { stops: (ev: Event, password: () => string, refu
       if (latest.current) drop();
       return false;
     }
-    const h = { form: ev.currentTarget as HTMLFormElement, n: session(), password, typed };
+    const h = { form: ev.currentTarget as HTMLFormElement, from: document.activeElement, n: session(), password, typed };
     if (asked) retry(h);
     else wait(h);
     return true;
@@ -398,6 +393,7 @@ export function useListWait(): { stops: (ev: Event, password: () => string, refu
   const question = asked && !come && (
     <ListQuestion
       form={asked.form}
+      from={asked.from}
       trying={trying}
       retry={() => {
         // by a submit, so that a form changed since says what it refuses now

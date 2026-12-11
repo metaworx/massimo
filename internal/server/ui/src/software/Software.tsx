@@ -332,7 +332,7 @@ export function Software() {
           <button type="button" id="update-btn" {...busyProps("primary needs-update" + hid(!u || !u.can_update), busy || question.reading)} onClick={press(false)}>{u ? t("update.to", { version: u.latest || "" }) : t("update.button")}</button>
           <button type="button" id="update-no-backup" class={"needs-update" + hid(!noBackup)} disabled={busy || question.reading} onClick={press(true)}>{t("update.withoutBackup")}</button>
           {asking.asking && (
-            <Question ask={asking} text={updateQuestion(u, version, question.refused) + (noBackupAsks ? " " + t("update.confirmNoBackup") : "")}
+            <Question ask={asking} kind="warning" text={updateQuestion(u, version, question.refused) + (noBackupAsks ? " " + t("update.confirmNoBackup") : "")}
               yes={noBackupAsks ? t("update.withoutBackup") : t("update.to", { version })}
               onYes={async () => {
                 await runUpdate();

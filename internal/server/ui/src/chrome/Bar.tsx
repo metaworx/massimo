@@ -212,7 +212,7 @@ function Bar({ b, cards }: { b: BarPage; cards: Card[] }) {
       {b.sections && <Sections view={b.view} bar={ref} cards={cards} hidden={b.me && !who.profile ? ["profile"] : []} />}
       {/* after the sections menu, which the style sheet places by the button before it */}
       {forget.asking && who.keyOnly && (
-        <Question ask={forget} text={t("me.forgetKeyAsk")} yes={t("me.forgetKey")}
+        <Question ask={forget} kind="warning" text={t("me.forgetKeyAsk")} yes={t("me.forgetKey")}
           onYes={() => {
             forget.done(false);
             return logout();

@@ -82,7 +82,7 @@ function UnlistedRow({ d }: { d: Device }) {
       <button ref={ask.ref} type="button" class="needs-structure remove-device" aria-label={t("device.removeLabel", { device: label })}
         disabled={ask.sending.busy} onClick={ask.ask}>{t("device.remove")}</button>
       {ask.asking && (
-        <Question ask={ask} text={t("device.removeConfirm", { device: label })} yes={t("device.remove")} onYes={async () => {
+        <Question ask={ask} kind="warning" text={t("device.removeConfirm", { device: label })} yes={t("device.remove")} onYes={async () => {
           const n = session();
           const res = await removeFromCube(d);
           ask.done(false);

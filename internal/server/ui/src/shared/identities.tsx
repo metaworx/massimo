@@ -180,7 +180,7 @@ function Row({ u, i, name, providers, run, say, changes }: { u: User; i: Identit
           {t("users.identityRemove")}
         </button>
         {remove.asking && (
-          <Question ask={remove} text={t("users.identityRemoveAsk", { email: account, provider })} yes={t("users.identityRemove")}
+          <Question ask={remove} kind="warning" text={t("users.identityRemoveAsk", { email: account, provider })} yes={t("users.identityRemove")}
             onYes={async () => {
               await removeIdentity(run, u.name, i);
               remove.done();

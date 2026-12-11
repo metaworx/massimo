@@ -1,23 +1,56 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
 """A question before an action (ui/src/shared/question.tsx; AP Dropdowns,
-Block 3). It floats under the button that asked, nothing over it, with
-the focus on Cancel, and opening it moves none of the buttons around it,
-on Cube settings and on a device's form; there the Repairs box opens
-under the whole row of actions. Its answers stay in view where its
+Blocks 3 and 4). It floats under the button that asked, nothing over it,
+with the focus on the action, and opening it moves none of the buttons
+around it, on Cube settings and on a device's form; there the Repairs box
+opens under the whole row of actions. A confirmation is normal, a warning
+with an amber mark or an error with a red one, and its buttons are white,
+amber or the accent; Enter presses the one with the focus, but an Enter
+held down presses nothing, nor does the second click of a double click,
+and Escape and a click outside press Cancel. A question asked by Enter in a
+field takes the focus from there.
+The question about a password that could not be checked is a warning of
+three answers. Its answers stay in view where its
 content scrolls, and in a modal dialog, whose edge would cut it off, it
 floats past that edge. While Yes is being sent nothing closes it but a
 sign-out. Revoke asks, and so does Forget key, in ☰ and at the top of the
 personal page, and none does anything at Cancel. A key's Change… closed by
 a tap outside comes back as typed, until Cancel; while its Save is sent
 its box stays and New secret and Revoke are off."""
-from conftest import api_call
+import pytest
+
+from conftest import URL, api_call
 from helpers import (DIALOG_OPEN, LEAVING_DIALOG, answered, click_aside, config_tab, first_thermostat_room, frames, hold, in_tile,
                      open_main_menu, open_personal_page, own_page, safe_route, scroll_width, sent_requests, settled, show_view, sign_out, undo,
-                     unhold, wait_held, wait_until)
+                     unhold, wait_held, wait_rooms, wait_until)
 
 PAGE_PANEL = "#cube-page .cube-panel[data-serial='KEQ0000100']"
 CLOCK = "**/api/v1/cubes/KEQ0000100/clock"
+REBOOT = "**/api/v1/cubes/KEQ0000100/reboot"
+# Forget key's question in the page's bundle, as ☰'s and the personal
+# page's are written there: where an error is made up, none being asked yet.
+FORGET = 'kind:"warning",text:t("me.forgetKeyAsk")'
+
+# How the open question looks: its mark's symbol and colour, each answer's
+# class and background, and the colours of the scheme's tokens they are
+# drawn with.
+LOOKS = """() => {
+  const box = document.querySelector(".float.confirm-box"), mark = box.querySelector(".confirm-mark");
+  const token = (name) => {
+    const e = document.body.appendChild(document.createElement("i"));
+    e.style.color = `var(--${name})`;
+    const colour = getComputedStyle(e).color;
+    e.remove();
+    return colour;
+  };
+  return {
+    mark: mark && [mark.querySelector("use").getAttribute("href"), getComputedStyle(mark).color],
+    answers: [...box.querySelectorAll(".float-foot button")].map((b) => [b.classList[0], getComputedStyle(b).backgroundColor]),
+    tokens: Object.fromEntries(["card", "accent", "warn", "warn-mark", "bad"].map((n) => [n, token(n)])),
+  };
+}"""
+WARNING_MARK = ("#mark-warn", "warn-mark")
 
 # Where each button of an element lies, against the element's own top left,
 # so that what the page draws above it moves nothing here; those of a box
@@ -68,17 +101,35 @@ def focus_comes(page, locator, what):
     assert ok, what
 
 
-def asks_in_place(page, case, around, button, what):
-    """The button's press opens its question under it, uncovered, the focus
-    on Cancel, and moves no button of around; Escape closes it, the focus
-    back on the button."""
+def looks_as(page, what, mark, answers):
+    """The open question has the mark given, its symbol and the token of
+    its colour, or none (None), and its answers, in their order, each with
+    the token of its background."""
+    got = page.evaluate(LOOKS)
+    colour = got["tokens"]
+    want = mark and [mark[0], colour[mark[1]]]
+    assert got["mark"] == want, f"{what}: its mark: {got['mark']}, not {want}"
+    want = [[cls, colour[token]] for cls, token in answers]
+    assert got["answers"] == want, f"{what}: its answers: {got['answers']}, not {want}"
+
+
+def kind_of(box):
+    """What the question in box says it is: normal, warning or error."""
+    return box.evaluate("(b) => ['warning', 'error'].find((k) => b.classList.contains('confirm-' + k)) || 'normal'")
+
+
+def asks_in_place(page, case, around, button, what, kind="warning"):
+    """The button's press opens its question, of kind, under it, uncovered,
+    the focus on the action, and moves no button of around; Escape closes
+    it, the focus back on the button."""
     button.scroll_into_view_if_needed()
     answered(page)
     before = around.evaluate(PLACES)
     button.click()
     box = question(page)
     box.wait_for(state="visible")
-    focus_comes(page, box.locator(".confirm-no"), f"{what}: the focus on Cancel")
+    focus_comes(page, box.locator(".confirm-yes"), f"{what}: the focus on the action")
+    assert kind_of(box) == kind, f"{what}: {kind}, not {kind_of(box)}"
     assert around.evaluate(PLACES) == before, f"{what}: no button moves: {before}, then {around.evaluate(PLACES)}"
     assert button.is_visible(), f"{what}: the button that asked stays"
     ok, got = settled(page, lambda: (button.bounding_box(), box.bounding_box()), lambda g: g[1]["y"] >= g[0]["y"] + g[0]["height"] - 1)
@@ -110,8 +161,8 @@ def test_a_question_on_cube_settings_moves_no_button(page, case):
     show_view(page, "cube")
     row = page.locator(PAGE_PANEL + " .cube-actions")
     row.wait_for(state="visible")
-    for sel, what in ((".cube-clock-btn", "Set the clocks"), (".cube-reboot-btn", "Reboot")):
-        asks_in_place(page, case, row, row.locator(sel), what)
+    for sel, what, kind in ((".cube-clock-btn", "Set the clocks", "normal"), (".cube-reboot-btn", "Reboot", "warning")):
+        asks_in_place(page, case, row, row.locator(sel), what, kind)
     show_view(page, "system")
     panel = page.locator("#cubes-list .cube-panel[data-serial='KEQ0000100']")
     if panel.get_attribute("open") is None:
@@ -120,6 +171,151 @@ def test_a_question_on_cube_settings_moves_no_button(page, case):
     row.wait_for(state="visible")
     asks_in_place(page, case, row, row.locator(".remove-cube"), "Remove")
     show_view(page, "tiles")
+
+
+@pytest.mark.parametrize("sel, url, mark, colour", [(".cube-clock-btn", CLOCK, None, "accent"), (".cube-reboot-btn", REBOOT, WARNING_MARK, "warn")],
+                         ids=["normal", "warning"])
+def test_enter_presses_the_action_and_escape_cancels(page, case, sel, url, mark, colour):
+    """Set the clocks, where nothing is lost, is normal: no mark, Cancel
+    white, the action in the accent. Reboot is a warning: the amber mark
+    and an amber action. On both the action has the focus, so that Enter
+    presses it (D15-C); Escape and a click outside press Cancel and send
+    nothing."""
+    held, sent = [], []
+    hold(page, url, "POST", held, sent)
+    try:
+        show_view(page, "cube")
+        button = page.locator(PAGE_PANEL + " " + sel)
+        button.click()
+        box = question(page)
+        focus_comes(page, box.locator(".confirm-yes"), "the focus on the action")
+        looks_as(page, "the question", mark, [("confirm-no", "card"), ("confirm-yes", colour)])
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        page.keyboard.press("Escape")
+        box.wait_for(state="detached")
+        button.click()
+        box.wait_for(state="visible")
+        click_aside(page)
+        box.wait_for(state="detached")
+        frames(page)
+        assert sent == [], f"nothing sent: {sent}"
+        button.click()
+        focus_comes(page, box.locator(".confirm-yes"), "the focus on the action again")
+        page.keyboard.press("Enter")
+        assert wait_held(page, held), "Enter presses the action"
+        assert len(sent) == 1, f"once: {sent}"
+    finally:
+        unhold(page, url, held)
+    box.wait_for(state="detached")
+    show_view(page, "tiles")
+
+
+def test_an_enter_held_down_does_not_answer(page, case):
+    """Enter held down on the button that asks opens the question, and goes
+    on repeating on its action, which has the focus: nothing is sent and
+    the question stays. Enter pressed anew presses the action."""
+    held, sent = [], []
+    hold(page, REBOOT, "POST", held, sent)
+    try:
+        show_view(page, "cube")
+        page.locator(PAGE_PANEL + " .cube-reboot-btn").focus()
+        page.keyboard.down("Enter")
+        box = question(page)
+        focus_comes(page, box.locator(".confirm-yes"), "the focus on the action")
+        for _ in range(3):
+            page.keyboard.down("Enter")  # held: the key repeats
+        page.keyboard.up("Enter")
+        frames(page)
+        assert sent == [] and box.is_visible(), f"the held Enter answers nothing: {sent}"
+        page.keyboard.press("Enter")
+        assert wait_held(page, held), "pressed anew, it does"
+    finally:
+        unhold(page, REBOOT, held)
+    box.wait_for(state="detached")
+    show_view(page, "tiles")
+
+
+def test_the_second_click_of_a_double_click_does_not_answer(page, case):
+    """A click that is the second of a double click presses neither answer:
+    in a modal dialog a question moves up over its button, where the second
+    click on that button would meet one. A click of its own does."""
+    held, sent = [], []
+    hold(page, REBOOT, "POST", held, sent)
+    try:
+        show_view(page, "cube")
+        page.locator(PAGE_PANEL + " .cube-reboot-btn").click()
+        box = question(page)
+        focus_comes(page, box.locator(".confirm-yes"), "the focus on the action")
+        for answer in (".confirm-no", ".confirm-yes"):
+            at = box.locator(answer).bounding_box()
+            page.mouse.move(at["x"] + at["width"] / 2, at["y"] + at["height"] / 2)
+            page.mouse.down(click_count=2)
+            page.mouse.up(click_count=2)
+            frames(page)
+            assert box.is_visible() and sent == [], f"{answer} not pressed: {sent}"
+        box.locator(".confirm-yes").click()
+        assert wait_held(page, held), "a click of its own presses it"
+    finally:
+        unhold(page, REBOOT, held)
+    box.wait_for(state="detached")
+    show_view(page, "tiles")
+
+
+def test_the_password_question_is_a_warning_of_three_answers(page, case):
+    """A new password that could not be checked against the common ones:
+    the amber mark; Cancel white, Use it anyway amber, as it goes against
+    advice, and Try again in the accent, which has the focus, so that
+    Enter fetches the list anew."""
+    tries = []
+
+    def fail(route):
+        tries.append(route.request.url)
+        route.abort("aborted")  # the code Chromium writes no console error for
+    safe_route(page, "**/ui/common-passwords.bin", fail)
+    page.evaluate("() => { MassimoParts.askPassword({ user: 'question-kinds', way: 'first' }); }")
+    for field in ("#password-ask-new", "#password-ask-again"):
+        page.locator(field).fill("mxtqvzlp")
+    dialog = page.locator("dialog.password-ask")
+    dialog.locator("button[type=submit]").click()
+    box = question(page)
+    retry = box.locator(".pw-ask-retry:not(.busy)")
+    retry.wait_for()
+    focus_comes(page, retry, "the focus on Try again")
+    looks_as(page, "the password's question", WARNING_MARK, [("pw-ask-cancel", "card"), ("pw-ask-use", "warn"), ("pw-ask-retry", "accent")])
+    before = len(tries)
+    page.keyboard.press("Enter")
+    assert wait_held(page, tries, n=before + 1), "Enter tries again"
+    retry.wait_for()
+    box.locator(".pw-ask-cancel").click()
+    box.wait_for(state="detached")
+    dialog.locator(".form-cancel").click()
+    dialog.wait_for(state="hidden")
+
+
+def test_an_error_has_a_red_mark(new_context, case, watch, guard):
+    """An error, made up here from Forget key's question in the page's
+    bundle, as nothing asks one yet: the red cross, Cancel white and the
+    action, which has the focus, in the accent."""
+    page = own_page(new_context, guard, watch, token="first")
+    made = []
+
+    def as_an_error(route):
+        code = route.fetch().text()
+        made.append(code.count(FORGET))
+        route.fulfill(content_type="text/javascript", body=code.replace(FORGET, FORGET.replace("warning", "error")))
+    safe_route(page, "**/ui/parts.js", as_an_error)
+    page.goto(URL)
+    wait_rooms(page)
+    assert made and made[0], f"Forget key's question found in the bundle: {made}"
+    open_main_menu(page)
+    page.locator("#menu-logout").click()
+    box = question(page)
+    focus_comes(page, box.locator(".confirm-yes"), "the focus on the action")
+    assert kind_of(box) == "error"
+    looks_as(page, "an error", ("#mark-x", "bad"), [("confirm-no", "card"), ("confirm-yes", "accent")])
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+    page.keyboard.press("Escape")
+    box.wait_for(state="detached")
 
 
 def test_the_repairs_open_under_the_whole_row(page, case):
@@ -163,7 +359,7 @@ def test_a_question_on_a_devices_form_moves_no_button(page, case):
     other = next(v for v in select.locator("option").evaluate_all("(os) => os.map((o) => o.value)") if v != here)
     select.select_option(other)
     send = form.locator("button[type=submit]")
-    asks_in_place(page, case, form, send, "a move")
+    asks_in_place(page, case, form, send, "a move", "normal")
     assert select.input_value() == other, "Escape leaves the new room chosen"
     send.click()
     question(page).locator(".confirm-no").click()
@@ -173,6 +369,10 @@ def test_a_question_on_a_devices_form_moves_no_button(page, case):
     click_aside(page)
     question(page).wait_for(state="detached")
     assert select.input_value() == other, "and a click outside"
+    form.locator("input[name=name]").press("Enter")  # sends the form: the question takes the focus from the field
+    focus_comes(page, question(page).locator(".confirm-yes"), "asked by Enter in a field, the focus on the action")
+    page.keyboard.press("Escape")
+    question(page).wait_for(state="detached")
     form.locator(".form-reset").click()
     ok, got = settled(page, select.input_value, lambda v: v == here)
     assert ok, f"Reset puts the room back: {got}"
