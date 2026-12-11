@@ -187,7 +187,7 @@ const pinnedCopyTargets = `id IN (SELECT c.target_id FROM main.server_backup_cop
 var scopeTables = []scopeTable{
 	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `')`},
 	{table: "server_backup_targets", scope: ScopeSettings, match: []string{"name"}, keep: pinnedCopyTargets},
-	{table: "server_backup_keys", scope: ScopeSettings, match: []string{"fingerprint"}},
+	{table: "server_backup_keys", scope: ScopeSettings, match: []string{"fingerprint"}, where: `fingerprint IN (SELECT fingerprint FROM temp.restore_live_keys)`},
 
 	{table: "roles", scope: ScopeUsers, match: []string{"key"}},
 	{table: "role_capabilities", scope: ScopeUsers},
@@ -677,6 +677,16 @@ func (r *restorer) run(ctx context.Context) error {
 	if err := r.temp(ctx, "restore_serials", `(serial TEXT PRIMARY KEY)`); err != nil {
 		return err
 	}
+	// A backup key deleted since the backup stays deleted: the restore
+	// takes only the keys the store holds now.
+	if err := r.temp(ctx, "restore_live_keys", `AS SELECT fingerprint FROM main.server_backup_keys`); err != nil {
+		return err
+	}
+	// An API key revoked or rotated since the backup stays revoked: its
+	// hash is revoked again after the replace.
+	if err := r.temp(ctx, "restore_revoked", `AS SELECT hash FROM main.tokens WHERE kind = 'api' AND deleted_at IS NOT NULL`); err != nil {
+		return err
+	}
 	if err := r.temp(ctx, "restore_map", `(tbl TEXT NOT NULL, old INTEGER NOT NULL, new INTEGER NOT NULL, mine INTEGER NOT NULL, matched INTEGER NOT NULL, PRIMARY KEY (tbl, old))`); err != nil {
 		return err
 	}
@@ -735,6 +745,10 @@ func (r *restorer) run(ctx context.Context) error {
 		if _, err := r.exec(ctx, `UPDATE main.tokens SET deleted_at = ? WHERE deleted_at IS NULL AND user_id IN (SELECT id FROM main.users WHERE deleted_at IS NOT NULL)`, r.s.nowText()); err != nil {
 			return err
 		}
+		// A key revoked or rotated since the backup stays revoked.
+		if _, err := r.exec(ctx, `UPDATE main.tokens SET deleted_at = ? WHERE deleted_at IS NULL AND kind = 'api' AND hash IN (SELECT hash FROM temp.restore_revoked)`, r.s.nowText()); err != nil {
+			return err
+		}
 	}
 	if err := r.cubes(ctx); err != nil {
 		return err
@@ -773,6 +787,9 @@ func (r *restorer) loadInfo(ctx context.Context) error {
 			ti.cols = append(ti.cols, column{name: name, notNull: notNull != 0, pk: pk == 1})
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("store: restore: %w", err)
+		}
 		rows, err = r.tx.QueryContext(ctx, `PRAGMA main.foreign_key_list(`+q(t)+`)`)
 		if err != nil {
 			return fmt.Errorf("store: restore: %w", err)
@@ -789,6 +806,9 @@ func (r *restorer) loadInfo(ctx context.Context) error {
 			ti.fks = append(ti.fks, fk)
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("store: restore: %w", err)
+		}
 		r.info[t] = ti
 		for _, fk := range ti.fks {
 			if !slices.Contains(r.children[fk.parent], t) {
@@ -1045,6 +1065,9 @@ func (r *restorer) missing(ctx context.Context) error {
 				refs = append(refs, f)
 			}
 			rows.Close()
+			if err := rows.Err(); err != nil {
+				return fmt.Errorf("store: restore: %w", err)
+			}
 			for _, f := range refs {
 				never, err := r.count(ctx, `SELECT count(*) FROM bk.`+q(fk.parent)+` WHERE id = ? AND `+neverOf(fk.parent, "bk"), f.id)
 				if err != nil {

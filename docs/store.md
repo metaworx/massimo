@@ -2962,6 +2962,12 @@ a table added later is placed there, or a restore would leave it out.
 | the identity, ticked | `node.id`, `tenant.id` | `node.key` |
 | never | the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue | – |
 
+A restore undoes no revocation:
+an API key revoked or rotated since the backup stays revoked
+(its hash is revoked again after the scope is replaced),
+and a server backup key deleted since is not taken from the backup
+(`settings` restores only the keys whose fingerprint the store holds now).
+
 The env file and the TLS files are restored only where ticked, each on its own,
 since a new box's paths can differ:
 the env file goes where this server reads its own,

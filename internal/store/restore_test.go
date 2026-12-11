@@ -181,6 +181,9 @@ func TestEveryTableInAScope(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, `INSERT OR IGNORE INTO temp.restore_serials SELECT serial FROM cubes`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := conn.ExecContext(ctx, `CREATE TEMP TABLE restore_live_keys AS SELECT fingerprint FROM main.server_backup_keys`); err != nil {
+		t.Fatal(err)
+	}
 	for _, tb := range tables {
 		var parts []string
 		for _, e := range scopeTables {
@@ -565,5 +568,38 @@ func TestRestoreSearchesNoPairs(t *testing.T) {
 	}
 	if seen == 0 {
 		t.Fatal("no statement of the restore seen")
+	}
+}
+
+// A restore undoes no revocation: an API key revoked since the backup
+// stays revoked, a backup key deleted since stays deleted.
+func TestRestoreKeepsRevocations(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a := newRestoreBox(t)
+	s := a.s
+	k, err := s.AddServerBackupKey(ctx, ServerBackupKey{Label: "laptop", Recipient: "age1aaa", Fingerprint: "SHA256:a", Kind: "x25519"}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := backupDir(t, s)
+	tok, ok, _ := s.TokenByHash(ctx, HashToken(a.bobKey))
+	if !ok {
+		t.Fatal("bob's key")
+	}
+	if _, err := s.RevokeToken(ctx, tok.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteServerBackupKey(ctx, k.UUID); err != nil {
+		t.Fatal(err)
+	}
+	if rep, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers, ScopeSettings}, Source: from, OpaqueKey: true}); err != nil {
+		t.Fatalf("%v %+v", err, rep)
+	}
+	if tok, ok, _ := s.TokenByHash(ctx, HashToken(a.bobKey)); ok && tok.DeletedAt.IsZero() {
+		t.Error("a key revoked since the backup is live again")
+	}
+	if keys, _ := s.ServerBackupKeys(ctx); len(keys) != 0 {
+		t.Errorf("a backup key deleted since the backup is back: %+v", keys)
 	}
 }
