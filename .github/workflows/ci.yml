@@ -310,14 +310,10 @@ jobs:
           if [ "$code" = true ] && [ -n "$base" ]; then
             cfg=GUIDELINES/config.ini
             mapfile -t sites < <(git config -f "$cfg" --get-all ci.site || true)
-            mapfile -t untested < <(git config -f "$cfg" --get-all ci.untested || true)
-            skip=() plain=true
-            for p in "${untested[@]}" "${sites[@]}"; do
-              case "$p" in :*) plain=false ;; esac
-              skip+=(":!${p}")
-            done
+            plain=true
+            ci_not_code "$cfg" || plain=false
             if [ "${#sites[@]}" -gt 0 ] && [ "$plain" = true ] &&
-              git diff --quiet "$base" HEAD -- . "${skip[@]}" &&
+              git diff --quiet "$base" HEAD -- . "${CI_NOT_CODE[@]}" &&
               shipped="$("$fpsh" -q shipped "${base}..HEAD")" && [ "$shipped" = false ]; then
               say "the site's documents alone since ${base}: Site checks them."
               code=false site=true

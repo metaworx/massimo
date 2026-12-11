@@ -2,7 +2,8 @@
 # What CI's scripts share (AP CILibrary; GUIDELINES/project/CI.md, section
 # 2). A script sources it from its own directory; it is never run. Sourcing
 # it sets no shell option, checks nothing and runs no command: it defines
-# constants, whose names open with CI_, and functions.
+# functions, and constants and what the functions fill, whose names open
+# with CI_.
 
 # The jobs asked for in a page of a run's listing (D1-C). With filter=all a
 # run lists the jobs of every attempt, and GitHub answered the second page
@@ -63,4 +64,26 @@ ci_push_runs() { # <sha>
 	runs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${1}&event=push&per_page=100" \
 		--jq '.workflow_runs[] | "\(.id)\t\(.html_url)"')" || return
 	[ -z "$runs" ] || printf '%s\n' "$runs"
+}
+
+# ci_not_code <config.ini>: the paths that are not code, the values of [ci]
+# untested and [ci] site, blank ones left out, into the array CI_NOT_CODE as
+# git pathspecs that exclude them. Fails at a value with pathspec magic, one
+# that opens with ":", which a prefix cannot negate, and leaves it in
+# CI_NOT_CODE_BAD. It fills variables, so it is never called in $(…).
+CI_NOT_CODE=()
+CI_NOT_CODE_BAD=""
+ci_not_code() { # <config.ini>
+	local p
+	CI_NOT_CODE=() CI_NOT_CODE_BAD=""
+	while IFS= read -r p; do
+		[ -n "$p" ] || continue
+		case "$p" in :*)
+			# shellcheck disable=SC2034 # read by the caller
+			CI_NOT_CODE_BAD="$p"
+			return 1
+			;;
+		esac
+		CI_NOT_CODE+=(":!${p}")
+	done < <(git config -f "$1" --get-all ci.untested || true; git config -f "$1" --get-all ci.site || true)
 }

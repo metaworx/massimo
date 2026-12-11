@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.93.0)
+# Massimo — CI Conventions (v1.94.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -351,7 +351,8 @@ the one `fingerprint.sh same` compared,
 and `fingerprint.sh shipped` finds no shipped path among the changes.
 An unknown base fails `git diff` and counts as code,
 and so does a list value that opens with `:`,
-since the gate puts `:!` in front of each.
+since the library puts `:!` in front of each (`ci_not_code`, below);
+a blank value is left out, as `:!` alone would exclude every path.
 Deploy site calls `site.yml` as release.yml's Site does for every other push,
 in the same `pages` concurrency group.
 A change to documents alone tests no code,
@@ -613,6 +614,8 @@ which takes it only where it is green and written by `github-actions[bot]`,
 for What to test, Code result and the nightly build's What to ship.
 ci.yml's runs that a push started on a commit are listed by `ci_push_runs`,
 up to 100, for Code result and What to ship.
+The paths that are not code are read by `ci_not_code`,
+for What to test's site check and Code result's walk.
 
 Every job that runs on a runner has a time limit (`timeout-minutes`;
 AP TestInfrastructure, Block 9), since GitHub's own is six hours:

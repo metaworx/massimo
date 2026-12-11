@@ -187,6 +187,34 @@ func TestCIPushRuns(t *testing.T) {
 	}
 }
 
+// TestCINotCode: ci_not_code excludes the paths of [ci] untested and [ci]
+// site, a blank value left out, as it would exclude every path; at a value
+// with pathspec magic it fails and names it.
+func TestCINotCode(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	const show = `if ci_not_code "$CONFIG"; then echo ok; else echo "magic: $CI_NOT_CODE_BAD"; exit; fi
+for p in "${CI_NOT_CODE[@]}"; do echo "$p"; done`
+	for _, tc := range []struct{ name, config, want string }{
+		{"both lists", "[ci]\n\tsite = docs/**\n\tuntested = AGENTS.md\n\tuntested =\n\tsite = README.md\n",
+			"ok\n:!AGENTS.md\n:!docs/**\n:!README.md\n"},
+		{"neither", "[other]\n\tkey = value\n", "ok\n"},
+		{"pathspec magic", "[ci]\n\tuntested = AGENTS.md\n\tsite = :(glob)docs/**\n", "magic: :(glob)docs/**\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config := filepath.Join(t.TempDir(), "config.ini")
+			if err := os.WriteFile(config, []byte(tc.config), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out, stderr, code := runCILib(t, show, "", "CONFIG="+config)
+			if code != 0 || out != tc.want {
+				t.Errorf("ci_not_code = %q (exit %d, stderr %q), want %q", out, code, stderr, tc.want)
+			}
+		})
+	}
+}
+
 // jobsListing matches a line that lists a run's jobs: the API's path, an
 // attempt's among them, or gh run view's field.
 var jobsListing = regexp.MustCompile(`actions/runs/.*/jobs\b|\brun view\b.*--json[ =]\S*\bjobs\b`)

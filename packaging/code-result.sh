@@ -105,12 +105,8 @@ unreadable() { # <message>
 
 # The paths that are not code, as exclusions; a value with pathspec magic
 # cannot be negated by a prefix, so the code cannot be compared.
-skip=()
-while IFS= read -r p; do
-	[ -n "$p" ] || continue
-	case "$p" in :*) unreadable "${cfg} has a [ci] value with pathspec magic (${p}): the code cannot be compared." ;; esac
-	skip+=(":!${p}")
-done < <(git config -f "$cfg" --get-all ci.untested || true; git config -f "$cfg" --get-all ci.site || true)
+ci_not_code "$cfg" ||
+	unreadable "${cfg} has a [ci] value with pathspec magic (${CI_NOT_CODE_BAD}): the code cannot be compared."
 
 # A run's jobs, one "<conclusion>\t<name>" a line, of the names the latest
 # attempt (the highest run_attempt) lists, as it left each: "not taken" for
@@ -172,7 +168,7 @@ commit="$(git rev-parse --verify --quiet "${head}^1^{commit}")" ||
 	unknown "${head:0:12} has no parent: no run tested its code."
 n=0
 while :; do
-	git diff --quiet "$commit" "$head" -- . "${skip[@]}" ||
+	git diff --quiet "$commit" "$head" -- . "${CI_NOT_CODE[@]}" ||
 		unknown "No run tested this code: the walk reached ${commit:0:12}, which holds other code, without a verdict."
 	carried_any=false
 	runs="$(ci_push_runs "$commit")" ||
