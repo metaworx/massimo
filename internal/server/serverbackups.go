@@ -872,8 +872,8 @@ func (s *Server) checkServerBackup(w http.ResponseWriter, r *http.Request) error
 // file, from a target that holds it, the local ones first, by ranges.
 // A request that may get the file's first byte (fromStart) gets a copy
 // checked against the catalogue (OpenCopy), as a new box restoring it
-// has no hash to check it with; ranges that all start later, a
-// download resumed, are not checked again.
+// has no hash to check it with; one range that starts later, a
+// download resumed, is not checked again.
 func (s *Server) serverBackupFile(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.cubeStore()
 	if err != nil {
@@ -903,21 +903,17 @@ func (s *Server) serverBackupFile(w http.ResponseWriter, r *http.Request) error 
 
 // fromStart reports whether a request, by its Range header, rng, and its
 // If-Range, ifRange, may get the file's first byte: all but a request
-// of byte ranges without If-Range (whose mismatch sends the whole file)
-// whose every range has an explicit start above 0. A suffix range may
-// reach the start, and so may any range of several.
+// of one byte range with an explicit start above 0 and without If-Range
+// (whose mismatch sends the whole file). A suffix range may reach the
+// start, and ranges of several may too: http.ServeContent sends the
+// whole file where their sizes sum to more than it.
 func fromStart(rng, ifRange string) bool {
 	spec, ok := strings.CutPrefix(strings.TrimSpace(rng), "bytes=")
-	if !ok || ifRange != "" {
+	if !ok || ifRange != "" || strings.Contains(spec, ",") {
 		return true
 	}
-	for part := range strings.SplitSeq(spec, ",") {
-		start, _, _ := strings.Cut(strings.TrimSpace(part), "-")
-		if start == "" || strings.Trim(start, "0123456789") != "" || strings.TrimLeft(start, "0") == "" {
-			return true
-		}
-	}
-	return false
+	start, _, _ := strings.Cut(strings.TrimSpace(spec), "-")
+	return start == "" || strings.Trim(start, "0123456789") != "" || strings.TrimLeft(start, "0") == ""
 }
 
 // retryServerBackup handles POST /api/v1/server-backups/{id}/retry: a

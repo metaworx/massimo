@@ -677,7 +677,7 @@ func TestServerBackupUploadOtherFile(t *testing.T) {
 		json.Unmarshal(body, &v)
 		return resp.StatusCode, v.Code
 	}
-	for _, rng := range []string{"", "bytes=0-3", "bytes=-500"} {
+	for _, rng := range []string{"", "bytes=0-3", "bytes=-500", "bytes=1-,1-"} {
 		if code, c := get(rng); code != 422 || !strings.HasPrefix(c, "backup_copy_") {
 			t.Fatalf("download %q of a replaced copy: %d %s", rng, code, c)
 		}
@@ -690,7 +690,7 @@ func TestServerBackupUploadOtherFile(t *testing.T) {
 func TestFromStart(t *testing.T) {
 	t.Parallel()
 	for rng, want := range map[string]bool{"": true, "bytes=0-": true, "bytes=0-3": true, "bytes=00-3,9-": true, " bytes=0-3": true,
-		"bytes=10-20": false, "bytes=10-20, 30-": false, "bytes=-500": true, "bytes=5-,0-3": true, "bytes=5-,-3": true, "bytes=x-3": true, "items=0-1": true} {
+		"bytes=10-20": false, "bytes=10-": false, "bytes=10-20, 30-": true, "bytes=1-,1-": true, "bytes=-500": true, "bytes=5-,0-3": true, "bytes=5-,-3": true, "bytes=x-3": true, "items=0-1": true} {
 		if got := fromStart(rng, ""); got != want {
 			t.Errorf("fromStart(%q) = %v, want %v", rng, got, want)
 		}

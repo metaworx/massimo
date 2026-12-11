@@ -6810,9 +6810,9 @@ The other routes of a backup, `backup.server`'s:
   a request that may get the file's first byte reads the copy back first,
   its hash against the catalogue's,
   and answers `422` with its `backup_copy_*` code where it is not the file:
-  one without `Range` or with `If-Range`, and one whose ranges include
-  one from byte 0 or a suffix range (`bytes=-N`);
-  byte ranges that all start later, a download resumed, are not checked again.
+  all but a request of one byte range from an explicit byte above 0
+  (`bytes=N-`, `bytes=N-M`) without `If-Range`,
+  which, a download resumed, is not checked again.
 - `POST /api/v1/server-backups/upload`, the file as the body (at most 8 GiB),
   takes a backup made elsewhere to the local target, pulled;
   `400` for a file that is no backup,
