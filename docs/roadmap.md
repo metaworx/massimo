@@ -114,3 +114,7 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     without blocking, where it lacks some of it;
     a plain script of old JavaScript, since a browser too old cannot load the
     parts (the owner, 2026-12-09).
+20. **Long files split, at the end of v0.20** (the owner, 2026-12-10):
+    once Apartments and HeatSource have landed, one general cleanup splits
+    the source files that have grown long,
+    such as `internal/server/repair_api.go` and `internal/server/logalerts.go`.
