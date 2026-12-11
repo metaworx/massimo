@@ -72,7 +72,7 @@ def end_of(name, key):
     return next(tk for tk in api_call("GET", f"api/v1/users/{name}/tokens") if tk["id"] == key).get("expires_at")
 
 
-def test_the_card_asks_for_the_code(new_context, case, watch, guard):
+def test_the_card_asks_for_the_code(new_context, case, watch, guard, after_pages):
     """After the right password the card asks for the code in the form's
     place, the field in focus, made for a one-time code, the ways to sign
     in hidden; a wrong code is said with the tries left and the field
@@ -102,10 +102,10 @@ def test_the_card_asks_for_the_code(new_context, case, watch, guard):
         signed_in(page, name)
         assert len(sessions_of(name)) == 1, "one session"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_back_and_a_recovery_code(new_context, case, watch, guard):
+def test_back_and_a_recovery_code(new_context, case, watch, guard, after_pages):
     """Back returns to the password, which is kept, nothing said; Use a
     recovery code turns the field into one for it, saying how many are
     left, and the code signs in."""
@@ -130,10 +130,10 @@ def test_back_and_a_recovery_code(new_context, case, watch, guard):
         page.locator(SUBMIT).click()
         signed_in(page, name)
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_a_step_that_ends_goes_back_to_the_password(new_context, case, watch, guard):
+def test_a_step_that_ends_goes_back_to_the_password(new_context, case, watch, guard, after_pages):
     """The third wrong code spends the step, and a step the server no
     longer has (five minutes passed) ends it too: the card returns to the
     password and says why."""
@@ -161,10 +161,10 @@ def test_a_step_that_ends_goes_back_to_the_password(new_context, case, watch, gu
         says(page, "#login-error", "second.expired")
         assert not sessions_of(name), "nobody signed in"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_the_step_says_where_the_clocks_differ(new_context, case, watch, guard):
+def test_the_step_says_where_the_clocks_differ(new_context, case, watch, guard, after_pages):
     """Where the server's clock, as its answers give it, is more than 30 s
     from the browser's, the code step says so."""
     name = user_name(case, "skew")
@@ -181,10 +181,10 @@ def test_the_step_says_where_the_clocks_differ(new_context, case, watch, guard):
         says(page, "#login-second .second-skew", "second.skew")
         assert scroll_width(page) <= case.width, "no horizontal scroll"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_a_code_answered_after_the_card_moved_on_signs_nobody_in(new_context, case, watch, guard):
+def test_a_code_answered_after_the_card_moved_on_signs_nobody_in(new_context, case, watch, guard, after_pages):
     """Back, or the card opened anew, while the code is on its way: the
     session that comes then is ended at the server, and the card stays as
     it is."""
@@ -210,10 +210,10 @@ def test_a_code_answered_after_the_card_moved_on_signs_nobody_in(new_context, ca
             ended, live = settled(page, lambda: sessions_of(name), lambda ids: not ids)
             assert ended, f"the late session ended at the server: {live}"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_the_password_dialog_asks_for_the_code(new_context, case, watch, guard):
+def test_the_password_dialog_asks_for_the_code(new_context, case, watch, guard, after_pages):
     """A change that gives access, asked for the password, asks for the
     code after it in the same dialog; Cancel there makes no change, and
     the right code sends it with the proof."""
@@ -253,10 +253,10 @@ def test_the_password_dialog_asks_for_the_code(new_context, case, watch, guard):
         assert wait_until(page, "!" + ASK_OPEN, 5), "the dialog closes"
         assert end_of(name, own), "the key has its end"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_the_current_password_asks_for_the_code(new_context, case, watch, guard):
+def test_the_current_password_asks_for_the_code(new_context, case, watch, guard, after_pages):
     """My profile's Change password asks for the code in a dialog once the
     current password matched: Cancel changes nothing and says why, the
     right code saves the new password."""
@@ -286,10 +286,10 @@ def test_the_current_password_asks_for_the_code(new_context, case, watch, guard)
         page.locator("dialog.password-ask button[type=submit]").click()
         says(page, "#me-password-msg", "me.passwordChanged")
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_a_password_of_the_old_kind_changes_with_the_password_sign_in_off(new_context, case, watch, guard):
+def test_a_password_of_the_old_kind_changes_with_the_password_sign_in_off(new_context, case, watch, guard, after_pages):
     """With the password sign-in off (the sign-in's start answered so by
     the test), a password of version 1 gets no proof: Change password asks
     for the code and sends it beside the current password, which changes
@@ -319,10 +319,10 @@ def test_a_password_of_the_old_kind_changes_with_the_password_sign_in_off(new_co
         says(page, "#me-password-msg", "me.passwordChanged")
         assert api_call("GET", "api/v1/users/" + name)["auth_version"] == 2, "the new password is stored"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_the_code_step_fits_in_every_language(new_context, case, watch, guard):
+def test_the_code_step_fits_in_every_language(new_context, case, watch, guard, after_pages):
     """The card with the code step, and with the recovery code's, in the
     case's language and in French, Italian, Dutch and Polish: in the
     middle of the window, nothing cut, no horizontal scroll."""
@@ -340,7 +340,7 @@ def test_the_code_step_fits_in_every_language(new_context, case, watch, guard):
             each_language(page, case, "login.title", check)
             page.locator("#login-second .second-switch").click()
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
 def at_my_factor(new_context, guard, watch, name, recovery=None):
@@ -379,7 +379,7 @@ def with_password(name):
     api_call("POST", "api/v1/users", {"name": name, "role": "operator", "password": FACTOR_PASSWORD})
 
 
-def test_my_profile_turns_it_on(new_context, case, watch, guard):
+def test_my_profile_turns_it_on(new_context, case, watch, guard, after_pages):
     """Turn on shows the new secret as a QR code, as text in groups of
     four and as a link; a wrong first code is said and changes nothing; the
     right one, with the other sessions and keys to be ended, turns it on,
@@ -437,10 +437,10 @@ def test_my_profile_turns_it_on(new_context, case, watch, guard):
         says(page, "#me-factor .factor-left", "factor.left", {"left": 10})
         assert codes[0] not in page.content() and secret not in page.content(), "neither the codes nor the secret stay in the page"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_the_codes_stay_when_who_is_in_cannot_be_read(new_context, case, watch, guard):
+def test_the_codes_stay_when_who_is_in_cannot_be_read(new_context, case, watch, guard, after_pages):
     """The recovery codes, shown once, stay where the read of who is in
     that follows the change fails: the page keeps who was in."""
     name = user_name(case, "me")
@@ -460,10 +460,10 @@ def test_the_codes_stay_when_who_is_in_cannot_be_read(new_context, case, watch, 
         assert page.locator(".factor-code-list li").all_inner_texts() == codes, "the codes still there"
         assert page.locator(".factor-code-list").is_visible(), "and shown"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_new_recovery_codes_and_off(new_context, case, watch, guard):
+def test_new_recovery_codes_and_off(new_context, case, watch, guard, after_pages):
     """New recovery codes, with a code of the app, shows ten new ones;
     Turn off, with a recovery code, turns the factor off and says so."""
     name = user_name(case, "off")
@@ -488,10 +488,10 @@ def test_new_recovery_codes_and_off(new_context, case, watch, guard):
         says(page, "#me-factor .factor-state", "factor.isOff")
         assert not factor_of(name)["enabled"], "off at the server"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_a_code_the_password_dialog_took_is_said_to_be_used(new_context, case, watch, guard):
+def test_a_code_the_password_dialog_took_is_said_to_be_used(new_context, case, watch, guard, after_pages):
     """Turn off asked for the password first (the first request answered
     so by the test): the dialog takes the password and a code, after which
     the code typed in the form before is used up. The form says so and to
@@ -529,10 +529,10 @@ def test_a_code_the_password_dialog_took_is_said_to_be_used(new_context, case, w
         page.locator(SEND).click()
         says(page, "#me-factor-msg", "factor.turnedOff")
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_a_secret_that_took_too_long_starts_again(new_context, case, watch, guard):
+def test_a_secret_that_took_too_long_starts_again(new_context, case, watch, guard, after_pages):
     """A first code for a secret the server no longer holds (ten minutes
     passed) says so and shows Turn on again; Cancel leaves it off too."""
     name = user_name(case, "slow")
@@ -553,7 +553,7 @@ def test_a_secret_that_took_too_long_starts_again(new_context, case, watch, guar
         says(page, "#me-factor-msg", "err.second_enrol_not_started")
         page.locator("#me-factor-on").wait_for()
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
 def role_key(case, what):
@@ -585,7 +585,7 @@ def at_the_setup(page, name):
     return page.locator("#login-code-secret").inner_text()
 
 
-def test_the_sign_in_sets_it_up(new_context, case, watch, guard):
+def test_the_sign_in_sets_it_up(new_context, case, watch, guard, after_pages):
     """A user whose role requires a factor and who has none: after the
     password the card says so and shows a new secret; Back returns to the
     password with nothing set up. A wrong first code is said and the field
@@ -628,11 +628,10 @@ def test_the_sign_in_sets_it_up(new_context, case, watch, guard):
         signed_in(page, name)
         assert len(sessions_of(name)) == 1, "one session"
     finally:
-        remove_user(name)
-        remove_role(key)
+        after_pages(lambda: remove_user(name), lambda: remove_role(key))
 
 
-def test_the_setup_is_not_left_while_the_code_is_on_its_way(new_context, case, watch, guard):
+def test_the_setup_is_not_left_while_the_code_is_on_its_way(new_context, case, watch, guard, after_pages):
     """While the first code is on its way Back is off, since the server
     then stores the factor and gives its recovery codes once: they are
     shown when the answer comes."""
@@ -655,11 +654,10 @@ def test_the_setup_is_not_left_while_the_code_is_on_its_way(new_context, case, w
         page.locator(".factor-kept").click()
         signed_in(page, name)
     finally:
-        remove_user(name)
-        remove_role(key)
+        after_pages(lambda: remove_user(name), lambda: remove_role(key))
 
 
-def test_a_factor_on_without_a_session_is_said(new_context, case, watch, guard):
+def test_a_factor_on_without_a_session_is_said(new_context, case, watch, guard, after_pages):
     """Where the server stored the factor and made no session, the card
     returns to the password and says that the factor is on."""
     key, name = role_key(case, "no"), user_name(case, "nosession")
@@ -675,11 +673,10 @@ def test_a_factor_on_without_a_session_is_said(new_context, case, watch, guard):
         back_at_the_password(page)
         says(page, "#login-error", "err.second_on_no_session")
     finally:
-        remove_user(name)
-        remove_role(key)
+        after_pages(lambda: remove_user(name), lambda: remove_role(key))
 
 
-def test_my_profile_says_it_is_missing(new_context, case, watch, guard):
+def test_my_profile_says_it_is_missing(new_context, case, watch, guard, after_pages):
     """A user signed in before the role required a factor stays in; My
     profile then says that one is required and missing, until it is on."""
     key, name = role_key(case, "me"), user_name(case, "missing")
@@ -703,11 +700,10 @@ def test_my_profile_says_it_is_missing(new_context, case, watch, guard):
         codes_shown(page)
         page.locator("#me-factor-required").wait_for(state="detached")
     finally:
-        remove_user(name)
-        remove_role(key)
+        after_pages(lambda: remove_user(name), lambda: remove_role(key))
 
 
-def test_roles_has_the_switch(page, case, watch):
+def test_roles_has_the_switch(page, case, watch, after_pages):
     """A role's panel switches the requirement on at once and says how many
     of its users have no factor yet; Users marks such a user. Switching it
     off asks for the password."""
@@ -742,8 +738,7 @@ def test_roles_has_the_switch(page, case, watch):
         integration = page.locator(".role-panel[data-key='integration']")
         assert not integration.count() or not integration.locator(".role-factor").count(), "the integration's role has no such switch"
     finally:
-        remove_user(name)
-        remove_role(key)
+        after_pages(lambda: remove_user(name), lambda: remove_role(key))
 
 
 def stored_requirement(key):

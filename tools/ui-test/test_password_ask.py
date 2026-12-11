@@ -181,7 +181,7 @@ def test_the_app_forgets_the_password_as_it_leaves_the_screen(new_context, case,
     assert api_call("GET", "api/v1/settings")["auth.key_idle_days"]["value"] == "0", "and not made"
 
 
-def test_a_user_with_keys_alone_is_told_who_can_help(new_context, case, watch, guard):
+def test_a_user_with_keys_alone_is_told_who_can_help(new_context, case, watch, guard, after_pages):
     """A user with keys alone, the owner having a password (OWNER_PASSWORD),
     changing its own key's end date in My profile, is told in the dialog
     who can give it a password (way none), with Close alone, which makes
@@ -212,7 +212,7 @@ def test_a_user_with_keys_alone_is_told_who_can_help(new_context, case, watch, g
         stored = [tk for tk in api_call("GET", f"api/v1/users/{name}/tokens") or [] if tk["id"] == own]
         assert stored and "expires_at" not in stored[0], f"no end date made: {stored}"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
 # The dialog cancelled and asked for again before the browser has sent the

@@ -1,4 +1,4 @@
-# Testing the web UI (v1.70.0)
+# Testing the web UI (v1.71.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -858,6 +858,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the checks every test ends with.
 - `guard`:
   the fixture of the guard.
+- `after_pages`:
+  the fixture that takes a user or a Cube off the server once the test's pages are closed.
+  ("Data removed under the page")
 
 **helpers.py, small helpers of many tests**
 
@@ -2036,6 +2039,9 @@ the server's and the test's, in order,
   and with them the loops that counted their looks, such as
   `for _ in range(25)` with a pause,
   and the times that page scripts gave up after (2026-12-05).
+  One more counts a user or a Cube removed in a `finally`,
+  where the page is still open ("Data removed under the page"):
+  its list, `removal_in_finally.txt`, is empty.
   A helper several files need goes into `helpers.py` under a name of its own,
   and a file's helper that only shares a name with one of the kit's takes another;
   the files' copies went so before the guard came:
@@ -2288,6 +2294,36 @@ the server's and the test's, in order,
   in its memory, so a run of the three tests that make one,
   each case three times on one server, meets its 429 (2026-11-27);
   the soak's, a case a job, makes nine at most.
+- **Data removed under the page** (`after_pages`, `conftest.py`; `answered`):
+  a user or a Cube taken off the server while a page still shows it may be read once more,
+  and the answer is a 404,
+  which the browser writes to the console, so that the guard fails the test.
+  An open user's panel in System settings → Users
+  reads the user's keys and identities again after every change made in that page,
+  and the page reads the data of every Cube it knows.
+  A removal in a test's `finally` races those reads,
+  which a wait for one of them does not end.
+  So a test hands the removal to the fixture:
+  `after_pages(lambda: remove_user(name))`,
+  several steps in one call in their order, a user before its role.
+  The steps run as `cleanup` runs them,
+  once the test's pages are closed, those of its own contexts too:
+  the fixture `guard` asks for `after_pages`,
+  so that it is set up before any page and torn down after them all.
+  A test that removes such a thing and then looks at the page
+  (a user gone by another client, one Cube less in the header)
+  calls `answered(page)` first, so that no read is on its way,
+  and removes it in its body;
+  where its `finally` has to take it too, it hands `after_pages` an `undo`.
+  Roles, providers and server backups the page reads as lists alone,
+  so their removal cannot give such a 404.
+  It failed in CI on 2026-12-10 (`test_a_closed_panel_reads_no_identities`):
+  its wait for the reads of a save ended on the read the panel sends as it opens,
+  and its cleanup removed the users with the save's reads on their way.
+  `go test ./tools/ui-test/idioms` fails a user or a Cube removed in a `finally`
+  (`removal_in_finally.txt`);
+  a removal in the middle of a test
+  it cannot tell from one before the page shows anything.
 - **A test's sessions ended** (`ended_sessions`, `conftest.py`, AP SteadyTests,
   Block 11): a sign-in makes a session on the server,
   in a context of the test's own (`new_context`, `own_page`) or in its page,
@@ -2327,6 +2363,7 @@ the server's and the test's, in order,
   and a file where they differ fails at its last test's tear-down,
   naming each: added, removed, or changed, with what it was and is.
   A test undoes what it made, in its `finally`, with `undo` and `cleanup`,
+  a user or a Cube through `after_pages` ("Data removed under the page"),
   and the kit what several do alike: `ended_sessions` the sessions,
   `clear_preferences` the token's user's preferences.
   What no API takes back is not counted,

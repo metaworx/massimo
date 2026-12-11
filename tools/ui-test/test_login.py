@@ -12,7 +12,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from conftest import TOKEN, URL, api_call, server_holds_settings, operator_key, status_with
 from helpers import (safe_route, OPERATOR_PASSWORD, ApiReads, answered, assert_login_card_centred, assert_login_row, css_hidden, frames, hold,
                      named_buttons, open_main_menu, open_personal_page, pause_clock, released, scaled_ms, scroll_settled, settled, show_view,
-                     sign_out, taken, undo, wait_held, wait_rooms, wait_until, sign_in, sessions_of, own_page, DIALOG_OPEN)
+                     sign_out, taken, undo, wait_held, wait_rooms, wait_until, sign_in, sessions_of, own_page, remove_user, DIALOG_OPEN)
 
 
 def test_sign_in_and_out(new_context, case, watch, guard):
@@ -124,7 +124,7 @@ WHO_AT_CLOSE = """() => {
 
 
 @pytest.mark.parametrize("way", ["start", "password", "key"])
-def test_the_card_closes_once_who_is_in_is_read(new_context, case, watch, guard, way):
+def test_the_card_closes_once_who_is_in_is_read(new_context, case, watch, guard, way, after_pages):
     """A sign-in's card closes only once who is in is read: at the page's
     start by the password (start), and on a running page, signed in as
     the operator, by another user's password (password) or the owner's
@@ -166,7 +166,7 @@ def test_the_card_closes_once_who_is_in_is_read(new_context, case, watch, guard,
         sign_out(page)
         assert wait_until(page, DIALOG_OPEN, 5), "signed out at the end"
     finally:
-        undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
+        after_pages(lambda: remove_user(name))
 
 
 def test_no_poll_behind_the_sign_in_card(new_context, case, watch, guard):

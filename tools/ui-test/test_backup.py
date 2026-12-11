@@ -95,7 +95,7 @@ def test_backup_box_on_cube_settings(page, case):
     show_view(page, "tiles")
 
 
-def test_backup_folds_on_maintenance(page, case):
+def test_backup_folds_on_maintenance(page, case, after_pages):
     """One Cube: one fold, open, its sign, name, serial and count in its
     head, its box; a second Cube added: two folds, the first kept open as
     it was, the second closed with a box of its own; the card counts every
@@ -135,8 +135,7 @@ def test_backup_folds_on_maintenance(page, case):
         assert wait_until(page, f"document.querySelector('#sys-backup > .section-head .section-badges').innerText === {total!r}", 5), \
             "the card counts them all"
     finally:
-        api_call("DELETE", "api/v1/cubes/" + SECOND)
-        page.evaluate("loadCubes()")
+        after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
     show_view(page, "tiles")
 
 

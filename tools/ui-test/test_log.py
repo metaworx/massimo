@@ -15,8 +15,8 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 from conftest import api_call
-from helpers import (CHANGES, StubLog, held_stream, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view, wait_held,
-                     wait_log_live, wait_until)
+from helpers import (CHANGES, StubLog, answered, held_stream, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view,
+                     undo, wait_held, wait_log_live, wait_until)
 
 OLDER = {"en": "Older events", "de": "Ältere Ereignisse"}
 NO_OLDER = {"en": "No older events", "de": "Keine älteren Ereignisse"}
@@ -428,7 +428,7 @@ HOLD_LOG = """() => {
 }"""
 
 
-def test_log_of_every_cube(page, case):
+def test_log_of_every_cube(page, case, after_pages):
     """With a second Cube the log shows its Cubes choice, and not before.
     All Cubes reads GET /api/v1/log and is in the address; a line names
     its Cube first, a Cube's own line the Cube alone, the server's own no
@@ -489,11 +489,13 @@ def test_log_of_every_cube(page, case):
         page.unroute(every_cubes_log)
         page.locator("#log-clear").click()
         assert wait_until(page, "MassimoParts.log.state.cubes === '' && !location.hash.includes('cubes=')", 5) and choice.input_value() == "", "Clear: this Cube again"
-    finally:
-        page.unroute(every_cubes_log)
+        answered(page)  # nothing of the second Cube's still being read as it goes
         api_call("DELETE", f"api/v1/cubes/{SECOND_CUBE}")
         page.evaluate("loadCubes()")
-    assert wait_until(page, "document.getElementById('log-cubes').classList.contains('hidden')", 5), "no choice with one Cube again"
+        assert wait_until(page, "document.getElementById('log-cubes').classList.contains('hidden')", 5), "no choice with one Cube again"
+    finally:
+        after_pages(lambda: undo(f"the Cube {SECOND_CUBE}", lambda: api_call("DELETE", f"api/v1/cubes/{SECOND_CUBE}")))
+        page.unroute(every_cubes_log)
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     show_view(page, "tiles")
 
