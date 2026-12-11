@@ -393,23 +393,23 @@ def test_unlink_relink_warns_and_asks_twice(page, case):
         tile.locator(".menu-repair").click()
         item = tile.locator(".repair-item[data-repair=unlinkRelink]")
         item.locator(".repair-run").wait_for(state="visible")
-        assert focus_in_turn(page, ".room .repair-item[data-repair=unlinkRelink] .repair-run", ".room .repair-item[data-repair=unlinkRelink] .repair-warning-no"), \
+        assert focus_in_turn(page, ".room .repair-item[data-repair=unlinkRelink] .repair-run", ".room .repair-item[data-repair=unlinkRelink] .repair-warning .confirm-no"), \
             "the warning's Cancel takes the focus in the drawing that shows it"
         warning = item.locator(".repair-warning")
         want = page.evaluate("(c) => t('repair.unlinkRelinkWarning', {cost: c})", cost(page, UNLINK))
-        assert warning.locator(".repair-warning-text").inner_text() == want, "the warning names the cost and the risk"
+        assert warning.locator(".confirm-text").inner_text() == want, "the warning names the cost and the risk"
         assert scroll_width(page) <= case.width, "no horizontal scroll with the warning"
         named_buttons(page, "the warning")
-        warning.locator(".repair-warning-no").click()
+        warning.locator(".confirm-no").click()
         assert item.locator(".repair-warning").count() == 0 and not stub.runs, "Cancel sends nothing"
         item.locator(".repair-run").click()
-        item.locator(".repair-warning-yes").click()
+        item.locator(".repair-warning .confirm-yes").click()
         box = item.locator(".confirm-box")
         assert box.locator(".confirm-text").inner_text() == page.evaluate("t('repair.unlinkRelinkConfirm')"), "the second question"
         box.locator(".confirm-no").click()
         assert not stub.runs and item.locator(".repair-run").is_visible(), "Cancel at the second question sends nothing"
         item.locator(".repair-run").click()
-        item.locator(".repair-warning-yes").click()
+        item.locator(".repair-warning .confirm-yes").click()
         item.locator(".confirm-yes").click()
         assert wait_until(page, "document.querySelector('.repair-item[data-repair=unlinkRelink] .repair-result.ok') !== null", 5), "it ran"
         assert len(stub.runs) == 1 and stub.runs[0][1].get("plan") == ["plan-unlink"], f"one run with its plan: {stub.runs}"

@@ -128,8 +128,9 @@ function Valves({ room, cs }: { room: PageRoom; cs: ConfigState }) {
  * what it has not shown of a write by its deadline, then its name, a
  * thermostat's offset and a wall thermostat's display, each a draft
  * against the device as listed and its configuration as loaded, and its
- * room; Send writes what differs, a move asked first in the form, and
- * Remove from the Cube asks in the form before it removes the device.
+ * room; Send writes what differs, a move asked first, from Send, and Remove
+ * from the Cube asks before it removes the device (Question). Cancel of the
+ * move leaves the new room chosen, which Reset undoes.
  */
 function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Device }) {
   useLook();
@@ -141,8 +142,9 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   const offset = useDraft(loaded.temp_offset === undefined ? "" : String(loaded.temp_offset), numberNorm, form.place<string>("temp_offset"));
   const display = useDraft(!!loaded.display_actual, undefined, form.place<boolean>("display_actual"));
   const inRoom = useDraft(String(room.id), undefined, form.place<string>("room_id"));
-  const move = useAsk<HTMLSelectElement>();
+  const move = useAsk<HTMLButtonElement>();
   const remove = useAsk<HTMLButtonElement>();
+  const asked = move.sending.busy || remove.sending.busy;
   const thermostat = isThermostat(d);
   const wall = d.type === "wall_thermostat";
   const changes: DeviceChanges = { meta: {}, cfg: {} };
@@ -186,32 +188,27 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
         <NumberField label={t("cfg.tempOffset")} id={id("temp_offset")} name="temp_offset" help="tempOffset" min={-3.5} max={3.5} step={0.5} unit="°C" draft={offset} />
       )}
       {thermostat && wall && <Switch name="display_actual" label={t("cfg.displayActual")} help="displayActual" draft={display} />}
-      <Select label={t("cfg.room")} id={id("room")} name="room_id" help="deviceRoom" cls="needs-structure" draft={inRoom} inputRef={move.ref}
+      <Select label={t("cfg.room")} id={id("room")} name="room_id" help="deviceRoom" cls="needs-structure" draft={inRoom}
         options={state.rooms.map((r) => [String(r.id), r.id === room.id ? t("cfg.thisRoom", { name: r.name }) : r.name])} />
+      <FormFooter reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other} held={asked}
+        submitRef={move.ref}
+        extra={<button ref={remove.ref} type="button" class="needs-structure remove-device" aria-label={t("device.removeLabel", { device: label })}
+          disabled={asked} onClick={remove.ask}>{t("device.remove")}</button>} />
       {move.asking && (
-        <Question text={t("cfg.moveConfirm", { device: label, room: target ? target.name : inRoom.value })} yes={t("cfg.move")} no={t("action.keep")}
+        <Question ask={move} text={t("cfg.moveConfirm", { device: label, room: target ? target.name : inRoom.value })} yes={t("cfg.move")}
           onYes={async () => {
             if (cs.sending) return; // held to submit's guard: asked again once the other write is done
-            move.done(false);
             await send();
-          }}
-          onNo={() => {
-            inRoom.take();
-            move.done(); // the focus back on the room's select
+            move.done(false);
           }} />
       )}
       {remove.asking && (
-        <Question text={t("device.removeConfirm", { device: label })} yes={t("device.remove")} no={t("action.keep")}
-          onYes={async () => {
-            if (cs.sending) return;
-            await configWrite(cs, "remove", () => removeDevice(room, cs, d));
-            remove.done(false);
-          }}
-          onNo={() => remove.done()} />
+        <Question ask={remove} text={t("device.removeConfirm", { device: label })} yes={t("device.remove")} onYes={async () => {
+          if (cs.sending) return;
+          await configWrite(cs, "remove", () => removeDevice(room, cs, d));
+          remove.done(false);
+        }} />
       )}
-      <FormFooter reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other}
-        extra={<button ref={remove.ref} type="button" class="needs-structure remove-device" aria-label={t("device.removeLabel", { device: label })}
-          onClick={remove.ask}>{t("device.remove")}</button>} />
     </form>
   );
 }

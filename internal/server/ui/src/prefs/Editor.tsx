@@ -8,7 +8,8 @@
  * place: the light and the dark set, a row per token with its contrast
  * badge (or an empty place of the same width), its colour input and its
  * hex field, the line that says why a hex field was refused, the note on
- * contrast, the name with Save as, then Reset, Delete and Close. It is a
+ * contrast, the name with Save as, then Reset, Delete, which asks first
+ * (AP Dropdowns v1.0, N5), and Close. It is a
  * settings form (shared/forms.ts) whose changes are the draft's colours
  * and the name typed against the scheme it started from: Save as shows
  * its state, off while the editor holds no change, and Enter in the name
@@ -23,6 +24,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { ResultLine } from "../shared/badge";
 import { SaveButton, useDraft } from "../shared/field";
 import { focusForm, useForm } from "../shared/forms";
+import { Question, useAsk } from "../shared/question";
 import { changed, closeEditor, coloursChanged, deleteDraft, editor, hexUI, resetColours, SCHEME_FORM, saveDraft, takeColour } from "./scheme";
 import { useLook } from "../shared/look";
 import { showCard } from "../shared/card";
@@ -118,7 +120,8 @@ function HexMessage() {
  * Editor is the editor of the draft, the first colour taking the focus
  * as it opens: a form kept by its key, its name a draft of the draft's
  * name, Save as by the form's state, Reset back to the scheme it started
- * from, Delete for the user's own, Close dropping the draft.
+ * from, Delete for the user's own, which asks first, Close dropping the
+ * draft.
  */
 export function Editor() {
   useLook();
@@ -138,6 +141,7 @@ export function Editor() {
   const colours = { take: resetColours };
   form.track(name.changed || coloursChanged(), [name, colours]);
   const first = useRef<HTMLFieldSetElement>(null);
+  const remove = useAsk<HTMLButtonElement>();
   // as it opens, the focus on its first colour, in the drawing's own turn as the plain editor gave it
   useLayoutEffect(() => {
     first.current?.querySelector("input")?.focus();
@@ -179,7 +183,15 @@ export function Editor() {
       <div class="actions">
         <span class="actions-left">
           <button type="button" class="scheme-reset form-reset" onClick={form.reset}>{t("appearance.reset")}</button>
-          <button type="button" id="scheme-delete" disabled={!own || own.builtin} onClick={deleteDraft}>{t("action.delete")}</button>
+          <button ref={remove.ref} type="button" id="scheme-delete" disabled={!own || own.builtin} onClick={remove.ask}>{t("action.delete")}</button>
+          {remove.asking && own && !own.builtin && (
+            <Question ask={remove} text={t("appearance.deleteAsk", { name: own.name })} yes={t("action.delete")}
+              onYes={() => {
+                remove.done(false); // the editor goes with the scheme
+                deleteDraft();
+                return Promise.resolve();
+              }} />
+          )}
         </span>
         <span class="actions-right"><button type="button" class="scheme-close" onClick={closeEditor}>{t("action.close")}</button></span>
       </div>

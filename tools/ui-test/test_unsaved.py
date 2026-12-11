@@ -957,9 +957,9 @@ def test_config_copy_is_a_command(page, case):
 
 def test_config_move_waits_for_another_write(page, case):
     """A device's move asked while the radiator settings' write runs: Yes
-    sends nothing and is no failed save, the question stays; Keep puts the
-    room back and the focus on the device's room select. Nothing reaches
-    the fake Cube."""
+    sends nothing and is no failed save, the question stays; Cancel leaves
+    the new room chosen, the focus back on Send, and Reset puts the room
+    back (AP Dropdowns v1.0, Block 3). Nothing reaches the fake Cube."""
     room = first_thermostat_room(page)
     config_tab(page.locator(in_tile(room)), "devices")
     device = page.locator(in_tile(room, ".config-body .cfg-device")).first
@@ -967,7 +967,8 @@ def test_config_move_waits_for_another_write(page, case):
     others = [v for v in select.locator("option").evaluate_all("(os) => os.map((o) => o.value)") if v != str(room["id"])]
     assert others, "another room to move to"
     select.select_option(others[0])
-    device.locator("button[type=submit]").click()
+    send = device.locator("button[type=submit]")
+    send.click()
     question = device.locator(".confirm-box")
     question.wait_for(state="visible")
     moved = []
@@ -979,7 +980,7 @@ def test_config_move_waits_for_another_write(page, case):
         valves = page.locator(in_tile(room, ".config-body form")).first
         boost = valves.locator("input[name=boost_minutes]")
         boost.fill("25" if boost.input_value() != "25" else "30")
-        valves.locator("button[type=submit]").click()
+        valves.evaluate("(f) => { f.requestSubmit(); }")  # without a click, which would close the question
         assert wait_held(page, held), "the radiator settings' write runs"
         question.locator(".confirm-yes").click()
         page.evaluate("new Promise((done) => requestAnimationFrame(() => setTimeout(done)))")
@@ -989,10 +990,15 @@ def test_config_move_waits_for_another_write(page, case):
         for route in held:
             route.fulfill(status=200, content_type="application/json", body='{"ok": true, "devices": []}')
         held.clear()
+        assert wait_until(page, "!document.querySelector(%s).disabled" % json.dumps(in_tile(room, ".config-body .cfg-device button[type=submit]")), 5), \
+            "Send on once the other write is done"
         question.locator(".confirm-no").click()
         assert wait_until(page, "document.activeElement === document.querySelector(%s)"
-                          % json.dumps(in_tile(room, ".config-body .cfg-device select[name=room_id]")), 3), "Keep puts the focus on the room's select"
-        assert select.input_value() == str(room["id"]), "Keep puts the room back"
+                          % json.dumps(in_tile(room, ".config-body .cfg-device button[type=submit]")), 3), "Cancel gives the focus back to Send"
+        assert select.input_value() == others[0], "Cancel leaves the new room chosen"
+        device.locator(".form-reset").click()
+        assert wait_until(page, "document.querySelector(%s).value === %s"
+                          % (json.dumps(in_tile(room, ".config-body .cfg-device select[name=room_id]")), json.dumps(str(room["id"]))), 3), "Reset puts the room back"
         assert not moved, f"nothing moved: {moved}"
     finally:
         unhold(page, CFG_PATH, held)

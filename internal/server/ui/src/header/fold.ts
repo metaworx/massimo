@@ -16,11 +16,13 @@
  * whole width is wider than a phone's page, which would become as wide,
  * and the browser would zoom out and cut the scroll of a page near its
  * end, at every poll.
- * Each fit places an open list of the row again (placeMenus of
- * components.js): the pill and the Cube choice move as the row folds and
+ * Each fit places an open list of the row again (placePopups of
+ * shared/popup.ts): the pill and the Cube choice move as the row folds and
  * as its items change width, and a list placed for where its summary
  * was would hang out of the window (the pile's at 390 px).
  */
+
+import { placePopups } from "../shared/popup";
 
 /** The steps, each a value of data-fold, the first that fits taken. */
 const STEPS = ["", "logo", "logo cube", "logo cube pile"];
@@ -59,7 +61,7 @@ function fit(line: HTMLElement): void {
   const needs = [row(logo, pile, cube), row(mark, pile, cube), row(mark, pile, button)].map((w) => w + join + pages);
   const step = needs.findIndex((n) => n <= line.clientWidth + 0.5);
   line.dataset.fold = STEPS[step < 0 ? STEPS.length - 1 : step];
-  placeMenus(line);
+  placePopups(line);
 }
 
 /** The observer of the row and its items, made at the first watch. */

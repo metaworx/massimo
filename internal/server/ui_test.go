@@ -402,8 +402,7 @@ func TestUIPage(t *testing.T) {
 	// the page's above.
 	wholePage := regexp.MustCompile(`document\.querySelector(?:All)?\(([^)]*)\)`)
 	shared := map[string]string{
-		`"details.menu[open]"`: "the menus: one open at a time, closed by Escape and by a click outside (components.js)",
-		`"[data-help]"`:        "the help slots of the cards' heads, the skeleton's (app.js initHelpSlots)",
+		`"[data-help]"`: "the help slots of the cards' heads, the skeleton's (app.js initHelpSlots)",
 	}
 	for _, f := range scripts {
 		if f == "ui/parts.js" || f == "ui/connect.js" {

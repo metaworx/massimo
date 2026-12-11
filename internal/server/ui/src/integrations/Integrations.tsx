@@ -159,27 +159,28 @@ function RequestPanel({ r }: { r: Integration }) {
             <p class="muted small field-hint">{t("integrations.keyFromRequestHint")}</p>
           </Switch>
         )}
-        {ask.asking ? (
-          <Question text={t("integrations.refuseConfirm", { name: r.name })} yes={t("integrations.refuse")} no={t("action.keep")} onNo={() => ask.done()}
-            onYes={async () => {
-              if (!(await run(r.name, () => api("POST", integrationPath(r.uuid, "/refuse")), t("integrations.refused", { name: r.name })))) ask.done();
+        <div class="actions">
+          <span class="actions-left">
+            <button ref={ask.ref} type="button" class="refuse-integration" disabled={ask.sending.busy} onClick={ask.ask}>{t("integrations.refuse")}</button>
+          </span>
+          <span class="actions-right">
+            <BusyButton cls="primary approve-integration" label={t("integrations.approve")} off={ask.sending.busy} run={async () => {
+              const req: Record<string, unknown> = {};
+              if (!attach || max.changed) req.max_caps = max.value;
+              if (attach) req.attach = attach;
+              if (keyFrom && r.request_remote) req.key_from_request = true;
+              if (await run(r.name, () => api("POST", integrationPath(r.uuid, "/approve"), req), t("integrations.approved", { name: r.name }))) {
+                watchApproval(attach || r.uuid);
+              }
             }} />
-        ) : (
-          <div class="actions">
-            <span class="actions-left"><button ref={ask.ref} type="button" class="refuse-integration" onClick={ask.ask}>{t("integrations.refuse")}</button></span>
-            <span class="actions-right">
-              <BusyButton cls="primary approve-integration" label={t("integrations.approve")} run={async () => {
-                const req: Record<string, unknown> = {};
-                if (!attach || max.changed) req.max_caps = max.value;
-                if (attach) req.attach = attach;
-                if (keyFrom && r.request_remote) req.key_from_request = true;
-                if (await run(r.name, () => api("POST", integrationPath(r.uuid, "/approve"), req), t("integrations.approved", { name: r.name }))) {
-                  watchApproval(attach || r.uuid);
-                }
-              }} />
-            </span>
-          </div>
-        )}
+          </span>
+          {ask.asking && (
+            <Question ask={ask} text={t("integrations.refuseConfirm", { name: r.name })} yes={t("integrations.refuse")} onYes={async () => {
+              await run(r.name, () => api("POST", integrationPath(r.uuid, "/refuse")), t("integrations.refused", { name: r.name }));
+              ask.done();
+            }} />
+          )}
+        </div>
       </div>
     </Fold>
   );
@@ -353,16 +354,15 @@ function IntegrationPanel({ i }: { i: Integration }) {
           {users && !users.length && <li class="muted small">{t("integrations.usersNone")}</li>}
           {(users || []).map((u) => <UserRow key={u.id} i={i} u={u} />)}
         </ul>
-        {ask.asking ? (
-          <Question text={t("integrations.revokeConfirm", { name: i.name })} yes={t("integrations.revoke")} no={t("action.keep")} onNo={() => ask.done()}
-            onYes={async () => {
-              if (!(await run(i.name, () => api("DELETE", integrationPath(i.uuid)), t("integrations.revoked", { name: i.name })))) ask.done();
+        <div class="actions">
+          <span class="actions-left"><button ref={ask.ref} type="button" class="revoke-integration" onClick={ask.ask}>{t("integrations.revoke")}</button></span>
+          {ask.asking && (
+            <Question ask={ask} text={t("integrations.revokeConfirm", { name: i.name })} yes={t("integrations.revoke")} onYes={async () => {
+              await run(i.name, () => api("DELETE", integrationPath(i.uuid)), t("integrations.revoked", { name: i.name }));
+              ask.done(); // revoked, the integration stays listed, disabled
             }} />
-        ) : (
-          <div class="actions">
-            <span class="actions-left"><button ref={ask.ref} type="button" class="revoke-integration" onClick={ask.ask}>{t("integrations.revoke")}</button></span>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </Fold>
   );

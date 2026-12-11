@@ -227,9 +227,9 @@ def test_put_into_a_room_from_devices_without_a_room(page, case, clean):
     assert row.is_visible(), "the device among the devices without a room"
     named_buttons(page, "the devices without a room")
     row.locator(".remove-device").click()
-    assert row.locator(".confirm-box").is_visible(), "Remove asks in the row"
+    assert row.locator(".confirm-box").is_visible() and row.locator(".remove-device").is_visible(), "Remove asks, its button staying"
     row.locator(".confirm-box .confirm-no").click()
-    assert row.locator(".confirm-box").count() == 0 and row.locator(".put-open").is_visible(), "Keep takes the question back"
+    assert row.locator(".confirm-box").count() == 0 and row.locator(".put-open").is_visible(), "Cancel takes the question back"
     row.locator(".put-open").click()
     form = row.locator("form.pair-device-form")
     form.locator("select[name=room]").select_option(str(room["id"]))

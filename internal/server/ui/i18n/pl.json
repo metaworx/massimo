@@ -9,7 +9,6 @@
   "action.reset": "Przywróć",
   "action.close": "Zamknij",
   "action.show": "Pokaż",
-  "action.keep": "Zachowaj",
   "action.delete": "Usuń",
 
   "steps.default": "Domyślnie ({value})",
@@ -605,6 +604,7 @@
   "appearance.imported": "Zaimportowany",
   "appearance.saved": "Zapisano jako „{name}”.",
   "appearance.deleted": "Usunięto „{name}”.",
+  "appearance.deleteAsk": "Usunąć „{name}”? Usuniętego schematu nie da się odzyskać.",
   "appearance.importDone": "Zaimportowano „{name}”.",
   "appearance.importBad": "To nie jest schemat kolorów Massimo: {error}",
   "appearance.errNotJson": "plik nie jest w formacie JSON",
@@ -2237,6 +2237,7 @@
   "open.textNoStore": "Każdy, kto dotrze do tego serwera, może wszystko zmienić. Ustaw MASSIMO_API_TOKEN w pliku ustawień serwera albo uruchom go z -token.",
   "me.signOut": "Wyloguj",
   "me.forgetKey": "Zapomnij klucz",
+  "me.forgetKeyAsk": "Zapomnieć klucz na tym urządzeniu? Aby się zalogować, będzie znów potrzebny; sam klucz pozostaje ważny.",
   "setup.title": "Nie ma jeszcze użytkowników",
   "setup.text": "Ten serwer nie ma użytkowników, więc każdy w sieci może wszystko. Utwórz tu właściciela, z sieci lokalnej, albo na urządzeniu tym poleceniem:",
   "setup.again": "Jeszcze raz",
@@ -2332,6 +2333,7 @@
   "users.integrationNoSignIn": "Działa wyłącznie przez swoją integrację: bez nowego hasła ani klucza i bez własnego logowania.",
   "users.roleAboveMax": "Ponad maksimum swojej integracji: mimo to działa tylko w granicach tego maksimum.",
   "users.removePassword": "Usuń hasło",
+  "users.removePasswordConfirm": "Usunąć hasło użytkownika {name}? Użytkownikowi integracji nie można nadać nowego.",
   "users.integrationOwn": "integracja",
   "users.linkedTo": "działa jako {name}",
   "users.linksList": "Reprezentowany przez integracje przez: {users}",
@@ -2381,6 +2383,7 @@
   "users.identityRemove": "Usuń",
 
   "users.identityRemoveLabel": "Usuń {email} u {provider}",
+  "users.identityRemoveAsk": "Usunąć {email} u {provider}? Nikt nie będzie już mógł się tym tutaj zalogować.",
 
   "users.identityBound": "powiązana",
 
@@ -2459,6 +2462,10 @@
   "users.madeBy": "utworzony kluczem API {label}",
   "users.revoke": "Unieważnij",
   "users.revokeLabel": "unieważnij {label}",
+  "users.revokeAsk": "Unieważnić {label}? Wszystko, co z tego korzysta, będzie odtąd odrzucane.",
+  "users.revokeAskSession": "Unieważnić {label}? Kto korzysta z tej sesji, zostanie wylogowany.",
+  "users.revokeAskOwn": "Unieważnić {label}? To wyloguje cię na tym urządzeniu.",
+  "users.revokeAskHeirs": "Kończą się też klucze nim utworzone ({n} wymienione tutaj).",
   "users.fromSettings": "z pliku ustawień: zmień go lub usuń tam",
   "users.revoked": "Token {id} unieważniony.",
   "users.revokedWithHeirs": "Token {id} unieważniony, wraz z kluczami nim utworzonymi: {ids}.",
@@ -2470,6 +2477,7 @@
   "users.keepUnused": "Zachowaj mimo nieużywania",
   "users.changeKey": "Zmień…",
   "users.changeKeyLabel": "zmień {label}",
+  "users.keyFormName": "Użytkownik {name}, klucz {label}",
   "users.keyChanged": "Zmieniono klucz {id}.",
   "users.keyEnds": "wygasa {date}",
   "users.keyEndsField": "Koniec",

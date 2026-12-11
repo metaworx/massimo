@@ -19,7 +19,7 @@
  */
 
 import { signal } from "@preact/signals";
-import { useId, useLayoutEffect, useRef } from "preact/hooks";
+import { useId, useRef } from "preact/hooks";
 import type { RepairPlan, RepairResult, WakeupResult } from "../api";
 import type { Outcome } from "./action";
 import { ResultLine } from "./badge";
@@ -28,7 +28,7 @@ import { Fold } from "./fold";
 import { useLang } from "./lang";
 import { live } from "./live";
 import { defaultDeviceName, NAME_BYTES, nameFits } from "./name";
-import { busyProps, Question } from "./question";
+import { busyProps, Question, useAsk } from "./question";
 import { session, stillSession } from "./session";
 import { can } from "./me";
 
@@ -75,7 +75,7 @@ const REPAIRS: Record<RepairKind, Repair[]> = {
  * "ready" again with the outcome of the run (result); a listing keeps the
  * names it was read with (roomName, devName) and what their fields hold
  * (roomTyped, devTyped, the names read where undefined), and the line
- * under the device's name (note); the question open in place of Run…
+ * under the device's name (note); the question open under Run…
  * (ask: confirm, or for "unlink all and re-link" the warning, then
  * again), and whether the lines' fold is open.
  */
@@ -353,23 +353,10 @@ export function RepairBox({ scope }: { scope: string }) {
  * read, why it has nothing to do, the room's name it asks for, or its
  * preview with Run…; a listing of a device the list lacks asks for the
  * device's name above its preview; one sent at once (direct) has its
- * button alone, busy while it is sent. Cancel or Escape on a question
- * puts the focus back on Run….
+ * button alone, busy while it is sent.
  */
 function RepairItem({ box, r, item }: { box: Box; r: Repair; item: Item }) {
   useLang(); // its texts follow the page's language
-  const runRef = useRef<HTMLButtonElement>(null);
-  const back = useRef(false);
-  // a question taken back: the focus on Run… in the drawing that shows it again
-  useLayoutEffect(() => {
-    if (item.ask !== "" || !back.current) return;
-    back.current = false;
-    runRef.current?.focus();
-  }, [item.ask]);
-  const cancel = () => {
-    back.current = true;
-    item.ask = "";
-  };
   const p = item.preview;
   const naming = listing(r, p);
   return (
@@ -391,7 +378,7 @@ function RepairItem({ box, r, item }: { box: Box; r: Repair; item: Item }) {
         <>
           {naming && <DeviceNameForm box={box} r={r} item={item} />}
           {/* A name too long for the Cube has no preview of its own: nothing runs until it is shortened, which its field says (D201). */}
-          {(!naming || nameFits(item.devName || "")) && <Preview box={box} r={r} item={item} p={p} runRef={runRef} cancel={cancel} />}
+          {(!naming || nameFits(item.devName || "")) && <Preview box={box} r={r} item={item} p={p} />}
         </>
       )}
     </div>
@@ -400,47 +387,33 @@ function RepairItem({ box, r, item }: { box: Box; r: Repair; item: Item }) {
 
 /**
  * Preview is a preview: its cost, its notes, the lines in expert mode, a
- * refusal for now, and Run…, or in its place the question that asks
- * before it sends, naming the cost; "unlink all and re-link" warns first.
+ * refusal for now, and Run…, which asks before it sends, naming the cost
+ * (Question, whose Cancel puts the focus back on Run…). "unlink all and
+ * re-link" warns first, with what it costs, that it has not yet run on
+ * hardware, and what a run that stops halfway leaves; Continue then asks
+ * once more, by its own words, in the same box.
  */
-function Preview({ box, r, item, p, runRef, cancel }: {
-  box: Box;
-  r: Repair;
-  item: Item;
-  p: RepairPlan;
-  runRef: { current: HTMLButtonElement | null };
-  cancel: () => void;
-}) {
+function Preview({ box, r, item, p }: { box: Box; r: Repair; item: Item; p: RepairPlan }) {
   useLang(); // its texts follow the page's language
+  const ask = useAsk<HTMLButtonElement>({
+    get asking() {
+      return item.ask !== "";
+    },
+    set asking(v: boolean) {
+      item.ask = v ? (r.warn ? "warn" : "confirm") : "";
+    },
+  });
   const lines: string[] = [];
   for (const st of p.steps) {
     if (st.room) lines.push("z:…,G," + String(st.room).padStart(2, "0"));
     lines.push(...(st.lines || []));
   }
   const run = async () => {
-    item.ask = "";
+    ask.done(false);
     await runRepair(box, r, item);
   };
-  let actions;
-  if (item.ask === "confirm") {
-    actions = <Question text={t("repair.confirm", { what: t("repair." + r.key), cost: repairCost(p) })} yes={t("repair.runNow")} no={t("action.cancel")}
-      onYes={run} onNo={cancel} />;
-  } else if (item.ask === "warn") {
-    actions = <Warning cost={repairCost(p)} onNo={cancel} onGo={() => {
-      item.ask = "again";
-    }} />;
-  } else if (item.ask === "again") {
-    actions = <Question text={t("repair.unlinkRelinkConfirm")} yes={t("repair.unlinkRelinkNow")} no={t("action.cancel")} onYes={run} onNo={cancel} />;
-  } else {
-    const busy = item.state === "running";
-    actions = (
-      <div class="actions repair-actions">
-        <button ref={runRef} type="button" {...busyProps("repair-run", busy)} onClick={() => {
-            item.ask = r.warn ? "warn" : "confirm";
-          }}>{t("repair.run")}</button>
-      </div>
-    );
-  }
+  const warns = item.ask === "warn";
+  const again = item.ask === "again";
   return (
     <>
       <p class="small repair-cost">{repairCost(p)}</p>
@@ -452,38 +425,21 @@ function Preview({ box, r, item, p, runRef, cancel }: {
           <pre class="mono small">{lines.join("\n")}</pre>
         </Fold>
       )}
-      {p.refused ? <p class="repair-refused bad">{t("repair.refusedNow", { reason: whyText(box, p.refused, p) })}</p> : actions}
+      {p.refused ? <p class="repair-refused bad">{t("repair.refusedNow", { reason: whyText(box, p.refused, p) })}</p> : (
+        <div class="actions repair-actions">
+          <button ref={ask.ref} type="button" {...busyProps("repair-run", item.state === "running")} onClick={ask.ask}>{t("repair.run")}</button>
+          {ask.asking && (
+            <Question ask={ask} step={item.ask} cls={warns ? "repair-warning" : undefined}
+              text={warns ? t("repair.unlinkRelinkWarning", { cost: repairCost(p) })
+                : again ? t("repair.unlinkRelinkConfirm") : t("repair.confirm", { what: t("repair." + r.key), cost: repairCost(p) })}
+              yes={warns ? t("repair.continue") : again ? t("repair.unlinkRelinkNow") : t("repair.runNow")}
+              onYes={warns ? async () => {
+                item.ask = "again";
+              } : run} />
+          )}
+        </div>
+      )}
     </>
-  );
-}
-
-/**
- * Warning warns in place of Run… before "unlink all and re-link": what
- * it costs, that it has not yet run on hardware, and what a run that
- * stops halfway leaves; Cancel and Escape take it back, Continue asks
- * once more, by its own words. The focus goes to Cancel when it comes.
- */
-function Warning({ cost, onNo, onGo }: { cost: string; onNo: () => void; onGo: () => void }) {
-  useLang(); // its texts follow the page's language
-  const id = useId();
-  const no = useRef<HTMLButtonElement>(null);
-  // the focus on Cancel in the drawing that shows the warning
-  useLayoutEffect(() => {
-    no.current?.focus();
-  }, []);
-  return (
-    <div class="panel repair-warning" role="group" aria-labelledby={id} onKeyDown={(ev) => {
-      if (ev.key !== "Escape") return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      onNo();
-    }}>
-      <p id={id} class="repair-warning-text">{t("repair.unlinkRelinkWarning", { cost })}</p>
-      <div class="actions">
-        <button ref={no} type="button" class="repair-warning-no" onClick={onNo}>{t("action.cancel")}</button>
-        <button type="button" class="repair-warning-yes" onClick={onGo}>{t("repair.continue")}</button>
-      </div>
-    </div>
   );
 }
 

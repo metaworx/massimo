@@ -9,13 +9,13 @@
  * The button is named by its label and then the text, "IS measured
  * temperature", so that its name holds what it shows (WCAG 2.5.3) and
  * what it opens; the text's box gives its text to the name while
- * hidden too, as a name's parts named by id do. A tip is a popup
- * (popup.ts): one tip or other popup is open at a time, and one with the
- * page's menus: the click that opens a tip closes an open menu, as every
- * click outside a menu does (dropdown of components.js), and a menu that
- * opens, by a click, by the keyboard or by the page's code, closes the
- * tip. Escape closes it and nothing else, and a click outside it closes
- * it too, as a sign-out does. The button says whether the tip is open
+ * hidden too, as a name's parts named by id do. A tip is a floating box
+ * (popup.ts), placed under its button, the page scrolled to make room:
+ * one box is open at a time, the menus among them, so that the click that
+ * opens a tip closes an open menu, and a menu that opens, by a click, by
+ * the keyboard or by the page's code, closes the tip. Escape closes it and
+ * nothing else, and a click outside it closes it too, as a change of page
+ * and a sign-out do. The button says whether the tip is open
  * (aria-expanded) and names the text as what it controls; the button
  * and Escape leave the focus on it. A tip is no menu: it has no items
  * and takes no focus.
@@ -29,7 +29,7 @@
 import type { ComponentChildren, TargetedEvent } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { hid } from "./cls";
-import { placePopup, placeUnder, usePopup } from "./popup";
+import { usePopup } from "./popup";
 
 /**
  * Tip is a button of the classes tip-btn and cls, its content the
@@ -45,19 +45,16 @@ export function Tip({ text, label, labelCls, cls, children }: {
   cls?: string;
   children?: ComponentChildren;
 }) {
-  const wrap = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLSpanElement>(null);
-  const place = () => {
-    if (box.current) placePopup(box.current);
-  };
-  const { id, open, toggle } = usePopup("tip", { within: () => [wrap.current], place });
+  const { id, open, toggle, place } = usePopup("tip", { button: () => button.current, box: () => box.current });
   // biome-ignore lint/correctness/useExhaustiveDependencies: text is not read, but listed so that the box is placed again where its text changed (the language); it is placed as it opens, before it is drawn.
   useLayoutEffect(() => {
-    if (open && box.current) placePopup(box.current);
-  }, [open, text]);
+    place();
+  }, [text]);
   return (
-    <span ref={wrap} class="tip">
-      <button type="button" class={cls ? "tip-btn " + cls : "tip-btn"} aria-labelledby={id + "-label " + id} aria-expanded={open ? "true" : "false"}
+    <span class="tip">
+      <button ref={button} type="button" class={cls ? "tip-btn " + cls : "tip-btn"} aria-labelledby={id + "-label " + id} aria-expanded={open ? "true" : "false"}
         aria-controls={id} onClick={toggle}>{children}<span id={id + "-label"} class={labelCls}>{label}</span></button>
       <span ref={box} id={id} class={"tip-text" + hid(!open)}>{text}</span>
     </span>
@@ -81,22 +78,19 @@ export interface Greyed {
  * pressed, by a click, a tap, Enter or Space, and the same button closes
  * it again; the click goes no further than that, a summary's menu staying
  * closed. box is the tip's, drawn once near the buttons, "" for text
- * leaving it out. It is a popup (popup.ts) like a Tip, one open at a time,
- * Escape and a click outside closing it, the focus staying on the button.
- * It follows its button: placed again at every drawing while open, and
- * what holds the box is what it is placed against meanwhile (style.css),
- * so that it moves along where something above that grows.
+ * leaving it out. It is a floating box (popup.ts) like a Tip, one open at a
+ * time, Escape and a click outside closing it, the focus staying on the
+ * button. It follows its button: placed again at every drawing while open,
+ * and what holds the box is what it is placed against meanwhile
+ * (style.css), so that it moves along where something above that grows.
  */
 export function useTipOn(text: string): { greyed: Greyed; box: ComponentChildren } {
   const box = useRef<HTMLSpanElement>(null);
   const at = useRef<HTMLElement | null>(null);
-  const place = () => {
-    if (box.current && at.current) placeUnder(box.current, at.current);
-  };
-  const { id, open, toggle, close } = usePopup("why", { within: () => [at.current, box.current], place });
+  const { id, open, toggle, close, place } = usePopup("why", { button: () => at.current, box: () => box.current, under: true });
   // placed as it opens, before it is drawn, and again at every drawing while open: what lies above its button comes and goes (a tile's line that its commands are refused), and its text follows the language
   useLayoutEffect(() => {
-    if (open) place();
+    place();
   });
   // nothing left to say: the buttons can be used again
   // biome-ignore lint/correctness/useExhaustiveDependencies: close is made at every drawing; the tip is closed where its text goes, and nowhere else.
@@ -115,7 +109,7 @@ export function useTipOn(text: string): { greyed: Greyed; box: ComponentChildren
           return;
         }
         at.current = b;
-        if (open) place();
+        if (open) place(true);
         else toggle();
       },
     },

@@ -237,7 +237,8 @@ def test_my_profile_lists_and_creates_own_keys(page, case):
     """My profile lists the own sessions and keys, the suite's among them,
     and Create key shows a new key once, which copies as the page's other
     texts do, named Copy the key and not by the key, its copy icon right
-    after the key's last line (AP KeyLife, D1-A); Revoke takes it again.
+    after the key's last line (AP KeyLife, D1-A); Revoke, asked first,
+    takes it again.
     Fails on the page before: the key a paragraph alone."""
     grant_clipboard(page)
     show_view(page, "profile")
@@ -256,6 +257,7 @@ def test_my_profile_lists_and_creates_own_keys(page, case):
     copies(page, sel, page.locator(sel).inner_text().strip(), KEY_COPY[case.lang])
     row = page.locator("#profile-tokens .user-tokens li", has_text=label)
     row.locator(".revoke-token").click()
+    row.locator(".confirm-yes").click()
     assert wait_until(page, "document.querySelectorAll('#profile-tokens .user-tokens li').length === %d" % before, 5), "Revoke takes it"
     show_view(page, "tiles")
 

@@ -27,8 +27,8 @@ term in a tip (Block 4). A chevron under SET's ° opens a list of the
 room's temperatures, OFF and every half degree up to its highest, and
 a field, whose choice or typed value is sent as the stepper sends it,
 the value set already not sent again, a value outside the list refused
-on the field; the list stays inside the window, upward where the room
-below is short (Block 6).
+on the field (Block 6); the list lies under its chevron inside the
+window, the page scrolled to make room for it (AP Dropdowns, Block 2).
 
 The states come from state events applied in the page (updateDevice);
 every write is held at its route and answered with a stub, so nothing
@@ -1148,21 +1148,21 @@ def test_sets_chevron_stands_under_the_degree(page, case, reads):
 
 
 def test_sets_list_runs_from_off_to_the_highest(page, case, reads):
-    """A click on SET's chevron opens its list without moving the page: a
+    """A click on SET's chevron opens its list: a
     field holding the value shown in the page's language, then OFF once,
     every half degree from 5.0 to the room's highest setpoint, 23.0 °C
     or, where the highest is 30.5 °C (ON), 30.0 °C, without ON; the eco
     temperature marked with the moon, the comfort temperature with the
     sun; the value shown marked, in the list's view and with the focus;
     the chevron says it is open. A value the list has not got, ON, is
-    marked nowhere. The list lies inside the window, 16 px from each of
-    its edges and under the page's header pinned at its top, its field
-    seen, in windows under 700 px tall and in expert mode, whose header is
-    taller, too; where the room above and below is short, it opens
-    downward, its entries at 160 px at least. The page does not grow:
-    with the chevron near the window's bottom, the list opens upward, over
-    the value; in the middle and at the page's end too. Each room's
-    setpoint and presets are told to the rooms' read as well (Told)."""
+    marked nowhere. The list lies under the chevron and inside the window,
+    16 px from each of its edges and under the page's header pinned at its
+    top, its field seen, in windows under 700 px tall and in expert mode,
+    whose header is taller, too. Where it does not fit below the chevron,
+    as near the window's bottom, the page scrolls just so far that it does,
+    growing by the list where that ends it, and is as long as before once
+    the list is closed. Each room's setpoint and presets are told to the
+    rooms' read as well (Told)."""
     size = page.viewport_size
     told = None
     try:
@@ -1197,7 +1197,6 @@ def test_sets_list_runs_from_off_to_the_highest(page, case, reads):
             tile.locator(".set-open").click()
             m = set_list(page, sel)
             assert m["shown"] and m["expanded"] == "true", f"{where}: the list opens: {m}"
-            assert m["y"] == before, f"{where}: the page stays where it was: {m['y']}, {before}"
             want = ["OFF"] + [num(v / 2, case.lang) + "°" for v in range(10, int(min(most, 30) * 2) + 1)]
             assert m["entries"] == want, f"OFF, then 5.0 to {min(most, 30)}: {m['entries']}"
             assert m["entries"].count("OFF") == 1 and not any(e.startswith(num(30.5, case.lang)) for e in m["entries"]), "OFF once, no ON"
@@ -1209,12 +1208,15 @@ def test_sets_list_runs_from_off_to_the_highest(page, case, reads):
                 assert m["current"] == "%g" % sp and m["inView"] and m["focus"] == "%g" % sp, f"{sp} marked, in view, the focus on it: {m}"
             assert m["field"] == shown(sp, case.lang, "") and m["mode"] == "decimal", f"the field holds {sp}, a decimal keypad's: {m}"
             assert inside_window(m), f"{where}: the list inside the window, 16 px from its edges: {m['box']}, {m['vw']} × {m['vh']}"
-            assert m["h"] == height_before, f"{where}: the page does not grow: {m['h']}, {height_before}"
+            under = page.evaluate("(s) => document.querySelector(s).getBoundingClientRect().bottom", sel + " .set-open")
+            assert m["box"]["t"] >= under - 0.5, f"{where}: the list opens under the chevron, never over the value: {m['box']}, {under}"
+            assert m["y"] == before or (m["y"] > before and abs(m["box"]["b"] - (m["vh"] - 16)) <= 2), \
+                f"{where}: the page scrolled only as far as the list needs: {m['y']}, {before}, {m['box']}"
             if where.endswith("bottom"):
-                assert m["box"]["b"] <= m["valueTop"] + 0.5, f"{where}: the list opens upward, over the value: {m['box']}, {m['valueTop']}"
+                assert m["y"] > before, f"{where}: the page scrolls to show the list: {m['y']}, {before}"
             page.keyboard.press("Escape")
             assert not set_list(page, sel)["shown"], "Escape closes it"
-            assert page.evaluate("[scrollY, document.documentElement.scrollHeight]") == [before, height_before], f"{where}: the page as it was once closed"
+            assert page.evaluate("document.documentElement.scrollHeight") == height_before, f"{where}: the page as long as before once closed"
             if height:
                 tile.locator(".room-name-btn").click()
             page.evaluate("() => { state.settings.expert = false; applySettings(); }")
@@ -1420,7 +1422,9 @@ def test_escape_closes_the_list_alone(page, case, reads):
 
 def test_sets_list_by_keyboard(page, case, reads):
     """Tab reaches SET's chevron after SET's tip; Enter opens the list,
-    the focus on the value shown; the arrow keys move between the
+    the focus on the value shown, the page scrolled until the list ends
+    16 px above the window's bottom, the chevron still under the header
+    (AP Dropdowns v1.0, D11-A); the arrow keys move between the
     entries, Home and End to the first and the last, each in the list's
     view and the page not moving, also where the page was scrolled under
     the open list so that its end lies below the window's bottom; up from
@@ -1434,9 +1438,9 @@ def test_sets_list_by_keyboard(page, case, reads):
     held, sent = [], []
     hold(page, PUT, "PUT", held, sent)
     try:
-        # the page longer than the window, the chevron 200 px from its top:
-        # the list opens downward to near the window's bottom
-        page.set_viewport_size({"width": size["width"], "height": 520})
+        # the page longer than the window, the chevron 200 px from its top,
+        # too little room under it for the list: the page scrolls for it
+        page.set_viewport_size({"width": size["width"], "height": 480})
         tile.locator(".room-name-btn").click()
         y = page.evaluate("(s) => { const b = document.querySelector(s).getBoundingClientRect(); return scrollY + b.bottom; }", sel + " .set-open")
         page.evaluate("(y) => window.scrollTo(0, y)", y - 200)
@@ -1446,7 +1450,10 @@ def test_sets_list_by_keyboard(page, case, reads):
         y = page.evaluate("scrollY")
         page.keyboard.press("Enter")
         m = set_list(page, sel)
-        assert m["shown"] and m["focus"] == "20.5" and m["y"] == y, f"Enter opens it, the focus on the value shown, the page still: {m}"
+        chevron = page.evaluate("(s) => document.querySelector(s).getBoundingClientRect().top", sel + " .set-open")
+        assert m["shown"] and m["focus"] == "20.5", f"Enter opens it, the focus on the value shown: {m}"
+        assert m["y"] > y and abs(m["box"]["b"] - (m["vh"] - 16)) <= 2 and chevron >= m["pinned"] - 0.5, \
+            f"the page scrolled until the list ends 16 px above the window's bottom, the chevron under the header: {y}, {chevron}, {m}"
         page.evaluate("window.scrollBy(0, -150)")
         y = page.evaluate("scrollY")
         assert set_list(page, sel)["box"]["b"] > m["vh"], "the page scrolled under the open list, its end below the window's bottom"

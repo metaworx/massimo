@@ -4,17 +4,19 @@
 /**
  * @file internal/server/ui/src/shared/menu.tsx
  *
- * A menu that drops down, as dropdown of components.js makes one of a
- * details.menu: one open at a time, kept in the window, closed by a choice
- * of one of its items, by Escape and by a click outside it; an item of a
- * menu (MenuItem); and the choice of one item (Picker), whose summary
- * shows the item chosen. The details is made once and kept, so that an
- * open menu stays open, and its items follow, when data comes in.
+ * A menu that drops down, a details.menu whose list is a floating box
+ * (popup.ts): one open at a time, under its button, the page scrolled to
+ * make room, closed by a choice of one of its items, by Escape, by a click
+ * outside it, by a change of page and by a sign-out; an item of a menu
+ * (MenuItem); and the choice of one item (Picker), whose summary shows the
+ * item chosen. The details is made once and kept, so that an open menu stays
+ * open, and its items follow, when data comes in.
  */
 
 import { createRef, type ComponentChildren, type Ref, type TargetedMouseEvent } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { Icon } from "./icon";
+import { float, type Floated } from "./popup";
 import { busyProps } from "./question";
 import type { Greyed } from "./tip";
 
@@ -26,6 +28,58 @@ export const MENU_BUTTONS = ".menu-items > button:not(:disabled)";
 
 /** mainMenuButton is the header's ☰ button, filled by the page's chrome (its Dropdown's summaryRef), for a part that gives the focus back there (the open server's Hide, ☰'s Create the owner…). */
 export const mainMenuButton = createRef<HTMLElement>();
+
+/**
+ * onFloat makes a details.menu's list a floating box (popup.ts) while the
+ * details is open, placed again, the page not scrolled, where its list
+ * changes its size (new data in it), and closed at a click on any of its
+ * buttons but one marked data-keep-open. sync takes a change of the details'
+ * open at once, for a key that opens it (menuArrows of components.js), which
+ * then gives the focus to an item; off takes the menu away.
+ */
+function onFloat(details: HTMLDetailsElement): { sync: () => void; off: () => void } {
+  let floated: Floated | null = null;
+  // a frame later: placing it sets its height, which the observer must not take within its own turn
+  const grown = new ResizeObserver(() => requestAnimationFrame(() => floated?.place()));
+  const off = () => {
+    grown.disconnect();
+    floated?.off();
+    floated = null;
+  };
+  const sync = () => {
+    if (details.open && !floated) {
+      floated = float({
+        button: () => details.querySelector<HTMLElement>(":scope > summary"),
+        box: () => details.querySelector<HTMLElement>(":scope > .menu-items"),
+        close: () => {
+          details.open = false;
+          sync();
+        },
+      });
+      const list = details.querySelector(":scope > .menu-items");
+      if (list) grown.observe(list);
+    } else if (!details.open && floated) off();
+  };
+  // placed as it opens, before it is first drawn: the toggle event comes a task later, after a frame may
+  // have drawn the list where the style sheet puts it
+  const seen = new MutationObserver(sync);
+  seen.observe(details, { attributes: true, attributeFilter: ["open"] });
+  // and again after the other toggle listeners, which may fill the list
+  details.addEventListener("toggle", () => {
+    if (details.open) requestAnimationFrame(() => floated?.place(true));
+  });
+  details.addEventListener("click", (ev) => {
+    const b = (ev.target as Element).closest(".menu-items button");
+    if (b && !b.hasAttribute("data-keep-open")) details.open = false;
+  });
+  return {
+    sync,
+    off: () => {
+      seen.disconnect();
+      off();
+    },
+  };
+}
 
 /**
  * Dropdown is a details of the classes "menu" and cls (its id id): its
@@ -44,8 +98,8 @@ export const mainMenuButton = createRef<HTMLElement>();
  * first, among arrows' items, or its list's buttons that are on without
  * arrows, and with arrows too it opens as a choice does, also at
  * Alt+ArrowUp and F4, the focus on that item at every key. A click
- * on any button of its list closes it (dropdown), as every menu of the
- * page, but on one marked keepOpen (MenuItem). summaryRef holds its
+ * on any button of its list closes it, but on one marked keepOpen
+ * (MenuItem). summaryRef holds its
  * summary, for an item whose result gives the focus back there (☰'s
  * Create the owner…). greyed (useTipOn, tip.tsx) makes it a menu that
  * cannot be used now: its summary greyed, its click and its arrow keys
@@ -79,7 +133,7 @@ export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, ti
   useLayoutEffect(() => {
     const details = ref.current;
     if (!details) return;
-    dropdown(details);
+    const menu = onFloat(details);
     details.addEventListener("toggle", () => {
       const told = details.open ? opened.current : closed.current;
       if (told) told();
@@ -93,7 +147,8 @@ export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, ti
         if (b) b.focus();
       });
     }
-    if (arrows) menuArrows(details, arrows, !!focusCurrent);
+    if (arrows) menuArrows(details, arrows, !!focusCurrent, menu.sync);
+    return menu.off;
   }, []);
   const closedOff = !!greyed;
   useLayoutEffect(() => {
@@ -119,7 +174,7 @@ export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, ti
  * data-value, current marks it aria-current ("page" for the entry of
  * the page shown, as ☰'s), busy makes it turn while the request it sent
  * runs (busyProps); keepOpen leaves its menu open after a click on it
- * (data-keep-open, which dropdown of components.js reads), for an item
+ * (data-keep-open, which Dropdown reads), for an item
  * whose result shows in the list itself. id, title and aria are the
  * button's id, tooltip and name for a screen reader where the page names
  * them (☰'s entries), labelId the label's id, and after what follows the

@@ -75,16 +75,14 @@ function Row({ place, serial, b, older, served }: { place: string; serial: strin
         {served && <BusyButton cls="small needs-restore" label={t("backup.restore")} off={running(serial)} run={() => planStored(place, serial, b)} />}
         {older && <BusyButton cls="small" label={t("backup.compare")} run={() => compareBackup(place, serial, b, older)} />}
         <button ref={ask.ref} type="button" class="small needs-restore" onClick={ask.ask}>{t("action.delete")}</button>
+        {ask.asking && (
+          <Question ask={ask} text={t("backup.deleteAsk", { when: fmtWhen(b.taken_at) })} yes={t("action.delete")} onYes={async () => {
+            // refused, the question stays, the message under the list
+            if (await deleteBackup(place, serial, b)) ask.done(false);
+          }} />
+        )}
       </div>
-      <div class="backup-detail">
-        {ask.asking ? (
-          <Question text={t("backup.deleteAsk", { when: fmtWhen(b.taken_at) })} yes={t("action.delete")} no={t("action.cancel")} onNo={() => ask.done()}
-            onYes={async () => {
-              // refused, the question stays, the message beside it, as the plain one did
-              if (await deleteBackup(place, serial, b)) ask.done(false);
-            }} />
-        ) : diff && <Diff d={diff} />}
-      </div>
+      <div class="backup-detail">{diff && <Diff d={diff} />}</div>
     </div>
   );
 }

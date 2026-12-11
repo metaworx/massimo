@@ -51,6 +51,8 @@ export const said = live({ profile: null as Outcome | null, password: null as Ou
 /** The key of the display name's form (shared/forms.ts), and of the own password's; the card's pill shows those under "profile". */
 export const NAME_FORM = "profile:name";
 export const PASSWORD_FORM = "profile:password";
+/** The key all change forms of one's own keys are under. */
+export const KEY_FORMS = "profile:key";
 
 /**
  * forgetProfile forgets what My profile kept of the user who was signed

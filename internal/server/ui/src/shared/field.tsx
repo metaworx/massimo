@@ -478,21 +478,23 @@ function LookSign({ look }: { look?: FormLook }) {
  * with the cross; saved, plain and off with the check; without look,
  * primary. label is its text, busy and off as FormFooter's; type is
  * submit unless given, onClick runs where it is a button (the scheme
- * editor's Save as, inline with the name it saves under).
+ * editor's Save as, inline with the name it saves under). buttonRef holds
+ * the button where a question floats from it.
  */
-export function SaveButton({ label, look, busy, off, type, onClick }: {
+export function SaveButton({ label, look, busy, off, type, onClick, buttonRef }: {
   label: string;
   look?: FormLook;
   busy?: boolean;
   off?: boolean;
   type?: "submit" | "button";
   onClick?: () => void;
+  buttonRef?: Ref<HTMLButtonElement>;
 }) {
   const clean = look === "clean" || look === "saved";
   const turning = !!busy || look === "saving";
   const title = look && LOOK_TITLE[look];
   return (
-    <button type={type || "submit"} {...busyProps(clean ? "" : "primary", turning, off || clean)} title={title ? t(title) : undefined} onClick={onClick}>
+    <button ref={buttonRef} type={type || "submit"} {...busyProps(clean ? "" : "primary", turning, off || clean)} title={title ? t(title) : undefined} onClick={onClick}>
       <LookSign look={look} />
       {label}
     </button>
@@ -511,12 +513,17 @@ export function SaveButton({ label, look, busy, off, type, onClick }: {
  * unsaved, primary with the warning mark before its text; saving, busy;
  * failed, with the cross; saved, plain and off with the check. Without
  * look it is primary, as it always was. after follows the submit button
- * (My profile's ⓘ behind a group's last button).
+ * (My profile's ⓘ behind a group's last button). held keeps Reset, Cancel
+ * and the submit button off while what a question of the form asked is being
+ * sent (useAsk's sending); extra's buttons are the caller's to keep off.
+ * submitRef holds the submit button, for a question that floats from it.
  */
-export function FormFooter({ submit, busy, off, cancel, cancelLabel, reset, look, extra, after }: {
+export function FormFooter({ submit, busy, off, held, cancel, cancelLabel, reset, look, extra, after, submitRef }: {
   submit?: string;
   busy?: boolean;
   off?: boolean;
+  held?: boolean;
+  submitRef?: Ref<HTMLButtonElement>;
   cancel?: () => void;
   cancelLabel?: string;
   reset?: () => void;
@@ -530,9 +537,9 @@ export function FormFooter({ submit, busy, off, cancel, cancelLabel, reset, look
     <div class="actions">
       {extra && <span class="actions-left">{extra}</span>}
       <span class="actions-right">
-        {reset && <button type="button" class="form-reset" disabled={clean || turning} onClick={reset}>{t("action.reset")}</button>}
-        {cancel && <button type="button" class="form-cancel" onClick={cancel}>{cancelLabel || t("action.cancel")}</button>}
-        {submit && <SaveButton label={submit} look={look} busy={busy} off={off} />}
+        {reset && <button type="button" class="form-reset" disabled={clean || turning || held} onClick={reset}>{t("action.reset")}</button>}
+        {cancel && <button type="button" class="form-cancel" disabled={held} onClick={cancel}>{cancelLabel || t("action.cancel")}</button>}
+        {submit && <SaveButton label={submit} look={look} busy={busy} off={off || held} buttonRef={submitRef} />}
         {after}
       </span>
     </div>

@@ -1841,9 +1841,15 @@ def open_personal_page(page):
 
 
 def sign_out(page):
-    """Sign out (or Forget key) at the top of the personal page."""
+    """Sign out (or Forget key) at the top of the personal page, the
+    question Forget key asks answered with Yes."""
     open_personal_page(page)
-    page.locator("#logout-btn").click()
+    button = page.locator("#logout-btn")
+    button.wait_for(state="visible")  # who is in is known, and so are its words
+    key = page.evaluate("document.getElementById('logout-label').textContent === t('me.forgetKey')")
+    button.click()
+    if key:
+        page.locator(".page-bar .confirm-yes").click()
 
 
 # The sign-in card's box and its title's middle, and the room the

@@ -4,176 +4,476 @@
 /**
  * @file internal/server/ui/src/shared/popup.ts
  *
- * A popup: a box that its button opens beside itself, such as a tip's
- * text (tip.tsx, of a button of its own or of one that is there) or a
- * room tile's list of temperatures. One popup is
- * open at a time, and one with the page's menus: the click that opens
- * one closes an open menu or popup, as every click outside them does
- * (dropdown of components.js), and a menu that opens, by a click, by the
- * keyboard or by the page's code, closes it. A click outside it closes
- * it, and, for a popup that takes the focus, the focus moving to an
- * element outside it (Tab out of it). Escape closes it and nothing else:
- * seen on its way down, before any other listener of the page, it goes
- * no further. A sign-out closes it (closePopups). placePopup keeps its
- * box in the window, and, where asked, under what is pinned at the
- * window's top (a page's header), upward where it fits only above, else
- * downward with its height capped to the room below, not under LEAST.
- * placeUnder puts a box the style sheet cannot place, as it belongs to
- * no one button, under the button that opened it.
+ * The floating box (AP Dropdowns v1.0, Block 2): a box that floats from a
+ * button, whatever it holds: a menu's list (menu.tsx), a tip's text
+ * (tip.tsx), a room tile's list of temperatures, or any content
+ * (float.tsx). The box is its caller's, in the caller's markup beside its
+ * button; float takes it while it is open, places it and closes it.
+ *
+ * One box is open at a time, but for one opened from a button inside
+ * another, which stays: a box that opens closes the others, and so does the
+ * click that opens it. A click outside a box closes it, and, for a box that
+ * takes the focus (leave), the focus moving out of it. Escape closes the one
+ * opened last and nothing else, seen on its way down, before any other
+ * listener of the page, it goes no further, and the focus goes back to the
+ * box's button where it was in the box. Under a modal dialog that the box is
+ * not in, the Escape is the dialog's, and so is a click in it. A change of
+ * page (pages.ts, dismissPopups) and a sign-out (closePopups) close them. A
+ * box that is held (while something is being sent) is closed by a sign-out
+ * alone, and takes an Escape pressed in it without doing anything. A box
+ * whose button is gone from the page is closed as it would be placed.
+ *
+ * Its place (D11-A): under its button, as wide as its content, kept EDGE
+ * inside the window's sides. Where it does not fit above the window's
+ * bottom, the page scrolls until it does, grown by the box where that ends
+ * it, but no further than its button just under what is pinned at the
+ * window's top, the header and a page's row under it, as they are after that
+ * scroll; only then does the box scroll
+ * inside, in the part of it that scrolls, LEAST high at least. Placed again,
+ * it leaves the page where it is, but where it fitted the window and has
+ * grown, or the window shrunk, so far that not even LEAST of it fits there:
+ * then the page is scrolled for it as when it opened. A button that
+ * is pinned itself, in the header or a page's row, stays where it is
+ * whatever the page does, so the page does not scroll for it. No box opens
+ * upward, but one in a modal dialog, whose edge would cut it off: a box placed
+ * under its button (under) is fixed in the window there, past the dialog's
+ * edge, follows its button as the dialog scrolls, and is moved up where it
+ * would end below the window.
+ *
+ * It imports Preact and its signals alone, so that a bundle of its own, the
+ * app's page's, can have it.
  */
 
 import { signal } from "@preact/signals";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
-/** The id of the popup that is open, "" while none is. */
-const openPopup = signal("");
+/** The room a box keeps to the window's edges. */
+const EDGE = 16;
+
+/**
+ * The gap between a button and the box under it where the style sheet does
+ * not place it (as under a menu's button, .menu-items), and between what is
+ * pinned at the window's top and a button scrolled up to it.
+ */
+const GAP = 4;
+
+/** The least height of a box's part that scrolls where the window is short, so that it still shows a few entries. */
+const LEAST = 160;
+
+/** What a page keeps at the window's top, over what scrolls under it, where it is sticky: its header and a page's row (style.css .top, .page-bar). */
+const PINNED = "header.top, .page-bar";
+
+/** A box that floats from a button, as float takes it; each function is asked anew at each use. */
+export interface Floating {
+  /** The button it floats from: the box lies under it, the page scrolls for it, and Escape gives it the focus back. */
+  button: () => HTMLElement | null | undefined;
+  /** The box. */
+  box: () => HTMLElement | null | undefined;
+  /** The part of the box that scrolls inside where the box does not fit the window; the box itself where there is none. */
+  scroll?: () => HTMLElement | null | undefined;
+  /** Closes the box: called by Escape, a click outside, the focus leaving, a change of page, a sign-out and another box opening. */
+  close: () => void;
+  /** While true, nothing closes it but a sign-out: something is being sent. */
+  held?: () => boolean;
+  /** Closes it where the focus moves out of it too, for a box that takes the focus. */
+  leave?: boolean;
+  /** Puts it under its button's left edge, for a box that the style sheet does not place there; without it the style's place is moved only where it runs out of the window. */
+  under?: boolean;
+}
+
+/** A box float has taken. */
+export interface Floated {
+  /** Places it again, as its content or its button's place changed; with page, scrolling the page for it as when it opened. */
+  place: (page?: boolean) => void;
+  /** Takes it off, once it is closed. */
+  off: () => void;
+}
+
+/**
+ * An open box; where in the window its top was when the page was last
+ * scrolled for it, whether it fitted the window there, what keeps the page
+ * long enough under it, and what watches the page for a box placed under its
+ * button.
+ */
+interface Open {
+  f: Floating;
+  top: number;
+  fitted?: boolean;
+  foot?: HTMLElement;
+  watch?: ResizeObserver;
+}
+
+/** The open boxes, the one opened last at the end. */
+const stack: Open[] = [];
+
+/** Counts the sign-outs, so that what a closed box keeps is dropped at one (float.tsx). */
+export const signOuts = signal(0);
+
+/**
+ * float takes an open box: the others closed, but those it is opened from,
+ * placed, the page scrolled for it, and closed from then on as the file
+ * says. It is called once the box is shown.
+ */
+export function float(f: Floating): Floated {
+  const button = f.button();
+  for (const o of [...stack]) {
+    if (!(button && o.f.box()?.contains(button))) dismiss(o);
+  }
+  const o: Open = { f, top: 0 };
+  if (!stack.length) listen(true);
+  stack.push(o);
+  place(o, true);
+  // a box placed by script follows its button where the page above it grows or shrinks, or the dialog it is in
+  if (f.under && stack.includes(o)) {
+    o.watch = new ResizeObserver(() => place(o, false));
+    o.watch.observe(document.body);
+    const dialog = modalOf(button);
+    if (dialog) o.watch.observe(dialog);
+  }
+  return {
+    place: (page) => {
+      if (stack.includes(o)) place(o, !!page);
+    },
+    off: () => drop(o),
+  };
+}
+
+/** drop takes a box off the open ones. */
+function drop(o: Open): void {
+  const i = stack.indexOf(o);
+  if (i < 0) return;
+  stack.splice(i, 1);
+  o.watch?.disconnect();
+  o.foot?.remove();
+  if (!stack.length) listen(false);
+}
+
+/** shut closes a box. */
+function shut(o: Open): void {
+  drop(o);
+  o.f.close();
+}
+
+/** dismiss closes a box, unless it is held. */
+function dismiss(o: Open): void {
+  if (!o.f.held?.()) shut(o);
+}
+
+/** dismissPopups closes every open box that is not held: at a change of page (pages.ts). */
+export function dismissPopups(): void {
+  for (const o of [...stack]) dismiss(o);
+}
+
+/** closePopups closes every open box, a held one too: at a sign-out (MassimoParts.signedOut), so that nothing of one stays for the next user. */
+export function closePopups(): void {
+  for (const o of [...stack]) shut(o);
+  signOuts.value++;
+}
+
+/** placePopups places again, without scrolling the page, the open boxes whose button is in root: where the header's row has changed (header/fold.ts). */
+export function placePopups(root: Node): void {
+  for (const o of [...stack]) {
+    const b = o.f.button();
+    if (b && root.contains(b)) place(o, false);
+  }
+}
+
+/** inside says whether an event's path goes through a box or its button. */
+function inside(o: Open, path: EventTarget[]): boolean {
+  const box = o.f.box();
+  const button = o.f.button();
+  return path.some((n) => n === box || n === button);
+}
+
+/** The boxes open as a click started: those it may close, not one it opens. */
+const before = new WeakMap<Event, Open[]>();
+
+// A modal dialog lies over the boxes that are not in it, and a click in it is
+// not outside them: the password prompt that a held box's send opens, whose
+// Cancel leaves the box with what it holds. Asked as the click starts, as the
+// dialog may be closed by the time it ends.
+function clickStarts(ev: Event): void {
+  const over = ev.composedPath().find((n): n is HTMLDialogElement => n instanceof HTMLDialogElement && n.matches(":modal"));
+  before.set(ev, stack.filter((o) => !over || over.contains(o.f.box() || null)));
+}
+
+// Seen after the page's own handlers, so that a button that has just taken a
+// box over (useTipOn) is its button by now.
+function clicked(ev: Event): void {
+  const path = ev.composedPath();
+  for (const o of before.get(ev) || []) {
+    if (stack.includes(o) && !inside(o, path)) dismiss(o);
+  }
+}
+
+function focused(ev: Event): void {
+  const path = ev.composedPath();
+  for (const o of [...stack]) {
+    if (o.f.leave && !inside(o, path)) dismiss(o);
+  }
+}
+
+// Marked and stopped, so that no listener after it takes the Escape too: not
+// the room tiles' open panels (closePanels of rooms.js), nor a card or a
+// field that Escape leaves. A modal dialog that the box is not in lies over
+// it and keeps its Escape: the password prompt that a held box's send opens.
+function pressed(ev: Event): void {
+  if ((ev as KeyboardEvent).key !== "Escape") return;
+  // the one opened last that is seen: one left on a page not shown, a held one, is not
+  const o = [...stack].reverse().find((x) => x.f.box()?.getClientRects().length);
+  const box = o?.f.box();
+  if (!o || !box || [...document.querySelectorAll("dialog:modal")].some((d) => !d.contains(box))) return;
+  const held = !!o.f.held?.();
+  if (held && !box.contains(ev.target as Node)) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  if (held) return;
+  const button = o.f.button();
+  const had = box.contains(document.activeElement) || !!button?.contains(document.activeElement);
+  shut(o);
+  if (had) button?.focus({ preventScroll: true });
+}
+
+// A menu that is not on the base, the connect page's ☰ (dropdown of
+// components.js), closes the boxes as it opens too. A details' toggle does
+// not bubble: it is seen on its way down.
+function toggled(ev: Event): void {
+  const d = ev.target;
+  if (!(d instanceof HTMLDetailsElement) || !d.open || !d.matches("details.menu")) return;
+  for (const o of [...stack]) {
+    const button = o.f.button();
+    if (!(button && d.contains(button)) && !o.f.box()?.contains(d)) dismiss(o);
+  }
+}
+
+function resized(): void {
+  for (const o of [...stack]) place(o, false);
+}
+
+// A box fixed in the window over a modal dialog follows its button as the dialog is scrolled.
+function dialogScrolled(ev: Event): void {
+  for (const o of [...stack]) {
+    if (o.f.under && ev.target === modalOf(o.f.button())) place(o, false);
+  }
+}
+
+/** listen adds the page's listeners while a box is open, and takes them away. */
+function listen(on: boolean): void {
+  const how = on ? "addEventListener" : "removeEventListener";
+  document[how]("click", clickStarts, true);
+  document[how]("click", clicked);
+  document[how]("keydown", pressed, true);
+  document[how]("focusin", focused, true);
+  document[how]("toggle", toggled, true);
+  document[how]("scroll", dialogScrolled, true);
+  window[how]("resize", resized);
+}
+
+/**
+ * place puts an open box where the file says; with page, the page scrolled
+ * for it first, as when it opens. Without, it is as high at most as where the
+ * page had brought it, however the page has been scrolled since, and the page
+ * is scrolled only for a box that fitted there and whose least height no
+ * longer does, which would else end below the window. The part that scrolls
+ * keeps its scroll.
+ */
+function place(o: Open, page: boolean): void {
+  const box = o.f.box();
+  const button = o.f.button();
+  // nothing left to float from
+  if (!button?.isConnected) {
+    dismiss(o);
+    return;
+  }
+  if (!box?.getClientRects().length) return;
+  const part = o.f.scroll?.() || box;
+  const scrolled = part.scrollTop;
+  part.style.maxHeight = "";
+  if (o.f.under && modalOf(button)) {
+    inWindow(box, button, part);
+    part.scrollTop = scrolled;
+    return;
+  }
+  across(box, button, o.f.under);
+  const fixed = isPinned(button);
+  if (!fixed) pageUnder(o, box);
+  const end = window.innerHeight - EDGE;
+  const bring = !fixed && (page || (!!o.fitted && o.top + Math.min(box.getBoundingClientRect().height, LEAST) > end + 1));
+  if (bring) bringUp(box, button);
+  let top = box.getBoundingClientRect().top;
+  if (bring || fixed) o.top = top;
+  else top = Math.max(Math.min(top, o.top), pinnedBottom() + button.offsetHeight + GAP);
+  cap(box, part, end - top);
+  across(box, button, o.f.under); // a box capped may get a scrollbar, which widens it
+  if (!fixed) pageUnder(o, box);
+  if (bring) o.fitted = top + box.getBoundingClientRect().height <= end + 1;
+  part.scrollTop = scrolled;
+}
+
+/**
+ * pageUnder keeps EDGE of page under a box, so that the page can be scrolled
+ * to show the box with that room where the box ends the page: by an empty
+ * element there, as the margin of a box that floats lengthens no page.
+ */
+function pageUnder(o: Open, box: HTMLElement): void {
+  if (!o.foot) {
+    o.foot = document.createElement("div");
+    o.foot.setAttribute("aria-hidden", "true");
+    Object.assign(o.foot.style, { position: "absolute", left: "0", top: "0px", width: "1px", height: EDGE + "px", visibility: "hidden", pointerEvents: "none" });
+  }
+  if (!o.foot.isConnected) document.body.append(o.foot);
+  // moved from where it is, never by way of the page's start: a page made shorter for that moment would be scrolled up
+  o.foot.style.top = parseFloat(o.foot.style.top) + box.getBoundingClientRect().bottom - o.foot.getBoundingClientRect().top + "px";
+}
+
+/**
+ * across puts a box inside the window's sides, EDGE from them: where its
+ * place runs out of the window, from its button's other edge where it fits
+ * there, else just inside. With under, it is put GAP under its button first,
+ * from the button's left edge, wherever the markup holds it: placed where a
+ * left and top of 0 put it, and moved from there.
+ */
+function across(box: HTMLElement, button: HTMLElement, under?: boolean): void {
+  Object.assign(box.style, under ? { left: "0px", right: "auto", top: "0px" } : { left: "", right: "" });
+  const b = button.getBoundingClientRect();
+  const r = box.getBoundingClientRect();
+  const width = document.documentElement.clientWidth;
+  const fits = (x: number) => x >= EDGE - 0.5 && x + r.width <= width - EDGE + 0.5;
+  let x = under ? b.left : r.left;
+  if (!fits(x)) {
+    const other = Math.abs(x + r.width - b.right) < 1 ? b.left : b.right - r.width;
+    x = fits(other) ? other : Math.max(EDGE, Math.min(x, width - EDGE - r.width));
+  }
+  if (under) Object.assign(box.style, { left: x - r.left + "px", top: b.bottom + GAP - r.top + "px" });
+  else if (Math.abs(x - r.left) > 0.5) Object.assign(box.style, { left: parseFloat(getComputedStyle(box).left) + x - r.left + "px", right: "auto" });
+}
+
+/** modalOf is the modal dialog an element is in, null for none. */
+function modalOf(el: Element | null | undefined): Element | null {
+  return el?.closest("dialog:modal") || null;
+}
+
+/**
+ * inWindow places a box whose button is in a modal dialog, which cuts off what
+ * reaches past its edge: fixed in the window, under its button, at most as
+ * high as the window less EDGE above and below, and moved up, over its button
+ * if need be, where it would end below that.
+ */
+function inWindow(box: HTMLElement, button: HTMLElement, part: HTMLElement): void {
+  box.style.position = "fixed";
+  across(box, button, true);
+  cap(box, part, window.innerHeight - 2 * EDGE);
+  across(box, button, true);
+  const over = box.getBoundingClientRect().bottom - (window.innerHeight - EDGE);
+  if (over > 0) box.style.top = parseFloat(box.style.top) - over + "px";
+}
+
+/** isPinned says whether an element stays where it is in the window whatever the page scrolls: in what is sticky or fixed. */
+function isPinned(el: Element): boolean {
+  for (let e: Element | null = el; e; e = e.parentElement) {
+    const p = getComputedStyle(e).position;
+    if (p === "sticky" || p === "fixed") return true;
+  }
+  return false;
+}
+
+/** pinnedBottom is how far down the window what the page pins at its top reaches, once it is stuck there. */
+function pinnedBottom(): number {
+  let bottom = 0;
+  for (const el of document.querySelectorAll(PINNED)) {
+    const s = getComputedStyle(el);
+    if (!el.getClientRects().length || (s.position !== "sticky" && s.position !== "fixed")) continue;
+    bottom = Math.max(bottom, (parseFloat(s.top) || 0) + el.getBoundingClientRect().height);
+  }
+  return bottom;
+}
+
+/**
+ * bringUp scrolls the page so that a box ends above the window's bottom, but
+ * no further than its button just under what is pinned at the top. The
+ * header gets smaller once the page has scrolled (chrome/scroll.ts), which
+ * leaves room to scroll further: it is told of the scroll at once, not at the
+ * next frame, and measured again.
+ */
+function bringUp(box: HTMLElement, button: HTMLElement): void {
+  for (let i = 0; i < 3; i++) {
+    const over = box.getBoundingClientRect().bottom - (window.innerHeight - EDGE);
+    const most = button.getBoundingClientRect().top - pinnedBottom() - GAP;
+    const by = Math.min(Math.ceil(over), Math.floor(most));
+    if (by <= 0) return;
+    window.scrollBy({ top: by, behavior: "instant" });
+    window.dispatchEvent(new Event("scroll"));
+  }
+}
+
+/**
+ * cap makes a box at most room px high by the part of it that scrolls, LEAST
+ * high at least. A box that scrolls whole is capped whether it needs it or
+ * not, so that what comes into it later scrolls too.
+ */
+function cap(box: HTMLElement, part: HTMLElement, room: number): void {
+  if (part === box) {
+    box.style.maxHeight = Math.max(room, LEAST) + "px";
+    return;
+  }
+  const over = box.getBoundingClientRect().height - room;
+  if (over <= 0) return;
+  const height = part.getBoundingClientRect().height;
+  part.style.maxHeight = Math.max(height - over, Math.min(height, LEAST)) + "px";
+}
+
+/**
+ * useFloating takes a part's box (float) while shown is true: the box and its
+ * button are the part's own, in its markup, and f.close is how the part is
+ * asked to close it. What it returns places the box again, as float's place.
+ */
+export function useFloating(shown: boolean, f: Floating): (page?: boolean) => void {
+  const now = useRef(f);
+  now.current = f;
+  const taken = useRef<Floated | null>(null);
+  // in the drawing that shows the box, so that an Escape or a click right after the one that opened it finds it
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const floated = float({
+      button: () => now.current.button(),
+      box: () => now.current.box(),
+      scroll: () => now.current.scroll?.(),
+      close: () => now.current.close(),
+      held: () => !!now.current.held?.(),
+      leave: now.current.leave,
+      under: now.current.under,
+    });
+    taken.current = floated;
+    return () => {
+      taken.current = null;
+      floated.off();
+    };
+  }, [shown]);
+  return (page) => taken.current?.place(page);
+}
 
 /** Counts the popups made, so that each has an id of its own for the page's life. */
 let made = 0;
 
-/** The room a popup keeps to the window's edges, as a menu's list does (placeMenu of components.js). */
-const EDGE = 16;
-
-/** The gap between a popup opened upward and what it opens from, as a tip's under its button (style.css .tip-text). */
-const GAP = 4;
-
-/** The least height of a popup's scrolling part capped to the room below it, as a menu's list (placeMenu of components.js), where the window has room for it. */
-const LEAST = 160;
-
-/** closePopups closes the popup that is open: at a sign-out (MassimoParts.signedOut), so that nothing of it stays for the next user. */
-export function closePopups(): void {
-  openPopup.value = "";
-}
-
-/** What a popup is told and asked by usePopup. */
-export interface PopupOptions {
-  /** The elements a click, or with leave the focus, may go into without closing it: its button and its box. */
-  within: () => (Element | null | undefined)[];
-  /** Places its box again at a resize of the window; where it opens, the caller's own layout effect places it. */
-  place?: () => void;
-  /** Told after Escape closed it, inside whether the focus was within it, for a popup that gives the focus back to its button. */
-  escaped?: (inside: boolean) => void;
-  /** Closes it where the focus moves to an element outside it, for a popup that takes the focus. */
-  leave?: boolean;
-}
-
 /**
- * usePopup is a popup's state, its id prefix and a number, whether it
- * is open, and toggle and close for its button and its actions; while it
- * is open, the page's listeners that close it, added in the drawing that
- * opens it, so that an Escape or a click right after the one that opened
- * it finds them. opts are read as they are at each event.
+ * usePopup is a floating box with its state, for a part whose own button
+ * opens it: its id, prefix and a number, whether it is open, toggle for the
+ * button, close for its actions, and place, as useFloating's. While held, the
+ * button does not close it.
  */
-export function usePopup(prefix: string, opts: PopupOptions): { id: string; open: boolean; toggle: () => void; close: () => void } {
+export function usePopup(prefix: string, opts: Omit<Floating, "close">): {
+  id: string;
+  open: boolean;
+  toggle: () => void;
+  close: () => void;
+  place: (page?: boolean) => void;
+} {
   const [id] = useState(() => prefix + "-" + ++made);
-  const open = openPopup.value === id;
-  const now = useRef(opts);
-  now.current = opts;
-  const close = () => {
-    if (openPopup.peek() === id) openPopup.value = "";
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  const place = useFloating(open, { ...opts, close });
+  const toggle = () => {
+    if (!(open && opts.held?.())) setOpen(!open);
   };
-  useLayoutEffect(() => {
-    if (!open) return;
-    const shut = () => {
-      if (openPopup.peek() === id) openPopup.value = "";
-    };
-    const inside = (n: EventTarget | null) => n instanceof Node && now.current.within().some((e) => !!e && e.contains(n));
-    const onClick = (ev: MouseEvent) => {
-      if (!inside(ev.target)) shut();
-    };
-    // Marked as the menus' Escape is (components.js); neither the room
-    // tiles' open panels (closePanels of rooms.js) nor a card or a field
-    // that Escape leaves see it.
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape") return;
-      const had = inside(document.activeElement);
-      shut();
-      now.current.escaped?.(had);
-      ev.preventDefault();
-      ev.stopPropagation();
-    };
-    // A details' toggle does not bubble: it is seen on its way down.
-    const onToggle = (ev: Event) => {
-      const d = ev.target;
-      if (d instanceof HTMLDetailsElement && d.open && d.matches("details.menu")) shut();
-    };
-    const onFocus = (ev: FocusEvent) => {
-      if (now.current.leave && !inside(ev.target)) shut();
-    };
-    const onResize = () => now.current.place?.();
-    document.addEventListener("click", onClick);
-    document.addEventListener("keydown", onKey, true);
-    document.addEventListener("toggle", onToggle, true);
-    document.addEventListener("focusin", onFocus, true);
-    addEventListener("resize", onResize);
-    return () => {
-      document.removeEventListener("click", onClick);
-      document.removeEventListener("keydown", onKey, true);
-      document.removeEventListener("toggle", onToggle, true);
-      document.removeEventListener("focusin", onFocus, true);
-      removeEventListener("resize", onResize);
-    };
-  }, [open, id]);
-  return {
-    id,
-    open,
-    toggle: () => {
-      openPopup.value = open ? "" : id;
-    },
-    close,
-  };
-}
-
-/**
- * placePopup keeps an open popup's box in the window, EDGE from its
- * edges: where the style sheet's place, under what it opens from, runs
- * out of the window at a side, the box is moved just inside it. With
- * scroll, the element in it that scrolls (a list), the box is kept
- * inside the window's height too, its top EDGE under pinned, the bottom
- * of what is pinned at the window's top and lies over the page (a sticky
- * header; 0 for nothing): where the room below is less than it needs and
- * the box fits above, it opens upward, GAP above the element it is
- * placed in; else it stays below, scroll's height capped to the room
- * there, but not under LEAST, where the window has room for that, so
- * that a list in a short room still shows a few entries. scroll keeps
- * its place in itself.
- */
-export function placePopup(box: HTMLElement, scroll?: HTMLElement, pinned = 0): void {
-  const kept = scroll ? scroll.scrollTop : 0;
-  Object.assign(box.style, { left: "", top: "", bottom: "" });
-  if (scroll) scroll.style.maxHeight = "";
-  const r = box.getBoundingClientRect();
-  const x = Math.max(EDGE, Math.min(r.left, document.documentElement.clientWidth - EDGE - r.width));
-  if (Math.abs(x - r.left) > 0.5) box.style.left = x - r.left + "px";
-  const holder = box.offsetParent;
-  if (!scroll || !holder) return;
-  const top = Math.max(0, pinned) + EDGE;
-  const below = window.innerHeight - EDGE - r.top;
-  if (r.height > below) {
-    if (r.height <= holder.getBoundingClientRect().top - GAP - top) {
-      Object.assign(box.style, { top: "auto", bottom: `calc(100% + ${GAP}px)` });
-    } else {
-      const part = scroll.getBoundingClientRect().height;
-      const rest = r.height - part;
-      const least = window.innerHeight - EDGE - top >= rest + LEAST ? LEAST : 0;
-      scroll.style.maxHeight = Math.max(least, part - (r.height - below), 0) + "px";
-    }
-  }
-  scroll.scrollTop = kept;
-}
-
-/**
- * placeUnder puts an open popup's box under anchor, the button that opened
- * it, GAP below it and from its left edge, moved just inside the window at
- * a side, EDGE from it: for a box that is not in a holder around its
- * button, as one box serves several (useTipOn of tip.tsx). The box is
- * placed where its left and top of 0 put it first, so that whatever holds
- * it does not matter.
- */
-export function placeUnder(box: HTMLElement, anchor: Element): void {
-  Object.assign(box.style, { left: "0px", top: "0px" });
-  const a = anchor.getBoundingClientRect();
-  const r = box.getBoundingClientRect();
-  const x = Math.max(EDGE, Math.min(a.left, document.documentElement.clientWidth - EDGE - r.width));
-  Object.assign(box.style, { left: x - r.left + "px", top: a.bottom + GAP - r.top + "px" });
+  return { id, open, toggle, close, place };
 }

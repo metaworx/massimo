@@ -77,8 +77,9 @@ export interface MassimoParts {
   clock: { hold(kinds: ClockKind[]): boolean; release(): boolean };
   /**
    * A sign-out, or another user's sign-in after a 401 (login.js
-   * forgetSession): the open popup closed, the password's ask answered none (shared/passwordask.tsx), a tip or a room's SET list
-   * with what is typed in it (shared/popup.ts), every form's drafts and
+   * forgetSession): every floating box closed (shared/popup.ts: a menu, a tip,
+   * a room's SET list with what is typed in it), the password's ask answered
+   * none (shared/passwordask.tsx), every form's drafts and
    * marks forgotten (shared/forms.ts), every box of repairs
    * (shared/repair.tsx), and
    * every Cube's pairing and rooms (cubes/), and System settings' lists

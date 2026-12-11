@@ -47,6 +47,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { app, serverOf } from "./app";
 import { Copy } from "./copy";
 import { Field } from "./field";
+import { Float } from "./float";
 import { Icon } from "./icon";
 import { useLang } from "./lang";
 import { page } from "./pages";
@@ -205,43 +206,47 @@ function keepFocus(form: HTMLFormElement): void {
 
 /**
  * ListQuestion is the question a form asks where the new password could
- * not be checked against the common ones (AP CommonPasswords, D13-C):
- * Try again, the default, which has the focus as the question comes and
- * again after a try that failed, busy while trying, when it keeps the
- * focus, so that Escape still reaches the question, and a press does
- * nothing; Use it anyway; and
- * Cancel, which Escape is too. Its buttons are no submit buttons of the
- * form they stand in.
+ * not be checked against the common ones (AP CommonPasswords, D13-C), in
+ * a box that floats from the form's submit button (AP Dropdowns v1.0,
+ * Block 3): Cancel, which has the focus as the question comes; Use it
+ * anyway; and Try again, the primary, busy while trying, when it keeps
+ * the focus, so that Escape still reaches the question, and a press does
+ * nothing. cancel is Cancel's press; dismiss is what else closes the box,
+ * Escape, a click outside and a change of page, which leaves the focus
+ * where it went. Its buttons are no submit buttons of the form they stand
+ * in.
  */
-function ListQuestion({ trying, retry, use, cancel }: { trying: boolean; retry: () => void; use: () => void; cancel: () => void }) {
+function ListQuestion({ form, trying, retry, use, cancel, dismiss }: {
+  form: HTMLFormElement;
+  trying: boolean;
+  retry: () => void;
+  use: () => void;
+  cancel: () => void;
+  dismiss: () => void;
+}) {
   useLang();
   const id = useId();
   const first = useRef<HTMLButtonElement>(null);
-  // in the drawing that shows it, and in the one that ends a try
+  // the form's submit button, found as it is asked for
+  const button = {
+    get current() {
+      return form.querySelector<HTMLElement>('[type="submit"]');
+    },
+  };
+  // in the drawing that shows it, once the box is placed
   useLayoutEffect(() => {
-    if (!trying) first.current?.focus();
-  }, [trying]);
+    first.current?.focus();
+  }, []);
   return (
-    <div
-      class="notice small pw-ask"
-      role="group"
-      aria-labelledby={id}
-      onKeyDown={(ev) => {
-        if (ev.key !== "Escape") return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        cancel();
-      }}
-    >
-      <p id={id} class="pw-ask-text">{t("password.unchecked")}</p>
-      <div class="pw-ask-answers">
-        {/* busy but not disabled, which would take the focus from it to the page */}
-        <button ref={first} type="button" class={"pw-ask-retry primary" + (trying ? " busy" : "")} aria-busy={trying ? "true" : undefined}
-          aria-disabled={trying ? "true" : undefined} aria-describedby={id} onClick={trying ? undefined : retry}>{t("password.tryAgain")}</button>
-        <button type="button" class="pw-ask-use" onClick={use}>{t("password.useAnyway")}</button>
-        <button type="button" class="pw-ask-cancel" onClick={cancel}>{t("action.cancel")}</button>
-      </div>
-    </div>
+    <Float button={button} open onClose={dismiss} role="alertdialog" labelledBy={id} cls="confirm-box pw-ask" foot={[
+      <button key="no" ref={first} type="button" class="pw-ask-cancel" onClick={cancel}>{t("action.cancel")}</button>,
+      <button key="use" type="button" class="pw-ask-use" onClick={use}>{t("password.useAnyway")}</button>,
+      // busy but not disabled, which would take the focus from it to the page
+      <button key="retry" type="button" class={"pw-ask-retry primary" + (trying ? " busy" : "")} aria-busy={trying ? "true" : undefined}
+        aria-disabled={trying ? "true" : undefined} aria-describedby={id} onClick={trying ? undefined : retry}>{t("password.tryAgain")}</button>,
+    ]}>
+      <p id={id} class="confirm-text pw-ask-text">{t("password.unchecked")}</p>
+    </Float>
   );
 }
 
@@ -283,11 +288,12 @@ function watchLeaving(form: HTMLFormElement, left: () => void): () => void {
  * form is submitted again, and refuses then checks the password against
  * it too. Where it has not come within LIST_WAIT, or its fetch failed, or
  * /healthz has not said whether such passwords are refused, the form
- * asks, in question, which the caller draws by its buttons: Try again
+ * asks, in question, which the caller draws by its buttons and which
+ * floats from the submit button: Try again
  * submits the form, which fetches anew and does as above, as every submit
  * while it asks does; Use it anyway submits the form, whose handler
- * checks what there is, the length and the names; Cancel leaves the form
- * as typed. What was missing coming while it asks does as a Try again
+ * checks what there is, the length and the names; Cancel, which a click
+ * outside the box is too, leaves the form as typed. What was missing coming while it asks does as a Try again
  * that got it. Nothing is submitted, and nothing asked, where the
  * password changed meanwhile, the form is gone or hidden, a fold or a
  * dialog it is in closed, another page of the app was shown (a form in no
@@ -391,6 +397,7 @@ export function useListWait(): { stops: (ev: Event, password: () => string, refu
   };
   const question = asked && !come && (
     <ListQuestion
+      form={asked.form}
       trying={trying}
       retry={() => {
         // by a submit, so that a form changed since says what it refuses now
@@ -407,6 +414,7 @@ export function useListWait(): { stops: (ev: Event, password: () => string, refu
         focusSubmit(asked.form);
         drop();
       }}
+      dismiss={drop}
     />
   );
   return { stops, question };

@@ -657,8 +657,9 @@ function showResult(el, text, ok) {
 // app.js).
 const failedLines = new Set();
 
-// confirmBox asks in the page whether to go on: the question, No and
-// Yes (yes and no their labels, Yes the primary), Escape for No. The
+// confirmBox asks in the page whether to go on, for the app's page (the
+// parts ask in a floating box, Question of ui/src/shared/question.tsx): the
+// question, No and Yes (yes and no their labels, Yes the primary), Escape for No. The
 // caller puts it where the action was asked for, and may focus it. Yes
 // is busy (setBusy) and No off from Yes's click until the promise onYes
 // returns has settled, so that a double click sends one request.
@@ -692,8 +693,8 @@ function confirmBox(text, { yes, no }, onYes, onNo) {
   return box;
 }
 
-// confirmInPlace asks in place of a row of actions, as a panel's Remove
-// does: the question takes the row's place, Yes runs onYes (which
+// confirmInPlace asks in place of a row of actions, as the Remove of the
+// app's page does: the question takes the row's place, Yes runs onYes (which
 // returns the removal's promise, see confirmBox), and No and Escape put
 // the row back with the focus on the element of focusSelector in it,
 // then tell onNo, where given.
@@ -827,21 +828,29 @@ function brandMarks(root = document) {
 document.addEventListener("DOMContentLoaded", () => brandMarks());
 
 // --- menus ---------------------------------------------------------------
+//
+// The connect page's menus, its ☰. The web UI's menus are the parts'
+// (Dropdown of ui/src/shared/menu.tsx), which their floating box places and
+// closes (ui/src/shared/popup.ts); nothing here acts on them.
+
+// plainMenus are the menus dropdown has made, which the listeners below
+// place and close.
+const plainMenus = new Set();
 
 // dropdown makes a <details class="menu"> a menu that drops down: one
 // open at a time, kept in the window (placeMenu), closed by a choice of
 // one of its items (but one marked data-keep-open, whose result shows in
 // the list), by Escape (the focus back on its summary) and by a
-// click outside it. The room tiles' ⋯ and More and the header's 👤 and ☰
-// are such menus. Its list is placed as it opens, before it is first
+// click outside it. Its list is placed as it opens, before it is first
 // drawn: the toggle event comes a task later, after a frame may have
 // drawn the list where the style sheet puts it, out of the window; and
 // again after the toggle listeners, which may fill it.
 function dropdown(details) {
+  plainMenus.add(details);
   new MutationObserver(() => placeMenu(details)).observe(details, { attributes: true, attributeFilter: ["open"] });
   details.addEventListener("toggle", () => {
     if (!details.open) return;
-    for (const other of document.querySelectorAll("details.menu[open]")) {
+    for (const other of plainMenus) {
       if (other !== details) other.open = false;
     }
     // after the other toggle listeners, which may fill the list
@@ -879,16 +888,9 @@ function placeMenu(details) {
   list.style.maxHeight = Math.max(160, window.innerHeight - top - gap) + "px";
 }
 
-// placeMenus places the list of every open menu under root (the whole
-// page by default) again: at a resize of the window, and where the
-// header's row has changed (ui/src/header/fold.ts), which moves the pill
-// and the Cube choice under which their lists hang. placeMenu placed a
-// list for where its summary was, an offset from it.
-function placeMenus(root = document) {
-  for (const m of root.querySelectorAll("details.menu[open]")) placeMenu(m);
-}
-
-addEventListener("resize", () => placeMenus());
+addEventListener("resize", () => {
+  for (const m of plainMenus) placeMenu(m);
+});
 
 // menuArrows gives a dropdown the arrow keys of a menu button, its items
 // the elements matching selector that are shown, with a box and not
@@ -896,16 +898,17 @@ addEventListener("resize", () => placeMenus());
 // Closed, ArrowDown and Alt+ArrowDown on its summary open it, and with
 // choice (the choice of one item, the Picker of ui/src/shared/menu.tsx)
 // Alt+ArrowUp and F4 too, as a select opens its list: the key's default,
-// a scroll of the page, prevented, the list placed, and the focus on a
-// choice's item marked current, else on the first item; with none on,
-// the focus stays on the summary. A summary greyed with aria-disabled (a
-// menu that cannot be used now) is not opened by them, the page still not
-// scrolling. Open, down and up move the focus
-// between the items, round at the ends, from its summary down to the
-// first and up to the last; on the summary of a menu with none on they
-// scroll nothing. An element of the menu that takes the arrow keys itself
-// (a list, a field, a radio button) keeps them.
-function menuArrows(details, selector, choice = false) {
+// a scroll of the page, prevented, the list placed (by place, placeMenu
+// where none is given: the parts' menus place theirs themselves), and the
+// focus on a choice's item marked current, else on the first item; with
+// none on, the focus stays on the summary. A summary greyed with
+// aria-disabled (a menu that cannot be used now) is not opened by them,
+// the page still not scrolling. Open, down and up move the focus between
+// the items, round at the ends, from its summary down to the first and up
+// to the last; on the summary of a menu with none on they scroll nothing.
+// An element of the menu that takes the arrow keys itself (a list, a
+// field, a radio button) keeps them.
+function menuArrows(details, selector, choice = false, place = placeMenu) {
   const visible = (el) => {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) return false;
@@ -928,7 +931,7 @@ function menuArrows(details, selector, choice = false) {
       ev.preventDefault();
       if (summary.getAttribute("aria-disabled") === "true") return;
       details.open = true;
-      placeMenu(details);
+      place(details);
       const items = shown();
       const b = (choice && items.find((x) => x.getAttribute("aria-current") === "true")) || items[0];
       if (b) b.focus();
@@ -948,17 +951,18 @@ function menuArrows(details, selector, choice = false) {
 }
 
 document.addEventListener("click", (ev) => {
-  for (const m of document.querySelectorAll("details.menu[open]")) {
-    if (!m.contains(ev.target)) m.open = false;
+  for (const m of plainMenus) {
+    if (m.open && !m.contains(ev.target)) m.open = false;
   }
 });
 // Escape closes every open menu, and where it closed one it marks the
 // event (preventDefault), so that a listener after this one that leaves a
-// place by Escape (the sign-in card the user opened, ui/src/signin/) leaves
-// it at the next Escape only: the menu first, as everywhere.
+// place by Escape leaves it at the next Escape only: the menu first, as
+// everywhere.
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape") return;
-  for (const m of document.querySelectorAll("details.menu[open]")) {
+  for (const m of plainMenus) {
+    if (!m.open) continue;
     m.open = false;
     ev.preventDefault();
     if (m.contains(document.activeElement)) m.querySelector("summary").focus();

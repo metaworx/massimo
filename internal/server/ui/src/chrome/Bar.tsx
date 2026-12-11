@@ -15,8 +15,9 @@
  * that page's needs class; the title stays for a screen reader, and shows
  * in the buttons' place where the role may open no other settings page;
  * System info's badges (shared/card.ts); on the personal page who is in
- * and Sign out, in the words ☰ says it with (whoOf of shared/me.ts), and
- * My profile for a user alone; and the sections menu, an item per card of
+ * and Sign out, in the words ☰ says it with (whoOf of shared/me.ts), which,
+ * where it is Forget key, asks under it first, as ☰'s does (AP Dropdowns
+ * v1.0, D12-A), and My profile for a user alone; and the sections menu, an item per card of
  * the page, marking the card in view as the page scrolls, each bringing
  * its card into view. The row's height is --bar-h, for the cards' scroll
  * margin. Drawn once into the page's [data-bar] place, and in place after.
@@ -30,6 +31,7 @@ import { useLang } from "../shared/lang";
 import { me, whoOf } from "../shared/me";
 import { Dropdown, MENU_BUTTONS, MenuItem } from "../shared/menu";
 import { isShown, mayShow, page, showView } from "../shared/pages";
+import { Question, useAsk } from "../shared/question";
 import { CardBadges } from "./Cards";
 import { SETTINGS_PAGES } from "./pages";
 
@@ -165,6 +167,12 @@ function Bar({ b, cards }: { b: BarPage; cards: Card[] }) {
   const shown = page.value === b.view;
   const who = whoOf(me.value);
   const single = SETTINGS_PAGES.filter((p) => mayShow(p.view)).length < 2;
+  const forget = useAsk<HTMLButtonElement>();
+  // a session is signed out at once; a key is forgotten once asked
+  const out = () => {
+    if (who.keyOnly) forget.ask();
+    else logout();
+  };
   // the row's height for the cards' scroll margin, written by the row of
   // the page shown alone, as it is shown and as it changes size: a hidden
   // row's 0 written after it brought a card's head under the row
@@ -196,12 +204,20 @@ function Bar({ b, cards }: { b: BarPage; cards: Card[] }) {
       {b.pages && <Switch view={b.view} single={single} shown={shown} />}
       {b.badges && <span class="section-badges"><CardBadges id={b.section} /></span>}
       {b.me && (
-        <button type="button" id="logout-btn" class={"logout-btn" + (who.signOut ? "" : " hidden")} onClick={() => logout()}>
+        <button ref={forget.ref} type="button" id="logout-btn" class={"logout-btn" + (who.signOut ? "" : " hidden")} onClick={out}>
           <Icon symbol={who.icon} cls="ni" useId="logout-icon" />
           <span id="logout-label">{who.signOut || t("me.signOut")}</span>
         </button>
       )}
       {b.sections && <Sections view={b.view} bar={ref} cards={cards} hidden={b.me && !who.profile ? ["profile"] : []} />}
+      {/* after the sections menu, which the style sheet places by the button before it */}
+      {forget.asking && who.keyOnly && (
+        <Question ask={forget} text={t("me.forgetKeyAsk")} yes={t("me.forgetKey")}
+          onYes={() => {
+            forget.done(false);
+            return logout();
+          }} />
+      )}
     </div>
   );
 }

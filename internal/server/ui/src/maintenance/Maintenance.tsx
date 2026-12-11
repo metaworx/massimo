@@ -12,8 +12,8 @@
  * steps, their default first (StepSelect, AP ServerLimits v1.1, D14-A,
  * D15-A) (with settings), and under the refresh's Refresh
  * now, every Cube read again at once (with restart); the settings file
- * read again and the server's restart, which asks in place of its
- * button, with the settings that wait for the next start and what that
+ * read again and the server's restart, which asks first,
+ * with the settings that wait for the next start and what that
  * start refuses, which blocks nothing (with restart); the computer's
  * reboot with its delay, which asks naming it, and Take the reboot back
  * (with reboot). A load that comes in leaves the delay typed, a question and
@@ -147,7 +147,7 @@ function refusalLine(f: Refusal): string {
 
 /**
  * Restart is the restart's row: what it does or why it is not offered,
- * its button, which asks in its place; then what waits for it, and what
+ * its button, which asks first; then what waits for it, and what
  * the next start refuses, a line each, as text (refusalLine): the owner
  * reads it where the restart is asked for, and the button stays (AP
  * ReloadChecks, D8-B), its question saying the server stays down.
@@ -165,18 +165,18 @@ function Restart() {
           <p class="action-title">{t("maint.restart")}</p>
           <p id="restart-text" class={"muted small" + hid(!text)}>{text ? text() : ""}</p>
         </div>
-        <div class={"actions" + hid(asking.asking)}>
+        <div class="actions">
           <button ref={asking.ref} type="button" id="restart-btn" class={restart.shown ? undefined : "hidden"} disabled={restart.off} onClick={asking.ask}>
             {t("restart.button")}
           </button>
+          {asking.asking && (
+            <Question ask={asking} text={downUntilFixed(t("restart.confirm"))} yes={t("restart.button")}
+              onYes={async () => {
+                await runRestart();
+                asking.done(false);
+              }} />
+          )}
         </div>
-        {asking.asking && (
-          <Question text={downUntilFixed(t("restart.confirm"))} yes={t("restart.button")} no={t("action.cancel")} onNo={() => asking.done()} boxRef={asking.box}
-            onYes={() => {
-              asking.done(false);
-              return runRestart();
-            }} />
-        )}
       </div>
       <Notice id="restart-pending" cls="small needs-restart" hidden={!pending.length} text={pending.length ? t("restart.pending", { names: pending.join(", ") }) : ""} />
       <Notice id="restart-refused" cls="small needs-restart restart-refused" role="status" hidden={!refused.length} text={refused.length ? t("restart.refused") : ""}>
@@ -189,7 +189,7 @@ function Restart() {
 /**
  * Reboot is the reboot's row: what it does, why it is not offered, when
  * a reboot that waits comes or how the following goes; the delay, which
- * the question names, Reboot, which asks in its place, saying the server
+ * the question names, Reboot, which asks first, saying the server
  * stays down while the next start refuses the settings file, and Take the
  * reboot back.
  */
@@ -223,18 +223,17 @@ function Reboot() {
         )}
         <ResultLine id="reboot-msg" cls="small cubes-msg" role="status" res={reboot.msg} />
       </div>
-      <div class={"actions" + hid(asking.asking)}>
+      <div class="actions">
         <button ref={asking.ref} type="button" id="reboot-btn" class={reboot.shown ? undefined : "hidden"} disabled={reboot.off} onClick={start}>{t("reboot.button")}</button>
         <BusyButton id="reboot-cancel" cls={reboot.cancel ? "" : "hidden"} label={t("reboot.cancel")} run={cancelReboot} />
+        {asking.asking && (
+          <Question ask={asking} text={downUntilFixed(delay === 0 ? t("reboot.confirmNow") : tn("reboot.confirm", delay))} yes={t("reboot.button")}
+            onYes={async () => {
+              await runReboot(delay);
+              asking.done(false);
+            }} />
+        )}
       </div>
-      {asking.asking && (
-        <Question text={downUntilFixed(delay === 0 ? t("reboot.confirmNow") : tn("reboot.confirm", delay))} yes={t("reboot.button")} no={t("action.cancel")}
-          onNo={() => asking.done()} boxRef={asking.box}
-          onYes={() => {
-            asking.done(false);
-            return runReboot(delay);
-          }} />
-      )}
     </div>
   );
 }

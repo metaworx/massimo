@@ -8,7 +8,6 @@
   "action.reset": "Zurücksetzen",
   "action.close": "Schließen",
   "action.show": "Anzeigen",
-  "action.keep": "Behalten",
   "action.delete": "Löschen",
 
   "steps.default": "Standard ({value})",
@@ -598,6 +597,7 @@
   "appearance.imported": "Importiert",
   "appearance.saved": "Als „{name}“ gespeichert.",
   "appearance.deleted": "„{name}“ gelöscht.",
+  "appearance.deleteAsk": "„{name}“ löschen? Ein gelöschtes Schema lässt sich nicht zurückholen.",
   "appearance.importDone": "„{name}“ importiert.",
   "appearance.importBad": "Kein Massimo-Farbschema: {error}",
   "appearance.errNotJson": "die Datei ist kein JSON",
@@ -2182,6 +2182,7 @@
   "open.textNoStore": "Wer diesen Server erreicht, kann alles ändern. MASSIMO_API_TOKEN in der Einstellungsdatei des Servers setzen oder ihn mit -token starten.",
   "me.signOut": "Abmelden",
   "me.forgetKey": "Schlüssel vergessen",
+  "me.forgetKeyAsk": "Den Schlüssel auf diesem Gerät vergessen? Zum Anmelden brauchst du ihn wieder; der Schlüssel selbst bleibt gültig.",
   "setup.title": "Noch keine Benutzer",
   "setup.text": "Dieser Server hat keine Benutzer, darum darf jeder im Netz alles. Lege den Eigentümer hier aus dem lokalen Netz an oder auf der Box mit diesem Befehl:",
   "setup.again": "Noch einmal",
@@ -2271,6 +2272,7 @@
   "users.integrationNoSignIn": "Handelt nur über seine Integration: kein neues Passwort, kein neuer Schlüssel und keine eigene Anmeldung.",
   "users.roleAboveMax": "Über dem Maximum seiner Integration: er handelt trotzdem nur innerhalb dieses Maximums.",
   "users.removePassword": "Passwort entfernen",
+  "users.removePasswordConfirm": "Das Passwort von {name} entfernen? Der Benutzer einer Integration kann kein neues bekommen.",
   "users.integrationOwn": "Integration",
   "users.linkedTo": "handelt als {name}",
   "users.linksList": "Über Integrationen vertreten durch: {users}",
@@ -2318,6 +2320,7 @@
   "users.identityRemove": "Entfernen",
 
   "users.identityRemoveLabel": "{email} bei {provider} entfernen",
+  "users.identityRemoveAsk": "{email} bei {provider} entfernen? Damit kann sich hier niemand mehr anmelden.",
 
   "users.identityBound": "verknüpft",
 
@@ -2396,6 +2399,10 @@
   "users.madeBy": "erstellt mit dem API-Schlüssel {label}",
   "users.revoke": "Widerrufen",
   "users.revokeLabel": "{label} widerrufen",
+  "users.revokeAsk": "{label} widerrufen? Alles, was damit zugreift, wird ab jetzt abgewiesen.",
+  "users.revokeAskSession": "{label} widerrufen? Wer diese Sitzung benutzt, wird abgemeldet.",
+  "users.revokeAskOwn": "{label} widerrufen? Das meldet dich auf diesem Gerät ab.",
+  "users.revokeAskHeirs": "Die damit erstellten Schlüssel enden auch ({n} hier aufgeführt).",
   "users.fromSettings": "aus der Einstellungsdatei: dort ändern oder entfernen",
   "users.revoked": "Token {id} widerrufen.",
   "users.revokedWithHeirs": "Token {id} widerrufen, mit den Schlüsseln, die damit erstellt wurden: {ids}.",
@@ -2407,6 +2414,7 @@
   "users.keepUnused": "Auch unbenutzt behalten",
   "users.changeKey": "Ändern…",
   "users.changeKeyLabel": "{label} ändern",
+  "users.keyFormName": "Benutzer {name}, Schlüssel {label}",
   "users.keyChanged": "Schlüssel {id} geändert.",
   "users.keyEnds": "endet am {date}",
   "users.keyEndsField": "Ende",
