@@ -5,6 +5,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -425,4 +426,54 @@ func TestRestoreRefusesHighDutyCycle(t *testing.T) {
 	if got := cubewatch.Strings(received.Since(0, noReads)); len(got) != 1 || !strings.HasPrefix(got[0], "m:00,") {
 		t.Fatalf("restore sent %v", got)
 	}
+}
+
+// A restore writes the Cube's whole structure, so it takes the structure
+// lock as a rename, move or removal does: one started while another
+// change holds the lock waits for it and, its wait over, is refused as
+// they are; one that ran gives the lock back.
+func TestRestoreTakesTheStructureLock(t *testing.T) {
+	t.Parallel()
+	r := startServer(t)
+	ts, s := r.ts, r.s
+	rt := s.cubes["keq0000100"]
+	f := backupWithEco(backupOf(t, ts), 17)
+	hash := plan(t, ts, "", f)["plan"].(string)
+
+	unlock, err := rt.lockStructure(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // the wait is over at once
+	req := httptest.NewRequest("POST", restoreBase+"?plan="+hash, bytes.NewReader(marshal(t, f))).WithContext(ctx)
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "127.0.0.1:1234" // a local client, as the test server's
+	rec := httptest.NewRecorder()
+	ts.Config.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "structure_change_running") {
+		t.Fatalf("restore under a held lock: %d %s", rec.Code, rec.Body)
+	}
+	if _, ok := rt.restoreStatus(); ok {
+		t.Fatal("a restore ran under a held structure lock")
+	}
+	unlock()
+
+	code, out := postBackup(t, ts, restoreBase+"?plan="+hash, "application/json", marshal(t, f))
+	if code != 202 {
+		t.Fatalf("restore: %d %v", code, out)
+	}
+	testkit.Eventually(t, "the restore", func() bool {
+		_, st := do(t, ts, "GET", restoreBase, "")
+		return st["state"] == "done"
+	})
+	// The run gave the lock back: a rename's wait finds it free.
+	testkit.Eventually(t, "the structure lock free after the restore", func() bool {
+		unlock, err := rt.lockStructure(ctx)
+		if err != nil {
+			return false
+		}
+		unlock()
+		return true
+	})
 }

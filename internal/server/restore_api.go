@@ -153,6 +153,22 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 	if run := rt.restoring(); run != nil {
 		return s.refuseRestore(rt, refuseSaying(http.StatusConflict, fmt.Sprintf("a restore is already running (%s)", run.ID), codeRestoreRunning))
 	}
+	// The restore writes the Cube's whole structure: it holds the
+	// structure lock from its plan to its end, as a rename, move or
+	// removal does, so that neither overwrites the other
+	// (lockStructure). The run releases it when it is over.
+	lockCtx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	unlock, err := rt.lockStructure(lockCtx)
+	cancel()
+	if err != nil {
+		return s.refuseRestore(rt, err)
+	}
+	held := true
+	defer func() {
+		if held {
+			unlock()
+		}
+	}()
 	v, p, src, err := s.makeRestorePlan(w, r, rt)
 	if err != nil {
 		return err
@@ -195,10 +211,12 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 	if !tracked {
 		ctx = s.runContext()
 	}
+	held = false
 	go func() {
 		if tracked {
 			defer s.wg.Done()
 		}
+		defer unlock()
 		s.runRestore(ctx, rt, run, p, commandOf(r.Context()), backup.ConfigHash(src.file))
 	}()
 	writeJSON(w, http.StatusAccepted, restoreAnswer(run.ID, len(p.Steps)))
