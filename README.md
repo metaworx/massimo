@@ -309,7 +309,7 @@ asked with the key of the service's settings file ([docs/store.md](docs/store.md
 without a key for the server's backups it goes on,
 where the backup fails it stops, and `-no-backup` installs without one;
 the button under System settings → Software in the web UI asks the helper to do the same,
-which needs a server that is not open (a key or a user set).
+which needs a user created, or `MASSIMO_API_TOKEN` set.
 Running `install` again from a newer binary replaces the binary and the units
 and keeps the settings.
 Details: [Install with
@@ -443,7 +443,8 @@ in
 Running `install` again from a newer downloaded binary also replaces the binary
 and keeps the settings.
 The Update button under System settings → Software works as on Linux (with
-a server that is not open): the server starts the same `update` in the background,
+a user created or `MASSIMO_API_TOKEN` set):
+the server starts the same `update` in the background,
 which stops and starts the service,
 rolls back when the new version does not come up,
 and logs to `C:\ProgramData\Massimo\update.log`

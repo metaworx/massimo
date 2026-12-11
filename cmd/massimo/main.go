@@ -136,7 +136,7 @@ func noteTexts(notes []env.Note) []string {
 func usage() {
 	fmt.Fprint(os.Stderr, `usage: massimo [-env <file> | -no-env] [-data <dir>] [-sn <serial>] [-log-level <level>] [-show-hidden] [-direct | -no-direct] <command> [args]
 
-Secrets are read from the
+Settings are read from the
 environment, or from a .env file in the current directory (KEY=VALUE lines;
 override the path with -env or MASSIMO_ENV_FILE; -no-env reads none). Keep
 that file out of git. On Linux and macOS the service user, which owns
