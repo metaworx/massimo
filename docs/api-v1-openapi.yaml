@@ -1149,7 +1149,7 @@ paths:
         -common-passwords=off takes them, and contains neither the user's
         names nor the server's, nor massimo or maxcube, or it is 400 and
         nothing of the request is written; a record is not checked.
-      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
+      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}, {$ref: "#/components/parameters/secondFactorConfirmed"}, {$ref: "#/components/parameters/ownCode"}]
       requestBody:
         required: true
         content:
@@ -1166,10 +1166,12 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NoUser"}
         "409":
-          description: The last enabled owner without an end date
+          description: >-
+            The last enabled owner without an end date; or the role makes the user need a second factor
+            (2fa_choose_first, 2fa_affects; docs/api-v1.md, "A change that asks for confirmation")
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Error"}
+              schema: {$ref: "#/components/schemas/Affects"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStoreOrBusy"}
     delete:
@@ -2440,7 +2442,7 @@ paths:
         Absent fields stay. owner cannot be changed (403). A capability
         added is one the caller has now, else 403 capability_required or
         capability_needs_2fa; capabilities taken away need none.
-      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
+      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}, {$ref: "#/components/parameters/secondFactorConfirmed"}, {$ref: "#/components/parameters/ownCode"}]
       requestBody:
         required: true
         content:
@@ -2456,6 +2458,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NoRole"}
+        "409": {$ref: "#/components/responses/AffectsUsers"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
     delete:
@@ -2488,7 +2491,7 @@ paths:
       summary: Disable or enable a role
       x-capability: roles.disable
       description: A disabled role's users keep their login and are refused every route. owner cannot be disabled (403).
-      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
+      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}, {$ref: "#/components/parameters/secondFactorConfirmed"}, {$ref: "#/components/parameters/ownCode"}]
       requestBody:
         required: true
         content:
@@ -2504,6 +2507,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NoRole"}
+        "409": {$ref: "#/components/responses/AffectsUsers"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/capabilities:
@@ -2531,6 +2535,8 @@ paths:
         marked capabilities off. Asks for the password both ways. A limited session switches it neither way
         (403 2fa_full_session).
       parameters:
+        - {$ref: "#/components/parameters/secondFactorConfirmed"}
+        - {$ref: "#/components/parameters/ownCode"}
         - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {name: key, in: path, required: true, description: The capability, schema: {type: string, example: settings}}
@@ -2553,6 +2559,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+        "409": {$ref: "#/components/responses/AffectsUsers"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/capabilities/{key}:
@@ -2561,6 +2568,8 @@ paths:
       x-capability: capabilities
       description: A disabled capability is denied to every role but owner, whatever the role's set says.
       parameters:
+        - {$ref: "#/components/parameters/secondFactorConfirmed"}
+        - {$ref: "#/components/parameters/ownCode"}
         - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {name: key, in: path, required: true, description: The capability, schema: {type: string, example: pair}}
@@ -2583,6 +2592,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+        "409": {$ref: "#/components/responses/AffectsUsers"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/cubes:
@@ -6176,6 +6186,21 @@ components:
       name: token
       description: The event stream only, deprecated; the API token itself.
   parameters:
+    secondFactorConfirmed:
+      name: second_factor
+      in: query
+      required: false
+      description: confirmed, to make a change that makes others need a second factor (409 2fa_affects without it)
+      schema: {type: string, enum: [confirmed]}
+    ownCode:
+      name: own_code
+      in: query
+      required: false
+      description: >-
+        1, to take a one-time code with a change that makes the caller need a second factor (409 2fa_choose_first
+        without it); the answer then has setup_code and setup_code_expires_at, shown once, and every session of the
+        caller loses its mark. 403 2fa_code_not_own where there is nothing to choose.
+      schema: {type: string, enum: ["0", "1"]}
     prefKey:
       name: key
       in: path
@@ -6374,6 +6399,13 @@ components:
             vacation: {value: {mode: vacation, temp: 17, until: "2026-11-10 12:00"}}
             boost: {value: {mode: boost}}
   responses:
+    AffectsUsers:
+      description: >-
+        The change makes users need a second factor: the caller, who chooses first (2fa_choose_first), or others,
+        listed until the request confirms it (2fa_affects; docs/api-v1.md, "A change that asks for confirmation")
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Affects"}
     RepairPreview:
       description: What a run would send and what it costs; nothing was sent
       content:
@@ -7791,6 +7823,23 @@ components:
           type: array
           items: {type: string}
           description: Radio addresses of room members without state, when that caused the discard
+    Affects:
+      allOf:
+        - {$ref: "#/components/schemas/Error"}
+        - type: object
+          properties:
+            affected:
+              type: array
+              description: "With 2fa_affects: the users affected, besides the caller, whom the caller may see"
+              items:
+                type: object
+                required: [name, display, never_signed_in, has_code]
+                properties:
+                  name: {type: string}
+                  display: {type: string}
+                  never_signed_in: {type: boolean}
+                  has_code: {type: boolean, description: A good one-time code stands for the user}
+            others: {type: integer, description: "With 2fa_affects: how many more are affected, whom the caller may not see"}
     Budget:
       type: object
       description: What the Cube last reported about its radio limits

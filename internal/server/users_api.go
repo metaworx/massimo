@@ -1027,6 +1027,23 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// A role given may make the user need a second factor.
+	target := u.ID
+	own, err := s.confirmAffected(r, needChange{user: func(c *store.User) {
+		if c.ID != target || req.Role == nil {
+			return
+		}
+		c.Role = strings.ToLower(strings.TrimSpace(*req.Role))
+		if req.Disabled != nil {
+			c.Disabled = *req.Disabled
+		}
+		if setEnd {
+			c.ExpiresAt = end
+		}
+	}})
+	if err != nil {
+		return err
+	}
 	// What gives access asks (AP KeyLife v1.3, Blocks 9 and 10, D22-A): a
 	// role beyond the user's, the user enabled again, its end later or
 	// removed; and a password, one's own or another's, the server's first
@@ -1146,13 +1163,14 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 				c.ExpiresAt = end
 			}
 			return nil
-		}, by)
+		}, by, own)
 		if errors.Is(err, store.ErrNoRole) {
 			return refuseSaying(http.StatusBadRequest, err.Error(), codeRoleNotFound)
 		}
 		if err != nil {
 			return userFail(err)
 		}
+		s.tookOwnCode(r, own)
 		// A role given may need a second factor: the user's running streams
 		// look again at once.
 		s.streamNudge.nudge()
@@ -1187,7 +1205,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	auditSubject(r, userSubject(u))
 	v := s.viewUserOf(r, st, nil, u)
 	v.May = a.mayOf(u, a.self, roles, maxCaps)
-	writeJSON(w, http.StatusOK, v)
+	writeJSON(w, http.StatusOK, withOwnCode(v, own))
 	return nil
 }
 

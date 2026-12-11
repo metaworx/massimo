@@ -539,7 +539,7 @@ func (s *Store) ownersLeft(ctx context.Context, q queryer, id int64) (int, error
 // UpdateUser changes a user with change, in one transaction, and
 // writes back DisplayName, Role, Disabled and ExpiresAt. A change that
 // would leave no owner without an end date is ErrLastOwner.
-func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) error, by int64) (User, error) {
+func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) error, by int64, own ...*OwnCode) (User, error) {
 	if err := s.writable(); err != nil {
 		return User{}, err
 	}
@@ -573,6 +573,9 @@ func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) 
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET display_name = ?, role_id = ?, disabled = ?, expires_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 		u.DisplayName, role, u.Disabled, nullTime(u.ExpiresAt), s.nowText(), nullID(by), s.nodeID, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: user %s: %w", u.Name, err)
+	}
+	if err := s.giveOwnCode(ctx, tx, own); err != nil {
+		return User{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return User{}, fmt.Errorf("store: user %s: %w", u.Name, err)

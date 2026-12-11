@@ -176,18 +176,27 @@ func (s *Server) putCapabilitySecondFactor(w http.ResponseWriter, r *http.Reques
 	if principalOf(r).limited {
 		return refuse(http.StatusForbidden, code2FAFullSession)
 	}
+	own, err := s.confirmAffected(r, needChange{world: func(w *needWorld) {
+		if *req.Required {
+			w.marked[key] = true
+		}
+	}})
+	if err != nil {
+		return err
+	}
 	if err := s.asks(r, askGive); err != nil {
 		return err
 	}
-	if err := st.SetCapabilitySecondFactor(r.Context(), key, *req.Required, byOf(r)); err != nil {
+	if err := st.SetCapabilitySecondFactor(r.Context(), key, *req.Required, byOf(r), own); err != nil {
 		return userFail(err)
 	}
+	s.tookOwnCode(r, own)
 	s.streamNudge.nudge()
 	s.log.Info("capability second factor set", "capability", key, "required", *req.Required, "remote", s.clientIP(r))
 	off, err := st.DisabledCapabilities(r.Context())
 	if err != nil {
 		return userFail(err)
 	}
-	writeJSON(w, http.StatusOK, capabilityView{Key: key, Disabled: slices.Contains(off, key), SecondFactor: *req.Required})
+	writeJSON(w, http.StatusOK, withOwnCode(capabilityView{Key: key, Disabled: slices.Contains(off, key), SecondFactor: *req.Required}, own))
 	return nil
 }

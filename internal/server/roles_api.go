@@ -63,11 +63,17 @@ func (s *Server) viewRoles(ctx context.Context, st *store.Store, roles ...store.
 
 // writeRole answers a role as the API shows it.
 func (s *Server) writeRole(w http.ResponseWriter, r *http.Request, st *store.Store, status int, ro store.Role) error {
+	return s.writeRoleWith(w, r, st, status, ro, nil)
+}
+
+// writeRoleWith is writeRole with the caller's one-time code, where the
+// change made one (second_affected.go).
+func (s *Server) writeRoleWith(w http.ResponseWriter, r *http.Request, st *store.Store, status int, ro store.Role, own *store.OwnCode) error {
 	v, err := s.viewRoles(r.Context(), st, ro)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, status, v[0])
+	writeJSON(w, status, withOwnCode(v[0], own))
 	return nil
 }
 
@@ -209,23 +215,33 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 		}
 		return mayAdd(principalOf(r), addedCaps(was.Capabilities, *req.Capabilities))
 	}
-	passed := false
+	var was store.Role
+	found := false
 	if req.Capabilities != nil {
-		was, ok, err := st.Role(r.Context(), r.PathValue("key"))
-		if err != nil {
+		if was, found, err = st.Role(r.Context(), r.PathValue("key")); err != nil {
 			return userFail(err)
 		}
-		if ok {
+		if found {
 			if err := mayGive(was); err != nil {
 				return err
 			}
 		}
-		if ok && adds(was) {
-			if err := s.asks(r, askGive); err != nil {
-				return err
-			}
-			passed = true
+	}
+	own, err := s.confirmAffected(r, needChange{world: func(w *needWorld) {
+		if ro, ok := w.roles[was.Key]; ok && found && !store.Fixed(ro.Key) {
+			ro.Capabilities = *req.Capabilities
+			w.roles[ro.Key] = ro
 		}
+	}})
+	if err != nil {
+		return err
+	}
+	passed := false
+	if found && adds(was) {
+		if err := s.asks(r, askGive); err != nil {
+			return err
+		}
+		passed = true
 	}
 	changed, err := st.UpdateRole(r.Context(), r.PathValue("key"), func(ro *store.Role) error {
 		if err := mayGive(*ro); err != nil {
@@ -244,14 +260,15 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 			ro.Capabilities = *req.Capabilities
 		}
 		return nil
-	}, byOf(r))
+	}, byOf(r), own)
 	if err != nil {
 		return userFail(err)
 	}
+	s.tookOwnCode(r, own)
 	s.log.Info("role changed", "role", changed.Key, "remote", s.clientIP(r))
 	auditSubject(r, map[string]any{"id": changed.ID, "key": changed.Key, "name": changed.Name})
 	s.streamNudge.nudge()
-	return s.writeRole(w, r, st, http.StatusOK, changed)
+	return s.writeRoleWith(w, r, st, http.StatusOK, changed, own)
 }
 
 // deleteRole handles DELETE /api/v1/roles/{key}: a created role no user
@@ -282,6 +299,15 @@ func (s *Server) putRoleDisabled(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	key := r.PathValue("key")
+	own, err := s.confirmAffected(r, needChange{world: func(w *needWorld) {
+		if ro, ok := w.roles[strings.ToLower(key)]; ok && !disabled && !store.Fixed(ro.Key) {
+			ro.Disabled = false
+			w.roles[ro.Key] = ro
+		}
+	}})
+	if err != nil {
+		return err
+	}
 	if !disabled {
 		// A role enabled again gives its users their rights back (AP
 		// KeyLife v1.3, Block 10).
@@ -289,16 +315,17 @@ func (s *Server) putRoleDisabled(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	if err := st.SetRoleDisabled(r.Context(), key, disabled, byOf(r)); err != nil {
+	if err := st.SetRoleDisabled(r.Context(), key, disabled, byOf(r), own); err != nil {
 		return userFail(err)
 	}
+	s.tookOwnCode(r, own)
 	ro, _, err := st.Role(r.Context(), key)
 	if err != nil {
 		return userFail(err)
 	}
 	s.log.Info("role disabled set", "role", key, "disabled", disabled, "remote", s.clientIP(r))
 	s.streamNudge.nudge()
-	return s.writeRole(w, r, st, http.StatusOK, ro)
+	return s.writeRoleWith(w, r, st, http.StatusOK, ro, own)
 }
 
 func decodeDisabled(r *http.Request) (bool, error) {
@@ -366,6 +393,14 @@ func (s *Server) putCapability(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return userFail(err)
 	}
+	own, err := s.confirmAffected(r, needChange{world: func(w *needWorld) {
+		if !disabled {
+			delete(w.off, key)
+		}
+	}})
+	if err != nil {
+		return err
+	}
 	if !disabled {
 		// A capability enabled again gives it back to every role that holds
 		// it (AP KeyLife v1.3, Block 10).
@@ -373,11 +408,12 @@ func (s *Server) putCapability(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	if err := st.SetCapabilityDisabled(r.Context(), key, disabled, byOf(r)); err != nil {
+	if err := st.SetCapabilityDisabled(r.Context(), key, disabled, byOf(r), own); err != nil {
 		return userFail(err)
 	}
+	s.tookOwnCode(r, own)
 	s.log.Info("capability disabled set", "capability", key, "disabled", disabled, "remote", s.clientIP(r))
 	s.streamNudge.nudge()
-	writeJSON(w, http.StatusOK, capabilityView{Key: key, Disabled: disabled, SecondFactor: marked[key]})
+	writeJSON(w, http.StatusOK, withOwnCode(capabilityView{Key: key, Disabled: disabled, SecondFactor: marked[key]}, own))
 	return nil
 }

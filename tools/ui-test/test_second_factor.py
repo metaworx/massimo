@@ -612,9 +612,10 @@ def require(key, required):
     """The role of key needs a second factor, or no longer: it holds the
     marked capability, or loses it. The test takes the mark away again
     (unmark), since the owner needs a factor while it is there."""
+    # both confirmed: they name the users they make need a factor first
     if required:
-        api_call("PUT", f"api/v1/capabilities/{MARKED}/second-factor", {"required": True})
-    api_call("PUT", f"api/v1/roles/{key}", {"capabilities": ["read", MARKED] if required else ["read"]})
+        api_call("PUT", f"api/v1/capabilities/{MARKED}/second-factor?second_factor=confirmed", {"required": True})
+    api_call("PUT", f"api/v1/roles/{key}?second_factor=confirmed", {"capabilities": ["read", MARKED] if required else ["read"]})
 
 
 def unmark():

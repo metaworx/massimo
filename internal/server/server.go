@@ -93,6 +93,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -1845,6 +1846,9 @@ type httpError struct {
 	retryAfter int
 	// etag is the current tag of what a 412 refused a write to.
 	etag string
+	// extra are further fields of the answer: whom a change affects
+	// (second_affected.go).
+	extra map[string]any
 }
 
 func (e *httpError) Error() string { return e.msg }
@@ -1865,6 +1869,7 @@ func (e *httpError) body() map[string]any {
 	if e.etag != "" {
 		b["etag"] = e.etag
 	}
+	maps.Copy(b, e.extra)
 	return b
 }
 

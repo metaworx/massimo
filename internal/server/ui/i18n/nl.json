@@ -394,6 +394,8 @@
   "err.2fa_reset_session": "de tweede factor van een ander wordt gereset, en een eenmalige code voor diegene gemaakt, door een ingelogde gebruiker, nooit met een API-sleutel, of op de server",
   "err.2fa_setup_code_wrong": "deze eenmalige code is fout, gebruikt of verlopen: vraag de gebruikersbeheerder om een nieuwe",
   "err.2fa_setup_code_needed": "geef je eenmalige code op om een tweede factor in te stellen: vraag er een aan wie de gebruikers beheert",
+  "err.2fa_choose_first": "hierdoor heb je een tweede factor nodig: stel die eerst in of neem een eenmalige code",
+  "err.2fa_affects": "hierdoor hebben gebruikers zonder tweede factor er een nodig; bevestig de wijziging",
   "err.2fa_wrong": "verkeerde code (resterende pogingen: {tries})",
   "err.server_backup_bad_signature": "de handtekening van de back-up klopt niet: het bestand is gewijzigd",
   "err.server_backup_copies_broken_off": "nog op geen doel: het kopiëren is afgebroken",

@@ -196,7 +196,7 @@ func (s *Store) AddRole(ctx context.Context, r Role, by int64) (Role, error) {
 
 // UpdateRole changes a role's Name and Capabilities with change, in one
 // transaction; owner and integration are ErrImmutable.
-func (s *Store) UpdateRole(ctx context.Context, key string, change func(*Role) error, by int64) (Role, error) {
+func (s *Store) UpdateRole(ctx context.Context, key string, change func(*Role) error, by int64, own ...*OwnCode) (Role, error) {
 	if err := s.writable(); err != nil {
 		return Role{}, err
 	}
@@ -225,6 +225,9 @@ func (s *Store) UpdateRole(ctx context.Context, key string, change func(*Role) e
 	if err := writeCaps(ctx, tx, r.ID, normalCaps(r.Capabilities)); err != nil {
 		return Role{}, fmt.Errorf("store: role %s: %w", key, err)
 	}
+	if err := s.giveOwnCode(ctx, tx, own); err != nil {
+		return Role{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return Role{}, fmt.Errorf("store: role %s: %w", key, err)
 	}
@@ -235,22 +238,24 @@ func (s *Store) UpdateRole(ctx context.Context, key string, change func(*Role) e
 // SetRoleDisabled disables or enables a role; owner and integration are
 // ErrImmutable. A
 // disabled role's users keep their login and are refused everything.
-func (s *Store) SetRoleDisabled(ctx context.Context, key string, disabled bool, by int64) error {
+func (s *Store) SetRoleDisabled(ctx context.Context, key string, disabled bool, by int64, own ...*OwnCode) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
 	if Fixed(key) {
 		return fmt.Errorf("%w: %s", ErrImmutable, key)
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE roles SET disabled = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE key = ? AND deleted_at IS NULL`,
-		disabled, s.nowText(), nullID(by), s.nodeID, key)
-	if err != nil {
-		return fmt.Errorf("store: role %s: %w", key, err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("%w: %s", ErrNoRole, key)
-	}
-	return nil
+	return s.changeWith(ctx, own, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE roles SET disabled = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE key = ? AND deleted_at IS NULL`,
+			disabled, s.nowText(), nullID(by), s.nodeID, key)
+		if err != nil {
+			return fmt.Errorf("store: role %s: %w", key, err)
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("%w: %s", ErrNoRole, key)
+		}
+		return nil
+	})
 }
 
 // DeleteRole removes a created role that no user has: a tombstone that
@@ -308,20 +313,22 @@ func (s *Store) DisabledCapabilities(ctx context.Context) ([]string, error) {
 
 // SetCapabilityDisabled disables a capability for every role but owner,
 // or enables it again.
-func (s *Store) SetCapabilityDisabled(ctx context.Context, capability string, disabled bool, by int64) error {
+func (s *Store) SetCapabilityDisabled(ctx context.Context, capability string, disabled bool, by int64, own ...*OwnCode) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
-	var err error
-	if disabled {
-		_, err = s.db.ExecContext(ctx, `INSERT INTO capabilities_disabled (capability, disabled_at, disabled_by) VALUES (?, ?, ?) ON CONFLICT (capability) DO NOTHING`, capability, s.nowText(), nullID(by))
-	} else {
-		_, err = s.db.ExecContext(ctx, `DELETE FROM capabilities_disabled WHERE capability = ?`, capability)
-	}
-	if err != nil {
-		return fmt.Errorf("store: capability %s: %w", capability, err)
-	}
-	return nil
+	return s.changeWith(ctx, own, func(tx *sql.Tx) error {
+		var err error
+		if disabled {
+			_, err = tx.ExecContext(ctx, `INSERT INTO capabilities_disabled (capability, disabled_at, disabled_by) VALUES (?, ?, ?) ON CONFLICT (capability) DO NOTHING`, capability, s.nowText(), nullID(by))
+		} else {
+			_, err = tx.ExecContext(ctx, `DELETE FROM capabilities_disabled WHERE capability = ?`, capability)
+		}
+		if err != nil {
+			return fmt.Errorf("store: capability %s: %w", capability, err)
+		}
+		return nil
+	})
 }
 
 // SecondFactorCapabilities lists the capabilities that need a second
@@ -346,20 +353,22 @@ func (s *Store) SecondFactorCapabilities(ctx context.Context) ([]string, error) 
 
 // SetCapabilitySecondFactor marks a capability as needing a second factor,
 // or takes the mark away.
-func (s *Store) SetCapabilitySecondFactor(ctx context.Context, capability string, required bool, by int64) error {
+func (s *Store) SetCapabilitySecondFactor(ctx context.Context, capability string, required bool, by int64, own ...*OwnCode) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
-	var err error
-	if required {
-		_, err = s.db.ExecContext(ctx, `INSERT INTO capabilities_second_factor (capability, set_at, set_by) VALUES (?, ?, ?) ON CONFLICT (capability) DO NOTHING`, capability, s.nowText(), nullID(by))
-	} else {
-		_, err = s.db.ExecContext(ctx, `DELETE FROM capabilities_second_factor WHERE capability = ?`, capability)
-	}
-	if err != nil {
-		return fmt.Errorf("store: capability %s: %w", capability, err)
-	}
-	return nil
+	return s.changeWith(ctx, own, func(tx *sql.Tx) error {
+		var err error
+		if required {
+			_, err = tx.ExecContext(ctx, `INSERT INTO capabilities_second_factor (capability, set_at, set_by) VALUES (?, ?, ?) ON CONFLICT (capability) DO NOTHING`, capability, s.nowText(), nullID(by))
+		} else {
+			_, err = tx.ExecContext(ctx, `DELETE FROM capabilities_second_factor WHERE capability = ?`, capability)
+		}
+		if err != nil {
+			return fmt.Errorf("store: capability %s: %w", capability, err)
+		}
+		return nil
+	})
 }
 
 // WithoutFactor counts, by role key, the regular users who sign in by a

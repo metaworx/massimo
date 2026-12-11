@@ -400,6 +400,8 @@
   "err.2fa_reset_session": "drugi składnik innego użytkownika resetuje, i tworzy mu kod jednorazowy, zalogowany użytkownik, nigdy klucz API, albo robi się to na serwerze",
   "err.2fa_setup_code_wrong": "ten kod jednorazowy jest błędny, zużyty albo wygasł: poproś osobę zarządzającą użytkownikami o nowy",
   "err.2fa_setup_code_needed": "podaj kod jednorazowy, aby skonfigurować drugi składnik: poproś o niego osobę zarządzającą użytkownikami",
+  "err.2fa_choose_first": "po tej zmianie potrzebujesz drugiego składnika: najpierw go skonfiguruj albo weź kod jednorazowy",
+  "err.2fa_affects": "po tej zmianie użytkownicy bez drugiego składnika będą go potrzebować; potwierdź zmianę",
   "err.2fa_wrong": "błędny kod (pozostałe próby: {tries})",
   "err.server_backup_bad_signature": "podpis kopii się nie zgadza: plik został zmieniony",
   "err.server_backup_copies_broken_off": "jeszcze w żadnym miejscu docelowym: kopiowanie zostało przerwane",

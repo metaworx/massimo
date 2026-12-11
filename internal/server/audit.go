@@ -282,6 +282,17 @@ type auditInfo struct {
 	sn      string
 	changes map[string]view.Change
 	subject map[string]any
+	// affected counts the users the change made need a second factor
+	// (auditAffected).
+	affected int
+}
+
+// auditAffected tells the request's change line how many users the change
+// makes need a second factor.
+func auditAffected(r *http.Request, n int) {
+	if a := auditOf(r); a != nil {
+		a.affected = n
+	}
 }
 
 // auditChange tells the request's change line a value that changed, from
@@ -655,6 +666,9 @@ func (s *Server) logChange(a *auditInfo) {
 	}
 	if a.subject != nil {
 		summary["subject"] = a.subject
+	}
+	if a.affected > 0 {
+		summary["affected"] = a.affected
 	}
 	ev := event{Kind: "change", Source: "config", Time: a.started, Summary: summary, Command: a.commandID}
 	if a.p.named() {

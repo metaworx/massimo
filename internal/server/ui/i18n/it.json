@@ -395,6 +395,8 @@
   "err.2fa_reset_session": "il secondo fattore di un altro viene reimpostato, e un codice monouso creato per lui, da un utente che ha effettuato l’accesso, mai con una chiave API, o sul server",
   "err.2fa_setup_code_wrong": "questo codice monouso è errato, già usato o scaduto: chiedine uno nuovo a chi gestisce gli utenti",
   "err.2fa_setup_code_needed": "inserisci il tuo codice monouso per configurare un secondo fattore: chiedilo a chi gestisce gli utenti",
+  "err.2fa_choose_first": "con questa modifica ti serve un secondo fattore: configuralo prima o prendi un codice monouso",
+  "err.2fa_affects": "con questa modifica ad alcuni utenti serve un secondo fattore che non hanno; conferma la modifica",
   "err.2fa_wrong": "codice errato (tentativi rimasti: {tries})",
   "err.server_backup_bad_signature": "la firma del backup non si verifica: il file è stato modificato",
   "err.server_backup_copies_broken_off": "non ancora su una destinazione: le sue copie sono state interrotte",

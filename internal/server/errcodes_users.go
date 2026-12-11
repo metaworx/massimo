@@ -99,6 +99,8 @@ var (
 // or none; a secret not asked for by this token, or too long ago; and a
 // reset by anything but a signed-in user.
 var (
+	code2FAChooseFirst     = errorCode("2fa_choose_first", "this makes you need a second factor: set one up first, or take a one-time code with own_code=1")
+	code2FAAffects         = errorCode("2fa_affects", "this makes users need a second factor who have none; confirm it with second_factor=confirmed")
 	code2FAOwnOnly         = errorCode("2fa_own_only", "only the user sets up its own second factor and its recovery codes")
 	code2FAExists          = errorCode("2fa_exists", "this user has a second factor already: turn it off first")
 	code2FACodeNotOwn      = errorCode("2fa_code_not_own", "nobody makes their own one-time code: someone else who manages the users does")

@@ -479,6 +479,45 @@ A limited session cannot add a marked capability to a role or give it to an
 integration, as nobody gives what they do not currently have
 ("Roles"; D108-C): `403 capability_needs_2fa`.
 
+### A change that asks for confirmation
+
+Five changes can make users who have no second factor need one
+("Needing a second factor"; AP SecondFactor v1.12, Block 15, D97-A):
+
+- `PUT /api/v1/capabilities/{key}/second-factor` that marks a capability;
+- `PUT /api/v1/capabilities/{key}` that enables a marked one again;
+- `PUT /api/v1/roles/{key}` that adds a marked capability;
+- `PUT /api/v1/roles/{key}/disabled` that enables a role again;
+- `PUT /api/v1/users/{name}` that gives the user a role that needs one.
+
+**Affected** are the regular users, enabled and not past their end,
+who sign in by a password, a one-time code in place of one or a provider,
+have no factor, and need one after the change but not before it.
+A new user and the command line are not asked.
+
+Such a change is not made at once:
+
+1. Where the **caller** is affected, by a session of a sign-in, and has no
+   good one-time code: `409 2fa_choose_first`.
+   The same request is sent again once the caller has set a factor up,
+   or with `?own_code=1`, which takes a code instead:
+   it is made with the change, the answer has `setup_code` and
+   `setup_code_expires_at`, shown once,
+   and **every session of the caller** loses its mark,
+   so that each has the marked capabilities off until the code or a factor
+   unlocks it (D106-A).
+   `own_code=1` where there is nothing to choose is
+   `403 2fa_code_not_own`.
+   An API key is never limited and is not asked this.
+2. Where **others** are affected: `409 2fa_affects`, with
+   `"affected": [{"name", "display", "never_signed_in", "has_code"}]` of
+   those the caller may see, and `others`, the count of the rest.
+   The same request with `?second_factor=confirmed` makes the change.
+
+Both come after the check of the caller's rights and before the password is
+asked.
+The change's line in the log has `affected`, how many there were.
+
 ### The password asked again
 
 A change that gives access asks for the password of the caller's user;
@@ -1153,6 +1192,8 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `2fa_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, to unlock a session, or the first one of a secret, in My profile or at a sign-in that sets a factor up |
 | `2fa_codes_closed` | 403 | – | 30 wrong codes in a row: a recovery code alone is taken |
 | `2fa_on_no_session` | 500 | – | a sign-in that set a factor up stored it and then made no session: the factor is on, its recovery codes were given to nobody |
+| `2fa_choose_first` | 409 | – | a change that makes the caller need a second factor, by a session of a sign-in without a factor or a good one-time code ("A change that asks for confirmation") |
+| `2fa_affects` | 409 | – | a change that makes others need a second factor, without `second_factor=confirmed`; `affected` and `others` say whom |
 | `2fa_setup_code_needed` | 403 | – | a second factor set up without the one-time code that it takes |
 | `2fa_setup_code_wrong` | 403 | – | a one-time code is wrong, used, replaced or expired, or there is none: one refusal for each |
 | `2fa_factor_lost` | 403 | – | the user's second factor cannot be read, and is to be reset |

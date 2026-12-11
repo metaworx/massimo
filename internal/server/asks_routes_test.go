@@ -221,7 +221,16 @@ func TestGivingRoutesAsk(t *testing.T) {
 	give("a role enabled", "PUT", "/api/v1/roles/night/disabled", `{"disabled":false}`, 200)
 	// asked both ways (D97-A); off takes a session that passed a factor
 	// (TestCapabilityMarkOff), so the mark goes by the store
-	give("a capability marked as needing a second factor", "PUT", "/api/v1/capabilities/lock/second-factor", `{"required":true}`, 200)
+	// the caller has a one-time code and confirms whom it affects, so that
+	// the password is what is left to ask (TestTheCallerChoosesFirst)
+	boss, _, err := st.User(ctx, store.BootstrapUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.MakeSetupCode(ctx, boss.ID, store.SetupCodeUse{}); err != nil {
+		t.Fatal(err)
+	}
+	give("a capability marked as needing a second factor", "PUT", "/api/v1/capabilities/lock/second-factor?second_factor=confirmed", `{"required":true}`, 200)
 	if err := st.SetCapabilitySecondFactor(ctx, "lock", false, 0); err != nil {
 		t.Fatal(err)
 	}

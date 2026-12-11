@@ -2042,6 +2042,24 @@ export interface Error {
   no_state?: string[];
 }
 
+export interface Affects extends Error {
+  /**
+   * With 2fa_affects: the users affected, besides the caller, whom the caller
+   * may see
+   */
+  affected?: {
+    name: string;
+    display: string;
+    never_signed_in: boolean;
+    /** A good one-time code stands for the user */
+    has_code: boolean;
+  }[];
+  /**
+   * With 2fa_affects: how many more are affected, whom the caller may not see
+   */
+  others?: number;
+}
+
 /** What the Cube last reported about its radio limits */
 export interface Budget {
   /** Share of the hourly radio budget already used */
