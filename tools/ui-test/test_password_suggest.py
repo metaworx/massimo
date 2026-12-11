@@ -487,7 +487,7 @@ def test_the_shown_line_ends_as_the_card_closes(new_context, case, watch, guard)
     assert page.locator("#setup-password-shown").count() == 0, "opened again: no shown line before a press"
 
 
-def test_my_profiles_set_a_password(new_context, case, watch, guard):
+def test_my_profiles_set_a_password(new_context, case, watch, guard, after_pages):
     """My profile of a user with keys only (test_users.keys_only_page): Set
     a password, the fields controlled; the suggestion is saved, registered
     as suggested, and hidden at the submit, the shown line gone with the
@@ -527,7 +527,7 @@ def test_my_profiles_set_a_password(new_context, case, watch, guard):
             page.evaluate(REAL_REGISTER)
             page.unroute(f"**/api/v1/users/{name}")
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
 def test_my_profiles_change_password(new_context, case, watch, guard):
@@ -546,7 +546,7 @@ def test_my_profiles_change_password(new_context, case, watch, guard):
 
 
 @pytest.mark.fresh_session
-def test_the_users_forms(page, case):
+def test_the_users_forms(page, case, after_pages):
     """System settings → Users: adding a user, whose suggestion creates it
     with that password, and a user's panel, its one field filled; the
     panel closed and opened is a new start, the next press five words.
@@ -582,7 +582,7 @@ def test_the_users_forms(page, case):
         assert page.evaluate(EYE_STATE, field)["type"] == "password", "and the suggestion hidden"
         says_next(page, field, "words", "the panel closed and opened, a new start")
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
 
 
@@ -1136,7 +1136,7 @@ def test_a_late_suggestion_does_not_fill_after_my_profiles_reset(page, case):
     show_view(page, "tiles")
 
 
-def test_a_late_suggestion_does_not_fill_after_a_panels_reset(page, case):
+def test_a_late_suggestion_does_not_fill_after_a_panels_reset(page, case, after_pages):
     """A user's panel: Reset after a press while the list loads."""
     name = f"late-reset-{case.width}-{case.lang}"
     remove_user(name)
@@ -1150,7 +1150,7 @@ def test_a_late_suggestion_does_not_fill_after_a_panels_reset(page, case):
         page.locator("#" + field).wait_for(state="visible")
         reset_after_a_press(page, field, None, ".user-panel[data-name='%s'] form .form-reset" % name)
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
 
 
@@ -1220,7 +1220,7 @@ WORDS_LINES = """([words, width]) => {
 
 
 @pytest.mark.cases("390-en", "390-de")
-def test_the_widest_suggestion_in_a_users_panel(page, case):
+def test_the_widest_suggestion_in_a_users_panel(page, case, after_pages):
     """The widest suggestion of five words there can be, the list's widest
     word five times, the page's random numbers handed its place in the
     list, in a user's panel at 390 px: the line under the field shows it
@@ -1254,5 +1254,5 @@ def test_the_widest_suggestion_in_a_users_panel(page, case):
         page.locator(panel + " form .form-reset").click()
         toggle_fold(page, panel)
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
     show_view(page, "tiles")

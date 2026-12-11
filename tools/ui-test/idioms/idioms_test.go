@@ -77,6 +77,12 @@ var (
 	// from test_x import names, the names in brackets over lines or
 	// continued with a backslash; or import test_x.
 	testImportRE = regexp.MustCompile(`(?m)^[ \t]*(?:from[ \t]+test_\w+[ \t]+import[ \t]*(\([^)]*\)|(?:[^\n\\]|\\\n)*)|import[ \t]+(test_\w+(?:[ \t]+as[ \t]+\w+)?))`)
+	// removalRE is a user or a Cube taken off the server: the kit's
+	// remove_user, or a DELETE whose path ends with the user or the Cube,
+	// written in the string or added to it; a path under one (its tokens,
+	// a backup) is not.
+	removalRE = regexp.MustCompile(`\bremove_user\(|["']DELETE["'],\s*(?:f?["']api/v1/(?:users|cubes)/(?:\{[^{}\n]*\}|[^/"'{}\n]+)["']|` +
+		`["']api/v1/(?:users|cubes)/["']\s*\+\s*(?:[\w.\[\]]|\([^()\n]*\))+)\s*[),]`)
 )
 
 // number is a number as Python writes it, and product numbers multiplied.
@@ -156,6 +162,64 @@ func testImports(text string) []string {
 		}
 	}
 	return out
+}
+
+// removedInFinally is find for the removals of a user or a Cube
+// (removalRE) in a finally block, those handed to after_pages aside.
+func removedInFinally(text string) []string {
+	var out []string
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		first, ok := strings.CutPrefix(strings.TrimSpace(line), "finally:")
+		if !ok {
+			continue
+		}
+		block := []string{first}
+		for _, next := range lines[i+1:] {
+			t := strings.TrimSpace(next)
+			if t == "" || strings.HasPrefix(t, "#") {
+				continue
+			}
+			if indentOf(next) <= indentOf(line) {
+				break
+			}
+			block = append(block, next)
+		}
+		for _, use := range removalRE.FindAllString(withoutCalls(strings.Join(block, "\n"), "after_pages"), -1) {
+			out = append(out, strings.Join(strings.Fields(use), " "))
+		}
+	}
+	return out
+}
+
+// withoutCalls is s without its calls of name, each with its brackets and
+// all they hold, string literals skipped.
+func withoutCalls(s, name string) string {
+	for {
+		i := strings.Index(s, name+"(")
+		if i < 0 {
+			return s
+		}
+		depth, k := 0, i+len(name)
+		for ; k < len(s); k++ {
+			switch c := s[k]; c {
+			case '"', '\'':
+				for k++; k < len(s) && (s[k] != c || s[k-1] == '\\'); k++ {
+				}
+			case '(':
+				depth++
+			case ')':
+				depth--
+			}
+			if depth == 0 {
+				break
+			}
+		}
+		if k >= len(s) {
+			return s[:i]
+		}
+		s = s[:i] + s[k+1:]
+	}
 }
 
 // matches is find for a regular expression: each match, as matched.
@@ -495,6 +559,11 @@ func idioms(t *testing.T) []idiom {
 			instead: "a wait written on the host's clock states a time no scale reaches and waits in its own way: " +
 				"wait with wait_until, settled, wait_held, Stream.wait or answered of helpers.py",
 			find: matches(deadlineRE), named: true},
+		{what: "users or Cubes removed in a finally", list: "removal_in_finally.txt",
+			instead: "the page is still open there, and a read it has under way, or one that follows an answer, meets a 404 " +
+				"for what is gone: hand the removal to the after_pages fixture of conftest.py, " +
+				"which runs it once the test's pages are closed",
+			find: removedInFinally, named: true},
 	}
 }
 
@@ -670,6 +739,23 @@ func TestFind(t *testing.T) {
 		{matches(deadlineRE), "while time.monotonic() - began < 5:\n", 1},
 		{matches(deadlineRE), `began = time.monotonic(); took = time.monotonic() - began`, 0},
 		{matches(deadlineRE), `{"exp": int(time.time()) + 300}; at = time.strftime(F, time.gmtime(time.time() + 180))`, 0},
+		// a user or a Cube removed in a finally, the page still open
+		{removedInFinally, "def t(page):\n    try:\n        go()\n    finally:\n        remove_user(name)\n", 1},
+		{removedInFinally, "    finally:\n        stop()\n\n# left\n        for n in names:\n            remove_user(n)\n", 1},
+		{removedInFinally, "    finally:\n        api_call(\"DELETE\", \"api/v1/users/\" + name)\n        api_call(\"DELETE\", f\"api/v1/users/{name}\")\n" +
+			"        api_call(\"DELETE\", \"api/v1/cubes/\" + SECOND)\n        api_call('DELETE', 'api/v1/cubes/KEQ0000999', token=t)\n", 4},
+		{removedInFinally, "    finally:\n        cleanup(stub.off, lambda: undo(\"the user\", lambda: api_call(\"DELETE\", \"api/v1/users/\" + theirs[2])))\n", 1},
+		{removedInFinally, "    finally: remove_user(quoted(name))\n", 1},
+		// handed to after_pages, over lines too
+		{removedInFinally, "    finally:\n        after_pages(lambda: remove_user(a), lambda: api_call(\"DELETE\", f\"api/v1/cubes/{s}\"))\n" +
+			"        after_pages(*[lambda n=n: remove_user(n) for n in names])\n        after_pages(lambda: remove_user(\")\"),\n" +
+			"                    lambda: remove_user(b))\n", 0},
+		// what lies under a user or a Cube, and what the page reads as a list
+		{removedInFinally, "    finally:\n        api_call(\"DELETE\", f\"api/v1/users/{name}/tokens/{t}\")\n" +
+			"        api_call(\"DELETE\", \"api/v1/users/\" + name + \"/identities/\" + i)\n        api_call(\"DELETE\", f\"api/v1/providers/{key}\")\n" +
+			"        remove_role(key)\n", 0},
+		// outside a finally
+		{removedInFinally, "def t(page):\n    remove_user(name)\n    try:\n        remove_user(name)\n    finally:\n        stop()\n    remove_user(name)\n", 0},
 	} {
 		if got := len(c.find(c.text)); got != c.want {
 			t.Errorf("%q: found %d, want %d", c.text, got, c.want)

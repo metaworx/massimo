@@ -118,7 +118,7 @@ def loaded_anew(page):
     frames(page)
 
 
-def test_the_notice_lists_ones_attempts(new_context, case, watch, guard):
+def test_the_notice_lists_ones_attempts(new_context, case, watch, guard, after_pages):
     """After a sign-in the page tells the user of the failed sign-ins on its
     name, at the top, over the rooms: a title, each attempt with its time
     and the address it came from, newest first, That was me for each, Hide
@@ -155,10 +155,10 @@ def test_the_notice_lists_ones_attempts(new_context, case, watch, guard):
         assert wait_until(page, "document.getElementById('login-dialog').open", 5), "signed out"
         assert wait_until(page, HIDDEN, 5) and page.evaluate(LINE_IDS) == [], "nothing of the notice left"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_that_was_me_settles_one(new_context, case, watch, guard):
+def test_that_was_me_settles_one(new_context, case, watch, guard, after_pages):
     """Of seven attempts the newest five are listed and two counted. That was
     me settles its attempt at the server, takes it off the notice, the next
     older one appearing, and the focus goes to the one in its place. One
@@ -189,11 +189,11 @@ def test_that_was_me_settles_one(new_context, case, watch, guard):
         assert older(page) == "", "none older left"
         assert open_ids(token) == ids[2:], "the others open"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
 @pytest.mark.parametrize("role", ["viewer", "guest"])
-def test_hide_hides_those_shown_and_a_newer_one_shows_alone(new_context, case, watch, guard, role):
+def test_hide_hides_those_shown_and_a_newer_one_shows_alone(new_context, case, watch, guard, role, after_pages):
     """Hide takes the attempts off this person's page, the focus going to
     ☰; they stay open. Kept as the preference signins.hidden for a viewer,
     and in the browser for a guest, who has no preferences: loaded anew the
@@ -230,10 +230,10 @@ def test_hide_hides_those_shown_and_a_newer_one_shows_alone(new_context, case, w
         lists(page, [newer], "loaded anew")
         assert len(saved) == (1 if role == "viewer" else 0), f"the preference written by who has preferences alone: {saved}"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_a_hide_not_kept_is_said(new_context, case, watch, guard):
+def test_a_hide_not_kept_is_said(new_context, case, watch, guard, after_pages):
     """A Hide the server does not take is said on the message line; the page
     keeps the attempts hidden all the same."""
     name = made_user()
@@ -256,10 +256,10 @@ def test_a_hide_not_kept_is_said(new_context, case, watch, guard):
         assert ok, f"the failed save said: {got!r}, not {said!r}"
         assert page.evaluate(HIDDEN), "hidden on this page all the same"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_no_notice_without_attempts(new_context, case, watch, guard):
+def test_no_notice_without_attempts(new_context, case, watch, guard, after_pages):
     """A user whose name no sign-in failed on has no notice, at no moment of
     the page's load."""
     name = made_user()
@@ -272,10 +272,10 @@ def test_no_notice_without_attempts(new_context, case, watch, guard):
         assert page.evaluate(HIDDEN) and page.evaluate(LINE_IDS) == [], "no notice"
         assert not page.evaluate("!!window.__noticeShown"), "at no moment"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
-def test_change_password_opens_my_profile(new_context, case, watch, guard):
+def test_change_password_opens_my_profile(new_context, case, watch, guard, after_pages):
     """The notice's Change password opens Personal settings at My profile
     with Change password open and the focus in the current password."""
     name = made_user()
@@ -291,4 +291,4 @@ def test_change_password_opens_my_profile(new_context, case, watch, guard):
             "My profile's Change password open"
         assert page.evaluate("location.hash") == "#profile", "at the card's address"
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
