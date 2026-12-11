@@ -1,4 +1,4 @@
-# AP SecondFactor v1.12: TOTP as a second factor
+# AP SecondFactor v1.13: TOTP as a second factor
 
 ## TL;DR
 
@@ -17,11 +17,12 @@ the place of a password that a new user or a reset does not have.
   take a new OTP; a manager may still set a password
 - one field for the app's code, a recovery code and an OTP
 - provider sign-in: through, unless the user switched "ask 2FA" on
-- granting needs no second factor; an unlocked session may make API keys
+- you can only add to a role the capabilities you currently have yourself;
+  an unlocked session may make API keys
 - error codes `second_…` → `2fa_…`
-- build order: 13, 14, 21, 23, 22, 24, 15 to 20
+- build order: 13, 14, 21, 23, 22, 25, 24, 15 to 20
 - no release from #660's merge until Block 20, which waits for AP Dropdowns
-- open: D113 to D115, written as recommended; D116, built as A until answered
+- open: D113 to D115 and D117, written as recommended
 
 ### Blocks
 
@@ -63,10 +64,43 @@ the place of a password that a new user or a reset does not have.
     set a factor up
 23. CodePassword (built after 21): a new user and a password reset get a code
     in place of a password
-24. ProviderFactor (built after 22): a user can have the provider sign-in ask
+24. ProviderFactor (built after 25): a user can have the provider sign-in ask
     the second factor
+25. GrantOwn (built after 22): you can only add to a role, or give an
+    integration, the capabilities you currently have yourself
 
 ## Discussion
+
+### Decided at v1.13
+
+The owner, 2026-12-11, while Block 22 was being built.
+
+- **D108-C. You can only add capabilities to a role that you currently have
+  yourself** (Block 25), in place of D108-B.
+  The same where a role is created, an integration approved, its maximum
+  raised, its other installation accepted, or the integration made active
+  again.
+  "Currently have" is what the session or key holds now: a limited session
+  gives no marked capability, and API keys are judged by what they hold.
+  Taking capabilities away, renaming, and leaving a role's capabilities as
+  they are stays allowed; an owner who holds everything is not affected.
+  The owner: "Yes, add it".
+  Why: making users is held by the rank rule, but whoever had `roles` could
+  add any capability, their own role included, and then give it to a user of
+  their making.
+  (The option C that was listed with D108 at v1.10 read: "Yes, with the
+  password, as today; only what the session itself has off is refused".
+  This is its wording as the owner chose it.)
+- **D116-A. A user to whom a manager gave a typed password sets a factor up
+  at the first sign-in without a code** (Block 21), as built.
+
+### Open at v1.13
+
+- **D117. Does the mark of a session made from an API key let it set a factor
+  up without the one-time code?** (Block 22)
+  - **A (recommended).** No: only a session of a sign-in does.
+    A marked key and the password would else tie a phone to the account.
+  - **B.** Yes, as any marked session.
 
 ### What is decided
 
@@ -1096,11 +1130,11 @@ before; the merges are the owner's.
 Blocks 10 to 12 follow in that order, in one pull request into main.
 
 Blocks 13 to 24 are stacked on #660, built in this order:
-13, 14, 21, 23, 22, 24, 15, 16, then 17, 18, 19 and 20.
+13, 14, 21, 23, 22, 25, 24, 15, 16, then 17, 18, 19 and 20.
 
 | Pull request | Blocks | Base | When |
 |---|---|---|---|
-| 1 | the plan, 13, 14, 21, 23, 22, 24, 15, 16 | #660's branch, main once it is merged | built now |
+| 1 | the plan, 13, 14, 21, 23, 22, 25, 24, 15, 16 | #660's branch, main once it is merged | built now |
 | 2 | 17 to 19 | pull request 1 | built now |
 | 3 | 20 | pull request 2 | built once AP Dropdowns, Block 3, is on main |
 
@@ -1827,11 +1861,8 @@ Built first.
     `holdsAll` of every stream.
   - A mark switched, and a session marked or unmarked, nudges the streams
     (`streamNudge`), so that none waits for its keep-alive.
-- **Granting** (D108-B): no check of its own.
-  A session adds, switches on or hands over a marked capability as any other.
-  So a limited session with an unmarked `roles` can add a marked capability
-  to its own role, and the keys of that role's users have it: the owner's
-  choice.
+- **Granting:** no check of its own in this block; Block 25 holds it to what
+  the caller has (D108-C).
 - **Keys:**
   `mayGiveKey` lets a session make a key, or give one a new secret, where its
   user has a factor or needs one, only where the session is marked, by a
@@ -2283,6 +2314,38 @@ Built after Block 23.
 - **Verification:**
   the local gate.
 
+### Block 25: GrantOwn
+
+- [ ] **Goal:**
+  nobody adds to a role, or gives an integration, a capability they do not
+  currently have (D108-C).
+- **Server:**
+  one function: of the capabilities a request adds, the first that the caller
+  does not have (`principal.has`, so that what a held capability includes
+  counts) is refused, `403 capability_needs_2fa` where the second factor
+  would give it, `403 capability_required` otherwise.
+  Asked before the password, and again on the row written where the write
+  reads it again:
+  - `POST /api/v1/roles`: every capability of the new role;
+  - `PUT /api/v1/roles/{key}`: those the role does not hold yet;
+  - `POST /api/v1/integrations/{uuid}/approve`: the maximum it gets, that of
+    the integration it is attached to where none is named;
+  - `PUT /api/v1/integrations/{uuid}`: the capabilities added to the maximum,
+    and the whole maximum where it is made active again;
+  - `POST /api/v1/integrations/{uuid}/accept-instance`: its maximum.
+- Not asked: capabilities taken away, a name, an integration disabled or
+  refused; a role or a capability enabled again.
+- **Tests:**
+  `grant_own_test.go`: each route with a capability the caller has, has not,
+  and has not for want of the factor; an API key; an owner; taking away and
+  renaming a role that holds more than the caller; nothing changed by a
+  refusal.
+- **Documents:** `docs/api-v1.md` (Roles, Integrations), the OpenAPI file.
+- **CHANGELOG:** `CHANGELOG.d/Security/claude-grant-own-capabilities.md`.
+- **Commit:**
+  `feat(api)!: Only capabilities one has are added to a role or an integration`
+- **Verification:** the local gate.
+
 ### Block 24: ProviderFactor
 
 Built after Block 22.
@@ -2638,7 +2701,7 @@ Waits for AP Dropdowns, Block 3, on main; it is built on its `Question`.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.12`
+The plan: `chore(aps): +SecondFactor v1.13`
 
 Block 13:
 
@@ -2733,3 +2796,7 @@ Assisted-by: claude-code:claude-sonnet-5-5
   a restore expires the codes;
   `second_code_used` left out of the rename.
   D116 asked.
+- v1.13 (2026-12-11): by the owner, D108-C in place of D108-B, only
+  capabilities one has are added to a role or an integration (Block 25), and
+  D116-A.
+  D117 asked.
