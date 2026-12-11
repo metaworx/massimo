@@ -316,6 +316,12 @@ makes, sweeps and keeps it (`tools/workdir/README.md`; AP EmulatorRuns, D3-B).
   the sessions on the server that it made,
   by a sign-in in a context of its own or in its page,
   are ended (`docs/ui-testing.md`, section 1);
+- `after_pages`:
+  takes the steps that remove a user or a Cube the test made
+  and runs them once the test's pages are closed,
+  `after_pages(lambda: remove_user(name))`,
+  so that no read of a page meets a 404 for what is gone (`docs/ui-testing.md`,
+  section 1);
 - `reads`:
   the page's own reads answered with the server's data and what the test put in
   (`helpers.Reads`),
@@ -1286,7 +1292,8 @@ Node is not needed.
   so that a failing test stores nothing.
 - A test starts on a fresh page, so it opens what it needs (the settings,
   a panel) and does not rely on an earlier test;
-  what it changes on the server it puts back;
+  what it changes on the server it puts back,
+  a user or a Cube through the fixture `after_pages`, once its pages are closed;
   a step of the cleanup that may find nothing to undo goes through `undo`,
   never a `try` that swallows its error, so that a step that fails says so,
   and a cleanup of several steps through `cleanup`, so that a failed step
@@ -1310,7 +1317,8 @@ Node is not needed.
   its plain routes (`.route(`, not `safe_route`),
   its own definitions of a name `helpers.py` defines, its page scripts'
   writes of the page's `state`, its fills followed by a change event of
-  its own (not `commit_field`) and its deadlines of its own on the host's clock,
+  its own (not `commit_field`), its deadlines of its own on the host's clock
+  and the users and Cubes it removes in a `finally` (not `after_pages`),
   and per file of the suite its literal timeouts of 1000 ms or more,
   against the lists in `idioms/`,
   which may only fall: a new one fails it, and so does one taken out,

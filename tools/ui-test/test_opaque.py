@@ -12,7 +12,7 @@ import time
 import pytest
 
 from conftest import TOKEN, URL, api_call, password_proof, token_user
-from helpers import OPERATOR_PASSWORD, OWNER_PASSWORD, PROOF_HEADER, show_view, wait_rooms, wait_until, sign_in, own_page
+from helpers import OPERATOR_PASSWORD, OWNER_PASSWORD, PROOF_HEADER, show_view, wait_rooms, wait_until, sign_in, own_page, remove_user
 
 REGISTER = """async ([name, password, token, method, proof, header]) => {
   const opaque = await opaqueModule();
@@ -42,7 +42,7 @@ def register(page, name, password, method="POST"):
     return page.evaluate(REGISTER, [name, password, TOKEN, method, proof, PROOF_HEADER])
 
 
-def test_sign_in_by_opaque(new_context, case, watch, guard):
+def test_sign_in_by_opaque(new_context, case, watch, guard, after_pages):
     """A user of version 2 signs in through the dialog: the session is
     the user's, the password goes into no request and the password
     sign-in is not used; a wrong password is refused in the dialog."""
@@ -75,10 +75,10 @@ def test_sign_in_by_opaque(new_context, case, watch, guard):
         assert not right, "the right password needs no password sign-in"
         print(f"\n{case.width}-{case.lang}: the sign-in by OPAQUE took {took:.2f} s in the browser")
     finally:
-        api_call("DELETE", f"api/v1/users/{name}")
+        after_pages(lambda: remove_user(name))
 
 
-def test_a_name_with_a_trailing_space_signs_in(new_context, case, watch, guard):
+def test_a_name_with_a_trailing_space_signs_in(new_context, case, watch, guard, after_pages):
     """The trailing space a password manager's autofill leaves after the
     name stays in the field, and the sign-in passes all the same, by
     OPAQUE, the name the user's (AP MobileApp, D107-A); the page's own
@@ -95,7 +95,7 @@ def test_a_name_with_a_trailing_space_signs_in(new_context, case, watch, guard):
         assert page.evaluate("state.me.user.name") == name, "signed in as the user"
         assert page.locator("#login-user").input_value() == name + " ", "the space left in the field"
     finally:
-        api_call("DELETE", f"api/v1/users/{name}")
+        after_pages(lambda: remove_user(name))
 
 
 def sign_in_in(page, name, password):
@@ -105,7 +105,7 @@ def sign_in_in(page, name, password):
 
 
 @pytest.mark.fresh_session
-def test_passwords_registered_in_the_browser(page, case, new_context):
+def test_passwords_registered_in_the_browser(page, case, new_context, after_pages):
     """Every password set in the page is registered by OPAQUE and none
     goes to the server: the owner adds a user with one and sets another,
     in System settings → Users, and the user changes its own in My profile with a
@@ -163,7 +163,7 @@ def test_passwords_registered_in_the_browser(page, case, new_context):
         assert not sent, f"a password went to the server: {sent}"
     finally:
         ctx.close()
-        api_call("DELETE", f"api/v1/users/{name}")
+        after_pages(lambda: remove_user(name))
 
 
 def test_a_record_of_the_command_line_opens_in_the_browser(new_context, case, guard, watch):
@@ -184,7 +184,7 @@ def test_a_record_of_the_command_line_opens_in_the_browser(new_context, case, gu
         ctx.close()
 
 
-def test_a_user_of_version_1_is_upgraded(new_context, case, guard, watch):
+def test_a_user_of_version_1_is_upgraded(new_context, case, guard, watch, after_pages):
     """A user whose password the server hashes (set through the API)
     signs in through the dialog: by the password, once, after the start
     by OPAQUE, and is upgraded at once; the next sign-in is by OPAQUE
@@ -208,11 +208,11 @@ def test_a_user_of_version_1_is_upgraded(new_context, case, guard, watch):
         assert not [u for _, u, _ in posts if u.endswith("/api/v1/login")], "by OPAQUE alone"
     finally:
         ctx.close()
-        api_call("DELETE", f"api/v1/users/{name}")
+        after_pages(lambda: remove_user(name))
 
 
 @pytest.mark.fresh_session
-def test_the_password_sign_in_switched_off(page, case, new_context):
+def test_the_password_sign_in_switched_off(page, case, new_context, after_pages):
     """System settings → Users has the switch of the password sign-in and says
     how many users still have a password the server checks; off, such a
     user is refused in the dialog and one of version 2 signs in. The page
@@ -241,4 +241,4 @@ def test_the_password_sign_in_switched_off(page, case, new_context):
         ctx.close()
     finally:
         api_call("PUT", "api/v1/settings", {"auth.password_login": None}, token=session)
-        api_call("DELETE", f"api/v1/users/{name}")
+        after_pages(lambda: remove_user(name))

@@ -95,7 +95,7 @@ def test_cube_page_saves_as_system_settings_shows(page, case):
     assert wait_until(page, "state.cubes.some((c) => c.serial === 'KEQ0000100' && c.name === 'Fake Cube')", 5), "the file's name back"
 
 
-def test_cube_page_follows_the_choice(page, case):
+def test_cube_page_follows_the_choice(page, case, after_pages):
     """Another Cube chosen in the header, the page shows its panel; the
     first chosen again, the page follows back. The second Cube never
     connects."""
@@ -112,8 +112,7 @@ def test_cube_page_follows_the_choice(page, case):
         assert wait_until(page, "!!document.querySelector(\"#cube-page .cube-panel[data-serial='KEQ0000100']\")", 5), "and back"
     finally:
         page.evaluate("selectCube('KEQ0000100')")
-        api_call("DELETE", "api/v1/cubes/" + SECOND)
-        page.evaluate("loadCubes()")
+        after_pages(lambda: api_call("DELETE", "api/v1/cubes/" + SECOND))
 
 
 def test_cube_page_pairing_alone_with_pair(page, case):

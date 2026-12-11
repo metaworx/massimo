@@ -252,7 +252,7 @@ def check_profile(page, name):
         page.unroute(f"**/api/v1/users/{name}")
 
 
-def test_my_profiles_set_a_password(new_context, case, watch, guard):
+def test_my_profiles_set_a_password(new_context, case, watch, guard, after_pages):
     """My profile of a user with keys only (test_users.keys_only_page):
     Set a password."""
     name = f"rulekeys-{case.width}-{case.lang}"
@@ -262,7 +262,7 @@ def test_my_profiles_set_a_password(new_context, case, watch, guard):
         show_view(page, "profile")
         check_profile(page, name)
     finally:
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
 
 
 def test_my_profiles_change_password(new_context, case, watch, guard):
@@ -278,7 +278,7 @@ def test_my_profiles_change_password(new_context, case, watch, guard):
 
 
 @pytest.mark.fresh_session
-def test_adding_a_user(page, case):
+def test_adding_a_user(page, case, after_pages):
     """Add a user: its password's line; a refusal by Enter, then by Create
     with the focus elsewhere, which puts it in the field; eight characters
     create the user, its creation the only one sent, so that the refusals
@@ -318,13 +318,12 @@ def test_adding_a_user(page, case):
         assert not api_call("GET", f"api/v1/users/{names[1]}")["has_password"], "without a password"
     finally:
         stop()
-        for n in names:
-            remove_user(n)
+        after_pages(*[lambda n=n: remove_user(n) for n in names])
     show_view(page, "tiles")
 
 
 @pytest.mark.fresh_session
-def test_a_users_panel(page, case):
+def test_a_users_panel(page, case, after_pages):
     """A user's panel: its new password's line; a refusal by Enter, then by
     Save with the focus elsewhere, which puts it in the field; eight
     characters saved, the only PUT sent, so that the refusals before it
@@ -367,11 +366,11 @@ def test_a_users_panel(page, case):
         assert user["display_name"] == "Ruled" and user["has_password"], f"an empty field: unchanged, not checked: {user}"
     finally:
         stop()
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
 
 
-def test_the_upgrade_at_the_sign_in_takes_a_short_password(page, case):
+def test_the_upgrade_at_the_sign_in_takes_a_short_password(page, case, after_pages):
     """A version-1 user's upgrade (upgradePassword, login.js) registers the
     very password it is given, two characters too, and sends it: the page
     holds no rule there (D7-A). It is called as signIn calls it after a
@@ -403,4 +402,4 @@ def test_the_upgrade_at_the_sign_in_takes_a_short_password(page, case):
             f"the short password registered and sent: {version}, {put}"
     finally:
         page.unroute(f"**/api/v1/users/{name}")
-        remove_user(name)
+        after_pages(lambda: remove_user(name))
