@@ -714,7 +714,10 @@ which its setpoint, its configuration and its week programme go to:
 | `room_thermostat_unplaced` | 409, 404 | `room`, `device` | the Cube's list has a thermostat in the room, `device` the first, but its C line names another room or none, so that the Cube has no thermostat there; the repair `…/devices/{rf}/repair/place` puts it there |
 
 **Rooms and devices**, their names, the rooms they are in,
-and the Cube's structure, which one change at a time writes:
+and the Cube's structure, which one change at a time writes.
+A restore (`POST …/restore?plan=`) holds the structure from its plan to its end,
+so a rename, move, removal, room delete or repair asked for while it runs
+waits for it, and is refused with `structure_change_running` once its own wait is over:
 
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
@@ -825,7 +828,7 @@ and a change of a Cube that has not said its serial:
 | `backup_no_history` | 503 | – | the Cube has no row in the store, so the server keeps no backups of it |
 | `cube_not_served` | 409 | `cube` | a backup or a restore of a Cube whose row the store keeps and that the server does not serve |
 | `backup_unknown` | 404 | `backup`, `cube` | the Cube has no stored backup of that id |
-| `restore_running` | 409 | – | a restore to the Cube is running already |
+| `restore_running` | 409 | – | a restore to the Cube is running already, also one that started while this one waited for the structure |
 | `restore_plan_changed` | 409 | – | the plan made again from the request differs from its `plan`: the Cube or the backup has changed; `error` names both |
 | `restore_duty_cycle` | 409 | `duty`, `max` | the Cube's radio duty cycle is at `duty` percent, above `max`, and the plan sends by radio |
 | `restore_backup_no_cube` | 400 | `cube` | the backup names no Cube; `cube` is this one |
@@ -837,6 +840,8 @@ and a change of a Cube that has not said its serial:
 
 A backup taken or a restore planned while the server is not connected to the Cube
 is refused with `503` and `cube_not_connected`.
+A restore that waited 2 minutes for another change of the Cube's rooms and devices
+is refused with `503` and `structure_change_running` (Rooms and devices, above).
 
 **The computer's reboot, the server's restart and the settings file's reload**
 (`/api/v1/reboot`, `/api/v1/restart`, `/api/v1/reload`):
@@ -5233,6 +5238,11 @@ a restore without radio commands, names and clock only,
 is sent whatever the duty cycle);
 `400` without `plan` and for everything the plan request refuses with `400`;
 `409`, `413` and `503` as for the plan.
+The restore writes the Cube's structure one change at a time, as a rename or move does:
+after its body is read it waits for a change still running,
+and is refused with `503` and `structure_change_running` when that did not end within 2 minutes,
+or with `409` and `restore_running` when another restore started meanwhile;
+a structure change asked for while the restore runs waits for its end.
 The Cube changes a device's configuration only once the device acknowledged the
 write (one to four minutes),
 so a plan made right after a restore still lists the radio steps until the
@@ -5371,7 +5381,7 @@ A step the Cube discarded or that failed stops the run there:
 so that a client sees how far it got; its `code` is `repair_stopped`,
 the refusal that stopped it its `reason`.
 Room repairs and placements run under the Cube's structure lock,
-as moves and removals do.
+as moves, removals and restores do.
 A room is its members by their C lines, the Cube's own idea of it.
 `400` for a bad device or room, a virtual wall thermostat
 (repair its room) and the Cube itself; `404` for a hidden or unknown one;

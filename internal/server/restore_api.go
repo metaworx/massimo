@@ -130,7 +130,11 @@ func (s *Server) planRestore(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	p, _, _, err := s.makeRestorePlan(w, r, rt)
+	src, err := s.readRestoreSource(w, r, rt)
+	if err != nil {
+		return err
+	}
+	p, _, err := s.makeRestorePlan(r, rt, src)
 	if err != nil {
 		return err
 	}
@@ -153,12 +157,18 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 	if run := rt.restoring(); run != nil {
 		return s.refuseRestore(rt, refuseSaying(http.StatusConflict, fmt.Sprintf("a restore is already running (%s)", run.ID), codeRestoreRunning))
 	}
+	// The body is read before the structure lock is taken, so that a
+	// slow upload does not hold up the Cube's other changes.
+	src, err := s.readRestoreSource(w, r, rt)
+	if err != nil {
+		return err
+	}
 	// The restore writes the Cube's whole structure: it holds the
 	// structure lock from its plan to its end, as a rename, move or
 	// removal does, so that neither overwrites the other
 	// (lockStructure). The run releases it when it is over.
 	lockCtx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-	unlock, err := rt.lockStructure(lockCtx)
+	unlock, err := s.lockForRestore(lockCtx, rt)
 	cancel()
 	if err != nil {
 		return s.refuseRestore(rt, err)
@@ -169,7 +179,7 @@ func (s *Server) startRestore(w http.ResponseWriter, r *http.Request) error {
 			unlock()
 		}
 	}()
-	v, p, src, err := s.makeRestorePlan(w, r, rt)
+	v, p, err := s.makeRestorePlan(r, rt, src)
 	if err != nil {
 		return err
 	}
@@ -285,30 +295,26 @@ func (s *Server) readRestoreSource(w http.ResponseWriter, r *http.Request, rt *r
 	return &restoreSource{file: f, stored: id}, nil
 }
 
-// makeRestorePlan reads the backup and the options of a plan or restore
-// request and computes the plan, with the checks both requests share:
-// the Cube is connected, the backup is this Cube's, the file and the
-// options are good.
-func (s *Server) makeRestorePlan(w http.ResponseWriter, r *http.Request, rt *runtime) (restorePlan, *backup.Plan, *restoreSource, error) {
+// makeRestorePlan reads the options of a plan or restore request and
+// computes the plan from src, the backup readRestoreSource read, with
+// the checks both requests share: the Cube is connected, the backup is
+// this Cube's, the file and the options are good.
+func (s *Server) makeRestorePlan(r *http.Request, rt *runtime, src *restoreSource) (restorePlan, *backup.Plan, error) {
 	opts, err := restoreOptions(r.URL.Query())
 	if err != nil {
-		return restorePlan{}, nil, nil, err
-	}
-	src, err := s.readRestoreSource(w, r, rt)
-	if err != nil {
-		return restorePlan{}, nil, nil, err
+		return restorePlan{}, nil, err
 	}
 	f := src.file
 	snap := rt.client.Snapshot()
 	h := snap.Hello()
 	if h == nil || !rt.client.Connected() {
-		return restorePlan{}, nil, nil, refuseSaying(http.StatusServiceUnavailable, "cube not connected", codeCubeNotConnected)
+		return restorePlan{}, nil, refuseSaying(http.StatusServiceUnavailable, "cube not connected", codeCubeNotConnected)
 	}
 	if f.Cube.Serial == "" {
-		return restorePlan{}, nil, nil, s.refuseRestore(rt, refuse(http.StatusBadRequest, codeRestoreBackupNoCube, h.Serial))
+		return restorePlan{}, nil, s.refuseRestore(rt, refuse(http.StatusBadRequest, codeRestoreBackupNoCube, h.Serial))
 	}
 	if !strings.EqualFold(f.Cube.Serial, h.Serial) {
-		return restorePlan{}, nil, nil, s.refuseRestore(rt, refuse(http.StatusBadRequest, codeRestoreBackupOfOther, f.Cube.Serial, h.Serial))
+		return restorePlan{}, nil, s.refuseRestore(rt, refuse(http.StatusBadRequest, codeRestoreBackupOfOther, f.Cube.Serial, h.Serial))
 	}
 	opts.Hidden, opts.ShowHidden = rt.config().Hidden, rt.showHidden
 	cur := backup.Current{Snapshot: snap}
@@ -318,12 +324,12 @@ func (s *Server) makeRestorePlan(w http.ResponseWriter, r *http.Request, rt *run
 	}
 	p, err := backup.NewPlan(f, cur, opts)
 	if err != nil {
-		return restorePlan{}, nil, nil, refuseSaying(http.StatusBadRequest, "bad backup file: "+err.Error(), codeRestoreFileBad, err.Error())
+		return restorePlan{}, nil, refuseSaying(http.StatusBadRequest, "bad backup file: "+err.Error(), codeRestoreFileBad, err.Error())
 	}
 	if ntpErr != nil {
 		p.Notes = append(p.Notes, "the cube's NTP servers were not read ("+ntpErr.Error()+"); they are not compared")
 	}
-	return planView(p, rt.client.Budget()), p, src, nil
+	return planView(p, rt.client.Budget()), p, nil
 }
 
 // readNTP asks the Cube for its NTP servers through the queue, ahead of
@@ -489,6 +495,38 @@ func (s *Server) runContext() context.Context {
 		return context.Background()
 	}
 	return s.ctx
+}
+
+// restoreLockPoll is how often a restore waiting for the structure lock
+// looks whether another restore has started meanwhile.
+const restoreLockPoll = 200 * time.Millisecond
+
+// lockForRestore takes the Cube's structure lock for a restore, waiting
+// as long as ctx lets it, as lockStructure does. A restore that another
+// restore started while this one waited is refused as running (409
+// restore_running) rather than after the wait: the other restore holds
+// the lock from its plan to its end.
+func (s *Server) lockForRestore(ctx context.Context, rt *runtime) (func(), error) {
+	select {
+	case rt.structure <- struct{}{}:
+		return func() { <-rt.structure }, nil
+	default:
+	}
+	s.log.Info("restore waits for the structure lock", "cube", rt.cubeSerial())
+	tick := time.NewTicker(restoreLockPoll)
+	defer tick.Stop()
+	for {
+		select {
+		case rt.structure <- struct{}{}:
+			return func() { <-rt.structure }, nil
+		case <-ctx.Done():
+			return nil, refuse(http.StatusServiceUnavailable, codeStructureBusy)
+		case <-tick.C:
+			if run := rt.restoring(); run != nil {
+				return nil, refuseSaying(http.StatusConflict, fmt.Sprintf("a restore is already running (%s)", run.ID), codeRestoreRunning)
+			}
+		}
+	}
 }
 
 // restoring returns the Cube's running restore, or nil.
