@@ -12,7 +12,8 @@
 // between the moments the test saw (Between), a request held half sent
 // while the test acts on the server that holds it (HoldRequest) and the
 // moments of a test's steps, logged as it ends (Moments), a port the
-// test holds while it hands its listener on (Listen, ListenPacket), the
+// test holds while it hands its listener on (Listen, ListenPacket), an
+// address where a dial is refused until the test ends (RefusedAddr), the
 // rule of parallel tests, which a package's guard holds its tests to
 // (ParallelOrListed, Swapping), a file made once per test binary, of
 // which each test writes a copy (FileTemplate, WriteNew), the short

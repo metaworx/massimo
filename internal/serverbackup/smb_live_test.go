@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // smbLive returns a target on the live test's server, of the fields
@@ -241,13 +243,7 @@ func TestSMBLive(t *testing.T) {
 	if err := none.Check(ctx); err == nil || !strings.Contains(err.Error(), "mount the share no-such-share") {
 		t.Fatalf("a share not there: %v", err)
 	}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	closed := l.Addr().String()
-	l.Close()
-	host, port, _ := net.SplitHostPort(closed)
+	host, port, _ := net.SplitHostPort(testkit.RefusedAddr(t))
 	gone, err := smbLive(t, map[string]string{"host": host, "port": port}, pass)
 	if err != nil {
 		t.Fatal(err)
