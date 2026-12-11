@@ -209,6 +209,17 @@ export function hasChanges(key: string): boolean {
 }
 
 /**
+ * isSaving says whether the save of the form of key is under way, for what
+ * stands beside the form: while it is, its box is not closed and no other
+ * is opened. A part that reads it is drawn again when it changes.
+ */
+export function isSaving(key: string): boolean {
+  const r = recordOf(key);
+  void r.ver.value; // a forgotten form's record is made anew
+  return r.phase.value === "saving";
+}
+
+/**
  * unsavedItems are the items of a problem list for the unsaved and the
  * failed forms whose key is key or begins with key + ":", not those
  * merely changed: the disk, amber while unsaved, red after a failed save,

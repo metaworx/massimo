@@ -33,10 +33,11 @@ export const me = signal<Me | null>(null);
 /** The token the page is signed in with, null for none. */
 export const own = computed<Token | null>(() => me.value?.token || null);
 
-/** What the page says of who is in (whoOf): the row's line, Sign out's label (null for none) and icon, the name for ☰'s tooltip, and whether My profile is there. */
+/** What the page says of who is in (whoOf): the row's line, Sign out's label (null for none), whether it only forgets a key and its icon, the name for ☰'s tooltip, and whether My profile is there. */
 export interface Who {
   line: string;
   signOut: string | null;
+  keyOnly: boolean;
   icon: string;
   name: string;
   profile: boolean;
@@ -72,7 +73,7 @@ export function whoOf(me: Me | null): Who {
   const keyOnly = !!me && ((!!me.token && me.token.kind === "api") || me.mode === "token");
   const u = me && me.user;
   const name = u ? (u.display_name && u.display_name !== u.name ? u.display_name + " (" + u.name + ")" : u.name) : "";
-  return { line, signOut, icon: keyOnly ? "icon-key" : "icon-signout", name, profile: profileOf(me) };
+  return { line, signOut, keyOnly, icon: keyOnly ? "icon-key" : "icon-signout", name, profile: profileOf(me) };
 }
 
 /**

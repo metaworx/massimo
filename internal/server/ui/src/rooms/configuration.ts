@@ -8,6 +8,7 @@
  * its Cube, live, the tab shown, the room's configuration and week
  * programme as loaded with the programme's tag, the result line and the
  * write under way, the tab and the Copy tab's choice kept across a close;
+ * which of its tabs the room and the user can open;
  * its opening, which loads both, and its closing, which keeps every
  * form's edit (each tab but Copy, a command, a form of its own,
  * shared/forms.ts, by cfgFormKey); a tab's form opened from
@@ -21,7 +22,7 @@
 
 import type { Budget, Device, DeviceResult, ProgramWithTag, RoomConfig } from "../api";
 import type { Outcome } from "../shared/action";
-import { focusForm, useForm, type Form, type FormName } from "../shared/forms";
+import { focusForm, hasChanges, useForm, type Form, type FormName } from "../shared/forms";
 import { liveMap } from "../shared/live";
 import { byteLength, NAME_BYTES } from "../shared/name";
 import { session, stillSession } from "../shared/session";
@@ -100,14 +101,37 @@ export function configOf(id: number): ConfigState {
   return configs.of((state.roomsOf || "") + ":" + id);
 }
 
-/** The tab a configuration opens on where none is asked for: the Room tab is a rename, which the role may not do, so the temperatures come first then. */
-function firstTab(): string {
-  return can("rename") ? "room" : "temps";
+/** The configuration's tabs in their order, each with the names of its settings forms (cfgFormKey), those under one included; Copy, a command, has none. */
+const TAB_FORMS: Record<string, string[]> = { room: ["room"], temps: ["temps"], devices: ["valves", "device"], program: ["program"], copy: [] };
+
+/**
+ * tabOff says whether the room cannot use a tab (AP Dropdowns v1.0, Block
+ * 1, D1-A, D2-A): in a room without an RT or WT, Temperatures, Week
+ * programme and Copy, and in a room without any device Devices too, which
+ * can add none; never Room, a rename, and never a tab that holds changes
+ * not saved, so that they can be reset (its Send off meanwhile).
+ */
+export function tabOff(room: PageRoom, tab: string): boolean {
+  if (tab === "room" || roomThermostat(room) || (tab === "devices" && room.devices.length > 0)) return false;
+  const serial = state.roomsOf || "";
+  return !TAB_FORMS[tab].some((form) => hasChanges(cfgFormKey(serial, room.id, form)));
+}
+
+/**
+ * shownTab is the tab a configuration shows that is on tab: tab where the
+ * room can use it and the user may open it, else the first that can be,
+ * "" where none can (a room without any device, for a role that may not
+ * rename). The Room tab is a rename, which the role may not do.
+ */
+export function shownTab(room: PageRoom, tab: string): string {
+  const open = (k: string) => k in TAB_FORMS && (k !== "room" || can("rename")) && !tabOff(room, k);
+  return open(tab) ? tab : Object.keys(TAB_FORMS).find(open) || "";
 }
 
 /**
  * openConfig opens the room's configuration on tab, else on the tab it
- * was on when it closed, else on its first,
+ * was on when it closed where it can still be used, else on the first
+ * that can (shownTab),
  * the device list closed (one of the two at a time) and the tile's menus
  * (el) closed, and loads the room's configuration and its week programme.
  */
@@ -116,7 +140,7 @@ export async function openConfig(room: PageRoom, el: HTMLElement | null, tab?: s
   const ui = roomUI(room);
   ui.open = false;
   const cs = configOf(room.id);
-  cs.tab = tab || (cs.tab && (cs.tab !== "room" || can("rename")) ? cs.tab : firstTab());
+  cs.tab = tab || shownTab(room, cs.tab);
   cs.loading = true;
   cs.error = "";
   cs.result = null;

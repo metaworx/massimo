@@ -8,7 +8,6 @@
   "action.reset": "Reset",
   "action.close": "Close",
   "action.show": "Show",
-  "action.keep": "Keep",
   "action.delete": "Delete",
 
   "steps.default": "Default ({value})",
@@ -607,6 +606,7 @@
   "appearance.imported": "Imported",
   "appearance.saved": "Saved as “{name}”.",
   "appearance.deleted": "“{name}” deleted.",
+  "appearance.deleteAsk": "Delete “{name}”? A deleted scheme cannot be brought back.",
   "appearance.importDone": "“{name}” imported.",
   "appearance.importBad": "Not a Massimo colour scheme: {error}",
   "appearance.errNotJson": "the file is not JSON",
@@ -1092,6 +1092,8 @@
   "room.deleted": "Room {name} deleted.",
   "room.deleteFailed": "Delete room {name}: {error}",
   "room.noDevices": "No devices in this room.",
+  "room.needsDevice": "This room has no device yet. Add one to set its temperatures and programme.",
+  "room.needsThermostat": "This room has no thermostat. Add one to set its temperatures and programme.",
 
   "label.boost": "boost",
 
@@ -2199,6 +2201,7 @@
   "open.textNoStore": "Anyone who can reach this server can change everything. Set MASSIMO_API_TOKEN in the server's settings file, or start it with -token.",
   "me.signOut": "Sign out",
   "me.forgetKey": "Forget key",
+  "me.forgetKeyAsk": "Forget the key on this device? You need it again to sign in; the key itself stays valid.",
   "setup.title": "No users yet",
   "setup.text": "This server has no users, so anyone on the network may do everything. Create the owner here, from the local network, or on the box with this command:",
   "setup.again": "Again",
@@ -2293,6 +2296,7 @@
   "users.integrationNoSignIn": "Acts through its integration alone: no new password or key, and no sign-in of its own.",
   "users.roleAboveMax": "Beyond its integration's maximum: it acts within that maximum all the same.",
   "users.removePassword": "Remove the password",
+  "users.removePasswordConfirm": "Remove the password of {name}? An integration's user cannot be given a new one.",
   "users.integrationOwn": "integration",
   "users.linkedTo": "acts as {name}",
   "users.linksList": "Acted for through integrations by: {users}",
@@ -2340,6 +2344,7 @@
   "users.identityRemove": "Remove",
 
   "users.identityRemoveLabel": "Remove {email} at {provider}",
+  "users.identityRemoveAsk": "Remove {email} at {provider}? Nobody can sign in here with it any more.",
 
   "users.identityBound": "bound",
 
@@ -2418,6 +2423,10 @@
   "users.madeBy": "made by the API key {label}",
   "users.revoke": "Revoke",
   "users.revokeLabel": "revoke {label}",
+  "users.revokeAsk": "Revoke {label}? Whatever uses it is refused from now on.",
+  "users.revokeAskSession": "Revoke {label}? Whoever uses this session is signed out.",
+  "users.revokeAskOwn": "Revoke {label}? This signs you out on this device.",
+  "users.revokeAskHeirs": "The keys it made end with it ({n} listed here).",
   "users.fromSettings": "from the settings file: change or remove it there",
   "users.revoked": "Token {id} revoked.",
   "users.revokedWithHeirs": "Token {id} revoked, with the keys it made: {ids}.",
@@ -2429,6 +2438,7 @@
   "users.keepUnused": "Keep while unused",
   "users.changeKey": "Change…",
   "users.changeKeyLabel": "change {label}",
+  "users.keyFormName": "User {name}, key {label}",
   "users.keyChanged": "Key {id} changed.",
   "users.keyEnds": "ends {date}",
   "users.keyEndsField": "Ends",

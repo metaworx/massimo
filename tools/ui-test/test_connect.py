@@ -31,7 +31,7 @@ from axe_playwright_python.sync_playwright import Axe
 from conftest import TOKEN, URL, api_call, clear_preferences
 from helpers import (safe_route, ASK_OPEN, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, bridge_calls, assert_login_row, cleanup, frames,
                      held_timers, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_foot, wait_rooms, wait_until,
-                     sign_in, own_page, toast_gone, page_text)
+                     sign_in, sign_out, own_page, toast_gone, page_text)
 
 CONNECT = URL + "ui/connect.html"
 
@@ -508,8 +508,7 @@ def test_server_page_token_from_bridge(new_context, case, watch, guard):
     assert page.evaluate("localStorage.getItem('massimo.token')") is None, "and the browser keeps none"
     assert bridge_calls(page, "token") == [["token"]], "asked once, at the start"
 
-    open_personal_page(page)
-    page.locator("#logout-btn").click()
+    sign_out(page)
     assert wait_until(page, "document.getElementById('login-dialog').open", 5), "Forget key asks who is there"
     assert bridge_calls(page, "setToken") == [["setToken", None]], "and the app forgets the key"
 
@@ -980,6 +979,10 @@ def test_connect_menu_and_add_card(new_context, case, watch, guard):
     assert_axe(page, "the list's ☰")
     page.keyboard.press("Escape")
     assert wait_until(page, "!document.getElementById('servers-menu').open", 3), "Escape closes the ☰"
+    page.locator("#servers-menu > summary").click()
+    page.locator("#menu-add").wait_for(state="visible")
+    page.mouse.click(3, page.viewport_size["height"] - 3)
+    assert wait_until(page, "!document.getElementById('servers-menu').open", 3), "a click outside closes the ☰"
     for key in ("ArrowDown", "Alt+ArrowDown"):
         open_by_key(page, "#servers-menu", key, "#menu-add")
         page.keyboard.press("Escape")

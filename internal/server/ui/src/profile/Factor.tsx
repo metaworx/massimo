@@ -15,7 +15,7 @@
  * off, each once confirmed. The server asks for the password as for any
  * change that gives access, unless one was entered a moment before, and
  * for a code of the factor: where none was entered in the last 5 minutes,
- * the confirmation has a field for one (D90-D). The address #profile?factor starts Turn on by itself, once the
+ * the question has a field for one (D90-D). The address #profile?factor starts Turn on by itself, once the
  * factor is read to be off (AP SecondFactor v1.8, Block 12). The secret
  * and the codes are this part's own state alone, and go with it.
  */
@@ -29,7 +29,7 @@ import { RecoveryCodes, Secret } from "../shared/factor";
 import { Switch } from "../shared/field";
 import { Fold } from "../shared/fold";
 import { useLang } from "../shared/lang";
-import { busyProps, useBusy } from "../shared/question";
+import { type Asked, busyProps, Question, useAsk, useBusy } from "../shared/question";
 import { me } from "../shared/me";
 import { session, stillSession } from "../shared/session";
 import { confirmFactor, factorChanged, readFactor, renewCodes, startFactor, turnOffFactor } from "./send";
@@ -39,9 +39,7 @@ import { profile } from "./store";
 type Step =
   | { at: "view" }
   | { at: "enrol"; secret: SecondFactorSecret }
-  | { at: "codes"; codes: string[]; endFailed: boolean }
-  | { at: "off" }
-  | { at: "renew" };
+  | { at: "codes"; codes: string[]; endFailed: boolean };
 
 type Refusal = Error & { code?: string };
 
@@ -95,47 +93,41 @@ function CodeEntry({ submit, send, onCancel, children }: {
 }
 
 /**
- * Confirm asks before a change of the factor: what it does, Cancel, which
- * is off while the request runs, and the button that sends it, with a
- * field for a code of the factor where none was just entered, or the server
- * says it wants one. The field may stay empty: the password's question,
- * where it comes, takes a code too. A refusal is said under the text, and
- * the form stays.
+ * FactorQuestion asks before a change of the factor, under its button
+ * (Question): what it does, and a field for a code of the factor where none
+ * was just entered, or the server says it wants one. The field may stay
+ * empty: the password's question, where it comes, takes a code too. Enter
+ * in the field sends. A refusal is said under the text, and the question
+ * stays; cls names it.
  */
-function Confirm({ text, submit, send, onCancel }: { text: string; submit: string; send: (code: string) => Promise<void>; onCancel: () => void }) {
+function FactorQuestion({ ask, cls, text, yes, send }: { ask: Asked; cls: string; text: string; yes: string; send: (code: string) => Promise<void> }) {
   const [error, setError] = useState("");
   const [asks, setAsks] = useState(() => !(Date.parse(me.peek()?.code_until || "") > Date.now()));
   const [code, setCode] = useState("");
-  const sending = useBusy();
-  const onSubmit = (ev: Event) => {
-    ev.preventDefault();
-    sending.run(async () => {
-      setError("");
-      try {
-        await send(code.trim());
-      } catch (e) {
-        const err = e as Refusal;
-        if (err.code === "2fa_code_needed") setAsks(true);
-        if (err.code === "2fa_code_wrong") setCode("");
-        setError(err.code === "2fa_code_wrong" ? t("factor.wrongCode") : err.message);
-      }
-    });
+  const go = async () => {
+    setError("");
+    try {
+      await send(code.trim());
+    } catch (e) {
+      const err = e as Refusal;
+      if (err.code === "2fa_code_needed") setAsks(true);
+      if (err.code === "2fa_code_wrong") setCode("");
+      setError(err.code === "2fa_code_wrong" ? t("factor.wrongCode") : err.message);
+    }
   };
   return (
-    <form class="second-form factor-form" onSubmit={onSubmit}>
-      <p>{text}</p>
-      {asks && (
-        <label><span>{t("factor.offCode")}</span> <input type="text" id="me-factor-again" class="mono" name="code" autocomplete="one-time-code"
-          maxLength={16} value={code} onInput={(ev) => setCode(ev.currentTarget.value)} /></label>
-      )}
-      <p class="small bad second-error" role="alert">{error}</p>
-      <div class="actions">
-        <span class="actions-right">
-          <button type="button" class="factor-cancel" disabled={sending.busy} onClick={onCancel}>{t("action.cancel")}</button>
-          <button type="submit" {...busyProps("primary", sending.busy)}>{submit}</button>
-        </span>
-      </div>
-    </form>
+    <Question ask={ask} cls={"factor-ask " + cls} text={text} yes={yes} onYes={go}>
+      <form class="second-form factor-form" onSubmit={(ev) => {
+        ev.preventDefault();
+        ask.sending.run(go);
+      }}>
+        {asks && (
+          <label><span>{t("factor.offCode")}</span> <input type="text" id="me-factor-again" class="mono" name="code" autocomplete="one-time-code"
+            maxLength={16} value={code} onInput={(ev) => setCode(ev.currentTarget.value)} /></label>
+        )}
+        <p class="small bad second-error" role="alert">{error}</p>
+      </form>
+    </Question>
   );
 }
 
@@ -170,6 +162,8 @@ export function Factor({ u }: { u: User }) {
   const [step, setStep] = useState<Step>({ at: "view" });
   const [said, setSaid] = useState<Outcome | null>(null);
   const starting = useBusy();
+  const offAsk = useAsk<HTMLButtonElement>();
+  const renewAsk = useAsk<HTMLButtonElement>();
   const open = profile.factorOpen;
   const reads = profile.reads;
   // biome-ignore lint/correctness/useExhaustiveDependencies: read again with every read of My profile
@@ -191,10 +185,6 @@ export function Factor({ u }: { u: User }) {
   }, [u.name, u.second_factor, open, reads]);
 
   const view = () => setStep({ at: "view" });
-  const go = (s: Step) => {
-    setSaid(null);
-    setStep(s);
-  };
   const turnOn = () => starting.run(async () => {
     setSaid(null);
     const n = session();
@@ -234,15 +224,16 @@ export function Factor({ u }: { u: User }) {
     const n = session();
     await turnOffFactor(u.name, code);
     if (!stillSession(n)) return;
+    offAsk.done(false);
     setFactor({ enabled: false });
     setSaid({ text: t("factor.turnedOff"), ok: true });
-    view();
     factorChanged();
   };
   const renew = async (code: string) => {
     const n = session();
     const got = await renewCodes(u.name, code);
     if (!stillSession(n)) return;
+    renewAsk.done(false);
     setStep({ at: "codes", codes: got.recovery_codes, endFailed: false });
     factorChanged();
   };
@@ -250,15 +241,7 @@ export function Factor({ u }: { u: User }) {
   let body: ComponentChildren = null;
   if (step.at === "enrol") body = <Enrol secret={step.secret} send={confirm} onCancel={view} />;
   else if (step.at === "codes") body = <RecoveryCodes codes={step.codes} endFailed={step.endFailed} done={view} />;
-  else if (step.at === "off" || step.at === "renew") {
-    const off = step.at === "off";
-    body = (
-      <div class={"factor-" + step.at}>
-        <Confirm key={step.at} text={t(off ? "factor.offText" : "factor.renewText")} submit={t(off ? "factor.turnOff" : "factor.newCodes")}
-          send={off ? turnOff : renew} onCancel={view} />
-      </div>
-    );
-  } else if (factor && !factor.enabled) {
+  else if (factor && !factor.enabled) {
     body = (
       <>
         <p class="muted factor-state">{t("factor.isOff")}</p>
@@ -281,8 +264,16 @@ export function Factor({ u }: { u: User }) {
         {!factor.secret_lost && (
           <div class="actions">
             <span class="actions-right">
-              <button type="button" id="me-factor-off" onClick={() => go({ at: "off" })}>{t("factor.turnOff")}</button>
-              <button type="button" id="me-factor-renew" onClick={() => go({ at: "renew" })}>{t("factor.newCodes")}</button>
+              <button type="button" id="me-factor-off" ref={offAsk.ref} disabled={offAsk.sending.busy || renewAsk.sending.busy} onClick={() => {
+                setSaid(null);
+                offAsk.ask();
+              }}>{t("factor.turnOff")}</button>
+              {offAsk.asking && <FactorQuestion ask={offAsk} cls="factor-off" text={t("factor.offText")} yes={t("factor.turnOff")} send={turnOff} />}
+              <button type="button" id="me-factor-renew" ref={renewAsk.ref} disabled={offAsk.sending.busy || renewAsk.sending.busy} onClick={() => {
+                setSaid(null);
+                renewAsk.ask();
+              }}>{t("factor.newCodes")}</button>
+              {renewAsk.asking && <FactorQuestion ask={renewAsk} cls="factor-renew" text={t("factor.renewText")} yes={t("factor.newCodes")} send={renew} />}
             </span>
           </div>
         )}

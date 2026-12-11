@@ -34,7 +34,7 @@ import { BusyButton } from "../shared/question";
 import { Tokens } from "../shared/tokens";
 import { Factor } from "./Factor";
 import { cancelLink, changePassword, confirmLink, passwordMsg, profileMsg, run, saveName, startLink } from "./send";
-import { type Confirm, firstDrawn, NAME_FORM, PASSWORD_FORM, profile, said } from "./store";
+import { type Confirm, firstDrawn, KEY_FORMS, NAME_FORM, PASSWORD_FORM, profile, said } from "./store";
 import { keepInView, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 
@@ -45,6 +45,15 @@ function openForm(key: string): void {
   if (key === PASSWORD_FORM) profile.passwordOpen = true;
   focusForm(key);
 }
+
+/** How My profile keeps the change forms of one's own keys: under KEY_FORMS, each brought into sight by the personal page shown and its card unfolded. */
+const keyForms = {
+  under: KEY_FORMS,
+  show: () => {
+    if (!isShown("me")) showView("me");
+    showCard("profile");
+  },
+};
 
 /**
  * keysDrawn is told of every read of the own keys drawn, with the row
@@ -247,7 +256,7 @@ function Mine({ who }: { who: User }) {
       )}
       {u && !ofIntegration && (u.has_password || u.second_factor) && <Factor u={u} />}
       <div id="profile-tokens">
-        {u && <Tokens u={u} off={false} open reads={profile.reads} run={run} say={profileMsg} labelId={"profile-key-label-" + u.name} help="profileTokens"
+        {u && <Tokens u={u} off={false} open reads={profile.reads} run={run} say={profileMsg} labelId={"profile-key-label-" + u.name} forms={keyForms} help="profileTokens"
           marked={profile.marked} drawn={keysDrawn} listOnly={ofIntegration} keeps={!ofIntegration && keepsOwn(u)} ends={!ofIntegration} />}
       </div>
       <div id="profile-identities">

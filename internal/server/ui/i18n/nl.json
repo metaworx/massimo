@@ -9,7 +9,6 @@
   "action.reset": "Herstellen",
   "action.close": "Sluiten",
   "action.show": "Tonen",
-  "action.keep": "Behouden",
   "action.delete": "Verwijderen",
 
   "steps.default": "Standaard ({value})",
@@ -608,6 +607,7 @@
   "appearance.imported": "Geïmporteerd",
   "appearance.saved": "Opgeslagen als ‘{name}’.",
   "appearance.deleted": "‘{name}’ verwijderd.",
+  "appearance.deleteAsk": "‘{name}’ verwijderen? Een verwijderd schema kan niet worden teruggehaald.",
   "appearance.importDone": "‘{name}’ geïmporteerd.",
   "appearance.importBad": "Geen Massimo-kleurenschema: {error}",
   "appearance.errNotJson": "het bestand is geen JSON",
@@ -1093,6 +1093,8 @@
   "room.deleted": "Ruimte {name} verwijderd.",
   "room.deleteFailed": "Ruimte {name} verwijderen: {error}",
   "room.noDevices": "Geen apparaten in deze ruimte.",
+  "room.needsDevice": "Deze ruimte heeft nog geen apparaat. Voeg er een toe om de temperaturen en het programma in te stellen.",
+  "room.needsThermostat": "Deze ruimte heeft geen thermostaat. Voeg er een toe om de temperaturen en het programma in te stellen.",
 
   "label.boost": "boost",
 
@@ -2200,6 +2202,7 @@
   "open.textNoStore": "Iedereen die deze server bereikt, kan alles wijzigen. Zet MASSIMO_API_TOKEN in het instellingenbestand van de server, of start hem met -token.",
   "me.signOut": "Afmelden",
   "me.forgetKey": "Sleutel vergeten",
+  "me.forgetKeyAsk": "De sleutel op dit apparaat vergeten? Om je aan te melden heb je hem weer nodig; de sleutel zelf blijft geldig.",
   "setup.title": "Nog geen gebruikers",
   "setup.text": "Deze server heeft geen gebruikers, dus iedereen op het netwerk mag alles. Maak hier, vanuit het lokale netwerk, de eigenaar aan, of op de machine met deze opdracht:",
   "setup.again": "Nog eens",
@@ -2294,6 +2297,7 @@
   "users.integrationNoSignIn": "Handelt alleen via zijn integratie: geen nieuw wachtwoord of nieuwe sleutel, en geen eigen aanmelding.",
   "users.roleAboveMax": "Boven het maximum van zijn integratie: hij handelt toch alleen binnen dat maximum.",
   "users.removePassword": "Wachtwoord verwijderen",
+  "users.removePasswordConfirm": "Het wachtwoord van {name} verwijderen? De gebruiker van een integratie kan geen nieuw wachtwoord krijgen.",
   "users.integrationOwn": "integratie",
   "users.linkedTo": "handelt als {name}",
   "users.linksList": "Via integraties vertegenwoordigd door: {users}",
@@ -2341,6 +2345,7 @@
   "users.identityRemove": "Verwijderen",
 
   "users.identityRemoveLabel": "{email} bij {provider} verwijderen",
+  "users.identityRemoveAsk": "{email} bij {provider} verwijderen? Niemand kan zich er hier nog mee aanmelden.",
 
   "users.identityBound": "gekoppeld",
 
@@ -2419,6 +2424,10 @@
   "users.madeBy": "aangemaakt door de API-sleutel {label}",
   "users.revoke": "Intrekken",
   "users.revokeLabel": "{label} intrekken",
+  "users.revokeAsk": "{label} intrekken? Alles wat dit gebruikt, wordt vanaf nu geweigerd.",
+  "users.revokeAskSession": "{label} intrekken? Wie deze sessie gebruikt, wordt afgemeld.",
+  "users.revokeAskOwn": "{label} intrekken? Daarmee word je op dit apparaat afgemeld.",
+  "users.revokeAskHeirs": "De sleutels die ermee zijn aangemaakt, eindigen ook ({n} hier vermeld).",
   "users.fromSettings": "uit het instellingenbestand: daar wijzigen of verwijderen",
   "users.revoked": "Token {id} ingetrokken.",
   "users.revokedWithHeirs": "Token {id} ingetrokken, met de sleutels die ermee zijn aangemaakt: {ids}.",
@@ -2430,6 +2439,7 @@
   "users.keepUnused": "Ook ongebruikt bewaren",
   "users.changeKey": "Wijzigen…",
   "users.changeKeyLabel": "{label} wijzigen",
+  "users.keyFormName": "Gebruiker {name}, sleutel {label}",
   "users.keyChanged": "Sleutel {id} gewijzigd.",
   "users.keyEnds": "vervalt op {date}",
   "users.keyEndsField": "Einde",

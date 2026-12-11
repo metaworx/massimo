@@ -1841,9 +1841,15 @@ def open_personal_page(page):
 
 
 def sign_out(page):
-    """Sign out (or Forget key) at the top of the personal page."""
+    """Sign out (or Forget key) at the top of the personal page, the
+    question Forget key asks answered with Yes."""
     open_personal_page(page)
-    page.locator("#logout-btn").click()
+    button = page.locator("#logout-btn")
+    button.wait_for(state="visible")  # who is in is known, and so are its words
+    key = page.evaluate("document.getElementById('logout-label').textContent === t('me.forgetKey')")
+    button.click()
+    if key:
+        page.locator(".page-bar .confirm-yes").click()
 
 
 # The sign-in card's box and its title's middle, and the room the
@@ -3785,7 +3791,8 @@ def head_shows(room, want, what, tone=None):
 
 # --- a room's tile and its configuration -----------------------------------------
 
-AUTO_TILE = ".room:has(.mode-auto:not(.hidden))"
+# A tile whose room has an RT or WT: one without it greys AUTO (aria-disabled).
+AUTO_TILE = ".room:has(.mode-auto:not([aria-disabled]))"
 
 
 def first_tile(page):

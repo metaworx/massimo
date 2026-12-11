@@ -10,7 +10,7 @@
  * the role's key (shared/forms.ts) so that what is changed outlives an
  * action in another panel, a reload of the roles and the panel's closing,
  * with Reset, Save by its state and the disk in the section's pill; its
- * Disable and its Remove, which asks in place of the actions; the form
+ * Disable and its Remove, which asks first; the form
  * that adds a role; and the switch per capability that disables it for
  * every role but the owner, saved at once and off while its request
  * runs. The owner has every capability and cannot be changed. Each panel
@@ -89,10 +89,11 @@ function RoleForm({ r }: { r: Role }) {
     }
     form.save(() => saveRole(r, body));
   };
+  const asked = ask.sending.busy;
   const left = (
     <>
-      <BusyButton cls={"disable-role needs-roles-disable" + hid(owner)} label={t(r.disabled ? "roles.enable" : "roles.disable")} run={() => disableRole(r)} />
-      <button ref={ask.ref} type="button" class={"remove-role" + hid(!!r.builtin || (r.users || 0) > 0)} onClick={ask.ask}>{t("roles.remove")}</button>
+      <BusyButton cls={"disable-role needs-roles-disable" + hid(owner)} label={t(r.disabled ? "roles.enable" : "roles.disable")} off={asked} run={() => disableRole(r)} />
+      <button ref={ask.ref} type="button" class={"remove-role" + hid(!!r.builtin || (r.users || 0) > 0)} disabled={asked} onClick={ask.ask}>{t("roles.remove")}</button>
     </>
   );
   return (
@@ -105,13 +106,11 @@ function RoleForm({ r }: { r: Role }) {
           set={set.set} />
         <Meanwhile draft={set} show={(l) => l.map(capLabel).join(", ")} />
       </div>
-      {ask.asking ? (
-        <Question text={t("roles.removeConfirm", { role: r.key })} yes={t("roles.remove")} no={t("action.keep")} onNo={() => ask.done()}
-          onYes={async () => {
-            if (!(await removeRole(r))) ask.done();
-          }} />
-      ) : (
-        <FormFooter submit={owner ? undefined : t("action.save")} look={form.look} reset={owner ? undefined : form.reset} off={!changed} extra={left} />
+      <FormFooter submit={owner ? undefined : t("action.save")} look={form.look} reset={owner ? undefined : form.reset} off={!changed} held={asked} extra={left} />
+      {ask.asking && (
+        <Question ask={ask} text={t("roles.removeConfirm", { role: r.key })} yes={t("roles.remove")} onYes={async () => {
+          if (!(await removeRole(r))) ask.done();
+        }} />
       )}
     </form>
   );

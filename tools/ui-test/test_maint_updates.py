@@ -85,7 +85,7 @@ def selected(page):
 def test_software_keeps_a_selection_and_its_question_through_a_load(page, case):
     """Software update with the last updates and Update asking: the
     header's check every half hour (MassimoParts.software.load) and Maintenance shown
-    again read the same answer; the line selected stays selected, the
+    again, without a click, which would close the question, read the same answer; the line selected stays selected, the
     question, its buttons and the lines are the elements they were."""
     reads = update_route(page, lambda: offered(history=HISTORY))
     try:
@@ -101,7 +101,7 @@ def test_software_keeps_a_selection_and_its_question_through_a_load(page, case):
         assert want, "a line selected"
         n = len(reads)
         page.evaluate("MassimoParts.software.load(false)")
-        show_view(page, "maint")
+        page.evaluate("MassimoParts.pages.showView('maint')")
         assert wait_reads(page, reads, n + 2), f"read twice more ({len(reads) - n})"
         frames(page)
         assert replaced(page, sels) == [], f"the same elements after the loads: {replaced(page, sels)}"
@@ -628,7 +628,7 @@ def test_an_interval_keeps_the_focus_while_it_saves(page, case):
 
 def test_maintenance_keeps_what_it_holds_through_its_reads(page, case):
     """The delay typed and the restart's question open: Maintenance shown
-    again reads every row again, and the delay, the question with its
+    again, without a click, which would close the question, reads every row again, and the delay, the question with its
     buttons, the selects and Reload now are the elements they were, with
     90 in the delay. It passes on the plain page too, which filled these
     in place; it guards that the part keeps them."""
@@ -647,7 +647,7 @@ def test_maintenance_keeps_what_it_holds_through_its_reads(page, case):
         settings_reads = counted(page, "**/api/v1/settings")
         with page.expect_response(lambda r: r.url.endswith("/api/v1/reboot")), \
                 page.expect_response(lambda r: r.url.endswith("/api/v1/restart")):
-            show_view(page, "maint")
+            page.evaluate("MassimoParts.pages.showView('maint')")
         # Software's read of the channel and Maintenance's of its settings, both
         assert wait_reads(page, settings_reads, 2), f"both reads of the settings ({len(settings_reads)})"
         answered(page)
@@ -829,54 +829,42 @@ def test_a_settings_read_warning_reads_what_the_next_start_refuses(page, case):
         page.unroute("**/api/v1/restart")
 
 
-def test_a_refusal_while_both_questions_are_open(page, case):
-    """The restart's question and the reboot's open, the focus on the
-    reboot's Cancel: a settings_read event at warn, whose read of the
-    restart's row finds the next start refuses the file, adds the
-    sentence to both texts in place, no box nor Cancel drawn anew, and
-    the focus stays; one at info, the focus moved to the restart's
-    Cancel, takes the sentence away from both the same way (AP
+def test_a_refusal_while_a_question_is_open(page, case):
+    """The restart's question open, the focus on its Cancel: a settings_read
+    event at warn, whose read of the restart's row finds the next start
+    refuses the file, adds the sentence to its text in place, no box nor
+    Cancel drawn anew, and the focus stays; one at info takes the sentence
+    away the same way; and so for the reboot's question (AP
     StartConfiguration, D10-C)."""
     answer = {"body": RESTART_AVAILABLE}
     stub_restart(page, lambda: answer["body"], [])
     stub = RebootStub(page, {"available": True, "by": "systemd"})
-    sels = [".restart .confirm-box", ".restart .confirm-no", ".reboot .confirm-box", ".reboot .confirm-no"]
-
-    def texts():
-        return page.evaluate("[...document.querySelectorAll('.restart .confirm-text, .reboot .confirm-text')].map((e) => e.textContent)")
-
-    def focused(sel):
-        return page.evaluate("(s) => document.activeElement === document.querySelector(s)", sel)
+    read = {"why": "the settings file changed", "changed": [], "at_next_start": []}
     try:
         show_view(page, "maint")
         page.locator("#restart-btn").wait_for(state="visible")
         page.locator("#reboot-btn").wait_for(state="visible")
         plain = page.evaluate("[t('restart.confirm'), tn('reboot.confirm', 60)]")
         sentence = page.evaluate("t('restart.confirmRefused')")
-        page.locator("#restart-btn").click()
-        page.locator("#reboot-btn").click()
-        assert texts() == plain, f"both questions open, without the sentence ({texts()})"
-        assert focused(".reboot .confirm-no"), "the focus on the reboot's Cancel"
-        mark(page, sels)
-
-        answer["body"] = json.dumps(dict(json.loads(RESTART_AVAILABLE), refused=[RESTART_UNPARSED]))
-        settings_read(page, "warn", {"why": "the settings file changed", "changed": [], "at_next_start": []})
-        want = [q + " " + sentence for q in plain]
-        assert wait_until(page, f"JSON.stringify([...document.querySelectorAll('.restart .confirm-text, .reboot .confirm-text')].map((e) => e.textContent)) === JSON.stringify({json.dumps(want)})", 5), \
-            f"the sentence in both questions ({texts()})"
-        assert replaced(page, sels) == [], "the boxes and their Cancels kept"
-        assert focused(".reboot .confirm-no"), "the focus still on the reboot's Cancel"
-
-        page.locator(".restart .confirm-no").focus()
-        answer["body"] = RESTART_AVAILABLE
-        settings_read(page, "", {"why": "the settings file changed", "changed": [], "at_next_start": []})
-        assert wait_until(page, f"JSON.stringify([...document.querySelectorAll('.restart .confirm-text, .reboot .confirm-text')].map((e) => e.textContent)) === JSON.stringify({json.dumps(plain)})", 5), \
-            f"the sentence gone from both ({texts()})"
-        assert replaced(page, sels) == [], "the boxes and their Cancels kept again"
-        assert focused(".restart .confirm-no"), "the focus still on the restart's Cancel"
-        page.locator(".restart .confirm-no").click()
-        page.locator(".reboot .confirm-no").click()
-        assert page.locator(".restart .confirm-box, .reboot .confirm-box").count() == 0, "both taken back"
+        for button, row, text in (("#restart-btn", ".restart", plain[0]), ("#reboot-btn", ".reboot", plain[1])):
+            sels = [row + " .confirm-box", row + " .confirm-no"]
+            said = "document.querySelector(%s).textContent === " % json.dumps(row + " .confirm-text")
+            page.locator(button).click()
+            page.locator(row + " .confirm-box").wait_for()
+            assert page.evaluate(said + json.dumps(text)), f"{row}: its question, without the sentence"
+            assert page.evaluate("(s) => document.activeElement === document.querySelector(s)", sels[1]), f"{row}: the focus on its Cancel"
+            mark(page, sels)
+            answer["body"] = json.dumps(dict(json.loads(RESTART_AVAILABLE), refused=[RESTART_UNPARSED]))
+            settings_read(page, "warn", read)
+            assert wait_until(page, said + json.dumps(text + " " + sentence), 5), f"{row}: the sentence in the question"
+            assert replaced(page, sels) == [], f"{row}: the box and its Cancel kept"
+            answer["body"] = RESTART_AVAILABLE
+            settings_read(page, "", read)
+            assert wait_until(page, said + json.dumps(text), 5), f"{row}: the sentence gone"
+            assert replaced(page, sels) == [], f"{row}: the box and its Cancel kept again"
+            assert page.evaluate("(s) => document.activeElement === document.querySelector(s)", sels[1]), f"{row}: the focus still on Cancel"
+            page.locator(sels[1]).click()
+            assert page.locator(row + " .confirm-box").count() == 0, f"{row}: taken back"
         assert not stub.requests, "nothing asked for"
     finally:
         stub.close()
@@ -911,21 +899,19 @@ def test_a_reboot_event_while_this_pages_reboot_waits(page, case):
 
 
 def test_an_event_keeps_a_question_and_takes_back_one_whose_reboot_waits(page, case):
-    """The restart and the reboot asking, a delay typed: a change of the
-    announcement and a reboot event read again, and the restart's
-    question and the delay stay; once a reboot waits (asked for
-    elsewhere), the reboot event takes the reboot's question back."""
+    """The reboot asking, a delay typed: a change of the announcement and a
+    reboot event read again, and the question and the delay stay; once a
+    reboot waits (asked for elsewhere), the reboot event takes the question
+    back."""
     posts = []
     stub_restart(page, RESTART_AVAILABLE, posts)
     stub = RebootStub(page, {"available": True, "by": "systemd"})
     try:
         show_view(page, "maint")
         page.locator("#reboot-delay").fill("77")
-        page.locator("#restart-btn").click()
-        page.locator(".restart .confirm-box").wait_for()
         page.locator("#reboot-btn").click()
         page.locator(".reboot .confirm-box").wait_for()
-        sels = [".restart .confirm-no", ".reboot .confirm-no", "#reboot-delay"]
+        sels = [".reboot .confirm-no", "#reboot-delay"]
         mark(page, sels)
         reads = counted(page, "**/api/v1/reboot")
         send(page, "change", {"action": "settings.update", "set": {"announce": "on"}})
@@ -936,12 +922,11 @@ def test_an_event_keeps_a_question_and_takes_back_one_whose_reboot_waits(page, c
         answered(page)
         assert len(reads) == 1, f"the reboot read ({reads})"
         frames(page)
-        assert replaced(page, sels) == [], f"the questions and the delay stay: {replaced(page, sels)}"
+        assert replaced(page, sels) == [], f"the question and the delay stay: {replaced(page, sels)}"
         assert page.locator("#reboot-delay").input_value() == "77"
         stub.answer = {"available": False, "by": "systemd", "at": iso_in(600), "blocked": "a reboot is waiting", "begun": False}
         send(page, "reboot", {"by": "systemd", "at": stub.answer["at"]})
         assert wait_until(page, "!document.querySelector('.reboot .confirm-box')", 5), "the reboot's question gone"
-        assert page.locator(".restart .confirm-box").count() == 1, "the restart's stays"
         assert not posts and not stub.requests
     finally:
         stub.close()

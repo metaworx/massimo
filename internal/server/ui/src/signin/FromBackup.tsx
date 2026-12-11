@@ -303,8 +303,8 @@ export function FromBackup() {
   // the restore: the key from its field, emptied once it is sent; the server's start before it, to follow the restart by
   const restore = async () => {
     const k = key();
+    card.working = true; // from Yes's click on: nothing leaves the card while it is sent
     const before = await serverStart();
-    card.working = true;
     restoring(true);
     let res: ServerRestoreResult | null = null;
     try {
@@ -430,18 +430,15 @@ export function FromBackup() {
         </div>
       )}
       <ResultLine id="new-box-msg" cls="small" role="status" res={said} />
-      {ask.asking ? (
-        <Question text={t("newBox.confirm")} yes={t("newBox.start")} no={t("action.cancel")} onYes={restore} onNo={() => ask.done()} boxRef={ask.box} />
-      ) : (
-        <div class="actions">
-          <span class="actions-right">
-            <button type="button" id="new-box-back" class="form-cancel" disabled={working} onClick={back}>{t("newBox.back")}</button>
-            <button ref={ask.ref} type="button" id="new-box-start" {...busyProps("primary", false, working || !plan || !!refused)} onClick={ask.ask}>
-              {t("newBox.start")}
-            </button>
-          </span>
-        </div>
-      )}
+      <div class="actions">
+        <span class="actions-right">
+          <button type="button" id="new-box-back" class="form-cancel" disabled={working} onClick={back}>{t("newBox.back")}</button>
+          <button ref={ask.ref} type="button" id="new-box-start" {...busyProps("primary", false, working || !plan || !!refused)} onClick={ask.ask}>
+            {t("newBox.start")}
+          </button>
+          {ask.asking && <Question ask={ask} text={t("newBox.confirm")} yes={t("newBox.start")} onYes={restore} />}
+        </span>
+      </div>
     </div>
   );
 }

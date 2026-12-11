@@ -9,7 +9,7 @@
  * provider and updated in place, with its settings form, kept by the
  * provider's key (shared/forms.ts) so that what is typed outlives an
  * action in another panel, a reload of the list and the panel's closing,
- * with Remove, which asks in place of the actions, Reset, Save by its
+ * with Remove, which asks first, Reset, Save by its
  * state and the disk in the section's pill; and the form that adds one,
  * with its key. The client secret is written only: typed, it is the
  * form's own state, never in the forms' store, and sent with the next
@@ -143,14 +143,12 @@ function ProviderForm({ p }: { p: Provider }) {
         setSecret(v);
         form.place("client_secret").changed();
       }} />
-      {ask.asking ? (
-        <Question text={t("providers.removeConfirm", { name: p.name || p.key })} yes={t("providers.remove")} no={t("action.keep")} onNo={() => ask.done()}
-          onYes={async () => {
-            if (!(await removeProvider(p))) ask.done();
-          }} />
-      ) : (
-        <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed}
-          extra={<button ref={ask.ref} type="button" class="remove-provider" onClick={ask.ask}>{t("providers.remove")}</button>} />
+      <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed} held={ask.sending.busy}
+        extra={<button ref={ask.ref} type="button" class="remove-provider" disabled={ask.sending.busy} onClick={ask.ask}>{t("providers.remove")}</button>} />
+      {ask.asking && (
+        <Question ask={ask} text={t("providers.removeConfirm", { name: p.name || p.key })} yes={t("providers.remove")} onYes={async () => {
+          if (!(await removeProvider(p))) ask.done();
+        }} />
       )}
     </form>
   );

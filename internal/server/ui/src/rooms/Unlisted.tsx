@@ -9,9 +9,9 @@
  * into a room, each its device's row with Put into a room… and Remove from
  * the Cube (capability structure). The form that puts it into a room is
  * the shared PutForm, as the pairing has it, over the chosen Cube's rooms;
- * Remove from the Cube asks in the row. Built once per device and updated
- * in place, so that the form keeps what is typed and the focus when data
- * comes in.
+ * Remove from the Cube asks first, under its button (Question). Built once
+ * per device and updated in place, so that the form keeps what is typed and
+ * the focus when data comes in.
  */
 
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -58,9 +58,10 @@ function Put({ d, done, cancel }: { d: Device; done: () => void; cancel: () => v
 
 /**
  * UnlistedRow is a device without a room: its row with Put into a room…
- * and Remove from the Cube while neither is under way, and under it the
- * form that puts it into a room or the question whether to remove it;
- * Cancel and Keep put the focus back on the button that opened them.
+ * and Remove from the Cube while the form that puts it into a room is not
+ * open, and that form under it; Remove asks first, both buttons off while it
+ * removes. Cancel puts the focus back on the button that opened the form or
+ * the question.
  */
 function UnlistedRow({ d }: { d: Device }) {
   const [form, setForm] = useState(false);
@@ -74,12 +75,20 @@ function UnlistedRow({ d }: { d: Device }) {
     put.current?.focus();
   }, [form]);
   const label = deviceName(d);
-  const actions = !form && !ask.asking && (
+  const actions = !form && (
     <>
       <button ref={put} type="button" class="needs-structure put-open" aria-label={t("pairing.putOpenLabel", { device: label })}
-        onClick={() => setForm(true)}>{t("pairing.putOpen")}</button>
+        disabled={ask.sending.busy} onClick={() => setForm(true)}>{t("pairing.putOpen")}</button>
       <button ref={ask.ref} type="button" class="needs-structure remove-device" aria-label={t("device.removeLabel", { device: label })}
-        onClick={ask.ask}>{t("device.remove")}</button>
+        disabled={ask.sending.busy} onClick={ask.ask}>{t("device.remove")}</button>
+      {ask.asking && (
+        <Question ask={ask} text={t("device.removeConfirm", { device: label })} yes={t("device.remove")} onYes={async () => {
+          const n = session();
+          const res = await removeFromCube(d);
+          ask.done(false);
+          if (res && stillSession(n)) said.say(res.text, res.ok); // an answer after a sign-out says nothing
+        }} />
+      )}
     </>
   );
   return (
@@ -88,15 +97,6 @@ function UnlistedRow({ d }: { d: Device }) {
         back.current = true;
         setForm(false);
       }} />}
-      {ask.asking && (
-        <Question text={t("device.removeConfirm", { device: label })} yes={t("device.remove")} no={t("action.keep")} onNo={() => ask.done()}
-          onYes={async () => {
-            const n = session();
-            const res = await removeFromCube(d);
-            ask.done(false);
-            if (res && stillSession(n)) said.say(res.text, res.ok); // an answer after a sign-out says nothing
-          }} />
-      )}
     </DeviceRow>
   );
 }

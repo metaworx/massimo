@@ -4,20 +4,20 @@
 /**
  * @file internal/server/ui/src/shared/question.tsx
  *
- * The question box as a part (confirmBox of components.js), and a
- * button's request under way: the question in the page, No and Yes, Yes
- * busy and No off from Yes's click until its request has answered, so
- * that a double click sends one; Escape for No. A part shows it in place
- * of the row of actions that asked, and gives the focus back to the
- * button that asked once it goes. A setting saved at once, and the row
- * it stands in (useSetRow, AP ServerLimits v1.1, D18-A): the control,
- * the line saying how its last change went, which names the value saved
- * and fades, and the question a choice asks first.
+ * A question before an action, as a part, and a button's request under way:
+ * the question floats under the button that asked, which stays where it is,
+ * with Cancel and Yes; Yes is busy and nothing closes the question from its
+ * click until its request has answered, so that a double click sends one. A
+ * setting saved at once, and the row it stands in (useSetRow, AP
+ * ServerLimits v1.1, D18-A): the control, the line saying how its last
+ * change went, which names the value saved and fades, and the question a
+ * choice asks first.
  */
 
-import type { Ref } from "preact";
+import type { ComponentChildren } from "preact";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { fader, type Outcome } from "./action";
+import { Float } from "./float";
 import { session, stillSession } from "./session";
 
 /**
@@ -127,71 +127,77 @@ export function busyProps(cls: string, busy: boolean, off?: boolean) {
 }
 
 /**
- * Question asks whether to go on: text, then No and Yes (their labels),
- * Yes the primary; Yes runs onYes, which returns the request's promise,
- * No and Escape run onNo. The focus goes to No when it comes, but with
- * stay, where it stays where it is: on a list whose choice the question
- * follows as the arrow keys move through it (the Limits card's log),
- * No and Yes reached by Tab. off keeps Yes off while something it waits
- * for runs (the row's own save still under way). boxRef, where given,
- * holds the box (useAsk's box), which tells whether the focus is in it
- * as it goes.
+ * Question asks whether to go on, in a floating box (Float) under the button
+ * that asked, which stays where it is (AP Dropdowns v1.0, Block 3, D3-C):
+ * text, then the children where given, content that scrolls with the text
+ * where the box does not fit the window (a list of what the action would end),
+ * then Cancel and Yes (its label), Yes the primary, both always in view. ask
+ * is the question's state (useAsk), whose ref holds the button; the caller
+ * draws the question while it asks, beside the button:
+ * {ask.asking && <Question ask={ask} … />}. Yes runs onYes, which returns
+ * the request's promise and takes the question back (ask.done) where the
+ * button stays once it is answered. Cancel takes it back, the focus on the
+ * button; so do Escape, a click outside, which leaves the focus where it
+ * went, a change of page, a sign-out and another box opening. From Yes's
+ * click until its request has answered (ask.sending) Cancel and Yes are off
+ * and a sign-out alone closes the box. The focus goes to Cancel when it
+ * comes, but with stay, where it stays where it is: on a list whose choice
+ * the question follows as the arrow keys move through it (the Limits card's
+ * log), Cancel and Yes reached by Tab. step names the question where one box
+ * asks more than one in turn (a repair's warning, then its confirmation): at
+ * each the focus goes to Cancel again. off keeps Yes off while something it
+ * waits for runs (the row's own save still under way). cls is added to the
+ * box's classes.
  */
-export function Question({ text, yes, no, onYes, onNo, boxRef, stay, off }: {
+export function Question({ ask, text, yes, onYes, stay, off, step = "", cls, children }: {
+  ask: Asked;
   text: string;
   yes: string;
-  no: string;
   onYes: () => Promise<unknown>;
-  onNo: () => void;
-  boxRef?: Ref<HTMLDivElement>;
   stay?: boolean;
   off?: boolean;
+  step?: string;
+  cls?: string;
+  children?: ComponentChildren;
 }) {
   const id = useId();
-  const noRef = useRef<HTMLButtonElement>(null);
-  const sending = useBusy();
-  // in the drawing's own turn, as the plain question did, not after the next frame
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the focus goes to No once, as the question comes, never again at a change of stay
+  const cancel = useRef<HTMLButtonElement>(null);
+  const busy = ask.sending.busy;
+  const focused = useRef<string | null>(null);
+  // in the drawing's own turn, once Float has placed the box (its effects run before its parent's); a next step waits until Cancel is on
   useLayoutEffect(() => {
-    if (!stay) noRef.current?.focus();
-  }, []);
+    if (stay || busy || focused.current === step) return;
+    focused.current = step;
+    cancel.current?.focus();
+  });
   return (
-    <div
-      ref={boxRef}
-      class="panel confirm-box"
-      role="group"
-      aria-labelledby={id}
-      onKeyDown={(ev) => {
-        if (ev.key !== "Escape") return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        onNo();
-      }}
-    >
-      <span id={id} class="confirm-text">{text}</span>
-      <div class="actions">
-        <button ref={noRef} type="button" class="confirm-no" disabled={sending.busy} onClick={onNo}>{no}</button>
-        <button type="button" {...busyProps("confirm-yes primary", sending.busy, off)} onClick={() => sending.run(onYes)}>{yes}</button>
-      </div>
-    </div>
+    <Float button={ask.ref} boxRef={ask.box} open held={busy} onClose={() => ask.done(false)} role="alertdialog" labelledBy={id}
+      cls={cls ? "confirm-box " + cls : "confirm-box"} foot={[
+        <button key="no" ref={cancel} type="button" class="confirm-no" disabled={busy} onClick={() => ask.done()}>{t("action.cancel")}</button>,
+        <button key="yes" type="button" {...busyProps("confirm-yes primary", busy, off)} onClick={() => ask.sending.run(onYes)}>{yes}</button>,
+      ]}>
+      <p id={id} class="confirm-text">{text}</p>
+      {children}
+    </Float>
   );
 }
 
 /**
- * useAsk is a row of actions that asks in its own place: asking while
- * the question is shown; ask shows it, done takes it back and puts the
- * focus on the element ref holds, the button that asked, once the row is
- * drawn again: in that drawing's turn (a layout effect), as the plain
- * questions did at once, not after the next frame. held, where given,
- * keeps whether it asks beyond the part, a store's live state, so that
- * the store takes the question back where what it asked about changed,
- * and at a sign-out (a part drawn once for the page's life); without it
- * the part keeps it. Where the caller hands box to its Question, a
- * question the store takes back while the focus is in its box gives the
- * focus back the same way, judged as the drawing that takes it away
- * begins, before the box leaves the page; done(false) gives it back to
- * nothing, as before. Where the button cannot take it (hidden or off),
- * the element row holds takes it (a row of the caller's, which holds it
+ * useAsk is the state of a button that asks before it acts (Question): asking
+ * while the question is shown; ask shows it, done takes it back and puts the
+ * focus on the element ref holds, the button that asked, in that drawing's
+ * own turn (a layout effect); done(false) leaves the focus where it is.
+ * sending is the request Yes sends: while sending.busy, the caller keeps the
+ * buttons of its form off, the one that asked among them, so a done called
+ * from onYes gives the focus back once the request is over, unless it has
+ * gone elsewhere meanwhile. held, where given, keeps whether it asks
+ * beyond the part, a store's live state, so that the store takes the question
+ * back where what it asked about changed, and at a sign-out (a part drawn
+ * once for the page's life); without it the part keeps it. A question the
+ * store takes back while the focus is in its box (box) gives the focus back
+ * the same way, judged as the drawing that takes it away begins, before the
+ * box leaves the page. Where the button cannot take the focus (hidden or
+ * off), the element row holds takes it (a row of the caller's, which holds it
  * with tabindex -1 until it leaves).
  */
 export function useAsk<E extends HTMLElement>(held?: { asking: boolean }) {
@@ -205,33 +211,47 @@ export function useAsk<E extends HTMLElement>(held?: { asking: boolean }) {
   const ref = useRef<E>(null);
   const row = useRef<HTMLElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const sending = useBusy();
   const quiet = useRef(false);
   const inside = useRef(false);
+  const waited = useRef(false);
   // the drawing that takes the question away begins with its box still in the page: whether the focus is in it
   if (!asking && box.current && box.current.isConnected && box.current.contains(document.activeElement)) inside.current = true;
-  // in that drawing's own turn, as the plain questions did, not after the next frame
+  // in that drawing's own turn, not after the next frame
   useLayoutEffect(() => {
-    const lost = inside.current && !quiet.current;
+    if (inside.current && !quiet.current) back.current = true;
     inside.current = false;
     quiet.current = false;
-    if (!asking && (back.current || lost)) {
-      back.current = false;
-      const b = ref.current as (E & { disabled?: boolean }) | null;
-      const r = row.current;
-      if (b && !b.disabled && b.offsetParent) b.focus();
-      else if (r) {
-        // the row takes the focus for as long as it holds it, and no click on its text after
-        r.tabIndex = -1;
-        r.addEventListener("blur", () => r.removeAttribute("tabindex"), { once: true });
-        r.focus();
-      }
+    if (asking) {
+      back.current = waited.current = false;
+      return;
     }
-  }, [asking]);
+    if (!back.current) return;
+    // the button is off until what Yes sent is answered
+    if (sending.busy) {
+      waited.current = true;
+      return;
+    }
+    back.current = false;
+    const late = waited.current;
+    waited.current = false;
+    if (late && document.activeElement && document.activeElement !== document.body) return;
+    const b = ref.current as (E & { disabled?: boolean }) | null;
+    const r = row.current;
+    if (b && !b.disabled && b.offsetParent) b.focus();
+    else if (r) {
+      // the row takes the focus for as long as it holds it, and no click on its text after
+      r.tabIndex = -1;
+      r.addEventListener("blur", () => r.removeAttribute("tabindex"), { once: true });
+      r.focus();
+    }
+  }, [asking, sending.busy]);
   return {
     asking,
     ref,
     row,
     box,
+    sending,
     ask: () => setAsking(true),
     done: (focus = true) => {
       back.current = focus;
@@ -240,6 +260,9 @@ export function useAsk<E extends HTMLElement>(held?: { asking: boolean }) {
     },
   };
 }
+
+/** A question's state, as useAsk gives it. */
+export type Asked = ReturnType<typeof useAsk<HTMLElement>>;
 
 /**
  * A row's line, how its last change went (useSetRow), kept by the row's
@@ -258,7 +281,7 @@ export interface RowLine {
  * it asks and the choice it names, a store's live state, so that the
  * store takes it back where the choice needs asking no more; when says
  * whether a choice asks first, text is the question naming it, yes Yes's
- * label, No being Cancel.
+ * label.
  */
 export interface RowAsk<T> {
   held: { asking: boolean; choice: T };
@@ -274,19 +297,19 @@ type QuestionProps = Parameters<typeof Question>[0];
  * useSetRow is a row whose control saves its choice at once (D18-A), and
  * gives each of the row's places what it draws: the control its value,
  * change and ref (useSetAtOnce: on while it saves, so that the focus
- * stays on it); the row its ref and its keys; the line, line's
+ * stays on it); the row its ref; the line, line's
  * value, "Saved: {value}." with the choice as named names it, taken back
  * after RESULT_FADE_MS (fader), or failed's text of the error, which
  * stays until the next try; each try starts with the line empty, so that
  * a screen reader is told of its outcome even where its text is the
  * last one's. A request that answers after a sign-out says nothing.
- * With ask, a choice it names asks first, in the row: the control shows
+ * With ask, a choice it names asks first, under the control: it shows
  * the choice and keeps the focus, so that the arrow keys move on through
  * the choices, the question following them; a choice that needs no
  * asking takes the question back and is saved; question is the
- * Question's properties meanwhile, null otherwise: Cancel, or Escape on
- * the row, leaves the value as it was, the focus on the control, and Yes
- * saves the choice, off while the row's save of an earlier one runs.
+ * Question's properties meanwhile, null otherwise: Cancel, Escape or a
+ * click outside leaves the value as it was, and Yes saves the choice, off
+ * while the row's save of an earlier one runs.
  * stored is null until a read has given it (useSetOnceRead): blank is
  * what the control shows meanwhile, and unread keeps it disabled, so
  * that nobody changes a value that is not the server's (AP SteadyTests
@@ -338,13 +361,11 @@ export function useSetRow<T, E extends HTMLElement = HTMLSelectElement>(stored: 
     send(v);
   };
   const question: QuestionProps | null = !ask || !asking.asking ? null : {
+    ask: asking,
     text: ask.text(ask.held.choice),
     yes: ask.yes,
-    no: t("action.cancel"),
-    boxRef: asking.box,
     stay: true,
     off: choice.busy,
-    onNo: () => asking.done(),
     onYes: () => {
       const c = ask.held.choice;
       asking.done();
@@ -357,12 +378,6 @@ export function useSetRow<T, E extends HTMLElement = HTMLSelectElement>(stored: 
     change,
     ref: asking.ref,
     row: asking.row,
-    /** Escape on the control while the row asks is Cancel, as in the question's box, which handles its own. */
-    keys: (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape" || !asking.asking) return;
-      ev.preventDefault();
-      asking.done();
-    },
     line: line.get(),
     question,
     unread: choice.unread,

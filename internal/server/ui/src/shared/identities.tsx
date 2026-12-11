@@ -8,9 +8,10 @@
  * in a user's panel of System settings → Users, the manager's, and in My
  * profile, one's own linked accounts. Each with its provider, its e-mail
  * or user id there, whether it is bound or waits for its first sign-in,
- * what the provider said of it and when, and Remove; where the caller
- * gives its forms (Changes), Change of the e-mail or user id while no
- * sign-in used it, a settings form kept by the identity (forms.ts); where
+ * what the provider said of it and when, and Remove, which asks first
+ * (AP Dropdowns v1.0, N4); where the caller gives its forms (Changes),
+ * Change of the e-mail or user id while no sign-in used it, a settings
+ * form kept by the identity (forms.ts) in a box that floats from it; where
  * it asks for it, Assign, by an e-mail or by the user id at a provider;
  * and what the caller draws after the list (My profile's Link buttons).
  * The list is read when its place opens and again at every change of the
@@ -18,16 +19,17 @@
  * (AP UiParts, Block 13), its texts the users.… keys both places use.
  */
 
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Identity, LoginProvider, User } from "../api";
 import { addIdentity, changeIdentity, loadIdentities, removeIdentity, type Run } from "./account";
 import { Age } from "./badge";
 import { hid } from "./cls";
 import { FormFooter, Meanwhile, Select, TextField, useDraft } from "./field";
-import { focusForm, forgetForms, hasChanges, useForm } from "./forms";
+import { Float } from "./float";
+import { focusForm, forgetForms, hasChanges, isSaving, useForm } from "./forms";
 import { useLang } from "./lang";
-import { BusyButton } from "./question";
+import { BusyButton, Question, useAsk } from "./question";
 import { session, stillSession } from "./session";
 
 /**
@@ -62,11 +64,27 @@ function Details({ i }: { i: Identity }) {
 
 /**
  * Change is the form that changes an identity's e-mail, or its user id
- * where it has no e-mail, while no sign-in used it: its draft kept by the
- * identity, Save by its state, Cancel back to the value stored and the
- * form closed, which gives the focus back to Change.
+ * where it has no e-mail, while no sign-in used it, in a box that floats
+ * from its button (button; open while it shows): its draft kept by the
+ * identity, Save by its state, Cancel back to the value stored and the box
+ * closed, which gives the focus back to Change (done). Whatever else closes
+ * the box (onClose: a tap outside, Escape, a change of page) keeps what was
+ * typed (AP Dropdowns v1.0, D7-C); while a save is sent nothing but a
+ * sign-out closes it.
  */
-function Change({ u, i, name, run, say, changes, done }: { u: User; i: Identity; name: string; run: Run; say: (text: string, ok: boolean) => void; changes: Changes; done: () => void }) {
+function Change({ u, i, name, run, say, changes, button, label, open, onClose, done }: {
+  label: string;
+  u: User;
+  i: Identity;
+  name: string;
+  run: Run;
+  say: (text: string, ok: boolean) => void;
+  changes: Changes;
+  button: RefObject<HTMLButtonElement | null>;
+  open: boolean;
+  onClose: () => void;
+  done: () => void;
+}) {
   useLang();
   const bySubject = !i.email;
   const key = changes.key(i.id);
@@ -81,6 +99,7 @@ function Change({ u, i, name, run, say, changes, done }: { u: User; i: Identity;
   });
   const account = useDraft(bySubject ? i.subject : i.email, (v) => v.trim(), form.place("account"));
   form.track(account.changed, [account]);
+  const saving = form.look === "saving";
   const submit = (ev: Event) => {
     ev.preventDefault();
     const value = account.value.trim();
@@ -88,39 +107,46 @@ function Change({ u, i, name, run, say, changes, done }: { u: User; i: Identity;
       say(t(bySubject ? "users.identitySubjectNeeded" : "users.identityEmailNeeded"), false);
       return;
     }
-    // taken, the form closes, as the plain one did
+    // taken, the box closes
     form.save(() => changeIdentity(run, u.name, i, bySubject, value).then((ok) => {
       if (ok) done();
       return ok;
     }));
   };
   return (
-    <>
+    <Float button={button} open={open} onClose={onClose} held={saving} keep focus="input" cls="identity-change-box" label={label}>
       <form {...form.props} class="identity-change" onSubmit={submit}>
         <input type="text" name="account" class="field-control" autocomplete="off" spellcheck={false}
           aria-label={t(bySubject ? "users.identitySubject" : "users.identityEmail")} value={account.value} onInput={(ev) => account.set(ev.currentTarget.value)} />
-        <FormFooter submit={t("action.save")} look={form.look} off={!account.changed} cancel={() => {
+        <FormFooter submit={t("action.save")} look={form.look} off={!account.changed} held={saving} cancel={() => {
           form.reset();
           done();
         }} />
       </form>
       <Meanwhile draft={account} />
-    </>
+    </Float>
   );
 }
 
-/** Row is one of a user's identities, with Remove and, where the caller gives its forms, Change for one no sign-in used yet. */
+/**
+ * Row is one of a user's identities, with Remove, which asks first, and,
+ * where the caller gives its forms, Change for one no sign-in used yet. While
+ * Change's save is sent, Remove is off and Change leaves its box open.
+ */
 function Row({ u, i, name, providers, run, say, changes }: { u: User; i: Identity; name: string; providers: LoginProvider[]; run: Run; say: (text: string, ok: boolean) => void; changes?: Changes }) {
   const key = changes ? changes.key(i.id) : "";
   const ui = changes ? changes.ui(key) : null;
   const changeRef = useRef<HTMLButtonElement>(null);
   const back = useRef(false);
+  const remove = useAsk<HTMLButtonElement>();
   const known = providers.find((p) => p.key === i.provider);
   const provider = known ? known.name : i.provider;
   const account = i.email || t("users.identityUserID", { id: i.subject });
   const changeable = !!ui && !i.last_used_at;
   const changing = changeable && !!ui?.changing;
-  // Cancel gives the focus back to Change, in the drawing that shows it again
+  const saving = changeable && isSaving(key);
+  const changeLabel = t("users.identityChangeLabel", { email: account, provider });
+  // Cancel and a save give the focus back to Change
   useLayoutEffect(() => {
     if (!changing && back.current) {
       back.current = false;
@@ -134,19 +160,34 @@ function Row({ u, i, name, providers, run, say, changes }: { u: User; i: Identit
       <span class="muted small identity-state">{t(i.bound ? "users.identityBound" : "users.identityWaiting")}</span>
       <span class="identity-buttons">
         {ui && (
-          <button ref={changeRef} type="button" class={"change-identity" + hid(!changeable || changing)}
-            aria-label={t("users.identityChangeLabel", { email: account, provider })} onClick={() => { ui.changing = true; }}>
+          <button ref={changeRef} type="button" class={"change-identity" + hid(!changeable)} aria-expanded={changing} disabled={remove.sending.busy}
+            aria-label={changeLabel}
+            onClick={() => {
+              if (!(saving && ui.changing)) ui.changing = !ui.changing;
+            }}>
             {t("users.identityChange")}
           </button>
         )}
-        <BusyButton cls="remove-identity" label={t("users.identityRemove")} aria={t("users.identityRemoveLabel", { email: account, provider })}
-          run={() => removeIdentity(run, u.name, i)} />
+        {changeable && changes && ui && (
+          <Change u={u} i={i} name={name} run={run} say={say} changes={changes} button={changeRef} label={changeLabel} open={changing} onClose={() => { ui.changing = false; }}
+            done={() => {
+              back.current = true;
+              ui.changing = false;
+            }} />
+        )}
+        <button ref={remove.ref} type="button" class="remove-identity" aria-label={t("users.identityRemoveLabel", { email: account, provider })}
+          disabled={remove.sending.busy || saving} onClick={remove.ask}>
+          {t("users.identityRemove")}
+        </button>
+        {remove.asking && (
+          <Question ask={remove} text={t("users.identityRemoveAsk", { email: account, provider })} yes={t("users.identityRemove")}
+            onYes={async () => {
+              await removeIdentity(run, u.name, i);
+              remove.done();
+            }} />
+        )}
       </span>
       <Details i={i} />
-      {changing && changes && ui && <Change u={u} i={i} name={name} run={run} say={say} changes={changes} done={() => {
-        back.current = true;
-        ui.changing = false;
-      }} />}
     </li>
   );
 }

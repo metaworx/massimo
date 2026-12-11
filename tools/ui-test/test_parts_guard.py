@@ -867,7 +867,7 @@ FACTOR_STUB = {"enabled": True, "kind": "totp", "since": "2026-11-15T10:00:00Z",
 
 def factor_off(page):
     """My profile's second factor on (its reads stubbed, so that nothing is
-    stored), Turn off chosen, its confirmation open."""
+    stored), Turn off chosen, its question open."""
     name = page.evaluate("state.me.user.name")
     reads_of(page).change(f"**/api/v1/users/{name}", lambda body: dict(body, has_password=True, second_factor=True))
     safe_route(page, "**/second-factor", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(FACTOR_STUB)))
@@ -877,7 +877,7 @@ def factor_off(page):
         if not page.locator("#me-factor-off").is_visible():
             page.locator("#me-factor-title").click()
         page.locator("#me-factor-off").click()
-    page.locator(".factor-off .factor-cancel").focus()
+    page.locator(".factor-off .confirm-no").focus()
 
 
 def scheme_editor(page):
@@ -1192,7 +1192,7 @@ REGIONS = (
     Region("notifications", ("#notify-sec",), (View("Notifications", personal("notify")),), sources=("the page shown again: me",)),
     Region("my-profile", ("#profile-sec",), (
         View("My profile", profile),
-        View("its second factor being turned off, the focus on Cancel", factor_off, ".factor-off .factor-cancel"),
+        View("its second factor being turned off, the focus on Cancel", factor_off, ".factor-off .confirm-no"),
     ), sources=("the page shown again: me",)),
     # The pages' rows are parts (AP UiParts, Block 14), drawn from who is
     # in as well, and the cards' folds are the skeleton's, their badges and

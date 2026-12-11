@@ -16,25 +16,27 @@
  * Save sends the stepper's value (rooms.js chooseSetpoint), but for the
  * value the room holds already, which is not sent again, a stepped value
  * waiting dropped then; a value typed outside the range is marked on the
- * field and not sent. The list is a popup (shared/popup.ts): one is open
- * at a time, and one with the page's menus and tips; a click outside it,
- * the focus moving out of it and a sign-out close it; Escape closes it
- * and nothing else, the focus back on the chevron. It lies inside the
- * window and under the page's header, upward where the room below is
- * short and it fits above. The arrow keys move in the list, Enter and
- * Space choose. While a write of the tile runs, the chevron and the
- * entries do nothing but keep the focus (aria-disabled), but for the
- * chevron closing an open list. Built once per tile and updated in
- * place; what is typed stays while the list is open, whatever data comes
- * in.
+ * field and not sent. The list is a floating box (shared/popup.ts): one is
+ * open at a time, the page's menus and tips among them; a click outside it,
+ * the focus moving out of it, a change of page and a sign-out close it;
+ * Escape closes it and nothing else, the focus back on the chevron. It
+ * lies under the value and inside the window, the page scrolled to make
+ * room, and only then its entries scroll in a shorter list. The arrow
+ * keys move in the list, Enter and Space choose. While a write of the tile
+ * runs, the chevron and the entries do nothing but keep the focus
+ * (aria-disabled), but for the chevron closing an open list. In a room without an RT or WT the value
+ * is "–" and the chevron greyed: it opens no list, and says why. Built
+ * once per tile and updated in place; what is typed stays while the list
+ * is open, whatever data comes in.
  */
 
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { Icon } from "../shared/icon";
-import { placePopup, usePopup } from "../shared/popup";
+import { usePopup } from "../shared/popup";
 import { fmtSetpoint, type Preset, PresetMark, presetOf, TEMP_OFF } from "../shared/setpoint";
+import type { Greyed } from "../shared/tip";
 
 /** The list's lowest and highest temperatures above OFF where the room's entry has none (a server before them): the thermostats' 5 to 30 °C. */
 const LOW = 5;
@@ -93,41 +95,40 @@ function inView(items: HTMLElement, entry: HTMLElement, centre?: boolean) {
 
 /**
  * SetValue is SET's value in the tile: shown the setpoint shown (a
- * stepped one too, pending), "" without a thermostat (th), preset its
- * mark; its chevron and list as the file says, doing nothing but
- * keeping the focus while the tile sends (ui.sending), hidden for a user
- * who may not set a temperature.
+ * stepped one too, pending), "–" for none, preset its mark; its chevron
+ * and list as the file says, doing nothing but keeping the focus while
+ * the tile sends (ui.sending), hidden for a user who may not set a
+ * temperature. greyed (useTipOn) where the room cannot be set: the
+ * chevron opens no list, and shows why.
  */
-export function SetValue({ room, ui, th, shown, preset }: { room: PageRoom; ui: RoomUI; th: boolean; shown: number | null; preset: Preset | null }) {
+export function SetValue({ room, ui, shown, preset, greyed }: { room: PageRoom; ui: RoomUI; shown: number | null; preset: Preset | null; greyed?: Greyed }) {
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const items = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState("");
   const [bad, setBad] = useState(false);
-  // The list keeps under the page's header, pinned at the window's top
-  // over the page (style.css .top), as it opens upward.
-  const place = () => {
-    if (pop.current && items.current) placePopup(pop.current, items.current, document.querySelector("header.top")?.getBoundingClientRect().bottom ?? 0);
-  };
-  const { id, open, toggle, close } = usePopup("set-list", {
-    within: () => [btn.current, pop.current],
-    place,
-    escaped: (inside) => {
-      if (inside) btn.current?.focus({ preventScroll: true });
-    },
+  const { id, open, toggle, close, place } = usePopup("set-list", {
+    button: () => btn.current,
+    box: () => pop.current,
+    scroll: () => items.current,
     leave: true,
   });
   const off = !!ui.sending;
   const temps = setTemps(room);
   const presets = roomPresets(room);
-  const text = th ? fmtSetpoint(shown, "°") : "";
-  // The list placed as it opens, before it is drawn, and again where the
-  // message under the field came or went, which changes its height.
+  const text = fmtSetpoint(shown, "°");
+  const unset = !!greyed;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: close is made at every drawing; a list left open is closed where the room can no longer be set, and nowhere else.
+  useLayoutEffect(() => {
+    if (unset) close();
+  }, [unset]);
+  // The list is placed as it opens, before it is drawn, and again here where
+  // the message under the field came or went, which changes its height.
   // biome-ignore lint/correctness/useExhaustiveDependencies: bad is not read, but listed so that the list is placed again where its message came or went; place is made at every drawing and reads its elements alone.
   useLayoutEffect(() => {
-    if (open) place();
-  }, [open, bad]);
+    place();
+  }, [bad]);
   // As the list opens, in the drawing that shows it, once it is placed:
   // the field from the value shown, the list scrolled to it in itself,
   // the focus on its entry, or on the nearest where the list has not got
@@ -195,15 +196,19 @@ export function SetValue({ room, ui, th, shown, preset }: { room: PageRoom; ui: 
     <span class="set-val">
       <span class={"temp-big setpoint-big" + (ui.pending !== null ? " pending" : "")} aria-label={t("room.setTemp")}>
         {head}
-        {th && (
-          <span class="set-last">
-            {last}
-            <button ref={btn} type="button" class="set-open needs-setpoint" aria-label={t("room.setChoose")} title={t("room.setChoose")}
-              aria-haspopup="dialog" aria-expanded={open ? "true" : "false"} aria-controls={id} aria-disabled={off ? "true" : undefined} onClick={() => {
+        <span class="set-last">
+          {last}
+          <button ref={btn} type="button" class="set-open needs-setpoint" aria-label={t("room.setChoose")} title={t("room.setChoose")}
+            {...(greyed || {
+              "aria-haspopup": "dialog" as const,
+              "aria-expanded": open ? ("true" as const) : ("false" as const),
+              "aria-controls": id,
+              "aria-disabled": off ? ("true" as const) : undefined,
+              onClick: () => {
                 if (open || !off) toggle();
-              }}><Icon symbol="icon-chevron-down" cls="ni set-caret" /></button>
-          </span>
-        )}
+              },
+            })}><Icon symbol="icon-chevron-down" cls="ni set-caret" /></button>
+        </span>
       </span>
       {preset && <PresetMark preset={preset} cls="ti" />}
       <div ref={pop} id={id} class={"set-pop needs-setpoint" + hid(!open)} role="dialog" aria-label={t("room.setChoose")} onKeyDown={onKeyDown}>

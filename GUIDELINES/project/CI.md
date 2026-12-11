@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.94.0)
+# Massimo — CI Conventions (v1.95.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -1751,6 +1751,10 @@ The other two wait for "Sign and publish" to succeed,
 and stop when it ended otherwise (`packaging/wait-for-job.sh`);
 reading the run's jobs takes `actions: read`,
 which ci.yml's and nightly.yml's `release` jobs grant.
+A listing of them that fails, as at an HTTP 502 or a rate limit,
+is asked for again at the next poll, 15 s later,
+so that one such answer fails no release:
+a listing that keeps failing ends the wait at its deadline, 30 minutes.
 With `needs: sign` they reached the environment after it,
 and GitHub asked again.
 An approval cannot be handed from one job to another,

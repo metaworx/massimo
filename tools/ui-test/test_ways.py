@@ -13,7 +13,7 @@ import json
 import pytest
 
 from conftest import TOKEN, api_call
-from helpers import (OPERATOR_PASSWORD, ApiReads, frames, named_buttons, reads_of, safe_route, scroll_width, show_view, wait_held, wait_rooms,
+from helpers import (AUTO_TILE, OPERATOR_PASSWORD, ApiReads, frames, named_buttons, reads_of, safe_route, scroll_width, show_view, wait_held, wait_rooms,
                      wait_until, sign_in, own_page, stub_creation, DIALOG_OPEN, INTEGRATION_USERS, OPEN_SERVER, card_turned, owner_card,
                      requests_noted)
 
@@ -480,7 +480,7 @@ def test_the_turn_on_a_running_page_forgets_the_open_page(new_context, case, wat
     page, stage = page_kept(new_context, guard, watch)
     writes = []
     safe_route(page, "**/api/v1/cubes/*/rooms/*/setpoint", lambda route: (writes.append(route.request.url), route.continue_()))
-    page.locator(".room:has(.setpoint-row:not(.hidden)) .step-plus").first.click()
+    page.locator(AUTO_TILE + " .step-plus").first.click()
     assert not page.evaluate("Object.values(state.ui).every((u) => !u.timer && u.pending === null)"), "a stepped value waits"
     open_by(page, "menu")
     safe_route(page, "**/api/v1/me?again=1", lambda route: route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}'))

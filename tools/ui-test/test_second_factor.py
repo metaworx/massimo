@@ -25,6 +25,7 @@ SUBMIT = "#login-second button[type=submit]"
 # My profile's: the factor's route, its form's button and its line of a refused code
 FACTOR = "**/second-factor"
 SEND = ".factor-form button[type=submit]"
+YES = ".factor-ask .confirm-yes"  # the question before Turn off and New recovery codes
 REFUSED = ".factor-form .second-error"
 
 
@@ -487,29 +488,29 @@ def test_new_recovery_codes_and_off(new_context, case, watch, guard, after_pages
         watch.expected += [("/second-factor", 403)]
         page = at_my_factor(new_context, guard, watch, name, old[0])
         page.locator("#me-factor-renew").click()
-        says(page, ".factor-renew p:not(.second-error)", "factor.renewText")
+        says(page, ".factor-renew .confirm-text", "factor.renewText")
         assert not page.locator(".factor-form input").count(), "no code asked"
-        page.locator(SEND).click()
+        page.locator(YES).click()
         new = codes_shown(page)
         assert not set(new) & set(old), "none of the old ones"
         page.locator(".factor-kept").click()
 
         safe_route(page, FACTOR + "/recovery", want_code)
         page.locator("#me-factor-renew").click()
-        page.locator(SEND).click()
+        page.locator(YES).click()
         page.locator("#me-factor-again").wait_for()
         says(page, ".factor-renew .second-error", "err.2fa_code_needed")
         assert scroll_width(page) <= case.width, "no horizontal scroll"
         page.locator("#me-factor-again").fill(new[0])
-        page.locator(SEND).click()
+        page.locator(YES).click()
         codes_shown(page)
         assert sent[0] is None and json.loads(sent[1]) == {"code": new[0]}, f"sent: {sent}"
         page.locator(".factor-kept").click()
 
         page.evaluate("() => api('DELETE', '/api/v1/me/password-mark')")
         page.locator("#me-factor-off").click()
-        says(page, ".factor-off p:not(.second-error)", "factor.offText")
-        page.locator(SEND).click()
+        says(page, ".factor-off .confirm-text", "factor.offText")
+        page.locator(YES).click()
         assert wait_until(page, ASK_OPEN, 5), "the password asked"
         page.locator("#password-ask-input").fill(FACTOR_PASSWORD)
         page.locator("dialog.password-ask button[type=submit]").click()
@@ -866,7 +867,7 @@ def test_a_running_session_is_led_to_the_setup(new_context, case, watch, guard, 
         not_led(page, "with the factor on")
         page.locator(".factor-kept").click()
         page.locator("#me-factor-off").click()
-        page.locator(SEND).click()
+        page.locator(YES).click()
         says(page, "#me-factor-msg", "factor.turnedOff")
         led_to_it(page)
 
