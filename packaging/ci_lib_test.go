@@ -17,7 +17,9 @@ import (
 
 // The library CI's scripts share, packaging/ci-lib.sh (AP CILibrary): that
 // it alone lists a run's jobs, that a sparse checkout of a script takes it
-// along, and wait-for-job.sh, which lists them through it.
+// along, wait-for-job.sh, which lists them through it, and ci.yml's What to
+// test on a pull request, which reads the Tested status and the paths that
+// are not code through it.
 
 // ciLib is the library, as a path from the repository's root.
 const ciLib = "packaging/ci-lib.sh"
@@ -106,9 +108,11 @@ func ciLibGH(t *testing.T, routes fakeRoutes) (dir string, env []string) {
 }
 
 // statusRoutes is gh as ci_tested_status calls it (writeFakeGH): the
-// statuses of commit abc answer from $FAKE_GH/statuses.json.
-var statusRoutes = fakeRoutes{
-	paths: `"GET repos/owner/repo/commits/abc/statuses?per_page=100") answer "$FAKE_GH/statuses.json" ;;`,
+// statuses of the commit given answer from $FAKE_GH/statuses.json.
+func statusRoutes(sha string) fakeRoutes {
+	return fakeRoutes{
+		paths: `"GET repos/owner/repo/commits/` + sha + `/statuses?per_page=100") answer "$FAKE_GH/statuses.json" ;;`,
+	}
 }
 
 // commitStatus is a commit's status as the API lists it, its target the run
@@ -139,7 +143,7 @@ func TestCITestedStatus(t *testing.T) {
 		{"cannot be read", nil, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir, env := ciLibGH(t, statusRoutes)
+			dir, env := ciLibGH(t, statusRoutes("abc"))
 			if tc.statuses != nil {
 				writeJSON(t, filepath.Join(dir, "statuses.json"), tc.statuses)
 			}
@@ -215,6 +219,76 @@ for p in "${CI_NOT_CODE[@]}"; do echo "$p"; done`
 	}
 }
 
+// runWhatToTestOnPullRequest runs ci.yml's What to test as a pull request's
+// run, in a scratch repository: main, whose GUIDELINES/config.ini is the one
+// given; a branch with a commit tested before and a head that changes the
+// file given; and their merge checked out, as GitHub gives it. The code's
+// fingerprint and what it ships are fakeFingerprint's, and the commit tested
+// before has the statuses given. It returns the run, which passed, and that
+// commit.
+func runWhatToTestOnPullRequest(t *testing.T, config, changed string, statuses ...any) (run whatToTestRun, before string) {
+	t.Helper()
+	r := newScratchRepo(t)
+	r.write(t, "GUIDELINES/config.ini", config)
+	r.write(t, fingerprintSh, fakeFingerprint)
+	r.commit(t, "base")
+	r.git(t, "checkout", "-q", "-b", "feature")
+	before = r.commit(t, "before")
+	r.write(t, changed, "changed\n")
+	head := r.commit(t, "head")
+	r.git(t, "checkout", "-q", "main")
+	r.git(t, "merge", "-q", "--no-ff", "-m", "merge", "feature")
+	fake, env := ciLibGH(t, statusRoutes(before))
+	writeJSON(t, filepath.Join(fake, "statuses.json"), append([]any{}, statuses...))
+	env = append(env, "GITHUB_EVENT_NAME=pull_request", "GITHUB_REF=refs/pull/1/merge", "HEAD_SHA="+head)
+	run = runWhatToTest(t, r.dir, append(slices.Clone(r.env), env...))
+	if !run.ok {
+		t.Fatalf("What to test failed:\n%s", run.log)
+	}
+	return run, before
+}
+
+// TestCIPullRequestTestedRecord: What to test on a pull request reads the
+// Tested status of the commit tested before, takes what its record says
+// passed for passed, and says that a job no runner took runs now. The record
+// it logs is the description alone: ci_tested_status gives the URL of the run
+// that wrote it too, after a tab.
+func TestCIPullRequestTestedRecord(t *testing.T) {
+	const record = "fp1:test ui=true lan=false fuzz=true app=false mac=false win=true"
+	run, before := runWhatToTestOnPullRequest(t, "", "internal/announce/announce.go",
+		commitStatus("Tested", "success", "github-actions[bot]", record))
+	wantOutputs(t, run, map[string]string{"code": "true", "tested": "true", "fp": "fp1:test",
+		"ui_done": "true", "lan_done": "false", "fuzz_done": "true", "app_done": "false",
+		"macos": "true", "macos_done": "false", "windows_done": "true"})
+	wants(t, "summary", run.summary,
+		"- fp1:test passed at "+before+": "+record+"\n",
+		"- macOS LaunchDaemon did not run for this code before: it runs now.\n")
+}
+
+// TestCIPullRequestSiteAlone: What to test takes a pull request for the
+// site's documents alone, and tests no code, only where every file it changes
+// is one that config.ini says is not code. A value with pathspec magic cannot
+// be negated, so no change counts then. A blank value names no file: as the
+// pathspec ":!" it excluded every one, so that a change of code could skip
+// the suite.
+func TestCIPullRequestSiteAlone(t *testing.T) {
+	const site = "[ci]\n\tsite = docs/**\n"
+	for _, tc := range []struct {
+		name, config, changed string
+		alone                 bool
+	}{
+		{"the site's documents", site, "docs/guide.md", true},
+		{"beside a value with pathspec magic", site + "\tsite = :(glob)pages/**\n", "docs/guide.md", false},
+		{"code, beside a blank value", site + "\tuntested =\n", "internal/cube/cube_test.go", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run, _ := runWhatToTestOnPullRequest(t, tc.config, tc.changed)
+			wantOutputs(t, run, map[string]string{
+				"code": strconv.FormatBool(!tc.alone), "site": strconv.FormatBool(tc.alone), "tested": "false"})
+		})
+	}
+}
+
 // jobsListing matches a line that lists a run's jobs: the API's path, an
 // attempt's among them, or gh run view's field.
 var jobsListing = regexp.MustCompile(`actions/runs/.*/jobs\b|\brun view\b.*--json[ =]\S*\bjobs\b`)
@@ -270,8 +344,9 @@ func sparseCheckouts(workflow string) [][]string {
 	return all
 }
 
-// sourcesCILib matches the line with which a script sources the library.
-var sourcesCILib = regexp.MustCompile(`(?m)^[ \t]*(\.|source)[ \t].*/ci-lib\.sh"?$`)
+// sourcesCILib matches the line with which a script sources the library,
+// with or without a comment after it.
+var sourcesCILib = regexp.MustCompile(`(?m)^[ \t]*(\.|source)[ \t].*/ci-lib\.sh"?([ \t]+#.*)?$`)
 
 // TestCISparseCheckoutsTakeTheLibrary: a sparse checkout that takes a
 // script which sources the library takes the library too. Without it the
@@ -282,6 +357,18 @@ func TestCISparseCheckoutsTakeTheLibrary(t *testing.T) {
 		"        with:\n          sparse-checkout: |\n            two.sh\n            three.sh\n          sparse-checkout-cone-mode: false\n"
 	if got, want := sparseCheckouts(forms), [][]string{{"one.sh"}, {"two.sh", "three.sh"}}; !slices.EqualFunc(got, want, slices.Equal) {
 		t.Fatalf("sparseCheckouts = %q, want %q", got, want)
+	}
+	// A line the guard does not take for sourcing hides its script from it.
+	for line, want := range map[string]bool{
+		`. "$(dirname "${BASH_SOURCE[0]}")/ci-lib.sh"`:                   true,
+		`. "$(dirname "${BASH_SOURCE[0]}")/ci-lib.sh" # the job listing`: true,
+		"\tsource packaging/ci-lib.sh\t# the job listing":                true,
+		`# . packaging/ci-lib.sh`:                                        false,
+		`. packaging/ci-lib.sh.orig`:                                     false,
+	} {
+		if got := sourcesCILib.MatchString(line); got != want {
+			t.Errorf("sourcesCILib matches %q: %v, want %v", line, got, want)
+		}
 	}
 	files := ciFiles(t)
 	checked := 0

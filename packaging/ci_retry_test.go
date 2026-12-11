@@ -605,13 +605,7 @@ func runCodeResult(t *testing.T, jobs []ciJob, statuses ...any) (int, string) {
 	}
 	fake := t.TempDir()
 	writeFakeGH(t, r.bin, codeResultRoutes)
-	tools := filepath.Join(r.dir, "GUIDELINES", "shared", "tools")
-	if err := os.MkdirAll(tools, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(tools, "fingerprint.sh"), []byte("#!/usr/bin/env bash\necho fp1:test\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	r.write(t, fingerprintSh, fakeFingerprint)
 	writeJSON(t, filepath.Join(fake, "jobs.json"), map[string]any{"jobs": jobs})
 	writeJSON(t, filepath.Join(fake, "statuses.json"), append([]any{}, statuses...))
 	cmd := exec.Command(scriptShell(t), script)
@@ -710,49 +704,62 @@ func TestCodeResultTestedRecord(t *testing.T) {
 // $FAKE_GH/runs.json maps a commit to its runs of ci.yml,
 // [{id, conclusion, others}], the conclusion being All tests passed's and
 // others the number of jobs the run lists before it; records.json maps a
-// commit to its Tested record's description, and no commit's statuses can
-// be read where $FAKE_GH/fail-statuses exists. Every call is logged to
-// $FAKE_GH/calls. It takes no write.
+// commit to its Tested record's description. A listing fails for every
+// commit and run where $FAKE_GH/fail-<listing> exists, <listing> being runs,
+// jobs or statuses, and the jobs of a run it does not have are a 404. Every
+// call is logged to $FAKE_GH/calls. It takes no write.
 var nightlyRoutes = fakeRoutes{
-	each: `logcall`,
+	each: `logcall
+failing() { [ ! -e "$FAKE_GH/fail-$1" ] || fail "gh: Server Error (HTTP 502)"; }`,
 	paths: `
 "GET "*"/actions/workflows/ci.yml/runs?head_sha="*)
+	failing runs
 	sha="${path#*head_sha=}" sha="${sha%%&*}"
 	jq -c --arg s "$sha" '{workflow_runs: [(.[$s] // [])[] | {id}]}' "$FAKE_GH/runs.json" | answer ;;
 "GET "*"/actions/runs/"*"/jobs?"*)
+	failing jobs
 	id="${path#*/actions/runs/}" id="${id%%/*}"
-	jq -c --argjson id "$id" '{jobs: [.[][] | select(.id == $id)
+	jq -e --arg id "$id" 'any(.[][]; "\(.id)" == $id)' "$FAKE_GH/runs.json" >/dev/null || not_found
+	jq -c --arg id "$id" '{jobs: [.[][] | select("\(.id)" == $id)
 		| (range(.others // 0) | {id: 0, name: "Job \(.)", conclusion: "success"}),
 			{id: 1, name: "All tests passed", conclusion}]}' "$FAKE_GH/runs.json" |
 		answer_pages .jobs ;;
 "GET "*"/commits/"*"/statuses"*)
-	[ ! -e "$FAKE_GH/fail-statuses" ] || fail "gh: Server Error (HTTP 502)"
+	failing statuses
 	sha="${path#*/commits/}" sha="${sha%%/*}"
 	jq -c --arg s "$sha" '[.[$s] // empty | {context: "Tested", state: "success", creator: {login: "github-actions[bot]"}, description: .}]' "$FAKE_GH/records.json" |
 		answer ;;
 `,
 }
 
-// fakeFingerprint is fingerprint.sh's same as nightly-pick.sh asks it: the
-// same code where the later commit's summary opens with "docs".
+// fingerprintSh is where CI's scripts find fingerprint.sh.
+const fingerprintSh = "GUIDELINES/shared/tools/fingerprint.sh"
+
+// fakeFingerprint is fingerprint.sh as CI's scripts ask it: the code's
+// fingerprint is fp1:test, two commits hold the same code where the later
+// one's summary opens with "docs", and no range holds anything shipped.
 const fakeFingerprint = `#!/usr/bin/env bash
 [ "$1" = -q ] && shift
-[ "$1" = same ] || exit 2
-case "$(git log -1 --format=%s "$3")" in docs*) echo true ;; *) echo false ;; esac
+case "$1" in
+fingerprint) echo fp1:test ;;
+same) case "$(git log -1 --format=%s "$3")" in docs*) echo true ;; *) echo false ;; esac ;;
+shipped) echo false ;;
+*) exit 2 ;;
+esac
 `
 
-// nightlyRepo is a history of main for nightly-pick.sh: its commits by
-// name, the git it runs in, and the fakes.
+// nightlyRepo is a scratch repository for a script's test, a history of
+// main for nightly-pick.sh among them: its commits by name, the git it runs
+// in, and the fakes.
 type nightlyRepo struct {
 	dir, bin string
 	env      []string
 	commits  map[string]string
 }
 
-// newNightlyRepo makes main's history, first parents only, each commit
-// named by its summary's first word: c1 (release/nightly), c2, c3,
-// docs4, c5, c6, c7 (v1.2.3, a release commit), docs8.
-func newNightlyRepo(t *testing.T) *nightlyRepo {
+// newScratchRepo makes an empty repository on main, and beside it a
+// directory for the test's fakes.
+func newScratchRepo(t *testing.T) *nightlyRepo {
 	t.Helper()
 	scriptShell(t)
 	if _, err := exec.LookPath("git"); err != nil {
@@ -766,11 +773,42 @@ func newNightlyRepo(t *testing.T) *nightlyRepo {
 			t.Fatal(err)
 		}
 	}
+	r.git(t, "init", "-q", "-b", "main")
+	return r
+}
+
+// write writes a file of the repository, executable, and its directories.
+func (r *nightlyRepo) write(t *testing.T, name, text string) {
+	t.Helper()
+	file := filepath.Join(r.dir, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(text), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// commit commits every file of the repository, or nothing, with name as the
+// summary, keeps the commit under the name and returns it.
+func (r *nightlyRepo) commit(t *testing.T, name string) string {
+	t.Helper()
+	r.git(t, "add", "-A")
+	r.git(t, "commit", "-q", "--allow-empty", "-m", name)
+	r.commits[name] = r.git(t, "rev-parse", "HEAD")
+	return r.commits[name]
+}
+
+// newNightlyRepo makes main's history, first parents only, each commit
+// named by its summary's first word: c1 (release/nightly), c2, c3,
+// docs4, c5, c6, c7 (v1.2.3, a release commit), docs8.
+func newNightlyRepo(t *testing.T) *nightlyRepo {
+	t.Helper()
+	r := newScratchRepo(t)
 	writeFakeGH(t, r.bin, nightlyRoutes)
 	if err := os.WriteFile(filepath.Join(r.bin, "fingerprint.sh"), []byte(fakeFingerprint), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r.git(t, "init", "-q", "-b", "main")
 	for _, name := range []string{"c1", "c2", "c3", "docs4", "c5", "c6", "c7", "docs8"} {
 		r.git(t, "commit", "-q", "--allow-empty", "-m", name+" a change")
 		r.commits[name] = r.git(t, "rev-parse", "HEAD")
@@ -814,15 +852,15 @@ func (r *nightlyRepo) git(t *testing.T, args ...string) string {
 
 // nightlyCase is one run of What to ship: main's head, the commits whose
 // suite passed, the records by commit name, PLATFORMS, the number of jobs a
-// passed run lists before All tests passed, and whether reading a record
-// fails.
+// passed run lists before All tests passed, and the listing that fails, as
+// nightlyRoutes names it, or none.
 type nightlyCase struct {
-	head        string
-	passed      []string
-	records     map[string]string
-	platforms   string
-	others      int
-	failRecords bool
+	head      string
+	passed    []string
+	records   map[string]string
+	platforms string
+	others    int
+	fails     string
 }
 
 // pick runs nightly-pick.sh for the case and returns its outputs and the
@@ -850,8 +888,8 @@ func (r *nightlyRepo) pick(t *testing.T, tc nightlyCase) (map[string]string, str
 	}
 	writeJSON(t, filepath.Join(fake, "runs.json"), runs)
 	writeJSON(t, filepath.Join(fake, "records.json"), records)
-	if tc.failRecords {
-		if err := os.WriteFile(filepath.Join(fake, "fail-statuses"), nil, 0o644); err != nil {
+	if tc.fails != "" {
+		if err := os.WriteFile(filepath.Join(fake, "fail-"+tc.fails), nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -897,6 +935,9 @@ func (r *nightlyRepo) pick(t *testing.T, tc nightlyCase) (map[string]string, str
 // main's head, the night is skipped, and no output names a commit to
 // check out. All tests passed is found past the first page of a run's jobs.
 // A record that cannot be read is none, and says nothing of a job passed.
+// A commit whose runs, or whose run's jobs, cannot be listed has not passed:
+// gh writes the error's body to stdout, which once counted as All tests
+// passed having succeeded.
 func TestNightlyPick(t *testing.T) {
 	r := newNightlyRepo(t)
 	words := func(mac, win string) string {
@@ -948,9 +989,17 @@ func TestNightlyPick(t *testing.T) {
 			nightlyCase{head: "c3", passed: []string{"c3"}, records: map[string]string{"c3": "ui=true lan=true fuzz=true app=true"}},
 			outputs{"c3", "true", "false", "false", false}, ""},
 		{"the records cannot be read",
-			nightlyCase{head: "c3", passed: []string{"c3"}, records: map[string]string{"c3": words("true", "true")}, failRecords: true},
+			nightlyCase{head: "c3", passed: []string{"c3"}, records: map[string]string{"c3": words("true", "true")}, fails: "statuses"},
 			outputs{"c3", "true", "true", "true", false},
 			"macOS LaunchDaemon: " + short("c3") + " has no record and code of its own: it runs."},
+		{"the runs cannot be listed",
+			nightlyCase{head: "c3", passed: []string{"c3"}, records: map[string]string{"c3": words("true", "true")}, fails: "runs"},
+			outputs{"", "true", "false", "false", false},
+			"no commit of main after " + r.commits["c1"] + " has passed its suite: no nightly build."},
+		{"the jobs cannot be listed",
+			nightlyCase{head: "c3", passed: []string{"c3"}, records: map[string]string{"c3": words("true", "true")}, fails: "jobs"},
+			outputs{"", "true", "false", "false", false},
+			"no commit of main after " + r.commits["c1"] + " has passed its suite: no nightly build."},
 		{"no record, code of its own",
 			nightlyCase{head: "c6", passed: []string{"c6"}, records: map[string]string{"c5": words("true", "true")}},
 			outputs{"c6", "true", "true", "true", false},

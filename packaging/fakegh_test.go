@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -60,14 +59,15 @@ answer() {
 }
 
 # answer_pages <list> [<file>]: answer, with the array at <list>, a jq path,
-# split into pages of the path's per_page, 30 without one, as GitHub does.
-# Each page goes through --jq by itself, and a call without --paginate gets
-# the first alone.
+# split into pages of the path's per_page, 30 without one and 100 at most, as
+# GitHub does. Each page goes through --jq by itself, and a call without
+# --paginate gets the first alone.
 answer_pages() {
 	local list="$1" per=30 re='[?&]per_page=([0-9]+)'
 	shift
 	[ $# -eq 0 ] || [ -e "$1" ] || not_found
 	[[ ! $path =~ $re ]] || per="${BASH_REMATCH[1]}"
+	[ "$per" -le 100 ] || per=100
 	cat "$@" | jq -c --argjson per "$per" --argjson every "$paginate" "($list) as \$all
 		| range(0; if \$every then [(\$all | length), 1] | max else 1 end; \$per) as \$from
 		| ($list) = \$all[\$from:\$from + \$per]" | answer
@@ -85,31 +85,33 @@ func writeFakeGH(t *testing.T, bin string, routes fakeRoutes) {
 }
 
 // TestFakeGHPages: a list the fake pages comes in pages of the path's
-// per_page, 30 without one, each through --jq by itself; a call without
-// --paginate gets the first page alone, and a call with it gets every page
-// and is logged once.
+// per_page, 30 without one and 100 at most, each through --jq by itself; a
+// call without --paginate gets the first page alone, and a call with it gets
+// every page and is logged once. A fake that served any page asked for would
+// pass a script whose one large page GitHub cuts short.
 func TestFakeGHPages(t *testing.T) {
 	bash := scriptShell(t)
 	dir := t.TempDir()
 	writeFakeGH(t, dir, fakeRoutes{each: "logcall", paths: `"GET "*) answer_pages .jobs "$FAKE_GH/jobs.json" ;;`})
-	numbers := make([]string, 31)
-	for i := range numbers {
-		numbers[i] = strconv.Itoa(i + 1)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "jobs.json"), []byte(`{"jobs":[`+strings.Join(numbers, ",")+`]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	var calls strings.Builder
 	for _, tc := range []struct {
+		items    int // the jobs the list holds, numbered from 1
 		path     string
 		paginate bool
 		want     string
 	}{
-		{"x?per_page=20", false, "1 to 20\n"},
-		{"x?per_page=20", true, "1 to 20\n21 to 31\n"},
-		{"x?filter=all&per_page=31", true, "1 to 31\n"},
-		{"x", true, "1 to 30\n31 to 31\n"},
+		{31, "x?per_page=20", false, "1 to 20\n"},
+		{31, "x?per_page=20", true, "1 to 20\n21 to 31\n"},
+		{31, "x?filter=all&per_page=31", true, "1 to 31\n"},
+		{31, "x", true, "1 to 30\n31 to 31\n"},
+		{101, "x?per_page=1000", false, "1 to 100\n"},
+		{101, "x?per_page=1000", true, "1 to 100\n101 to 101\n"},
 	} {
+		numbers := make([]int, tc.items)
+		for i := range numbers {
+			numbers[i] = i + 1
+		}
+		writeJSON(t, filepath.Join(dir, "jobs.json"), map[string]any{"jobs": numbers})
 		args := []string{filepath.Join(dir, "gh"), "api", tc.path, "--jq", `.jobs | "\(first) to \(last)"`}
 		if tc.paginate {
 			args = append(args, "--paginate")

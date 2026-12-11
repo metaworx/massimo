@@ -128,25 +128,12 @@ func TestCIManualRunGuidelinesRange(t *testing.T) {
 // branch (fetch-depth: 0) has them.
 func newCIBaseRepo(t *testing.T) *nightlyRepo {
 	t.Helper()
-	scriptShell(t)
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
-	home := t.TempDir()
-	r := &nightlyRepo{dir: filepath.Join(home, "repo"), env: scratchGitEnv(home), commits: map[string]string{}}
-	if err := os.MkdirAll(r.dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	commit := func(name string) {
-		r.git(t, "commit", "-q", "--allow-empty", "-m", name)
-		r.commits[name] = r.git(t, "rev-parse", "HEAD")
-	}
-	r.git(t, "init", "-q", "-b", "main")
-	commit("A")
+	r := newScratchRepo(t)
+	r.commit(t, "A")
 	r.git(t, "checkout", "-q", "-b", "maint/0.18")
-	commit("M")
+	r.commit(t, "M")
 	r.git(t, "checkout", "-q", "main")
-	commit("B")
+	r.commit(t, "B")
 	r.git(t, "update-ref", "refs/remotes/origin/main", r.commits["B"])
 	r.git(t, "update-ref", "refs/remotes/origin/maint/0.18", r.commits["M"])
 	r.git(t, "update-ref", "refs/remotes/origin/maint/0.17", r.commits["A"])
@@ -292,23 +279,41 @@ func TestCIWords(t *testing.T) {
 	}
 }
 
-// whatToTestRun is one run of ci.yml's What to test on a manual run, with
-// what it left: its log, its summary, its outputs and whether it passed.
+// whatToTestRun is one run of ci.yml's What to test, with what it left: its
+// log, its summary, its outputs and whether it passed.
 type whatToTestRun struct {
 	log, summary string
 	outputs      map[string]string
 	ok           bool
 }
 
-// runWhatToTestManually runs the step's script in a directory that holds
-// packaging/ci-words.sh and the library the step sources, and no more, as a
-// manual run of a branch: its arm for workflow_dispatch reads no
-// repository.
+// wantOutputs fails the test for each of the outputs that the run of What to
+// test did not give as wanted.
+func wantOutputs(t *testing.T, run whatToTestRun, want map[string]string) {
+	t.Helper()
+	for k, v := range want {
+		if run.outputs[k] != v {
+			t.Errorf("output %s = %q, want %q\n%s", k, run.outputs[k], v, run.log)
+		}
+	}
+}
+
+// runWhatToTestManually runs the step as a manual run of a branch, in a
+// directory that holds no more than runWhatToTest puts there: its arm for
+// workflow_dispatch reads no repository.
 func runWhatToTestManually(t *testing.T, only, skip string) whatToTestRun {
 	t.Helper()
+	return runWhatToTest(t, t.TempDir(), append(os.Environ(),
+		"GITHUB_EVENT_NAME=workflow_dispatch", "GITHUB_REF=refs/heads/feature", "ONLY="+only, "SKIP="+skip))
+}
+
+// runWhatToTest runs the step's script in dir, once packaging/ci-words.sh
+// and the library the step sources are there, with the environment given,
+// which names the event.
+func runWhatToTest(t *testing.T, dir string, env []string) whatToTestRun {
+	t.Helper()
 	bash := scriptShell(t)
-	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "packaging"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "packaging"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"ci-words.sh", filepath.Base(ciLib)} {
@@ -320,11 +325,11 @@ func runWhatToTestManually(t *testing.T, only, skip string) whatToTestRun {
 			t.Fatal(err)
 		}
 	}
-	summary, outputs := filepath.Join(dir, "summary.md"), filepath.Join(dir, "outputs")
+	temp := t.TempDir()
+	summary, outputs := filepath.Join(temp, "summary.md"), filepath.Join(temp, "outputs")
 	cmd := exec.Command(bash, "-e", "-c", stepScript(t, "ci.yml", "What to test"))
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GITHUB_EVENT_NAME=workflow_dispatch", "GITHUB_REF=refs/heads/feature",
-		"GITHUB_STEP_SUMMARY="+summary, "GITHUB_OUTPUT="+outputs, "RUNNER_TEMP="+dir, "ONLY="+only, "SKIP="+skip)
+	cmd.Env = append(slices.Clone(env), "GITHUB_STEP_SUMMARY="+summary, "GITHUB_OUTPUT="+outputs, "RUNNER_TEMP="+temp)
 	out, err := cmd.CombinedOutput()
 	if _, isExit := err.(*exec.ExitError); err != nil && !isExit {
 		t.Fatal(err)
@@ -379,11 +384,7 @@ func TestCIManualRunWords(t *testing.T) {
 			if run.outputs["left"] != tc.left || run.outputs["suite"] != "true" || run.outputs["code"] != "true" || run.outputs["tested"] != "false" {
 				t.Errorf("outputs = %v, want left %q, suite and code true", run.outputs, tc.left)
 			}
-			for k, v := range tc.want {
-				if run.outputs[k] != v {
-					t.Errorf("output %s = %q, want %q", k, run.outputs[k], v)
-				}
-			}
+			wantOutputs(t, run, tc.want)
 			wants(t, "summary", run.summary, tc.summary...)
 			want := "none"
 			if tc.left != "" {

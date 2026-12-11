@@ -34,7 +34,9 @@ def last_ran:
 # Every page is read, as a latest attempt alone can hold more jobs than one.
 # It is one command, so that its exit status is the function's: set -e does
 # not reach into $(…) or the left of ||, where a caller has a handler of its
-# own. Needs GH_TOKEN with actions: read, and GITHUB_REPOSITORY.
+# own. Its output counts only where it succeeds: gh writes an HTTP error's
+# body to stdout, after the pages it had read. Needs GH_TOKEN with actions:
+# read, and GITHUB_REPOSITORY.
 ci_run_jobs() { # <run id> <latest|all>
 	gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${1}/jobs?filter=${2}&per_page=${CI_JOBS_PER_PAGE}" --jq '.jobs[]'
 }
