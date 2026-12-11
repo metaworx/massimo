@@ -1,4 +1,4 @@
-# AP SecondFactor v1.6: TOTP as a second factor
+# AP SecondFactor v1.7: TOTP as a second factor
 
 ## TL;DR
 
@@ -13,27 +13,31 @@ for a user who turned it on in My profile or whose role requires it.
   a key's new secret takes the mark of the token that asks for it
 - enrolment in My profile after the password: QR (SVG), secret in fours, link,
   first code, ten recovery codes shown once
-- role's flag → enrolment inside the sign-in
-- only a sign-in that makes a session asks for that enrolment,
-  not the password asked again (D92-A, answer pending)
+- role's flag → enrolment inside the sign-in;
+  a running session without a factor → warning in the header's pill and an entry
+  at the top of the page, which open the setup (D92-C)
 - wrong code → lockout, as a wrong password; each code once, ±1 step;
   30 wrong in a row → recovery codes only
 - `opaque.key` lost → no code and no recovery code: reset only (D83-A)
 - a token keeps its mark over a reset and a new enrolment (D84-A)
 - turning it on drops the proofs of the password given before (D86-A)
-- turning one's own off, and new recovery codes: a session with the password,
-  then the code (D90-A)
+- turning one's own off, and new recovery codes: a session asked for the
+  password as for any such change, no code field of their own (D90-C);
+  a provider sign-in counts, so no code then
 - turning it on also forgets the password entered on the other sessions
-  (D87-A); a wrong code at turn-off or renewal sends no push (D89-A)
+  (D87-A); "End my other sessions and keys" starts off (D91-A)
 - reset: Users' panel, `massimo user totp <name> off`; log and push
-- a reset in Users is pushed to the sessions it ends (D88-A, answer pending)
-- "End my other sessions and keys" starts off (D91-A, answer pending)
+- a reset in Users is pushed to the sessions it ends, and the user's next
+  sign-in says who reset it and when (D88-C)
+- the box's reset leaves that notice too, and it stays until closed
+  (D93-A, D94-A, answers pending)
 - clock: the card warns past 30 s; `/api/v1/system` says if synchronised
-- migration 0201 raises `min_reader`: no older binary opens the store
+- migration 0201 raises `min_reader`: no older binary opens the store;
+  0202, additive, keeps the notice of a reset
 - `GODEBUG=fips140=only` → SHA-1 allowed for the codes and the common-password
   lookup, said in System info, in the code and in the docs;
   one notice, the lookup named "(if enabled)" (D85-A)
-- built in the order 9, 1 to 8, each pull request stacked on the one before
+- 9 and 1 to 8 merged, in that order; 10 to 12 open, one pull request
 
 ### Blocks
 
@@ -49,6 +53,10 @@ for a user who turned it on in My profile or whose role requires it.
    the roles' editor
 9. FipsException (built first): the common-password check under
    `fips140=only`, and System info's notice of it
+10. NoCodeAgain: turning one's own factor off, and new recovery codes,
+    without a code of their own
+11. ResetNotice: the next sign-in says that the factor was reset
+12. MissingFactor: the header's warning and the entry that open the setup
 
 ## Discussion
 
@@ -103,7 +111,8 @@ The owner, 2026-11-24, on Part 2 of the evaluation
   Reset by a user with `users` (or the owner) in the user's panel,
   which ends that user's sessions; on the box `massimo user totp <name> off`.
   The user is told in the log and by push where subscribed.
-  Turning it off oneself needs a code.
+  Turning it off oneself needs a code
+  (amended at v1.7, D90-C: the password, as for other changes).
 - **D26-B.
   Each user's choice, and the owner may require it per role:**
   a flag of the role; a user of such a role who has none enrols at the next sign-in.
@@ -195,7 +204,8 @@ Each as recommended, and each the owner's to change:
   A holder of `users` making a key for another user is held to the holder's own factor;
   it may reset the other's anyway.
 - **D71-A.
-  One's own reset is Turn off with a code.**
+  One's own reset is Turn off with a code**
+  (amended at v1.7, D90-C: Turn off takes no code of its own).
   The reset route refuses one's own name;
   a lost phone is a recovery code, another holder of `users`, or the box.
 - **D72-A.
@@ -355,8 +365,8 @@ On 2026-12-10, D83-A and D84-A confirmed by the owner, and:
 From the security review of Blocks 4 and 5, built as recommended;
 the owner has been asked and may change it:
 
-- **D90-A.
-  Turning one's own factor off, and new recovery codes, take a signed-in
+- **D90-A** (replaced at v1.7 by D90-C).
+  **Turning one's own factor off, and new recovery codes, take a signed-in
   session with the password,** as turning it on does (D78-B),
   asked before any code is judged or counted;
   an API key used directly is refused.
@@ -388,7 +398,7 @@ with the owner's merge of #643 and #644:
   Not chosen: B, a push with a text of its own.
 - **D90-A** is as v1.4 records it.
 
-Built as recommended in Block 7, the owner's answer pending:
+Built as recommended in Block 7, answered at v1.7:
 
 - **D88-A.
   A reset in Users is pushed to the user's sessions too.**
@@ -405,7 +415,7 @@ Built as recommended in Block 7, the owner's answer pending:
 
 ### Decided at v1.6
 
-Built as recommended in Block 8, the owner's answer pending:
+Built as recommended in Block 8, answered at v1.7:
 
 - **D92-A.
   Only a password sign-in that makes a session asks a user to set the factor
@@ -417,6 +427,67 @@ Built as recommended in Block 8, the owner's answer pending:
   Not chosen: B, the password's dialog makes the user set the factor up first,
   before it gives its proof;
   cost: the setup then interrupts whatever change asked for the password.
+
+### Decided at v1.7
+
+The owner, 2026-12-10 and 2026-12-11, on what was built:
+
+- **D87-A** is confirmed.
+  The owner: "B would have been good enough, but A is better and built,
+  so keep it".
+- **D88-C.
+  A reset is pushed, as D88-A has it, and the user's next sign-in says that the
+  second factor was reset, by whom and when** (Block 11).
+  Not chosen: A, the push alone; B, the log line and the API keys'
+  subscriptions only.
+- **D89-A** is confirmed.
+  With D90-C nothing asks for a code at turning off or at new recovery codes,
+  so there is no wrong code there to push or to count.
+- **D90-C.
+  Turning one's own factor off, and new recovery codes, take what every other
+  such change takes, and no code of their own** (Block 10).
+  The owner: "why would we need the code again? nowhere else do we need the
+  password or code within 5 minutes. so I'd suggest to use the same rule here."
+  A signed-in session, asked for the password unless one was entered on it in
+  the last five minutes (`asks.go`);
+  the dialog that asks already takes the code, or a recovery code.
+  An API key used directly still does neither.
+  This replaces the code asked for by D25-A, D71-A and D90-A.
+  A sign-in through a provider sets that five-minute mark too,
+  and so does one made again from the dialog:
+  such a session turns the factor off without any code,
+  the provider's own factor standing in (D23-A).
+  Not chosen: A, the password and then a code;
+  B, no password, wrong codes counting toward the lockout only.
+- **D91-A** is confirmed.
+- **D92-C.
+  The setup is forced at the next password sign-in, as D92-A has it,
+  and a user already signed in is warned and led to it** (Block 12).
+  The owner: "they should get a warning in the page's warning pill and an entry
+  at the top of the page to ask and allow them to set up 2FA".
+  Both show while the user's role requires a factor and the user has none,
+  and go once the factor is on.
+  The password asked again on a running session still sets none up.
+  Not chosen: A, nothing but the notice in My profile and the badge in Users;
+  B, the password's dialog makes the user set the factor up first.
+
+Open, found in writing Block 11; the blocks are written as recommended:
+
+- **D93.
+  Does a reset on the box leave the notice too?**
+  It sends no push (D88-A), the command line running beside the server.
+  - A (recommended): yes, the notice saying "on the server's command line".
+    The user's sessions end either way, and the user should learn why.
+  - B: no, a reset in Users alone leaves it.
+- **D94.
+  When does the notice go?**
+  - A (recommended): it stays, over sign-ins and reloads,
+    until the user closes it in a signed-in session;
+    a later reset replaces it.
+    Cost: whoever else signs in as the user first can close it;
+    the log and the audit log keep the reset.
+  - B: it is told once, in the first sign-in after the reset, and cleared then.
+    Cost: a reload or a sign-in the user did not look at loses it.
 
 ### What stays as it is
 
@@ -522,10 +593,53 @@ Read against main on 2026-12-10.
   password by invitation and names up to 254 characters, which the
   `otpauth://` label and the QR code must hold.
 
+### For Blocks 10 to 12
+
+Read against main on 2026-12-11, with Blocks 1 to 9 merged.
+
+- **Turning off and renewing** (`internal/server/second_api.go`):
+  `deleteSecondFactor` and `renewRecovery` read a `factorProof` from the body,
+  call `ownChange` (a session, a factor that opens, `asks(r, askGive)`)
+  and then `ownCode`, which judges and counts the code.
+  `ownCode` alone answers `second_code_used` and alone calls `countWrongCode`
+  besides `wrongCode`.
+  `profile/Factor.tsx` has a code form for both (`CodeEntry`),
+  with the hint to enter the next code after the dialog.
+- **The mark:** `openSessionFrom` marks a session of a password sign-in, after
+  its code, and of a provider's; a key's session starts unmarked.
+  The dialog (`shared/passwordask.tsx`) asks a user with a password for it and
+  then the code or a recovery code (`StepForm`), and a user with providers only
+  to sign in through one again.
+- **A reset** is `resetSecondFactor` and `massimo user totp <name> off`
+  (`cmd/massimo/user.go`), both through `DropFactor(ctx, id, true)`;
+  one's own turning off is `DropFactor(ctx, id, false)`.
+  Nothing keeps that a reset happened but the log and the audit log,
+  which a user without their capabilities does not read.
+- **The store** is at 0201, and no branch has a 0202:
+  **0202** is the next free.
+  A migration after 0201 keeps `min_reader` 201 and brings a down part
+  (`docs/store.md`, "Rules").
+- **`/api/v1/me`** (`meView`, `meOf`) already carries `user.second_factor`,
+  `user.second_factor_required` and `user.has_password`,
+  and a sign-in's answer repeats what `me` has for `failed_sign_ins`.
+- **The header's pill** (`header/Pile.tsx`) lists `cubeProblems()` through
+  `Problems` (`shared/problems.tsx`): an entry's item with a `kind` shows an
+  icon in the pill, its `action` makes it a button.
+  The pill's words come from `problemsLabelOf` (`model/cube.tsx`, `KINDS`),
+  said only where there is a Cube.
+- **Notices at the top of every page** are parts of `signin/` in slots of
+  `index.html` (`#failed-sign-ins-slot` first).
+- **My profile** takes `#profile?password` through `readCardAddress`
+  (`profile/index.tsx`); it shows the Second factor fold to a user with a
+  password or a factor, and the notice of a missing one
+  where `second_factor_required`, no factor and `has_password`,
+  an integration's user left out.
+
 ## Implementation Plan
 
 The order is Block 9, then 1 to 8, each block's pull request stacked on the one
 before; the merges are the owner's.
+Blocks 10 to 12 follow in that order, in one pull request into main.
 Each block moves its documents with its code.
 No release is cut between Block 3 and Block 7:
 Blocks 3 to 5 ship routes the page uses from Block 6 on.
@@ -755,11 +869,11 @@ Built first.
     `end_others` ending the user's other sessions and keys,
     the calling session marked; `DELETE`,
     oneself with a code or a recovery code, from a session asked for the
-    password (D90-A),
+    password (D90-A; the code goes with Block 10),
     or by a holder of `users` who outranks the user, from a session alone,
     asked for the password, ending the user's sessions (D79-A),
     one's own refused (D71); `POST …/recovery` with a code, from a session
-    asked for the password (D90-A): ten new codes.
+    asked for the password (D90-A; the code goes with Block 10): ten new codes.
   - `asks.go`: the routes' rows in `askRoutes`.
   - `users_api.go`, `login_api.go`:
     `second_factor` in a user's view and in `/me`.
@@ -873,7 +987,8 @@ Built first.
     the secret in fours copyable, the link; the first code;
     the ten codes shown once with Copy and "I have kept them";
     "End my other sessions and keys", off at first (D91-A);
-    Turn off and New recovery codes, each with a code; the codes left.
+    Turn off and New recovery codes, each with a code (until Block 10);
+    the codes left.
   - `second_api.go`, `push_api.go`, `internal/push`:
     a reset pushed to the sessions it ends (D88-A).
   - `src/admin/Users.tsx`, `sendUsers.ts`: the factor's badge,
@@ -943,9 +1058,201 @@ Built first.
   the local gate, with `test_second_factor.py` and `test_admin_updates.py`;
   CI's whole run green on the last pull request.
 
+### Block 10: NoCodeAgain
+
+- **Goal:**
+  a user turns their own factor off, and gets new recovery codes,
+  with the password asked as for every such change, and no code field (D90-C).
+- **API:**
+  `DELETE /api/v1/users/{name}/second-factor` of one's own and
+  `POST …/second-factor/recovery` take no body, and read none.
+  Both stay a session's alone (`403 second_own_session` for an API key used
+  directly), asked by `asks(r, askGive)`,
+  and refused for no factor (`second_none`) or one that does not open
+  (`second_factor_lost`, reset only, D83-A).
+  The error code `second_code_used` goes.
+  Nothing here is released, so no client has to be kept working.
+- **Changes:**
+  - `internal/server/second_api.go`: `ownCode` and `factorProof` go;
+    `countWrongCode` folds back into `wrongCode`;
+    `deleteSecondFactor` and `renewRecovery` go from `ownChange` to the write,
+    under `factorMu`.
+    The comments of the file's head and of `ownChange` say the new rule,
+    and that a provider's sign-in satisfies it.
+  - `errcodes_users.go`: `codeSecondCodeUsed` goes.
+  - `asks.go`: the rows stay.
+- **UI:**
+  `profile/Factor.tsx`: Turn off and New recovery codes each open a short
+  confirmation, its text and Cancel and the button, and send;
+  the password dialog comes where the server asks.
+  `CodeEntry` stays for the first code alone, without its recovery field.
+  Both buttons show for a factor closed to codes too (D75-C),
+  New recovery codes included.
+  `profile/send.ts`: `Proof` goes; `turnOffFactor` and `renewCodes` send no
+  body.
+  The file's head comment follows.
+- **Translations** (six languages):
+  `factor.offText` ("Your account will be protected by the password alone.")
+  and `factor.renewText` ("New codes replace the old ones, which stop
+  working.") ask for no code;
+  `factor.closed` no longer says that a recovery code turns it off;
+  `factor.askedHint`, `factor.codeUsed` and `err.second_code_used` go.
+- **Tests:**
+  `second_api_test.go`: off and new codes by a session with the mark, without a
+  body; a stale session asked, then passing with a proof;
+  a provider's fresh session passing; an API key refused, with a proof too;
+  a factor closed to codes turned off and renewed;
+  nothing counted.
+  `TestTurnSecondFactorOff`, `TestTurnSecondFactorOffClosedAndLockedOut`,
+  `TestRenewRecoveryCodes` and `TestOwnSecondFactorNeedsPasswordSession` are
+  rewritten.
+  `test_second_factor.py`: `test_new_recovery_codes_and_off` without a code,
+  once through the password dialog;
+  `test_a_code_the_password_dialog_took_is_said_to_be_used` goes.
+- **Documents:**
+  `docs/api-v1.md` ("The second factor": the table of who may, "Turning it off,
+  and new recovery codes", with the provider's sign-in said; the error table),
+  the OpenAPI file, `api.d.ts` by `make api-types`,
+  `docs/ui.md` (My profile),
+  `docs/store.md` where it names a code for these two.
+- **CHANGELOG:**
+  `CHANGELOG.d/Added/claude-second-factor-enrol.md` amended:
+  "- A user turns a second factor on and off, with the password, through
+  `/api/v1/users/{name}/second-factor`; `massimo user totp <name> off`."
+- **Commit:**
+  `feat(api): A user turns their second factor off with the password alone`
+- **Verification:**
+  the local gate, with `test_second_factor.py`;
+  `go run ./tools/apitypes -check`, `TestOpenAPICoversRoutes`,
+  `TestAskTableCoversRoutes`, `TestErrorCodes`.
+
+### Block 11: ResetNotice
+
+- **Goal:**
+  a user whose second factor was reset is told at their next sign-in,
+  by whom and when (D88-C; D93-A and D94-A as recommended).
+- **Store:**
+  - `internal/store/migrations/0202_factor_reset.sql` and its down part:
+    a table `factor_resets`, one row at most per user
+    (`user_id` primary key, cascade on delete; `reset_at`;
+    `reset_by`, the resetting user's name as it was, empty for the box).
+    Additive: `min_reader` stays 201, no copy of the file is made,
+    and a binary of 201 opens it; the down part drops the table.
+    `store.sql` written again.
+  - `factors.go`: `ResetFactor(ctx, userID, by)` removes the factor and its
+    recovery codes, ends the sessions and writes the row, replacing an older
+    one, in one transaction; `DropFactor` loses `endSessions`;
+    `FactorReset(ctx, userID)` and `ForgetFactorReset(ctx, userID)`.
+  - `restore.go`: the table in the users' scope (`scopeTables`).
+- **API:**
+  - `GET /api/v1/me` has `factor_reset`, `{"at", "by"}`, `by` absent for the
+    box; for a session of the user's alone, absent where there is none.
+    A sign-in's answer carries it as it does `failed_sign_ins`.
+  - `DELETE /api/v1/me/factor-reset` closes it: `204`, with nothing to close
+    too; an API key used directly is `403 second_notice_session`.
+    No password is asked.
+  - `second_api.go` and `cmd/massimo/user.go` reset through `ResetFactor`.
+    `server.go` (the route, capability `any`), `login_api.go` (`meView`,
+    `meOf`, the sign-in's answer), `errcodes_users.go`, `audit.go`
+    (`second_factor.reset_seen`).
+    Turning the factor on again leaves the notice.
+- **UI:**
+  `signin/FactorReset.tsx` (new), in a slot `#factor-reset-slot` of
+  `index.html` above the failed sign-ins:
+  "Your second factor was reset by <name> on <time>. If you did not ask for it,
+  tell whoever manages the users.", or "… was reset on the server's command
+  line on <time>.", with **Close**, which sends the `DELETE`;
+  then the focus goes to ☰'s button, as the failed sign-ins' Hide does.
+  `shared/me.ts` follows `me.factor_reset`.
+- **Translations** (six languages):
+  `factorReset.by`, `factorReset.box`, `factorReset.close`,
+  `err.second_notice_session`.
+- **Tests:**
+  `internal/store/factor_reset_test.go`: `additiveMigration(t, 201, 202, …)`;
+  `factors_test.go`: a reset writes the row, a second one replaces it,
+  one's own turning off writes none, closing removes it, it goes with the user;
+  `restore_test.go` with the users' scope.
+  `second_api_test.go`: after a reset the next sign-in and `/me` carry it,
+  closed once for good; a key neither reads nor closes it;
+  `cmd/massimo/user_test.go`: the box's reset, `by` empty.
+  `test_second_factor.py`: the notice after a reset, closed, gone after a
+  reload; at 390 px in six languages; the guard's region.
+- **Documents:**
+  `docs/api-v1.md` (`/api/v1/me`, "The second factor", the error table),
+  the OpenAPI file, `api.d.ts`, `docs/store.md` (the schema, "Migrations",
+  "The second factor", the restore's scopes), `docs/ui.md` (the notices at the
+  top), `README.md` (the `user totp` command).
+- **CHANGELOG:**
+  `CHANGELOG.d/Added/claude-second-factor-profile.md` amended:
+  "- My profile turns a second factor on with a QR code, and Users resets it,
+  which the user is told by push and at their next sign-in."
+- **Commit:**
+  `feat(api): A user is told at the next sign-in that their second factor was reset`
+- **Verification:**
+  the local gate, with `test_second_factor.py` and `test_failed_sign_ins.py`;
+  `TestStoreSQL`, `TestEveryTableInAScope`,
+  `TestRaisingMigrationsHaveDownParts`, `TestOpenAPICoversRoutes`,
+  `TestErrorCodes`; screenshots at 390 and 1100 px.
+
+### Block 12: MissingFactor
+
+- **Goal:**
+  a signed-in user whose role requires a second factor and who has none sees a
+  warning in the header's pill and an entry at the top of every page,
+  each opening the setup; both go once the factor is on (D92-C).
+- **API:**
+  no change: `me.user` says it all.
+- **UI:**
+  - `shared/me.ts`: `factorMissingOf(me)`, the rule of My profile's notice
+    (a regular user, `second_factor_required`, no `second_factor`,
+    `has_password`), used by all three.
+    A user with providers only is not asked: no password sign-in of theirs asks
+    for a factor (D23-A).
+  - `header/Pile.tsx`: an entry before the Cubes', the user's name its title,
+    with one item, `kind: "factor"`, tone `warn`,
+    "Set up your second factor", whose `action` opens the setup.
+    The pill then shows its icon in amber, and not the green check;
+    its words name it, with no Cube too (`KINDS` in `model/cube.tsx`).
+    The Cube choice's icons stay the Cubes'.
+  - `signin/FactorMissing.tsx` (new), in a slot `#factor-missing-slot` of
+    `index.html` under the failed sign-ins:
+    "Your role requires a second factor, and you have none." with the button
+    **Set it up**. It has no Hide.
+  - Opening the setup: `#profile?factor` (`profile/index.tsx`,
+    `readCardAddress`; `profile/store.ts`, `askFactor`) shows My profile with
+    the Second factor fold open and starts **Turn on**,
+    the password asked where D78-B asks;
+    cancelled there, the fold stays open with its button.
+  - Both follow `me`, which is read again after the factor is turned on
+    (`factorChanged`).
+- **Translations** (six languages):
+  `problem.factor`, `factor.setUp` (the pill's item), `factor.missing`,
+  `factor.setUpNow`.
+- **Tests:**
+  `test_second_factor.py`: a session running when the role starts to require a
+  factor shows the pill's item and the entry; each opens the setup;
+  both gone once it is on, and back after it is turned off;
+  neither for a user whose role requires none, for one with a factor or for one
+  with providers only; the entry and the pill at 390 px in six languages;
+  the guard's regions; `test_header.py` still green.
+- **Documents:**
+  `docs/ui.md` (Header, "The pile"; the notices at the top; My profile and its
+  `#profile?factor`; the sign-in's sentence that a running session stays).
+- **CHANGELOG:**
+  `CHANGELOG.d/Added/claude-second-factor-roles-page.md` amended:
+  "- Roles has the switch that requires a second factor; whoever lacks a
+  required one is warned and led to set it up, and Users says who lacks it."
+- **Commit:**
+  `feat(ui): A user who lacks a required second factor is led to set it up`
+- **Verification:**
+  the local gate, with `test_second_factor.py`, `test_header.py`,
+  `test_header_updates.py` and `test_parts_guard.py`;
+  screenshots at 390 and 1100 px;
+  CI's whole run green on the pull request.
+
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.6`
+The plan: `chore(aps): +SecondFactor v1.7`
 
 Block 1:
 
@@ -998,3 +1305,8 @@ Assisted-by: claude-code:claude-sonnet-5-5
   the owner's answer pending.
 - v1.6 (2026-12-10): D92-A, built as recommended in Block 8,
   the owner's answer pending; Users' badge named in Block 8.
+- v1.7 (2026-12-11): the owner's answers: D87-A, D89-A and D91-A confirmed;
+  D88-C, a notice at the next sign-in after a reset; D90-C, no code of its own
+  to turn the factor off or renew its recovery codes; D92-C, a warning and an
+  entry that open the setup; Blocks 10 to 12 added, for one pull request;
+  D93 and D94 asked.
