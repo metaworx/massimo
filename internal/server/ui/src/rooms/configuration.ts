@@ -132,15 +132,16 @@ export async function openConfig(room: PageRoom, el: HTMLElement | null, tab?: s
     let programError = "";
     const [cfg, prog] = await Promise.all([
       api<RoomConfig>("GET", base() + "/rooms/" + room.id + "/config"),
-      api<ProgramWithTag>("GET", base() + "/rooms/" + room.id + "/program").catch((e: Error & { status?: number }) => {
-        // a 404 is a room with no thermostat, no programme stored: every day 17 °C as before; any other failure is no programme at all
-        if (e.status !== 404) programError = e.message;
+      api<ProgramWithTag>("GET", base() + "/rooms/" + room.id + "/program").catch((e: Error & { code?: string }) => {
+        // a room with no thermostat has no programme: every day 17 °C as before; any other failure, a 404 of an unplaced thermostat too, is no programme at all
+        if (e.code !== "room_no_thermostat") programError = e.message;
         return null;
       }),
     ]);
     if (seq !== cs.seq || !stillSession(n)) return; // a later opening's, or an answer after a sign-out
     cs.cfg = cfg;
     cs.programError = programError;
+    if (programError) cs.copyWhat = cs.copyWhat.filter((w) => w !== "program"); // a choice kept from before: the Copy tab's error line says why it is gone
     cs.program = programError ? null : programmeOf(prog); // its tag sent back with the write (docs/api-v1.md, "The programme's tag")
   } catch (e) {
     if (seq !== cs.seq || !stillSession(n)) return;

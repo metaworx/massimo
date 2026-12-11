@@ -197,8 +197,8 @@ function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
       setTyped(false);
       at.changed();
     }}>
-      {cs.programError && <p class="tile-result bad">{t("cfg.cannotLoad", { error: cs.programError })}</p>}
-      <Island cls="prog-slot" keys={[p, storedOn]} fill={(el) => {
+      {cs.programError && <p class="tile-result bad">{t("prog.cannotLoad", { error: cs.programError })}</p>}
+      {p && <Island cls="prog-slot" keys={[p, storedOn]} fill={(el) => {
         let ed = editor.current;
         if (!ed) {
           ed = document.createElement("massimo-week-program") as MassimoWeekProgram;
@@ -209,9 +209,9 @@ function ProgramTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
         ed.storedOn = storedOn;
         if (ed.parentElement !== el) el.replaceChildren(ed); // connected, it draws itself
         else ed.render();
-      }} />
+      }} />}
       <FormFooter cancel={cancelOf(form, room)} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other}
-        extra={<Island tag="span" cls="prog-resets" keys={[p]} fill={(el) => el.replaceChildren(...(editor.current?.resetControls() || []))} />} />
+        extra={p && <Island tag="span" cls="prog-resets" keys={[p]} fill={(el) => el.replaceChildren(...(editor.current?.resetControls() || []))} />} />
     </form>
   );
 }
@@ -245,7 +245,7 @@ function CopyTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   return (
     <form class="cfg-form" onSubmit={submit}>
       <p class="muted small">{t("copy.intro")}</p>
-      {cs.programError && <p class="tile-result bad">{t("cfg.cannotLoad", { error: cs.programError })}</p>}
+      {cs.programError && <p class="tile-result bad">{t("prog.cannotLoad", { error: cs.programError })}</p>}
       <Choices title={t("copy.rooms")} label={t("copy.roomsAria")} options={others.map((r) => [String(r.id), r.name])} chosen={ids.map(String)}
         set={(chosen) => {
           cs.copyRooms = chosen;

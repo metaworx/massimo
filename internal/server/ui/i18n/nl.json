@@ -1766,6 +1766,7 @@
   "prog.reload": "Huidig programma laden",
   "prog.outdated": "Het weekprogramma is elders gewijzigd sinds het werd geladen, of een schrijfopdracht is nog onderweg: er is niets verzonden. Laad het huidige programma en breng je wijzigingen opnieuw aan.",
   "prog.reloaded": "Het huidige weekprogramma is geladen.",
+  "prog.cannotLoad": "Kan het weekprogramma niet laden: {error}",
   "vwt.type": "Virtuele wandthermostaat, berekend door Massimo",
   "vwt.from": "Temperatuur van {devices}",
   "vwt.method": "Zonder wandthermostaat",

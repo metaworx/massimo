@@ -177,3 +177,37 @@ def test_a_segment_at_off(page, case):
     assert tile.locator(".prog-point input[type=number]").first.input_value() == "4.5", "the field keeps the number"
     tile.locator(".prog-reset-all").click()
     leave(tile)
+
+
+def test_a_programme_that_cannot_be_read_is_not_offered(page, case, watch):
+    """A week programme whose read fails (a 500) is not shown as a flat
+    week: the Program and Copy tabs say so, the editor is not drawn,
+    "Week programme" is off on Copy, and nothing is sent."""
+    tile, _ = first_tile(page)
+    watch.expected.append(("/program", 500))
+    sent = []
+
+    def answer(route):
+        if route.request.method == "GET":
+            route.fulfill(status=500, content_type="application/json", body='{"error": "boom"}')
+            return
+        sent.append(route.request.method)
+        route.continue_()
+
+    safe_route(page, "**/rooms/*/program", answer)
+    try:
+        line = page.evaluate("t('prog.cannotLoad', {error: ''})").strip()
+        config_tab(tile, "program")
+        text = tile.locator(".config-body form .tile-result.bad").inner_text()
+        assert text.startswith(line), f"the Program tab says the programme could not be read: {text!r}"
+        assert tile.locator("massimo-week-program").count() == 0, "no editor is drawn"
+        assert tile.locator(".config-body form button[type=submit]").is_disabled(), "Send is off"
+        config_tab(tile, "copy")
+        text = tile.locator(".config-body form .tile-result.bad").inner_text()
+        assert text.startswith(line), f"the Copy tab says so too: {text!r}"
+        program = tile.locator(".config-body .choices").nth(1).locator("input[type=checkbox]").nth(1)
+        assert program.is_disabled() and not program.is_checked(), "the week programme is not offered"
+        assert sent == [], f"nothing is written to the programme: {sent}"
+    finally:
+        page.unroute("**/rooms/*/program")
+    leave(tile)

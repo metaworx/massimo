@@ -1767,6 +1767,7 @@
   "prog.reload": "Carica il programma attuale",
   "prog.outdated": "Il programma settimanale è stato modificato altrove dopo il caricamento, oppure una scrittura è ancora in corso: non è stato inviato nulla. Carica il programma attuale, poi ripeti le modifiche.",
   "prog.reloaded": "Il programma settimanale attuale è caricato.",
+  "prog.cannotLoad": "Impossibile caricare il programma settimanale: {error}",
   "vwt.type": "Termostato a parete virtuale, calcolato da Massimo",
   "vwt.from": "Temperatura da {devices}",
   "vwt.method": "Senza termostato a parete",

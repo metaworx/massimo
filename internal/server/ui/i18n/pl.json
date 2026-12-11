@@ -1814,6 +1814,7 @@
   "prog.reload": "Wczytaj bieżący program",
   "prog.outdated": "Program tygodniowy został zmieniony gdzie indziej od czasu wczytania albo zapis jest jeszcze w drodze: nic nie wysłano. Wczytaj bieżący program, a następnie wprowadź zmiany ponownie.",
   "prog.reloaded": "Bieżący program tygodniowy jest wczytany.",
+  "prog.cannotLoad": "Nie można wczytać programu tygodniowego: {error}",
   "vwt.type": "Wirtualny termostat ścienny, obliczany przez Massimo",
   "vwt.from": "Temperatura z {devices}",
   "vwt.method": "Bez termostatu ściennego",
