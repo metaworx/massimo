@@ -1,4 +1,4 @@
-# AP SecondFactor v1.16: TOTP as a second factor
+# AP SecondFactor v1.17: TOTP as a second factor
 
 ## TL;DR
 
@@ -22,7 +22,10 @@ the place of a password that a new user or a reset does not have.
 - error codes `second_…` → `2fa_…`
 - build order: 13, 14, 21, 23, 22, 25, 24, 15 to 20
 - no release from #660's merge until Block 20, which waits for AP Dropdowns
-- open: D113 to D115, written as recommended; D120
+- sign-in with an OTP in place of a password: marked capabilities off until
+  the new OTP is entered or 2FA set up (D113-C); an **OTP** tab on the sign-in
+  card, and **Forgot password?** (D114-C)
+- open: D120 and D121
 
 ### Blocks
 
@@ -68,8 +71,49 @@ the place of a password that a new user or a reset does not have.
     the second factor
 25. GrantOwn (built after 22): you can only add to a role, or give an
     integration, the capabilities you currently have yourself
+26. CodeLimited (after 20): after a sign-in with an OTP in place of a
+    password, the marked capabilities are off until the new OTP or 2FA
+27. CodeTab (after 26): the sign-in card's OTP tab and "Forgot password?"
 
 ## Discussion
+
+### Open at v1.17
+
+From building Block 20.
+
+- **D121. How does a user's panel offer a one-time code in place of the
+  password?** (Block 20)
+  - **A (recommended, built).** A button of its own, **One-time code instead
+    of password**, which asks first.
+    The **New password** field and **Save** stay as they were, so that no Save
+    takes a password away that nobody meant to.
+  - **B.** The password field gives way to a choice with **One-time code**
+    chosen at first, as for a new user.
+
+### Decided at v1.17
+
+The owner, 2026-12-11, after Block 18, run by `PLAN++`.
+
+- **D113-C. After a sign-in with a one-time code in place of the password, the
+  marked capabilities stay off until the user enters the new code just shown,
+  or sets up 2FA** (Block 26), in place of A as built.
+  The owner: "B would require to re-enter the newly received OTP. It does not
+  make it safer. But it nags the user and pushes them to actually set up 2FA
+  instead."
+  A sign-in with the password and a code after a reset of the factor keeps
+  every capability.
+- **D114-C. The sign-in card has an OTP tab beside API key, with the name and
+  the code, and the password tab a button "Forgot password?" that opens it**
+  (Block 27), in place of A's link.
+  The tab takes only codes that stand for a password, and an unknown name and
+  a wrong code are answered the same.
+- **D115-A. Switching "ask my second factor at the provider sign-in" off takes
+  what turning the factor off takes** (Block 24), as built.
+
+Later, not part of these blocks and not built: the owner, on D114, "at a later
+stage we could maybe add an option to request an OTP from that interface by
+writing an audit event or something that is settled by creating an OTP for
+that user. that would be an easy way to notify an admin."
 
 ### Open at v1.16
 
@@ -827,30 +871,6 @@ The owner, 2026-12-11, while Block 13 was being built.
 
 Each is written into its block as recommended, and is the owner's to change.
 
-- **D113. A sign-in with a code in place of the password, and no factor set
-  up: has the session the marked capabilities?** (Block 23)
-  - **A (recommended).** Yes, as after a reset (D96-B): the session was given a
-    one-time code, which is what unlocks (D101-C).
-  - **B.** No: it is limited until the code is entered again, which is the next
-    one the user was shown, or none where they created a password.
-  By the owner's chain rule a user who always chooses a new code over a
-  password and over a factor can go on that way for good, each code lasting 7
-  days.
-- **D114. Where does the sign-in card take a code in place of the password?**
-  (Blocks 23 and 18)
-  - **A (recommended).** Behind a link **Sign in with a one-time code**, with
-    the name and the code.
-    No typed password ever reaches the server as it is.
-  - **B.** In the password's field: what has a code's form and is refused as a
-    password is sent as a code.
-    One field fewer to find; a mistyped password of that form reaches the
-    server in clear.
-- **D115. What does switching "ask my second factor at the provider sign-in"
-  off take?** (Block 24)
-  - **A (recommended).** What turning the factor off takes: the password where
-    the user has one, and a code of the last five minutes (D90-D).
-    Turning the factor off switches it off too.
-  - **B.** The password alone.
 - **D116. A user to whom a manager gave a typed password (D111-B), needing a
   factor: what does the first sign-in offer?** (Block 21)
   Not decided; built as A until the owner answers.
@@ -2737,9 +2757,45 @@ Waits for AP Dropdowns, Block 3, on main; it is built on its `Question`.
   the local gate with `make ui-check`; screenshots at 390 and 1100 px;
   CI's whole run green on the pull request.
 
+### Block 26: CodeLimited
+
+- [ ] **Goal:**
+  a sign-in whose one-time code stood for the password gives a session with
+  the marked capabilities off, until the new code or a factor unlocks it
+  (D113-C).
+- **Server:** the session of `POST /api/v1/login/code`'s last step is not
+  marked, unless a factor was given or set up in it.
+  The same where a provider's sign-in asked such a code.
+  A sign-in with the password and a code after a reset is marked as before.
+- **UI:** the warning of such a session says that the code or a factor lifts
+  the limit, and its dialog offers both.
+- **Tests:** `internal/server/setupcode_password_test.go`: limited after a new
+  code and after a new password, lifted by the new code and by a factor;
+  after a reset not limited. `test_second_factor.py`.
+- **Documents:** `docs/api-v1.md`, `docs/ui.md`.
+- **CHANGELOG:** the fragment of the codes in place of a password, amended.
+- **Commit:**
+  `feat(api): A sign-in with a one-time code alone leaves the marked capabilities off`
+
+### Block 27: CodeTab
+
+- [ ] **Goal:**
+  the sign-in card shows where a one-time code goes (D114-C).
+- **UI:** `signin/Card.tsx`: a way **OTP** beside **API key**, with the name
+  and the code, "Enter the one-time code your administrator gave you. You'll
+  then choose a new password." and "Don't have one? Ask your administrator.";
+  the password form's **Forgot password?** opens it, the typed name with it.
+  The link under the password form goes.
+- **Tests:** `test_second_factor.py`, `test_login.py`.
+- **Documents:** `docs/ui.md`.
+- **Translations:** six languages.
+- **CHANGELOG:** the card's fragment, amended.
+- **Commit:**
+  `feat(ui): The sign-in card has a tab for one-time codes`
+
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.16`
+The plan: `chore(aps): +SecondFactor v1.17`
 
 Block 13:
 
@@ -2845,3 +2901,6 @@ Assisted-by: claude-code:claude-sonnet-5-5
   one-time code does.
 - v1.16 (2026-12-11): the owner's D117-A, D118-A and D119-A; D120 asked, whether
   Users shows the red icon for a provider's user.
+- v1.17 (2026-12-11): by `PLAN++`, the owner's D113-C and D114-C, with Blocks 26
+  and 27, and D115-A; a later idea recorded, asking for a code from the
+  sign-in card; D121 asked.
