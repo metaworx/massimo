@@ -85,7 +85,7 @@ func (s *Server) unlockSession(w http.ResponseWriter, r *http.Request) error {
 	}
 	s.streamNudge.nudge()
 	auditSubject(r, userSubject(u))
-	s.log.Info("session unlocked", "user", u.Name, "one_time_code", req.Proof || !has, "remote", s.clientIP(r))
+	s.log.Info("session unlocked", "user", u.Name, "by_code", req.Proof || !has, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusOK, answer)
 	return nil
 }

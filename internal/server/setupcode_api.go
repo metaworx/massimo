@@ -145,7 +145,7 @@ func (s *Server) postFactorCode(w http.ResponseWriter, r *http.Request) error {
 		told()
 	}
 	auditSubject(r, userSubject(u))
-	s.log.Info("one-time code made", "user", u.Name, "by", p.user.Name, "replaces_password", req.ReplacesPassword, "remote", s.clientIP(r))
+	s.log.Info("one-time code made", "user", u.Name, "by", p.user.Name, "remote", s.clientIP(r))
 	s.tellFactor(u.ID, factorCode, by)
 	writeJSON(w, http.StatusOK, codeAnswer(code, c))
 	return nil
