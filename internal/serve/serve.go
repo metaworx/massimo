@@ -24,6 +24,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -129,6 +130,9 @@ type Config struct {
 	// TrustedProxies are the reverse proxies whose headers name the
 	// client (server.ParseTrustedProxies).
 	TrustedProxies []netip.Prefix
+	// AllowedHosts are the names an open server answers to besides its
+	// own (MASSIMO_ALLOWED_HOSTS, server.ParseAllowedHosts).
+	AllowedHosts string
 	// Update, Restart and Reboot are what the API's update, restart and
 	// reboot do; a program embedding the server leaves them empty, and
 	// the API then offers none of them.
@@ -171,6 +175,17 @@ type Announce struct {
 	// PublicURL is the TXT record's url where the clients reach the API
 	// at another address than the server's own (MASSIMO_PUBLIC_URL).
 	PublicURL string
+}
+
+// allowedHosts are the names an open server answers to besides its own:
+// MASSIMO_ALLOWED_HOSTS and the host of MASSIMO_PUBLIC_URL, which the
+// announcement gives the clients.
+func allowedHosts(cfg Config) []string {
+	names := server.ParseAllowedHosts(cfg.AllowedHosts)
+	if u, err := url.Parse(cfg.Announce.PublicURL); err == nil && u.Hostname() != "" {
+		names = append(names, server.ParseAllowedHosts(u.Hostname())...)
+	}
+	return names
 }
 
 // announceSetting is the announcement the store's setting asks for:
@@ -346,7 +361,7 @@ func open(ctx context.Context, cfg Config, root *slog.Logger, src certs.Source, 
 		find = findIntegrations
 	}
 	srv := server.New(server.Options{Cubes: su.cubes, Token: cfg.Token, PollInterval: poll, CubeHold: cfg.CubeHold, RefreshInterval: refresh, DiscoverInterval: discover, DiscoveryTargets: cfg.DiscoveryTargets, DiscoveryAddr: cfg.DiscoveryListen, DiscoveryWait: cfg.discoveryWait, Logger: root, Version: cfg.Version, Proxy: su.listeners, ShowHidden: cfg.ShowHidden,
-		Store: st, Queue: queue, FileCubes: su.fileCubes, SettingsFile: cfg.SettingsFile, SettingsNotes: cfg.SettingsNotes, StaleAfter: staleAfter, StaleAfterWall: staleAfterWall, SettingsFixedBy: fixedBy, ProxyFixed: len(cfg.Proxies) > 0, Update: cfg.Update, TLS: src, HSTSDays: cfg.HSTSDays, TrustedProxies: cfg.TrustedProxies,
+		Store: st, Queue: queue, FileCubes: su.fileCubes, SettingsFile: cfg.SettingsFile, SettingsNotes: cfg.SettingsNotes, StaleAfter: staleAfter, StaleAfterWall: staleAfterWall, SettingsFixedBy: fixedBy, ProxyFixed: len(cfg.Proxies) > 0, Update: cfg.Update, TLS: src, HSTSDays: cfg.HSTSDays, TrustedProxies: cfg.TrustedProxies, AllowedHosts: allowedHosts(cfg),
 		Restart: cfg.Restart, Reboot: cfg.Reboot, Install: cfg.Install, Deliverers: cfg.Deliverers, FindIntegrations: find, BrowseServers: browseServers,
 		BackupTLSFiles:        func() []serverbackup.TLSFile { return BackupTLSFiles(cfg.TLS, cfg.DataDir) },
 		RestoreTLSPlace:       func() serverbackup.TLSPlace { return RestoreTLSPlace(cfg.TLS, cfg.DataDir) },

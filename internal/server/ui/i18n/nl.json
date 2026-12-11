@@ -402,6 +402,7 @@
   "err.server_backup_unknown": "er is geen serverback-up {backup}: hij is intussen waarschijnlijk verwijderd",
   "err.server_no_store": "deze server heeft geen opslag",
   "err.server_open_local_only": "deze server is open en antwoordt alleen zijn lokale netwerk: maak de eerste eigenaar aan vanaf een apparaat in dat netwerk",
+  "err.server_open_host_refused": "deze server is open en antwoordt alleen op zijn eigen adres en namen: open de pagina via het adres of de hostnaam van de box, of voeg deze naam toe aan MASSIMO_ALLOWED_HOSTS",
   "err.server_restarted": "de server is opnieuw gestart voordat het verzoek klaar was",
   "err.server_restore_files_failed": "niet elk bestand staat op zijn plaats: {reason}",
   "err.server_restore_missing": "de rijen van de back-up noemen rijen van andere delen die deze server mist: zet die ook terug",

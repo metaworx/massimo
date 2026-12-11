@@ -403,6 +403,7 @@
   "err.server_backup_unknown": "non c'è alcun backup del server {backup}: forse è stato eliminato nel frattempo",
   "err.server_no_store": "questo server non ha un archivio",
   "err.server_open_local_only": "questo server è aperto e risponde solo alla sua rete locale: crea il primo proprietario da un dispositivo di quella rete",
+  "err.server_open_host_refused": "questo server è aperto e risponde solo al proprio indirizzo e ai propri nomi: apri la pagina con l'indirizzo o il nome host del box, oppure aggiungi questo nome a MASSIMO_ALLOWED_HOSTS",
   "err.server_restarted": "il server si è riavviato prima che la richiesta fosse completata",
   "err.server_restore_files_failed": "non tutti i file sono al loro posto: {reason}",
   "err.server_restore_missing": "le righe del backup citano righe di altre parti che mancano a questo server: ripristina anche quelle",

@@ -403,6 +403,7 @@
   "err.server_backup_unknown": "il n'y a pas de sauvegarde du serveur {backup} : elle a sans doute été supprimée entre-temps",
   "err.server_no_store": "ce serveur n'a pas de base",
   "err.server_open_local_only": "ce serveur est ouvert et ne répond qu'à son réseau local : créez le premier propriétaire depuis un appareil de ce réseau",
+  "err.server_open_host_refused": "ce serveur est ouvert et ne répond qu'à sa propre adresse et à ses noms : ouvrez la page par l'adresse ou le nom d'hôte de la box, ou ajoutez ce nom à MASSIMO_ALLOWED_HOSTS",
   "err.server_restarted": "le serveur a redémarré avant la fin de la requête",
   "err.server_restore_files_failed": "tous les fichiers ne sont pas en place : {reason}",
   "err.server_restore_missing": "les lignes de la sauvegarde citent des lignes d'autres parties qui manquent à ce serveur : restaurez-les aussi",

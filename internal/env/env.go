@@ -90,6 +90,9 @@ const (
 	// PublicURL is the address the clients reach the API at, where it is
 	// not the server's own: the announcement's url.
 	PublicURL = "MASSIMO_PUBLIC_URL"
+	// AllowedHosts are the names an open server answers to besides its
+	// own: the box's address and host names (server.ParseAllowedHosts).
+	AllowedHosts = "MASSIMO_ALLOWED_HOSTS"
 )
 
 // Moved lists the per-Cube variables whose values serve keeps in its
@@ -251,7 +254,7 @@ func Known(k string) bool {
 		LogFormat, LogFileFormat, LogProcessFormat, LogRotateSize, LogKeep, LogKeepMin,
 		"MASSIMO_API_TOKEN", "MASSIMO_LOG", "MASSIMO_LISTEN", "MASSIMO_UPDATE_REQUEST", "MASSIMO_REBOOT",
 		"MASSIMO_RESTART", "MASSIMO_SIGHUP",
-		TLS, TLSCert, TLSKey, TLSNames, HSTS, ACMEEmail, ACMEDirectory, TLSHTTP, ACMEDNSHook, TrustedProxies, Announce, PublicURL,
+		TLS, TLSCert, TLSKey, TLSNames, HSTS, ACMEEmail, ACMEDirectory, TLSHTTP, ACMEDNSHook, TrustedProxies, Announce, PublicURL, AllowedHosts,
 		// massimo update: the release channel, the API (update.APIVar)
 		// and update.TokenVar.
 		"MASSIMO_UPDATE_CHANNEL", "MASSIMO_UPDATE_API", "MASSIMO_GITHUB_TOKEN":

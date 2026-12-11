@@ -401,6 +401,7 @@
   "err.server_backup_unknown": "there is no server backup {backup}: it may have been deleted meanwhile",
   "err.server_no_store": "this server has no store",
   "err.server_open_local_only": "this server is open and answers only its local network: create the first owner from a device on that network",
+  "err.server_open_host_refused": "this server is open and answers only its own address and names: open the page by the box's address or host name, or add this name to MASSIMO_ALLOWED_HOSTS",
   "err.server_restarted": "the server restarted before the request was done",
   "err.server_restore_files_failed": "not every file is in place: {reason}",
   "err.server_restore_missing": "the backup's rows name rows of other parts that this server lacks: restore those too",

@@ -164,6 +164,22 @@ those that are not an integration's, disabled ones included:
 - **Open**, a store without regular users, the state before the first owner:
   every request from the local network may do everything,
   as the original software can on the LAN.
+  It answers only its own addresses and names,
+  so that no web page reaches it under a name of the page's (DNS rebinding):
+  an address, `localhost`, the host's name,
+  the host name's first label bare (`massimo`) or followed by exactly one private suffix,
+  nothing after it:
+  one of [`internal/server/private-suffixes.txt`](../internal/server/private-suffixes.txt)
+  (`massimo.local`, `massimo.lan`, `massimo.home.arpa`)
+  or a `search` or `domain` suffix of the box's `/etc/resolv.conf`
+  of two labels or more (`massimo.fritz.box`; none on Windows and macOS);
+  the name its announcement gives it (`massimo-<node>.local`),
+  the host of `MASSIMO_PUBLIC_URL`, a name of its own certificate,
+  and the names of `MASSIMO_ALLOWED_HOSTS` (comma-separated).
+  A host name of `localhost` gives no first label.
+  Behind a trusted proxy the host the proxy forwards is judged alike,
+  so a proxy's public name needs `MASSIMO_ALLOWED_HOSTS`.
+  Another name gets 403 `server_open_host_refused`.
   A regular user is every user that is not an integration's,
   a disabled one included;
   an integration's users do not count, so a server with an integration
@@ -200,7 +216,8 @@ those that are not an integration's, disabled ones included:
   and the first owner's answer of `POST /api/v1/users` holds it as `open_setup`.
   The setting `auth.keep_open` says the server is kept open on purpose,
   so that the web UI does not ask for the first owner;
-  it changes nothing about who is let in,
+  it changes nothing about who is let in:
+  the local network, under the server's own names only (above),
   and goes with the first regular user (GET and PUT /api/v1/settings).
 - **Token**, no store (`serve -addr`):
   `MASSIMO_API_TOKEN` (or `-token`) is the one token, as before the store;
@@ -1053,6 +1070,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `server_open_local_only` | 403 | – | the server is open and the client is beyond its local network |
+| `server_open_host_refused` | 403 | – | the server is open and the request's `Host` (behind a trusted proxy the forwarded host) is not one of its own names (see "Authentication", open) |
 | `cross_origin_refused` | 403 | – | another site's page sent the write |
 | `token_wrong` | 401 | – | the token is missing, nobody's, or ended: revoked, logged out or expired; and the bearer key of `POST …/tokens` or `POST /api/v1/login/key` revoked or ended after the request was let in |
 | `address_locked_out` | 429 | – | too many failed token checks or sign-ins from the address; `Retry-After` says for how long |

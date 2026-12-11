@@ -408,6 +408,7 @@
   "err.server_backup_unknown": "nie ma kopii zapasowej serwera {backup}: zapewne usunięto ją w międzyczasie",
   "err.server_no_store": "ten serwer nie ma magazynu",
   "err.server_open_local_only": "ten serwer jest otwarty i odpowiada tylko swojej sieci lokalnej: utwórz pierwszego właściciela z urządzenia w tej sieci",
+  "err.server_open_host_refused": "ten serwer jest otwarty i odpowiada tylko pod własnym adresem i nazwami: otwórz stronę przez adres lub nazwę hosta urządzenia albo dodaj tę nazwę do MASSIMO_ALLOWED_HOSTS",
   "err.server_restarted": "serwer uruchomił się ponownie, zanim żądanie zostało wykonane",
   "err.server_restore_files_failed": "nie wszystkie pliki są na miejscu: {reason}",
   "err.server_restore_missing": "wiersze kopii wskazują wiersze innych części, których ten serwer nie ma: przywróć także je",
