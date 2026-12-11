@@ -380,19 +380,6 @@ func TestCapabilityMarkSwitch(t *testing.T) {
 	}
 }
 
-// Granting a marked capability asks for nothing but what the route does
-// (D108-B): a limited session that holds roles adds one to a role.
-func TestGrantNeedsNoFactor(t *testing.T) {
-	t.Parallel()
-	r := newMarksRig(t)
-	r.role(t, "clerk", "read", "roles", "pair")
-	r.role(t, "plain", "read")
-	cleo := r.withPassword(t, "cleo", "clerk")
-	limited := r.session(t, cleo, false)
-	requireFactor(t, r.st, "pair")
-	r.wantCode(t, "a marked capability added to a role", "PUT", "/api/v1/roles/plain", limited, `{"capabilities":["read","pair"]}`, 200, "")
-}
-
 // A key takes a session that has passed where its user needs a factor
 // (D77-A, D109-B); and turning one's factor off takes every session's mark.
 func TestKeyNeedsPassedSessionAndTurnOffUnmarks(t *testing.T) {

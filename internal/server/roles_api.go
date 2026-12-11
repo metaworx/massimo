@@ -164,6 +164,10 @@ func (s *Server) postRole(w http.ResponseWriter, r *http.Request) error {
 		ro.Capabilities = *req.Capabilities
 	}
 	auditTarget(r, "role:"+strings.ToLower(strings.TrimSpace(ro.Key)))
+	// Only what the caller has is given (D108-C).
+	if err := mayAdd(principalOf(r), addedCaps(nil, ro.Capabilities)); err != nil {
+		return err
+	}
 	// A role is rights to give (AP KeyLife v1.3, Block 10).
 	if err := s.asks(r, askGive); err != nil {
 		return err
@@ -191,18 +195,30 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusBadRequest, "the key is the path's")
 	}
 	// A capability added widens every user of the role (AP KeyLife v1.3,
-	// Block 10); a name, or capabilities taken away, is not asked. A role
-	// not found is the update's 404. Judged on the row read, and again on
-	// the row written, so that a capability taken away meanwhile is not
-	// given back unasked.
+	// Block 10), and is one the caller has (D108-C); a name, or
+	// capabilities taken away, is not asked. A role not found, or one that
+	// cannot be changed, is the update's to refuse. Judged on the row read,
+	// and again on the row written, so that a capability taken away
+	// meanwhile is not given back unasked.
 	adds := func(was store.Role) bool {
 		return req.Capabilities != nil && slices.ContainsFunc(*req.Capabilities, func(c string) bool { return !slices.Contains(was.Capabilities, c) })
+	}
+	mayGive := func(was store.Role) error {
+		if req.Capabilities == nil || store.Fixed(was.Key) {
+			return nil
+		}
+		return mayAdd(principalOf(r), addedCaps(was.Capabilities, *req.Capabilities))
 	}
 	passed := false
 	if req.Capabilities != nil {
 		was, ok, err := st.Role(r.Context(), r.PathValue("key"))
 		if err != nil {
 			return userFail(err)
+		}
+		if ok {
+			if err := mayGive(was); err != nil {
+				return err
+			}
 		}
 		if ok && adds(was) {
 			if err := s.asks(r, askGive); err != nil {
@@ -212,6 +228,9 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	changed, err := st.UpdateRole(r.Context(), r.PathValue("key"), func(ro *store.Role) error {
+		if err := mayGive(*ro); err != nil {
+			return err
+		}
 		if !passed && adds(*ro) {
 			if err := s.asks(r, askGive); err != nil {
 				return err

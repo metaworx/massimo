@@ -16,8 +16,8 @@ package server
 // key's session, an integration's call, the settings file's key, an open
 // server and a server without a store are never limited (D99-A).
 //
-// Granting a marked capability needs no second factor (D108-B): what the
-// route asks for, and the password, as for any other.
+// Only capabilities one has are added to a role or an integration
+// (grant_own.go, D108-C), so a limited session gives no marked one.
 //
 // Every refusal of a missing capability is made by refuseCapability, so
 // that one a second factor would lift says so, and the client asks for it.

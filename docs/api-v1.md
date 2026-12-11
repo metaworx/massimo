@@ -475,10 +475,9 @@ An API key, a session made from a key, an integration's call,
 the settings file's key, an open server and the command line are never
 limited (D99-A).
 
-Giving a marked capability needs no second factor (D108-B):
-what the route asks for, and the password, as for any other.
-So a limited session that holds `roles` can add a marked capability to its
-own role, and the keys of that role's users then have it.
+A limited session cannot add a marked capability to a role or give it to an
+integration, as nobody gives what they do not currently have
+("Roles"; D108-C): `403 capability_needs_2fa`.
 
 ### The password asked again
 
@@ -2932,6 +2931,16 @@ an unknown, used or old code is `404`, and a restart drops it.
 
 ### Roles: /api/v1/roles and /api/v1/roles/{key}
 
+**You can only add to a role the capabilities you currently have yourself**
+(AP SecondFactor v1.13, D108-C): every capability of a new role, and every one
+added to a role, one's own included, is one that the calling session or key
+holds now, what a capability includes counted.
+Else `403 capability_required`, or `403 capability_needs_2fa` where the
+caller's second factor would give it ("Needing a second factor").
+Taking capabilities away, a name, and capabilities left as they are need none
+of this; `owner` has every capability.
+The same holds for an integration ("Integrations").
+
 A role added, a capability added to one and a role enabled again ask for the
 password ("The password asked again");
 a name, a capability taken away, disabling and a removal never do.
@@ -3006,6 +3015,13 @@ An approval, an installation accepted, a capability added to the maximum,
 an integration made active again and its user linked to a Massimo user ask for
 the password ("The password asked again"); a refusal, a narrower maximum,
 disabling, an unlink and a removal never do.
+
+An integration is given only capabilities that the caller currently has, as a
+role is ("Roles"; AP SecondFactor v1.13, D108-C), with the same refusals:
+the maximum it is approved with, all of the role `integration` by default, or
+that of the integration it is attached to; the capabilities added to its
+maximum; the whole maximum where it is made active again; and the whole
+maximum where another installation id is accepted.
 
 An integration, Home Assistant first,
 is a program that acts for users of its own:
