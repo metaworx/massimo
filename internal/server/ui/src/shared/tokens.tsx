@@ -485,9 +485,10 @@ interface Shown {
  * and say tells its message line why nothing was sent; labelId is the
  * new key's field's id; help, where given, is the key of the group's
  * help, its button at the right end of the title's row and its
- * explanation under the title (My profile's; AP Dropdowns v1.3, Block 8);
- * marked, where given, is the id of the API key
- * whose row is tinted, a session of that id marking nothing; drawn, where
+ * explanation under the title (My profile's; AP Dropdowns v1.3, Block 8),
+ * none for listOnly, whose buttons it explains are not offered; marked,
+ * where given, is the id of the API key whose row is tinted, a session
+ * of that id marking nothing; drawn, where
  * given, is told each time the list a read gave is drawn, with the row
  * marked or null (My profile's); listOnly lists them, each with its
  * ⋯, and offers no new key (an integration's user's); keeps says
@@ -604,8 +605,8 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, help, ma
   };
   return (
     <div class={"user-tokens-box" + hid(off)}>
-      <GroupTitle title={t("users.tokens")} end={help && helps.button} />
-      {help && helps.text}
+      <GroupTitle title={t("users.tokens")} end={help && !listOnly && helps.button} />
+      {help && !listOnly && helps.text}
       <ul ref={ul} class="user-tokens">
         {error && <li class="muted small bad">{error}</li>}
         {list && !list.length && <li class="muted small">{t("users.tokensNone")}</li>}

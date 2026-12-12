@@ -233,17 +233,18 @@ function Assign({ u, providers, run, say }: { u: User; providers: LoginProvider[
  * asks for the list again by its change; providers are the enabled ones,
  * by whose names the rows name theirs; run and say are the caller's
  * runner and message line. title and none are the texts of its heading
- * and of an empty list, cls a class beside user-identities-box; changes
- * gives the rows Change (the manager's), assign adds Assign under the
- * list, after draws what follows the list once it is read, and quiet
- * draws nothing while the list read is empty and the caller offers
- * nothing after it (offer: My profile's Link buttons, none in the app,
- * where the rows are still named from every provider). With changes, the forms of identities a read no
- * longer gives, or that a sign-in made unchangeable, are forgotten with
+ * and of an empty list, end what stands at the right end of the heading's
+ * row (a ⋯, an ⓘ; AP Dropdowns v1.3, Block 8), cls a class beside
+ * user-identities-box; changes gives the rows Change (the manager's),
+ * assign adds Assign under the list, after draws what follows the list
+ * once it is read, and quiet draws nothing while the list read is empty
+ * and the caller offers nothing after it (offer: My profile's Link
+ * buttons, none in the app, where the rows are still named from every
+ * provider). With changes, the forms of identities a read no longer gives, or that a sign-in made unchangeable, are forgotten with
  * what they hold, and so are all of them where the box goes off; closed,
  * the box reads only where one of them holds a draft.
  */
-export function Identities({ u, off, open, reads, providers, run, say, title, none, cls, changes, assign, after, quiet, offer }: {
+export function Identities({ u, off, open, reads, providers, run, say, title, end, none, cls, changes, assign, after, quiet, offer }: {
   u: User;
   off: boolean;
   open: boolean;
@@ -252,6 +253,7 @@ export function Identities({ u, off, open, reads, providers, run, say, title, no
   run: Run;
   say: (text: string, ok: boolean) => void;
   title: string;
+  end?: ComponentChildren;
   none: string;
   cls?: string;
   changes?: Changes;
@@ -305,7 +307,7 @@ export function Identities({ u, off, open, reads, providers, run, say, title, no
   const name = u.display || u.display_name || u.name;
   return (
     <div class={"user-identities-box" + (cls ? " " + cls : "") + hid(off)}>
-      <GroupTitle title={title} />
+      <GroupTitle title={title} end={end} />
       <ul class="user-identities">
         {error && <li class="muted small bad">{error}</li>}
         {list && !list.length && <li class="muted small">{none}</li>}

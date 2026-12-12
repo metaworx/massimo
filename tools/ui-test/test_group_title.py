@@ -11,6 +11,8 @@ takes the focus by script without being a stop of the Tab key. Change
 password and Second factor (2FA) are one foldable: a plain fold with the
 chevron and a muted summary, opened by a click or by the address, its
 state kept when the page reads again, their ids as they were."""
+import json
+
 from conftest import URL, api_call
 from helpers import (INTEGRATION_USERS, INTEGRATION_UUID, OPERATOR_PASSWORD, PHONE_USER, ax_name, named_buttons, own_page, safe_route, scroll_settled,
                      scroll_width, settled, show_view, sign_in, toggle_fold, wait_until)
@@ -18,11 +20,13 @@ from helpers import (INTEGRATION_USERS, INTEGRATION_UUID, OPERATOR_PASSWORD, PHO
 OPERATOR = ".user-panel[data-name='operator']"
 TITLE = "h3.group-title"
 
-# What a title looks like, and what it holds.
+# What a title looks like, and what it holds; named is, for a title with an end, how many elements of the page have the id its name is
+# read from and whether the title holds it: one, and its own.
 LOOK = """(h) => {
-  const s = getComputedStyle(h);
+  const s = getComputedStyle(h), by = h.getAttribute('aria-labelledby');
   return { tag: h.tagName, size: s.fontSize, weight: s.fontWeight, color: s.color, line: s.borderTopWidth, tabindex: h.getAttribute('tabindex'),
-           text: h.querySelector('.group-title-text').textContent, bold: s.fontWeight };
+           text: h.querySelector('.group-title-text').textContent,
+           named: by ? [document.querySelectorAll('[id="' + by + '"]').length, h.contains(document.getElementById(by))] : null };
 }"""
 
 
@@ -34,6 +38,7 @@ def titles(page, locator, want):
     got = [locator.nth(i).evaluate(LOOK) for i in range(locator.count())]
     assert [g["text"] for g in got] == texts, f"the titles are {texts}, not {[g['text'] for g in got]}"
     assert all(g["tag"] == "H3" and g["tabindex"] == "-1" for g in got), f"each an h3 that takes the focus by script alone: {got}"
+    assert all(g["named"] in (None, [1, True]) for g in got), f"a title's name is read from an id that is its own, in the whole page: {got}"
     return got
 
 
@@ -159,8 +164,9 @@ def test_sessions_and_keys_has_its_help_at_its_title(new_context, case, watch, g
 def test_change_password_and_second_factor_share_one_fold(new_context, case, watch, guard):
     """Both are the foldable: its class, a muted summary of 0.9 rem and the
     chevron, which turns as it opens, the ids they had; a click opens and
-    closes each, the address #profile?password opens Change password, the
-    state is kept as the page reads again, and the second factor's title
+    closes each, the addresses #profile?password and #profile?factor open
+    them, the state is kept as the page reads again, there are 6 px between
+    Change password's summary and its form, and the second factor's title
     says (2FA) in every language."""
     page = own_page(new_context, guard, watch)
     page.goto(URL)
@@ -183,6 +189,10 @@ def test_change_password_and_second_factor_share_one_fold(new_context, case, wat
         assert toggle_fold(page, fold), f"{fold}: a click opens it"
         opened = page.locator(fold).evaluate(chevron)
         assert opened["turn"] != closed["turn"], f"{fold}: the chevron turns as it opens"
+        if fold == "#me-password":
+            gap = page.evaluate("(() => { const s = document.querySelector('#me-password > summary'), f = document.querySelector('#me-password-form');"
+                                " return f.getBoundingClientRect().top - s.getBoundingClientRect().bottom; })()")
+            assert abs(gap - 6) <= 1, f"6 px between the summary and the form, as before the foldable: {gap}"
         # kept as the page reads again
         show_view(page, "tiles")
         show_view(page, "profile")
@@ -194,9 +204,26 @@ def test_change_password_and_second_factor_share_one_fold(new_context, case, wat
         assert page.locator("#me-factor-title").inner_text().strip().endswith("(2FA)"), f"{lang}: its summary says (2FA)"
     page.evaluate("async (l) => { await changeLanguage(l); applyLanguage(); }", case.lang)
 
-    # the address
-    page.locator("#me-password").evaluate("(d) => { d.open = false; }")
-    page.evaluate("() => { location.hash = '#profile?password'; }")
-    assert wait_until(page, "document.getElementById('me-password').open", 5), "#profile?password opens Change password"
+    # the address opens a fold that is closed; #profile?factor starts the setup, whose request is answered here, so that nothing is begun in the store
+    started = []
+
+    def begin(route):
+        if route.request.method != "POST":
+            route.fallback()
+            return
+        started.append(route.request.url)
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(
+            {"secret": "ABCD EFGH IJKL MNOP", "uri": "otpauth://totp/Massimo:test?secret=ABCDEFGHIJKLMNOP", "qr": "data:image/svg+xml;base64,PHN2Zy8+",
+             "expires_at": "2099-01-01T00:00:00Z"}))
+
+    stubbed = "**/api/v1/users/operator/second-factor"
+    routed = safe_route(page, stubbed, begin)
+    for fold, address in (("#me-password", "#profile?password"), ("#me-factor", "#profile?factor")):
+        assert not page.locator(fold).evaluate("(d) => d.open"), f"{fold}: closed before the address"
+        page.evaluate("(a) => { location.hash = a; }", address)
+        assert wait_until(page, f"document.querySelector('{fold}').open", 5), f"{address} opens {fold}"
+    ok, _ = settled(page, lambda: list(started), lambda got: len(got) == 1)
+    assert ok, f"#profile?factor starts the setup, once: {started}"
+    page.unroute(stubbed, routed)
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     named_buttons(page, "My profile with its folds")

@@ -357,6 +357,7 @@ def test_profile_of_an_integrations_user(page, case, reads):
         page.locator("#profile-identities button[data-provider]").first.wait_for()
         assert page.locator("#me-password").count() == 1, "the regular owner: the password offered"
         assert page.locator("#profile-tokens .create-key").count() == 1, "the regular owner: a new key offered"
+        assert page.locator("#profile-tokens .group-title .help-btn").count() == 1, "the regular owner: the ⓘ of Sessions and keys in its title"
         reads.change("**/api/v1/me", as_integration)
         page.evaluate("history.replaceState(null, '', location.pathname)")
         page.reload()
@@ -369,6 +370,8 @@ def test_profile_of_an_integrations_user(page, case, reads):
         page.locator(f"#profile-tokens .user-tokens li[data-id='{other['id']}']").wait_for()
         assert page.locator(f"#profile-tokens .user-tokens li[data-id='{other['id']}'] .revoke-token").count() == 1, "its keys with Revoke"
         assert page.locator("#profile-tokens .create-key").count() == 0, "no new key offered"
+        assert page.locator("#profile-tokens .group-title").count() == 1 and page.locator("#profile-tokens .help-btn, #profile-tokens .help-text").count() == 0, \
+            "no ⓘ of Sessions and keys, which explains what is not offered"
         assert page.locator("#profile-identities button[data-provider]").count() == 0, "no Link offered"
     finally:
         api_call("DELETE", "api/v1/users/owner/tokens/%d" % other["id"])
