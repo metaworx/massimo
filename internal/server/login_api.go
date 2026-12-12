@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"go.metaworx.ch/massimo/internal/store"
 )
@@ -520,16 +521,40 @@ func mayOpen(u store.User, now time.Time) error {
 }
 
 // sessionLabel names a new session: the label asked for, else the
-// User-Agent, cut to maxLabel.
+// User-Agent, cut to maxLabel by cutLabel.
 func sessionLabel(r *http.Request, asked string) string {
 	label := strings.TrimSpace(asked)
 	if label == "" {
-		label = r.UserAgent()
+		label = strings.TrimSpace(r.UserAgent())
 	}
-	if len(label) > maxLabel {
-		label = label[:maxLabel]
+	return cutLabel(label)
+}
+
+// ellipsis ends a label that was cut.
+const ellipsis = "…"
+
+// cutLabel shortens a label to maxLabel bytes, the ellipsis included: at
+// the last space that leaves it within the limit, so that no word is cut;
+// a first word longer than that, or a head under half the room, is cut at
+// a character boundary. A label within the limit is returned as it is
+// (AP MobileApp v1.7, D190-B).
+func cutLabel(label string) string {
+	if len(label) <= maxLabel {
+		return label
 	}
-	return label
+	room := maxLabel - len(ellipsis)
+	// A space at room or before it ends a head that fits, unless the head
+	// is under half the room: a short first word then gives no name worth
+	// the cut, and the label is cut between characters.
+	if i := strings.LastIndexByte(label[:room+1], ' '); i > 0 {
+		if head := strings.TrimRight(label[:i], " "); len(head) >= room/2 {
+			return head + ellipsis
+		}
+	}
+	for room > 0 && !utf8.RuneStart(label[room]) {
+		room--
+	}
+	return label[:room] + ellipsis
 }
 
 // openSessionFrom answers a sign-in that matched: a user that may sign in

@@ -1535,7 +1535,10 @@ or an order from Let's Encrypt that has not succeeded yet.
 
 `POST /api/v1/login` with `{"user": "anna", "password": "…"}`,
 and an optional `label` that names the session under the user's tokens
-("Firefox on the laptop"; the browser's `User-Agent` when absent),
+("Firefox on the laptop"; the browser's `User-Agent` when absent;
+a label over 64 bytes is cut at a space and ends in `…`,
+the ellipsis counted and no character split,
+a first word that long cut between characters; AP MobileApp v1.7, D190-B),
 answers a session:
 
 ```json
@@ -1759,7 +1762,7 @@ the phone keeps a key of the user's own,
 made by `POST /api/v1/users/{name}/tokens`,
 and turns it into a session when the user passes the fingerprint.
 The bearer is the key; the optional body `{"label": "…"}` names the session
-as `POST /api/v1/login`'s does (the `User-Agent` when absent),
+as `POST /api/v1/login`'s does (the `User-Agent` when absent, cut as there),
 and the answer is that route's: `token`, `expires_at`, `user`, `role`,
 `capabilities`.
 

@@ -656,7 +656,7 @@ async function signIn(user, password, purpose, second) {
     password,
     keyStretching: keyStretching(started.ksf),
   });
-  if (done) return secondStep(await apiRequest("POST", "api/v1/login/finish", { login: started.login, ke3: done.finishLoginRequest }, { auth: false }), second);
+  if (done) return secondStep(await apiRequest("POST", "api/v1/login/finish", { login: started.login, ke3: done.finishLoginRequest, label: appLabel() }, { auth: false }), second);
   if (!started.v1) {
     // With the password sign-in off, a password of version 1 is no longer
     // checked: the refusal says so (passwordOff), for the password's ask
@@ -670,17 +670,31 @@ async function signIn(user, password, purpose, second) {
   }
   // The password sign-in takes the start over, so that the attempt counts
   // once; a user still of version 1 is upgraded at once, but for a proof.
-  if (purpose) return secondStep(await apiRequest("POST", "api/v1/login", { user, password, login: started.login, purpose }, { auth: false }), second);
-  const session = await secondStep(await apiRequest("POST", "api/v1/login", { user, password, login: started.login }, { auth: false }), second);
+  if (purpose) return secondStep(await apiRequest("POST", "api/v1/login", { user, password, login: started.login, purpose, label: appLabel() }, { auth: false }), second);
+  const session = await secondStep(await apiRequest("POST", "api/v1/login", { user, password, login: started.login, label: appLabel() }, { auth: false }), second);
   if (session.upgrade) await upgradePassword(session, password);
   return session;
+}
+
+// appLabel is the label the app's short agent gives a session its
+// password or code made, the same as the label of its logins by fingerprint
+// (MainActivity.agent: "Massimo/<version> (Android <release>; <model>)"):
+// the part of the User-Agent before the WebView's own, which the server
+// would cut mid-word at 64 bytes. Undefined in a browser, whose sessions
+// take the server's cut of the User-Agent (AP MobileApp v1.7, D190-B).
+function appLabel() {
+  if (!appBridge()) return undefined;
+  const ua = navigator.userAgent;
+  if (!ua.startsWith("Massimo/")) return undefined;
+  const at = ua.indexOf(" Mozilla/");
+  return at > 0 ? ua.slice(0, at) : undefined;
 }
 
 // signInWithCode signs in with a one-time code in place of a password
 // (docs/api-v1.md, "Signing in with a one-time code"): the server answers
 // the first of the steps, which second asks as signIn's.
 async function signInWithCode(user, code, second) {
-  return secondStep(await apiRequest("POST", "api/v1/login/code", { user, code }, { auth: false }), second);
+  return secondStep(await apiRequest("POST", "api/v1/login/code", { user, code, label: appLabel() }, { auth: false }), second);
 }
 
 // passwordAtStep sets the password a pending step asks for, kept in the

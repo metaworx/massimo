@@ -783,8 +783,11 @@ class MainActivity : AppCompatActivity() {
         const val KEY_ASKING = "massimo.opened.asking"
         const val SETTLE_MS = 2000L
 
-        // agent names the app and the phone first: the server labels a
-        // session with the first 64 characters of the User-Agent.
+        // agent names the app and the phone first. It is the label of a
+        // session of the app: the login by fingerprint sends it, and the
+        // page's password and code sign-ins send the part of the
+        // User-Agent before the WebView's own (login.js appLabel), as the
+        // server would cut a longer User-Agent at 64 bytes (AP MobileApp, D190-B).
         fun agent(): String {
             val s = "Massimo/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE}; ${Build.MODEL})"
             return s.map { if (it in ' '..'~') it else '?' }.joinToString("")
