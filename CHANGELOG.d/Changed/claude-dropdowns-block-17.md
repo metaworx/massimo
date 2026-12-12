@@ -1,3 +1,3 @@
-- A user's password is reset from a box in its ⋯ menu that takes the
-  pair, a one-time code or Key only, and Add a user offers the same;
-  Reset 2FA… and Prepare 2FA… and two switches have plainer names.
+- A user's password is reset from a box in its ⋯ menu with the pair, a
+  one-time code or Key only, which needs `users` and takes the second
+  factor and a pending code too; Add a user the same; 2FA items renamed.

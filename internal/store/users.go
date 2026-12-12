@@ -617,6 +617,64 @@ func (s *Store) SetPassword(ctx context.Context, name, password string, by int64
 		hash, s.nowText(), nullID(by), s.nodeID, NormalName(name))
 }
 
+// Pruned says what SetKeyOnly took besides the password: the second factor
+// with its recovery codes, and a pending one-time code.
+type Pruned struct {
+	Factor bool
+	Code   bool
+}
+
+// SetKeyOnly makes the user one with keys only (AP Dropdowns v1.6, Block 17):
+// the password is removed, as SetPassword removes it with an empty one, and
+// the second factor with its recovery codes, whatever asks it at a provider's
+// sign-in (provider_2fa) and a pending one-time code, the sessions end, and
+// all of it in one transaction, so that a failure of any step leaves the user
+// as it was; API keys stay, as GivePasswordCode's do. It reports what was
+// taken beside the password. ErrNoUser for no user. It does not look at who
+// the user is: an integration's user has no factor and no code to take, and
+// the caller, the server's PUT of a user, lets another's removal through only
+// to a holder of users.
+func (s *Store) SetKeyOnly(ctx context.Context, name string, by int64) (Pruned, error) {
+	if err := s.writable(); err != nil {
+		return Pruned{}, err
+	}
+	failed := func(err error) (Pruned, error) { return Pruned{}, fmt.Errorf("store: user %s: %w", name, err) }
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return failed(err)
+	}
+	defer tx.Rollback()
+	var id int64
+	err = tx.QueryRowContext(ctx, `SELECT id FROM users WHERE name = ? AND deleted_at IS NULL`, NormalName(name)).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Pruned{}, fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
+	}
+	if err != nil {
+		return failed(err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = '', opaque_record = NULL, opaque_ksf = '', auth_version = 1, provider_2fa = 0, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
+		s.nowText(), nullID(by), s.nodeID, id); err != nil {
+		return failed(err)
+	}
+	var took Pruned
+	if took.Factor, err = dropFactor(ctx, tx, id); err != nil {
+		return failed(err)
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM setup_codes WHERE user_id = ?`, id)
+	if err != nil {
+		return failed(err)
+	}
+	n, _ := res.RowsAffected()
+	took.Code = n > 0
+	if err := s.revokeSessions(ctx, tx, id); err != nil {
+		return Pruned{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return failed(err)
+	}
+	return took, nil
+}
+
 // CheckPassword verifies a user's password; ErrBadPassword when it is
 // wrong or the user has none. The check costs the same time either way,
 // in a slot of the store's gate (ErrBusy when there is none). A match

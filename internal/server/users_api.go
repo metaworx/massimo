@@ -962,6 +962,10 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request) error {
 // unasked. Another's password, a role beyond the user's, the user
 // enabled again and a later end ask too (Block 10); what takes access
 // away does not. A password set notes the server's first way in.
+// Another regular user's password removed is Key only (setKeyOnly): users
+// alone, with the rank rule, and it takes the user's second factor and a
+// pending one-time code with it, in one transaction (AP Dropdowns v1.6,
+// Block 17, D56-D).
 func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -1015,6 +1019,16 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	if setsPassword && !a.self && !a.maySetPassword(u) {
 		return a.manageFail(u, "passwords")
+	}
+	// Another regular user's password removed makes it a user with keys only,
+	// which takes the second factor and a pending one-time code too (AP
+	// Dropdowns v1.6, Block 17, D56-D): that is users', with the rank rule,
+	// which neither passwords nor guests give; refused before anything is
+	// written, a display name of the same request included. One's own removal
+	// and an integration's user's keep their rule and take nothing else.
+	keyOnly := req.Password != nil && *req.Password == "" && req.Record == nil && !a.self && u.IntegrationID == 0
+	if keyOnly && !(a.all && a.ranks(u.Role)) {
+		return a.rankFail(u.Role, "users")
 	}
 	if req.Password != nil && *req.Password != "" {
 		// Before the current password is checked or a proof used up.
@@ -1208,10 +1222,22 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			if err != nil {
 				return passwordFail(err)
 			}
+		} else if keyOnly {
+			took, err := s.setKeyOnly(r, st, u, by)
+			if err != nil {
+				return err
+			}
+			if took.Factor {
+				auditChange(r, "second_factor", true, false)
+			}
+			if took.Code {
+				auditChange(r, "setup_code", true, false)
+			}
+			s.log.Info("password removed, keys only", "user", u.Name, "second_factor", took.Factor, "setup_code", took.Code, "remote", s.clientIP(r))
 		} else if err := st.SetPassword(ctx, u.Name, *req.Password, by); err != nil {
 			return passwordFail(err)
 		}
-		if !a.self {
+		if !a.self && !keyOnly {
 			if err := st.RevokeSessions(ctx, u.ID); err != nil {
 				return userFail(err)
 			}
@@ -1219,7 +1245,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		if req.Record != nil || *req.Password != "" {
 			s.noteWayIn(ctx) // the server's first way in, closed for good (D36-A)
 		}
-		s.log.Info("password set", "user", u.Name, "by_self", a.self, "remote", s.clientIP(r))
+		if !keyOnly {
+			s.log.Info("password set", "user", u.Name, "by_self", a.self, "remote", s.clientIP(r))
+		}
 		if u, _, err = st.User(ctx, u.Name); err != nil {
 			return userFail(err)
 		}
@@ -1230,6 +1258,41 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	v.May = a.mayOf(u, a.self, roles, maxCaps)
 	writeJSON(w, http.StatusOK, withOwnCode(v, own))
 	return nil
+}
+
+// setKeyOnly removes the password of the user u, another's, and with it the
+// second factor, its recovery codes and a pending one-time code, and ends its
+// sessions, in one store transaction (SetKeyOnly); API keys stay. It does what
+// a reset of the second factor does for what it took (resetSecondFactor): the
+// sessions' push subscriptions are read before they end and told after it
+// where a factor was dropped, an enrolment under way ends, the proofs of the
+// password that went too, the user's streams look again, and the user is told
+// that its factor was reset, by name. It writes no second_factor_reset
+// finding: Key only gives no one a way in (AP Dropdowns v1.6, Block 17, open
+// point 12).
+func (s *Server) setKeyOnly(r *http.Request, st *store.Store, u store.User, by int64) (store.Pruned, error) {
+	ctx := r.Context()
+	values := map[string]any{}
+	if p := principalOf(r); p.named() {
+		values["by"] = p.user.Name
+	}
+	s.factorMu.Lock()
+	defer s.factorMu.Unlock()
+	// read before the removal ends the sessions, and their subscriptions with
+	// them (D88-A)
+	tellSessions := s.partingPush(ctx, u.ID, factorReset, values)
+	took, err := st.SetKeyOnly(ctx, u.Name, by)
+	if err != nil {
+		return store.Pruned{}, passwordFail(err)
+	}
+	delete(s.enrolments, u.ID)
+	s.logins.dropProofs(u.ID) // of the password that went
+	s.streamNudge.nudge()
+	if took.Factor {
+		tellSessions()
+		s.tellFactor(u.ID, factorReset, values)
+	}
+	return took, nil
 }
 
 // integrationOwn reports whether u is an integration's own user, <uuid>:,
