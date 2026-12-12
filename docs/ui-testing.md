@@ -1,4 +1,4 @@
-# Testing the web UI (v1.71.0)
+# Testing the web UI (v1.73.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -1501,6 +1501,32 @@ the server's and the test's, in order,
   and fails the test on anything else, naming what it could not undo;
   `cleanup(*steps)` runs every step of a cleanup, one that fails among them,
   and raises the first error once all have run.
+- **A second ask on the same page** (`reboot_says` of `test_error_texts.py`):
+  a helper that answers a route,
+  shows the view and reads what the page drew names what it waits for,
+  the text of that answer, in a parameter with no default;
+  a second ask on one page waits for what its own answer says,
+  never for what any answer says.
+  A wait that the first answer already meets (the reboot's last failure,
+  `includes('exit status 1')`, a list's `length > 0`, a view's visibility,
+  which `show_view` waits for alone) returns before the page draws the second answer,
+  and the read that follows it has the first's text:
+  `test_kept_errors_in_the_page_language[1100-de]` failed so on CI, 2026-12-12,
+  its second answer's text expected and the first's read.
+  With the second answer drawn 1.5 s late,
+  the old helper failed the test in 1100-en and 1100-de,
+  and with `want` given for both asks it passed in both.
+  The sweep of `tools/ui-test` for the shape found that one: `restart_says`,
+  `software_says`, `wait_state`, `msg_is`, `keys_msg_is`,
+  `values_are` and `rows` name their text or count,
+  `refused_line` waits for a text other than the one before its ask,
+  `press` for a value other than the old one,
+  `wait_toast` for the text of its own,
+  `close_toast` between two asks of the same text,
+  a copy empties the clipboard before each (`test_copy.py`, `test_connect.py`),
+  and `wait_held` on one list is asked again after `answer_all`
+  or `release_settings` emptied it.
+  A new helper of this shape takes its text as a required parameter.
 - **The scale** (`scaled(seconds)`, `UI_TEST_SCALE`, AP SteadyTests, Block 3):
   each wait of the suite lasts its seconds times `UI_TEST_SCALE`,
   a positive number,
@@ -1757,6 +1783,51 @@ the server's and the test's, in order,
   and fails naming the reads still open;
   the 200 ms are not scaled, its ceiling is.
   `ApiReads.answered` is the same wait, for a test that makes its own.
+
+  A read that the page's document had open when the main frame got a new document,
+  by `page.goto`, `page.reload()` or a link, is forgotten, not waited for.
+  Playwright says neither `requestfinished` nor `requestfailed`
+  of a request that the unload cut off (Playwright 1.64, Chromium 156):
+  of a PUT the server took 0.3 s or 2 s to answer, in 20 runs of 20,
+  and of one a route holds as well,
+  where it says `requestfinished` of one the server answered at once,
+  in 20 of 20.
+  `ApiReads` kept such a read open for good, and `answered` gave up on it:
+  the page's debounced PUT of the user's settings (`schedulePreferences` of `login.js`,
+  a second after a change) was unanswered when
+  `test_a_closed_panel_reads_no_identities` went to the page again,
+  and failed "still open PUT …/me/preferences/ui" (1100-en on CI, 2026-12-12).
+  The page's pagehide request, which `flushPreferences` sends with `keepalive`,
+  gives no Playwright event at all and is not involved.
+  - `ApiReads` forgets what is open at the main frame's `framenavigated` that
+    follows a request for a document of that frame,
+    and it counts the new document's reads from then on:
+    the first of them comes after that event (400 navigations in a row,
+    an init script's the earliest possible, and a route on the page).
+    A hash change and `history.pushState` are `framenavigated` as well,
+    ask for no document, and forget nothing:
+    a read of the same document is in flight still.
+    A request for a document that brings none (a 204, a file to download)
+    ends without a commit, and its mark is dropped at the end of the request,
+    so that a hash change after it forgets nothing either;
+    a request that fails with the error page in its place (a refused address)
+    keeps its mark, and the page's reads are forgotten with the error page.
+  - A test needs nothing of its own for it:
+    `answered(page)` after `page.goto` or a reload is right as it was,
+    and no test waits for the push, holds it (`held_timers(page, "push")`)
+    or filters the reads still open to get past one that a navigation left.
+    A test that checks what such a request did at the server asks the server (`api_call`),
+    not the page's reads.
+  - `test_api_reads.py` is the kit's own test of it,
+    on a page of its own at a host that does not exist,
+    whose PUT is held (`hold`): for a goto to another address,
+    to the same one and a reload,
+    the held PUT of the left document is gone from the reads,
+    and the new document's first read is open until it is answered;
+    a hash and `history.pushState` keep a read open,
+    and so does a hash change after a request for a 204 or a download.
+    On `ApiReads` as it was,
+    the six navigation cases failed with the line of CI.
 - **The request itself** (`wait_held`, `sent_requests`, AP SteadyTests,
   Block 13): a check of what a request carried,
   or that a write was not sent again, waits for the request,
