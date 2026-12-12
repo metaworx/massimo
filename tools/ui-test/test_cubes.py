@@ -561,11 +561,13 @@ def test_cube_reboot(page, case, reads):
     show_view(page, "tiles")
 
 
-def test_cube_head_pill_top_right(page, case, reads):
+def test_cube_head_pill_ends_the_names_box(page, case, reads):
     """A Cube's head with a long name: the cube, its name, serial and radio
-    budget wrap at the left, its pill stays top-right on the first line,
-    led by the green sign where nothing is wrong, and the source badge
-    takes a line of its own under them."""
+    budget wrap at the left, its pill is the last item of the same box, at
+    its right end (on a line of its own where it does not fit beside the
+    rest, AP Dropdowns v1.4, Block 15), led by the green sign where nothing
+    is wrong, the box left of the menu ⋯, and the source badge takes a line
+    of its own under them."""
     reads.cube("KEQ0000100", name="A Cube with a name long enough to wrap its head on a phone", problems=[])
     try:
         show_view(page, "system")
@@ -575,10 +577,12 @@ def test_cube_head_pill_top_right(page, case, reads):
         b = page.evaluate("""(sel) => {
           const s = document.querySelector(sel + " > summary");
           const r = (q) => s.querySelector(q).getBoundingClientRect().toJSON();
-          return { who: r(".cube-head-who"), pill: r(".cube-pill"), badges: r(".panel-badges"), name: r(".panel-name") };
+          return { who: r(".cube-head-who"), pill: r(".cube-head-who > .cube-pill:last-child"), badges: r(".panel-badges"), dots: r(":scope > details.dots") };
         }""", PANEL)
-        assert b["pill"]["left"] >= b["who"]["right"] - 1, f"the pill right of the Cube's name and facts: {b}"
-        assert b["pill"]["top"] <= b["name"]["top"] + 6, f"on the first line: {b}"
+        assert b["pill"]["top"] >= b["who"]["top"] - 1 and b["pill"]["bottom"] <= b["who"]["bottom"] + 1 and b["pill"]["left"] >= b["who"]["left"] - 1, \
+            f"the pill in the name's box: {b}"
+        assert abs(b["pill"]["right"] - b["who"]["right"]) <= 1, f"at the box's right end: {b}"
+        assert b["who"]["right"] <= b["dots"]["left"] + 1, f"the box, and the pill with it, left of ⋯: {b}"
         assert b["badges"]["top"] >= b["who"]["bottom"] - 1, f"the source badge a line of its own under them: {b}"
         assert scroll_width(page) <= case.width, "no horizontal scroll"
     finally:
