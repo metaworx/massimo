@@ -393,8 +393,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `new_code_shown`:
   the next one-time code a page shows once, read and marked kept.
 - `open_add_user`:
-  Add a user pressed, and **Password** chosen where the form offers a one-time
-  code.
+  Add a user… chosen in the Users card's ⋯, and **Password** chosen where the
+  form offers a one-time code.
 
 **helpers.py, the password asked again**
 

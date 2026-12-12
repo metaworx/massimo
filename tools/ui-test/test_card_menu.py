@@ -152,10 +152,11 @@ ADDS = {"user": ("sys-users", "#user-add", "#user-new", "name", "display_name"),
 def test_an_item_opens_the_fold_and_the_form_with_the_focus_in_its_first_field(page, case, what):
     """Add a user…, Add a role… or Add a provider…, chosen from the ⋯ of a
     card that is folded: the card opens (and stays open in this browser),
-    the form is shown and has the focus in its first field, the card not
-    scrolled away from its head. Chosen again with a later field typed in, the form
-    stays as it is and the focus goes to its first field. Cancel gives the
-    focus back to the card's ⋯, which was there all the time."""
+    the form is shown and has the focus in its first field (the page
+    scrolls to the field as a focus does, which takes a long list's head out of
+    view, as the Add button's did). Chosen again with a later field typed in,
+    the form stays as it is and the focus goes to its first field. Cancel gives
+    the focus back to the card's ⋯, which was there all the time."""
     card, item, box, first, later = ADDS[what]
     show_view(page, "system")
     fold = page.locator(f"#{card} .section-fold")
@@ -217,23 +218,25 @@ def test_create_gives_the_focus_back_to_the_cards_menu(page, case):
 def test_the_last_provider_removed_leaves_the_focus_on_the_cards_menu(page, case):
     """A provider that Yes removes, the only one, with the form of a new
     one shown: the focus is on the card's ⋯, not on a button that is gone
-    (test_head_dots.py has it with the form closed, and a neighbour's ⋯ where
-    there is one)."""
+    (test_head_dots.py has the neighbour's ⋯ where there is one). The list
+    the page reads holds this provider alone, whatever another test of the
+    server has made meanwhile, so that it is the last."""
     key = f"cm{case.width}{case.lang}"
     undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}"))
     api_call("POST", "api/v1/providers", {"key": key, "name": "Card menu", "issuer": "https://issuer.example.org", "client_id": "x", "enabled": False})
+    reads_of(page).change("**/api/v1/providers", lambda body: [p for p in body or [] if p["key"] == key])
     try:
         show_view(page, "system")
         panel = page.locator(f".provider-panel[data-key='{key}']")
         panel.wait_for()
+        assert page.locator(".provider-panel").count() == 1, "this provider is the only one in the list"
         card_dots(page, "sys-providers", "#provider-add")
         page.locator("#provider-new input").first.wait_for(state="visible")
         choose_dots(panel, ".remove-provider", own=True)
         panel.locator(".confirm-yes").click()
         assert wait_until(page, f"!document.querySelector(\".provider-panel[data-key='{key}']\")", 5), "the provider removed"
-        others = page.locator(".provider-panel").count()
-        want = CARD_DOTS % "sys-providers" if not others else ".provider-panel > summary > details.dots > summary"
-        assert wait_until(page, "document.activeElement === document.querySelector(%r)" % want, 5), "the focus on the card's ⋯ (or the next provider's)"
+        assert page.locator(".provider-panel").count() == 0, "none is left"
+        assert wait_until(page, "document.activeElement === document.querySelector(%r)" % (CARD_DOTS % "sys-providers"), 5), "the focus on the card's ⋯"
     finally:
         undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}"))
     show_view(page, "tiles")

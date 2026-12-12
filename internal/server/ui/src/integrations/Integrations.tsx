@@ -477,10 +477,14 @@ export function IntegrationsCard() {
       msgIn(n, t("integrations.failed", { name: "", error: (e as Error).message }), false);
     }
   });
+  // lookAgain is a new function at every drawing, and the menu's effect below runs only when what the menu shows changes, so the item
+  // calls the newest through a ref and not the closure of the drawing that last changed the menu
+  const lookNow = useRef(lookAgain);
+  lookNow.current = lookAgain;
   // the card's menu ⋯ holds Look again where the server looks, turning while it runs, in the page's language
-  // biome-ignore lint/correctness/useExhaustiveDependencies: lookAgain is a new function at every drawing and cardMenu keeps the newest; the menu changes with what it shows alone.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: data is the module's live state, redrawn by useLook, so data.looks is a dependency of the menu although biome counts it outside the component.
   useLayoutEffect(() => {
-    cardMenu("sys-integrations", data.looks ? [{ id: "integrations-look", label: again, run: () => void lookAgain() }] : [], look.busy);
+    cardMenu("sys-integrations", data.looks ? [{ id: "integrations-look", label: again, run: () => void lookNow.current() }] : [], look.busy);
   }, [data.looks, again, look.busy]);
   return (
     <>
