@@ -1378,6 +1378,11 @@ button.subtle { color: var(--muted); }
 .float.token-change-box .float-body, .float.identity-change-box .float-body { margin: -3px; padding: 3px; scroll-padding-bottom: 3.5rem; }
 /* the key's form grows by what is typed in it, after the box was placed: Cancel and Save stay in view where it scrolls */
 .float.token-change-box .token-change > .actions { position: sticky; bottom: -3px; z-index: 1; width: 100%; margin: 0; padding: 4px 0 3px; background: var(--card); }
+/* Reset password… of a user (admin/Users.tsx, AP Dropdowns v1.4, Block 17): the choice of how the user signs in, its title above it, in the same room and with the same foot as the key's form */
+.float.reset-password-box { width: min(380px, calc(100vw - 32px)); }
+.float.reset-password-box .float-body { margin: -3px; padding: 3px; scroll-padding-bottom: 3.5rem; }
+.reset-password-title { margin: 0 0 6px; font-weight: 600; overflow-wrap: anywhere; }
+.float.reset-password-box .reset-password > .actions { position: sticky; bottom: -3px; z-index: 1; width: 100%; margin: 0; padding: 4px 0 3px; background: var(--card); }
 
 .tile .notice { margin: 10px 14px 0; width: auto; font-size: 0.9rem; }
 /* Rooms without a connected Cube (home.js renderHomeNotice) */

@@ -17,7 +17,7 @@ import re
 import pytest
 
 from conftest import URL, api_call, case_ended, raw_call
-from helpers import (open_add_user, OPERATOR_PASSWORD, focus_in_turn, frames, has_focus, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route,
+from helpers import (fill_pair, open_add_user, OPERATOR_PASSWORD, focus_in_turn, frames, has_focus, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route,
                      scaled_ms, sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked,
                      choose_dots, click_aside, dots_button, open_fold, open_system_panel, scroll_width,
                      sign_off, remove_user, revoke_keys, IG_STUB, LEAVING_DIALOG, OIDC_CLIENT_ID, OIDC_SECRET, REQ_STUB, alerts_route, menu_mark,
@@ -164,12 +164,12 @@ def test_a_user_gone_forgets_its_form(page, case, after_pages):
 
 
 def type_everything(page, label):
-    """In the operator's panel a display name and a new password typed, a
-    key made, which the page shows once, and the new user's form with a
-    name; the key's text."""
+    """In the operator's panel a display name typed and a key made, which
+    the page shows once, and the new user's form with a name and a new
+    password typed twice (the page holds a key, which has no Reset
+    password…); the key's text."""
     panel = open_system_panel(page, OP)
     panel.locator("input[name=display_name]").fill("Typed by the first")
-    panel.locator("input[name=password]").fill("secret-of-the-first")
     open_fold(page, OP + " .key-new")
     panel.locator("input[name=label]").fill(label)
     panel.locator(".create-key").click()
@@ -178,6 +178,7 @@ def type_everything(page, label):
     assert key, "a key"
     open_add_user(page)
     page.locator("#user-new input[name=name]").fill("typed-new-user")
+    fill_pair(page, "user-new-password", "secret-of-the-first")
     return key
 
 

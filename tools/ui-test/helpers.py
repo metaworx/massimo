@@ -2783,14 +2783,24 @@ def new_code_shown(page):
 
 
 def open_add_user(page):
-    """Add a user pressed and, where the form offers a one-time code (a
-    page signed in with a session), Password chosen, as the tests of the
-    password's field want it."""
+    """Add a user pressed and Password chosen in "Signs in with" (which
+    starts at One-time code where the page is signed in with a session, and
+    at Password else), as the tests of the password's pair want it (AP
+    Dropdowns v1.4, Block 17)."""
     page.locator("#user-add").click()
     page.locator("#user-new-name").wait_for()
-    how = page.locator("#user-new-how")
-    if how.count():
-        how.select_option("password")
+    page.locator("#user-new-how").select_option("password")
+
+
+def fill_pair(page, field, value):
+    """A new password's pair filled with value (shared/password.tsx,
+    NewPassword): the field of the id field and, where it is shown, its
+    repetition, whose id is field + "-again" (the eye hides it while it
+    shows the password, and it then holds the first's value)."""
+    page.locator("#" + field).fill(value)
+    again = page.locator("#" + field + "-again")
+    if again.is_visible():
+        again.fill(value)
 
 
 def opaque_factor_user(new_context, guard, watch, name):

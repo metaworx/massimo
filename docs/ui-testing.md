@@ -389,8 +389,11 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `new_code_shown`:
   the next one-time code a page shows once, read and marked kept.
 - `open_add_user`:
-  Add a user pressed, and **Password** chosen where the form offers a one-time
-  code.
+  Add a user pressed, and **Password** chosen in "Signs in with" (the select
+  starts at One-time code where the page is signed in with a session).
+- `fill_pair`:
+  a new password's pair filled with one value, the field and, where it is
+  shown, its repetition (`<id>-again`).
 
 **helpers.py, the password asked again**
 

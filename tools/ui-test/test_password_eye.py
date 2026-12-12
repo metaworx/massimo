@@ -12,7 +12,8 @@ password, one eye for the password and its repetition, which turns both
 to text (AP MobileApp, Block 20) and hides the repetition while the
 password shows, its value kept equal and empty again once the eye hides
 the password (AP AppPages, Block 10), My profile's current one and System
-settings → Users'; an API key's field has none. The repetition of a new
+settings → Users' (Add a user's and a user's Reset password…, AP Dropdowns v1.4,
+Block 17); an API key's field has none. The repetition of a new
 password is outlined in red while it differs, a line under it saying so
 (D98-A). The server's
 setting auth.password_reveal turns it off, as /healthz says before
@@ -23,8 +24,10 @@ The console is not watched where the page starts without a token: its
 first requests are refused on purpose, as in test_login.py."""
 import json
 
+import pytest
+
 from conftest import URL
-from helpers import (open_add_user, OPERATOR_PASSWORD, close_fold, frames, named_buttons, open_fold, safe_route, show_view, wait_rooms, wait_until, sign_in,
+from helpers import (choose_dots, open_add_user, OPERATOR_PASSWORD, close_fold, frames, named_buttons, open_fold, safe_route, show_view, wait_rooms, wait_until, sign_in,
                      own_page, EYE_STATE, OPEN_SERVER, eye_of, owner_card, reopen, say_reveal, stub_creation, STUB_REGISTER)
 
 SHOW = {"en": "Show password", "de": "Passwort zeigen"}
@@ -419,10 +422,25 @@ def toggle(page, panel):
     frames(page)
 
 
+def reset_open(page, panel, name):
+    """Reset password… chosen in the ⋯ of the user's panel: its box floats, the password drawn."""
+    choose_dots(panel, ".reset-password", own=True)
+    page.locator(f"#user-{name}-password").wait_for(state="visible")
+    frames(page)
+
+
+def reset_close(page, name):
+    """Escape closes the box, what is typed in it kept, the password no longer in view."""
+    page.keyboard.press("Escape")
+    page.locator(f"#user-{name}-password").wait_for(state="hidden")
+    frames(page)
+
+
+@pytest.mark.fresh_session
 def test_the_users_password_eye_and_its_switch(page, case):
     """System settings → Users: the new user's password has its eye, and so
-    does a user's panel's, a password shown hidden again when the panel is
-    closed and opened, the field drawn; the switch of the eye, on by default with its line, turned off
+    does a user's Reset password… box's, a password shown hidden again when
+    the box is closed and opened, the field drawn; the switch of the eye, on by default with its line, turned off
     writes auth.password_reveal false and the page's fields lose their eye
     at once, a password shown before hidden, on again brings the eye back,
     the password still hidden (the setting's write stubbed, so that no
@@ -442,24 +460,24 @@ def test_the_users_password_eye_and_its_switch(page, case):
         assert wait_until(page, "!document.getElementById('password-reveal').disabled", 5), "enabled once its setting is read"
         assert switch.is_checked(), "on by default"
         assert page.locator("#password-reveal-hint").is_visible()
-        # a user's panel: the password shown is hidden again as the panel closes
+        # a user's Reset password…: the password shown is hidden again as the box closes
         panel = page.locator("details.user-panel[data-name='operator']")
-        toggle(page, panel)
-        check_eye(page, case, "user-operator-password", "new-pass")
+        reset_open(page, panel, "operator")
+        check_eye(page, case, "user-operator-password", "new-pass", pair="user-operator-password-again")
         eye_of(page, "user-operator-password").click()
-        shown(state(page, "user-operator-password"), case, "before the panel closes")
-        toggle(page, panel)
-        assert wait_until(page, "!document.querySelector(\"details.user-panel[data-name='operator']\").open", 3)
-        # opened again, the field is drawn, its password hidden (a type turned inside the closed panel drew nothing)
-        toggle(page, panel)
-        page.locator("#user-operator-password").wait_for(state="visible")
+        shown(state(page, "user-operator-password"), case, "before the box closes")
+        reset_close(page, "operator")
+        # opened again, the field is drawn, its password hidden (a type turned inside the closed box drew nothing)
+        reset_open(page, panel, "operator")
         s = state(page, "user-operator-password")
-        hidden(s, case, "the panel closed and opened again")
+        hidden(s, case, "the box closed and opened again")
         assert s["value"] == "new-pass", f"what is typed kept: {s}"
         page.locator("#user-operator-password").fill("")
+        page.locator("#user-operator-password-again").fill("")
+        reset_close(page, "operator")
         toggle(page, panel)
         open_add_user(page)
-        check_eye(page, case, "user-new-password", "new-pass")
+        check_eye(page, case, "user-new-password", "new-pass", pair="user-new-password-again")
         eye_of(page, "user-new-password").click()
         shown(state(page, "user-new-password"), case, "before the switch turns off")
         page.locator("label.switch", has=switch).locator(".slider").click()
@@ -470,18 +488,18 @@ def test_the_users_password_eye_and_its_switch(page, case):
         eye_of(page, "user-new-password").wait_for(state="visible")
         assert bodies[-1] == {"auth.password_reveal": True}, f"on again: {bodies}"
         hidden(state(page, "user-new-password"), case, "the eye back, the password still hidden")
-        # switched off and on while the panel holding a password shown is closed: opened again, drawn and hidden
-        toggle(page, panel)
+        # switched off and on while the box holding a password shown is closed: opened again, drawn and hidden
+        reset_open(page, panel, "operator")
         page.locator("#user-operator-password").fill("new-pass")
         eye_of(page, "user-operator-password").click()
-        toggle(page, panel)
+        reset_close(page, "operator")
         page.locator("label.switch", has=switch).locator(".slider").click()
         assert wait_until(page, "!document.querySelector('.pw-box:has(> #user-new-password) > .pw-eye')", 5)
         page.locator("label.switch", has=switch).locator(".slider").click()
         eye_of(page, "user-new-password").wait_for(state="visible")
-        toggle(page, panel)
-        page.locator("#user-operator-password").wait_for(state="visible")
+        reset_open(page, panel, "operator")
         hidden(state(page, "user-operator-password"), case, "switched off and on while closed, opened again")
+        reset_close(page, "operator")
     finally:
         page.unroute("**/api/v1/settings")
         page.evaluate("MassimoParts.chrome.reveal(true)")
