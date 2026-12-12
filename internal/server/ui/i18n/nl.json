@@ -2198,7 +2198,7 @@
   "factor.providerOffText": "Aanmelden via een aanbieder vraagt dan geen tweede factor meer.",
   "factor.providerOnYes": "Vragen",
   "factor.providerOffYes": "Niet meer vragen",
-  "factor.title": "Tweede factor",
+  "factor.title": "Tweede factor (2FA)",
   "factor.isOff": "Uit. Als hij aan staat, vraagt aanmelden met je wachtwoord ook een code uit een authenticator-app op je telefoon.",
   "factor.isOn": "Aan.",
   "factor.onSince": "Aan sinds {date}.",

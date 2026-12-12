@@ -88,6 +88,7 @@ import { Dots } from "./dots";
 import { DateTime, type Draft, Field, FormFooter, Switch, TextField, useDraft } from "./field";
 import { Float } from "./float";
 import { focusForm, forgetForms, isSaving, useForm } from "./forms";
+import { GroupTitle } from "./grouptitle";
 import { useHelp } from "./help";
 import { joinParts, useLang } from "./lang";
 import { liveMap } from "./live";
@@ -483,8 +484,9 @@ interface Shown {
  * again by its change; run sends a change through the caller's runner
  * and say tells its message line why nothing was sent; labelId is the
  * new key's field's id; help, where given, is the key of the group's
- * help, its button after Create key and its explanation at the box's
- * end (My profile's); marked, where given, is the id of the API key
+ * help, its button at the right end of the title's row and its
+ * explanation under the title (My profile's; AP Dropdowns v1.3, Block 8);
+ * marked, where given, is the id of the API key
  * whose row is tinted, a session of that id marking nothing; drawn, where
  * given, is told each time the list a read gave is drawn, with the row
  * marked or null (My profile's); listOnly lists them, each with its
@@ -602,7 +604,8 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, help, ma
   };
   return (
     <div class={"user-tokens-box" + hid(off)}>
-      <span class="muted small">{t("users.tokens")}</span>
+      <GroupTitle title={t("users.tokens")} end={help && helps.button} />
+      {help && helps.text}
       <ul ref={ul} class="user-tokens">
         {error && <li class="muted small bad">{error}</li>}
         {list && !list.length && <li class="muted small">{t("users.tokensNone")}</li>}
@@ -630,10 +633,8 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, help, ma
           <div class="actions">
             <span class="actions-right">
               <BusyButton cls="create-key" label={t("users.createKey")} run={make} />
-              {help && helps.button}
             </span>
           </div>
-          {help && helps.text}
         </>
       )}
     </div>

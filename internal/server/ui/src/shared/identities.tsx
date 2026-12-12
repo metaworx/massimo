@@ -28,6 +28,7 @@ import { hid } from "./cls";
 import { FormFooter, Meanwhile, Select, TextField, useDraft } from "./field";
 import { Float } from "./float";
 import { focusForm, forgetForms, hasChanges, isSaving, useForm } from "./forms";
+import { GroupTitle } from "./grouptitle";
 import { useLang } from "./lang";
 import { BusyButton, Question, useAsk } from "./question";
 import { session, stillSession } from "./session";
@@ -304,7 +305,7 @@ export function Identities({ u, off, open, reads, providers, run, say, title, no
   const name = u.display || u.display_name || u.name;
   return (
     <div class={"user-identities-box" + (cls ? " " + cls : "") + hid(off)}>
-      <span class="muted small">{title}</span>
+      <GroupTitle title={title} />
       <ul class="user-identities">
         {error && <li class="muted small bad">{error}</li>}
         {list && !list.length && <li class="muted small">{none}</li>}

@@ -32,7 +32,7 @@ import { Notice, ResultLine } from "../shared/badge";
 import { loadIdentities } from "../shared/account";
 import { Enrol, RecoveryCodes } from "../shared/factor";
 import { Switch } from "../shared/field";
-import { Fold } from "../shared/fold";
+import { Foldable } from "../shared/fold";
 import { useLang } from "../shared/lang";
 import { type Asked, busyProps, Question, useAsk, useBusy } from "../shared/question";
 import { me } from "../shared/me";
@@ -309,10 +309,10 @@ export function Factor({ u }: { u: User }) {
     );
   }
   return (
-    <Fold id="me-factor" cls="" open={open} onToggle={(o) => { profile.factorOpen = o; }} summary={t("factor.title")} summaryProps={{ id: "me-factor-title" }}>
+    <Foldable id="me-factor" open={open} onToggle={(o) => { profile.factorOpen = o; }} summary={t("factor.title")} summaryProps={{ id: "me-factor-title" }}>
       {body}
       {step.at === "view" && factor && <AtProvider u={u} enabled={!!factor.enabled} />}
       <ResultLine id="me-factor-msg" cls="small cubes-msg" role="status" res={said} />
-    </Fold>
+    </Foldable>
   );
 }

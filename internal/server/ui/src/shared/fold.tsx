@@ -46,6 +46,27 @@ export function Fold({ id, cls, open, onToggle, summary, summaryProps, data, chi
 }
 
 /**
+ * Foldable is a plain fold of one class, foldable (AP Dropdowns v1.3,
+ * Block 8): a Fold with a muted summary of 0.9 rem and the chevron of a
+ * panel's or a sub-fold's, for what is rarely used and sits in a card's
+ * flow, as My profile's Change password and Second factor (2FA). Its
+ * arguments and its toggle are Fold's; cls adds the caller's classes
+ * beside foldable. It reads no global of the web page.
+ */
+export function Foldable({ cls, ...fold }: {
+  id?: string;
+  cls?: string;
+  open: boolean;
+  onToggle?: (open: boolean) => void;
+  summary: ComponentChildren;
+  summaryProps?: HTMLAttributes<HTMLElement>;
+  data?: Record<string, string>;
+  children?: ComponentChildren;
+}) {
+  return <Fold {...fold} cls={cls ? "foldable " + cls : "foldable"} />;
+}
+
+/**
  * FoldHead is a panel's summary: before (a sign,
  * a count), the name, a monospaced part (a serial), after (a sign of the
  * thing's state after its serial) and the badges, each left out where not

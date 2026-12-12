@@ -2254,7 +2254,7 @@
   "factor.providerOffText": "Logowanie przez dostawcę nie będzie wtedy wymagać drugiego składnika.",
   "factor.providerOnYes": "Pytaj",
   "factor.providerOffYes": "Przestań pytać",
-  "factor.title": "Drugi składnik",
+  "factor.title": "Drugi składnik (2FA)",
   "factor.isOff": "Wyłączony. Po włączeniu logowanie hasłem wymaga też kodu z aplikacji uwierzytelniającej w telefonie.",
   "factor.isOn": "Włączony.",
   "factor.onSince": "Włączony od {date}.",

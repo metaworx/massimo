@@ -782,6 +782,20 @@ hence `failed_checks_forgotten`.
   or start 16 px from the window's left where it lacks the room;
   the arrow keys move between the items, of a room tile's ⋯ too,
   and Escape gives the focus back to ⋯.
+- `test_group_title.py`, section titles and one fold (Dropdowns v1.3, Block 8):
+  each title of a section inside a card is an `h3.group-title` of one size,
+  weight and colour, in My profile (Sessions and keys, Linked accounts),
+  a user's panel, an integration's user, Notifications,
+  My settings' Appearance (its column's cell stays empty),
+  and Server backups, the old classes gone;
+  Sessions and keys has its ⓘ at the right end of the title's row,
+  its text under the title, and the heading is named by its text alone;
+  the title takes the focus by script and is no stop of the Tab key;
+  the session's tag "this device" is on its row,
+  and a key named by the address is marked and in view;
+  Change password and Second factor (2FA) are the foldable,
+  with the chevron and their ids, opened and closed by a click,
+  and opened by the address, the state kept as the page reads again.
 - `test_settings.py`:
   My settings and System settings open, each alone, with their parts;
   with the Cube's panel open in System settings,

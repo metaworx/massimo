@@ -14,6 +14,7 @@
  */
 
 import type { ComponentChildren } from "preact";
+import { GroupTitle } from "./grouptitle";
 
 /** classes joins the part's class with the caller's. */
 function classes(own: string, more?: string): string {
@@ -46,11 +47,16 @@ export function ColumnRow({ cell, last, cls, cellCls, children }: {
   );
 }
 
-/** ColumnGroup is the row of a title between two groups of rows, the column running through it. */
+/**
+ * ColumnGroup is the row of a title between two groups of rows, the column
+ * running through it: the title is the shared section title (GroupTitle,
+ * AP Dropdowns v1.3, Block 8) in the row's first cell, the column's cell
+ * empty.
+ */
 export function ColumnGroup({ title, cls, cellCls }: { title: string; cls?: string; cellCls?: string }) {
   return (
     <div class={classes("col-group", cls)}>
-      <span>{title}</span>
+      <GroupTitle title={title} />
       <span class={classes("col-cell", cellCls)} />
     </div>
   );
