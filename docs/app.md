@@ -328,6 +328,21 @@ the focus given back as Escape gives it, a held box staying open, and says
 whether there was one; and `MassimoParts.watch(fn)`, which calls `fn` whenever
 a box opens or goes and returns the function that stops it.
 
+One entry more, `takeOn`, draws the take-on of another server (AP AppPages v1.1, Block 7):
+`MassimoParts.takeOn(host, { n, node, onTake })` draws its form in `host`, an
+element of the page, the shared `TypedConfirm` (docs/ui.md): the warning, what
+taking it on means, `node`, the id of the server answering, as a text that
+copies itself, a field to enter it into, and Take on, off until the field holds
+that id, spaces at its ends aside, the line under the field saying where it
+differs.
+`n` numbers the form's ids; `onTake(node, taken)` is called with the id typed,
+where Enter or Take on is pressed with it, and returns a promise: where it
+fails, the form says `connect.takeOn.failed` with the error under the field;
+`taken()` empties the field and that line once the app has taken the server
+on.
+Drawn again with another `node` the form keeps what is typed;
+`MassimoParts.takeOn(host, null)` takes it away.
+
 ## The bridge, `window.massimo`
 
 The adapter defines `window.massimo` before the page's own scripts run:

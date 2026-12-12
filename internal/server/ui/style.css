@@ -2729,7 +2729,9 @@ massimo-week-program { display: contents; }
 .server-node-facts + .server-info-head { margin-top: 16px; }
 /* the take-on of another server answering at the addresses, above
    Connection's form, as the sign-in card's Keep it open (.keep-open) and
-   apart from the form by a rule (connect.js takeOnBox, D164-C) */
+   apart from the form by a rule (connect.js fillTakeOn, D164-C; drawn by
+   the shared TypedConfirm, AP AppPages v1.1, Block 7) */
+.server-take-on-host { display: contents; }
 .server-take-on { margin: 0 0 16px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .server-take-on-warning { font-weight: 600; }
 .server-panel .server-take-on .field { margin-bottom: 0; }

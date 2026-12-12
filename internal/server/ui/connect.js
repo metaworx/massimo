@@ -1461,94 +1461,42 @@ function infoFacts(rows) {
   return host;
 }
 
-// takeOnBox is the take-on of another server at the server id's addresses
-// in Connection (AP MobileApp v1.7, D164-C), built while one answers there
-// (fillTakeOn), in the form and style of the sign-in card's confirmation
-// that keeps a server open (ui/src/signin/KeepOpen.tsx), a part this page
-// does not load: the warning first, what taking it on means, the id of the
-// server answering as a text that copies itself with one tap, a field to
-// enter it into, and Take on, off until the field holds that id
-// (markTakeOn), the line under the field saying where it differs; a
-// failure is said under it. A form of its own above Connection's, so that
-// Enter in Connection's fields never takes a server on, and Enter in its
-// field with another id sends nothing; the field is no part of
-// Connection's draft.
-function takeOnBox(id) {
-  const n = ++sectionSeq;
-  const input = document.createElement("input");
-  input.type = "text";
-  input.className = "server-take-on-input";
-  input.autocomplete = "off";
-  input.setAttribute("autocapitalize", "none");
-  input.spellcheck = false;
-  const warning = textEl("p", t("connect.takeOn.warning"), "notice server-take-on-warning");
-  warning.id = `server-take-on-warning-${n}`;
-  warning.setAttribute("role", "note");
-  const hint = textEl("p", t("connect.takeOn.differs"), "muted small field-hint server-take-on-hint hidden");
-  hint.id = `server-take-on-hint-${n}`;
-  const msg = textEl("p", "", "small cubes-msg server-msg server-take-on-msg hidden");
-  msg.setAttribute("role", "alert");
-  const confirm = submitButton(t("connect.takeOn.confirm"));
-  confirm.classList.add("server-take-on-confirm");
-  const form = formEl(() => {
-    const node = form.dataset.node || "";
-    if (node && input.value.trim() === node) takeOn(id, node, confirm, msg, input);
-  }, "keep-open server-take-on");
-  form.noValidate = true;
-  const row = fieldRow(t("connect.takeOn.enter"), input, { wide: true });
-  row.appendChild(hint);
-  input.addEventListener("input", () => markTakeOn(form));
-  form.append(warning, textEl("p", t("connect.takeOn.text"), "muted small"), elem("p", "keep-open-origin server-take-on-id"), row, msg,
-    elem("div", "actions", elem("span", "actions-right", confirm)));
-  return form;
-}
-
-// markTakeOn turns the take-on's Take on on where its field holds the id
-// of the server answering, spaces at its ends aside, and shows the line
-// under the field where it holds another, the field marked invalid and
-// described by it.
-function markTakeOn(form) {
-  const input = form.querySelector(".server-take-on-input");
-  const hint = form.querySelector(".server-take-on-hint");
-  const warning = form.querySelector(".server-take-on-warning");
-  const node = form.dataset.node || "";
-  const v = input.value.trim();
-  const same = !!node && v === node;
-  const differs = !!v && !same;
-  setOff(form.querySelector(".server-take-on-confirm"), !same);
-  hint.classList.toggle("hidden", !differs);
-  if (differs) input.setAttribute("aria-invalid", "true");
-  else input.removeAttribute("aria-invalid");
-  input.setAttribute("aria-describedby", differs ? `${warning.id} ${hint.id}` : warning.id);
-}
-
-// fillTakeOn puts the take-on (takeOnBox) above Connection's form in a
+// fillTakeOn puts the take-on of another server at the server id's
+// addresses (AP MobileApp v1.7, D164-C) above Connection's form in a
 // server's open settings while the last probe found another server at its
 // addresses and the app can take it on (takeNode, contract version 9), the
 // id of the one answering to copy, and takes it away once none does; a
-// probe still running keeps what the last one found (seenProbe). What is
-// typed stays while the id is the same.
+// probe still running keeps what the last one found (seenProbe). The form
+// is the shared TypedConfirm of ui/src/shared/typedconfirm.tsx, drawn by
+// connect-parts.js (MassimoParts.takeOn, connect.tsx; AP AppPages v1.1,
+// Block 7), as the sign-in card's confirmation that keeps a server open
+// is: the warning first, what taking it on means, the id of the server
+// answering as a text that copies itself with one tap, a field to enter it
+// into, and Take on, off until the field holds that id, spaces at its ends
+// aside, the line under the field saying where it differs; a failure is
+// said under it. A form of its own above Connection's, so that Enter in
+// Connection's fields never takes a server on, and Enter in its field with
+// another id sends nothing; the field is no part of Connection's draft.
+// What is typed stays while the form stays.
 function fillTakeOn(panel, s) {
   const connection = panel.querySelector(".server-connection");
   if (!connection) return;
   const p = seenProbe(s);
   const node = p.state === "other" && can("takeNode") ? p.node : "";
-  let form = panel.querySelector(".server-take-on");
+  let host = panel.querySelector(".server-take-on-host");
   if (!node) {
-    if (form) form.remove();
+    if (host) {
+      window.MassimoParts.takeOn(host, null);
+      host.remove();
+    }
     return;
   }
-  if (!form) {
-    form = takeOnBox(s.id);
-    connection.before(form);
+  if (!host) {
+    host = elem("div", "server-take-on-host");
+    host.dataset.n = String(++sectionSeq);
+    connection.before(host);
   }
-  if (form.dataset.node === node) return;
-  form.dataset.node = node;
-  const where = form.querySelector(".server-take-on-id");
-  clear(where);
-  // named after the id itself ("Copy …"), so that its name holds the text it shows
-  where.appendChild(copyEl(node, { icon: true }));
-  markTakeOn(form);
+  window.MassimoParts.takeOn(host, { n: Number(host.dataset.n), node, onTake: (typed, taken) => takeOn(s.id, typed, taken) });
 }
 
 // takeOn takes on the server that answers at the server id's addresses
@@ -1556,23 +1504,19 @@ function fillTakeOn(panel, s) {
 // D164-C): the app asks the addresses again, saves the new node and ends
 // on the phone what was bound to the old one, the login kept with its key,
 // the session held, and the keys and sessions left there; the certificate
-// stays, one that changed too trusted by its own step. The list read
-// again, the toast says so, and the server is probed again. A refusal, the
-// server saved answering again or the one typed no longer, is said under
-// the field, and the server probed again.
-async function takeOn(id, node, btn, msg, input) {
-  let saved;
+// stays, one that changed too trusted by its own step. taken tells the
+// form that it did; the list is read again, the toast says so, and the
+// server is probed again. A refusal, the server saved answering again or
+// the one typed no longer, is said under the field by the form (this
+// fails with it), and the server probed again.
+async function takeOn(id, node, taken) {
   try {
-    saved = await whileBusy(btn, () => conn.bridge.takeNode(id, node));
+    await conn.bridge.takeNode(id, node);
   } catch (e) {
-    showResult(msg, t("connect.takeOn.failed", { error: e.message }), false);
     probeServer(serverById(id));
-    return;
+    throw e;
   }
-  if (saved === undefined) return; // a tap while it runs
-  showResult(msg, "", false);
-  input.value = "";
-  markTakeOn(input.form);
+  taken();
   await loadServers();
   renderServers();
   const s = serverById(id);

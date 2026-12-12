@@ -10,9 +10,11 @@
  * address as a text that copies itself with one tap (D8), a field to
  * enter it into, and Confirm, off until the address entered is this
  * page's own (D13, D28; store.ts sameAddress), the line under the field
- * saying why; Back shows the form again. The browser's own check of the
- * address does not stand in: the form does not validate, and Enter with
- * another address sends nothing. Confirm writes the setting, reads who is
+ * saying why: the shared TypedConfirm (AP AppPages v1.1, Block 7) draws
+ * these, and this part keeps what is typed and the request; Back shows the
+ * form again. The browser's own check of the address does not stand in: the
+ * form does not validate, and Enter with another address sends nothing.
+ * Confirm writes the setting, reads who is
  * in and closes the card as Skip for now closes it; while it runs Back
  * and the card's other ways out are off. A refusal for lack of a session
  * or because the server has users now turns the card to the sign-in; any
@@ -23,10 +25,9 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
-import { Copy } from "../shared/copy";
-import { Field } from "../shared/field";
 import { useLang } from "../shared/lang";
-import { busyProps, useBusy } from "../shared/question";
+import { useBusy } from "../shared/question";
+import { TypedConfirm } from "../shared/typedconfirm";
 import { ask, card, keepBack, sameAddress } from "./store";
 
 /** KeepOpen is the confirmation's box, drawn once with the card and shown in the keep step. */
@@ -40,8 +41,6 @@ export function KeepOpen() {
   const fieldRef = useRef<HTMLInputElement>(null);
   const warnRef = useRef<HTMLParagraphElement>(null);
   const confirm = useBusy();
-  const same = sameAddress(address);
-  const differs = !!address.trim() && !same;
   // each opening empties the address, as the card's own fields
   // biome-ignore lint/correctness/useExhaustiveDependencies: opened is read from the card's store, which Biome takes for a stable import; the effect is for each opening, so it is listed.
   useLayoutEffect(() => {
@@ -82,21 +81,13 @@ export function KeepOpen() {
   };
   return (
     <form id="keep-open" class={"keep-open" + hid(!shown)} noValidate onSubmit={submit}>
-      <p id="keep-open-warning" ref={warnRef} class="notice" role="note" tabIndex={-1}>{t("keepOpen.warning")}</p>
-      <p id="keep-open-text" class="muted small">{t("keepOpen.text")}</p>
-      <p class="keep-open-origin"><Copy id="keep-open-origin" text={location.origin} label={t("keepOpen.address")} icon /></p>
-      <Field label={t("keepOpen.enter")} id="keep-open-address" wide hint={differs ? t("keepOpen.differs") : undefined} hintId="keep-open-hint">
-        <input ref={fieldRef} id="keep-open-address" type="url" class="field-control" autocomplete="off" autocapitalize="none" spellcheck={false}
-          inputMode="url" value={address} aria-invalid={differs ? "true" : undefined}
-          aria-describedby={differs ? "keep-open-warning keep-open-hint" : "keep-open-warning"} onInput={(ev) => setAddress(ev.currentTarget.value)} />
-      </Field>
-      <ResultLine id="keep-open-msg" cls="small" role="alert" res={card.keepSaid} />
-      <div class="actions">
-        <span class="actions-right">
-          <button type="button" id="keep-open-back" class="form-cancel" disabled={working} onClick={keepBack}>{t("keepOpen.back")}</button>
-          <button type="submit" id="keep-open-confirm" {...busyProps("primary", confirm.busy, !same)}>{t("keepOpen.confirm")}</button>
-        </span>
-      </div>
+      <TypedConfirm name="keep-open" type="url" warnRef={warnRef} fieldRef={fieldRef}
+        ids={{ warning: "keep-open-warning", text: "keep-open-text", origin: "keep-open-origin", field: "keep-open-address", hint: "keep-open-hint", confirm: "keep-open-confirm" }}
+        warning={t("keepOpen.warning")} text={t("keepOpen.text")} shown={location.origin} copyLabel={t("keepOpen.address")}
+        enter={t("keepOpen.enter")} differs={t("keepOpen.differs")} confirm={t("keepOpen.confirm")}
+        value={address} setValue={setAddress} matches={sameAddress} busy={confirm.busy}
+        msg={<ResultLine id="keep-open-msg" cls="small" role="alert" res={card.keepSaid} />}
+        before={<button type="button" id="keep-open-back" class="form-cancel" disabled={working} onClick={keepBack}>{t("keepOpen.back")}</button>} />
     </form>
   );
 }
