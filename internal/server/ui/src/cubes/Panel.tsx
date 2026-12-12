@@ -5,8 +5,8 @@
  * @file internal/server/ui/src/cubes/Panel.tsx
  *
  * A Cube's panel, in System settings → Cubes and on Cube settings: its
- * head (its network sign, name, serial, host and radio budget, its menu ⋯
- * with its actions, its problem list, where its settings come from), its own
+ * head (its network sign, name, serial, host and radio budget, its problem
+ * list, its menu ⋯ with its actions, where its settings come from), its own
  * badges as its top line, the notices of its link, of an address found
  * elsewhere, of its memory slots and of its clock, then its facts, its
  * settings and, where an action of ⋯ shows its part, that. Built
@@ -149,12 +149,13 @@ function keepPanel(ev: TargetedMouseEvent<HTMLDetailsElement>) {
 
 /**
  * Head is what the panel's summary shows: the cube, the Cube's name,
- * serial with its host and radio budget at the left, wrapping; its menu ⋯,
- * with the Cube's actions (CubeMenu; AP Dropdowns v1.3, Block 12), and its
- * problem list, in that order, top right whatever wraps, led by the Cube's
- * sign, which stands for the green check where nothing else is wrong, its
- * list the link in words first (CubeLink); where its settings come from on a
- * line of its own.
+ * serial with its host and radio budget at the left, wrapping; its problem
+ * list and its menu ⋯, with the Cube's actions (CubeMenu; AP Dropdowns v1.3,
+ * Block 12), in that order, top right whatever wraps, ⋯ the right-most item
+ * of the head, as a room tile's is (D28-B), which is the order of the Tab
+ * key too; the problem list led by the Cube's sign, which stands for the
+ * green check where nothing else is wrong, its list the link in words first
+ * (CubeLink); where its settings come from on a line of its own.
  */
 function Head({ c, page, editable, a }: { c: Cube; page: boolean; editable: boolean; a: CubeAsk }) {
   useLook(); // it reads the Cubes and the unsaved forms' signal, and a part that reads signals is drawn again only for them or new properties
@@ -174,11 +175,11 @@ function Head({ c, page, editable, a }: { c: Cube; page: boolean; editable: bool
           {[t("budget.duty") + " " + f.duty, t("budget.slots") + " " + f.slots, t("budget.pending") + " " + f.pending].join(" · ")}
         </span>
       </span>
-      <CubeMenu c={c} page={page} editable={editable} a={a} />
       <span class="cube-pill">
         <Problems entries={entries} label={label} always lead={<CubeSign c={c} />}
           head={<CubeLink c={c} />} onClick={keepPanel} />
       </span>
+      <CubeMenu c={c} page={page} editable={editable} a={a} />
       {c.source && (
         <span class="panel-badges">
           <Badge kind="mode" text={t("cubes.source." + c.source)} />

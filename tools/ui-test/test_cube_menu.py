@@ -2,8 +2,9 @@
 # Copyright (C) 2026 The Massimo Authors
 """A Cube's actions in the menu ⋯ of its panel's head (ui/src/cubes/Actions.tsx,
 Panel.tsx; AP Dropdowns v1.3, Block 12), on Cube settings and in System
-settings → Cubes alike: one ⋯, left of the problems pill and top right at 390
-px as well, holding Pair a device, Set the clocks, Refresh the Cube,
+settings → Cubes alike: one ⋯, the head's right-most item, right of the
+problems pill, top right at 390 px as well (D28-B; D28-A had it left of the
+pill), holding Pair a device, Set the clocks, Refresh the Cube,
 Repair…, a separator and Reboot the Cube and Remove, each where the role
 holds what it needs; the body's row of buttons is gone. A click in ⋯ or in
 its box, or in a question, folds nothing. The three questions float from ⋯
@@ -70,17 +71,23 @@ def under_dots(page, dots, box, what):
 @pytest.mark.parametrize("where", ["list", "page"])
 def test_a_cubes_actions_are_in_a_menu_in_its_head(page, case, where):
     """For the owner: ⋯ holds the six items in the plan's order with a
-    separator before Reboot, left of the pill and at the top right of the
-    head, at 390 px too, and the body has no row of buttons. A click in
-    its box, on its padding, folds nothing; Escape gives ⋯ the focus."""
+    separator before Reboot, the right-most item of the head, right of the
+    pill and at its top right, at 390 px too, and the body has no row of
+    buttons; the pill comes before ⋯ in the markup, so that the Tab key
+    goes as the head is drawn. A click in its box, on its padding, folds
+    nothing; Escape gives ⋯ the focus."""
     panel = panel_at(page, where)
     button = dots_button(panel, own=True)
     pill = panel.locator(":scope > summary .cube-pill")
     head = panel.locator(":scope > summary")
     d, p, h = boxes(page, button, pill, head)
-    assert d["x"] + d["width"] <= p["x"] + 1, f"⋯ left of the pill: {d} {p}"
+    assert p["x"] + p["width"] <= d["x"] + 1, f"the pill left of ⋯: {p} {d}"
     assert d["y"] < h["y"] + 12 and p["y"] < h["y"] + 12, f"⋯ and the pill at the top of the head: {d} {p} {h}"
-    assert abs(p["x"] + p["width"] - h["x"] - h["width"]) < 2, f"the pill at the head's right end: {p} {h}"
+    assert abs(d["x"] + d["width"] - h["x"] - h["width"]) < 2, f"⋯ at the head's right end: {d} {h}"
+    right = head.evaluate(
+        "(s) => Math.max(...[...s.children].filter((e) => e.matches('.cube-head-who, .cube-pill, details.dots')).map((e) => e.getBoundingClientRect().right))")
+    assert right <= d["x"] + d["width"] + 1, f"nothing of the head right of ⋯: {right} {d}"
+    assert pill.evaluate("(e) => e.nextElementSibling === e.parentElement.querySelector(':scope > details.dots')"), "the pill right before ⋯ in the markup, the Tab order"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     assert panel.locator(".cube-actions, .cube-refresh, .cube-reboot, .cube-clock, .cube-remove, .cube-repair").count() == 0, "no row of buttons in the body"
     assert menu_of(panel) == ALL, f"the menu: {menu_of(panel)}"

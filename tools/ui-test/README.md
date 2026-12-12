@@ -890,10 +890,11 @@ hence `failed_checks_forgotten`.
   Put into a room… takes Put and Remove out while its form is open.
 - `test_cube_menu.py`, a Cube's actions in the menu ⋯ of its panel's head
   (Dropdowns v1.3, Block 12), on Cube settings and in System settings → Cubes alike:
-  ⋯ left of the problems pill and at the head's top right, at 390 px without a
-  horizontal scroll, holding Pair a device, Set the clocks, Refresh the Cube,
-  Repair…, a separator, Reboot the Cube and Remove in that order, no row of buttons
-  in the body, and a click in its box or on its separator folding nothing;
+  ⋯ right of the problems pill, the head's right-most item at its top right,
+  at 390 px without a horizontal scroll, holding Pair a device, Set the clocks,
+  Refresh the Cube, Repair…, a separator, Reboot the Cube and Remove in that order,
+  no row of buttons in the body, and a click in its box or on its separator
+  folding nothing;
   a role that holds some of them (`/me` stubbed) sees those, the separator only
   between two groups that both show, and none sees no ⋯;
   Set the clocks, Reboot and Remove ask under ⋯ with the list's fold as it was,
