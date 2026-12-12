@@ -1221,6 +1221,16 @@ button.subtle { color: var(--muted); }
 }
 .menu summary::-webkit-details-marker { display: none; }
 .menu summary:hover, .menu[open] summary { border-color: var(--line); background: var(--card); }
+/* The menu ⋯ (shared/dots.tsx; AP Dropdowns v1.3, Block 7): filled with the
+   grey of the section heads and outlined by the line, so that it reads as a
+   button on a row, a card and a head alike. It weighs what the rule above
+   does, (0,2,1), and goes after it. Hovered or open, it takes a step toward
+   the text colour, in the light set and in the dark: --card, the rule
+   above's fill, steps away from it in both, so that a ⋯ on a card would lose
+   its fill there. The hover and open rule below weighs (0,3,1) and wins
+   wherever both match; the border stays the line. */
+.menu.dots > summary { background: var(--card-head); border-color: var(--line); }
+.menu.dots > summary:hover, .menu.dots[open] > summary { background: color-mix(in srgb, var(--card-head) 85%, var(--fg)); }
 /* A menu's list: under its summary, right-aligned to it, as wide as its
    items up to the window less its margins, kept in the window by the
    floating box it is (shared/popup.ts; the connect page's by
