@@ -23,10 +23,9 @@ import type { Device } from "../api";
 import { Notice } from "../shared/badge";
 import { DeviceIds } from "../shared/device";
 import { Field, FormFooter, Meanwhile, NumberField, Select, Switch, TextField, numberNorm, useDraft, type Draft } from "../shared/field";
-import { Dots } from "../shared/dots";
 import { hasChanges } from "../shared/forms";
-import { useHandover } from "../shared/handover";
 import { Icon } from "../shared/icon";
+import { ListRow } from "../shared/listrow";
 import { can } from "../shared/me";
 import { MenuItem } from "../shared/menu";
 import { NAME_BYTES } from "../shared/name";
@@ -153,10 +152,6 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   const move = useAsk<HTMLButtonElement>();
   const remove = useAsk<HTMLElement>();
   const asked = move.sending.busy || remove.sending.busy;
-  useHandover(form.props.ref, {
-    dots: ":scope > .device-main > details.dots > summary",
-    fallback: () => [form.props.ref.current?.closest(".tile")?.querySelector<HTMLElement>(".config-tabs .tab.active")],
-  });
   const thermostat = isThermostat(d);
   const wall = d.type === "wall_thermostat";
   const changes: DeviceChanges = { meta: {}, cfg: {} };
@@ -183,19 +178,20 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
     void send();
   };
   return (
-    <form {...form.props} class="cfg-form cfg-device" onSubmit={submit}>
-      <div class="device-main">
-        <span class="device-who">
-          <span class="device-name">{label}</span>
+    <ListRow as="form" cls="cfg-form cfg-device" rootRef={form.props.ref}
+      rootProps={{ onFocusOut: form.props.onFocusOut, onPointerDown: form.props.onPointerDown, onSubmit: submit }}
+      fallback={() => [form.props.ref.current?.closest(".tile")?.querySelector<HTMLElement>(".config-tabs .tab.active")]}
+      headCls="device-main" whoCls="device-who" title={<span class="device-name">{label}</span>}
+      badges={(
+        <>
           <span class="muted expert-only">{typeName(d.type)}</span>
           <span class="muted expert-only"><DeviceIds serial={d.serial} rf={d.rf_address} /></span>
-        </span>
-        <Dots cls="device-menu" summaryCls="device-menu-sum" summaryRef={remove.ref} busy={remove.sending.busy} label={t("device.menuLabel", { device: label })}>
-          {can("structure") && (
-            <MenuItem cls="remove-device" label={t("device.remove")} aria={t("device.removeLabel", { device: label })} disabled={asked} onClick={remove.ask} />
-          )}
-        </Dots>
-      </div>
+        </>
+      )}
+      menuCls="device-menu" menuSummaryCls="device-menu-sum" menuRef={remove.ref} busy={remove.sending.busy} label={t("device.menuLabel", { device: label })}
+      items={can("structure") && (
+        <MenuItem cls="remove-device" label={t("device.remove")} aria={t("device.removeLabel", { device: label })} disabled={asked} onClick={remove.ask} />
+      )}>
       {unconfirmed && (
         <Notice cls="device-unconfirmed">
           <Icon symbol="icon-unconfirmed" cls="ni tone-warn" />
@@ -226,7 +222,7 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
           remove.done(false);
         }} />
       )}
-    </form>
+    </ListRow>
   );
 }
 
