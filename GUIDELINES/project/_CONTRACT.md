@@ -1,5 +1,5 @@
 > **Fragment** — inlined by `tools/sync-docs.sh`; not a standalone document.
-# {{project_name}} — Project Contract (v1.32.0)
+# {{project_name}} — Project Contract (v1.33.0)
 <!-- TEMPLATE: installed as {{guidelines_root}}/project/_CONTRACT.md. Replace
      every {{TODO: …}}, delete rows that do not apply. Shared documents
      never name a project or carry a project path - they reference this file. -->
@@ -253,8 +253,10 @@ the ones an agent trips over most come first:
     and the connect page (`connect.js`),
     which clones the `<template>`s of `connect.html`.
     A plain script builds an element with the builders of `components.js`
-    and writes no copy of one (the week programme editor's and the
-    connect page's own inputs aside).
+    and writes no copy of one (the week programme editor's own inputs
+    aside, and the connect page's: the take-on's field and the fields its
+    `connect.html` holds, until a part draws them;
+    a server's Connection form and its tabs are parts).
     It looks up the skeleton's ids alone (`TestUIPage`),
     and in the whole page only what every element of a kind shares,
     a part's too: the help slots of the cards' heads (`app.js`),

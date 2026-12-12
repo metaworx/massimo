@@ -12,25 +12,28 @@
  * waits, shows its secret part once, as text and as a file to save, while
  * this page holds it, and asks for its last six characters; for the
  * owner its label in place, a settings form with its draft (Block 14),
- * and Remove beside its Save. Add a key pastes a public key of the
+ * and Remove, which asks, in the menu ⋯ at the right end of the row's first
+ * line (AP Dropdowns v1.3, Block 13). Add a key pastes a public key of the
  * owner's own, an ssh-ed25519 line named by its comment where no label
  * is typed, or makes one of the kind chosen, post-quantum first, classic
  * second, each with its line; the kind the box's keys no longer take is
  * off, its line saying why, and a pasted key's mix is refused with why.
  */
 
-import type { Ref } from "preact";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { ServerBackupKey } from "../api";
 import { Adder } from "../shared/adder";
 import { Badge, Notice, ResultLine } from "../shared/badge";
 import { showCard } from "../shared/card";
 import { Copy, CopyIcon } from "../shared/copy";
+import { Dots } from "../shared/dots";
 import { FormFooter, Select, TextField, useDraft } from "../shared/field";
 import { focusForm, useForm } from "../shared/forms";
 import { GroupTitle } from "../shared/grouptitle";
+import { useHandover } from "../shared/handover";
 import { useLook } from "../shared/look";
 import { ownerOf } from "../shared/me";
+import { MenuItem } from "../shared/menu";
 import { isShown, showView } from "../shared/pages";
 import { Question, busyProps, useAsk, useBusy } from "../shared/question";
 import { saveText } from "../shared/save";
@@ -90,9 +93,6 @@ function Confirm({ k }: { k: ServerBackupKey }) {
   );
 }
 
-/** A row's question before Remove (useAsk), which floats from the label form's Remove. */
-type Ask = ReturnType<typeof useAsk<HTMLButtonElement>>;
-
 /** openKey shows a key's label form and puts the focus into it, from any page: Maintenance shown, its card unfolded. */
 function openKey(uuid: string): void {
   if (!isShown("maint")) showView("maint");
@@ -104,12 +104,12 @@ function openKey(uuid: string): void {
  * LabelForm is a key's label as the owner changes it in place (Block
  * 14): a settings form of its own, the field's draft against the label
  * stored, Reset and Save the label, off while it is as stored; an empty
- * label names the key by its fingerprint. Remove stands beside them, and
- * asks first. The field has no maxLength: the browser
+ * label names the key by its fingerprint. Remove is in the row's menu ⋯, and
+ * the form's buttons are off (held) while its question is sent. The field has no maxLength: the browser
  * counts UTF-16 units, the server characters, and its refusal says the
  * limit (server_backup_key_label_bad); so does Add a key's.
  */
-function LabelForm({ k, ask }: { k: ServerBackupKey; ask: Ask }) {
+function LabelForm({ k, held }: { k: ServerBackupKey; held: boolean }) {
   useLook();
   const uuid = k.uuid || "";
   const form = useForm({ key: keyFormKey(uuid), name: { key: "serverbackup.key.formName", args: { name: keyName(k) } }, open: () => openKey(uuid) });
@@ -125,29 +125,37 @@ function LabelForm({ k, ask }: { k: ServerBackupKey; ask: Ask }) {
     <form {...form.props} class="sb-key-label-form" onSubmit={submit}>
       <TextField label={t("serverbackup.key.label")} id={"sb-key-" + uuid + "-label"} name="label" placeholder={k.fingerprint}
         hint={t("serverbackup.key.labelHint")} draft={label} />
-      <FormFooter submit={t("serverbackup.key.saveLabel")} look={form.look} reset={form.reset} off={!label.changed} held={ask.sending.busy}
-        extra={<button ref={ask.ref} type="button" class="sb-key-remove" disabled={ask.sending.busy} onClick={ask.ask}>{t("serverbackup.key.remove")}</button>} />
-      {ask.asking && (
-        <Question ask={ask} kind="warning" text={t("serverbackup.key.removeAsk", { name: keyName(k) })} yes={t("serverbackup.key.remove")} onYes={async () => {
-          if (!(await removeKey(k))) ask.done();
-        }} />
-      )}
+      <FormFooter submit={t("serverbackup.key.saveLabel")} look={form.look} reset={form.reset} off={!label.changed} held={held} />
     </form>
   );
 }
 
-/** KeyRow is a key: its label, kind and fingerprint with its public key's copy; pending, until when, the key made and its confirmation; for the owner its label's form with Remove, which asks. */
+/**
+ * KeyRow is a key: its label, kind and fingerprint with its public key's copy
+ * and, for the owner, its menu ⋯ at the right end of the first line, holding
+ * Remove, which asks first, under ⋯; pending, until when, the key made and its
+ * confirmation; for the owner its label's form. A key that goes with the focus
+ * in it, on ⋯ or in its question, gives the focus to the next key's ⋯, else the
+ * one before's, else to Add a key or the title of the keys (useHandover).
+ */
 function KeyRow({ k }: { k: ServerBackupKey }) {
   useLook();
   const owner = ownerOf();
-  const ask = useAsk<HTMLButtonElement>();
+  const ask = useAsk<HTMLElement>();
+  const row = useRef<HTMLLIElement>(null);
+  useHandover(row, { dots: ":scope > .sb-row-head > details.dots > summary", fallback: () => [document.getElementById("sb-key-add"), document.getElementById("sb-keys-h")] });
   const made = card.made && card.made.uuid === k.uuid ? card.made : null;
   return (
-    <li ref={ask.row as Ref<HTMLLIElement>} class="sb-key" data-uuid={k.uuid}>
+    <li ref={row} class="sb-key" data-uuid={k.uuid}>
       <div class="sb-row-head">
-        <span class="panel-name">{keyName(k)}</span>
-        <Badge kind="mode" text={t("serverbackup.key.kind." + k.kind)} />
-        {k.pending && <Badge kind="warn" text={t("serverbackup.key.pendingBadge")} />}
+        <span class="sb-key-what">
+          <span class="panel-name">{keyName(k)}</span>
+          <Badge kind="mode" text={t("serverbackup.key.kind." + k.kind)} />
+          {k.pending && <Badge kind="warn" text={t("serverbackup.key.pendingBadge")} />}
+        </span>
+        <Dots cls="sb-key-menu" summaryCls="sb-key-menu-sum" summaryRef={ask.ref} busy={ask.sending.busy} label={t("serverbackup.key.menuLabel", { name: keyName(k) })}>
+          {owner && <MenuItem cls="sb-key-remove" label={t("serverbackup.key.remove")} disabled={ask.sending.busy} onClick={ask.ask} />}
+        </Dots>
       </div>
       <p class="muted small sb-key-fp">
         <span class="mono">{k.fingerprint}</span> <CopyIcon get={() => k.recipient || ""} label={t("serverbackup.key.copyRecipient", { name: keyName(k) })} />
@@ -155,7 +163,12 @@ function KeyRow({ k }: { k: ServerBackupKey }) {
       {k.pending && k.expires_at && <p class="small sb-key-pending">{t("serverbackup.key.pending", { when: fmtWhen(k.expires_at) })}</p>}
       {made && <MadeKey k={k} made={made} />}
       {k.pending && owner && <Confirm k={k} />}
-      {owner && <LabelForm k={k} ask={ask} />}
+      {owner && <LabelForm k={k} held={ask.sending.busy} />}
+      {owner && ask.asking && (
+        <Question ask={ask} kind="warning" text={t("serverbackup.key.removeAsk", { name: keyName(k) })} yes={t("serverbackup.key.remove")} onYes={async () => {
+          if (!(await removeKey(k))) ask.done();
+        }} />
+      )}
     </li>
   );
 }

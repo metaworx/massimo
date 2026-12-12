@@ -39,7 +39,7 @@ def device_question(page):
     device = tile.locator(".devices .device:not(.virtual)").first
     device.wait_for(state="visible")
     row = "#rooms .device[data-rf='%s']" % device.get_attribute("data-rf")
-    device.locator(".repair-open").click()
+    choose_dots(device, ".repair-open")
     item = device.locator(".repair-item[data-repair=list]")
     item.locator(".repair-run").wait_for(state="visible")
     item.locator(".repair-run").click()

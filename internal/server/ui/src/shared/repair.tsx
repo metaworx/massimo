@@ -326,22 +326,6 @@ async function runDirect(box: Box, r: Repair, item: Item): Promise<void> {
   if (now && now !== box) (now.items[r.key] || (now.items[r.key] = newItem())).result = item.result;
 }
 
-/**
- * RepairButton is the button that opens and closes the box of scope, for
- * a thing of kind at path; label names what it repairs, for its
- * accessible name, and skip and names are the box's (RepairOpts).
- */
-export function RepairButton({ scope, kind, path, label, skip, names }: { scope: string; kind: RepairKind; path: string; label?: string } & RepairOpts) {
-  useLang(); // its texts follow the page's language
-  const open = repairOpen(scope);
-  return (
-    <button type="button" class="repair-open needs-repair" aria-label={label ? t("repair.openLabel", { what: label }) : undefined}
-      aria-expanded={open ? "true" : "false"} onClick={() => toggleRepair(scope, kind, path, { skip, names })}>
-      {t("repair.open")}
-    </button>
-  );
-}
-
 /** RepairBox is the box of scope's repairs while it is open, under what it repairs; nothing while it is closed. */
 export function RepairBox({ scope }: { scope: string }) {
   useLang(); // its texts follow the page's language

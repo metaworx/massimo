@@ -1918,7 +1918,7 @@ def test_connect_sections(new_context, case, watch, guard):
         question.locator(".confirm-no").click()
         question.wait_for(state="detached")
     back_open(page)
-    # Stay once the field was put back meanwhile: Save and Cancel off, no mark (markConnection)
+    # Stay once the field was put back meanwhile: Save and Cancel off, no mark (the form's draft)
     pressed_back(page)
     question.wait_for(state="visible")
     name.fill("Home")
@@ -3224,6 +3224,18 @@ def test_connect_kept_meanwhile(new_context, case, watch, guard):
     assert wait_until(page, "document.querySelector('.server-connection input').value === 'Pantry'", 3)
     assert remote.input_value() == "https://kitchen.example.net/", "the user's change kept"
     assert not save.is_disabled() and panel.locator(".server-tab-unsaved").count() == 1, "Connection differs by the user's change"
+
+    # what is kept moving under the user's change is said under the field, with Take theirs (AP AppPages v1.1, Block 8: useDraft)
+    page.evaluate("keepServer(Object.assign({}, conn.servers[0], { remote: 'https://pantry.example.net/' })); renderServers()")
+    notice = panel.locator(".server-connection .field-meanwhile")
+    notice.wait_for(state="visible")
+    assert notice.count() == 1 and remote.input_value() == "https://kitchen.example.net/", "the user's change kept, the notice under it"
+    said = page_text(page, "connect.keptMeanwhile", value="https://pantry.example.net/")
+    assert said in notice.inner_text(), f"the app's words: {notice.inner_text()}"
+    assert notice.locator(".take-theirs").inner_text() == page_text(page, "connect.takeKept"), "the app's button"
+    notice.locator(".take-theirs").click()
+    assert wait_until(page, "document.querySelectorAll('.server-connection input')[2].value === 'https://pantry.example.net/'", 3), "Take theirs"
+    assert notice.count() == 0 and save.is_disabled() and panel.locator(".server-tab-unsaved").count() == 0, "as kept again: no notice, Save off, no mark"
 
 
 def test_connect_unreachable_from_address(new_context, case, watch, guard):

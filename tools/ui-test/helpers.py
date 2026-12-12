@@ -3495,7 +3495,8 @@ ROOMS_ANY = "**/rooms?devices=all"
 class Device:
     """A reported thermostat of the rooms, its level and flag as the
     test tells them to the page's reads of the rooms, kept through the
-    server's own events of it; its row in its tile's device list."""
+    server's own events of it; its row in its tile's device list, whose
+    menu ⋯ holds its New batteries (AP Dropdowns v1.3, Block 13)."""
 
     def __init__(self, page, reads):
         self.page, self.reads = page, reads
@@ -3543,11 +3544,15 @@ class Device:
             self.tile.locator(".room-name-btn").click()
         self.row.wait_for(state="visible")
 
+    def press(self):
+        """New batteries chosen in the row's menu ⋯, as a user does."""
+        choose_dots(self.row, ".device-batteries")
+
     def shows(self, button, what, badge=None, first=False):
-        """Waits until the row offers New batteries (visible) or not
-        (absent), and, where badge says, shows the battery's badge or not,
-        and where first, the button first of its actions; all in one look
-        at each try. The told level and flag do not stay drawn between
+        """Waits until the row offers New batteries (in its menu, drawn
+        while the role has configure) or not (absent), and, where badge
+        says, shows the battery's badge or not, and where first, the item
+        first of the menu's; all in one look at each try. The told level and flag do not stay drawn between
         two looks: a state or config event of the device that the server
         sends by itself draws the server's battery, and keep's read of the
         rooms brings the told ones back only once its answer has come
@@ -3557,9 +3562,9 @@ class Device:
           if (!row) return false;
           const b = row.querySelector('.device-batteries');
           const i = !!row.querySelector(".device-badges .problems-sum use[href='#icon-battery']");
-          if (button ? !(b && b.checkVisibility()) : !!b) return false;
+          if (button ? !b : !!b) return false;
           if (badge !== null && i !== badge) return false;
-          return !first || row.querySelector('.device-actions > button') === b;
+          return !first || row.querySelector('.device-menu .menu-items > button') === b;
         })(%s)""" % json.dumps([self.selector, button, badge, first])
         assert wait_until(self.page, js, 5), what
 

@@ -20,7 +20,7 @@ from collections import Counter
 import pytest
 
 from conftest import URL, api_call, server_holds_settings, clear_user, operator_key
-from helpers import (open_add_user, OPERATOR_PASSWORD, QUIET_JS, Device, answered, api_reads, config_tab, frames, held_poll, held_stream, hold, load_cubes,
+from helpers import (open_add_user, OPERATOR_PASSWORD, QUIET_JS, Device, answered, api_reads, choose_dots, config_tab, frames, held_poll, held_stream, hold, load_cubes,
                      open_personal_page, pause_clock, released, request_taken, route_matches, safe_route, scaled_ms, scroll_settled,
                      sent_requests, settled, show_view, unhold, wait_held, wait_rooms, wait_started, wait_until, sign_in, own_page,
                      expert, in_tile, open_vwt, vwt_room)
@@ -415,7 +415,7 @@ class Removed(OffsetSaved):
 
     def send(self):
         form, _ = self.form()
-        form.locator(".remove-device").click()
+        choose_dots(form, ".remove-device")
         form.locator(".confirm-yes").click()
 
 

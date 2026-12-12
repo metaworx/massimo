@@ -11,7 +11,7 @@ import pytest
 
 from conftest import TOKEN, URL, address_failures, api_call, case_ended, keys_only_page, raw_call, status_with
 from helpers import (open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
-                     frames, grant_clipboard, held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width,
+                     frames, grant_clipboard, has_focus, held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width,
                      show_view,
                      sign_out, stub_integration_users, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
                      INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page, FACTOR_PASSWORD, factor_user, remove_role)
@@ -170,17 +170,17 @@ def test_an_integrations_user_has_no_way_in(page, case, reads):
                 assert form.locator(".token-end-input").count() == 1, "Change… of an integration's key: its end date"
                 assert form.locator("input[name=idle_exempt]").count() == 0, "Change… of an integration's key: no Keep while unused"
                 form.locator(".form-cancel").click()
-                panel.locator(".remove-password").click()
+                choose_dots(panel, ".remove-password", own=True)
                 question = panel.locator(".confirm-box")
                 question.wait_for()
                 question.locator(".confirm-no").click()
                 assert question.count() == 0 and sent == [], f"Remove the password asks, and Cancel sends nothing: {sent}"
-                panel.locator(".remove-password").click()
+                choose_dots(panel, ".remove-password", own=True)
                 question.locator(".confirm-yes").click()
                 # the route's own list: Playwright's request event of the PUT comes before the route has run
                 assert wait_held(page, sent), "the removal is sent"
                 assert sent == [{"password": ""}], f"the removal sends an empty password: {sent}"
-            assert panel.locator(".remove-user").count() == 1, f"{name}: still removable"
+            assert panel.locator(".remove-user").count() == (0 if name == INTEGRATION_UUID + ":" else 1), f"{name}: Remove offered, but not for the integration's own user"
             panel.locator("> summary").click()
         named_buttons(page, "System settings → Users, an integration's users without a way in")
         assert scroll_width(page) <= case.width, "no horizontal scroll"
@@ -1581,14 +1581,14 @@ def test_a_double_click_on_yes_removes_once(page, case, after_pages):
         panel = page.locator(".user-panel[data-name='%s']" % name)
         panel.wait_for()
         panel.locator("> summary").click()
-        panel.locator(".remove-user").click()
+        choose_dots(panel, ".remove-user", own=True)
         box = panel.locator(".confirm-box")
-        assert box.is_visible() and panel.locator(".remove-user").is_visible(), "Remove asks, its button staying"
+        assert box.is_visible() and dots_button(panel, own=True).is_visible(), "Remove asks, its ⋯ staying"
         box.locator(".confirm-no").click()
         assert panel.locator(".confirm-box").count() == 0 and \
-            page.evaluate("document.activeElement && document.activeElement.classList.contains('remove-user')"), \
-            "Cancel takes the question back and the focus to Remove"
-        panel.locator(".remove-user").click()
+            has_focus(page, ".user-panel[data-name='%s'] > summary > details.dots > summary" % name, 3), \
+            "Cancel takes the question back and the focus to ⋯"
+        choose_dots(panel, ".remove-user", own=True)
         panel.locator(".confirm-box .confirm-yes").dblclick()
         assert wait_until(page, "!document.querySelector(\".user-panel[data-name='%s']\")" % name, 5), "the user is removed"
         page.wait_for_timeout(300)
@@ -1630,7 +1630,7 @@ def test_a_refused_removal_says_the_servers_words(page, case, watch, after_pages
         panel = page.locator(".user-panel[data-name='%s']" % name)
         panel.wait_for()
         panel.locator("> summary").click()
-        panel.locator(".remove-user").click()
+        choose_dots(panel, ".remove-user", own=True)
         panel.locator(".confirm-box .confirm-yes").click()
         line = page.locator("#users-msg")
         said = page.evaluate("(n) => t('err.user_holds_settings_key', { user: n })", name)
@@ -1640,8 +1640,8 @@ def test_a_refused_removal_says_the_servers_words(page, case, watch, after_pages
         assert line.text_content() == f"{name}: {said}", f"after the user's name, as the page's other failures: {line.text_content()}"
         assert "bad" in line.get_attribute("class").split(), "as a failure"
         assert len(deletes) == 1, f"one DELETE: {deletes}"
-        assert panel.count() == 1 and panel.locator(".confirm-box").count() == 0 and panel.locator(".remove-user").is_visible(), \
-            "the user's panel stays, with its Remove and no question"
+        assert panel.count() == 1 and panel.locator(".confirm-box").count() == 0 and dots_button(panel, own=True).is_visible(), \
+            "the user's panel stays, with its ⋯ and no question"
         assert scroll_width(page) <= case.width, "no horizontal scroll with the long words"
     finally:
         page.unroute(path)
@@ -1958,12 +1958,12 @@ def test_an_integrations_holder_manages_its_users(new_context, case, watch, guar
         for user in theirs[:2]:
             own = f".user-panel[data-name='{user}']"
             open_fold(page, own)
-            assert page.locator(f"{own} .remove-user").is_hidden(), f"{user}: no Remove for the integration's own users"
+            assert page.locator(f"{own} .remove-user").count() == 0, f"{user}: no Remove for the integration's own users"
             close_fold(page, own)
         sel = f".user-panel[data-name='{theirs[2]}']"
         panel = page.locator(sel)
         open_fold(page, sel)
-        assert panel.locator("select[name='role']").is_visible() and panel.locator(".remove-user").is_visible(), "its role and Remove offered"
+        assert panel.locator("select[name='role']").is_visible() and panel.locator(".remove-user").count() == 1, "its role and Remove offered"
         assert page.locator(f"[id='user-{theirs[2]}-role-hint']").count() == 0, "no line under integration, which lies within the maximum"
         disabled = panel.locator("input[name='disabled']")
         panel.locator("label.switch:has(input[name='disabled'])").click()
@@ -1988,7 +1988,7 @@ def test_an_integrations_holder_manages_its_users(new_context, case, watch, guar
         open_fold(page, own)
         assert page.locator(f"{own} select[name='role']").is_visible(), "the manager offered its role"
         assert page.locator(f"[id='user-{theirs[0]}-role-hint']").count() == 0, "no line under integration for the manager"
-        assert page.locator(f"{own} .remove-user").is_hidden(), "no Remove for the integration's own user"
+        assert page.locator(f"{own} .remove-user").count() == 0, "no Remove for the integration's own user"
         sign_out(page)
     finally:
         after_pages(lambda: remove_user(name), lambda: remove_user(manager), lambda: remove_role(key), lambda: case_ended(uuid),
@@ -2009,7 +2009,7 @@ def test_remove_the_password_follows_may_password(page, case, reads):
         sel = f".user-panel[data-name='{PHONE_USER}']"
         page.locator(sel).wait_for()
         open_fold(page, sel)
-        assert page.locator(f"{sel} .remove-user").is_visible(), "Remove offered"
+        assert page.locator(f"{sel} .remove-user").count() == 1, "Remove offered"
         assert page.locator(f"{sel} .remove-password").count() == 0, "no Remove the password"
         close_fold(page, sel)
     finally:
@@ -2160,16 +2160,16 @@ def test_one_time_codes(new_context, case, watch, guard, after_pages):
 
         panel = page.locator(f".user-panel[data-name='{old}']")
         panel.locator("summary").first.click()
-        panel.locator(".make-code").click()
+        choose_dots(panel, ".make-code", own=True)
         made = shown()
         panel.locator("summary .flag", has_text="OTP").wait_for()
-        panel.locator(".make-code").click()
+        choose_dots(panel, ".make-code", own=True)
         text = panel.locator(".confirm-box .confirm-text")
         assert text.inner_text() == page.evaluate("(name) => t('users.replaceCodeConfirm', { name })", old), "a good one is asked about"
         panel.locator(".confirm-box .confirm-yes").click()
         assert shown() != made, "another"
 
-        panel.locator(".code-instead").click()
+        choose_dots(panel, ".code-instead", own=True)
         assert text.inner_text() == page.evaluate("(name) => t('users.codeInsteadConfirm', { name })", old)
         assert scroll_width(page) <= case.width, "no horizontal scroll with the question"
         panel.locator(".confirm-box .confirm-yes").click()
@@ -2198,7 +2198,7 @@ def test_reset_second_factor(new_context, case, watch, guard, after_pages):
         panel = keyed.locator(f".user-panel[data-name='{name}']")
         panel.locator("summary .flag", has_text="2FA").wait_for()
         panel.locator("summary").first.click()
-        panel.locator(".user-form .remove-user").wait_for()
+        panel.locator(".remove-user").wait_for(state="attached")
         assert not panel.locator(".reset-second").count(), "no Reset for a page signed in with a key"
         keyed.close()
         page = own_page(new_context, guard, watch, ready="card")
@@ -2209,7 +2209,7 @@ def test_reset_second_factor(new_context, case, watch, guard, after_pages):
         badge.wait_for()
         panel.locator("summary").first.click()
         reset = panel.locator(".reset-second")
-        reset.click()
+        choose_dots(panel, ".reset-second", own=True)
         text = panel.locator(".confirm-box .confirm-text")
         assert text.inner_text() == page.evaluate("(name) => t('users.resetSecondConfirm', { name })", name), "it asks, saying what ends"
         assert scroll_width(page) <= case.width, "no horizontal scroll"
@@ -2217,10 +2217,10 @@ def test_reset_second_factor(new_context, case, watch, guard, after_pages):
         too = panel.locator(".confirm-box .reset-keys-too input")
         assert not too.is_checked(), "the keys stay unless said"
         panel.locator(".confirm-box .confirm-no").click()
-        reset.wait_for()
+        reset.wait_for(state="attached")
         assert api_call("GET", f"api/v1/users/{name}/second-factor")["enabled"], "kept"
 
-        reset.click()
+        choose_dots(panel, ".reset-second", own=True)
         panel.locator(".confirm-box .reset-keys-too .slider").click()
         panel.locator(".confirm-box .confirm-yes").click()
         code = page.locator(".new-code-value")

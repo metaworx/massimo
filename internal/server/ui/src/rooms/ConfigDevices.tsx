@@ -9,7 +9,8 @@
  * not saved, to be reset, then a form per device,
  * its name, type and identifiers, what it has not confirmed, its name, its
  * offset and a wall thermostat's display, its room, which asks before a
- * move, and Remove from the Cube, which asks in the form. Each field that
+ * move, and Remove from the Cube, which asks, in the menu ⋯ at the right end of
+ * the device's head (AP Dropdowns v1.3, Block 13). Each field that
  * shows stored data is a draft with its "changed meanwhile" notice. The
  * radiator settings and each device are a settings form of their own
  * (useConfigForm, by the forms valves and device:<radio address>), which
@@ -22,8 +23,12 @@ import type { Device } from "../api";
 import { Notice } from "../shared/badge";
 import { DeviceIds } from "../shared/device";
 import { Field, FormFooter, Meanwhile, NumberField, Select, Switch, TextField, numberNorm, useDraft, type Draft } from "../shared/field";
+import { Dots } from "../shared/dots";
 import { hasChanges } from "../shared/forms";
+import { useHandover } from "../shared/handover";
 import { Icon } from "../shared/icon";
+import { can } from "../shared/me";
+import { MenuItem } from "../shared/menu";
 import { NAME_BYTES } from "../shared/name";
 import { Question, useAsk } from "../shared/question";
 import {
@@ -129,8 +134,11 @@ function Valves({ room, cs }: { room: PageRoom; cs: ConfigState }) {
  * thermostat's offset and a wall thermostat's display, each a draft
  * against the device as listed and its configuration as loaded, and its
  * room; Send writes what differs, a move asked first, from Send, and Remove
- * from the Cube asks before it removes the device (Question). Cancel of the
- * move leaves the new room chosen, which Reset undoes.
+ * from the Cube, in the menu ⋯ of the device's head, asks before it removes the
+ * device (Question), under ⋯. Cancel of the move leaves the new room chosen,
+ * which Reset undoes. A device that goes with the focus in it, on ⋯ or in its
+ * question, gives it to the next device's ⋯, else the one before's, else the
+ * tab (useHandover).
  */
 function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Device }) {
   useLook();
@@ -143,8 +151,12 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   const display = useDraft(!!loaded.display_actual, undefined, form.place<boolean>("display_actual"));
   const inRoom = useDraft(String(room.id), undefined, form.place<string>("room_id"));
   const move = useAsk<HTMLButtonElement>();
-  const remove = useAsk<HTMLButtonElement>();
+  const remove = useAsk<HTMLElement>();
   const asked = move.sending.busy || remove.sending.busy;
+  useHandover(form.props.ref, {
+    dots: ":scope > .device-main > details.dots > summary",
+    fallback: () => [form.props.ref.current?.closest(".tile")?.querySelector<HTMLElement>(".config-tabs .tab.active")],
+  });
   const thermostat = isThermostat(d);
   const wall = d.type === "wall_thermostat";
   const changes: DeviceChanges = { meta: {}, cfg: {} };
@@ -173,9 +185,16 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   return (
     <form {...form.props} class="cfg-form cfg-device" onSubmit={submit}>
       <div class="device-main">
-        <span class="device-name">{label}</span>
-        <span class="muted expert-only">{typeName(d.type)}</span>
-        <span class="muted expert-only"><DeviceIds serial={d.serial} rf={d.rf_address} /></span>
+        <span class="device-who">
+          <span class="device-name">{label}</span>
+          <span class="muted expert-only">{typeName(d.type)}</span>
+          <span class="muted expert-only"><DeviceIds serial={d.serial} rf={d.rf_address} /></span>
+        </span>
+        <Dots cls="device-menu" summaryCls="device-menu-sum" summaryRef={remove.ref} busy={remove.sending.busy} label={t("device.menuLabel", { device: label })}>
+          {can("structure") && (
+            <MenuItem cls="remove-device" label={t("device.remove")} aria={t("device.removeLabel", { device: label })} disabled={asked} onClick={remove.ask} />
+          )}
+        </Dots>
       </div>
       {unconfirmed && (
         <Notice cls="device-unconfirmed">
@@ -191,9 +210,7 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
       <Select label={t("cfg.room")} id={id("room")} name="room_id" help="deviceRoom" cls="needs-structure" draft={inRoom}
         options={state.rooms.map((r) => [String(r.id), r.id === room.id ? t("cfg.thisRoom", { name: r.name }) : r.name])} />
       <FormFooter reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other} held={asked}
-        submitRef={move.ref}
-        extra={<button ref={remove.ref} type="button" class="needs-structure remove-device" aria-label={t("device.removeLabel", { device: label })}
-          disabled={asked} onClick={remove.ask}>{t("device.remove")}</button>} />
+        submitRef={move.ref} />
       {move.asking && (
         <Question ask={move} text={t("cfg.moveConfirm", { device: label, room: target ? target.name : inRoom.value })} yes={t("cfg.move")}
           onYes={async () => {

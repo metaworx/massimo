@@ -128,9 +128,14 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     compared field by field at each input,
     Cancel giving the fields what is kept again (D94-A),
     its tab carrying the "changed here" disk while it differs;
-    a field still holding what the settings opened with takes what is kept where
-    it changed meanwhile (a name discovery heard, a LAN address found again),
-    no change of the user's; and under them, after a rule,
+    the tabs and the form are drawn by the shared parts
+    (`MassimoParts.connection` of `ui/src/connection.tsx`, AP AppPages v1.1,
+    Block 8: `Tabs`, `TextField`, `Select`, `Switch`, `FormFooter`),
+    each field a draft of what is kept (`useDraft`): a field the user has not
+    changed takes what is kept where it changed meanwhile (a name discovery
+    heard, a LAN address found again), no change of the user's; a field the
+    user changed keeps the change and says under it that what is kept
+    changed, with Take theirs; and under them, after a rule,
     **Remove server** on a line of its own (F34),
     with a line saying what it does: the server leaves the list,
     and where it answers the phone is signed out there first,
@@ -359,6 +364,35 @@ fails, the form says `connect.takeOn.failed` with the error under the field;
 on.
 Drawn again with another `node` the form keeps what is typed;
 `MassimoParts.takeOn(host, null)` takes it away.
+
+### A server's settings
+
+`MassimoParts.connection(host, options)`
+(AP AppPages v1.1, Block 8; `ui/src/connection.tsx`)
+draws a server's settings' row of tabs and Connection's form into `host`,
+an element the page's script made and put in the panel
+with its head, Login and Info:
+
+- **the tabs** are `Tabs`: the classes `page-link server-tab`, `current` for
+  the one shown, `data-tab`, the ids `server-tab-<n>-<key>` and the
+  `aria-controls` of their section; Connection's carries the "changed here"
+  disk while the form differs, Login's a dot while a key or a session is left;
+- **Connection** is the section `.server-section[data-section="connection"]`,
+  its `hidden` class set as the other sections' are (EmulatorTest's `section`
+  clicks the tabs and reads the sections as before), holding the form
+  `.server-connection`: `TextField`s for the name and the two addresses, a
+  `Switch` for Open at start and one for notifications where the app has push,
+  a `Select` for when the fingerprint is asked, the line `.server-msg`,
+  `FormFooter` with Cancel and Save, and the box `.server-remove-box`, which
+  the page's script fills once (Remove server and its line);
+- **the options** are `kept` (what the app keeps now), `asks`, `push`, `n`
+  (the panel's number), `tab` (the tab shown first: the panel opens at a tab
+  given, the way in of a row's menu), `pick(key)`, `save()` and `fillRemove(box)`;
+- **the handle** it returns has `kept(k)` (the app keeps these now: a field not
+  changed follows them), `differs()`, `values()` (the fields, the texts
+  trimmed), `say(text, ok)`, `show(key)`, `left(on)` and `destroy()`.
+
+The page's script keeps the sections of Login and Info.
 
 ## The bridge, `window.massimo`
 

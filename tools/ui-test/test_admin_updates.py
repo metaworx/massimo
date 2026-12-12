@@ -666,7 +666,7 @@ def test_a_users_remove_question_stays_and_removes_that_user(page, case, after_p
             submit_quietly(mine.locator("input[name=display_name]"))
             assert wait_until(page, "document.getElementById('users-msg').classList.contains('ok')", 5), "the other saved"
 
-        remove_question(page, panel, ".remove-user", save_other, lambda: reload_users(page))
+        remove_question(page, panel, ".remove-user", save_other, lambda: reload_users(page), menu=True)
         deletes_of(page, sent)
         panel.locator(".confirm-yes").click()
         assert wait_until(page, f"!document.querySelector(\".user-panel[data-name='{victim}']\")", 5), "the user removed"
@@ -742,7 +742,7 @@ def test_a_remove_question_goes_with_its_user(page, case, after_pages):
     make_user(victim)
     try:
         panel = open_system_panel(page, f".user-panel[data-name='{victim}']")
-        panel.locator(".remove-user").click()
+        choose_dots(panel, ".remove-user", own=True)
         panel.locator(".confirm-box").wait_for()
         answered(page)  # the open panel's reads over before its user goes
         remove_user(victim)

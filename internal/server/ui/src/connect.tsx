@@ -15,7 +15,8 @@
  * (docs/app.md, "Back"), MassimoParts.takeOn, the form of the take-on of
  * another server, the shared TypedConfirm (AP AppPages v1.1, Block 7;
  * docs/app.md), and the list's row of page links as MassimoParts.pageLinks
- * (Block 11). The page
+ * (Block 11), and the server settings' tabs and Connection's form as
+ * MassimoParts.connection (src/connection.tsx, Block 8). The page
  * holds what it draws with: the style sheet, the texts of i18n.js and the
  * marks' symbols, mark-warn and mark-x.
  */
@@ -25,6 +26,7 @@ import { render } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Outcome } from "./shared/action";
 import { ResultLine } from "./shared/badge";
+import "./connection";
 import { CopyPair, copyHandlers } from "./shared/copy";
 import { type Fact, KvList } from "./shared/kv";
 import { live } from "./shared/live";

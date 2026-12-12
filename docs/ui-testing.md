@@ -962,6 +962,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `backup_key_made`:
   a classic key made and confirmed through the API.
   ("The helpers the test files shared")
+- `sftp_target`:
+  an SFTP target added through the API, its host a port where nothing listens.
+  ("The helpers the test files shared")
 
 **helpers.py, the constants**
 
@@ -1053,6 +1056,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   ("The helpers the test files shared")
 - `Device.open`:
   the device's tile with its device list open.
+  ("The helpers the test files shared")
+- `Device.press`:
+  New batteries chosen in the row's menu ⋯.
   ("The helpers the test files shared")
 - `Device.shows`:
   waits until the row offers New batteries or not.
