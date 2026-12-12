@@ -895,7 +895,8 @@ hence `failed_checks_forgotten`.
   Put into a room… takes Put and Remove out while its form is open.
 - `test_cube_menu.py`, a Cube's actions in the menu ⋯ of its panel's head
   (Dropdowns v1.3, Block 12), on Cube settings and in System settings → Cubes alike:
-  ⋯ right of the problems pill, the head's right-most item at its top right,
+  ⋯ right of the problems pill, which is the last item of the name's box,
+  the head's right-most item at its top right,
   at 390 px without a horizontal scroll, holding Pair a device, Set the clocks,
   Refresh the Cube, Repair…, a separator, Reboot the Cube and Remove in that order,
   no row of buttons in the body, and a click in its box or on its separator
@@ -916,7 +917,14 @@ hence `failed_checks_forgotten`.
   it again from the item; Refresh turns ⋯ and its item until its answer, which
   the test holds; a second Cube that Remove takes away, or that goes while its
   menu is open, leaves the focus on the next Cube's ⋯, and on Cube settings on the
-  header's Cube choice.
+  header's Cube choice;
+  a Cube with several problems (Dropdowns v1.4, Block 15):
+  at 390 px with a long name the pile does not fit beside the name, serial
+  and radio budget and is on a line of its own under them, right-aligned,
+  its right edge left of ⋯'s left edge,
+  ⋯ the right-most item at the head's top, no horizontal scroll,
+  its list inside the window and not over ⋯;
+  at 1100 px the pile stays on the name's line, at the box's right end.
 - `test_settings.py`:
   My settings and System settings open, each alone, with their parts;
   with the Cube's panel open in System settings,

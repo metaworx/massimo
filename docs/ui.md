@@ -2637,8 +2637,11 @@ The page's row, **Cube settings** filled among the settings pages,
 stays under the header as the page scrolls, as every page's does,
 with **Sections** at its right end: the Cube and Backup and restore.
 Under it the panel is open and stays open: its head, the Cube's sign, name,
-serial, radio budget, its pill and, right-most, the menu **⋯** of its actions,
+serial and radio budget, with its pill at the right end of the same box and,
+right-most, at the head's top right, the menu **⋯** of its actions,
 is its first row, and a click on it folds nothing.
+The pill drops to a line of its own under the name, right-aligned,
+where it does not fit beside it.
 The page follows the Cube choice and every poll, as the card does,
 and what it saves shows in System settings.
 The panel is built once and follows every poll in place:
@@ -2889,7 +2892,10 @@ settings forms and have none of it.
   the free slots and the radiograms pending,
   a pill with every problem of the Cube (its proxy,
   its settings file and its devices with theirs, as the header's),
-  top-right whatever wraps, left of the menu **⋯** where the role has one,
+  at the right end of the box that holds the name, the serial and the budget,
+  on a line of its own under them, right-aligned, where it does not fit
+  beside them (AP Dropdowns v1.4, Block 15), left of the menu **⋯** where the
+  role has one, which stays at the head's top right whatever wraps,
   led by the Cube's network sign,
   which stands for the green check where nothing else is wrong;
   a click on it opens its list and not the panel,
@@ -2959,11 +2965,14 @@ settings forms and have none of it.
   sends the changes, which apply at once:
   a hidden device leaves the tiles, the API and the original software,
   and a room that holds only hidden devices goes with it.
-  The panel's actions are the items of one menu **⋯** in its head,
+  The panel's actions are the items of one menu **⋯** in its head
+  (AP Dropdowns v1.3, Block 12, D28-B; v1.4, Block 15),
   the head's right-most item, right of the problems pill
-  (at the top right at 390 px), on Cube settings and
-  in this list alike, so that it is there with the list's fold closed too
-  (AP Dropdowns v1.3, Block 12, D28-B):
+  (at the top right, whatever wraps:
+  the pill drops to a line of its own under the name,
+  where it does not fit beside it),
+  on Cube settings and in this list alike,
+  so that it is there with the list's fold closed too:
   **Pair a device**, **Set the clocks**, **Refresh the Cube**, **Repair…**,
   a separator, **Reboot the Cube** and **Remove**,
   each for the roles that hold what it needs,

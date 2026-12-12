@@ -807,24 +807,27 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 /* a Cube's radio budget in its head, between its serial and its badges */
 .cube-head-stats { font-variant-numeric: tabular-nums; }
 /* a Cube's panel's head (ui/src/cubes/Panel.tsx Head): the cube, its
-   name, serial and radio budget at the left, wrapping; its problems in one
-   pill and its menu ⋯ (the Cube's actions), in that order, ⋯ the right-most
-   item of the head, as a room tile's is (AP Dropdowns v1.3, D28-B), both
-   top-right whatever wraps, the pill led by its sign, which stands for the
-   green check where nothing else is wrong; the neutral source badge a line
-   of its own under them; its own badges the top line of the open panel. A
-   role without an action has no ⋯ and no cell for it: the pill is the last
-   column then. A question of the menu (.cube-asks) takes no cell: it
-   floats. */
-.panel.cube-panel > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; }
-.panel.cube-panel > summary:not(:has(> details.dots)) { grid-template-columns: auto minmax(0, 1fr) auto; }
+   name, serial and radio budget at the left and its problems in one pill
+   at the right end of the same wrapping box (.cube-head-who), the pill on a
+   line of its own under them, right-aligned, where it does not fit beside
+   them, as a device row's badges are (.device-badges; AP Dropdowns v1.4,
+   Block 15, D39-E); its menu ⋯ (the Cube's actions) in a cell of its own,
+   the right-most item of the head, as a room tile's is (AP Dropdowns v1.3,
+   D28-B), top-right whatever wraps, the pill led by its sign, which stands
+   for the green check where nothing else is wrong; the neutral source badge
+   a line of its own under them; its own badges the top line of the open
+   panel. A role without an action has no ⋯ and no cell for it: the box is
+   the last column then. A question of the menu (.cube-asks) takes no cell:
+   it floats. */
+.panel.cube-panel > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+.panel.cube-panel > summary:not(:has(> details.dots)) { grid-template-columns: auto minmax(0, 1fr); }
 .panel.cube-panel > summary::before { grid-column: 1; grid-row: 1; }
 .cube-head-who { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
 .cube-head-who > .cube-icon { flex: none; }
 .cube-dots { grid-column: -2; grid-row: 1; align-self: start; }
 .cube-dots > summary { line-height: 1.2; }
 .cube-asks { display: contents; }
-.cube-pill { grid-column: 3; grid-row: 1; align-self: start; display: inline-flex; }
+.cube-pill { display: inline-flex; margin-left: auto; }
 .cube-pill:empty { display: none; }
 .cube-pill .problems-list { right: 0; left: auto; }
 .panel.cube-panel > summary > .panel-badges { grid-column: 2 / -1; grid-row: 2; justify-content: flex-start; margin-left: 0; }
@@ -842,11 +845,11 @@ body.scrolled .nav .top-btn { display: inline-flex; }
    chosen Cube's panel, open, its head its first row, without the fold's
    chevron */
 .cube-page .panel.cube-panel > summary {
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   cursor: default;
   font-size: 1.1rem;
 }
-.cube-page .panel.cube-panel > summary:not(:has(> details.dots)) { grid-template-columns: minmax(0, 1fr) auto; }
+.cube-page .panel.cube-panel > summary:not(:has(> details.dots)) { grid-template-columns: minmax(0, 1fr); }
 .cube-page .panel.cube-panel > summary::before { display: none; }
 /* its Backup and restore under the panel (backup.js renderCubeBackup) */
 .cube-page > .section-card { margin-top: 16px; }
@@ -856,7 +859,6 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .backup-fold > summary > .conn-sign, .backup-fold > summary > .cube-icon { width: 18px; height: 18px; flex: none; }
 .backup-fold > summary > .panel-badges { margin-left: auto; }
 .cube-page .cube-head-who { grid-column: 1; }
-.cube-page .cube-pill { grid-column: 2; }
 .cube-page .cube-dots { grid-column: -2; }
 .cube-page .panel.cube-panel > summary > .panel-badges { grid-column: 1 / -1; }
 .cube-cols > p.needs-cubes { grid-area: settings; }
