@@ -18,7 +18,7 @@ import json
 import pytest
 
 from conftest import URL, api_call
-from helpers import (INTEGRATION_USERS, LEAVING_DIALOG, OPERATOR_PASSWORD, PHONE_USER, animations_done, choose_dots, close_fold, frames,
+from helpers import (card_dots, INTEGRATION_USERS, LEAVING_DIALOG, OPERATOR_PASSWORD, PHONE_USER, animations_done, choose_dots, close_fold, frames,
                      named_buttons, open_fold, open_system_panel, own_page, remove_role, remove_user, revoke_keys, scroll_width, show_view, sign_in, sign_out, stub_integration_users, wait_until)
 
 OPERATOR = ".user-panel[data-name='operator']"
@@ -264,7 +264,7 @@ def test_capabilities_is_a_closed_fold_with_its_count(page, case):
         open_fold(page, sel + CAPS)
         assert panel.locator(".cap-grid").is_visible() and panel.locator(".cap-grid input:checked").count() == n, f"{key}: open, {n} switches on"
         close_fold(page, sel + CAPS)
-    page.locator("#role-add").click()
+    card_dots(page, "sys-roles", "#role-add")
     form = page.locator("#role-new")
     form.wait_for()
     assert form.locator(".foldable").count() == 0 and form.locator(".cap-grid").is_visible(), "the new role's form keeps its grid"
@@ -362,7 +362,7 @@ def test_the_pill_opens_the_role_and_its_capabilities(page, case, after_pages):
     open_fold(page, sel + CAPS)
     panel.locator("input[name=name]").focus()  # in the form
     panel.locator(UPDATE).evaluate("(i) => i.click()")
-    page.locator("#role-add").focus()  # the form left
+    card_dots(page, "sys-roles").focus()  # the form left
     pill = page.locator("#sys-roles .section-pill .problems")
     assert wait_until(page, "!!document.querySelector('#sys-roles .section-pill .problems')", 5), "the roles' pill shows its disk"
     close_fold(page, sel + CAPS)

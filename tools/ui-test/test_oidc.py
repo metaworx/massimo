@@ -13,7 +13,7 @@ import json
 import pytest
 
 from conftest import URL, api_call
-from helpers import (safe_route, OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, choose_dots, dots_button, frames, named_buttons, proofs_of, released, remove_user, scaled_ms,
+from helpers import (card_dots, safe_route, OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, choose_dots, dots_button, frames, named_buttons, proofs_of, released, remove_user, scaled_ms,
                      show_view, undo, wait_held, wait_rooms, wait_until, sign_in, OIDC_CLIENT_ID, OIDC_SECRET, own_page, DIALOG_OPEN)
 
 
@@ -38,7 +38,7 @@ def test_sign_in_through_a_provider(page, case, new_context, provider, after_pag
         assert card.is_visible(), "the owner sees System settings → Sign-in providers"
         assert page.locator("#providers-callback").inner_text() == URL.rstrip("/") + "/api/v1/login/oidc/callback", \
             "the redirect URI to register"
-        page.locator("#provider-add").click()
+        card_dots(page, "sys-providers", "#provider-add")
         form = page.locator("#provider-new form")
         form.locator("[name=key]").fill(key)
         form.locator("[name=name]").fill("Fake " + case.lang)
@@ -91,7 +91,7 @@ def test_a_provider_added_is_asked(page, case, watch, provider):
     posts = proofs_of(page, "/api/v1/providers", "POST")
     try:
         show_view(page, "system")
-        page.locator("#provider-add").click()
+        card_dots(page, "sys-providers", "#provider-add")
         form = page.locator("#provider-new form")
         form.locator("[name=key]").fill(key)
         form.locator("[name=name]").fill("Asked " + case.lang)

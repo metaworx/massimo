@@ -897,6 +897,8 @@
   "limits.keepCommandsAsk": "Conservare i comandi conclusi solo per {value}? I più vecchi spariscono subito e non si possono recuperare.",
   "limits.failed": "Non salvato: {error}",
 
+  "card.menuLabel": "Azioni di {title}",
+
   "help.button": "aiuto: {label}",
   "help.title": "A cosa serve?",
 
@@ -2042,7 +2044,7 @@
 
   "providers.none": "Ancora nessun provider.",
 
-  "providers.add": "Aggiungi un provider",
+  "providers.add": "Aggiungi un provider…",
 
   "providers.key": "Chiave",
 
@@ -2320,7 +2322,7 @@
   "users.keptOpenOff": "Spento: la pagina chiede di nuovo il proprietario al prossimo caricamento.",
   "users.keepOpenFailed": "Non spento: {error}",
   "users.title": "Utenti",
-  "users.add": "Aggiungi un utente",
+  "users.add": "Aggiungi un utente…",
   "users.none": "Nessun utente.",
   "users.you": "tu",
   "users.name": "Nome",
@@ -2548,7 +2550,7 @@
   "users.resetKeysToo": "Rimuovi anche quelle",
   "users.secondResetKeysLeft": "Il secondo fattore di {name} è stato reimpostato, ma non è stato possibile rimuovere tutte le chiavi API.",
   "roles.title": "Ruoli",
-  "roles.add": "Aggiungi un ruolo",
+  "roles.add": "Aggiungi un ruolo…",
   "roles.key": "Chiave",
   "roles.keyHint": "lettere, cifre, _ e -",
   "roles.name": "Nome visualizzato",

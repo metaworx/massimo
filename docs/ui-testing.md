@@ -228,6 +228,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   where it holds others (a panel's head and its rows').
 - `choose_dots`:
   opens a ⋯ menu and chooses an item of it; with `own`, as `dots_button`'s.
+- `card_dots`:
+  the button ⋯ in the head of a section card, by the card's id;
+  with an item's selector, the menu opened first and the item chosen
+  (Add a user…, Add a role…, Add a provider…, Look again).
 - `open_main_menu`:
   the main menu opened, as a user does.
 - `press_watched`:
@@ -389,8 +393,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `new_code_shown`:
   the next one-time code a page shows once, read and marked kept.
 - `open_add_user`:
-  Add a user pressed, and **Password** chosen where the form offers a one-time
-  code.
+  Add a user… chosen in the Users card's ⋯, and **Password** chosen where the
+  form offers a one-time code.
 
 **helpers.py, the password asked again**
 

@@ -908,6 +908,8 @@
   "limits.keepCommandsAsk": "Przechowywać zakończone polecenia tylko przez {value}? Starsze znikną od razu i nie da się ich przywrócić.",
   "limits.failed": "Nie zapisano: {error}",
 
+  "card.menuLabel": "Akcje: {title}",
+
   "help.button": "pomoc: {label}",
   "help.title": "Do czego to służy?",
 
@@ -2095,7 +2097,7 @@
 
   "providers.none": "Jeszcze brak dostawcy.",
 
-  "providers.add": "Dodaj dostawcę",
+  "providers.add": "Dodaj dostawcę…",
 
   "providers.key": "Klucz",
 
@@ -2377,7 +2379,7 @@
   "users.keptOpenOff": "Wyłączono: strona przy następnym wczytaniu znów zapyta o właściciela.",
   "users.keepOpenFailed": "Nie wyłączono: {error}",
   "users.title": "Użytkownicy",
-  "users.add": "Dodaj użytkownika",
+  "users.add": "Dodaj użytkownika…",
   "users.none": "Brak użytkowników.",
   "users.you": "ty",
   "users.name": "Nazwa",
@@ -2611,7 +2613,7 @@
   "users.resetKeysToo": "Usuń je także",
   "users.secondResetKeysLeft": "Drugi składnik użytkownika {name} zresetowano, ale nie udało się usunąć wszystkich kluczy API.",
   "roles.title": "Role",
-  "roles.add": "Dodaj rolę",
+  "roles.add": "Dodaj rolę…",
   "roles.key": "Klucz",
   "roles.keyHint": "litery, cyfry, _ i -",
   "roles.name": "Wyświetlana nazwa",
