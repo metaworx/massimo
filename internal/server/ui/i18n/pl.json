@@ -3017,6 +3017,8 @@
   "connect.ask.start": "przy uruchomieniu aplikacji",
   "connect.ask.logout": "tylko po wylogowaniu",
   "connect.askHint": "Gdy logowanie odciskiem palca zostanie włączone przy logowaniu do serwera. „Za każdym razem” zakrywa stronę serwera, gdy aplikacja jest ukryta. Związanie z tym telefonem czyni skopiowany klucz lub sesję bezużytecznymi gdzie indziej; odcisk palca trzyma z daleka tego, kto ma ten telefon w ręku.",
+  "connect.keptMeanwhile": "W międzyczasie zmienione przez aplikację, teraz: {value}. Zapisz zachowa Twoją wartość.",
+  "connect.takeKept": "Weź wartość aplikacji",
   "connect.loginKept": "Logowanie odciskiem palca: {name}",
   "connect.loginKeptKey": "Logowanie odciskiem palca: {name}, klucz {id}",
   "connect.loginBound": "Związane z tym telefonem",

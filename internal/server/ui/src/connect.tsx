@@ -19,6 +19,7 @@
 
 import { render } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import "./connection";
 import { CopyPair, copyHandlers } from "./shared/copy";
 import { type Fact, KvList } from "./shared/kv";
 import { live } from "./shared/live";

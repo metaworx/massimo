@@ -2932,6 +2932,8 @@
   "connect.ask.start": "beim Start der App",
   "connect.ask.logout": "nur nach einer Abmeldung",
   "connect.askHint": "Sobald die Anmeldung mit Fingerabdruck bei der Anmeldung am Server eingeschaltet ist. „Jedes Mal“ deckt die Seite des Servers ab, solange die App verborgen ist. Die Bindung an dieses Telefon hält einen kopierten Schlüssel oder eine kopierte Sitzung anderswo unbrauchbar; der Fingerabdruck hält fern, wer dieses Telefon in der Hand hat.",
+  "connect.keptMeanwhile": "Inzwischen von der App geändert, jetzt: {value}. Speichern behält Ihren Wert.",
+  "connect.takeKept": "Wert der App übernehmen",
   "connect.loginKept": "Anmeldung mit Fingerabdruck: {name}",
   "connect.loginKeptKey": "Anmeldung mit Fingerabdruck: {name}, Schlüssel {id}",
   "connect.loginBound": "An dieses Telefon gebunden",

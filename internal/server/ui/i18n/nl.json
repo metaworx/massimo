@@ -2933,6 +2933,8 @@
   "connect.ask.start": "bij het starten van de app",
   "connect.ask.logout": "alleen na een afmelding",
   "connect.askHint": "Zodra aanmelden met vingerafdruk bij het aanmelden op de server is ingeschakeld. „Telkens“ bedekt de pagina van de server zolang de app verborgen is. De binding aan deze telefoon maakt een gekopieerde sleutel of sessie elders onbruikbaar; de vingerafdruk houdt iemand buiten die deze telefoon in handen heeft.",
+  "connect.keptMeanwhile": "Intussen door de app gewijzigd, nu: {value}. Opslaan houdt de jouwe.",
+  "connect.takeKept": "Neem die van de app",
   "connect.loginKept": "Aanmelden met vingerafdruk: {name}",
   "connect.loginKeptKey": "Aanmelden met vingerafdruk: {name}, sleutel {id}",
   "connect.loginBound": "Gebonden aan deze telefoon",

@@ -77,8 +77,7 @@ const conn = {
   open: null, // the id of the server whose settings are open
   opening: false, // a server being opened, its prompt perhaps shown (openServer)
   panel: null, // their form
-  fields: null, // its fields, {name, lan, remote, start, ask, push} (connectionDiffers)
-  opened: null, // what they held as the settings opened, or as what is kept last changed (takeKept)
+  form: null, // its tabs and Connection's form, which MassimoParts.connection draws (ui/src/connection.tsx)
   panels: [], // the panels open, "settings", "add" or "app", the one opened last at the end (closeTop)
   can: true, // the phone has a strong biometric enrolled, as about() said (Store login)
   toastServer: null, // the id of the server the toast says does not answer (say)
@@ -638,11 +637,13 @@ function sayDown(s, q) {
 // other, or closes them. The open settings take the focus themselves,
 // not their name's field, so that a phone's keyboard stays closed until
 // a field is touched.
-function toggleSettings(id) {
-  if (!id || conn.open === id) settingsClosed();
+function toggleSettings(id, tab) {
+  if (id && conn.open === id && tab && conn.panel) showSection(conn.panel, tab); // a way in at a tab: the panel stays
+  else if (!id || conn.open === id) settingsClosed();
   else {
+    if (conn.form) conn.form.destroy(); // another server's settings were open
     conn.open = id;
-    conn.panel = settingsPanel(serverById(id));
+    conn.panel = settingsPanel(serverById(id), tab);
     panelShown("settings", true);
     askCan();
   }
@@ -656,7 +657,8 @@ function toggleSettings(id) {
 function settingsClosed() {
   conn.open = null;
   conn.panel = null;
-  conn.fields = null;
+  if (conn.form) conn.form.destroy();
+  conn.form = null;
   panelShown("settings", false);
 }
 
@@ -670,34 +672,6 @@ function closeSettings() {
   if (cog) cog.focus();
 }
 
-// connectionDiffers reports whether the open settings' fields differ from
-// what the app keeps of the server s, field by field (AP MobileApp, D93-A).
-function connectionDiffers(s) {
-  const f = conn.fields;
-  if (!f || !s) return false;
-  const on = (sw) => sw.querySelector("input").checked;
-  return f.name.value.trim() !== (s.name || "") || f.lan.value.trim() !== (s.lan || "") || f.remote.value.trim() !== (s.remote || "") ||
-    on(f.start) !== !!s.start || f.ask.value !== (ASKS.includes(s.ask) ? s.ask : "start") || (!!f.push && on(f.push) !== !!s.push);
-}
-
-// markConnection turns Save and Cancel of the open settings off while
-// Connection holds what is kept (AP MobileApp, D94-A), compared field by
-// field at each input, as the server's forms are, and marks Connection's
-// tab while it differs, AP UnsavedMarks' disk in amber (signEl), named
-// for a screen reader.
-function markConnection() {
-  const panel = conn.panel;
-  if (!panel) return;
-  const differs = connectionDiffers(serverById(conn.open));
-  const form = panel.querySelector(".server-connection");
-  setOff(form.querySelector("button[type=submit]"), !differs);
-  setOff(form.querySelector(".form-cancel"), !differs);
-  const mark = panel.querySelector('.server-tab[data-tab="connection"] .server-tab-mark');
-  if (differs === !!mark.firstChild) return;
-  clear(mark);
-  if (differs) mark.appendChild(signEl("disk", "warn", { cls: "server-tab-unsaved", label: t("problem.unsaved") }));
-}
-
 // keptValues are what the app keeps of a server s as Connection's fields
 // show it: the name, the two addresses, Open at start, when the
 // fingerprint is asked, notifications.
@@ -705,61 +679,28 @@ function keptValues(s) {
   return { name: s.name || "", lan: s.lan || "", remote: s.remote || "", start: !!s.start, ask: ASKS.includes(s.ask) ? s.ask : "start", push: !!s.push };
 }
 
-// fieldValues are what Connection's fields f hold now, as keptValues has
-// them; push is the kept one where there is no switch for it.
-function fieldValues(f, s) {
-  const on = (sw) => sw.querySelector("input").checked;
-  return { name: f.name.value.trim(), lan: f.lan.value.trim(), remote: f.remote.value.trim(), start: on(f.start), ask: f.ask.value, push: f.push ? on(f.push) : !!s.push };
-}
-
-// setFields gives Connection's fields f the values v, each where it
-// differs; only (a set of keys), where given, the ones to set.
-function setFields(f, v, only) {
-  for (const k of ["name", "lan", "remote"]) if ((!only || only.has(k)) && f[k].value.trim() !== v[k]) f[k].value = v[k];
-  for (const k of ["start", "push"]) if (f[k] && (!only || only.has(k))) f[k].querySelector("input").checked = v[k];
-  if ((!only || only.has("ask")) && f.ask.value !== v.ask) f.ask.value = v.ask;
-}
-
-// takeKept gives each of Connection's fields what the app keeps of the
-// server s now, where the field still holds what the settings opened
-// with (conn.opened): a name discovery heard or a LAN address found
-// again, saved while the settings are open (takeHeardName, maybeMoveLan),
-// is no change of the user's, so that it neither marks Connection nor
-// is written back by Save; a field the user changed keeps the change.
-function takeKept(s) {
-  const f = conn.fields;
-  const was = conn.opened;
-  if (!f || !was || !s) return;
-  const now = keptValues(s);
-  const has = fieldValues(f, s);
-  const take = new Set(Object.keys(now).filter((k) => now[k] !== was[k] && has[k] === was[k]));
-  if (take.size) setFields(f, now, take);
-  conn.opened = now;
-}
-
-// resetConnection gives Connection's fields what the app keeps of its
-// server again: Cancel.
-function resetConnection() {
-  const s = serverById(conn.open);
-  const f = conn.fields;
-  if (!s || !f) return;
-  conn.opened = keptValues(s);
-  setFields(f, conn.opened);
-  showResult(conn.panel.querySelector(".server-connection .server-msg"), "", false);
-  markConnection();
+// connectionDiffers reports whether the open settings' fields differ from
+// what the app keeps of their server, field by field (AP MobileApp,
+// D93-A). The fields are drafts of what is kept (useDraft): one the user
+// has not changed follows what the app keeps, as a name discovery heard or
+// a LAN address found again, saved while the settings are open
+// (takeHeardName, maybeMoveLan), is no change of the user's; one the user
+// changed keeps the change. Save and Cancel are off while none differs
+// (D94-A), and Connection's tab is marked.
+function connectionDiffers() {
+  return !!conn.form && conn.form.differs();
 }
 
 // showSection shows one section of a server's settings, key connection,
 // login or info (AP MobileApp, D111-A, D163-A), and hides the others,
-// its tab filled and selected; the draft, the focus and the lines drawn in
-// place outlive a switch, every section staying built.
+// its tab filled and selected (the tabs and Connection are the part's,
+// show); the draft, the focus and the lines drawn in place outlive a
+// switch, every section staying built.
 function showSection(panel, key) {
-  for (const tab of panel.querySelectorAll(".server-tab")) {
-    const on = tab.dataset.tab === key;
-    tab.classList.toggle("current", on);
-    tab.setAttribute("aria-selected", String(on));
+  if (conn.form) conn.form.show(key);
+  for (const sec of panel.querySelectorAll(".server-section")) {
+    if (sec.dataset.section !== "connection") sec.classList.toggle("hidden", sec.dataset.section !== key);
   }
-  for (const sec of panel.querySelectorAll(".server-section")) sec.classList.toggle("hidden", sec.dataset.section !== key);
 }
 
 // closeSettingsAsked closes the open settings as Back does and as their ✕
@@ -771,7 +712,7 @@ function showSection(panel, key) {
 // Back closes it as its Stay (closeTop).
 function closeSettingsAsked() {
   const s = serverById(conn.open);
-  if (!s || !conn.panel || !connectionDiffers(s)) {
+  if (!s || !conn.panel || !connectionDiffers()) {
     closeSettings();
     return;
   }
@@ -785,22 +726,8 @@ function closeSettingsAsked() {
     no: t("leave.stay"),
     focusNo: true,
     onYes: () => closeSettings(),
-    onNo: () => {
-      markConnection(); // the fields as they stand now, put back meanwhile perhaps
-      syncBack();
-    },
+    onNo: () => syncBack(),
   });
-}
-
-function addressInput(value) {
-  const i = document.createElement("input");
-  i.type = "text";
-  i.inputMode = "url";
-  i.autocomplete = "off";
-  i.setAttribute("autocapitalize", "none");
-  i.spellcheck = false;
-  i.value = value || "";
-  return i;
 }
 
 // sectionSeq numbers the settings' sections and their take-on, for their ids.
@@ -809,8 +736,8 @@ let sectionSeq = 0;
 // settingsPanel is a server's settings (AP MobileApp, D111-A), a panel
 // with a head, the server's name and a labelled ✕, which closes it as
 // Back does; a row of tabs, built with the roles of a tab list; and three
-// sections, all built as it opens and hidden but the one shown,
-// Connection first: Connection, the form, with the name, the two
+// sections, all built as it opens and hidden but the one shown, Connection
+// first or the tab given: Connection, the form, with the name, the two
 // addresses, Open at start, notifications where the app has push, when
 // the fingerprint is asked, the message line, Cancel and Save, off while
 // it holds what is kept, and under them, after a rule, Remove server
@@ -820,59 +747,48 @@ let sectionSeq = 0;
 // login, and the keys and sessions left valid there, each acting at once
 // (fillLogin); Info (AP MobileApp v1.7, D163-A), the server's version and
 // id under Server (fillServer) and the certificate in place under
-// Certificate (fillCert). While another server answers at its addresses
-// (D164-C), Connection holds the take-on above its form (fillTakeOn). The
-// panel itself takes the focus (toggleSettings).
-function settingsPanel(s) {
-  const name = document.createElement("input");
-  name.type = "text";
-  name.maxLength = 64;
-  name.value = s.name || "";
-  const lan = addressInput(s.lan);
-  const remote = addressInput(s.remote);
-  const start = switchEl(t("connect.start"), !!s.start, null, "start");
-  const ask = document.createElement("select");
-  ask.name = "ask";
-  for (const a of ASKS) {
-    const o = textEl("option", t("connect.ask." + a));
-    o.value = a;
-    ask.appendChild(o);
-  }
-  ask.value = ASKS.includes(s.ask) ? s.ask : "start";
-  const push = conn.bridge.push ? switchEl(t("connect.push"), s.push, null, "push") : null;
+// Certificate (fillCert). The tabs and Connection are drawn by the shared
+// parts (MassimoParts.connection, AP AppPages v1.1, Block 8); Login and
+// Info are plain. While another server answers at its addresses (D164-C),
+// Connection holds the take-on above its form (fillTakeOn). The panel
+// itself takes the focus (toggleSettings).
+function settingsPanel(s, tab) {
   const lineOf = () => {
     const m = textEl("p", "", "small cubes-msg server-msg hidden");
     m.setAttribute("role", "status");
     return m;
   };
-  const msg = lineOf();
-  const form = formEl(() => saveSettings(s.id, form, { name, lan, remote, start, ask, push, msg }), "server-connection");
-  const remove = button(t("connect.removeServer"), "server-remove", () => {
-    const now = serverById(s.id) || s;
-    const left = keysLeft(now).filter((k) => k.refused !== true);
-    const refused = keysLeft(now).filter((k) => k.refused === true);
-    const unended = sessionsLeft(now);
-    let question = now.login ? t("connect.removeQuestionLogin", { name: s.name }) : t("connect.removeQuestion", { name: s.name });
-    if (left.length) question += " " + tn("connect.removeKeysLeft", left.length, { ids: left.map((k) => k.id).join(", ") });
-    if (refused.length) question += " " + tn("connect.removeKeysRefused", refused.length, { ids: refused.map((k) => k.id).join(", "), name: s.name }); // D142-A
-    if (unended.length) question += " " + tn("connect.removeSessionsLeft", unended.length, { ids: unended.map((x) => x.id).join(", ") });
-    hideToast(); // the box may reach the window's foot, where the toast would cover it
-    window.MassimoParts.confirm(remove, { kind: "warning", text: question, yes: t("connect.remove"), onYes: () => removeServer(s.id, msg) });
-  });
+  const n = ++sectionSeq;
+  const first = ["connection", "login", "info"].includes(tab) ? tab : "connection";
   // Remove on a line of its own under Cancel and Save, after a rule, with
   // what it does (AP MobileApp, F34); its line follows the login (fillFacts)
-  const removeBox = elem("div", "server-remove-box", textEl("p", "", "small muted server-remove-hint"), elem("div", "actions", remove));
-  form.append(
-    fieldRow(t("connect.name"), name, { wide: true }),
-    fieldRow(t("connect.lan"), lan, { wide: true, hint: t("connect.lanHint") }),
-    fieldRow(t("connect.remote"), remote, { wide: true, hint: t("connect.remoteHint") }),
-    fieldRow("", start, { hint: t("connect.startHint") }),
-  );
-  if (push) form.append(fieldRow("", push));
-  form.append(fieldRow(t("connect.ask"), ask, { wide: true, hint: t("connect.askHint") }),
-    msg, formFooter({ submit: t("action.save"), cancel: resetConnection }), removeBox);
-  form.addEventListener("input", markConnection);
-  form.addEventListener("change", markConnection);
+  const fillRemoveBox = (box) => {
+    const remove = button(t("connect.removeServer"), "server-remove", () => {
+      const now = serverById(s.id) || s;
+      const left = keysLeft(now).filter((k) => k.refused !== true);
+      const refused = keysLeft(now).filter((k) => k.refused === true);
+      const unended = sessionsLeft(now);
+      let question = now.login ? t("connect.removeQuestionLogin", { name: s.name }) : t("connect.removeQuestion", { name: s.name });
+      if (left.length) question += " " + tn("connect.removeKeysLeft", left.length, { ids: left.map((k) => k.id).join(", ") });
+      if (refused.length) question += " " + tn("connect.removeKeysRefused", refused.length, { ids: refused.map((k) => k.id).join(", "), name: s.name }); // D142-A
+      if (unended.length) question += " " + tn("connect.removeSessionsLeft", unended.length, { ids: unended.map((x) => x.id).join(", ") });
+      hideToast(); // the box may reach the window's foot, where the toast would cover it
+      window.MassimoParts.confirm(remove, { kind: "warning", text: question, yes: t("connect.remove"), onYes: () => removeServer(s.id) });
+    });
+    box.append(textEl("p", "", "small muted server-remove-hint"), elem("div", "actions", remove));
+  };
+  const host = document.createElement("div");
+  host.style.display = "contents"; // takes no place in the panel: its tabs and Connection are the panel's own children
+  conn.form = window.MassimoParts.connection(host, {
+    kept: keptValues(s),
+    asks: ASKS,
+    push: !!conn.bridge.push,
+    n,
+    tab: first,
+    pick: (key) => showSection(conn.panel, key),
+    save: () => saveSettings(s.id),
+    fillRemove: fillRemoveBox,
+  });
   // Login and Info are no forms: Enter in a field saves Connection alone
   const login = elem("div", "server-section server-login", elem("div", "server-facts"), lineOf());
   // Info: the server, then its certificate, each under a heading of its own (D163-A)
@@ -884,34 +800,15 @@ function settingsPanel(s) {
   panel.setAttribute("aria-label", t("connect.settingsOf", { name: s.name }));
   const close = button("×", { cls: "icon-btn card-close server-close", aria: t("action.close"), title: t("action.close") }, () => closeSettingsAsked());
   const head = elem("div", "server-panel-head", textEl("h3", shownName(s), "server-panel-title"), close);
-  const tabs = elem("div", "server-tabs");
-  tabs.setAttribute("role", "tablist");
-  tabs.setAttribute("aria-label", t("connect.sections"));
-  const n = ++sectionSeq;
-  // a form takes no role of its own: Connection's tab panel holds it, and the take-on above it, a form of its own, while
-  // another server answers (fillTakeOn)
-  const connection = elem("div", "server-section", form);
-  const sections = [["connection", t("connect.tab.connection"), connection], ["login", t("connect.tab.login"), login], ["info", t("connect.tab.info"), info]];
-  for (const [key, label, sec] of sections) {
-    const tab = button("", { cls: "page-link server-tab" }, () => showSection(panel, key));
-    tab.dataset.tab = key;
-    tab.id = `server-tab-${n}-${key}`;
-    tab.setAttribute("role", "tab");
-    tab.setAttribute("aria-controls", `server-section-${n}-${key}`);
-    tab.append(textEl("span", label, "page-link-label"));
-    // Connection's mark while it differs (markConnection), Login's dot while a key or a session is left (fillLogin)
-    if (key === "connection") tab.append(elem("span", "server-tab-mark"));
-    if (key === "login") tab.append(elem("span", "server-tab-left hidden", elem("span", "server-tab-dot"), textEl("span", t("connect.tab.leftMark"), "visually-hidden")));
-    tabs.append(tab);
+  for (const [key, sec] of [["login", login], ["info", info]]) {
     sec.id = `server-section-${n}-${key}`;
     sec.dataset.section = key;
     sec.setAttribute("role", "tabpanel");
-    sec.setAttribute("aria-labelledby", tab.id);
+    sec.setAttribute("aria-labelledby", `server-tab-${n}-${key}`);
   }
-  panel.append(head, tabs, connection, login, info);
-  conn.fields = { name, lan, remote, start, ask, push };
-  conn.opened = keptValues(s);
-  showSection(panel, "connection");
+  panel.append(head, host, login, info);
+  conn.panel = panel; // pick reads it, and fillFacts asks which panel is open
+  showSection(panel, first);
   fillFacts(panel, s);
   return panel;
 }
@@ -925,31 +822,29 @@ function fillRemove(panel, s) {
   if (hint && hint.textContent !== text) hint.textContent = text;
 }
 
-async function saveSettings(id, form, f) {
+async function saveSettings(id) {
   const s = serverById(id);
-  const lanText = f.lan.value.trim();
-  const remoteText = f.remote.value.trim();
-  const lan = lanText ? parseURL(lanText) : "";
-  const remote = remoteText ? parseURL(remoteText) : "";
-  if (lan === null || remote === null) return showResult(f.msg, t("connect.badURL"), false);
-  if (!lan && !remote) return showResult(f.msg, t("connect.noAddress"), false);
-  const name = f.name.value.trim() || hostOf(lan || remote);
+  const form = conn.form;
+  const f = form.values();
+  const lan = f.lan ? parseURL(f.lan) : "";
+  const remote = f.remote ? parseURL(f.remote) : "";
+  if (lan === null || remote === null) return form.say(t("connect.badURL"), false);
+  if (!lan && !remote) return form.say(t("connect.noAddress"), false);
+  const name = f.name || hostOf(lan || remote);
   const want = Object.assign({}, s, {
     name,
     lan,
     remote,
-    start: f.start.querySelector("input").checked,
-    ask: ASKS.includes(f.ask.value) ? f.ask.value : "start",
-    push: f.push ? f.push.querySelector("input").checked : !!s.push,
+    start: f.start,
+    ask: ASKS.includes(f.ask) ? f.ask : "start",
+    push: f.push,
   });
   try {
-    await whileBusy(form.querySelector("button[type=submit]"), async () => {
-      keepServer(await conn.bridge.save(want));
-      // Open at start on here is off at every other server
-      if (want.start && !s.start) await loadServers();
-    });
+    keepServer(await conn.bridge.save(want));
+    // Open at start on here is off at every other server
+    if (want.start && !s.start) await loadServers();
   } catch (e) {
-    return showResult(f.msg, t("connect.saveFailed", { error: e.message }), false);
+    return form.say(t("connect.saveFailed", { error: e.message }), false);
   }
   settingsClosed();
   say(t("connect.saved", { name }));
@@ -998,8 +893,8 @@ function storesLogin(s) {
 // what Remove does (fillRemove), the take-on of another server answering
 // at its addresses (fillTakeOn), the Login section (fillLogin), the Info
 // section's server (fillServer) and certificate (fillCert), the name in
-// the head, what Connection's untouched fields take of what is kept now
-// (takeKept), and whether Connection differs from it (markConnection).
+// the head, and what Connection's untouched fields take of what is kept now
+// (kept of the part, whose drafts follow it).
 function fillFacts(panel, s) {
   fillRemove(panel, s);
   fillTakeOn(panel, s);
@@ -1009,8 +904,7 @@ function fillFacts(panel, s) {
   const title = panel.querySelector(".server-panel-title");
   if (title && title.textContent !== shownName(s)) title.textContent = shownName(s);
   if (panel !== conn.panel) return;
-  takeKept(s);
-  markConnection();
+  conn.form.kept(keptValues(s));
 }
 
 // fillLogin writes the Login section of a server's open settings (AP
@@ -1042,7 +936,7 @@ function fillLogin(panel, s) {
   const unended = sessionsLeft(s);
   const down = shownDown(p);
   const msg = () => panel.querySelector(".server-login .server-msg");
-  panel.querySelector(".server-tab-left").classList.toggle("hidden", !left.length && !unended.length);
+  if (conn.form && panel === conn.panel) conn.form.left(!!left.length || !!unended.length);
   // bound: where the kept login is bound to the phone, kept before binding at a server that can bind it, or at one that cannot
   // (AP MobileApp v1.7, Block 22); known of the latter two only while the server answers
   const answers = p.state === "lan" || p.state === "remote";
@@ -1763,7 +1657,8 @@ function forgetAll() {
 // error is said in its settings, which stay open, the list read again for
 // what the app did before it. The focus goes to the Add card where the
 // list is empty now, else to the ☰.
-async function removeServer(id, msg) {
+async function removeServer(id) {
+  const form = conn.form; // the form that asked, which the failure is said in
   const s = serverById(id);
   const p = conn.probes[id] || {};
   const url = p.state === "lan" || p.state === "remote" ? p.url : "";
@@ -1771,7 +1666,7 @@ async function removeServer(id, msg) {
   try {
     res = await conn.bridge.remove(id, url);
   } catch (e) {
-    showResult(msg, t("connect.removeFailed", { error: e.message }), false);
+    if (form) form.say(t("connect.removeFailed", { error: e.message }), false);
     await loadServers();
     renderServers();
     probeServer(serverById(id)); // the server stays, perhaps gone since the last probe (D108-A)

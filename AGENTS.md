@@ -35,7 +35,7 @@ refer to linked documents for extended guidance.
   6. Commit Policy (STRICT)
   7. Additional References
   8. Document Governance
-- Massimo — Project Contract (v1.32.0)
+- Massimo — Project Contract (v1.33.0)
   1. Project Facts
   2. Primary References
   3. Project-Specific Conventions
@@ -504,7 +504,7 @@ Their values come from `GUIDELINES/config.ini`.
 
 ---
 
-# Massimo — Project Contract (v1.32.0)
+# Massimo — Project Contract (v1.33.0)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -773,8 +773,10 @@ the ones an agent trips over most come first:
     and the connect page (`connect.js`),
     which clones the `<template>`s of `connect.html`.
     A plain script builds an element with the builders of `components.js`
-    and writes no copy of one (the week programme editor's and the
-    connect page's own inputs aside).
+    and writes no copy of one (the week programme editor's own inputs
+    aside, and the connect page's: the take-on's field and the fields its
+    `connect.html` holds, until a part draws them;
+    a server's Connection form and its tabs are parts).
     It looks up the skeleton's ids alone (`TestUIPage`),
     and in the whole page only what every element of a kind shares,
     a part's too: the help slots of the cards' heads (`app.js`),

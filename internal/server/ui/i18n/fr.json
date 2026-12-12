@@ -2934,6 +2934,8 @@
   "connect.ask.start": "au démarrage de l'application",
   "connect.ask.logout": "seulement après une déconnexion",
   "connect.askHint": "Dès que la connexion par empreinte digitale est activée à la connexion au serveur. « Chaque fois » couvre la page du serveur tant que l'application est cachée. La liaison à ce téléphone rend inutilisable ailleurs une clé ou une session copiée ; l'empreinte digitale écarte qui tient ce téléphone en main.",
+  "connect.keptMeanwhile": "Modifié entre-temps par l'application, maintenant : {value}. Enregistrer garde le vôtre.",
+  "connect.takeKept": "Prendre celle de l'application",
   "connect.loginKept": "Connexion par empreinte digitale : {name}",
   "connect.loginKeptKey": "Connexion par empreinte digitale : {name}, clé {id}",
   "connect.loginBound": "Liée à ce téléphone",
