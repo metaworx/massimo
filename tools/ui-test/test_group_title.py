@@ -47,7 +47,8 @@ def test_every_section_title_is_one_heading(page, case, reads):
     integration's user, Notifications, My settings' Appearance and Server
     backups: each title an h3 of the class and of one size, weight and
     colour; the line above it, none above Notifications' first; the old
-    classes gone; Appearance's title leaves the column's cell empty."""
+    classes gone; Appearance's title is alone in the row's first cell, its ⋯
+    in the column's cell (AP Dropdowns v1.3, D27-B)."""
     reads.change("**/api/v1/users", lambda body: body + INTEGRATION_USERS)
     reads.change("**/api/v1/login/providers", lambda body: [{"key": "cloud", "name": "Cloud"}])
     # the stubbed integration's users have no keys and no identities to read
@@ -76,7 +77,8 @@ def test_every_section_title_is_one_heading(page, case, reads):
         row = page.locator("#prefs .col-group")
         found["Appearance"] = titles(page, row.locator(f":scope > {TITLE}"), ["appearance.title"])
         cell = row.locator(":scope > .col-cell")
-        assert cell.count() == 1 and cell.evaluate("(c) => c.children.length === 0 && c.textContent.trim() === ''"), "the column's cell stays empty"
+        assert cell.count() == 1 and cell.locator("details.dots").count() == 1, "the column's cell holds the ⋯"
+        assert row.locator(f":scope > {TITLE}").locator("details, button, .group-title-end").count() == 0, "the title is alone in the first cell"
         assert row.evaluate("(r) => getComputedStyle(r).borderTopWidth") == "1px", "the row draws the line above Appearance"
 
         show_view(page, "maint")

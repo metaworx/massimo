@@ -819,12 +819,17 @@ hence `failed_checks_forgotten`.
   account), Your devices'
   Remove (no question, ⋯ turning, the test holds the request) and Appearance's
   ⋯ (Customise… reading Close the editor, Import… opening the file choice of
-  the input beside ⋯, the preview row last).
+  the input beside ⋯, the preview row last), which sits in the column's cell
+  of the title row, centred above the switches,
+  the cell with half the rows' tint, the title alone in the first cell
+  and the Tab key reaching ⋯ from it;
+  and, for a guest's page with no column,
+  flush right in the row without a tint (AP Dropdowns v1.3, D27-B).
 - `test_group_title.py`, section titles and one fold (Dropdowns v1.3, Block 8):
   each title of a section inside a card is an `h3.group-title` of one size,
   weight and colour, in My profile (Sessions and keys, Linked accounts),
   a user's panel, an integration's user, Notifications,
-  My settings' Appearance (its column's cell stays empty),
+  My settings' Appearance (its title alone in the first cell, its ⋯ in the column's cell),
   and Server backups, the old classes gone;
   Sessions and keys has its ⓘ at the right end of the title's row,
   its text under the title, and the heading is named by its text alone;

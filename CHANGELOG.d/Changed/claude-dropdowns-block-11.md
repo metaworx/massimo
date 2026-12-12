@@ -1,3 +1,3 @@
 - A linked account's, a notification device's and Appearance's buttons
-  are in a ⋯ menu; a removed row leaves the focus on the next row's ⋯,
-  or on its section's title.
+  are in a ⋯ menu, Appearance's at its title row's end, in the "only on
+  this device" column; a removed row's focus goes to the next ⋯ or title.

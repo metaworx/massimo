@@ -50,21 +50,26 @@ export function ColumnRow({ cell, last, cls, cellCls, children }: {
 /**
  * ColumnGroup is the row of a title between two groups of rows, the column
  * running through it: the title is the shared section title (GroupTitle,
- * AP Dropdowns v1.3, Block 8) in the row's first cell, the column's cell
- * empty; end is content at the right end of the title's row (its ⋯), and
- * titleRef the title's element.
+ * AP Dropdowns v1.3, Block 8) alone in the row's first cell, and the
+ * column's cell, at the row's right end, holds cell, a ⋯ of the group
+ * (AP Dropdowns v1.3, D27-B), centred in it above the rows' switches, or
+ * nothing. The cell is tinted half as strong as the rows' cells
+ * (style.css, .col-group). Where a page's column goes away, the page keeps
+ * this cell for its content, so cellCls must not hide it (My settings
+ * with no sync: the ⋯ flush right in the row, style.css, .dev-group).
+ * titleRef is the title's element.
  */
-export function ColumnGroup({ title, end, titleRef, cls, cellCls }: {
+export function ColumnGroup({ title, cell, titleRef, cls, cellCls }: {
   title: string;
-  end?: ComponentChildren;
+  cell?: ComponentChildren;
   titleRef?: Ref<HTMLHeadingElement>;
   cls?: string;
   cellCls?: string;
 }) {
   return (
     <div class={classes("col-group", cls)}>
-      <GroupTitle title={title} end={end} titleRef={titleRef} />
-      <span class={classes("col-cell", cellCls)} />
+      <GroupTitle title={title} titleRef={titleRef} />
+      <span class={classes("col-cell", cellCls)}>{cell}</span>
     </div>
   );
 }

@@ -2434,8 +2434,10 @@ without the switches.
   **Colour scheme** picks the colours: the built-in Massimo (the default),
   High contrast and Graphite (a grey accent in place of the blue), and your own.
   Every scheme has a light and a dark set; the mode picks which is shown.
-  The **⋯** at the right end of the group's title row holds **Customise…**,
-  **Export** and **Import…**.
+  The **⋯** at the right end of the group's title row,
+  in the column of the "only on this device" switches
+  (flush right where the settings do not follow the user),
+  holds **Customise…**, **Export** and **Import…**.
   **Customise…** opens an editor with a colour input per token for both sets
   (it reads **Close the editor** while the editor is open),
   applied to the page as you change them,
@@ -4875,7 +4877,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `IconButton` | `icon.tsx` | a button that is an icon alone, named for a screen reader (`iconButton`): a tile's info and cog, the copy icon, help's question mark | `symbol`, `label` (its name, and its tooltip without `title`), `title`, `cls`, `iconCls` (the icon's class, `ni` by default, `hi` for help's line drawing), `mark`, and the button's own attributes (`id`, `aria-expanded`, `aria-controls`, `data-…`, the handlers) |
 | `Badge` | `badge.tsx` | a `.flag` led by its mark for a warning or a failure (`badgeEl`); a state, never a control | `kind`, `text`, `blink`, `title` (its tooltip, null for none), `sign` (a drawing that is the badge's whole content, named for a screen reader by `title`), children after the text |
 | `FactorBadge` | `badge.tsx` | the second factor's icon as a `Badge`, in the drawing chosen under Appearance: that a role or a capability needs a factor, or, of kind `bad`, that a user needs one and has none | `kind` (`mode` by default), `title` |
-| `ColumnHead`, `ColumnRow`, `ColumnGroup` | `column.tsx` | a column of its own at the right of rows, a tinted band with a heading: My settings' **only on this device** (`DevRow`) and Capabilities for every role's **needs 2FA**; a group's title is the shared `GroupTitle` in the row's first cell, the column's cell left empty | `label`, `title` (the heading's tooltip); `cell` (the column's content, none for an empty cell), `last` (the column's rounded foot), children on the left; `title` (a group's), `end` (content at the right end of the group's title row) and `titleRef` (the title's element); `cls`, `cellCls` (the caller's classes on the row and on the cell) |
+| `ColumnHead`, `ColumnRow`, `ColumnGroup` | `column.tsx` | a column of its own at the right of rows, a tinted band with a heading: My settings' **only on this device** (`DevRow`) and Capabilities for every role's **needs 2FA**; a group's title is the shared `GroupTitle` alone in the row's first cell, and the column's cell, the row's right end, holds the group's ⋯, centred in it above the rows' switches and tinted half as strong as theirs (AP Dropdowns v1.3, D27-B); where the column goes away (My settings with no sync) the cell stays for the ⋯, flush right and without a tint | `label`, `title` (the heading's tooltip); `cell` (the column's content, none for an empty cell), `last` (the column's rounded foot), children on the left; `title` (a group's), `cell` (the group's content in the column's cell of its title row, a ⋯) and `titleRef` (the title's element); `cls`, `cellCls` (the caller's classes on the row and on the cell) |
 | `Notice` | `badge.tsx` | a lasting warning with since when | `text`, `since`, `next`, `cls`, `id`, `role`, `hidden` (the class `hidden`, the line kept in its place), children after |
 | `Age` | `badge.tsx` | how old a value is, by the page's minute (`minuteNow` of `shared/clock.ts`), its exact time in expert mode and as its tooltip | `at`, `stale`, `plain` |
 | `Since` | `badge.tsx` | from when a badge's state holds, after its text (a problem list's item) | `at` |
@@ -5442,7 +5444,7 @@ leaving the field for Take theirs would save it).
 The Appearance card is drawn into `#appearance` the same way,
 `theme.js` keeping `applyAppearance`, which `app.js` calls,
 and the system's changes it follows: `Appearance.tsx` its rows,
-its ⋯ at the right end of the title's row
+its ⋯ in the column's cell at the right end of the title's row
 (Customise…, Export, Import…, with the file input beside it),
 the line of what came of them and the editor while it is open,
 and beside the window's and the radio's choice their drawing as the page shows it (`Icon`,

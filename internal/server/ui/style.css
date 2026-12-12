@@ -2662,6 +2662,9 @@ massimo-week-program { display: contents; }
 .col-colhead { padding: 6px 4px; border-radius: 8px 8px 0 0; font-size: 0.75rem; line-height: 1.2; text-align: center; color: var(--muted); cursor: help; }
 .col-last > .col-cell { border-radius: 0 0 8px 8px; }
 .col-group > .group-title { min-width: 0; border-top: 0; }
+/* a group's title row: the column's cell holds the group's ⋯ (shared/column.tsx), centred in it at the
+   title's text line (the title's own padding), the tint half as strong as the rows' cells */
+.col-group > .col-cell { padding: 12px 0 2px; background: color-mix(in srgb, var(--accent) 3.5%, var(--card)); }
 .col-last { margin-bottom: 10px; }
 /* Capabilities for every role: a capability a row, its mark in the column */
 #caps-list .col-row > .switch { padding: 6px 0; align-items: center; }
@@ -2672,8 +2675,11 @@ massimo-week-program { display: contents; }
 .affected-name { margin-right: 8px; }
 .reset-keys p { margin: 8px 0 0; }
 .user-codes { flex-wrap: wrap; gap: 8px; }
-/* My settings' rows: no column where the settings do not follow the user */
-.no-sync .dev-row, .no-sync .dev-group { grid-template-columns: minmax(0, 1fr); }
+/* My settings' rows: no column where the settings do not follow the user; the title's row keeps its cell
+   for the ⋯, flush right in the row and without the tint */
+.no-sync .dev-row { grid-template-columns: minmax(0, 1fr); }
+.no-sync .dev-group { grid-template-columns: minmax(0, 1fr) auto; }
+.no-sync .dev-group > .col-cell { background: none; }
 .settings .dev-row > .field { margin: 0; padding: 10px 0; }
 
 /* The apps' connect page (connect.html, connect.js, docs/app.md): the
