@@ -922,8 +922,8 @@ hence `failed_checks_forgotten`.
   right edge the head's, a tap on the button calling `onOpen` once, a tap on ⋯ and
   on an item not;
   a redraw (`set`: another title and sub-line, a badge gone and another come, an item
-  off, an item without a class renamed) leaves the same nodes, the focus on ⋯ and an open ⋯ open, and the focus on a
-  closed ⋯;
+  off, an item without a class renamed) leaves the same nodes, the focus on ⋯ and
+  an open ⋯ open, and the focus on a closed ⋯;
   the classes the caller gives beside the part's own, on the head, the who, the
   icon, the menu and its button, and the part's alone on a title and a sub-line
   given without any; no item, no ⋯, and an item brings it in.
