@@ -8,8 +8,10 @@ operable; it turns the field's type between password and text, keeping
 its value, its caret and its autocomplete; the password hidden again at
 each opening of the sign-in card and at the submit. Every password
 field has it: the sign-in's, the first owner's and My profile's new
-password, one eye for the password and its repetition, which shows and
-hides both (AP MobileApp, Block 20), My profile's current one and System
+password, one eye for the password and its repetition, which turns both
+to text (AP MobileApp, Block 20) and hides the repetition while the
+password shows, its value kept equal and empty again once the eye hides
+the password (AP AppPages, Block 10), My profile's current one and System
 settings → Users'; an API key's field has none. The repetition of a new
 password is outlined in red while it differs, a line under it saying so
 (D98-A). The server's
@@ -23,7 +25,7 @@ import json
 
 from conftest import URL
 from helpers import (open_add_user, OPERATOR_PASSWORD, close_fold, frames, named_buttons, open_fold, safe_route, show_view, wait_rooms, wait_until, sign_in,
-                     own_page, EYE_STATE, OPEN_SERVER, eye_of, owner_card, reopen, say_reveal)
+                     own_page, EYE_STATE, OPEN_SERVER, eye_of, owner_card, reopen, say_reveal, stub_creation, STUB_REGISTER)
 
 SHOW = {"en": "Show password", "de": "Passwort zeigen"}
 HIDE = {"en": "Hide password", "de": "Passwort verbergen"}
@@ -132,6 +134,158 @@ def test_the_first_owners_password_eyes(new_context, case, watch, guard):
     owner_card(page)
     hidden(state(page, "setup-password"), case, "at the next opening")
     assert state(page, "setup-again")["type"] == "password", "the repetition too"
+
+
+# The repetition of a new password: whether it is drawn, required, and what it holds.
+REPEAT = """(id) => { const f = document.getElementById(id); const r = f.getBoundingClientRect();
+  return {drawn: r.width > 0 && r.height > 0 && getComputedStyle(f).visibility !== 'hidden', required: f.required, value: f.value}; }"""
+
+
+def test_the_repetition_hides_while_the_eye_shows(new_context, case, watch, guard):
+    """A new password's repetition is hidden and not required while the
+    eye shows the password, and holds its value, copied in the event that
+    changes it, so that the pair is submitted as it is, a submit a frame
+    after the last key too (AP AppPages, Block 10); the eye closed again,
+    it is back empty and required, and a submit is refused until it
+    matches. Submitted with the repetition untyped or differing before the
+    eye, nothing is sent."""
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
+    owner_card(page)
+    posts = []
+    stub_creation(page, posts)
+    submit = page.locator("#setup-form button[type=submit]")
+    page.locator("#setup-user").fill("owner")
+    page.locator("#setup-password").fill("own-secret-1")
+    assert page.evaluate(REPEAT, "setup-again") == {"drawn": True, "required": True, "value": ""}, "drawn, required, empty"
+    submit.click()
+    frames(page)
+    assert posts == [], "the repetition untyped, before the eye: nothing sent"
+    page.locator("#setup-again").fill("typed-before")
+    submit.click()
+    frames(page)
+    assert posts == [], "the repetition differing, before the eye: nothing sent"
+    eye_of(page, "setup-password").click()
+    frames(page)
+    assert page.evaluate(REPEAT, "setup-again") == {"drawn": False, "required": False, "value": "own-secret-1"}, \
+        "shown: hidden, not required, holding the password"
+    page.locator("#setup-password").fill("own-secret-2")
+    frames(page)
+    assert page.evaluate(REPEAT, "setup-again")["value"] == "own-secret-2", "it follows the password while hidden"
+    # the eye closed: back, empty and required; the submit refused until it matches
+    eye_of(page, "setup-password").click()
+    frames(page)
+    assert page.evaluate(REPEAT, "setup-again") == {"drawn": True, "required": True, "value": ""}, "back, required, empty"
+    submit.click()
+    frames(page)
+    assert posts == [], "nothing sent while the repetition is empty"
+    page.locator("#setup-again").fill("own-secret-3")
+    submit.click()
+    frames(page)
+    assert posts == [], "nothing sent while it differs"
+    page.locator("#setup-again").fill("own-secret-2")
+    # shown again, a key and the submit in one task: the pair as it is, sent
+    eye_of(page, "setup-password").click()
+    assert not page.evaluate(REPEAT, "setup-again")["drawn"], "hidden again"
+    page.evaluate("""() => { const f = document.getElementById('setup-password'); f.focus();
+      f.value = 'own-secret-4'; f.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#setup-form button[type=submit]').click(); }""")
+    assert wait_until(page, "!document.getElementById('setup-password').form.closest('dialog').open", 10), "the card closes"
+    assert len(posts) == 1, f"the pair submitted with the password shown: {posts}"
+
+
+def test_a_submit_keeps_the_repetition_the_eye_showed(new_context, case, watch, guard):
+    """The submit hides the password again, in the capture before the
+    form's handler; the repetition comes back then holding the password,
+    not emptied, so that a refusal of the server leaves a pair that can be
+    sent again (AP AppPages, Block 10)."""
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
+    owner_card(page)
+    page.evaluate("""() => { registerPassword = async () => ({ record: "r", ksf: "m=19456,t=2,p=1" }); }""")
+    safe_route(page, "**/api/v1/users", lambda route: route.fulfill(
+        status=500, content_type="application/json", body='{"error":"not now"}'))
+    page.locator("#setup-user").fill("owner")
+    page.locator("#setup-password").fill("own-secret-1")
+    eye_of(page, "setup-password").click()
+    page.locator("#setup-form button[type=submit]").click()
+    assert wait_until(page, "document.getElementById('setup-msg').textContent.trim() !== ''", 10), "the refusal said"
+    frames(page)
+    assert state(page, "setup-password")["type"] == "password", "hidden at the submit"
+    assert page.evaluate(REPEAT, "setup-again") == {"drawn": True, "required": True, "value": "own-secret-1"}, "back, holding the password"
+
+
+def test_the_focus_leaves_the_repetition_as_it_hides(new_context, case, watch, guard):
+    """The eye keeps the focus where it is; the repetition holding it as
+    the eye shows the password hides, so that the focus goes to the first
+    field and not nowhere (AP AppPages, Block 10)."""
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
+    owner_card(page)
+    page.locator("#setup-password").fill("own-secret-1")
+    page.locator("#setup-again").fill("own-sec")
+    eye_of(page, "setup-password").click()
+    frames(page)
+    assert not page.evaluate(REPEAT, "setup-again")["drawn"], "hidden"
+    assert page.evaluate("document.activeElement && document.activeElement.id") == "setup-password", "the focus in the first field"
+
+
+def test_my_profile_saves_the_password_shown_with_a_fresh_key(new_context, case, watch, guard):
+    """My profile (its fields controlled): the eye shows the password, the
+    repetition never typed, a key and Enter at once, the change request
+    stubbed: the password registered is the one with the key, the closure
+    of the submit having read the repetition equal (AP AppPages, Block
+    10)."""
+    page = own_page(new_context, guard, watch, ready="card")
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    show_view(page, "profile")
+    open_fold(page, "#me-password")
+    page.locator("#me-new").wait_for(state="visible")
+    page.evaluate(STUB_REGISTER)
+    puts = []
+    safe_route(page, "**/api/v1/users/operator", lambda route: (puts.append(1), route.fulfill(
+        status=200, content_type="application/json", body="{}"))[1] if route.request.method == "PUT" else route.continue_())
+    page.locator("#me-current").fill(OPERATOR_PASSWORD)
+    page.locator("#me-new").fill("not-set-me-new")
+    eye_of(page, "me-new").click()
+    page.locator("#me-new").press("x")
+    page.keyboard.press("Enter")
+    assert wait_until(page, "window.__registered.length > 0", 10), "the change is sent"
+    assert page.evaluate("window.__registered") == ["not-set-me-newx"], "with the key, the repetition equal to it"
+    assert len(puts) == 1, f"one request: {puts}"
+
+
+def test_the_repetition_follows_the_eye_in_my_profile(new_context, case, watch, guard):
+    """My profile's pair does as the first owner's: submitted with the
+    repetition untyped or differing before the eye, the rule or the
+    mismatch refuses; the eye shows the password and the repetition hides,
+    equal; closed again, the repetition is empty. A suggestion is not the eye's: the repetition
+    stays (AP AppPages, Block 10)."""
+    page = own_page(new_context, guard, watch, ready="card")
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    show_view(page, "profile")
+    open_fold(page, "#me-password")
+    page.locator("#me-new").wait_for(state="visible")
+    save = page.locator("#me-password-form button[type=submit]")
+    page.locator("#me-new").fill("not-set-me-new")
+    save.click()
+    frames(page)
+    assert page.evaluate(REPEAT, "me-again")["value"] == "", "untyped: not copied before the eye"
+    page.locator("#me-again").fill("not-set-me-other")
+    save.click()
+    frames(page)
+    assert page.evaluate(REPEAT, "me-again")["drawn"], "differing: still drawn, refused"
+    eye_of(page, "me-new").click()
+    frames(page)
+    assert page.evaluate(REPEAT, "me-again") == {"drawn": False, "required": False, "value": "not-set-me-new"}, "shown: hidden, equal"
+    page.locator("#me-new").fill("not-set-me-new2")
+    frames(page)
+    assert page.evaluate(REPEAT, "me-again")["value"] == "not-set-me-new2", "follows the password"
+    eye_of(page, "me-new").click()
+    frames(page)
+    assert page.evaluate(REPEAT, "me-again") == {"drawn": True, "required": False, "value": ""}, "back, empty"
+    page.locator(".pw-box:has(> #me-new) > .pw-dice").click()
+    assert wait_until(page, "document.getElementById('me-new').type === 'text' && document.getElementById('me-new').value !== ''", 10), "suggested"
+    frames(page)
+    s = page.evaluate(REPEAT, "me-again")
+    assert s["drawn"] and s["value"] == page.locator("#me-new").input_value(), f"a suggestion is not the eye's: the repetition stays: {s}"
 
 
 # The repetition's look: whether it is marked invalid, its line's text

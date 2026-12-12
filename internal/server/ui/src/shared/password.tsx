@@ -686,7 +686,9 @@ type One = { value: string; set: (v: string) => void; inputRef?: Ref<HTMLInputEl
  * AP MobileApp, Block 20); with eye false the field draws no eye of its
  * own and shows as shown says, hidden as every field is at the submit,
  * at a fold's closing and with the setting off; controls are the ids of
- * the other fields the eye shows and hides.
+ * the other fields the eye shows and hides; onEye, given, is told of
+ * each press of the eye, with what it turns the password to (true shows
+ * it), in the press's own event (NewPassword's copy and its emptying).
  */
 export function PasswordInput(props: One & {
   id: string;
@@ -705,6 +707,7 @@ export function PasswordInput(props: One & {
   shown?: [boolean, (v: boolean) => void];
   eye?: boolean;
   controls?: string;
+  onEye?: (to: boolean) => void;
 }) {
   useLang();
   const { id, name, autocomplete, required, disabled, placeholder, inputCls, cls, reset, inputRef, describedBy, invalid, typed, suggest, controls } = props;
@@ -797,6 +800,7 @@ export function PasswordInput(props: One & {
     }
     if (forced) suggest?.hide();
     setShown(!visible);
+    props.onEye?.(!visible);
   };
   const label = t(visible ? "password.hide" : "password.show");
   const dice = t(suggest?.next === "chars" ? "password.suggestChars" : "password.suggestWords");
@@ -915,6 +919,7 @@ export function PasswordField(props: One & {
   shown?: [boolean, (v: boolean) => void];
   eye?: boolean;
   controls?: string;
+  onEye?: (to: boolean) => void;
 }) {
   const { label, id, hint, cls, rule, refused = 0, suggest, also, problem, room, ...input } = props;
   const [typed, setTyped] = useState("");
@@ -1113,8 +1118,17 @@ type Pair =
  * setAgain, or the field not controlled, by its element and an input
  * event; it shows whole under the first alone. One eye, the first
  * field's, shows and hides both, the second drawing none (AP MobileApp,
- * Block 20), and the setting auth.password_reveal turns it off as every
- * other. The second is outlined in red while it is not empty and differs
+ * Block 20). While the eye shows the password (not a suggestion's own
+ * showing) the second is hidden and not required where required is
+ * given, and holds the first's value, copied in the event that changes
+ * it (a key, a fill, the eye's press), through setAgain or the field's
+ * element, so that the caller's own check passes unchanged even at a
+ * submit a frame later; the focus the repetition holds as the eye shows
+ * the password moves to the first field. The eye hiding the password
+ * again empties it, and it is required again where required is given; a
+ * hiding by the submit, a fold's closing or a new start leaves what it
+ * holds (AP AppPages, Block 10, MobileApp.D191-A). The setting
+ * auth.password_reveal turns the eye off as every other. The second is outlined in red while it is not empty and differs
  * from the first, "The two passwords differ." under it (setup.mismatch,
  * D98-A), both gone as they match, the line's place kept, so that nothing
  * under the pair moves as it comes and goes: of the caller's values, or, the
@@ -1150,11 +1164,18 @@ export function NewPassword(props: Pair & {
     firstEl.current = v;
     setRef(firstRef, v);
   }, [firstRef]);
-  const [first, second]: [One, One] = props.inputRefs
-    ? [{ inputRef: bindFirst }, { inputRef: bindAgain }]
-    : [{ value: props.value, set: props.set, inputRef: props.inputRef }, { value: props.again, set: props.setAgain, inputRef: bindAgain }];
   // one eye for both: the state whether the two show, the first field's eye its button
   const pair = useState(false);
+  // while the password shows the repetition is hidden and holds it: copied where the value changes, in the very event, so that
+  // a submit a frame later (or, a controlled caller's, its closure's state) reads them equal
+  const shownNow = useRef(false);
+  shownNow.current = pair[0];
+  const [first, second]: [One, One] = props.inputRefs
+    ? [{ inputRef: bindFirst }, { inputRef: bindAgain }]
+    : [
+      { value: props.value, set: (v: string) => { props.set(v); if (shownNow.current) props.setAgain?.(v); }, inputRef: props.inputRef },
+      { value: props.again, set: props.setAgain, inputRef: bindAgain },
+    ];
   // the two values where the fields are not controlled, as their keystrokes, fills and change events leave them
   const controlled = !props.inputRefs;
   const [typed, setTyped] = useState<[string, string]>(["", ""]);
@@ -1162,7 +1183,14 @@ export function NewPassword(props: Pair & {
     const a = firstEl.current;
     const b = againEl.current;
     if (controlled || !a || !b) return;
+    const mirror = () => {
+      if (!shownNow.current || b.value === a.value) return;
+      b.value = a.value;
+      b.dispatchEvent(new Event("input", { bubbles: true }));
+    };
     const read = () => setTyped([a.value, b.value]);
+    a.addEventListener("input", mirror);
+    a.addEventListener("change", mirror);
     for (const el of [a, b]) {
       el.addEventListener("input", read);
       el.addEventListener("change", read);
@@ -1174,6 +1202,8 @@ export function NewPassword(props: Pair & {
         el.removeEventListener("input", read);
         el.removeEventListener("change", read);
       }
+      a.removeEventListener("input", mirror);
+      a.removeEventListener("change", mirror);
       form?.removeEventListener("submit", read, true);
     };
   }, [controlled]);
@@ -1184,23 +1214,36 @@ export function NewPassword(props: Pair & {
   }, [reset]);
   const [p1, p2] = controlled ? [props.value ?? "", props.again ?? ""] : typed;
   const differ = p2 !== "" && p2 !== p1;
-  const setAgain = props.setAgain;
+  const hidden = pair[0];
+  // the repetition's value set by the pair, not typed: the caller's setter, or the field's element
+  const put = (v: string) => {
+    if (props.setAgain) props.setAgain(v);
+    else if (againEl.current) {
+      againEl.current.value = v;
+      againEl.current.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  };
   const also = {
-    set: (v: string) => {
-      if (setAgain) setAgain(v);
-      else if (againEl.current) {
-        againEl.current.value = v;
-        againEl.current.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-    },
+    set: put,
     get: () => againEl.current?.value ?? "",
+  };
+  // the eye's press, in its own click: shown, the repetition takes the password; hidden again, it comes back empty (a hiding
+  // by the submit, a fold's closing or a new start is not the eye's: the repetition keeps what it holds)
+  const onEye = (to: boolean) => {
+    if (to) {
+      // the repetition about to hide: its focus goes to the first field (the eye keeps the focus where it is)
+      const hadFocus = document.activeElement === againEl.current;
+      put(controlled ? props.value ?? "" : firstEl.current?.value ?? "");
+      if (hadFocus) document.getElementById(ids[0])?.focus();
+    }
+    else if (shownNow.current) put("");
   };
   return (
     <>
       <PasswordField label={label} id={ids[0]} name={names?.[0]} autocomplete="new-password" required={required} reset={reset} rule={context} refused={refused}
-        suggest={suggest} also={also} shown={pair} controls={ids[1]} {...first} />
-      <PasswordField label={t("setup.again")} id={ids[1]} name={names?.[1]} autocomplete="new-password" required={required} reset={reset} shown={pair} eye={false}
-        problem={differ ? t("setup.mismatch") : ""} room={t("setup.mismatch")} {...second} />
+        suggest={suggest} also={also} shown={pair} controls={ids[1]} onEye={onEye} {...first} />
+      <PasswordField label={t("setup.again")} id={ids[1]} name={names?.[1]} autocomplete="new-password" required={required && !hidden} reset={reset} shown={pair} eye={false}
+        cls={hidden ? "hidden" : undefined} problem={differ ? t("setup.mismatch") : ""} room={t("setup.mismatch")} {...second} />
     </>
   );
 }
