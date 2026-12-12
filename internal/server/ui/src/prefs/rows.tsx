@@ -18,7 +18,7 @@ import { Switch } from "../shared/field";
 import { useLook } from "../shared/look";
 
 /** The classes of the column's cell in My settings: the page's own beside the column's, hidden where the settings do not follow the user. */
-export const DEVICE_CELL = "dev-cell needs-sync";
+const DEVICE_CELL = "dev-cell needs-sync";
 
 /** DeviceOnly is a setting's switch that keeps its value on this device alone, its tooltip and name the setting's. */
 function DeviceOnly({ setting }: { setting: string }) {

@@ -17,15 +17,16 @@ manager's Users panel, has ⋯ at the right end of its first line, holding
 Change… (the manager's, for an account no sign-in used yet), Link {name} again
 (My profile's, for a bound account at an enabled provider) and Remove, last;
 a device of Notifications' Your devices has ⋯ holding Remove, which asks
-nothing and turns ⋯ while it runs; Appearance's title row has ⋯ in its first
-cell, holding Customise…, Export and Import…. A row that goes gives the focus
-to the next row's ⋯, else to the section's title."""
+nothing and turns ⋯ while it runs; Appearance's title row has ⋯ in the column's
+cell, its right end, holding Customise…, Export and Import…, flush right where
+the settings do not follow the user (AP Dropdowns v1.3, D27-B). A row that goes
+gives the focus to the next row's ⋯, else to the section's title."""
 import json
 
 from conftest import URL, api_call, backup_key_made, backups_cleaned
 from helpers import (BACKUPS_API, BACKUPS_KEEP, BACKUP_TARGETS_API, OIDC_CLIENT_ID, OIDC_SECRET, animations_done, choose_dots, data_path, dots_button,
-                     first_thermostat_room, has_focus, hold, in_tile, named_buttons, open_by_key, own_id, remove_user, revoke_keys, scroll_width, settled,
-                     show_view, undo, unhold, wait_held, wait_rooms, wait_until)
+                     first_thermostat_room, has_focus, hold, in_tile, named_buttons, open_by_key, own_id, own_page, remove_user, revoke_keys, scroll_width,
+                     settled, show_view, sign_in, undo, unhold, wait_held, wait_rooms, wait_until)
 
 SERIAL = "KEQ0000100"
 BOX = "#cube-backup .backup-box"
@@ -677,10 +678,50 @@ def test_a_devices_row_menu(page, case, after_pages):
     show_view(page, "tiles")
 
 
+# Appearance's title row (AP Dropdowns v1.3, D27-B): where ⋯ lies against the title, the column's cell and the row's edge, and the cell's
+# fill against the two the page's variables make (the rows' 7 %, the title row's half of it); a probe takes each colour as the browser
+# serialises it, so that they compare as strings.
+TITLE_ROW = """(r) => {
+  const box = (e) => e.getBoundingClientRect(), mid = (b) => [(b.left + b.right) / 2, (b.top + b.bottom) / 2];
+  const row = box(r), title = r.querySelector(':scope > .group-title'), cell = r.querySelector(':scope > .col-cell');
+  const dots = r.querySelector('details.dots > summary'), text = box(title.querySelector('.group-title-text')), c = box(cell), d = box(dots);
+  const below = r.nextElementSibling.querySelector(':scope > .col-cell');
+  const probe = document.createElement('i');
+  document.body.append(probe);
+  const as = (css) => { probe.style.backgroundColor = css; return getComputedStyle(probe).backgroundColor; };
+  const got = {
+    titleAlone: !title.querySelector('details, button, input, .group-title-end') && cell.contains(dots) && !title.contains(dots),
+    cellAtEnd: Math.abs(c.right - row.right) < 1.5,
+    inCell: d.left >= c.left - 0.5 && d.right <= c.right + 0.5,
+    rightMost: [...r.querySelectorAll('*')].every((e) => !e.getClientRects().length || box(e).right <= d.right + 0.5 || e === cell || e.contains(dots)),
+    beside: d.left >= text.right - 1,
+    level: Math.abs(mid(d)[1] - (text.top + text.bottom) / 2) < 4,
+    firstLine: d.top - row.top < 20,
+    cellDisplay: getComputedStyle(cell).display,
+    fill: getComputedStyle(cell).backgroundColor,
+    half: as('color-mix(in srgb, var(--accent) 3.5%, var(--card))'),
+    full: as('color-mix(in srgb, var(--accent) 7%, var(--card))'),
+    below: getComputedStyle(below).backgroundColor,
+    belowDisplay: getComputedStyle(below).display,
+    centred: Math.abs(mid(d)[0] - mid(c)[0]) < 1.5,
+    aboveSwitches: Math.abs(mid(d)[0] - mid(box(below))[0]) < 1.5,
+    flush: Math.abs(d.right - row.right) < 1.5,
+    colour: getComputedStyle(dots).color,
+    ink: getComputedStyle(document.body).color,
+    muted: getComputedStyle(title).color,
+  };
+  probe.remove();
+  return got;
+}"""
+
+
 def test_appearances_menu(page, case):
-    """Appearance's title row has ⋯ at the right end of its first cell, the
-    "only on this device" cell left empty, holding Customise…, Export and
-    Import…. Customise… reads Close the editor, marked current, while the
+    """Appearance's title row has ⋯ in the "only on this device" column's
+    cell, the row's right end, centred in it above the switches of the rows
+    under it, the first cell holding the title alone; the cell's fill is half
+    as strong as the rows' cells, which keep theirs (AP Dropdowns v1.3,
+    D27-B). ⋯ holds Customise…, Export and Import…, the Tab key reaching it
+    from the title. Customise… reads Close the editor, marked current, while the
     editor is open. Import… opens the browser's file choice for the input
     that stays in the page beside ⋯, outside the menu's list, ⋯ keeping the
     focus; the foot of the column is the last choice's row, with no row of
@@ -688,24 +729,27 @@ def test_appearances_menu(page, case):
     show_view(page, "prefs")
     row = page.locator("#appearance .dev-group")
     row.wait_for()
-    cell = row.locator(":scope > .col-cell")
     assert animations_done(page, "#appearance"), "the page's showing is done before the row is measured"
-    got = row.evaluate("""(r) => {
-      const d = r.querySelector('details.dots > summary').getBoundingClientRect(), t = r.querySelector(':scope > .group-title').getBoundingClientRect();
-      const c = r.querySelector(':scope > .col-cell').getBoundingClientRect();
-      return { right: Math.abs(d.right - t.right) < 1.5, top: d.top - r.getBoundingClientRect().top < 20, beforeCell: !c.width || d.right <= c.left + 0.5 };
-    }""")
-    assert all(got.values()), f"⋯ at the right end of the title's row, in the first cell: {got}"
-    assert cell.evaluate("(c) => c.children.length === 0 && c.textContent.trim() === ''"), "the column's cell stays empty"
+    assert not page.evaluate("document.body.classList.contains('no-sync')"), "the settings follow the user, the column is shown"
+    got = row.evaluate(TITLE_ROW)
+    checks = {k: got[k] for k in ("titleAlone", "cellAtEnd", "inCell", "rightMost", "beside", "level", "firstLine", "centred", "aboveSwitches")}
+    assert all(checks.values()), f"⋯ in the column's cell, centred above the switches, the right-most of the title's row: {checks}"
+    assert got["cellDisplay"] == "flex" and got["belowDisplay"] == "flex", f"the column's cells are shown: {got}"
+    assert got["fill"] == got["half"] and got["below"] == got["full"] != got["half"], f"the title row's cell has half the rows' fill: {got}"
+    title = page.locator("#appearance .dev-group > .group-title")
+    title.focus()
+    page.keyboard.press("Tab")
+    assert has_focus(page, "#appearance .dev-group details.dots > summary"), "the Tab key goes from the title to ⋯"
     offers(page, row, ["appearance.customise", "appearance.export", "appearance.import"])
     mode = page.locator("#theme-select")
     try:
         for theme in ("dark", "light"):  # the title row is muted, its ⋯ is not: the text colour of the page, as a row's ⋯ has it
             mode.select_option(theme)
             assert animations_done(page, "#appearance"), f"{theme}: the colours' change is done before they are read"
-            colours = page.evaluate("""() => [getComputedStyle(document.querySelector('#appearance .dev-group details.dots > summary')).color,
-              getComputedStyle(document.body).color, getComputedStyle(document.querySelector('#appearance .dev-group > .group-title')).color]""")
+            seen = row.evaluate(TITLE_ROW)
+            colours = [seen["colour"], seen["ink"], seen["muted"]]
             assert colours[0] == colours[1] != colours[2], f"{theme}: ⋯ has the page's text colour, not the title's muted one: {colours}"
+            assert seen["fill"] == seen["half"] != seen["full"] == seen["below"], f"{theme}: the cell's fill is half the rows': {seen}"
     finally:
         mode.select_option("system")
 
@@ -733,3 +777,28 @@ def test_appearances_menu(page, case):
     named_buttons(page, "Appearance")
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     show_view(page, "tiles")
+
+
+def test_appearances_menu_without_the_column(new_context, case, watch, guard):
+    """Where the settings do not follow the user (a guest's page) the column
+    is gone, and Appearance's title row keeps its ⋯, flush right in the row
+    and without the cell's fill, not hidden with the column's cells: it holds
+    its three items still, and the rows under it have no cell shown (AP
+    Dropdowns v1.3, D27-B)."""
+    page = own_page(new_context, guard, watch)
+    page.goto(URL)
+    sign_in(page, "guest1", "visit-pass")
+    assert page.evaluate("document.body.classList.contains('no-sync')"), "a guest's settings do not follow it"
+    show_view(page, "prefs")
+    row = page.locator("#appearance .dev-group")
+    row.wait_for()
+    assert animations_done(page, "#appearance"), "the page's showing is done before the row is measured"
+    got = row.evaluate(TITLE_ROW)
+    checks = {k: got[k] for k in ("titleAlone", "rightMost", "beside", "level", "firstLine", "flush")}
+    assert all(checks.values()), f"⋯ in the title's row, flush right, the right-most: {checks}"
+    assert got["cellDisplay"] != "none" and page.locator("#appearance .dev-group details.dots > summary").is_visible(), f"⋯ is shown: {got}"
+    assert got["fill"] == "rgba(0, 0, 0, 0)", f"the cell has no fill where the column is gone: {got}"
+    assert got["belowDisplay"] == "none", f"the rows' cells are gone: {got}"
+    assert page.locator("#appearance .dev-row > .col-cell:visible").count() == 0, "no cell of the column is shown"
+    offers(page, row, ["appearance.customise", "appearance.export", "appearance.import"])
+    assert scroll_width(page) <= case.width, "no horizontal scroll"

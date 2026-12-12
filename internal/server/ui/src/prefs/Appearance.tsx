@@ -9,8 +9,9 @@
  * the radio's drawings, each saved at once as appearance.js saved it
  * (theme.js chooseMode and its like), each with its switch that keeps it
  * on this device alone (DevRow); Customise…, Export and Import… in the
- * menu ⋯ at the right end of the title's row (AP Dropdowns v1.3, Block
- * 11), the line under the rows, and the scheme editor while it is open.
+ * menu ⋯ in the column's cell of the title's row, the right end of the row
+ * (AP Dropdowns v1.3, Block 11, D27-B), the line under the rows, and the
+ * scheme editor while it is open.
  * Beside the window's and the radio's choice their drawing as the page
  * shows it, drawn again by the icons' signal when the choice changes.
  */
@@ -26,7 +27,7 @@ import { ModeSelect } from "../shared/mode";
 import { useIcons, useLook } from "../shared/look";
 import { Editor } from "./Editor";
 import { ColumnGroup } from "../shared/column";
-import { DEVICE_CELL, DevRow } from "./rows";
+import { DevRow } from "./rows";
 import { closeEditor, editor, exportScheme, importScheme, openEditor, said, schemeMessage } from "./scheme";
 
 /** schemeOptions are the scheme's choices: the built-in schemes by their translated names, then the user's own under a group. */
@@ -56,8 +57,9 @@ function Preview({ id, kind }: { id: string; kind: "window" | "radio" | "factor"
 }
 
 /**
- * Appearance is the card's Appearance: its rows, the menu ⋯ in its title's
- * first cell and the line of what it did, and the editor while it is open.
+ * Appearance is the card's Appearance: its rows, the menu ⋯ in the column's
+ * cell of its title's row and the line of what it did, and the editor while
+ * it is open.
  * ⋯ holds Customise…, which opens and closes the editor (while it is open
  * the item reads "Close the editor" and carries aria-current, a menu item
  * having no aria-expanded), Export and Import…, whose file input stays in
@@ -71,7 +73,7 @@ export function Appearance() {
   const file = useRef<HTMLInputElement>(null);
   return (
     <>
-      <ColumnGroup cls="dev-group" cellCls={DEVICE_CELL} title={t("appearance.title")} end={
+      <ColumnGroup cls="dev-group" title={t("appearance.title")} cell={
         <>
           <Dots cls="scheme-menu" label={t("appearance.menuLabel")}>
             <MenuItem id="scheme-customise" label={t(open ? "appearance.closeEditor" : "appearance.customise")} current={open}
