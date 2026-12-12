@@ -1150,23 +1150,32 @@ const ASK_WAYS = ["password", "provider", "none", "code"];
 // carries the proof's messages (proofStart, proofFinish) and the second
 // step's (proofSecond), so that the password stays in the page, and the
 // one-time code's way (secondFactor, oneTimeCode), which the app makes with
-// the session it holds, never given to the page. A refusal reaches the dialog
+// the session it holds, never given to the page. The pending step carries the
+// server's clock less the phone's that the app noted from the answers' Date
+// (skew), which the host's skew() gives the step's note of a clock that differs. A refusal reaches the dialog
 // with its code and params and its words the page's (stepFailed).
 function askHost(id, url) {
+  // the server's clock less the phone's the app noted, which the pending
+  // step carries (skew, AP AppPages, Block 13 (D25-A))
+  let skewMs = 0;
+  const noted = (r) => {
+    if (r && typeof r === "object" && typeof r.skew === "number") skewMs = r.skew;
+    return r;
+  };
   const bridged = (call) => call().catch((e) => {
     throw stepFailed(e);
   });
   return {
     ways: ASK_WAYS,
-    prove: (user, password, second) => makeProof(id, url, user, password, second),
+    prove: (user, password, second) => makeProof(id, url, user, password, (step) => second(noted(step))),
     // a step's answer: the proof as it ends (a session none holds, so no token), or the next step
     send: (body) => bridged(async () => {
       const r = await conn.bridge.proofSecond(id, url, body.pending, body.code);
-      return typeof r === "string" ? { token: "", proof: r } : r;
+      return typeof r === "string" ? { token: "", proof: r } : noted(r);
     }),
     oneTimeCode: (code, factorCode) => bridged(() => conn.bridge.oneTimeCode(id, url, code, factorCode)),
     factor: () => (can("secondFactor") ? conn.bridge.secondFactor(id, url) : false),
-    skew: () => 0, // the app notes the server's clock (Proofs.note) but tells the connect page none yet: no skew note at Store login
+    skew: () => skewMs, // the server's clock less the phone's, as a server's page's (serverSkew), from the step's skew
     signedOut: () => false,
     inApp: () => true,
   };

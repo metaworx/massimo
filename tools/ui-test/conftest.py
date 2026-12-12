@@ -511,15 +511,18 @@ def _asked_user(err):
     return (answer.get("params") or {}).get("user"), again
 
 
-def api_call(method, path, body=None, token=None, seconds=API_SECONDS, password=None):
+def api_call(method, path, body=None, token=None, seconds=API_SECONDS, password=None, proof=None):
     """A request to the server's API from the test itself, with the test
     token unless another is given, answered within seconds, scaled
     (api_open); the answer's JSON, None for none. A change the server asks the password
     for (403 password_needed, AP KeyLife v1.3, Block 9) is sent once more
     with a proof of it: password, or the owner's, OWNER_PASSWORD, for the
     test token; a token of another's without password, or password "",
-    is answered by the refusal, as a page without the password is."""
+    is answered by the refusal, as a page without the password is. A proof
+    (of a one-time code, say) goes along at once, in its header."""
     headers = {"Authorization": "Bearer " + (token or TOKEN)}
+    if proof:
+        headers[PROOF_HEADER] = proof
     if password is None and not token:
         password = OWNER_PASSWORD
     try:

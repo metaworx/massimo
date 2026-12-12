@@ -75,7 +75,7 @@ class ServerApi(
      * Proved is what the end of a proof of the password, or a code of its
      * second factor, answers (AP AppPages v1.1, Block 5): the [Proof] itself,
      * or a [Step] still pending, which a user with a second factor gets in
-     * place of it (`second`, `pending`, `expires_at`, `recovery_left`; the
+     * place of it (`second`, `pending`, `expires_at`, `recovery_left`, and `skew`; the
      * server's `login/finish` and `login/second` answer it), for the page to
      * ask the code of.
      */
@@ -85,7 +85,7 @@ class ServerApi(
             override fun toString(): String = "Proof" // never the proof
         }
 
-        /** Step is the pending step as the server answered it, its four fields alone. */
+        /** Step is the pending step as the server answered it, its four fields and `skew` alone. */
         data class Step(val step: JSONObject) : Proved() {
             override fun toString(): String = "Step(${step.optString("second")})"
         }
@@ -255,7 +255,7 @@ class ServerApi(
      * `login_wrong` for a wrong password.
      */
     fun proofFinish(base: String, fp: String, login: String, ke3: String): Proved =
-        proved(request("POST", base, "api/v1/login/finish", fp, null, JSONObject().put("login", login).put("ke3", ke3), HttpURLConnection.HTTP_OK))
+        proved(base, request("POST", base, "api/v1/login/finish", fp, null, JSONObject().put("login", login).put("ke3", ke3), HttpURLConnection.HTTP_OK))
 
     /**
      * proofSecond answers the pending step [pending] of a proof with [code],
@@ -266,7 +266,7 @@ class ServerApi(
      * with its `tries` left in [Refused.params], a step too old `2fa_not_started`.
      */
     fun proofSecond(base: String, fp: String, pending: String, code: String): Proved =
-        proved(request("POST", base, "api/v1/login/second", fp, null, JSONObject().put("pending", pending).put("code", code), HttpURLConnection.HTTP_OK))
+        proved(base, request("POST", base, "api/v1/login/second", fp, null, JSONObject().put("pending", pending).put("code", code), HttpURLConnection.HTTP_OK))
 
     /**
      * oneTimeCode gives the one-time code [code] of a user who has no
@@ -287,13 +287,17 @@ class ServerApi(
         return OneTimeCode(proof, next, ServerStore.str(o, "setup_code_expires_at"))
     }
 
-    // proved is an answer of the proof's end: the pending step it holds, else the proof.
-    private fun proved(o: JSONObject): Proved {
+    // [Proofs.offsetMs] is Date - (clock + skewMs), so a test phone's simulated wrong clock still shows the note; the bridge's `off` adds skewMs back only because its page counts by the real Date.now().
+    // proved is an answer of the proof's end: the pending step it holds, else the proof. The step carries `skew`, the server's
+    // clock less the phone's at [base] in ms as the answers' Date noted it (AP AppPages, Block 13 (D25-A)): the step's note of a
+    // clock that differs, as the server's page shows it.
+    private fun proved(base: String, o: JSONObject): Proved {
         val second = ServerStore.str(o, "second")
         val pending = ServerStore.str(o, "pending")
         if (second.isNotEmpty() && pending.isNotEmpty()) {
             val step = JSONObject().put("second", second).put("pending", pending)
             step.put("expires_at", ServerStore.str(o, "expires_at")).put("recovery_left", o.optInt("recovery_left"))
+            step.put("skew", proofs.offsetMs(base))
             return Proved.Step(step)
         }
         val proof = ServerStore.str(o, "proof")

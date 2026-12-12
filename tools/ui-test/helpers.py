@@ -2740,26 +2740,36 @@ def wrong_totp(secret):
     return next(c for c in ("000000", "111111", "222222", "333333", "444444", "555555") if c not in right)
 
 
+def enrol_factor(name, token, password=None, proof=None):
+    """The second factor of user name turned on through its session token,
+    as the user itself does it, by the API: the secret asked for (the
+    change takes password, or proof, a proof of it, in its header), its
+    first code the step before now's, so that the test has now's and the
+    next left (totp_code, offsets 0 and 1), retried once where a step passed
+    meanwhile; (its secret, its recovery codes)."""
+    from conftest import api_call  # conftest imports this file
+    path = f"api/v1/users/{name}/second-factor"
+    secret = api_call("POST", path, token=token, password=password, proof=proof)["secret"]
+    try:
+        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=token)
+    except urllib.error.HTTPError as e:
+        if e.code != 403:
+            raise
+        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=token)  # a step passed meanwhile
+    return secret, done["recovery_codes"]
+
+
 def factor_user(name, password=FACTOR_PASSWORD, role="operator"):
-    """A user made anew with a password and a second factor turned on,
-    as the user itself does it, by the API; (its secret, its recovery
-    codes). The factor's first code is the step before now's, so that the
-    test has now's and the next left (totp_code, offsets 0 and 1). The
-    test removes the user (remove_user)."""
+    """A user made anew with a password and a second factor turned on
+    (enrol_factor); (its secret, its recovery codes). The test removes the
+    user (remove_user)."""
     from conftest import api_call  # conftest imports this file
     remove_user(name)
     api_call("POST", "api/v1/users", {"name": name, "role": role, "password": password})
     session = api_call("POST", "api/v1/login", {"user": name, "password": password, "label": "ui-test-enrol"})["token"]
-    path = f"api/v1/users/{name}/second-factor"
-    secret = api_call("POST", path, token=session, password=password)["secret"]
-    try:
-        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=session)
-    except urllib.error.HTTPError as e:
-        if e.code != 403:
-            raise
-        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=session)  # a step passed meanwhile
+    got = enrol_factor(name, session, password=password)
     api_call("POST", "api/v1/logout", token=session)
-    return secret, done["recovery_codes"]
+    return got
 
 
 def new_code_shown(page):
@@ -2796,6 +2806,25 @@ def opaque_factor_user(new_context, guard, watch, name):
         apiRequest("POST", "api/v1/login/second", { pending: step.pending, code }, { auth: false }))""", [name, FACTOR_PASSWORD, totp_code(secret)])
     page.close()
     return secret, recovery
+
+
+def code_factor_user(name, role="operator"):
+    """A user without a password who signs in with one-time codes and has a
+    second factor on too (AP AppPages, Block 13 (D25-A)); (its secret, its
+    recovery codes, the session the user holds, the current one-time
+    code). The session signs in with the first code, the factor is
+    turned on (enrol_factor) with the second code as the proof of the
+    change (POST api/v1/me/second-factor, in place of the password), so that the
+    current code is the third; the factor's first code is the step before
+    now's (as factor_user), leaving now's for the test (totp_code,
+    offset 0). The test removes the user (remove_user)."""
+    from conftest import api_call  # conftest imports this file
+    first = api_call("POST", "api/v1/login/code", {"user": name, "code": code_user(name, role)})
+    held = api_call("POST", "api/v1/login/second", {"pending": first["pending"], "new_code": True})
+    token = held["token"]
+    proof = api_call("POST", "api/v1/me/second-factor", {"code": held["setup_code"], "proof": True}, token=token)
+    secret, recovery = enrol_factor(name, token, proof=proof["proof"])
+    return secret, recovery, token, proof["setup_code"]
 
 
 def code_user(name, role="operator"):

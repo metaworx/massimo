@@ -226,6 +226,26 @@ class ServerApiTest {
     }
 
     @Test
+    fun aStepCarriesTheServersClockLessThePhonesAsTheAppNotedIt() {
+        // AP AppPages, Block 13 (D25-A): the step's `skew` is the offset the app noted for the server (Proofs.offsetMs), 0 where none is known
+        val noted = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, proofs = object : Proofs {
+            override fun header(base: String): String? = null
+
+            override fun make(alias: String, base: String): String = throw UnsupportedOperationException()
+
+            override fun note(base: String, dateMs: Long) = Unit
+
+            override fun offsetMs(base: String): Long = if (base == this@ServerApiTest.base) -90_000L else 0L
+        })
+        val step = noted.proofFinish(base, "", "login-1", "ke3-second") as ServerApi.Proved.Step
+        assertEquals(-90_000L, step.step.getLong("skew"))
+        val further = noted.proofSecond(base, "", "pending-1", "again") as ServerApi.Proved.Step
+        assertEquals(-90_000L, further.step.getLong("skew"))
+        // the app's api without noted offsets says 0
+        assertEquals(0L, (api.proofFinish(base, "", "login-1", "ke3-second") as ServerApi.Proved.Step).step.getLong("skew"))
+    }
+
+    @Test
     fun aUserWithASecondFactorGetsAStepAndAnswersItWithTheCode() {
         // the end of the proof hands the pending step on, its four fields (AP AppPages v1.1, Block 5)
         val step = api.proofFinish(base, "", "login-1", "ke3-second") as ServerApi.Proved.Step

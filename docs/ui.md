@@ -4460,7 +4460,9 @@ through a host (`shared/host.ts`, `AskHost`; AP AppPages v1.1, Block 5),
 so that they reach no global of it:
 the sign-in of a proof (`prove`), a step's request (`send`),
 the one-time code's call and the second factor's flag (`oneTimeCode`, `factor`),
-the clock's skew, whether nobody is signed in and whether the page is in the app.
+the clock's skew (the server's less the browser's; the connect page's is the
+`skew` its pending step carries, AP AppPages, Block 13 (D25-A)), whether nobody is
+signed in and whether the page is in the app.
 The web page's host is registered by `index.ts` (`setWebHost`)
 and a part takes it where it is not given one;
 the connect page passes its own with each ask

@@ -379,8 +379,13 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `opaque_factor_user`:
   `factor_user`, its password then of version 2 (the app's proof needs it),
   the factor's current code spent.
+- `enrol_factor`:
+  a user's second factor turned on through its session, with the step retry.
 - `code_user`:
   a user made anew with a one-time code in place of a password, and the code.
+- `code_factor_user`:
+  `code_user` with a second factor on too (AP AppPages, Block 13 (D25-A)): its
+  secret, its recovery codes, the session it holds and its current one-time code.
 - `new_code_shown`:
   the next one-time code a page shows once, read and marked kept.
 - `open_add_user`:
