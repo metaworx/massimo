@@ -2596,7 +2596,9 @@ widened, made active or its user linked; the password sign-in turned on;
 a server backup uploaded, pulled or restored, and a backup key added.
 The server refuses it with `403 password_needed`,
 and the page opens the dialog **Confirm with your password**,
-which says the user's name and, by how that user can answer:
+which leads with the line **This change requires your authorization.**
+for the password, the providers and who can give the user a password,
+and says the user's name and, by how that user can answer:
 the password's field with **Confirm** and **Cancel**,
 **Wrong name or password.** in the dialog for a wrong one,
 the change then sent once more with the password's proof, at once;

@@ -2083,9 +2083,13 @@ dialog .login-field > label { margin: 0; }
    the input in it has none of its own; the dice and the eye are the input's
    neighbours in the flow, at its right, none laid over it, so that a
    password manager's icon, which the browser's extension draws at the
-   input's right edge, sits left of them and does not hide them */
+   input's right edge, sits left of them and does not hide them; the
+   input is square where it meets them, so that the tint a browser's
+   autofill gives the input alone, which no one rule gives the frame in
+   every browser, ends square at the buttons */
 .pw-box { display: flex; align-items: center; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
 .pw-box > input { flex: 1 1 auto; width: 100%; min-width: 0; border: 0; border-radius: 7px; background: none; outline: none; }
+.pw-box > input:has(~ button) { border-radius: 7px 0 0 7px; }
 .pw-box:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* the browser's own eye and clear button (Edge's) hidden on every field of
    the page, the setting on or off: a password field has ours at most, and
