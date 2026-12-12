@@ -5,8 +5,10 @@
  * @file internal/server/ui/src/cubes/Actions.tsx
  *
  * A Cube's actions in one menu ⋯ in its panel's head, right of its problem
- * pill, the head's right-most item (AP Dropdowns v1.3, Block 12, D28-B; D28-A
- * had it left of the pill), each item shown where the role holds what it
+ * pill, the head's right-most item, at its top right whatever wraps, the pill
+ * dropping to a line of its own under the name where it does not fit beside
+ * it (AP Dropdowns v1.3, Block 12, D28-B; D28-A had it left of the pill; v1.4,
+ * Block 15, D39-E), each item shown where the role holds what it
  * needs: Pair a device, Set the clocks, Refresh the Cube, Repair…, a
  * separator, Reboot the Cube and Remove. Pair a device and Repair… open the
  * panel and show their part in its body (Work): the pairing with its run, and
