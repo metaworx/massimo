@@ -1,27 +1,22 @@
-# AP Dropdowns v1.3: One floating box everywhere
+# AP Dropdowns v1.4: One floating box everywhere
 
 ## TL;DR
 
 Menus, confirmations and the "Change" forms of the web UI are one box that
-floats from its button, and a room without an RT or WT greys out what needs
-one and says why: Blocks 1 to 6, built and merged on 2026-12-11.
-v1.3 puts the buttons of more lists into the same ⋯ menu, gives the section
-titles one look and folds what is rarely used.
+floats from its button, and the buttons of lists are in ⋯ menus: Blocks 1 to
+14, merged.
+v1.4 adds Blocks 15 to 18.
 
-- ⋯ button: no fill → the grey of the section heads, a thin line
-- section titles: five looks → one `h3`; Change password and Second factor
-  (2FA) on one shared fold
-- New API key, a role's Capabilities → folds
-- Providers, Roles, Integrations → ⋯ in the head: Remove, Disable, Revoke
-- Linked accounts, Your devices, Appearance → ⋯ on the row or the title
-- Cube settings and the Cubes list → one ⋯ in the Cube's head, six actions
-- Users, backup targets and keys, device rows → ⋯, planned, built on `EXEC`
-- a Cube restore's Send → asks first
-- the app's own pages and its server list → AP AppPages, not this plan
-- open: D22 (the first nightly's app job) and D36 to D38 (the "?" of Linked
-  accounts, Integrations' plain `h4` titles, the new-role form's grid);
-  D36 to D38 are built as their recommended option unless the owner says
-  otherwise
+- Cube head: the problem pile in the name's line, under it where it does not
+  fit; ⋯ stays right-most
+- password field: eye and dice beside the input, in one frame; the password
+  box leads with "This change requires your authorization."
+- Users: password leaves the user's form; Reset password… in ⋯ (a pair or a
+  one-time code); Reset 2FA…, Prepare 2FA…
+- Users, Roles, Providers, Integrations: Add…, Look again → a ⋯ in the card's
+  head; the "?" moves left of it
+- the sliding password window: AP SecondFactor's, told after Block 17
+- open, built as option A: D22, D36 to D38, D52, D53
 
 ### Blocks
 
@@ -31,18 +26,22 @@ titles one look and folds what is rarely used.
 4. Kinds of confirmations and of buttons (built, #662, #685)
 5. The ⋯ menu, on sessions, keys and Cube backups (built, #676)
 6. The components in the app (built, #678, #684)
-7. The ⋯ button's fill
-8. Section titles and one fold
-9. New API key and Capabilities are folds
-10. ⋯ in the head of Providers, Roles and Integrations
-11. ⋯ on Linked accounts, Your devices and Appearance
-12. A Cube's actions in a ⋯ in its head
-13. ⋯ on more lists: Users, backup targets and keys, device rows (planned)
-14. A Cube restore asks before it sends
+7. The ⋯ button's fill (built, #691)
+8. Section titles and one fold (built, #696)
+9. New API key and Capabilities are folds (built, #697)
+10. ⋯ in the head of Providers, Roles and Integrations (built, #699)
+11. ⋯ on Linked accounts, Your devices and Appearance (built, #698, #711)
+12. A Cube's actions in a ⋯ in its head (built, #700, #712)
+13. ⋯ on more lists: Users, backup targets and keys, device rows (built, #707)
+14. A Cube restore asks before it sends (built, #692)
+15. A Cube head's problem pile wraps beside its name
+16. The password field's look, and the password box's text
+17. Reset password…, Add user with the pair, Reset 2FA… and Prepare 2FA…
+18. The card menu: Add a user…, Add a role…, Add a provider…, Look again
 
-Blocks 1 to 6 went in as seven pull requests.
-Blocks 7 to 14 are one each, branched as "Build order and bases" says;
-Block 13 is planned and not built until the owner's `EXEC`.
+Blocks 1 to 14 are built and merged.
+Blocks 15 to 18 are one pull request each, from `main`, independent of each
+other as far as the files allow ("Build order and bases").
 
 ## Discussion
 
@@ -126,6 +125,39 @@ words:
 What the owner decided on it, after an evaluation of each list, is D23-A to
 D35-A below; D20 to D22 settle what the NOTE of v1.2 left open; D36 to D38
 are open.
+
+On 2026-12-12, with Blocks 7 to 14 merged, a further round, in short:
+
+- the ⋯ the right-most item of every head and row: the Cube's head and
+  Appearance's title row were the two places it was not (D27-B, D28-B, built
+  and merged);
+- on a phone the Cube head's problem pile takes about 80 px beside the 35 px
+  ⋯, and the name's column shrinks to about 130 px; an `orientation` for the
+  pile was proposed, then a device row's badges were shown, which "shift on a
+  line of their own if they don't fit between the name and the menu button",
+  and that is what the owner wants (D39-E);
+- Change password and Second factor (2FA) are in My profile only; System
+  settings → Users has an always-open password field in a user's form and no
+  2FA section: "set password should go into the user's menu, like creating an
+  OTP, and be removed from the user's form" (D41-D, D42-A);
+- a "create-password" part, the select Signs in with and the new password
+  typed twice with one eye, for Add user and for a new Reset password… box in
+  the menu, which replaces One-time code instead of password and the planned
+  Set password… (D44-A);
+- the administrator's own password entered within the last 5 minutes before
+  such a change, which holds already (D44-A);
+- Add a user, Add a role, Add a provider and Look again in a menu ⋯ in the
+  card's head where the "?" is, the "?" left of it; a section card is static
+  markup and no component, and a Card component is for later, only if AppPages
+  asks (D45-C);
+- plainer titles and items: Show password button, Password sign-in, Reset
+  second factor and Create setup code (D46-A to D48-A);
+- the password window of 5 minutes, fixed from the entry, should slide
+  (D49-A);
+- "This change gives access" is wrong where the second factor's mark asks:
+  one lead line for all (D50-A);
+- a password manager's icon (KeePassXC) lies under our eye and dice, at the
+  input's right end (D51-A).
 
 ### What is decided
 
@@ -218,16 +250,18 @@ linked account's.
 As discussed with the owner, the dialog of Change… in a key's row is its
 form, with Cancel and Save; those of New secret and Revoke ask a question.
 
-The owner, 2026-12-12; the next is D39.
+The owner, 2026-12-12; the next is D54.
 D20 to D22 settle what the NOTE of v1.2 left open, D23-A to D35-A answer the
-request above; D36 to D38, after D35-A, are open.
+request above; D36 to D38, after D35-A, are open; D27-B and D28-B follow
+D27-A and D28-A, built after Blocks 11 and 12.
 
 - **D20.** Where the NOTE of v1.2 goes: moot.
   This revision folds it in (AGENTS.md §5.4), and its file is not carried.
 - **D21.** The checks on real browsers and devices: settled in part.
   The owner checked the new components in Firefox and in Chrome on Windows,
-  and in Chrome and Firefox on Android, on 2026-12-12.
-  Not checked: a real screen reader, Safari (open point 1).
+  and in Chrome and Firefox on Android, on 2026-12-12, and in Safari on macOS
+  later that day, where they passed.
+  Not checked: a real screen reader, and a phone's Safari (open point 1).
 - **D22.** The first nightly's app job with D19-B's version, open (open
   point 2):
   - **A (recommended).** Wait for the first scheduled nightly that runs it
@@ -265,6 +299,18 @@ request above; D36 to D38, after D35-A, are open.
   its first cell and not in the "only on this device" cell:
   Customise… (its text shows when the editor is open), Export and Import….
   The editor's own Reset, Delete, Close and Save as stay.
+  Superseded by D27-B: the items and the editor's buttons stand, the place
+  does not.
+- **D27-B.** Appearance's ⋯ is the right-most item of the title row, in the
+  column's cell of that row, centred in it above the rows' switches (the
+  owner took the first of three mockups); built and merged (#711).
+  The title stays alone in the row's first cell, and that cell has half the
+  strength of the rows' tint (3.5 % of the accent where the rows' is 7 %), so
+  that it reads as the band's end.
+  Where the page has no column (My settings with no sync) the cell stays for
+  the ⋯, flush right in the row and without the tint.
+  Not taken: D27-C, the band's edges only, and D27-D, a faint fill with the
+  edges.
 - **D28-A.** Cube actions: one ⋯ in the Cube panel's head, left of the
   problems pill, on both pages (Cube settings and the Cubes list).
   Its items, each gated by `can()`: Pair a device, Set the clocks, Refresh
@@ -274,6 +320,13 @@ request above; D36 to D38, after D35-A, are open.
   stay in the body.
   The questions float from ⋯.
   Built last of the first group: it is large.
+  Superseded by D28-B as to the place: the items, their gating and their
+  questions stand.
+- **D28-B.** The Cube's ⋯ is the right-most item of its head, and the
+  problems pill is left of it, on both pages, as a room tile's head has them
+  (the owner: the ⋯ the right-most item of a row or head, wherever it is);
+  built and merged (#712).
+  A pill that does not fit beside the name is D39-E's.
 - **D29-A.** The Cube backups list: nothing more.
   The rows' ⋯ exists since Block 5, and the bar (Download backup, Take a
   backup now, Restore from file…) stays.
@@ -323,6 +376,190 @@ D26-A, D31-A and D32-A stay the owner's words as they were decided.
     form is for, and nothing of it is saved yet.
   - **B.** Folded like a role's, closed, opening when a switch is changed.
 
+The owner, 2026-12-12, after Blocks 7 to 14 were merged; the letter is the
+option the owner took, and "Not taken" names the others that were offered.
+Another plan's decision is cited with its plan's name, as PasswordRules.D51-A.
+
+- **D39-E.** A Cube head's problem pile (`.cube-pill`, `cubes/Panel.tsx`)
+  moves into `.cube-head-who`, the wrapping flex of the name, the serial and
+  the radio budget, with `margin-left: auto`, as a device row's badges are in
+  `.device-who` (`.device-badges`, `style.css`):
+  - where the pile does not fit beside the name it drops to a line of its own,
+    right-aligned, left of the ⋯, which stays the right-most item, top right;
+  - in the Cubes list and on Cube settings alike; the grid's column of the
+    pile goes;
+  - CSS and one move in the markup: no `orientation` prop, no container query,
+    no change to `shared/problems.tsx`, none under `src/shared/`, so no
+    Android job and no heads-up for it;
+  - room tiles stay as they are: the owner has no case where a tile's pile
+    does not fit.
+
+  Not taken: D39-A, an `orientation` prop that turns the pile vertical under
+  the ⋯, by a container query; D39-B, A with the room tiles; D39-C, a CSS-only
+  wrap in the grid, with no prop; D39-D, the tile's pile on a second row,
+  floating under the ⋯ (kept in mind should a tile ever show the case).
+- **D40-A.** The home of this change is this plan, as v1.4, Block 15 first.
+- **D41-D.** Users' password: the password field leaves a user's form in
+  System settings → Users.
+  The form loses New password and, for one's own user without `manage`, the
+  current-password field; Save and Reset keep the display name, the role,
+  disabled and the end.
+  A user's password is reset in the user's ⋯ (D44-A), one's own in My profile,
+  whose fold Change password stays.
+  Not taken: D41-A, a closed fold inside the same form; D41-B, a fold with
+  its own form and Save; D41-C, leaving it.
+- **D42-A.** Users get no "Second factor (2FA)" fold: an administrator cannot
+  enrol a factor for another user, Reset 2FA… and the setup code are in the ⋯,
+  and the "2FA" badge shows the state.
+- **D43-D.** Who does what:
+  - this session builds Blocks 15 to 18;
+  - the password window (D49-A) belongs to AP SecondFactor, whose session is
+    told only once Block 17 is merged;
+  - no new plan of "cards as components" now (D45-C defers it);
+  - AppPages and MobileApp are told once, before Blocks 16 to 18 are built,
+    for `shared/password.tsx`, `shared/passwordask.tsx` and `shared/card.ts` are
+    shared parts, and the Android job runs.
+
+  Not taken: D43-A to D43-C, which put the password form's home whole in
+  this plan, in SecondFactor's or in a small plan of its own.
+- **D44-A.** The reset form is a shared create-password part:
+  - the select "Signs in with", Password or One-time code (in place of the
+    password), and, shown for Password, `NewPassword` (`shared/password.tsx`):
+    the new password and its repetition, ONE eye that shows the first and
+    hides the repetition, the dice that suggests;
+  - the select exists inline in `NewUser` today (`users.signInWith`,
+    `code.label`, `login.password`) and is extracted;
+  - used by the New user form and by a new item Reset password… in a user's
+    ⋯, which opens it in the floating box, the "Change" form (D7-C), with
+    Cancel and Save;
+  - Reset password… replaces the item One-time code instead of password
+    (`.code-instead`, `users.codeInstead`) and takes the place of the planned
+    Set password…; its condition is that item's: another user, never oneself,
+    never an integration's user, whose password the signed-in user may set,
+    from a session; for oneself there is no item, My profile's fold stays and
+    Users' current-password field goes;
+  - Create setup code, the code that keeps the password, stays an item of its
+    own (D48-A);
+  - what PasswordRules.D51-A said of Users' forms, a password typed once, is
+    replaced: New user and the new box both type it twice (the user's own
+    form has no password field any more, D41-D);
+  - the administrator's own password, entered within the last 5 minutes,
+    holds already on the server (KeyLife.D17-A and D19-A, `proofTTL`; the
+    table of "The password asked again" in `docs/api-v1.md`: `PUT
+    users/{name}` with a password asks, `second-factor/code` asks always, from
+    a session): no server change, a test only that the form's request asks
+    once and not again within 5 minutes.
+
+  Not taken: D44-B, one select of three values, the code in place of the
+  password, the code beside it, and the password.
+- **D45-C.** The card menu: the slot is built now, a Card component only
+  later, if AppPages asks, and it is not planned here:
+  - each section card's head gets `span.section-menu` where the "?"
+    (`span[data-help]`) is now, and the "?" moves one place left of it, ⋯
+    right-most as everywhere;
+  - `cardMenu(id, items)`, a signal in `shared/card.ts` like `cardBadges`,
+    drawn by `chrome/Cards.tsx` (a `Dots` of `MenuItem`s) into that slot and
+    set by the card's region;
+  - the items: Users "Add a user…", Roles "Add a role…", Providers "Add a
+    provider…" (the `Adder` buttons `user-add`, `role-add` and
+    `provider-add` today) and Integrations "Look again" (`BusyButton`
+    `integrations-look`; the ⋯ turns while it runs, its result line stays in
+    the body);
+  - an item opens the card's fold and then the form, the focus in its first
+    field; when the form closes the focus goes back to the card's ⋯, which
+    replaces the `Adder`'s button as the focus target, in the `leaveTo` and
+    `useHandover` fallbacks that name it too;
+  - a card with no item has no ⋯.
+
+  Not taken: D45-A, the slot alone; D45-B, a Card component for every card now
+  (title, fold, help, badges, menu, content; for section cards, tiles and
+  panels), in a plan of its own.
+- **D46-A.** `users.passwordReveal`, "Show password button", reads "Eye button
+  on password fields"; its hint stays.
+  Not taken: D46-B, "Let users show typed passwords".
+- **D47-A.** `users.passwordLogin`, "Password sign-in", reads "Accept
+  passwords sent to the server".
+  `auth.password_login` says whether `POST /api/v1/login` takes a password
+  sent to it; off, OPAQUE alone logs in and the password never leaves the
+  browser.
+  Its hints (`users.passwordLoginHint`, `users.passwordLoginNone`,
+  `users.passwordLoginOn`, `users.passwordLoginOff`) are reworded to say so.
+  Not taken: D47-B, "Allow clear-text passwords on the API" (true, but it
+  suggests no TLS, and the web UI takes the path too); D47-C, "Old password
+  sign-in".
+- **D48-A.** `users.resetSecond`, "Reset second factor", reads "Reset 2FA…"
+  (a user who has a factor), and `users.makeCode`, "Create setup code", reads
+  "Prepare 2FA…" (a user who has none).
+  The "…" marks an item that opens a box with a choice or a form, as Import…,
+  Change…, Repair… and Run… do; a plain Yes or No, as Remove user, has none.
+  Prepare 2FA… asks only where a good code exists, else it makes the code at
+  once and shows it.
+  Not taken: D48-B, "Give 2FA setup code" for the second.
+- **D49-A.** The password window slides: today it is 5 minutes fixed from the
+  entry of a password (`asks.go`: the mark is set at an entry alone, a passed
+  ask does not renew it); it becomes an idle window of 5 minutes, renewed by
+  every ask that passed, capped (suggested: 30 minutes from the entry, the
+  number settled in SecondFactor's block).
+  A second-factor code's freshness (`second_fresh.go`, `codeMarks`) stays
+  fixed.
+  The home is AP SecondFactor, a block there written by that session; it is
+  not built or planned here, and recorded here as a decision and in "Who is
+  told".
+  Not taken: D49-B, sliding without a cap; D49-C, fixed.
+- **D50-A.** The password box's text.
+  `PasswordAsk` (`shared/passwordask.tsx`) is one modal with bodies by `way`:
+  password, first, provider, code and none.
+  It draws one lead line, "This change requires your authorization." (a new
+  key, `passwordAsk.lead`), above the bodies of password, provider and none;
+  `passwordAsk.text` reads "Enter the password of {user} to confirm.",
+  `passwordAsk.providerText` "Sign in again as {user} through your provider;
+  then make the change again.", and `passwordAsk.firstText` says "… confirms
+  every change that needs authorization" where it says "gives access".
+  The first and the code bodies keep their own title and text otherwise.
+  The code verified is that the bodies of password (`WithPassword`), provider
+  (`WithProvider`, with its text for the app) and none (`WithNone`) get the
+  lead, and that the first (`FirstPassword`), the code (`WithOneTimeCode`) and
+  the second step's form (`Code`) do not.
+  Not taken: D50-B, two texts, the server saying why.
+- **D51-A.** The password manager's icon.
+  `.pw-box` (`style.css`) becomes the framed wrapper: the border, the
+  `:focus-within` ring, the invalid and the disabled looks move to it from the
+  input; the input is borderless and shorter; the eye (`button.pw-eye`) and the
+  dice (`button.pw-dice`) are its flex neighbours in the flow, none
+  `position: absolute`, so that a password manager's icon, which it puts at
+  the input's right edge, sits left of them.
+  For everyone, no preference.
+  The owner checks it with KeePassXC on the pull request, and a test checks the
+  geometry.
+  Not taken: D51-B, the layout and a preference per user; D51-C, a preference
+  alone.
+
+Open, raised while Blocks 15 to 18 were written and put to the owner with this
+revision; each is built as its recommended option, A, unless the owner says
+otherwise.
+
+- **D52.** A user with keys only in the New user form (`users.noPasswordHint`,
+  "empty: a user with keys only"), which the single password field allows
+  today: with the pair, `newPasswordProblem` refuses two empty fields
+  (`login.missing`):
+  - **A (recommended).** It stays: both fields left empty create a user with
+    keys only, as now, the pair's refusal of "missing" not applying there; one
+    typed alone, or two that differ, are refused as the pair refuses them.
+    Reset password… has no empty case: its Save is off while the pair is empty.
+  - **B.** It goes: a password or a one-time code is required, and a user
+    with keys only is made by removing the password afterwards, which an
+    integration's user has already.
+- **D53.** What the Reset password… box starts at, and what its Save asks:
+  - **A (recommended).** The select starts at Password, whose Save is off
+    until the pair is acceptable, so that nothing that ends a password is one
+    click away; with One-time code chosen, the select's hint says what
+    `users.codeInsteadConfirm` said (the password stops working, the sessions
+    end, the user signs in with the code shown next) and Save sends at once:
+    the box is the question.
+    New user's select starts at One-time code, as now (SecondFactor.D111-B).
+  - **B.** As A, and Save with the code chosen asks the old warning first,
+    from Save, as the item did.
+
 ## Analysis
 
 All paths are under `internal/server/ui/` unless they say otherwise;
@@ -330,7 +567,11 @@ line numbers are those of 2026-12-11, before Block 1, down to "The app".
 That is the analysis of Blocks 1 to 6, built and merged, kept as the record
 they rest on.
 From "The lists and sections of Blocks 7 to 14" on, the line numbers are
-those of `origin/main` on 2026-12-12, after AP AppPages' Block 1 (#688).
+those of `origin/main` on 2026-12-12, after AP AppPages' Block 1 (#688);
+that section too is the record Blocks 7 to 14 rest on, built and merged, and
+its tables say what the code was before them.
+The sections from "Four asks of 2026-12-12" on are read from `origin/main`
+on 2026-12-12, after AP AppPages' Block 13 (#716).
 
 ### A room without a radiator or wall thermostat
 
@@ -540,6 +781,11 @@ Not lists for a ⋯, and left alone: Found Cubes (Add, Add new, Restore are
 primary), the scheme editor's footer, a server backup's copies (a menu that
 shows a copy's state, not ⋯), the week programme editor, and the app's
 server list (`connect.js`: Remove, Sign out; AP AppPages').
+Room settings' Devices footer, looked at again on 2026-12-12, is no list for a
+⋯ either: its Reset and Send are the form's own.
+All eleven rows are built; "Buttons today" is the state before Blocks 10 to
+13, and the Cube row's place for the actions, the body's last row, is the
+Cube's head since Block 12.
 
 What these changes rest on:
 
@@ -569,8 +815,9 @@ What these changes rest on:
   summary's own guard (`keepOpen`, `cubes/Panel.tsx:189`) would cancel ⋯'s
   opening (Block 12).
   The heads of Providers, Roles and Integrations are flex rows
-  (`.panel > summary`, `style.css:1103`); a server backup's and a Cube's are
-  grids with a cell for ⋯ and for the pill (`style.css:889`, `:799`).
+  (`.panel > summary`, `style.css:1103`); a server backup's and a Cube's were
+  grids with a cell for ⋯ and for the pill (`style.css:889`, `:799`), and a
+  Cube's is still, with the pill left of the ⋯ since D28-B.
   A row that Yes removes needs a place for the focus: the next row's ⋯ or
   the section's title (`DeleteQuestion`, `ask.row`).
 - **The ⋯'s look.**
@@ -666,11 +913,118 @@ What these changes rest on:
   `feat/integration-heating-units` meet the language files and `docs/ui.md`
   alone.
 
+### Four asks of 2026-12-12
+
+**The problem pile in the Cube head.**
+
+- A Cube's head is a grid, `auto minmax(0,1fr) auto auto` in the Cubes list
+  (the chevron, `.cube-head-who`, `.cube-pill`, `.cube-dots`) and
+  `minmax(0,1fr) auto auto` on Cube settings (`style.css:819-830`,
+  `:844-861`); `Head` in `cubes/Panel.tsx:170-200` draws the name, the pill
+  (`<span class="cube-pill"><Problems …/></span>`, `:178`) and the ⋯.
+- The pile is `Problems` of `shared/problems.tsx`, shared with a room tile.
+  On a 390 px phone with several problems it takes about 80 px beside the 35
+  px ⋯, and the name's column is left with about 130 px: a long name wraps
+  over three lines.
+- A device row's head has what the owner wants:
+  `.device-who` is a wrapping flex with `.device-badges` at its end,
+  `margin-left: auto` and `justify-content: flex-end`
+  (`style.css:1916-1921`); badges that do not fit between the name and the ⋯
+  fall to a line of their own, right-aligned, and the ⋯ stays where it is.
+- Moving the pile's span into `.cube-head-who` does the same with CSS and
+  one move in `cubes/Panel.tsx`; it touches nothing under `src/shared/`, so
+  no Android job runs and no one is told.
+  The click guard of the head (`keepOpen`, `Panel.tsx:198`) reads the pill
+  by its class, `.closest(".cube-pill, .dots")`, and holds.
+- The tests that hold the old structure are `test_cube_menu.py`, which finds
+  the ⋯ by being the pill's next sibling and compares tops, and
+  `test_cubes.py::test_cube_head_pill_top_right`, which asserts the pill is
+  right of the name on its line.
+  The tests that read `.cube-pill` as a descendant stay.
+
+**The password parts.**
+
+- `PasswordInput` (`shared/password.tsx:693`) draws `span.pw-box.field-control`
+  with the input, the dice and the eye.
+  The two buttons are `position: absolute` over the input's right end and
+  the input has 42 or 80 px of right padding (`style.css:2080-2102`), where
+  a password manager puts its own icon: it lies under ours.
+  The frame (border, focus outline, invalid) is on the input
+  (`style.css:1985-1995`, `:2133`).
+  No app test reads the eye's or the dice's position or the frame's class,
+  only ids and names (`app/`, `tools/app-emulator`, `tools/app-phone`,
+  `test_connect.py`).
+- `NewPassword` (`shared/password.tsx:1142`) is the pair with one eye,
+  used in My profile, the first owner's setup, the first password of
+  `PasswordAsk` and the second factor's forms;
+  `newPasswordProblem` (`:547`) refuses an empty pair as `login.missing`.
+- The Users panel has the single field twice: the New user form's
+  `user-new-password`, beside an inline select "Signs in with" and the hint
+  `users.noPasswordHint` (empty: a user with keys only), and a user's form's
+  `user-<name>-password` with a `current_password` field shown only to
+  oneself without `manage`.
+  The user's ⋯ holds Make a one-time code, One-time code instead of password,
+  Reset second factor, Remove the password and Remove user.
+  The keys `users.makeCode` and `users.resetSecond` are also the Yes buttons
+  of the questions of those two items, so an item with a "…" needs its own
+  key.
+- The server already asks for the administrator's own password within 5
+  minutes before a change of another user's password: `PUT users/{name}` with
+  a password asks, `second-factor/code` always (the table "The password asked
+  again" of `docs/api-v1.md`; KeyLife.D17-A and D19-A).
+  `passwordFresh` is `proofTTL`, 5 minutes (`opaque_api.go`), and `asks.go`
+  sets the mark at the entry of a password alone, so a passed ask does not
+  renew the window: sliding it is a server change, and SecondFactor's.
+- `PasswordAsk` (`shared/passwordask.tsx`) is bodies by `way`:
+  `WithPassword`, `FirstPassword`, `WithProvider`, `WithOneTimeCode` and
+  `WithNone`, each with `<p class="password-ask-text">`.
+  `passwordAsk.text` says "This change gives access", which is not true where
+  the second factor's mark asks.
+  Six tests read `.password-ask-text` as exactly one key's text:
+  `test_connect.py:3178`, `:3212` and `:3334`, `test_second_factor.py:721`,
+  `helpers.py:2870` and `test_password_ask.py:204`; a lead line in that `p`
+  would break them and the app's cases (AppPages draws `PasswordAsk` at its
+  Store login), so the lead is an element of its own.
+
+**The card menu.**
+
+- A section card is static markup, 15 of them (12 partials with
+  `section-card`, and the profile, prefs and notify cards of `index.html`),
+  each a head `h3 > button.section-fold` with `span.section-badges`
+  (`margin-left: auto`), `span.section-pill.part-slot` and `span[data-help]`,
+  which `initHelpSlots()` in `app.js` fills.
+  `shared/card.ts` keeps `cardBadges`, `showCard` and the wiring;
+  `chrome/Cards.tsx` draws badges and pills into the slots
+  (`.part-slot { display: contents }`, `style.css:215`).
+  A region draws its body only; the card, its fold and its head are not a
+  component, which the owner asked about.
+- Four buttons would be menu items: the `Adder`s `user-add`
+  (`admin/Users.tsx:697`), `role-add` (`Roles.tsx:314`) and `provider-add`
+  (`Providers.tsx:249`), hidden while the new item's form is open, and
+  Integrations' `BusyButton` `integrations-look`
+  (`integrations/Integrations.tsx:486`).
+  `Adder` is also Server backups' `sb-target-add` and `sb-key-add`, which
+  stay (a later look).
+- The `Adder`'s button is the focus target of a deleted row's hand-over
+  (`leaveTo` at `Users.tsx:393`, `Roles.tsx:248`, `Providers.tsx:217`), so
+  the card's ⋯ takes its place there.
+- Nine UI test files touch the three `Adder`s (`test_users`,
+  `test_admin_updates`, `test_second_factor`, `test_oidc`, `test_ways`,
+  `test_folds`, `test_parts_guard`, `test_head_dots` and `helpers`), and
+  `test_integrations` and `test_admin_updates` "Look again".
+
+**Other lists.**
+
+- Looked at again on 2026-12-12 with Blocks 13 done: Users, backup targets
+  and keys and the device rows have their ⋯; Found Cubes, the scheme
+  editor, a server backup's copies, Room settings' Devices footer and the
+  week programme have none and need none; the app's server list is AppPages'.
+
 ## Implementation Plan
 
 Each block is built by a Sonnet sub-agent on a branch from `origin/main`
 (Block 4 on a branch from that of Blocks 2 and 3; Blocks 7 to 14 from the
-branch "Build order and bases" names),
+branch "Build order and bases" names; Blocks 15 to 18 from `origin/main`),
 and an Opus sub-agent reviews its diff before the push.
 Every block carries its texts in all six languages, its part of
 `docs/ui.md`, and a CHANGELOG fragment.
@@ -681,7 +1035,11 @@ the whole suite is CI's.
 
 Blocks 1 to 6 were five pull requests by this text and seven as merged,
 below.
-Blocks 7 to 14 are a pull request into `main` each, which the owner merges;
+Blocks 7 to 14 were a pull request into `main` each, which the owner
+merged; their text below is as it was planned, with the corrections the
+build and its reviews showed (which "What Blocks 7 to 14 became" lists), and
+a line under each heading says where it was merged.
+Blocks 15 to 18 are a pull request into `main` each, which the owner merges;
 "Build order and bases" below says which branch each starts from.
 
 ### What Blocks 1 to 6 became
@@ -736,6 +1094,60 @@ Where the work differs from the blocks' text, which stays as it was written:
 
 What is verified: every block's UI tests, in the four cases, in Chromium
 alone; the box's accessible name, read from Chromium's accessibility tree.
+
+### What Blocks 7 to 14 became
+
+All eight blocks are built and merged into `main`, on 2026-12-11 and
+2026-12-12:
+
+- Block 7 (#691), Block 8 (#696), Block 9 (#697), Block 10 (#699), Block 11
+  (#698), Block 12 (#700), Block 13 (#707) and Block 14 (#692);
+- and two follow-ups, "Appearance's ⋯ in the column's cell of its title
+  row" (#711, D27-B) and "A Cube's ⋯ right-most in its head, the pill left
+  of it" (#712, D28-B).
+
+Each block's diff was read by an Opus sub-agent before its pull request.
+Where the work differs from the blocks' text, which has been corrected where
+it said what the code did and not what it was to do:
+
+- **The ⋯ is right-most, always.**
+  D27-B and D28-B moved Appearance's ⋯ into the column's cell of its title row,
+  half the tint of the rows, and the Cube's ⋯ to the head's right end with the
+  pill left of it; D27-A and D28-A's wording of the place is superseded.
+- **One hand-over for the focus.**
+  Block 13 carries `shared/handover.ts`: `useHandover` is the one way a
+  panel, a row or an item that goes gives the focus on (its next sibling's ⋯,
+  else the previous one's, else the list's Adder or the card's title), and
+  `useFocusReturn` gives it back where a box that held it closes.
+  They replace what the fold's `leaveTo` did with its own focus trail, and
+  `rowgone.ts` (gone).
+- **One question state for a menu of many.**
+  `useAskWhat` (`shared/question.tsx`) is one `useAsk` and a `what` in state,
+  which RolePanel, the Cube's `useCubeAsk` and Users share; Block 12's text
+  of three `useAsk`s sharing ⋯'s button is no longer what the code does.
+- **A question's Yes acts on what it asked about** (D25-A, Block 10): a role
+  disabled meanwhile is not enabled by a Yes that asked about disabling it;
+  Disable sends `disabled: true`.
+- **What the fold hides** (Block 9): the capabilities' count includes the
+  held switches and follows the draft, the fold opens also on a change made
+  meanwhile, and the key just made stays until the next read of the list.
+- **Texts** (Block 12): the four notices of the Cube's slots and clock
+  (`cubes.slotsFull`, `cubes.slotsLow`, `cubes.clockAhead`,
+  `cubes.clockBehind`) said "below"; they say "in the menu ⋯ above" in all six
+  languages.
+- **Tests the build found beyond the lists** (Block 11): `test_device_column`
+  of `test_preferences.py` counted 11 cells where the device column has 10 once
+  Appearance's last row is gone, and CI found it; "What every block of 7 to
+  18 carries" now says to grep the whole of `tools/ui-test/` for what a part's
+  structure, counts or selectors touch.
+- **Tests that stood, and tests that changed,** against the lists of the
+  blocks: `test_second_factor.py` (Block 10), `test_sign_in_resend.py` (Block
+  11) and `test_wakeup.py` (Block 12) stood, though named; `test_users.py`
+  changed in Blocks 8 (three lines), 10 (seven) and 11 (two), and
+  `test_float.py` and `test_question.py` in Block 12.
+
+What is verified: every block's UI tests, in the four cases, on Chromium;
+the PRs' CI, in full, on `main`; the owner's own checks (D21).
 The owner checked the new components in Firefox and in Chrome on Windows, and
 in Chrome and Firefox on Android, on 2026-12-12 (D21).
 Not verified: a real screen reader, and Safari (open point 1).
@@ -975,7 +1387,7 @@ Built and merged (#678); item 4 is replaced by D19-B (#684).
 through the handle; the APK holds the bundle; CI's Android jobs, the
 same-APK check among them, and the emulator job pass.
 
-### What every block of 7 to 14 carries
+### What every block of 7 to 18 carries
 
 - **Texts** in all six languages (`i18n/<lang>.json`), each key beside the
   keys it belongs to, so that two blocks do not meet at the end of a file.
@@ -984,6 +1396,12 @@ same-APK check among them, and the emulator job pass.
 - **Tests**: the new and changed UI test files run locally, in the four
   cases (1100 and 390 px, English and German), and `make ui-check` where a
   part changes; the whole suite is CI's.
+  The builder greps `tools/ui-test/` for every test, helper or script that
+  reads the structure, the counts or the selectors of the parts it touches,
+  and runs those files too (Block 11's CI found a count of cells that the
+  list had missed); the two guards, `go test ./tools/ui-test/idioms/` and
+  `go test -run 'TestUI|TestParallelOrListed' ./internal/server/`, run
+  before the push.
   The tests of the old buttons open the menu first (`choose_dots`), the items
   keeping their classes and ids so that the selectors stand.
   Each place that gets a ⋯ is held to the same checks:
@@ -992,7 +1410,9 @@ same-APK check among them, and the emulator job pass.
     (Block 4);
   - a row or panel that goes while its menu is open, by a poll or a change
     from another browser, closes the box and leaves the focus on the next
-    row's ⋯ or the section's title;
+    row's ⋯, else the previous row's, else the list's Adder or the card's
+    title (`useHandover`; from Block 18 on, the card's ⋯ before its title,
+    for the three lists that lose their Adder);
   - at 390 px the ⋯ keeps the top right of its head or row, and the page
     has no horizontal scroll;
   - a role without the capability of an item does not see it, and where it
@@ -1009,12 +1429,13 @@ same-APK check among them, and the emulator job pass.
   Android job (`ci.yml`, `appfiles`).
   A shared part written or changed here reads no global of the web page, so
   that AppPages' guard passes if the app's bundle ever takes it.
-- **The commit** cites `AP Dropdowns v1.3, Block <n>` and ends with
-  `Assisted-by:` alone.
+- **The commit** cites `AP Dropdowns v1.4, Block <n>` for Blocks 15 to 18
+  (v1.3 for the built 7 to 14) and ends with `Assisted-by:` alone.
 
 ### Block 7: The ⋯ button's fill
 
-Branches from the plan commit alone.
+Built and merged (#691).
+Branched from the plan commit alone.
 CSS only.
 
 1. `style.css`: a rule for `.menu.dots > summary` with `background:
@@ -1028,14 +1449,20 @@ CSS only.
    the owner's decision: `.menu.dots > summary:hover, .menu.dots[open] >
    summary` with `background: color-mix(in srgb, var(--card-head) 85%,
    var(--fg))`, a step toward the foreground in the light set and in the
-   dark, where `--card`, the generic rule's colour, is lighter than
-   `--card-head` in the one and darker in the other.
+   dark; `--card`, the generic rule's colour, is lighter than `--card-head`
+   in the one and darker in the other, a step away from `--fg` in both,
+   so that a hovered ⋯ filled with it would lose the fill it has at rest.
    It weighs (0,3,1), more than the generic rule, so it wins wherever both
    match; the border stays `--line`.
 3. The focus ring (`:1959`), the busy ring (`summary.busy::after`, `:1966`)
    and the server backup's `line-height` (`:894`) stay.
-   The ⋯ is read against the fill in every built-in scheme of `theme.js`,
-   light and dark, as the user's own schemes edit `--card-head` too.
+   Nothing guards the ⋯ against a user's scheme: `CONTRAST_PAIRS` in
+   `theme.js` holds no pair of `--card-head` with `--fg` (its pairs are
+   background and foreground, accent, the fills and the notices), and the
+   user's own schemes edit `--card-head`.
+   On a room tile's head, which has that same grey, the ⋯'s border (`--line`
+   against `--card-head`) measures about 1.2:1 in the light and the dark set
+   (1.18 and 1.17) and 4.6 and 4.9 in the contrast schemes: a faint edge.
 4. Docs: the `Dots` row says the fill.
 
 **Verification:** `test_dots.py`, in the four cases, as every block's tests
@@ -1048,17 +1475,23 @@ No part changes.
 
 ### Block 8: Section titles and one fold
 
-Branches from the plan commit alone.
-Changes `src/shared/` and `src/profile/`: "Who is told" below.
+Built and merged (#696).
+Branched from the plan commit alone.
+Changed `src/shared/` and `src/profile/`: "Who is told" below.
 
 1. A shared title, in `src/shared/` (its name and file are the builder's,
    its row in `docs/ui.md`): an `h3` of one class, which is not
    `section-title`, the cards' own.
    It has the look of today's `.notify-group`: muted, 1 rem, weight 600, a
-   line above and none above the first.
+   line above, none above the first only where the title heads Notifications
+   (`.notify > .group-title:first-child`, `style.css:2785`).
    Sessions and keys, `muted small` today, gets bigger by it.
    It takes the text, an `id`, and `end`, content at the right end of its
-   row (a ⓘ, a ⋯).
+   row: a ⓘ, a button.
+   A ⋯, a `details`, does not go in `end`: an `h3` takes phrasing content, and
+   a `details` is not.
+   As built it also gives its text's `id` (a counter id for `aria-labelledby`)
+   and a `titleRef`, which `ColumnGroup` and `Identities` pass on.
    It takes `tabIndex={-1}`, so that it can be given the focus without being
    a stop of the Tab key: Blocks 10 to 13 leave the focus on a section's
    title where the row that held it goes.
@@ -1069,13 +1502,15 @@ Changes `src/shared/` and `src/profile/`: "Who is told" below.
      panel (`shared/identities.tsx:307`);
    - On this device, What notifies you and Your devices
      (`notify/Notify.tsx:101,128,130`);
-   - Appearance: `ColumnGroup` (`shared/column.tsx`) draws the title in its
-     first cell and keeps the empty cell of the "only on this device"
-     column;
-   - Backups, Targets and Keys of the server backups (`h4.sb-group-title`).
+   - Appearance: `ColumnGroup` (`shared/column.tsx`) draws the title alone
+     in its first cell, and gives the other cell, the one over the "only on
+     this device" column, to what the caller passes as `cell` (D27-B: the ⋯);
+   - Backups, Targets and Keys of the server backups (`h4.sb-group-title`;
+     the title's bottom padding goes from 6 to 2 px).
 
    The rules `.notify-group`, `.sb-group-title` and
-   `.col-group > span:first-child` go with them.
+   `.col-group > span:first-child` go with them, and `.user-tokens-box` and
+   `.user-identities-box` lose their `padding-top: 8px` and `border-top`.
    Not replaced: the cards' own titles, `ColumnHead`, and the `h4`s of
    Integrations (waiting, found, users inside a panel), which head lists in a
    card and not the sections the owner named (D37-A); the pull request says
@@ -1083,6 +1518,7 @@ Changes `src/shared/` and `src/profile/`: "Who is told" below.
 3. My profile's ⓘ of Sessions and keys (`help="profileTokens"`) moves from
    behind Create key to the title's `end`, its text under the title, so that
    Block 9's fold hides nothing the user needs.
+   `Identities` has its own `help` prop beside `end` for Linked accounts'.
 4. A shared foldable (`Foldable` in `src/shared/fold.tsx`, its row in
    `docs/ui.md`): a `Fold` of one class that draws a plain fold with the
    chevron of `.sys-sub` (`style.css:591`, `:1113`) and a muted summary of
@@ -1106,17 +1542,22 @@ Sessions and keys opens its text; the foldable opens and closes by a click
 and by the address, keeps its state when data comes in, and has the chevron;
 the summary reads "Second factor (2FA)"; the title takes the focus by script
 (`focus()` gives it the focus) and is not a stop of the Tab key.
-Changed with the ids kept, found by `grep`: `test_second_factor.py`,
+Found by `grep` for the ids kept: `test_second_factor.py`,
 `test_password_rule.py`, `test_password_eye.py`, `test_password_names.py`,
 `test_parts_guard.py` (`#me-factor-title`, `#me-password`),
 `test_personal_updates.py`, `test_users.py`, `test_profile_help.py`.
+Changed in the build: `test_profile_help.py` (the ⓘ in the title),
+`test_users.py` (three lines), `helpers.py` (a new kit helper,
+`animations_done`, which waits for a transition before a style is read) and
+the new `test_group_title.py`; the others stood.
 `make ui-check`.
 
 ### Block 9: New API key and Capabilities are folds
 
-Branches from Block 8's branch: it uses the foldable and the title's `end`,
+Built and merged (#697).
+Branched from Block 8's branch: it uses the foldable and the title's `end`,
 and changes `shared/tokens.tsx`, which Block 8 changes.
-Changes `src/shared/tokens.tsx`: "Who is told" below.
+Changed `src/shared/tokens.tsx`: "Who is told" below.
 
 1. New API key (`Tokens`, `src/shared/tokens.tsx`, not for an integration's
    user, `listOnly`) moves to the top of Sessions and keys, under the
@@ -1135,6 +1576,7 @@ Changes `src/shared/tokens.tsx`: "Who is told" below.
    Create closes the fold again once a key is made, and gives the focus to
    the box's Copy, since the button that had it is gone with the fold;
    a refusal leaves the fold open with what was typed.
+   The box stays above the fold until the next read of the list.
 3. The fold's open state is live and outlives a redraw,
    as `profile.passwordOpen` does, and is reset at sign-out;
    it is kept per user (a user's panel holds one for each).
@@ -1142,12 +1584,14 @@ Changes `src/shared/tokens.tsx`: "Who is told" below.
 4. A role's Capabilities (`RoleForm`, `src/admin/Roles.tsx:121-125`) is a
    closed `Foldable`: the label, the `Choices` grid and `Meanwhile` are its
    body, its summary the label with how many capabilities the role holds
-   (a new plural key, D32-A).
+   (a new plural key, D32-A): the count includes the held switches
+   (`capCount` and `includedHint`) and follows the draft, not the stored set.
    The owner role has it too, closed.
    `NewRole` keeps its grid as it is (D38-A): its set is what the form is
    for.
 5. It opens by itself where the role's draft of the set differs from the
-   stored one, and where the unsaved dialog or `openRole`
+   stored one, where a change made meanwhile on the server arrives
+   (`set.meanwhile`), and where the unsaved dialog or `openRole`
    (`Roles.tsx:46`) opens the role.
    The state is live, per role beside `roleUI`'s `open`, reset at sign-out.
    "Capabilities for every role" is another list and stays.
@@ -1165,14 +1609,18 @@ Changes `src/shared/tokens.tsx`: "Who is told" below.
 Changed, found by `grep`: `test_users.py` (about 32 lines on the fields of
 New API key and `.cap-grid`), `test_admin_updates.py`, `test_settings.py`,
 `test_personal_updates.py`, `test_second_factor.py`, `test_system_layout.py`,
-`test_sign_in_resend.py` open the fold first (`open_fold`);
+`test_sign_in_resend.py` open the fold first (`open_fold`), and about eight
+of them had a `> summary` selector that now met the fold's own summary
+(the pull request changed 13 test files in all);
 `test_parts_guard.py` types into every field shown, which a closed fold's
 are not.
+Docs besides the common ones: `docs/homeassistant.md`, two lines.
 `make ui-check`.
 
 ### Block 10: ⋯ in the head of Providers, Roles and Integrations
 
-Branches from Block 9's branch: Roles is changed by both, and Providers, done
+Built and merged (#699).
+Branched from Block 9's branch: Roles is changed by both, and Providers, done
 first, sets the pattern for Roles, Integrations, Block 12 and Block 13.
 The order inside the block is Providers, Roles, Integrations.
 
@@ -1181,15 +1629,16 @@ The order inside the block is Providers, Roles, Integrations.
    - `FoldHead` takes a `menu`, and one class draws the head as the server
      backup's grid does (`style.css:889-894`): the chevron, the name and
      badges that wrap, ⋯ top right at 390 px as well;
-   - `keepFold` goes from `serverbackups/Backups.tsx` to `src/shared/dots.tsx`,
-     taking the menu's selector, and the server backups use it.
+   - `keepFold` goes from `serverbackups/Backups.tsx` to `src/shared/dots.tsx`;
+     it takes the click event alone (`keepFold(ev)`), no selector, and the
+     server backups use it.
 2. Providers (`admin/Providers.tsx`): Remove (`.remove-provider`) goes into ⋯.
    `ask` and its `held` move from `ProviderForm` to `ProviderPanel`; the item
    opens the fold (`ui.open = true`) and asks, the question floating from ⋯
    with its markup in the body.
    While it sends, the form's Save and Reset are held.
-   After Yes the panel is gone: the focus goes to the next panel's ⋯ or the
-   Adder.
+   After Yes the panel is gone: the focus goes to the next panel's ⋯, else
+   the previous one's, else the Adder (or the card's title).
    The footer keeps Reset and Save.
 3. Roles (`admin/Roles.tsx`; D25-A): Disable or Enable (`.disable-role`) and
    Remove (`.remove-role`) go into ⋯, in that order.
@@ -1199,6 +1648,8 @@ The order inside the block is Providers, Roles, Integrations.
    - Disable asks, as a warning, where the role has users, saying that they
      are refused until it is enabled again (`roles.disableConfirm`, new);
      Enable never asks.
+     A Yes acts on the state its question named: Disable sends `disabled:
+     true`, never a toggle read as Yes is pressed.
    - SecondFactor's confirmation (`useAffected`, who would need a factor) and
      the 409 dialog stay as they are; the box floats from ⋯, `sent.current`
      naming the item and `useAffected`'s getter giving ⋯'s button.
@@ -1228,29 +1679,34 @@ listed, Refuse and Approve unchanged; Revoke from a closed panel opens it
 and reads its users.
 Changed, found by `grep`: `test_admin_updates.py` (`remove-provider`,
 `remove-role` through `remove_question`), `test_integrations.py`
-(`revoke-integration`), `test_second_factor.py` and `test_users.py`, which
-drive the roles' forms, `test_parts_guard.py`.
-No test presses Disable or Enable today.
+(`revoke-integration`), `test_users.py` (seven lines: the head's measure of
+its badges), `test_oidc.py` (one `> summary`),
+`test_server_backup_targets.py` (the focus on ⋯), `test_parts_guard.py`.
+`test_second_factor.py` drives the roles' forms and stood.
+No test pressed Disable or Enable before the new `test_head_dots.py`.
 `make ui-check`.
 
 ### Block 11: ⋯ on Linked accounts, Your devices and Appearance
 
-Branches from Block 8's branch: it needs the title's `end` and
+Built and merged (#698); Appearance's place was then changed by D27-B (#711).
+Branched from Block 8's branch: it needs the title's `end` and
 `ColumnGroup`'s, and changes `identities.tsx`, `Notify.tsx` and
 `Appearance.tsx`, which Blocks 9 and 10 do not; it runs beside them.
-Changes `src/shared/` and `src/profile/`: "Who is told" below.
+Changed `src/shared/` and `src/profile/`: "Who is told" below.
 
 1. Linked accounts (`shared/identities.tsx`, `Row`; D26-A), in My profile and
-   in a manager's Users panel: the row's buttons (`.identity-buttons`) are a ⋯
-   at the right end of its first line, holding, in this order:
+   in a manager's Users panel: the row's buttons are a ⋯ at the right end of
+   its first line (`.identity-buttons` stays as the wrapper that holds
+   Change's box and the ⋯), holding, in this order:
    - Change… (`.change-identity`), only where the caller gives `changes` and
      for an identity no sign-in used yet: its form floats from ⋯, which
      `changeRef` becomes; it closes by Cancel, a tap outside or Escape, no
      second press of the button any more; Remove is off while it saves;
    - Link {name} again (`profile.linkAgain`, `data-provider`), where the
      caller gives a link (My profile's, not in the app), the identity is
-     bound and its provider enabled; it turns while the page navigates
-     away (`startLink`); a provider with two bound identities shows it on
+     bound and its provider enabled; it turns (`relink.busy`) until the
+     POST answers, and stops where the page navigates away
+     (`location.assign`); a provider with two bound identities shows it on
      both, one call;
    - Remove (`.remove-identity`), last, asking as it does today.
 
@@ -1259,7 +1715,8 @@ Changes `src/shared/` and `src/profile/`: "Who is told" below.
    provider with no bound account, below the list.
    The group's ⓘ (`profileLinked`) is in the title's `end` always (D36-A), so
    that it does not move when the last provider is linked, and the app, which
-   has no buttons, has it in the same place.
+   has no buttons, has it in the same place; `Identities` gives it by its
+   own `help` prop, beside `end`.
    D26-A's own wording, D36-B, leaves it after the buttons while there are
    some and moves it to the title where none is.
 3. Your devices (`notify/Notify.tsx`, `Device`): Remove is a ⋯ at the right
@@ -1269,17 +1726,20 @@ Changes `src/shared/` and `src/profile/`: "Who is told" below.
    section's title.
    Removing this browser's own device still ends its subscription
    (`removeDevice`, `notify/send.ts:289`).
-4. Appearance (`prefs/Appearance.tsx`; D27-A): a ⋯ at the right end of the
-   title row, in the first cell, not in the empty cell of the "only on this
-   device" column (`ColumnGroup` takes it through the title's `end`):
+4. Appearance (`prefs/Appearance.tsx`; D27-A, then D27-B): a ⋯ in the title
+   row, the right-most item of it, in the column's cell of that row, centred
+   above the rows' switches (`ColumnGroup` takes it as `cell`; the title
+   stays alone in its first cell; the cell has half the rows' tint, 3.5 %
+   against 7 %; without the column, the cell stays for the ⋯, flush right and
+   untinted):
    - Customise… (`#scheme-customise`), which toggles the editor: while it is
      open the item reads "Close the editor" (a new key) and carries
      `aria-current`, a menu item having no `aria-expanded`;
    - Export (`#scheme-export`);
    - Import… (`#scheme-import`): the `FileButton`'s input (`#scheme-file`)
      stays in the page outside the menu's list, which is `display:none` while
-     closed, and the item's click opens the file choice, the menu closed and
-     ⋯ holding the focus first.
+     closed, and the item's click gives ⋯ the focus first, then opens the file
+     choice, and then the menu closes.
 
    The last row (`DevRow last`, `div.scheme-actions`) goes, the preview row
    of `iconFactor` becoming `last` for the column's rounded foot
@@ -1289,16 +1749,22 @@ Changes `src/shared/` and `src/profile/`: "Who is told" below.
 
 **Verification:** `test_dots.py` gains the rows of Linked accounts (in My
 profile and in a manager's panel) and of Your devices, and Appearance's ⋯ in
-the first cell; the file choice opens from Import… in Chromium (a Playwright
-file chooser).
+the column's cell (`test_appearances_menu`, and
+`test_appearances_menu_without_the_column`, D27-B); `test_group_title.py` holds
+the cell and the title alone in the first one; the file choice opens from
+Import… in Chromium (a Playwright file chooser).
 Changed, found by `grep`: `test_admin_updates.py` (`remove-identity`,
 `change-identity`: Remove off while Change saves, the focus back on ⋯),
 `test_oidc.py` (`change-identity`, and `#profile-identities
 button[data-provider]` at lines 326 and 352 to 355, the "Link again" text),
 `test_personal_updates.py` (no Link in the app; customise, import),
-`test_users.py` (Link offered or not), `test_notifications.py`,
-`test_appearance.py` (customise, export, import), `test_parts_guard.py`,
-`test_sign_in_resend.py`.
+`test_users.py` (two lines: `.profile-link-buttons`), `test_notifications.py`,
+`test_appearance.py` (customise, export, import), `test_parts_guard.py`, and
+`test_device_column` of `test_preferences.py`, which counts the cells of the
+device column and counted 11 where the column has 10 once Appearance's last
+row is gone; CI found it, which is why "What every block of 7 to 18 carries"
+says to grep `tools/ui-test/` for counts.
+`test_sign_in_resend.py` stood.
 Docs besides the common ones: the "Linked accounts" bullet of My profile, the
 `Identities`, `ColumnGroup` and `FileButton` rows, `help.profileLinked`,
 `docs/oidc.md`.
@@ -1306,15 +1772,17 @@ Docs besides the common ones: the "Linked accounts" bullet of My profile, the
 
 ### Block 12: A Cube's actions in a ⋯ in its head
 
-Branches from Block 10's branch, for the head pattern, `keepFold` and the
+Built and merged (#700); the ⋯'s place was then changed by D28-B (#712).
+Branched from Block 10's branch, for the head pattern, `keepFold` and the
 grid class it makes; no file in common with Block 11.
 Built last of the first group (D34-A): it is large, about 74 lines of tests
 in 15 files (counted under "Verification").
-Changes `src/shared/`: `repair.tsx` by one export, and `dots.tsx`, which
-Block 10 already changes.
+Changed `src/shared/`: `repair.tsx` by one export, and `dots.tsx`, which
+Block 10 already changed.
 
-1. One ⋯ in `Head` (`cubes/Panel.tsx`), in a cell left of the problems pill
-   (`span.cube-pill`), on Cube settings and in the Cubes list alike.
+1. One ⋯ in `Head` (`cubes/Panel.tsx`), the right-most item of the head, the
+   problems pill (`span.cube-pill`) left of it (D28-B; D28-A had it left of
+   the pill), on Cube settings and in the Cubes list alike.
    Its items, each gated by `can()` in the markup and by the conditions the
    button had:
    - Pair a device (`.pair-open`, `can("pair")`);
@@ -1346,10 +1814,14 @@ Block 10 already changes.
    Stop, after a run that ends where it was on Stop, and after the repairs
    box's Close (`repair-close`, which calls `toggleRepair`: the Cube's side
    watches `repairOpen` go false while the focus is lost to the page).
+   Repair… in a Cube that is folded in the list opens the panel and shows an
+   open box: it never closes one the user cannot see (`if (!(folded &&
+   repairing)) toggleRepair(...)`).
 4. The questions of Set the clocks, Reboot and Remove float from ⋯ (D28-A).
    A closed `details` does not draw its body, so their markup is not in the
-   body: it is drawn in the head, beside ⋯, and the three `useAsk`s share
-   ⋯'s button as their `ref`.
+   body: it is drawn in the head, beside ⋯ (`span.cube-asks`), and one
+   `useAskWhat` (one `useAsk` and a `what` in state) holds the three, its
+   `ref` ⋯'s button, the head drawing the question `what` names.
    What each click then does to the fold:
    - `keepPanel` (`Panel.tsx:145`) is the problems list's own `onClick`, not a
      guard of the head, and stays as it is.
@@ -1364,34 +1836,44 @@ Block 10 already changes.
      `Dots` keeps its box's clicks from the summary; a question's click needs
      no exemption there, `keepOpen` only keeping the panel open.
    The Cube's fold in the list stays closed while a question is asked.
-   After Remove's Yes the panel is gone: the focus goes to the next Cube's ⋯
-   or the card's title (Block 8's title takes it).
+   After Remove's Yes the panel is gone: the focus goes to the next Cube's ⋯,
+   else the previous one's, else the card's title (Block 8's title takes it),
+   and on Cube settings to the Cube chooser, `#cube-choice`.
 5. `div.cube-actions` of the body goes: `Actions.tsx` is split into the ⋯'s
    items and questions (drawn by `Head`) and what stays in the body.
-   Layout, in `style.css`:
-   - the head's grid (`:799-806`) gets a cell, chevron, name, ⋯, pill;
-   - the three `.cube-page` overrides that name columns change with it:
-     the head's `grid-template-columns` (`:820`), `.cube-page .cube-head-who`
-     (`:833`) and `.cube-page .cube-pill` (`:834`), ⋯ taking column 2 and the
-     pill column 3 on Cube settings; the badges' row (`:835`, `1 / -1`) and
-     the narrow layout keep their place: at 390 px ⋯ and the pill stay top
-     right;
+   Layout, in `style.css`, as it is since D28-B:
+   - the head's grid gets a cell: chevron, name, pill, ⋯ (`auto
+     minmax(0,1fr) auto auto`), the ⋯ at `grid-column: -2`, the right-most;
+     a role that sees no item has no ⋯ and no empty column for it (a
+     `:not(:has(> details.dots))` variant of the grid);
+   - the `.cube-page` overrides that name columns change with it: the head's
+     `grid-template-columns`, `.cube-page .cube-head-who` (column 1),
+     `.cube-page .cube-pill` (column 2) and `.cube-page .cube-dots`
+     (`-2`); the badges' row (`1 / -1`) and the narrow layout keep their
+     place: at 390 px ⋯ is top right, the pill left of it;
+   - the classes are `cube-dots` (the ⋯), `cube-asks` (the questions' place
+     in the head, `display: contents`) and `cube-work` (the body's one
+     element, below);
    - the rules of the row go (`:837-841`: the flex row, the
      `display: contents` of `.cube-pairing`, `.cube-refresh`, `.cube-reboot`,
      `.cube-repair-area` and `.cube-repair`, and the `order` and `flex-basis`
      of the pairing's parts and of the repairs box);
    - `.cube-pairing` and `.cube-repair-area` go into one element of the body,
-     which takes the grid area `actions` (`:789`, `:844`, `:845`) and the
+     `div.cube-work`, which takes the grid area `actions` and the
      row's `border-top` and `padding-top`, and is drawn only while the
      pairing shows a form, a run, a message or a device, or the repairs box
      is open, so that no empty row stays under the facts and the form.
 6. The Repair… button of a device row (`RepairButton`, in rooms) is
-   untouched here.
+   untouched here; Block 13 replaces it.
+7. The four notices of the Cube's slots and clock that said "below"
+   (`cubes.slotsFull`, `cubes.slotsLow`, `cubes.clockAhead`,
+   `cubes.clockBehind`) say "in the menu ⋯ above", in the six languages.
 
 **Verification:** a new `test_cube_menu.py`, on both pages: the items in
 their order for a role that holds all, and for roles holding some (a role
 with only `pair`, one with `restart` and `repair`); no ⋯ and no lone
-separator where a role holds none; the three questions float from ⋯ with the
+separator where a role holds none; the pill is left of the ⋯ and the ⋯ is the
+head's right-most item (D28-B); the three questions float from ⋯ with the
 list's fold closed, nothing folds by a click in them or in ⋯'s box, and
 Escape gives ⋯ the focus; on Cube settings ⋯ opens at a click; Pair a device
 opens the fold, the form and the time field, and the focus is on ⋯ after
@@ -1403,8 +1885,8 @@ Changed, found by `grep`:
 `test_cube_clock.py`, `test_cube_page.py`, `test_cube_updates.py`,
 `test_cubes.py`, `test_pairing.py`, `test_pairing_updates.py`,
 `test_parts_guard.py` (lines 517, 529, 562), `test_refresh_now.py`,
-`test_repair.py`, `test_repair_updates.py`, `test_sign_out_late.py`,
-`test_system_layout.py` and `test_wakeup.py`.
+`test_repair.py`, `test_repair_updates.py`, `test_sign_out_late.py` and
+`test_system_layout.py`; `test_wakeup.py`, named by this text, stood.
 `test_reboot.py` is the host's reboot and is not among them.
 The count: `grep -rn -E` of the six classes (`pair-open`, `cube-clock-btn`,
 `cube-refresh-btn`, `cube-reboot-btn`, `repair-open`, `remove-cube`) over
@@ -1419,11 +1901,14 @@ prose about `Actions.tsx`.
 
 ### Block 13: ⋯ on more lists
 
-Planned in this revision (D33-F) and not built until the owner's `EXEC`.
-It branches from `main` once Blocks 10 and 12 are merged: it takes their
-head pattern and the Repair… item, and the device rows share `RepairButton`
-with Block 12.
-Its first step is to read the list again against that tree.
+Built and merged (#707), on the owner's `EXEC` (D33-F), after Blocks 10 and
+12 were merged.
+It branched from `main`: it took their head pattern and the Repair… item;
+its first step was to read the list again against that tree, which is what
+the corrections below say.
+Changed `src/shared/`: `handover.ts` (new; `rowgone.ts` gone), `fold.tsx`,
+`question.tsx`, `repair.tsx` (`RepairButton` gone), `identities.tsx` and
+`menu.tsx`: "Who is told" below.
 
 1. Users (`admin/Users.tsx`): a ⋯ in the user's panel head with Remove user
    (`.remove-user`), Reset second factor (`.reset-second`, its question
@@ -1432,10 +1917,12 @@ Its first step is to read the list again against that tree.
    (`.code-instead`) and Remove the password (`.remove-password`, an
    integration's user), each by the conditions it has now and each asking as
    now.
-   The five `useAsk`s go up from `UserForm` to the panel.
+   The five `useAsk`s go up from `UserForm` to the panel as one `useAskWhat`
+   (`shared/question.tsx`: one `useAsk` and a `what` in state, which a role's
+   panel and the Cube's `useCubeAsk` share).
    The panel then holds two kinds of ⋯, the head's and its token rows':
-   `dots_button` and `choose_dots` get a variant that looks at the
-   container's own (`:scope >`), listed in the kit's index.
+   `dots_button(at, own=True)` and `choose_dots(at, item, own=True)` look at
+   the container's own (`:scope >`); they are in the kit since Block 10.
 2. The server backups' targets (`serverbackups/Targets.tsx`): Test
    (`.sb-target-test`, off while the form holds changes, the "save first"
    line staying and described by it) and Remove, which asks; Trust host key,
@@ -1443,15 +1930,27 @@ Its first step is to read the list again against that tree.
 3. The server backups' keys (`serverbackups/Keys.tsx`): Remove, owner only,
    asks; Confirm, the primary button of a pending key, stays.
 4. The rows of the devices without a room (`rooms/Unlisted.tsx`): Put into a
-   room…, Remove from the Cube (asks) and Repair….
+   room…, Remove from the Cube (asks) and Repair…; Lock or Unlock and New
+   batteries, which these rows had through the shared `DeviceRow`, are in it
+   too.
 5. Room settings → Devices (`rooms/ConfigDevices.tsx`): Remove from the Cube,
    which asks, leaves the form's footer for a ⋯ in the device's head; Reset
    and Send stay.
 6. The device rows of a room tile (`rooms/Devices.tsx`, `div.device-actions`):
    New batteries where offered, Lock or Unlock for an RT or a WT (the row
-   shows no state, the badge does, and it is not used daily) and Repair….
-7. Every item keeps its class; every ⋯ is gated by `can()` in the markup and
-   asks where its button did; the rest of "What every block of 7 to 14
+   shows no state, the badge does, and it is not used daily) and Repair…,
+   which calls Block 12's `toggleRepair`; `RepairButton` no longer exists.
+7. One hand-over of the focus, `shared/handover.ts`:
+   - `useHandover` is the focus's way out of a row, a panel or an item that
+     goes: the next sibling's ⋯, else the previous one's, else what the part
+     names (the list's Adder, the card's title; `cardHead`), given after the
+     drawing that takes the item away; it replaces what the fold's `leaveTo`
+     did with its own focus trail (`leaveTo` stays as the fallback a fold
+     gives it), and `rowgone.ts`;
+   - `useFocusReturn` gives the focus back to an element where a box that held
+     it closes (a repairs box's Close).
+8. Every item keeps its class; every ⋯ is gated by `can()` in the markup and
+   asks where its button did; the rest of "What every block of 7 to 18
    carries" holds.
 
 **Verification:** a new test file per area is the builder's call; the old
@@ -1466,9 +1965,10 @@ tests are found by `grep` of `remove-user`, `reset-second`, `make-code`,
 
 ### Block 14: A Cube restore asks before it sends
 
-Branches from the plan commit alone: besides texts, tests and docs only
-`src/backups/Backups.tsx` changes, and no file under `src/shared/` (D35-A),
-so CI's Android job does not run for it.
+Built and merged (#692).
+Branched from the plan commit alone: besides texts, tests and docs only
+`src/backups/Backups.tsx` changed, and no file under `src/shared/` (D35-A),
+so CI's Android job did not run for it.
 
 The restore does not ask anywhere today.
 Restore… of a stored backup (`planStored`) and Restore from file…
@@ -1486,9 +1986,9 @@ The server backups' restore has a dialog of its own ("Restore now?",
 
 1. `PlanBox` takes a `useAsk<HTMLButtonElement>()`, and Send is the button
    that asks: `ref={ask.ref}`, `onClick={ask.ask}`, its label
-   `tn("restore.send", n)` as today, off while a question or its request is
-   out.
-   It is drawn while there is no `run` or `ask.sending.busy`, so that it is
+   `tn("restore.send", n)` as today, off only while Yes is sent
+   (`disabled={ask.sending.busy}`).
+   It is drawn while `n > 0 && (!run || ask.sending.busy)`, so that it is
    still in the page as `sendRestore` sets `run`: a box whose button has
    gone is closed with it (`place()` of `popup.ts`), and the rule that only a
    sign-out closes a box while Yes is sent would not hold.
@@ -1497,15 +1997,19 @@ The server backups' restore has a dialog of its own ("Restore now?",
    of a stored backup and of a file alike: Yes is `tn("restore.send", n)`
    again, and `onYes` awaits `sendRestore(place, serial)`, then
    `ask.done()`.
-   The text is a new key, in six languages: that it sends n commands, and
-   what they change, the Cube's settings becoming the backup's (or the
-   file's).
+   The text is new keys, in six languages, `restore.askStored` and
+   `restore.askFile` with their plurals: that it sends n commands, and what
+   they change, the Cube's settings becoming the backup's (or the file's).
    It does not repeat `restore.cost`, which the box shows under the steps;
-   it may say that the Cube's configuration from before is kept first as a
-   backup (`before_restore`, `docs/api-v1.md`, "Backups").
+   where `c.loaded && c.history` holds it adds `restore.askKept`, that the
+   Cube's configuration from before is kept first as a backup
+   (`before_restore`, `docs/api-v1.md`, "Backups").
+   A plan that changes or goes while its question is open takes the question
+   back (`useEffect(() => { if (ask.asking) ask.done(false); }, [p])`).
 3. The focus goes to elements that take it already, so nothing under
    `src/shared/` changes (`ResultLine` takes no `ref` or `tabIndex`):
-   - Cancel, Escape: `ask.done` gives it back to Send;
+   - Cancel, Escape: `ask.done` gives it back to Send; a click outside leaves
+     the focus where the click put it;
    - Yes, accepted: `run` stays set and Send goes, so `ask.done` finds its
      button gone and gives the focus to `ask.row`, which the plan's title
      (`p.restore-title`) takes as its `ref`: `useAsk` holds it tabindex
@@ -1515,11 +2019,12 @@ The server backups' restore has a dialog of its own ("Restore now?",
 4. `docs/ui.md`: the Cube backups text ("sends nothing until Send N
    commands") and the table of "Questions before an action".
 
-**Verification:** `test_backup.py` (line 83, Send is the last
-`.restore-actions` button) and `test_admin_updates.py` (lines 1228 and 1265,
-`.restore-plan .restore-actions button.primary`): Send asks, in the Cube
-settings' box and in Maintenance's alike (`place`); Cancel, Escape and a
-click outside send no request and give Send the focus; Yes sends it once,
+**Verification:** `test_backup.py` (line 83: its `.restore-actions button`
+`.last` is Cancel, not Send, and stands) and `test_admin_updates.py` (lines
+1228 and 1265, `.restore-plan .restore-actions button.primary`): Send asks,
+in the Cube settings' box and in Maintenance's alike (`place`); Cancel and
+Escape send no request and give Send the focus, a click outside sends none and
+leaves the focus where it went; Yes sends it once,
 and Enter on it presses it once; Send stays in the page while Yes is sent;
 once the request is accepted the focus is on the plan's title; a refused
 restore (a stubbed error) leaves the plan, says `restore.refused` and gives
@@ -1527,84 +2032,480 @@ Send the focus; a file's plan asks too.
 The tests that press Send now press Yes after it.
 `make ui-check`.
 
+### Block 15: A Cube head's problem pile wraps beside its name
+
+Branches from `origin/main`, on the commit of this revision (D40-A).
+CSS and one move in the markup: nothing under `src/shared/` changes, so CI's
+Android job does not run for it and nobody is told (D39-E).
+
+The Cube's head has the problem pile in a column of its own beside the
+name's, which on a 390 px phone with several problems leaves the name about
+130 px.
+A device row's head lets its badges drop to a line of their own where they
+do not fit beside the name, right-aligned, with the ⋯ staying where it is
+(`.device-who` and `.device-badges`, `style.css:1916-1921`); the Cube's head
+does the same.
+
+1. `cubes/Panel.tsx`, `Head`: `span.cube-pill` goes inside `span.cube-head-who`,
+   after the name, the serial and the radio budget.
+   The head's children are then the name's `span`, the ⋯ and the source's
+   badges.
+   The pile's own `onClick` (`keepPanel`) and the head's guard
+   (`keepOpen`, `.closest(".cube-pill, .dots")`) stay as they are.
+2. `style.css`, in the head's rules (`:819-830`, `:844-861`):
+   - `.cube-pill` loses its cell (`grid-column`, `grid-row`, `align-self`) and
+     takes `margin-left: auto`, as `.device-badges` has it, keeping
+     `display: inline-flex` and `:empty { display: none }`;
+     `.cube-head-who` stays the wrapping flex it is (`gap: 4px 10px`);
+   - the grids lose the pile's column: the list's head is chevron, name, ⋯
+     (`auto minmax(0,1fr) auto`) and without a ⋯ chevron and name; Cube
+     settings' is `minmax(0,1fr) auto` and `minmax(0,1fr)`; the ⋯ stays at
+     `grid-column: -2`, `align-self: start`, top right whatever wraps, and
+     the source's badges keep their row under both;
+   - `.cube-page .cube-pill` goes, `.cube-pill .problems-list { right: 0;
+     left: auto }` stays: the list opens under the pile at its right edge.
+3. Not changed (D39-E): the room tile's head, `shared/problems.tsx`, and
+   anything under `src/shared/`; no `orientation` prop, no container query.
+4. Texts: none.
+   Docs: `docs/ui.md`, Cubes, in the two places that say where the pill is
+   (the head's "serial, radio budget, its pill and, right-most, the menu ⋯"
+   and "the head's right-most item, right of the problems pill").
+   CHANGELOG fragment `CHANGELOG.d/Changed/claude-dropdowns-block-15.md`,
+   not reflowed:
+   "A Cube's problems in its head wrap under its name where they do not fit
+   beside it, as a device row's badges do, and the ⋯ stays at the top right."
+   Commit: "A Cube head's problem pile wraps beside its name, the ⋯ staying
+   right-most" (below).
+
+**Verification:** `test_cube_menu.py` (about lines 81-92): "the pill left of ⋯"
+holds by x and not by top: the pile's right edge is left of the ⋯'s left edge,
+the ⋯'s right edge is the head's right-most, and the ⋯ is no longer the
+pile's next sibling (that line goes); a new case at 390 px with a long Cube
+name and several problems (the `reads.cube(…, problems=[…])` fake of
+`test_cubes.py`): the pile is on a line of its own under the name, its right
+edge left of the ⋯'s left edge, the ⋯ right-most and at the head's top, no
+horizontal scroll, and the pile's list opens inside the window; at 1100 px a
+pile that fits stays on the name's line, at its right end.
+`test_cubes.py::test_cube_head_pill_top_right` (about lines 564-590) asserts
+that the pill's left edge is at or past the name's box's right edge and its
+top on the name's line, which no longer holds: it is rewritten for the pile
+inside the box.
+Sixteen sites in ten files click the centre of `.cube-head-who` to fold a
+Cube (`helpers.py:2259`, `test_cube_page.py`, `test_cube_menu.py`,
+`test_cube_updates.py`, `test_pairing.py`, `test_parts_guard.py`,
+`test_repair.py`, `test_repair_updates.py`, `test_system_layout.py`,
+`test_ways.py`): with the pile in the box the centre can land on it, which
+opens its list and folds nothing; those files are run, and where one fails
+the click goes to the serial (`.cube-head-who > .mono`) through one kit
+constant, not at each site.
+The tests that read `.cube-pill` as a descendant stand (`test_cube_updates.py`,
+`test_cubes.py`, `test_parts_guard.py` lines 562 and 637, `test_unsaved.py`):
+they are run, in the four cases (390 and 1100 px, English and German), with
+the others that grep of `cube-pill`, `cube-head-who` and `.cube-dots` in
+`tools/ui-test/` finds.
+`go test ./tools/ui-test/idioms/` and `go test -run 'TestUI|TestParallelOrListed'
+./internal/server/`, then `make ui-check`.
+
+### Block 16: The password field's look, and the password box's text
+
+Branches from `origin/main`, on the commit of this revision.
+It ships first of the two password blocks (16 and 17): small, look and words
+only, no behaviour.
+Changes `src/shared/password.tsx` and `src/shared/passwordask.tsx`, so CI's
+Android job runs and the sessions of "Who is told" are told before it is
+built.
+
+1. The frame (D51-A), in `style.css` (`:1985-1995`, `:2080-2102`,
+   `:2133`):
+   - `.pw-box` is the field's frame: the border, the radius, the fill, the
+     `:focus-within` ring that `:focus-visible` draws on an input,
+     the invalid look (`.pw-box > input[aria-invalid="true"]`, which today
+     sets the input's border and outline) and the disabled one move to it,
+     as `.pw-box:has(> input[aria-invalid="true"])` and the like;
+   - the input inside is borderless, outline-less and shorter, with no
+     right padding for the buttons (`.has-eye` 42 px, `.has-dice` 42 and
+     80 px go);
+   - the eye (`button.pw-eye`) and the dice (`button.pw-dice`) are flex
+     neighbours of the input, in the flow, none `position: absolute`, with
+     their size, hover, focus ring and 20 px icons as they are;
+   - the markup stays `pw-box > input + pw-dice + pw-eye`, the dice before
+     the eye, which the tests' `.pw-box:has(> #id) > .pw-eye` read;
+   - a password manager's icon, which it draws at the input's right edge,
+     then sits left of the dice and the eye (KeePassXC);
+   - for everyone, no preference; the owner checks it with KeePassXC on the
+     pull request.
+   Every password field of the page and of the app draws the part, so all of
+   them change: the sign-in card's, My profile's, the first owner's, the
+   password box's and Users'.
+2. The box's text (D50-A), in `shared/passwordask.tsx`:
+   - the bodies of the password (`WithPassword`), of the provider
+     (`WithProvider`, with its text for the app) and of none (`WithNone`)
+     draw one lead line, `<p class="password-ask-lead">`, a new key
+     `passwordAsk.lead`, "This change requires your authorization.", above
+     their `p.password-ask-text`, which keeps its one key's text alone;
+   - the first body (`FirstPassword`), the code's (`WithOneTimeCode`) and
+     the second step's form (`Code`) draw none and keep their own title and
+     text;
+   - `passwordAsk.text`: "Enter the password of {user} to confirm.";
+     `passwordAsk.providerText`: "Sign in again as {user} through your
+     provider; then make the change again."; `passwordAsk.firstText`: "This
+     server has no password yet. Set the password of {user}: from then on it
+     confirms every change that needs authorization."; `providerApp` and
+     `noneText` stand;
+   - the lead is its own element because six tests read
+     `.password-ask-text` as exactly one key's text (below).
+3. Texts: the four keys in all six languages (en, de, fr, it, nl, pl): the
+   words "gives access" become the language's "needs authorization".
+   Docs: the `PasswordInput`, `PasswordField` and `PasswordAsk` rows of
+   `docs/ui.md` (`:4936`, `:4965`), where they say the eye is "inside the
+   field at its right end".
+   CHANGELOG fragment `CHANGELOG.d/Changed/claude-dropdowns-block-16.md`,
+   not reflowed: "The eye and the dice of a password field sit beside its
+   input, in one frame, so that a password manager's icon is not under them;
+   the password box leads with "This change requires your authorization.""
+   Commit: "A password field's eye and dice sit beside its input, and the
+   password box leads with one line" (below).
+
+**Verification:**
+- Must stay green unchanged, and run: the six reads of `.password-ask-text`
+  as one key's text: `tools/ui-test/test_connect.py` at lines 3178
+  (`passwordAsk.text`), 3212 (`passwordAsk.providerApp`) and 3334
+  (`passwordAsk.codeText`), `tools/ui-test/test_second_factor.py` at 721
+  (`says(again, "dialog.password-ask .password-ask-text",
+  "passwordAsk.codeText", …)`), `tools/ui-test/helpers.py` at 2870
+  (`answer_ask`) and `tools/ui-test/test_password_ask.py` at 204
+  (`passwordAsk.noneText`); the lead line is outside that `p`, so they pass
+  as they are.
+- A new check, in `test_password_ask.py`: the lead, with its key's text, in
+  the password, the provider and the none bodies, and none in the first, the
+  code and the second step's bodies; the four changed texts; six languages.
+- The app tests read no eye or dice position and no frame class, only ids and
+  names: a `grep` of `app/`, `tools/app-emulator`, `tools/app-phone` and
+  `test_connect.py` for `pw-eye`, `pw-box`, `pw-dice`, `has-eye` and
+  `has-dice` finds none, so the look has no app test to adapt.
+- Changed: `EYE_STATE` of `helpers.py` (about lines 3784-3796), whose
+  `inside` compares the eye's rectangle with the input's (`fr.right - er.right
+  < 8`): it compares with the box's, and the input's right edge is left of
+  the eye's and the dice's left edges; `test_password_eye.py:303`
+  (`outlined`, the input's border colour read red): it reads the box's, and
+  the frame draws the focus ring on `:focus-within`.
+- Run, and read: `test_password_eye.py` (lines 95, 284, 466, 479, 510-528),
+  `test_password_suggest.py` (lines 124, 146, 224, 644-656; line 361, the
+  dice before the eye by x, stands), `test_login.py:927`,
+  `test_first_owner.py:527`, `helpers.py:3405` and `:3800`, which read
+  `.pw-*`; the whole of `tools/ui-test/` is grepped for `pw-` and
+  `password-ask`.
+- In the four cases; `go test ./tools/ui-test/idioms/` and `go test -run
+  'TestUI|TestParallelOrListed' ./internal/server/`; CI's Android job.
+
+### Block 17: Reset password…, Add user with the pair, Reset 2FA… and Prepare 2FA…
+
+Branches from `origin/main`, on the commit of this revision: it needs no part
+of Block 16 merged, and meets it in `shared/password.tsx`, the `.pw-*` rules
+and the password tests, which whoever merges second adapts.
+Changes `src/shared/` (a new part) and `src/admin/`, so CI's Android job
+runs; large, with about 96 lines of tests that fill the password fields of
+Users.
+
+1. The create-password part (D44-A), in `src/shared/` (its name and file are
+   the builder's, its row in `docs/ui.md`): the select "Signs in with"
+   (`users.signInWith`, whose options say `login.password` and `code.label`,
+   as `NewUser` has it inline, `admin/Users.tsx:505-510`) and, shown for
+   Password, `NewPassword`: the new password and its repetition, one eye, the
+   dice, the rule's line, the pair's mismatch line.
+   The caller keeps the state (the choice, the two values) as `NewUser` does;
+   the part reads no global of the web page, so that AppPages' guard passes
+   if the app's bundle ever takes it.
+   An option tells that the pair may be left empty, for New user (D52-A).
+2. New user (`NewUser`): the inline select and the single field go; the part
+   takes their place, with ids kept, `user-new-how` and `user-new-password`,
+   the repetition at `user-new-password-again`.
+   Create sends the password registered by OPAQUE, or the one-time code, as
+   it does; the choice starts at One-time code for a signed-in session, as
+   now (SecondFactor.D111-B); two fields left empty make a user with keys
+   only (D52-A, `users.noPasswordHint`), and the pair's refusal of an empty
+   pair (`login.missing`) does not apply there.
+   New user and the Reset password… box are no longer typed once:
+   PasswordRules.D51-A is replaced for them (a different D51-A from
+   Dropdowns').
+3. The user's ⋯ (`UserMenu`, `actionsOf`): the new item Reset password…
+   (`.reset-password`, a new key) replaces One-time code instead of password
+   (`.code-instead`, `users.codeInstead`) and the planned Set password…:
+   - its condition is that item's: another user, never oneself, never an
+     integration's, whose password the signed-in user may set (`others &&
+     mayPassword(u)`), from a session; for oneself there is no item, My
+     profile's Change password stays;
+   - it opens the part in the floating box, the "Change" form pattern
+     (Dropdowns D7-C), from ⋯, with Cancel and Save, the focus in the first
+     field; Escape and Cancel give ⋯ the focus;
+   - Password: Save is off until the pair is acceptable (D53-A) and sends the
+     password registered by OPAQUE (`saveUser(u, {}, password, …)`); the
+     request asks the signed-in user's own password once through the password
+     box (`password_needed`) and not again within the 5 minutes that hold on
+     the server already (D44-A: `proofTTL`, KeyLife.D17-A and D19-A; no server
+     change);
+   - One-time code: its hint says what `users.codeInsteadConfirm` said, and
+     Save sends at once (`makeCode(u, true)`), the box being the question
+     (D53-A); the code is shown once, as now;
+   - while it sends, Save and the form's are held and the ⋯ turns; the old
+     question's `Which` value `instead` and its Yes (`users.codeInsteadYes`)
+     go with it.
+4. The user's form (`UserForm`) loses the password and the current-password
+   fields (`user-<name>-password`, `user-<name>-current_password`; D41-D);
+   the display name, role, disabled and end, Save and Reset stay; `saveUser`
+   keeps its signature, the form calling it with no password and no current
+   one, the box with the new password; a user's own password is changed in My
+   profile alone.
+5. Plainer items and switches (D46-A to D48-A):
+   - the item Reset second factor reads "Reset 2FA…" and Create setup code
+     reads "Prepare 2FA…" (`users.resetSecond` and `users.makeCode` are also
+     the Yes buttons of their questions, `Users.tsx` lines 408 and 416, so the
+     items take keys of their own and the Yes buttons keep their words);
+     "Prepare 2FA…" still asks only where a good code exists, and else makes
+     the code at once and shows it;
+   - the switch `users.passwordReveal`, "Show password button", reads "Eye
+     button on password fields"; `users.passwordLogin`, "Password sign-in",
+     "Accept passwords sent to the server", with `auth.password_login` and
+     `auth.password_reveal`, the ids and the classes unchanged; their hints
+     (`users.passwordLoginHint.one` and `.other`, `users.passwordLoginNone`,
+     `users.passwordLoginOn`, `users.passwordLoginOff`) say that off, a password
+     is not sent to the server any more, OPAQUE alone signs in and the
+     password never leaves the browser.
+6. Texts in all six languages (en, de, fr, it, nl, pl): the new item's, the
+   box's title and its lines, the two items' and two switches' titles, the
+   hints; keys left unused go from all six files.
+   Docs: `docs/ui.md` (the Users text on Reset second factor, Create setup
+   code and One-time code instead of password, lines 3127-3138; the two
+   switches, `:2871` and `:3227-3232`; the `UserMenu` row, `:5342-5343`; the
+   New user text, "typed once"; the `NewPassword` row for the new part),
+   `docs/user-manual.md` and the `help.*` texts that name a button that
+   changed.
+   CHANGELOG fragment `CHANGELOG.d/Changed/claude-dropdowns-block-17.md`,
+   not reflowed: "A user's password is reset from a box in its ⋯ menu, which
+   takes the new password twice or a one-time code, and Add a user takes the
+   password twice; Reset 2FA… and Prepare 2FA… and two switches have plainer
+   names."
+   Commit: "A user's password is reset from a box in its ⋯ menu, and Add a user
+   takes it twice" (below).
+
+**Verification:** a new `test_reset_password.py`, in four cases:
+- Reset password… is offered for another user whose password the signed-in
+  user may set, and for none of oneself, an integration's user, nor a page
+  signed in with a key; the box floats from ⋯, Escape and Cancel give the
+  focus back to ⋯;
+- Password: Save is off until the pair is acceptable, one eye shows both, the
+  rule and the mismatch line show, and the password box asks the signed-in
+  user's password once and not again for a second reset within 5 minutes (a
+  test of the form's requests; the server is unchanged);
+- One-time code: Save sends at once, the code shows once, the password stops
+  working and the user's sessions end;
+- Add a user takes the pair, its select starts at One-time code, two empty
+  fields make a user with keys only, and the user's form has no password
+  field, Save and Reset working on the rest.
+
+The ones that change, found by `grep` of `user-new-password`, `user-new-how`,
+`user-<name>-password` and `-current_password`: about 96 lines in
+`test_password_rule.py` (54), `test_password_eye.py` (19),
+`test_password_suggest.py` (15), `test_users.py` (4),
+`test_password_names.py` (3) and `helpers.py` (1); the ids are kept, the
+repetition is at `<id>-again`, and a test that filled a user's form's field now
+chooses Reset password… first.
+The tests that read the items' classes and texts, found by `grep` of
+`reset-second`, `make-code`, `code-instead`, `Create setup code`, `Reset second
+factor` and `One-time code instead of password`: `test_users.py` (lines
+2125-2223), `test_more_dots.py` (lines 4-5, 140, 143), `test_second_factor.py`
+(lines 766 and 778); the ones that read the two switches
+(`password-login`, `password-reveal`): `test_password_eye.py`,
+`test_admin_updates.py`, `test_opaque.py` and `test_ways.py`.
+Every script of `tools/` that makes a user through the page is found by `grep`
+too.
+`go test ./tools/ui-test/idioms/` and `go test -run 'TestUI|TestParallelOrListed'
+./internal/server/`, then `make ui-check`; CI's Android job.
+
+### Block 18: The card menu: Add a user…, Add a role…, Add a provider…, Look again
+
+Branches from `origin/main`, on the commit of this revision: independent of
+Blocks 16 and 17, meeting Block 17 in `admin/Users.tsx` and the tests of the
+Adders, which whoever merges second adapts.
+Changes `src/shared/card.ts`, so CI's Android job runs and "Who is told"
+applies.
+
+1. The slot (D45-C): each section card's head gets `span.section-menu` where
+   the "?" (`span[data-help]`) is now, and the "?" moves one place left of
+   it, so that the ⋯ is the head's right-most item; the 12 partials with
+   `section-card` and the three of `index.html` (profile, prefs, notify);
+   `initHelpSlots()` (`app.js`) keeps filling the "?" and appending its text
+   at the end of the parent.
+   At 390 px the ⋯ stays at the head's top right.
+2. `cardMenu(id, items)` (`shared/card.ts`), a signal as `cardBadges` is, with
+   an exported way to unfold a card without scrolling (`foldCard` is private
+   and `showCard` scrolls); `chrome/Cards.tsx` (`drawCards()`) draws a `Dots`
+   of `MenuItem`s into the slot, named by `card.menuLabel` ("Actions of
+   {title}", new), and nothing for a card with no item; the card's region
+   sets it, as it sets its badges.
+3. The items, each gated as its button was (`can()`, `usersAdmin() !==
+   "self"`, `data.looks`):
+   - Users "Add a user…" (the `Adder` `user-add`, `admin/Users.tsx:697`),
+     Roles "Add a role…" (`role-add`, `Roles.tsx:314`) and Providers "Add a
+     provider…" (`provider-add`, `Providers.tsx:249`): the texts `users.add`,
+     `roles.add` and `providers.add` with the "…", which only the Adders use;
+   - Integrations "Look again" (`integrations.lookAgain`, no "…": it acts at
+     once; `BusyButton` `integrations-look`, `Integrations.tsx:486`), where
+     the Cube looks; the ⋯ turns while it runs and its result line stays in
+     the body.
+4. An item opens the card's fold and then the form, the focus in its first
+   field; when the form closes the focus goes to the card's ⋯, which replaces
+   the Adder's button as the focus target: in the `leaveTo` fallbacks that
+   name it (`Users.tsx:393`, `Roles.tsx:248`, `Providers.tsx:217`) and in
+   `useHandover`'s.
+   The form is drawn where the Adder drew it, shown by the state it has now
+   (`adding`); the Adder's button for these three goes.
+   `Adder` stays for Server backups' `sb-target-add` and `sb-key-add`, which
+   D45-C does not name.
+5. Not here (D45-C): a Card component, which AppPages may ask for later.
+6. Texts: the three keys with the "…" and `card.menuLabel`, in the six
+   languages.
+   Docs: `docs/ui.md` (the `cardBadges` row, `:4952`; the `Adder` rows,
+   `:4963` and `:5355`; the cards' head text and the four sections),
+   `docs/user-manual.md` and the `help.*` texts that name the buttons.
+   CHANGELOG fragment `CHANGELOG.d/Changed/claude-dropdowns-block-18.md`,
+   not reflowed: "Add a user, Add a role, Add a provider and Look again are in
+   a ⋯ menu in their card's head, where the ? was, which moves left of it."
+   Commit: "A card's add buttons and Look again are in a ⋯ menu in its head"
+   (below).
+
+**Verification:** a new `test_card_menu.py`, in four cases: the ⋯ at the head's
+right end with the "?" left of it, at 390 px too; the items for a role that
+holds each capability and none where it holds none, no ⋯ then; an item opens
+the fold and the form with the focus in its first field; Cancel and Create give
+the card's ⋯ the focus; a user, a role or a provider removed leaves the focus on
+a neighbour's ⋯, else the card's ⋯; Look again turns the ⋯ and shows its line;
+`test_parts_guard.py`: the ⋯ is made once and updated in place.
+The ones that change, found by `grep` of `user-add`, `role-add`, `provider-add`,
+`integrations-look` and the texts "Add a user", "Add a role", "Add a provider"
+and "Look again": nine files that touch the Adders (`test_users.py`,
+`test_admin_updates.py`, `test_second_factor.py`, `test_oidc.py`,
+`test_ways.py`, `test_folds.py`, `test_parts_guard.py`, `test_head_dots.py`
+and `helpers.py`), `test_integrations.py` (lines 245 and 315) and
+`test_admin_updates.py` (lines 394-395) for Look again; one kit helper opens
+a card's item, and the kit's index and `docs/ui-testing.md` list it.
+`go test ./tools/ui-test/idioms/` and `go test -run 'TestUI|TestParallelOrListed'
+./internal/server/`, then `make ui-check`; CI's Android job.
+
 ### Build order and bases
 
-D34-A fixes the order of the first group.
-Each branch carries the commit of this revision as an ancestor: it rides
-with the first block's pull request and is not pushed alone.
+Blocks 7 to 14, built and merged, branched as D34-A fixed (each branch
+carried the commit of v1.3 as an ancestor, which rode with the first block's
+pull request):
 
-| Block | Branches from | Why |
+| Block | Branched from | Why |
 |---|---|---|
 | 7 | the plan commit | CSS only; meets the others in `style.css` alone |
 | 8 | the plan commit | shared parts no other block changes first; meets 7 in `style.css` |
 | 9 | Block 8 | uses its foldable and title, and changes `shared/tokens.tsx`, which 8 changes |
 | 10 | Block 9 | Roles is changed by both; Providers sets the head pattern |
-| 11 | Block 8 | needs the title's `end`; its files (`identities.tsx`, `Notify.tsx`, `Appearance.tsx`) are none of 9's or 10's, so it runs beside them |
+| 11 | Block 8 | needs the title's `end`; its files are none of 9's or 10's, so it ran beside them |
 | 12 | Block 10 | uses its head pattern, `keepFold` and grid class; no file in common with 11 |
-| 13 | `main`, once 10 and 12 are merged | planned; takes their pattern and the Repair… item |
+| 13 | `main`, once 10 and 12 were merged | took their pattern and the Repair… item; built on `EXEC` |
 | 14 | the plan commit | `backups/Backups.tsx` alone; independent, small |
 
-- The order of merging is the order of D34-A: 7 and 8, then 9, 10, 11, 12;
-  Block 14 at any time, and Block 13 when the owner says `EXEC`.
-- Blocks 7, 8 and 14 start together; 9 and 11 start when 8 is built, 10 when
-  9 is, and 12 when 10 is.
+Blocks 15 to 18 are independent as far as their files allow:
+
+| Block | Branches from | Why |
+|---|---|---|
+| 15 | `origin/main`, the plan commit | CSS and `cubes/Panel.tsx`; nothing under `src/shared/` |
+| 16 | `origin/main`, the plan commit | `shared/password.tsx`, `shared/passwordask.tsx`, the `.pw-*` rules; small, ships first |
+| 17 | `origin/main`, the plan commit | needs no part of 16; meets it in `shared/password.tsx`, `.pw-*` and the password tests |
+| 18 | `origin/main`, the plan commit | `shared/card.ts`, `chrome/Cards.tsx` and the card partials; meets 17 in `admin/Users.tsx` |
+
+- The commit of this revision is one local commit that the four branches
+  share as their first: the plan's revision rides with the code and is not
+  pushed alone, so whichever block merges first lands it and the others find
+  it there.
+- The order of merging is the owner's; Block 16 first is recommended, being
+  small and the one the owner checks with KeePassXC, then 15, 17 and 18 as they
+  are ready.
 - A branch merges `origin/main` before its pull request (merge, never
-  rebase a stack), and so does one whose base has merged.
-  The files that blocks meet are `style.css`, the six language files,
-  `docs/ui.md`, `tools/ui-test/README.md` and these test files, by the
+  rebase), and so does one whose base has merged.
+  The files that blocks meet are `style.css` (15, 16, 18), the six language
+  files, `docs/ui.md`, `tools/ui-test/README.md` and these test files, by the
   blocks that change them:
-  - `test_parts_guard.py`: 8 to 12, and 13;
-  - `test_users.py`: 8 to 11, and 13;
-  - `test_admin_updates.py`: 9, 10 and 11, and 13;
-  - `test_second_factor.py`: 8, 9 and 10, and 13;
-  - `test_personal_updates.py`: 8, 9 and 11;
-  - `test_sign_in_resend.py`: 9 and 11;
-  - `test_dots.py`: 7 and 11;
-  - `test_question.py`: 12 and 13.
+  - `admin/Users.tsx`, `test_users.py`: 17 and 18;
+  - `shared/password.tsx`, the `.pw-*` rules, `helpers.py` (`EYE_STATE`),
+    `test_password_eye.py`, `test_password_rule.py`, `test_password_suggest.py`
+    and `test_password_names.py`: 16 and 17;
+  - `test_admin_updates.py`, `test_second_factor.py`, `test_parts_guard.py`:
+    17 and 18, and 15 for `test_parts_guard.py`;
+  - `test_cube_menu.py` and `test_cubes.py`: 15 alone.
 
   Whoever merges second adapts them.
-- A reviewer reads each diff before its push, as for Blocks 1 to 6.
+- Ports for the local UI runs, each builder checking that they are free
+  (API, Cube and discovery): Block 15 63400, 63500 and 63700; Block 16 64400,
+  64500 and 64700; Block 17 61400, 61500 and 61700; Block 18 62400, 62500 and
+  62700 (a run takes eight API ports, four of each of the others, and the
+  fake Cubes' control ports 100 above the Cube's, all at most 65535).
+- Each block's tests: the files it touches and what `grep` of `tools/ui-test/`
+  finds for the structure, counts and selectors of its parts, in the four
+  cases (390 and 1100 px, English and German), and the two guards,
+  `go test ./tools/ui-test/idioms/` and `go test -run
+  'TestUI|TestParallelOrListed' ./internal/server/`; the whole suite is CI's.
+- A reviewer reads each diff before its push, as for Blocks 1 to 14.
 
 ### Who is told
 
-The orchestrating session tells both sessions once this revision is
-committed, before Block 7 starts, and nothing per block after that; no reply
-is expected.
+For Blocks 7 to 14 the orchestrating session told both sessions once, before
+Block 7, and nothing per block after that.
+For Blocks 15 to 18 it tells both once, before Blocks 16 to 18 are built, and
+nothing per block after that, for `shared/password.tsx`, `shared/passwordask.tsx`
+and `shared/card.ts` are shared parts and CI's Android job runs for them; Block
+15 changes nothing under `src/shared/` and tells no one; no reply is expected.
 
 - Session "MobileApp, Block 8".
   Its plan asks that a session changing the server page's shared code is
   told first: `src/chrome/`, `src/signin/`, `src/shared/`, `src/profile/`,
   `components.js` and `login.js`, and `app.js` or `src/shared/tokens.tsx`.
-  Blocks 8 to 12 change files under `src/shared/`; Blocks 8 and 11 change
-  `src/profile/`; Blocks 8 and 9 change `src/shared/tokens.tsx`; no block
-  changes `src/chrome/`, `src/signin/`, `components.js`, `login.js` or
-  `app.js`.
+  Blocks 16 to 18 change files under `src/shared/`; Block 18 also changes
+  `src/chrome/` (`Cards.tsx`) and the card partials; no block changes
+  `src/signin/`, `components.js`, `login.js` or `app.js`, the sign-in card's
+  field changing through the part's look alone.
+  What the app's WebView shows of them: the password fields' look and the
+  password box.
 - The AppPages session, of what its plan and this one share:
-  - Block 7's fill reaches the ⋯ its Block 12 draws, since `connect.html`
-    loads `ui/style.css`;
-  - Block 10 here and its Block 12 both change `shared/dots.tsx` (Block 10
-    moves `keepFold` into it): whoever merges second adapts;
-  - the other shared files its blocks change (`popup.ts`, `question.tsx`,
-    `menu.tsx`, `tabs.tsx`) are none of this plan's blocks'; `Question` is
-    used by Blocks 12 and 14 as it is.
+  - `shared/passwordask.tsx` is drawn at its Store login: the lead line of
+    Block 16 is an element of its own, outside `.password-ask-text`, so that
+    its tests that read that `p` as one key's text pass unchanged;
+  - `shared/password.tsx`'s eye and dice position and the frame's class are
+    read by no test of the app, only ids and names;
+  - `shared/card.ts` and the card heads are the web page's: the app's pages
+    have no card, and the Card component of D45-C is asked of AppPages first.
+- The SecondFactor session, once Block 17 is merged and not before (D43-D): the
+  password window of D49-A.
+  Today the window is 5 minutes fixed from the entry of a password
+  (`asks.go`, `proofTTL` in `opaque_api.go`); the decision is an idle window of
+  5 minutes that every passed ask renews, capped (suggested 30 minutes from
+  the entry, the number settled in its block), the second factor's code
+  freshness (`second_fresh.go`) staying fixed.
+  It is a block of that plan, written by that session; Dropdowns builds and
+  plans nothing of it, and Block 17's Reset password… is only the form that
+  makes the window matter.
 
 ### The app's pages, handed on
 
 The app's own pages (`connect.html`, `connect.js`, `connect.tsx`) and the
-app's server list are AP AppPages' (v1.1 on `main`; its Block 1, the
-fingerprint's copy, merged as #688).
-Nothing in Blocks 7 to 14 plans or changes them, and nothing is left for
+app's server list are AP AppPages' (v1.2 on `main`, its Block 13 merged as
+#716).
+Nothing in Blocks 7 to 18 plans or changes them, and nothing is left for
 this plan to do.
 
 ## Open points
 
 Each is settled as fix, carry or drop before the plan retires; there is no
-retirement while one is open.
+retirement while one is open, and none is offered with this revision.
 
 1. **The checks on real browsers and devices** (D21, settled in part).
    The owner checked the new components in Firefox and in Chrome on Windows,
-   and in Chrome and Firefox on Android, on 2026-12-12.
-   Not checked: a real screen reader, and Safari.
+   in Chrome and Firefox on Android and in Safari on macOS (all passed).
+   Not checked: a real screen reader, and a phone's Safari.
    Recommended: carry them until the owner has them to hand; no block waits
    on them.
 2. **The first nightly's app job** with D19-B's version, which has no bundle
@@ -1613,14 +2514,25 @@ retirement while one is open.
    merged, with Block 6's first version, which had one, and succeeded.
    Its failure fails no release (`continue-on-error`).
 3. **The app's own pages**, with the app's server list: carried to AP
-   AppPages (v1.1 on `main`); settled, and nothing for this plan to do.
-4. **D36 to D38**, put to the owner with this revision: each is built as its
+   AppPages (v1.2 on `main`); settled, and nothing for this plan to do.
+4. **D36 to D38**, built as their recommended option, A, and settled when the
+   owner answers: Blocks 8, 9 and 11 are merged as built.
+5. **D52 and D53**, put to the owner with this revision: each is built as its
    recommended option, A, unless the owner says otherwise, and is settled
    when the owner answers.
+6. **The password manager's icon** (D51-A): the owner checks Block 16 with
+   KeePassXC on its pull request; settled when the owner says it is right, or
+   asks for another way.
+7. **The password window** (D49-A): handed to AP SecondFactor once Block 17 is
+   merged; nothing to do here after the telling.
+8. **Server backups' Adders** (`sb-target-add`, `sb-key-add`), which D45-C
+   does not name, and **a Card component**, which D45-C defers until AppPages
+   asks: carried, and dropped at the retirement if nothing asks.
+   Recommended: carry.
 
 ## Proposed commit messages
 
-- The plan: `chore(aps): +Dropdowns v1.3`
+- The plan: `chore(aps): +Dropdowns v1.4`
 - Block 1: `feat(ui): A room without an RT or WT greys out what needs one,
   and says why`
 - Block 2: `feat(ui): Menus and tips are one floating box that scrolls into
@@ -1646,10 +2558,20 @@ retirement while one is open.
 - Block 13: `feat(ui): Users, backup targets and keys, and device rows have
   their buttons in a ⋯ menu`
 - Block 14: `feat(ui): A Cube's restore asks before it sends its commands`
+- Block 15: `feat(ui): A Cube head's problem pile wraps beside its name, the ⋯
+  staying right-most`
+- Block 16: `feat(ui): A password field's eye and dice sit beside its input, and
+  the password box leads with one line`
+- Block 17: `feat(ui): A user's password is reset from a box in its ⋯ menu, and
+  Add a user takes it twice`
+- Block 18: `feat(ui): A card's add buttons and Look again are in a ⋯ menu in
+  its head`
 
-The messages of Blocks 8, 9 and 11 are for the recommended options of D36 to
-D38; another answer changes their words.
-Pull request titles: `merge(Dropdowns/Block-<n>): <headline>`.
+Blocks 1 to 14 are merged under these messages.
+The messages of Blocks 17 and 18 are for the recommended options of D52 and
+D53 and of the owner's decisions above; another answer changes their words.
+Pull request titles: `merge(Dropdowns/Block-<n>): <headline>`, at most 101
+characters, so that " (#n)" fits in 108.
 
 ## Change History
 
@@ -1681,3 +2603,16 @@ Pull request titles: `merge(Dropdowns/Block-<n>): <headline>`.
   devices and Appearance, of the Cube's actions, of more lists (Block 13,
   planned, built on `EXEC`), and a Cube restore that asks; the app's own
   pages and its server list are AP AppPages'; open points added.
+- v1.4 (2026-12-12): by `PLAN++`, with the owner's D39-E to D51-A of
+  2026-12-12 (the Cube head's pile, the home of this change, a user's
+  password and 2FA, the create-password part, the card menu, three plainer
+  titles, the password window, the password box's text and the password
+  field's frame), D27-B and D28-B (built and merged as #711 and #712, folded
+  in, D27-A and D28-A superseded), D21 updated (Safari on macOS passed), and
+  D52 and D53 raised, built as their recommended options; Blocks 7 to 14 are
+  built and merged (#691, #696, #697, #699, #698, #700, #707, #692), "What
+  Blocks 7 to 14 became" lists what differed, and the corrections the reviews
+  and the merges showed are in the blocks' text; Blocks 15 to 18 added, the
+  Cube head's pile, the password field's look and the password box's text,
+  Reset password… with Add user and the 2FA items, and the card menu; D22 and
+  D36 to D38 still open, built as option A; no retirement offered.
