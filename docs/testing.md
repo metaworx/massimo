@@ -239,7 +239,7 @@ two reads where one moment is compared.
 | Go | `logMark`, `logAfter`, `logAfterN`, `logLines` | the next line of the log's API after an action, in `internal/server` | "The log's cursor" |
 | Go | `storekit.Events(t, st, q)` | the log's rows read from the store itself, a count before an action among them: the lines handed to the store's writer written first | "The log's cursor" |
 | Go | `pumpSync` | after a change seen through the API, before the log, the stream's events, the alerts or the next change | "The pump" |
-| UI | `answered(page, held=…)`, `ApiReads` | before a test counts what an action read, or checks what the answers drew | "The page's reads all answered" |
+| UI | `answered(page, held=…)`, `ApiReads` | before a test counts what an action read, or checks what the answers drew; a read the page's document left open at a `page.goto` or a reload is forgotten, not waited for or worked around | "The page's reads all answered" |
 | UI | `taken(page, predicate)` | a check of what an answer drew, or a step it must come before: the page has read its body | "The answer taken" |
 | UI | `released(page, route, fallback=False, **answer)` | a request the test holds, let go: its answer taken by the page, waited for as long as the page waits for it, before a check of what it drew or of what the server holds, and before a cleanup it must come before | "A held request let go" |
 | UI | `after_pages(lambda: remove_user(name))`; `answered(page)` before a removal in the test's body | a user or a Cube taken off the server: in a cleanup once the test's pages are closed, never in a `finally` with a page open, whose next read meets a 404; where the test looks at the page after it, once the page's reads are answered | "Data removed under the page" |

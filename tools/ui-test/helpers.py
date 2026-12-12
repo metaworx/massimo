@@ -339,15 +339,28 @@ class ApiReads:
     stays open, is left out. The first made for a page is its own
     (api_reads): the one every page of the suite's contexts gets as it is
     made, before its start (page_defaults). It holds its page weakly, so
-    that the page's entry goes with the page."""
+    that the page's entry goes with the page.
+
+    A read that is still open when the main frame gets a new document, by
+    page.goto, a reload or a link, is forgotten (_navigated): it belongs
+    to the document that was left, and neither requestfinished nor
+    requestfailed ever comes for it (Playwright 1.64, Chromium 156; the
+    debounced PUT of the user's settings, login.js, schedulePreferences,
+    unanswered at a goto failed test_a_closed_panel_reads_no_identities
+    on CI so: "still open PUT .../me/preferences/ui"). The reads of the
+    new document are counted as before, and a navigation within the
+    document (a hash, history.pushState) leaves them all open, as does a
+    request for a document that brings none (a 204, a download)."""
 
     def __init__(self, page):
         self._page = weakref.ref(page)
         self.open = set()
         self.changes = 0  # the reads started and ended so far, for answered's quiet time
+        self._loading = None  # the request for a new document of the main frame that no commit has followed yet
         page.on("request", self._sent)
-        page.on("requestfinished", self._done)
-        page.on("requestfailed", self._done)
+        page.on("requestfinished", self._finished)
+        page.on("requestfailed", self._failed)
+        page.on("framenavigated", self._navigated)
         _API_READS.setdefault(page, self)
 
     @property
@@ -361,6 +374,8 @@ class ApiReads:
         return ("/api/v1/" in path and not re.search(r"/events$", path)) or path.endswith("/healthz")  # not the stream (app.js connectEvents)
 
     def _sent(self, request):
+        if request.is_navigation_request() and request.frame.parent_frame is None:
+            self._loading = request
         if self._api(request):
             self.open.add(request)
             self.changes += 1
@@ -368,6 +383,40 @@ class ApiReads:
     def _done(self, request):
         if request in self.open:
             self.open.discard(request)
+            self.changes += 1
+
+    def _finished(self, request):
+        """A document's request finishes after its commit, so one that
+        finishes first brought none (a 204), and a redirect's first request
+        finishes before the next is sent."""
+        if request is self._loading:
+            self._loading = None
+        self._done(request)
+
+    def _failed(self, request):
+        """A download, or a navigation another replaced, fails with
+        net::ERR_ABORTED and brings no document; any other failure of a
+        document's request brings the error page, which commits after it."""
+        if request is self._loading and request.failure == "net::ERR_ABORTED":
+            self._loading = None
+        self._done(request)
+
+    def _navigated(self, frame):
+        """The main frame has navigated. After a request for a new document
+        of that frame, the reads still open are the left document's and
+        are forgotten. Playwright says framenavigated for a navigation
+        within the document too (a hash, history.pushState), which sends
+        no request for a document and keeps every read of the page open;
+        a child frame's navigation is no concern of the reads. The new
+        document's first read comes after this event (400 navigations in
+        a row, with its first request sent by an init script as the
+        earliest possible, and with a route on the page), so none of its
+        reads is forgotten with the left document's."""
+        if frame.parent_frame is not None or self._loading is None:
+            return
+        self._loading = None
+        if self.open:
+            self.open.clear()
             self.changes += 1
 
     def pending(self):
@@ -392,7 +441,9 @@ class ApiReads:
         nothing to come. Measured from here, by Playwright's own timer, so
         that a page under a paused clock is waited for as well. False after
         so many seconds (scaled); a look at the page's height that throws, its
-        document loaded anew, is not quiet (looked)."""
+        document loaded anew, is not quiet (looked). A read of a document
+        that has since been left (page.goto, a reload) is not waited for:
+        it is no longer open (the class)."""
         page = self.page
         end = time.monotonic() + scaled(seconds)
         err = None
@@ -446,7 +497,10 @@ def answered(page, held=(), seconds=5):
     reads now", before a count of what an action read or a check of what
     the answers drew: it follows a read that starts only after another
     has answered, where a request of the test's own that overtakes the
-    page's does not (docs/ui-testing.md, section 1)."""
+    page's does not (docs/ui-testing.md, section 1). A read the page's
+    document left open when the test navigated (page.goto, a reload) is
+    not waited for: it belongs to the document that was left, and no
+    event will end it (ApiReads)."""
     reads = api_reads(page)
     assert reads.answered(seconds, held=held), \
         f"the page's reads answered within {scaled(seconds):g} s: still open {', '.join(reads.pending()) or 'none'}"
