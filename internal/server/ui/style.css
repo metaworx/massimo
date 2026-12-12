@@ -2468,7 +2468,6 @@ massimo-week-program { display: contents; }
    with the chevron of a panel's head, shared above */
 .foldable { margin-bottom: 8px; }
 .foldable > summary { color: var(--muted); font-size: 0.9rem; }
-.foldable[open] > summary { margin-bottom: 6px; }
 #me-password form { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .factor-form > label:not(.switch) { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .user-form, .user-new, .role-form, .role-new { display: flex; flex-direction: column; gap: 6px; }

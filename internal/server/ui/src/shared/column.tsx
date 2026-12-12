@@ -13,7 +13,7 @@
  * caller's classes to the row, cellCls to its cell in the column.
  */
 
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, Ref } from "preact";
 import { GroupTitle } from "./grouptitle";
 
 /** classes joins the part's class with the caller's. */
@@ -51,12 +51,19 @@ export function ColumnRow({ cell, last, cls, cellCls, children }: {
  * ColumnGroup is the row of a title between two groups of rows, the column
  * running through it: the title is the shared section title (GroupTitle,
  * AP Dropdowns v1.3, Block 8) in the row's first cell, the column's cell
- * empty.
+ * empty; end is content at the right end of the title's row (its ⋯), and
+ * titleRef the title's element.
  */
-export function ColumnGroup({ title, cls, cellCls }: { title: string; cls?: string; cellCls?: string }) {
+export function ColumnGroup({ title, end, titleRef, cls, cellCls }: {
+  title: string;
+  end?: ComponentChildren;
+  titleRef?: Ref<HTMLHeadingElement>;
+  cls?: string;
+  cellCls?: string;
+}) {
   return (
     <div class={classes("col-group", cls)}>
-      <GroupTitle title={title} />
+      <GroupTitle title={title} end={end} titleRef={titleRef} />
       <span class={classes("col-cell", cellCls)} />
     </div>
   );

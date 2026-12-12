@@ -18,8 +18,8 @@ import json
 import pytest
 
 from conftest import URL, api_call
-from helpers import (INTEGRATION_USERS, INTEGRATION_UUID, LEAVING_DIALOG, OPERATOR_PASSWORD, PHONE_USER, choose_dots, close_fold, frames, named_buttons,
-                     open_fold, own_page, remove_role, revoke_keys, safe_route, scroll_width, show_view, sign_in, sign_out, wait_until)
+from helpers import (INTEGRATION_USERS, INTEGRATION_UUID, LEAVING_DIALOG, OPERATOR_PASSWORD, PHONE_USER, animations_done, choose_dots, close_fold, frames,
+                     named_buttons, open_fold, own_page, remove_role, revoke_keys, safe_route, scroll_width, show_view, sign_in, sign_out, wait_until)
 
 OPERATOR = ".user-panel[data-name='operator']"
 FOCUSED = "document.activeElement && document.activeElement.matches(%r)"
@@ -99,12 +99,14 @@ def made_key(page, root, label, case):
     assert key, "a key"
     assert page.locator(fold).evaluate("(d) => !d.open"), "the fold closed again"
     assert purpose.input_value() == "", "its field empty again"
+    animations_done(page, root)  # the chevron's turn is over before a position is read
     above, under = key_box.bounding_box(), page.locator(fold).bounding_box()
     assert above["y"] + above["height"] <= under["y"] + 1, f"the box above the fold: {above}, {under}"
     assert wait_until(page, FOCUSED % (root + " .user-key"), 3), "the focus on the box's Copy, the button that had it gone with the fold"
     open_fold(page, fold)
     assert key_box.is_visible() and page.locator(f"{root} .user-key").inner_text().strip() == key, "the key stays shown as the fold opens again"
     close_fold(page, fold)
+    animations_done(page, root)
     assert key_box.is_visible(), "and as it closes"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     return key

@@ -15,21 +15,27 @@
  * what it puts at the row's right end.
  */
 
-import type { ComponentChildren } from "preact";
-import { useId } from "preact/hooks";
+import type { ComponentChildren, Ref } from "preact";
+import { useState } from "preact/hooks";
+
+/** Counts the titles made, for the id of a title's text. */
+let seq = 0;
 
 /**
  * GroupTitle is a section's title, title, of the id given where the page
  * names it (a section's aria-labelledby). It takes tabIndex -1, so that
  * the focus can be put on it by script, where the row that held it goes,
- * without its being a stop of the Tab key. end is content at the right
- * end of its row (the section's ⓘ, its ⋯); the title is then the
- * heading's name alone, not the button's as well.
+ * without its being a stop of the Tab key; titleRef is its element, for
+ * that (a component's own ref is not passed on). end is content at the
+ * right end of its row (the section's ⓘ, its ⋯); the title is then the
+ * heading's name alone, not the button's as well. The id of its text is
+ * from a counter, as useId restarts in each root the page draws, so that
+ * it could be another title's.
  */
-export function GroupTitle({ title, id, end }: { title: string; id?: string; end?: ComponentChildren }) {
-  const textId = "group-title-" + useId();
+export function GroupTitle({ title, id, end, titleRef }: { title: string; id?: string; end?: ComponentChildren; titleRef?: Ref<HTMLHeadingElement> }) {
+  const [textId] = useState(() => "group-title-" + ++seq);
   return (
-    <h3 id={id} class="group-title" tabIndex={-1} aria-labelledby={end ? textId : undefined}>
+    <h3 id={id} ref={titleRef} class="group-title" tabIndex={-1} aria-labelledby={end ? textId : undefined}>
       <span id={end ? textId : undefined} class="group-title-text">{title}</span>
       {end ? <span class="group-title-end">{end}</span> : null}
     </h3>

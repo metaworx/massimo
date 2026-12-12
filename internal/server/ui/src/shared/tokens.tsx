@@ -490,7 +490,8 @@ interface Shown {
  * and say tells its message line why nothing was sent; labelId is the
  * new key's field's id; help, where given, is the key of the group's
  * help, its button at the right end of the title's row and its
- * explanation under the title (My profile's; AP Dropdowns v1.3, Block 8);
+ * explanation under the title (My profile's; AP Dropdowns v1.3, Block 8),
+ * none for listOnly, whose buttons it explains are not offered;
  * keyOpen says that the fold New API key is open and onKeyOpen is told of
  * every change of it, the user's own and Create key's closing it: the
  * caller keeps the state, live, one for each user and place, so that it
@@ -629,8 +630,8 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, keyOpen,
   };
   return (
     <div class={"user-tokens-box" + hid(off)}>
-      <GroupTitle title={t("users.tokens")} end={help && helps.button} />
-      {help && helps.text}
+      <GroupTitle title={t("users.tokens")} end={help && !listOnly && helps.button} />
+      {help && !listOnly && helps.text}
       {!listOnly && (
         <>
           <div ref={keyBox} class={"user-key-box" + hid(!shown)}>
