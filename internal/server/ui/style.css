@@ -2694,6 +2694,10 @@ massimo-week-program { display: contents; }
 /* Info's two parts, Server and Certificate, each under its heading
    (connect.js settingsPanel, AP MobileApp v1.7, D163-A) */
 .server-info-head { margin: 0 0 8px; }
+/* one name column for Server's list and Certificate's, so that their values start alike */
+@media (min-width: 481px) {
+  .server-info .kv { grid-template-columns: 11em minmax(0, 1fr); }
+}
 .server-node-facts + .server-info-head { margin-top: 16px; }
 /* the take-on of another server answering at the addresses, above
    Connection's form, as the sign-in card's Keep it open (.keep-open) and
@@ -2717,11 +2721,12 @@ massimo-week-program { display: contents; }
 .connect-main .actions { display: flex; justify-content: flex-end; gap: 8px; }
 .warn-text { color: var(--warn); }
 .fp-row { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; }
-.fp-row .tls-fp { word-break: normal; }
-/* A fingerprint with its copy icon (connect.js fingerprintCopy): the icon
-   beside the fingerprint, which breaks after its colons only. */
-.fp-row .copy-pair { display: flex; align-items: flex-start; }
-.fp-row .copy-pair > .tls-fp { overflow-wrap: normal; }
+.fp-row .tls-fp, .server-info .kv .tls-fp { word-break: normal; }
+/* A fingerprint with its copy icon (connect.js fingerprintCopy; Info's, a
+   fact of the list, connect.tsx Fingerprint): the icon beside the
+   fingerprint, which breaks after its colons only. */
+.fp-row .copy-pair, .server-info .kv .copy-pair { display: flex; align-items: flex-start; }
+.fp-row .copy-pair > .tls-fp, .server-info .kv .copy-pair > .tls-fp { overflow-wrap: normal; }
 #fp-dialog.fp-changed #fp-title { color: var(--bad); }
 
 /* 👤 → Notifications (notify.js): its groups as My settings' (.col-group),

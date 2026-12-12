@@ -1676,7 +1676,7 @@ def copies(page, sel, value, name, keeps_text=False):
     tooltip, value in neither; a click on it, Enter and Space on it, and
     a click on its icon each put value into the clipboard, emptied before
     each. With keeps_text (the connect page's fingerprints, connect.js
-    fingerprintCopy), the text has no aria-label: its own text, value
+    fingerprintCopy and connect.tsx Fingerprint), the text has no aria-label: its own text, value
     without its breaks, is its accessible name (a button of that name is
     there, which a screen reader reads), name its tooltip only."""
     assert value, f"{sel}: something to copy"
