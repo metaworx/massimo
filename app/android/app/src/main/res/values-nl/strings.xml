@@ -18,7 +18,7 @@
     <string name="err_storage">De telefoon kon de aanmelding niet bewaren: %1$s</string>
     <string name="login_title">Aanmelden bij %1$s</string>
     <string name="login_keep_title">Aanmelding voor %1$s bewaren</string>
-    <string name="login_off_title">Aanmelding voor %1$s uitschakelen</string>
+    <string name="login_off_title">Aanmelding voor %1$s vergeten</string>
     <string name="login_forget_all_title">Alle bewaarde aanmeldgegevens vergeten</string>
     <string name="login_key_label">%1$s, aanmelden met vingerafdruk</string>
     <string name="cover_text">Massimo is vergrendeld. Ontgrendel het met je vingerafdruk.</string>
@@ -32,7 +32,7 @@
     <string name="err_key_invalidated">De telefoon opent de bewaarde aanmelding niet meer (een nieuwe vingerafdruk, of de schermvergrendeling is gewijzigd): de app is haar vergeten. Meld je aan met je wachtwoord.</string>
     <string name="err_key_refused">De server accepteert de bewaarde aanmelding niet meer: de app is haar vergeten. Meld je aan met je wachtwoord.</string>
     <string name="err_rebind">Meld je één keer aan met je wachtwoord: de app bindt de aanmelding dan aan deze telefoon.</string>
-    <string name="err_bound_keep">De aanmelding is al aan deze telefoon gebonden. Zet haar uit in de instellingen van de server en bewaar haar dan opnieuw.</string>
+    <string name="err_bound_keep">Vergeet haar in de instellingen van de server en bewaar haar dan opnieuw.</string>
     <string name="err_clock_ahead">De tijd van de telefoon voor de server loopt %1$d s voor op de klok van de server. Probeer opnieuw.</string>
     <string name="err_clock_behind">De tijd van de telefoon voor de server loopt %1$d s achter op de klok van de server. Probeer opnieuw.</string>
     <string name="err_server">De server antwoordde niet zoals verwacht: %1$s</string>

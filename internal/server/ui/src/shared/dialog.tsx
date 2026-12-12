@@ -22,6 +22,7 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useId, useLayoutEffect, useRef } from "preact/hooks";
 import { Sign } from "./icon";
+import { joinDialog } from "./popup";
 import type { Item } from "./problems";
 
 /**
@@ -113,7 +114,8 @@ export function FormsDialog({ shown, title, text, forms, stay, onStay, go }: {
  * while shown: opened in the drawing that shows it, the focus on
  * focusRef's element where given, else where the browser puts it;
  * closed as shown says, the browser then giving the focus back to where
- * it was. Closed by the browser, by Escape among it, it runs onClose,
+ * it was. While open it is on popup.ts's stack for the app's Back, which
+ * closes it as Escape does (joinDialog). Closed by the browser, by Escape among it, it runs onClose,
  * but not for a close event heard after it opened again (lateClose);
  * while held (a request under way that is not to be left) Escape leaves
  * it open, and a close the browser makes all the same (a second Escape)
@@ -130,6 +132,8 @@ export function Modal({ shown, title, cls, held, focusRef, onClose, children }: 
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const keep = useRef(held);
+  keep.current = held;
   // opened and closed as shown says, the focus given in the drawing that opens it
   // biome-ignore lint/correctness/useExhaustiveDependencies: focusRef is a ref, read as the dialog opens
   useLayoutEffect(() => {
@@ -141,6 +145,11 @@ export function Modal({ shown, title, cls, held, focusRef, onClose, children }: 
     } else if (!shown && el.open) {
       el.close();
     }
+  }, [shown]);
+  // on the stack of Back while shown, after the effect that opens it
+  useLayoutEffect(() => {
+    if (!shown) return;
+    return joinDialog({ box: () => ref.current, held: () => !!keep.current });
   }, [shown]);
   return (
     <dialog ref={ref} class={cls} aria-labelledby={titleId} onCancel={(ev) => {

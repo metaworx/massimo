@@ -18,8 +18,9 @@
 // that opens its sign-in card; the app's
 // own settings, its appearance; a server's settings or App settings open at
 // the start where a server's ☰ asked for them; a server whose page failed
-// to load said not to answer; Back, which closes the open
-// menu, then the open panel, through a history entry of the page's own;
+// to load said not to answer; Back, which the app sends as an event while
+// the page has told it that something is open, and which closes the layers
+// in turn, the topmost first (syncBack, closeTop);
 // a pull down in the app, which checks every server again as ↻ does; the
 // server on the phone where the app has
 // it built in; what an action came to, in the page's toast. Everything
@@ -78,29 +79,19 @@ const conn = {
   panel: null, // their form
   fields: null, // its fields, {name, lan, remote, start, ask, push} (connectionDiffers)
   opened: null, // what they held as the settings opened, or as what is kept last changed (takeKept)
-  discard: null, // the question of settings with changes, while it is asked (closeSettingsAsked)
   panels: [], // the panels open, "settings", "add" or "app", the one opened last at the end (closeTop)
   can: true, // the phone has a strong biometric enrolled, as about() said (Store login)
   toastServer: null, // the id of the server the toast says does not answer (say)
 };
 
-// BACK_READY_MS is how long after the page's load the page waits before
-// its first history entry, so that the app's forgetting of the pages
-// before the list (MainActivity onPageFinished, clearHistory) is done.
-const BACK_READY_MS = 500;
-
-// BACK_MS is how long a take-back of the page's history entry waits for
-// its popstate before it ends all the same: there may be no entry left.
-const BACK_MS = 1000;
-
-// back is the page's own history entry (AP MobileApp, Block 19): one
-// while a menu or a panel is open, so that the app's Back reaches the
-// page as a popstate, which closes it (onPopState); none while nothing is
-// open, so that Back leaves the app. entry: it is there; leaving: a
-// take-back of it runs; ask: the question that Back asked, during which
-// there is none; ready: the page may push one; touch: it waits for the
-// user's first touch (awaitTouch).
-const back = { entry: false, leaving: false, ask: null, ready: false, timer: null, touch: false };
+// back is what the page last told the app (backOpen, contract version 10;
+// AP AppPages v1.1, Block 3): whether anything is open that Back closes
+// (anyOpen). While it is true the app's back callback is on and sends the
+// event back (onBack), which closes the top layer; while it is false Back
+// leaves the app; null before the first telling, which each load makes, so
+// that a state the app kept from the page before is told over. The page
+// keeps no history entry of its own.
+const back = { told: null };
 
 // theBridge is the app's bridge on this page, null in a browser.
 function theBridge() {
@@ -417,8 +408,8 @@ async function askMove(s, url) {
 }
 
 // moveSheet shows the move sheet for s and the address found, and
-// resolves true at Use it. While it shows, the page has its history
-// entry, and Back closes it as Not now does.
+// resolves true at Use it. While it shows, Back closes it as Not now
+// does (syncBack, closeTop).
 function moveSheet(s, url) {
   const dlg = $("move-dialog");
   $("move-title").textContent = t("connect.moveTitle", { name: s.name });
@@ -441,7 +432,7 @@ function moveSheet(s, url) {
     };
     dlg.showModal();
     $("move-no").focus();
-    syncBack(); // Back closes the sheet as its Not now does (onPopState)
+    syncBack(); // Back closes the sheet as its Not now does (closeTop)
   });
 }
 
@@ -558,8 +549,8 @@ function renderMenu() {
 
 // renderServers brings the list up to date row by row, in the order of
 // the names shown (byName), so that a probe that answers keeps the focus
-// and what is typed in the settings; then the ☰ and the Add card, and the
-// page's history entry (syncBack).
+// and what is typed in the settings; then the ☰ and the Add card, and what
+// the app is told is open (syncBack).
 function renderServers() {
   const list = $("server-list");
   const rows = new Map([...list.children].map((li) => [li.dataset.id, li]));
@@ -660,7 +651,7 @@ function toggleSettings(id) {
 }
 
 // settingsClosed notes that the open settings are gone, closed, or their
-// server saved or removed: none open, and the page's history entry
+// server saved or removed: none open, and what the app is told is open
 // brought up to date (panelShown), so that Back does not reach them.
 function settingsClosed() {
   conn.open = null;
@@ -771,32 +762,34 @@ function showSection(panel, key) {
   for (const sec of panel.querySelectorAll(".server-section")) sec.classList.toggle("hidden", sec.dataset.section !== key);
 }
 
-// closeSettingsAsked closes the open settings as Back does (viaBack) and
-// as their ✕ does, asking once where Connection's fields differ from what
-// is kept (D93-A, D94-A): Connection shown first where another section is,
-// the question in place of its Cancel and Save, the focus on it; Discard
-// closes them, Stay keeps them, and the page's history entry, which Back
-// took, is there again. A question asked already takes the focus again.
-function closeSettingsAsked(viaBack) {
+// closeSettingsAsked closes the open settings as Back does and as their ✕
+// does, asking once where Connection's fields differ from what is kept
+// (D93-A, D94-A): Connection shown first where another section is, the
+// question a warning in the shared box under the panel's ✕ (A3), Stay its
+// Cancel and the focus on it (D14-A), Discard closes them, Stay keeps
+// them. A question asked already is not asked again (the handle), and
+// Back closes it as its Stay (closeTop).
+function closeSettingsAsked() {
   const s = serverById(conn.open);
   if (!s || !conn.panel || !connectionDiffers(s)) {
     closeSettings();
     return;
   }
   showSection(conn.panel, "connection");
-  if (conn.discard && conn.discard.isConnected) {
-    if (viaBack) back.ask = conn.discard;
-    conn.discard.focusFirst();
-    return;
-  }
-  const actions = conn.panel.querySelector(".server-connection > .actions");
-  conn.discard = confirmInPlace(actions, t("connect.discardQuestion", { name: shownName(s) }), { yes: t("connect.discard"), no: t("leave.stay") },
-    () => closeSettings(), "button[type=submit]", () => {
-      back.ask = null;
+  const close = conn.panel.querySelector(".server-close");
+  close.focus(); // asked by Back from a field: the box takes the focus from its anchor alone
+  window.MassimoParts.confirm(close, {
+    kind: "warning",
+    text: t("connect.discardQuestion", { name: shownName(s) }),
+    yes: t("connect.discard"),
+    no: t("leave.stay"),
+    focusNo: true,
+    onYes: () => closeSettings(),
+    onNo: () => {
       markConnection(); // the fields as they stand now, put back meanwhile perhaps
       syncBack();
-    });
-  if (viaBack) back.ask = conn.discard;
+    },
+  });
 }
 
 function addressInput(value) {
@@ -823,7 +816,7 @@ let sectionSeq = 0;
 // it holds what is kept, and under them, after a rule, Remove server
 // with a line that says what it does, whose question warns of a key or a
 // session left; Login, its session with Sign out, the login by
-// fingerprint kept with its user, its key's id and Turn off, or Store
+// fingerprint kept with its user, its key's id and Forget login, or Store
 // login, and the keys and sessions left valid there, each acting at once
 // (fillLogin); Info (AP MobileApp v1.7, D163-A), the server's version and
 // id under Server (fillServer) and the certificate in place under
@@ -863,7 +856,8 @@ function settingsPanel(s) {
     if (left.length) question += " " + tn("connect.removeKeysLeft", left.length, { ids: left.map((k) => k.id).join(", ") });
     if (refused.length) question += " " + tn("connect.removeKeysRefused", refused.length, { ids: refused.map((k) => k.id).join(", "), name: s.name }); // D142-A
     if (unended.length) question += " " + tn("connect.removeSessionsLeft", unended.length, { ids: unended.map((x) => x.id).join(", ") });
-    confirmInPlace(removeBox.querySelector(".actions"), question, { yes: t("connect.remove") }, () => removeServer(s.id, msg), ".server-remove");
+    hideToast(); // the box may reach the window's foot, where the toast would cover it
+    window.MassimoParts.confirm(remove, { kind: "warning", text: question, yes: t("connect.remove"), onYes: () => removeServer(s.id, msg) });
   });
   // Remove on a line of its own under Cancel and Save, after a rule, with
   // what it does (AP MobileApp, F34); its line follows the login (fillFacts)
@@ -888,7 +882,7 @@ function settingsPanel(s) {
   const panel = elem("div", "panel server-panel");
   panel.tabIndex = -1;
   panel.setAttribute("aria-label", t("connect.settingsOf", { name: s.name }));
-  const close = button("×", { cls: "icon-btn card-close server-close", aria: t("action.close"), title: t("action.close") }, () => closeSettingsAsked(false));
+  const close = button("×", { cls: "icon-btn card-close server-close", aria: t("action.close"), title: t("action.close") }, () => closeSettingsAsked());
   const head = elem("div", "server-panel-head", textEl("h3", shownName(s), "server-panel-title"), close);
   const tabs = elem("div", "server-tabs");
   tabs.setAttribute("role", "tablist");
@@ -917,7 +911,6 @@ function settingsPanel(s) {
   panel.append(head, tabs, connection, login, info);
   conn.fields = { name, lan, remote, start, ask, push };
   conn.opened = keptValues(s);
-  conn.discard = null;
   showSection(panel, "connection");
   fillFacts(panel, s);
   return panel;
@@ -967,7 +960,7 @@ async function saveSettings(id, form, f) {
 // profile's address takes it (ui/src/profile/index.tsx).
 const MAX_KEY_ID = 999999999999999;
 
-// keysLeft are the keys of the phone's that Turn off or Forget all could
+// keysLeft are the keys of the phone's that Forget login or Forget all could
 // not revoke at a server, each {user, id} (`unrevoked`, contract version
 // 4), with `refused: true` where the server refused the key's own revoke
 // (AP MobileApp, D139-A); none from an app before it.
@@ -1024,7 +1017,7 @@ function fillFacts(panel, s) {
 // MobileApp, D111-A): the session the app holds there, with Sign out,
 // which says while the server does not answer that Sign out ends it there
 // the next time the app reaches the server (F42, D105-A), the login by
-// fingerprint kept there, with its user, its key's id and Turn off, or,
+// fingerprint kept there, with its user, its key's id and Forget login, or,
 // where the app holds a session and keeps no login, Store login,
 // each key of the phone's left valid there, with Show in My profile,
 // which opens the server's page at My profile with that key marked, off
@@ -1233,8 +1226,8 @@ const ASK_TEXTS = { password: "passwordAsk.text", provider: "passwordAsk.provide
 // refusal's way (ASK_TEXTS), and resolves to the proof of the password for
 // the server id at url (makeProof), or null: Cancel, Close, Escape and
 // Back, and at once for a way it has no words for. A failure is said in the
-// dialog, the field emptied. While it shows, the page has its history
-// entry, and Back closes it as Cancel does (onPopState).
+// dialog, the field emptied. While it shows, Back closes it as Cancel does
+// (syncBack, closeTop).
 function askPassword(id, url, params) {
   const p = params || {};
   const user = typeof p.user === "string" ? p.user : "";
@@ -1291,7 +1284,7 @@ function askPassword(id, url, params) {
     };
     dlg.showModal();
     (typed ? field : cancel).focus();
-    syncBack(); // Back closes the dialog as its Cancel does (onPopState)
+    syncBack(); // Back closes the dialog as its Cancel does (closeTop)
   });
 }
 
@@ -1375,8 +1368,22 @@ async function signOut(id, btn, msg) {
   if (!(res && res.ended)) probeServer(serverById(id));
 }
 
-// signOutAll signs the app out of every server (signOutAll), from the ☰.
-async function signOutAll() {
+// signOutAll signs the app out of every server (signOutAll), from the ☰,
+// once the user confirmed it in the shared box, a warning under the ☰
+// (AP AppPages v1.1, D17-A).
+function signOutAll() {
+  conn.toastServer = null;
+  hideToast();
+  window.MassimoParts.confirm(menuButton(), {
+    kind: "warning",
+    text: t("connect.signOutAllQuestion"),
+    yes: t("connect.signOutAll"),
+    onYes: signedOutAll,
+  });
+}
+
+// signedOutAll is signOutAll's action: the sessions dropped, the list drawn again.
+async function signedOutAll() {
   try {
     await conn.bridge.signOutAll();
   } catch (e) {
@@ -1641,19 +1648,34 @@ function fillCert(panel, s) {
   box.appendChild(facts);
 }
 
-// turnOff turns a server's login by fingerprint off (forget, which
+// turnOff asks, in the shared box under its button, a warning, whether to
+// forget a server's login by fingerprint (AP AppPages v1.1, D17-A, D22-A),
+// and forgets it (forgetLogin) on Yes. The box lives beside the button: a
+// redraw of the Login section that removes the button takes it away too.
+function turnOff(id, btn, msg) {
+  const s = serverById(id);
+  hideToast(); // the box may reach the window's foot, where the toast would cover it
+  window.MassimoParts.confirm(btn, {
+    kind: "warning",
+    text: t("connect.loginOffQuestion", { name: s ? s.name : "" }),
+    yes: t("connect.loginOffYes"),
+    onYes: () => forgetLogin(id, btn, msg),
+  });
+}
+
+// forgetLogin forgets a server's login by fingerprint (forget, which
 // revokes the key at the address the probe chose, with the session the
 // app holds there or with the key itself after the fingerprint, and
 // signs the app out there); the open settings lose its line and the
 // session's, drawn again from the list read again (fillFacts), and keep
 // what is typed in them, and the toast says whether
-// the server revoked the key, or whether this Turn off left it, to revoke
+// the server revoked the key, or whether this Forget login left it, to revoke
 // at the next sign-in there (`left`, contract version 4), or by its revoke
 // code the next time the app reaches the server (`pending`, version 6), or
 // whether the server refused the key, revoked or given a new secret elsewhere,
 // which its words say no more of (`refused`, AP MobileApp D137-A, D142-A); a
 // server that did not revoke it is probed again (AP MobileApp, D108-A).
-async function turnOff(id, btn, msg) {
+async function forgetLogin(id, btn, msg) {
   const s = serverById(id);
   const p = conn.probes[id] || {};
   const url = p.state === "lan" || p.state === "remote" ? p.url : "";
@@ -1682,37 +1704,9 @@ function menuButton() {
   return $("servers-menu").querySelector("summary");
 }
 
-// askInCard asks in the Servers card, under the list, what an entry of
-// the ☰ asks before it acts: No and Escape take the question back, Yes
-// runs onYes (which returns its promise, see confirmBox) and then takes
-// it back; the focus goes back to the ☰ either way. The toast of an
-// earlier action goes, so that it covers no part of the question on a
-// phone.
-function askInCard(text, yes, onYes) {
-  conn.toastServer = null;
-  hideToast();
-  const spot = $("servers-ask");
-  const done = () => {
-    clear(spot);
-    spot.classList.add("hidden");
-    menuButton().focus();
-  };
-  const box = confirmBox(text, { yes }, async () => {
-    try {
-      await onYes();
-    } finally {
-      done();
-    }
-  }, done);
-  clear(spot);
-  spot.appendChild(box);
-  spot.classList.remove("hidden");
-  box.focusFirst();
-  box.scrollIntoView({ block: "nearest" });
-}
-
-// forgetAll turns every kept login off, from the ☰, once the user
-// confirmed it in the card: each key revoked at its server as Turn off
+// forgetAll forgets every kept login, from the ☰, once the user
+// confirmed it in the shared box, a warning under the ☰ (AP AppPages v1.1,
+// D17-A): each key revoked at its server as Forget login
 // revokes it and the app signed out there, the fingerprint asked once per
 // server where the app holds no session there, then forgotten on the phone
 // (forgetAll, contract version 4); the toast names the servers that keep a
@@ -1721,7 +1715,9 @@ function askInCard(text, yes, onYes) {
 // here (D142-A). An app before version 4 answers
 // without them, and forgot on the phone alone.
 function forgetAll() {
-  askInCard(t("connect.forgetAllQuestion"), t("connect.forgetAll"), async () => {
+  conn.toastServer = null; // the toast of an earlier action goes, so that it covers no part of the question on a phone
+  hideToast();
+  window.MassimoParts.confirm(menuButton(), { kind: "warning", text: t("connect.forgetAllQuestion"), yes: t("connect.forgetAll"), onYes: async () => {
     const names = new Map(conn.servers.map((s) => [s.id, s.name || hostOf(s.lan || s.remote)]));
     const named = (ids) => ids.map((id) => names.get(id) || id).join(", ");
     let res;
@@ -1749,11 +1745,11 @@ function forgetAll() {
     if (res.left.length) text += " " + tn("connect.forgotKeysLeft", res.left.length, { names: named(res.left) });
     if (res.local.length) text += " " + tn("connect.forgotKeysLocal", res.local.length, { names: named(res.local) });
     say(text);
-  });
+  } });
 }
 
 // removeServer forgets a server, its certificate, its session and its
-// kept login, the login turned off first as Turn off does, else the session
+// kept login, the login forgotten first as Forget login does, else the session
 // signed out, at the address the probe chose (remove, contract version 5),
 // and says so in the toast: the login's key revoked, the ids of the phone's
 // keys and sessions still valid there, whether their revoke codes end them
@@ -1994,8 +1990,8 @@ async function exitApp() {
 // --- Back -------------------------------------------------------------
 
 // panelShown notes that a panel ("settings", "add" or "app") was opened,
-// the last opened at the end, or closed, and brings the page's history
-// entry up to date (syncBack).
+// the last opened at the end, or closed, and tells the app what is open
+// (syncBack).
 function panelShown(name, on) {
   conn.panels = conn.panels.filter((x) => x !== name);
   if (on) conn.panels.push(name);
@@ -2008,95 +2004,63 @@ function counts(name) {
   return name !== "add" || conn.servers.length > 0;
 }
 
-// anyOpen reports whether a menu or a panel is open, which Back closes.
-function anyOpen() {
-  return $("servers-menu").open || $("fp-dialog").open || $("password-ask").open || $("move-dialog").open || conn.panels.some(counts);
+// boxes is the number of floating boxes open (MassimoParts.open of
+// src/shared/popup.ts): a question that floats from a button, a dialog of
+// the shared parts; 0 where the bundle is not loaded.
+function boxes() {
+  const parts = window.MassimoParts;
+  return parts && typeof parts.open === "function" ? parts.open() : 0;
 }
 
-// syncBack brings the page's own history entry up to date (back): one
-// pushed, the address unchanged, as a menu or a panel opens, none while
-// Back's question is asked, and taken back as the last closes by other
-// means than Back, its popstate then the page's own (onPopState); from
-// BACK_READY_MS after the page's load on, while no take-back runs, and
-// once the user has touched the page: an entry a page adds before that is
-// one the WebView's Back passes over, as Chromium's history intervention
-// marks it (a panel opened at the start by the app's handover), so it
-// waits for the first touch (awaitTouch).
+// anyOpen reports whether anything is open that Back closes: the ☰, a box,
+// a dialog (the fingerprint sheet, the password's, the move sheet), a
+// panel, the settings' question among them.
+function anyOpen() {
+  return $("servers-menu").open || boxes() > 0 || $("fp-dialog").open || $("password-ask").open || $("move-dialog").open || conn.panels.some(counts);
+}
+
+// syncBack tells the app, through backOpen (contract version 10), whether
+// anything is open, ahead of the Back that would reach it: the app's back
+// callback is on while it is, and leaves the app while it is not. Told when
+// the state changes alone, and once at the first call; a call that failed
+// is told again at the next change.
 function syncBack() {
-  if (!back.ready || back.leaving) return;
-  const want = anyOpen() && !(back.ask && back.ask.isConnected);
-  if (want && !back.entry) {
-    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) {
-      awaitTouch();
+  if (!can("backOpen")) return;
+  const open = anyOpen();
+  if (open === back.told) return;
+  back.told = open;
+  conn.bridge.backOpen(open).catch(() => {
+    if (back.told === open) back.told = null;
+  });
+}
+
+// onBack takes the app's event back, its Back with the page's state open:
+// the top layer closes (closeTop), and the page tells its state again, as
+// a layer that stays (a box held, the settings asking) leaves it open.
+function onBack() {
+  closeTop();
+  syncBack();
+}
+
+// closeTop closes what Back closes, the topmost first: the fingerprint
+// sheet, as its Cancel does (askTrust resolves false), the password's
+// dialog so (askPassword resolves null) and the move sheet as its Not now
+// does; then a floating box, as Escape closes it (MassimoParts.closeTop),
+// a held one staying, before the panel under it (D3-A, D13-A); then the
+// open menu, the focus back on its summary; else the panel opened last, a
+// server's settings with changes asking first, the focus where its own
+// close puts it.
+function closeTop() {
+  for (const id of ["fp-dialog", "password-ask", "move-dialog"]) {
+    if ($(id).open) {
+      $(id).close();
       return;
     }
-    history.pushState({ massimo: "open" }, "");
-    back.entry = true;
-  } else if (!want && back.entry) {
-    back.entry = false;
-    back.leaving = true;
-    back.timer = setTimeout(endLeaving, BACK_MS);
-    history.back();
   }
-}
-
-// awaitTouch has syncBack run again after the user's first touch or key,
-// once (back.touch): the page has been active then.
-function awaitTouch() {
-  if (back.touch) return;
-  back.touch = true;
-  const again = () => {
-    if (!navigator.userActivation.hasBeenActive) return;
-    for (const type of ["pointerup", "click", "keydown"]) document.removeEventListener(type, later, true);
-    syncBack();
-  };
-  const later = () => setTimeout(again, 0);
-  for (const type of ["pointerup", "click", "keydown"]) document.addEventListener(type, later, true);
-}
-
-// endLeaving ends a take-back of the page's history entry: at its
-// popstate, or after BACK_MS where none came.
-function endLeaving() {
-  clearTimeout(back.timer);
-  back.timer = null;
-  back.leaving = false;
-  syncBack();
-}
-
-// keepHash gives the entry Back reached the page's fragment as it
-// stands: App settings' where they are open (openApp), else none.
-function keepHash() {
-  const want = location.pathname + location.search + ($("app-card").classList.contains("hidden") ? "" : APP_HASH);
-  if (location.pathname + location.search + location.hash !== want) history.replaceState(history.state, "", want);
-}
-
-// onPopState takes Back (the app's Back, history.back() in a browser):
-// the end of a take-back of the page's own, or Back, which closes the
-// fingerprint sheet first, as its Cancel does (askTrust resolves false),
-// and the password's dialog so (askPassword resolves null),
-// then the open menu, then the panel opened last (closeTop), a server's
-// settings with changes asking first; the entry is there again where
-// something is still open.
-function onPopState() {
-  if (back.leaving) {
-    keepHash();
-    endLeaving();
+  if (boxes() > 0) {
+    window.MassimoParts.closeTop();
     return;
   }
-  if (!back.entry) return;
-  back.entry = false;
-  keepHash();
-  if ($("fp-dialog").open) $("fp-dialog").close();
-  else if ($("password-ask").open) $("password-ask").close();
-  else if ($("move-dialog").open) $("move-dialog").close();
-  else closeTop();
-  syncBack();
-}
-
-// closeTop closes what Back closes: the open menu, the focus back on its
-// summary; else the panel opened last, the focus where its own close puts
-// it.
-function closeTop() {
   const menu = $("servers-menu");
   if (menu.open) {
     menu.open = false;
@@ -2105,16 +2069,17 @@ function closeTop() {
   }
   const top = conn.panels.filter(counts).pop();
   if (top === "settings" && !conn.open) panelShown("settings", false); // gone by other means: nothing to close
-  else if (top === "settings") closeSettingsAsked(true);
+  else if (top === "settings") closeSettingsAsked();
   else if (top === "add") closeAdd(true);
   else if (top === "app") closeApp();
 }
 
-// initBack wires Back: the popstate of the page's entries, and the menu's
-// opening and closing, which push and take back its entry.
+// initBack wires Back: the ☰'s opening and closing and the floating boxes'
+// (MassimoParts.watch) tell the app what is open.
 function initBack() {
-  window.addEventListener("popstate", onPopState);
   $("servers-menu").addEventListener("toggle", syncBack);
+  const parts = window.MassimoParts;
+  if (parts && typeof parts.watch === "function") parts.watch(syncBack);
 }
 
 // --- adding a server --------------------------------------------------
@@ -2189,8 +2154,8 @@ function nameFingerprintSheet() {
 // askTrust shows the fingerprint sheet for the server at url and
 // resolves true when the user trusts the certificate: fresh, the
 // server's, for the first time, or in place of old, the one trusted
-// until now, whose change it warns of. While it shows, the page has its
-// history entry, and Back closes it as Cancel does.
+// until now, whose change it warns of. While it shows, Back closes it as
+// Cancel does (syncBack, closeTop).
 function askTrust({ url, old, fresh }) {
   const dlg = $("fp-dialog");
   const params = { address: hostOf(url) };
@@ -2219,7 +2184,7 @@ function askTrust({ url, old, fresh }) {
     };
     dlg.showModal();
     $("fp-cancel").focus();
-    syncBack(); // Back closes the sheet as its Cancel does (onPopState)
+    syncBack(); // Back closes the sheet as its Cancel does (closeTop)
   });
 }
 
@@ -2523,6 +2488,7 @@ function onBridgeEvent(ev) {
   else if (d.type === "network") probeAll();
   else if (d.type === "refresh") whileBusy($("probe-btn"), probeAll);
   else if (d.type === "core") renderCore(d.status);
+  else if (d.type === "back") onBack();
 }
 
 async function init() {
@@ -2563,10 +2529,3 @@ async function init() {
 }
 
 document.addEventListener("DOMContentLoaded", init);
-// the page's history entries from BACK_READY_MS after its load on (syncBack)
-window.addEventListener("load", () =>
-  setTimeout(() => {
-    back.ready = true;
-    if (conn.bridge) syncBack();
-  }, BACK_READY_MS),
-);

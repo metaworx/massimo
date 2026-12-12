@@ -35,10 +35,10 @@ and the sign-in icon beside it opens its sign-in form straight away.
   the servers the app finds on your network, and a field for an address.
   The card closes once a server is added, or with **×**.
   While the list is empty, the card is always there.
-- **Sign out of all**, which signs the app out of every server.
+- **Sign out of all**, which signs the app out of every server; it asks first.
 - **Forget all stored credentials**,
-  where a server keeps a login by fingerprint; it asks first, under the list,
-  and turns every such login off (below).
+  where a server keeps a login by fingerprint; it asks first,
+  and forgets every such login (below).
 - **App settings**, below.
 - **Exit**, which closes the app as swiping it away from the recent apps does:
   the sessions it held only in memory end at the next start.
@@ -95,13 +95,13 @@ They have three tabs, **Connection**, **Login** and **Info**,
   "The phone's clock").
 - **A session of this phone is still valid here**,
   where the app forgot a session while the server did not answer (Sign out,
-  Turn off, Forget all, or a new sign-in in its place,
+  Forget login, Forget all, or a new sign-in in its place,
   or the app closed or ended by the phone while it was signed in):
   the next time the app reaches the server,
   it ends that session there by itself, and the line goes;
   a server older than the app's way of doing that ends it at the next sign-in
   there as the same user.
-- **A key of this phone is still valid here**, where Turn off or Forget all
+- **A key of this phone is still valid here**, where Forget login or Forget all
   could not remove the phone's key at the server,
   or the phone no longer opens its login, or a new certificate was trusted:
   **Show in My profile** checks the server, then opens it at My profile,
@@ -215,13 +215,13 @@ the address the copy came from.
   the next sign-in binds it**: the first time you open the server,
   the sign-in form asks for your password once, and keeps a new,
   bound login in its place; the old key is ended at the server.
-  With the form's switch turned off, the old login is turned off, none is kept.
+  With the form's switch turned off, the old login is forgotten, none is kept.
   A server that cannot bind says **This server cannot bind the login**,
   and the login stays as it was.
 - A login that is bound is not renewed in place: to keep a new one,
-  turn the login off in the server's settings and keep it again.
+  forget the login in the server's settings and keep it again.
 - If the screen lock is turned off, or the phone takes the key back,
-  the login is gone from the app, as after Turn off,
+  the login is gone from the app, as after Forget login,
   and its key is ended at the next contact with the server.
   Sign in with your password and keep the login anew.
 - The binding needs no fingerprint of its own:
@@ -285,9 +285,9 @@ the app never sends the key: anyone on the way could read it there.
 The sign-in form then says so and offers your password only.
 At home, on the local network, plain `http://` works as usual.
 
-### Turning it off
+### Forgetting a login
 
-- **Turn off**, in the server's settings on the app's list of servers,
+- **Forget login…**, in the server's settings on the app's list of servers,
   removes the key at the server,
   signs you out there and forgets the key on the phone.
   Where the app is signed in to that server it needs nothing more;
@@ -298,12 +298,12 @@ At home, on the local network, plain `http://` works as usual.
   it asks for your fingerprint once,
   for all the servers the app is not signed in to.
   A login kept by an older version of the app asks once more for itself,
-  until you turn it off or keep it again.
+  until you forget it or keep it again.
   If you cancel the fingerprint, it asks no more,
   and those keys stay valid at their servers (below).
   Its message names the servers where a key stays valid.
 - **Remove server**, in a server's settings,
-  turns its login by fingerprint off first, as Turn off does,
+  forgets its login by fingerprint first, as Forget login does,
   or signs the app out there, then forgets everything the app kept for it.
   It says so before, and warns where a key or a session of the phone is still valid there;
   afterwards its message names any key or session that stays valid,
@@ -311,28 +311,28 @@ At home, on the local network, plain `http://` works as usual.
 
 Where the server refuses the phone's key (it was revoked,
 has ended or was given a new secret elsewhere, and the app cannot tell which),
-Turn off says only that the login is off on this phone and the app signed out.
+Forget login says only that the login is forgotten on this phone and the app signed out.
 Forget all says nothing more of it,
 and the server's settings show no line for it.
 Remove says one line: if the key is still listed under My profile at the server,
 revoke it there.
 Where the server answers that the phone's key may not revoke itself (a key held
 to addresses the phone is not on, or of a disabled user),
-Turn off ends the key at once with its revoke code;
+Forget login ends the key at once with its revoke code;
 if the server does not answer,
 the app ends the key the next time it reaches the server.
 
 The next time you sign in to that server as the same user,
 and the key still works, the app asks once whether to revoke it,
 and says who gave it a new secret, when and from where.
-This holds too for a key that Turn off could not end because the server gave no answer,
+This holds too for a key that Forget login could not end because the server gave no answer,
 if it has a new secret since: the server's later answer proves no revoke.
 Revoke ends it, and Keep leaves it as it is,
 and you can revoke it later under My profile; if you dismiss the question,
 it comes again at the next sign-in.
 A key that was revoked or has ended is not asked about.
 
-When Turn off or Forget all cannot remove the key at the server (it does not answer,
+When Forget login or Forget all cannot remove the key at the server (it does not answer,
 or you dismiss the fingerprint), the phone forgets the key all the same,
 and the server's settings say that a key of this phone is still valid there.
 Where the server did not answer,

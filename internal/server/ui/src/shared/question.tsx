@@ -232,9 +232,12 @@ function elsewhere(button: Element | null, box: Element | null, from: Element | 
  * drawn and not read as content (hidden, which a name taken by id from it
  * still reads), so that it is said first and once, and the text's own element
  * holds the text alone; it stands after the text, where it moves nothing, the
- * children following it. A normal one has the text alone.
+ * children following it. A normal one has the text alone. With focusNo the
+ * escape button has the focus as the box opens, in the default button's
+ * place, for a question whose Yes is the one to be pressed with care (AP
+ * AppPages, D14-A).
  */
-export function ConfirmBox({ button, boxRef, from, align, kind = "normal", text, textCls, cls, answers, held, stay, step = "", children }: {
+export function ConfirmBox({ button, boxRef, from, align, kind = "normal", text, textCls, cls, answers, held, stay, focusNo, step = "", children }: {
   button: RefObject<HTMLElement | null>;
   boxRef?: RefObject<HTMLDivElement | null>;
   from?: Element | null;
@@ -246,6 +249,7 @@ export function ConfirmBox({ button, boxRef, from, align, kind = "normal", text,
   answers: [Answer & { type: "escape" }, ...Answer[]];
   held?: boolean;
   stay?: boolean;
+  focusNo?: boolean;
   step?: string;
   children?: ComponentChildren;
 }) {
@@ -257,7 +261,8 @@ export function ConfirmBox({ button, boxRef, from, align, kind = "normal", text,
   const box = boxRef || own;
   const first = useRef<HTMLButtonElement>(null);
   const focused = useRef<string | null>(null);
-  const main = answers.find((a) => a.type === "default");
+  // the button that has the focus as the box opens: the default one, or with focusNo the escape one
+  const main = focusNo ? answers[0] : answers.find((a) => a.type === "default");
   // in the drawing's own turn, once Float has placed the box (its effects run before its parent's); a next step waits until the button is on
   useLayoutEffect(() => {
     if (stay || held || main?.off || focused.current === step) return;
@@ -307,14 +312,18 @@ export function ConfirmBox({ button, boxRef, from, align, kind = "normal", text,
  * opening. From Yes's click until its request has answered (ask.sending)
  * Cancel and Yes are off and a sign-out alone closes the box. stay, step and
  * cls are ConfirmBox's. off keeps Yes off while something it waits for runs
- * (the row's own save still under way).
+ * (the row's own save still under way). no labels the button that
+ * takes the question back, Cancel where not given (D4-A: "Stay"); focusNo
+ * gives that button the focus as the box opens, in Yes's place (D14-A).
  */
-export function Question({ ask, kind, align, text, yes, onYes, stay, off, step, cls, children }: {
+export function Question({ ask, kind, align, text, yes, no, focusNo, onYes, stay, off, step, cls, children }: {
   ask: Asked;
   kind?: Kind;
   align?: "left" | "right";
   text: string;
   yes: string;
+  no?: string;
+  focusNo?: boolean;
   onYes: () => Promise<unknown>;
   stay?: boolean;
   off?: boolean;
@@ -324,8 +333,8 @@ export function Question({ ask, kind, align, text, yes, onYes, stay, off, step, 
 }) {
   const busy = ask.sending.busy;
   return (
-    <ConfirmBox button={ask.ref} boxRef={ask.box} from={ask.from.current} align={align} kind={kind} text={text} cls={cls} held={busy} stay={stay} step={step} answers={[
-      { type: "escape", cls: "confirm-no", label: t("action.cancel"), off: busy, press: (clicked) => ask.done(clicked) },
+    <ConfirmBox button={ask.ref} boxRef={ask.box} from={ask.from.current} align={align} kind={kind} text={text} cls={cls} held={busy} stay={stay} focusNo={focusNo} step={step} answers={[
+      { type: "escape", cls: "confirm-no", label: no || t("action.cancel"), off: busy, press: (clicked) => ask.done(clicked) },
       { type: "default", cls: "confirm-yes", label: yes, off: busy || off, busy, press: () => ask.sending.run(onYes) },
     ]}>
       {children}

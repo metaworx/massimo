@@ -238,7 +238,7 @@ export function Card() {
       await put; // in the app the session kept by the bridge first, which login.keep reads on another thread (D68-A)
       if (!(await keepLogin(login))) return;
     } else if (rebound && !keep && offer(app.value) && login && typeof login.off === "function") {
-      // the switch off: the old login is turned off, its key ended, and nothing is kept
+      // the switch off: the old login is forgotten, its key ended, and nothing is kept
       await put;
       try {
         await login.off();

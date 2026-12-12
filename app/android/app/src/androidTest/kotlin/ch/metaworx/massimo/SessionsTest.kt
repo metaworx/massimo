@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
 
 /**
  * Sessions and keys (AP MobileApp, Block 16; F28, F38; D69-A, D80-B), each
- * read back from the server's audit: Turn off with a password's session
+ * read back from the server's audit: Forget login with a password's session
  * revokes the kept key with it, no prompt, and signs it out; without one, the key
  * revokes itself after the prompt; Remove of a server without a kept login
  * signs its session out first.
@@ -39,7 +39,8 @@ class SessionsTest : EmulatorTest() {
         openSettings(id)
         section(id, "login")
         page.click(row(id) + " .server-login-off")
-        page.waitFor("!!conn.servers.find((s) => s.id === ${q(id)}) && !conn.servers.find((s) => s.id === ${q(id)}).login", "the login turned off")
+        confirm()
+        page.waitFor("!!conn.servers.find((s) => s.id === ${q(id)}) && !conn.servers.find((s) => s.id === ${q(id)}).login && !document.querySelector('.float.confirm-box')", "the login forgotten, its question gone")
         Prompt.none(NO_MORE_MS)
         val rows = h.since(mark)
         val revoke = rows.firstOrNull { it.action == "token.revoke" && it.target == "token:$key" && it.result == "ok" }
@@ -59,8 +60,9 @@ class SessionsTest : EmulatorTest() {
         openSettings(id)
         section(id, "login")
         page.click(row(id) + " .server-login-off")
+        confirm()
         Prompt.pass(Prompt.off(A))
-        page.waitFor("!!conn.servers.find((s) => s.id === ${q(id)}) && !conn.servers.find((s) => s.id === ${q(id)}).login", "the login turned off")
+        page.waitFor("!!conn.servers.find((s) => s.id === ${q(id)}) && !conn.servers.find((s) => s.id === ${q(id)}).login && !document.querySelector('.float.confirm-box')", "the login forgotten, its question gone")
         val rows = h.since(mark)
         assertTrue("the key $key not revoked by itself: $rows", rows.any { it.action == "token.revoke" && it.target == "token:$key" && it.tokenId == key && it.result == "ok" })
     }
@@ -79,9 +81,8 @@ class SessionsTest : EmulatorTest() {
         openSettings(id)
         section(id, "connection")
         page.click(row(id) + " .server-remove")
-        page.waitFor("!!document.querySelector(${q(row(id) + " .server-remove-box .confirm-yes")})", "Remove's question")
-        page.click(row(id) + " .server-remove-box .confirm-yes")
-        page.waitFor("conn.servers.length === 0", "the server removed")
+        confirm()
+        page.waitFor("conn.servers.length === 0 && !document.querySelector('.float.confirm-box')", "the server removed, its question gone")
         val rows = h.since(mark)
         assertTrue("the session $session not signed out: $rows", rows.any { it.action == "logout" && it.result == "ok" && it.tokenId == session })
         assertEquals("the session still valid at the server", 401, h.status(token))

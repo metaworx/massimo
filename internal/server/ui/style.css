@@ -547,7 +547,7 @@ body.scrolled #pending { display: none !important; }
 .message.ok { border-color: var(--ok); }
 .message.bad { border-color: var(--bad); }
 
-/* inline panels: settings, house, vacation, a confirmation (confirmBox) */
+/* inline panels: settings, house, vacation */
 .panel {
   width: 100%;
   background: var(--card);
@@ -1163,9 +1163,6 @@ input[type="datetime-local"] { max-width: 100%; }
 button.subtle { color: var(--muted); }
 .house .panel { margin: 0 14px 14px; width: auto; }
 .room .panel { margin: 8px 14px 6px; width: auto; }
-/* a question the app's page asks in the page (confirmBox of components.js) */
-.panel.confirm-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.panel.confirm-box .actions { margin: 0; }
 
 /* tiles */
 .tiles {
@@ -2668,7 +2665,6 @@ massimo-week-program { display: contents; }
 .server-login-kept, .server-fact { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; overflow-wrap: anywhere; }
 /* the list's ☰ in the header, its items dropping down from it */
 .menu.nav-menu.servers-menu { position: relative; flex: none; }
-.servers-ask:not(:empty) { margin-top: 10px; }
 .cert-value { overflow-wrap: anywhere; }
 .server-row > .server-panel { flex-basis: 100%; }
 /* a server's settings in three sections (connect.js settingsPanel, AP
