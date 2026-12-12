@@ -781,7 +781,14 @@ hence `failed_checks_forgotten`.
   and they and Change…'s form end where ⋯ does,
   or start 16 px from the window's left where it lacks the room;
   the arrow keys move between the items, of a room tile's ⋯ too,
-  and Escape gives the focus back to ⋯.
+  and Escape gives the focus back to ⋯;
+  on a room tile's head, a key's row, a Cube backup's row
+  and a server backup's head (made onto a local target the test adds)
+  ⋯ is filled with `--card-head` and outlined by 1 px of `--line`;
+  hovered, or open with the mouse away,
+  it is filled with a mix of `--card-head` and `--fg`,
+  in the light and the dark set
+  (Playwright's colour scheme; AP Dropdowns v1.3, Block 7).
 - `test_settings.py`:
   My settings and System settings open, each alone, with their parts;
   with the Cube's panel open in System settings,

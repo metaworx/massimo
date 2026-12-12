@@ -9,10 +9,12 @@ session, and the settings file's key has no ⋯. A Cube backup's row has ⋯ at
 the right of its first line, holding Download, Restore…, Compare with the one
 before and Delete, and turns while one of them runs. The arrow keys move
 between the items, of a room tile's ⋯ too, Escape gives the focus back to ⋯,
-and so does a choice."""
-from conftest import api_call
-from helpers import (choose_dots, dots_button, first_thermostat_room, has_focus, hold, in_tile, named_buttons, open_by_key, revoke_keys, scroll_width,
-                     settled, show_view, undo, unhold, wait_held, wait_until)
+and so does a choice. Its button is filled with the grey of the section
+heads and outlined by the line, a step toward the text colour hovered or
+open, in the light set and the dark (AP Dropdowns v1.3, Block 7)."""
+from conftest import api_call, backup_key_made, backups_cleaned
+from helpers import (BACKUPS_API, BACKUPS_KEEP, BACKUP_TARGETS_API, choose_dots, data_path, dots_button, first_thermostat_room, has_focus, hold, in_tile,
+                     named_buttons, open_by_key, revoke_keys, scroll_width, settled, show_view, undo, unhold, wait_held, wait_until)
 
 SERIAL = "KEQ0000100"
 BOX = "#cube-backup .backup-box"
@@ -38,6 +40,28 @@ BACKUP_ROW = """(row) => {
   const when = row.querySelector('.backup-when').getBoundingClientRect(), head = row.querySelector('.backup-head').getBoundingClientRect();
   return { right: Math.abs(dots.right - r.right) < 1.5, level: Math.abs((dots.top + dots.bottom) / 2 - (when.top + when.bottom) / 2) < 6,
            beside: dots.left >= head.right - 1 };
+}"""
+
+# ⋯'s fill, text and border as the page computes them, with what the
+# page's variables make of them: a probe element takes each colour as the
+# browser serialises it, so that the two compare as strings whichever form
+# (rgb(), color()) it uses.
+FILL = """(button) => {
+  const probe = document.createElement('i');
+  document.body.append(probe);
+  const as = (prop, css) => { probe.style[prop] = css; return getComputedStyle(probe)[prop]; };
+  const style = getComputedStyle(button);
+  const got = {
+    fill: style.backgroundColor,
+    head: as('backgroundColor', 'var(--card-head)'),
+    mixed: as('backgroundColor', 'color-mix(in srgb, var(--card-head) 85%, var(--fg))'),
+    ink: style.color,
+    fg: as('color', 'var(--fg)'),
+    line: as('backgroundColor', 'var(--line)'),
+    borders: ['Top', 'Right', 'Bottom', 'Left'].map((s) => [style['border' + s + 'Width'], style['border' + s + 'Style'], style['border' + s + 'Color']].join(' ')),
+  };
+  probe.remove();
+  return got;
 }"""
 
 
@@ -224,3 +248,78 @@ def test_a_room_tiles_menu_takes_the_arrow_keys(page, case):
     page.keyboard.press("Escape")
     assert wait_until(page, f"!document.querySelector(\"{sel}\").open", 5), "Escape closes it"
     assert has_focus(page, sel + " > summary"), "the focus back on ⋯"
+
+
+def fills(page, button, where):
+    """⋯, button, of where, in the light set and in the dark: its fill is
+    --card-head and its border 1 px solid --line on every side, its text
+    --fg; hovered, and open with the mouse away, its fill is the one mix of
+    --card-head and --fg and differs from --card-head, the border still
+    --line. --card-head differs between the two sets, so that both were
+    taken."""
+    heads = {}
+    for mode in ("light", "dark"):
+        page.emulate_media(color_scheme=mode)
+        at = f"{where}, the {mode} set"
+        page.mouse.move(0, 0)
+        rest = button.evaluate(FILL)
+        heads[mode] = rest["head"]
+        assert rest["fill"] == rest["head"], f"{at}: filled with --card-head: {rest}"
+        assert rest["borders"] == [f"1px solid {rest['line']}"] * 4, f"{at}: 1 px of --line on its four sides: {rest}"
+        assert rest["ink"] == rest["fg"], f"{at}: its text --fg: {rest}"
+        button.hover()
+        hovered = button.evaluate(FILL)
+        assert hovered["fill"] == hovered["mixed"] != hovered["head"], f"{at}: hovered, the mix of --card-head and --fg: {hovered}"
+        assert hovered["borders"] == rest["borders"], f"{at}: hovered, the border is the line: {hovered}"
+        button.click()
+        page.mouse.move(0, 0)
+        assert button.evaluate("(b) => b.parentElement.open"), f"{at}: ⋯ opened"
+        opened = button.evaluate(FILL)
+        assert opened["fill"] == opened["mixed"] != opened["head"], f"{at}: open, the mix of --card-head and --fg: {opened}"
+        assert opened["borders"] == rest["borders"], f"{at}: open, the border is the line: {opened}"
+        page.keyboard.press("Escape")
+        ok, _ = settled(page, lambda: button.evaluate("(b) => b.parentElement.open"), lambda is_open: not is_open)
+        assert ok, f"{at}: Escape closes it"
+    assert heads["light"] != heads["dark"], f"{where}: the light and the dark set both taken: {heads}"
+
+
+def test_the_dots_button_is_filled_with_the_grey_of_the_heads(page, case):
+    """On a room tile's head, a key's row, a Cube backup's row and a server
+    backup's head ⋯ is filled with --card-head and outlined by --line,
+    hovered or open a step toward --fg of it, in the light and the dark
+    set."""
+    prefix = f"ui-test-dots-fill-{case.width}-{case.lang}-"
+    revoke_keys(prefix)
+    backups_cleaned()
+    backup_key_made()
+    key = api_call("POST", "api/v1/users/operator/tokens", {"label": prefix + "key"})
+    target = {"name": "Here", "kind": "local", "config": {"path": data_path(f"dots-fill-{case.width}-{case.lang}")}, "retention": BACKUPS_KEEP}
+    api_call("POST", BACKUP_TARGETS_API, target)
+    server_backup = api_call("POST", BACKUPS_API, {"target": "Here"})["backup"]
+    taken = api_call("POST", f"api/v1/cubes/{SERIAL}/backups", {})["id"]
+    try:
+        room = first_thermostat_room(page)
+        fills(page, page.locator(in_tile(room, ".tile-head > details.dots > summary")), "a room tile's head")
+
+        show_view(page, "system")
+        page.locator(OPERATOR + " > summary").click()
+        row = page.locator(f"{OPERATOR} .user-tokens li[data-id='{key['id']}']")
+        row.wait_for()
+        fills(page, dots_button(row), "a key's row")
+
+        show_view(page, "cube")
+        backup = page.locator(f"{BOX} .backups-list .backup-row:first-child")
+        backup.wait_for()
+        fills(page, dots_button(backup), "a Cube backup's row")
+
+        show_view(page, "maint")
+        fold = page.locator(f".sb-backup[data-uuid='{server_backup['uuid']}']")
+        fold.wait_for()
+        fills(page, fold.locator(":scope > summary .sb-backup-menu > summary"), "a server backup's head")
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+    finally:
+        page.emulate_media(color_scheme="light")
+        revoke_keys(prefix)
+        undo(f"the backup {taken}", lambda: api_call("DELETE", f"api/v1/cubes/{SERIAL}/backups/{taken}"))
+        backups_cleaned()
+    show_view(page, "tiles")
