@@ -2289,11 +2289,36 @@ And the hashes are bounded besides.
 At most one a core, four at the most, run at once, and eight more wait;
 a check, a user add or a password change beyond them
 is answered `503` with `Retry-After: 5`.
-So a box holds at most that many 19 MiB blocks for passwords in use at once,
-and about as many again freed but not yet collected:
-eight checks sent together peak at 38 MiB of heap with one slot,
+So a box holds at most that many 19 MiB blocks for passwords in use at once.
+Before the gate collected, the freed blocks waited for the collector as well:
+eight checks sent together peaked at 38 MiB of heap with one slot,
 152 MiB without the bound, and eight times 64 MiB with the parameters
-of the first releases (`BenchmarkPasswordChecksAtOnce` in `internal/store`).
+of the first releases (`BenchmarkPasswordChecksAtOnce` in `internal/store`,
+whose gate collects nothing, as every gate of a test binary).
+
+The gate also frees what the hashes leave.
+On a 32-bit ARM the collector scans a hash that asynchronous preemption
+stopped in the middle conservatively,
+so a word of its state that looks like a pointer keeps a dead 19 MiB state:
+a Raspberry Pi 1 went to 175 to 214 MB after ten wrong passwords,
+on a box with 437 MB (measured on 2026-12-12).
+A collection that runs while no hash does frees them,
+and a flooded gate with several slots never drains,
+so after as many hashes have begun as it has slots, since its last collection,
+the gate freezes:
+it begins none, the running ones finish, a collection runs with none running,
+and it opens again; it also collects whenever it drains.
+Those who wait are served in the order they came,
+and those who arrive during a freeze or a collection wait behind them.
+A box then holds its base and about one state a slot, whatever the load,
+twice that where a check rehashes an old hash in its slot:
+66 MB against 175 to 214 MB on the Pi 1, 116 MB against 205 MB on four slots.
+One slot, the Pi 1's, collects after every hash,
+which takes about 50 ms against a hash's seconds;
+with several, a slot that frees up during a freeze waits for the collection,
+and a caller is refused (`503`) once those running and waiting are as many
+as the slots and the eight places, so one can be while a slot is free.
+The same code runs on every platform, with no case for the 32-bit one.
 
 ### Sign-in through OpenID Connect
 
