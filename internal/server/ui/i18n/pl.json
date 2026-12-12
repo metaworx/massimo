@@ -913,7 +913,7 @@
 
   "help.profilePassword": "Hasło pozwala logować się nazwą w dowolnej przeglądarce. Jest rejestrowane przez OPAQUE w tej przeglądarce, więc serwer nigdy go nie widzi; zmiana wymaga obecnego. Zapisz je ustawia.",
 
-  "help.profileTokens": "Każda przeglądarka zalogowana jako ty to sesja; klucz API loguje program. Unieważnij kończy ją od razu, wylogowując tę przeglądarkę lub program. Utwórz klucz tworzy klucz, pokazany tylko raz: wtedy go skopiuj. Gdy serwer unieważnia nieużywane klucze, wiersz klucza mówi kiedy; Zachowaj mimo nieużywania, dostępne dla tego, kto zarządza twoim użytkownikiem, wyłącza z tego klucz. Klucz może mieć datę końca, przy tworzeniu lub później przez Zmień…; od tej chwili jest odrzucany. Nowy sekret daje kluczowi nowy sekret, pokazany raz; klucz zachowuje swój identyfikator i nazwę, a to, co miało stary, zostaje odrzucone, podczas gdy klucze nim utworzone zostają; Unieważnij kończy klucz i klucze nim utworzone.",
+  "help.profileTokens": "Każda przeglądarka zalogowana jako ty to sesja; klucz API loguje program. Unieważnij kończy ją od razu, wylogowując tę przeglądarkę lub program. Nowy klucz API otwiera mały formularz, a przycisk Utwórz klucz w tym formularzu tworzy klucz, pokazany tylko raz: wtedy go skopiuj. Gdy serwer unieważnia nieużywane klucze, wiersz klucza mówi kiedy; Zachowaj mimo nieużywania, dostępne dla tego, kto zarządza twoim użytkownikiem, wyłącza z tego klucz. Klucz może mieć datę końca, przy tworzeniu lub później przez Zmień…; od tej chwili jest odrzucany. Nowy sekret daje kluczowi nowy sekret, pokazany raz; klucz zachowuje swój identyfikator i nazwę, a to, co miało stary, zostaje odrzucone, podczas gdy klucze nim utworzone zostają; Unieważnij kończy klucz i klucze nim utworzone.",
 
   "help.profileLinked": "Powiąż loguje cię raz u dostawcy; konto, które wróci, jest pokazane, a Powiąż tam sprawia, że loguje cię także tutaj. Ponowne powiązanie u dostawcy zastępuje tam powiązanie. Usuń kończy powiązanie, ale nie twój ostatni sposób logowania.",
   "help.roomName": "Nazwa pomieszczenia, zapisana w Cube i widoczna w każdym programie, który się z nim komunikuje.",
@@ -2571,6 +2571,7 @@
   "users.keyManagesHint": "Kto kontroluje dozwolony adres, może tym kluczem utworzyć logowanie działające z dowolnego miejsca. Daj skryptowi własnego użytkownika z wąską rolą.",
   "users.keyManagesBadge": "zarządza użytkownikami",
   "users.newKey": "Nowy klucz API",
+  "users.keyPurpose": "Przeznaczenie",
   "users.keyLabel": "do czego służy klucz",
   "users.keyLabelNeeded": "Podaj, do czego służy klucz.",
   "users.createKey": "Utwórz klucz",
@@ -2615,6 +2616,10 @@
   "roles.badge.count.many": "{n} ról",
   "roles.badge.count.other": "{n} ról",
   "roles.capabilities": "Uprawnienia",
+  "roles.capsSummary.one": "Uprawnienia (przyznane: {n})",
+  "roles.capsSummary.few": "Uprawnienia (przyznane: {n})",
+  "roles.capsSummary.many": "Uprawnienia (przyznane: {n})",
+  "roles.capsSummary.other": "Uprawnienia (przyznane: {n})",
   "roles.ownerNote": "Właściciel ma każde uprawnienie i nie można go zmienić, wyłączyć ani usunąć.",
   "roles.saved": "{role} zapisana.",
   "roles.create": "Utwórz",

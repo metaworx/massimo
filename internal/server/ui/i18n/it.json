@@ -902,7 +902,7 @@
 
   "help.profilePassword": "Una password ti permette di accedere con il tuo nome in qualsiasi browser. Viene registrata con OPAQUE in questo browser, quindi il server non la vede mai; una modifica chiede quella attuale. Salva la imposta.",
 
-  "help.profileTokens": "Ogni browser connesso a tuo nome è una sessione; una chiave API connette un programma. Revoca ne termina una subito, disconnettendo quel browser o programma. Crea la chiave ne crea una, mostrata una sola volta: copiala allora. Dove il server fa scadere le chiavi inutilizzate, la riga di una chiave dice quando; Tieni anche se inutilizzata, offerto a chi gestisce il tuo utente, la esenta. Una chiave può avere una data di fine, alla creazione o più tardi con Modifica…; da allora è rifiutata. Nuovo segreto dà a una chiave un nuovo segreto, mostrato una volta; la chiave mantiene ID e nome, e ciò che deteneva il vecchio viene rifiutato, mentre le chiavi create con essa restano; Revoca termina una chiave e le chiavi create con essa.",
+  "help.profileTokens": "Ogni browser connesso a tuo nome è una sessione; una chiave API connette un programma. Revoca ne termina una subito, disconnettendo quel browser o programma. Nuova chiave API apre un piccolo modulo; Crea la chiave, al suo interno, ne crea una, mostrata una sola volta: copiala allora. Dove il server fa scadere le chiavi inutilizzate, la riga di una chiave dice quando; Tieni anche se inutilizzata, offerto a chi gestisce il tuo utente, la esenta. Una chiave può avere una data di fine, alla creazione o più tardi con Modifica…; da allora è rifiutata. Nuovo segreto dà a una chiave un nuovo segreto, mostrato una volta; la chiave mantiene ID e nome, e ciò che deteneva il vecchio viene rifiutato, mentre le chiavi create con essa restano; Revoca termina una chiave e le chiavi create con essa.",
 
   "help.profileLinked": "Collega ti fa accedere una volta presso il provider; l'account tornato viene mostrato, e Collega lì ti fa accedere con esso anche qui. Collegare di nuovo presso un provider vi sostituisce il collegamento. Rimuovi termina un collegamento, ma non il tuo ultimo modo di accedere.",
   "help.roomName": "Il nome del locale, memorizzato sul Cube e mostrato da ogni programma che comunica con esso.",
@@ -2508,6 +2508,7 @@
   "users.keyManagesHint": "Chi controlla un indirizzo consentito può creare con questa chiave un accesso che funziona da ovunque. Dai a uno script un utente proprio con un ruolo ristretto.",
   "users.keyManagesBadge": "gestisce utenti",
   "users.newKey": "Nuova chiave API",
+  "users.keyPurpose": "Scopo",
   "users.keyLabel": "a cosa serve la chiave",
   "users.keyLabelNeeded": "Indica a cosa serve la chiave.",
   "users.createKey": "Crea la chiave",
@@ -2548,6 +2549,8 @@
   "roles.badge.count.one": "{n} ruolo",
   "roles.badge.count.other": "{n} ruoli",
   "roles.capabilities": "Capacità",
+  "roles.capsSummary.one": "Capacità ({n} concessa)",
+  "roles.capsSummary.other": "Capacità ({n} concesse)",
   "roles.ownerNote": "Il proprietario ha ogni capacità e non può essere modificato, disattivato o rimosso.",
   "roles.saved": "{role} salvato.",
   "roles.create": "Crea",

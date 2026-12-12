@@ -19,21 +19,11 @@ import pytest
 from conftest import URL, api_call, case_ended, raw_call
 from helpers import (open_add_user, OPERATOR_PASSWORD, focus_in_turn, frames, has_focus, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route,
                      scaled_ms, sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked,
-                     choose_dots, click_aside, open_fold, scroll_width,
+                     choose_dots, click_aside, open_fold, open_system_panel, scroll_width,
                      sign_off, remove_user, revoke_keys, IG_STUB, LEAVING_DIALOG, OIDC_CLIENT_ID, OIDC_SECRET, REQ_STUB, alerts_route, menu_mark,
                      stub_integrations, own_page, request_taken, remove_role, answered)
 
 OP = ".user-panel[data-name='operator']"
-
-
-def open_panel(page, sel):
-    """System settings shown and the panel of sel open; the panel."""
-    show_view(page, "system")
-    panel = page.locator(sel)
-    panel.wait_for()
-    if not panel.evaluate("(d) => d.open"):
-        panel.locator("> summary").click()
-    return panel
 
 
 def make_user(name):
@@ -63,7 +53,7 @@ def test_a_users_draft_stays_through_another_panel_and_a_reload(page, case, afte
     other = f"adm-{case.width}-{case.lang}"
     make_user(other)
     try:
-        panel = open_panel(page, OP)
+        panel = open_system_panel(page, OP)
         name = panel.locator("input[name=display_name]")
         typed = f"typed {case.width}"
         name.fill(typed)
@@ -77,7 +67,7 @@ def test_a_users_draft_stays_through_another_panel_and_a_reload(page, case, afte
         assert replaced(page, sels) == [], f"the same elements after a reload: {replaced(page, sels)}"
         assert page.evaluate("document.activeElement.name") == "display_name", "the focus where it was"
         assert name.input_value() == typed and panel.locator("select[name=role]").input_value() == "guest", "what is typed kept"
-        mine = open_panel(page, f".user-panel[data-name='{other}']")
+        mine = open_system_panel(page, f".user-panel[data-name='{other}']")
         mine.locator("input[name=display_name]").fill("Saved here")
         mine.locator("button[type=submit]").click()
         assert wait_until(page, "document.getElementById('users-msg').classList.contains('ok')", 5), "the other user saved"
@@ -104,7 +94,7 @@ def test_a_users_pill_and_the_menu_say_unsaved(page, case, watch):
     alerts = []
     alerts_route(page, alerts)
     page.evaluate("MassimoParts.log.loadAlerts()")
-    panel = open_panel(page, OP)
+    panel = open_system_panel(page, OP)
     name = panel.locator("input[name=display_name]")
     name.fill("Unsaved name")
     leave(page)
@@ -158,7 +148,7 @@ def test_a_user_gone_forgets_its_form(page, case, after_pages):
     other = f"gone-{case.width}-{case.lang}"
     make_user(other)
     try:
-        panel = open_panel(page, f".user-panel[data-name='{other}']")
+        panel = open_system_panel(page, f".user-panel[data-name='{other}']")
         panel.locator("input[name=display_name]").fill("Typed and gone")
         leave(page)
         assert wait_until(page, "!!document.querySelector('#sys-users .section-pill .problems')", 5), "its disk"
@@ -177,9 +167,10 @@ def type_everything(page, label):
     """In the operator's panel a display name and a new password typed, a
     key made, which the page shows once, and the new user's form with a
     name; the key's text."""
-    panel = open_panel(page, OP)
+    panel = open_system_panel(page, OP)
     panel.locator("input[name=display_name]").fill("Typed by the first")
     panel.locator("input[name=password]").fill("secret-of-the-first")
+    open_fold(page, OP + " .key-new")
     panel.locator("input[name=label]").fill(label)
     panel.locator(".create-key").click()
     assert wait_until(page, "!document.querySelector(%r).classList.contains('hidden')" % (OP + " .user-key-box"), 5), "the key shown"
@@ -251,8 +242,9 @@ def test_a_roles_draft_stays_through_another_panel_and_a_reload(page, case):
     other = f"adm{case.width}{case.lang}"
     make_role(other)
     try:
-        panel = open_panel(page, ROLE_OP)
+        panel = open_system_panel(page, ROLE_OP)
         panel.locator("input[name=name]").fill("Typed role")
+        open_fold(page, ROLE_OP + " .role-caps-fold")
         switch = panel.locator(".cap-grid .switch").last
         was = switch.locator("input").is_checked()
         switch.click()
@@ -260,7 +252,7 @@ def test_a_roles_draft_stays_through_another_panel_and_a_reload(page, case):
         page.locator("#role-new input[name=key]").fill("notsent")
         sels = [ROLE_OP + " input[name=name]", ROLE_OP + " .cap-grid .switch:last-child input", ROLE_OP + " button[type=submit]", "#role-new input[name=key]"]
         mark(page, sels)
-        mine = open_panel(page, f".role-panel[data-key='{other}']")
+        mine = open_system_panel(page, f".role-panel[data-key='{other}']")
         mine.locator("input[name=name]").fill("Saved role")
         mine.locator("button[type=submit]").click()
         assert wait_until(page, "document.getElementById('roles-msg').classList.contains('ok')", 5), "the other role saved"
@@ -315,7 +307,7 @@ def test_a_providers_draft_stays_and_its_secret_is_kept_nowhere(page, case):
     api_call("POST", "api/v1/providers", {"key": key, "name": "Admin test", "issuer": "https://issuer.example.org", "client_id": "x", "enabled": False})
     sel = f".provider-panel[data-key='{key}']"
     try:
-        panel = open_panel(page, sel)
+        panel = open_system_panel(page, sel)
         panel.locator("input[name=name]").fill("Typed provider")
         panel.locator("input[name=client_secret]").fill("secret-typed-here")
         sels = [sel + " input[name=name]", sel + " input[name=client_secret]", sel + " button[type=submit]"]
@@ -389,7 +381,7 @@ def test_an_integrations_drafts_stay_and_a_request_keeps_its_choice(page, case):
         show_view(page, "system")
         sel = f".integration-panel[data-uuid='{made[0]}']"
         req = f".integration-request[data-uuid='{made[1]}']"
-        panel = open_panel(page, sel)
+        panel = open_system_panel(page, sel)
         panel.locator(f"#integration-name-{made[0]}").fill("Typed integration")
         cap = panel.locator(".integration-max .switch").last
         was = cap.locator("input").is_checked()
@@ -464,7 +456,7 @@ def test_an_integrations_maximum_holds_restart_with_update_or_reboot(page, case,
         sent = approved[0]["max_caps"]
         assert "update" in sent and "read" in sent and "restart" not in sent and "reboot" not in sent, f"the approval's maximum as switched: {sent}"
 
-        panel = open_panel(page, f".integration-panel[data-uuid='{made[0]}']")
+        panel = open_system_panel(page, f".integration-panel[data-uuid='{made[0]}']")
         form = panel.locator("form.integration-max")
         sw = cap_switch(form, restart)
         box = sw.locator("input")
@@ -598,7 +590,7 @@ def test_the_pill_opens_a_folded_card(page, case):
     """A1: the operator's display name typed and left, the card folded,
     Rooms and System settings shown again: the pill's item unfolds the
     card and opens the panel with the focus in its form."""
-    panel = open_panel(page, OP)
+    panel = open_system_panel(page, OP)
     name = panel.locator("input[name=display_name]")
     name.fill("Typed and folded")
     leave(page)
@@ -655,8 +647,8 @@ def test_a_users_remove_question_stays_and_removes_that_user(page, case, after_p
     make_user(other)
     sent = []
     try:
-        panel = open_panel(page, f".user-panel[data-name='{victim}']")
-        mine = open_panel(page, f".user-panel[data-name='{other}']")
+        panel = open_system_panel(page, f".user-panel[data-name='{victim}']")
+        mine = open_system_panel(page, f".user-panel[data-name='{other}']")
 
         def save_other():
             mine.locator("input[name=display_name]").fill("Saved meanwhile")
@@ -680,8 +672,8 @@ def test_a_roles_remove_question_stays_and_removes_that_role(page, case):
     make_role(other)
     sent = []
     try:
-        panel = open_panel(page, f".role-panel[data-key='{victim}']")
-        mine = open_panel(page, f".role-panel[data-key='{other}']")
+        panel = open_system_panel(page, f".role-panel[data-key='{victim}']")
+        mine = open_system_panel(page, f".role-panel[data-key='{other}']")
 
         def save_other():
             mine.locator("input[name=name]").fill("Saved meanwhile")
@@ -712,8 +704,8 @@ def test_a_providers_remove_question_stays_and_removes_that_provider(page, case)
         api_call("POST", "api/v1/providers", {"key": k, "name": k, "issuer": "https://issuer.example.org", "client_id": "x", "enabled": False})
     sent = []
     try:
-        panel = open_panel(page, f".provider-panel[data-key='{victim}']")
-        mine = open_panel(page, f".provider-panel[data-key='{other}']")
+        panel = open_system_panel(page, f".provider-panel[data-key='{victim}']")
+        mine = open_system_panel(page, f".provider-panel[data-key='{other}']")
 
         def save_other():
             mine.locator("input[name=name]").fill("Saved meanwhile")
@@ -738,7 +730,7 @@ def test_a_remove_question_goes_with_its_user(page, case, after_pages):
     victim = f"rmg-{case.width}-{case.lang}"
     make_user(victim)
     try:
-        panel = open_panel(page, f".user-panel[data-name='{victim}']")
+        panel = open_system_panel(page, f".user-panel[data-name='{victim}']")
         panel.locator(".remove-user").click()
         panel.locator(".confirm-box").wait_for()
         answered(page)  # the open panel's reads over before its user goes
@@ -757,7 +749,8 @@ def test_a_key_made_is_gone_at_the_next_read(page, case):
     label = f"ui-test-once-{case.width}-{case.lang}"
     revoke_keys(label, exact=True)
     try:
-        panel = open_panel(page, OP)
+        panel = open_system_panel(page, OP)
+        open_fold(page, OP + " .key-new")
         panel.locator("input[name=label]").fill(label)
         panel.locator(".create-key").click()
         box = OP + " .user-key-box"
@@ -849,14 +842,14 @@ def test_an_identity_form_goes_with_its_provider(page, case, provider, after_pag
     try:
         page.goto(URL)  # the enabled providers read again
         wait_rooms(page)
-        panel = open_panel(page, f".user-panel[data-name='{user}']")
+        panel = open_system_panel(page, f".user-panel[data-name='{user}']")
         row = panel.locator(".user-identities li[data-id]")
         row.wait_for()
         row.locator(".change-identity").click()
         row.locator(".identity-change input[name=account]").fill("draft@example.org")
         leave(page)
         assert wait_until(page, "!!document.querySelector('#sys-users .section-pill .problems')", 5), "the pill names it"
-        prov = open_panel(page, f".provider-panel[data-key='{key}']")
+        prov = open_system_panel(page, f".provider-panel[data-key='{key}']")
         prov.locator(".remove-provider").click()
         prov.locator(".confirm-yes").click()
         assert wait_until(page, f"!document.querySelector(\".provider-panel[data-key='{key}']\")", 5), "the provider removed"
@@ -882,11 +875,11 @@ def test_a_closed_panel_reads_no_identities(page, case, provider, after_pages):
     try:
         page.goto(URL)  # the enabled providers read again
         wait_rooms(page)
-        panel = open_panel(page, f".user-panel[data-name='{user}']")
+        panel = open_system_panel(page, f".user-panel[data-name='{user}']")
         panel.locator(".user-identities li[data-id]").wait_for()
         panel.locator("> summary").click()
         page.on("request", lambda r: gets.append(r.url) if r.method == "GET" and r.url.endswith(f"/users/{user}/identities") else None)
-        mine = open_panel(page, f".user-panel[data-name='{other}']")
+        mine = open_system_panel(page, f".user-panel[data-name='{other}']")
         mine.locator("input[name=display_name]").fill("Saved elsewhere")
         answered(page)  # the reads of the panel as it opened, which are not the change's
         with request_taken(page, f"/users/{other}/identities"):  # the change's reads
@@ -1005,7 +998,7 @@ def test_an_identitys_change(page, case, provider, after_pages):
     try:
         page.goto(URL)  # the enabled providers read again
         wait_rooms(page)
-        panel = open_panel(page, f".user-panel[data-name='{user}']")
+        panel = open_system_panel(page, f".user-panel[data-name='{user}']")
         row = panel.locator(".user-identities li[data-id]")
         row.wait_for()
         row.locator(".change-identity").click()
@@ -1113,7 +1106,7 @@ def integrations_typed(page, case):
     panel open with its users; the uuids."""
     made = stub_integrations(page)
     show_view(page, "system")
-    panel = open_panel(page, f".integration-panel[data-uuid='{made[0]}']")
+    panel = open_system_panel(page, f".integration-panel[data-uuid='{made[0]}']")
     panel.locator(f"#integration-name-{made[0]}").fill("Typed by the first")
     page.locator(f".integration-request[data-uuid='{made[1]}'] .switch").first.click()
 
@@ -1551,7 +1544,7 @@ def test_own_panel_says_this_device_and_revoke_signs_out(new_context, case, watc
         token = key if how == "key" else api_call("POST", "api/v1/login/key", {"label": "ui-test"}, token=key)["token"]
         page = own_page(new_context, guard, watch, token=token, ready="started")
         mine = page.evaluate("state.me.token")
-        panel = open_panel(page, f".user-panel[data-name='{name}']")
+        panel = open_system_panel(page, f".user-panel[data-name='{name}']")
         row = panel.locator(".user-tokens li.token-current")
         row.wait_for()
         assert row.get_attribute("data-id") == str(mine["id"]), "this device is the token in use"

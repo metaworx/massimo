@@ -2480,6 +2480,9 @@ massimo-week-program { display: contents; }
 .factor-form > label:not(.switch) { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .user-form, .user-new, .role-form, .role-new { display: flex; flex-direction: column; gap: 6px; }
 .user-tokens-box { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+/* New API key (shared/tokens.tsx): a fold under the title, its fields one under the other, as the group's gap spaces it */
+.key-new { margin-bottom: 0; }
+.key-new-fields { display: flex; flex-direction: column; gap: 6px; }
 /* a user's sessions and keys (shared/tokens.tsx), each a row read top
    down: its kind, id and tag with its menu ⋯ at the right end of that
    line, whatever wraps; its name; what else it says; when it was last
