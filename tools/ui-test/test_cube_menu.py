@@ -6,7 +6,10 @@ settings → Cubes alike: one ⋯, the head's right-most item, right of the
 problems pill, top right at 390 px as well (D28-B; D28-A had it left of the
 pill), holding Pair a device, Set the clocks, Refresh the Cube,
 Repair…, a separator and Reboot the Cube and Remove, each where the role
-holds what it needs; the body's row of buttons is gone. A click in ⋯ or in
+holds what it needs; the body's row of buttons is gone. The pill is the
+last item of the name's box, at its right end, on a line of its own under
+the name where it does not fit beside it, and ⋯ stays at the head's top
+right whatever wraps (AP Dropdowns v1.4, Block 15, D39-E). A click in ⋯ or in
 its box, or in a question, folds nothing. The three questions float from ⋯
 with the list's fold as it was: Cancel and Escape give the focus back to it,
 a held-down Enter that opened one presses nothing and Enter presses the
@@ -22,8 +25,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import api_call
-from helpers import (boxes, choose_cube, choose_dots, dots_button, frames, has_focus, hold, released, safe_route, scroll_width, settled, show_view,
-                     stub_me, undo, unhold, wait_held, wait_until)
+from helpers import (CUBES, boxes, choose_cube, choose_dots, dots_button, frames, has_focus, hold, load_cubes, released, safe_route, scroll_width, settled,
+                     show_view, stub_me, undo, unhold, wait_held, wait_until)
 
 SERIAL = "KEQ0000100"
 SECOND = "KEQ0000200"
@@ -73,8 +76,10 @@ def test_a_cubes_actions_are_in_a_menu_in_its_head(page, case, where):
     """For the owner: ⋯ holds the six items in the plan's order with a
     separator before Reboot, the right-most item of the head, right of the
     pill and at its top right, at 390 px too, and the body has no row of
-    buttons; the pill comes before ⋯ in the markup, so that the Tab key
-    goes as the head is drawn. A click in its box, on its padding, folds
+    buttons; the pill is in the name's box and comes before ⋯ in the
+    markup, so that the Tab key goes as the head is drawn, and it is left
+    of ⋯ by its place, not by its top (it may be on a line of its own, AP
+    Dropdowns v1.4, Block 15). A click in its box, on its padding, folds
     nothing; Escape gives ⋯ the focus."""
     panel = panel_at(page, where)
     button = dots_button(panel, own=True)
@@ -82,12 +87,14 @@ def test_a_cubes_actions_are_in_a_menu_in_its_head(page, case, where):
     head = panel.locator(":scope > summary")
     d, p, h = boxes(page, button, pill, head)
     assert p["x"] + p["width"] <= d["x"] + 1, f"the pill left of ⋯: {p} {d}"
-    assert d["y"] < h["y"] + 12 and p["y"] < h["y"] + 12, f"⋯ and the pill at the top of the head: {d} {p} {h}"
+    assert d["y"] < h["y"] + 12, f"⋯ at the top of the head: {d} {h}"
     assert abs(d["x"] + d["width"] - h["x"] - h["width"]) < 2, f"⋯ at the head's right end: {d} {h}"
     right = head.evaluate(
-        "(s) => Math.max(...[...s.children].filter((e) => e.matches('.cube-head-who, .cube-pill, details.dots')).map((e) => e.getBoundingClientRect().right))")
+        "(s) => Math.max(...[...s.children].filter((e) => e.matches('.cube-head-who, details.dots')).map((e) => e.getBoundingClientRect().right))")
     assert right <= d["x"] + d["width"] + 1, f"nothing of the head right of ⋯: {right} {d}"
-    assert pill.evaluate("(e) => e.nextElementSibling === e.parentElement.querySelector(':scope > details.dots')"), "the pill right before ⋯ in the markup, the Tab order"
+    assert pill.evaluate("(e) => e.parentElement.matches('.cube-head-who') && e === e.parentElement.lastElementChild"), "the pill the last item of the name's box"
+    assert pill.evaluate("(e) => !!(e.compareDocumentPosition(e.closest('summary').querySelector(':scope > details.dots')) & Node.DOCUMENT_POSITION_FOLLOWING)"), \
+        "the pill before ⋯ in the markup, the Tab order"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     assert panel.locator(".cube-actions, .cube-refresh, .cube-reboot, .cube-clock, .cube-remove, .cube-repair").count() == 0, "no row of buttons in the body"
     assert menu_of(panel) == ALL, f"the menu: {menu_of(panel)}"
@@ -110,6 +117,95 @@ def test_a_cubes_actions_are_in_a_menu_in_its_head(page, case, where):
     page.keyboard.press("Escape")
     box.wait_for(state="hidden")
     assert panel.evaluate("(d) => d.open") == was, "the panel as it was"
+    show_view(page, "tiles")
+
+
+# A Cube with a name long enough to wrap on a phone and several problems, as the
+# Cubes' list gives one: its link held back, three devices each with a fault of
+# its own, and a proxy that does not listen, so that the pile has most of its
+# icons.
+LONG_NAME = "A Cube with a name long enough to wrap its head on a phone"
+SEVERAL = {"connected": False, "link": {"state": "stale", "since": "2026-11-13T21:41:24+01:00"},
+           "problems": [{"rf_address": rf, "type": "radiator_thermostat", "name": name, "room": "Kitchen", "serial": serial, "reported": True,
+                         "state": dict({"error": False, "battery_low": False, "link_error": False}, **fault)}
+                        for rf, name, serial, fault in [("0a0101", "Radiator one", "MEQ0000101", {"error": True}),
+                                                        ("0a0102", "Radiator two", "MEQ0000102", {"battery_low": True}),
+                                                        ("0a0103", "Radiator three", "MEQ0000103", {"link_error": True})]],
+           "proxy_failing": [{"addr": "0.0.0.0:62910", "error": "in use"}]}
+
+# The head's boxes at one moment: the head, the name's box and what is in it, the pile,
+# ⋯, and the page's width.
+HEAD_LOOK = """(sel) => {
+  const s = document.querySelector(sel + " > summary");
+  const r = (e) => e.getBoundingClientRect().toJSON();
+  const who = s.querySelector(".cube-head-who");
+  const pile = who.querySelector(".cube-pill");
+  return { head: r(s), who: r(who), name: r(who.querySelector(".panel-name")), pile: r(pile), dots: r(s.querySelector(":scope > details.dots")),
+           others: [...who.children].filter((e) => e !== pile).map(r), scroll: document.documentElement.scrollWidth };
+}"""
+# The open list and ⋯, and the window's width.
+LIST_LOOK = """([sel, list]) => {
+  const r = (e) => e.getBoundingClientRect().toJSON();
+  return { list: r(document.querySelector(list)), dots: r(document.querySelector(sel + " > summary > details.dots")),
+           width: document.documentElement.clientWidth };
+}"""
+
+
+def top_right_dots(g, width):
+    """⋯ the head's right-most item at its top, the pile and the name's box left of it, nothing sticking out of the window."""
+    return (g["dots"]["top"] < g["head"]["top"] + 12 and abs(g["dots"]["right"] - g["head"]["right"]) < 2 and g["who"]["right"] <= g["dots"]["left"] + 1
+            and g["pile"]["right"] <= g["dots"]["left"] + 1 and g["scroll"] <= width)
+
+
+def on_its_own_line(g):
+    """The pile under everything else in the name's box, at its right edge."""
+    return (all(o["bottom"] <= g["pile"]["top"] + 1 for o in g["others"]) and abs(g["pile"]["right"] - g["who"]["right"]) <= 1
+            and g["pile"]["left"] >= g["who"]["left"] - 1)
+
+
+def middle(box):
+    """The vertical middle of a box as getBoundingClientRect gives it."""
+    return (box["top"] + box["bottom"]) / 2
+
+
+def on_the_names_line(g):
+    """The pile on the name's line, right of the name, at the box's right end."""
+    return (abs(middle(g["pile"]) - middle(g["name"])) <= 4 and g["pile"]["left"] >= g["name"]["right"] - 1
+            and abs(g["pile"]["right"] - g["who"]["right"]) <= 1)
+
+
+@pytest.mark.parametrize("where", ["list", "page"])
+def test_a_pile_that_does_not_fit_beside_the_name_drops_under_it(page, case, reads, where):
+    """AP Dropdowns v1.4, Block 15 (D39-E), for the owner: a Cube with
+    several problems. On a phone, with a long name, the pile does not fit
+    beside the name, serial and radio budget and is on a line of its own
+    under them, right-aligned, its right edge left of ⋯'s left edge, ⋯ the
+    head's right-most item at its top, no horizontal scroll; its list opens
+    inside the window and not over ⋯. Where it fits (1100 px, the Cube's
+    own name) it stays on the name's line, at the box's right end."""
+    phone = case.width < 600
+    reads.cube(SERIAL, **(dict(SEVERAL, name=LONG_NAME) if phone else SEVERAL))
+    try:
+        panel = panel_at(page, where)
+        load_cubes(page)
+        sel = PANELS[where]
+        assert wait_until(page, f"!!document.querySelector(\"{sel} > summary .cube-pill .problems-sum .conn-sign.tone-bad\")", 5), "the pile with its problems"
+        assert not phone or wait_until(page, f"document.querySelector(\"{sel} .panel-name\").textContent === {json.dumps(LONG_NAME)}", 5), "the long name"
+        place = on_its_own_line if phone else on_the_names_line
+        ok, got = settled(page, lambda: page.evaluate(HEAD_LOOK, sel), lambda g: place(g) and top_right_dots(g, case.width))
+        assert ok, f"the pile {'on a line of its own under the name' if phone else 'on the name line, at its right end'}, ⋯ right-most at the top: {got}"
+        page.locator(sel + " > summary .cube-pill .problems-sum").click()
+        listing = sel + " > summary .cube-pill .problems-list"
+        panel.locator(":scope > summary .cube-pill .problems-list").wait_for(state="visible")
+        ok, got = settled(page, lambda: page.evaluate(LIST_LOOK, [sel, listing]),
+                          lambda g: g["list"]["left"] >= 0 and g["list"]["right"] <= g["width"]
+                          and (g["list"]["right"] <= g["dots"]["left"] or g["list"]["left"] >= g["dots"]["right"]
+                               or g["list"]["bottom"] <= g["dots"]["top"] or g["list"]["top"] >= g["dots"]["bottom"]))
+        assert ok, f"the open list inside the window and not over ⋯: {got}"
+        page.keyboard.press("Escape")
+    finally:
+        reads.clear(CUBES)
+    load_cubes(page)
     show_view(page, "tiles")
 
 

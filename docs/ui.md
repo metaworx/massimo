@@ -58,7 +58,9 @@ The password form holds the one password field, its fields named,
 so that a password manager such as KeePassXC fills it.
 Every password field of the page, the sign-in's, the first owner's,
 My profile's and System settings → Users',
-has an eye at its right end (AP MobileApp, D84-A):
+has an eye at its right end, beside its input in the field's one frame,
+so that a password manager's icon at the input's right end is not under it
+(AP MobileApp, D84-A; AP Dropdowns v1.4, Block 16):
 a closed eye while the password is hidden,
 an open one while it shows in clear text,
 labelled **Show password** and **Hide password**,
@@ -2594,7 +2596,9 @@ widened, made active or its user linked; the password sign-in turned on;
 a server backup uploaded, pulled or restored, and a backup key added.
 The server refuses it with `403 password_needed`,
 and the page opens the dialog **Confirm with your password**,
-which says the user's name and, by how that user can answer:
+which leads with the line **This change requires your authorization.**
+for the password, the providers and who can give the user a password,
+and says the user's name and, by how that user can answer:
 the password's field with **Confirm** and **Cancel**,
 **Wrong name or password.** in the dialog for a wrong one,
 the change then sent once more with the password's proof, at once;
@@ -2637,8 +2641,11 @@ The page's row, **Cube settings** filled among the settings pages,
 stays under the header as the page scrolls, as every page's does,
 with **Sections** at its right end: the Cube and Backup and restore.
 Under it the panel is open and stays open: its head, the Cube's sign, name,
-serial, radio budget, its pill and, right-most, the menu **⋯** of its actions,
+serial and radio budget, with its pill at the right end of the same box and,
+right-most, at the head's top right, the menu **⋯** of its actions,
 is its first row, and a click on it folds nothing.
+The pill drops to a line of its own under the name, right-aligned,
+where it does not fit beside it.
 The page follows the Cube choice and every poll, as the card does,
 and what it saves shows in System settings.
 The panel is built once and follows every poll in place:
@@ -2889,7 +2896,10 @@ settings forms and have none of it.
   the free slots and the radiograms pending,
   a pill with every problem of the Cube (its proxy,
   its settings file and its devices with theirs, as the header's),
-  top-right whatever wraps, left of the menu **⋯** where the role has one,
+  at the right end of the box that holds the name, the serial and the budget,
+  on a line of its own under them, right-aligned, where it does not fit
+  beside them (AP Dropdowns v1.4, Block 15), left of the menu **⋯** where the
+  role has one, which stays at the head's top right whatever wraps,
   led by the Cube's network sign,
   which stands for the green check where nothing else is wrong;
   a click on it opens its list and not the panel,
@@ -2959,11 +2969,14 @@ settings forms and have none of it.
   sends the changes, which apply at once:
   a hidden device leaves the tiles, the API and the original software,
   and a room that holds only hidden devices goes with it.
-  The panel's actions are the items of one menu **⋯** in its head,
+  The panel's actions are the items of one menu **⋯** in its head
+  (AP Dropdowns v1.3, Block 12, D28-B; v1.4, Block 15),
   the head's right-most item, right of the problems pill
-  (at the top right at 390 px), on Cube settings and
-  in this list alike, so that it is there with the list's fold closed too
-  (AP Dropdowns v1.3, Block 12, D28-B):
+  (at the top right, whatever wraps:
+  the pill drops to a line of its own under the name,
+  where it does not fit beside it),
+  on Cube settings and in this list alike,
+  so that it is there with the list's fold closed too:
   **Pair a device**, **Set the clocks**, **Refresh the Cube**, **Repair…**,
   a separator, **Reboot the Cube** and **Remove**,
   each for the roles that hold what it needs,
@@ -3223,7 +3236,10 @@ settings forms and have none of it.
   **Remove**, which asks first,
   and **Assign** to the user, at a provider,
   by an e-mail or by the user ID there.
-  **Add a user**, for a holder of `users` or `guests`, opens the form for one;
+  **Add a user…**, for a holder of `users` or `guests`,
+  an item of the menu **⋯** in the card's head
+  (AP Dropdowns v1.4, Block 18; no ⋯ for a holder of `passwords` or `integrations` alone),
+  opens the card and the form for one, the focus in its first field;
   its name is checked 2 seconds after the last keystroke and when the field is left:
   the letters a to z, digits and `. _ - @`, starting with a letter or a digit,
   at most 64 characters, capitals taken as lower case, and not a name in use;
@@ -3300,7 +3316,9 @@ settings forms and have none of it.
   and, in the menu **⋯** at the top right of its head (AP Dropdowns v1.3,
   Block 10), **Remove**, which asks first, under ⋯, and opens a closed panel to do so;
   a client secret typed stays in its field alone, in no draft;
-  **Add a provider** opens the form for one, with its key.
+  **Add a provider…**, an item of the menu **⋯** in the card's head
+  (AP Dropdowns v1.4, Block 18),
+  opens the card and the form for one, with its key.
 - **Integrations** (with `integrations`,
   the owner's and the manager's by default; docs/api-v1.md, "Integrations"),
   explained by the ⓘ in its head: with `settings`,
@@ -3369,7 +3387,10 @@ settings forms and have none of it.
   which opens Home Assistant's page that adds the Massimo integration
   (`<address>/_my_redirect/config_flow_start?domain=massimo`),
   and where Home Assistant announced no address first asks for it,
-  filled in with `http://<its IP address>:8123`; with **Look again**;
+  filled in with `http://<its IP address>:8123`; with **Look again**,
+  an item of the menu **⋯** in the card's head where the server looks
+  (AP Dropdowns v1.4, Block 18),
+  which turns ⋯ while it asks the LAN again, its line staying here;
   where the server does not look, why,
   naming Announce on the LAN and what to change: Off, Automatic on the loopback,
   a change waiting for the restart, or `-announce` or `MASSIMO_ANNOUNCE`,
@@ -3441,7 +3462,8 @@ settings forms and have none of it.
   since each includes it (docs/api-v1.md, "Authentication"),
   in a new role's form too; what is held alone is not saved,
   **Save**, off while nothing differs from the role, **Reset**,
-  and **Add a role**; the owner cannot be changed.
+  and **Add a role…**, an item of the menu **⋯** in the card's head
+  (AP Dropdowns v1.4, Block 18); the owner cannot be changed.
   The menu **⋯** at the top right of the role's head
   (AP Dropdowns v1.3, Block 10) holds, in this order,
   **Disable** or **Enable** (with `roles.disable`),
@@ -4357,7 +4379,11 @@ which `applyI18n` of `i18n.js` fills at the start and at a change of language,
 and nothing else does: no script writes one (`TestUINoHTMLInjection`),
 a part calls `t()`.
 A `data-help` slot of a card's head gets its help button from `app.js` (`initHelpSlots`),
-again at a change of language.
+again at a change of language;
+the head's last place, `span.section-menu`, is the chrome's for the card's menu ⋯
+(`cardMenu`), right of the ?, the ⋯ the head's right-most item,
+at the top right of the head at 390 px,
+where it has an item, and an empty place hidden where it has none.
 `go test ./internal/server` holds every id a plain script looks up to the
 skeleton's (`TestUIPage`),
 and refuses a plain script's `document.querySelector`
@@ -4952,7 +4978,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `useSetRow`, `RowLine`, `RowAsk` | `question.tsx` | a row whose control saves its choice at once (`useSetAtOnce`; AP ServerLimits v1.1, D18-A), giving each place of the row what it draws: the control its value, change and ref; the line, "Saved: {value}." with the choice as `named` names it, taken back after `RESULT_FADE_MS` (`fader`), or `failed`'s text of the error, which stays until the next try, each try starting with the line empty; with `ask`, a `Question`'s properties while a choice asks first, under the control, which keeps the focus; Cancel, Escape or a click outside leaves the value as it was; the line kept by the row's store (`RowLine`), which says there too that a read failed and takes it back as its page is shown again and at a sign-out; until a read has given the stored value, `blank` shown and the control disabled (`useSetOnceRead`'s `unread`) (a `StepSelect`, the announcement on the LAN) | `stored` (null until read), `save(v)` (fails with the error), `{ blank, line, named, failed, ask }`; gives `value`, `change`, `ref`, `row`, `line`, `question`, `unread`; `get()`, `set(res)`; `held`, `when(v)`, `text(v)`, `yes`, `kind` (`Question`'s) |
 | `BusyButton` | `question.tsx` | a button that sends a request and turns until its answer (`useBusy`, `busyProps`), a click meanwhile sending nothing | `id`, `cls`, `label`, `run`, `aria` (its name where the text is not enough), `off` (kept off: a request that may not be sent now), `data` (its `data-` attributes: a Link button's provider), `epoch` (`useBusy`'s: the sign-in card's opening) |
 | `Modal` | `dialog.tsx` | a modal `<dialog>` whose content is its caller's, open while `shown` and on `popup.ts`'s stack then (`joinDialog`), so that the app's Back closes it as Escape does, a `held` one staying, the focus on `focusRef`'s element as it opens, else where the browser puts it, given back where it was when it closes; a close of the browser's, Escape among it, runs `onClose`, and while `held` (a request under way) Escape leaves it open and a close all the same opens it again (a server backup's restore) | `shown`, `title` (its heading, which names it), `cls`, `held`, `focusRef`, `onClose` |
-| `askPassword`, `closeAsk` | `passwordask.tsx` | the password asked again (AP KeyLife v1.3, Block 9): for a refusal `403 password_needed` that `api()` and `apiRaw()` of `app.js` meet, a `Modal` (`dialog.password-ask`) drawn into `#password-ask` at the first ask, by the refusal's `way`: `password`, the user's password (`PasswordField`), a wrong one said in the dialog (`login.wrong`; with the password sign-in off, `passwordAsk.wrongOrOld`, that one of the old kind is changed in My profile first), whose proof (`signIn` with the purpose proof) sends the change once more with `X-Massimo-Password-Proof`; `first`, the server's first password (`NewPassword` with its suggestion), set by `PUT …/users/{own}` and then proved, a failed sign-in after a set password tried again alone; `provider`, a sign-in through each provider the user has an account at, which leaves the page and comes back signed in anew, the change to be made again, in the app the line to sign out and in again; `none`, who can give the user a password, a manager or `massimo user passwd` on the box; Cancel, Escape and a sign-out (`closeAsk`, `MassimoParts.signedOut`) answer none, and the change fails with the refusal's text; one ask at a time, a second waiting for the first; what it asks of its page goes through a host (`host.ts`, "How the page is built"); `MassimoParts.askPassword`, on the web page and, with the page's own host, on the apps' connect page | `params` (`{ user, way }`), `host` (the connect page's) |
+| `askPassword`, `closeAsk` | `passwordask.tsx` | the password asked again (AP KeyLife v1.3, Block 9): for a refusal `403 password_needed` that `api()` and `apiRaw()` of `app.js` meet, a `Modal` (`dialog.password-ask`) drawn into `#password-ask` at the first ask, by the refusal's `way`, the bodies of `password`, `provider` and `none` leading with one line of their own, `p.password-ask-lead`, "This change requires your authorization." (`passwordAsk.lead`), outside the `p.password-ask-text` under it, which holds its one key's text alone, and the bodies of `first` and `code` and the second step's form drawing none (AP Dropdowns v1.4, Block 16): `password`, the user's password (`PasswordField`), a wrong one said in the dialog (`login.wrong`; with the password sign-in off, `passwordAsk.wrongOrOld`, that one of the old kind is changed in My profile first), whose proof (`signIn` with the purpose proof) sends the change once more with `X-Massimo-Password-Proof`; `first`, the server's first password (`NewPassword` with its suggestion), set by `PUT …/users/{own}` and then proved, a failed sign-in after a set password tried again alone; `provider`, a sign-in through each provider the user has an account at, which leaves the page and comes back signed in anew, the change to be made again, in the app the line to sign out and in again; `none`, who can give the user a password, a manager or `massimo user passwd` on the box; Cancel, Escape and a sign-out (`closeAsk`, `MassimoParts.signedOut`) answer none, and the change fails with the refusal's text; one ask at a time, a second waiting for the first; what it asks of its page goes through a host (`host.ts`, "How the page is built"); `MassimoParts.askPassword`, on the web page and, with the page's own host, on the apps' connect page | `params` (`{ user, way }`), `host` (the connect page's) |
 | `askCode` | `passwordask.tsx` | the code of a second factor asked in the same dialog (`dialog.password-ask`, AP SecondFactor v1.4, Block 6), for a sign-in with no place of its own for it, the current password of one's own change (`currentPassword` of `login.js`): `MassimoParts.askCode`, answering what the code gave, null for Cancel, Escape and a sign-out | `step` (the pending step) |
 | `StepForm`, `codeWait`, `stepTitle` | `second.tsx` | the steps of a sign-in (AP SecondFactor v1.14, Blocks 6 and 18): `codeWait` makes the wait for a pending step, which follows the server from step to step and settles once, passed with the server's last answer, ended with why (too many wrong codes, too late) or left (Back, Cancel, the card or dialog closed), a session that comes after it, or one held while codes show, ended at the server; `StepForm` is the form of the step: the factor's code or a recovery code in one field (`autocomplete="one-time-code"`), the one-time code after a reset, a new password or one-time codes, or the setup of a factor, now or later, with the reset that led there; then the recovery codes and the new one-time code until each is kept; the sign-in card's (`signin/`) and the password dialog's; `stepTitle` is the title a step has of its own | `wait`, `id` (the first field's), `submit`, `cancel` (the buttons' labels), `onCancel`; `step` |
 | `Secret`, `RecoveryCodes`, `Enrol` | `factor.tsx` | a new secret of a second factor, as a QR code, as text that copies and as an `otpauth` link; the recovery codes, shown once, with Copy and I have kept them; and `Enrol`, the secret with the field for its first code and the choice to end the other sessions and keys (My profile's `Factor`, `StepForm`'s setup, the unlock dialog) | `secret`, `id`, `top` (the line above, for the focus); `codes`, `endFailed`, `done`; `id`, `secret`, `send`, `onCancel` |
@@ -4969,6 +4995,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `firstOwnerOf` | `me.ts` | whether the first owner can be created from here: an open server, which has a store, where who is in says `setup`; the sign-in card asks for the owner by it where the server is not kept open | `m` |
 | `whoOf`, `Who` | `me.ts` | who is in in the page's words, for the personal page's row, ☰'s Sign out and Personal settings' tooltip and the question before a sign-out alike: the row's line, Sign out or Forget key (none on an open server) with its icon, whether it only forgets a key (`keyOnly`, which ☰ asks before), the name for the tooltip, and whether My profile is there | `me` |
 | `cardBadges`, `badgesOf`, `BadgeSpec` | `card.ts` | what a section card's head shows at a glance, also while it is folded: a region gives a card's badges by its id from its drawing's effect, `[]` for none, and the page's chrome draws them (`ui/src/chrome/Cards.tsx`) | `id`, `list` of `{ text, kind }` |
+| `cardMenu`, `cardMenuOf`, `CardItem`, `CardMenu`, `cardMenuButton`, `unfoldCard` | `card.ts` | the menu **⋯** of a section card's head (AP Dropdowns v1.4, Block 18), in the head's `span.section-menu`, right of the ?, as the head's right-most item: a region gives the items by the card's id from a layout effect of its drawing, as it gives its badges, `[]` for none, which leaves the head without ⋯; the chrome draws a `Dots` of `MenuItem`s into the place (`ui/src/chrome/Cards.tsx`, named by `card.menuLabel`, "Actions of {title}"); the items' texts and ids make the menu, so that a drawing of the same items changes nothing in the page, and each item calls the action the region gave last; `busy` turns ⋯ while a request sent from an item runs (Look again); `cardMenuButton` is the ⋯ of a card, where the focus goes back as a form that an item opened closes, `unfoldCard` opens a card as its fold does, without the scroll and the focus of `showCard`; the signal reads no global of the web page | `id`, `items` of `{ id, label, run }` (the id is the item's button's: `user-add`, `role-add`, `provider-add`, `integrations-look`), `busy` |
 | `showCard`, `wireCards`, `keepInView` | `card.ts` | a section card brought into view, unfolded, the focus on its heading's button, kept there for two seconds where its page has just been opened (`instant`); the cards' folds wired once, each kept in this browser (`massimo.fold.<card id>`), set on the skeleton at once; an element kept in view while the page's content changes size, for `ms` or until the user scrolls, a card at the top, a row in the middle (`block` `"center"`: My profile's marked key), keeping another ending the last | `id`, `instant`; `el`, `ms`, `block` |
 | `onFold` | `card.ts` | something a region has run each time its card is folded, by its button or as the page loads it folded: a key made's secret part taken away (Server backups) | `id`, `fn` |
 | `Brand`, `BrandName` | `brand.tsx` | Massimo's logo and small mark from the sprite (`brandMarks` of `components.js`, which draws them over the skeleton's `data-brand`), of which the place's style shows one, hidden from screen readers: ☰'s first row; `BrandName`, the big name under the logo, the first owner's form and the sign-in's card | |
@@ -4979,9 +5006,9 @@ for the first owner's toast and the log's `open_setup` line.
 | `FileButton` | `file.tsx` | a button that opens the browser's choice of a file of the types it accepts, the same file again too | `id` (the button's), `cls`, `label`, `accept`, `off`, `inputId` and `inputLabel` (the input's id and its name in the page's language), `onFile(file)` |
 | `FileInput` | `file.tsx` | the hidden input of a `FileButton` by itself, for a choice that is not a button: it stays in the page, outside a menu's list that closes, and a menu's item clicks it by `input` (the Appearance card's Import…, AP Dropdowns v1.3, Block 11); it is emptied after a file is chosen, so that the same file again is a choice | `input` (its ref), `accept`, `inputId`, `inputLabel`, `onFile(file)` |
 | `saveResponse`, `saveText` | `save.ts` | a file the browser saves: an answer of `apiRaw` under the name its `Content-Disposition` gives (a Cube's backup, the server's), and a text the page holds (a key made for the server's backups), through `downloadBlob` of `components.js` | `resp`, `fallback`, `still` (whether the file is still wanted once it has come: the session it was asked in); `name`, `text` |
-| `Adder` | `adder.tsx` | the end of a list that adds an item: the new item's form in its place while shown, the button that shows it hidden meanwhile, the focus in the form's first field when it comes, in the drawing's own turn, and back on the button when it goes (Users, Roles, Sign-in providers) | `id` (the button's), `formId` (the form's place), `label`, `shown`, `set(shown)`, the form as children |
+| `Adder`, `showAdder` | `adder.tsx` | the end of a list that adds an item: the new item's form in its place while shown, the button that shows it hidden meanwhile, the focus in the form's first field when it comes, in the drawing's own turn, and back on the button when it goes (Server backups' targets and keys); with `card`, the id of the section card whose menu ⋯ holds the item that shows the form (Users, Roles, Sign-in providers; AP Dropdowns v1.4, Block 18), no button and the focus back on the card's ⋯; `showAdder` is that item's action: the card unfolded, the form shown, and the focus in its first field where it is shown already | `id` (the button's), `formId` (the form's place), `label`, `card`, `shown`, `set(shown)`, the form as children; `showAdder(card, formId, shown, set)` |
 | `UserNameField`, `useNameCheck`, `wordNameError` | `username.tsx` | a new user's login name (Add a user, the first owner's form): checked 2 s after the last keystroke and when left, the store's rule and the names in use; a fixed name clears the line at once; the server's refusal worded alike (a 409, the code `user_name_bad`); a name of spaces alone refused by the rule where `blank` is given (Add a user; the first owner's form says its own words) | `label`, `id`, `msgId` (the line under it, which describes it), `value` and `set` (Add a user's), or neither, the field not controlled and read through `inputRef` (the first owner's, UiParts D210), `nc` (`useNameCheck(taken, blank)`: `problem`, `say`, `check(v)`, `typed(v)`), `name` (the input's, Add a user's alone), `autocomplete`, `placeholder`, `inputRef`, `typed` (told of each keystroke and change event: the first owner's password line, whose rule takes the name) |
-| `PasswordInput`, `PasswordField`, `reveal` | `password.tsx` | a password's input with its eye, every password field's (AP MobileApp, D84-A): the button at the field's right end, inside its box, labelled Show password and Hide password, `aria-pressed`, that turns the type between `password` and `text`, the value, the caret and the `autocomplete` kept, the click keeping the focus in the field; hidden again at each change of `reset` (the card's openings, a fold's open state) and at the form's submit, in the capture before the form's handler, and when switched off, the type never turned inside a closed fold, but as it opens; no eye while `reveal`, the setting `auth.password_reveal` as `/healthz` says it (`MassimoParts.chrome.reveal`), is not `true`; the field in its row | `id`, `name`, `autocomplete`, `value` and `set`, or `inputRef`, `required`, `disabled`, `placeholder`, `reset`, `describedBy` (the line that describes it), `typed` (told of each keystroke and change event), `invalid`, `shown` (the state whether the password shows, held by the caller, so that two fields turn together), `eye` (false: no eye of its own), `controls` (the other fields its eye turns), `onEye` (told of each press of the eye, with what it turns the password to, in the press's own event: NewPassword's copy and its emptying); the row's `label`, `hint`, `cls`, `rule` (the rule's context words: given, its line under the field, following the value, or the keystrokes, change events and the value at each refusal of a field not controlled, empty again at each change of `reset`), `refused` (the caller's count of the submits the rule refused: the line says so until the next key, the field marked invalid, while its value is still refused), `suggest` (with `rule`, the dice before the eye, labelled by what its next press gives, Suggest five words or Suggest twenty characters: a press fills the field with a suggestion, `shared/suggest.ts`, five words at the first press and at each new start, then twenty characters and five words by turns, each press turning it whatever it fills and a key leaving it, drawn again where the rule refuses it, a controlled field by `set`, one not controlled by its element and an input event, shows it as text while the field holds it, not after an edit, a change by the form, a submit or a new start, and whole in a line right under the field (`<id>-shown`, `translate="no"`), a `Copy` of it with its icon, `quiet`, keyed by the suggestion, both named Copy the password, and writes the rule's line anew; the shown line's place, two lines tall, comes with the first press, empty while the suggestion is not shown, the line emptied as the dialog the field is in closes; a suggestion drawn while another press, a key, a submit, a change from outside (Reset, a save), a new start or a sign-out came, or after either field changed, fills nothing; the line's place, once there, stays through keys; the list not had says so, any other failure that no suggestion could be made), `also` (the form's other field: `set` filled with the suggestion, `get` what it holds), `problem` (what is wrong with the value now, "" for nothing: a red line under the field, `<id>-problem`, its description, the field marked invalid while it says something), `room` (the longest text that line may say, whose place it keeps while empty) |
+| `PasswordInput`, `PasswordField`, `reveal` | `password.tsx` | a password's input with its eye, every password field's (AP MobileApp, D84-A): the button at the field's right end, beside the input in its box (`.pw-box`, the field's one frame: the border, the fill, the `:focus-within` ring and the red of an invalid field are the box's, the input in it has none; the eye and the dice are in the box's flow after the input, none laid over it, so that a password manager's icon, which an extension draws at the input's right edge, sits left of them: AP Dropdowns v1.4, Block 16), labelled Show password and Hide password, `aria-pressed`, that turns the type between `password` and `text`, the value, the caret and the `autocomplete` kept, the click keeping the focus in the field; hidden again at each change of `reset` (the card's openings, a fold's open state) and at the form's submit, in the capture before the form's handler, and when switched off, the type never turned inside a closed fold, but as it opens; no eye while `reveal`, the setting `auth.password_reveal` as `/healthz` says it (`MassimoParts.chrome.reveal`), is not `true`; the field in its row | `id`, `name`, `autocomplete`, `value` and `set`, or `inputRef`, `required`, `disabled`, `placeholder`, `reset`, `describedBy` (the line that describes it), `typed` (told of each keystroke and change event), `invalid`, `shown` (the state whether the password shows, held by the caller, so that two fields turn together), `eye` (false: no eye of its own), `controls` (the other fields its eye turns), `onEye` (told of each press of the eye, with what it turns the password to, in the press's own event: NewPassword's copy and its emptying); the row's `label`, `hint`, `cls`, `rule` (the rule's context words: given, its line under the field, following the value, or the keystrokes, change events and the value at each refusal of a field not controlled, empty again at each change of `reset`), `refused` (the caller's count of the submits the rule refused: the line says so until the next key, the field marked invalid, while its value is still refused), `suggest` (with `rule`, the dice before the eye, labelled by what its next press gives, Suggest five words or Suggest twenty characters: a press fills the field with a suggestion, `shared/suggest.ts`, five words at the first press and at each new start, then twenty characters and five words by turns, each press turning it whatever it fills and a key leaving it, drawn again where the rule refuses it, a controlled field by `set`, one not controlled by its element and an input event, shows it as text while the field holds it, not after an edit, a change by the form, a submit or a new start, and whole in a line right under the field (`<id>-shown`, `translate="no"`), a `Copy` of it with its icon, `quiet`, keyed by the suggestion, both named Copy the password, and writes the rule's line anew; the shown line's place, two lines tall, comes with the first press, empty while the suggestion is not shown, the line emptied as the dialog the field is in closes; a suggestion drawn while another press, a key, a submit, a change from outside (Reset, a save), a new start or a sign-out came, or after either field changed, fills nothing; the line's place, once there, stays through keys; the list not had says so, any other failure that no suggestion could be made), `also` (the form's other field: `set` filled with the suggestion, `get` what it holds), `problem` (what is wrong with the value now, "" for nothing: a red line under the field, `<id>-problem`, its description, the field marked invalid while it says something), `room` (the longest text that line may say, whose place it keeps while empty) |
 | `NewPassword`, `newPasswordProblem` | `password.tsx` | a new password typed twice (My profile's Change password, the first owner's form, and through `CreatePassword` Add a user and Reset password…), one eye, the first field's, showing and hiding both (`PasswordInput`'s `shown`, `eye={false}` on the second, AP MobileApp, Block 20); while the eye shows the password (a suggestion's showing is not the eye's) the second is hidden and not required where `required` is given, and holds the first's value, copied in the event that changes it (a key, a fill, the eye's press) through `setAgain` or the field's element, so that a caller's `newPasswordProblem` passes unchanged even at a submit a frame later; the focus the repetition holds as the eye shows the password moves to the first field; the eye hiding the password again brings it back empty and required where `required` is given, while a hiding by the submit, a fold's closing or a new start keeps what it holds (AP AppPages, Block 10), the second outlined in red with "The two passwords differ." under it (`PasswordField`'s `problem`) while it is not empty and differs (D98-A), the rule's line under the first, free fields of the caller's own state, never a draft, or fields not controlled, read through their refs (the first owner's, UiParts D210); the pair's one check, the rule first (its line says it, the focus then in the first field), then the mismatch (`again` where the repetition is typed: its line says it, the form's line nothing, the focus then in the repetition, D118-A), then none typed | `ids` (the two inputs'), `names` (their name attributes, My profile's alone), `label` (the first's), `value`, `set`, `again`, `setAgain`, `inputRef` (the first's) and `againRef` (the second's), or instead `inputRefs` (the two inputs' refs), `required`, `reset`, `context` (the rule's words), `refused` (the submits the rule refused), `suggest` (the first field's dice, its suggestion filling the second too), `cls` (both rows' classes: `hidden` for a pair whose form chose something else); `password`, `again`, `context` |
 | `CreatePassword`, `useCreatePassword` | `createpassword.tsx` | how a user signs in, chosen where one is made or a password is reset (AP Dropdowns v1.4, Block 17; Add a user and a user's Reset password…, one part with `variant` `new` or `reset`, D44-A, D52-C): the select **Signs in with**, `<id>-how` with its hint `<id>-how-hint`, whose options are **One-time code** (where `code`: a page signed in with a session), **Password** and **Key only** (where `keys`: always for a new user, for a reset only where the user has a password, then named **Key only – removes the password**), and for **Password** the pair of `NewPassword` of the ids `<id>-password` and `<id>-password-again`, kept in its place, hidden, while another choice is made; the hint of the code or of Key only says what happens (a new user: the code is shown once after Create, or the user acts through API keys only; a reset: the password stops working or is removed, the sessions end, and the code is shown next or the API keys stay); `useCreatePassword`, the caller's state: the choice (`how`, `oneTime`, `keysOnly`), `password` and `again`, `typed` (what the choice sends: the password alone), `changed` (whether the form differs from how it started, for `useForm`'s `track`), `problem(context)` (null for the code, Key only and an acceptable pair), `refuses(context, say)` (its check at a submit: the rule's refusal in the first field's line, two that differ in the repetition's, else, an empty pair, in the words `say` is given, the focus in the field to change) and `clear()`; it reads no global of the web page, so that the app's bundle may take it | `state`, `id`, `variant`, `name` (the user's, for a reset's hints), `context`, `reset`; `code`, `keys`, `first` |
 | `passwordProblem`, `passwordRefusal`, `serverNames`, `hostWord`, `passwordSaid`, `PasswordRule` | `password.tsx` | the rule of a new password, as Go's `internal/password` holds it (AP PasswordRules, D7-A, D50-A): `too_short` below 8 code points, `too_long` above 64, then `common` where it is on the server's list of common passwords as typed or lower-cased (where `commonOn` and the list has come), then `context` where it contains a word of the names given, `massimo` or `maxcube` (each name and each run of letters in it, of 4 letters or more, compared lower-cased a code point at a time), `""` where it may be set, the answers of its `testdata/cases.json`, which the UI test gives it through `MassimoParts.passwordProblem`; `passwordRefusal`, the rule with the server's names beside the user's, which every form asks; `serverNames`, the first label of the page's host (`hostWord`, none for an IP address or `localhost`, as Go's `HostWord` answers the hosts of `cases.json` through `MassimoParts.hostWord`) and in the app the name it gives the server; a refusal's words, while typed or for a refused submit; the line under a new password's field (D6-A), drawn by `PasswordField`'s `rule`: the hint with an i while empty, the refusal with a warning's sign or a tick, a refused submit until the next key, what it says of a suggestion (shown, the list not loaded, none found), never the password, a status region written only when what it says changes, its place the tallest of its texts | `password`, `context`; `password`, `names`; `host`; `answer`, `refused`; `id`, `value`, `context`, `refused`, `note`, `fresh` (raised at each suggestion: the line emptied and written again) |
@@ -5093,7 +5120,8 @@ What the table cannot say:
 
 A part that counts what a card holds gives it by the card's id (`cardBadges`)
 from a layout effect, in its drawing's own turn,
-so that the card's head and body agree whenever either is read.
+so that the card's head and body agree whenever either is read;
+the items of a card's menu ⋯ (`cardMenu`) are given the same way.
 Known gaps, for the blocks that meet them: a device's type and identifiers,
 drawn twice: in a device row's line of expert mode (`rooms/Devices.tsx`,
 `.device-sub`, grey,
@@ -5124,9 +5152,9 @@ whose forms cannot be shown while signed out.
 The block that first needs one writes it under `ui/src/shared/`,
 knowing no region, and adds its row to the table above;
 no region writes its own.
-A section card's badges are the page's chrome's (`ui/src/chrome/Cards.tsx`):
+A section card's badges and its menu ⋯ are the page's chrome's (`ui/src/chrome/Cards.tsx`):
 a region gives them by the card's id,
-a part with `cardBadges` from a layout effect, the Cubes' list too.
+a part with `cardBadges` and `cardMenu` from a layout effect, the Cubes' list too.
 
 A region's parts call these, in this order:
 
@@ -5372,7 +5400,8 @@ are items of the `Dots` that is the `menu` of the panel's `FoldHead`
 (`ProviderMenu`, `RoleMenu`), asking through the panel's `useAsk`
 and a `Question` in its body, and the item opens the fold first (`ui.open = true`),
 so that the question has its place,
-the new item's form under an `Adder`,
+the new item's form under an `Adder` that has no button of its own,
+the card's ⋯ holding the item that shows it (`cardMenu`),
 a role's set and the capabilities a `Choices` of the class `cap-grid`,
 inside the role's fold Capabilities (`roleUI`'s `capsOpen`, a `Foldable` that opens by
 itself where the set holds an unsaved change or differs from the stored one,

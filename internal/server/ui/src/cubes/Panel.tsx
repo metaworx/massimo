@@ -149,13 +149,16 @@ function keepPanel(ev: TargetedMouseEvent<HTMLDetailsElement>) {
 
 /**
  * Head is what the panel's summary shows: the cube, the Cube's name,
- * serial with its host and radio budget at the left, wrapping; its problem
- * list and its menu ⋯, with the Cube's actions (CubeMenu; AP Dropdowns v1.3,
- * Block 12), in that order, top right whatever wraps, ⋯ the right-most item
- * of the head, as a room tile's is (D28-B), which is the order of the Tab
- * key too; the problem list led by the Cube's sign, which stands for the
- * green check where nothing else is wrong, its list the link in words first
- * (CubeLink); where its settings come from on a line of its own.
+ * serial with its host and radio budget at the left, wrapping, and the
+ * problem list at the right end of the same wrapping box, on a line of its
+ * own under them where it does not fit beside them, as a device row's
+ * badges are (AP Dropdowns v1.4, Block 15, D39-E); then its menu ⋯, with the
+ * Cube's actions (CubeMenu; AP Dropdowns v1.3, Block 12), top right whatever
+ * wraps, ⋯ the right-most item of the head, as a room tile's is (D28-B); the
+ * list comes before ⋯ in the markup, which is the order of the Tab key too;
+ * the problem list led by the Cube's sign, which stands for the green check
+ * where nothing else is wrong, its list the link in words first (CubeLink);
+ * where its settings come from on a line of its own.
  */
 function Head({ c, page, editable, a }: { c: Cube; page: boolean; editable: boolean; a: CubeAsk }) {
   useLook(); // it reads the Cubes and the unsaved forms' signal, and a part that reads signals is drawn again only for them or new properties
@@ -174,10 +177,10 @@ function Head({ c, page, editable, a }: { c: Cube; page: boolean; editable: bool
         <span class="cube-head-stats muted small">
           {[t("budget.duty") + " " + f.duty, t("budget.slots") + " " + f.slots, t("budget.pending") + " " + f.pending].join(" · ")}
         </span>
-      </span>
-      <span class="cube-pill">
-        <Problems entries={entries} label={label} always lead={<CubeSign c={c} />}
-          head={<CubeLink c={c} />} onClick={keepPanel} />
+        <span class="cube-pill">
+          <Problems entries={entries} label={label} always lead={<CubeSign c={c} />}
+            head={<CubeLink c={c} />} onClick={keepPanel} />
+        </span>
       </span>
       <CubeMenu c={c} page={page} editable={editable} a={a} />
       {c.source && (

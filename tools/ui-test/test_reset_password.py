@@ -23,7 +23,7 @@ import urllib.error
 import pytest
 
 from conftest import api_call, status_with
-from helpers import (ASK_OPEN, EYE_STATE, FACTOR_PASSWORD, INTEGRATION_USERS, INTEGRATION_UUID, OWNER_PASSWORD, PHONE_USER, answer_ask, choose_dots,
+from helpers import (ASK_OPEN, EYE_STATE, FACTOR_PASSWORD, INTEGRATION_USERS, INTEGRATION_UUID, OWNER_PASSWORD, PHONE_USER, answer_ask, card_dots, choose_dots,
                      eye_of, fill_pair, frames, has_focus, named_buttons, new_code_shown, own_page, page_text, proofs_of, remove_user, scroll_width,
                      show_view, wait_until)
 
@@ -292,7 +292,7 @@ def test_add_a_user_takes_the_pair_and_its_form_has_no_password(page, case, afte
     after_pages(*[lambda n=n: remove_user(n) for n in names])
     posts = proofs_of(page, "/api/v1/users", "POST")
     show_view(page, "system")
-    page.locator("#user-add").click()
+    card_dots(page, "sys-users", "#user-add")
     how = page.locator("#user-new-how")
     how.wait_for()
     assert how.input_value() == "code", "a one-time code at first"
@@ -326,7 +326,7 @@ def test_add_a_user_takes_the_pair_and_its_form_has_no_password(page, case, afte
     panel.locator("form.user-form button[type=submit]").click()
     assert wait_until(page, f"document.querySelector(\"{panel_of(names[0])} input[name=display_name]\").value === 'Ruled'", 5)
     assert api_call("GET", f"api/v1/users/{names[0]}")["display_name"] == "Ruled", "Save works"
-    page.locator("#user-add").click()
+    card_dots(page, "sys-users", "#user-add")
     page.locator("#user-new-how").select_option("keys")
     hint = page.locator("#user-new-how-hint")
     assert hint.inner_text() == page_text(page, "users.keyOnlyHint"), "Key only says what it makes"

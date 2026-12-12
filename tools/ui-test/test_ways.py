@@ -319,6 +319,7 @@ def test_create_from_users_shows_the_owner(new_context, case, watch, guard):
     assert page.locator("#keep-open-switch").is_visible(), "the switch, kept open"
     assert page.locator("#password-login").count() == 0 and page.locator("#users-list").count() == 0 and page.locator("#user-add").count() == 0, \
         "no password sign-in, list or Add a user"
+    assert page.locator("#sys-users .section-menu details.dots").count() == 0, "and the card has no ⋯"
     open_by(page, "users")
     stub_creation(page, stage=stage)
     create(page)

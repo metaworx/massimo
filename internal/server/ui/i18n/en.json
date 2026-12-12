@@ -895,6 +895,8 @@
   "limits.keepCommandsAsk": "Keep finished commands for {value} only? The older ones go at once and cannot be brought back.",
   "limits.failed": "Not saved: {error}",
 
+  "card.menuLabel": "Actions of {title}",
+
   "help.button": "help: {label}",
   "help.title": "What does this do?",
 
@@ -2040,7 +2042,7 @@
 
   "providers.none": "No provider yet.",
 
-  "providers.add": "Add a provider",
+  "providers.add": "Add a provider…",
 
   "providers.key": "Key",
 
@@ -2133,14 +2135,15 @@
   "password.noSuggestion": "No suggestion could be made.",
   "password.copyName": "Copy the password",
   "passwordAsk.title": "Confirm with your password",
-  "passwordAsk.text": "This change gives access. Enter the password of {user} to make it.",
+  "passwordAsk.lead": "This change requires your authorization.",
+  "passwordAsk.text": "Enter the password of {user} to confirm.",
   "passwordAsk.password": "Password",
   "passwordAsk.send": "Confirm",
-  "passwordAsk.providerText": "This change gives access. Sign in again as {user} through your provider; then make the change again.",
+  "passwordAsk.providerText": "Sign in again as {user} through your provider; then make the change again.",
   "passwordAsk.provider": "Sign in with {name}",
   "passwordAsk.providerApp": "Sign out and sign in again as {user}; then make the change again.",
   "passwordAsk.firstTitle": "Set the first password",
-  "passwordAsk.firstText": "This server has no password yet. Set the password of {user}: from then on it confirms every change that gives access.",
+  "passwordAsk.firstText": "This server has no password yet. Set the password of {user}: from then on it confirms every change that needs authorization.",
   "passwordAsk.noneText": "{user} has no password and no provider account to confirm this change with. A user who manages users can give {user} a password, or on the server's machine: massimo user passwd {user}",
   "passwordAsk.failed": "Not confirmed: {error}",
   "passwordAsk.wrongOrOld": "Wrong password, or one of the old kind, which this server no longer checks since the password sign-in is off: change your password in My profile first, then make the change again.",
@@ -2317,7 +2320,7 @@
   "users.keptOpenOff": "Turned off: the page asks for the owner again at its next load.",
   "users.keepOpenFailed": "Not turned off: {error}",
   "users.title": "Users",
-  "users.add": "Add a user",
+  "users.add": "Add a user…",
   "users.none": "No users.",
   "users.you": "you",
   "users.name": "Name",
@@ -2550,7 +2553,7 @@
   "users.resetKeysToo": "Remove them too",
   "users.secondResetKeysLeft": "The second factor of {name} was reset, but not every API key could be removed.",
   "roles.title": "Roles",
-  "roles.add": "Add a role",
+  "roles.add": "Add a role…",
   "roles.key": "Key",
   "roles.keyHint": "letters, digits, _ and -",
   "roles.name": "Display name",

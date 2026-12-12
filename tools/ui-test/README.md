@@ -869,12 +869,28 @@ hence `failed_checks_forgotten`.
   a panel that Yes removes,
   or that goes while its menu is open (the page shown again),
   leaves the focus on the next panel's ⋯,
-  or on the list's Add button, or on the card's title,
-  which is where it goes when the new provider's form hides Add a provider;
+  or on the card's ⋯, which holds Add a provider (Dropdowns v1.4, Block 18),
+  or on the card's title, which is where an integration's goes,
+  the card's ⋯ staying while the new provider's form is shown;
   a Disable question's Yes acts on the role it asked about,
   disabled elsewhere meanwhile it still sends disabled;
   a choice in the menu replaces the question that is shown;
   Save and Reset are off while a Disable from the menu is sent.
+- `test_card_menu.py`, the menu **⋯** in a section card's head (Dropdowns v1.4,
+  Block 18): Add a user…, Add a role…, Add a provider… and Look again are items of
+  it, where the cards had buttons at their ends:
+  ⋯ the head's right-most item, the ? left of it, at its top right at 390 px,
+  named after the card, nothing outside the head or the page and the badges and
+  Users' pill (an unsaved form left) not pushed out; Escape gives ⋯ the focus;
+  each item for the capabilities its button had (`/me` stubbed), the three
+  that open a form ending in …, none with none of them and then no ⋯;
+  an item chosen from a folded card opens it, shows the form with the focus in its
+  first field, chosen again with a later field typed in it moves the focus to the
+  first and keeps what is typed, ⋯ and its item staying while the form is shown;
+  Cancel and Create (a role made) give ⋯ the focus, and ArrowDown and Enter on ⋯
+  open the same form; the last provider that Yes removes leaves the focus on the
+  card's ⋯; Look again, with the LAN's answer held, turns ⋯, a second choice sends
+  nothing, and its line stays in the card's body.
 - `test_more_dots.py`, the menu **⋯** on more lists (Dropdowns v1.3, Block 13):
   a user's panel (Remove; Reset password…, Prepare 2FA… and Reset 2FA…
   for a page signed in with a session, in test_reset_password.py,
@@ -896,7 +912,8 @@ hence `failed_checks_forgotten`.
   Put into a room… takes Put and Remove out while its form is open.
 - `test_cube_menu.py`, a Cube's actions in the menu ⋯ of its panel's head
   (Dropdowns v1.3, Block 12), on Cube settings and in System settings → Cubes alike:
-  ⋯ right of the problems pill, the head's right-most item at its top right,
+  ⋯ right of the problems pill, which is the last item of the name's box,
+  the head's right-most item at its top right,
   at 390 px without a horizontal scroll, holding Pair a device, Set the clocks,
   Refresh the Cube, Repair…, a separator, Reboot the Cube and Remove in that order,
   no row of buttons in the body, and a click in its box or on its separator
@@ -917,7 +934,14 @@ hence `failed_checks_forgotten`.
   it again from the item; Refresh turns ⋯ and its item until its answer, which
   the test holds; a second Cube that Remove takes away, or that goes while its
   menu is open, leaves the focus on the next Cube's ⋯, and on Cube settings on the
-  header's Cube choice.
+  header's Cube choice;
+  a Cube with several problems (Dropdowns v1.4, Block 15):
+  at 390 px with a long name the pile does not fit beside the name, serial
+  and radio budget and is on a line of its own under them, right-aligned,
+  its right edge left of ⋯'s left edge,
+  ⋯ the right-most item at the head's top, no horizontal scroll,
+  its list inside the window and not over ⋯;
+  at 1100 px the pile stays on the name's line, at the box's right end.
 - `test_settings.py`:
   My settings and System settings open, each alone, with their parts;
   with the Cube's panel open in System settings,
@@ -1011,7 +1035,12 @@ hence `failed_checks_forgotten`.
   the owner's password of the old kind is said to be changed in My profile first;
   a page marked `fresh_session` changes unasked;
   in the app a page leaving the screen sends `DELETE api/v1/me/password-mark`;
-  a user with keys alone is told who can give it a password.
+  a user with keys alone is told who can give it a password;
+  the bodies of the password, the provider and none lead with one line,
+  "This change requires your authorization." (`passwordAsk.lead`), a `p` of its
+  own above the one text and outside it, and the first password's, the code's
+  and the second step's draw none, the texts that came with it in the six
+  languages (AP Dropdowns v1.4, Block 16).
 - `test_second_factor.py`, the second factor (AP SecondFactor v1.4),
   its codes computed by the test from the user's secret:
   after the password the sign-in card asks for the code in the form's place,
@@ -1044,7 +1073,11 @@ hence `failed_checks_forgotten`.
   and the page's fields follow at once,
   a password shown before hidden and staying so when the eye comes back;
   no eye while `/healthz` is held, and none once it says off,
-  the browser's own hidden on every field.
+  the browser's own hidden on every field;
+  the box is the field's frame, with its border, its ring and its red,
+  and the dice and the eye are in the flow beside the input, so that a
+  password manager's icon at the input's right edge, which a probe stands in
+  for, sits clear of them (AP Dropdowns v1.4, Block 16).
 - `test_reset_password.py`, **Reset password…** in a user's ⋯ and Add a user's
   pair (Dropdowns v1.4, Block 17): the item is offered for another user on a
   page signed in with a session, never for oneself, an integration's user or on
