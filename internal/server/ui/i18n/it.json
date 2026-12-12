@@ -2936,6 +2936,8 @@
   "connect.ask.start": "all'avvio dell'app",
   "connect.ask.logout": "solo dopo una disconnessione",
   "connect.askHint": "Una volta attivato l'accesso con impronta digitale all'accesso al server. «Ogni volta» copre la pagina del server mentre l'app è nascosta. Il legame con questo telefono rende inutilizzabile altrove una chiave o una sessione copiata; l'impronta digitale tiene fuori chi ha in mano questo telefono.",
+  "connect.keptMeanwhile": "Modificato nel frattempo dall'app, ora: {value}. Salva mantiene il tuo.",
+  "connect.takeKept": "Usa quello dell'app",
   "connect.loginKept": "Accesso con impronta digitale: {name}",
   "connect.loginKeptKey": "Accesso con impronta digitale: {name}, chiave {id}",
   "connect.loginBound": "Legato a questo telefono",

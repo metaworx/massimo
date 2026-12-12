@@ -2934,6 +2934,8 @@
   "connect.ask.start": "when the app starts",
   "connect.ask.logout": "only after a logout",
   "connect.askHint": "Once the login by fingerprint is enabled on the server's sign-in. Each time the app comes back covers the server's page while the app is hidden. The binding to this phone keeps a copied key or session from working elsewhere; the fingerprint keeps another person out who holds this phone.",
+  "connect.keptMeanwhile": "Changed meanwhile by the app, now: {value}. Save keeps yours.",
+  "connect.takeKept": "Use the app's",
   "connect.loginKept": "Login by fingerprint: {name}",
   "connect.loginKeptKey": "Login by fingerprint: {name}, key {id}",
   "connect.loginBound": "Bound to this phone",
