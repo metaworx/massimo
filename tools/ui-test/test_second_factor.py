@@ -1377,6 +1377,7 @@ def test_roles_show_what_needs_a_factor(new_context, case, watch, guard, after_p
         assert (sign.count(), sign.get_attribute("title"), sign.get_attribute("aria-label")) == (1, needs, needs), "in the role's head"
         assert not page.locator(f".role-panel[data-key='{plain}'] summary .flag-sign").count(), "none where nothing needs it"
         open_fold(page, f".role-panel[data-key='{key}']")
+        open_fold(page, f".role-panel[data-key='{key}'] .role-caps-fold")
         page.locator("#role-add").click()
         for where in (f".role-panel[data-key='{key}'] .role-caps", ".role-new .role-caps", "#caps-list"):
             signs = page.locator(where + " .flag-sign")
@@ -1464,6 +1465,7 @@ def test_a_mark_names_whom_it_affects(new_context, case, watch, guard, after_pag
 
         # the other role's user needs one once the role holds the capability
         open_fold(page, f".role-panel[data-key='{late}']")
+        open_fold(page, f".role-panel[data-key='{late}'] .role-caps-fold")
         role = page.locator(f".role-panel[data-key='{late}']")
         role.locator(".role-caps label.switch[title='cubes.reboot'] .slider").click()
         role.locator("button[type=submit]").click()

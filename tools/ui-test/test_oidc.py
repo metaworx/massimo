@@ -13,7 +13,7 @@ import json
 import pytest
 
 from conftest import URL, api_call
-from helpers import (safe_route, OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, frames, named_buttons, proofs_of, released, remove_user, scaled_ms,
+from helpers import (safe_route, OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, choose_dots, dots_button, frames, named_buttons, proofs_of, released, remove_user, scaled_ms,
                      show_view, undo, wait_held, wait_rooms, wait_until, sign_in, OIDC_CLIENT_ID, OIDC_SECRET, own_page, DIALOG_OPEN)
 
 
@@ -58,7 +58,7 @@ def test_sign_in_through_a_provider(page, case, new_context, provider, after_pag
         wait_rooms(page)
         show_view(page, "system")
         user_panel = page.locator(f".user-panel[data-name='{user}']")
-        user_panel.locator("summary").click()
+        user_panel.locator("> summary").click()
         box = user_panel.locator(".user-identities-box")
         box.wait_for(state="visible")
         box.locator("select[name=provider]").select_option(key)
@@ -144,7 +144,7 @@ def test_assign_by_user_id(page, case, new_context, provider, after_pages):
         wait_rooms(page)
         show_view(page, "system")
         user_panel = page.locator(f".user-panel[data-name='{user}']")
-        user_panel.locator("summary").click()
+        user_panel.locator("> summary").click()
         box = user_panel.locator(".user-identities-box")
         box.wait_for(state="visible")
         box.locator("select[name=provider]").select_option(key)
@@ -158,7 +158,7 @@ def test_assign_by_user_id(page, case, new_context, provider, after_pages):
         row = page.locator(f".user-panel[data-name='{user}'] .user-identities li[data-id]")
         assert "a-typo" in row.inner_text(), "by its user id"
         # changed, while no sign-in used it
-        row.locator(".change-identity").click()
+        choose_dots(row, ".change-identity")
         field = row.locator(".identity-change input[name=account]")
         assert field.input_value() == "a-typo", "the change starts from the user id"
         field.fill("sub-" + provider.email)
@@ -323,7 +323,7 @@ def test_link_from_my_profile(page, case, provider):
         page.goto(URL)  # the providers read again
         wait_rooms(page)
         show_view(page, "profile")
-        button = page.locator(f"#profile-identities button[data-provider='{key}']")
+        button = page.locator(f"#profile-identities .profile-link-buttons button[data-provider='{key}']")
         button.wait_for(state="visible")
         assert button.inner_text() == page.evaluate(f"t('profile.link', {{name: {name!r}}})"), "Link names the provider"
         named_buttons(page, "My profile with linked accounts")
@@ -349,12 +349,16 @@ def test_link_from_my_profile(page, case, provider):
         row.wait_for(state="visible")
         assert provider.email in row.inner_text(), "by its e-mail"
         assert page.evaluate("t('users.identityLastUsed')") in row.locator(".identity-details").inner_text(), "with its last sign-in"
-        assert row.locator(".change-identity").is_hidden(), "a user does not change its own, it links again"
-        again = page.locator(f"#profile-identities button[data-provider='{key}']")
-        assert again.inner_text() == page.evaluate(f"t('profile.linkAgain', {{name: {name!r}}})"), "Link again"
+        assert row.locator(".change-identity").count() == 0, "a user does not change its own, it links again"
+        assert page.locator(f"#profile-identities .profile-link-buttons button[data-provider='{key}']").count() == 0, "no Link under the list for a linked provider"
+        dots_button(row).click()
+        again = row.locator(f"button.link-again[data-provider='{key}']")
+        assert again.inner_text() == page.evaluate(f"t('profile.linkAgain', {{name: {name!r}}})"), "Link again, in the row's ⋯"
+        assert row.locator(".menu-items button").evaluate_all("(bs) => bs.map((b) => b.className)") == ["link-again", "remove-identity"], "before Remove"
+        page.keyboard.press("Escape")
         # again, cancelled: nothing stored
         with page.expect_navigation(url=back_at_page, timeout=scaled_ms(10)):
-            again.click()
+            choose_dots(row, ".link-again")
         confirm.wait_for(state="visible", timeout=scaled_ms(10))
         confirm.locator(".cancel-link").click()
         assert wait_until(page, "document.getElementById('profile-msg').textContent === t('profile.linkCancelled')", 5), "nothing was linked"
@@ -378,7 +382,7 @@ def test_groups_admitted(page, new_context, case, provider, after_pages):
         wait_rooms(page)
         show_view(page, "system")
         panel = page.locator(f".provider-panel[data-key='{key}']")
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         assert panel.locator("[name=allowed_groups]").input_value() == "family, admins", "the groups admitted"
         assert panel.locator("[name=groups_claim]").input_value() == "groups", "the claim, by default"
 

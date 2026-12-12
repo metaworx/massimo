@@ -2117,13 +2117,18 @@ from 900 px they stand two side by side, and My settings takes the whole width
 while its colour editor is open.
 The addresses of the pages they were, `#profile`, `#prefs` and `#notify`,
 open the page at their card.
+The groups inside a card have titles of one look, a muted heading with a line above it
+(the part `GroupTitle`; AP Dropdowns v1.3, Block 8):
+**Sessions and keys** and **Linked accounts**, Notifications' three groups,
+**Appearance** and, on Maintenance, the server backups' three.
 
 ### My profile
 
 **My profile** is for a user signed in (not on an open server,
 nor with the server's API token).
-Behind the last button of each group below, an ⓘ opens what its buttons do,
-as the settings' ⓘ do.
+An ⓘ opens what a group's buttons do, as the settings' ⓘ do:
+the one of **Sessions and keys** at the right end of its title,
+its text under the title, the others behind the group's last button.
 What a change of the card's comes to is said on the line at the card's foot;
 a failure also in the page's toast, in red (AP MobileApp, D104-A, F45),
 since that line may be out of view on a long card,
@@ -2135,7 +2140,9 @@ the line keeps it once the toast has gone:
   What is typed stays when the personal page is shown again;
   left unsaved, the card's head shows the disk, which opens the form,
   and ☰ and its Personal settings carry the mark, as System settings' forms do.
-- **Change password**, for a user with a password:
+- **Change password**, for a user with a password,
+  a fold of the shared kind (`Foldable`: a muted summary and a chevron),
+  closed at first, opened by a click or by `#profile?password`:
   the own password, with the current one,
   which a sign-in by OPAQUE proves without sending it;
   the new one is registered by OPAQUE, as every password the page sets.
@@ -2163,9 +2170,9 @@ the line keeps it once the toast has gone:
   a new password typed is marked as the display name is,
   but kept nowhere but in its field, and gone at a sign-out;
   the current one alone, as a password manager fills it in, is no change.
-- **Second factor**, for a user with a password or a second factor, or who
+- **Second factor (2FA)**, for a user with a password or a second factor, or who
   needs one (AP SecondFactor v1.14, Blocks 7 and 18),
-  a fold that says whether it is on.
+  a fold of the same kind as Change password that says whether it is on.
   Where the user needs one and has none, a notice above the fold says so.
   Opened at `#profile?factor`, the fold is open and **Turn on** starts by itself;
   where the password is asked and the question is cancelled,
@@ -2197,8 +2204,19 @@ the line keeps it once the toast has gone:
   that someone who manages users has to reset it;
   after 30 wrong codes, that signing in takes a recovery code
   until the factor is turned off and on again.
-- **Sessions and keys**:
-  the own sessions and API keys, a row each with a line after it,
+- **Sessions and keys**,
+  a title with its ⓘ at the right end of its row,
+  and under it the fold **New API key**
+  (a `Foldable`, AP Dropdowns v1.3, Block 9), closed at first,
+  with **Purpose** (what the key is for), the fields below
+  and **Create key** inside it:
+  **Create key** shows the new key once, in a box above the fold and outside it,
+  so that closing the fold hides nothing, closes the fold again
+  and gives the focus to the box's **Copy**, the button that had it gone with the fold;
+  a refusal leaves the fold open with what was typed;
+  its state is kept as the page is shown again and goes at a sign-out;
+  an integration's user, offered no new key, has no fold;
+  the own sessions and API keys follow, a row each with a line after it,
   read top down (AP Dropdowns v1.2, Block 5):
   its kind, its id (AP MobileApp, D66-A) and a tag such as **this device**,
   with its menu **⋯** at the right end of that line;
@@ -2246,7 +2264,7 @@ the line keeps it once the toast has gone:
   which opens a small form in a box under ⋯,
   with the switch **Keep while unused**, **Save** and **Cancel**,
   the two staying in view where the box scrolls,
-  but not on the settings file's key, and **Create key** has the same switch;
+  but not on the settings file's key, and **New API key** has the same switch;
   a tap outside the box, Escape or a change of page closes it
   and keeps what was typed until Cancel or a save (D7-C):
   it is a settings form, with the disk of one left unsaved,
@@ -2334,16 +2352,25 @@ the line keeps it once the toast has gone:
 - **Linked accounts**, where a sign-in provider is enabled or an account is linked:
   the own accounts at the providers, each with its e-mail or user ID,
   what the provider said of it at the last sign-in (name, user name,
-  groups) and when, and **Remove**, which asks first
+  groups) and when, and the account's **⋯** at the right end of its first line:
+  **Link Nextcloud again** for a bound account at an enabled provider
+  (below), and **Remove**, last, which asks first
   and is refused for the last way the user signs in (no password and no other
-  linked account);
-  **Link Nextcloud** per enabled provider goes there to sign in and back to My profile,
+  linked account); a user's panel under System settings (manager) has
+  **Change…**, first, for an account no sign-in used yet, whose form floats
+  from the **⋯**, and no **Link again** and no **?**, which only My profile has;
+  My profile's **?** that explains the group is in the title's row;
+  where the last account goes and nothing is left to show (no provider is enabled),
+  the group goes with it and the focus is on the card's head;
+  **Link Nextcloud** under the list for an enabled provider with no linked account
+  goes there to sign in and back to My profile,
   which shows the account before it is linked: its e-mail, name, user name,
   user ID and groups,
   and "This replaces your link to …" where the user has one there,
   with **Link** and **Cancel**; an account another user has,
   or one in none of the provider's groups, comes back refused, saying so.
-  The app shows no **Link** buttons, as no provider buttons on its sign-in.
+  The app shows no **Link** buttons and no **Link again**, as no provider buttons
+  on its sign-in.
 
 ### My settings
 
@@ -2398,7 +2425,10 @@ without the switches.
   **Colour scheme** picks the colours: the built-in Massimo (the default),
   High contrast and Graphite (a grey accent in place of the blue), and your own.
   Every scheme has a light and a dark set; the mode picks which is shown.
-  **Customise…** opens an editor with a colour input per token for both sets,
+  The **⋯** at the right end of the group's title row holds **Customise…**,
+  **Export** and **Import…**.
+  **Customise…** opens an editor with a colour input per token for both sets
+  (it reads **Close the editor** while the editor is open),
   applied to the page as you change them,
   and a number in front of each background's colour that is the contrast of the text on it
   (from 4.5 it reads well, under 3 badly),
@@ -2445,7 +2475,7 @@ without the switches.
   the token names of style.css without `--`;
   **Import…** reads such a file and keeps it under its name.
   A token the file lacks takes the default's value, unknown ones are ignored,
-  and a file that is not a scheme says so under the buttons.
+  and a file that is not a scheme says so under the choices.
 
 ### Notifications
 
@@ -2493,7 +2523,9 @@ also while no page is open.
   every browser and app notified for you,
   with its name, when it was added and last notified,
   and the deliveries that failed since;
-  this browser is marked, and **Remove** ends one.
+  this browser is marked, and **Remove** in the device's **⋯** ends one,
+  without a question; the **⋯** turns while it runs, and the focus goes to the next
+  device's **⋯**, or to the group's title where none is left.
   Revoking a session or a key under My profile removes the devices it subscribed.
 
 A line under the lists says what came of reading them, of a save,
@@ -2594,7 +2626,7 @@ The page's row, **Cube settings** filled among the settings pages,
 stays under the header as the page scrolls, as every page's does,
 with **Sections** at its right end: the Cube and Backup and restore.
 Under it the panel is open and stays open: its head, the Cube's sign, name,
-serial, radio budget and pill, is its first row,
+serial, radio budget, the menu **⋯** of its actions and its pill, is its first row,
 and a click on it folds nothing.
 The page follows the Cube choice and every poll, as the card does,
 and what it saves shows in System settings.
@@ -2878,7 +2910,7 @@ settings forms and have none of it.
   amber **few memory slots free** below 5, red **memory slots full** below 2,
   and a notice with the free slots and since when,
   that they hold radiograms for devices that do not answer and that radio
-  commands wait for free slots, pointing to **Reboot the Cube** below,
+  commands wait for free slots, pointing to **Reboot the Cube** in the menu ⋯ above,
   the owner's, which drops them; the log has its **memory slots** line,
   a warning below 5, an error below 2, until the slots are free;
   where the Cube's clock was more than 5 minutes off the server's at a greeting
@@ -2886,7 +2918,7 @@ settings forms and have none of it.
   and a notice that it was about so many minutes ahead or behind,
   what the Cube and the server said, since when,
   and that its programmes switch early or late,
-  pointing to **Set the clocks** below;
+  pointing to **Set the clocks** in the menu ⋯ above;
   the log has its **Cube clock** line, a warning until a greeting has it right;
   where its settings came from (the settings file, changed here,
   or for this run only), and the fields **Name**, **Address** (empty:
@@ -2915,19 +2947,31 @@ settings forms and have none of it.
   sends the changes, which apply at once:
   a hidden device leaves the tiles, the API and the original software,
   and a room that holds only hidden devices goes with it.
-  **Repair…**, in the panel's actions for a role with `repair`,
-  opens the Cube's repairs under them (Rooms, Repairs):
-  the reset of every communication error of the Cube.
-  **Refresh the Cube**, in the panel's actions beside Reboot for a role with `restart`,
+  The panel's actions are the items of one menu **⋯** in its head,
+  left of the problems pill (at the top right at 390 px), on Cube settings and
+  in this list alike, so that it is there with the list's fold closed too
+  (AP Dropdowns v1.3, Block 12):
+  **Pair a device**, **Set the clocks**, **Refresh the Cube**, **Repair…**,
+  a separator, **Reboot the Cube** and **Remove**,
+  each for the roles that hold what it needs,
+  the separator only between two groups that both show,
+  and no ⋯ for a role that holds none of them.
+  A click in its box or in a question folds nothing, and Escape,
+  Cancel and the end of what an item opened give the focus back to ⋯.
+  **Repair…**, for a role with `repair`,
+  opens the Cube's repairs in a row under the panel's facts and settings
+  (Rooms, Repairs), marked as current in ⋯ while they are open,
+  and closes them again; the reset of every communication error of the Cube.
+  **Refresh the Cube**, for a role with `restart`,
   reads the Cube again at once (`POST /api/v1/cubes/{sn}/refresh`):
   the server connects to it anew and reads everything it holds,
   as the periodic refresh does, and nothing goes by radio, so it asks nothing;
-  it turns until the answer, and the message line says the Cube was read again,
-  or the error.
-  **Set the clocks**, before it for a role with `cubes`,
+  it turns, ⋯ with it, until the answer,
+  and the message line says the Cube was read again, or the error.
+  **Set the clocks**, for a role with `cubes`,
   gives the Cube the server's time (`POST /api/v1/cubes/{sn}/clock`),
   which the Cube sends on to its devices by radio:
-  it asks first, saying that the Cube and its devices
+  it asks first, in a box under ⋯, saying that the Cube and its devices
   take the server's time and what that costs of the radio budget,
   about 8 points of the duty cycle per device, for the Cube's count of devices,
   next to the points the duty cycle leaves before radio commands wait
@@ -2940,10 +2984,10 @@ settings forms and have none of it.
   with the estimate and the budget, or that it did not take it, or the error;
   the server reads the Cube again 15 s later, and its clock's notice goes once
   a greeting has it right.
-  **Reboot the Cube**, in the panel's actions for a role with `cubes.reboot`,
+  **Reboot the Cube**, for a role with `cubes.reboot`,
   restarts the Cube (`POST /api/v1/cubes/{sn}/reboot`),
   which frees one that still holds the server's old connection at once:
-  it asks first, naming the Cube's serial,
+  it asks first, in a box under ⋯, naming the Cube's serial,
   that it is gone for about a minute and its rooms refuse commands for a while,
   the radiograms pending as the Cube last said and when,
   which the restart drops,
@@ -2951,9 +2995,11 @@ settings forms and have none of it.
   the head's badge then says rebooting until the Cube greets the server.
   When a line of the server's settings file says something else than the panel,
   a notice names the line and **Take the file's value** takes it.
-  **Remove**, once asked, stops serving the Cube;
+  **Remove**, for a role with `cubes`, once asked, stops serving the Cube;
   its settings and history stay in the store with its removed row,
-  and it is listed as found while discovery hears it.
+  and it is listed as found while discovery hears it;
+  the focus goes to the ⋯ of the Cube next in the list, else the one before,
+  and on Cube settings to the header's Cube choice.
   Under the panels, what discovery found and the server does not serve is one fold,
   **Found on the network, not set up**, closed at first:
   its head the found Cubes' sign and how many Cubes and Massimo proxies; open,
@@ -2985,16 +3031,17 @@ settings forms and have none of it.
   "Cube variables").
   A Cube served for this run only (`serve -addr` or `-sn`) cannot be changed here.
 
-  A Cube's panel has three groups: its facts,
-  its settings with **Hidden devices** and **Save**,
-  and its actions in one row under both, **Pair a device**,
-  **Set the clocks**, **Refresh the Cube**, **Reboot the Cube** and **Remove**,
-  the pairing's progress and the repairs' box in lines under them,
-  each question in a box under its button;
+  A Cube's panel has two groups under its head: its facts,
+  and its settings with **Hidden devices** and **Save**;
+  under both, a row with the pairing's progress and the repairs' box,
+  there only while one of them shows;
   from 760 px the facts and the settings are side by side.
-  **Pair a device** shows the pairing time (60 seconds, at most 255,
-  the longest a Cube keeps) and **Start**,
+  **Pair a device**, in ⋯, opens the panel (the list's fold too)
+  and shows the pairing time (60 seconds, at most 255,
+  the longest a Cube keeps), the focus in it, and **Start**,
   which puts the Cube into pairing mode;
+  the item is off while that form or a run shows,
+  and the focus goes back to ⋯ at **Cancel**, at **Stop** and where the run ends;
   then the device's pairing button is pressed, as its manual says.
   A time out of range outlines the field in red as it is typed,
   the range in amber before it, and **Start** goes back to the field instead.
@@ -3122,14 +3169,19 @@ settings forms and have none of it.
   on a key kept while unused for who manages the user alone (D10-A),
   never on an integration's key, a key that ended, the settings file's key,
   the key the page is signed in with, the key its session was made from,
-  nor in the app on the phone's key; and **Create key**,
-  with the same switch for who manages the user and the fields **Ends**,
+  nor in the app on the phone's key; and the fold **New API key**
+  (AP Dropdowns v1.3, Block 9), the first thing under the title, closed at first,
+  with **Create key**, the field **Purpose**,
+  the same switch for who manages the user and the fields **Ends**,
   empty for no end date, and **Only from**, empty for anywhere,
   with the switch **Manages other users without the password** while it is filled,
-  as under My profile, which shows the new key once:
+  as under My profile, in it; **Create key** shows the new key once,
+  above the fold and outside it, and closes the fold again:
   from the read that follows it until the next, in that panel alone,
   kept nowhere; a key's new secret is shown there the same way,
   under its own words; it copies with its copy icon, as under My profile;
+  an integration's user has no **New API key**; the fold's state is kept for each
+  user's panel, through a redraw, and goes at a sign-out;
   where a sign-in provider is enabled, the user's identities at the providers,
   each with its e-mail, or its user ID there,
   and whether it is bound or waits for its first sign-in,
@@ -3210,7 +3262,8 @@ settings forms and have none of it.
   which holds no administrative capability, and their e-mail domains; **Save**,
   which for an enabled provider first reads its discovery document and says what
   is wrong where the issuer is not reached or named otherwise, **Reset**,
-  **Remove**, which asks first;
+  and, in the menu **⋯** at the top right of its head (AP Dropdowns v1.3,
+  Block 10), **Remove**, which asks first, under ⋯, and opens a closed panel to do so;
   a client secret typed stays in its field alone, in no draft;
   **Add a provider** opens the form for one, with its key.
 - **Integrations** (with `integrations`,
@@ -3268,7 +3321,9 @@ settings forms and have none of it.
   which reads the users to link to:
   a holder of `integrations` alone sees who each acts as,
   without Link (AP AccessEnds, D46-A, Users alone); and **Revoke**,
-  which asks first.
+  in the menu **⋯** at the top right of its head (AP Dropdowns v1.3, Block 10),
+  which asks first, under ⋯, and opens a closed panel, reading its users,
+  to do so; a request has no ⋯, its **Refuse** stays beside **Approve**.
   A request's maximum, once changed, and what it was registered as before
   stay as chosen while the integrations are read again,
   until it is approved or refused.
@@ -3334,15 +3389,35 @@ settings forms and have none of it.
   started them the same way ("…, by Home › Anna, as anna"), and the
   log's user filter lists the users so.
 - **Roles** (with `roles`):
-  every role in a panel with its display name and a switch per capability,
-  the owner's all on and off,
+  every role in a panel with its display name and its **Capabilities**,
+  a fold (a `Foldable`, AP Dropdowns v1.3, Block 9) closed at first,
+  its summary saying how many switches show on,
+  the capabilities the role holds and those it holds through another
+  (restart with update or reboot), following the draft,
+  with a switch per capability inside it, the owner's all on and off
+  and its fold closed as the others';
+  the fold opens by itself where the role's set holds an unsaved change or
+  differs from what the server stores meanwhile (its notice **changed
+  meanwhile** is inside it), and where the unsaved dialog or a section's pill
+  opens the role; **Reset** does not close it; its state is kept for each role,
+  through a redraw, and goes at a sign-out;
+  a new role's form keeps its grid unfolded,
   `restart` on and off with why where `update` or `reboot` is on,
   since each includes it (docs/api-v1.md, "Authentication"),
   in a new role's form too; what is held alone is not saved,
-  **Save**, off while nothing differs from the role, and **Reset**,
-  **Disable** (with `roles.disable`), **Remove**, which asks first,
-  for a created role nobody has,
+  **Save**, off while nothing differs from the role, **Reset**,
   and **Add a role**; the owner cannot be changed.
+  The menu **⋯** at the top right of the role's head
+  (AP Dropdowns v1.3, Block 10) holds, in this order,
+  **Disable** or **Enable** (with `roles.disable`),
+  and **Remove**, which asks first, for a created role nobody has.
+  **Disable** asks first, as a warning, where the role has users,
+  **Enable** never;
+  where the change would make users need a second factor,
+  the question of who they are floats from ⋯.
+  The owner role has no ⋯, and a role that offers nothing has none;
+  a built-in role has none for a holder of `roles` without `roles.disable`;
+  an item opens a closed panel to ask in it.
   A role that holds a capability that needs a second factor has the factor's
   icon as a badge in its head, and every such capability has it after its
   label, in a new role's form too (AP SecondFactor v1.14, Block 19);
@@ -3839,8 +3914,9 @@ The server's sign, when it says an update is out, opens it at Software update.
     for the owner alone **Restore…** and **Check with the key…** (below),
     and with `backup.server` **Delete** where no target holds a copy of it (it failed,
     or its copies are missing), which asks first, under **⋯**,
-    and the backup goes from the list, the focus going to the next backup,
-    else the one before, else to **Back up now** or **Upload a backup…**.
+    and the backup goes from the list, the focus going to the **⋯** of the next backup,
+    else of the one before, else to **Back up now**, **Upload a backup…**
+    or the card's title.
     A choice of it gives the focus back to **⋯**;
     Check all, Pin and Delete open the fold, whose line says how they went,
     Download only where it failed, and Restore… and Check with the key…,
@@ -4311,18 +4387,21 @@ it carries no property of a part made for a test.
 `make ui` makes a second bundle for the apps' connect page,
 `ui/connect-parts.js`, from `ui/src/connect.tsx` (AP Dropdowns v1.2, Block 6):
 shared parts alone, no region and none of the page's data,
-the floating box and its confirmation with what they import.
+the floating box and its confirmation, and Info's facts (`KvList` with a
+fingerprint that copies itself, `kv.tsx`, `copy.tsx`, `icon.tsx`), with what they import.
 The app's Gradle build runs the same bundler before it copies the page's files,
 so that building the app needs Go (docs/app.md).
-That page's `window.MassimoParts` holds four entries (docs/app.md,
+That page's `window.MassimoParts` holds five entries (docs/app.md,
 "A confirmation on the connect page"): `confirm`,
 a `Question` under an element the page's script names (with its `no` label and
-`focusNo`); and `open`, `closeTop` and `watch` (AP AppPages v1.1, Block 3),
+`focusNo`); `facts`, Info's rows drawn
+into an element of the page (docs/app.md, Info, AP AppPages, Block 9);
+and `open`, `closeTop` and `watch` (AP AppPages v1.1, Block 3),
 the count of floating boxes and open dialogs of the shared parts still in the page,
 the close of the one opened last as Escape does, a held one staying,
 and a listener of the stack, which the page's Back reads.
-A shared part that bundle takes, `popup.ts`, `float.tsx`, `question.tsx`
-and their imports, calls no plain script's global
+A shared part that bundle takes, `popup.ts`, `float.tsx`, `question.tsx`,
+`kv.tsx`, `copy.tsx`, `icon.tsx` and their imports, calls no plain script's global
 but those that page loads (`i18n.js`, `components.js`),
 and imports nothing that writes the web page's state:
 `tools/uibundle` enforces it, and `make ui` fails, naming the global and the
@@ -4727,11 +4806,13 @@ for the first owner's toast and the log's `open_setup` line.
 | `update`, `updateOut`, `updateLatest` | `update.ts` | the update's state as Software update last read it, null before (UiParts D219): whether a newer version is out and which, for the server's sign in the header and Software update's card | — |
 | `useLook`, `useIcons`, `iconsChanged` | `look.ts` | what every part's drawing reads beside its data, the language and the icons chosen (`useLook`); the icons chosen for the window and the radio alone, as a signal raised by `redrawSigns` (`MassimoParts.icons`, `iconsChanged`), which `Sign` reads | – |
 | `Island` | `island.tsx` | a plain piece inside a part: an element the part draws empty and plain code fills, again where a key or the language changed | `tag` (div, p, span), `cls`, `keys`, `fill(el)` |
-| `Fold`, `FoldHead` | `fold.tsx` | a details that opens and closes, the toggle of its making not passed on; a panel's head | `id` (the plain markup's id, which a region keeps: System info's two folds), `cls`, `open`, `onToggle(open)`, `summary`, `summaryProps`, `data`, the body as children; `before`, `name`, `mono`, `after` (after the monospaced part, a sign of the thing's state), `badges` |
+| `Fold`, `FoldHead`, `useFocusTrail` | `fold.tsx` | a details that opens and closes, the toggle of its making not passed on; a panel's head; where the focus was last put (a press counts, a click on plain text takes it out), read by a part that gives the focus on as what held it goes: `Fold`'s `leaveTo`, a Cube's pairing run and its repairs box (AP Dropdowns v1.3, Block 12) | `id` (the plain markup's id, which a region keeps: System info's two folds), `cls`, `open`, `onToggle(open)`, `summary`, `summaryProps`, `data`, the body as children; `before`, `name`, `mono`, `after` (after the monospaced part, a sign of the thing's state), `badges`, `menu` (a `Dots` at the head's top right: the head is then a grid of the class `panel-head` and the menu, which keeps the panel from folding through `keepFold`); `Fold`'s `leaveTo`, for a fold in a list of folds (a panel taken from the page, by a Yes, a poll or another browser, with the focus in it, or last put there, as a Yes leaves it on the body, gives the focus without scrolling where it is in view: to the next panel's ⋯, else its head, else the one before's, else the first of the elements `leaveTo` gives that is drawn and not off: the list's Add button, hidden while the new item's form is shown, its other buttons, its card's title); `useFocusTrail`'s `within` (the ref of the element the focus is asked about; the hook's ref holds whether the focus was last put in it) and `on` |
+| `Foldable` | `fold.tsx` | a plain fold of one class, `foldable` (AP Dropdowns v1.3, Block 8): a `Fold` with a muted summary of 0.9 rem and the chevron of a panel's head, which turns as it opens, for what is rarely used and sits in a card's flow: My profile's **Change password** and **Second factor (2FA)**, **New API key** at the top of Sessions and keys (`Tokens`, class `key-new`) and a role's **Capabilities** (`RoleForm`, class `role-caps-fold`; AP Dropdowns v1.3, Block 9), whose state each caller keeps live, per place and user, or per role (`profile.keyOpen`, `userUI`'s `keyOpen`, `roleUI`'s `capsOpen`); the plain fold of `sys-sub` is another class; it reads no global of the web page | `Fold`'s, but `cls` is the caller's classes beside `foldable` |
+| `GroupTitle` | `grouptitle.tsx` | the title of a section inside a card (AP Dropdowns v1.3, Block 8): one `h3` of the class `group-title`, muted, 1 rem, weight 600, a line above it (none above the first of Notifications' groups, and none in a column's group row, which draws its own), named by its text alone; it takes `tabIndex` -1, so that a part can give it the focus by script where the row that held it goes, without its being a stop of the Tab key; used by My profile's **Sessions and keys** and **Linked accounts** (a user's panel's and an integration's user's too), Notifications' **On this device**, **What notifies you** and **Your devices**, My settings' **Appearance** (`ColumnGroup`) and Maintenance's **Backups**, **Targets** and **Keys** of the server backups; not the cards' own titles (`section-title`), `ColumnHead`, nor the plain `h4`s that head Integrations' lists in a card; it reads no global of the web page | `title` (its text), `id` (a section's `aria-labelledby`), `end` (content at the right end of its row, an ⓘ or a ⋯; the title is then the heading's name alone, by an id of its text from a counter, since `useId` restarts in each root the page draws), `titleRef` (the heading's element, a component's own `ref` being no prop: where the row that held the focus goes, the part gives it to the title) |
 | `mainMenuButton` | `menu.tsx` | the header's ☰ button, filled by the page's chrome, for a part that gives the focus back there (the open server's Hide, ☰'s Create the owner…) | |
 | `Dropdown` | `menu.tsx` | a menu that drops down, a `details.menu` whose list is a floating box (`float`) while it is open, with `arrows` its arrow keys (`menuArrows`): open, ArrowDown and ArrowUp move between its entries alone, those shown (a box, and not hidden by visibility), round at the ends, while a list, a field or a radio button in it keeps its own arrow keys; closed, ArrowDown and Alt+ArrowDown on its summary open it, the focus on its first item, the key's scroll of the page prevented (AP ServerLimits, D16-A); with no item on, it opens all the same, the focus staying on its summary, where the arrow keys then scroll nothing; with `focusCurrent` the focus on its current item when it opens (among `arrows`' items, else its list's buttons that are on), and with `arrows` too it opens as a choice, at Alt+ArrowUp and F4 as well, the focus on that item at every key; it is placed again, the page not scrolled, where its list changes its size while it is open; a click on any button of its list closes it, but on one marked `data-keep-open` (`MenuItem`'s `keepOpen`); with `greyed` (`useTipOn`'s) it cannot be used now: its summary greyed, its click and its arrow keys opening nothing but the reason, and a menu left open closed (a tile's MORE without an RT or WT); with `focusBack` a click on a button of its list, but one marked `data-keep-open`, gives its summary the focus before the button's own handler runs, which may open what takes it from there | `id`, `cls`, `summaryId`, `summaryCls`, `label` (without it the summary is named by its text), `title` (where the tooltip is not the label), `summary`, `listCls`, `arrows` (a selector of its items; `MENU_BUTTONS`, the list's own buttons that are on, for a menu of `MenuItem`s: ☰, Sections, the `Picker`), `focusCurrent`, `focusBack`, `busy` (the summary turning while a request sent from its list runs), `greyed`, `onClick`, `onOpen` (told each time it opens), `onClose` (told each time it closes), the items as children |
 | `MenuItem` | `menu.tsx` | a menu's button, its icon, label, the icons after it and a grey second line | `icon`, `blank`, `label`, `icons`, `sub` (the second line, a text or elements, there whenever given, empty too), `subCls` (its class), `cls`, `value` (its `data-value`), `current`, `disabled`, `busy`, `keepOpen` (a click on it leaves the menu open, for an item whose result shows in the list), `onClick`; `current` "page" for the entry of the page shown (☰'s), `id`, `title`, `aria` (its name for a screen reader), `labelId` and `after` (a mark at its end) where the page names them |
-| `Dots` | `dots.tsx` | the menu **⋯** of what can be done with a row, a tile or a box (AP Dropdowns v1.2, Block 5): a `Dropdown` whose summary is ⋯ and whose list is its `MenuItem`s, the arrow keys between them; an item chosen gives ⋯ the focus (`focusBack`), and a question or a form that the item opens floats from ⋯ (`summaryRef` is the button of its `useAsk` or `Float`), takes the focus from there and gives it back; ⋯ turns while a request sent from it runs; its button is filled with the grey of the section heads (`--card-head`) and outlined by `--line`, a step toward the text colour (`--fg`) hovered or open (`.menu.dots` in `style.css`: AP Dropdowns v1.3, Block 7); with no item there is no ⋯; a room tile's, a row's of a user's sessions and keys, a Cube backup's row's and a server backup's | `label` (its name, after what it acts on), `title`, `cls`, `summaryCls`, `summaryRef`, `busy`, `onClick`, the items as children |
+| `Dots` | `dots.tsx` | the menu **⋯** of what can be done with a row, a tile or a box (AP Dropdowns v1.2, Block 5): a `Dropdown` whose summary is ⋯ and whose list is its `MenuItem`s, the arrow keys between them; an item chosen gives ⋯ the focus (`focusBack`), and a question or a form that the item opens floats from ⋯ (`summaryRef` is the button of its `useAsk` or `Float`), takes the focus from there and gives it back; ⋯ turns while a request sent from it runs; its button is filled with the grey of the section heads (`--card-head`) and outlined by `--line`, a step toward the text colour (`--fg`) hovered or open (`.menu.dots` in `style.css`: AP Dropdowns v1.3, Block 7); with no item there is no ⋯; a room tile's, a row's of a user's sessions and keys, a Cube backup's row's, a linked account's, a device's of Your devices and Appearance's title row's, and the head of a server backup's, a provider's, a role's, an integration's and a Cube's panel (`FoldHead`'s `menu`, or the Cube head's own; `keepFold` keeps a click in ⋯, or in a question drawn beside it, from folding the panel) | `label` (its name, after what it acts on), `title`, `cls`, `summaryCls`, `summaryRef`, `busy`, `onClick`, the items as children |
 | `Picker` | `menu.tsx` | a menu that chooses one item, its summary the chosen one; closed, it opens at ArrowDown, Alt+ArrowDown, Alt+ArrowUp and F4, the focus on the chosen item (`Dropdown`'s `arrows` and `focusCurrent`) | `id`, `cls`, `summaryId`, `summaryCls`, `entries` (an item `{ value, label, sub, icon, icons, disabled }`, `{ group }` or `{ separator: true }`), `value`, `onPick(value)`, `shown` (`{ icon, label, title, aria }`) |
 | `useTipOn` | `tip.tsx` | a tip for buttons that are there already, which cannot be used now and say why (a room tile's controls without an RT or WT, its configuration's tabs, `Tabs`; AP Dropdowns v1.0, Block 1): `greyed`, spread on each of them in place of what it does, makes it greyed with `aria-disabled` (never `disabled`, which would swallow the tap), names the tip as its description and opens the tip under the button pressed, by a click, a tap, Enter or Space, the same button closing it; the tip is placed again at every drawing while open, and what holds its box (a tile, the tabs' row) is positioned meanwhile, so that it follows its button; the click goes no further, a menu's summary opening nothing; `box` is the one tip, drawn once near the buttons; a floating box as `Tip`'s | `text` (the tip's, "" for none: the box left out and an open tip closed); gives `{ greyed, box }`; a `Greyed` is what `greyed` is |
 | `Tip` | `tip.tsx` | a button with a short label that shows a text in a small box under itself while open, its first letter a capital (the label's full term: a room tile's IS and SET, the House tile's), named by its label and then the text (`aria-labelledby`, the box's text in the name while hidden too: "IS measured temperature"); a floating box (`usePopup`): one open at a time, the menus among them, Escape closing it alone, the focus staying on the button, a click outside, a change of page and a sign-out closing it; the button says whether it is open (`aria-expanded`) and names the box as what it controls; no menu, it has no items and takes no focus | `text` (the box's text), `label` (the short label, after the children in the button), `labelCls` (its class), `cls` (the button's classes beside `tip-btn`), the button's content before the label as children (an icon) |
@@ -4745,7 +4826,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `IconButton` | `icon.tsx` | a button that is an icon alone, named for a screen reader (`iconButton`): a tile's info and cog, the copy icon, help's question mark | `symbol`, `label` (its name, and its tooltip without `title`), `title`, `cls`, `iconCls` (the icon's class, `ni` by default, `hi` for help's line drawing), `mark`, and the button's own attributes (`id`, `aria-expanded`, `aria-controls`, `data-…`, the handlers) |
 | `Badge` | `badge.tsx` | a `.flag` led by its mark for a warning or a failure (`badgeEl`); a state, never a control | `kind`, `text`, `blink`, `title` (its tooltip, null for none), `sign` (a drawing that is the badge's whole content, named for a screen reader by `title`), children after the text |
 | `FactorBadge` | `badge.tsx` | the second factor's icon as a `Badge`, in the drawing chosen under Appearance: that a role or a capability needs a factor, or, of kind `bad`, that a user needs one and has none | `kind` (`mode` by default), `title` |
-| `ColumnHead`, `ColumnRow`, `ColumnGroup` | `column.tsx` | a column of its own at the right of rows, a tinted band with a heading: My settings' **only on this device** (`DevRow`) and Capabilities for every role's **needs 2FA** | `label`, `title` (the heading's tooltip); `cell` (the column's content, none for an empty cell), `last` (the column's rounded foot), children on the left; `title` (a group's); `cls`, `cellCls` (the caller's classes on the row and on the cell) |
+| `ColumnHead`, `ColumnRow`, `ColumnGroup` | `column.tsx` | a column of its own at the right of rows, a tinted band with a heading: My settings' **only on this device** (`DevRow`) and Capabilities for every role's **needs 2FA**; a group's title is the shared `GroupTitle` in the row's first cell, the column's cell left empty | `label`, `title` (the heading's tooltip); `cell` (the column's content, none for an empty cell), `last` (the column's rounded foot), children on the left; `title` (a group's), `end` (content at the right end of the group's title row) and `titleRef` (the title's element); `cls`, `cellCls` (the caller's classes on the row and on the cell) |
 | `Notice` | `badge.tsx` | a lasting warning with since when | `text`, `since`, `next`, `cls`, `id`, `role`, `hidden` (the class `hidden`, the line kept in its place), children after |
 | `Age` | `badge.tsx` | how old a value is, by the page's minute (`minuteNow` of `shared/clock.ts`), its exact time in expert mode and as its tooltip | `at`, `stale`, `plain` |
 | `Since` | `badge.tsx` | from when a badge's state holds, after its text (a problem list's item) | `at` |
@@ -4812,9 +4893,11 @@ for the first owner's toast and the log's `open_setup` line.
 | `Brand`, `BrandName` | `brand.tsx` | Massimo's logo and small mark from the sprite (`brandMarks` of `components.js`, which draws them over the skeleton's `data-brand`), of which the place's style shows one, hidden from screen readers: ☰'s first row; `BrandName`, the big name under the logo, the first owner's form and the sign-in's card | |
 | `page`, `isShown`, `showView`, `onView`, `mayShow`, `setAddress`, `definePages`, `pagesPart` | `pages.ts` | the page of the main area shown, a signal: a drawing that reads `page.value` follows it, `isShown` asks at that moment and follows nothing (a handler, a reader, a timer), so that no request is sent again at a change of page; showing a page puts it into the address, as a new entry of the history or in place of the current one, and brings each page back at the scroll it was left at; `onView` runs at each showing, on the `viewshown` event, told the page it was shown in place of, null where it was shown already (Rooms' poll, `homeShown` of `app.js`); `mayShow` says who may open which, reading who is in; a page with an address of its own (the log's, `ui/src/log/index.tsx`) hands it over with `ownAddress`, a card's region what the card's address holds after its `?` with `readCardAddress` (My profile's key to mark), told of every address read, null for another, before the page is shown; the page's chrome hands over the pages at the start (`definePages`, `chrome/pages.ts`), the log puts its choices into the address in place (`setAddress`), and the plain code calls these as `MassimoParts.pages` (`pagesPart`) | `view`, `address`, `card`; `view`, `fn(left)`; `card`, `read(q)` |
 | `userPath`, `Run`, `loadTokens`, `revokeToken`, `revokeOwn`, `createKey`, `setTokenLife`, `rekeyToken`, `loadIdentities`, `addIdentity`, `changeIdentity`, `removeIdentity` | `account.ts` | what a user's sessions, keys and identities read and send (`…/users/{name}/tokens`, `…/identities`), for System settings → Users and My profile alike; a change through the caller's runner (`Run`), which reloads what it shows and says how it went in its own line, a text or one made from the answer once it came (a revoke's, which names the keys that went with it, `heirs`); a key made, or a key's new secret (`rekeyToken`, AP KeyLife, Block 5), handed to the caller alone before it reads again; Revoke of the token in use signs out | `name`, `rest`; `run`, `name`, and what each sends |
-| `Tokens` | `tokens.tsx` | a user's sessions and keys (a user's panel, My profile), a row each with a line after it, read top down (AP Dropdowns v1.2, Block 5): the kind, the id and the tag with the row's menu ⋯ (`Dots`) at the right end of that line, the name, the details (from key, made by, ends, only from, bound to a phone, from the settings file) and "last used"; ⋯ holds Change…, New secret and Revoke, each only where offered, and a row that offers none, the settings file's key's, has no ⋯; Revoke asks first, under ⋯ (AP Dropdowns v1.0, N1): that the key is refused from then on, or whoever uses the session signed out, how many keys it made end with it, and of this device, its key or this device's key that revoking signs out here; a key made by a key naming its maker (`made_by`) by the list's label, else its id, the settings file's key (`from_settings`) saying so among its details, "this device" and "its key" by `own`, in the app "this device's key" by the app's status (`app.ts`), Create key and the key just made, shown once by the read that follows and kept in the part's own state alone, a `Copy` of it with its icon, keyed by the key, both named Copy the key, not by the key (AP KeyLife, D1-A); what a key's details say of its life under the idle limit and of its end date (`keyLife`: ends …, ends … unless used where that comes first, kept while unused, or the badge Ended and unused since … or ended …) and, where `keeps` or `ends`, a key's Change… (`KeyChange`, a settings form in a `Float` under ⋯: where `keeps` the switch Keep while unused, where `ends` the field Ends with No end, each with its draft, Save off until one is changed and sending what changed, Cancel, which drops what was typed, the focus on the form's first field as it opens and back on ⋯ after Cancel or a save; while the save is sent ⋯ turns, Change… leaves the box open and New secret and Revoke are off; a tap outside, Escape or a change of page closes it and keeps what was typed (AP Dropdowns v1.0, D7-C), the form kept by the key under `forms.under`, so that the unsaved dialog lists it and opens it through `forms.show`, and forgotten once the list read again lacks its key) on any API key but the settings file's, the page's own key among them, the password asked by `api()` where the server asks (`passwordask.tsx`; AP KeyLife v1.3, D39-A), an integration's key's with the end alone, where `manages` is not set no No end on a key with an end date and no date after it (`max`, AP KeyLife, D10-A); and Create key's switch Keep while unused and field Ends, the part's own state (AP KeyLife, Blocks 3 and 4); a date half typed in either Ends (`halfTyped`, the input's `badInput`: its value reads as empty) sends nothing, `say` telling why and the focus back in it, Change…'s form checking it itself (`noValidate`) and No end emptying its input whole; where `ends` and not `listOnly`, a live API key's New secret, asked first (`Question`, `useAsk`), the question saying that the keys made with it stay, by number where the list holds some (`made_by`), the focus back on ⋯ as the question goes, on none of a key that ended, the settings file's, the one the page is signed in with, the one its session was made from or, in the app, the phone's key, nor where `manages` is not set of a key kept while unused (D10-A); the new secret shown in the box of the key just made, under The new secret of key … (AP KeyLife, Block 5); read when its place opens and again at each change of the caller's counter while open, in the app once the last sign-in's revoke is done (`signInRevoked`); an answer after a sign-out dropped; the API key the caller names tinted (`token-marked`), and the caller told of each read drawn with that row (My profile's key of its address) | `u`, `off`, `open`, `reads` (the caller's counter), `run`, `say` (the caller's message line), `labelId` (the new key's field's id), `forms` (`{ under, show() }`: a key's Change… form is kept as `<under>:<id>`, and `show` brings its place into sight), `help` (the group's ⓘ after Create key, My profile's), `marked` (the id of the API key marked), `drawn(row)` (told of each read drawn, with the row marked or null), `listOnly` (the list, no new key: an integration's user's), `keeps` (the caller may keep the user's keys from the idle limit, who manages the user: AP KeyLife, D7-A), `ends` (the caller may move the user's keys' end dates, the user itself or who manages it: Block 4, D4-A), `manages` (the caller manages the user, who may move an end later or remove it and give a kept key a new secret: D10-A; `keeps` where not given) |
-| `Identities`, `Changes` | `identities.tsx` | a user's identities at the sign-in providers (a user's panel, My profile): each with what the provider said and Remove, which asks first; with `changes`, Change of one no sign-in used, a settings form in a `Float` under the button, closed by a tap outside with what was typed kept (D7-C), left open while it saves, Remove off then, and kept by its key, the forms of identities gone or made unchangeable forgotten, and all of them where the box goes off; with `assign`, Assign; `after` what follows the list once read (My profile's Link buttons); `quiet` draws nothing while the list is empty and the caller offers nothing after it (`offer`: My profile's Link buttons, none in the app, where the rows are still named from every provider) | `u`, `off`, `open`, `reads`, `providers` (the enabled ones), `run`, `say`, `title`, `none`, `cls`, `changes` (`key(id)`, `under`, `ui(key)`, `forget(key)`, `show(key)`: the caller's forms and how one is brought into sight), `assign`, `after(list)`, `quiet`, `offer` |
-| `FileButton` | `file.tsx` | a button that opens the browser's choice of a file of the types it accepts, the same file again too | `id` (the button's), `cls`, `label`, `accept`, `off`, `inputId` and `inputLabel` (the input's id and its name in the page's language: the Appearance card's Import…), `onFile(file)` |
+| `Tokens` | `tokens.tsx` | a user's sessions and keys (a user's panel, My profile) under the title **Sessions and keys** (a `GroupTitle`), the fold **New API key** first, closed (a `Foldable` of the class `key-new`, AP Dropdowns v1.3, Block 9; none where `listOnly`), then a row each with a line after it, read top down (AP Dropdowns v1.2, Block 5): the kind, the id and the tag with the row's menu ⋯ (`Dots`) at the right end of that line, the name, the details (from key, made by, ends, only from, bound to a phone, from the settings file) and "last used"; ⋯ holds Change…, New secret and Revoke, each only where offered, and a row that offers none, the settings file's key's, has no ⋯; Revoke asks first, under ⋯ (AP Dropdowns v1.0, N1): that the key is refused from then on, or whoever uses the session signed out, how many keys it made end with it, and of this device, its key or this device's key that revoking signs out here; a key made by a key naming its maker (`made_by`) by the list's label, else its id, the settings file's key (`from_settings`) saying so among its details, "this device" and "its key" by `own`, in the app "this device's key" by the app's status (`app.ts`), Create key, in the fold, which closes it again once a key is made and gives the focus to the box's `Copy` as the read that follows shows the key (a refusal leaves the fold open with what was typed), and the key just made, shown once by the read that follows and kept in the part's own state alone, in a box above the fold and outside it, a `Copy` of it with its icon, keyed by the key, both named Copy the key, not by the key (AP KeyLife, D1-A); what a key's details say of its life under the idle limit and of its end date (`keyLife`: ends …, ends … unless used where that comes first, kept while unused, or the badge Ended and unused since … or ended …) and, where `keeps` or `ends`, a key's Change… (`KeyChange`, a settings form in a `Float` under ⋯: where `keeps` the switch Keep while unused, where `ends` the field Ends with No end, each with its draft, Save off until one is changed and sending what changed, Cancel, which drops what was typed, the focus on the form's first field as it opens and back on ⋯ after Cancel or a save; while the save is sent ⋯ turns, Change… leaves the box open and New secret and Revoke are off; a tap outside, Escape or a change of page closes it and keeps what was typed (AP Dropdowns v1.0, D7-C), the form kept by the key under `forms.under`, so that the unsaved dialog lists it and opens it through `forms.show`, and forgotten once the list read again lacks its key) on any API key but the settings file's, the page's own key among them, the password asked by `api()` where the server asks (`passwordask.tsx`; AP KeyLife v1.3, D39-A), an integration's key's with the end alone, where `manages` is not set no No end on a key with an end date and no date after it (`max`, AP KeyLife, D10-A); and Create key's switch Keep while unused and field Ends, the part's own state (AP KeyLife, Blocks 3 and 4); a date half typed in either Ends (`halfTyped`, the input's `badInput`: its value reads as empty) sends nothing, `say` telling why and the focus back in it, Change…'s form checking it itself (`noValidate`) and No end emptying its input whole; where `ends` and not `listOnly`, a live API key's New secret, asked first (`Question`, `useAsk`), the question saying that the keys made with it stay, by number where the list holds some (`made_by`), the focus back on ⋯ as the question goes, on none of a key that ended, the settings file's, the one the page is signed in with, the one its session was made from or, in the app, the phone's key, nor where `manages` is not set of a key kept while unused (D10-A); the new secret shown in the box of the key just made, under The new secret of key … (AP KeyLife, Block 5); read when its place opens and again at each change of the caller's counter while open, in the app once the last sign-in's revoke is done (`signInRevoked`); an answer after a sign-out dropped; the API key the caller names tinted (`token-marked`), and the caller told of each read drawn with that row (My profile's key of its address) | `u`, `off`, `open`, `reads` (the caller's counter), `run`, `say` (the caller's message line), `labelId` (the new key's field's id), `forms` (`{ under, show() }`: a key's Change… form is kept as `<under>:<id>`, and `show` brings its place into sight), `keyOpen` and `onKeyOpen` (the fold New API key open, and told of every change of it: the caller's live state, one for each place and user, `profile.keyOpen` and `userUI`'s `keyOpen`, forgotten at a sign-out), `help` (the group's ⓘ, My profile's: its button at the right end of the title's row and its explanation under the title, AP Dropdowns v1.3, Block 8; none with `listOnly`, whose buttons it explains are not offered), `marked` (the id of the API key marked), `drawn(row)` (told of each read drawn, with the row marked or null), `listOnly` (the list, no new key: an integration's user's), `keeps` (the caller may keep the user's keys from the idle limit, who manages the user: AP KeyLife, D7-A), `ends` (the caller may move the user's keys' end dates, the user itself or who manages it: Block 4, D4-A), `manages` (the caller manages the user, who may move an end later or remove it and give a kept key a new secret: D10-A; `keeps` where not given) |
+| `Identities`, `Changes` | `identities.tsx` | a user's identities at the sign-in providers (a user's panel, My profile) under `title` (a `GroupTitle`): each with what the provider said and its ⋯ (AP Dropdowns v1.3, Block 11), at the right end of the first line, holding Remove, last, which asks first under ⋯; with `changes`, Change… first, of one no sign-in used, a settings form in a `Float` under ⋯ (it is drawn before ⋯, so that ⋯'s list lies over it), closed by a tap outside with what was typed kept (D7-C), Cancel and Escape giving the focus back to ⋯, left open while it saves, ⋯ turning and Remove off then, and kept by its key, the forms of identities gone or made unchangeable forgotten, and all of them where the box goes off; with `link`, Link {name} again before Remove for a bound identity at an enabled provider, which turns ⋯ while the link starts; with `help`, the group's ⓘ in the title's row (in place of `end`) and its text under it; a row that goes while its menu is open closes it, and the focus goes to the next row's ⋯, else to the title, or to the card's head (`cardHead`) where the box draws nothing once its list is empty (`quiet`, no `offer`) and the title goes with it (`useFocusWhenGone`); with `assign`, Assign; `after` what follows the list once read (My profile's Link buttons, for a provider with no linked account); `quiet` draws nothing while the list is empty and the caller offers nothing after it (`offer`: My profile's Link buttons, none in the app, where the rows are still named from every provider) | `u`, `off`, `open`, `reads`, `providers` (the enabled ones), `run`, `say`, `title`, `end` (content at the right end of the title's row), `none`, `cls`, `changes` (`key(id)`, `under`, `ui(key)`, `forget(key)`, `show(key)`: the caller's forms and how one is brought into sight), `assign`, `link(provider)`, `help` (the key of the group's help), `after(list)`, `quiet`, `offer` |
+| `FileButton` | `file.tsx` | a button that opens the browser's choice of a file of the types it accepts, the same file again too | `id` (the button's), `cls`, `label`, `accept`, `off`, `inputId` and `inputLabel` (the input's id and its name in the page's language), `onFile(file)` |
+| `FileInput` | `file.tsx` | the hidden input of a `FileButton` by itself, for a choice that is not a button: it stays in the page, outside a menu's list that closes, and a menu's item clicks it by `input` (the Appearance card's Import…, AP Dropdowns v1.3, Block 11); it is emptied after a file is chosen, so that the same file again is a choice | `input` (its ref), `accept`, `inputId`, `inputLabel`, `onFile(file)` |
+| `useFocusWhenGone` | `rowgone.ts` | where the focus goes when a row that holds it goes (AP Dropdowns v1.3, Block 11): to the ⋯ of the next row, else to the section's title (`GroupTitle`'s `titleRef`), or, where a part draws nothing once its last row is gone (the title is removed after the rows' cleanups, so it is still in the page as they run), to what stays, the head of the card (`cardHead`: its `.section-fold`, which the page's `showCard` focuses); a removed row does not leave it on the page; the box of its menu goes with the row | `row` (the row's ref), `title` (the ref of where it goes else) |
 | `saveResponse`, `saveText` | `save.ts` | a file the browser saves: an answer of `apiRaw` under the name its `Content-Disposition` gives (a Cube's backup, the server's), and a text the page holds (a key made for the server's backups), through `downloadBlob` of `components.js` | `resp`, `fallback`, `still` (whether the file is still wanted once it has come: the session it was asked in); `name`, `text` |
 | `Adder` | `adder.tsx` | the end of a list that adds an item: the new item's form in its place while shown, the button that shows it hidden meanwhile, the focus in the form's first field when it comes, in the drawing's own turn, and back on the button when it goes (Users, Roles, Sign-in providers) | `id` (the button's), `formId` (the form's place), `label`, `shown`, `set(shown)`, the form as children |
 | `UserNameField`, `useNameCheck`, `wordNameError` | `username.tsx` | a new user's login name (Add a user, the first owner's form): checked 2 s after the last keystroke and when left, the store's rule and the names in use; a fixed name clears the line at once; the server's refusal worded alike (a 409, the code `user_name_bad`); a name of spaces alone refused by the rule where `blank` is given (Add a user; the first owner's form says its own words) | `label`, `id`, `msgId` (the line under it, which describes it), `value` and `set` (Add a user's), or neither, the field not controlled and read through `inputRef` (the first owner's, UiParts D210), `nc` (`useNameCheck(taken, blank)`: `problem`, `say`, `check(v)`, `typed(v)`), `name` (the input's, Add a user's alone), `autocomplete`, `placeholder`, `inputRef`, `typed` (told of each keystroke and change event: the first owner's password line, whose rule takes the name) |
@@ -4827,8 +4910,8 @@ for the first owner's toast and the log's `open_setup` line.
 | `toServers` | `app.ts` | back to the app's servers where the page is in the app (`appConnect` of `login.js`): ☰'s Select server, the sign-in's ☰ and Cancels, the first owner's Cancel | |
 | `toServerSettings`, `toAppSettings` | `app.ts` | to this server's settings and to the app's on the app's own page (`appServerSettings` and `appAppSettings` of `login.js`, contract version 5): ☰'s two entries before Select server | |
 | `app`, `readApp`, `appKeyId`, `signInRevoked` | `app.ts` | the app's status of the login by fingerprint, a signal read again at each opening of the sign-in, a fingerprint refused, the first owner's form and My profile shown (`login.status`), null in a browser; its key of this device's id, 0 for none; the ids of what the last sign-in's `setToken` revoked, `[]` in a browser (`tokenAnswer` of `login.js`) | `st` (the status) |
-| `KvList`, `CountList` | `kv.tsx` | a list of facts, a name and its value each, every fact given, the caller leaving out those it does not show; a list of counts by name, sorted, in columns | `facts` (`[name, value, mono]`); `counts` |
-| `Copy`, `CopyIcon`, `CopyPair` | `copy.tsx` | a text that copies itself, a copy icon (`copyEl`, `copyIcon`); something with its copy icon after it, a text or a link (an address served: an integration's, System info's) | `text`, `value` (what it copies, where it is not the text), `label` (named "Copy …"), `name` (its whole name in its place: the server's version, a suggested password's Copy the password, the key just made's Copy the key), `icon`, `quiet` (the text hidden from a screen reader inside it, the name alone told, given only with `name`: a suggested password), `cls`, `id`, `foot` (the bubble at the window's foot, where the copy closes the menu its control is in: a ☰'s version row, AP MobileApp, D115-D), `after` (told of the control once the copy has started: the version row's, which closes its menu); `get`, `label`, `foot`, `after`; `get`, `label`, `foot`, `after`, what it follows as children |
+| `KvList`, `CountList` | `kv.tsx` | a list of facts, a name and its value each (a text, or a node that draws itself: Info's fingerprint, which copies itself), every fact given, the caller leaving out those it does not show, a fact's value in the monospaced font or with a class of its own (`.server-version`, which the tests read); a list of counts by name, sorted, in columns | `facts` (`[name, value, mono, cls]`); `counts` |
+| `Copy`, `CopyIcon`, `CopyPair`, `copyHandlers` | `copy.tsx` | a text that copies itself, a copy icon (`copyEl`, `copyIcon`); something with its copy icon after it, a text or a link (an address served: an integration's, System info's) | `text`, `value` (what it copies, where it is not the text), `label` (named "Copy …"), `name` (its whole name in its place: the server's version, a suggested password's Copy the password, the key just made's Copy the key), `icon`, `quiet` (the text hidden from a screen reader inside it, the name alone told, given only with `name`: a suggested password), `cls`, `id`, `foot` (the bubble at the window's foot, where the copy closes the menu its control is in: a ☰'s version row, AP MobileApp, D115-D), `after` (told of the control once the copy has started: the version row's, which closes its menu); `get`, `label`, `foot`, `after`; `get`, `label`, `foot`, `after`, what it follows as children; `copyHandlers(get, { foot, after })` the click, Enter and Space handlers alone, for a text that is its own name (the connect page's Info fingerprint, `connect.tsx`) |
 | `TypedConfirm` | `typedconfirm.tsx` | the body of a form that asks for an id to be typed before it goes on (AP AppPages v1.1, Block 7, D7-A), out of the sign-in card's keep-open step: the warning (`.notice`, a note), what going on means, the id as a `Copy` with its icon, a wide `Field` to enter it into, the line under it (`hint`) while what is typed is not the id, `aria-invalid` and a description naming the warning and the line, then the buttons: the `before` ones, and the confirming submit button, off until `matches(value)` holds (and turning while `busy`). It draws no form, holds nothing and reads nothing of the page it is on (`make ui`'s guard checks that for the app's connect page): the caller draws the `<form noValidate>`, keeps what is typed (`value`, `setValue`) and does what the button does in its submit handler, which checks `matches` again so that Enter with another id sends nothing. The sign-in card's `KeepOpen` takes it with `sameAddress` of `signin/store.ts` and keeps its own `askLogin` call; the app's take-on takes it through `MassimoParts.takeOn` (`connect.tsx`, docs/app.md) with the id of the server answering and the spaces at its ends aside | `name` (the prefix of its elements' classes: `name-warning`, `name-id`, `name-input`, `name-confirm`; the line under the field is the `Field`'s `.field-hint`), `ids` (`warning`, `text`, `origin`, `field`, `hint`, `confirm`, where the page names them), `warning`, `text`, `shown` (the id), `copyLabel` (the copy's name, "Copy …" with the id where not given), `enter`, `differs`, `confirm`, `value`, `setValue`, `matches`, `busy`, `type` (`"url"` for an address), `msg` (the line of what the request said, after the field), `before`, `warnRef`, `fieldRef` (the focus, which the caller asks for) |
 | `TlsCommand`, `TLS_COMMAND` | `tlscommand.tsx` | the command that prints the server's certificate, `massimo tls show`, as code with its copy icon, for the `{command}` of `header.selfSigned` (the header's line, the sign-in card, the first owner's card; AP MobileApp v1.7, D194-D) | none |
 | `Link` | `link.tsx` | a link in a tab of its own, the text alone for a url that is not http(s) | `url`, `text`, `cls` |
@@ -4838,7 +4921,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `cubePath` | `path.ts` | a Cube's path in the API, which every part's request about a Cube starts from, Backup and restore's too; `base()` of `app.js` is its next user, with its block | `serial` |
 | `hid` | `cls.ts` | the class `hidden`, with its space, for an element kept in its place and hidden | `off` |
 | `PutForm`, `newPut` | `put.tsx` | the form that puts a device in no room into one (with `structure`), wherever such a device is shown, a device that joined while its Cube pairs or one of the devices without a room: its name (with `rename`), offered for the room chosen until one is typed (D200-A) and marked where it is too long for the Cube (D201), the room, for a thermostat the copy of the room's settings (with `configure`), on by default, then `PUT …/devices/{rf}` and its outcome; what the caller keeps of it, live; the room chosen is pinned at its first drawing, the first of the rooms, and moves only where it is gone; a part with state that two regions draw, its texts its own (`put.…`, `help.putCopy`, and `name.long` for the name's limit) | `id` (its fields' ids' beginning), `serial`, `dev`, `rooms`, `put` (what `newPut` makes: the name typed, the room and the copy, the request under way, the outcome, done), `reload` (what follows the request, before `onDone` or `onFail`), `onDone`, `onFail`, `onCancel` (its Cancel, of the class `form-cancel`, none without), `focus` (its first field takes the focus when it comes) |
-| `RepairButton`, `RepairBox`, `toggleRepair`, `repairScope`, `forgetRepairs` | `repair.tsx` | the repairs of a Cube, a room or a device (with `repair`), wherever it is shown (Rooms, Repairs): the button that opens and closes the box of a scope, and the box while it is open, each repair with its preview (`GET`, which sends nothing), its cost, its lines in expert mode, a name it asks for, and Run… that asks first (`Question`, a warning where the run overwrites a device's settings, takes it out of its room or unlinks, normal where it only resets or adds) before it sends (`POST` with the preview's plan), "unlink all and re-link" warning first and asking twice in one box (`step`); a device's Wake up without a preview, its button sending it at once; a box's state kept by its scope, live, across its being drawn again, a question gone wherever its preview is read again, nothing read for a box closed meanwhile; the box opened from elsewhere (a tile's ⋯); a box's scope; every box forgotten at a sign-out and for another user after a 401 (`MassimoParts.signedOut`); a part with state that two regions draw, its texts its own (`repair.…`, and `name.long` for the name's limit) | `scope`, `kind` (`cube`, `room`, `device`), `path` (the API path its routes hang off), `label` (what it repairs, in its accessible name), `skip` (the repairs it leaves out), `names(room)` (the names of a room's devices, for the name a listing offers); `scope`; `scope`, `kind`, `path`, `{ skip, names }`; `serial`, `kind`, `id`; – |
+| `RepairButton`, `RepairBox`, `toggleRepair`, `repairOpen`, `repairScope`, `forgetRepairs` | `repair.tsx` | the repairs of a Cube, a room or a device (with `repair`), wherever it is shown (Rooms, Repairs): the button that opens and closes the box of a scope, and the box while it is open, each repair with its preview (`GET`, which sends nothing), its cost, its lines in expert mode, a name it asks for, and Run… that asks first (`Question`, a warning where the run overwrites a device's settings, takes it out of its room or unlinks, normal where it only resets or adds) before it sends (`POST` with the preview's plan), "unlink all and re-link" warning first and asking twice in one box (`step`); a device's Wake up without a preview, its button sending it at once; a box's state kept by its scope, live, across its being drawn again, a question gone wherever its preview is read again, nothing read for a box closed meanwhile; the box opened from elsewhere (a tile's ⋯, a Cube's ⋯, whose item reads `repairOpen(scope)` to mark itself current); a box's scope; every box forgotten at a sign-out and for another user after a 401 (`MassimoParts.signedOut`); a part with state that two regions draw, its texts its own (`repair.…`, and `name.long` for the name's limit) | `scope`, `kind` (`cube`, `room`, `device`), `path` (the API path its routes hang off), `label` (what it repairs, in its accessible name), `skip` (the repairs it leaves out), `names(room)` (the names of a room's devices, for the name a listing offers); `scope`; `scope`, `kind`, `path`, `{ skip, names }`; `scope` (whether its box is open); `serial`, `kind`, `id`; – |
 | `NAME_BYTES`, `byteLength`, `nameFits`, `defaultDeviceName` | `name.ts` | a name as the Cube keeps it, at most 32 bytes of UTF-8; the name a device is offered in a room, "<room> <type> <n>" with the lowest free number whatever the case (D185, D200-A), as the server's default; the text of the limit, `name.long`, is the shared parts' | –; `s`; `s`; `room`, `word`, `taken` |
 
 What the table cannot say:
@@ -5011,8 +5094,12 @@ by `forgetSession` of `login.js`),
 with its `limit`, Start and Cancel a `FormFooter`,
 the outcome a `ResultLine`, each joined device its type, a `DeviceIds`
 and the shared `PutForm`;
-`Actions.tsx` the row of a Cube's actions, Repair… with its box
-the shared `RepairButton` and `RepairBox`;
+`Actions.tsx` a Cube's menu ⋯ (`CubeMenu`, in the panel's head, with the items
+Pair a device, Set the clocks, Refresh the Cube, Repair…, Reboot the Cube and Remove,
+each gated by `can()`) and its three questions (`useCubeAsk`: one `useAsk` of ⋯'s button
+and the question it is asked, as Block 10's role panel does), and the row under the
+groups (`Work`): the pairing and the shared `RepairBox`,
+which `repairOpen(scope)` of `shared/repair.tsx` says is open;
 `Form.tsx` a Cube's settings as a `useForm` of the key `cubeFormKey(serial)`
 (`model/cube.tsx`, which lists its `unsavedItems` in `cubeEntry`,
 so in the panel head's pill and in the header's entry of the Cube),
@@ -5187,9 +5274,19 @@ AP UiParts Block 13), drawn with this list's runner,
 a panel a `Fold` with its `FoldHead`,
 its settings form a `useForm` of the key `users:<name>` (an identity's change
 `users:<name>:identity:<id>` under it), `roles:<key>` or `providers:<key>`,
-its footer a `FormFooter` with Reset, its Remove a `useAsk` with a `Question`,
+its footer a `FormFooter` with Reset,
+a user's Remove a `useAsk` with a `Question`;
+a provider's and a role's Remove, and a role's Disable where it has users,
+are items of the `Dots` that is the `menu` of the panel's `FoldHead`
+(`ProviderMenu`, `RoleMenu`), asking through the panel's `useAsk`
+and a `Question` in its body, and the item opens the fold first (`ui.open = true`),
+so that the question has its place,
 the new item's form under an `Adder`,
-a role's set and the capabilities a `Choices` of the class `cap-grid`.
+a role's set and the capabilities a `Choices` of the class `cap-grid`,
+inside the role's fold Capabilities (`roleUI`'s `capsOpen`, a `Foldable` that opens by
+itself where the set holds an unsaved change or differs from the stored one,
+and where the unsaved dialog opens the role), a user's New API key a `Foldable`
+(`userUI`'s `keyOpen`; My profile's `profile.keyOpen`), both forgotten at a sign-out.
 A user's new password, one's current one,
 a provider's client secret and a key just made are a part's own state,
 never a draft of the forms' store;
@@ -5285,8 +5382,10 @@ the "changed meanwhile" notice, which the plain field had not:
 leaving the field for Take theirs would save it).
 The Appearance card is drawn into `#appearance` the same way,
 `theme.js` keeping `applyAppearance`, which `app.js` calls,
-and the system's changes it follows: `Appearance.tsx` its rows, its buttons,
-their line and the editor while it is open,
+and the system's changes it follows: `Appearance.tsx` its rows,
+its ⋯ at the right end of the title's row
+(Customise…, Export, Import…, with the file input beside it),
+the line of what came of them and the editor while it is open,
 and beside the window's and the radio's choice their drawing as the page shows it (`Icon`,
 `Sign`), drawn again by the icons' signal;
 `theme.js` applies the choices to the page and writes into none of it;
@@ -5312,7 +5411,8 @@ the devices, this browser's endpoint,
 the name of this device typed and the line with whose outcome it shows;
 `send.ts` what it reads and sends, line for line as `notify.js` did,
 a read that finds a change of the rules waiting keeping the rules shown,
-which that change sends; `Notify.tsx` the card: a rule's switch,
+which that change sends; `Notify.tsx` the card: a device's ⋯ with its Remove,
+a rule's switch,
 saved a second after the last change,
 its delay or threshold a draft of the rule shown with its limit,
 taken as the field is left; a rule has no Save,
@@ -5391,7 +5491,10 @@ of the class `integration-caps`,
 an integration's name and its maximum each a `useForm` of the key
 `integrations:<uuid>:name` and `:max`,
 Acts as a `Select` with its draft beside Link,
-Refuse and Revoke a `useAsk` with a `Question`;
+Refuse a `useAsk` with a `Question` beside Approve,
+Revoke the same, an item of the `Dots` in the panel's head
+(`IntegrationMenu`), which opens a closed panel
+and reads its users first, as its opening does;
 a request's maximum has chosen at first what whoever approves has themselves,
 of what an integration may have (AP SecondFactor, D108-C).
 The Cubes' backups (`ui/src/backups/`) draw Maintenance's folds, Cube backups,
@@ -5411,7 +5514,7 @@ as `GET /api/v1/backups/unserved` last listed them (`unserved`,
 read at the page's showing and after a delete, not `state.found`);
 and what it reads and sends; `Backups.tsx` the box,
 a fold a `Fold` whose `FoldHead` has the Cube's sign `after` its serial,
-a backup's actions a `Dots` of `MenuItem`s,
+a backup's actions a `Dots` of `MenuItem`s, the `menu` of its `FoldHead`,
 its deletion a `useAsk` with a `Question` under it;
 a restore's plan (`PlanBox`) has Send as the button of a `useAsk` with a warning `Question`
 (AP Dropdowns v1.3, Block 14): Send stays drawn, off, while Yes is sent,

@@ -12,7 +12,7 @@ import pytest
 from playwright.sync_api import Error
 
 from conftest import api_call
-from helpers import (safe_route, KEY_COPY, PANEL_TEXTS, VIEWER, assert_busy, choose_dots, copies, css_hidden, grant_clipboard, hold, icon_after_last_line, named_buttons, released,
+from helpers import (safe_route, KEY_COPY, PANEL_TEXTS, VIEWER, assert_busy, choose_dots, copies, css_hidden, grant_clipboard, hold, icon_after_last_line, named_buttons, open_fold, released,
                      scroll_width, show_view, unhold, wait_held, wait_until)
 
 
@@ -247,6 +247,7 @@ def test_my_profile_lists_and_creates_own_keys(page, case):
     assert "MASSIMO_API_TOKEN" in page.locator("#profile-tokens .user-tokens").inner_text(), "the suite's key among them"
     before = rows.count()
     label = "profile test " + case.lang
+    open_fold(page, "#profile-tokens .key-new")
     page.locator("#profile-tokens input[name=label]").fill(label)
     page.locator("#profile-tokens .create-key").click()
     assert wait_until(page, "!document.querySelector('#profile-tokens .user-key-box').classList.contains('hidden')", 5), "the new key is shown"

@@ -5,11 +5,11 @@
  * @file internal/server/ui/src/cubes/Panel.tsx
  *
  * A Cube's panel, in System settings → Cubes and on Cube settings: its
- * head (its network sign, name, serial, host and radio budget, its
- * problem list, where its settings come from), its own badges as its top
- * line, the notices of its link, of an address found elsewhere, of its
- * memory slots and of its clock, then its facts, its settings and its
- * actions. Built
+ * head (its network sign, name, serial, host and radio budget, its menu ⋯
+ * with its actions, its problem list, where its settings come from), its own
+ * badges as its top line, the notices of its link, of an address found
+ * elsewhere, of its memory slots and of its clock, then its facts, its
+ * settings and, where an action of ⋯ shows its part, that. Built
  * once per Cube and place and updated in place, so that an open problem
  * list, a focused button and what is typed stay when data comes in.
  */
@@ -23,7 +23,7 @@ import { Fold } from "../shared/fold";
 import { Island } from "../shared/island";
 import { Problems } from "../shared/problems";
 import { useBusy, busyProps } from "../shared/question";
-import { Actions } from "./Actions";
+import { type CubeAsk, CubeMenu, Work, useCubeAsk } from "./Actions";
 import { Facts } from "./Facts";
 import { Form } from "./Form";
 import { saveCube } from "./send";
@@ -111,7 +111,8 @@ function AddressState({ c }: { c: Cube }) {
 
 /**
  * SlotsState says that few of the Cube's memory slots stayed free, or
- * none, since when, and that its Reboot below drops what they hold.
+ * none, since when, and that Reboot the Cube, in the menu ⋯ of the panel's
+ * head, drops what they hold.
  */
 function SlotsState({ c }: { c: Cube }) {
   const f = c.slots_low;
@@ -126,9 +127,9 @@ function SlotsState({ c }: { c: Cube }) {
 /**
  * ClockState says that the Cube's clock was more than 5 minutes off the
  * server's at its greeting, by about how much and which way, what each
- * said, and since when, and that Set the clocks below sets it (AP
- * ClockWakeup v1.1, Block 3): the H line has minutes only, so the
- * difference is said in whole minutes.
+ * said, and since when, and that Set the clocks, in the menu ⋯ of the
+ * panel's head, sets it (AP ClockWakeup v1.1, Block 3): the H line has
+ * minutes only, so the difference is said in whole minutes.
  */
 function ClockState({ c }: { c: Cube }) {
   const f = c.clock_off;
@@ -148,13 +149,14 @@ function keepPanel(ev: TargetedMouseEvent<HTMLDetailsElement>) {
 
 /**
  * Head is what the panel's summary shows: the cube, the Cube's name,
- * serial with its host and radio budget at the left, wrapping; its
- * problem list top right whatever wraps, led by the Cube's sign, which
- * stands for the green check where nothing else is wrong, its list the
- * link in words first (CubeLink); where its settings come from on a line
- * of its own.
+ * serial with its host and radio budget at the left, wrapping; its menu ⋯,
+ * with the Cube's actions (CubeMenu; AP Dropdowns v1.3, Block 12), and its
+ * problem list, in that order, top right whatever wraps, led by the Cube's
+ * sign, which stands for the green check where nothing else is wrong, its
+ * list the link in words first (CubeLink); where its settings come from on a
+ * line of its own.
  */
-function Head({ c }: { c: Cube }) {
+function Head({ c, page, editable, a }: { c: Cube; page: boolean; editable: boolean; a: CubeAsk }) {
   useLook(); // it reads the Cubes and the unsaved forms' signal, and a part that reads signals is drawn again only for them or new properties
   const { host } = hostPort(c.address);
   const f = budgetFacts(c);
@@ -172,6 +174,7 @@ function Head({ c }: { c: Cube }) {
           {[t("budget.duty") + " " + f.duty, t("budget.slots") + " " + f.slots, t("budget.pending") + " " + f.pending].join(" · ")}
         </span>
       </span>
+      <CubeMenu c={c} page={page} editable={editable} a={a} />
       <span class="cube-pill">
         <Problems entries={entries} label={label} always lead={<CubeSign c={c} />}
           head={<CubeLink c={c} />} onClick={keepPanel} />
@@ -185,20 +188,29 @@ function Head({ c }: { c: Cube }) {
   );
 }
 
-/** keepOpen keeps a click on Cube settings' head from folding the panel; one on its problem list opens the list. */
+/**
+ * keepOpen keeps a click on Cube settings' head from folding the panel; one on
+ * its problem list opens the list, and one on its menu ⋯ opens the menu: the
+ * menu keeps the clicks in its box from folding the panel itself (keepFold).
+ */
 function keepOpen(ev: TargetedMouseEvent<HTMLElement>) {
-  if (!(ev.target as Element).closest(".cube-pill")) ev.preventDefault();
+  if (!(ev.target as Element).closest(".cube-pill, .dots")) ev.preventDefault();
 }
 
 /**
  * Panel is one configured Cube, a Fold. In System settings' list it opens
  * and closes with a click on its head, which loads what it shows; on Cube
  * settings (page) it is open and stays open, its head out of the tab
- * order, and a click on its head folds nothing.
+ * order, and a click on its head folds nothing. It keeps the state of the
+ * questions of its ⋯ (useCubeAsk), which its head draws, and gives the focus
+ * a way out where a Remove answered Yes takes the panel away (Fold's leaveTo):
+ * in the list the next Cube's ⋯, else the one before's, else the card's
+ * title; on Cube settings the Cube choice of the header.
  */
 export function Panel({ c, page }: { c: Cube; page: boolean }) {
   useLook();
   const ui = cubeUI.of(c.serial);
+  const a = useCubeAsk();
   const toggle = (open: boolean) => {
     if (page) return;
     ui.open = open;
@@ -206,7 +218,8 @@ export function Panel({ c, page }: { c: Cube; page: boolean }) {
   };
   const editable = !!c.source && c.source !== "flag";
   return (
-    <Fold cls="panel cube-panel" data={{ serial: c.serial }} open={page || ui.open} onToggle={toggle} summary={<Head c={c} />}
+    <Fold cls="panel cube-panel" data={{ serial: c.serial }} open={page || ui.open} onToggle={toggle} summary={<Head c={c} page={page} editable={editable} a={a} />}
+      leaveTo={() => [document.querySelector<HTMLElement>(page ? "#cube-choice" : "#sys-cubes-h .section-fold")]}
       summaryProps={page ? { tabIndex: -1, onClick: keepOpen } : undefined}>
       <TopLine c={c} />
       <LinkState c={c} />
@@ -216,7 +229,7 @@ export function Panel({ c, page }: { c: Cube; page: boolean }) {
       <div class="cube-cols">
         <Facts c={c} />
         {editable ? <Form c={c} /> : <p class="muted small needs-cubes">{t("cubes.flagNote")}</p>}
-        <Actions c={c} editable={editable} />
+        <Work c={c} menu={a.ask.ref} />
       </div>
     </Fold>
   );

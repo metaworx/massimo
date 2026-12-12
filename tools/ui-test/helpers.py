@@ -46,7 +46,8 @@ wait_bubble_foot at one shown at the window's foot. page_defaults gives
 every page of a context the suite's default timeout and counts its
 reads; wait_rooms waits for the room tiles after a load, a reload or a
 sign-in of the test's own; open_details opens a list within a look of
-settled's.
+settled's. animations_done waits until the transitions under an element
+have ended, before a test reads the style a change leads to.
 
 Every wait of this kit, and every page's of the suite, lasts its seconds
 times UI_TEST_SCALE (scaled), a positive number, 1 where it is not set: a
@@ -323,6 +324,40 @@ def scrolled_to(page, y):
     page.evaluate("(y) => window.scrollTo({top: y, behavior: 'instant'})", y)
     assert scroll_settled(page), f"the page rests at {y}"
     return page.evaluate("window.scrollY")
+
+
+# ANIMATIONS_DONE waits in the page for the finite animations under an
+# element, transitions among them, its pseudo-elements' too, to finish.
+# getAnimations flushes the style first, so that a transition a change just
+# made has started and is among them; one that starts as another ends is
+# looked for again. An endless one (the blink, the busy spinner) is not
+# waited for.
+ANIMATIONS_DONE = """async ([sel, ms]) => {
+  const end = performance.now() + ms;
+  const el = document.querySelector(sel);
+  if (!el) return false;
+  const running = () => el.getAnimations({ subtree: true })
+    .filter((a) => a.playState !== 'finished' && a.effect.getComputedTiming().endTime !== Infinity);
+  for (;;) {
+    const now = running();
+    if (!now.length) return true;
+    const left = end - performance.now();
+    if (left <= 0) return false;
+    await Promise.race([Promise.allSettled(now.map((a) => a.finished)), new Promise((done) => setTimeout(done, left))]);
+  }
+}"""
+
+
+def animations_done(page, sel, seconds=3):
+    """Waits until the finite CSS transitions and animations of the element
+    sel, of what is under it and of their pseudo-elements have ended, for
+    seconds (scaled) at most; returns whether they had. A style read the
+    moment after a change is the first frame of the transition it starts,
+    which still has the value from before: a chevron's turn read then is
+    the one it had closed (test_group_title.py, AP Dropdowns v1.3, Block
+    8), and a click that is waited for has not waited for it. A test reads
+    a style a change leads to after this."""
+    return page.evaluate(ANIMATIONS_DONE, [sel, int(scaled_ms(seconds))])
 
 
 # The ApiReads of each page, the first made for it (api_reads).
@@ -1676,7 +1711,7 @@ def copies(page, sel, value, name, keeps_text=False):
     tooltip, value in neither; a click on it, Enter and Space on it, and
     a click on its icon each put value into the clipboard, emptied before
     each. With keeps_text (the connect page's fingerprints, connect.js
-    fingerprintCopy), the text has no aria-label: its own text, value
+    fingerprintCopy and connect.tsx Fingerprint), the text has no aria-label: its own text, value
     without its breaks, is its accessible name (a button of that name is
     there, which a screen reader reads), name its tooltip only."""
     assert value, f"{sel}: something to copy"
@@ -1748,19 +1783,30 @@ def choose_cube(page, value):
     cube_item(page, value).click()
 
 
-def dots_button(at):
+def _dots_menu(at, own=False):
+    """The details of the menu ⋯ (shared/dots.tsx) of at: the one such menu
+    that at holds, anywhere in it; with own, the menu of at itself, in its
+    head (a panel's summary, FoldHead's menu) or directly in it, which is
+    needed where at holds others (a user's panel holds its head's ⋯ and its
+    token rows')."""
+    return at.locator(":scope > summary > details.dots, :scope > details.dots" if own else "details.dots")
+
+
+def dots_button(at, own=False):
     """The button ⋯ (shared/dots.tsx) of at, a locator of what has one such
     menu: a row of a user's sessions and keys, a Cube backup's row, a room's
-    tile."""
-    return at.locator("details.dots > summary")
+    tile; with own, of the menu of at itself where it holds others (_dots_menu).
+    """
+    return _dots_menu(at, own).locator(":scope > summary")
 
 
-def choose_dots(at, item):
+def choose_dots(at, item, own=False):
     """The menu ⋯ of at opened and the item of the selector item chosen, as a
-    user does."""
-    if at.locator("details.dots").get_attribute("open") is None:
-        dots_button(at).click()
-    at.locator("details.dots " + item).click()
+    user does; with own, the menu of at itself (_dots_menu)."""
+    menu = _dots_menu(at, own)
+    if menu.get_attribute("open") is None:
+        dots_button(at, own).click()
+    menu.locator(item).click()
 
 
 def open_main_menu(page):
@@ -2400,6 +2446,17 @@ def open_details(details):
     toggle event a part takes is opened with open_fold."""
     if not details.evaluate("(d) => d.open", timeout=look_ms()):
         details.locator(":scope > summary").click(timeout=look_ms())
+
+
+def open_system_panel(page, sel):
+    """System settings shown and the panel of sel (a user's, a role's, a
+    provider's, an integration's) open by its own summary; the panel."""
+    show_view(page, "system")
+    panel = page.locator(sel)
+    panel.wait_for()
+    if not panel.evaluate("(d) => d.open"):
+        panel.locator("> summary").click()
+    return panel
 
 
 # --- the page's start -----------------------------------------------------

@@ -26,7 +26,7 @@ def operator_panel(page):
     show_view(page, "system")
     panel = page.locator(".user-panel[data-name='operator']")
     panel.wait_for()
-    panel.locator("summary").click()
+    panel.locator("> summary").click()
     return panel
 
 

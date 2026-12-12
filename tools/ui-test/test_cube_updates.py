@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from helpers import CUBES, load_cubes, mark, safe_route, same_and_open, show_view, wait_until
+from helpers import CUBES, choose_dots, load_cubes, mark, safe_route, same_and_open, show_view, wait_until
 
 PANEL = ".cube-panel[data-serial='KEQ0000100']"
 
@@ -65,8 +65,8 @@ def test_problem_list_stays_open_through_a_poll(page, case, where, reads):
 @pytest.mark.parametrize("where", ["system", "page"])
 def test_reboot_names_the_radiograms_pending_now(page, case, where, reads):
     """The panel drawn with nothing pending, then the Cube says 7 are:
-    Reboot's question names the 7, and Yes sends the count it names (the
-    reboot stubbed)."""
+    Reboot's question, asked from ⋯, names the 7, and Yes sends the count
+    it names (the reboot stubbed)."""
     reads.cube("KEQ0000100", pending_radiograms=0)
     sent = []
 
@@ -82,17 +82,17 @@ def test_reboot_names_the_radiograms_pending_now(page, case, where, reads):
             show_view(page, "system")
             panel = page.locator("#cubes-list " + PANEL)
             panel.locator(":scope > summary .cube-head-who").click()
-        panel.locator(".cube-reboot-btn").wait_for(state="visible")
+        panel.locator(".cube-reboot-btn").wait_for(state="attached")
         load_cubes(page)
         reads.cube("KEQ0000100", pending_radiograms=7, budget={"duty_cycle_pct": 0, "free_memory_slots": 43,
                                                                "updated_at": "2026-11-13T21:40:00+01:00"})
         load_cubes(page)
         assert wait_until(page, "state.cubes[0].pending_radiograms === 7", 5), "the Cube says 7 pending"
-        panel.locator(".cube-reboot-btn").click()
+        choose_dots(panel, ".cube-reboot-btn", own=True)
         text = panel.locator(".confirm-box .confirm-text").inner_text()
         assert PENDING[case.lang] in text, f"the question names the radiograms pending now ({text!r})"
         panel.locator(".confirm-box .confirm-yes").click()
-        assert wait_until(page, "!!document.querySelector(%s)" % json.dumps(PANEL + " .cube-reboot-btn"), 5), "the button back"
+        assert wait_until(page, "!document.querySelector(%s)" % json.dumps(PANEL + " .confirm-box"), 5), "the question gone"
         assert sent == [{"pending": 7}], f"the reboot with the count named ({sent!r})"
     finally:
         reads.clear(CUBES)

@@ -8,28 +8,37 @@
  * in a user's panel of System settings → Users, the manager's, and in My
  * profile, one's own linked accounts. Each with its provider, its e-mail
  * or user id there, whether it is bound or waits for its first sign-in,
- * what the provider said of it and when, and Remove, which asks first
- * (AP Dropdowns v1.0, N4); where the caller gives its forms (Changes),
- * Change of the e-mail or user id while no sign-in used it, a settings
- * form kept by the identity (forms.ts) in a box that floats from it; where
- * it asks for it, Assign, by an e-mail or by the user id at a provider;
- * and what the caller draws after the list (My profile's Link buttons).
- * The list is read when its place opens and again at every change of the
- * caller's counter while it is open. Moved from System settings' users
- * (AP UiParts, Block 13), its texts the users.… keys both places use.
+ * what the provider said of it and when, and, at the right end of its
+ * first line, its menu ⋯ (AP Dropdowns v1.3, Block 11) with Remove, which
+ * asks first (AP Dropdowns v1.0, N4); where the caller gives its forms
+ * (Changes), Change… of the e-mail or user id while no sign-in used it, a
+ * settings form kept by the identity (forms.ts) in a box that floats from
+ * ⋯; where the caller gives a link (My profile's), Link {name} again for
+ * a bound identity at an enabled provider; where it asks for it, Assign,
+ * by an e-mail or by the user id at a provider; and what the caller draws
+ * after the list (My profile's Link buttons). The list is read when its
+ * place opens and again at every change of the caller's counter while it
+ * is open. Moved from System settings' users (AP UiParts, Block 13), its
+ * texts the users.… keys both places use. It reads no global of the web
+ * page: whether a link may start here is the caller's (link).
  */
 
 import type { ComponentChildren, RefObject } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Identity, LoginProvider, User } from "../api";
 import { addIdentity, changeIdentity, loadIdentities, removeIdentity, type Run } from "./account";
 import { Age } from "./badge";
 import { hid } from "./cls";
+import { Dots } from "./dots";
 import { FormFooter, Meanwhile, Select, TextField, useDraft } from "./field";
 import { Float } from "./float";
 import { focusForm, forgetForms, hasChanges, isSaving, useForm } from "./forms";
+import { GroupTitle } from "./grouptitle";
+import { useHelp } from "./help";
 import { useLang } from "./lang";
-import { BusyButton, Question, useAsk } from "./question";
+import { MenuItem } from "./menu";
+import { BusyButton, Question, useAsk, useBusy } from "./question";
+import { cardHead, useFocusWhenGone } from "./rowgone";
 import { session, stillSession } from "./session";
 
 /**
@@ -65,9 +74,9 @@ function Details({ i }: { i: Identity }) {
 /**
  * Change is the form that changes an identity's e-mail, or its user id
  * where it has no e-mail, while no sign-in used it, in a box that floats
- * from its button (button; open while it shows): its draft kept by the
+ * from the row's ⋯ (button; open while it shows): its draft kept by the
  * identity, Save by its state, Cancel back to the value stored and the box
- * closed, which gives the focus back to Change (done). Whatever else closes
+ * closed, which gives the focus back to ⋯ (done). Whatever else closes
  * the box (onClose: a tap outside, Escape, a change of page) keeps what was
  * typed (AP Dropdowns v1.0, D7-C); while a save is sent nothing but a
  * sign-out closes it.
@@ -80,7 +89,7 @@ function Change({ u, i, name, run, say, changes, button, label, open, onClose, d
   run: Run;
   say: (text: string, ok: boolean) => void;
   changes: Changes;
-  button: RefObject<HTMLButtonElement | null>;
+  button: RefObject<HTMLElement | null>;
   open: boolean;
   onClose: () => void;
   done: () => void;
@@ -129,64 +138,95 @@ function Change({ u, i, name, run, say, changes, button, label, open, onClose, d
 }
 
 /**
- * Row is one of a user's identities, with Remove, which asks first, and,
- * where the caller gives its forms, Change for one no sign-in used yet. While
- * Change's save is sent, Remove is off and Change leaves its box open.
+ * Row is one of a user's identities (AP Dropdowns v1.3, Block 11): its
+ * provider, its account and its state, with its menu ⋯ at the right end of
+ * that line (Dots), and what the provider said of it. ⋯ holds, each where
+ * offered: Change…, where the caller gives its forms, for one no sign-in
+ * used yet, its form in a box that floats from ⋯ and closes by Cancel, a tap
+ * outside or Escape; Link {name} again, where the caller gives link, the
+ * identity is bound and its provider is enabled (providers), which turns ⋯
+ * while the page goes to the provider; and Remove, last, which asks first,
+ * under ⋯. While Change's save is sent, Remove is off and Change leaves its
+ * box open. Cancel and a save give the focus back to ⋯; a row that goes
+ * gives it to the next row's ⋯, else to the section's title (title).
  */
-function Row({ u, i, name, providers, run, say, changes }: { u: User; i: Identity; name: string; providers: LoginProvider[]; run: Run; say: (text: string, ok: boolean) => void; changes?: Changes }) {
+function Row({ u, i, name, providers, run, say, changes, link, title }: {
+  u: User;
+  i: Identity;
+  name: string;
+  providers: LoginProvider[];
+  run: Run;
+  say: (text: string, ok: boolean) => void;
+  changes?: Changes;
+  link?: (provider: string) => Promise<unknown>;
+  title: RefObject<HTMLElement | null>;
+}) {
   const key = changes ? changes.key(i.id) : "";
   const ui = changes ? changes.ui(key) : null;
-  const changeRef = useRef<HTMLButtonElement>(null);
+  const li = useRef<HTMLLIElement>(null);
+  const dots = useRef<HTMLElement | null>(null);
   const back = useRef(false);
-  const remove = useAsk<HTMLButtonElement>();
+  const remove = useAsk<HTMLElement>();
+  const relink = useBusy();
+  // the row's ⋯, which Change's box and Remove's question float from and give the focus back to
+  const dotsAre = useCallback((el: HTMLElement | null) => {
+    dots.current = remove.ref.current = el;
+  }, [remove.ref]);
+  useFocusWhenGone(li, title);
   const known = providers.find((p) => p.key === i.provider);
   const provider = known ? known.name : i.provider;
   const account = i.email || t("users.identityUserID", { id: i.subject });
   const changeable = !!ui && !i.last_used_at;
   const changing = changeable && !!ui?.changing;
   const saving = changeable && isSaving(key);
+  const relinks = !!link && i.bound && !!known;
   const changeLabel = t("users.identityChangeLabel", { email: account, provider });
-  // Cancel and a save give the focus back to Change
+  // Cancel and a save give the focus back to ⋯
   useLayoutEffect(() => {
     if (!changing && back.current) {
       back.current = false;
-      changeRef.current?.focus();
+      dots.current?.focus();
     }
   }, [changing]);
   return (
-    <li data-id={String(i.id)}>
-      <span class="flag mode identity-provider">{provider}</span>
-      <span class="identity-email">{account}</span>
-      <span class="muted small identity-state">{t(i.bound ? "users.identityBound" : "users.identityWaiting")}</span>
-      <span class="identity-buttons">
-        {ui && (
-          <button ref={changeRef} type="button" class={"change-identity" + hid(!changeable)} aria-expanded={changing} disabled={remove.sending.busy}
-            aria-label={changeLabel}
-            onClick={() => {
-              if (!(saving && ui.changing)) ui.changing = !ui.changing;
-            }}>
-            {t("users.identityChange")}
-          </button>
-        )}
-        {changeable && changes && ui && (
-          <Change u={u} i={i} name={name} run={run} say={say} changes={changes} button={changeRef} label={changeLabel} open={changing} onClose={() => { ui.changing = false; }}
-            done={() => {
-              back.current = true;
-              ui.changing = false;
-            }} />
-        )}
-        <button ref={remove.ref} type="button" class="remove-identity" aria-label={t("users.identityRemoveLabel", { email: account, provider })}
-          disabled={remove.sending.busy || saving} onClick={remove.ask}>
-          {t("users.identityRemove")}
-        </button>
-        {remove.asking && (
-          <Question ask={remove} kind="warning" text={t("users.identityRemoveAsk", { email: account, provider })} yes={t("users.identityRemove")}
-            onYes={async () => {
-              await removeIdentity(run, u.name, i);
-              remove.done();
-            }} />
-        )}
-      </span>
+    <li ref={li} data-id={String(i.id)}>
+      <div class="identity-head">
+        <span class="identity-what">
+          <span class="flag mode identity-provider">{provider}</span>
+          <span class="identity-email">{account}</span>
+          <span class="muted small identity-state">{t(i.bound ? "users.identityBound" : "users.identityWaiting")}</span>
+        </span>
+        <span class="identity-buttons">
+          {/* before ⋯ in the page, so that ⋯'s list, on the same layer, lies over the box, which stays while it saves */}
+          {changeable && changes && ui && (
+            <Change u={u} i={i} name={name} run={run} say={say} changes={changes} button={dots} label={changeLabel} open={changing} onClose={() => { ui.changing = false; }}
+              done={() => {
+                back.current = true;
+                ui.changing = false;
+              }} />
+          )}
+          <Dots cls="identity-menu" summaryRef={dotsAre} label={t("users.identityMenuLabel", { email: account, provider })}
+            busy={remove.sending.busy || saving || relink.busy}>
+            {changeable && ui && (
+              <MenuItem cls="change-identity" aria={changeLabel} label={t("users.identityChange")} disabled={remove.sending.busy}
+                onClick={() => { ui.changing = true; }} />
+            )}
+            {relinks && link && (
+              <MenuItem cls="link-again" data={{ provider: i.provider }} label={t("profile.linkAgain", { name: provider })} busy={relink.busy}
+                disabled={remove.sending.busy || saving} onClick={() => void relink.run(() => link(i.provider))} />
+            )}
+            <MenuItem cls="remove-identity" aria={t("users.identityRemoveLabel", { email: account, provider })} label={t("users.identityRemove")}
+              disabled={remove.sending.busy || saving} onClick={remove.ask} />
+          </Dots>
+          {remove.asking && (
+            <Question ask={remove} kind="warning" text={t("users.identityRemoveAsk", { email: account, provider })} yes={t("users.identityRemove")}
+              onYes={async () => {
+                await removeIdentity(run, u.name, i);
+                remove.done();
+              }} />
+          )}
+        </span>
+      </div>
       <Details i={i} />
     </li>
   );
@@ -232,17 +272,24 @@ function Assign({ u, providers, run, say }: { u: User; providers: LoginProvider[
  * asks for the list again by its change; providers are the enabled ones,
  * by whose names the rows name theirs; run and say are the caller's
  * runner and message line. title and none are the texts of its heading
- * and of an empty list, cls a class beside user-identities-box; changes
- * gives the rows Change (the manager's), assign adds Assign under the
- * list, after draws what follows the list once it is read, and quiet
- * draws nothing while the list read is empty and the caller offers
- * nothing after it (offer: My profile's Link buttons, none in the app,
- * where the rows are still named from every provider). With changes, the forms of identities a read no
+ * and of an empty list, end what stands at the right end of the heading's
+ * row (a ⋯, an ⓘ; AP Dropdowns v1.3, Block 8), cls a class beside
+ * user-identities-box; help, where given, is the key of the group's help:
+ * its button stands at the right end of the title's row, always, in place
+ * of end, and its explanation under the title (My profile's; AP Dropdowns
+ * v1.3, Block 11, which an end alone cannot give, as the text is not in
+ * the heading's row); changes gives the rows Change… (the manager's), link
+ * Link {name} again (My profile's, which starts the link at a provider;
+ * none in the app), assign adds Assign under the list, after draws what
+ * follows the list once it is read, and quiet draws nothing while the list
+ * read is empty and the caller offers nothing after it (offer: My
+ * profile's Link buttons, none in the app, where the rows are still named
+ * from every provider). With changes, the forms of identities a read no
  * longer gives, or that a sign-in made unchangeable, are forgotten with
  * what they hold, and so are all of them where the box goes off; closed,
  * the box reads only where one of them holds a draft.
  */
-export function Identities({ u, off, open, reads, providers, run, say, title, none, cls, changes, assign, after, quiet, offer }: {
+export function Identities({ u, off, open, reads, providers, run, say, title, end, none, cls, help, changes, link, assign, after, quiet, offer }: {
   u: User;
   off: boolean;
   open: boolean;
@@ -251,15 +298,21 @@ export function Identities({ u, off, open, reads, providers, run, say, title, no
   run: Run;
   say: (text: string, ok: boolean) => void;
   title: string;
+  end?: ComponentChildren;
   none: string;
   cls?: string;
+  help?: string;
   changes?: Changes;
+  link?: (provider: string) => Promise<unknown>;
   assign?: boolean;
   after?: (list: Identity[]) => ComponentChildren;
   quiet?: boolean;
   offer?: boolean;
 }) {
   useLang();
+  const helps = useHelp(help || "", title);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const home = useRef<HTMLElement | null>(null);
   const [list, setList] = useState<Identity[] | null>(null);
   const [error, setError] = useState("");
   const shown = useRef<Identity[]>([]);
@@ -300,15 +353,20 @@ export function Identities({ u, off, open, reads, providers, run, say, title, no
       stale = true;
     };
   }, [open, off, reads, u.name]);
-  if (quiet && !error && (!list || (!list.length && !offer))) return null;
+  const bare = quiet && !error && (!list || (!list.length && !offer));
+  // where a row's focus goes as the row leaves: the title, or, where the box draws nothing at all once its list is empty (the title is
+  // removed after the rows' cleanups, so it is still in the page as they run), the card's head, which stays
+  home.current = bare ? cardHead(heading.current) : heading.current;
+  if (bare) return null;
   const name = u.display || u.display_name || u.name;
   return (
     <div class={"user-identities-box" + (cls ? " " + cls : "") + hid(off)}>
-      <span class="muted small">{title}</span>
+      <GroupTitle title={title} end={help ? helps.button : end} titleRef={heading} />
+      {help && helps.text}
       <ul class="user-identities">
         {error && <li class="muted small bad">{error}</li>}
         {list && !list.length && <li class="muted small">{none}</li>}
-        {(list || []).map((i) => <Row key={i.id} u={u} i={i} name={name} providers={providers} run={run} say={say} changes={changes} />)}
+        {(list || []).map((i) => <Row key={i.id} u={u} i={i} name={name} providers={providers} run={run} say={say} changes={changes} link={link} title={home} />)}
       </ul>
       {assign && !off && <Assign u={u} providers={providers} run={run} say={say} />}
       {list && after && after(list)}

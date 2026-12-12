@@ -1627,7 +1627,7 @@ def test_connect_info_server(new_context, case, watch, guard):
     sec = panel.locator(".server-info")
     heads = sec.locator(".server-info-head").all_inner_texts()
     assert heads == [page_text(page, "connect.info.server"), page_text(page, "connect.info.certificate")], f"Server, then Certificate: {heads}"
-    labels = sec.locator(".server-node-facts .fp-row > .muted").all_inner_texts()
+    labels = sec.locator(".server-node-facts dt").all_inner_texts()
     assert labels == [page_text(page, "connect.info.version"), page_text(page, "connect.info.node")], f"labelled: {labels}"
     assert sec.locator(".server-version").inner_text() == "0.19.0-test", "the version the probe found"
     assert sec.locator(".server-node").inner_text() == NODE1, "the id saved"
@@ -1697,7 +1697,7 @@ def test_connect_another_server_answers(new_context, case, watch, guard):
     panel = settings_of(page, "Home", "info")
     facts = panel.locator(".server-node-facts")
     assert facts.locator(".server-node-other").inner_text() == page_text(page, "connect.info.otherAnswers")
-    labels = facts.locator(".fp-row > .muted").all_inner_texts()
+    labels = facts.locator("dt").all_inner_texts()
     assert labels == [page_text(page, k) for k in ("connect.info.nodeOld", "connect.info.nodeNew", "connect.info.versionOther")], f"labelled: {labels}"
     assert facts.locator(".server-node-old").inner_text() == NODE1 and facts.locator(".server-node-new").inner_text() == NODE3, "both ids"
     assert facts.locator(".server-version").inner_text() == "0.19.0-other", "the version of the one answering"

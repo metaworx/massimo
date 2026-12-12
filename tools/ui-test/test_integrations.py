@@ -13,7 +13,7 @@ import json
 import pytest
 
 from conftest import api_call, case_ended, raw_call
-from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, proofs_of,
+from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, choose_dots, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, proofs_of,
                      reads_of, released, safe_route, scaled_ms, scroll_width, show_view, taken, undo, wait_held, wait_rooms, wait_until, sign_in,
                      sign_out_asked, is_read, GUARD_IG, GUARD_REQ, IG_STUB, IG_USER, ON_BEHALF_HEADER, REQ_STUB, stub_integrations, own_page)
 
@@ -75,7 +75,7 @@ def test_register_and_link(page, case):
         status, me = raw_call("GET", "api/v1/me", headers={"Authorization": "Bearer " + key["key"], ON_BEHALF_HEADER: on_behalf})
         assert status == 200 and me["acts_for"]["id"] == subject, "the integration acts for its user"
 
-        approved.locator("summary").click()
+        approved.locator("> summary").click()
         row = approved.locator(f".integration-user[data-id='{subject}']")
         row.wait_for()
         select = row.locator("select")
@@ -194,10 +194,10 @@ def _approval_expired(page, case, uuid):
         show_view(page, "system")
         notice = page.locator(f"{sel} .integration-approval-expired")
         notice.wait_for(state="attached")
-        assert page.evaluate("t('integrations.approvalExpired')") in page.locator(f"{sel} summary").inner_text(), \
+        assert page.evaluate("t('integrations.approvalExpired')") in page.locator(f"{sel} > summary").inner_text(), \
             "approval expired in the panel's head"
         if not page.locator(sel).evaluate("d => d.open"):
-            page.locator(f"{sel} summary").click()
+            page.locator(f"{sel} > summary").click()
         _record_opens(page)
         notice.locator(".register-integration").click()
         assert page.evaluate("window.__opened") == ["http://192.0.2.20:8123/_my_redirect/config_flow_start?domain=massimo"], \
@@ -548,7 +548,7 @@ def test_a_key_only_from_the_request(page, case, reads):
             "no switch where the request's address is not known"
 
         panel = page.locator(f".integration-panel[data-uuid='{GUARD_IG}']")
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         assert wait_until(page, "(document.querySelector(%r) || {}).textContent?.includes('192.0.2.30/32')" % f".integration-panel[data-uuid='{GUARD_IG}']", 5), \
             "the integration's panel names the addresses its key is held to"
         assert page.evaluate("t('integrations.keyFrom')") in panel.inner_text(), "under Key only from"
@@ -621,6 +621,16 @@ def test_seen_on_the_lan_register(page, case):
 USERS_COUNTED = "(n) => document.querySelector('#sys-users .section-badges').textContent === tn('roles.users', n)"
 
 
+def press_ask(panel, ask):
+    """The button of a request's or an integration's question pressed: Refuse
+    of a request, beside Approve, or Revoke, an item of the menu ⋯ in the
+    integration panel's head (AP Dropdowns v1.3, Block 10)."""
+    if ask == ".revoke-integration":
+        choose_dots(panel, ask, own=True)
+    else:
+        panel.locator(ask).click()
+
+
 def test_users_read_again_after_a_refusal_and_a_removal(page, case):
     """A request refused and an integration removed (both stubbed, so
     that nothing is registered): each time the Users head counts what
@@ -650,7 +660,7 @@ def test_users_read_again_after_a_refusal_and_a_removal(page, case):
             panel = page.locator(sel)
             if page.evaluate("(s) => document.querySelector(s).tagName === 'DETAILS' && !document.querySelector(s).open", sel):
                 panel.locator("> summary").click()
-            panel.locator(ask).click()
+            press_ask(panel, ask)
             panel.locator(".confirm-yes").click()
             assert wait_held(page, held), f"{what}: the users read again"
             words = page.evaluate(f"(n) => t({said!r}, {{name: n}})", "Guard request" if what == "refused" else "Guard home")
@@ -695,7 +705,7 @@ def test_an_older_users_answer_writes_nothing(page, case):
             panel = page.locator(sel)
             if page.evaluate("(s) => document.querySelector(s).tagName === 'DETAILS' && !document.querySelector(s).open", sel):
                 panel.locator("> summary").click()
-            panel.locator(ask).click()
+            press_ask(panel, ask)
             panel.locator(".confirm-yes").click()
             assert wait_held(page, held, n=n), f"users read {n} held"
         extra["n"] = 2

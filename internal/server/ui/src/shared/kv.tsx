@@ -7,19 +7,26 @@
  * A list of facts as a part (components.js' kvList before): a name and its
  * value each, the values in a column of their own, a value that is an
  * identifier or a path in the monospaced font; and a list of counts by
- * name (CountList).
+ * name (CountList). A value may be a node (Info's fingerprint, which
+ * copies itself) and a fact may carry a class its value takes, which a
+ * page's tests read (.server-version).
  */
 
-/** A fact of KvList: its name, its value, and whether the value is monospaced. */
-export type Fact = [name: string, value: string, mono?: boolean];
+import type { ComponentChildren } from "preact";
+
+/**
+ * A fact of KvList: its name, its value (a text, or a node that draws itself), whether the value is monospaced,
+ * and a class the value's element (dd) takes besides.
+ */
+export type Fact = [name: string, value: ComponentChildren, mono?: boolean, cls?: string];
 
 /** KvList is the list (dl.kv) of facts, every one given; the caller leaves out those it does not show. */
 export function KvList({ facts }: { facts: Fact[] }) {
   return (
     <dl class="kv">
-      {facts.map(([name, value, mono]) => [
+      {facts.map(([name, value, mono, cls]) => [
         <dt key={"t:" + name}>{name}</dt>,
-        <dd key={"d:" + name} class={mono ? "mono" : undefined}>{value}</dd>,
+        <dd key={"d:" + name} class={[mono ? "mono" : "", cls || ""].filter(Boolean).join(" ") || undefined}>{value}</dd>,
       ])}
     </dl>
   );

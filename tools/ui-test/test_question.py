@@ -3,8 +3,9 @@
 """A question before an action (ui/src/shared/question.tsx; AP Dropdowns,
 Blocks 3 and 4). It floats under the button that asked, nothing over it,
 with the focus on the action, and opening it moves none of the buttons
-around it, on Cube settings and on a device's form; there the Repairs box
-opens under the whole row of actions. A confirmation is normal, a warning
+around it, from the menu ⋯ of a Cube's head and on a device's form; the
+Cube's Repairs box opens in the panel's body, under its facts and settings.
+A confirmation is normal, a warning
 with an amber mark or an error with a red one, and its buttons are white,
 amber or the accent; Enter presses the one with the focus, but an Enter
 held down presses nothing, nor does the second click of a double click,
@@ -163,20 +164,17 @@ def own_key(after_pages, label):
 
 
 def test_a_question_on_cube_settings_moves_no_button(page, case):
-    """Set the clocks, Reboot and, where the panel has it, Remove ask under
-    their button, and the row of actions stays as it is."""
-    show_view(page, "cube")
-    row = page.locator(PAGE_PANEL + " .cube-actions")
-    row.wait_for(state="visible")
-    for sel, what, kind in ((".cube-clock-btn", "Set the clocks", "normal"), (".cube-reboot-btn", "Reboot", "warning")):
-        asks_in_place(page, case, row, row.locator(sel), what, kind)
-    show_view(page, "system")
-    panel = page.locator("#cubes-list .cube-panel[data-serial='KEQ0000100']")
-    if panel.get_attribute("open") is None:
-        panel.locator(":scope > summary .cube-head-who").click()
-    row = panel.locator(".cube-actions")
-    row.wait_for(state="visible")
-    asks_in_place(page, case, row, row.locator(".remove-cube"), "Remove")
+    """Set the clocks, Reboot and Remove, items of the Cube's menu ⋯, ask
+    under ⋯, and the Cube's head stays as it is, on Cube settings and in
+    System settings' list, where the panel's fold stays closed."""
+    for view, panel in (("cube", page.locator(PAGE_PANEL)), ("system", page.locator("#cubes-list .cube-panel[data-serial='KEQ0000100']"))):
+        show_view(page, view)
+        head = panel.locator(":scope > summary")
+        head.wait_for(state="visible")
+        for sel, what, kind in ((".cube-clock-btn", "Set the clocks", "normal"), (".cube-reboot-btn", "Reboot", "warning"),
+                                (".remove-cube", "Remove", "warning")):
+            asks_in_place(page, case, head, dots_button(panel, own=True), what + ", " + view, kind, press=lambda sel=sel, panel=panel: choose_dots(panel, sel, own=True))
+        assert (panel.get_attribute("open") is not None) == (view == "cube"), f"{view}: the fold as it was"
     show_view(page, "tiles")
 
 
@@ -192,21 +190,21 @@ def test_enter_presses_the_action_and_escape_cancels(page, case, sel, url, mark,
     hold(page, url, "POST", held, sent)
     try:
         show_view(page, "cube")
-        button = page.locator(PAGE_PANEL + " " + sel)
-        button.click()
+        panel = page.locator(PAGE_PANEL)
+        choose_dots(panel, sel, own=True)
         box = question(page)
         focus_comes(page, box.locator(".confirm-yes"), "the focus on the action")
         looks_as(page, "the question", mark, [("confirm-no", "card"), ("confirm-yes", colour)])
         assert scroll_width(page) <= case.width, "no horizontal scroll"
         page.keyboard.press("Escape")
         box.wait_for(state="detached")
-        button.click()
+        choose_dots(panel, sel, own=True)
         box.wait_for(state="visible")
         click_aside(page)
         box.wait_for(state="detached")
         frames(page)
         assert sent == [], f"nothing sent: {sent}"
-        button.click()
+        choose_dots(panel, sel, own=True)
         focus_comes(page, box.locator(".confirm-yes"), "the focus on the action again")
         page.keyboard.press("Enter")
         assert wait_held(page, held), "Enter presses the action"
@@ -218,13 +216,14 @@ def test_enter_presses_the_action_and_escape_cancels(page, case, sel, url, mark,
 
 
 def test_an_enter_held_down_does_not_answer(page, case):
-    """Enter held down on the button that asks opens the question, and goes
-    on repeating on its action, which has the focus: nothing is sent and
-    the question stays. Enter pressed anew presses the action."""
+    """Enter held down on the menu item that asks opens the question, and
+    goes on repeating on its action, which has the focus: nothing is sent
+    and the question stays. Enter pressed anew presses the action."""
     held, sent = [], []
     hold(page, REBOOT, "POST", held, sent)
     try:
         show_view(page, "cube")
+        dots_button(page.locator(PAGE_PANEL), own=True).click()
         page.locator(PAGE_PANEL + " .cube-reboot-btn").focus()
         page.keyboard.down("Enter")
         box = question(page)
@@ -250,7 +249,7 @@ def test_the_second_click_of_a_double_click_does_not_answer(page, case):
     hold(page, REBOOT, "POST", held, sent)
     try:
         show_view(page, "cube")
-        page.locator(PAGE_PANEL + " .cube-reboot-btn").click()
+        choose_dots(page.locator(PAGE_PANEL), ".cube-reboot-btn", own=True)
         box = question(page)
         focus_comes(page, box.locator(".confirm-yes"), "the focus on the action")
         for answer in (".confirm-no", ".confirm-yes"):
@@ -355,7 +354,7 @@ def test_a_warning_is_named_by_its_kind_and_a_normal_question_is_not(page, case)
     Reboot, a warning, by "Warning:" and then its text."""
     show_view(page, "cube")
     for sel, kind in ((".cube-clock-btn", "normal"), (".cube-reboot-btn", "warning")):
-        page.locator(PAGE_PANEL + " " + sel).click()
+        choose_dots(page.locator(PAGE_PANEL), sel, own=True)
         box = question(page)
         focus_comes(page, box.locator(".confirm-yes"), f"{kind}: the focus on the action")
         assert kind_of(box) == kind, f"{kind}, not {kind_of(box)}"
@@ -376,27 +375,30 @@ def test_an_error_is_named_by_its_kind(new_context, case, watch, guard):
     box.wait_for(state="detached")
 
 
-def test_the_repairs_open_under_the_whole_row(page, case):
-    """On Cube settings the repairs' box opens under every button of the
-    Cube's actions, none of which moves."""
+def test_the_repairs_open_under_the_facts_and_settings(page, case):
+    """On Cube settings the repairs' box, opened from the item Repair… of
+    ⋯, opens in the panel's body, under its facts and settings, and no
+    button of the head moves."""
     show_view(page, "cube")
-    row = page.locator(PAGE_PANEL + " .cube-actions")
-    row.wait_for(state="visible")
-    button = row.locator(".cube-repair .repair-open")
-    button.scroll_into_view_if_needed()
+    panel = page.locator(PAGE_PANEL)
+    head = panel.locator(":scope > summary")
+    head.wait_for(state="visible")
     answered(page)
-    before = row.evaluate(PLACES)
-    button.click()
-    box = row.locator(".repair-box")
+    before = head.evaluate(PLACES)
+    choose_dots(panel, ".repair-open", own=True)
+    box = panel.locator(".repair-box")
     box.wait_for(state="visible")
     answered(page)
-    assert row.evaluate(PLACES) == before, f"no button moves: {before}, then {row.evaluate(PLACES)}"
-    below = max(top + height for _, _, top, _, height in before)
-    top = box.evaluate("(b) => b.getBoundingClientRect().top - b.closest('.cube-actions').getBoundingClientRect().top")
-    assert top >= below - 1, f"the box under the whole row: at {top}, the buttons end at {below}"
+    assert head.evaluate(PLACES) == before, f"no button moves: {before}, then {head.evaluate(PLACES)}"
+    ok, got = settled(page, lambda: page.evaluate("""([info, form, box]) => {
+      const r = (s) => document.querySelector(s).getBoundingClientRect();
+      return { box: r(box).top, info: r(info).bottom, form: r(form).bottom };
+    }""", [PAGE_PANEL + " .cube-info", PAGE_PANEL + " .cube-form", PAGE_PANEL + " .repair-box"]),
+                      lambda g: g["box"] >= max(g["info"], g["form"]) - 1)
+    assert ok, f"the box under the facts and the settings: {got}"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
-    button.click()
-    box.wait_for(state="hidden")
+    choose_dots(panel, ".repair-open", own=True)
+    box.wait_for(state="detached")
     show_view(page, "tiles")
 
 
@@ -442,8 +444,7 @@ def test_the_answers_stay_in_view_where_the_content_scrolls(page, case):
     """Content too long for the window scrolls between the question's text
     and its answers, which stay in view."""
     show_view(page, "cube")
-    button = page.locator(PAGE_PANEL + " .cube-reboot-btn")
-    button.click()
+    choose_dots(page.locator(PAGE_PANEL), ".cube-reboot-btn", own=True)
     box = question(page)
     box.wait_for(state="visible")
     page.evaluate(LONG_CONTENT)
@@ -467,7 +468,7 @@ def test_only_a_sign_out_closes_a_question_while_yes_is_sent(new_context, case, 
     hold(page, CLOCK, "POST", held, sent)
     try:
         show_view(page, "cube")
-        page.locator(PAGE_PANEL + " .cube-clock-btn").click()
+        choose_dots(page.locator(PAGE_PANEL), ".cube-clock-btn", own=True)
         box = question(page)
         box.locator(".confirm-yes").click()
         assert wait_held(page, held), "Yes sends"

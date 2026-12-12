@@ -11,10 +11,21 @@ before and Delete, and turns while one of them runs. The arrow keys move
 between the items, of a room tile's ⋯ too, Escape gives the focus back to ⋯,
 and so does a choice. Its button is filled with the grey of the section
 heads and outlined by the line, a step toward the text colour hovered or
-open, in the light set and the dark (AP Dropdowns v1.3, Block 7)."""
-from conftest import api_call, backup_key_made, backups_cleaned
-from helpers import (BACKUPS_API, BACKUPS_KEEP, BACKUP_TARGETS_API, choose_dots, data_path, dots_button, first_thermostat_room, has_focus, hold, in_tile,
-                     named_buttons, open_by_key, revoke_keys, scroll_width, settled, show_view, undo, unhold, wait_held, wait_until)
+open, in the light set and the dark (AP Dropdowns v1.3, Block 7).
+AP Dropdowns v1.3, Block 11: a linked account's row, in My profile and in a
+manager's Users panel, has ⋯ at the right end of its first line, holding
+Change… (the manager's, for an account no sign-in used yet), Link {name} again
+(My profile's, for a bound account at an enabled provider) and Remove, last;
+a device of Notifications' Your devices has ⋯ holding Remove, which asks
+nothing and turns ⋯ while it runs; Appearance's title row has ⋯ in its first
+cell, holding Customise…, Export and Import…. A row that goes gives the focus
+to the next row's ⋯, else to the section's title."""
+import json
+
+from conftest import URL, api_call, backup_key_made, backups_cleaned
+from helpers import (BACKUPS_API, BACKUPS_KEEP, BACKUP_TARGETS_API, OIDC_CLIENT_ID, OIDC_SECRET, animations_done, choose_dots, data_path, dots_button,
+                     first_thermostat_room, has_focus, hold, in_tile, named_buttons, open_by_key, own_id, remove_user, revoke_keys, scroll_width, settled,
+                     show_view, undo, unhold, wait_held, wait_rooms, wait_until)
 
 SERIAL = "KEQ0000100"
 BOX = "#cube-backup .backup-box"
@@ -67,12 +78,13 @@ FILL = """(button) => {
 
 def offers(page, row, keys):
     """⋯ of row opened by its click holds the texts of keys, in their order,
-    and nothing else; Escape closes it, the focus back on ⋯."""
+    and nothing else (a key is a page key, or a pair of one and its
+    arguments); Escape closes it, the focus back on ⋯."""
     button = dots_button(row)
     button.click()
     items = row.locator("details.dots .menu-items button")
     items.first.wait_for(state="visible")
-    got, want = items.all_inner_texts(), page.evaluate("(keys) => keys.map((k) => t(k))", keys)
+    got, want = items.all_inner_texts(), page.evaluate("(keys) => keys.map((k) => Array.isArray(k) ? t(k[0], k[1]) : t(k))", keys)
     assert got == want, f"the menu holds {want}, not {got}"
     page.keyboard.press("Escape")
     items.first.wait_for(state="hidden")
@@ -322,4 +334,402 @@ def test_the_dots_button_is_filled_with_the_grey_of_the_heads(page, case):
         revoke_keys(prefix)
         undo(f"the backup {taken}", lambda: api_call("DELETE", f"api/v1/cubes/{SERIAL}/backups/{taken}"))
         backups_cleaned()
+    show_view(page, "tiles")
+
+
+# --- AP Dropdowns v1.3, Block 11: linked accounts, devices, Appearance ------------
+
+USER_PANEL = ".user-panel[data-name='%s']"
+
+# A linked account's row: ⋯ at the right end of its first line, whatever that
+# line holds, and what the provider said under it.
+IDENTITY_ROW = """(li) => {
+  const at = (s) => li.querySelector(s).getBoundingClientRect();
+  const row = li.getBoundingClientRect(), what = at('.identity-what'), dots = at('.identity-menu > summary'), details = at('.identity-details');
+  return {
+    dotsRight: Math.abs(dots.right - row.right) < 1.5,
+    dotsTop: dots.top - row.top < 6,
+    beside: dots.left >= what.right - 1,
+    below: details.top >= what.bottom - 1 && details.top >= dots.bottom - 1,
+  };
+}"""
+
+# A device's row: ⋯ at the right end of the name's line, the facts under it.
+DEVICE_ROW = """(row) => {
+  const at = (s) => row.querySelector(s).getBoundingClientRect();
+  const r = row.getBoundingClientRect(), name = at('.notify-device-name'), dots = at('.notify-device-menu > summary'), facts = at(':scope > p');
+  return {
+    dotsRight: Math.abs(dots.right - r.right) < 1.5,
+    beside: dots.left >= name.right - 1,
+    above: dots.bottom <= facts.top + 1,
+  };
+}"""
+
+PROVIDERS = [{"key": "cloud", "name": "Cloud"}, {"key": "second", "name": "Second"}]
+
+# What a push subscription needs of its keys: made in the page, as test_notifications makes them.
+PUSH_KEYS = """async () => {
+  const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const b64 = (b) => btoa(String.fromCharCode(...b)).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+  return { p256dh: b64(raw), auth: b64(crypto.getRandomValues(new Uint8Array(16))) };
+}"""
+
+
+def identity(i, provider, email, bound=True, used=True):
+    """An identity as the server reads it, at provider, bound or waiting for
+    its first sign-in, used by a sign-in or not."""
+    got = {"id": i, "provider": provider, "email": email, "subject": f"sub-{i}" if bound else "", "bound": bound, "name": "", "username": "",
+           "created_at": "2026-11-20T08:00:00Z"}
+    if bound:
+        got["bound_at"] = "2026-11-21T08:00:00Z"
+    if used:
+        got["last_used_at"] = "2026-12-01T08:00:00Z"
+    return got
+
+
+def test_a_linked_accounts_row_menu(page, case, reads):
+    """In My profile a linked account's row has ⋯ at the right end of its
+    first line, also where the account is long: Link {name} again for a bound
+    account at an enabled provider, then Remove, last, and Remove alone for
+    an account that waits for its first sign-in or whose provider is not
+    enabled; a user changes none of its own. Link {name} stays under the list
+    for a provider with no linked account, the group's ⓘ in the title's row.
+    Remove asks under ⋯, the focus on its action, and Escape gives it back to
+    ⋯. Link again turns ⋯ and its item is off while the link starts. In a
+    manager's Users panel the same rows have Change…, first, for an account
+    no sign-in used yet, whose form floats from ⋯ and ends where it does, and
+    no Link again."""
+    long = "a-very-long-account-name-that-wraps-in-the-narrow-window@example.org"
+    mine = [identity(9001, "cloud", "mine@example.org"), identity(9002, "second", long, bound=False, used=False), identity(9003, "retired", "old@example.org")]
+    theirs = [identity(9101, "cloud", long, bound=False, used=False), identity(9102, "cloud", "used@example.org")]
+    reads.change("**/api/v1/login/providers", lambda body: PROVIDERS)
+    reads.change("**/api/v1/users/owner/identities", lambda body: mine)
+    reads.change("**/api/v1/users/operator/identities", lambda body: theirs)
+    remove, link_url = "users.identityRemove", "**/api/v1/users/owner/identities/link/cloud"
+    held, sent = [], []
+    try:
+        page.evaluate("history.replaceState(null, '', location.pathname)")
+        page.reload()
+        wait_rooms(page)
+        show_view(page, "profile")
+        box = page.locator("#profile-identities .user-identities-box")
+        row = lambda i: box.locator(f"li[data-id='{i}']")
+        row(9001).wait_for()
+        offers(page, row(9001), [["profile.linkAgain", {"name": "Cloud"}], remove])
+        offers(page, row(9002), [remove])
+        offers(page, row(9003), [remove])
+        assert animations_done(page, "#profile-identities"), "the menus' closing is done before the rows are measured"
+        for i in (9001, 9002, 9003):
+            got = row(i).evaluate(IDENTITY_ROW)
+            assert all(got.values()), f"{i}: ⋯ at the right end of the first line, what the provider said under it: {got}"
+            assert row(i).locator(".change-identity").count() == 0, f"{i}: a user does not change its own"
+        assert row(9003).locator(".identity-provider").inner_text() == "retired", "a provider that is not enabled is named by its key"
+        links = box.locator(".profile-link-buttons button[data-provider]")
+        assert links.evaluate_all("(bs) => bs.map((b) => b.dataset.provider)") == ["second"], "Link under the list for the provider with no linked account alone"
+        assert links.first.inner_text() == page.evaluate("t('profile.link', { name: 'Second' })"), "named by its provider"
+        title = box.locator(":scope > h3.group-title")
+        asking = title.locator(".help-btn")
+        assert asking.count() == 1 and box.locator(".profile-link-buttons .help-btn").count() == 0, "the group's ⓘ in the title's row, not behind the buttons"
+        assert title.evaluate("(h, id) => h.nextElementSibling.id === id", asking.get_attribute("aria-controls")), "its text under the title"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        named_buttons(page, "My profile's linked accounts")
+
+        choose_dots(row(9001), ".remove-identity")
+        question = row(9001).locator(".confirm-box")
+        question.wait_for()
+        assert wait_until(page, "document.activeElement.classList.contains('confirm-yes')", 5), "Remove asks, the focus on its action"
+        hangs_from(page, dots_button(row(9001)), question, "Remove")
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the question"
+        page.keyboard.press("Escape")
+        question.wait_for(state="detached")
+        assert has_focus(page, "#profile-identities li[data-id='9001'] .identity-menu > summary"), "Escape gives the focus back to ⋯"
+
+        hold(page, link_url, "POST", held, sent)
+        choose_dots(row(9001), ".link-again")
+        assert wait_held(page, held), "the link starts"
+        assert "redirect" in sent[0], f"the page's own address asked for: {sent}"
+        assert dots_button(row(9001)).get_attribute("aria-busy") == "true", "⋯ turns while the link starts"
+        assert row(9001).locator(".link-again").is_disabled(), "its item off"
+        assert has_focus(page, "#profile-identities li[data-id='9001'] .identity-menu > summary"), "the focus back on ⋯"
+        held.pop().fulfill(status=200, content_type="application/json", body=json.dumps({"url": page.url}))  # this very address: the page stays
+        assert wait_until(page, "!document.querySelector(\"#profile-identities li[data-id='9001'] .identity-menu > summary\").hasAttribute('aria-busy')", 5), "⋯ rests"
+
+        show_view(page, "system")
+        panel = page.locator(OPERATOR)
+        panel.wait_for()
+        if not panel.evaluate("(d) => d.open"):
+            panel.locator(":scope > summary").click()
+        theirs_row = lambda i: panel.locator(f".user-identities li[data-id='{i}']")
+        theirs_row(9101).wait_for()
+        offers(page, theirs_row(9101), ["users.identityChange", remove])
+        offers(page, theirs_row(9102), [remove])
+        assert animations_done(page, OPERATOR), "the panel's opening and the menus' closing are done before the rows are measured"
+        for i in (9101, 9102):
+            got = theirs_row(i).evaluate(IDENTITY_ROW)
+            assert all(got.values()), f"{i}: ⋯ at the right end of the first line: {got}"
+            assert theirs_row(i).locator(".link-again").count() == 0, f"{i}: no Link again in a manager's panel"
+        assert scroll_width(page) <= case.width, "no horizontal scroll in the panel"
+        named_buttons(page, "a user's panel's linked accounts")
+
+        two = theirs_row(9101)
+        form = two.locator(".float", has=page.locator("form.identity-change"))
+        summary = OPERATOR + " li[data-id='9101'] .identity-menu > summary"
+        choose_dots(two, ".change-identity")
+        form.wait_for(state="visible")
+        hangs_from(page, dots_button(two), form, "Change…'s form")
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the form"
+        page.keyboard.press("Escape")
+        form.wait_for(state="hidden")
+        assert has_focus(page, summary), "Escape gives the focus back to ⋯"
+        choose_dots(two, ".change-identity")
+        form.wait_for(state="visible")
+        form.locator(".form-cancel").click()
+        form.wait_for(state="hidden")
+        assert has_focus(page, summary), "Cancel gives the focus back to ⋯"
+    finally:
+        unhold(page, link_url, held)
+        for pattern in ("**/api/v1/login/providers", "**/api/v1/users/owner/identities", "**/api/v1/users/operator/identities"):
+            reads.clear(pattern)
+        page.evaluate("history.replaceState(null, '', location.pathname)")
+        page.reload()
+        wait_rooms(page)
+    show_view(page, "tiles")
+
+
+def test_a_linked_account_that_goes_leaves_the_focus_on_the_next_row(page, case, provider, after_pages):
+    """A linked account of a user's, in a manager's panel, goes while its menu
+    is open (removed in another browser, the list read again): the menu closes
+    and the focus is on the next row's ⋯. The next row removed by its own
+    Remove and Yes, the focus goes to the section's title."""
+    user = f"dots-go-{case.width}-{case.lang}"
+    keys = [f"dgoa{case.width}{case.lang}", f"dgob{case.width}{case.lang}"]
+    after_pages(lambda: remove_user(user))
+    undo(f"the user {user}", lambda: api_call("DELETE", "api/v1/users/" + user))
+    api_call("POST", "api/v1/users", {"name": user, "role": "viewer", "password": "admin-pass-1"})
+    for n, key in enumerate(keys):
+        undo(f"the provider {key}", lambda key=key: api_call("DELETE", f"api/v1/providers/{key}"))
+        api_call("POST", "api/v1/providers", {"key": key, "name": "Gone " + "AB"[n], "issuer": provider.issuer, "client_id": OIDC_CLIENT_ID, "client_secret": OIDC_SECRET})
+        after_pages(lambda key=key: undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}")))
+        api_call("POST", f"api/v1/users/{user}/identities", {"provider": key, "email": f"go{n}-{case.width}{case.lang}@example.org"})
+    page.goto(URL)  # the enabled providers read again
+    wait_rooms(page)
+    show_view(page, "system")
+    own = USER_PANEL % user
+    panel = page.locator(own)
+    panel.wait_for()
+    panel.locator(":scope > summary").click()
+    rows = panel.locator(".user-identities li[data-id]")
+    rows.nth(1).wait_for()
+    ids = rows.evaluate_all("(ls) => ls.map((l) => l.dataset.id)")
+    assert len(ids) == 2, f"two linked accounts: {ids}"
+    first, second = (panel.locator(f".user-identities li[data-id='{i}']") for i in ids)
+    at = lambda i: f"{own} .user-identities li[data-id='{i}']"
+
+    open_by_key(page, at(ids[0]) + " details.dots", "ArrowDown", at(ids[0]) + " .change-identity")
+    api_call("DELETE", f"api/v1/users/{user}/identities/{ids[0]}")
+    page.evaluate("MassimoParts.users.load()")
+    first.wait_for(state="detached")
+    assert page.evaluate("document.querySelectorAll('details.dots[open]').length") == 0, "no menu left open"
+    assert page.locator(".menu-items:visible").count() == 0, "and no box of it"
+    assert has_focus(page, at(ids[1]) + " .identity-menu > summary"), "the focus on the next row's ⋯"
+
+    choose_dots(second, ".remove-identity")
+    question = second.locator(".confirm-box")
+    question.wait_for()
+    question.locator(".confirm-yes").click()
+    second.wait_for(state="detached")
+    assert has_focus(page, f"{own} .user-identities-box > h3.group-title"), "the last row gone, the focus on the section's title"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+    show_view(page, "tiles")
+
+
+def test_the_last_linked_account_gone_leaves_the_focus_on_the_cards_head(page, case, provider, reads, after_pages):
+    """My profile shows nothing of Linked accounts where the user has none
+    and no provider is enabled to link (the page reads none: stubbed), so that
+    the box and its title go with the last account: the focus, which its Remove
+    and Yes had, stays in the card, on My profile's head button, not on a
+    title that is removed after it is given the focus."""
+    key = f"dgone{case.width}{case.lang}"
+    undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}"))
+    after_pages(lambda: undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}")))
+    api_call("POST", "api/v1/providers", {"key": key, "name": "Gone", "issuer": provider.issuer, "client_id": OIDC_CLIENT_ID, "client_secret": OIDC_SECRET})
+    me = page.evaluate("state.me.user.name")
+    api_call("POST", f"api/v1/users/{me}/identities", {"provider": key, "email": f"last-{case.width}{case.lang}@example.org"})
+    reads.change("**/api/v1/login/providers", lambda body: [])
+    try:
+        page.evaluate("history.replaceState(null, '', location.pathname)")
+        page.reload()
+        wait_rooms(page)
+        show_view(page, "profile")
+        box = page.locator("#profile-identities .user-identities-box")
+        row = box.locator("li[data-id]")
+        row.wait_for()
+        assert row.locator(".link-again").count() == 0, "no provider enabled: no Link again"
+        choose_dots(row, ".remove-identity")
+        question = row.locator(".confirm-box")
+        question.wait_for()
+        question.locator(".confirm-yes").click()
+        box.wait_for(state="detached")
+        assert page.locator("#profile-identities .user-identities-box").count() == 0, "nothing of Linked accounts is drawn"
+        assert page.evaluate("document.activeElement === document.querySelector('#profile .section-fold')"), "the focus on the card's head, which stays"
+        assert not [i for i in api_call("GET", f"api/v1/users/{me}/identities") if i["provider"] == key], "the account is removed"
+    finally:
+        reads.clear("**/api/v1/login/providers")
+        page.evaluate("history.replaceState(null, '', location.pathname)")
+        page.reload()
+        wait_rooms(page)
+    show_view(page, "tiles")
+
+
+def two_devices(page, case, after_pages):
+    """Two devices of the user's other than this browser, made for the test
+    and removed after it, Notifications shown with them; their labels in the
+    order the page lists them in."""
+    labels = [f"ui-test dots {n} {case.width}-{case.lang}" for n in "AB"]
+
+    def forget():
+        for s in api_call("GET", "api/v1/me/push") or []:
+            if "/push/ui-test/dots-" in s["endpoint"]:
+                api_call("DELETE", f"api/v1/me/push/{s['id']}")
+
+    after_pages(forget)
+    made = page.evaluate(PUSH_KEYS)
+    for n, label in enumerate(labels):
+        api_call("POST", "api/v1/me/push", {"endpoint": f"http://127.0.0.1:9/push/ui-test/dots-{n}-{own_id()}", "keys": made, "label": label})
+    show_view(page, "notify")
+    page.locator("#notify-devices .notify-device", has_text=labels[0]).wait_for()
+    assert page.locator("#notify-devices .notify-device").count() == 2, "the two devices alone"
+    names = page.locator("#notify-devices .notify-device-name").all_inner_texts()
+    return sorted(labels, key=lambda label: next(i for i, n in enumerate(names) if label in n))
+
+
+def device_title(page):
+    """The title of Your devices."""
+    return page.locator("#notify-body > h3.group-title", has_text=page.evaluate("t('notify.devices')"))
+
+
+def test_a_device_that_goes_leaves_the_focus_on_the_next_row(page, case, after_pages):
+    """A device removed in another browser, its menu open, the focus in it,
+    and the devices read again (the page shown again, which the test sends
+    as the page itself does): the menu closes with its row, and the focus is
+    on the next device's ⋯; that one gone as well, with its menu open, it is
+    on the title of Your devices."""
+    first, second = two_devices(page, case, after_pages)
+    device = lambda label: page.locator("#notify-devices .notify-device", has_text=label)
+
+    def goes(label):
+        """label's device removed by the API, and the page asked to read the devices again."""
+        gone = [s["id"] for s in api_call("GET", "api/v1/me/push") if s["label"] == label]
+        api_call("DELETE", f"api/v1/me/push/{gone[0]}")
+        page.evaluate("document.dispatchEvent(new CustomEvent('viewshown', { detail: 'me' }))")
+        device(label).wait_for(state="detached")
+
+    top = "#notify-devices > .notify-device:first-child"  # the first of those that are left
+    open_by_key(page, top + " details.dots", "ArrowDown", top + " .remove-device")
+    goes(first)
+    assert page.evaluate("document.querySelectorAll('details.dots[open]').length") == 0, "no menu left open"
+    assert page.locator(".menu-items:visible").count() == 0, "and no box of it"
+    assert dots_button(device(second)).evaluate("(b) => b === document.activeElement"), "the focus on the next device's ⋯"
+
+    open_by_key(page, top + " details.dots", "ArrowDown", top + " .remove-device")
+    goes(second)
+    assert page.locator(".menu-items:visible").count() == 0, "no box of it"
+    assert device_title(page).evaluate("(h) => h === document.activeElement"), "the last device gone, the focus on the section's title"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+    show_view(page, "tiles")
+
+
+def test_a_devices_row_menu(page, case, after_pages):
+    """A device of the user's, in Notifications' Your devices, has ⋯ at the
+    right end of its name's line, holding Remove alone. It asks nothing, turns
+    ⋯ and goes off while it runs, and the row goes once the devices are read
+    again, the focus on the next device's ⋯; the last one gone, on the
+    section's title."""
+    first, second = two_devices(page, case, after_pages)
+    device = lambda label: page.locator("#notify-devices .notify-device", has_text=label)
+    for label in (first, second):
+        offers(page, device(label), ["notify.remove"])
+        assert animations_done(page, "#notify-devices"), "the menu's closing is done before the row is measured"
+        got = device(label).evaluate(DEVICE_ROW)
+        assert all(got.values()), f"⋯ at the right end of the name's line, the facts under it: {got}"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+    named_buttons(page, "Notifications' devices")
+
+    url = "**/api/v1/me/push/*"
+    held, sent = [], []
+    hold(page, url, "DELETE", held, sent)
+    try:
+        choose_dots(device(first), ".remove-device")
+        assert wait_held(page, held), "Remove sends"
+        assert device(first).locator(".confirm-box").count() == 0, "it asks nothing"
+        assert dots_button(device(first)).get_attribute("aria-busy") == "true", "⋯ turns while it runs"
+        assert device(first).locator(".remove-device").is_disabled(), "its item off"
+        held.pop().continue_()
+        device(first).wait_for(state="detached")
+        assert dots_button(device(second)).evaluate("(b) => b === document.activeElement"), "the focus on the next device's ⋯"
+    finally:
+        unhold(page, url, held)
+    choose_dots(device(second), ".remove-device")
+    device(second).wait_for(state="detached")
+    title = page.locator("#notify-body > h3.group-title", has_text=page.evaluate("t('notify.devices')"))
+    assert title.evaluate("(h) => h === document.activeElement"), "the last device gone, the focus on the section's title"
+    show_view(page, "tiles")
+
+
+def test_appearances_menu(page, case):
+    """Appearance's title row has ⋯ at the right end of its first cell, the
+    "only on this device" cell left empty, holding Customise…, Export and
+    Import…. Customise… reads Close the editor, marked current, while the
+    editor is open. Import… opens the browser's file choice for the input
+    that stays in the page beside ⋯, outside the menu's list, ⋯ keeping the
+    focus; the foot of the column is the last choice's row, with no row of
+    buttons under it."""
+    show_view(page, "prefs")
+    row = page.locator("#appearance .dev-group")
+    row.wait_for()
+    cell = row.locator(":scope > .col-cell")
+    assert animations_done(page, "#appearance"), "the page's showing is done before the row is measured"
+    got = row.evaluate("""(r) => {
+      const d = r.querySelector('details.dots > summary').getBoundingClientRect(), t = r.querySelector(':scope > .group-title').getBoundingClientRect();
+      const c = r.querySelector(':scope > .col-cell').getBoundingClientRect();
+      return { right: Math.abs(d.right - t.right) < 1.5, top: d.top - r.getBoundingClientRect().top < 20, beforeCell: !c.width || d.right <= c.left + 0.5 };
+    }""")
+    assert all(got.values()), f"⋯ at the right end of the title's row, in the first cell: {got}"
+    assert cell.evaluate("(c) => c.children.length === 0 && c.textContent.trim() === ''"), "the column's cell stays empty"
+    offers(page, row, ["appearance.customise", "appearance.export", "appearance.import"])
+    mode = page.locator("#theme-select")
+    try:
+        for theme in ("dark", "light"):  # the title row is muted, its ⋯ is not: the text colour of the page, as a row's ⋯ has it
+            mode.select_option(theme)
+            assert animations_done(page, "#appearance"), f"{theme}: the colours' change is done before they are read"
+            colours = page.evaluate("""() => [getComputedStyle(document.querySelector('#appearance .dev-group details.dots > summary')).color,
+              getComputedStyle(document.body).color, getComputedStyle(document.querySelector('#appearance .dev-group > .group-title')).color]""")
+            assert colours[0] == colours[1] != colours[2], f"{theme}: ⋯ has the page's text colour, not the title's muted one: {colours}"
+    finally:
+        mode.select_option("system")
+
+    editor = page.locator("#scheme-editor")
+    item = page.locator("#scheme-customise")
+    choose_dots(row, "#scheme-customise")
+    editor.wait_for(state="visible")
+    assert item.get_attribute("aria-current") == "true" and item.text_content().strip() == page.evaluate("t('appearance.closeEditor')"), \
+        "while the editor is open the item closes it and is marked current"
+    assert animations_done(page, "#appearance"), "the editor's opening is done before the page is measured"
+    assert scroll_width(page) <= case.width, "no horizontal scroll with the editor"
+    choose_dots(row, "#scheme-customise")
+    editor.wait_for(state="hidden")
+    assert item.get_attribute("aria-current") is None and item.text_content().strip() == page.evaluate("t('appearance.customise')"), "Customise… again"
+
+    with page.expect_file_chooser() as chooser:
+        choose_dots(row, "#scheme-import")
+    assert chooser.value.element.get_attribute("id") == "scheme-file", "the file choice of the input beside ⋯"
+    assert has_focus(page, "#appearance .dev-group details.dots > summary"), "⋯ keeps the focus"
+    assert row.locator("details.dots #scheme-file").count() == 0 and row.locator("#scheme-file").count() == 1, "the input is outside the menu's list, in the row"
+
+    last = page.locator("#appearance .col-row").last
+    assert "col-last" in last.get_attribute("class") and last.locator("#icon-factor-select").count() == 1, "the preview row ends the column"
+    assert page.locator("#appearance .scheme-actions").count() == 0, "no row of buttons"
+    named_buttons(page, "Appearance")
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
     show_view(page, "tiles")

@@ -54,8 +54,8 @@ from typing import Callable
 
 import pytest
 
-from helpers import (LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, choose_dots, log_lines,
-                     open_main_menu, reads_of, safe_route, scaled_ms, scrolled_to, show_view, stub_log_command, wait_until, expert, GUARD_IG,
+from helpers import (LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, choose_dots, dots_button, log_lines,
+                     open_fold, open_main_menu, reads_of, safe_route, scaled_ms, scrolled_to, show_view, stub_log_command, wait_until, expert, GUARD_IG,
                      IG_STUB, IG_USER, INTEGRATION_USERS, REQ_STUB, long_page, open_house)
 
 # The cases the guard runs in (D176-D); in the others its tests are
@@ -514,7 +514,7 @@ def cubes_repair(page):
     cubes_open(page)
     panel = page.locator("#cubes-list .cube-panel").first
     if panel.locator(".repair-box:not(.hidden)").count() == 0:
-        panel.locator(".cube-repair .repair-open").click()
+        choose_dots(panel, ".repair-open", own=True)
     ask_run(panel.locator(".repair-box .repair-item[data-repair=reset]"))
     answered(page)
 
@@ -526,9 +526,34 @@ def cube_page_repair(page):
     cube_page(page)
     panel = page.locator("#cube-page-body .cube-panel")
     if panel.locator(".repair-box:not(.hidden)").count() == 0:
-        panel.locator(".cube-repair .repair-open").click()
+        choose_dots(panel, ".repair-open", own=True)
     ask_run(panel.locator(".repair-box .repair-item[data-repair=reset]"))
     answered(page)
+
+
+def cubes_menu(page):
+    """A Cube's ⋯ in its head open (AP Dropdowns v1.3, Block 12), the panel closed: the box of its items among what the guard holds."""
+    cubes_closed(page)
+    page.keyboard.press("Escape")
+    dots_button(page.locator("#cubes-list .cube-panel").first, own=True).click()
+
+
+def cubes_reboot(page):
+    """The Cube's Reboot asking from ⋯, the panel closed: the question is drawn in the head beside ⋯ (`.cube-asks`), as the panel's fold keeps no body."""
+    cubes_closed(page)
+    page.keyboard.press("Escape")
+    panel = page.locator("#cubes-list .cube-panel").first
+    choose_dots(panel, ".cube-reboot-btn", own=True)
+    panel.locator(":scope > summary .confirm-box").wait_for()
+
+
+def cubes_remove(page):
+    """The Cube's Remove asking from ⋯, in place of Reboot's: one question shows at a time, the other kind drawn in the same place."""
+    cubes_closed(page)
+    page.keyboard.press("Escape")
+    panel = page.locator("#cubes-list .cube-panel").first
+    choose_dots(panel, ".remove-cube", own=True)
+    panel.locator(":scope > summary .confirm-box").wait_for()
 
 
 def cubes_found(page):
@@ -557,9 +582,34 @@ def cube_page_problems(page):
     page.locator("#cube-page-body .cube-pill .problems-list").wait_for(state="visible")
 
 
+def cube_page_menu(page):
+    """The chosen Cube's ⋯ in its head open on Cube settings."""
+    cube_page(page)
+    page.keyboard.press("Escape")
+    dots_button(page.locator("#cube-page-body .cube-panel"), own=True).click()
+
+
+def cube_page_reboot(page):
+    """The Cube's Reboot asking from ⋯ on Cube settings."""
+    cube_page(page)
+    page.keyboard.press("Escape")
+    panel = page.locator("#cube-page-body .cube-panel")
+    choose_dots(panel, ".cube-reboot-btn", own=True)
+    panel.locator(":scope > summary .confirm-box").wait_for()
+
+
+def cube_page_remove(page):
+    """The Cube's Remove asking from ⋯ on Cube settings."""
+    cube_page(page)
+    page.keyboard.press("Escape")
+    panel = page.locator("#cube-page-body .cube-panel")
+    choose_dots(panel, ".remove-cube", own=True)
+    panel.locator(":scope > summary .confirm-box").wait_for()
+
+
 def pairing_form(page):
     cube_page(page)
-    page.locator("#cube-page-body .cube-pairing .pair-open").click()
+    choose_dots(page.locator("#cube-page-body .cube-panel"), ".pair-open", own=True)
     page.locator("#cube-page-body .cube-pairing .pairing-form").wait_for(state="visible")
 
 
@@ -590,6 +640,8 @@ def users(page):
         panel.locator("> summary").click()
     assert wait_until(page, "document.querySelectorAll(\".user-panel[data-name='operator'] .user-tokens li\").length >= 1", 5), \
         "the operator's tokens are listed"
+    # New API key's fold open, so that its fields are among those the guard types into (AP Dropdowns v1.3, Block 9)
+    open_fold(page, ".user-panel[data-name='operator'] .key-new")
     if page.locator("#user-add").is_visible():  # shown already in a view before
         page.locator("#user-add").click()
     page.locator("#user-new input").first.wait_for(state="visible")
@@ -597,9 +649,27 @@ def users(page):
 
 def roles(page):
     system(page)
-    page.locator(".role-panel[data-key='operator'] summary").click()
+    page.locator(".role-panel[data-key='operator'] > summary").click()
+    # the role's Capabilities open, its switches among what the guard holds
+    open_fold(page, ".role-panel[data-key='operator'] .role-caps-fold")
     page.locator("#role-add").click()
     page.locator("#role-new input").first.wait_for(state="visible")
+
+
+def roles_menu(page):
+    """A role's ⋯ in its head open (AP Dropdowns v1.3, Block 10), the operator role's, whose Disable and Remove it holds."""
+    system(page)
+    page.keyboard.press("Escape")
+    dots_button(page.locator(".role-panel[data-key='operator']"), own=True).click()
+
+
+def roles_question(page):
+    """The operator role's Disable asking in its panel: the role has users, so Disable asks, from ⋯."""
+    system(page)
+    page.keyboard.press("Escape")
+    panel = page.locator(".role-panel[data-key='operator']")
+    choose_dots(panel, ".disable-role", own=True)
+    panel.locator(".confirm-box").wait_for()
 
 
 def users_question(page):
@@ -638,6 +708,16 @@ def provider_panel(page):
     page.locator("#provider-new input").first.wait_for(state="visible")
 
 
+def provider_question(page):
+    """A provider's Remove asking in its panel, from ⋯ in its head (AP Dropdowns v1.3, Block 10), the stubbed provider's, which the view before
+    stubbed and opened: the item opens a closed panel as well."""
+    system(page)
+    page.keyboard.press("Escape")
+    panel = page.locator(".provider-panel[data-key='guard']")
+    choose_dots(panel, ".remove-provider", own=True)
+    panel.locator(".confirm-box").wait_for()
+
+
 def integrations(page):
     """A request waiting, an integration's panel open with a user and its
     choice of whom it acts as, and an installation seen on the LAN with
@@ -653,6 +733,16 @@ def integrations(page):
     panel.locator(".integration-user select").wait_for(state="visible")
     page.locator("#integrations-found .register-integration").click()
     page.locator("#integrations-found .register-address input").wait_for(state="visible")
+
+
+def integration_question(page):
+    """An integration's Revoke asking in its panel, from ⋯ in its head (AP Dropdowns v1.3, Block 10), the stubbed one, which the view before
+    stubbed and opened: the item opens a closed panel as well."""
+    system(page)
+    page.keyboard.press("Escape")
+    panel = page.locator(f".integration-panel[data-uuid='{GUARD_IG}']")
+    choose_dots(panel, ".revoke-integration", own=True)
+    panel.locator(".confirm-box").wait_for()
 
 
 def backups_maint(page):
@@ -860,6 +950,7 @@ def profile(page):
     personal("profile")(page)
     if page.locator("#me-password").is_visible():
         page.locator("#me-password-title").click()
+    open_fold(page, "#profile-tokens .key-new")  # its fields are among those the guard types into
 
 
 FACTOR_STUB = {"enabled": True, "kind": "totp", "since": "2026-11-15T10:00:00Z", "recovery_left": 10}
@@ -882,8 +973,54 @@ def factor_off(page):
 
 def scheme_editor(page):
     personal("prefs")(page)
-    page.locator("#scheme-customise").click()
+    choose_dots(page.locator("#appearance .dev-group"), "#scheme-customise")
     page.locator("#scheme-editor input").first.wait_for(state="visible")
+
+
+def appearance_menu(page):
+    """Appearance's menu ⋯ open in the title's row (AP Dropdowns v1.3, Block 11), the
+    focus on Export; the scheme editor, which Customise… opens, closed first."""
+    personal("prefs")(page)
+    if page.locator("#scheme-customise").get_attribute("aria-current") == "true":
+        choose_dots(page.locator("#appearance .dev-group"), "#scheme-customise")
+    page.locator("#appearance .dev-group details.dots > summary").click()
+    page.locator("#scheme-export").wait_for(state="visible")
+
+
+# A device of the user's other than this browser, and an identity at a provider no sign-in used
+# yet, as the card's reads give them: the guard holds the focus on the menu ⋯ of each row.
+DEVICE_STUB = [{"id": 990002, "endpoint": "http://127.0.0.1:9/push/ui-test/guard", "label": "Guard phone",
+                "created_at": "2026-11-20T08:00:00Z", "failures": 0, "current": False}]
+IDENTITY_STUB = [{"id": 990003, "provider": "cloud", "email": "guard@example.org", "subject": "", "bound": False, "name": "", "username": "",
+                  "created_at": "2026-11-20T08:00:00Z"}]
+
+
+def device_menu(page):
+    """Notifications with a device of the user's stubbed, its menu ⋯ open
+    (AP Dropdowns v1.3, Block 11), the focus on Remove."""
+    constant(page, "**/api/v1/me/push", DEVICE_STUB)
+    personal("notify")(page)
+    row = page.locator(".notify-device", has_text="Guard phone")
+    row.wait_for(timeout=scaled_ms(10))
+    if row.locator("details.dots").get_attribute("open") is None:
+        row.locator("details.dots > summary").click()
+    row.locator(".remove-device").wait_for(state="visible")
+    answered(page)
+
+
+def identity_menu(page):
+    """My profile with a linked account stubbed, its menu ⋯ open
+    (AP Dropdowns v1.3, Block 11), the focus on Remove."""
+    name = page.evaluate("state.me.user.name")
+    constant(page, f"**/api/v1/users/{name}/identities", IDENTITY_STUB)
+    show_view(page, "tiles")
+    personal("profile")(page)
+    row = page.locator("#profile-identities .user-identities li[data-id='990003']")
+    row.wait_for(timeout=scaled_ms(10))
+    if row.locator("details.dots").get_attribute("open") is None:
+        row.locator("details.dots > summary").click()
+    row.locator(".remove-identity").wait_for(state="visible")
+    answered(page)
 
 
 def sections_menu(page):
@@ -1066,6 +1203,9 @@ REGIONS = (
         # question open, stays through the data; the renames and the
         # reads again are test_repair_updates.py's and test_repair.py's.
         View("a Cube's repairs open, the reset's question open", cubes_repair),
+        View("a Cube's ⋯ in its head open", cubes_menu),
+        View("a Cube's Reboot asking from ⋯", cubes_reboot),
+        View("a Cube's Remove asking from ⋯", cubes_remove),
     ), exclude=".cube-pairing"),
     Region("cube-settings", ("#cube-page-body", "#cube-page-msg"), (
         View("the chosen Cube's panel", cube_page),
@@ -1076,6 +1216,9 @@ REGIONS = (
         # question open, stays through the data; the renames and the
         # reads again are test_repair_updates.py's and test_repair.py's.
         View("the Cube's repairs open, the reset's question open", cube_page_repair),
+        View("the Cube's ⋯ in its head open", cube_page_menu),
+        View("the Cube's Reboot asking from ⋯", cube_page_reboot),
+        View("the Cube's Remove asking from ⋯", cube_page_remove),
     ), exclude=".cube-pairing"),
     Region("pairing", ("#cube-page-body .cube-pairing",), (
         View("the pairing form on Cube settings", pairing_form),
@@ -1109,7 +1252,11 @@ REGIONS = (
         # rows themselves hold nothing a user can hold.
         View("an integration's users listed, the focus on Open Integrations", users_open_listed, "#users-open-integrations"),
     ), sources=("the page shown again: system",)),
-    Region("roles", ("#sys-roles-body",), (View("the operator role's panel and the new role's form", roles),)),
+    Region("roles", ("#sys-roles-body",), (
+        View("the operator role's panel and the new role's form", roles),
+        View("the operator role's ⋯ in its head open", roles_menu),
+        View("the operator role's Disable asking", roles_question),
+    )),
     Region("capabilities", ("#sys-caps-body",), (View("System settings", system),)),
     Region("providers", ("#sys-providers-body",), (
         View("the new provider's form", providers),
@@ -1118,6 +1265,7 @@ REGIONS = (
         # the list's own reads (an action in another panel, the list read
         # again, the page shown again) are test_admin_updates.py's.
         View("a provider's panel open and the new provider's form", provider_panel),
+        View("a provider's Remove asking", provider_question),
     )),
     Region("integrations", ("#sys-integrations-body",), (
         View("System settings", system),
@@ -1127,6 +1275,7 @@ REGIONS = (
         # the list's own reads (an action in another panel, the list read
         # again, the page shown again) are test_admin_updates.py's.
         View("a request, an integration's panel with a user, Register's address", integrations),
+        View("an integration's Revoke asking", integration_question),
     )),
     Region("backups", ("#sys-backup-body", "#cube-backup-body"), (
         View("Maintenance, the Cube's fold open", backups_maint),
@@ -1188,11 +1337,16 @@ REGIONS = (
     Region("appearance", ("#prefs-sec .appearance",), (
         View("My settings", personal("prefs")),
         View("the scheme editor open", scheme_editor),
+        View("its menu ⋯ open, the focus on Export", appearance_menu, "#scheme-export"),
     )),
-    Region("notifications", ("#notify-sec",), (View("Notifications", personal("notify")),), sources=("the page shown again: me",)),
+    Region("notifications", ("#notify-sec",), (
+        View("Notifications", personal("notify")),
+        View("a device's menu ⋯ open, the focus on Remove", device_menu, ".notify-device .remove-device"),
+    ), sources=("the page shown again: me",)),
     Region("my-profile", ("#profile-sec",), (
         View("My profile", profile),
         View("its second factor being turned off, the focus on Cancel", factor_off, ".factor-off .confirm-no"),
+        View("a linked account's menu ⋯ open, the focus on Remove", identity_menu, ".user-identities .remove-identity"),
     ), sources=("the page shown again: me",)),
     # The pages' rows are parts (AP UiParts, Block 14), drawn from who is
     # in as well, and the cards' folds are the skeleton's, their badges and
