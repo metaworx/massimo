@@ -83,7 +83,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   the servers discovery finds as they arrive,
   its search started as the card opens, or an address typed (`host`,
   `host:port` or a URL); the probe,
-  then the fingerprint sheet for a self-signed certificate;
+  then the fingerprint sheet for a self-signed certificate, each
+  fingerprint on it with a copy icon, its "Copied" shown in the sheet
+  (`showBubble` places the bubble in an open modal dialog);
   the card takes the focus itself, not the address's field,
   so that a phone's keyboard stays closed until the field is touched;
 - **the toast** at the page's foot, the web UI's (`showToast`),
@@ -186,6 +188,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
       the certificate of an HTTPS address in use, in place (`tpl-cert`),
       its address, subject, issuer or "self-signed", names, validity,
       SHA-256 fingerprint and since when it is trusted (`trusted_at`);
+      each fingerprint, also the old and the new one of a changed
+      certificate and the pinned one, with a copy icon beside it that copies
+      it with its colons;
       until a probe has answered,
       that the certificate shows once the server answers;
       where the certificate changed, the one trusted and the new one;

@@ -4542,6 +4542,9 @@ so that it never says over a new element what was done to the one before
 It is one element, made at the first bubble,
 on the page and the connect page alike,
 over the toast and everything else of the page, hidden from a screen reader;
+it sits in the page's body, or, for a control inside an open modal dialog,
+which the top layer puts above the body, in that dialog, with its live region
+(a copy in the dialogs of the second factor shows and says "Copied");
 its text is said once in the page's polite live region beside it.
 A button that sends a request is busy from its click until the answer: off,
 with a turning ring after its text, and `aria-busy` (`BusyButton`, `useBusy`),

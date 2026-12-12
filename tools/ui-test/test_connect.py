@@ -30,8 +30,8 @@ import json
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import (safe_route, ASK_OPEN, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, bridge_calls, assert_login_row, cleanup, click_aside,
-                     frames, held_timers, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_foot, wait_rooms, wait_until,
+from helpers import (safe_route, ASK_OPEN, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
+                     frames, held_timers, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
                      sign_in, sign_out, own_page, toast_gone, page_text)
 
 CONNECT = URL + "ui/connect.html"
@@ -231,6 +231,25 @@ def test_connect_add_by_address(new_context, case, watch, guard):
     assert page.evaluate("document.activeElement.classList.contains('server-open')"), "and the new server's row takes the focus"
 
 
+def copy_fingerprint(page, sel, value, key):
+    """The fingerprint of sel copies, by a tap and by its copy icon beside
+    it (its left edge within 8 px of the text's right edge); the text keeps
+    its own text as its accessible name (copies, keeps_text), and the
+    icon's name and the text's tooltip are the page's text of key: the
+    whole name for connect.fpCopyOld and connect.fpCopyNew, and "Copy"
+    with the fact's label for connect.cert.fingerprint (copy.what). Then
+    "Copied" shows beside the icon, in the open sheet where there is one
+    (wait_bubble_at fails a bubble left under a modal; AP AppPages,
+    Block 1)."""
+    assert page.locator(sel).inner_text() == value, f"{sel}: the fingerprint's text as it was"
+    name = page_text(page, "copy.what", what=page_text(page, key)) if key == "connect.cert.fingerprint" else page_text(page, key)
+    copies(page, sel, value, name, keeps_text=True)
+    t, i = page.locator(sel).bounding_box(), page.locator(sel + " + .copy-icon").bounding_box()
+    assert 0 <= i["x"] - (t["x"] + t["width"]) <= 8, f"{sel}: its icon beside it, not at the row's end: {t} {i}"
+    where = wait_bubble_at(page, sel + " + .copy-icon", page_text(page, "copy.done"))
+    assert where in ("above", "below"), f"{sel}: Copied beside its icon: {where}"
+
+
 def test_connect_fingerprint_sheet(new_context, case, watch, guard):
     """A self-signed certificate opens the fingerprint sheet: Cancel adds
     nothing; Trust probes with the fingerprint, adds the server and pins
@@ -239,6 +258,7 @@ def test_connect_fingerprint_sheet(new_context, case, watch, guard):
     new one is trusted."""
     config = {"servers": [], "answers": {HOME_REMOTE: {"node": NODE1, "fingerprint": FP1, "self_signed": True}}}
     page = open_connect(new_context, guard, watch, config)
+    grant_clipboard(page)
     dlg = page.locator("#fp-dialog")
     page.locator("#add-address").fill("home.example.net")
     page.locator("#add-form button[type=submit]").click()
@@ -248,6 +268,7 @@ def test_connect_fingerprint_sheet(new_context, case, watch, guard):
     assert not page.locator("#fp-old-row").is_visible(), "and no earlier one"
     named_buttons(page, "the fingerprint sheet")
     assert_axe(page, "the fingerprint sheet")
+    copy_fingerprint(page, "#fp-new", FP1, "connect.fpCopyNew")
     page.locator("#fp-cancel").click()
     wait_toast(page, bad=True)
     assert bridge_calls(page, "save") == [], "Cancel adds nothing"
@@ -272,6 +293,8 @@ def test_connect_fingerprint_sheet(new_context, case, watch, guard):
     assert page.locator("#fp-old").inner_text() == FP1 and page.locator("#fp-new").inner_text() == FP2, \
         "the old and the new fingerprint"
     assert_axe(page, "the changed certificate's sheet")
+    copy_fingerprint(page, "#fp-old", FP1, "connect.fpCopyOld")
+    copy_fingerprint(page, "#fp-new", FP2, "connect.fpCopyNew")
     page.locator("#fp-trust").click()
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 3), "the server opens once trusted"
     assert bridge_calls(page, "trust")[-1] == ["trust", sid, FP2]
@@ -1471,6 +1494,7 @@ def test_connect_certificate(new_context, case, watch, guard):
                     CABIN_LAN: {"node": NODE2}, barn: {"node": NODE5, "fingerprint": FP2, "self_signed": True}},
     }
     page = open_connect(new_context, guard, watch, config)
+    grant_clipboard(page)
     st = STATE[case.lang]
     wait_state(page, "Home", st["lan"])
     wait_state(page, "Cabin", st["lan"])
@@ -1494,6 +1518,7 @@ def test_connect_certificate(new_context, case, watch, guard):
     assert sec.locator(".cert-names").inner_text() == "massimo.local, 192.168.1.10"
     assert "2026" in sec.locator(".cert-from").inner_text() and "2027" in sec.locator(".cert-until").inner_text()
     assert sec.locator(".cert-fp").inner_text() == FP1
+    copy_fingerprint(page, ".server-certificate .cert-fp", FP1, "connect.cert.fingerprint")
     assert "2026" in sec.locator(".cert-trusted").inner_text(), "since when it is trusted"
     named_buttons(page, "a server's Certificate section")
     assert_axe(page, "a server's Certificate section")
@@ -1513,6 +1538,7 @@ def test_connect_certificate(new_context, case, watch, guard):
     assert sec.locator(".server-cert-pinned").inner_text() == page_text(page, "connect.certPinned")
     assert sec.locator(".cert-fp").inner_text() == FP2 and "2026" in sec.locator(".cert-trusted").inner_text(), "the pinned fingerprint, since when"
     assert sec.locator(".cert-subject").count() == 0 and sec.locator(".cert-address").count() == 0, "nothing of a probe"
+    copy_fingerprint(page, ".server-certificate .cert-fp", FP2, "connect.cert.fingerprint")
     assert_axe(page, "the Certificate section of a server that does not answer")
     row(page, "Office").locator(".server-cog").click()
     panel = settings_of(page, "Shed", "info")
@@ -1525,6 +1551,8 @@ def test_connect_certificate(new_context, case, watch, guard):
     assert sec.locator(".server-cert-changed").inner_text() == page_text(page, "connect.fpChangedTitle"), sec.inner_text()
     assert sec.locator(".cert-fp-old").inner_text() == FP1 and sec.locator(".cert-fp-new").inner_text() == FP2, "both fingerprints"
     assert page_text(page, "connect.certPinned") not in sec.inner_text(), "not said to be down"
+    copy_fingerprint(page, ".server-certificate .cert-fp-old", FP1, "connect.fpCopyOld")
+    copy_fingerprint(page, ".server-certificate .cert-fp-new", FP2, "connect.fpCopyNew")
     assert_axe(page, "the Certificate section of a changed certificate")
 
     # while the first probe runs: that the certificate shows once the server answers, then the certificate

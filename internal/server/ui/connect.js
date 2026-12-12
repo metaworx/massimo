@@ -1600,7 +1600,7 @@ function fillCert(panel, s) {
     const row = (label, fp, cls) => {
       const v = textEl("span", "", "mono tls-fp " + cls);
       showFingerprint(v, fp);
-      return elem("div", "fp-row", textEl("span", label, "muted small"), v);
+      return elem("div", "fp-row", textEl("span", label, "muted small"), withFingerprintCopy(v, fp, t(cls === "cert-fp-old" ? "connect.fpCopyOld" : "connect.fpCopyNew")));
     };
     box.appendChild(textEl("p", t("connect.fpChangedTitle"), "server-fact warn-text server-cert-changed"));
     if (s.fp) box.appendChild(row(t("connect.fpOld"), s.fp, "cert-fp-old"));
@@ -1624,7 +1624,7 @@ function fillCert(panel, s) {
     // the server does not answer: the fingerprint pinned, and since when
     for (const row of facts.querySelectorAll(".cert-of-probe")) row.remove();
     facts.prepend(textEl("p", t("connect.certPinned"), "muted small server-cert-pinned"));
-    showFingerprint(facts.querySelector(".cert-fp"), s.fp);
+    fillFingerprint(facts.querySelector(".cert-fp"), s.fp);
     set("cert-trusted", sinceTrusted());
   } else {
     const none = "—";
@@ -1634,7 +1634,7 @@ function fillCert(panel, s) {
     set("cert-names", c.names.length ? c.names.join(", ") : none);
     set("cert-from", c.not_before ? fmtWhen(c.not_before) : none);
     set("cert-until", c.not_after ? fmtWhen(c.not_after) : none);
-    showFingerprint(facts.querySelector(".cert-fp"), c.fingerprint);
+    fillFingerprint(facts.querySelector(".cert-fp"), c.fingerprint);
     const pinned = s.fp && s.fp.toUpperCase() === c.fingerprint.toUpperCase();
     set("cert-trusted", pinned ? sinceTrusted() : t("connect.cert.trustedSystem"));
   }
@@ -2131,6 +2131,61 @@ function showFingerprint(el, fp) {
   });
 }
 
+// fingerprintCopy makes the fingerprint shown in el copy what get()
+// returns, the colon form, on a tap as the sign-in card's does (its text
+// stays the bare fingerprint, its breaks in it), and returns its copy
+// icon. The icon is named name; the fingerprint keeps its own text as its
+// accessible name, which a user compares before trusting it, and has name
+// as its tooltip only (fingerprintName).
+function fingerprintCopy(el, get, name) {
+  copyable(el, get, name);
+  fingerprintName(el, name);
+  return copyIcon(get, name);
+}
+
+// fingerprintName gives the fingerprint el the tooltip name, without an
+// aria-label, which would replace its text as its accessible name.
+function fingerprintName(el, name) {
+  el.removeAttribute("aria-label");
+  el.title = name;
+}
+
+// withFingerprintCopy returns el, a fingerprint shown, in a box (.copy-pair)
+// with the copy icon of fp beside it.
+function withFingerprintCopy(el, fp, label) {
+  return elem("span", "copy-pair", el, fingerprintCopy(el, () => fp, label));
+}
+
+// fillFingerprint shows fp in el, the fingerprint of the certificate
+// card's template (in its .copy-pair box), with its copy icon beside it,
+// named as the certificate's own fingerprint.
+function fillFingerprint(el, fp) {
+  showFingerprint(el, fp);
+  el.after(fingerprintCopy(el, () => fp, t("copy.what", { what: t("connect.cert.fingerprint") })));
+}
+
+// The fingerprints the sheet shows now, which its copy icons (the markup's)
+// copy.
+const fpSheetCopy = { old: "", fresh: "" };
+
+// initFingerprintSheet puts a copy icon beside each fingerprint of the
+// sheet, the markup's boxes (.copy-pair), once; they copy the fingerprints
+// askTrust has set (fpSheetCopy).
+function initFingerprintSheet() {
+  $("fp-old").after(fingerprintCopy($("fp-old"), () => fpSheetCopy.old, ""));
+  $("fp-new").after(fingerprintCopy($("fp-new"), () => fpSheetCopy.fresh, ""));
+  nameFingerprintSheet();
+}
+
+// nameFingerprintSheet names the sheet's fingerprints and their icons in
+// the page's language of the time.
+function nameFingerprintSheet() {
+  for (const [id, key] of [["fp-old", "connect.fpCopyOld"], ["fp-new", "connect.fpCopyNew"]]) {
+    fingerprintName($(id), t(key));
+    copyLabel($(id).nextElementSibling, t(key));
+  }
+}
+
 // askTrust shows the fingerprint sheet for the server at url and
 // resolves true when the user trusts the certificate: fresh, the
 // server's, for the first time, or in place of old, the one trusted
@@ -2144,6 +2199,9 @@ function askTrust({ url, old, fresh }) {
   $("fp-old-row").classList.toggle("hidden", !old);
   showFingerprint($("fp-old"), old);
   showFingerprint($("fp-new"), fresh);
+  fpSheetCopy.old = old;
+  fpSheetCopy.fresh = fresh;
+  nameFingerprintSheet();
   dlg.classList.toggle("fp-changed", !!old);
   return new Promise((resolve) => {
     let trusted = false;
@@ -2490,6 +2548,7 @@ async function init() {
   $("search-btn").addEventListener("click", search);
   initMenu();
   initBack();
+  initFingerprintSheet();
   initVersion();
   await loadServers();
   renderServers();

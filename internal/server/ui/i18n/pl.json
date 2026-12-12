@@ -3083,6 +3083,8 @@
   "connect.fpChangedText": "Serwer pod {address} pokazuje inny certyfikat niż dotąd zaufany. Serwer mógł utworzyć nowy albo ktoś jest pośrodku. Zaufaj nowemu tylko wtedy, gdy jego odcisk jest odciskiem serwera.",
   "connect.fpOld": "Dotąd zaufany",
   "connect.fpNew": "Certyfikat serwera",
+  "connect.fpCopyOld": "Kopiuj dotychczas zaufany odcisk",
+  "connect.fpCopyNew": "Kopiuj odcisk serwera",
   "connect.fpCompare": "Porównaj go z odciskiem w dzienniku serwera albo z massimo tls show na urządzeniu, zanim mu zaufasz.",
   "connect.trust": "Zaufaj",
   "connect.core": "Uruchom serwer na tym telefonie",
