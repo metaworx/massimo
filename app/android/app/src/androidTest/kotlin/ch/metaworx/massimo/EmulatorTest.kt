@@ -129,10 +129,21 @@ abstract class EmulatorTest {
         page.click(row(id) + " .server-open")
     }
 
-    /** openSettings opens the server [id]'s settings under its row. */
+    /**
+     * menuItem chooses the item [item] of the server [id]'s row ⋯ (AP AppPages v1.2, Block 12): open, signin,
+     * sign-out, forget, logins, info, settings or remove, as a user does: the ⋯ opened, then the item.
+     */
+    protected fun menuItem(id: String, item: String) {
+        val button = row(id) + " .server-menu-btn"
+        page.click(button)
+        page.waitFor("document.querySelector(${q(button)}).parentElement.open && !!document.querySelector(${q(row(id) + " .server-menu-$item")})", "the ⋯ open at $item")
+        page.click(row(id) + " .server-menu-$item")
+    }
+
+    /** openSettings opens the server [id]'s settings under its row, through its ⋯'s Settings. */
     protected fun openSettings(id: String) {
         ready(id)
-        page.click(row(id) + " .server-cog")
+        menuItem(id, "settings")
         page.waitFor("!!document.querySelector(${q(row(id) + " .server-panel")})", "the server's settings")
     }
 

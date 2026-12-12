@@ -89,11 +89,12 @@ class ListTest : EmulatorTest() {
     fun backClosesAQuestionAndTheSettingsUnderItStay() {
         val t = Rig.a
         val id = add(t, A)
+        keepLogin(t, A, id)
         openSettings(id)
-        section(id, "connection")
-        // a question of the shared box, opened without a touch: Back closes it, as Cancel does, and the panel stays (AP AppPages v1.1, Block 4)
-        page.click(row(id) + " .server-remove")
-        page.waitFor("!!document.querySelector('.float.confirm-box .confirm-yes')", "Remove's question")
+        section(id, "login")
+        // a question of the shared box that stays in the panel (Forget login…, D3-A; Remove is the row's ⋯, Block 12): Back closes it, as Cancel does, and the panel stays (AP AppPages v1.1, Block 4)
+        page.click(row(id) + " .server-login-off")
+        page.waitFor("!!document.querySelector('.float.confirm-box .confirm-yes')", "Forget login's question")
         told(true)
         Rig.device.pressBack()
         page.waitFor("!document.querySelector('.float.confirm-box')", "the question closed by Back")

@@ -148,9 +148,11 @@ data class Server(
      * valid there (version 4), and the sessions, and the id of the kept
      * login's key, [loginKey], 0 for none or not known (version 5); no entry
      * the server took, no code and no `held`, an entry whose code waits
-     * `pending: true` (version 6).
+     * `pending: true` (version 6); [opening] is how a tap on the server
+     * would open it (`Opening.of`, the `opening` field within version 10),
+     * "" for the file's, which has none.
      */
-    fun toJson(login: String = "", session: String? = null, loginKey: Long = 0, loginBound: Boolean = false): JSONObject = JSONObject()
+    fun toJson(login: String = "", session: String? = null, loginKey: Long = 0, loginBound: Boolean = false, opening: String = ""): JSONObject = JSONObject()
         .put("id", id)
         .put("name", name)
         .put("node", node)
@@ -167,6 +169,7 @@ data class Server(
         .put("trusted_at", trustedAt)
         .put("unrevoked", JSONArray().apply { unrevoked.filter { !it.taken }.forEach { put(it.toJson()) } })
         .put("unended", JSONArray().apply { unended.filter { !it.taken }.forEach { put(it.toJson()) } })
+        .apply { if (opening.isNotEmpty()) put("opening", opening) }
 
     /**
      * fileJson is the server as the store keeps it: what the page sees, but

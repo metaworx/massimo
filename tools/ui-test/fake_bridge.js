@@ -13,7 +13,9 @@
 //            connect, openServerSettings and openAppSettings
 //   servers  the servers the app keeps, as {id, name, node, lan, …,
 //            login, login_key, ask, start, session, trusted_at, unrevoked,
-//            unended}
+//            unended, and opening, how a tap opens it: open, ask, login or
+//            trade, worked out as Opening.of does where the test gives
+//            none, absent in a bridge before contract version 10}
 //   answers  by URL, how /healthz answers there: {node, version,
 //            fingerprint, self_signed, subject, issuer, names,
 //            not_before, not_after}; a self-signed certificate is
@@ -32,6 +34,9 @@
 //            window.__fakeBridge.answerSettings()
 //   found    the services a search finds, sent as found events
 //   core     the server on the phone's status, for a bridge with core
+//   fails    {signOut, forget, remove}: the message the call rejects with, read at each call (a row's ⋯ says it in the toast)
+//   owed     by server id, true for a session held there that is owed a trade
+//            for the kept login's key (Opening's trade), for `opening`
 //   push     true for a bridge with push
 //   token    the token the app keeps, for kind "server"
 //   appEntries for kind "server", false for an app before contract
@@ -330,6 +335,17 @@
     return Object.assign(r, { ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true });
   };
   const server = (id) => rec.servers.find((x) => x.id === id);
+  // shown is a server as the bridge answers it: with how a tap would open it, `opening` (within contract version 10; AP
+  // AppPages v1.2, Block 12), as Opening.of works it out: a login kept and none held logs in, a session held and owed a trade
+  // (cfg.owed, by server id) trades, one asked at each return asks, else the page opens; a test's own `opening` stands,
+  // and a bridge before version 10 gives none
+  const shown = (s) => {
+    if (s.opening !== undefined || (cfg.contract || 10) < 10) return s;
+    const kept = !!s.login;
+    const held = !!s.session;
+    const how = !kept ? "open" : !held ? "login" : (cfg.owed || {})[s.id] ? "trade" : s.ask === "return" ? "ask" : "open";
+    return { ...s, opening: how };
+  };
   // signedOut forgets the session the app holds for s, left by its id in
   // the server's unended, once, where the server was not reached.
   const signedOut = (s, reached) => {
@@ -384,7 +400,7 @@
     version: cfg.contract || 10,
     servers() {
       call("servers");
-      return later(rec.servers);
+      return later(rec.servers.map(shown));
     },
     save(input) {
       call("save", input);
@@ -401,7 +417,7 @@
         s.unrevoked = old.unrevoked || [];
         s.unended = old.unended || [];
         Object.assign(old, s);
-        return later(old);
+        return later(shown(old));
       }
       s.id = "new" + ++seq;
       s.fp = "";
@@ -412,10 +428,11 @@
       s.unrevoked = [];
       s.unended = [];
       rec.servers.push(s);
-      return later(s);
+      return later(shown(s));
     },
     remove(id, url) {
       call("remove", id, url);
+      if ((cfg.fails || {}).remove) return answerOf("error:" + cfg.fails.remove, 20);
       const s = server(id);
       let went = "";
       if (s && s.login) went = turnOff(s, reached(s, url));
@@ -459,6 +476,7 @@
     },
     forget(id, url) {
       call("forget", id, url);
+      if ((cfg.fails || {}).forget) return answerOf("error:" + cfg.fails.forget, 20);
       const s = server(id);
       const went = s && s.login ? turnOff(s, reached(s, url)) : "local"; // Turn off signs out too
       return later({ revoked: went === "revoked", left: went === "left", refused: went === "refused", pending: went !== "revoked" && went !== "refused" && pending(s) }, 30);
@@ -491,6 +509,7 @@
     },
     signOut(id, url) {
       call("signOut", id, url);
+      if ((cfg.fails || {}).signOut) return answerOf("error:" + cfg.fails.signOut, 20);
       const s = server(id);
       if (s) signedOut(s, !!url);
       return later({ ended: !!url, pending: !url && pending(s) }, 30);
@@ -581,7 +600,7 @@
       if (!s) return answerOf("error:There is no such server in the app.", 20);
       const want = String(node || "").trim();
       if (!want) return answerOf("error:The page asked the app for something it does not know.", 20);
-      if (want === s.node) return later(s, 20);
+      if (want === s.node) return later(shown(s), 20);
       const results = [s.lan, s.remote].filter(Boolean).map((u) => answer(u, s.fp));
       if (results.some((r) => r.ok && r.node === s.node)) {
         return answerOf("error:The server saved answers at one of its addresses again: there is nothing to take on.", 30);
@@ -590,7 +609,7 @@
         return answerOf("error:No server answers at the server's addresses with that id now. Check again, then try again.", 30);
       }
       Object.assign(s, { node: want, login: "", login_key: 0, session: null, unrevoked: [], unended: [] });
-      return later(s, 30);
+      return later(shown(s), 30);
     };
   }
   if (!(cfg.contract < 10)) {

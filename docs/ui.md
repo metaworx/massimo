@@ -4220,8 +4220,9 @@ grey while the server answers at neither address (a look still running keeps
 what the last one found), a tap opening the server,
 the app asking for the fingerprint first where it keeps a login (docs/app.md,
 "Opening from the list"), a cancel opening the server's sign-in card,
-the sign-in icon, where a login is kept, that card without the prompt,
-⚙ or a long press its settings; the list's ☰ in the header at the logo's right,
+its ⋯ (a long press opens it) with Open as, Sign in another way…,
+Sign out, Forget login…, the settings at a tab and Remove server…;
+the list's ☰ in the header at the logo's right,
 where a server's page has its ☰: the app's version first,
 Massimo's mark and the version with its copy icon,
 a tap copying it whole and closing ☰, then **Add server…**, **Sign out of all**,
@@ -4247,10 +4248,11 @@ as the settings pages are, their names alone, Connection first.
 **Open at start** (one server at most), notifications,
 and when the fingerprint is asked, Cancel and Save,
 off while nothing differs from what is kept,
-its tab marked with the disk of unsaved changes while something does,
-and under them, after a rule, **Remove server** on a line of its own,
-with a line saying what it does, which forgets a kept login first,
-or signs out first, its question and its message naming a key or a session left.
+its tab marked with the disk of unsaved changes while something does;
+Remove is no part of the panel but of the row's ⋯ (AP AppPages v1.2,
+Block 12): **Remove server…**, whose question says what it does, which forgets
+a kept login first, or signs out first, and names a key or a session left, as
+its message does.
 **Login**, each line acting at once, holds the session with **Sign out**,
 whose line says, while the server does not answer, that Sign out ends the
 session there the next time the app reaches the server,
@@ -4413,7 +4415,7 @@ the floating box and its confirmation, and Info's facts (`KvList` with a
 fingerprint that copies itself, `kv.tsx`, `copy.tsx`, `icon.tsx`), with what they import.
 The app's Gradle build runs the same bundler before it copies the page's files,
 so that building the app needs Go (docs/app.md).
-That page's `window.MassimoParts` holds ten entries (docs/app.md,
+That page's `window.MassimoParts` holds eleven entries (docs/app.md,
 "A confirmation on the connect page"): `confirm`,
 a `Question` under an element the page's script names (with its `no` label and
 `focusNo`); `facts`, Info's rows drawn
@@ -4424,6 +4426,12 @@ AP AppPages v1.1, Block 11);
 (AP AppPages v1.1, Block 7);
 `menu`, the list's ☰, the shared `Dropdown`, `MenuItem` and `VersionRow`
 (`ui/src/listmenu.tsx`, AP AppPages v1.1, Block 6; docs/app.md, "The list's ☰");
+`rowMenu`, a server's row ⋯, the shared `Dots` and `MenuItem` with
+`useHandover` (`ui/src/rowmenu.tsx`, AP AppPages v1.2, Block 12; docs/app.md,
+the servers of the list): the handle it returns has `show(state)`, `button()`
+(the questions' anchor and the focus's place), `open()` (a long press),
+`run(fn)` (the ⋯ turns while it runs) and `destroy()`, which hands the focus on
+as the row goes;
 `askPassword`, the shared password dialog with the page's own host (Block 5,
 below);
 and `open`, `closeTop` and `watch` (AP AppPages v1.1, Block 3),
@@ -4863,7 +4871,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `mainMenuButton` | `menu.tsx` | the header's ☰ button, filled by the page's chrome, for a part that gives the focus back there (the open server's Hide, ☰'s Create the owner…) | |
 | `Dropdown` | `menu.tsx` | a menu that drops down, a `details.menu` whose list is a floating box (`float`) while it is open, with `arrows` its arrow keys (`menuArrows`): open, ArrowDown and ArrowUp move between its entries alone, those shown (a box, and not hidden by visibility), round at the ends, while a list, a field or a radio button in it keeps its own arrow keys; closed, ArrowDown and Alt+ArrowDown on its summary open it, the focus on its first item, the key's scroll of the page prevented (AP ServerLimits, D16-A); with no item on, it opens all the same, the focus staying on its summary, where the arrow keys then scroll nothing; with `focusCurrent` the focus on its current item when it opens (among `arrows`' items, else its list's buttons that are on), and with `arrows` too it opens as a choice, at Alt+ArrowUp and F4 as well, the focus on that item at every key; it is placed again, the page not scrolled, where its list changes its size while it is open; a click on any button of its list closes it, but on one marked `data-keep-open` (`MenuItem`'s `keepOpen`); with `greyed` (`useTipOn`'s) it cannot be used now: its summary greyed, its click and its arrow keys opening nothing but the reason, and a menu left open closed (a tile's MORE without an RT or WT); with `focusBack` a click on a button of its list, but one marked `data-keep-open`, gives its summary the focus before the button's own handler runs, which may open what takes it from there | `id`, `cls`, `summaryId`, `summaryCls`, `label` (without it the summary is named by its text), `title` (where the tooltip is not the label), `summary`, `listCls`, `arrows` (a selector of its items; `MENU_BUTTONS`, the list's own buttons that are on, for a menu of `MenuItem`s: ☰, Sections, the `Picker`), `focusCurrent`, `focusBack`, `busy` (the summary turning while a request sent from its list runs), `greyed`, `onClick`, `onOpen` (told each time it opens), `onClose` (told each time it closes), the items as children |
 | `MenuItem` | `menu.tsx` | a menu's button, its icon, label, the icons after it and a grey second line | `icon`, `blank`, `label`, `icons`, `sub` (the second line, a text or elements, there whenever given, empty too), `subCls` (its class), `cls`, `value` (its `data-value`), `current`, `disabled`, `busy`, `keepOpen` (a click on it leaves the menu open, for an item whose result shows in the list), `onClick`; `current` "page" for the entry of the page shown (☰'s), `id`, `title`, `aria` (its name for a screen reader), `describedBy` (the id of a line that describes it: Test's "Save first"), `labelId` and `after` (a mark at its end) where the page names them |
-| `Dots` | `dots.tsx` | the menu **⋯** of what can be done with a row, a tile or a box (AP Dropdowns v1.2, Block 5): a `Dropdown` whose summary is ⋯ and whose list is its `MenuItem`s, the arrow keys between them; an item chosen gives ⋯ the focus (`focusBack`), and a question or a form that the item opens floats from ⋯ (`summaryRef` is the button of its `useAsk` or `Float`), takes the focus from there and gives it back; ⋯ turns while a request sent from it runs; its button is filled with the grey of the section heads (`--card-head`) and outlined by `--line`, a step toward the text colour (`--fg`) hovered or open (`.menu.dots` in `style.css`: AP Dropdowns v1.3, Block 7); with no item there is no ⋯; a room tile's, a row's of a user's sessions and keys, a Cube backup's row's, a linked account's, a device's of Your devices and Appearance's title row's, a room's device rows' and a device without a room's, a device's head in a room's settings, a server backup key's first line, and the head of a server backup's, a user's, a server backup target's, a provider's, a role's, an integration's and a Cube's panel (`FoldHead`'s `menu`, or the Cube head's own; `keepFold` keeps a click in ⋯, or in a question drawn beside it, from folding the panel) | `label` (its name, after what it acts on), `title`, `cls`, `summaryCls`, `summaryRef`, `busy`, `onClick`, the items as children |
+| `Dots` | `dots.tsx` | the menu **⋯** of what can be done with a row, a tile or a box (AP Dropdowns v1.2, Block 5): a `Dropdown` whose summary is ⋯ and whose list is its `MenuItem`s, the arrow keys between them; an item chosen gives ⋯ the focus (`focusBack`), and a question or a form that the item opens floats from ⋯ (`summaryRef` is the button of its `useAsk` or `Float`), takes the focus from there and gives it back; ⋯ turns while a request sent from it runs; its button is filled with the grey of the section heads (`--card-head`) and outlined by `--line`, a step toward the text colour (`--fg`) hovered or open (`.menu.dots` in `style.css`: AP Dropdowns v1.3, Block 7); with no item there is no ⋯; a room tile's, a row's of a user's sessions and keys, a Cube backup's row's, a linked account's, a device's of Your devices and Appearance's title row's, a room's device rows' and a device without a room's, a device's head in a room's settings, a server's row in the app's list (`MassimoParts.rowMenu`, AP AppPages v1.2, Block 12), a server backup key's first line, and the head of a server backup's, a user's, a server backup target's, a provider's, a role's, an integration's and a Cube's panel (`FoldHead`'s `menu`, or the Cube head's own; `keepFold` keeps a click in ⋯, or in a question drawn beside it, from folding the panel) | `label` (its name, after what it acts on), `title`, `cls`, `summaryCls`, `summaryRef`, `busy`, `onClick`, the items as children |
 | `Picker` | `menu.tsx` | a menu that chooses one item, its summary the chosen one; closed, it opens at ArrowDown, Alt+ArrowDown, Alt+ArrowUp and F4, the focus on the chosen item (`Dropdown`'s `arrows` and `focusCurrent`) | `id`, `cls`, `summaryId`, `summaryCls`, `entries` (an item `{ value, label, sub, icon, icons, disabled }`, `{ group }` or `{ separator: true }`), `value`, `onPick(value)`, `shown` (`{ icon, label, title, aria }`) |
 | `useTipOn` | `tip.tsx` | a tip for buttons that are there already, which cannot be used now and say why (a room tile's controls without an RT or WT, its configuration's tabs, `Tabs`; AP Dropdowns v1.0, Block 1): `greyed`, spread on each of them in place of what it does, makes it greyed with `aria-disabled` (never `disabled`, which would swallow the tap), names the tip as its description and opens the tip under the button pressed, by a click, a tap, Enter or Space, the same button closing it; the tip is placed again at every drawing while open, and what holds its box (a tile, the tabs' row) is positioned meanwhile, so that it follows its button; the click goes no further, a menu's summary opening nothing; `box` is the one tip, drawn once near the buttons; a floating box as `Tip`'s | `text` (the tip's, "" for none: the box left out and an open tip closed); gives `{ greyed, box }`; a `Greyed` is what `greyed` is |
 | `Tip` | `tip.tsx` | a button with a short label that shows a text in a small box under itself while open, its first letter a capital (the label's full term: a room tile's IS and SET, the House tile's), named by its label and then the text (`aria-labelledby`, the box's text in the name while hidden too: "IS measured temperature"); a floating box (`usePopup`): one open at a time, the menus among them, Escape closing it alone, the focus staying on the button, a click outside, a change of page and a sign-out closing it; the button says whether it is open (`aria-expanded`) and names the box as what it controls; no menu, it has no items and takes no focus | `text` (the box's text), `label` (the short label, after the children in the button), `labelCls` (its class), `cls` (the button's classes beside `tip-btn`), the button's content before the label as children (an icon) |

@@ -192,7 +192,11 @@ class ServerStoreTest {
         assertTrue("no session checked is null", a.toJson().isNull("session"))
         assertEquals("no login kept, no key", 0L, a.toJson("", null, 46).getLong("login_key"))
         assertEquals("a key not known", 0L, a.toJson("anna").getLong("login_key"))
+        // how a tap opens it (`opening`, within bridge version 10): given by the bridge, never kept in the file
+        assertFalse("none unless given", a.toJson().has("opening"))
+        assertEquals("ask", a.toJson("anna", "bob", 46, true, "ask").getString("opening"))
         val kept = file().readText()
+        assertFalse(kept.contains("opening"))
         assertFalse(kept.contains("session"))
         assertFalse(kept.contains("login"))
         assertTrue(kept.contains("\"start\":true"))

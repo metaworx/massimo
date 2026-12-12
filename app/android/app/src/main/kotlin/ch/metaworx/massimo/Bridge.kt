@@ -559,12 +559,22 @@ class Bridge(
 
     // json is a server as the connect page sees it: with the user whose
     // login is kept, the user of the session held, as last checked, and the
-    // id of the kept login's key.
-    private fun json(s: Server): JSONObject =
-        s.toJson(logins.user(s.id), sessions.user(s), logins.get(s.id)?.keyId ?: 0, logins.get(s.id)?.bound == true).apply {
+    // id of the kept login's key, and how a tap would open it (Opening.of,
+    // the field `opening`: open, ask, login or trade; AP AppPages v1.2,
+    // Block 12), which the page cannot work out from what it sees. The rule
+    // is read as a tap reads it, and `sessions.owed` settles the note it
+    // reads (it may write the store, `ServerStore.untrade`), idempotently, as
+    // the tap does anyway; a tap's exceptions by the address it opens (plain
+    // HTTP outside the home network, a login to rebind) the page maps, the
+    // address being its probe's.
+    private fun json(s: Server): JSONObject {
+        val kept = logins.get(s.id)
+        val opening = Opening.of(s.ask, kept != null, sessions.where(s), owed(s, kept)).field
+        return s.toJson(logins.user(s.id), sessions.user(s), kept?.keyId ?: 0, kept?.bound == true, opening).apply {
             // the phone's time for the server found off by it (D161-C), in seconds with the sign of its offset; absent for none
             sessions.clockOff(s).takeIf { it != 0L }?.let { put("clock_off", it) }
         }
+    }
 
     // save keeps a server; its session moves where its new choice of when
     // the fingerprint is asked keeps it, and a node that changed forgets
