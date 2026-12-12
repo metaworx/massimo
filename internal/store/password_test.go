@@ -169,7 +169,8 @@ func TestPasswordChecksBounded(t *testing.T) {
 
 // The peak heap of eight password checks sent at once, with as many
 // slots as the gate of a store on one core, on four cores, and none
-// to speak of (eight).
+// to speak of (eight). The gate of a test binary collects nothing
+// (collectGarbage), so this is the gate as it was before it collected.
 func BenchmarkPasswordChecksAtOnce(b *testing.B) {
 	for _, slots := range []int{1, 4, 8} {
 		b.Run(fmt.Sprintf("slots=%d", slots), func(b *testing.B) {

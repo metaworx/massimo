@@ -1571,7 +1571,12 @@ and so is every password sign-in while `auth.password_login` is off
 (`GET and PUT /api/v1/settings`);
 a user whose role is disabled logs in and is then refused every route.
 The server hashes at most one password a core at once, four at the most,
-with eight more waiting;
+with eight more waiting, in the order they came;
+after as many hashes as slots it holds the next caller back
+until the running ones have ended,
+and then for a collection that frees their memory,
+about 50 ms on a Raspberry Pi 1,
+and those held count among the waiting;
 a login beyond them is `503` with `Retry-After`, and so is a user add or a
 password change (`docs/store.md` section 6, "The lockout"),
 and one whose client went away while it waited for its turn.
