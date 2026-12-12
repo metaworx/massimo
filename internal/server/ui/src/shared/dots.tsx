@@ -20,9 +20,12 @@ import { Dropdown, MENU_BUTTONS } from "./menu";
  * v1.3, Block 10): the head is the fold's summary, whose click folds it, so
  * a click in the menu, other than on the menu's own button, which opens the
  * menu alone, is kept from folding it. The menu is the event's current
- * target, its button the first summary in it.
+ * target, its button the first summary in it. A box that floats from the
+ * menu and is drawn in the head too (a Cube's questions, Block 12) sits in an
+ * element of its own, the current target there, which holds no summary: every
+ * click in it is kept from folding the panel.
  */
-export function keepFold(ev: TargetedMouseEvent<HTMLDetailsElement>): void {
+export function keepFold(ev: TargetedMouseEvent<HTMLElement>): void {
   const own = ev.currentTarget.querySelector(":scope > summary");
   if (!own || !own.contains(ev.target as Node)) ev.preventDefault();
 }

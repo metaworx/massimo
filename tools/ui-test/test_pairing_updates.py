@@ -14,7 +14,7 @@ asked for again."""
 import json
 from datetime import datetime, timedelta, timezone
 
-from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, reads_of, replaced, safe_route, show_view, sign_out, wait_held,
+from helpers import (OPERATOR_PASSWORD, choose_dots, focus_in_turn, frames, hold, mark, reads_of, replaced, safe_route, show_view, sign_out, wait_held,
                      wait_until, expire, sign_in, UNLISTED_DEVICE, unlisted_row, own_page, request_taken)
 
 SERIAL = "KEQ0000100"
@@ -144,7 +144,7 @@ def test_the_time_typed_stays(page, case):
     element it was, with the time typed and the focus."""
     show_view(page, "cube")
     pairing = page.locator("#cube-page-body .cube-pairing")
-    pairing.locator(".pair-open").click()
+    choose_dots(page.locator("#cube-page .cube-panel"), ".pair-open", own=True)
     secs = pairing.locator("input[name=seconds]")
     assert wait_until(page, "document.activeElement && document.activeElement.name === 'seconds'", 5), "the time has the focus"
     secs.fill("90")
@@ -245,13 +245,13 @@ def test_another_user_after_a_401_forgets_the_pairing(new_context, case, watch, 
 
 
 def test_pair_a_device_gives_the_time_the_focus_at_once(page, case):
-    """Pair a device on Cube settings gives the focus to the time in the
-    drawing that shows it, not a frame later. Fails on the page before,
-    where an effect gave it a frame later."""
+    """Pair a device, in the menu ⋯ of Cube settings' panel, gives the focus
+    to the time in the drawing that shows it, not a frame later. Fails on
+    the page before, where an effect gave it a frame later."""
     show_view(page, "cube")
     pairing = "#cube-page-body .cube-pairing"
     try:
-        assert focus_in_turn(page, pairing + " .pair-open", pairing + " input[name=seconds]"), \
+        assert focus_in_turn(page, "#cube-page .cube-panel > summary .pair-open", pairing + " input[name=seconds]"), \
             "the time takes the focus in the drawing that shows it"
     finally:
         page.locator(pairing + " .form-cancel").click()

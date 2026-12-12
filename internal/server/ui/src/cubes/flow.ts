@@ -27,6 +27,8 @@ import { newPut, type Put } from "../shared/put";
 export interface Flow {
   /** The time and Start shown, after Pair a device. */
   form: boolean;
+  /** Pair a device asked for the time: the field takes the focus in the drawing that shows it, once. */
+  focus: boolean;
   /** The time typed, in seconds, as the field holds it. */
   seconds: string;
   /** The server's state: pairing runs, until when (ms, 0 for none). */
@@ -45,11 +47,19 @@ export interface Flow {
 }
 
 /** The flows by the Cube's serial. */
-const flows = liveMap<Flow>(() => ({ form: false, seconds: "60", active: false, until: 0, paired: [], msg: null, sending: "", left: 0, puts: {} }));
+const flows = liveMap<Flow>(() => ({ form: false, focus: false, seconds: "60", active: false, until: 0, paired: [], msg: null, sending: "", left: 0, puts: {} }));
 
 /** flowOf is a Cube's pairing. */
 export function flowOf(serial: string): Flow {
   return flows.of(serial);
+}
+
+/** openPairing is Pair a device: the time and Start are shown, the last outcome forgotten, and the time takes the focus. */
+export function openPairing(serial: string): void {
+  const f = flowOf(serial);
+  f.form = true;
+  f.msg = null;
+  f.focus = true;
 }
 
 /**

@@ -12,8 +12,37 @@
  * and is not passed on.
  */
 
-import type { ComponentChildren, HTMLAttributes } from "preact";
+import type { ComponentChildren, HTMLAttributes, RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
+
+/**
+ * useFocusTrail says whether the focus was last put in the element of within,
+ * for a part that gives the focus on as what held it goes (a fold taken from
+ * the page, a run or a box that ends). Where the element that has the focus
+ * goes or turns off, the focus is on the page's body and says nothing of where
+ * the user was; this does: it follows the element that last took the focus or
+ * was pressed (focusin and pointerdown on the document, from the part's mount
+ * on, while on), and the ref it returns holds whether that element lies in
+ * within. A click on plain text is a press too, which takes the focus out, so
+ * a user who went elsewhere is not followed back. It reads no global of the
+ * web page.
+ */
+export function useFocusTrail(within: RefObject<Element | null>, on = true) {
+  const had = useRef(false);
+  useLayoutEffect(() => {
+    if (!on) return;
+    const track = (ev: Event) => {
+      had.current = !!within.current?.contains(ev.target as Node);
+    };
+    document.addEventListener("focusin", track);
+    document.addEventListener("pointerdown", track);
+    return () => {
+      document.removeEventListener("focusin", track);
+      document.removeEventListener("pointerdown", track);
+    };
+  }, [within, on]);
+  return had;
+}
 
 /**
  * Fold is a details of the class cls ("panel cube-panel"; a plain fold
@@ -58,21 +87,13 @@ export function Fold({ id, cls, open, onToggle, summary, summaryProps, data, lea
   const ref = useRef<HTMLDetailsElement>(null);
   const to = useRef(leaveTo);
   to.current = leaveTo;
+  const had = useFocusTrail(ref, !!leaveTo);
   // as the fold goes, its element and its neighbours still in the page: a part's cleanup runs before its element is taken out
   useLayoutEffect(() => {
-    if (!to.current) return;
-    let had = false;
-    const track = (ev: Event) => {
-      had = !!ref.current?.contains(ev.target as Node);
-    };
-    document.addEventListener("focusin", track);
-    document.addEventListener("pointerdown", track);
     return () => {
-      document.removeEventListener("focusin", track);
-      document.removeEventListener("pointerdown", track);
       const fold = ref.current;
       const now = document.activeElement;
-      if (!to.current || !fold || !(fold.contains(now) || (had && (!now || now === document.body)))) return;
+      if (!to.current || !fold || !(fold.contains(now) || (had.current && (!now || now === document.body)))) return;
       // the fold's ⋯, else its head, which comes first in the document and so cannot be one selector's alternative
       const heads = (f: Element | null) => (f?.matches("details")
         ? [f.querySelector<HTMLElement>(":scope > summary > details.dots > summary"), f.querySelector<HTMLElement>(":scope > summary")] : []);
@@ -82,7 +103,7 @@ export function Fold({ id, cls, open, onToggle, summary, summaryProps, data, lea
       const at = target.getBoundingClientRect();
       target.focus({ preventScroll: at.top >= 0 && at.bottom <= document.documentElement.clientHeight });
     };
-  }, []);
+  }, [had]);
   return (
     <details ref={ref} id={id} class={cls} open={open} {...attrs} onToggle={(ev) => {
       const now = ev.currentTarget.open;

@@ -5,21 +5,23 @@
  * @file internal/server/ui/src/cubes/Pairing.tsx
  *
  * A Cube's pairing in its panel (AP UiParts, Block 9), for a role with
- * pair: Pair a device; the time and Start; while pairing runs, the
- * countdown and Stop; the last outcome; and each device that joined, its
- * type and serial with the form that puts it into a room (the shared
- * PutForm), or how that went. Built once per Cube and updated in place
- * from its flow (flow.ts): the countdown changes its text, a pairing
- * event or a device that joins adds what is new, and nothing the user
- * holds is made again.
+ * pair: the time and Start, which Pair a device in the Cube's ⋯ shows (AP
+ * Dropdowns v1.3, Block 12); while pairing runs, the countdown and Stop; the
+ * last outcome; and each device that joined, its type and serial with the
+ * form that puts it into a room (the shared PutForm), or how that went.
+ * Built once per Cube and updated in place from its flow (flow.ts): the
+ * countdown changes its text, a pairing event or a device that joins adds
+ * what is new, and nothing the user holds is made again.
  */
 
+import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { NewDevice } from "../api";
 import { ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { DeviceIds } from "../shared/device";
 import { FormFooter, NumberField } from "../shared/field";
+import { useFocusTrail } from "../shared/fold";
 import { PutForm } from "../shared/put";
 import { busyProps } from "../shared/question";
 import { cubeRooms, flowOf, loadCubeRooms, secondsOk, startPairing, stopPairing } from "./flow";
@@ -49,32 +51,43 @@ function Joined({ serial, d }: { serial: string; d: NewDevice }) {
 }
 
 /**
- * Pairing is a Cube's pairing, in the panel's .cube-pairing, which lends
- * its parts to the panel's row of actions: Pair a device opens the time
- * with Start and puts the focus into the time. The time takes 1 to 255 s,
- * the longest a Cube keeps (cube.MaxInclusion); one it refuses is marked
- * as it is typed, and Start then goes back to the field instead.
+ * Pairing is a Cube's pairing, in the panel's .cube-pairing, in the area of
+ * the panel's body that holds what the Cube's ⋯ opens (Work): Pair a device
+ * shows the time with Start, and the time takes the focus (the flow's focus).
+ * The time takes 1 to 255 s, the longest a Cube keeps (cube.MaxInclusion); one
+ * it refuses is marked as it is typed, and Start then goes back to the field
+ * instead. No button of the pairing is left to give the focus back to where
+ * the form or the run ends, so menu, the Cube's ⋯, takes it: after Cancel,
+ * after Stop, and after a run that ends, by itself or by Stop, where the
+ * focus was last put in the run (useFocusTrail) and is on the page's body now:
+ * a user who clicked elsewhere meanwhile keeps the focus there.
  */
-export function Pairing({ serial }: { serial: string }) {
+export function Pairing({ serial, menu }: { serial: string; menu: RefObject<HTMLElement | null> }) {
   useLook();
   const f = flowOf(serial);
   const secs = useRef<HTMLInputElement>(null);
-  const focus = useRef(false);
-  // Pair a device asked for the time: the focus goes into it in the drawing that shows it.
+  const run = useRef<HTMLDivElement>(null);
+  const had = useFocusTrail(run);
+  const was = useRef(f.active);
+  const { form, focus, active } = f;
+  // Pair a device asked for the time: the focus goes into it in the drawing that shows it
   useLayoutEffect(() => {
-    if (!f.form || !focus.current) return;
-    focus.current = false;
+    if (!form || !focus) return;
+    f.focus = false;
     secs.current?.focus();
-  }, [f.form]);
+  }, [form, focus, f]);
+  // the run ended, by Stop or by itself, with the focus last in it, which its part takes with it: ⋯ takes it, unless the user went elsewhere
+  useLayoutEffect(() => {
+    const ended = was.current && !active;
+    was.current = active;
+    if (!ended || !had.current) return;
+    const at = document.activeElement;
+    if (!at || at === document.body || run.current?.contains(at)) menu.current?.focus();
+  }, [active, menu, had]);
   const ok = secondsOk(f.seconds);
   const left = f.left;
   return (
     <div class="cube-pairing needs-pair">
-      <button type="button" class={"pair-open" + hid(f.form || f.active)} onClick={() => {
-        f.form = true;
-        f.msg = null;
-        focus.current = true;
-      }}>{t("pairing.open")}</button>
       <form class={"pairing-form" + hid(!f.form || f.active)} noValidate onSubmit={(ev) => {
         ev.preventDefault();
         if (!ok) {
@@ -90,9 +103,10 @@ export function Pairing({ serial }: { serial: string }) {
         <p class="muted small pairing-how">{t("pairing.how")}</p>
         <FormFooter submit={t("pairing.start")} busy={f.sending === "start"} cancel={() => {
           f.form = false;
+          menu.current?.focus();
         }} />
       </form>
-      <div class={"pairing-running" + hid(!f.active)}>
+      <div ref={run} class={"pairing-running" + hid(!f.active)}>
         <p class="pairing-countdown" role="status">{f.active ? (left > 0 ? t("pairing.left", { seconds: left }) : t("pairing.ending")) : ""}</p>
         <div class="actions">
           <span class="actions-right">
