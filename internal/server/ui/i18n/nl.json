@@ -2989,6 +2989,8 @@
   "connect.fpChangedText": "De server op {address} toont een ander certificaat dan het tot nu toe vertrouwde. De server heeft misschien een nieuw gemaakt, of iemand zit ertussen. Vertrouw het nieuwe alleen als de vingerafdruk die van de server is.",
   "connect.fpOld": "Tot nu toe vertrouwd",
   "connect.fpNew": "Het certificaat van de server",
+  "connect.fpCopyOld": "Tot nu toe vertrouwde vingerafdruk kopiëren",
+  "connect.fpCopyNew": "Vingerafdruk van de server kopiëren",
   "connect.fpCompare": "Vergelijk het met de vingerafdruk in het logboek van de server, of met massimo tls show op de machine, voordat u het vertrouwt.",
   "connect.trust": "Vertrouwen",
   "connect.core": "De server op deze telefoon draaien",

@@ -385,7 +385,10 @@ const BUBBLE_EDGE = 8;
 // or is hidden; a newer bubble takes its place. Its text is said once in
 // the page's polite live region, the bubble itself hidden from a screen
 // reader. The bubble and the region are made at the first bubble, on the
-// page and the connect page alike, and kept.
+// page and the connect page alike, and kept; they sit in the page's body,
+// or, for a ctrl inside an open modal dialog (:modal, which the top layer
+// puts above the body; one opened with show() is not), in that dialog,
+// so that the bubble shows there.
 function showBubble(text, ctrl, { ms = 1400 } = {}) {
   const b = bubbleState;
   if (!b.el) {
@@ -398,7 +401,8 @@ function showBubble(text, ctrl, { ms = 1400 } = {}) {
     b.live.setAttribute("aria-live", "polite");
     addEventListener("scroll", bubbleScrolled, { capture: true, passive: true });
   }
-  if (!b.el.isConnected) document.body.append(b.live, b.el);
+  const host = (ctrl && ctrl.closest && ctrl.closest("dialog:modal")) || document.body;
+  if (b.el.parentNode !== host) host.append(b.live, b.el);
   clearTimeout(b.timer);
   clearTimeout(b.say);
   cancelAnimationFrame(b.frame);

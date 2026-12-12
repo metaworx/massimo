@@ -2990,6 +2990,8 @@
   "connect.fpChangedText": "Le serveur à {address} présente un autre certificat que celui approuvé jusqu'ici. Le serveur en a peut-être créé un nouveau, ou quelqu'un s'est interposé. N'approuvez le nouveau que si son empreinte est celle du serveur.",
   "connect.fpOld": "Approuvé jusqu'ici",
   "connect.fpNew": "Le certificat du serveur",
+  "connect.fpCopyOld": "Copier l'empreinte approuvée jusqu'ici",
+  "connect.fpCopyNew": "Copier l'empreinte du serveur",
   "connect.fpCompare": "Comparez-le avec l'empreinte dans le journal du serveur, ou avec massimo tls show sur la machine, avant de l'approuver.",
   "connect.trust": "Approuver",
   "connect.core": "Faire tourner le serveur sur ce téléphone",

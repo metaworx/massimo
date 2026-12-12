@@ -1668,19 +1668,27 @@ def grant_clipboard(page):
     page.evaluate("navigator.clipboard.writeText('')")
 
 
-def copies(page, sel, value, name):
+def copies(page, sel, value, name, keeps_text=False):
     """The shared Copy with its icon whose text is the element sel
     (src/shared/copy.tsx; the icon the button right after it in its
     copy-pair), the clipboard granted (grant_clipboard): a button to the
     keyboard, it and its icon named name for a screen reader and as the
     tooltip, value in neither; a click on it, Enter and Space on it, and
     a click on its icon each put value into the clipboard, emptied before
-    each."""
+    each. With keeps_text (the connect page's fingerprints, connect.js
+    fingerprintCopy), the text has no aria-label: its own text, value
+    without its breaks, is its accessible name (a button of that name is
+    there, which a screen reader reads), name its tooltip only."""
     assert value, f"{sel}: something to copy"
     text, icon = page.locator(sel), page.locator(sel + " + .copy-icon")
     assert text.get_attribute("role") == "button" and text.get_attribute("tabindex") == "0", f"{sel}: a button to the keyboard"
     named = [text.get_attribute("aria-label"), text.get_attribute("title"), icon.get_attribute("aria-label")]
-    assert named == [name] * 3, f"{sel}: it and its icon named {name!r}: {named}"
+    if keeps_text:
+        assert named == [None, name, name], f"{sel}: its tooltip and its icon named {name!r}, no label on it: {named}"
+        assert page.get_by_role("button", name=value, exact=True).count() == 1, f"{sel}: its text is its accessible name"
+        named = named[1:]
+    else:
+        assert named == [name] * 3, f"{sel}: it and its icon named {name!r}: {named}"
     assert not any(value in (n or "") for n in named), f"{sel}: its name and tooltip do not tell what it copies"
     for what, act in (("a click on it", text.click), ("Enter on it", lambda: (text.focus(), page.keyboard.press("Enter"))),
                       ("Space on it", lambda: (text.focus(), page.keyboard.press("Space"))), ("a click on its icon", icon.click)):
@@ -2213,12 +2221,14 @@ BUBBLE_STATUS = "(document.getElementById('bubble-status') || {textContent: ''})
 # Where the bubble saying text shows against the element of sel: "above"
 # or "below" it, at most 8 px from it, centred on it or, where the window
 # has no room for that, at the window's edge on its side, and inside the
-# window; else what is wrong.
+# window, and, while a modal dialog is open, inside it (the top layer
+# hides what is in the body); else what is wrong.
 BUBBLE_AT = """([sel, text]) => {
   const b = document.getElementById('bubble');
   const el = document.querySelector(sel);
   if (!el) return 'no element ' + sel;
   if (!b || !b.getClientRects().length) return 'no bubble';
+  if (document.querySelector('dialog:modal') && !b.closest('dialog:modal')) return 'under a modal dialog, outside it';
   if (b.textContent !== text) return 'it says ' + JSON.stringify(b.textContent);
   const r = b.getBoundingClientRect(), c = el.getBoundingClientRect();
   const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;

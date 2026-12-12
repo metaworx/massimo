@@ -204,7 +204,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the page's origin may read and write the clipboard.
   ("A copy checked")
 - `copies`:
-  the shared Copy with its icon, checked.
+  the shared Copy with its icon, checked;
+  with `keeps_text` a text that keeps its own text as its accessible name
+  (the connect page's fingerprints, named by their tooltip).
   ("A copy checked")
 - `icon_after_last_line`:
   whether the copy icon follows the text's last line.
@@ -279,9 +281,11 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `bubble`:
   the page's bubble while it shows.
 - `bubble_at`:
-  where the bubble saying a text shows against an element.
+  where the bubble saying a text shows against an element
+  (`under a modal dialog, outside it` where the top layer hides it).
 - `wait_bubble_at`:
-  waits until the bubble says a text above or below an element.
+  waits until the bubble says a text above or below an element,
+  and, while a modal dialog is open, inside it.
 - `wait_bubble_foot`:
   waits until the bubble says a text at its foot.
 

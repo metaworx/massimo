@@ -2718,6 +2718,10 @@ massimo-week-program { display: contents; }
 .warn-text { color: var(--warn); }
 .fp-row { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; }
 .fp-row .tls-fp { word-break: normal; }
+/* A fingerprint with its copy icon (connect.js fingerprintCopy): the icon
+   beside the fingerprint, which breaks after its colons only. */
+.fp-row .copy-pair { display: flex; align-items: flex-start; }
+.fp-row .copy-pair > .tls-fp { overflow-wrap: normal; }
 #fp-dialog.fp-changed #fp-title { color: var(--bad); }
 
 /* 👤 → Notifications (notify.js): its groups as My settings' (.col-group),

@@ -2988,6 +2988,8 @@
   "connect.fpChangedText": "The server at {address} shows another certificate than the one trusted until now. The server may have made a new one, or someone is in between. Trust the new one only if its fingerprint is the server's.",
   "connect.fpOld": "Trusted until now",
   "connect.fpNew": "The server's certificate",
+  "connect.fpCopyOld": "Copy the fingerprint trusted until now",
+  "connect.fpCopyNew": "Copy the server's fingerprint",
   "connect.fpCompare": "Compare it with the fingerprint in the server's log, or with massimo tls show on the box, before you trust it.",
   "connect.trust": "Trust",
   "connect.core": "Run the server on this phone",

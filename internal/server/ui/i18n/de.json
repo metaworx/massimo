@@ -2988,6 +2988,8 @@
   "connect.fpChangedText": "Der Server unter {address} zeigt ein anderes Zertifikat als das bisher vertraute. Der Server hat vielleicht ein neues erstellt, oder jemand sitzt dazwischen. Dem neuen nur vertrauen, wenn sein Fingerabdruck der des Servers ist.",
   "connect.fpOld": "Bisher vertraut",
   "connect.fpNew": "Das Zertifikat des Servers",
+  "connect.fpCopyOld": "Bisher vertrauten Fingerabdruck kopieren",
+  "connect.fpCopyNew": "Fingerabdruck des Servers kopieren",
   "connect.fpCompare": "Vor dem Vertrauen mit dem Fingerabdruck im Log des Servers vergleichen, oder mit massimo tls show auf der Box.",
   "connect.trust": "Vertrauen",
   "connect.core": "Den Server auf diesem Telefon betreiben",

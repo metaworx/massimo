@@ -2990,6 +2990,8 @@
   "connect.fpChangedText": "Il server a {address} mostra un certificato diverso da quello accettato finora. Forse il server ne ha creato uno nuovo, oppure qualcuno si è messo in mezzo. Accetta il nuovo solo se la sua impronta è quella del server.",
   "connect.fpOld": "Accettato finora",
   "connect.fpNew": "Il certificato del server",
+  "connect.fpCopyOld": "Copia l'impronta accettata finora",
+  "connect.fpCopyNew": "Copia l'impronta del server",
   "connect.fpCompare": "Confrontalo con l'impronta nel log del server, o con massimo tls show sulla macchina, prima di accettarlo.",
   "connect.trust": "Accetta",
   "connect.core": "Esegui il server su questo telefono",
