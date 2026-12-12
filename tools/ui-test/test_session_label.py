@@ -42,6 +42,19 @@ def test_the_app_sends_its_short_label(new_context, case, watch, guard):
     assert set(seen) == {AGENT}, f"the label asked for is the app's agent, not {seen}"
 
 
+def test_the_app_sends_its_short_label_with_a_provider(new_context, case, watch, guard):
+    """The provider's sign-in coming back to the page in the app sends it
+    too (AP MobileApp v1.7, D195-A; the answer is stubbed as a refusal)."""
+    page = own_page(new_context, guard, watch, app=KEPT, bridge_token=None, fresh_preferences=True, user_agent=AGENT + " " + WEBVIEW)
+    page.locator("#login-dialog[open]").wait_for()
+    safe_route(page, "**/api/v1/login/oidc/finish", lambda route: route.fulfill(
+        status=401, content_type="application/json", body='{"error":"wrong","code":"token_wrong"}'))
+    page.goto("about:blank")
+    with page.expect_request("**/api/v1/login/oidc/finish") as sent:
+        page.goto(URL + "#oidc=abc123")
+    assert sent.value.post_data_json == {"code": "abc123", "label": AGENT}, f"the code and the app's agent: {sent.value.post_data}"
+
+
 def test_a_browser_sends_no_label(new_context, case, watch, guard):
     """In a browser the page asks for none: the server takes the User-Agent."""
     page = own_page(new_context, guard, watch, user_agent=AGENT + " " + WEBVIEW)

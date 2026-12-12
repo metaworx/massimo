@@ -2099,7 +2099,9 @@ and is a `login_failed` line of the log,
 beside a warning with the provider, the account and the reason.
 A state is good once.
 
-`POST /api/v1/login/oidc/finish` with `{"code": …}` trades the code for the session,
+`POST /api/v1/login/oidc/finish` with `{"code": …}`,
+and an optional `label` as `POST /api/v1/login`'s has,
+trades the code for the session,
 as `POST /api/v1/login` answers it, with `"provider"` its key;
 from the address the callback came from, once.
 The session's token so never sits in a URL, a history or a proxy's log.

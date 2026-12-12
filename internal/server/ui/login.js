@@ -285,7 +285,7 @@ async function oidcReturn() {
     return;
   }
   try {
-    const session = await apiRequest("POST", "api/v1/login/oidc/finish", { code: m[2] }, { auth: false });
+    const session = await apiRequest("POST", "api/v1/login/oidc/finish", { code: m[2], label: appLabel() }, { auth: false });
     if (!session.second) {
       setToken(session.token);
       return;
