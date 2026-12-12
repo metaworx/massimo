@@ -2025,6 +2025,7 @@ button.login-server-more .ni { width: 18px; height: 18px; }
    monospace, never wrapped, its copy icon after it */
 .setup-command { margin: -4px 0 12px; }
 .setup-command-text { white-space: nowrap; }
+.tls-command { white-space: nowrap; }
 /* its ☰, the language and the mode: drawn as the header's, at the end of
    the row of the ways to sign in, dropping down from the card's right
    edge */
