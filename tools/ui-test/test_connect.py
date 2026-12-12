@@ -1710,7 +1710,7 @@ def test_connect_another_server_answers(new_context, case, watch, guard):
     warning = box.locator(".server-take-on-warning")
     assert warning.inner_text() == page_text(page, "connect.takeOn.warning") and warning.get_attribute("role") == "note", "the warning first"
     assert box.locator(".server-take-on-id .mono").inner_text() == NODE3, "the id to copy"
-    field, take, hint = box.locator(".server-take-on-input"), box.locator(".server-take-on-confirm"), box.locator(".server-take-on-hint")
+    field, take, hint = box.locator(".server-take-on-input"), box.locator(".server-take-on-confirm"), box.locator(".field-hint")
     assert take.is_disabled() and hint.is_hidden(), "off while the field is empty"
     for wrong in (NODE1, NODE3[:-1], NODE3 + "3"):
         field.fill(wrong)

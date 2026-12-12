@@ -10,17 +10,22 @@
  * confirmation, and no region of the web page. The plain script reaches it
  * as window.MassimoParts.confirm (docs/app.md, "A confirmation on the
  * connect page"), and the boxes open as MassimoParts.open (their count),
- * closeTop and watch, which Back reads (docs/app.md, "Back"). The page
+ * closeTop and watch, which Back reads (docs/app.md, "Back"), and
+ * MassimoParts.takeOn, the form of the take-on of another server, the
+ * shared TypedConfirm (AP AppPages v1.1, Block 7; docs/app.md). The page
  * holds what it draws with: the style sheet, the texts of i18n.js and the
  * marks' symbols, mark-warn and mark-x.
  */
 
 import { render } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { Outcome } from "./shared/action";
+import { ResultLine } from "./shared/badge";
 import { live } from "./shared/live";
 import { closeTopPopup, openPopups, watchPopups } from "./shared/popup";
-import { type Kind, Question, useAsk } from "./shared/question";
+import { type Kind, Question, useAsk, useBusy } from "./shared/question";
 import { parts, register } from "./shared/region";
+import { TypedConfirm } from "./shared/typedconfirm";
 
 /** What MassimoParts.confirm asks. */
 export interface Confirmation {
@@ -113,7 +118,62 @@ function confirm(from: HTMLElement, q: Confirmation): void {
   render(<Asking from={from} item={item} q={q} gone={gone} />, host);
 }
 
+/** What MassimoParts.takeOn draws. */
+export interface TakeOnProps {
+  /** Numbers the form's ids: one page holds the take-on of more than one server. */
+  n: number;
+  /** The id of the server answering, which the user types to take it on. */
+  node: string;
+  /**
+   * Takes the server on, called with the id typed once it is the id; where it fails the form says why under the
+   * field, with the error's message. taken tells the form that the app has taken it, which empties the field and
+   * the line, before the page reads the list again.
+   */
+  onTake: (node: string, taken: () => void) => Promise<void>;
+}
+
+/** TakeOn is the take-on's form: a TypedConfirm, with what the take-on keeps of its own, what is typed and what the app said. */
+function TakeOn({ n, node, onTake }: TakeOnProps) {
+  const [typed, setTyped] = useState("");
+  const [said, setSaid] = useState<Outcome | null>(null);
+  const send = useBusy();
+  const matches = (v: string) => !!node && v.trim() === node;
+  const submit = (ev: Event) => {
+    ev.preventDefault();
+    if (send.busy || !matches(typed)) return;
+    send.run(async () => {
+      try {
+        await onTake(node, () => {
+          setTyped("");
+          setSaid(null);
+        });
+      } catch (e) {
+        setSaid({ text: t("connect.takeOn.failed", { error: (e as Error).message }), ok: false });
+      }
+    });
+  };
+  // no copyLabel: the copy is named after the id itself ("Copy …"), so that its name holds the text it shows
+  return (
+    <form class="keep-open server-take-on" noValidate onSubmit={submit}>
+      <TypedConfirm name="server-take-on" ids={{ warning: `server-take-on-warning-${n}`, hint: `server-take-on-hint-${n}`, field: `server-take-on-field-${n}` }}
+        warning={t("connect.takeOn.warning")} text={t("connect.takeOn.text")} shown={node}
+        enter={t("connect.takeOn.enter")} differs={t("connect.takeOn.differs")} confirm={t("connect.takeOn.confirm")}
+        value={typed} setValue={setTyped} matches={matches} busy={send.busy}
+        msg={<ResultLine cls="small cubes-msg server-msg server-take-on-msg" role="alert" res={said} />} />
+    </form>
+  );
+}
+
+/**
+ * takeOn draws the take-on's form in host, or, with null, takes it away; drawn again with another id it keeps what
+ * is typed, as the page keeps the form while the same server answers.
+ */
+function takeOn(host: HTMLElement, p: TakeOnProps | null): void {
+  render(p && <TakeOn {...p} />, host);
+}
+
 register("confirm", confirm);
+register("takeOn", takeOn);
 register("open", openPopups);
 register("closeTop", closeTopPopup);
 register("watch", watchPopups);

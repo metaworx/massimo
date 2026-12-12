@@ -16,7 +16,8 @@ import json
 import pytest
 
 from conftest import URL
-from helpers import (ApiReads, LOGIN_BOX, assert_login_card_placed, frames, safe_route, same_box, scroll_width, show_view, wait_bubble_at, wait_held,
+from helpers import (ApiReads, LOGIN_BOX, copies, grant_clipboard, assert_login_card_placed, frames, safe_route, same_box, scroll_width,
+                     show_view, wait_bubble_at, wait_held,
                      wait_rooms, wait_until, own_page, DIALOG_OPEN, IN_FIELD, OPEN_SERVER, OWNER_APP, buttons_wrapped, card_turned, dice_pressed,
                      each_language, owner_card, requests_noted)
 
@@ -104,6 +105,8 @@ def test_keep_open_asks_for_the_address(new_context, case, watch, guard):
     origin = page.evaluate("location.origin")
     assert page.locator("#keep-open-origin").inner_text() == origin, "this page's address shown"
     assert wait_until(page, "document.activeElement && document.activeElement.id === 'keep-open-address'", 3), "the field in focus"
+    grant_clipboard(page)
+    copies(page, "#keep-open-origin", origin, page.evaluate("t('copy.what', { what: t('keepOpen.address') })"))  # the shared Copy, with its icon
     check_rows(page, rows(origin))
     field = page.locator("#keep-open-address")
     field.fill(origin + "/x")
