@@ -13,7 +13,7 @@ from conftest import TOKEN, URL, address_failures, api_call, case_ended, keys_on
 from helpers import (open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
                      frames, grant_clipboard, has_focus, held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width,
                      show_view,
-                     sign_out, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
+                     sign_out, stub_integration_users, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
                      INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page, FACTOR_PASSWORD, factor_user, remove_role)
 
 
@@ -137,8 +137,7 @@ def test_an_integrations_user_has_no_way_in(page, case, reads):
         sent.append(route.request.post_data_json)
         route.fulfill(status=200, content_type="application/json", body=json.dumps(dict(held[1], has_password=False)))
 
-    stubbed = f"**/api/v1/users/{INTEGRATION_UUID}*/**"
-    routed = safe_route(page, stubbed, keys_and_identities)
+    stub_integration_users(page, keys_and_identities)
     phone_path = re.compile(r"/api/v1/users/" + INTEGRATION_UUID + r"(%3A|:)" + "a" * 32 + r"$")
     put_routed = safe_route(page, phone_path, put_phone)
     try:
@@ -187,7 +186,6 @@ def test_an_integrations_user_has_no_way_in(page, case, reads):
         assert scroll_width(page) <= case.width, "no horizontal scroll"
     finally:
         page.unroute(phone_path, put_routed)
-        page.unroute(stubbed, routed)
         reads.clear("**/api/v1/users")
         reads.clear("**/api/v1/login/providers")
     show_view(page, "tiles")
@@ -211,7 +209,7 @@ def test_an_integrations_role_choice_stays_within_its_maximum(page, case, reads)
     stubbed = [dict(INTEGRATION_USERS[0], may=dict(INTEGRATION_USERS[0]["may"], roles=within)),
                dict(INTEGRATION_USERS[1], role="owner", may=dict(INTEGRATION_USERS[1]["may"], roles=within, beyond=True))]
     reads.change("**/api/v1/users", lambda body: body + stubbed)
-    held, routed = none_of_theirs(page)
+    stub_integration_users(page)
     try:
         show_view(page, "system")
         line = page.evaluate("t('users.roleAboveMax')")
@@ -245,16 +243,8 @@ def test_an_integrations_role_choice_stays_within_its_maximum(page, case, reads)
         assert scroll_width(page) <= case.width, "no horizontal scroll"
         page.locator("#user-new .form-cancel").click()
     finally:
-        page.unroute(held, routed)
         reads.clear("**/api/v1/users")
     show_view(page, "tiles")
-
-
-def none_of_theirs(page):
-    """The stubbed users' sessions, keys and identities, which an open
-    panel reads, answered with none; the pattern and its handler."""
-    pattern = f"**/api/v1/users/{INTEGRATION_UUID}*/**"
-    return pattern, safe_route(page, pattern, lambda route: route.fulfill(status=200, content_type="application/json", body="[]"))
 
 
 def test_a_chosen_role_stays_when_the_maximum_narrows(page, case, reads):
@@ -268,7 +258,7 @@ def test_a_chosen_role_stays_when_the_maximum_narrows(page, case, reads):
     it showed nothing, while Save would send operator."""
     roles = {"now": ["operator", "guest", "viewer", "integration"]}
     reads.change("**/api/v1/users", lambda body: body + [dict(INTEGRATION_USERS[1], may=dict(INTEGRATION_USERS[1]["may"], roles=roles["now"]))])
-    pattern, routed = none_of_theirs(page)
+    stub_integration_users(page)
     try:
         show_view(page, "system")
         phone = page.locator(f".user-panel[data-name='{PHONE_USER}']")
@@ -290,7 +280,6 @@ def test_a_chosen_role_stays_when_the_maximum_narrows(page, case, reads):
         assert wait_until(page, f"[...document.querySelectorAll(\"[id='user-{PHONE_USER}-role'] option\")].map((o) => o.value).join() === 'guest,integration'", 5), \
             f"the stored role chosen back: operator offered no more ({role_choice(phone)})"
     finally:
-        page.unroute(pattern, routed)
         reads.clear("**/api/v1/users")
     show_view(page, "tiles")
 
@@ -320,7 +309,7 @@ def test_a_role_beyond_the_maximum_is_offered_no_more_once_saved(page, case, rea
 
     phone_path = re.compile(r"/api/v1/users/" + INTEGRATION_UUID + r"(%3A|:)" + "a" * 32 + r"$")
     put_routed = safe_route(page, phone_path, put)
-    pattern, routed = none_of_theirs(page)
+    stub_integration_users(page)
     try:
         show_view(page, "system")
         phone = page.locator(f".user-panel[data-name='{PHONE_USER}']")
@@ -336,7 +325,6 @@ def test_a_role_beyond_the_maximum_is_offered_no_more_once_saved(page, case, rea
         assert phone.locator("select[name='role']").input_value() == "guest", "guest chosen, as stored"
         assert phone.locator(f"[id='user-{PHONE_USER}-role-hint']").count() == 0, "no line"
     finally:
-        page.unroute(pattern, routed)
         page.unroute(phone_path, put_routed)
         reads.clear("**/api/v1/users")
     show_view(page, "tiles")
@@ -2015,7 +2003,7 @@ def test_remove_the_password_follows_may_password(page, case, reads):
     would refuse. Fails where Remove the password followed may.manage."""
     stubbed = [dict(INTEGRATION_USERS[1], has_password=True, may={"manage": True, "password": False, "roles": [], "beyond": False})]
     reads.change("**/api/v1/users", lambda body: body + stubbed)
-    held, routed = none_of_theirs(page)
+    stub_integration_users(page)
     try:
         show_view(page, "system")
         sel = f".user-panel[data-name='{PHONE_USER}']"
@@ -2025,7 +2013,6 @@ def test_remove_the_password_follows_may_password(page, case, reads):
         assert page.locator(f"{sel} .remove-password").count() == 0, "no Remove the password"
         close_fold(page, sel)
     finally:
-        page.unroute(held, routed)
         reads.clear("**/api/v1/users")
     show_view(page, "tiles")
 

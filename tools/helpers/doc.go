@@ -13,4 +13,11 @@
 // code of its own; helpers_test.go is the check. kitlist_test.go holds the
 // list of the kit in docs/testing.md, "The kit", to the exported names of
 // internal/testkit and its packages (AP TestHelpers v1.1, Block 2).
+// refused_test.go keeps a test's dead address out of a listener closed: a
+// test file that opens a listener or a test server for its address alone,
+// closes it and uses the address after fails, unless refused.txt (empty)
+// names its function; the dead address of a test is testkit.RefusedAddr,
+// whose port a TCP socket holds until the test ends, against the system's
+// choice of a port for another socket: bound and connected to a second
+// socket on unix, bound alone on Windows.
 package helpers

@@ -1,0 +1,9 @@
+# The places where a test file opens a listener or a test server for its
+# address alone, closes it and uses the address after: a dead address, as
+# a closed port is, which another program's listener can take once it is
+# free (refused_test.go; docs/testing.md, "Ports" and "The kit"). One
+# function a line, as file.go:function and the reason after two blanks.
+# The list is empty: a dead address comes from testkit.RefusedAddr(t),
+# which holds the port until the test ends, and no place is added to get
+# past the guard. A line no place needs fails the test: the list only
+# falls.

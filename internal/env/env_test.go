@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 func TestGetAndOwn(t *testing.T) {
@@ -141,20 +142,8 @@ func TestResolveAddrPrefersTheProxy(t *testing.T) {
 	}
 }
 
-// deadAddr returns a local address nothing listens on.
-func deadAddr(t *testing.T) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := ln.Addr().String()
-	ln.Close()
-	return a
-}
-
 func TestResolveAddrWhenTheProxyDoesNotAnswer(t *testing.T) {
-	dead := deadAddr(t)
+	dead := testkit.RefusedAddr(t)
 	t.Setenv("MASSIMO_CUBE_ADDRESS", "")
 	t.Setenv("MASSIMO_CUBE_PROXY", "")
 	t.Setenv("MASSIMO_CUBE_KEQ0000001_ADDRESS", "10.0.0.1")

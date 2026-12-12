@@ -243,7 +243,8 @@ two reads where one moment is compared.
 | Go | `storekit.Events(t, st, q)` | the log's rows read from the store itself, a count before an action among them: the lines handed to the store's writer written first | "The log's cursor" |
 | Go | `stepCount` with `waitSteps`, `waitStepsAtLeast` (`internal/server`) | a count the tests wait for that a watch of the server keeps (the Cube's clock check, the slots' readings, the congruence check): counted once the step's events are out, so that the log read after the wait has them | "A count after its events" |
 | Go | `pumpSync` | after a change seen through the API, before the log, the stream's events, the alerts or the next change | "The pump" |
-| UI | `answered(page, held=…)`, `ApiReads` | before a test counts what an action read, or checks what the answers drew | "The page's reads all answered" |
+| UI | `answered(page, held=…)`, `ApiReads` | before a test counts what an action read, or checks what the answers drew; a read the page's document left open at a `page.goto` that loads from the network (not `about:blank`) or a reload is forgotten, not waited for or worked around | "The page's reads all answered" |
+| UI | `reboot_says(page, answer, want)`, `restart_says(page, code, want)`, `software_says(page, element, want)` of `test_error_texts.py` | a route answered anew on one page and its view shown again: the wait is for the text of this answer, `want`, never for what every answer says, which the first answer's text meets already (`show_view` waits for the view alone) | "A second ask on the same page" |
 | UI | `taken(page, predicate)` | a check of what an answer drew, or a step it must come before: the page has read its body | "The answer taken" |
 | UI | `released(page, route, fallback=False, **answer)` | a request the test holds, let go: its answer taken by the page, waited for as long as the page waits for it, before a check of what it drew or of what the server holds, and before a cleanup it must come before | "A held request let go" |
 | UI | `after_pages(lambda: remove_user(name))`; `answered(page)` before a removal in the test's body | a user or a Cube taken off the server: in a cleanup once the test's pages are closed, never in a `finally` with a page open, whose next read meets a 404; where the test looks at the page after it, once the page's reads are answered | "Data removed under the page" |
@@ -260,6 +261,7 @@ two reads where one moment is compared.
 | UI | `commit_field(field, value, keep_focus=False)` | a value typed into a field the page saves or pushes at its `change`: one change, the browser's as the field is left, not one of the test's that the field's blur repeats later | "A value typed and committed once" |
 | UI | `mark`, `replaced`, `frames` | that data which came took nothing from the user | "The same element" |
 | UI | `safe_route(page, pattern, handler)` | every route of a test's: a request still on its way when its page closes is let go | "One safe route" |
+| UI | `stub_for_life(page, pattern, answer, status, handler)`; `stub_integration_users(page)` | a stub of what the server does not have (an integration's user and its keys and identities): never removed, since a read of an open panel that is still on its way when the route goes meets the server's 404, which the guard fails | "A stub for the page's whole life" |
 | UI | an end of the page's own: a later read through the same route, a timer it has not set | that an action brought nothing | "Nothing came, against an end" |
 
 ### The server's own traffic, or an earlier test's leftovers
@@ -319,6 +321,7 @@ a port another program takes, the tests running beside it.
 |-------|--------|----------------------|---------|
 | Go | `testkit.Listen(t)`, `testkit.ListenPacket(t)`; `testkit.Ports` with `Hold`, `Taken`, `Keep`, its `Listen` handed to a product's listen hook (`server.Options.ProxyListen`) | a port the test uses, held from its first listen to its end; a port a product listens on, held until the product's listen, or `Keep`'s across a stop and a new start | "Ports" |
 | Go | `testkit.BindOrSkip(t, err)` | a listen that failed: a skip only where the platform lacks the address | "Ports" |
+| Go | `testkit.RefusedAddr(t)` | an address where a dial is to be refused, for a Cube, a proxy or a server that is not there: held by a socket until the test ends (on unix bound and connected to a second socket, on Windows bound alone), never a listener closed, whose freed port another package's test, running beside this one, can take and answer (a 404 where the test expected a refusal) | "Ports" |
 | Go | the host's load per core, the scale where `MASSIMO_TEST_SCALE` is not set; `testkit.TimedOut` in a failure of the test's own words | a local run beside other runs, on a loaded host: no test sets it, and a wait's failure names the scale it used | "The scale" |
 | Go | `make race`, with its scale and `RACEGCFLAGS` | a `-race` run, by hand too | "The scale"; "The race detector" |
 | Scripts | `workdir_start <dir> <log> [NAME=value…] <program> [<arg>…]` of `tools/workdir/workdir.sh` | a script that starts a program in the background and stops it later, never with a `&` of its own around a subshell or a function: in `<dir>`, with a clean environment, its output in `<log>`, and `$!` the program's own PID, so that its `kill` stops the program | [tools/workdir/README.md](../tools/workdir/README.md), "The functions" |
@@ -344,6 +347,7 @@ the soak finds a flaky test that the runs of its pull request did not.
 | UI | `guard` (`conftest.py`, autouse) | a test fails on a console error, a page error, a route's problem (`safe_route`) or a horizontal scroll left at its end | `tools/ui-test/README.md`, "The fixtures" |
 | Go | `tools/helpers` (`go test ./tools/helpers`) | a helper, a function without a receiver that is no test, of a test file under `cmd`, `internal`, `packaging` and `tools`, whose body (comments and blanks apart) is another package's, or whose name, its first letter folded, and parameter and result types are those of an exported function of `internal/testkit`: a pair not in `tools/helpers/allowed.txt`, with its reason, fails the test, and so does a line no pair needs, so the list only falls | "The authors' rule"; "The kit" |
 | Go | `TestKitListed` of `tools/helpers`; `TestKitIndex` of `tools/ui-test/idioms` | the kits' lists: a name of `internal/testkit` and its packages with no row in "The kit", or a row of a name gone, and a public name of `helpers.py` or `conftest.py` with no line in the index of `docs/ui-testing.md`, section 1, or a line of one gone: the failure says which row or line to add or remove | "The authors' rule"; "The kit" |
+| Go | `TestNoHandMadeRefusedAddr` of `tools/helpers` (`go test ./tools/helpers`) | a dead address made by hand: a test file that opens a listener (`net.Listen`, `testkit.Listen`) or a test server (`httptest.NewServer`) and uses it for its address alone, closes it and uses the address after; a place that stays is listed in `tools/helpers/refused.txt` with its reason, and the list is empty; the dead address of a test is `testkit.RefusedAddr` | "Ports" |
 | Go | `TestOnlyTestsImportTheKit`; `TestParallelOrListed` | only test files import the kit and the fake push receiver (`internal/push/pushtest`); each test runs in parallel or is listed with its reason | "The kit"; "Parallel tests" |
 | UI | the soak: `UI_TEST_REPEAT`, `UI_TEST_SHUFFLE`, `soak_summary.py` | each test three times in a seed's order: one that leans on the test before it, on a file before it on its worker or on a window a loaded runner overruns fails in some of its repeats | `GUIDELINES/project/CI.md`, section 2; `tools/ui-test/README.md` |
 
@@ -425,6 +429,7 @@ or a row names one that is gone):
 | `testkit.Moments`, `testkit.Moments.Mark(what)`, `testkit.Moments.MarkAt(what, at)` | the times of a test's steps and the calls that mark one |
 | `testkit.Listen(t)`, `testkit.ListenPacket(t)`, `testkit.BindOrSkip(t, err)` | a loopback listener or UDP socket at a port the system chose, open until the test ends, to hand to a fake Cube or a product's listen hook; the skip of a platform that lacks the address, a failure on any other error |
 | `testkit.UnderFIPSOnly(t)` | whether the top-level test runs under `GODEBUG=fips140=only`; where it does not, it runs the test again in a process of its own under it, fails where that run does not pass, and returns false, the caller then returning; skips with `-short` |
+| `testkit.RefusedAddr(t)` | an address of the loopback where a dial is refused until the test ends, for a Cube, a proxy or a server that is not there: its port is held by a TCP socket, bound and connected to a second socket on unix and bound alone on Windows, so that the system gives it to no other socket that asks for any port, as it can give the port of a listener closed (a bind at the exact address fails on Linux and Windows, and can succeed on macOS and the BSDs) ("Ports") |
 | `testkit.Ports`, `testkit.Ports.Hold(t)`, `testkit.Ports.Taken(t)`, `testkit.Ports.Keep(t)`, `testkit.Ports.Listens(addr)`, `testkit.Ports.Listen(addr)` | a product's listen hook for ports the test holds: one handed once (`Hold`), one that the test gives (`Taken`), one kept through stops and starts (`Keep`); the count of listens and the hook itself ("Ports") |
 | `testkit.Swapping(t)`, `testkit.SwapVar` | marks a test that swaps a package variable, so that a swap in a parallel test fails at once ("Parallel tests") |
 | `testkit.ParallelOrListed(t, dir, serial)` | a package's check that each test runs in parallel or is listed with its reason ("Parallel tests") |
@@ -1562,6 +1567,52 @@ such as another package's tests under `make race`.
   as in the race of a port freed and taken again; `Resume` then fails.
 - **An address where no Cube is** is a paused fake
   (`goneFake` in `internal/cubelan`'s tests).
+- **An address where a dial is refused**, for a client, a proxy or a server
+  that is to fail where no fake Cube stands for it, is `testkit.RefusedAddr(t)`:
+  `127.0.0.1:<port>`, held until the test ends by a TCP socket,
+  so that a dial gets "connection refused" and the system gives the port
+  to no other socket that asks for any port (a bind to port 0),
+  as it can give the port of a listener closed.
+  A test that closed a listener or a test server and dialled its old address was flaky:
+  another package's test, running beside it under `go test ./...`,
+  took the port, and its server answered 404 where the test expected a refusal.
+  How the socket holds the port differs by system:
+  - **On unix** it is bound and connected to a second socket the helper holds
+    (a listener that nothing accepts from or serves),
+    with `SO_LINGER` and no time, so that its close sends a reset
+    and leaves no `TIME_WAIT`, and the port is free at once at the test's end.
+    A socket that is only bound does not do there:
+    macOS and the BSDs drop a SYN at a port that a socket only binds,
+    so that a dial times out instead of being refused;
+    a connected socket's port is answered with a reset, on Linux too.
+  - **On Windows** it is bound and never connects or listens:
+    Windows answers a SYN at a bound port with a reset,
+    after the system's retries, so that a dial takes a second or two.
+  - **Elsewhere** the address is a listener's closed at once,
+    which holds nothing.
+
+  The socket sets neither `SO_REUSEADDR` nor `SO_REUSEPORT`,
+  and it is made close-on-exec,
+  so that a child the test starts does not hold the port.
+  What it holds is the port against the system's choice of a port for another socket,
+  on every system: a bind to port 0 never gives it away.
+  A bind at the exact address, which a Go listener makes with `SO_REUSEADDR`,
+  fails on Linux and Windows, as at any port held,
+  but can succeed on macOS and the BSDs:
+  their bind check refuses a bind at a port that a stream socket holds
+  only where that socket has no foreign address,
+  and the unix socket is connected.
+  Nothing in the project binds a port it was not given,
+  so the address stays refused.
+  `TestRefusedAddr` checks the exact bind on every system but those,
+  where it logs that it does not.
+  The port is free again at the test's end.
+  CI's Windows and macOS jobs run the kit's own tests (`./internal/testkit/`),
+  since each system treats the held port in its own way (`GUIDELINES/project/CI.md`,
+  section 3).
+  `go test ./tools/helpers` fails a test file that opens a listener
+  or a test server for its address alone, closes it and uses the address after
+  (`TestNoHandMadeRefusedAddr`, its list `tools/helpers/refused.txt`, empty).
 
 Where a product takes an address alone, no listener can be handed on,
 and the free-port helper stays there, its comment saying why:
@@ -1576,9 +1627,3 @@ and the free-port helper stays there, its comment saying why:
 - **A sleep before "nothing came"** stays where the test has no end to wait for yet,
   and takes no scale: the server's timers, which `pumpSync` does not end,
   are such waits.
-- **An address nothing listens on**, for a dial that is to fail
-  where no fake Cube stands for it,
-  is a listener opened and closed: `deadAddr` in `internal/env`,
-  `dead` in `cmd/massimo`'s `options_test.go`,
-  `closed` in `internal/server`'s `proxied_test.go`,
-  `refusedDial` in `internal/cause`'s `cause_test.go`.

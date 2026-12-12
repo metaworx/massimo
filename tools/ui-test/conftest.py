@@ -999,7 +999,10 @@ def page(context, case, watch, request):
         if m.type == "error" and any(n in m.text for n in HOST_NOISE):
             watch.host.append(f"console: {m.text}")
         elif m.type == "error" and not expected:
-            watch.problems.append(f"console: {m.text}")
+            # the resource's path (Chromium's own location of the line), so that a refused request names itself
+            where = urllib.parse.urlsplit(src)
+            at = f" ({where.path}{'?' + where.query if where.query else ''})" if where.path else ""
+            watch.problems.append(f"console: {m.text}{at}")
 
     page.on("request", lambda r: watch.streams.append(r.url) if "/events?" in r.url else None)
     page.on("console", on_console)
