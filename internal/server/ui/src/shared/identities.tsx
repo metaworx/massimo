@@ -38,7 +38,7 @@ import { useHelp } from "./help";
 import { useLang } from "./lang";
 import { MenuItem } from "./menu";
 import { BusyButton, Question, useAsk, useBusy } from "./question";
-import { cardHead, useFocusWhenGone } from "./rowgone";
+import { cardHead, useHandover } from "./handover";
 import { session, stillSession } from "./session";
 
 /**
@@ -172,7 +172,7 @@ function Row({ u, i, name, providers, run, say, changes, link, title }: {
   const dotsAre = useCallback((el: HTMLElement | null) => {
     dots.current = remove.ref.current = el;
   }, [remove.ref]);
-  useFocusWhenGone(li, title);
+  useHandover(li, { fallback: () => [title.current] });
   const known = providers.find((p) => p.key === i.provider);
   const provider = known ? known.name : i.provider;
   const account = i.email || t("users.identityUserID", { id: i.subject });

@@ -21,7 +21,7 @@ import { ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { DeviceIds } from "../shared/device";
 import { FormFooter, NumberField } from "../shared/field";
-import { useFocusTrail } from "../shared/fold";
+import { useFocusTrail } from "../shared/handover";
 import { PutForm } from "../shared/put";
 import { busyProps } from "../shared/question";
 import { cubeRooms, flowOf, loadCubeRooms, secondsOk, startPairing, stopPairing } from "./flow";

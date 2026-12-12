@@ -30,7 +30,7 @@ import { useLang } from "../shared/lang";
 import { can, me } from "../shared/me";
 import { MenuItem } from "../shared/menu";
 import { BusyButton, useBusy } from "../shared/question";
-import { useFocusWhenGone } from "../shared/rowgone";
+import { useHandover } from "../shared/handover";
 import { fmtWhen } from "../shared/time";
 import { removeDevice, rules, saveRules, shown, thisBrowser, turnOff, turnOn, unavailable, unsupported } from "./send";
 import { AFTER, BELOW, KINDS, NEEDS, notify, said } from "./store";
@@ -92,7 +92,7 @@ function RuleRow({ kind }: { kind: string }) {
 function Device({ s, title }: { s: PushSubscription; title: RefObject<HTMLElement | null> }) {
   const row = useRef<HTMLDivElement>(null);
   const removing = useBusy();
-  useFocusWhenGone(row, title);
+  useHandover(row, { fallback: () => [title.current] });
   const name = s.label || t("notify.noLabel");
   const facts = [t("notify.added", { when: s.created_at ? fmtWhen(s.created_at) : "" })];
   if (s.last_ok_at) facts.push(t("notify.lastOk", { when: fmtWhen(s.last_ok_at) }));

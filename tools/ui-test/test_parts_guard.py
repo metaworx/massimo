@@ -144,6 +144,20 @@ def rooms_holiday_and_devices(page):
     tile(page, 1).locator(".devices .device").first.wait_for(state="visible")
 
 
+def rooms_device_menu(page):
+    """A tile's device list open and its first device's menu ⋯ open (AP
+    Dropdowns v1.3, Block 13): New batteries where offered, Lock, Repair…."""
+    on_rooms(page)
+    room = tile(page, 1)
+    if not room.locator(".devices .device").first.is_visible():
+        room.locator(".tile-info").click()
+    device = room.locator(".devices .device:not(.virtual)").first
+    device.wait_for(state="visible")
+    if device.locator("details.dots").get_attribute("open") is None:
+        dots_button(device).click()
+    device.locator(".repair-open").wait_for(state="visible")
+
+
 def rooms_virtual(page):
     on_rooms(page)
     expert(page)
@@ -163,6 +177,18 @@ def room_config(tab):
         room.locator(f".config-tabs [role=tab][data-tab={tab}]").click()
         answered(page)
     return show
+
+
+def config_devices_menu(page):
+    """A tile's configuration, tab Devices, the first device's menu ⋯ open
+    (AP Dropdowns v1.3, Block 13): Remove from the Cube."""
+    room_config("devices")(page)
+    device = tile(page).locator(".config-area .cfg-device").first
+    device.wait_for(state="visible")
+    if device.locator("details.dots").get_attribute("open") is None:
+        dots_button(device).click()
+    device.locator(".remove-device").wait_for(state="visible")
+    answered(page)
 
 
 # A device without a room, as GET …/devices gives one the original
@@ -186,8 +212,38 @@ def unlisted_form(page):
     page.evaluate("loadRooms()")
     row = page.locator("#unlisted .device[data-rf='0a0f01']")
     row.wait_for(state="visible")
-    row.locator(".put-open").click()
+    choose_dots(row, ".put-open")
     row.locator("form input[name=name]").wait_for(state="visible")
+    answered(page)
+
+
+def unlisted_menu(page):
+    """The devices without a room with UNLISTED_STUB, its row's menu ⋯ open
+    (AP Dropdowns v1.3, Block 13), the form closed."""
+    on_rooms(page)
+    reads_of(page).change("**/api/v1/cubes/*/devices?devices=real", with_unlisted)
+    page.evaluate("loadRooms()")
+    row = page.locator("#unlisted .device[data-rf='0a0f01']")
+    row.wait_for(state="visible")
+    if row.locator("form").count() > 0:  # the view before left the form open
+        row.locator("form .form-cancel").click()
+    if row.locator("details.dots").get_attribute("open") is None:
+        dots_button(row).click()
+    row.locator(".remove-device").wait_for(state="visible")
+    answered(page)
+
+
+def unlisted_question(page):
+    """The device without a room, its Remove from the Cube asking under ⋯."""
+    on_rooms(page)
+    reads_of(page).change("**/api/v1/cubes/*/devices?devices=real", with_unlisted)
+    page.evaluate("loadRooms()")
+    row = page.locator("#unlisted .device[data-rf='0a0f01']")
+    row.wait_for(state="visible")
+    if row.locator("form").count() > 0:
+        row.locator("form .form-cancel").click()
+    choose_dots(row, ".remove-device")
+    row.locator(".confirm-box").wait_for(state="visible")
     answered(page)
 
 
@@ -246,7 +302,7 @@ def rooms_repair_device(page):
     device = room.locator(".devices .device:not(.virtual)").first
     device.wait_for(state="visible")
     if device.locator(".repair-box:not(.hidden)").count() == 0:
-        device.locator(".repair-open").click()
+        choose_dots(device, ".repair-open")
     item = device.locator(".repair-item[data-repair=list]")
     item.locator("input[name=name]").wait_for(state="visible")
     ask_run(item)
@@ -672,11 +728,20 @@ def roles_question(page):
     panel.locator(".confirm-box").wait_for()
 
 
-def users_question(page):
-    """A user's Remove asking in its panel, the operator's."""
+def users_menu(page):
+    """A user's ⋯ in its head open (AP Dropdowns v1.3, Block 13), the operator's."""
     users(page)
-    page.locator(".user-panel[data-name='operator'] .remove-user").click()
-    page.locator(".user-panel[data-name='operator'] .confirm-box").wait_for()
+    page.keyboard.press("Escape")
+    dots_button(page.locator(".user-panel[data-name='operator']"), own=True).click()
+
+
+def users_question(page):
+    """A user's Remove asking in its panel, the operator's, from ⋯."""
+    users(page)
+    page.keyboard.press("Escape")
+    panel = page.locator(".user-panel[data-name='operator']")
+    choose_dots(panel, ".remove-user", own=True)
+    panel.locator(".confirm-box").wait_for()
 
 
 def providers(page):
@@ -909,6 +974,57 @@ def server_backups(page):
     page.locator(f".sb-target[data-uuid='{SB_TARGET}'] form input[name=name]").wait_for(state="visible")
     page.locator("#sb-key-add").click()
     page.locator("#sb-key-label").wait_for(state="visible")
+    answered(page)
+
+
+def server_backups_shown(page):
+    """Maintenance's Server backups as server_backups stubs them, its fold
+    and the target's panel and the key's row shown."""
+    constant(page, "**/api/v1/server-backups", SB_LIST_STUB)
+    constant(page, "**/api/v1/server-backup-targets", [SB_TARGET_STUB])
+    constant(page, "**/api/v1/server-backup-keys", SB_KEYS_STUB)
+    show_view(page, "maint")
+    page.keyboard.press("Escape")
+    fold = page.locator(f".sb-backup[data-uuid='{SB_BACKUP}']")
+    fold.wait_for(timeout=scaled_ms(10))
+    target = page.locator(f".sb-target[data-uuid='{SB_TARGET}']")
+    if target.get_attribute("open") is None:
+        target.locator(":scope > summary .panel-name").click()
+    answered(page)
+    return target
+
+
+def server_target_menu(page):
+    """The target's ⋯ in its head open (AP Dropdowns v1.3, Block 13): Test and Remove."""
+    target = server_backups_shown(page)
+    dots_button(target, own=True).click()
+    target.locator(".sb-target-test").wait_for(state="visible")
+
+
+def server_target_question(page):
+    """The target's Remove asking in its panel, from ⋯."""
+    target = server_backups_shown(page)
+    choose_dots(target, ".sb-target-remove", own=True)
+    target.locator(".confirm-box").wait_for(state="visible")
+    answered(page)
+
+
+def server_key_menu(page):
+    """The key's ⋯ at the end of its first line open, the owner's Remove in it."""
+    server_backups_shown(page)
+    key = page.locator(".sb-key").first
+    key.wait_for(state="visible")
+    dots_button(key).click()
+    key.locator(".sb-key-remove").wait_for(state="visible")
+
+
+def server_key_question(page):
+    """The key's Remove asking under its first line, from ⋯."""
+    server_backups_shown(page)
+    key = page.locator(".sb-key").first
+    key.wait_for(state="visible")
+    choose_dots(key, ".sb-key-remove")
+    key.locator(".confirm-box").wait_for(state="visible")
     answered(page)
 
 
@@ -1187,11 +1303,17 @@ REGIONS = (
         # question open and its listing's name typed, stays through the data; the renames and the
         # reads again are test_repair_updates.py's and test_repair.py's.
         View("a device's repairs open, its listing's name and question", rooms_repair_device),
+        View("a device's ⋯ menu open", rooms_device_menu),
     ), exclude=".config-area"),
     Region("room-config", ("#rooms .room .config-area",),
-           tuple(View(f"a tile's configuration, tab {tab}", room_config(tab)) for tab in ("room", "temps", "devices", "program", "copy"))),
+           tuple(View(f"a tile's configuration, tab {tab}", room_config(tab)) for tab in ("room", "temps", "devices", "program", "copy"))
+           + (View("a tile's configuration, a device's ⋯ menu open", config_devices_menu),)),
     Region("house", ("#house",), (View("the House panel open", house_panel),)),
-    Region("unlisted", ("#unlisted",), (View("a device without a room, its form that puts it into a room open", unlisted_form),)),
+    Region("unlisted", ("#unlisted",), (
+        View("a device without a room, its form that puts it into a room open", unlisted_form),
+        View("a device without a room, its ⋯ menu open", unlisted_menu),
+        View("a device without a room, its Remove from the Cube asking", unlisted_question),
+    )),
     Region("cubes-list", ("#cubes-list", "#cubes-msg"), (
         View("every panel closed", cubes_closed, focus=".cube-panel > summary"),
         View("a closed Cube's problem list open", cubes_problems),
@@ -1237,6 +1359,7 @@ REGIONS = (
         # the list's own reads (an action in another panel, the list read
         # again, the page shown again) are test_admin_updates.py's.
         View("the operator's Remove asking", users_question),
+        View("the operator's ⋯ in its head open", users_menu),
     )),
     # Users on a server without users is a section of its own (AP
     # FirstOwner, Block 4), drawn from who is in and the users: who is in
@@ -1330,6 +1453,10 @@ REGIONS = (
     Region("server-backups", ("#sys-server-backups-body",), (
         View("a backup's fold, a target's panel and the new key's form open", server_backups),
         View("a backup's copy's menu open, its Delete in focus", server_backup_menu, ".sb-copy-menu .sb-copy-delete"),
+        View("a target's ⋯ in its head open", server_target_menu),
+        View("a target's Remove asking", server_target_question),
+        View("a key's ⋯ open", server_key_menu),
+        View("a key's Remove asking", server_key_question),
     ), sources=("the page shown again: maint", "the stream's events: resync server_backup")),
     Region("system-info", ("#sys-info-body",), (View("System info, its folds open, a licence among them", info),), sources=("the page shown again: info", "the stream's events: resync settings_read change.cube")),
     # the settings applied again, as when the user's arrive from the server at a sign-in, are one of SOURCES

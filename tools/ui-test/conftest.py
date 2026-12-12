@@ -138,7 +138,7 @@ if _WORKER.startswith("gw"):
 pytest.register_assert_rewrite("helpers")
 
 from helpers import (safe_route, OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, Stream, alerts_after, cleanup, page_defaults, reads_of, report_to,
-                     scaled, scroll_width, undo, used_ticket_first, wait_rooms, wait_until, BACKUPS_API, BACKUP_KEYS_API, BACKUP_TARGETS_API,
+                     scaled, scroll_width, undo, used_ticket_first, wait_rooms, wait_until, BACKUPS_API, BACKUPS_KEEP, BACKUP_KEYS_API, BACKUP_TARGETS_API,
                      FakeProvider, remove_user, settled, own_page)
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/")
@@ -1214,3 +1214,11 @@ def backup_key_made():
     """A classic key made and confirmed through the API, as the owner."""
     made = api_call("POST", BACKUP_KEYS_API, {"label": "test", "make": "classic"})
     api_call("POST", f"{BACKUP_KEYS_API}/{made['key']['uuid']}/confirm", {"last_six": made["identity"][-6:]})
+
+
+def sftp_target(name):
+    """An SFTP target added through the API, its host a loopback port
+    where nothing listens, so that the add's read fails at once; the
+    server makes its key. The target, with its public_key."""
+    config = {"host": "127.0.0.1", "port": "1", "user": "backup", "path": "massimo"}
+    return api_call("POST", BACKUP_TARGETS_API, {"name": name, "kind": "sftp", "config": config, "retention": BACKUPS_KEEP})["target"]

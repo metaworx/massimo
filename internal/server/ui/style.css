@@ -894,6 +894,10 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .sb-copy, .sb-key, .sb-target-state { border-top: 1px solid var(--line); padding: 6px 0; overflow-wrap: anywhere; }
 .sb-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .settings .sb-row-head > .actions { margin: 0 0 0 auto; gap: 6px; }
+/* a key's first line (AP Dropdowns v1.3, Block 13): its label and badges wrap in a column of their own, its menu ⋯ at the right end, top right whatever wraps */
+.sb-key > .sb-row-head { flex-wrap: nowrap; align-items: flex-start; }
+.sb-key-what { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; padding-top: 3px; }
+.sb-key > .sb-row-head > details.dots { flex: none; }
 .sb-copy-error, .sb-key-fp, .sb-key-pending { margin: 2px 0 0; overflow-wrap: anywhere; }
 .settings .sb-backup-actions, .settings .sb-key-actions { justify-content: flex-start; gap: 6px; margin: 6px 0 0; flex-wrap: wrap; }
 /* a backup's rows (AP ServerBackup, Block 13): its head wrapping (a panel's
@@ -1900,7 +1904,11 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
   border-top: 1px solid var(--line);
 }
 .device:first-child { border-top: none; }
-.device-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+/* A device's first line (AP Dropdowns v1.3, Block 13): its icon, its name with its badges, which wrap in a column of their own, and its menu ⋯ at the right end, top right whatever wraps, as an identity's row. */
+.device-head { display: flex; align-items: flex-start; gap: 4px 8px; }
+.device-head > .device-type-icon { margin-top: 0.15em; }
+.device-who { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.device-head > details.dots, .device-main > details.dots { flex: none; }
 .device-name { font-weight: 600; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .device-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
 .device-sub { font-size: 0.85rem; display: flex; flex-wrap: wrap; gap: 0 6px; }
@@ -1942,8 +1950,8 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
   stroke-linejoin: round;
   align-self: center;
 }
-.device-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 6px; }
-.device-main { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.device-main { display: flex; align-items: flex-start; gap: 4px 10px; }
+.device-main > .device-who { gap: 4px 10px; align-items: baseline; }
 .flag {
   font-size: 0.8rem;
   padding: 0 8px;
