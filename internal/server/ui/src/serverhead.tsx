@@ -6,7 +6,8 @@
  *
  * A server's row on the apps' connect page draws the shared list row's
  * head (RowHead of shared/listrow.tsx; AP AppPages, Block 14, D27-D), which
- * had its ⋯ alone from Block 12 (AP AppPages v1.2): the servers icon, the
+ * had its ⋯ alone from Block 12 (AP AppPages v1.2): the servers icon (decorative,
+ * with no name for a screen reader, which reads the name first), the
  * name, the address under it and the badges, all in ONE button that opens
  * the server, and the shared Dots beside it, right-most. The plain script
  * (connect.js) calls MassimoParts.serverHead(host, actions) with the row's
@@ -134,9 +135,7 @@ function ServerHead({ host, state, work, act }: { host: HTMLElement; state: { va
   return (
     <RowHead
       main="button"
-      icon="icon-servers"
-      // RowHead draws the icon's span with role "img", which axe (role-img-alt) wants named, so a screen reader says "Server" before each row; the label goes once the shared part draws an unlabelled icon as decorative
-      iconLabel={t("connect.info.server")}
+      icon="icon-servers" // no iconLabel: the icon is decorative (aria-hidden), so that the button's name is the server's name and what follows (D60-A)
       title={s.name}
       titleCls="server-name"
       sub={s.where}

@@ -7,7 +7,9 @@
  * A list row's head as one shared part (AP Dropdowns v1.5, Block 19): an
  * icon, a title, badges and the menu ⋯, with a sub-line under them, in the
  * one order and with the ⋯ always the right-most item of the head, stated
- * once in style.css (.list-row-head). RowHead is the head alone; ListRow is
+ * once in style.css (.list-row-head). The icon is named for a screen reader
+ * where the caller gives it a label (iconLabel), else it is decorative, hidden
+ * from one (D60-A). RowHead is the head alone; ListRow is
  * the root of a row, the head, what follows it and the row's focus (the
  * hand-over of a row that goes with the focus in it, and the focus back on
  * ⋯ as a box that held it closes). The app's server row draws RowHead
@@ -35,7 +37,7 @@ export interface RowHeadProps {
   icon?: string;
   /** The icon's own class, beside the part's list-row-icon. */
   iconCls?: string;
-  /** The icon's name for a screen reader and its tooltip (title and aria-label of its span, whose role is img). */
+  /** The icon's name for a screen reader and its tooltip (title and aria-label of its span, whose role is img); none, or the empty text, and the icon is decorative: its span is aria-hidden, with no role, title or aria-label. */
   iconLabel?: string;
   /** The title: first in the who. A text (the plain code's) is drawn in a span of the classes titleCls and list-row-title; a node is drawn as it is. */
   title: ComponentChildren;
@@ -120,8 +122,10 @@ function wrapped(node: ComponentChildren, own: string, cls?: string): ComponentC
 export function RowHead({ icon, iconCls, iconLabel, title, titleCls, badges, sub, subCls, items, label, busy, menuRef, menuCls, menuSummaryCls, main, onOpen, openCls, headCls, whoCls }: RowHeadProps) {
   const name = wrapped(title, "list-row-title", titleCls);
   const line = wrapped(sub, "list-row-sub", subCls);
+  // a named icon is an image (role img, with its title); one without a name is decorative, as an image with no name is a failure (axe: role-img-alt); one span either way, so that a label that comes or goes is an update in place
+  const named = !!iconLabel;
   const mark = icon ? (
-    <span class={join(iconCls, "list-row-icon")} role="img" title={iconLabel} aria-label={iconLabel}>
+    <span class={join(iconCls, "list-row-icon")} role={named ? "img" : undefined} title={named ? iconLabel : undefined} aria-label={named ? iconLabel : undefined} aria-hidden={named ? undefined : "true"}>
       <Icon symbol={icon} cls="ni" />
     </span>
   ) : null;

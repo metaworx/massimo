@@ -26,6 +26,7 @@ and locale (new_context, as test_login.py does); the guard fails it on a
 page error, and on a console error on the connect page, which sends
 nothing to the server."""
 import json
+import re
 
 from axe_playwright_python.sync_playwright import Axe
 
@@ -4208,6 +4209,31 @@ def test_connect_row_head_is_the_shared_list_row(new_context, case, watch, guard
     }""")
     assert kept == {"same": True, "open": True, "item": True}, f"a redraw keeps the ⋯ open with the focus on its item: {kept}"
     page.keyboard.press("Escape")
+
+
+def test_connect_row_icon_is_decorative(new_context, case, watch, guard):
+    """A server's row draws its icon as decorative (AP Dropdowns v1.5, Block
+    19, D60-A): the icon's span is aria-hidden, with no role, aria-label or
+    title, so that axe has no image without a name to find and a screen
+    reader reads the row's button from the server's name on, not "Server"
+    before it; the icon is drawn all the same, in the row's first place."""
+    servers = [server("s1", "Alpha", NODE1, lan=HOME_LAN, session="bob")]
+    page = open_connect(new_context, guard, watch, {"servers": servers, "answers": {HOME_LAN: {"node": NODE1}}})
+    wait_state(page, "Alpha", STATE[case.lang]["lan"])
+    alpha = row(page, "Alpha")
+    icon = alpha.locator("button.server-open > .list-row-icon")
+    assert icon.count() == 1, "the row's button holds the icon's span, first"
+    attrs = icon.evaluate("(e) => ({hidden: e.getAttribute('aria-hidden'), role: e.getAttribute('role'), label: e.getAttribute('aria-label'), title: e.getAttribute('title')})")
+    assert attrs == {"hidden": "true", "role": None, "label": None, "title": None}, f"the icon is decorative: aria-hidden, no role, no name, no tooltip: {attrs}"
+    drawn = icon.locator("svg use[href='#icon-servers']").evaluate("(u) => { const b = u.ownerSVGElement.getBoundingClientRect(); return {w: b.width, h: b.height}; }")
+    assert drawn["w"] > 0 and drawn["h"] > 0, f"a decorative icon is still drawn: {drawn}"
+    # the button's accessible name, as Playwright reads it from the accessibility tree: the server's name first, never the word the icon had
+    button = alpha.locator("button.server-open")
+    word = page_text(page, "connect.info.server")
+    assert button.and_(alpha.get_by_role("button", name=re.compile(r"^Alpha\b"))).count() == 1, "the button's name starts with the server's name"
+    assert button.and_(alpha.get_by_role("button", name=re.compile("^" + re.escape(word) + r"\b"))).count() == 0, f"the button's name does not start with {word!r}"
+    assert alpha.get_by_role("img").count() == 0, "the row holds no image for a screen reader"
+    assert_axe(page, "a server row with a decorative icon")
 
 
 def test_connect_row_menu_open_has_no_prompt_over_plain_http_outside(new_context, case, watch, guard):

@@ -1278,6 +1278,9 @@ hence `failed_checks_forgotten`.
   each server shows what its probe found (on the LAN, remote, not reachable),
   a tap opens it at the address found with `open(id, url)` alone,
   one opening at a time, and one that does not answer says so;
+  a server's row draws its icon as decorative, `aria-hidden` with no role,
+  name or tooltip and yet drawn, so that its button's name begins with the
+  server's name (Dropdowns v1.5, Block 19, D60-A);
   a server with a kept login has the sign-in icon, labelled,
   which opens it with `{signIn: true}`,
   and a key refused at a tap is said and gone;

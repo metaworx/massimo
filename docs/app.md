@@ -54,7 +54,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   as `open`'s rule says (below), a long press opens the row's ⋯;
   a row is the shared list row's head (AP AppPages, Block 14, D27-D;
   `MassimoParts.serverHead` of `ui/src/serverhead.tsx`, which draws `RowHead`,
-  below): one button (`button.server-open`) with the servers icon, the name
+  below): one button (`button.server-open`) with the servers icon (decorative,
+  `aria-hidden`, so that a screen reader reads the name first), the name
   (`.server-name`) and the badges after it on its line, and the address under
   both (`.server-where`, none drawn where it is the name), and, beside it,
   never inside, the row's
@@ -474,6 +475,11 @@ AP AppPages, Block 14, D27-D):
 the ⋯'s items keep their icons, `busy` and the hand-over of the row; the page
 gives it the name, the address (`""` where it is the name) and the badges as
 data (`{kind, text}`).
+The servers icon is given no `iconLabel`, so that `RowHead` draws it as
+decorative (`aria-hidden="true"`, no role, `title` or `aria-label`;
+AP Dropdowns v1.5, Block 19, D60-A):
+the button's name begins with the server's name, not with a word for the
+icon, and axe finds no image without a name.
 The row stays `li.server-row` with `div.server-head` for the head and the
 settings panel after it, and the Android tests read the classes they read
 before: `.server-row`, `button.server-open`, `.server-menu-btn` and
