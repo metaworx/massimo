@@ -1380,7 +1380,13 @@ jobs:
   # container has no systemd; the cases that need one run each in a
   # container of its own with systemd as its first process
   # (packaging/deb/systemd-test.sh): the first start, the restart, and the
-  # upgrade from v0.12.0-alpha.1 with the service running.
+  # upgrade from v0.12.0-alpha.1 with the service running. The job's own
+  # Go cache, as Vet and test's (AP SteadyTests, D141-D): in a full run
+  # `make packages` downloaded about 80 modules, its own and nfpm's, on
+  # each of the two entries, and a download the proxy cut failed the job
+  # twice in 400 runs. Both entries build the same files on the same
+  # runner image (the image only matters in the container tests), so they
+  # share one key, and the trixie entry alone saves it.
   deb:
     name: Debian package (${{ matrix.image }})
     needs: [ changes, reach ]
@@ -1396,10 +1402,31 @@ jobs:
         with:
           fetch-depth: 0 # git describe names the version
 
+      # setup-go's own cache off, as in Vet and test: the key of its cache
+      # is go.sum alone, and its entry was filled by a light job first, so
+      # both entries of this job downloaded every module again. The key
+      # (packaging/go-cache.sh key deb) carries the nfpm version of the
+      # Makefile too, which go run builds from modules go.sum does not hold.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           check-latest: true
+          cache: false
+
+      - name: The Go cache's key
+        id: gocache
+        run: packaging/go-cache.sh key deb
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gocache-restore
+        with:
+          path: ${{ steps.gocache.outputs.path }}
+          key: ${{ steps.gocache.outputs.key }}
+          restore-keys: ${{ steps.gocache.outputs.restore-keys }}
+
+      - name: Keep the restored cache from Go's trim
+        if: steps.gocache.outputs.save != 'true' || steps.gocache-restore.outputs.cache-hit == 'true'
+        run: packaging/go-cache.sh hold
 
       - uses: ./.github/actions/ui-bundle
 
@@ -1430,6 +1457,15 @@ jobs:
           name: packages
           path: dist/*.deb
           if-no-files-found: error
+
+      # Once every step passed, from the trixie entry alone as the artifact
+      # is: the two entries would reserve one key, and the later finds it
+      # taken (the step then ends green, and uploads nothing).
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.gocache.outputs.save == 'true' && steps.gocache-restore.outputs.cache-hit != 'true' && matrix.image == 'debian:trixie-slim'
+        with:
+          path: ${{ steps.gocache.outputs.path }}
+          key: ${{ steps.gocache.outputs.key }}
 
   # The Windows service and the macOS LaunchDaemon for real, on their
   # runners (platforms.yml, which nightly.yml calls too: AP TestSpeed,

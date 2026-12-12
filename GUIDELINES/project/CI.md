@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.101.0)
+# Massimo — CI Conventions (v1.102.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -1390,9 +1390,10 @@ Where CI differs, and why:
   its `ok` line saying `(cached)`, is left out of both tables and counted:
   its tests' times are those of the run that was cached.
   The Windows and macOS jobs' unit tests run as before, without the summary.
-- Vet and test, Race and armv6 (ARM runner) keep a Go cache each,
+- Vet and test, Race, armv6 (ARM runner) and Debian package keep a Go cache each,
   the build's and the modules' (`go env GOCACHE GOMODCACHE`),
-  through `packaging/go-cache.sh` and `actions/cache` (AP TestSpeed, D10-A),
+  through `packaging/go-cache.sh` and `actions/cache` (AP TestSpeed, D10-A;
+  the Debian jobs since AP SteadyTests, D141-D, below),
   with setup-go's own cache off.
   setup-go keeps one cache for every job of a run that uses it,
   keyed by `go.sum`, and the first job to end saves it:
@@ -1403,10 +1404,12 @@ Where CI differs, and why:
   and so has Android app, which compiles the bundler alone;
   the other jobs keep it,
   and its 13 MB entry stays until the next Go or `go.sum`.
-  A job's key is its name (Race's `-race` build and armv6's 32-bit one are their own),
+  A job's key is its name (Race's `-race` build, armv6's 32-bit one
+  and the Debian jobs' builds of the binary for three architectures are their own),
   the runner's system and CPU, the Go version,
-  the hash of `go.sum` and `tools/uibundle/go.sum`, and the ISO week:
-  a new cache each week, and with each new Go or `go.sum`.
+  the hash of `go.sum` and `tools/uibundle/go.sum`
+  (the Debian jobs' hash holds the nfpm version as well, below),
+  and the ISO week: a new cache each week, and with each new Go or `go.sum`.
   Only a push to `main` saves,
   once every step passed and where it did not find its key:
   a pull request's cache would be its own, which no other run restores,
@@ -1427,11 +1430,85 @@ Where CI differs, and why:
   in which every package of the module's own compiled again:
   Vet and test's builds took 342 s without a cache and 56 s with it,
   Race's 70 and 20 s, armv6's 55 and 15 s.
-  A week's cache, compressed, is about 0.4 GB for Vet and test
-  and 0.2 GB for each of the other two, the modules' 0.1 GB in each,
-  and GitHub keeps a cache seven days after its last use:
-  two weeks hold about 1.6 GB of the repository's 10 GB,
-  and each new Go or `go.sum`, a new key for all three jobs, about 0.8 GB more.
+  A week's cache, compressed, was about 0.4 GB for Vet and test
+  and 0.2 GB for each of the other two on 2026-11-19,
+  the modules' 0.1 GB in each,
+  and GitHub keeps a cache seven days after its last use.
+  On 2026-12-13 the API listed, for the two `go.sum` of week 50,
+  0.74 and 0.96 GB for Vet and test, 0.23 and 0.27 GB for Race
+  and 0.22 and 0.27 GB for armv6:
+  1.2 to 1.5 GB for each `go.sum` (0.74 + 0.23 + 0.22 = 1.19 GB
+  and 0.96 + 0.27 + 0.27 = 1.50 GB), which a new Go or `go.sum` adds again.
+- Debian package keeps its Go cache as the three do (AP SteadyTests, D141-D).
+  `make packages` builds the binary for amd64, arm64 and 32-bit ARM,
+  and runs nfpm three times through
+  `go run github.com/goreleaser/nfpm/v2/cmd/nfpm@$(NFPM_VERSION)`,
+  which fetches nfpm's own modules, none of them in `go.sum`.
+  A full run (2026-12-12, run 49027178803) downloaded 80 modules
+  in each of the job's two entries, where no other job downloads more than 7:
+  govulncheck 7, LAN against avahi 5, Android emulator 5, Android app 2,
+  which keep what they have.
+  setup-go's cache, which the job kept before, did not help:
+  its key is `go.sum` alone, whichever job of a run ends first saves it,
+  and that is a light one, so the job restored 131 to 193 MB of it
+  and downloaded its modules all the same.
+  Of the 400 runs of `ci.yml` from 2026-12-09 to 2026-12-12
+  exactly two jobs failed on the network,
+  both Debian package jobs, in those downloads.
+  - The key is `go-deb-…`, made as the others are,
+    but its hash holds the Makefile's `NFPM_VERSION`,
+    read from it and never copied, beside the two `go.sum` files:
+    a new nfpm is a new cache, as nfpm's modules are in no `go.sum`.
+    The other three jobs' hash is of the two files alone, as before,
+    so that the caches `main` saved still hit.
+    `go-cache.sh` fails the key step where the Makefile has not exactly
+    one line `NFPM_VERSION = <version>`, or where the version is not a pinned
+    one (`vX.Y.Z`, with a pre-release or build suffix at most):
+    `latest` or `$(X)` would make a key that never changes while nfpm does.
+    `TestGoCacheDebKey` holds both.
+  - The two entries, trixie and bookworm,
+    build the same files on the same runner image:
+    the image only matters in the container tests, after `make packages`.
+    They restore one key, and the trixie entry alone saves it,
+    as it alone uploads the packages (`TestGoCacheJobs`).
+    Two entries saving would reserve the key together,
+    and the later would find it taken:
+    `actions/cache/save` (v6.1.0) catches that, logs it and does not fail,
+    as the emulator's legs, which all try to save the Gradle cache, rely on;
+    one entry spares the second upload and the log line.
+    The save is the job's last step, once every step passed.
+  - A push to `main` saves, as for the three,
+    and the Debian jobs run on one in the runs where Vet and test does:
+    their conditions differ from Vet and test's by the Debian reach,
+    which a push skips, and a skipped job's answer leaves them running,
+    and by the word a manual run leaves out (`,deb,` against `,go,`),
+    which only matters for a manual run.
+    Of the 60 pushes to `main` from 2026-12-10 to 2026-12-12,
+    24 ran Vet and test, Race, armv6 and both Debian entries,
+    23 skipped all of them (the pull request's run had tested the same code,
+    `tested=true`), and 13 ended cancelled before any job,
+    a newer push having taken the group's place.
+    The nightly build runs none of these jobs, and build.yml's job
+    Binaries and packages restores no cache by design (section 6),
+    so no run of either saves one;
+    the pushes to `main` alone do, as they did for the other three,
+    whose week-50 keys were saved on 2026-12-09 and 2026-12-10,
+    the first runs after `go.sum` changed.
+    A pull request restores the newest cache of the same Go,
+    and so, before a push to `main` has saved the week's key, last week's.
+  - The first pull request run of this change finds no `go-deb-` cache
+    and downloads as before: it is cold.
+    The first push to `main` after the merge whose Debian jobs run saves one,
+    and the first run that starts after that restores it.
+  - A week's Debian cache is estimated at 0.3 to 0.5 GB,
+    with nothing to measure it with before the first save:
+    the build cache of three builds of the binary, without tests,
+    and of nfpm, and the modules, 80 of them.
+    Two weeks, or a new Go, `go.sum` or nfpm, hold 0.6 to 1.0 GB
+    of the repository's 10 GB.
+    The repository held 10.7 GB in 87 caches on 2026-12-13, past its 10 GB:
+    GitHub evicts the least recently used past the limit,
+    and this cache adds to it.
 - Android app and Android emulator keep a cache each of Gradle's downloads (AP
   SteadyTests, Block 9; the emulator's three legs all try to save it),
   through `packaging/app-gradle-cache.sh` and `actions/cache`:

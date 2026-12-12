@@ -4,10 +4,13 @@
 package packaging
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -346,30 +349,174 @@ func workflowJob(t *testing.T, wf, id string) string {
 // go-cache.sh, with setup-go's off, holds the trim where it saves
 // nothing (a push to main that found its key among them), and saves on a
 // push to main alone, under the key it restored with, where that key was
-// not found.
+// not found, as its last step. The Debian jobs (AP SteadyTests, D141-D)
+// are the fourth: their two matrix entries share a key, and the trixie
+// entry alone saves it, as it alone uploads the packages.
 func TestGoCacheJobs(t *testing.T) {
 	wf := readWorkflow(t, "ci.yml")
-	jobs := map[string]string{"test": "vet", "race": "race", "armv6": "armv6"}
-	for id, name := range jobs {
+	// Each job's id, its key's name and what its save step asks besides.
+	type cached struct{ name, saveAlso string }
+	jobs := map[string]cached{
+		"test":  {"vet", ""},
+		"race":  {"race", ""},
+		"armv6": {"armv6", ""},
+		"deb":   {"deb", " && matrix.image == 'debian:trixie-slim'"},
+	}
+	for id, c := range jobs {
 		job := workflowJob(t, wf, id)
-		for _, other := range jobs {
-			if other != name {
-				lacks(t, "ci.yml's job "+id, job, "packaging/go-cache.sh key "+other+"\n")
+		for otherID, other := range jobs {
+			if otherID != id {
+				lacks(t, "ci.yml's job "+id, job, "packaging/go-cache.sh key "+other.name+"\n")
 			}
 		}
 		wants(t, "ci.yml's job "+id, job,
 			"          cache: false\n",
-			"        run: packaging/go-cache.sh key "+name+"\n",
+			"        run: packaging/go-cache.sh key "+c.name+"\n",
 			"      - uses: actions/cache/restore@",
 			"          restore-keys: ${{ steps.gocache.outputs.restore-keys }}\n",
 			"        if: steps.gocache.outputs.save != 'true' || steps.gocache-restore.outputs.cache-hit == 'true'\n        run: packaging/go-cache.sh hold\n",
 			"      - uses: actions/cache/save@",
-			"        if: steps.gocache.outputs.save == 'true' && steps.gocache-restore.outputs.cache-hit != 'true'\n")
+			"        if: steps.gocache.outputs.save == 'true' && steps.gocache-restore.outputs.cache-hit != 'true'"+c.saveAlso+"\n")
 		if n := strings.Count(job, "          key: ${{ steps.gocache.outputs.key }}\n"); n != 2 {
 			t.Errorf("job %s uses the key %d times, want 2: restored and saved", id, n)
 		}
+		if n := strings.Count(job, "actions/cache/save@"); n != 1 {
+			t.Errorf("job %s saves its cache in %d steps, want 1", id, n)
+		}
+		if save := strings.LastIndex(job, "      - uses: actions/cache/save@"); save < 0 || strings.Contains(job[save+1:], "\n      - ") {
+			t.Errorf("job %s does not save the cache as its last step: a run that stopped early would save what it got to", id)
+		}
 		if restore, ui := strings.Index(job, "packaging/go-cache.sh hold"), strings.Index(job, "./.github/actions/ui-bundle"); restore < 0 || ui < restore {
 			t.Errorf("job %s builds the UI's bundle before it holds the trim", id)
+		}
+	}
+}
+
+// sumsOf is the hash a job's cache key carries for the files given, as
+// go-cache.sh makes it: the first 16 hex digits of the SHA-256 of their
+// bytes, in order.
+func sumsOf(files ...[]byte) string {
+	h := sha256.New()
+	for _, f := range files {
+		h.Write(f)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+// TestGoCacheDebKey: the Debian jobs' key (AP SteadyTests, D141-D) is
+// their own, and carries the nfpm version the Makefile pins besides the
+// hash of go.sum's, since nfpm's modules, which go run fetches at that
+// version, are in no go.sum: a new nfpm makes a new cache. The other jobs'
+// keys are the hash of the two go.sum files alone, as before the Debian
+// jobs had one, so that the caches main saved still hit; and no job's
+// restore key is a prefix of another's key.
+func TestGoCacheDebKey(t *testing.T) {
+	script, err := filepath.Abs("go-cache.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) []byte {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	// The project's own tree: its Makefile's one line, read here as the
+	// script reads it, and every job's key by the hashes the files give.
+	m := regexp.MustCompile(`(?m)^NFPM_VERSION[ \t]*[:?]?=[ \t]*(\S+)[ \t]*$`).FindAllSubmatch(read("Makefile"), -1)
+	if len(m) != 1 {
+		t.Fatalf("the Makefile has %d lines NFPM_VERSION = <version>, want 1", len(m))
+	}
+	gosums := [][]byte{read("go.sum"), read("tools/uibundle/go.sum")}
+	plain := sumsOf(gosums...)
+	withNfpm := sumsOf(append(slices.Clone(gosums), []byte("nfpm "+string(m[0][1])+"\n"))...)
+	if plain == withNfpm {
+		t.Fatal("the nfpm version leaves the hash as it was")
+	}
+	keys := map[string]map[string]string{}
+	for job, sums := range map[string]string{"vet": plain, "race": plain, "armv6": plain, "deb": withNfpm} {
+		got := runGoCache(t, "pull_request", "refs/pull/7/merge", nil, "key", job)
+		keys[job] = got
+		same := "go-" + job + "-Linux-X64-"
+		if !strings.HasPrefix(got["key"], same) || !strings.Contains(got["key"], "-"+sums+"-20") {
+			t.Errorf("%s: key %q, want %s<go>-%s-<year>-W<week>", job, got["key"], same, sums)
+		}
+	}
+	for job, got := range keys {
+		for other, o := range keys {
+			if job == other {
+				continue
+			}
+			for _, restore := range strings.Split(got["restore-keys"], "\n") {
+				if strings.HasPrefix(o["key"], restore) {
+					t.Errorf("%s's restore key %q would restore %s's cache %q", job, restore, other, o["key"])
+				}
+			}
+		}
+	}
+
+	// A checkout of its own: only the Debian jobs' key follows the nfpm
+	// version, and a Makefile that does not give one version fails it.
+	checkout := func(makefile string) string {
+		t.Helper()
+		dir := t.TempDir()
+		for name, body := range map[string]string{"go.sum": "a\n", "tools/uibundle/go.sum": "b\n", "Makefile": makefile} {
+			p := filepath.Join(dir, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	key := func(dir, job string) string {
+		t.Helper()
+		return runCacheScript(t, dir, script, "pull_request", "refs/pull/7/merge", nil, "key", job)["key"]
+	}
+	v1, v2 := checkout("NFPM_VERSION = v1.0.0\nNFPM ?= go run nfpm@$(NFPM_VERSION)\n"), checkout("NFPM_VERSION = v2.0.0\n")
+	if key(v1, "deb") == key(v2, "deb") {
+		t.Errorf("a new nfpm version left the Debian key as it was: %s", key(v1, "deb"))
+	}
+	if want := sumsOf([]byte("a\n"), []byte("b\n"), []byte("nfpm v1.0.0\n")); !strings.Contains(key(v1, "deb"), "-"+want+"-20") {
+		t.Errorf("the Debian key %q lacks the hash %s of the files and the version", key(v1, "deb"), want)
+	}
+	for _, job := range []string{"vet", "race", "armv6"} {
+		if key(v1, job) != key(v2, job) || !strings.Contains(key(v1, job), "-"+sumsOf([]byte("a\n"), []byte("b\n"))+"-20") {
+			t.Errorf("%s's key follows the nfpm version, or is not the hash of the two go.sum files alone: %q", job, key(v1, job))
+		}
+	}
+	for name, makefile := range map[string]string{
+		"none":      "all:\n",
+		"two":       "NFPM_VERSION = v1.0.0\nNFPM_VERSION = v2.0.0\n",
+		"a comment": "NFPM_VERSION = v1.0.0 # pinned\n",
+		"empty":     "NFPM_VERSION =\n",
+		// One word, but no pinned version: a key made from it would never
+		// change while nfpm does.
+		"latest":       "NFPM_VERSION = latest\n",
+		"a variable":   "NFPM_VERSION = $(NFPM_PIN)\n",
+		"two numbers":  "NFPM_VERSION = v1.2\n",
+		"no v":         "NFPM_VERSION = 2.48.0\n",
+		"a suffix gap": "NFPM_VERSION = v2.48.0-\n",
+	} {
+		dir := checkout(makefile)
+		if _, log, err := runWithOutputs(t, dir, script, []string{"RUNNER_OS=Linux", "RUNNER_ARCH=X64"}, "key", "deb"); err == nil {
+			t.Errorf("%s: the Debian key was made from a Makefile that gives no one version:\n%s", name, log)
+		} else {
+			wants(t, name+": the message", log, "NFPM_VERSION")
+		}
+		if key(dir, "vet") == "" {
+			t.Errorf("%s: Vet and test's key needs no nfpm version, and was not made", name)
+		}
+	}
+	// A pinned version may carry a pre-release or build suffix.
+	for _, version := range []string{"v2.48.0", "v2.48.0-rc.1", "v2.48.0+build.5", "v10.0.12"} {
+		dir := checkout("NFPM_VERSION := " + version + "\n")
+		if want := sumsOf([]byte("a\n"), []byte("b\n"), []byte("nfpm "+version+"\n")); !strings.Contains(key(dir, "deb"), "-"+want+"-20") {
+			t.Errorf("%s: the Debian key %q lacks the hash %s of the files and the version", version, key(dir, "deb"), want)
 		}
 	}
 }
