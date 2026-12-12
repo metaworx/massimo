@@ -55,7 +55,9 @@ class OriginsTest {
         val v9 = listOf("takeNode")
         // contract version 10: whether the list's page has anything open, which the app's Back follows (AP AppPages v1.1, Block 3)
         val v10 = listOf("backOpen")
-        for (call in connect + v3 + v7 + v9 + v10) {
+        // within version 10: the code of the second factor of a proof's step, and the one-time code's way (AP AppPages v1.1, Block 5)
+        val second = listOf("proofSecond", "secondFactor", "oneTimeCode")
+        for (call in connect + v3 + v7 + v9 + v10 + second) {
             assertTrue(call, Origins.allowed(Caller.CONNECT, call))
             assertFalse(call, Origins.allowed(Caller.SERVER, call))
         }

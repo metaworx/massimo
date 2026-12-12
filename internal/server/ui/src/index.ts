@@ -57,7 +57,11 @@ import { parts, register } from "./shared/region";
 import { forgetRepairs } from "./shared/repair";
 import { commonPasswords, hostWord, passwordProblem } from "./shared/password";
 import { sha1Hex } from "./shared/sha1";
+import { loadIdentities, userPath } from "./shared/account";
+import { setWebHost } from "./shared/host";
+import { me } from "./shared/me";
 import { askCode, askPassword, closeAsk } from "./shared/passwordask";
+import type { Passed, Step } from "./shared/second";
 import { askUnlock, closeUnlock } from "./signin/Unlock";
 import { suggestPassword } from "./shared/suggest";
 import { newSession, session, stillSession } from "./shared/session";
@@ -173,6 +177,30 @@ declare global {
 }
 
 helpHost(helpOpen); // the page keeps the explanations shown (app.js); the parts and the plain buttons share its set
+// The password's dialog and the second step's forms ask the page's scripts through this host (shared/host.ts);
+// the apps' connect page passes its own with each ask.
+setWebHost({
+  prove: (user, password, second) => signIn(user, password, "proof", second),
+  send: (body) => apiRequest<Passed | Step>("POST", "api/v1/login/second", body, { auth: false }),
+  oneTimeCode: (code, factorCode) => apiRequest("POST", "api/v1/me/second-factor", { code, proof: true, factor_code: factorCode }),
+  factor: () => !!me.peek()?.user?.second_factor,
+  skew: () => serverSkew,
+  signedOut: () => !me.peek(),
+  inApp: () => !!appBridge(),
+  endSession: (token) => endSession(token),
+  passwordAt: (pending, password) => passwordAtStep<Passed | Step>(pending, password),
+  loadMe: () => {
+    loadMe();
+  },
+  setFirstPassword: async (user, password) => {
+    await apiRequest("PUT", userPath(user), await registerPassword(user, password));
+  },
+  providers: async (user) => {
+    const [ids, enabled] = await Promise.all([loadIdentities(user), loadLoginProviders()]);
+    return enabled.filter((p) => ids.some((i) => i.provider === p.key));
+  },
+  startProvider: (key) => startProvider(key),
+});
 register("language", languageChanged);
 register("icons", iconsChanged);
 register("minute", minuteTick);

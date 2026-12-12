@@ -46,10 +46,13 @@ class ServerApi(
 
     /**
      * Refused is an answer 401: the server takes the bearer no more, or,
-     * for a proof's end, the password was wrong; [code] is the refusal's
-     * code where the server gives one (`login_wrong`), else "".
+     * for a proof's end, the password was wrong, or, for the code of a
+     * second factor, the code; [code] is the refusal's code where the server
+     * gives one (`login_wrong`, `2fa_wrong`), else "", and [params] its
+     * params where it gives them (a wrong code's `tries` left, AP AppPages
+     * v1.1, Block 5), else null.
      */
-    class Refused(message: String, val code: String = "") : IOException(message)
+    class Refused(message: String, val code: String = "", val params: JSONObject? = null) : IOException(message)
 
     /**
      * Failed is any other answer than the one asked for, with the server's
@@ -68,6 +71,37 @@ class ServerApi(
      */
     data class ProofStarted(val login: String, val ke2: String, val ksf: String, val v1: Boolean)
 
+    /**
+     * Proved is what the end of a proof of the password, or a code of its
+     * second factor, answers (AP AppPages v1.1, Block 5): the [Proof] itself,
+     * or a [Step] still pending, which a user with a second factor gets in
+     * place of it (`second`, `pending`, `expires_at`, `recovery_left`; the
+     * server's `login/finish` and `login/second` answer it), for the page to
+     * ask the code of.
+     */
+    sealed class Proved {
+        /** Proof is a proof of the password, good once for its user; never in a log. */
+        data class Proof(val proof: String) : Proved() {
+            override fun toString(): String = "Proof" // never the proof
+        }
+
+        /** Step is the pending step as the server answered it, its four fields alone. */
+        data class Step(val step: JSONObject) : Proved() {
+            override fun toString(): String = "Step(${step.optString("second")})"
+        }
+    }
+
+    /**
+     * OneTimeCode is what the server answers the code of a user without a
+     * password (`POST /api/v1/me/second-factor`, with `proof`): the [proof]
+     * of the change asked and the next one-time code, [setupCode], with the
+     * time it ends at, [setupCodeExpiresAt] as the server writes it, "" for
+     * none; never in a log.
+     */
+    data class OneTimeCode(val proof: String, val setupCode: String, val setupCodeExpiresAt: String) {
+        override fun toString(): String = "OneTimeCode" // never a code
+    }
+
     /** Key is an API key just made: shown once, and its row. */
     data class Key(val token: String, val id: Long) {
         override fun toString(): String = "Key(id=$id)" // never the key
@@ -78,9 +112,16 @@ class ServerApi(
      * made from (`token.key_id`, `POST /api/v1/login/key`), 0 for none, the
      * session's own row (`token.id`), its kind (`token.kind`, `session`
      * or `api` for a key the page holds) and when it was made
-     * (`token.created_at`, as the server writes it).
+     * (`token.created_at`, as the server writes it), and whether the user has a second factor (`user.second_factor`).
      */
-    data class Me(val user: String, val keyId: Long, val tokenId: Long = 0, val kind: String = "", val createdAt: String = "")
+    data class Me(
+        val user: String,
+        val keyId: Long,
+        val tokenId: Long = 0,
+        val kind: String = "",
+        val createdAt: String = "",
+        val secondFactor: Boolean = false,
+    )
 
     /**
      * Token is a row of a user's sessions and keys: its id, its kind, `session` or `api`, and when it was made, as the server writes it;
@@ -127,6 +168,7 @@ class ServerApi(
             token?.optLong("id") ?: 0,
             token?.let { ServerStore.str(it, "kind") } ?: "",
             token?.let { ServerStore.str(it, "created_at") } ?: "",
+            o.optJSONObject("user")?.optBoolean("second_factor") ?: false,
         )
     }
 
@@ -207,14 +249,56 @@ class ServerApi(
     /**
      * proofFinish ends the proof [proofStart] began (`POST
      * /api/v1/login/finish`, without `Authorization`) with [ke3], the
-     * page's, and answers the proof, good once for its user; [Refused]
+     * page's, and answers the proof, good once for its user, or, for a user
+     * with a second factor, the pending step in its place, which [proofSecond]
+     * answers with its code (AP AppPages v1.1, Block 5); [Refused]
      * `login_wrong` for a wrong password.
      */
-    fun proofFinish(base: String, fp: String, login: String, ke3: String): String {
-        val o = request("POST", base, "api/v1/login/finish", fp, null, JSONObject().put("login", login).put("ke3", ke3), HttpURLConnection.HTTP_OK)
+    fun proofFinish(base: String, fp: String, login: String, ke3: String): Proved =
+        proved(request("POST", base, "api/v1/login/finish", fp, null, JSONObject().put("login", login).put("ke3", ke3), HttpURLConnection.HTTP_OK))
+
+    /**
+     * proofSecond answers the pending step [pending] of a proof with [code],
+     * the code of the user's second factor or a recovery code (`POST
+     * /api/v1/login/second`, without `Authorization`, at the address the
+     * probe found, over the connection that trusts the pinned fingerprint):
+     * the proof, or a further step. A wrong code is [Refused] `2fa_wrong`
+     * with its `tries` left in [Refused.params], a step too old `2fa_not_started`.
+     */
+    fun proofSecond(base: String, fp: String, pending: String, code: String): Proved =
+        proved(request("POST", base, "api/v1/login/second", fp, null, JSONObject().put("pending", pending).put("code", code), HttpURLConnection.HTTP_OK))
+
+    /**
+     * oneTimeCode gives the one-time code [code] of a user who has no
+     * password, with the code of the user's second factor, [factorCode],
+     * where the user has one, for the proof of the change the server asked
+     * the password for (`POST /api/v1/me/second-factor`, with `proof`, AP
+     * AppPages v1.1, Block 5, D15-B): the bearer is the [session] the app
+     * holds, which this marks as unlocked. The answer holds the next code.
+     */
+    fun oneTimeCode(base: String, fp: String, session: String, code: String, factorCode: String): OneTimeCode {
+        val body = JSONObject().put("code", code).put("proof", true).apply { if (factorCode.isNotEmpty()) put("factor_code", factorCode) }
+        val o = request("POST", base, "api/v1/me/second-factor", fp, session, body, HttpURLConnection.HTTP_OK)
+        // at the server's limit of proofs it answers the next code without a proof: the code is spent and shown once, so it is
+        // handed on with an empty [OneTimeCode.proof], which the page takes for no proof
+        val proof = ServerStore.str(o, "proof")
+        val next = ServerStore.str(o, "setup_code")
+        if (proof.isEmpty() && next.isEmpty()) throw Failed(HttpURLConnection.HTTP_OK, "no proof in the answer")
+        return OneTimeCode(proof, next, ServerStore.str(o, "setup_code_expires_at"))
+    }
+
+    // proved is an answer of the proof's end: the pending step it holds, else the proof.
+    private fun proved(o: JSONObject): Proved {
+        val second = ServerStore.str(o, "second")
+        val pending = ServerStore.str(o, "pending")
+        if (second.isNotEmpty() && pending.isNotEmpty()) {
+            val step = JSONObject().put("second", second).put("pending", pending)
+            step.put("expires_at", ServerStore.str(o, "expires_at")).put("recovery_left", o.optInt("recovery_left"))
+            return Proved.Step(step)
+        }
         val proof = ServerStore.str(o, "proof")
         if (proof.isEmpty()) throw Failed(HttpURLConnection.HTTP_OK, "no proof in the answer")
-        return proof
+        return Proved.Proof(proof)
     }
 
     /** loginKey makes a session from [key] (`POST /api/v1/login/key`); [Refused] where the server takes the key no more. */
@@ -326,7 +410,7 @@ class ServerApi(
                 throw ClockOff(o.optJSONObject("params")?.optLong("offset") ?: 0L)
             }
             val said = ServerStore.str(o, "error").ifEmpty { "status ${a.code}" }
-            if (a.code == HttpURLConnection.HTTP_UNAUTHORIZED) throw Refused(said, refusal)
+            if (a.code == HttpURLConnection.HTTP_UNAUTHORIZED) throw Refused(said, refusal, o.optJSONObject("params"))
             throw Failed(a.code, said, refusal, o.optJSONObject("params"))
         }
     }

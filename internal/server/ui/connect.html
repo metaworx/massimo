@@ -166,28 +166,17 @@
   <div class="actions"><button type="button" id="move-no" data-i18n="connect.moveNo">Not now</button><button type="button" id="move-yes" class="primary" data-i18n="connect.moveYes">Use it</button></div>
 </dialog>
 
-<!-- The password asked again (AP MobileApp, D162-A): Store login that the
-     server refused 403 password_needed asks here, as a server's page asks
-     in its own dialog (src/shared/passwordask.tsx), with its texts and its
-     classes: by the refusal's way, the user's password, whose proof the
-     page makes by OPAQUE, the bridge carrying its two messages, so that
-     the password stays in the page; a sign-in through a provider, which
-     the app cannot make, to sign out and in again; or who can give the user
-     a password, with Close in Cancel's place. Cancel, Close, Escape and
-     Back keep nothing (connect.js askPassword). -->
-<dialog id="password-ask" class="password-ask" aria-labelledby="password-ask-title">
-  <h3 id="password-ask-title" data-i18n="passwordAsk.title">Confirm with your password</h3>
-  <form id="password-ask-form" class="password-ask-form">
-    <p id="password-ask-text" class="password-ask-text"></p>
-    <input type="text" id="password-ask-user" name="username" autocomplete="username" readonly hidden>
-    <div id="password-ask-field" class="field wide">
-      <label for="password-ask-input" data-i18n="passwordAsk.password">Password</label>
-      <input type="password" id="password-ask-input" class="field-control" name="password" autocomplete="current-password">
-    </div>
-    <p id="password-ask-error" class="small bad password-ask-error" role="alert"></p>
-    <div class="actions"><span class="actions-right"><button type="button" id="password-ask-cancel" class="form-cancel" data-i18n="action.cancel">Cancel</button><button type="button" id="password-ask-close" class="form-cancel hidden" data-i18n="action.close">Close</button><button type="submit" id="password-ask-send" class="primary" data-i18n="passwordAsk.send">Confirm</button></span></div>
-  </form>
-</dialog>
+<!-- The password asked again (AP MobileApp, D162-A; AP AppPages v1.1, Block 5):
+     Store login that the server refused 403 password_needed asks in the
+     shared parts' dialog (src/shared/passwordask.tsx), drawn here at the
+     first ask, as a server's page draws it: the user's password, whose
+     proof the page makes by OPAQUE, the bridge carrying its messages, so
+     that the password stays in the page, followed by the code of the second
+     factor for a user who has one; the one-time code of a user without a
+     password; a sign-in through a provider, which the app cannot make, to
+     sign out and in again; or who can give the user a password. Cancel,
+     Close, Escape and Back keep nothing (connect.js askPassword). -->
+<div id="password-ask"></div>
 
 <!-- A saved server in the list: a tap opens it, the app asking for the
      fingerprint first where a login is kept, the sign-in icon (where a

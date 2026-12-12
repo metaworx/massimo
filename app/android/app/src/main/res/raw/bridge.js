@@ -99,6 +99,11 @@
     api.keep = (id, url, proof) => call("keep", id, url, proof || "");
     api.proofStart = (id, url, user, ke1) => call("proofStart", id, url, user, ke1);
     api.proofFinish = (id, url, login, ke3) => call("proofFinish", id, url, login, ke3);
+    // the code of the second factor a proof's pending step asks for, whether the held session's user has a factor, and the one-time
+    // code of a user without a password: the dialog's calls (AP AppPages v1.1, Block 5), within version 10
+    api.proofSecond = (id, url, pending, code) => call("proofSecond", id, url, pending, code);
+    api.secondFactor = (id, url) => call("secondFactor", id, url);
+    api.oneTimeCode = (id, url, code, factorCode) => call("oneTimeCode", id, url, code, factorCode || "");
     // the take-on of the server that answers at the server's addresses with another node, the server as saved (version 9)
     api.takeNode = (id, node) => call("takeNode", id, node);
     // whether anything on the page is open that Back closes: the app's back callback is on while it is, and sends the event

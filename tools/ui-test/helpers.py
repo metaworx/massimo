@@ -2762,6 +2762,16 @@ def factor_user(name, password=FACTOR_PASSWORD, role="operator"):
     return secret, done["recovery_codes"]
 
 
+def new_code_shown(page):
+    """The new one-time code the page shows once, kept."""
+    shown = page.locator(".new-code-value")
+    shown.wait_for()
+    code = shown.inner_text()
+    assert len(code) == 11 and code[5] == "-", f"a one-time code: {code!r}"
+    page.locator(".new-code-kept").click()
+    return code
+
+
 def open_add_user(page):
     """Add a user pressed and, where the form offers a one-time code (a
     page signed in with a session), Password chosen, as the tests of the
@@ -2771,6 +2781,21 @@ def open_add_user(page):
     how = page.locator("#user-new-how")
     if how.count():
         how.select_option("password")
+
+
+def opaque_factor_user(new_context, guard, watch, name):
+    """factor_user, its password then of version 2, which the app's proof
+    needs (a user of version 1 is upgraded at its first password sign-in on
+    a server's page, which this makes, in a page of its own, with the
+    factor's current code: the password sign-in of login.js and the second
+    step's answer, no card); (its secret, its recovery codes). The current
+    code is spent, so the test takes the next (totp_code, offset 1)."""
+    secret, recovery = factor_user(name)
+    page = own_page(new_context, guard, watch, ready="card")
+    page.evaluate("""([name, password, code]) => signIn(name, password, undefined, (step) =>
+        apiRequest("POST", "api/v1/login/second", { pending: step.pending, code }, { auth: false }))""", [name, FACTOR_PASSWORD, totp_code(secret)])
+    page.close()
+    return secret, recovery
 
 
 def code_user(name, role="operator"):

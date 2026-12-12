@@ -110,7 +110,15 @@
 //            the proof the page makes by OPAQUE, go to the page's own
 //            server (api/v1/login/start and /finish), whatever
 //            the server and the address, as the app's bridge carries them,
-//            a refusal rejecting with its code and params
+//            a refusal rejecting with its code and params. A user with a
+//            second factor gets the pending step from proofFinish in place
+//            of the proof, an object with second, pending, expires_at and
+//            recovery_left, which proofSecond(id, url, pending, code)
+//            answers with the proof or a further step (AP AppPages v1.1,
+//            Block 5). held {<server id>: token} is the session the app
+//            holds at a server, which secondFactor(id, url) (GET api/v1/me)
+//            and oneTimeCode(id, url, code, factorCode) (POST
+//            api/v1/me/second-factor) use as their bearer
 //
 // The connect page's bridge is version 7: save keeps start at one server
 // at most and turns it on for the first one added, as the adapters do,
@@ -147,7 +155,8 @@
 // window.__fakeBridge.left. It returns whether the event was sent.
 // Every call is recorded in window.__fakeBridge.calls as [name, args…]
 // (keep's proof only where one is given, proofStart's without its ke1,
-// proofFinish's without its login and ke3),
+// proofFinish's without its login and ke3, proofSecond's without its code,
+// oneTimeCode's without its codes),
 // and the servers, the settings and the token as they stand in
 // window.__fakeBridge.
 (() => {
@@ -187,12 +196,19 @@
   // <base> is the server's root), as the app's bridge carries a proof's
   // message, and resolves what pick takes of the answer, or rejects with
   // the refusal's words, code and params.
-  const relay = async (path, body, pick) => {
-    const resp = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  // relay posts body to the page's own server, with the bearer token where one is given, and picks the answer
+  const relay = async (path, body, pick, token) => {
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = "Bearer " + token;
+    const resp = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
     const o = await resp.json().catch(() => ({}));
     if (!resp.ok) return refused(o.error || "status " + resp.status, o.code || "", o.params, 0);
     return pick(o);
   };
+  // proved is a proof's end as the app's bridge answers it (Bridge.kt proved): the proof, a string, or the pending step, its four fields
+  const proved = (o) => (o.second ? { second: o.second, pending: o.pending, expires_at: o.expires_at || "", recovery_left: o.recovery_left || 0 } : o.proof);
+  // held is the session the app holds at server id, config held: never given to the page
+  const held = (id) => (cfg.held || {})[id] || "";
   // answerOf resolves an answer, or rejects one of "error:<message>".
   const answerOf = (v, ms) => (typeof v === "string" && v.startsWith("error:") ? new Promise((_, reject) => setTimeout(() => reject(new Error(v.slice(6))), ms || 0)) : later(v, ms));
   // hold keeps the token t as the server's page's, returning the one it replaces.
@@ -533,7 +549,27 @@
       },
       proofFinish(id, url, login, ke3) {
         call("proofFinish", id, url);
-        return relay("api/v1/login/finish", { login, ke3 }, (o) => o.proof);
+        return relay("api/v1/login/finish", { login, ke3 }, proved);
+      },
+      // the code of the second factor a proof's pending step asks for (AP AppPages v1.1, Block 5): the proof, or a further step
+      proofSecond(id, url, pending, code) {
+        call("proofSecond", id, url, pending);
+        return relay("api/v1/login/second", { pending, code }, proved);
+      },
+      // whether the user of the session the app holds at the server has a second factor (GET api/v1/me with it)
+      async secondFactor(id, url) {
+        call("secondFactor", id, url);
+        const resp = await fetch("api/v1/me", { headers: { Authorization: "Bearer " + held(id) } });
+        const o = await resp.json().catch(() => ({}));
+        if (!resp.ok) return refused(o.error || "status " + resp.status, o.code || "", o.params, 0);
+        return !!(o.user && o.user.second_factor);
+      },
+      // the one-time code of a user without a password, with the factor's code where the user has one: the proof and the next code
+      oneTimeCode(id, url, code, factorCode) {
+        call("oneTimeCode", id, url);
+        const body = { code, proof: true };
+        if (factorCode) body.factor_code = factorCode;
+        return relay("api/v1/me/second-factor", body, (o) => o, held(id));
       },
     });
   }

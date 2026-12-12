@@ -28,7 +28,9 @@
  * shows them, and passes once the user says they are kept, so that the page
  * loads after that. A step with no pending id is none of the server's: its
  * code is not sent but answered as typed, for a request that takes it
- * itself (currentPassword of login.js).
+ * itself (currentPassword of login.js). What the forms ask of the page they
+ * are drawn in (the request of a step, the clock, a session to end) goes
+ * through the wait's host (host.ts), so that they reach no global of it.
  */
 
 import { type Signal, signal } from "@preact/signals";
@@ -37,6 +39,7 @@ import type { SecondCodeStep, SecondPasswordStep, SecondSetupStep, SecondStep } 
 import { Notice } from "./badge";
 import { RecoveryCodes, Secret } from "./factor";
 import { Switch } from "./field";
+import { type AskHost, webHost } from "./host";
 import { useLang } from "./lang";
 import { NewPassword, newPasswordProblem, useListWait } from "./password";
 import { busyProps } from "./question";
@@ -63,6 +66,8 @@ export type Step = SecondStep | SecondSetupStep | SecondCodeStep | SecondPasswor
 /** A sign-in being waited for; id tells one wait's form from the next's. */
 export interface CodeWait {
   readonly id: number;
+  /** The page's end of it (host.ts). */
+  readonly host: AskHost;
   /** The step asked for now. */
   readonly step: Signal<Step>;
   /** The session the last step gave, while its codes are shown; null before. */
@@ -93,7 +98,7 @@ let waits = 0;
  * a session that comes after that, and one held when it is left or ended,
  * is ended at the server.
  */
-export function codeWait(first: Step): { wait: CodeWait; answer: Promise<Passed | null> } {
+export function codeWait(first: Step, host: AskHost = webHost()): { wait: CodeWait; answer: Promise<Passed | null> } {
   let over = false;
   let taken: Passed | null = null;
   let done!: (a: Passed | null) => void;
@@ -111,11 +116,12 @@ export function codeWait(first: Step): { wait: CodeWait; answer: Promise<Passed 
   // the session held goes with a step that gives it to nobody
   const drop = () => {
     const held = shown.peek();
-    if (held?.token) endSession(held.token);
+    if (held?.token) host.endSession?.(held.token);
     shown.value = null;
   };
   const wait: CodeWait = {
     id: ++waits,
+    host,
     step: signal(first),
     shown,
     sending: signal(false),
@@ -127,11 +133,11 @@ export function codeWait(first: Step): { wait: CodeWait; answer: Promise<Passed 
       }
       if (!a.recovery_codes && !a.setup_code) wait.passed(a);
       else if (over) {
-        if (a.token) endSession(a.token);
+        if (a.token) host.endSession?.(a.token);
       } else shown.value = a;
     },
     passed(a) {
-      if (over && a !== taken && a.token) endSession(a.token);
+      if (over && a !== taken && a.token) host.endSession?.(a.token);
       once(() => {
         taken = a;
         done(a);
@@ -164,11 +170,6 @@ export function stepTitle(wait: CodeWait): string | null {
 
 /** A refusal of POST api/v1/login/second. */
 type Refusal = Error & { code?: string; params?: { tries?: number } | null };
-
-/** send posts what a pending step is answered with. */
-function send(body: Record<string, unknown>): Promise<Passed | Step> {
-  return apiRequest<Passed | Step>("POST", "api/v1/login/second", body, { auth: false });
-}
 
 /**
  * useStep is what a step's form sends with: busy while a request runs,
@@ -203,8 +204,8 @@ function useStep(wait: CodeWait) {
 }
 
 /** Skew says that the browser's clock and the server's differ by more than 30 s, where they do. */
-function Skew() {
-  if (Math.abs(serverSkew) <= SKEW_MS) return null;
+function Skew({ wait }: { wait: CodeWait }) {
+  if (Math.abs(wait.host.skew()) <= SKEW_MS) return null;
   return <p class="notice small second-skew" role="note">{t("second.skew")}</p>;
 }
 
@@ -266,7 +267,7 @@ function SetupForm({ wait, step, id, cancel, onCancel }: FormProps & { step: Sec
     ev.preventDefault();
     const given = value.trim();
     if (!given) return;
-    post(() => send({ pending: step.pending, code: given, end_others: endOthers }), true, (err) => {
+    post(() => wait.host.send({ pending: step.pending, code: given, end_others: endOthers }), true, (err) => {
       if (err.code !== "2fa_code_wrong") return false;
       setError(t("factor.wrongCode"));
       setValue("");
@@ -282,7 +283,7 @@ function SetupForm({ wait, step, id, cancel, onCancel }: FormProps & { step: Sec
           : t("second.resetBox", { date: fmtShortTime(Date.parse(reset.time)) })) + " " + t("second.resetHint")} />
       )}
       <p ref={top} tabIndex={-1} class="second-why">{t("second.setupText")}</p>
-      <Skew />
+      <Skew wait={wait} />
       <Secret secret={step} id={id + "-secret"} />
       <form class="second-form" onSubmit={submit}>
         <p>{t("factor.firstCode")}</p>
@@ -292,7 +293,7 @@ function SetupForm({ wait, step, id, cancel, onCancel }: FormProps & { step: Sec
         <Switch id={id + "-end-others"} name="end_others" label={t("factor.endOthers")} checked={endOthers} onChange={setEndOthers} />
         <p class="muted small">{t("factor.endOthersHint")}</p>
         <p class="second-other">
-          <button type="button" class="second-later" disabled={busy} onClick={() => post(() => send({ pending: step.pending, skip: true }), true)}>
+          <button type="button" class="second-later" disabled={busy} onClick={() => post(() => wait.host.send({ pending: step.pending, skip: true }), true)}>
             {t(wait.tookCode ? "second.skip" : "second.later")}
           </button>
         </p>
@@ -327,7 +328,7 @@ function CodeForm({ wait, step, id, submit, cancel, onCancel }: FormProps & { st
       wait.passed({ token: "", code: given });
       return;
     }
-    post(() => send({ pending: step.pending, code: given }), false, (err) => {
+    post(() => wait.host.send({ pending: step.pending, code: given }), false, (err) => {
       if (err.code !== "2fa_wrong") return false;
       const tries = err.params?.tries || 0;
       if (!tries) wait.ended(t("second.spent"));
@@ -341,7 +342,7 @@ function CodeForm({ wait, step, id, submit, cancel, onCancel }: FormProps & { st
   return (
     <form class="second-form" onSubmit={onSubmit}>
       <p class="muted second-text">{left > 0 ? t("second.textOrRecovery", { left }) : t("second.text")}</p>
-      <Skew />
+      <Skew wait={wait} />
       <label><span>{t(left > 0 ? "factor.offCode" : "second.code")}</span> <input ref={input} type="text" id={id} class="mono" name="code"
         autocomplete="one-time-code" autocapitalize="none" spellcheck={false} inputMode={left > 0 ? "text" : "numeric"} value={value}
         onInput={(ev) => setValue(ev.currentTarget.value)} /></label>
@@ -366,7 +367,7 @@ function SetupCodeForm({ wait, step, id, submit, cancel, onCancel }: FormProps &
     ev.preventDefault();
     const given = value.trim();
     if (!given) return;
-    post(() => send({ pending: step.pending, code: given }), false, (err) => {
+    post(() => wait.host.send({ pending: step.pending, code: given }), false, (err) => {
       if (err.code !== "2fa_setup_code_wrong") return false;
       setError(err.message);
       setValue("");
@@ -414,7 +415,9 @@ function PasswordForm({ wait, step, id, cancel, onCancel }: FormProps & { step: 
     };
     if (listWait.stops(ev, () => newRef.current?.value || "", refuses)) return;
     wait.tookCode = false;
-    post(() => passwordAtStep<Passed | Step>(step.pending, password), true);
+    const at = wait.host.passwordAt;
+    if (!at) throw new Error("this host sets no password at a step");
+    post(() => at(step.pending, password), true);
   };
   return (
     <form class="second-form" onSubmit={submit}>
@@ -426,7 +429,7 @@ function PasswordForm({ wait, step, id, cancel, onCancel }: FormProps & { step: 
       <p class="second-other">
         <button type="button" class="second-codes" disabled={busy} onClick={() => {
           wait.tookCode = true;
-          post(() => send({ pending: step.pending, new_code: true }), true);
+          post(() => wait.host.send({ pending: step.pending, new_code: true }), true);
         }}>{t("second.useCodes")}</button>
       </p>
       <div class="actions">

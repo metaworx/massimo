@@ -63,8 +63,33 @@ class ServerApiTest {
                 ex.requestMethod == "POST" && path == "/api/v1/login/finish" && bearer.isEmpty() &&
                     JSONObject(body).let { it.optString("login") == "login-1" && it.optString("ke3") == "ke3-x" } ->
                     answer(ex, 200, """{"proof":"proof-1","expires_at":"2026-12-10T12:05:00Z"}""")
+                // a user with a second factor: the pending step in place of the proof, then its code (AP AppPages v1.1, Block 5)
+                ex.requestMethod == "POST" && path == "/api/v1/login/finish" && bearer.isEmpty() && JSONObject(body).optString("ke3") == "ke3-second" ->
+                    answer(ex, 200, """{"second":"totp","pending":"pending-1","expires_at":"2026-12-10T12:05:00Z","recovery_left":2}""")
+                ex.requestMethod == "POST" && path == "/api/v1/login/second" && bearer.isEmpty() && JSONObject(body).optString("pending") == "pending-1" ->
+                    when (JSONObject(body).optString("code")) {
+                        "123456" -> answer(ex, 200, """{"proof":"proof-1","expires_at":"2026-12-10T12:05:00Z"}""")
+                        "again" -> answer(ex, 200, """{"second":"totp","pending":"pending-2","expires_at":"2026-12-10T12:05:00Z","recovery_left":1}""")
+                        else -> answer(ex, 401, """{"error":"wrong code","code":"2fa_wrong","params":{"tries":2}}""")
+                    }
+                ex.requestMethod == "POST" && path == "/api/v1/login/second" ->
+                    answer(ex, 401, """{"error":"the step is spent","code":"2fa_not_started"}""")
                 ex.requestMethod == "POST" && path == "/api/v1/login/finish" ->
                     answer(ex, 401, """{"error":"wrong name or password","code":"login_wrong"}""")
+                // the one-time code's way (D15-B): the held session's user has a factor, and the code gives a proof and the next code
+                ex.requestMethod == "GET" && path == "/api/v1/me" && bearer == "session-factor" ->
+                    answer(ex, 200, """{"mode":"users","user":{"name":"anna maria","role":"operator","second_factor":true}}""")
+                ex.requestMethod == "POST" && path == "/api/v1/me/second-factor" && bearer == "session-factor" ->
+                    JSONObject(body).let {
+                        if (it.optString("code") == "limit-code") {
+                            // the server at its limit of proofs: the code is spent, the next one comes, no proof
+                            answer(ex, 200, """{"ok":true,"setup_code":"next-code","setup_code_expires_at":"2027-01-10T12:00:00Z"}""")
+                        } else if (it.optString("code") == "once-code" && it.optBoolean("proof") && it.optString("factor_code") == "654321") {
+                            answer(ex, 200, """{"ok":true,"proof":"proof-1","expires_at":"2026-12-10T12:05:00Z","setup_code":"next-code","setup_code_expires_at":"2027-01-10T12:00:00Z"}""")
+                        } else {
+                            answer(ex, 403, """{"error":"wrong code","code":"2fa_setup_code_wrong"}""")
+                        }
+                    }
                 ex.requestMethod == "GET" && path == "/api/v1/me" && bearer == "session-1" ->
                     answer(ex, 200, """{"mode":"users","user":{"name":"anna maria","role":"operator"}}""")
                 ex.requestMethod == "POST" && path == "/api/v1/users/anna%20maria/tokens" && bearer == "session-1" ->
@@ -172,8 +197,10 @@ class ServerApiTest {
         assertEquals(ServerApi.ProofStarted("login-1", "ke2-x", "m=19456,t=2,p=1", false), started)
         val start = JSONObject(seen.last().removePrefix("POST /api/v1/login/start").trim())
         assertEquals(listOf("anna maria", "ke1-x", "proof"), listOf(start.optString("user"), start.optString("ke1"), start.optString("purpose")))
-        val proof = api.proofFinish(base, "", started.login, "ke3-x")
-        assertEquals("proof-1", proof)
+        val proved = api.proofFinish(base, "", started.login, "ke3-x")
+        assertEquals(ServerApi.Proved.Proof("proof-1"), proved)
+        assertFalse("a proof is never printed", proved.toString().contains("proof-1"))
+        val proof = (proved as ServerApi.Proved.Proof).proof
         // with it: the key's request carries it as X-Massimo-Password-Proof
         val key = api.createKey(base, "", "session-3", "anna maria", "x", proof = proof)
         assertEquals(ServerApi.Key("key-secret", 43), key)
@@ -196,6 +223,65 @@ class ServerApiTest {
         }
         // no other request carries a proof
         assertEquals(listOf("proof-1", "proof-2"), proofs.filter { it.isNotEmpty() })
+    }
+
+    @Test
+    fun aUserWithASecondFactorGetsAStepAndAnswersItWithTheCode() {
+        // the end of the proof hands the pending step on, its four fields (AP AppPages v1.1, Block 5)
+        val step = api.proofFinish(base, "", "login-1", "ke3-second") as ServerApi.Proved.Step
+        assertEquals(listOf("totp", "pending-1", "2026-12-10T12:05:00Z", 2), listOf("second", "pending", "expires_at", "recovery_left").map { step.step.get(it) })
+        // a wrong code is Refused with its tries left, and takes no step
+        try {
+            api.proofSecond(base, "", "pending-1", "000000")
+            fail("a wrong code proved")
+        } catch (e: ServerApi.Refused) {
+            assertEquals("2fa_wrong", e.code)
+            assertEquals(2, e.params?.optInt("tries"))
+        }
+        // the answer to a code may be a further step, else the proof
+        val further = api.proofSecond(base, "", "pending-1", "again") as ServerApi.Proved.Step
+        assertEquals("pending-2", further.step.getString("pending"))
+        assertEquals(ServerApi.Proved.Proof("proof-1"), api.proofSecond(base, "", "pending-1", "123456"))
+        // no bearer, no password: the step's id and the code alone
+        val second = seen.last()
+        assertTrue(second, second.startsWith("POST /api/v1/login/second  "))
+        assertEquals(setOf("pending", "code"), JSONObject(second.substringAfter("/login/second").trim()).keys().asSequence().toSet())
+        assertEquals("no proof header on the step's request", "", proofs.last())
+        // a step the server has spent
+        try {
+            api.proofSecond(base, "", "pending-x", "123456")
+            fail("a spent step proved")
+        } catch (e: ServerApi.Refused) {
+            assertEquals("2fa_not_started", e.code)
+            assertEquals(null, e.params)
+        }
+    }
+
+    @Test
+    fun theOneTimeCodesWayAsksTheFactorAndGivesTheCodeWithTheSession() {
+        // D15-B: the flag comes from GET /api/v1/me with the held session, the code's call has it as its bearer
+        assertTrue(api.whoami(base, "", "session-factor").secondFactor)
+        assertFalse(api.whoami(base, "", "session-1").secondFactor)
+        val got = api.oneTimeCode(base, "", "session-factor", "once-code", "654321")
+        assertEquals(ServerApi.OneTimeCode("proof-1", "next-code", "2027-01-10T12:00:00Z"), got)
+        assertFalse("a code is never printed", got.toString().contains("next-code") || got.toString().contains("proof-1"))
+        val sent = JSONObject(seen.last().substringAfter("POST /api/v1/me/second-factor session-factor").trim())
+        assertEquals(listOf("once-code", true, "654321"), listOf(sent.get("code"), sent.get("proof"), sent.get("factor_code")))
+        // without a factor's code the field is left out
+        try {
+            api.oneTimeCode(base, "", "session-factor", "once-code", "")
+            fail("proved without the factor's code")
+        } catch (e: ServerApi.Failed) {
+            assertEquals("2fa_setup_code_wrong", e.code)
+        }
+        assertFalse(JSONObject(seen.last().substringAfter("POST /api/v1/me/second-factor session-factor").trim()).has("factor_code"))
+    }
+
+    @Test
+    fun theNextCodeIsKeptWhereTheServerGivesNoProof() {
+        // at its limit of proofs the server spends the code and gives the next one alone, shown once: not thrown away
+        val got = api.oneTimeCode(base, "", "session-factor", "limit-code", "")
+        assertEquals(ServerApi.OneTimeCode("", "next-code", "2027-01-10T12:00:00Z"), got)
     }
 
     @Test

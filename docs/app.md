@@ -176,6 +176,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     the page asks for it in the dialog a server's page asks in,
     makes its proof by OPAQUE (`proofStart`, `proofFinish`)
     and keeps again with it, once (`keep`'s `proof`; AP MobileApp, D162-A);
+    the dialog is the shared parts' one (AP AppPages v1.1, Block 5), with the
+    code of a second factor after the password (`proofSecond`) and the
+    one-time code of a user without a password (`oneTimeCode`);
     Cancel, a sign-in through a provider, which the dialog cannot answer at once,
     and a server that asks again keep nothing,
     the line under it saying so in plain words;
@@ -236,7 +239,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   v1.0): the page keeps no history entry of its own.
   It tells the app, through `backOpen(open)` (version 10), whether anything is
   open that Back closes: the ☰, a floating box (a question), a dialog (the
-  fingerprint sheet, the password's, the move sheet), a panel (a server's
+  fingerprint sheet and the move sheet, and the password's dialog, a box of
+  the shared parts), a panel (a server's
   settings, a page other than the first: Add server or Settings, which Back
   closes by showing the first page: Servers once a server is saved, Add
   server while none is);
@@ -248,11 +252,12 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   with something open Back never leaves the app, and with nothing open it does.
   On a server's page the callback stays on while the WebView can go back.
   The page closes the top layer at each `back` and tells its state again:
-  the fingerprint sheet, as its Cancel does, the password's dialog and the move
-  sheet before the rest; then a floating box, as Escape closes it
-  (`MassimoParts.closeTop`), the panel under it staying (D3-A), and a box held,
-  its Yes being sent, staying open (D13-A); then the open ☰; then the panel
-  opened last.
+  the fingerprint sheet, as its Cancel does, and the move sheet before the rest;
+  then a floating box, among them the password's dialog (Cancel's close), as
+  Escape closes it (`MassimoParts.closeTop`), the panel under it staying (D3-A),
+  and a box held, its Yes being sent or a one-time code shown that is kept once
+  (the password's dialog), staying open, the app staying (D13-A); then the open ☰;
+  then the panel opened last.
   A server's settings whose Connection differs from what is kept show Connection
   and ask once, in the shared box under the panel's **×**, a warning with the
   focus on **Stay**, which keeps them (D93-A, D14-A), or **Discard**; a second
@@ -364,6 +369,20 @@ fails, the form says `connect.takeOn.failed` with the error under the field;
 on.
 Drawn again with another `node` the form keeps what is typed;
 `MassimoParts.takeOn(host, null)` takes it away.
+
+Another entry, `askPassword`, is the password's dialog (AP AppPages v1.1,
+Block 5): `MassimoParts.askPassword(params, host)`, the shared dialog of a
+server's page (`shared/passwordask.tsx`) for a refusal `password_needed`'s
+`params`, which resolves to `{proof}` or `null`.
+The page's `<div id="password-ask">` holds it, drawn at the first ask.
+The `host` is the page's end of the dialog (`shared/host.ts`), made for the
+server and the address Store login uses: `prove` makes the OPAQUE proof, a
+pending step going to the dialog's code form (`second`); `send` takes the
+step's code (`proofSecond`: the proof, or a further step; a wrong code rejects
+`2fa_wrong` with its `params.tries`); `factor` and `oneTimeCode` are the bridge's
+calls of the same names. Its ways are `password`, `provider` (which says to
+sign out and in again), `none` and `code`, not `first`: the server's first
+password is set on a server's page.
 
 ### A server's settings
 
@@ -492,6 +511,9 @@ the page sees only what follows.
   has anything open that Back closes (AP AppPages v1.1, Block 3; MobileApp.D187-A,
   MobileApp.D188-A), and the event `back`, the system's Back sent while it does;
   the page tests for `backOpen` and tells an app before it nothing.
+  `proofSecond`, `secondFactor` and `oneTimeCode`, the calls of the password's
+  dialog for a second factor and for one-time codes, came within version 10
+  with no new number (AP AppPages v1.1, Block 5), as `trade` did for version 9.
 - **Where the bridge exists, and with what:**
   - on the connect page, the shell's own origin: every call below
     but `token` and `setToken`;
@@ -540,7 +562,10 @@ the page sees only what follows.
 | `exit()` | `null` | ends the app as a swipe from the recent apps does (version 7; AP MobileApp, D91-A): drops the sessions held in memory, each one recorded as held moving into its server's `unended` with its revoke code at once (`MassimoApp.exit`), sends nothing to a server from then on, a check the page asked for just before among it, and a run begun before it (a check, Sign out of all, Forget login, Remove, Forget all) ends at its next request, what it left staying noted for the next start (D134-A), answers the page no more, and ends the task (`finishAndRemoveTask`); the codes go at the next start's contact. Android only |
 | `keep(id, url, proof)` | `true`, or `false` | Store login (version 7): keeps the login by fingerprint for the session the app holds for the server at `url`, one of its addresses without a fragment, the one the probe found, as `login.keep` does for a server's page: the user from `GET /api/v1/me`, a key of the user's made with the session (`POST /api/v1/users/{name}/tokens`, labelled with the phone, bound to the phone where the server can bind: version 8), the fingerprint asked once and the key sealed under the app key with its revoke code beside its id; a login kept bound then has the app hold a session of its key in place of the password's, which it ends (within version 9, "The login bound to the phone", D165-A), or where that fails, the password's owed it at the next opening (D166-A); `false`, nothing kept and the key revoked again, where the prompt was not passed; never over plain HTTP outside the private ranges; refused without a session held there. `proof`, optional (within version 7 in 0.18 and 9 in 0.19, AP MobileApp, D162-A), a proof of the user's password that `proofFinish` answered, goes with the key's request as `X-Massimo-Password-Proof`, beside `bind_key` and `bind_proof` where the server can bind; where the server asks for the password first, it rejects with the `code` `password_needed` and its `params`, `user` and `way` (docs/api-v1.md, "The password asked again"), in plain words, as `login.keep` does |
 | `proofStart(id, url, user, ke1)` | `{login, ke2, ksf, v1}` | the start of a proof of `user`'s password (within version 7 in 0.18 and 9 in 0.19, D162-A): `POST /api/v1/login/start` with `ke1`, the page's OPAQUE client's, and the purpose `proof`, without a token, at `url`, one of the server's addresses, the one the probe found, never over plain HTTP outside the private ranges; the server's answer as it is, but `expires_at`; a refusal rejects with its `code` and `params` |
-| `proofFinish(id, url, login, ke3)` | the proof, a string | its end: `POST /api/v1/login/finish` with the page's `ke3`, at the same address; a wrong password rejects with the `code` `login_wrong`. The page makes both messages, so the password stays in the page, as on a server's page |
+| `proofFinish(id, url, login, ke3)` | the proof, a string, or a pending step | its end: `POST /api/v1/login/finish` with the page's `ke3`, at the same address; for a user with a second factor the pending step in place of the proof, an object `{second, pending, expires_at, recovery_left}` that `proofSecond` answers (within version 10; AP AppPages v1.1, Block 5); a wrong password rejects with the `code` `login_wrong`. The page makes both messages, so the password stays in the page, as on a server's page |
+| `proofSecond(id, url, pending, code)` | the proof, a string, or a further step | the code of a second factor a pending step of a proof asks for (within version 10; AP AppPages v1.1, Block 5): `POST /api/v1/login/second` with `pending` and `code`, a code of the app or a recovery code, without a token, at the same address with the pinned fingerprint; a wrong code rejects with the `code` `2fa_wrong` and its `params`, `tries` left; a step too old with `2fa_not_started` |
+| `secondFactor(id, url)` | `true` or `false` | whether the user of the session the app holds for the server has a second factor (within version 10; D15-B): `GET /api/v1/me` with that session, which the page never sees; refused without a session held there |
+| `oneTimeCode(id, url, code, factorCode)` | `{proof, setup_code, setup_code_expires_at}` | the current one-time code of a user without a password, with the code of the second factor in `factorCode` where the user has one (within version 10; D15-B): `POST /api/v1/me/second-factor` with `proof` true and the session held as the bearer; the answer holds the proof of the change and the next code, which the page shows once; refused without a session held there |
 | `backOpen(open)` | `null` | version 10: the page's word of whether anything on it is open that Back closes (`open` true, else false); the adapter's back callback follows it while the list is shown, and sends the event `back` (Android `MainActivity.followBack`); the list's page alone may call it |
 | `takeNode(id, node)` | the server as saved | the take-on of another server at the server's addresses (version 9; AP MobileApp v1.7, D164-C, F50), the node the user typed, trimmed: probes the server's two addresses with its pinned fingerprint, as `probe` does, and refuses where one of them answers with the `node` saved ("The server saved answers at one of its addresses again") or none answers with the node given ("No server answers at the server's addresses with that id now"), changing nothing; else forgets on the phone the session held for the server, what was checked of it and the clock found off for it (`Sessions.forget`), then the kept login with its Keystore keys (`forgetLogin`: a login kept at the old server never moves to the new one), and saves the server with the new `node`, which drops `unrevoked`, `unended` and `held` as `save` does where the node changes; a removed server's codes of the new node are taken back as `save` takes them (D117-A). Its id, name, addresses, choices and pinned certificate stay: a certificate that changed too is trusted by its own step (`trust`). A node equal to the one saved answers the server as it is, without a probe (`TakeOn`) |
 | `core.start()`, `core.stop()`, `core.status()` | the core's status | the server on the phone (Block 7); absent where it is not built in |

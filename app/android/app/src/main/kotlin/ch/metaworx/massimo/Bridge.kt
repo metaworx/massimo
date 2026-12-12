@@ -516,7 +516,42 @@ class Bridge(
                 val login = string(args, 2)
                 val ke3 = string(args, 3)
                 if (login.isEmpty() || login.length > MAX_TOKEN || ke3.isEmpty() || ke3.length > MAX_TOKEN) throw bad()
-                relay(answer) { api.proofFinish(url, s.fp, login, ke3) }
+                relay(answer) { proved(api.proofFinish(url, s.fp, login, ke3)) }
+            }
+            // the code of the second factor a proof's pending step asks for (AP AppPages v1.1, Block 5; within version 10): the
+            // server's `login/second` at the address the probe found, answered as proofFinish is, with the proof or a further step
+            "proofSecond" -> {
+                val (s, url) = proofAt(args)
+                val pending = string(args, 2)
+                val code = string(args, 3)
+                if (pending.isEmpty() || pending.length > MAX_TOKEN || code.isEmpty() || code.length > MAX_TOKEN) throw bad()
+                relay(answer) { proved(api.proofSecond(url, s.fp, pending, code)) }
+            }
+            // whether the user of the session held at the server has a second factor (GET /api/v1/me, D15-B), which the dialog of
+            // a user without a password asks the factor's code for; the session never goes to the page
+            "secondFactor" -> {
+                val (s, url) = proofAt(args)
+                relay(answer) {
+                    val session = sessions.held(s) ?: throw BridgeException(R.string.err_no_session)
+                    api.whoami(url, s.fp, session).secondFactor
+                }
+            }
+            // the one-time code of a user without a password, with the factor's code where the user has one, for the proof of
+            // a change (POST /api/v1/me/second-factor, D15-B): the session held is the bearer; the answer is the proof and the
+            // next code
+            "oneTimeCode" -> {
+                val (s, url) = proofAt(args)
+                val code = string(args, 2)
+                val factorCode = args.opt(3) as? String ?: ""
+                if (code.isEmpty() || code.length > MAX_TOKEN || factorCode.length > MAX_TOKEN) throw bad()
+                relay(answer) {
+                    val session = sessions.held(s) ?: throw BridgeException(R.string.err_no_session)
+                    val r = api.oneTimeCode(url, s.fp, session, code, factorCode)
+                    JSONObject().put("setup_code", r.setupCode).apply {
+                        if (r.proof.isNotEmpty()) put("proof", r.proof) // none at the server's limit of proofs: the code is still shown
+                        if (r.setupCodeExpiresAt.isNotEmpty()) put("setup_code_expires_at", r.setupCodeExpiresAt)
+                    }
+                }
             }
             else -> throw bad()
         }
@@ -757,6 +792,12 @@ class Bridge(
         return s to url
     }
 
+    // proved is the end of a proof as the page gets it: the proof, a string, or the pending step, an object (AP AppPages v1.1, Block 5).
+    private fun proved(p: ServerApi.Proved): Any = when (p) {
+        is ServerApi.Proved.Proof -> p.proof
+        is ServerApi.Proved.Step -> p.step
+    }
+
     // relay sends a proof's message in the background (D162-A): a refusal of
     // the server's rejects with its words, its code and its params, which the
     // page reads (login_wrong, a wrong password), any other failure with the
@@ -765,7 +806,7 @@ class Bridge(
         try {
             work()
         } catch (e: ServerApi.Refused) {
-            throw BridgeException(R.string.err_server, reason(e), code = e.code)
+            throw BridgeException(R.string.err_server, reason(e), code = e.code, params = e.params)
         } catch (e: ServerApi.Failed) {
             throw BridgeException(R.string.err_server, reason(e), code = e.code, params = e.params)
         } catch (e: IOException) {

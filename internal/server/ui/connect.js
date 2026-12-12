@@ -1062,10 +1062,10 @@ async function storeLogin(id, btn, msg) {
         return await conn.bridge.keep(id, url);
       } catch (e) {
         if (!asksPassword(e)) throw e;
-        const proof = await askPassword(id, url, e.params);
-        if (!proof) throw storeAsked(e, s);
+        const answer = await askPassword(id, url, e.params);
+        if (!answer || !answer.proof) throw storeAsked(e, s);
         try {
-          return await conn.bridge.keep(id, url, proof);
+          return await conn.bridge.keep(id, url, answer.proof);
         } catch (again) {
           // asked again, or the proof did not stand: the refusal in plain words, once
           throw asksPassword(again) || (again && again.code === "password_proof_wrong") ? storeAsked(again, s) : again;
@@ -1088,7 +1088,8 @@ async function storeLogin(id, btn, msg) {
 // asksPassword reports whether a refusal the bridge passed on is the
 // server's ask for the password (403 password_needed, its code and params
 // on the Error, contract version 7), which the page answers where its
-// bridge carries a proof's messages (proofStart, proofFinish).
+// bridge carries a proof's messages (proofStart, proofFinish), and the
+// second step's (proofSecond) for a user with a second factor.
 function asksPassword(e) {
   return !!e && e.code === "password_needed" && can("proofStart") && can("proofFinish");
 }
@@ -1104,102 +1105,109 @@ function storeAsked(e, s) {
   return err;
 }
 
-// ASK_TEXTS are the dialog's words by the refusal's way, a server's page's
-// (src/shared/passwordask.tsx): password, the user's password; provider, a
-// sign-in through a provider, which the app's WebView cannot make, so the
-// words of a server's page in the app, to sign out and in again; none, who
-// can give the user a password. The server's first password (first) is not
-// set here: the page cannot answer it at once.
-const ASK_TEXTS = { password: "passwordAsk.text", provider: "passwordAsk.providerApp", none: "passwordAsk.noneText" };
-
 // askPassword asks for the password of a refusal password_needed's user,
-// params' user, in the page's dialog, as a server's page asks in its own
-// (src/shared/passwordask.tsx), its words and its classes the same, by the
-// refusal's way (ASK_TEXTS), and resolves to the proof of the password for
-// the server id at url (makeProof), or null: Cancel, Close, Escape and
-// Back, and at once for a way it has no words for. A failure is said in the
-// dialog, the field emptied. While it shows, Back closes it as Cancel does
-// (syncBack, closeTop).
+// params' user, in the shared dialog of a server's page (MassimoParts.askPassword,
+// src/shared/passwordask.tsx; AP AppPages v1.1, Block 5), its words, its
+// classes and its forms the same, by the refusal's way, and resolves to the
+// proof of the password for the server id at url (askHost), or null: Cancel,
+// Close, Escape and Back, and at once for a way the host does not answer. The
+// dialog is one of the shared parts' boxes, which Back reads (boxes,
+// closeTop): it closes as Cancel does, but not while it is held, where a
+// request is under way or a code is shown that is shown once (D13-A).
 function askPassword(id, url, params) {
-  const p = params || {};
-  const user = typeof p.user === "string" ? p.user : "";
-  const way = typeof p.way === "string" ? p.way : "password";
-  if (!user || !Object.prototype.hasOwnProperty.call(ASK_TEXTS, way)) return Promise.resolve(null);
-  const dlg = $("password-ask");
-  const form = $("password-ask-form");
-  const field = $("password-ask-input");
-  const send = $("password-ask-send");
-  // Cancel, or Close where nothing can be given (none), as a server's page says it
-  const cancel = $(way === "none" ? "password-ask-close" : "password-ask-cancel");
-  const error = $("password-ask-error");
-  const typed = way === "password";
-  $("password-ask-text").textContent = t(ASK_TEXTS[way], { user });
-  $("password-ask-user").value = user;
-  $("password-ask-field").classList.toggle("hidden", !typed);
-  send.classList.toggle("hidden", !typed);
-  $("password-ask-cancel").classList.toggle("hidden", way === "none");
-  $("password-ask-close").classList.toggle("hidden", way !== "none");
-  field.value = "";
-  error.textContent = "";
-  setOff(send, true);
-  return new Promise((resolve) => {
-    let proof = null;
-    field.oninput = () => setOff(send, !field.value);
-    form.onsubmit = async (ev) => {
-      ev.preventDefault();
-      const password = field.value;
-      if (!typed || !password) return;
-      let made;
-      try {
-        made = await whileBusy(send, () => makeProof(id, url, user, password));
-      } catch (e) {
-        if (!dlg.open) return;
-        error.textContent = askFailed(e);
-        field.value = "";
-        setOff(send, true);
-        field.focus();
-        return;
-      }
-      if (!made) return; // a second Confirm while the first runs
-      proof = made;
-      if (dlg.open) dlg.close();
-    };
-    cancel.onclick = () => dlg.close();
-    dlg.onclose = () => {
-      field.oninput = null;
-      form.onsubmit = null;
-      cancel.onclick = null;
-      dlg.onclose = null;
-      field.value = "";
-      resolve(proof);
-      syncBack();
-    };
-    dlg.showModal();
-    (typed ? field : cancel).focus();
-    syncBack(); // Back closes the dialog as its Cancel does (closeTop)
+  const parts = window.MassimoParts;
+  if (!parts || typeof parts.askPassword !== "function") return Promise.resolve(null);
+  return parts.askPassword(params, askHost(id, url));
+}
+
+// ASK_WAYS are the ways of the dialog the app answers: the password, a
+// provider's sign-in (which the app's WebView cannot make: the dialog says
+// to sign out and in again), none (who can give the user a password), and the
+// one-time code. Not the server's first password (first): the page cannot
+// answer it at once.
+const ASK_WAYS = ["password", "provider", "none", "code"];
+
+// askHost is the page's end of the dialog for the server id at url (host.ts,
+// AskHost): what the dialog asks of its page goes through the bridge, which
+// carries the proof's messages (proofStart, proofFinish) and the second
+// step's (proofSecond), so that the password stays in the page, and the
+// one-time code's way (secondFactor, oneTimeCode), which the app makes with
+// the session it holds, never given to the page. A refusal reaches the dialog
+// with its code and params and its words the page's (stepFailed).
+function askHost(id, url) {
+  const bridged = (call) => call().catch((e) => {
+    throw stepFailed(e);
   });
+  return {
+    ways: ASK_WAYS,
+    prove: (user, password, second) => makeProof(id, url, user, password, second),
+    // a step's answer: the proof as it ends (a session none holds, so no token), or the next step
+    send: (body) => bridged(async () => {
+      const r = await conn.bridge.proofSecond(id, url, body.pending, body.code);
+      return typeof r === "string" ? { token: "", proof: r } : r;
+    }),
+    oneTimeCode: (code, factorCode) => bridged(() => conn.bridge.oneTimeCode(id, url, code, factorCode)),
+    factor: () => (can("secondFactor") ? conn.bridge.secondFactor(id, url) : false),
+    skew: () => 0, // the app notes the server's clock (Proofs.note) but tells the connect page none yet: no skew note at Store login
+    signedOut: () => false,
+    inApp: () => true,
+  };
+}
+
+// stepFailed is a refusal the bridge passed on, kept with its code, its
+// params and, for a wrong password, its status as the dialog reads a
+// server's page's (src/shared/passwordask.tsx failedText): its words the
+// page's (refusalSaid), a wrong password the sign-in's.
+function stepFailed(e) {
+  if (!e || typeof e !== "object" || e.said) return e;
+  e.message = refusalSaid(e);
+  if (e.code === "login_wrong") e.status = 401;
+  return e;
 }
 
 // makeProof makes a proof of user's password for the server id at url, as
 // a server's page's sign-in with the purpose proof does (login.js signIn):
 // the OPAQUE client runs here, so the password stays in the page, and the
 // bridge carries its two messages (proofStart, proofFinish; D162-A). A
+// user with a second factor gets a pending step in place of the proof, which
+// second asks the code for and answers what the server then gave, null where
+// the user left (a cancelled error, as login.js secondStep throws it). A
 // password the client cannot open the server's answer with ends the
 // server's sign-in at once (NO_KE3), so that the address is free again,
 // and is said wrong, or, where the server still takes the password sign-in
 // (v1), of the old kind, which the app does not send: a server's page signs
 // in with it and makes it of the new kind.
-async function makeProof(id, url, user, password) {
+async function makeProof(id, url, user, password, second) {
   const opaque = await opaqueModule();
   const start = opaque.client.startLogin({ password });
-  const started = await conn.bridge.proofStart(id, url, user, start.startLoginRequest);
+  let started;
+  try {
+    started = await conn.bridge.proofStart(id, url, user, start.startLoginRequest);
+  } catch (e) {
+    throw stepFailed(e);
+  }
   const done = opaque.client.finishLogin({
     clientLoginState: start.clientLoginState,
     loginResponse: started.ke2,
     password,
     keyStretching: keyStretching(started.ksf),
   });
-  if (done) return conn.bridge.proofFinish(id, url, started.login, done.finishLoginRequest);
+  if (done) {
+    let end;
+    try {
+      end = await conn.bridge.proofFinish(id, url, started.login, done.finishLoginRequest);
+    } catch (e) {
+      throw stepFailed(e);
+    }
+    if (typeof end === "string") return { proof: end };
+    const passed = await second(end);
+    if (!passed) {
+      const err = new Error(t("second.cancelled"));
+      err.cancelled = true;
+      throw err;
+    }
+    return { proof: passed.proof };
+  }
   try {
     await conn.bridge.proofFinish(id, url, started.login, NO_KE3);
   } catch (e) {
@@ -1208,16 +1216,6 @@ async function makeProof(id, url, user, password) {
   const err = new Error(t(started.v1 ? "connect.passwordAskOld" : "passwordAsk.wrongOrOld"));
   err.said = err.message;
   throw err;
-}
-
-// askFailed is a failure's line in the dialog, as a server's page says it
-// (passwordask.tsx failedText): the page's own words (e.said), a wrong
-// password as the sign-in says it, else the failure, a refusal of the
-// server's in the page's words (refusalSaid).
-function askFailed(e) {
-  if (e && e.said) return e.said;
-  if (e && e.code === "login_wrong") return t("login.wrong");
-  return t("passwordAsk.failed", { error: refusalSaid(e) });
 }
 
 // refusalSaid is a refusal the bridge passed on in the page's words: its
@@ -1865,10 +1863,11 @@ function boxes() {
 }
 
 // anyOpen reports whether anything is open that Back closes: the ☰, a box,
-// a dialog (the fingerprint sheet, the password's, the move sheet), a
-// panel, the settings' question among them, a page other than the first.
+// a dialog (the fingerprint sheet, the move sheet; the password's is a box of
+// the shared parts), a panel, the settings' question among them, a page other
+// than the first.
 function anyOpen() {
-  return $("servers-menu").open || boxes() > 0 || $("fp-dialog").open || $("password-ask").open || $("move-dialog").open || pageNow() !== firstPage() || conn.panels.length > 0;
+  return $("servers-menu").open || boxes() > 0 || $("fp-dialog").open || $("move-dialog").open || pageNow() !== firstPage() || conn.panels.length > 0;
 }
 
 // syncBack tells the app, through backOpen (contract version 10), whether
@@ -1895,16 +1894,16 @@ function onBack() {
 }
 
 // closeTop closes what Back closes, the topmost first: the fingerprint
-// sheet, as its Cancel does (askTrust resolves false), the password's
-// dialog so (askPassword resolves null) and the move sheet as its Not now
-// does; then a floating box, as Escape closes it (MassimoParts.closeTop),
+// sheet, as its Cancel does (askTrust resolves false) and the move sheet as
+// its Not now does; then a floating box, among them the password's dialog,
+// as Escape closes it (MassimoParts.closeTop; askPassword resolves null),
 // a held one staying, before the panel under it (D3-A, D13-A); then the
 // open menu, the focus back on its summary; else a page other than the
 // first, which Back shows the first page instead (Servers once a server is
 // saved); else a server's settings, with changes asking first, the focus
 // where its own close puts it.
 function closeTop() {
-  for (const id of ["fp-dialog", "password-ask", "move-dialog"]) {
+  for (const id of ["fp-dialog", "move-dialog"]) {
     if ($(id).open) {
       $(id).close();
       return;

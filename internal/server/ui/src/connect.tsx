@@ -14,9 +14,11 @@
  * MassimoParts.open (their count), closeTop and watch, which Back reads
  * (docs/app.md, "Back"), MassimoParts.takeOn, the form of the take-on of
  * another server, the shared TypedConfirm (AP AppPages v1.1, Block 7;
- * docs/app.md), and the list's row of page links as MassimoParts.pageLinks
- * (Block 11), and the server settings' tabs and Connection's form as
- * MassimoParts.connection (src/connection.tsx, Block 8). The page
+ * docs/app.md), the list's row of page links as MassimoParts.pageLinks
+ * (Block 11), the server settings' tabs and Connection's form as
+ * MassimoParts.connection (src/connection.tsx, Block 8), and the password's
+ * dialog as MassimoParts.askPassword(params, host), the host the page's own
+ * (Block 5). The page
  * holds what it draws with: the style sheet, the texts of i18n.js and the
  * marks' symbols, mark-warn and mark-x.
  */
@@ -31,6 +33,7 @@ import { CopyPair, copyHandlers } from "./shared/copy";
 import { type Fact, KvList } from "./shared/kv";
 import { live } from "./shared/live";
 import { type PageLink, PageLinks } from "./shared/pagelinks";
+import { askPassword } from "./shared/passwordask";
 import { closeTopPopup, openPopups, watchPopups } from "./shared/popup";
 import { type Kind, Question, useAsk, useBusy } from "./shared/question";
 import { parts, register } from "./shared/region";
@@ -256,6 +259,7 @@ function facts(host: HTMLElement, rows: InfoFact[]): void {
 register("confirm", confirm);
 register("takeOn", takeOn);
 register("facts", facts);
+register("askPassword", askPassword);
 register("pageLinks", mountPageLinks);
 register("open", openPopups);
 register("closeTop", closeTopPopup);

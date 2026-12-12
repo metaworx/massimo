@@ -376,8 +376,13 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   six digits the server does not take now.
 - `factor_user`:
   a user made anew with a second factor, its secret and recovery codes.
+- `opaque_factor_user`:
+  `factor_user`, its password then of version 2 (the app's proof needs it),
+  the factor's current code spent.
 - `code_user`:
   a user made anew with a one-time code in place of a password, and the code.
+- `new_code_shown`:
+  the next one-time code a page shows once, read and marked kept.
 - `open_add_user`:
   Add a user pressed, and **Password** chosen where the form offers a one-time
   code.
