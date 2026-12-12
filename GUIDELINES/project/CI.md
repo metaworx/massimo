@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.98.0)
+# Massimo — CI Conventions (v1.99.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -705,6 +705,25 @@ Both ways build the same binaries, so they share the job's Go cache.
 Emulating on every machine was not taken,
 as it gives up the faster run where the machine has it,
 nor running a failed job again by hand (the same decision).
+
+Both ways run the tests with `GODEBUG=asyncpreemptoff=1`,
+which the Makefile's `ARMV6_TEST` sets, not the workflow,
+so that a `make test-armv6` on a real 32-bit machine runs as CI does.
+On 2026-12-12 about five of 13 first attempts of the job died in
+`internal/server` of `runtime: out of memory: cannot allocate 20971520-byte block`,
+the 4 GB of a 32-bit process gone,
+with two to four calls of the password hash, each 19 MiB, in flight.
+The GC scans the frame of a goroutine that async preemption stopped conservatively,
+and on a 32-bit heap a third of the random words of argon2's blocks look like pointers,
+so the dead states are pinned and a GC marks nearly all of them live,
+and the next goal, twice the live heap, passes 4 GB.
+Without async preemption the runtime waits for a goroutine's next safe point instead,
+which only slows a stop-the-world on a tight loop.
+The live heap after a GC peaked at 678 to 2004 MB in 13 runs without the setting,
+and at 653 to 763 MB in six with it, three on the runner and three under QEMU,
+none of them dying.
+The setting replaces a `GODEBUG` of the caller's for these two targets.
+The owner took it on 2026-12-12 (AP SteadyTests, D137-A).
 
 The web UI smoke test (`make ui-test`) and the screenshot set
 (`make ui-screenshots`) run in the UI test jobs,
