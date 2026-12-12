@@ -1,0 +1,2 @@
+go: downloading github.com/jcmturner/rpc/v2 v2.0.3
+internal/announce/announce.go:27:2: golang.org/x/net@v0.64.0: read "https://proxy.golang.org/golang.org/x/net/@v/v0.64.0.zip": stream error: stream ID 1; INTERNAL_ERROR; received from peer

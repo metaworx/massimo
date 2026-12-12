@@ -1430,8 +1430,16 @@ jobs:
 
       - uses: ./.github/actions/ui-bundle
 
+      # The one step of the job that goes through packaging/net-retry.sh
+      # (AP SteadyTests, D141-E): it downloads the modules of massimo and
+      # of nfpm, and a download the proxy or the checksum database cut
+      # failed the job twice in 400 runs. The helper runs it again, twice
+      # at most, only where its output names a network fault, and says so
+      # in the log and the summary; a build that fails is not run again.
+      # The tests below in their containers are not wrapped: a failure of
+      # theirs is the point.
       - name: Build the packages
-        run: make packages
+        run: packaging/net-retry.sh -- make packages
 
       - name: Install, check and purge in a container
         run: make deb-test DEB_IMAGE=${{ matrix.image }}
