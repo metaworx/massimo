@@ -44,12 +44,12 @@ export const keyIdleDays = signal<number | null>(null);
 /** Keeping the server open turned off in this showing of System settings, whose row stays in sight, off, until it is shown again (AP FirstOwner, D32). */
 export const keptOff = live({ showing: false });
 
-/** Per user's login name, its panel open. */
-export const userUI = liveMap(() => ({ open: false }));
+/** Per user's login name, its panel open, and its fold New API key open (AP Dropdowns v1.3, Block 9). */
+export const userUI = liveMap(() => ({ open: false, keyOpen: false }));
 /** Per identity's form key (identityFormKey), its form that changes the e-mail or the user id shown. */
 export const identityUI = liveMap(() => ({ changing: false }));
-/** Per role's key, its panel open. */
-export const roleUI = liveMap(() => ({ open: false }));
+/** Per role's key, its panel open, and its fold Capabilities open (AP Dropdowns v1.3, Block 9). */
+export const roleUI = liveMap(() => ({ open: false, capsOpen: false }));
 /** Per provider's key, its panel open. */
 export const providerUI = liveMap(() => ({ open: false }));
 

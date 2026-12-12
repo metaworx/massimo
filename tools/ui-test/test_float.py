@@ -15,7 +15,7 @@ opened from a button inside another leaves that one open. A question lines
 up with its button's right edge, and is moved right just far enough where
 the window lacks the room to its left. The apps' connect page's menu is not
 on this base (test_connect.py)."""
-from helpers import frames, settled, show_view, wait_until
+from helpers import choose_dots, frames, settled, show_view, wait_until
 
 # A button and its box: the window, the header pinned at its top, where the
 # two lie, whether the box scrolls inside, and the page's scroll and length.
@@ -32,8 +32,8 @@ SIDES = """([button, box]) => {
   const b = document.querySelector(button).getBoundingClientRect(), r = document.querySelector(box)?.getBoundingClientRect();
   return r && { button: [b.left, b.right], box: [r.left, r.right], window: document.documentElement.clientWidth };
 }"""
-# The Cube settings' buttons that ask, and the question they open.
-ACTIONS = "#cube-page .cube-panel[data-serial='KEQ0000100'] "
+# The Cube settings' menu ⋯, whose items ask, and the question they open.
+DOTS = "#cube-page .cube-panel[data-serial='KEQ0000100'] > summary > details.dots > summary"
 QUESTION = ".float.confirm-box"
 
 # The page scrolled so that an element's top is at a height in the window.
@@ -102,41 +102,45 @@ def placed(page, button, box, ok, what):
 
 def test_a_question_ends_where_its_button_does(page, case):
     """With room to its left, a question's right edge is its button's:
-    Reboot's, the button put at the end of its row, in a window 1100 px
-    wide."""
+    Reboot's, asked from the menu ⋯ of a Cube's head, at the right end of
+    the head, in a window 1100 px wide."""
     size = page.viewport_size
-    button = ACTIONS + ".cube-reboot-btn"
+    button = DOTS
     try:
         page.set_viewport_size({"width": 1100, "height": size["height"]})
         show_view(page, "cube")
-        page.locator(button).evaluate("(b) => { b.style.marginLeft = 'auto'; }")
-        page.locator(button).click()
+        choose_dots(page.locator("#cube-page .cube-panel"), ".cube-reboot-btn", own=True)
         ok, got = settled(page, lambda: page.evaluate(SIDES, [button, QUESTION]), lambda g: g and abs(g["box"][1] - g["button"][1]) <= 1)
         assert ok, f"the right edges in line: {got}"
         assert got["box"][0] > 16.5 and got["box"][0] < got["button"][0], f"there was room, and it reaches left of the button: {got}"
         page.keyboard.press("Escape")
         page.locator(QUESTION).wait_for(state="detached")
     finally:
-        page.locator(button).evaluate("(b) => { b.style.marginLeft = ''; }")
         page.set_viewport_size(size)
         show_view(page, "tiles")
 
 
 def test_a_question_near_the_windows_left_moves_right_just_far_enough(page, case):
-    """Set the clocks stands so near the window's left edge that a question
-    ending where it does would run out of the window: it is moved right to
-    16 px from that edge, and no further."""
-    button = ACTIONS + ".cube-clock-btn"
-    show_view(page, "cube")
-    page.locator(button).click()
-    ok, got = settled(page, lambda: page.evaluate(SIDES, [button, QUESTION]), lambda g: g and abs(g["box"][0] - 16) <= 1)
-    assert ok, f"16 px from the window's left: {got}"
-    width = got["box"][1] - got["box"][0]
-    assert got["button"][1] - width < 16, f"in line with the button's right edge it would have run out: {got}"
-    assert got["box"][1] <= got["window"] - 15.5, f"inside at the right too: {got}"
-    page.keyboard.press("Escape")
-    page.locator(QUESTION).wait_for(state="detached")
-    show_view(page, "tiles")
+    """Set the clocks, asked from ⋯ in a window 390 px wide, where ⋯ is so
+    near the window's left edge that a question ending where it does would
+    run out of the window: it is moved right to 16 px from that edge, and
+    no further."""
+    size = page.viewport_size
+    button = DOTS
+    try:
+        page.set_viewport_size({"width": 390, "height": size["height"]})
+        show_view(page, "cube")
+        choose_dots(page.locator("#cube-page .cube-panel"), ".cube-clock-btn", own=True)
+        ok, got = settled(page, lambda: page.evaluate(SIDES, [button, QUESTION]), lambda g: g and abs(g["box"][0] - 16) <= 1)
+        assert ok, f"16 px from the window's left: {got}"
+        width = got["box"][1] - got["box"][0]
+        assert got["button"][1] - width < 16, f"in line with the button's right edge it would have run out: {got}"
+        assert got["box"][1] <= got["window"] - 15.5, f"inside at the right too: {got}"
+        page.keyboard.press("Escape")
+        page.locator(QUESTION).wait_for(state="detached")
+    finally:
+        page.set_viewport_size(size)
+        show_view(page, "tiles")
 
 
 def test_a_box_low_in_the_window_scrolls_the_page(page, case):

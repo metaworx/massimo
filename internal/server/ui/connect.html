@@ -189,23 +189,6 @@
   </form>
 </dialog>
 
-<!-- A server's certificate in the Certificate section of its settings
-     (connect.js fillCert): what the probe read of it at the address in use,
-     and since when it is trusted; where the server does not answer, the
-     rows of the probe (cert-of-probe) go, and the fingerprint pinned stays. -->
-<template id="tpl-cert">
-  <div class="server-cert">
-    <p class="cert-address cert-of-probe muted small mono"></p>
-    <div class="fp-row cert-of-probe"><span class="muted small" data-i18n="connect.cert.subject">Subject</span><span class="cert-subject mono cert-value"></span></div>
-    <div class="fp-row cert-of-probe"><span class="muted small" data-i18n="connect.cert.issuer">Issuer</span><span class="cert-issuer mono cert-value"></span></div>
-    <div class="fp-row cert-of-probe"><span class="muted small" data-i18n="connect.cert.names">Names</span><span class="cert-names mono cert-value"></span></div>
-    <div class="fp-row cert-of-probe"><span class="muted small" data-i18n="connect.cert.from">Valid from</span><span class="cert-from"></span></div>
-    <div class="fp-row cert-of-probe"><span class="muted small" data-i18n="connect.cert.until">Valid until</span><span class="cert-until"></span></div>
-    <div class="fp-row"><span class="muted small" data-i18n="connect.cert.fingerprint">SHA-256 fingerprint</span><span class="copy-pair"><span class="cert-fp mono tls-fp"></span></span></div>
-    <div class="fp-row"><span class="muted small" data-i18n="connect.cert.trusted">Trusted</span><span class="cert-trusted"></span></div>
-  </div>
-</template>
-
 <!-- A saved server in the list: a tap opens it, the app asking for the
      fingerprint first where a login is kept, the sign-in icon (where a
      login is kept) opens its sign-in card without the prompt, a long press

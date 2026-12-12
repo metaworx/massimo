@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
 """My profile explains its controls (AP Oidc v1.2, Block 11): an ⓘ
-behind the last button of each group, the display name, the password,
-the sessions and keys and, with a sign-in provider, the linked accounts,
-each labelled and opening its explanation below the group."""
+for each group, the display name, the password, the sessions and keys
+and, with a sign-in provider, the linked accounts, each labelled and
+opening its explanation below the group; the sessions and keys' and the
+linked accounts' at the right end of the title, their text under the
+title (AP Dropdowns v1.3, Blocks 8 and 11), the others behind the group's
+last button."""
 from conftest import URL, api_call
 from helpers import named_buttons, show_view, wait_rooms, FakeProvider, OIDC_CLIENT_ID, OIDC_SECRET
 
@@ -23,6 +26,9 @@ def test_profile_help(page, case):
         for k in KEYS:
             btn = page.locator(f".help-btn[aria-controls^='help-{k}-']")
             assert btn.count() == 1, f"one ⓘ for {k}"
+            titled = k in ("profileTokens", "profileLinked")
+            assert btn.locator("xpath=ancestor::h3[contains(@class, 'group-title')]").count() == (1 if titled else 0), \
+                f"{k}: the ⓘ in the title's row of Sessions and keys and of Linked accounts alone"
             if k == "profilePassword":
                 page.locator("#me-password summary").click()
             text = page.locator("#" + btn.get_attribute("aria-controls"))

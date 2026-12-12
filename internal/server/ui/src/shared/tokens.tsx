@@ -17,8 +17,12 @@
  * that it signs out; in the app the
  * key the phone keeps for the server (its status' key_id, shared/app.ts)
  * says "this device's key", in place of "its key" where both hold,
- * however the session was made (AP MobileApp, D65-A, D66-A); the label of
- * a new key with Create key, and the key just made, shown once: a Copy of
+ * however the session was made (AP MobileApp, D65-A, D66-A); New API key,
+ * a fold of its own at the top of the group, closed, under the title (AP
+ * Dropdowns v1.3, Block 9): the purpose of a new key with Create key and
+ * the other fields inside it, the fold closing again once a key is made;
+ * and the key just made, shown once, in a box above the fold and outside
+ * it, so that closing the fold never hides the only copy: a Copy of
  * it with its icon, keyed by the key, copied by a click, Enter or Space on
  * it or by the icon, both named Copy the key and not by the key, so that
  * neither a screen reader nor the tooltip says it again (AP KeyLife,
@@ -87,7 +91,9 @@ import { Copy } from "./copy";
 import { Dots } from "./dots";
 import { DateTime, type Draft, Field, FormFooter, Switch, TextField, useDraft } from "./field";
 import { Float } from "./float";
+import { Foldable } from "./fold";
 import { focusForm, forgetForms, isSaving, useForm } from "./forms";
+import { GroupTitle } from "./grouptitle";
 import { useHelp } from "./help";
 import { joinParts, useLang } from "./lang";
 import { liveMap } from "./live";
@@ -470,10 +476,18 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
   );
 }
 
-/** Shown is what the box of the key just made shows: the secret, and the id of the key given it as a new secret, null for a key just made. */
+/**
+ * Shown is what the box of the key just made shows: the secret, and the id
+ * of the key given it as a new secret, null for a key just made; focus,
+ * where Create key made it, that the box's Copy takes the focus once the
+ * key is drawn, the button that had it gone with the closed fold (AP
+ * Dropdowns v1.3, Block 9): it belongs to the key, so that a new secret
+ * made after a read that failed never takes it.
+ */
 interface Shown {
   key: string;
   id: number | null;
+  focus?: boolean;
 }
 
 /**
@@ -483,8 +497,14 @@ interface Shown {
  * again by its change; run sends a change through the caller's runner
  * and say tells its message line why nothing was sent; labelId is the
  * new key's field's id; help, where given, is the key of the group's
- * help, its button after Create key and its explanation at the box's
- * end (My profile's); marked, where given, is the id of the API key
+ * help, its button at the right end of the title's row and its
+ * explanation under the title (My profile's; AP Dropdowns v1.3, Block 8),
+ * none for listOnly, whose buttons it explains are not offered;
+ * keyOpen says that the fold New API key is open and onKeyOpen is told of
+ * every change of it, the user's own and Create key's closing it: the
+ * caller keeps the state, live, one for each user and place, so that it
+ * outlives this part's being drawn again and goes at a sign-out (AP
+ * Dropdowns v1.3, Block 9); marked, where given, is the id of the API key
  * whose row is tinted, a session of that id marking nothing; drawn, where
  * given, is told each time the list a read gave is drawn, with the row
  * marked or null (My profile's); listOnly lists them, each with its
@@ -504,7 +524,7 @@ interface Shown {
  * caller keeps the keys' change forms; those of keys a read no longer
  * lists are forgotten with what they hold.
  */
-export function Tokens({ u, off, open, reads, run, say, labelId, forms, help, marked, drawn, listOnly, keeps = false, ends = false, manages = keeps }: {
+export function Tokens({ u, off, open, reads, run, say, labelId, forms, keyOpen, onKeyOpen, help, marked, drawn, listOnly, keeps = false, ends = false, manages = keeps }: {
   u: User;
   off: boolean;
   open: boolean;
@@ -513,6 +533,8 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, help, ma
   say: (text: string, ok: boolean) => void;
   labelId: string;
   forms: KeyForms;
+  keyOpen: boolean;
+  onKeyOpen: (open: boolean) => void;
   help?: string;
   marked?: number | null;
   drawn?: (row: HTMLElement | null) => void;
@@ -529,6 +551,7 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, help, ma
   // the key just made, or a key's new secret with the key's id (null for a key just made), shown by the read that follows alone
   const [shown, setShown] = useState<Shown | null>(null);
   const made = useRef<Shown | null>(null);
+  const keyBox = useRef<HTMLDivElement>(null); // the box of the key just made
   const listed = useRef<number[]>([]); // the ids the last read gave
   const [label, setLabel] = useState("");
   const [keep, setKeep] = useState(false);
@@ -572,6 +595,10 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, help, ma
   useLayoutEffect(() => {
     if (list && drawn) drawn(ul.current?.querySelector<HTMLElement>("li.token-marked") || null);
   }, [list]);
+  // the key just made drawn: its Copy has the focus, where Create key made it
+  useLayoutEffect(() => {
+    if (shown?.focus) keyBox.current?.querySelector<HTMLElement>(".user-key")?.focus();
+  }, [shown]);
   const labels = new Map((list || []).map((tk) => [tk.id, tk.label || t("users.kind." + tk.kind)]));
   const rekeys = ends && !listOnly;
   // the keys each key made, as the list holds them (made_by): New secret's question names how many stay
@@ -592,17 +619,49 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, help, ma
       endRef.current?.focus();
       return;
     }
-    if (await createKey(run, u.name, l, (key) => { made.current = key ? { key, id: null } : null; }, keeps && keep, isoOf(end), addressList(from), manage)) {
+    const ok = await createKey(run, u.name, l, (key) => {
+      made.current = key ? { key, id: null, focus: true } : null;
+    }, keeps && keep, isoOf(end), addressList(from), manage);
+    if (ok) {
       setLabel("");
       setKeep(false);
       setEnd("");
       setFrom("");
       setManage(false);
+      onKeyOpen(false); // the fold closes again, the key shown above it; a refusal leaves it open with what was typed
     }
   };
   return (
     <div class={"user-tokens-box" + hid(off)}>
-      <span class="muted small">{t("users.tokens")}</span>
+      <GroupTitle title={t("users.tokens")} end={help && !listOnly && helps.button} />
+      {help && !listOnly && helps.text}
+      {!listOnly && (
+        <>
+          <div ref={keyBox} class={"user-key-box" + hid(!shown)}>
+            <p class="small user-key-what">{shown && shown.id !== null ? t("users.newSecretShown", { id: shown.id }) : t("users.keyShown")}</p>
+            <p><Copy key={shown ? shown.key : ""} text={shown ? shown.key : ""} name={t("users.keyCopy")} icon cls="mono user-key" /></p>
+          </div>
+          <Foldable cls="key-new" open={keyOpen} onToggle={onKeyOpen} summary={t("users.newKey")}>
+            <div class="key-new-fields">
+              <TextField label={t("users.keyPurpose")} id={labelId} name="label" maxLength={64} placeholder={t("users.keyLabel")} value={label} set={setLabel} />
+              {keeps && (
+                <Switch label={t("users.keepUnused")} id={labelId + "-keep"} name="idle_exempt" cls="key-keep" checked={keep} onChange={setKeep} />
+              )}
+              <Field label={t("users.keyEndsField")} id={labelId + "-end"} cls="key-end" hint={t("users.keyEndsHint")} hintId={labelId + "-end-hint"}>
+                <DateTime id={labelId + "-end"} cls="field-control" step={60} value={end} set={setEnd} inputRef={endRef} />
+              </Field>
+              <TextField label={t("users.onlyFrom")} id={labelId + "-addresses"} cls="key-addresses" name="allowed_from" maxLength={2000} hint={t("users.onlyFromHint")}
+                value={from} set={setFrom} />
+              {addressList(from).length > 0 && <ManagesSwitch id={labelId + "-manages"} cls="key-manages" checked={manage} onChange={setManage} />}
+              <div class="actions">
+                <span class="actions-right">
+                  <BusyButton cls="create-key" label={t("users.createKey")} run={make} />
+                </span>
+              </div>
+            </div>
+          </Foldable>
+        </>
+      )}
       <ul ref={ul} class="user-tokens">
         {error && <li class="muted small bad">{error}</li>}
         {list && !list.length && <li class="muted small">{t("users.tokensNone")}</li>}
@@ -611,31 +670,6 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, help, ma
             ends={ends} manages={manages} rekeys={rekeys} rekeyed={rekeyed} idBase={labelId} forms={forms} say={say} />
         ))}
       </ul>
-      {!listOnly && (
-        <>
-          <div class={"user-key-box" + hid(!shown)}>
-            <p class="small user-key-what">{shown && shown.id !== null ? t("users.newSecretShown", { id: shown.id }) : t("users.keyShown")}</p>
-            <p><Copy key={shown ? shown.key : ""} text={shown ? shown.key : ""} name={t("users.keyCopy")} icon cls="mono user-key" /></p>
-          </div>
-          <TextField label={t("users.newKey")} id={labelId} name="label" maxLength={64} placeholder={t("users.keyLabel")} value={label} set={setLabel} />
-          {keeps && (
-            <Switch label={t("users.keepUnused")} id={labelId + "-keep"} name="idle_exempt" cls="key-keep" checked={keep} onChange={setKeep} />
-          )}
-          <Field label={t("users.keyEndsField")} id={labelId + "-end"} cls="key-end" hint={t("users.keyEndsHint")} hintId={labelId + "-end-hint"}>
-            <DateTime id={labelId + "-end"} cls="field-control" step={60} value={end} set={setEnd} inputRef={endRef} />
-          </Field>
-          <TextField label={t("users.onlyFrom")} id={labelId + "-addresses"} cls="key-addresses" name="allowed_from" maxLength={2000} hint={t("users.onlyFromHint")}
-            value={from} set={setFrom} />
-          {addressList(from).length > 0 && <ManagesSwitch id={labelId + "-manages"} cls="key-manages" checked={manage} onChange={setManage} />}
-          <div class="actions">
-            <span class="actions-right">
-              <BusyButton cls="create-key" label={t("users.createKey")} run={make} />
-              {help && helps.button}
-            </span>
-          </div>
-          {help && helps.text}
-        </>
-      )}
     </div>
   );
 }

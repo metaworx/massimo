@@ -361,6 +361,8 @@ the stubbed answers, `wait_until`, `named_buttons` and `found_text`,
 `scroll_settled`, which waits for a smooth scroll to end
 before a test scrolls on its own
 (Chromium's compositor can undo an instant scroll sent during it),
+`animations_done`, which waits for the transitions under an element to end
+before a test reads the style they lead to,
 `open_main_menu` (the header's ☰) and `sign_out` (on the personal page),
 and `show_view`, which opens a page as a user does:
 Rooms, the log and System settings with their header button,
@@ -761,8 +763,8 @@ hence `failed_checks_forgotten`.
   hiding the devices of the last room takes its tile away and showing them again
   brings it back; the found Cube KEQ0000000, its DHCP flag shown,
   is added and removed again (the test searches first where nothing was found yet),
-  Remove asks in the panel,
-  and Keep takes the question back;
+  Remove, in the panel's menu ⋯, asks under it,
+  and Cancel takes the question back, the focus on ⋯;
   a redraw of the open panel asks for nothing again,
   so the focus stays in the pairing form being typed in
   (the test holds a request for the pairing until it has typed);
@@ -795,7 +797,90 @@ hence `failed_checks_forgotten`.
   hovered, or open with the mouse away,
   it is filled with a mix of `--card-head` and `--fg`,
   in the light and the dark set
-  (Playwright's colour scheme; AP Dropdowns v1.3, Block 7).
+  (Playwright's colour scheme; AP Dropdowns v1.3, Block 7);
+  and the ⋯ of Block 11: a linked account's row, in My profile
+  (Link again, Remove; Link under the list for a provider with no account,
+  ⓘ in the title's row) and in a user's panel (Change…, Remove, Change…'s form
+  floating from ⋯ and giving the focus back), a row that goes while its menu
+  is open, an account's or a device's, and the focus it leaves (next row's ⋯,
+  else the title; the card's head where the group goes with its last
+  account), Your devices'
+  Remove (no question, ⋯ turning, the test holds the request) and Appearance's
+  ⋯ (Customise… reading Close the editor, Import… opening the file choice of
+  the input beside ⋯, the preview row last).
+- `test_group_title.py`, section titles and one fold (Dropdowns v1.3, Block 8):
+  each title of a section inside a card is an `h3.group-title` of one size,
+  weight and colour, in My profile (Sessions and keys, Linked accounts),
+  a user's panel, an integration's user, Notifications,
+  My settings' Appearance (its column's cell stays empty),
+  and Server backups, the old classes gone;
+  Sessions and keys has its ⓘ at the right end of the title's row,
+  its text under the title, and the heading is named by its text alone;
+  the title takes the focus by script and is no stop of the Tab key;
+  the session's tag "this device" is on its row,
+  and a key named by the address is marked and in view;
+  Change password and Second factor (2FA) are the foldable,
+  with the chevron and their ids, opened and closed by a click,
+  and opened by the address, the state kept as the page reads again.
+- `test_folds.py`, New API key and a role's Capabilities as folds
+  (Dropdowns v1.3, Block 9): New API key is a closed foldable at the top of
+  Sessions and keys, in My profile and a user's panel, none for an integration's
+  user; the key just made, or a new secret, shows once above the fold and
+  outside it, Create key closes the fold again with the focus on the box's Copy,
+  and a refusal leaves it open with what was typed; the state is kept per user
+  through a redraw; a role's Capabilities is a closed foldable counting what the
+  role holds, the new role's form keeping its grid, opened by a changed switch,
+  by a change made meanwhile, by the pill and by the unsaved dialog, and not
+  closed by Reset.
+- `test_head_dots.py`, the menu **⋯** in the head of a provider's, a role's
+  and an integration's panel (Dropdowns v1.3, Block 10):
+  ⋯ at the head's top right, at 390 px without a horizontal scroll,
+  the head's own part in the column before it,
+  and no Remove, Disable or Revoke left in the form or at the panel's end;
+  a provider's ⋯ holds Remove;
+  a role's Disable or Enable and Remove, the owner's none,
+  a built-in role's Disable alone,
+  a holder of `roles` without `roles.disable` seeing neither on a built-in role;
+  an integration's Revoke, a request keeping Refuse beside Approve;
+  an item opens a closed panel and asks under ⋯
+  (Revoke reads the integration's users first);
+  Cancel and Escape give the focus back to ⋯;
+  Enter on the question presses its action once,
+  a held-down Enter that opened it presses nothing;
+  Disable asks, as a warning, only where the role has users, Enable never,
+  and the question of who would need a second factor (stubbed) floats from ⋯;
+  a panel that Yes removes,
+  or that goes while its menu is open (the page shown again),
+  leaves the focus on the next panel's ⋯,
+  or on the list's Add button, or on the card's title,
+  which is where it goes when the new provider's form hides Add a provider;
+  a Disable question's Yes acts on the role it asked about,
+  disabled elsewhere meanwhile it still sends disabled;
+  a choice in the menu replaces the question that is shown;
+  Save and Reset are off while a Disable from the menu is sent.
+- `test_cube_menu.py`, a Cube's actions in the menu ⋯ of its panel's head
+  (Dropdowns v1.3, Block 12), on Cube settings and in System settings → Cubes alike:
+  ⋯ left of the problems pill and at the head's top right, at 390 px without a
+  horizontal scroll, holding Pair a device, Set the clocks, Refresh the Cube,
+  Repair…, a separator, Reboot the Cube and Remove in that order, no row of buttons
+  in the body, and a click in its box or on its separator folding nothing;
+  a role that holds some of them (`/me` stubbed) sees those, the separator only
+  between two groups that both show, and none sees no ⋯;
+  Set the clocks, Reboot and Remove ask under ⋯ with the list's fold as it was,
+  a click in the question folds nothing, Cancel and Escape give ⋯ the focus and
+  send nothing, a held-down Enter that opened a question presses nothing and Enter
+  presses its action once (the request held, never sent on), and Space on an
+  answer, which sits in the panel's summary, presses it and folds nothing;
+  Pair a device opens the panel and the form with the focus in the time, is off
+  while the form or a run shows (the pairing's routes stubbed, nothing reaches the
+  fake Cube), and Cancel, Stop and a run that ends by itself give ⋯ the focus,
+  except where the user clicked on plain text of the page meanwhile, which then keeps it;
+  Repair… opens its box in the body, is marked current meanwhile, Close and the
+  item itself close it, the focus on ⋯, and a folded panel with the box open shows
+  it again from the item; Refresh turns ⋯ and its item until its answer, which
+  the test holds; a second Cube that Remove takes away, or that goes while its
+  menu is open, leaves the focus on the next Cube's ⋯, and on Cube settings on the
+  header's Cube choice.
 - `test_settings.py`:
   My settings and System settings open, each alone, with their parts;
   with the Cube's panel open in System settings,
@@ -1097,8 +1182,8 @@ hence `failed_checks_forgotten`.
   and Put into a room… with the copy off puts it into a room,
   the log without a copy;
   another is removed from there.
-  With the body's `no-cubes`, the default manager's,
-  the Cube's panel holds the pairing alone,
+  With the role of a manager (`/me` stubbed: `pair` without `cubes`),
+  the Cube's menu ⋯ holds Pair a device alone,
   and with `no-pair` too System settings → Cubes is gone.
   Each test stops pairing and removes the device at its start and end.
 - `test_appearance.py`, My settings → Appearance:

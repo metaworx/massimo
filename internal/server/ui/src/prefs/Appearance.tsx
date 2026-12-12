@@ -8,16 +8,20 @@
  * the mode, the colour scheme, the blinking signs and the window's and
  * the radio's drawings, each saved at once as appearance.js saved it
  * (theme.js chooseMode and its like), each with its switch that keeps it
- * on this device alone (DevRow); Customise…, Export and Import…, the
- * line under them, and the scheme editor while it is open. Beside the
- * window's and the radio's choice their drawing as the page shows it,
- * drawn again by the icons' signal when the choice changes.
+ * on this device alone (DevRow); Customise…, Export and Import… in the
+ * menu ⋯ at the right end of the title's row (AP Dropdowns v1.3, Block
+ * 11), the line under the rows, and the scheme editor while it is open.
+ * Beside the window's and the radio's choice their drawing as the page
+ * shows it, drawn again by the icons' signal when the choice changes.
  */
 
+import { useRef } from "preact/hooks";
 import { ResultLine } from "../shared/badge";
+import { Dots } from "../shared/dots";
 import { Select } from "../shared/field";
-import { FileButton } from "../shared/file";
+import { FileInput } from "../shared/file";
 import { Icon, Sign } from "../shared/icon";
+import { MenuItem } from "../shared/menu";
 import { ModeSelect } from "../shared/mode";
 import { useIcons, useLook } from "../shared/look";
 import { Editor } from "./Editor";
@@ -51,14 +55,33 @@ function Preview({ id, kind }: { id: string; kind: "window" | "radio" | "factor"
   );
 }
 
-/** Appearance is the card's Appearance: its rows, its buttons and their line, and the editor while it is open. */
+/**
+ * Appearance is the card's Appearance: its rows, the menu ⋯ in its title's
+ * first cell and the line of what it did, and the editor while it is open.
+ * ⋯ holds Customise…, which opens and closes the editor (while it is open
+ * the item reads "Close the editor" and carries aria-current, a menu item
+ * having no aria-expanded), Export and Import…, whose file input stays in
+ * the page beside ⋯, outside the menu's list, which is not shown while the
+ * menu is closed; the item's click opens the file choice.
+ */
 export function Appearance() {
   useLook();
   const s = state.settings;
   const open = editor.open;
+  const file = useRef<HTMLInputElement>(null);
   return (
     <>
-      <ColumnGroup cls="dev-group" cellCls={DEVICE_CELL} title={t("appearance.title")} />
+      <ColumnGroup cls="dev-group" cellCls={DEVICE_CELL} title={t("appearance.title")} end={
+        <>
+          <Dots cls="scheme-menu" label={t("appearance.menuLabel")}>
+            <MenuItem id="scheme-customise" label={t(open ? "appearance.closeEditor" : "appearance.customise")} current={open}
+              onClick={() => (open ? closeEditor() : openEditor())} />
+            <MenuItem id="scheme-export" label={t("appearance.export")} onClick={exportScheme} />
+            <MenuItem id="scheme-import" label={t("appearance.import")} onClick={() => file.current?.click()} />
+          </Dots>
+          <FileInput input={file} inputId="scheme-file" inputLabel={t("appearance.importFile")} accept="application/json,.json" onFile={importScheme} />
+        </>
+      } />
       <DevRow setting="theme">
         <ModeSelect id="theme-select" label={t("appearance.mode")} help="theme" />
       </DevRow>
@@ -81,19 +104,10 @@ export function Appearance() {
         <Select label={t("appearance.iconRadio")} id="icon-radio-select" help="iconRadio" value={s.iconRadio} onChange={(v) => chooseIcon("iconRadio", v)}
           options={[["wifi", t("appearance.iconRadioWifi")], ["tower", t("appearance.iconRadioTower")]]} before={<Preview id="icon-radio-preview" kind="radio" />} />
       </DevRow>
-      <DevRow setting="iconFactor">
+      <DevRow setting="iconFactor" last>
         <Select label={t("appearance.iconFactor")} id="icon-factor-select" help="iconFactor" value={s.iconFactor} onChange={(v) => chooseIcon("iconFactor", v)}
           options={[["keys", t("appearance.iconFactorKeys")], ["shield", t("appearance.iconFactorShield")], ["phone", t("appearance.iconFactorPhone")]]}
           before={<Preview id="icon-factor-preview" kind="factor" />} />
-      </DevRow>
-      <DevRow last>
-        <div class="scheme-actions">
-          <button type="button" id="scheme-customise" aria-expanded={open ? "true" : "false"} aria-controls="scheme-editor"
-            onClick={() => (open ? closeEditor() : openEditor())}>{t("appearance.customise")}</button>
-          <button type="button" id="scheme-export" onClick={exportScheme}>{t("appearance.export")}</button>
-          <FileButton id="scheme-import" inputId="scheme-file" inputLabel={t("appearance.importFile")} label={t("appearance.import")} accept="application/json,.json"
-            onFile={importScheme} />
-        </div>
       </DevRow>
       <ResultLine id="scheme-msg" cls="small scheme-msg" role="status" res={said.scheme} />
       <div id="scheme-editor" class={"panel scheme-editor" + (open ? "" : " hidden")} role="region" aria-labelledby="scheme-editor-title">

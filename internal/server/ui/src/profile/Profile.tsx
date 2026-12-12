@@ -11,19 +11,20 @@
  * for a user with keys only, its fields the form's own state alone, never
  * a draft; the second factor (Factor.tsx), above it a notice where the role requires one and there is none; the own sessions and keys (shared/tokens.tsx), the API key the
  * page's address names marked and brought into view; and the own linked
- * accounts (shared/identities.tsx) with Link per enabled provider
- * and a link come back shown before it is stored. Behind the last button
- * of each group an ⓘ explains its buttons. Another user signed in draws
- * all of it from nothing.
+ * accounts (shared/identities.tsx), each with its menu ⋯, and Link per
+ * enabled provider that has no account yet under them, a link come back
+ * shown before it is stored. An ⓘ explains each group's buttons, at the
+ * right end of its title's row. Change password and the
+ * second factor are folds of one kind (Foldable, shared/fold.tsx).
+ * Another user signed in draws all of it from nothing.
  */
 
-import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { User } from "../api";
 import { Notice, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { FormFooter, TextField, useDraft } from "../shared/field";
-import { Fold } from "../shared/fold";
+import { Foldable } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { useHelp } from "../shared/help";
 import { Identities } from "../shared/identities";
@@ -155,7 +156,7 @@ function PasswordForm({ who }: { who: User }) {
     form.save(() => changePassword(who, current, password));
   };
   return (
-    <Fold id="me-password" cls="" open={profile.passwordOpen} onToggle={(o) => { profile.passwordOpen = o; }} summary={t(title)} summaryProps={{ id: "me-password-title" }}>
+    <Foldable id="me-password" open={profile.passwordOpen} onToggle={(o) => { profile.passwordOpen = o; }} summary={t(title)} summaryProps={{ id: "me-password-title" }}>
       <p id="me-password-hint" class={"muted small" + hid(hasPw)}>{t("me.setPasswordHint")}</p>
       <form {...form.props} id="me-password-form" onSubmit={submit}>
         <PasswordField label={t("users.currentPassword")} id="me-current" name="current_password" autocomplete="current-password"
@@ -168,7 +169,7 @@ function PasswordForm({ who }: { who: User }) {
         <ResultLine id="me-password-msg" cls="small cubes-msg" role="status" res={said.password} />
         {help.text}
       </form>
-    </Fold>
+    </Foldable>
   );
 }
 
@@ -208,16 +209,19 @@ function LinkConfirm({ u, c }: { u: User; c: Confirm }) {
   );
 }
 
-/** LinkButtons are Link per enabled provider, Link again where the account there is linked, and the group's ⓘ after the last. */
-function LinkButtons({ u, list, help }: { u: User; list: { provider: string; bound: boolean }[]; help: ComponentChildren }) {
-  const providers = appBridge() ? [] : profile.providers; // the app's WebView the providers refuse
+/**
+ * LinkButtons are Link {name} per enabled provider that has no linked
+ * account yet, under the list (AP Dropdowns v1.3, Block 11); Link {name}
+ * again, for one that has, is in the account's ⋯ (shared/identities.tsx),
+ * and the group's ⓘ is in the title's row. Nothing where every provider
+ * is linked, and in the app, whose WebView the providers refuse.
+ */
+function LinkButtons({ u, list }: { u: User; list: { provider: string; bound: boolean }[] }) {
+  const providers = appBridge() ? [] : profile.providers.filter((p) => !list.some((i) => i.provider === p.key && i.bound));
+  if (!providers.length) return null;
   return (
     <div class="profile-link-buttons">
-      {providers.map((p) => {
-        const linked = list.some((i) => i.provider === p.key && i.bound);
-        return <BusyButton key={p.key} label={t(linked ? "profile.linkAgain" : "profile.link", { name: p.name })} data={{ provider: p.key }} run={() => startLink(u.name, p.key)} />;
-      })}
-      {help}
+      {providers.map((p) => <BusyButton key={p.key} label={t("profile.link", { name: p.name })} data={{ provider: p.key }} run={() => startLink(u.name, p.key)} />)}
     </div>
   );
 }
@@ -245,7 +249,6 @@ function Mine({ who }: { who: User }) {
   useLang();
   const u = profile.user && profile.user.name === who.name ? profile.user : null;
   const c = profile.confirm;
-  const linked = useHelp("profileLinked", t("profile.linked"));
   const ofIntegration = !!who.integration;
   return (
     <>
@@ -256,21 +259,16 @@ function Mine({ who }: { who: User }) {
       )}
       {u && !ofIntegration && (u.has_password || u.second_factor || u.second_factor_required || me.value?.setup_without_code) && <Factor u={u} />}
       <div id="profile-tokens">
-        {u && <Tokens u={u} off={false} open reads={profile.reads} run={run} say={profileMsg} labelId={"profile-key-label-" + u.name} forms={keyForms} help="profileTokens"
+        {u && <Tokens u={u} off={false} open reads={profile.reads} run={run} say={profileMsg} labelId={"profile-key-label-" + u.name} forms={keyForms} keyOpen={profile.keyOpen} onKeyOpen={(o) => { profile.keyOpen = o; }} help="profileTokens"
           marked={profile.marked} drawn={keysDrawn} listOnly={ofIntegration} keeps={!ofIntegration && keepsOwn(u)} ends={!ofIntegration} />}
       </div>
       <div id="profile-identities">
         {u && c && !ofIntegration && <LinkConfirm key={c.code} u={u} c={c} />}
         {u && (
           <Identities u={u} off={false} open reads={profile.reads} providers={profile.providers} run={run} say={profileMsg} title={t("profile.linked")}
-            none={t("profile.linkedNone")} cls="profile-identities" quiet offer={!ofIntegration && !appBridge() && profile.providers.length > 0} after={(list) => (
-              ofIntegration ? null : (
-                <>
-                  <LinkButtons u={u} list={list} help={linked.button} />
-                  {linked.text}
-                </>
-              )
-            )} />
+            none={t("profile.linkedNone")} cls="profile-identities" help={ofIntegration ? undefined : "profileLinked"} quiet
+            offer={!ofIntegration && !appBridge() && profile.providers.length > 0} link={ofIntegration || appBridge() ? undefined : (key) => startLink(u.name, key)}
+            after={(list) => (ofIntegration ? null : <LinkButtons u={u} list={list} />)} />
         )}
       </div>
     </>

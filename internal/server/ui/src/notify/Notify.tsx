@@ -12,19 +12,25 @@
  * holder of backup.retry), each saved a second after the
  * last change, a value out of bounds marked on its field with the range
  * before it and not sent until the field holds one inside; the user's
- * devices with Remove; and the line under the lists. Each rule is saved
+ * devices, each with its menu ⋯ and Remove in it (AP Dropdowns v1.3,
+ * Block 11); and the line under the lists. Each rule is saved
  * as it is changed, as notify.js saved it: a rule has no Save, so the
  * card has no marks (UnsavedMarks D6-A).
  */
 
-import { useState } from "preact/hooks";
+import type { RefObject } from "preact";
+import { useRef, useState } from "preact/hooks";
 import type { PushSubscription } from "../api";
 import { Badge, Notice, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
+import { Dots } from "../shared/dots";
 import { type Limit, NumberField, Switch, TextField, useDraft } from "../shared/field";
+import { GroupTitle } from "../shared/grouptitle";
 import { useLang } from "../shared/lang";
 import { can, me } from "../shared/me";
-import { BusyButton } from "../shared/question";
+import { MenuItem } from "../shared/menu";
+import { BusyButton, useBusy } from "../shared/question";
+import { useFocusWhenGone } from "../shared/rowgone";
 import { fmtWhen } from "../shared/time";
 import { removeDevice, rules, saveRules, shown, thisBrowser, turnOff, turnOn, unavailable, unsupported } from "./send";
 import { AFTER, BELOW, KINDS, NEEDS, notify, said } from "./store";
@@ -74,18 +80,32 @@ function RuleRow({ kind }: { kind: string }) {
   );
 }
 
-/** Device is one of the user's devices: its name, whether it is this browser, when it was added and last told, the failures since, and Remove. */
-function Device({ s }: { s: PushSubscription }) {
+/**
+ * Device is one of the user's devices: its name, whether it is this
+ * browser, with its menu ⋯ at the right end of that line (Dots), when it
+ * was added and last told, and the failures since. ⋯ holds Remove, which
+ * asks nothing (turning notifications on brings a device back; AP
+ * Dropdowns v1.3, D12-A) and turns ⋯ while it runs. The row goes once the
+ * devices are read again, the focus going to the next device's ⋯, else to
+ * the group's title (title).
+ */
+function Device({ s, title }: { s: PushSubscription; title: RefObject<HTMLElement | null> }) {
+  const row = useRef<HTMLDivElement>(null);
+  const removing = useBusy();
+  useFocusWhenGone(row, title);
+  const name = s.label || t("notify.noLabel");
   const facts = [t("notify.added", { when: s.created_at ? fmtWhen(s.created_at) : "" })];
   if (s.last_ok_at) facts.push(t("notify.lastOk", { when: fmtWhen(s.last_ok_at) }));
   if (s.failures) facts.push(t("notify.failures", { n: s.failures }));
   return (
-    <div class="notify-device">
+    <div ref={row} class="notify-device">
       <span class="notify-device-name">
-        <span>{s.label || t("notify.noLabel")}</span>
+        <span>{name}</span>
         {s.endpoint === notify.endpoint && <> <Badge kind="ok" text={t("notify.thisBrowser")} /></>}
       </span>
-      <BusyButton label={t("notify.remove")} run={() => removeDevice(s)} />
+      <Dots cls="notify-device-menu" label={t("notify.menuLabel", { name })} busy={removing.busy}>
+        <MenuItem cls="remove-device" label={t("notify.remove")} busy={removing.busy} onClick={() => void removing.run(() => removeDevice(s))} />
+      </Dots>
       <p class="muted small">{facts.join(" · ")}</p>
     </div>
   );
@@ -98,7 +118,7 @@ function ThisDevice() {
   const on = !!thisBrowser();
   return (
     <>
-      <h3 class="notify-group">{t("notify.thisDevice")}</h3>
+      <GroupTitle title={t("notify.thisDevice")} />
       <p id="notify-device-state" class="small notify-state" role="status">{why || t(on ? "notify.isOn" : "notify.isOff")}</p>
       <div id="notify-label-row" class={hid(!!why || on).trim() || undefined}>
         <TextField label={t("notify.label")} id="notify-label" name="label" help="notify.label" maxLength={100}
@@ -120,17 +140,18 @@ export function NotifyCard() {
   void me.value; // who is in decides whether there are any
   void notify.ver;
   const none = unavailable();
+  const devices = useRef<HTMLHeadingElement>(null); // the title of Your devices, which takes the focus where a device goes
   return (
     <>
       <Notice id="notify-none" role="note" hidden={!none} text={none} />
       <div id="notify-body" class={"notify" + hid(!!none)}>
         {!none && <ThisDevice />}
-        <h3 class="notify-group">{t("notify.events")}</h3>
+        <GroupTitle title={t("notify.events")} />
         <div id="notify-rules">{!none && KINDS.filter(([kind]) => !NEEDS[kind] || can(NEEDS[kind])).map(([kind]) => <RuleRow key={kind} kind={kind} />)}</div>
-        <h3 class="notify-group">{t("notify.devices")}</h3>
+        <GroupTitle title={t("notify.devices")} titleRef={devices} />
         <div id="notify-devices">
           {!none && !notify.subs.length && <p class="muted small">{t("notify.noDevices")}</p>}
-          {!none && notify.subs.map((s) => <Device key={s.id} s={s} />)}
+          {!none && notify.subs.map((s) => <Device key={s.id} s={s} title={devices} />)}
         </div>
         <ResultLine id="notify-msg" cls="small cubes-msg" role="status" res={said.res} />
       </div>

@@ -17,6 +17,10 @@ from helpers import (open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWO
                      INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page, FACTOR_PASSWORD, factor_user, remove_role)
 
 
+# New API key's fold in the operator's panel (AP Dropdowns v1.3, Block 9): closed, the fields are not shown.
+OPERATOR_KEY_FOLD = ".user-panel[data-name='operator'] .key-new"
+
+
 def test_users_and_roles(page, case):
     """The operator is listed with its tokens, the roles with the
     operator's eight capabilities on, notifications among them (AP
@@ -27,13 +31,14 @@ def test_users_and_roles(page, case):
     assert users.is_visible(), "System settings → Users shown to the owner"
     assert wait_until(page, "document.querySelectorAll('.user-panel').length >= 2", 5), "the users are listed"
     assert page.locator(".user-panel[data-name='operator']").count() == 1, "the operator is listed"
-    page.locator(".user-panel[data-name='operator'] summary").click()
+    page.locator(".user-panel[data-name='operator'] > summary").click()
     assert wait_until(page, "document.querySelectorAll(\".user-panel[data-name='operator'] .user-tokens li\").length >= 1", 5), \
         "the operator's tokens are listed"
     named_buttons(page, "System settings → Users")
     roles = page.locator(".roles-settings")
     assert roles.is_visible() and wait_until(page, "document.querySelectorAll('.role-panel').length >= 6", 5), "the roles are listed"
-    page.locator(".role-panel[data-key='operator'] summary").click()
+    page.locator(".role-panel[data-key='operator'] > summary").click()
+    open_fold(page, ".role-panel[data-key='operator'] .role-caps-fold")
     assert page.locator(".role-panel[data-key='operator'] .cap-grid input:checked").count() == 8, "the operator's eight capabilities are on"
     told = page.locator(".role-panel[data-key='operator'] .cap-grid").get_by_role("checkbox", name=page.evaluate("t('cap.notifications')"), exact=True)
     assert told.is_checked(), "notifications among them, a switch of its own"
@@ -46,17 +51,20 @@ PANEL_HEAD = """(sel) => {
     const s = document.querySelector(sel + ' > summary');
     const box = (q) => s.querySelector(q).getBoundingClientRect();
     const name = box('.panel-name'), key = box('.mono'), badges = box('.panel-badges');
+    const head = s.querySelector(':scope > .panel-head');
     return {
         gap: key.left - name.right,
         sameLine: Math.abs(key.top - name.top) < 4,
-        right: s.getBoundingClientRect().right - badges.right,
+        // the badges end at the right edge of the head, which ⋯ (a role's menu, AP Dropdowns v1.3, Block 10) bounds where there is one
+        right: (head || s).getBoundingClientRect().right - badges.right,
     };
 }"""
 
 
 def test_panel_heads(page, case):
     """A user's and a role's head (FoldHead of shared/fold.tsx): the name
-    and the login or key apart, the badges at the right edge, and on the
+    and the login or key apart, the badges at the right edge (a role's, where
+    its ⋯ begins), and on the
     signed-in owner's own panel the you badge first."""
     show_view(page, "system")
     assert wait_until(page, "document.querySelectorAll('.user-panel').length >= 2 && "
@@ -354,9 +362,10 @@ def test_profile_of_an_integrations_user(page, case, reads):
         page.reload()
         wait_rooms(page)
         show_view(page, "profile")
-        page.locator("#profile-identities button[data-provider]").first.wait_for()
+        page.locator("#profile-identities .profile-link-buttons button[data-provider]").first.wait_for()
         assert page.locator("#me-password").count() == 1, "the regular owner: the password offered"
         assert page.locator("#profile-tokens .create-key").count() == 1, "the regular owner: a new key offered"
+        assert page.locator("#profile-tokens .group-title .help-btn").count() == 1, "the regular owner: the ⓘ of Sessions and keys in its title"
         reads.change("**/api/v1/me", as_integration)
         page.evaluate("history.replaceState(null, '', location.pathname)")
         page.reload()
@@ -369,7 +378,9 @@ def test_profile_of_an_integrations_user(page, case, reads):
         page.locator(f"#profile-tokens .user-tokens li[data-id='{other['id']}']").wait_for()
         assert page.locator(f"#profile-tokens .user-tokens li[data-id='{other['id']}'] .revoke-token").count() == 1, "its keys with Revoke"
         assert page.locator("#profile-tokens .create-key").count() == 0, "no new key offered"
-        assert page.locator("#profile-identities button[data-provider]").count() == 0, "no Link offered"
+        assert page.locator("#profile-tokens .group-title").count() == 1 and page.locator("#profile-tokens .help-btn, #profile-tokens .help-text").count() == 0, \
+            "no ⓘ of Sessions and keys, which explains what is not offered"
+        assert page.locator("#profile-identities .profile-link-buttons button[data-provider]").count() == 0, "no Link offered"
     finally:
         api_call("DELETE", "api/v1/users/owner/tokens/%d" % other["id"])
         reads.clear("**/api/v1/me")
@@ -447,12 +458,13 @@ def test_new_key_shown_once(page, case):
     show_view(page, "system")
     panel = page.locator(".user-panel[data-name='operator']")
     panel.wait_for()
-    panel.locator("summary").click()
+    panel.locator("> summary").click()
     tokens = ".user-panel[data-name='operator'] .user-tokens li"
     assert wait_until(page, "document.querySelectorAll(%r).length >= 1" % tokens, 5), "the operator's tokens are listed"
     try:
         for n in (1, 2):
             before = len(loads)
+            open_fold(page, OPERATOR_KEY_FOLD)
             panel.locator("input[name=label]").fill(prefix + str(n))
             panel.locator(".create-key").click()
             assert wait_until(page, "document.querySelectorAll('.user-panel[data-name=\"operator\"] li[data-id]').length > 0 && "
@@ -489,7 +501,7 @@ def test_a_key_session_names_its_key(page, case):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         row = panel.locator(".user-tokens li", has_text=prefix + "session")
         row.wait_for()
         named = row.locator(".token-key")
@@ -525,7 +537,7 @@ def test_a_key_made_by_a_key_names_its_maker(page, case):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         heir_row = panel.locator(f".user-tokens li[data-id='{heir['id']}']")
         heir_row.wait_for()
         maker_row = panel.locator(f".user-tokens li[data-id='{maker['id']}']")
@@ -561,7 +573,7 @@ def test_token_rows_show_their_ids(page, case):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         panel.locator(f".user-tokens li[data-id='{key['id']}']").wait_for()
         ids = "(sel) => [...document.querySelectorAll(sel)].map((li) => [li.dataset.id, (li.querySelector('.token-id') || {}).textContent])"
         rows = page.evaluate(ids, ".user-panel[data-name='operator'] .user-tokens li[data-id]")
@@ -608,7 +620,7 @@ def test_settings_file_key_has_no_revoke(page, case):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='owner']")
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         for where, rows in (("System settings → Users", ".user-panel[data-name='owner'] .user-tokens"), ("My profile", "#profile-tokens .user-tokens")):
             if where == "My profile":
                 show_view(page, "profile")
@@ -709,7 +721,7 @@ def test_a_keys_life_line(page, case, reads):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         row = lambda what: panel.locator(f".user-tokens li[data-id='{keys[what]['id']}']")
         row("ended").wait_for()
         want = page.evaluate("""([future, past]) => {
@@ -763,7 +775,7 @@ def test_keep_while_unused(new_context, case, watch, guard, after_pages):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         row = panel.locator(f".user-tokens li[data-id='{plain['id']}']")
         row.wait_for()
         change = row.locator(".change-key")
@@ -794,6 +806,7 @@ def test_keep_while_unused(new_context, case, watch, guard, after_pages):
         assert api_call("GET", "api/v1/users/operator/tokens") and \
             [tk for tk in api_call("GET", "api/v1/users/operator/tokens") if tk["id"] == plain["id"]][0].get("idle_exempt"), "stored"
         # Create key's switch
+        open_fold(page, OPERATOR_KEY_FOLD)
         panel.locator("label.switch.key-keep .slider").click()
         panel.locator("input[name=label]").fill(prefix + "made kept")
         with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/users/operator/tokens")):
@@ -809,7 +822,7 @@ def test_keep_while_unused(new_context, case, watch, guard, after_pages):
         # the settings file's key: no Change… in the owner's panel
         file_key = api_call("GET", "api/v1/me")["token"]["id"]
         owner = page.locator(".user-panel[data-name='owner']")
-        owner.locator("summary").click()
+        owner.locator("> summary").click()
         owner.locator(f".user-tokens li[data-id='{file_key}']").wait_for()
         assert owner.locator(f".user-tokens li[data-id='{file_key}'] .change-key").count() == 0, "none on the settings file's key"
     finally:
@@ -835,7 +848,7 @@ def test_a_key_page_keeps_a_key_with_the_password(page, case, watch):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         row = panel.locator(f".user-tokens li[data-id='{plain['id']}']")
         row.wait_for()
         assert panel.locator("label.switch.key-keep input").is_enabled(), "Create key's switch on offer"
@@ -976,7 +989,8 @@ def test_a_keys_end_date(page, case, watch):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
+        open_fold(page, OPERATOR_KEY_FOLD)
         field = panel.locator("#user-key-label-operator-end")
         field.wait_for()
         row_of = panel.locator(".field.key-end")
@@ -992,6 +1006,7 @@ def test_a_keys_end_date(page, case, watch):
         made.wait_for()
         assert made.locator(".token-end").inner_text() == ends(first), "the key made says when it ends"
         assert wait_until(page, "document.querySelector('#user-key-label-operator-end').value === ''", 3), "the field empty again"
+        open_fold(page, OPERATOR_KEY_FOLD)  # closed again once the key was made
         panel.locator("input[name=label]").fill(prefix + "plain")
         with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/users/operator/tokens")):
             panel.locator(".create-key").click()
@@ -1073,7 +1088,7 @@ def test_a_key_bound_to_its_phone_and_refused(page, case):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         row_b = panel.locator(".user-tokens li", has_text=prefix + "bound")
         row_b.wait_for()
         assert row_b.locator(".token-bound").inner_text() == page.evaluate("t('users.keyBound')"), "bound to its phone"
@@ -1112,7 +1127,8 @@ def test_a_keys_addresses(page, case):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
+        open_fold(page, OPERATOR_KEY_FOLD)
         field = panel.locator("#user-key-label-operator-addresses")
         field.wait_for()
         row_of = panel.locator(".field.key-addresses")
@@ -1127,6 +1143,7 @@ def test_a_keys_addresses(page, case):
         made.wait_for()
         assert made.locator(".token-from-line").inner_text() == only("192.0.2.10/32, 2001:db8::/64"), "the key made says where from"
         assert wait_until(page, "document.querySelector('#user-key-label-operator-addresses').value === ''", 3), "the field empty again"
+        open_fold(page, OPERATOR_KEY_FOLD)  # closed again once the key was made
         panel.locator("input[name=label]").fill(prefix + "anywhere")
         with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/users/operator/tokens")):
             panel.locator(".create-key").click()
@@ -1183,7 +1200,8 @@ def test_a_keys_switch(page, case):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
+        open_fold(page, OPERATOR_KEY_FOLD)
         field = panel.locator("#user-key-label-operator-addresses")
         field.wait_for()
         switch = panel.locator("#user-key-label-operator-manages")
@@ -1250,7 +1268,7 @@ def test_a_keys_end_line(page, case, reads):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         row = lambda what: panel.locator(f".user-tokens li[data-id='{keys[what]['id']}']")
         row("expired").wait_for()
         want = page.evaluate("""([end, sooner, past]) => {
@@ -1307,7 +1325,8 @@ def test_a_half_typed_end_makes_no_key(page, case):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
+        open_fold(page, OPERATOR_KEY_FOLD)
         field = panel.locator("#user-key-label-operator-end")
         field.wait_for()
         field.focus()
@@ -1343,7 +1362,7 @@ def test_a_half_typed_end_is_refused(page, case):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         row = panel.locator(f".user-tokens li[data-id='{dated['id']}']")
         row.wait_for()
         choose_dots(row, ".change-key")
@@ -1410,7 +1429,7 @@ def test_new_secret(page, case):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         row = panel.locator(f".user-tokens li[data-id='{key['id']}']")
         row.wait_for()
         session = panel.locator(".user-tokens li", has_text=session_label)
@@ -1502,7 +1521,7 @@ def test_revoke_ends_after_the_limit(page, case, watch):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         row = f".user-panel[data-name='operator'] .user-tokens li[data-id='{key['id']}']"
         button, yes = row + " .revoke-token", row + " .confirm-box .confirm-yes"
         page.locator(row).wait_for()
@@ -1540,7 +1559,7 @@ def test_an_unchanged_end_date_is_not_sent(page, case, after_pages):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='%s']" % name)
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         save = panel.locator("form button[type=submit]")
         assert save.is_disabled(), "Save is off while nothing differs from the user"
         panel.locator("input[name=display_name]").fill("Guest")
@@ -1573,7 +1592,7 @@ def test_a_double_click_on_yes_removes_once(page, case, after_pages):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='%s']" % name)
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         panel.locator(".remove-user").click()
         box = panel.locator(".confirm-box")
         assert box.is_visible() and panel.locator(".remove-user").is_visible(), "Remove asks, its button staying"
@@ -1622,7 +1641,7 @@ def test_a_refused_removal_says_the_servers_words(page, case, watch, after_pages
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='%s']" % name)
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         panel.locator(".remove-user").click()
         panel.locator(".confirm-box .confirm-yes").click()
         line = page.locator("#users-msg")
@@ -1717,9 +1736,10 @@ def test_role_save_is_off_until_a_change(page, case):
     show_view(page, "system")
     panel = page.locator(".role-panel[data-key='operator']")
     assert wait_until(page, "!!document.querySelector(\".role-panel[data-key='operator']\")", 5), "the roles are listed"
-    panel.locator("summary").click()
+    panel.locator("> summary").click()
     save = panel.locator("form button[type=submit]")
     assert save.is_disabled(), "Save is off with the role as stored"
+    open_fold(page, ".role-panel[data-key='operator'] .role-caps-fold")
     switch = panel.locator(".cap-grid .switch").first
     switch.click()
     assert save.is_enabled(), "a capability switched turns Save on"
@@ -1744,7 +1764,8 @@ def test_restart_held_with_update_or_reboot(page, case):
         sel = f".role-panel[data-key='{key}']"
         assert wait_until(page, f"!!document.querySelector(\"{sel}\")", 5), "the role is listed"
         panel = page.locator(sel)
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
+        open_fold(page, sel + " .role-caps-fold")
         why = page.evaluate("t('cap.included')")
 
         def held(form, holder):
@@ -1887,11 +1908,11 @@ def test_manager_sets_passwords_but_not_the_owners(new_context, case, watch, gua
         show_view(page, "system")
         owner = page.locator(".user-panel[data-name='owner']")
         owner.wait_for()
-        owner.locator("summary").click()
+        owner.locator("> summary").click()
         want = page.evaluate("t('users.ownerOnly')")
         assert owner.locator("form").is_hidden() and want in owner.inner_text(), "only an owner changes an owner"
         op = page.locator(".user-panel[data-name='operator']")
-        op.locator("summary").click()
+        op.locator("> summary").click()
         form = op.locator("form")
         assert form.locator("input[name=password]").is_visible(), "the operator's password offered"
         assert form.locator("input[name=display_name]").is_hidden() and form.locator("select[name=role]").is_hidden(), \
