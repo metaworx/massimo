@@ -312,6 +312,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   ("A fold opened")
 - `open_details`:
   a `<details>` of a locator opened by its summary.
+- `open_system_panel`:
+  System settings shown and a panel of its lists open, a user's, a role's,
+  a provider's or an integration's.
 
 **helpers.py, the page's start**
 

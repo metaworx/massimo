@@ -19,7 +19,7 @@ import pytest
 
 from conftest import URL, api_call
 from helpers import (INTEGRATION_USERS, INTEGRATION_UUID, LEAVING_DIALOG, OPERATOR_PASSWORD, PHONE_USER, animations_done, choose_dots, close_fold, frames,
-                     named_buttons, open_fold, own_page, remove_role, revoke_keys, safe_route, scroll_width, show_view, sign_in, sign_out, wait_until)
+                     named_buttons, open_fold, open_system_panel, own_page, remove_role, remove_user, revoke_keys, safe_route, scroll_width, show_view, sign_in, sign_out, wait_until)
 
 OPERATOR = ".user-panel[data-name='operator']"
 FOCUSED = "document.activeElement && document.activeElement.matches(%r)"
@@ -28,15 +28,6 @@ FOCUSED = "document.activeElement && document.activeElement.matches(%r)"
 ORDER = """(sel) => [...document.querySelector(sel).children].map((c) =>
   c.matches('h3.group-title') ? 'title' : c.matches('.user-key-box') ? 'key' : c.matches('details.key-new') ? 'fold' : c.matches('ul.user-tokens') ? 'list' : ''
 ).filter(Boolean)"""
-
-
-def listed_panel(page, sel):
-    """System settings shown and the panel of sel, a user's or a role's,
-    open by its summary; the panel."""
-    show_view(page, "system")
-    page.locator(sel).wait_for()
-    open_fold(page, sel)
-    return page.locator(sel)
 
 
 def new_key_fold(page, box, in_the_box=True):
@@ -67,9 +58,9 @@ def test_new_api_key_is_a_closed_fold_at_the_top(page, case, reads):
         new_key_fold(page, "#profile-tokens .user-tokens-box")
         assert scroll_width(page) <= case.width, "no horizontal scroll in My profile"
         named_buttons(page, "My profile, New API key closed")
-        listed_panel(page, ".user-panel[data-name='operator']")
+        open_system_panel(page, ".user-panel[data-name='operator']")
         new_key_fold(page, f"{OPERATOR} .user-tokens-box")
-        phone = listed_panel(page, f".user-panel[data-name='{PHONE_USER}']")
+        phone = open_system_panel(page, f".user-panel[data-name='{PHONE_USER}']")
         phone.locator(".user-tokens-box").wait_for()
         assert phone.locator(".key-new").count() == 0 and phone.locator(".user-key-box").count() == 0, "an integration's user: no new key, no fold"
         assert page.evaluate(ORDER, f".user-panel[data-name='{PHONE_USER}'] .user-tokens-box") == ["title", "list"], "its title and its list alone"
@@ -119,7 +110,7 @@ def test_create_key_shows_the_key_above_the_closed_fold(page, case):
     prefix = f"ui-test-fold-{case.width}-{case.lang}-"
     revoke_keys(prefix)
     try:
-        panel = listed_panel(page, ".user-panel[data-name='operator']")
+        panel = open_system_panel(page, ".user-panel[data-name='operator']")
         made_key(page, OPERATOR, prefix + "panel", case)
         assert panel.locator(".user-tokens li", has_text=prefix + "panel").count() == 1, "listed"
     finally:
@@ -152,7 +143,7 @@ def test_a_refused_key_leaves_the_fold_open_with_what_was_typed(page, case, watc
     revoke_keys(prefix)
     watch.expected.append(("/api/v1/users/operator/tokens", 400))
     try:
-        listed_panel(page, ".user-panel[data-name='operator']")
+        open_system_panel(page, ".user-panel[data-name='operator']")
         fold = f"{OPERATOR} .key-new"
         open_fold(page, fold)
         # no purpose: nothing is sent
@@ -184,7 +175,7 @@ def test_a_new_secret_shows_in_the_key_box_outside_the_fold(page, case):
     revoke_keys(prefix)
     key = api_call("POST", "api/v1/users/operator/tokens", {"label": prefix + "phone"})
     try:
-        panel = listed_panel(page, ".user-panel[data-name='operator']")
+        panel = open_system_panel(page, ".user-panel[data-name='operator']")
         row = panel.locator(f".user-tokens li[data-id='{key['id']}']")
         row.wait_for()
         choose_dots(row, ".new-secret")
@@ -202,26 +193,37 @@ def test_a_new_secret_shows_in_the_key_box_outside_the_fold(page, case):
     show_view(page, "tiles")
 
 
-def test_the_fold_stays_open_through_a_redraw_and_is_one_for_each_user(page, case):
-    """New API key opened in the operator's panel stays open as the page
-    shows System settings again; another user's panel has a fold of its
-    own, closed; each closes by a click."""
-    operator = listed_panel(page, ".user-panel[data-name='operator']")
-    owner = listed_panel(page, ".user-panel[data-name='owner']")
-    assert operator.locator(".key-new").evaluate("(d) => !d.open") and owner.locator(".key-new").evaluate("(d) => !d.open"), "both closed at first"
+def test_the_fold_is_one_for_each_user_and_goes_with_a_user_removed(page, case, watch, after_pages):
+    """New API key opened in a user's panel stays open as the users are read
+    again, and another user's panel has a fold of its own, closed; a user
+    removed and made again under the same name starts closed, as its panel
+    does (loadUsers forgets the state of a user that is gone)."""
+    name = f"fold-redraw-{case.width}-{case.lang}"
+    sel = f".user-panel[data-name='{name}']"
+    made = {"name": name, "role": "viewer", "password": "fixed-pw-01"}
+    for end in ("", "/tokens", "/identities"):
+        watch.expected.append((f"/api/v1/users/{name}{end}", 404))
+    remove_user(name)
+    after_pages(lambda: remove_user(name))
+    api_call("POST", "api/v1/users", made)
+    mine = open_system_panel(page, sel)
+    operator = open_system_panel(page, OPERATOR)
+    assert mine.locator(".key-new").evaluate("(d) => !d.open") and operator.locator(".key-new").evaluate("(d) => !d.open"), "both closed at first"
+    open_fold(page, f"{sel} .key-new")
+    assert operator.locator(".key-new").evaluate("(d) => !d.open"), "the operator's stays closed"
+    page.evaluate("() => MassimoParts.users.load()")  # the users read again, every panel given its user anew
+    assert mine.locator(".key-new").evaluate("(d) => d.open"), "open still, as the users were read again"
+    assert operator.locator(".key-new").evaluate("(d) => !d.open"), "the operator's closed still"
+    api_call("DELETE", "api/v1/users/" + name)
+    page.evaluate("() => MassimoParts.users.load()")
+    assert wait_until(page, "!document.querySelector(%r)" % sel, 5), "the panel goes with the user"
+    api_call("POST", "api/v1/users", made)
+    page.evaluate("() => MassimoParts.users.load()")
+    mine.wait_for()
+    assert mine.evaluate("(d) => !d.open") and mine.locator(".key-new").evaluate("(d) => !d.open"), "made again, the user starts closed"
     open_fold(page, f"{OPERATOR} .key-new")
-    assert owner.locator(".key-new").evaluate("(d) => !d.open"), "the owner's stays closed"
-    page.locator(f"{OPERATOR} input[name=label]").fill("typed and kept")
-    show_view(page, "tiles")
-    show_view(page, "system")
-    operator.wait_for()
-    assert operator.locator(".key-new").evaluate("(d) => d.open"), "open still once the page read the users again"
-    assert page.locator(f"{OPERATOR} input[name=label]").input_value() == "typed and kept", "with what was typed"
-    assert owner.locator(".key-new").evaluate("(d) => !d.open"), "the owner's closed still"
-    open_fold(page, ".user-panel[data-name='owner'] .key-new")
-    page.locator(f"{OPERATOR} input[name=label]").fill("")
-    close_fold(page, f"{OPERATOR} .key-new")
-    assert operator.locator(".key-new").evaluate("(d) => !d.open") and owner.locator(".key-new").evaluate("(d) => d.open"), "each its own"
+    open_system_panel(page, sel)
+    assert mine.locator(".key-new").evaluate("(d) => !d.open") and operator.locator(".key-new").evaluate("(d) => d.open"), "each its own"
     show_view(page, "tiles")
 
 
@@ -256,7 +258,7 @@ def test_capabilities_is_a_closed_fold_with_its_count(page, case):
     counts = {"operator": len(next(r for r in held["roles"] if r["key"] == "operator")["capabilities"]), "owner": len(held["capabilities"])}
     for key, n in counts.items():
         sel = f".role-panel[data-key='{key}']"
-        panel = listed_panel(page, sel)
+        panel = open_system_panel(page, sel)
         fold = panel.locator(".role-caps-fold")
         assert fold.evaluate("(d) => d.tagName === 'DETAILS' && d.classList.contains('foldable') && !d.open"), f"{key}: a closed foldable"
         assert summary_of(page, fold) == page.evaluate("(n) => tn('roles.capsSummary', n)", n), f"{key}: the summary counts {n}"
@@ -275,6 +277,34 @@ def test_capabilities_is_a_closed_fold_with_its_count(page, case):
     show_view(page, "tiles")
 
 
+def test_the_count_includes_a_switch_that_shows_on_by_another(page, case, after_pages):
+    """A role holding update shows restart on too, held through it, and the
+    summary counts the switches that show on, following the draft: reboot
+    holds restart as well, so that taking update away leaves it on."""
+    sel = made_role(f"foldf{case.width}{case.lang}", after_pages, "read", "update")
+    panel = open_system_panel(page, sel)
+    fold = panel.locator(".role-caps-fold")
+    open_fold(page, sel + CAPS)
+    on = panel.locator(".cap-grid input:checked")
+
+    def counts(n, what):
+        assert wait_until(page, "document.querySelectorAll(%r).length === %d" % (sel + " .cap-grid input:checked", n), 3), f"{what}: {n} switches on"
+        assert summary_of(page, fold) == page.evaluate("(n) => tn('roles.capsSummary', n)", n), f"{what}: the summary counts {n}"
+
+    counts(3, "read, update and the restart it holds")
+    assert panel.locator(".cap-grid .switch[title='restart'] input").is_checked(), "restart shows on, held"
+    panel.locator(".cap-grid .switch[title='reboot'] input").evaluate("(i) => i.click()")
+    counts(4, "reboot added, restart held by both")
+    panel.locator(UPDATE).evaluate("(i) => i.click()")
+    counts(3, "update taken away, restart still held by reboot")
+    panel.locator(".cap-grid .switch[title='reboot'] input").evaluate("(i) => i.click()")
+    counts(1, "reboot taken away too, restart no longer held")
+    assert on.count() == 1, "read alone"
+    panel.locator(".form-reset").click()
+    counts(3, "reset to the stored set")
+    show_view(page, "tiles")
+
+
 def test_a_changed_capability_opens_the_fold_and_reset_does_not_close_it(page, case, after_pages):
     """A switch changed while the fold is closed (by script: no one can
     click into a closed fold) opens it by itself and the summary counts the
@@ -282,14 +312,14 @@ def test_a_changed_capability_opens_the_fold_and_reset_does_not_close_it(page, c
     kept per role, as the page shows System settings again."""
     sel = made_role(f"fold{case.width}{case.lang}", after_pages, "read")
     beside = made_role(f"foldb{case.width}{case.lang}", after_pages, "read")
-    panel = listed_panel(page, sel)
-    listed_panel(page, beside)
+    panel = open_system_panel(page, sel)
+    open_system_panel(page, beside)
     fold = panel.locator(".role-caps-fold")
     assert fold.evaluate("(d) => !d.open"), "closed at first"
     switch = panel.locator(UPDATE)
     switch.evaluate("(i) => i.click()")
     assert wait_until(page, "document.querySelector(%r).open" % (sel + CAPS), 3), "the changed set opens its fold"
-    assert summary_of(page, fold) == page.evaluate("(n) => tn('roles.capsSummary', n)", 2), "the summary counts the draft"
+    assert summary_of(page, fold) == page.evaluate("(n) => tn('roles.capsSummary', n)", 3), "the summary counts the draft: read, update and the restart it holds"
     assert switch.is_checked() and panel.locator("form button[type=submit]").is_enabled(), "the switch changed, Save on"
     assert page.locator(beside + CAPS).evaluate("(d) => !d.open"), "another role's Capabilities stays closed"
     panel.locator(".form-reset").click()
@@ -309,7 +339,7 @@ def test_a_change_made_meanwhile_shows_its_notice_in_the_open_fold(page, case, a
     the notice that the set changed meanwhile inside it."""
     key = f"foldc{case.width}{case.lang}"
     sel = made_role(key, after_pages, "read")
-    panel = listed_panel(page, sel)
+    panel = open_system_panel(page, sel)
     open_fold(page, sel + CAPS)
     panel.locator(UPDATE).evaluate("(i) => i.click()")
     close_fold(page, sel + CAPS)
@@ -330,7 +360,7 @@ def test_the_pill_opens_the_role_and_its_capabilities(page, case, after_pages):
     the roles' pill names it, and its item opens the panel and the fold
     with the changed switch in sight."""
     sel = made_role(f"foldd{case.width}{case.lang}", after_pages, "read")
-    panel = listed_panel(page, sel)
+    panel = open_system_panel(page, sel)
     open_fold(page, sel + CAPS)
     panel.locator("input[name=name]").focus()  # in the form
     panel.locator(UPDATE).evaluate("(i) => i.click()")
@@ -355,7 +385,7 @@ def test_the_unsaved_dialog_opens_the_role_and_its_capabilities(new_context, cas
     opens System settings, the panel and its Capabilities."""
     sel = made_role(f"folde{case.width}{case.lang}", after_pages, "read")
     page = own_page(new_context, guard, watch, token=True, ready="started")
-    panel = listed_panel(page, sel)
+    panel = open_system_panel(page, sel)
     open_fold(page, sel + CAPS)
     panel.locator(UPDATE).evaluate("(i) => i.click()")
     close_fold(page, sel + CAPS)

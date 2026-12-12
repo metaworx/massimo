@@ -3357,7 +3357,9 @@ settings forms and have none of it.
 - **Roles** (with `roles`):
   every role in a panel with its display name and its **Capabilities**,
   a fold (a `Foldable`, AP Dropdowns v1.3, Block 9) closed at first,
-  its summary saying how many capabilities the role holds,
+  its summary saying how many switches show on,
+  the capabilities the role holds and those it holds through another
+  (restart with update or reboot), following the draft,
   with a switch per capability inside it, the owner's all on and off
   and its fold closed as the others';
   the fold opens by itself where the role's set holds an unsaved change or
