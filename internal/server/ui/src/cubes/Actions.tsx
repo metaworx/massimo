@@ -4,14 +4,15 @@
 /**
  * @file internal/server/ui/src/cubes/Actions.tsx
  *
- * A Cube's actions in one menu ⋯ in its panel's head, left of its problem
- * pill (AP Dropdowns v1.3, Block 12, D28-A), each item shown where the role
- * holds what it needs: Pair a device, Set the clocks, Refresh the Cube,
- * Repair…, a separator, Reboot the Cube and Remove. Pair a device and Repair…
- * open the panel and show their part in its body (Work): the pairing with its
- * run, and the shared RepairBox. Set the clocks, Reboot and Remove ask first,
- * in a box that floats from ⋯, drawn in the head beside it, since a closed
- * panel draws no body (the shared Question). Refresh the Cube asks nothing (AP
+ * A Cube's actions in one menu ⋯ in its panel's head, right of its problem
+ * pill, the head's right-most item (AP Dropdowns v1.3, Block 12, D28-B; D28-A
+ * had it left of the pill), each item shown where the role holds what it
+ * needs: Pair a device, Set the clocks, Refresh the Cube, Repair…, a
+ * separator, Reboot the Cube and Remove. Pair a device and Repair… open the
+ * panel and show their part in its body (Work): the pairing with its run, and
+ * the shared RepairBox. Set the clocks, Reboot and Remove ask first, in a box
+ * that floats from ⋯, drawn in the head beside it, since a closed panel draws
+ * no body (the shared Question). Refresh the Cube asks nothing (AP
  * RefreshBatteries, D10-B). Reboot's question names the radiograms pending as
  * the Cube says now (D126); Set the clocks' the points of the duty cycle its
  * devices cost (AP ClockWakeup v1.1, D13-A), next to the room left (v1.2,
