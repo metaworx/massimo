@@ -261,6 +261,7 @@ two reads where one moment is compared.
 | UI | `commit_field(field, value, keep_focus=False)` | a value typed into a field the page saves or pushes at its `change`: one change, the browser's as the field is left, not one of the test's that the field's blur repeats later | "A value typed and committed once" |
 | UI | `mark`, `replaced`, `frames` | that data which came took nothing from the user | "The same element" |
 | UI | `safe_route(page, pattern, handler)` | every route of a test's: a request still on its way when its page closes is let go | "One safe route" |
+| UI | `stub_for_life(page, pattern, answer, status, handler)`; `stub_integration_users(page)` | a stub of what the server does not have (an integration's user and its keys and identities): never removed, since a read of an open panel that is still on its way when the route goes meets the server's 404, which the guard fails | "A stub for the page's whole life" |
 | UI | an end of the page's own: a later read through the same route, a timer it has not set | that an action brought nothing | "Nothing came, against an end" |
 
 ### The server's own traffic, or an earlier test's leftovers

@@ -1,4 +1,4 @@
-# Testing the web UI (v1.74.0)
+# Testing the web UI (v1.75.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -166,6 +166,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `safe_route`:
   `page.route` with a handler that lets a request go on its failure.
   ("One safe route")
+- `stub_for_life`:
+  a pattern answered for the page's whole life, its route never removed.
+  ("A stub for the page's whole life")
 - `route_matches`:
   whether a route's pattern matches a URL.
 - `configured_only`:
@@ -511,6 +514,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `INTEGRATION_USERS`:
   the users an integration has, as the Users list gives them.
   ("The helpers the test files shared")
+- `stub_integration_users`:
+  the sessions, keys and identities of those users answered with none,
+  for the page's whole life.
+  ("A stub for the page's whole life")
 
 **helpers.py, a setting saved, a list's rows**
 
@@ -1565,6 +1572,82 @@ the server's and the test's, in order,
   the function handed to it was never routed itself,
   and a removal by it removes nothing and leaves the route on the page;
   `test_settings.py` fails on such a removal anywhere in the suite.
+  A `stub_for_life` route, a stub of what the server does not have,
+  is not removed at all ("A stub for the page's whole life");
+  the three `test_integrations.py` stubs of `GET integrations/{GUARD_IG}`
+  still remove theirs, and wait with `taken`.
+- **A stub for the page's whole life** (`stub_for_life`,
+  `stub_integration_users` of `helpers.py`):
+  a stub of what the server does not have,
+  an integration's user and its keys,
+  is a `safe_route` that the test never removes.
+  The page and its context are the test's own, one each and closed after it,
+  once its guard has looked (`page` and `new_context` of `conftest.py`
+  are function scoped), and the route goes with them.
+  `stub_for_life(page, pattern, answer="[]", status=200, handler=None)`
+  answers a pattern with a JSON text or a value, or by a handler of the test's;
+  `stub_integration_users(page, handler=None)` is it for the sessions,
+  keys and identities of the users `INTEGRATION_USERS` lists
+  (`/api/v1/users/{INTEGRATION_UUID}…/`), the stub of `test_folds.py`,
+  `test_group_title.py` and `test_users.py`'s tests of those users.
+  A route removed in the test's `finally` is removed while the page may
+  still ask for what it answers,
+  and the server, which has no such user, answers that with a 404,
+  which the browser writes to the console and the guard fails.
+  A user's panel that is open reads its keys and identities as it opens,
+  a frame after the click, and again at every read of the users
+  (`reads` of `admin/store.ts`): System settings shown again, which
+  `open_system_panel` does for each panel it opens, or a change made in
+  My profile or in Integrations.
+  The panel stays drawn, hidden, when the test moves on to Rooms,
+  until a read of the users lacks its user,
+  and no wait of the test ends those reads:
+  `open_system_panel` returns at the click, and the panel's box is there
+  before its read is sent.
+  A wait that ends the reads before the removal does not cover it either:
+  `answered` waits for the reads that start within its quiet time,
+  not for one the page starts later.
+  `test_new_api_key_is_a_closed_fold_at_the_top` removed its stub 10 ms
+  (1100-de) and 48 ms (390-de) after the panel's own read was sent,
+  as the timeline of 2026-12-12 shows, and failed on CI in 390-de and 390-en
+  with one console line, a 404, and nothing else;
+  with the server's answer to `GET /api/v1/login/providers`,
+  the last read of `loadUsers`, after which the open panels read again,
+  0.9 s late, it failed the same way in both of its runs
+  and named the phone user's `…/tokens`,
+  and the same test with the stub kept passed.
+  The sweep took the seven tests that stub those users:
+  `test_folds.py`'s, `test_group_title.py`'s and five of `test_users.py`,
+  those that close their panels before they end among them,
+  so that all seven are alike.
+  The three tests of `test_integrations.py` that stub
+  `GET /api/v1/integrations/{GUARD_IG}` and remove the route in their `finally`
+  are the same class:
+  the integration's panel reads its details as it opens and at each showing of
+  System settings.
+  They wait for their last read with `taken` before they end,
+  which keeps the margin, and stay as they are.
+  A test that wants the server's own answer back takes a route of its own,
+  closes the panel that reads it, calls `answered(page)`,
+  and only then removes the route by what `safe_route` returned:
+  a panel left open reads again at every `reads.value++`,
+  and `answered` does not cover a read the page starts later.
+- **The guard's console line** (`conftest.py`'s page fixture):
+  a console error the guard fails on names the URL the browser reports
+  for the line (for a failed load, the resource),
+  `console: <text> (<path and query>)`, Chromium's own location of the line
+  and no host or port:
+  a refused request of the page's says which one it was,
+  where the text alone, "Failed to load resource: the server responded with a
+  status of 404", did not.
+  For a `console.error` of the page's own code the location is the script
+  that logged it (`/app.js`), not a resource.
+  The path and query only, and the five filters of `test_admin_updates.py`
+  drop the problems that hold `"status of 500"` or `"status of 403"`,
+  the text of the failed load, so that an id, a time or a ticket in the
+  path or query cannot hide another error.
+  `test_connect.py` keeps its own console handlers, which add the text
+  without the location.
 - **The host's console lines** (`HOST_NOISE` of `conftest.py`,
   AP SteadyTests, Block 18):
   the guard does not count a console error of the host's as the page's.

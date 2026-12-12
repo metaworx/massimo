@@ -18,8 +18,8 @@ import json
 import pytest
 
 from conftest import URL, api_call
-from helpers import (INTEGRATION_USERS, INTEGRATION_UUID, LEAVING_DIALOG, OPERATOR_PASSWORD, PHONE_USER, animations_done, choose_dots, close_fold, frames,
-                     named_buttons, open_fold, open_system_panel, own_page, remove_role, remove_user, revoke_keys, safe_route, scroll_width, show_view, sign_in, sign_out, wait_until)
+from helpers import (INTEGRATION_USERS, LEAVING_DIALOG, OPERATOR_PASSWORD, PHONE_USER, animations_done, choose_dots, close_fold, frames,
+                     named_buttons, open_fold, open_system_panel, own_page, remove_role, remove_user, revoke_keys, scroll_width, show_view, sign_in, sign_out, stub_integration_users, wait_until)
 
 OPERATOR = ".user-panel[data-name='operator']"
 FOCUSED = "document.activeElement && document.activeElement.matches(%r)"
@@ -51,8 +51,7 @@ def test_new_api_key_is_a_closed_fold_at_the_top(page, case, reads):
     under the title, before the list; an integration's user, offered no new
     key, has none; no horizontal scroll."""
     reads.change("**/api/v1/users", lambda body: body + INTEGRATION_USERS)
-    stubbed = f"**/api/v1/users/{INTEGRATION_UUID}*/**"
-    routed = safe_route(page, stubbed, lambda route: route.fulfill(status=200, content_type="application/json", body="[]"))
+    stub_integration_users(page)  # their keys and identities: none, for the page's life
     try:
         show_view(page, "profile")
         new_key_fold(page, "#profile-tokens .user-tokens-box")
@@ -66,7 +65,6 @@ def test_new_api_key_is_a_closed_fold_at_the_top(page, case, reads):
         assert page.evaluate(ORDER, f".user-panel[data-name='{PHONE_USER}'] .user-tokens-box") == ["title", "list"], "its title and its list alone"
         assert scroll_width(page) <= case.width, "no horizontal scroll in a user's panel"
     finally:
-        page.unroute(stubbed, routed)
         reads.clear("**/api/v1/users")
     show_view(page, "tiles")
 

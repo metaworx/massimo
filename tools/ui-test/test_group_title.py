@@ -14,8 +14,8 @@ state kept when the page reads again, their ids as they were."""
 import json
 
 from conftest import URL, api_call
-from helpers import (INTEGRATION_USERS, INTEGRATION_UUID, OPERATOR_PASSWORD, PHONE_USER, animations_done, ax_name, boxes, named_buttons, own_page,
-                     safe_route, scroll_settled, scroll_width, settled, show_view, sign_in, toggle_fold, wait_until)
+from helpers import (INTEGRATION_USERS, OPERATOR_PASSWORD, PHONE_USER, animations_done, ax_name, boxes, named_buttons, own_page,
+                     safe_route, scroll_settled, scroll_width, settled, show_view, sign_in, stub_integration_users, toggle_fold, wait_until)
 
 OPERATOR = ".user-panel[data-name='operator']"
 TITLE = "h3.group-title"
@@ -51,8 +51,7 @@ def test_every_section_title_is_one_heading(page, case, reads):
     reads.change("**/api/v1/users", lambda body: body + INTEGRATION_USERS)
     reads.change("**/api/v1/login/providers", lambda body: [{"key": "cloud", "name": "Cloud"}])
     # the stubbed integration's users have no keys and no identities to read
-    stubbed = f"**/api/v1/users/{INTEGRATION_UUID}*/**"
-    routed = safe_route(page, stubbed, lambda route: route.fulfill(status=200, content_type="application/json", body="[]"))
+    stub_integration_users(page)
     found = {}
     try:
         show_view(page, "profile")
@@ -97,7 +96,6 @@ def test_every_section_title_is_one_heading(page, case, reads):
         named_buttons(page, "the section titles")
         assert scroll_width(page) <= case.width, "no horizontal scroll"
     finally:
-        page.unroute(stubbed, routed)
         reads.clear("**/api/v1/users")
         reads.clear("**/api/v1/login/providers")
     show_view(page, "tiles")
