@@ -209,6 +209,43 @@ body.signed-out:has(#login-dialog[open]) {
   padding-top: 16px;
   padding-bottom: 16px;
 }
+/* Loading (login.js endLoading, boot.js): until the page knows who is in,
+   Massimo's mark alone in the middle of the window on the page's
+   background, in place of everything else, so that neither the header's
+   logo row nor the sign-in's card shows before the page is known. The
+   mark is the shell's own (index.html #boot), no script draws it; the
+   swap to the card or the header is one step, the class leaving the body
+   in the turn the next state is set. An error (boot.js, login.js) shows
+   under the mark, which stays where it is. */
+body.loading > :not(#boot) { display: none !important; }
+body:not(.loading) #boot { display: none; }
+#boot {
+  --brand-cover: var(--bg);
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  color: var(--fg);
+}
+#boot .brand-mark { grid-area: 1 / 1; display: block; height: 72px; width: calc(72px * var(--brand-mark-ratio, 1.09)); }
+#boot-error {
+  grid-area: 1 / 1;
+  display: none;
+  align-self: start;
+  justify-items: center;
+  gap: 8px;
+  width: min(100% - 32px, 26rem);
+  margin-top: calc(50vh + 56px); /* under the mark, which keeps the middle */
+  margin-top: calc(50dvh + 56px);
+  text-align: center;
+}
+#boot-error p { margin: 0; }
+#boot-error .boot-title { font-weight: 600; }
+#boot-error .boot-hint { color: var(--muted); }
+#boot.boot-error #boot-error { display: grid; }
+
 /* A part's place inside plain markup (AP UiParts): the element a part is
    drawn into where it stands among plain siblings, out of the layout, so
    that the part's own element is laid out as if it stood there itself. */
