@@ -82,13 +82,14 @@ import { BrandName } from "../shared/brand";
 import { hid } from "../shared/cls";
 import { Select } from "../shared/field";
 import { Icon } from "../shared/icon";
-import { languageOptions, useLang } from "../shared/lang";
+import { languageOptions, tParts, useLang } from "../shared/lang";
 import { Dropdown, MenuItem } from "../shared/menu";
 import { ModeSelect } from "../shared/mode";
 import { PasswordInput } from "../shared/password";
 import { BusyButton, busyProps, useBusy } from "../shared/question";
 import { StepForm, stepTitle } from "../shared/second";
 import { VersionRow, version } from "../shared/server";
+import { TlsCommand } from "../shared/tlscommand";
 import { keepLogin, kept, offer, plainHere } from "./app";
 import { Owner } from "./Owner";
 import { ServerLine } from "./Server";
@@ -365,7 +366,7 @@ export function Card() {
       <div class={"login-forms" + hid(owner)}>
         <form id="login-form" method="post" class={hid(way !== "password" || !!keepFailed || !!code).trim() || undefined} onSubmit={submitPassword}>
           <p class="muted">{t("login.text")}</p>
-          <p id="login-tls" class={"notice small" + hid(!card.selfSigned)} role="note">{t("header.selfSigned")}</p>
+          <p id="login-tls" class={"notice small" + hid(!card.selfSigned)} role="note">{tParts("header.selfSigned", {}, { command: <TlsCommand /> })}</p>
           <label><span>{t("login.user")}</span> <input ref={userRef} type="text" id="login-user" name="username" autocomplete="username" autocapitalize="none" spellcheck={false} /></label>
           <div class="login-field">
             <label for="login-password">{t("login.password")}</label>

@@ -2161,6 +2161,8 @@ function askTrust({ url, old, fresh }) {
   const params = { address: hostOf(url) };
   $("fp-title").textContent = old ? t("connect.fpChangedTitle") : t("connect.fpTitle");
   $("fp-text").textContent = old ? t("connect.fpChangedText", params) : t("connect.fpText", params);
+  // the command on the box is code and copies itself, inside the sentence (AP MobileApp, D194-D)
+  $("fp-compare").replaceChildren(...tNodes("connect.fpCompare", { command: copyEl("massimo tls show", { icon: true, cls: "mono tls-command" }) }));
   $("fp-old-row").classList.toggle("hidden", !old);
   showFingerprint($("fp-old"), old);
   showFingerprint($("fp-new"), fresh);

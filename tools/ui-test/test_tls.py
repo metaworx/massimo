@@ -13,7 +13,7 @@ import json
 import time
 
 from conftest import TOKEN, URL, clear_preferences
-from helpers import safe_route, wait_rooms, wait_until, own_page
+from helpers import grant_clipboard, safe_route, wait_bubble_at, wait_rooms, wait_until, own_page
 
 
 SELF_SIGNED = {"source": "self-signed", "names": ["massimo.example.net", "192.0.2.10"], "not_after": "2029-02-08T12:00:00Z",
@@ -94,6 +94,27 @@ def test_sign_in_shows_self_signed_notice(new_context, case, watch, guard):
         else:
             assert notice.is_hidden(), "no notice in the sign-in dialog without TLS"
         page.context.close()
+
+
+def test_the_command_is_code_and_copies_inside_the_sentence(new_context, case, watch, guard):
+    """massimo tls show in the sign-in dialog's notice is drawn as code and
+    copies itself, in the middle of the sentence in every language, with
+    the page's bubble (AP MobileApp, D194-D)."""
+    page = own_page(new_context, guard, watch)
+    body = json.dumps({"ok": True, "version": "massimo v0.0.0-test", "started_at": "2026-11-06T12:00:00Z", "tls": SELF_SIGNED})
+    safe_route(page, "**/healthz", fulfil_with(body))
+    page.goto(URL)
+    assert wait_until(page, "document.getElementById('login-dialog').open && !document.getElementById('login-tls').classList.contains('hidden')", 5), \
+        "the sign-in dialog shows the self-signed notice"
+    command = page.locator("#login-tls .tls-command")
+    assert command.inner_text() == "massimo tls show", "the command is the copyable text"
+    assert "monospace" in command.evaluate("(e) => getComputedStyle(e).fontFamily"), "drawn as code"
+    assert "massimo tls show" in page.locator("#login-tls").inner_text(), "inside the sentence"
+    assert not page.locator("#login-tls").inner_text().strip().startswith("massimo tls show"), "the sentence has words around it"
+    grant_clipboard(page)
+    command.click()
+    assert wait_until(page, "navigator.clipboard.readText().then((t) => t === 'massimo tls show')", 3), "a click copies the command"
+    assert wait_bubble_at(page, "#login-tls .tls-command", page.evaluate("t('copy.done')")) in ("above", "below"), "and the page's bubble says so"
 
 
 def test_app_leaves_out_self_signed_notice(new_context, case, watch, guard):

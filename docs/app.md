@@ -721,6 +721,14 @@ An unknown `type` is ignored by the page.
 
 ## The login by fingerprint
 
+A session of the app is named by the app's agent,
+`Massimo/<version> (Android <release>; <model>)`:
+the login by fingerprint sends it as the `label`,
+and the page's password, one-time code and provider sign-ins
+send the part of the User-Agent before the WebView's own (`login.js`, `appLabel`),
+so that the server's cut of a long User-Agent does not name them
+(AP MobileApp v1.7, D190-B; the provider's, D195-A).
+
 The owner's design of the phone test of 2026-11-17 (AP MobileApp v1.1, Block 8).
 The phone keeps an API key of the user's own, and the adapter holds it:
 it never enters the page.
