@@ -1223,7 +1223,7 @@ jobs:
   # the runner's signal at that limit reaches it and its cleanup keeps the
   # results; the run's results (the emulator's log with the kernel's, the
   # device's, the servers', the screens of failed tests and Gradle's report
-  # and JUnit results) are the artifact app-emulator-results, on a failure
+  # and JUnit results) are the artifact app-emulator-results-<leg>, on a failure
   # or a cancellation and, kept seven days, on a pass, so that a passing
   # run can be read too; run.sh is strict here (CI=true): a test skipped,
   # or fewer run than the sources declare, fails it, which Gradle would
@@ -1237,10 +1237,28 @@ jobs:
   # to 14; its 63 of 2026-11-28 to 2026-12-04, on the Google APIs image
   # before it, took 7 to 18, run.sh's run 6 to 17
   # (tools/app-emulator/README.md): the limits are about twice the longest.
+  # Three legs, each on a runner of its own, run the suite's test classes in
+  # parallel (AP MobileApp, D197-B; tools/app-emulator/legs.txt lists them,
+  # legs.sh gives a leg's to run.sh as APP_EMU_CLASS, and
+  # tools/app-emulator/legs_test.go holds that every test class is in
+  # exactly one and that the matrix is the file's): every leg builds, boots,
+  # enrolls the finger with EnrollTest and runs its own classes, so that
+  # it should take about 8 to 9 minutes where the one job took about 16
+  # (estimates, not yet measured). The legs keep the id emulator, which All tests
+  # passed needs and reads as one, passed where all three passed, skipped
+  # where this job is, as the UI test jobs do. The limits below stay those
+  # of the one job, until two weeks of the legs' times say how far they may
+  # come down (tools/app-emulator/README.md, "In CI").
   emulator:
-    name: Android emulator
+    name: Android emulator (${{ matrix.leg }}/3)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.app != 'false' && needs.changes.outputs.app_done != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The legs of tools/app-emulator/legs.txt, which legs_test.go holds
+        # to this list and to the count in the name.
+        leg: [ 1, 2, 3 ]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -1287,19 +1305,23 @@ jobs:
           tools/app-emulator/sdk.sh fetch
           echo "APP_EMU_SDK=${APP_EMU_SDK}" >> "$GITHUB_ENV"
 
-      # make app-emulator-test's two steps, run.sh in the shell's place
+      # make app-emulator-test's two steps, run.sh in the shell's place, on
+      # the classes of the job's leg
       - name: The app's flows on the emulator
         timeout-minutes: 32
         env:
           APP_EMU_BOOT_TIMEOUT: 420
+          APP_EMU_LEG: ${{ matrix.leg }}
         run: |
           make ui
+          APP_EMU_CLASS="$(tools/app-emulator/legs.sh "$APP_EMU_LEG")"
+          export APP_EMU_CLASS
           exec tools/app-emulator/run.sh
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() || cancelled()
         with:
-          name: app-emulator-results
+          name: app-emulator-results-${{ matrix.leg }}
           path: tools/app-emulator/results/
           if-no-files-found: ignore
 
@@ -1307,12 +1329,14 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success()
         with:
-          name: app-emulator-results
+          name: app-emulator-results-${{ matrix.leg }}
           path: tools/app-emulator/results/
           if-no-files-found: warn
           retention-days: 7
 
-      # Once every step passed, as in Android app.
+      # Once every step passed, as in Android app; all three legs try, and the
+      # two that lose the race find the key reserved, which the cache action
+      # reports as a warning.
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.gradlecache.outputs.save == 'true' && steps.gradlecache-restore.outputs.cache-hit != 'true'
         with:
