@@ -18,14 +18,18 @@ password is outlined in red while it differs, a line under it saying so
 setting auth.password_reveal turns it off, as /healthz says before
 anyone signs in: then no field shows the eye, and the browser's own eye
 stays hidden; System settings → Users has its switch, and the page's
-fields follow it at once. In a browser and in the app (fake_bridge.js).
+fields follow it at once. The box is the field's frame, with its border,
+its ring and its red, and the dice and the eye are in its flow beside the
+input, none over it, so that a password manager's icon at the input's
+right edge is not under them (AP Dropdowns v1.4, Block 16, D51-A).
+In a browser and in the app (fake_bridge.js).
 The console is not watched where the page starts without a token: its
 first requests are refused on purpose, as in test_login.py."""
 import json
 
 from conftest import URL
 from helpers import (open_add_user, OPERATOR_PASSWORD, close_fold, frames, named_buttons, open_fold, safe_route, show_view, wait_rooms, wait_until, sign_in,
-                     own_page, EYE_STATE, OPEN_SERVER, eye_of, owner_card, reopen, say_reveal, stub_creation, STUB_REGISTER)
+                     own_page, EYE_STATE, OPEN_SERVER, eye_of, owner_card, reopen, say_reveal, scroll_width, stub_creation, STUB_REGISTER)
 
 SHOW = {"en": "Show password", "de": "Passwort zeigen"}
 HIDE = {"en": "Hide password", "de": "Passwort verbergen"}
@@ -55,7 +59,8 @@ def check_eye(page, case, field, value, pair=None):
     s = state(page, field)
     hidden(s, case, field)
     controls = field + (" " + pair if pair else "")
-    assert s["inside"] and s["controls"] == controls, f"{field}: the eye inside its box at its right end, naming what it turns: {s}"
+    assert s["inside"] and s["beside"] and s["controls"] == controls, \
+        f"{field}: the eye inside its box at its right end, beside the input, naming what it turns: {s}"
     page.locator("#" + field).fill(value)
     page.locator("#" + field).evaluate("(el) => { el.focus(); el.setSelectionRange(2, 3); }")
     auto = s["autocomplete"]
@@ -289,7 +294,8 @@ def test_the_repetition_follows_the_eye_in_my_profile(new_context, case, watch, 
 
 
 # The repetition's look: whether it is marked invalid, its line's text
-# where it has one, and whether its box is outlined in the page's red.
+# where it has one, and whether its box, the field's frame (AP Dropdowns
+# v1.4, D51-A), is outlined in the page's red.
 AGAIN = """(id) => {
   const f = document.getElementById(id);
   const line = document.getElementById(id + '-problem');
@@ -299,8 +305,9 @@ AGAIN = """(id) => {
   document.body.appendChild(probe);
   const red = getComputedStyle(probe).color;
   probe.remove();
+  const frame = getComputedStyle(f.closest('.pw-box'));
   return {invalid: f.getAttribute('aria-invalid'), line: line ? line.textContent : null, described: f.getAttribute('aria-describedby'),
-          outlined: getComputedStyle(f).borderTopColor === red, lineRed: line ? getComputedStyle(line).color === red : null,
+          outlined: frame.borderTopColor === red && frame.outlineColor === red, lineRed: line ? getComputedStyle(line).color === red : null,
           below: line ? Math.round(line.parentElement.getBoundingClientRect().bottom) : null};
 }"""
 
@@ -405,6 +412,67 @@ def test_my_profiles_password_eyes(new_context, case, watch, guard):
     assert events == ["open>open"], f"one event: {events}"
     frames(page)
     hidden(state(page, "me-new"), case, "closed and opened at once")
+
+
+# A password field's frame and what sits in it: the box's border and ring,
+# the input's own none, each button of the box with its position and its
+# rectangle, whether a click at its middle lands on it, and whether a click
+# 14 px inside the input's right edge, where a password manager's icon is
+# drawn, lands on the input.
+FRAME = """(id) => {
+  const f = document.getElementById(id), box = f.closest('.pw-box');
+  const rect = (el) => { const r = el.getBoundingClientRect(); return {left: r.left, right: r.right, top: r.top, bottom: r.bottom}; };
+  const bs = getComputedStyle(box), is = getComputedStyle(f), input = rect(f);
+  const hit = (el) => { const r = rect(el); return el.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)); };
+  return {box: rect(box), input, border: [bs.borderTopWidth, bs.borderTopStyle], inputBorder: is.borderTopWidth, inputOutline: is.outlineStyle,
+          ring: [bs.outlineStyle, bs.outlineWidth], position: bs.position,
+          buttons: [...box.querySelectorAll(':scope > button')].map((b) => ({cls: b.className, position: getComputedStyle(b).position, rect: rect(b), hit: hit(b)})),
+          edge: document.elementFromPoint(input.right - 14, (input.top + input.bottom) / 2) === f};
+}"""
+
+
+def check_frame(page, field, buttons):
+    """The password field's box is its frame (AP Dropdowns v1.4, D51-A):
+    it has the border and, while the input has the focus, the ring, and
+    the input none; the buttons, buttons in their classes' order, are in
+    the box's flow after the input, none laid over it, each clear of the
+    one before and inside the box, so that what a password manager draws at
+    the input's right edge is not under them."""
+    page.locator("#" + field).scroll_into_view_if_needed()
+    page.locator("#" + field).focus()
+    s = page.evaluate(FRAME, field)
+    assert s["border"] == ["1px", "solid"] and s["ring"] == ["solid", "2px"], f"{field}: the box draws the frame, its ring with the focus: {s}"
+    assert s["inputBorder"] == "0px" and s["inputOutline"] == "none", f"{field}: the input has no border and no ring of its own: {s}"
+    assert [b["cls"] for b in s["buttons"]] == buttons, f"{field}: the buttons in the box, in their order: {s['buttons']}"
+    box, at = s["box"], s["input"]["right"]
+    assert s["input"]["right"] - s["input"]["left"] >= 100, f"{field}: the input keeps room for its words: {s}"
+    for b in s["buttons"]:
+        r = b["rect"]
+        assert b["position"] not in ("absolute", "fixed"), f"{field}: {b['cls']} in the flow, not laid over the input: {b}"
+        assert r["left"] >= at - 0.5, f"{field}: {b['cls']} beside the one before it, at the input's right: {s}"
+        assert r["top"] >= box["top"] - 0.5 and r["bottom"] <= box["bottom"] + 0.5 and r["right"] <= box["right"] + 0.5, f"{field}: {b['cls']} inside the box: {s}"
+        assert b["hit"], f"{field}: a click at the middle of {b['cls']} lands on it: {s}"
+        at = r["right"]
+    assert s["edge"], f"{field}: a click inside the input's right edge, where a password manager's icon is drawn, lands on the input: {s}"
+
+
+def test_the_eye_and_the_dice_sit_beside_the_input(new_context, case, watch, guard):
+    """A password field's box is its frame and the eye and the dice are its
+    flow's, beside the input and none over it, so that a password manager's
+    icon at the input's right edge is clear of them (AP Dropdowns v1.4,
+    Block 16, D51-A): the sign-in's password, My profile's current one with
+    its eye and its new one with the dice before the eye. What an extension
+    draws cannot be run here, so the test reads where its icon would be: the
+    input's right edge, which no button of ours covers."""
+    page = own_page(new_context, guard, watch, ready="card")
+    check_frame(page, "login-password", ["pw-eye"])
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    show_view(page, "profile")
+    open_fold(page, "#me-password")
+    page.locator("#me-new").wait_for(state="visible")
+    check_frame(page, "me-current", ["pw-eye"])
+    check_frame(page, "me-new", ["pw-dice", "pw-eye"])
+    assert scroll_width(page) <= case.width, "no horizontal scroll with the frames"
 
 
 def toggle(page, panel):

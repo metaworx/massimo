@@ -5,7 +5,8 @@
  * @file internal/server/ui/src/shared/password.tsx
  *
  * The password fields, every one of the page's (AP MobileApp, D84-A): a
- * field with its eye, the button at its right end inside its row that
+ * field with its eye, the button at its right end, beside its input in
+ * the one frame the box draws (AP Dropdowns v1.4, D51-A), that
  * shows the password in clear text and hides it again (PasswordInput),
  * its row (PasswordField), and a new password typed twice, for the forms
  * that set one: My profile's Change password and the first owner's form
@@ -646,15 +647,18 @@ type One = { value: string; set: (v: string) => void; inputRef?: Ref<HTMLInputEl
 
 /**
  * PasswordInput is a password's input with its eye: a button at the
- * field's right end, inside its box, a closed eye while the password is
- * hidden and an open one while it shows, labelled Show password and Hide
- * password and pressed while it shows; keyboard operable as a button, and
- * a click that keeps the focus in the field, so that a phone's keyboard
- * neither opens nor closes. It turns the input's type between password
- * and text, keeping its value, its caret where the field has the focus,
- * and its autocomplete; the password hidden again at each change of reset
- * (the sign-in card's openings and successes) and at the form's submit, before the
- * form's own handler, so that a password manager reads a password field.
+ * field's right end, beside the input in its box, which is the field's
+ * frame, so that a password manager's icon at the input's right edge sits
+ * left of the eye and the dice (AP Dropdowns v1.4, D51-A), a closed eye
+ * while the password is hidden and an open one while it shows, labelled
+ * Show password and Hide password and pressed while it shows; keyboard
+ * operable as a button, and a click that keeps the focus in the field, so
+ * that a phone's keyboard neither opens nor closes. It turns the input's
+ * type between password and text, keeping its value, its caret where the
+ * field has the focus, and its autocomplete; the password hidden again at
+ * each change of reset (the sign-in card's openings and successes) and at
+ * the form's submit, before the form's own handler, so that a password
+ * manager reads a password field.
  * Shown as text, the keyboard is asked for no capitals, correction or
  * spelling. Without the server's word, or with the setting off, there is
  * no eye and the field stays a password's. id, name, autocomplete,
