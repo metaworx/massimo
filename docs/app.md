@@ -458,6 +458,57 @@ with its head, Login and Info:
 
 The page's script keeps the sections of Login and Info.
 
+### A list row's head
+
+`MassimoParts.rowHead(host, props)` (AP Dropdowns v1.5, Block 19;
+`ui/src/shared/listrow.tsx`, the shared `RowHead`, docs/ui.md) draws a list
+row's head into `host`, an element of the page that stays where it is in the
+row, and returns a handle: `set(props)` draws it again with new props, in
+place, and `destroy()` takes it from the host.
+The part is the one the web page's own list rows draw (a device's, a server
+backup key's, a device of Your devices): the app gets the same head and the
+same rule, the menu **⋯** always the head's right-most item, top right
+whatever wraps.
+The page's own script calls it once for each row and redraws the row through
+`set`: a redraw that happens while the row's ⋯ is open or holds the focus
+leaves both, for no prop change remounts, every slot of the head keeps its
+place and a slot left out is empty there.
+The part mounted alone hands no focus over where its row goes: it has no root
+to read the row's neighbours from, so that stays the page's, as `rowMenu`'s
+does for the servers of the list.
+
+The props, all but `title` optional:
+
+- **`icon`**, a symbol of the page's sprite, drawn before the title in a `span`
+  of the class `iconCls` and `list-row-icon`, named by `iconLabel` (its `title`
+  and `aria-label`, its role `img`); none given, none drawn;
+- **`title`** and **`badges`**, drawn in the who (`.list-row-who`, `whoCls`
+  beside it), the title first; `title` is a text, `badges` a text or a list of
+  `{kind, text, title}`, which the part draws as the badges of the page
+  (`Badge`: `ok`, `warn`, `bad`, `mode`, …), each kept by its kind and text
+  through a redraw;
+- **`sub`**, a text, under the head in the plain mode (`.list-row-head + *`),
+  inside the button with `main` `"button"`;
+- **`items`**, a list of `{cls, label, disabled, onClick}`, which the part draws
+  as the `MenuItem`s of the ⋯ (`cls` also keys them); none given, or an empty
+  list, no ⋯; with `label`, the ⋯'s name for a screen reader, after what it
+  acts on, `busy`, which turns it, and `menuCls` and `menuSummaryCls`, the
+  classes of its menu and its button beside the part's;
+- **`main`**, `"plain"` where not given, or `"button"` with `onOpen`, where the
+  icon, the title, the sub-line and the badges are the content of ONE `button`
+  (`openCls` beside `list-row-open`), with ⋯ its next sibling, never inside
+  it, so that the sub-line is text and no more;
+- **`headCls`**, the head's class beside the part's `list-row-head`.
+
+A caller of the parts, not the page's script, gives `title`, `badges`, `sub`
+and `items` as elements, as `RowHead` takes them (docs/ui.md), and the other
+props as `ListRow` does; it is the web page's rows that do.
+`MassimoParts.rowHead` is the one entry that takes `badges` and `items` as
+data, for the page's script has no way to make an element.
+The Android tests read none of it yet: the app's server row stays
+`li.server-row` with `button.server-open` and `.server-menu-btn` until it
+takes the part (AP AppPages).
+
 ## The bridge, `window.massimo`
 
 The adapter defines `window.massimo` before the page's own scripts run:

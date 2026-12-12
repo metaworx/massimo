@@ -17,21 +17,21 @@
  * a settings form kept by the room (shared/forms.ts), whose unsaved
  * changes its row's pill and the tile's show. Built once per device and
  * updated in place, so that a focused ⋯ and an address typed stay when
- * data comes in.
+ * data comes in. Its row and its head are the shared ListRow (AP Dropdowns
+ * v1.5, Block 19), with ⋯ the head's right-most item.
  */
 
 import type { ComponentChildren, Ref } from "preact";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { Device, DeviceDetail } from "../api";
 import { deviceEntry, deviceIcon, mismatchText } from "../model/device";
 import { actionRunner, fader, type Outcome } from "../shared/action";
 import { Age, Badge, ResultLine } from "../shared/badge";
 import { DeviceIds } from "../shared/device";
-import { Dots } from "../shared/dots";
 import { FormFooter, Select, TextField, useDraft } from "../shared/field";
 import { hasChanges, useForm } from "../shared/forms";
-import { useFocusReturn, useHandover } from "../shared/handover";
 import { Icon } from "../shared/icon";
+import { ListRow } from "../shared/listrow";
 import { can } from "../shared/me";
 import { MenuItem } from "../shared/menu";
 import { Problems } from "../shared/problems";
@@ -303,8 +303,8 @@ function roomNames(id: number): string[] {
  * A row that goes with the focus in it gives it to the next row's ⋯, else the
  * one before's, else a tile's device the tile's own ⋯, and the last device
  * without a room, which has no tile, the Cube choice of the header,
- * `#cube-choice` (useHandover); a repairs box that closes with the focus last in the row, its
- * Close pressed, gives the focus to ⋯.
+ * `#cube-choice` (ListRow's useHandover); a repairs box that closes with the focus
+ * last in the row, its Close pressed, gives the focus to ⋯ (its useFocusReturn).
  */
 export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   d: Device;
@@ -339,41 +339,39 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   const cfg = detail?.thermostat || detail?.wall_thermostat;
   const scope = repairScope(state.roomsOf || "", "device", d.rf_address); // the Cube the row's rooms are of, also while another one's load is on its way
   const row = useRef<HTMLDivElement>(null);
-  const dots = useRef<HTMLElement | null>(null);
-  const dotsAre = useCallback((el: HTMLElement | null) => {
-    dots.current = el;
-    if (typeof menuRef === "function") menuRef(el);
-    else if (menuRef) menuRef.current = el;
-  }, [menuRef]);
-  useHandover(row, {
-    dots: ":scope > .device-head > details.dots > summary",
-    fallback: () => [row.current?.closest(".tile")?.querySelector<HTMLElement>(".tile-head details.dots > summary"), document.getElementById("cube-choice")],
-  });
-  // the repairs box closed with the focus last in the row, its Close pressed: ⋯ takes the focus the box takes with it
   const repairing = repairOpen(scope);
-  useFocusReturn(repairing, row, dots);
   const name = deviceName(d);
   return (
-    <div ref={row} class={virtual ? "device virtual" + (expert ? " expert-only" : "") : "device"} data-rf={d.rf_address}>
-      <div class="device-head">
-        <span class="device-type-icon" role="img" title={type} aria-label={type}>
-          <Icon symbol={virtual ? "icon-room" : deviceIcon(d)} cls="ni" />
+    <ListRow cls={virtual ? "device virtual" + (expert ? " expert-only" : "") : "device"} rootRef={row} rootProps={{ "data-rf": d.rf_address }}
+      fallback={() => [row.current?.closest(".tile")?.querySelector<HTMLElement>(".tile-head details.dots > summary"), document.getElementById("cube-choice")]}
+      focusBack={repairing} headCls="device-head" icon={virtual ? "icon-room" : deviceIcon(d)} iconCls="device-type-icon" iconLabel={type}
+      whoCls="device-who"
+      title={<span class="device-name">{d.name || t("device.unnamed") + " · " + (d.serial || d.rf_address)}</span>}
+      badges={(
+        <span class="device-badges">
+          <Problems entries={[deviceEntry(d, rowItems)]} label={problemsLabel(rowItems)} />
+          {(d.mismatches || []).map((m, i) => (
+            <Badge key={"m" + i} kind="warn mismatch-badge" text={mismatchWords(m)} title={mismatchText(m)} />
+          ))}
+          {deviceBadges(d).map((b) => (
+            <Badge key={b.kind + ":" + b.text} kind={b.kind} text={b.text} title={b.kind.includes("stale-badge") && seenLine ? seenLine : undefined}>
+              <Age at={b.at} stale={d.stale} />
+            </Badge>
+          ))}
         </span>
-        <span class="device-who">
-          <span class="device-name">{d.name || t("device.unnamed") + " · " + (d.serial || d.rf_address)}</span>
-          <span class="device-badges">
-            <Problems entries={[deviceEntry(d, rowItems)]} label={problemsLabel(rowItems)} />
-            {(d.mismatches || []).map((m, i) => (
-              <Badge key={"m" + i} kind="warn mismatch-badge" text={mismatchWords(m)} title={mismatchText(m)} />
-            ))}
-            {deviceBadges(d).map((b) => (
-              <Badge key={b.kind + ":" + b.text} kind={b.kind} text={b.text} title={b.kind.includes("stale-badge") && seenLine ? seenLine : undefined}>
-                <Age at={b.at} stale={d.stale} />
-              </Badge>
-            ))}
-          </span>
-        </span>
-        <Dots cls="device-menu" summaryCls="device-menu-sum" summaryRef={dotsAre} busy={!!busy || batteries.busy || lock.busy} label={t("device.menuLabel", { device: name })}>
+      )}
+      sub={(
+        <div class="device-sub muted expert-only">
+          <span class="device-type">{type}</span>
+          <span class="device-rf mono"><DeviceIds serial={d.serial} rf={d.rf_address} /></span>
+          {seenLine && <span class="device-seen expert-only">{seenLine}</span>}
+          {from.length > 0 && <span class="device-seen">{t("vwt.from", { devices: from.join(", ") })}</span>}
+        </div>
+      )}
+      menuCls="device-menu" menuSummaryCls="device-menu-sum" menuRef={menuRef} busy={!!busy || batteries.busy || lock.busy}
+      label={t("device.menuLabel", { device: name })}
+      items={(
+        <>
           {newBatteriesOffered(d) && can("configure") && (
             <MenuItem cls="device-batteries" label={t("device.newBatteries")} title={t("device.newBatteriesTitle")} aria={t("device.newBatteriesLabel", { device: name })}
               busy={batteries.busy} onClick={batteries.send} />
@@ -389,20 +387,14 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
               onClick={() => toggleRepair(scope, "device", devicePath(d), { skip: isThermostat(d) ? [] : ["config"], names: roomNames })} />
           )}
           {items}
-        </Dots>
-      </div>
-      <div class="device-sub muted expert-only">
-        <span class="device-type">{type}</span>
-        <span class="device-rf mono"><DeviceIds serial={d.serial} rf={d.rf_address} /></span>
-        {seenLine && <span class="device-seen expert-only">{seenLine}</span>}
-        {from.length > 0 && <span class="device-seen">{t("vwt.from", { devices: from.join(", ") })}</span>}
-      </div>
+        </>
+      )}>
       {values ? <Values d={d} shown={d.reported ? d : { ...d, state: d.last_known }} offset={cfg?.temp_offset} /> : <div class="device-vals hidden" />}
       {!virtual && <ResultLine res={battery} cls="tile-result battery-result" role="status" />}
       {!virtual && <RepairBox scope={scope} />}
       {virtual && room && <VirtualSettings v={d} room={room} serial={serial} detail={detail} error={error} saved={again} />}
       {children}
-    </div>
+    </ListRow>
   );
 }
 

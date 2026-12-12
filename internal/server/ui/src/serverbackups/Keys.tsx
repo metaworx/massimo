@@ -20,17 +20,16 @@
  * off, its line saying why, and a pasted key's mix is refused with why.
  */
 
-import { useRef, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import type { ServerBackupKey } from "../api";
 import { Adder } from "../shared/adder";
 import { Badge, Notice, ResultLine } from "../shared/badge";
 import { showCard } from "../shared/card";
 import { Copy, CopyIcon } from "../shared/copy";
-import { Dots } from "../shared/dots";
 import { FormFooter, Select, TextField, useDraft } from "../shared/field";
 import { focusForm, useForm } from "../shared/forms";
 import { GroupTitle } from "../shared/grouptitle";
-import { useHandover } from "../shared/handover";
+import { ListRow } from "../shared/listrow";
 import { useLook } from "../shared/look";
 import { ownerOf } from "../shared/me";
 import { MenuItem } from "../shared/menu";
@@ -142,21 +141,19 @@ function KeyRow({ k }: { k: ServerBackupKey }) {
   useLook();
   const owner = ownerOf();
   const ask = useAsk<HTMLElement>();
-  const row = useRef<HTMLLIElement>(null);
-  useHandover(row, { dots: ":scope > .sb-row-head > details.dots > summary", fallback: () => [document.getElementById("sb-key-add"), document.getElementById("sb-keys-h")] });
   const made = card.made && card.made.uuid === k.uuid ? card.made : null;
   return (
-    <li ref={row} class="sb-key" data-uuid={k.uuid}>
-      <div class="sb-row-head">
-        <span class="sb-key-what">
-          <span class="panel-name">{keyName(k)}</span>
+    <ListRow as="li" cls="sb-key" rootProps={{ "data-uuid": k.uuid }}
+      fallback={() => [document.getElementById("sb-key-add"), document.getElementById("sb-keys-h")]}
+      headCls="sb-row-head" whoCls="sb-key-what" title={<span class="panel-name">{keyName(k)}</span>}
+      badges={(
+        <>
           <Badge kind="mode" text={t("serverbackup.key.kind." + k.kind)} />
           {k.pending && <Badge kind="warn" text={t("serverbackup.key.pendingBadge")} />}
-        </span>
-        <Dots cls="sb-key-menu" summaryCls="sb-key-menu-sum" summaryRef={ask.ref} busy={ask.sending.busy} label={t("serverbackup.key.menuLabel", { name: keyName(k) })}>
-          {owner && <MenuItem cls="sb-key-remove" label={t("serverbackup.key.remove")} disabled={ask.sending.busy} onClick={ask.ask} />}
-        </Dots>
-      </div>
+        </>
+      )}
+      menuCls="sb-key-menu" menuSummaryCls="sb-key-menu-sum" menuRef={ask.ref} busy={ask.sending.busy} label={t("serverbackup.key.menuLabel", { name: keyName(k) })}
+      items={owner && <MenuItem cls="sb-key-remove" label={t("serverbackup.key.remove")} disabled={ask.sending.busy} onClick={ask.ask} />}>
       <p class="muted small sb-key-fp">
         <span class="mono">{k.fingerprint}</span> <CopyIcon get={() => k.recipient || ""} label={t("serverbackup.key.copyRecipient", { name: keyName(k) })} />
       </p>
@@ -169,7 +166,7 @@ function KeyRow({ k }: { k: ServerBackupKey }) {
           if (!(await removeKey(k))) ask.done();
         }} />
       )}
-    </li>
+    </ListRow>
   );
 }
 
