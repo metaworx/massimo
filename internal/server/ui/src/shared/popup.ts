@@ -318,18 +318,6 @@ export function joinDialog(f: { box: () => HTMLDialogElement | null | undefined;
   return () => drop(o);
 }
 
-// A menu that is not on the base, the connect page's ☰ (dropdown of
-// components.js), closes the boxes as it opens too. A details' toggle does
-// not bubble: it is seen on its way down.
-function toggled(ev: Event): void {
-  const d = ev.target;
-  if (!(d instanceof HTMLDetailsElement) || !d.open || !d.matches("details.menu")) return;
-  for (const o of floats()) {
-    const button = o.f.button();
-    if (!(button && d.contains(button)) && !o.f.box()?.contains(d)) dismiss(o);
-  }
-}
-
 function resized(): void {
   for (const o of floats()) place(o, false);
 }
@@ -348,7 +336,6 @@ function listen(on: boolean): void {
   document[how]("click", clicked);
   document[how]("keydown", pressed, true);
   document[how]("focusin", focused, true);
-  document[how]("toggle", toggled, true);
   document[how]("scroll", dialogScrolled, true);
   window[how]("resize", resized);
 }

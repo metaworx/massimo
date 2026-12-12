@@ -19,8 +19,6 @@ declare global {
   function linkSign(c: Cube): string;
   /** A Cube's link in a few words, as its badge says it. */
   function linkWord(c: Cube): string;
-  /** A version split into the short one and what it was built with ("massimo v0.1.0 (go1.26, linux/amd64)"). */
-  function splitVersion(v: string): { short: string; rest: string };
   /** The server's certificate in a few words: its source, names and expiry, "–" for none. */
   function certText(tls: CertStatus | undefined): string;
   /** Compares the server's version with the page's: a newer server reloads the page when nothing is open, else the pile offers the reload. */

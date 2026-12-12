@@ -61,22 +61,14 @@
 
 <header class="top connect-top">
   <div class="brand"><h1 class="brand-name" data-brand><span class="brand-word"><span class="brand-initial">M</span><span class="brand-rest">assimo</span></span></h1></div>
-  <!-- the list's ☰ at the logo's right, where a server's page has its ☰
-       (connect.js initMenu, renderMenu): the app's version where the
-       bridge gives it (about), a rule, Sign out of all where there is a
-       server, Forget all stored credentials where a login is kept, Exit
-       where the app has it; Add server and App settings are page links
-       (#page-links) -->
-  <details id="servers-menu" class="menu nav-menu servers-menu hidden">
-    <summary class="nav-btn" aria-label="Servers menu" title="Servers menu" data-i18n-attr="aria-label:connect.menu title:connect.menu"><svg class="ni" aria-hidden="true"><use href="#icon-menu"/></svg></summary>
-    <div class="menu-items">
-      <p id="menu-version-row" class="menu-version hidden"><span class="menu-brand" data-brand aria-hidden="true"></span><span id="menu-version" class="mono small"></span></p>
-      <hr id="menu-version-sep" class="menu-sep hidden">
-      <button type="button" id="menu-sign-out-all" class="hidden"><svg class="ni" aria-hidden="true"><use href="#icon-signout"/></svg><span data-i18n="connect.signOutAll">Sign out of all</span></button>
-      <button type="button" id="menu-forget-all" class="hidden"><svg class="ni" aria-hidden="true"><use href="#icon-key"/></svg><span data-i18n="connect.forgetAll">Forget all stored credentials</span></button>
-      <button type="button" id="menu-exit" class="hidden"><svg class="ni" aria-hidden="true"><use href="#icon-power"/></svg><span data-i18n="connect.exit">Exit</span></button>
-    </div>
-  </details>
+  <!-- the list's ☰ at the logo's right, where a server's page has its ☰:
+       the shared menu (src/listmenu.tsx, MassimoParts.menu), drawn by
+       connect.js initMenu and renderMenu into this slot: the app's version
+       where the bridge gives it (about), a rule, Sign out of all where
+       there is a server, Forget all stored credentials where a login is
+       kept, Exit where the app has it, and no button where it holds
+       nothing; Add server and App settings are page links (#page-links) -->
+  <div id="list-menu" class="part-slot"></div>
 </header>
 
 <main class="connect-main">

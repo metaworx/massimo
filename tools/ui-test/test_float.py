@@ -13,8 +13,8 @@ back to its button, and goes no further; where a dialog lies over the box,
 it is the dialog's. A click outside and a change of page close a box; one
 opened from a button inside another leaves that one open. A question lines
 up with its button's right edge, and is moved right just far enough where
-the window lacks the room to its left. The apps' connect page's menu is not
-on this base (test_connect.py)."""
+the window lacks the room to its left. The apps' connect page's ☰ is on this
+base too (test_connect.py)."""
 from helpers import choose_dots, frames, settled, show_view, wait_until
 
 # A button and its box: the window, the header pinned at its top, where the

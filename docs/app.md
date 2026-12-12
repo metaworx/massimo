@@ -70,7 +70,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
 - **the list's ☰**, in the header at the logo's right,
   where a server's page has its ☰ (D90-A): first the app's version (`about`,
   version 7), Massimo's mark and the build's version with its copy icon,
-  a tap on either copying it whole and closing ☰; then
+  a tap on either copying it whole and closing ☰ (the same row as a server's
+  ☰ and the sign-in card's, `VersionRow`); then
   **Sign out of all**, where there is a server, which asks first too;
   **Forget all stored credentials**, where a server has a kept login,
   which asks first, in a box under the ☰,
@@ -87,6 +88,10 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   the arrow keys move between its entries,
   and the version's copy text and icon are reached by Tab alone,
   as in a server's ☰ (docs/ui.md; AP ServerLimits, D16-A).
+  It is the shared `Dropdown` (AP AppPages v1.1, Block 6; "The list's ☰"
+  below): a floating box, closed by Escape, by a click outside and by Back;
+  with no server and an app before contract version 7 it holds nothing and
+  has no button.
   Add server and App settings are page links, no longer entries of the ☰.
   ↻ stays beside the links, on the Servers page alone; pulling the list
   down in the app, at its top, does what ↻ does (the event `refresh`,
@@ -238,9 +243,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   (Android; AP AppPages v1.1, Block 3, in place of the history entry of
   v1.0): the page keeps no history entry of its own.
   It tells the app, through `backOpen(open)` (version 10), whether anything is
-  open that Back closes: the ☰, a floating box (a question), a dialog (the
-  fingerprint sheet and the move sheet, and the password's dialog, a box of
-  the shared parts), a panel (a server's
+  open that Back closes: a floating box (a question, the ☰, the password's
+  dialog, a box of the shared parts), a dialog (the fingerprint sheet and the
+  move sheet), a panel (a server's
   settings, a page other than the first: Add server or Settings, which Back
   closes by showing the first page: Servers once a server is saved, Add
   server while none is);
@@ -253,11 +258,11 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   On a server's page the callback stays on while the WebView can go back.
   The page closes the top layer at each `back` and tells its state again:
   the fingerprint sheet, as its Cancel does, and the move sheet before the rest;
-  then a floating box, among them the password's dialog (Cancel's close), as
-  Escape closes it (`MassimoParts.closeTop`), the panel under it staying (D3-A),
-  and a box held, its Yes being sent or a one-time code shown that is kept once
-  (the password's dialog), staying open, the app staying (D13-A); then the open ☰;
-  then the panel opened last.
+  then a floating box, among them the password's dialog (Cancel's close) and
+  the ☰, as Escape closes it (`MassimoParts.closeTop`), the panel under it
+  staying (D3-A), and a box held, its Yes being sent or a one-time code shown
+  that is kept once (the password's dialog), staying open, the app staying
+  (D13-A); then the panel opened last.
   A server's settings whose Connection differs from what is kept show Connection
   and ask once, in the shared box under the panel's **×**, a warning with the
   focus on **Stay**, which keeps them (D93-A, D14-A), or **Discard**; a second
@@ -383,6 +388,29 @@ step's code (`proofSecond`: the proof, or a further step; a wrong code rejects
 calls of the same names. Its ways are `password`, `provider` (which says to
 sign out and in again), `none` and `code`, not `first`: the server's first
 password is set on a server's page.
+
+### The list's ☰
+
+`MassimoParts.menu(host, actions)` (AP AppPages v1.1, Block 6;
+`ui/src/listmenu.tsx`) draws the list's ☰ into `host`, an element of the
+header at the logo's right (`#list-menu`), with the shared `Dropdown`,
+`MenuItem` and `VersionRow` (docs/ui.md), and returns a handle: `show(state)`
+says what it holds, `{version, signOutAll, forgetAll, exit}`, the app's
+version (`""` for none) and which entries do something now; the page tells
+it at each `renderMenu`.
+`actions` are what the entries call (`signOutAll`, `forgetAll`, `exit`); the
+two that ask do it in the shared box under the ☰'s summary
+(`MassimoParts.confirm`).
+An entry that does nothing now is not drawn, and a ☰ with neither a version
+nor an entry draws no button.
+The version row copies the whole version, named "{version} (the app's
+version)", and closes the ☰ with the focus back on its summary, "Copied" said
+at the window's foot.
+The ids stay: `servers-menu` (the details), `menu-version` (the version's
+copy text), `menu-version-sep`, `menu-sign-out-all`, `menu-forget-all` and
+`menu-exit`; the emulator's tests read them.
+The handle's `button()` gives its summary, where the focus goes back to and
+the questions are asked from.
 
 ### A server's settings
 

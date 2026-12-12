@@ -12,7 +12,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from conftest import TOKEN, URL, api_call, server_holds_settings, operator_key, status_with
 from helpers import (safe_route, OPERATOR_PASSWORD, ApiReads, answered, assert_login_card_centred, assert_login_row, css_hidden, frames, hold,
                      named_buttons, open_main_menu, open_personal_page, pause_clock, released, scaled_ms, scroll_settled, settled, show_view,
-                     sign_out, taken, undo, wait_held, wait_rooms, wait_until, sign_in, sessions_of, own_page, remove_user, DIALOG_OPEN)
+                     sign_out, taken, undo, wait_held, wait_rooms, wait_bubble_foot, held_timers, wait_until, sign_in, sessions_of, own_page, remove_user, DIALOG_OPEN)
 
 
 def test_sign_in_and_out(new_context, case, watch, guard):
@@ -80,7 +80,15 @@ def test_sign_in_and_out(new_context, case, watch, guard):
     assert version and page.locator("#login-version").inner_text() == version, "the version at the card's foot, as ☰ holds it"
     page.locator("#login-menu summary").click()
     assert page.locator("#login-menu-version").inner_text() == version, "and first in the card's ☰"
-    page.locator("#login-menu summary").click()
+    # it copies the whole version as the signed-in ☰'s does, says so at the window's foot and closes ☰ (AP AppPages v1.1, Block 6)
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=page.evaluate("location.origin"))
+    assert page.locator("#login-menu .menu-version .copy-icon").count() == 1, "the card's ☰ has the version's copy icon"
+    page.evaluate("navigator.clipboard.writeText('')")
+    with held_timers(page, "copied"):
+        page.locator("#login-menu-version").click()
+        assert wait_until(page, "navigator.clipboard.readText().then((t) => t === state.version)", 3), "the card's ☰ copies the whole version"
+        assert wait_bubble_foot(page, page.evaluate("t('copy.done')")) == "foot", "Copied at the window's foot"
+        assert page.locator("#login-menu").get_attribute("open") is None, "and ☰ closes"
     assert_login_card_centred(page, "the card after Sign out")
     for sel in ("#cube-menu", ".top-line > .nav", ".pile", "main"):
         assert not page.locator(sel).first.is_visible(), f"{sel} is hidden while signed out"

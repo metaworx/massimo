@@ -102,14 +102,6 @@ function somethingOpen() {
   return false;
 }
 
-// splitVersion separates "massimo v0.1.0-alpha.4-3-gfb15396 (go1.26.8,
-// linux/amd64)" into the short version and the rest.
-function splitVersion(v) {
-  const m = /^(?:massimo\s+)?(\S+)\s*(.*)$/.exec(v || "");
-  if (!m) return { short: v || "", rest: "" };
-  return { short: m[1], rest: m[2].replace(/^\((.*)\)$/, "$1") };
-}
-
 // renderTLS takes /healthz's tls: the line under the header
 // (ui/src/header/Tls.tsx), and while the certificate is self-signed the
 // sign-in dialog's line asking to compare its fingerprint before signing
