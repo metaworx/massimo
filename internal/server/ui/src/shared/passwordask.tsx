@@ -19,7 +19,11 @@
  * signs in with one-time codes alone, the current one, and the factor's
  * code beside it where the user has one, after which the next one is shown
  * (AP SecondFactor, D119-A); none, who can give the user a password.
- * Cancel throws the refusal, said in the page's language.
+ * Cancel throws the refusal, said in the page's language. The bodies of
+ * password, provider and none lead with one line of their own, "This
+ * change requires your authorization." (passwordAsk.lead, a p apart from
+ * the one key's text under it, AP Dropdowns v1.4, D50-A); the first body's
+ * and the code's, whose own title and text say what they ask, have none.
  * For a user with a second factor the password is followed by the code's
  * form in the same dialog (shared/second.tsx; AP SecondFactor v1.4,
  * Block 6). The dialog asks for a code alone too (askCode), for a sign-in
@@ -235,6 +239,7 @@ function WithPassword({ a }: { a: Asking }) {
   if (code.wait) return <Code wait={code.wait} onCancel={() => a.done(null)} />;
   return (
     <form class="password-ask-form" onSubmit={submit}>
+      <p class="password-ask-lead">{t("passwordAsk.lead")}</p>
       <p class="password-ask-text">{t("passwordAsk.text", { user: a.user })}</p>
       <input type="text" name="username" autocomplete="username" value={a.user} readOnly hidden />
       <PasswordField label={t("passwordAsk.password")} id="password-ask-input" name="password" autocomplete="current-password" required
@@ -337,6 +342,7 @@ function WithProvider({ a }: { a: Asking }) {
   const list = providers || [];
   return (
     <div class="password-ask-form">
+      <p class="password-ask-lead">{t("passwordAsk.lead")}</p>
       <p class="password-ask-text">{t(providers && !list.length ? "passwordAsk.providerApp" : "passwordAsk.providerText", { user: a.user })}</p>
       {list.length > 0 && (
         <p class="password-ask-providers">
@@ -423,6 +429,7 @@ function WithOneTimeCode({ a }: { a: Asking }) {
 function WithNone({ a }: { a: Asking }) {
   return (
     <div class="password-ask-form">
+      <p class="password-ask-lead">{t("passwordAsk.lead")}</p>
       <p class="password-ask-text">{t("passwordAsk.noneText", { user: a.user })}</p>
       <FormFooter cancel={() => a.done(null)} cancelLabel={t("action.close")} />
     </div>

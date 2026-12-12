@@ -25,7 +25,7 @@
 import type { Ref } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Token, User } from "../api";
-import { Adder } from "../shared/adder";
+import { Adder, showAdder } from "../shared/adder";
 import { Badge, FactorBadge, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { DateTime, Field, FormFooter, NumberField, numberNorm, Select, Switch, TextField, useDraft } from "../shared/field";
@@ -45,7 +45,7 @@ import { can, firstOwnerOf, isMe, me, needsCurrent, own as ownToken } from "../s
 import { askOwner, keptOpen } from "../shared/owner";
 import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordLogin, passwordReveal, reads, said, userFormKey, userUI, users } from "./store";
 import { createUser, keepOpenOff, makeCode, mayManage, mayPassword, removeUser, resetSecondFactor, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, usersAdmin, usersMsg } from "./sendUsers";
-import { cardBadges, showCard } from "../shared/card";
+import { cardBadges, cardMenu, cardMenuButton, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 import { useLook } from "../shared/look";
 
@@ -365,8 +365,8 @@ function UserMenu({ u, ask, asks, turn, busy }: {
  * replaces it: a question's Yes acts on the user it named, and Reset second
  * factor's switch of the user's API keys is the panel's state, which its item
  * sets back as it asks. A user that Yes removes leaves the focus on the next
- * panel's ⋯, else the one before's, else on Add a user, or on the card's title
- * where the new user's form hides that button (Fold, leaveTo).
+ * panel's ⋯, else the one before's, else on the card's ⋯, which holds Add a
+ * user, or on the card's title where the card has none (Fold, leaveTo).
  */
 function UserPanel({ u }: { u: User }) {
   useLook();
@@ -390,7 +390,7 @@ function UserPanel({ u }: { u: User }) {
   const newCode = () => makeCode(u, !u.has_password && actionsOf(u).goodCode);
   return (
     <Fold cls="panel user-panel" open={ui.open} onToggle={(o) => { ui.open = o; }} data={{ name: u.name }}
-      leaveTo={() => [document.getElementById("user-add"), document.querySelector<HTMLElement>("#sys-users-h .section-fold")]}
+      leaveTo={() => [cardMenuButton("sys-users"), document.querySelector<HTMLElement>("#sys-users-h .section-fold")]}
       summary={<FoldHead name={userName(u)} mono={u.integration ? "" : u.name} badges={badges(u)}
         menu={<UserMenu u={u} ask={ask} busy={asked} turn={() => void sending.run(newCode)} asks={(which) => {
           if (which === "reset") setRemoveKeys(false);
@@ -667,7 +667,8 @@ function OpenServer() {
  * AccessEnds, D46-A), and the message line; on a server without users
  * its own section instead of the three (OpenServer), and the line. The
  * card's head counts the users, and on a server without users says that
- * it has no owner yet, whatever the users (D8).
+ * it has no owner yet, whatever the users (D8); its menu ⋯ holds Add a user
+ * for who may add one (AP Dropdowns v1.4, Block 18), which shows the form.
  */
 export function UsersCard() {
   useLook();
@@ -678,6 +679,12 @@ export function UsersCard() {
   useLayoutEffect(() => {
     cardBadges("sys-users", head ? [{ text: head, kind: open ? "warn" : "mode" }] : []);
   }, [head, open]);
+  const mayAdd = !open && usersAdmin() !== "self";
+  const add = t("users.add");
+  // the card's menu ⋯ holds Add a user where the form is drawn, in the page's language
+  useLayoutEffect(() => {
+    cardMenu("sys-users", mayAdd ? [{ id: "user-add", label: add, run: () => showAdder("sys-users", "user-new", adding.user, (v) => { adding.user = v; }) }] : []);
+  }, [mayAdd, add]);
   if (open) {
     return (
       <>
@@ -693,8 +700,8 @@ export function UsersCard() {
         {users.loaded && !list.length && <p class="muted small">{t("users.none")}</p>}
         {list.map((u) => <UserPanel key={u.name} u={u} />)}
       </div>
-      {usersAdmin() !== "self" && (
-        <Adder id="user-add" formId="user-new" label={t("users.add")} shown={adding.user} set={(v) => { adding.user = v; }}>
+      {mayAdd && (
+        <Adder card="sys-users" formId="user-new" shown={adding.user} set={(v) => { adding.user = v; }}>
           <NewUser />
         </Adder>
       )}

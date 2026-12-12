@@ -24,6 +24,9 @@ On the present image, without Google Play services,
 the 17 passing runs of 2026-12-05 and 2026-12-06 took 11 to 14 minutes the job,
 12 in the middle, and 10 to 14 its step that runs `make ui` and `run.sh`;
 how those minutes divide was not measured on it.
+These are the times of the one job that ran every test class;
+since AP MobileApp's D197-B it runs in three legs,
+each a part of the suite (below, "In CI"), and the legs' times are not measured yet.
 The first run on a machine also fetches the test libraries.
 
 ## What it needs
@@ -135,7 +138,8 @@ The first run on a machine also fetches the test libraries.
 7. `:app:connectedFossDebugAndroidTest` on that emulator alone (`ANDROID_SERIAL`),
    given the servers' addresses and fingerprints, the user,
    the PIN and the name of the key's file as the instrumentation's arguments;
-   `APP_EMU_CLASS` runs one class, or one `class#method`.
+   `APP_EMU_CLASS` runs one class, or one `class#method`, or a comma-separated
+   list of them (CI's legs, below, "In CI").
    After it, and after the enrollment's run,
    what the run ran (below, "The results").
 8. Everything stopped, the emulator by its console,
@@ -665,16 +669,54 @@ where a phone's updated WebView passes it.
 
 The job "Android emulator" (`.github/workflows/ci.yml`;
 `GUIDELINES/project/CI.md`, section 2) runs beside "Android app",
-where What to test answers `app`: KVM given to the runner's user by a udev rule,
+where What to test answers `app`,
+in three legs ("Android emulator (1/3)" to "(3/3)", AP MobileApp, D197-B),
+each on a runner of its own, with its own emulator:
+KVM given to the runner's user by a udev rule,
 the pinned emulator and image fetched into a directory of the run's (`APP_EMU_SDK`,
 `sdk.sh fetch`), then `make app-emulator-test`'s two steps,
 `make ui` and `run.sh`, in a step with a time limit of its own (32 minutes,
 inside the job's 45), `run.sh` in the shell's place (`exec`),
 so that the runner's signal at that limit reaches it and its cleanup keeps the results;
-`results/` is the artifact `app-emulator-results`,
+`results/` is the artifact `app-emulator-results-<leg>`
+(`app-emulator-results-1` to `-3`),
 on a failure or a cancellation, and on a pass too, kept seven days,
 so that a passing run can be read; the run is strict there (`CI=true`).
-Its result counts with Android app's in the Tested record's `app=`.
+The three legs keep the job's id, `emulator`:
+All tests passed reads them as one result, passed where all three did,
+and skipped where the job is, and the Tested record's `app=` counts it
+with Android app's as before.
+
+Every leg builds, boots, enrolls the finger with `EnrollTest` as one run does,
+and runs its own test classes: `legs.sh <leg>` reads them from `legs.txt`
+and prints them as the comma-separated `APP_EMU_CLASS` that `run.sh` takes,
+so that `tally` counts, strictly, the tests of those classes alone.
+The classes are balanced by the means of five passing runs of 2026-12-12:
+
+| Leg | Classes | Estimate, tests and gaps |
+|---|---|---|
+| 1 | `BoundTest`, `HeldTest` | about 280 s |
+| 2 | `TapTest`, `CodesTest` | about 256 s |
+| 3 | `ListTest`, `SessionsTest`, `ForgetAllTest`, `KeepTest`, `ConnectPageTest` | about 245 s |
+
+Each leg's job adds about 215 s of builds, boot and enrollment,
+so a leg should take about 8 to 9 minutes where the one job took about 16
+(967 s, the median of five passing runs of 2026-12-12; the 11 to 14 minutes
+above are the runs of 2026-12-05 and 2026-12-06, before the suite grew).
+These are estimates, not measured times:
+the legs' real times replace them once CI has run them.
+The job's limits (32 and 45 minutes) are those of the one job,
+until two weeks of the legs' times show how far they may be tightened.
+
+A test class added to the suite goes into one line of `legs.txt`,
+the leg with the shortest recent job time, in the same change:
+`TestLegsHoldEveryClass` (`legs_test.go`) fails until it is placed,
+and also where a class is in two legs or a listed class does not exist,
+and `TestLegsAreTheJobsMatrix` where the job's matrix and its name
+are not the file's legs.
+`EnrollTest` is in no leg, as every leg runs it first.
+To run one leg's classes by hand:
+`APP_EMU_CLASS="$(tools/app-emulator/legs.sh 2)" tools/app-emulator/run.sh`.
 
 ## Files
 
@@ -687,5 +729,6 @@ Its result counts with Android app's in the Tested record's `app=`.
 | `fingers.sh` | the helper that answers each touch a test asks for |
 | `sdk.sh` | `check` and `fetch` of the pinned emulator and image |
 | `pins.sh` | the pins |
+| `legs.txt`, `legs.sh` | the legs of CI's job: the test classes of each, the one place the job and the guard read, and the script that prints a leg's as `APP_EMU_CLASS` |
 | `tally/` | the command that says what a Gradle run ran, against the tests the sources declare, with its Go tests |
-| `scripts_test.go`, `doc.go` | the Go tests of the helper, of the slots, of the enrollment's judging, of `sdk.sh` and of the pins, a part of `go test ./...` |
+| `scripts_test.go`, `legs_test.go`, `doc.go` | the Go tests of the helper, of the slots, of the enrollment's judging, of `sdk.sh` and of the pins, and the guard that holds every test class in one leg (`legs_test.go`), a part of `go test ./...` |

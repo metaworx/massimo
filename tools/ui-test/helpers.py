@@ -1910,6 +1910,18 @@ def choose_dots(at, item, own=False):
     menu.locator(item).click()
 
 
+def card_dots(page, card, item=None):
+    """The button ⋯ in the head of a section card (ui/src/chrome/Cards.tsx,
+    shared/card.ts cardMenu; AP Dropdowns v1.4, Block 18), card its id
+    (sys-users), a locator; with item, a selector, the menu opened first
+    and that item chosen, as a user does (choose_dots): Add a user, Add a
+    role, Add a provider, Look again."""
+    menu = page.locator(f"#{card} > .section-head > .section-menu")
+    if item:
+        choose_dots(menu, item)
+    return dots_button(menu)
+
+
 def open_main_menu(page):
     """☰ in the header opened, as a user does."""
     menu = page.locator("#nav-menu")
@@ -2783,10 +2795,10 @@ def new_code_shown(page):
 
 
 def open_add_user(page):
-    """Add a user pressed and, where the form offers a one-time code (a
-    page signed in with a session), Password chosen, as the tests of the
-    password's field want it."""
-    page.locator("#user-add").click()
+    """Add a user chosen in the Users card's ⋯ and, where the form offers
+    a one-time code (a page signed in with a session), Password chosen, as
+    the tests of the password's field want it."""
+    card_dots(page, "sys-users", "#user-add")
     page.locator("#user-new-name").wait_for()
     how = page.locator("#user-new-how")
     if how.count():
@@ -3780,18 +3792,23 @@ class FakeProvider:
 
 # A password field and its eye as they stand: the field's type, value,
 # caret and autocomplete, whether it has the focus, and the eye's state,
-# name and icon, and whether it sits inside the field's box at its end.
+# name and icon, whether it sits inside the field's box, which is the
+# frame (AP Dropdowns v1.4, D51-A), at its end, and whether the input's
+# right edge is left of the eye's left edge, the eye beside the input
+# and none over it.
 EYE_STATE = """(id) => {
   const f = document.getElementById(id);
-  const eye = f.parentElement.querySelector(':scope > .pw-eye');
+  const box = f.parentElement;
+  const eye = box.querySelector(':scope > .pw-eye');
   const out = {type: f.type, value: f.value, focused: document.activeElement === f, caret: [f.selectionStart, f.selectionEnd],
                autocomplete: f.getAttribute('autocomplete'), eye: !!eye,
                keyboard: [f.getAttribute('autocorrect'), f.getAttribute('autocapitalize'), f.getAttribute('spellcheck')]};
   if (!eye) return out;
-  const fr = f.getBoundingClientRect(), er = eye.getBoundingClientRect();
+  const fr = f.getBoundingClientRect(), er = eye.getBoundingClientRect(), br = box.getBoundingClientRect();
   return Object.assign(out, {pressed: eye.getAttribute('aria-pressed'), label: eye.getAttribute('aria-label'), title: eye.title,
     icon: eye.querySelector('use').getAttribute('href'), controls: eye.getAttribute('aria-controls'),
-    inside: er.left >= fr.left && er.right <= fr.right + 0.5 && er.top >= fr.top - 0.5 && er.bottom <= fr.bottom + 0.5 && fr.right - er.right < 8});
+    inside: er.left >= br.left && er.right <= br.right + 0.5 && er.top >= br.top - 0.5 && er.bottom <= br.bottom + 0.5 && br.right - er.right < 8,
+    beside: fr.right <= er.left + 0.5});
 }"""
 
 

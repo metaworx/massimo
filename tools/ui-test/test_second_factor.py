@@ -17,7 +17,7 @@ import json
 import time
 
 from conftest import TOKEN, URL, api_call
-from helpers import (ASK_OPEN, DIALOG_OPEN, FACTOR_PASSWORD, OWNER_PASSWORD, answer_ask, assert_login_card_centred, choose_dots, code_user, each_language,
+from helpers import (ASK_OPEN, DIALOG_OPEN, card_dots, FACTOR_PASSWORD, OWNER_PASSWORD, answer_ask, assert_login_card_centred, choose_dots, code_user, each_language,
                      factor_user, frames, grant_clipboard, hold, named_buttons, new_code_shown, open_fold, own_page, released, remove_role, remove_user, reopen, safe_route,
                      scroll_width,
                      sessions_of, settled, show_view, sign_in, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
@@ -1368,7 +1368,7 @@ def test_roles_show_what_needs_a_factor(new_context, case, watch, guard, after_p
         assert not page.locator(f".role-panel[data-key='{plain}'] summary .flag-sign").count(), "none where nothing needs it"
         open_fold(page, f".role-panel[data-key='{key}']")
         open_fold(page, f".role-panel[data-key='{key}'] .role-caps-fold")
-        page.locator("#role-add").click()
+        card_dots(page, "sys-roles", "#role-add")
         for where in (f".role-panel[data-key='{key}'] .role-caps", ".role-new .role-caps", "#caps-list"):
             signs = page.locator(where + " .flag-sign")
             signs.first.wait_for(state="attached")

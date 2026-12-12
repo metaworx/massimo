@@ -10,7 +10,7 @@ import re
 import pytest
 
 from conftest import TOKEN, URL, address_failures, api_call, case_ended, keys_only_page, raw_call, status_with
-from helpers import (open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
+from helpers import (card_dots, open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
                      frames, grant_clipboard, has_focus, held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width,
                      show_view,
                      sign_out, stub_integration_users, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
@@ -1780,7 +1780,7 @@ def test_restart_held_with_update_or_reboot(page, case):
         restart = panel.locator(".cap-grid .switch[title='restart'] input")
         assert restart.is_checked() and restart.is_disabled(), "the role as saved: restart held with update"
 
-        page.locator("#role-add").click()
+        card_dots(page, "sys-roles", "#role-add")
         form = page.locator("#role-new")
         form.wait_for()
         for holder in ("update", "reboot"):
@@ -1954,7 +1954,7 @@ def test_an_integrations_holder_manages_its_users(new_context, case, watch, guar
             page.locator(f".user-panel[data-name='{user}']").wait_for()
         listed = page.locator(".user-panel").evaluate_all("(ps) => ps.map((p) => p.dataset.name)")
         assert all(u == name or ":" in u for u in listed), f"an integration's users and itself alone: {listed}"
-        assert page.locator("#user-add").count() == 0, "no Add a user"
+        assert page.locator("#user-add").count() == 0 and page.locator("#sys-users .section-menu details.dots").count() == 0, "no Add a user, and no ⋯ without it"
         for user in theirs[:2]:
             own = f".user-panel[data-name='{user}']"
             open_fold(page, own)
@@ -2018,18 +2018,21 @@ def test_remove_the_password_follows_may_password(page, case, reads):
 
 
 def test_add_a_user_for_users_or_guests_alone(page, case):
-    """Add a user is drawn for who may add a user, a holder of users or
-    guests, and goes for a holder of passwords or integrations alone, whom
-    the server refuses a new user (who is in read again as each, the
-    server's answer stubbed by stub_me). Fails where it was drawn for
-    every reader of Users."""
+    """Add a user, an item of the Users card's ⋯, is drawn for who may add
+    a user, a holder of users or guests, and goes for a holder of
+    passwords or integrations alone, whom the server refuses a new user
+    (who is in read again as each, the server's answer stubbed by
+    stub_me); the card has no ⋯ then. Fails where it was drawn for every
+    reader of Users."""
     show_view(page, "system")
     add = page.locator("#user-add")
-    add.wait_for()
+    add.wait_for(state="attached")
     try:
         for caps, drawn in ((["read", "passwords"], False), (["read", "integrations"], False), (["read", "guests"], True), (["read", "users"], True)):
             stub_me(page, caps)
             assert wait_until(page, f"document.querySelectorAll('#user-add').length === {1 if drawn else 0}", 5), f"Add a user {'drawn' if drawn else 'gone'} with {caps}"
+            assert wait_until(page, f"document.querySelectorAll('#sys-users .section-menu > details.dots').length === {1 if drawn else 0}", 5), \
+                f"the card's ⋯ {'drawn' if drawn else 'gone'} with {caps}"
             page.unroute("**/api/v1/me")
     finally:
         page.unroute("**/api/v1/me")
@@ -2136,7 +2139,7 @@ def test_one_time_codes(new_context, case, watch, guard, after_pages):
         page = own_page(new_context, guard, watch, ready="card")
         sign_in(page, boss, FACTOR_PASSWORD)
         show_view(page, "system")
-        page.locator("#user-add").click()
+        card_dots(page, "sys-users", "#user-add")
         how = page.locator("#user-new-how")
         assert how.input_value() == "code", "a one-time code at first"
         assert page.locator("#user-new-password").is_hidden(), "no password then"

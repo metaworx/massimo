@@ -21,7 +21,7 @@ from helpers import (open_add_user, OPERATOR_PASSWORD, focus_in_turn, frames, ha
                      scaled_ms, sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked,
                      choose_dots, click_aside, dots_button, open_fold, open_system_panel, scroll_width,
                      sign_off, remove_user, revoke_keys, IG_STUB, LEAVING_DIALOG, OIDC_CLIENT_ID, OIDC_SECRET, REQ_STUB, alerts_route, menu_mark,
-                     stub_integrations, own_page, request_taken, remove_role, answered)
+                     stub_integrations, own_page, request_taken, remove_role, answered, card_dots)
 
 OP = ".user-panel[data-name='operator']"
 
@@ -39,8 +39,8 @@ def reload_users(page):
 
 
 def leave(page):
-    """The focus out of the form, onto the section's Add a user: the form is left."""
-    page.locator("#user-add").focus()
+    """The focus out of the form, onto the section's ⋯, which holds Add a user: the form is left."""
+    card_dots(page, "sys-users").focus()
     frames(page)
 
 
@@ -248,7 +248,7 @@ def test_a_roles_draft_stays_through_another_panel_and_a_reload(page, case):
         switch = panel.locator(".cap-grid .switch").last
         was = switch.locator("input").is_checked()
         switch.click()
-        page.locator("#role-add").click()
+        card_dots(page, "sys-roles", "#role-add")
         page.locator("#role-new input[name=key]").fill("notsent")
         sels = [ROLE_OP + " input[name=name]", ROLE_OP + " .cap-grid .switch:last-child input", ROLE_OP + " button[type=submit]", "#role-new input[name=key]"]
         mark(page, sels)
@@ -312,7 +312,7 @@ def test_a_providers_draft_stays_and_its_secret_is_kept_nowhere(page, case):
         panel.locator("input[name=client_secret]").fill("secret-typed-here")
         sels = [sel + " input[name=name]", sel + " input[name=client_secret]", sel + " button[type=submit]"]
         mark(page, sels)
-        page.locator("#provider-add").focus()
+        card_dots(page, "sys-providers").focus()
         show_view(page, "tiles")
         show_view(page, "system")
         assert wait_until(page, "!!document.querySelector('#sys-providers .section-pill .problems')", 5), "the providers' pill shows its disk"
@@ -327,25 +327,26 @@ def test_a_providers_draft_stays_and_its_secret_is_kept_nowhere(page, case):
     show_view(page, "tiles")
 
 
-# Each list's Add: its button, its form's place, the form's first field and a later one.
-ADDERS = {"user": ("#user-add", "#user-new", "name", "password"), "role": ("#role-add", "#role-new", "key", "name"),
-          "provider": ("#provider-add", "#provider-new", "key", "issuer")}
+# Each list's Add: its card, its item in the card's ⋯, its form's place, the form's first field and a later one.
+ADDERS = {"user": ("sys-users", "#user-add", "#user-new", "name", "password"), "role": ("sys-roles", "#role-add", "#role-new", "key", "name"),
+          "provider": ("sys-providers", "#provider-add", "#provider-new", "key", "issuer")}
 
 
 @pytest.mark.clock
 @pytest.mark.parametrize("what", list(ADDERS))
 def test_a_new_items_form_keeps_the_focus_where_it_is_typed_in(page, case, what):
-    """Add a user, a role or a provider: the form takes the focus in its
-    first field as it is drawn, not a frame later; what is typed in a later
+    """Add a user, a role or a provider, chosen in the card's ⋯: the form
+    takes the focus in its first field as it is drawn, not a frame later; what is typed in a later
     field at once, before the page's next frame, stays there, and so do the
     focus and what is typed next. Under the paused clock, the page's next
     frame comes when the test runs it, after the typing: a slow page's late
     frame took the focus back to the first field, and the rest of what was
     typed went there (a provider's issuer into its key, a new user's
     password into its name; CI, 2026-11-21)."""
-    add, box, first, later = ADDERS[what]
+    card, add, box, first, later = ADDERS[what]
     show_view(page, "system")
-    page.locator(add).wait_for()
+    card_dots(page, card).click()  # the menu open before the clock stops, its item chosen under the stopped clock
+    page.locator(add).wait_for(state="visible")
     pause_clock(page)
     try:
         page.locator(add).click()
@@ -361,7 +362,8 @@ def test_a_new_items_form_keeps_the_focus_where_it_is_typed_in(page, case, what)
     finally:
         page.clock.resume()
         page.locator(box + " .form-cancel").click()
-    assert wait_until(page, f"document.activeElement === document.querySelector({json.dumps(add)})", 5), "Cancel gives the focus back to Add"
+    assert wait_until(page, f"document.activeElement === document.querySelector('#{card} .section-menu > details.dots > summary')", 5), \
+        "Cancel gives the focus back to the card's ⋯"
     show_view(page, "tiles")
 
 
@@ -391,8 +393,8 @@ def test_an_integrations_drafts_stay_and_a_request_keeps_its_choice(page, case):
         sels = [f"#integration-name-{made[0]}", sel + " .integration-max .switch:last-child input", sel + " .integration-max button[type=submit]",
                 req + " .switch:first-child input", req + " .approve-integration"]
         mark(page, sels)
-        page.locator("#integrations-look").click()
-        assert wait_until(page, "!document.getElementById('integrations-look').classList.contains('busy')", 10), "looked again"
+        card_dots(page, "sys-integrations", "#integrations-look")
+        assert wait_until(page, "!document.querySelector('#sys-integrations .section-menu > details.dots > summary').classList.contains('busy')", 10), "looked again"
         show_view(page, "tiles")
         show_view(page, "system")
         assert wait_until(page, "!!document.querySelector('#sys-integrations .section-pill .problems')", 5), "the section's pill shows the disks"
