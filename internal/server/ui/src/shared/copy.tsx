@@ -31,7 +31,7 @@ type CopyWay = { foot?: boolean; after?: (el: HTMLElement) => void };
  * clipboard, so that it may close the control's menu and give the focus
  * on (the copy's fallback gives the focus back where it finds it).
  */
-function copyHandlers(get: () => string, { foot, after }: CopyWay = {}) {
+export function copyHandlers(get: () => string, { foot, after }: CopyWay = {}) {
   const run = async (ev: Event) => {
     ev.preventDefault();
     ev.stopPropagation();

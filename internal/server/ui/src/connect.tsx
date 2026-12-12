@@ -7,16 +7,20 @@
  * The entry point of the apps' connect page's bundle (AP Dropdowns v1.2,
  * Block 6), which make ui bundles into ui/connect-parts.js and
  * connect.html loads before its own script: the floating box and its
- * confirmation, and no region of the web page. The plain script reaches it
- * as window.MassimoParts.confirm (docs/app.md, "A confirmation on the
- * connect page"), and the boxes open as MassimoParts.open (their count),
- * closeTop and watch, which Back reads (docs/app.md, "Back"). The page
+ * confirmation, and Info's facts in the shared list, and no region of the
+ * web page. The plain script reaches them as window.MassimoParts.confirm
+ * and window.MassimoParts.facts (docs/app.md, "A confirmation on the
+ * connect page", and the Info bullet of a server's settings), and the boxes
+ * open as MassimoParts.open (their count), closeTop and watch, which Back
+ * reads (docs/app.md, "Back"). The page
  * holds what it draws with: the style sheet, the texts of i18n.js and the
  * marks' symbols, mark-warn and mark-x.
  */
 
 import { render } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { CopyPair, copyHandlers } from "./shared/copy";
+import { type Fact, KvList } from "./shared/kv";
 import { live } from "./shared/live";
 import { closeTopPopup, openPopups, watchPopups } from "./shared/popup";
 import { type Kind, Question, useAsk } from "./shared/question";
@@ -113,7 +117,52 @@ function confirm(from: HTMLElement, q: Confirmation): void {
   render(<Asking from={from} item={item} q={q} gone={gone} />, host);
 }
 
+/** A fingerprint a fact shows: it copies itself, its class (cls) on its own element, its copy named name. */
+export interface FingerprintFact {
+  cls: string;
+  name: string;
+}
+
+/** What MassimoParts.facts draws, a fact each: the name, the value (a text, the fingerprint itself with fingerprint), whether it is monospaced, a class its value takes. */
+export interface InfoFact {
+  name: string;
+  value: string;
+  mono?: boolean;
+  cls?: string;
+  fingerprint?: FingerprintFact;
+}
+
+/**
+ * Fingerprint is a certificate's fingerprint as the bare text a user
+ * compares, its lines breaking after a colon only (a wbr after each), that
+ * copies its colon form on a tap, Enter or Space, with its copy icon
+ * beside it. Its own text is its accessible name, so it has no aria-label,
+ * which would replace it; the name is its title and its icon's name.
+ */
+function Fingerprint({ fp, cls, name }: { fp: string } & FingerprintFact) {
+  const groups = fp.split(":");
+  return (
+    <CopyPair get={() => fp} label={name}>
+      <span class={"mono tls-fp copyable " + cls} role="button" tabIndex={0} title={name} {...copyHandlers(() => fp)}>
+        {groups.map((part, i) => (i < groups.length - 1 ? [part + ":", <wbr key={i} />] : part))}
+      </span>
+    </CopyPair>
+  );
+}
+
+/** facts draws Info's facts into the element host of the page (a list of KvList), again in place at each call. */
+function facts(host: HTMLElement, rows: InfoFact[]): void {
+  const list: Fact[] = rows.map((r) => [
+    r.name,
+    r.fingerprint ? <Fingerprint fp={r.value} cls={r.fingerprint.cls} name={r.fingerprint.name} /> : r.value,
+    r.mono,
+    r.cls,
+  ]);
+  render(<KvList facts={list} />, host);
+}
+
 register("confirm", confirm);
+register("facts", facts);
 register("open", openPopups);
 register("closeTop", closeTopPopup);
 register("watch", watchPopups);

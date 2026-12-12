@@ -172,7 +172,10 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     its tab carries a dot, named for a screen reader,
     while a key or a session is left there;
   - **Info**, no form, in two parts, each under its heading (AP MobileApp v1.7,
-    D163-A; the Certificate section before it):
+    D163-A; the Certificate section before it), their facts drawn by the
+    shared list `KvList` through `MassimoParts.facts` of the apps' bundle
+    (AP AppPages, Block 9), each value in an element of its class
+    (`.server-version`, `.server-node`, `.cert-subject`, `.cert-fp`, …):
     - **Server**:
       the version the last probe found the server at (the probe's `version`),
       and its id, the `node` saved for it,
@@ -185,7 +188,7 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
       and the version of the one answering;
       a probe still running keeps what the last one found;
     - **Certificate**:
-      the certificate of an HTTPS address in use, in place (`tpl-cert`),
+      the certificate of an HTTPS address in use, in place,
       its address, subject, issuer or "self-signed", names, validity,
       SHA-256 fingerprint and since when it is trusted (`trusted_at`);
       each fingerprint, also the old and the new one of a changed

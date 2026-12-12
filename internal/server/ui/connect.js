@@ -1435,17 +1435,30 @@ function fillServer(panel, s) {
   box.dataset.key = key;
   clear(box);
   const none = "—";
-  const row = (label, value) => elem("div", "fp-row", textEl("span", label, "muted small"), value);
   if (other) {
     box.appendChild(textEl("p", t("connect.info.otherAnswers"), "server-fact warn-text server-node-other"));
-    box.appendChild(row(t("connect.info.nodeOld"), textEl("span", s.node || none, "mono cert-value server-node-old")));
-    box.appendChild(row(t("connect.info.nodeNew"), textEl("span", p.node, "mono cert-value server-node-new")));
-    box.appendChild(row(t("connect.info.versionOther"), textEl("span", p.version || none, "server-version")));
+    box.appendChild(infoFacts([
+      { name: t("connect.info.nodeOld"), value: s.node || none, mono: true, cls: "server-node-old" },
+      { name: t("connect.info.nodeNew"), value: p.node, mono: true, cls: "server-node-new" },
+      { name: t("connect.info.versionOther"), value: p.version || none, cls: "server-version" },
+    ]));
     return;
   }
-  const version = answers ? textEl("span", p.version || none, "server-version") : textEl("span", t("connect.info.versionUnknown"), "muted server-version");
-  box.appendChild(row(t("connect.info.version"), version));
-  box.appendChild(row(t("connect.info.node"), textEl("span", s.node || none, "mono cert-value server-node")));
+  const version = answers ? { value: p.version || none, cls: "server-version" } : { value: t("connect.info.versionUnknown"), cls: "muted server-version" };
+  box.appendChild(infoFacts([
+    { name: t("connect.info.version"), ...version },
+    { name: t("connect.info.node"), value: s.node || none, mono: true, cls: "server-node" },
+  ]));
+}
+
+// infoFacts returns the shared list of facts (ui/src/connect.tsx, facts) that
+// draws Info's rows: each a name and a value, its class on the value, the
+// value monospaced with mono, or with fingerprint the certificate's
+// fingerprint, which copies itself.
+function infoFacts(rows) {
+  const host = document.createElement("div");
+  window.MassimoParts.facts(host, rows);
+  return host;
 }
 
 // takeOnBox is the take-on of another server at the server id's addresses
@@ -1569,9 +1582,9 @@ async function takeOn(id, node, btn, msg, input) {
 
 // fillCert writes the Info section's Certificate of a server's open
 // settings (AP MobileApp, D111-A; D163-A, which leaves it as the
-// Certificate section had it), what the certificate's dialog showed, in place
-// (tpl-cert): until a probe has answered, that the certificate shows once
-// the server answers; where the certificate changed, the one trusted and
+// Certificate section had it), what the certificate's dialog showed, in
+// place (a list of facts, infoFacts): until a probe has answered, that the
+// certificate shows once the server answers; where the certificate changed, the one trusted and
 // the new one; where the server answers over HTTPS, the certificate the
 // probe found at the address in use, its subject, issuer, names, validity
 // and fingerprint, and since when it is trusted: since the user compared
@@ -1604,14 +1617,9 @@ function fillCert(panel, s) {
   clear(box);
   if (kind === "changed") {
     // the server shows another certificate than the one trusted: both, the trusted one first
-    const row = (label, fp, cls) => {
-      const v = textEl("span", "", "mono tls-fp " + cls);
-      showFingerprint(v, fp);
-      return elem("div", "fp-row", textEl("span", label, "muted small"), withFingerprintCopy(v, fp, t(cls === "cert-fp-old" ? "connect.fpCopyOld" : "connect.fpCopyNew")));
-    };
+    const row = (name, fp, cls) => ({ name, value: fp, fingerprint: { cls, name: t(cls === "cert-fp-old" ? "connect.fpCopyOld" : "connect.fpCopyNew") } });
     box.appendChild(textEl("p", t("connect.fpChangedTitle"), "server-fact warn-text server-cert-changed"));
-    if (s.fp) box.appendChild(row(t("connect.fpOld"), s.fp, "cert-fp-old"));
-    box.appendChild(row(t("connect.fpNew"), p.fingerprint || "", "cert-fp-new"));
+    box.appendChild(infoFacts([...(s.fp ? [row(t("connect.fpOld"), s.fp, "cert-fp-old")] : []), row(t("connect.fpNew"), p.fingerprint || "", "cert-fp-new")]));
     return;
   }
   if (kind === "plain") {
@@ -1622,28 +1630,25 @@ function fillCert(panel, s) {
     box.appendChild(textEl("p", t("connect.certWaiting"), "muted server-fact server-cert-none"));
     return;
   }
-  const facts = fromTemplate("tpl-cert");
-  const set = (cls, text) => {
-    facts.querySelector("." + cls).textContent = text;
-  };
   const sinceTrusted = () => (s.trusted_at ? t("connect.cert.trustedSince", { when: fmtWhen(s.trusted_at) }) : t("connect.cert.trustedPinned"));
+  const fingerprint = (fp) => ({ name: t("connect.cert.fingerprint"), value: fp, fingerprint: { cls: "cert-fp", name: t("copy.what", { what: t("connect.cert.fingerprint") }) } });
+  const facts = elem("div", "server-cert");
   if (kind === "pinned") {
     // the server does not answer: the fingerprint pinned, and since when
-    for (const row of facts.querySelectorAll(".cert-of-probe")) row.remove();
-    facts.prepend(textEl("p", t("connect.certPinned"), "muted small server-cert-pinned"));
-    fillFingerprint(facts.querySelector(".cert-fp"), s.fp);
-    set("cert-trusted", sinceTrusted());
+    facts.append(textEl("p", t("connect.certPinned"), "muted small server-cert-pinned"),
+      infoFacts([fingerprint(s.fp), { name: t("connect.cert.trusted"), value: sinceTrusted(), cls: "cert-trusted" }]));
   } else {
     const none = "—";
-    set("cert-address", hostOf(p.url));
-    set("cert-subject", c.subject || none);
-    set("cert-issuer", c.self_signed ? t("connect.cert.selfSigned") : c.issuer || none);
-    set("cert-names", c.names.length ? c.names.join(", ") : none);
-    set("cert-from", c.not_before ? fmtWhen(c.not_before) : none);
-    set("cert-until", c.not_after ? fmtWhen(c.not_after) : none);
-    fillFingerprint(facts.querySelector(".cert-fp"), c.fingerprint);
     const pinned = s.fp && s.fp.toUpperCase() === c.fingerprint.toUpperCase();
-    set("cert-trusted", pinned ? sinceTrusted() : t("connect.cert.trustedSystem"));
+    facts.append(textEl("p", hostOf(p.url), "cert-address cert-of-probe muted small mono"), infoFacts([
+      { name: t("connect.cert.subject"), value: c.subject || none, mono: true, cls: "cert-subject" },
+      { name: t("connect.cert.issuer"), value: c.self_signed ? t("connect.cert.selfSigned") : c.issuer || none, mono: true, cls: "cert-issuer" },
+      { name: t("connect.cert.names"), value: c.names.length ? c.names.join(", ") : none, mono: true, cls: "cert-names" },
+      { name: t("connect.cert.from"), value: c.not_before ? fmtWhen(c.not_before) : none, cls: "cert-from" },
+      { name: t("connect.cert.until"), value: c.not_after ? fmtWhen(c.not_after) : none, cls: "cert-until" },
+      fingerprint(c.fingerprint),
+      { name: t("connect.cert.trusted"), value: pinned ? sinceTrusted() : t("connect.cert.trustedSystem"), cls: "cert-trusted" },
+    ]));
   }
   box.appendChild(facts);
 }
@@ -2113,20 +2118,6 @@ function fingerprintCopy(el, get, name) {
 function fingerprintName(el, name) {
   el.removeAttribute("aria-label");
   el.title = name;
-}
-
-// withFingerprintCopy returns el, a fingerprint shown, in a box (.copy-pair)
-// with the copy icon of fp beside it.
-function withFingerprintCopy(el, fp, label) {
-  return elem("span", "copy-pair", el, fingerprintCopy(el, () => fp, label));
-}
-
-// fillFingerprint shows fp in el, the fingerprint of the certificate
-// card's template (in its .copy-pair box), with its copy icon beside it,
-// named as the certificate's own fingerprint.
-function fillFingerprint(el, fp) {
-  showFingerprint(el, fp);
-  el.after(fingerprintCopy(el, () => fp, t("copy.what", { what: t("connect.cert.fingerprint") })));
 }
 
 // The fingerprints the sheet shows now, which its copy icons (the markup's)
