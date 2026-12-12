@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"regexp"
@@ -629,7 +630,7 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
 	if err := st.TouchToken(ctx, tok.ID, ip, time.Time{}, ""); err != nil {
-		s.log.Warn("api: session not touched", "error", err)
+		logFailed(ctx, s.log, slog.LevelWarn, "api: session not touched", err)
 	}
 	extra := maps.Clone(in.extra)
 	if extra == nil {
@@ -642,7 +643,7 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 		maps.Copy(extra, in.then(context.WithoutCancel(ctx), tok))
 	}
 	if err := st.NoteLogin(ctx, u.ID); err != nil {
-		s.log.Warn("api: login not noted", "error", err)
+		logFailed(ctx, s.log, slog.LevelWarn, "api: login not noted", err)
 	} else if again, ok, err := st.User(ctx, u.Name); err == nil && ok {
 		u = again
 	}

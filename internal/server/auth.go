@@ -292,6 +292,19 @@ func (s *Server) require(r *http.Request, capability string) error {
 	return nil
 }
 
+// logFailed logs a store failure met on a request's path. Where the
+// request's own context is over and the failure is its cancellation (the
+// client gave up, as a phone does after its server was frozen and thawed),
+// the line is at debug: nothing failed in the store, and a burst of
+// error lines for requests nobody waits for is noise. Any other failure
+// keeps its level (AP MobileApp, D189-A).
+func logFailed(ctx context.Context, log *slog.Logger, level slog.Level, msg string, err error, attrs ...any) {
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		level = slog.LevelDebug
+	}
+	log.Log(ctx, level, msg, append(attrs, "error", err)...)
+}
+
 // authMode says how the server authenticates now: the store's count of
 // its regular users (store.CountUsers) decides between open and users,
 // so a server is open while it has no user that is not an
@@ -303,7 +316,7 @@ func (s *Server) authMode(ctx context.Context) authMode {
 	}
 	n, err := s.opts.Store.CountUsers(ctx)
 	if err != nil {
-		s.log.Error("api: users not counted", "error", err)
+		logFailed(ctx, s.log, slog.LevelError, "api: users not counted", err)
 		return modeUsers
 	}
 	if n == 0 {
@@ -1037,7 +1050,7 @@ type storeLimiter struct {
 func (l *storeLimiter) lockedFor(ctx context.Context, key string) time.Duration {
 	d, err := l.l.LockedFor(ctx, key)
 	if err != nil {
-		l.log.Error("api: lockout not read", "error", err)
+		logFailed(ctx, l.log, slog.LevelError, "api: lockout not read", err)
 	}
 	return d
 }
@@ -1045,7 +1058,7 @@ func (l *storeLimiter) lockedFor(ctx context.Context, key string) time.Duration 
 func (l *storeLimiter) fail(ctx context.Context, key string) bool {
 	locked, err := l.l.Fail(ctx, key)
 	if err != nil {
-		l.log.Error("api: failure not counted", "error", err)
+		logFailed(ctx, l.log, slog.LevelError, "api: failure not counted", err)
 	}
 	l.mu.Lock()
 	if l.failed == nil {
@@ -1066,7 +1079,7 @@ func (l *storeLimiter) succeed(ctx context.Context, key string) {
 		return
 	}
 	if err := l.l.Succeed(ctx, key); err != nil {
-		l.log.Error("api: failures not forgotten", "error", err)
+		logFailed(ctx, l.log, slog.LevelError, "api: failures not forgotten", err)
 		return
 	}
 	l.mu.Lock()
@@ -1076,7 +1089,7 @@ func (l *storeLimiter) succeed(ctx context.Context, key string) {
 
 func (l *storeLimiter) forgive(ctx context.Context, key string) {
 	if err := l.l.Forgive(ctx, key); err != nil {
-		l.log.Error("api: lockout not lifted", "error", err)
+		logFailed(ctx, l.log, slog.LevelError, "api: lockout not lifted", err)
 		return
 	}
 	l.mu.Lock()
@@ -1275,7 +1288,7 @@ func (s *Server) resolve(ctx context.Context, mode authMode, secret string, from
 func (s *Server) unknownToken(ctx context.Context, hash string, now time.Time) error {
 	ended, err := s.opts.Store.TokenEnded(ctx, hash, now)
 	if err != nil {
-		s.log.Error("api: ended tokens not read", "error", err)
+		logFailed(ctx, s.log, slog.LevelError, "api: ended tokens not read", err)
 		return errBadToken
 	}
 	if ended {
@@ -1416,12 +1429,12 @@ func (s *Server) touch(ctx context.Context, tok store.Token, secret, ip string, 
 		end = now.Add(SessionLifetime)
 	}
 	if err := s.opts.Store.TouchToken(ctx, tok.ID, ip, end, revoke); err != nil {
-		s.log.Error("api: token use not recorded", "token", tok.ID, "error", err)
+		logFailed(ctx, s.log, slog.LevelError, "api: token use not recorded", err, "token", tok.ID)
 	}
 	if tok.ParentID != 0 {
 		// The key's use, not its code: the secret presented is the session's.
 		if err := s.opts.Store.TouchToken(ctx, tok.ParentID, ip, time.Time{}, ""); err != nil {
-			s.log.Error("api: key use not recorded", "token", tok.ParentID, "session", tok.ID, "error", err)
+			logFailed(ctx, s.log, slog.LevelError, "api: key use not recorded", err, "token", tok.ParentID, "session", tok.ID)
 		}
 	}
 }
@@ -1573,7 +1586,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 			}
 			writeRefusal(w, fe.he)
 		case why != nil && !errors.Is(why, errBadToken):
-			s.log.Error("api: token not resolved", "error", why)
+			logFailed(ctx, s.log, slog.LevelError, "api: token not resolved", why)
 			writeError(w, http.StatusInternalServerError, "authentication failed; see the log")
 		default:
 			if guess && s.limiter.fail(ctx, key) {
