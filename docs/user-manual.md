@@ -15,7 +15,8 @@ Each server in the list says whether the app reaches it (on the LAN, remote,
 not reachable, a changed certificate,
 or "another server answers here", below) and, in green,
 who you are signed in as there.
-Touch a server to open it; ⚙, or a long press, opens its settings.
+Touch a server to open it; its **⋯**, or a long press, opens its menu:
+open it, sign in or out, its settings, remove it.
 A server's page that does not load brings you back to the list,
 which says that the server does not answer.
 Pull the list down to check every server again, as ↻ does.
@@ -23,7 +24,7 @@ Pull the list down to check every server again, as ↻ does.
 from the bare list it leaves the app.
 Where the app keeps a login by fingerprint for a server,
 touching it asks for your fingerprint first (below),
-and the sign-in icon beside it opens its sign-in form straight away.
+and **Sign in another way…** in its **⋯** opens its sign-in form straight away.
 
 ### The list's menu
 
@@ -65,9 +66,7 @@ They have three tabs, **Connection**, **Login** and **Info**,
 - when the app asks for your fingerprint (below);
 - **Cancel** and **Save**, on once you change something;
   the tab shows a disk while a change is not saved,
-  and **Cancel** puts back what is saved;
-- **Remove server**, at the foot under **Cancel** and **Save**,
-  takes the server off the list; below.
+  and **Cancel** puts back what is saved.
 
 **Back** or ✕ with changes not saved asks first: **Discard** them, or **Stay**.
 
@@ -187,8 +186,8 @@ asks for your fingerprint, or your PIN, and opens it signed in,
 without the form.
 If you cancel, the server opens at its sign-in form,
 where the fingerprint, your password and an API key are all offered.
-The sign-in icon beside the server, **Sign in with password or key**,
-opens that form at once, without asking for the fingerprint.
+**Sign in another way…** in the server's **⋯** opens that form at once,
+without asking for the fingerprint.
 
 Your password still works as before.
 
@@ -242,7 +241,7 @@ Try again, and if it stays, set the phone's clock to automatic time.
 
 ### When the fingerprint is asked
 
-Each server's settings, on the app's list of servers (⚙ beside the server),
+Each server's settings, on the app's list of servers (**Settings** in the server's **⋯**),
 say when the app asks for your fingerprint:
 
 - **each time the app comes back**:
@@ -302,7 +301,7 @@ At home, on the local network, plain `http://` works as usual.
   If you cancel the fingerprint, it asks no more,
   and those keys stay valid at their servers (below).
   Its message names the servers where a key stays valid.
-- **Remove server**, in a server's settings,
+- **Remove server…**, in the server's **⋯**,
   forgets its login by fingerprint first, as Forget login does,
   or signs the app out there, then forgets everything the app kept for it.
   It says so before, and warns where a key or a session of the phone is still valid there;

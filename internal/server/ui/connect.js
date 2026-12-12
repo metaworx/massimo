@@ -475,24 +475,61 @@ function byName(servers) {
   return [...servers].sort((a, b) => c.compare(shownName(a), shownName(b)));
 }
 
+// rowMenus are the ⋯ of the rows (MassimoParts.rowMenu), by row.
+const rowMenus = new WeakMap();
+
 // serverRow is a server's row, wired by its id: a tap opens the server,
 // the app asking for the fingerprint first where a login is kept, as its
-// rule says (open, contract version 5); the sign-in icon, where a login is
-// kept, opens it at its sign-in card without the prompt ({signIn: true});
-// a long press (the context menu) and the cog open its settings.
+// rule says (open, contract version 5); a long press (the context menu)
+// opens the row's ⋯ (AP AppPages v1.2, Block 12), whose items open the
+// server as the tap does or at its sign-in card ({signIn: true}), sign
+// out, forget the login, open the settings at a tab or remove the server.
 function serverRow(id) {
   const li = fromTemplate("tpl-server");
   li.dataset.id = id;
   const open = li.querySelector(".server-open");
   open.addEventListener("click", () => openServer(id));
-  const signIn = li.querySelector(".server-signin");
-  signIn.addEventListener("click", () => whileBusy(signIn, () => openServer(id, { signIn: true })));
+  const menu = window.MassimoParts.rowMenu(li.querySelector(".server-menu-host"), {
+    open: () => menu.run(() => openServer(id)),
+    signIn: () => menu.run(() => openServer(id, { signIn: true })),
+    signOut: () => menu.run(() => signOut(id, null, null)),
+    forget: () => turnOff(id, null, null, menu),
+    tab: (tab) => toggleSettings(id, tab),
+    remove: () => askRemove(id, menu),
+    leaveTo: () => {
+      const link = document.querySelector(`#page-links .page-link[data-view="${pageNow()}"]`);
+      return conn.servers.length ? [menuButton(), link] : [link, menuButton()]; // the Add card's link where the list is empty now
+    },
+  });
+  rowMenus.set(li, menu);
   open.addEventListener("contextmenu", (ev) => {
     ev.preventDefault();
-    toggleSettings(id);
+    menu.open();
   });
-  li.querySelector(".server-cog").addEventListener("click", () => toggleSettings(id));
   return li;
+}
+
+// rowMenuState says what a server's ⋯ holds (rowmenu.tsx, D21-A): where a
+// login is kept or a session held, Open as the session's user, else the
+// login's, its icon saying how Open goes, which the app's rule answers
+// (`opening`, within contract version 10: ask, login and trade ask for the
+// fingerprint first, open opens at once with the kept login's key or the
+// session held); an app before it gives none, and the item has no icon.
+// The app's tap then makes two exceptions by the address it opens, which
+// the app cannot know when it lists the servers (the probe chose it):
+// over plain HTTP outside the home network the key is not sent (D36-A), so
+// that a login opens the card with no prompt (no icon) and a trade opens
+// the page at once with the session held. A login kept before binding at a
+// server that can bind (D155-C) also opens the card with no prompt; the
+// page cannot tell, and shows the fingerprint.
+function rowMenuState(s) {
+  const user = s.session || s.login || "";
+  const p = conn.probes[s.id] || {};
+  const plain = !!p.url && plainOutside(p.url);
+  let rule = s.opening;
+  if (rule === "trade" && plain) rule = "open";
+  const how = !user || !rule || (rule === "login" && plain) ? "" : rule !== "open" ? "fingerprint" : s.login ? "key" : "person";
+  return { name: shownName(s), as: !!user, user, how, signOut: !!s.session, forget: !!s.login };
 }
 
 // showWhere writes a row's address, or leaves it out where it is the
@@ -525,9 +562,7 @@ function fillRow(li, s) {
   badges.appendChild(stateBadge(p.state));
   if (p.url && plainOutside(p.url)) badges.appendChild(badgeEl(t("connect.state.plain"), "warn"));
   if (s.session) badges.appendChild(badgeEl(t("connect.signedIn", { name: s.session }), (shownDown(p) ? "mode" : "fill-ok") + " session-badge"));
-  li.querySelector(".server-signin").classList.toggle("hidden", !s.login);
-  const cog = li.querySelector(".server-cog");
-  cog.setAttribute("aria-expanded", String(conn.open === s.id));
+  rowMenus.get(li).show(rowMenuState(s));
   if (conn.open === s.id && conn.panel && conn.panel.parentNode !== li) li.appendChild(conn.panel);
   if (conn.open === s.id && conn.panel) fillFacts(conn.panel, s);
   if (conn.open !== s.id) {
@@ -558,17 +593,23 @@ function renderMenu() {
 function renderServers() {
   const list = $("server-list");
   const rows = new Map([...list.children].map((li) => [li.dataset.id, li]));
+  // the rows that went are taken first, while the rows stand as they were, so that the focus goes on to the row beside
+  const kept = new Set(conn.servers.map((s) => s.id));
+  for (const [id, li] of rows) {
+    if (kept.has(id)) continue;
+    rows.delete(id);
+    rowMenus.get(li)?.destroy(); // while the row is still in the page, so that the focus goes on from it
+    li.remove();
+  }
   let prev = null;
   for (const s of byName(conn.servers)) {
     let li = rows.get(s.id);
-    rows.delete(s.id);
     if (!li) li = serverRow(s.id);
     fillRow(li, s);
     const at = prev ? prev.nextElementSibling : list.firstElementChild;
     if (at !== li) list.insertBefore(li, at);
     prev = li;
   }
-  for (const li of rows.values()) li.remove();
   $("servers-empty").classList.toggle("hidden", conn.servers.length > 0);
   renderMenu();
   renderPages();
@@ -667,13 +708,14 @@ function settingsClosed() {
 }
 
 // closeSettings closes the open settings without asking, the focus on
-// their server's cog.
+// their server's ⋯.
 function closeSettings() {
   const id = conn.open;
   if (!id) return;
   toggleSettings(id);
-  const cog = document.querySelector(`.server-row[data-id="${CSS.escape(id)}"] .server-cog`);
-  if (cog) cog.focus();
+  const row = document.querySelector(`.server-row[data-id="${CSS.escape(id)}"]`);
+  const dots = row && rowMenus.get(row)?.button();
+  if (dots) dots.focus();
 }
 
 // keptValues are what the app keeps of a server s as Connection's fields
@@ -744,9 +786,7 @@ let sectionSeq = 0;
 // first or the tab given: Connection, the form, with the name, the two
 // addresses, Open at start, notifications where the app has push, when
 // the fingerprint is asked, the message line, Cancel and Save, off while
-// it holds what is kept, and under them, after a rule, Remove server
-// with a line that says what it does, whose question warns of a key or a
-// session left; Login, its session with Sign out, the login by
+// it holds what is kept; Login, its session with Sign out, the login by
 // fingerprint kept with its user, its key's id and Forget login, or Store
 // login, and the keys and sessions left valid there, each acting at once
 // (fillLogin); Info (AP MobileApp v1.7, D163-A), the server's version and
@@ -764,23 +804,6 @@ function settingsPanel(s, tab) {
   };
   const n = ++sectionSeq;
   const first = ["connection", "login", "info"].includes(tab) ? tab : "connection";
-  // Remove on a line of its own under Cancel and Save, after a rule, with
-  // what it does (AP MobileApp, F34); its line follows the login (fillFacts)
-  const fillRemoveBox = (box) => {
-    const remove = button(t("connect.removeServer"), "server-remove", () => {
-      const now = serverById(s.id) || s;
-      const left = keysLeft(now).filter((k) => k.refused !== true);
-      const refused = keysLeft(now).filter((k) => k.refused === true);
-      const unended = sessionsLeft(now);
-      let question = now.login ? t("connect.removeQuestionLogin", { name: s.name }) : t("connect.removeQuestion", { name: s.name });
-      if (left.length) question += " " + tn("connect.removeKeysLeft", left.length, { ids: left.map((k) => k.id).join(", ") });
-      if (refused.length) question += " " + tn("connect.removeKeysRefused", refused.length, { ids: refused.map((k) => k.id).join(", "), name: s.name }); // D142-A
-      if (unended.length) question += " " + tn("connect.removeSessionsLeft", unended.length, { ids: unended.map((x) => x.id).join(", ") });
-      hideToast(); // the box may reach the window's foot, where the toast would cover it
-      window.MassimoParts.confirm(remove, { kind: "warning", text: question, yes: t("connect.remove"), onYes: () => removeServer(s.id) });
-    });
-    box.append(textEl("p", "", "small muted server-remove-hint"), elem("div", "actions", remove));
-  };
   const host = document.createElement("div");
   host.style.display = "contents"; // takes no place in the panel: its tabs and Connection are the panel's own children
   conn.form = window.MassimoParts.connection(host, {
@@ -791,7 +814,6 @@ function settingsPanel(s, tab) {
     tab: first,
     pick: (key) => showSection(conn.panel, key),
     save: () => saveSettings(s.id),
-    fillRemove: fillRemoveBox,
   });
   // Login and Info are no forms: Enter in a field saves Connection alone
   const login = elem("div", "server-section server-login", elem("div", "server-facts"), lineOf());
@@ -815,15 +837,6 @@ function settingsPanel(s, tab) {
   showSection(panel, first);
   fillFacts(panel, s);
   return panel;
-}
-
-// fillRemove says under the rule what Remove does: the server leaves the
-// list, and where it answers the app is signed out there, the kept
-// login's key revoked first where one is kept.
-function fillRemove(panel, s) {
-  const hint = panel.querySelector(".server-remove-hint");
-  const text = s.login ? t("connect.removeHintLogin") : t("connect.removeHint");
-  if (hint && hint.textContent !== text) hint.textContent = text;
 }
 
 async function saveSettings(id) {
@@ -894,13 +907,12 @@ function storesLogin(s) {
 }
 
 // fillFacts writes what a server's open settings say of it as it stands:
-// what Remove does (fillRemove), the take-on of another server answering
+// the take-on of another server answering
 // at its addresses (fillTakeOn), the Login section (fillLogin), the Info
 // section's server (fillServer) and certificate (fillCert), the name in
 // the head, and what Connection's untouched fields take of what is kept now
 // (kept of the part, whose drafts follow it).
 function fillFacts(panel, s) {
-  fillRemove(panel, s);
   fillTakeOn(panel, s);
   fillLogin(panel, s);
   fillServer(panel, s);
@@ -1241,16 +1253,19 @@ function refusalSaid(e) {
 // version 5) and keep what is typed in them, and the toast says whether
 // the server ended it, and where it did not whether its revoke code ends
 // it the next time the app reaches the server (`pending`, version 6); a
-// server that did not end it is probed again (AP MobileApp, D108-A).
+// server that did not end it is probed again (AP MobileApp, D108-A). From
+// the row's ⋯ (no button, no line) the ⋯ shows the work and a failure goes
+// to the toast.
 async function signOut(id, btn, msg) {
   const s = serverById(id);
   const p = conn.probes[id] || {};
   const url = p.state === "lan" || p.state === "remote" ? p.url : "";
   let res;
   try {
-    res = await whileBusy(btn, () => conn.bridge.signOut(id, url));
+    res = await (btn ? whileBusy(btn, () => conn.bridge.signOut(id, url)) : conn.bridge.signOut(id, url));
   } catch (e) {
-    showResult(msg, t("connect.signOutFailed", { error: e.message }), false);
+    if (msg) showResult(msg, t("connect.signOutFailed", { error: e.message }), false);
+    else say(t("connect.signOutFailed", { error: e.message }), { bad: true });
     return;
   }
   const name = s ? s.name : "";
@@ -1497,14 +1512,17 @@ function fillCert(panel, s) {
 // forget a server's login by fingerprint (AP AppPages v1.1, D17-A, D22-A),
 // and forgets it (forgetLogin) on Yes. The box lives beside the button: a
 // redraw of the Login section that removes the button takes it away too.
-function turnOff(id, btn, msg) {
+// From the row's ⋯ (menu, AP AppPages v1.2, Block 12) the box floats from
+// the ⋯, which turns while the login is forgotten, a failure going to the
+// toast.
+function turnOff(id, btn, msg, menu) {
   const s = serverById(id);
   hideToast(); // the box may reach the window's foot, where the toast would cover it
-  window.MassimoParts.confirm(btn, {
+  window.MassimoParts.confirm(menu ? menu.button() : btn, {
     kind: "warning",
     text: t("connect.loginOffQuestion", { name: s ? s.name : "" }),
     yes: t("connect.loginOffYes"),
-    onYes: () => forgetLogin(id, btn, msg),
+    onYes: () => (menu ? menu.run(() => forgetLogin(id, null, null)) : forgetLogin(id, btn, msg)),
   });
 }
 
@@ -1526,9 +1544,10 @@ async function forgetLogin(id, btn, msg) {
   const url = p.state === "lan" || p.state === "remote" ? p.url : "";
   let res;
   try {
-    res = await whileBusy(btn, () => conn.bridge.forget(id, url));
+    res = await (btn ? whileBusy(btn, () => conn.bridge.forget(id, url)) : conn.bridge.forget(id, url));
   } catch (e) {
-    showResult(msg, t("connect.loginOffFailed", { error: e.message }), false);
+    if (msg) showResult(msg, t("connect.loginOffFailed", { error: e.message }), false);
+    else say(t("connect.loginOffFailed", { error: e.message }), { bad: true });
     return;
   }
   await loadServers();
@@ -1593,6 +1612,26 @@ function forgetAll() {
   } });
 }
 
+// askRemove asks, in the shared box, a warning, floating from the row's ⋯
+// (AP AppPages v1.2, Block 12, D23-A), whether to remove a server, and
+// removes it (removeServer) on Yes, the ⋯ turning meanwhile. The question
+// says what Remove does: the server leaves the list, and where it answers
+// the app is signed out there, the kept login's key revoked first where
+// one is kept; it warns of a key or a session left.
+function askRemove(id, menu) {
+  const s = serverById(id);
+  if (!s) return;
+  const left = keysLeft(s).filter((k) => k.refused !== true);
+  const refused = keysLeft(s).filter((k) => k.refused === true);
+  const unended = sessionsLeft(s);
+  let question = s.login ? t("connect.removeQuestionLogin", { name: s.name }) : t("connect.removeQuestion", { name: s.name });
+  if (left.length) question += " " + tn("connect.removeKeysLeft", left.length, { ids: left.map((k) => k.id).join(", ") });
+  if (refused.length) question += " " + tn("connect.removeKeysRefused", refused.length, { ids: refused.map((k) => k.id).join(", "), name: s.name }); // D142-A
+  if (unended.length) question += " " + tn("connect.removeSessionsLeft", unended.length, { ids: unended.map((x) => x.id).join(", ") });
+  hideToast(); // the box may reach the window's foot, where the toast would cover it
+  window.MassimoParts.confirm(menu.button(), { kind: "warning", text: question, yes: t("connect.remove"), onYes: () => menu.run(() => removeServer(id)) });
+}
+
 // removeServer forgets a server, its certificate, its session and its
 // kept login, the login forgotten first as Forget login does, else the session
 // signed out, at the address the probe chose (remove, contract version 5),
@@ -1600,11 +1639,9 @@ function forgetAll() {
 // keys and sessions still valid there, whether their revoke codes end them
 // the next time the app reaches the server (`pending`, contract version 6),
 // and a key listed at the server alone, to revoke under My profile. An
-// error is said in its settings, which stay open, the list read again for
-// what the app did before it. The focus goes to the Add card where the
-// list is empty now, else to the ☰.
+// error is said in the toast, the list read again for what the app did
+// before it. The row's ⋯ hands the focus on as the row goes (rowmenu.tsx).
 async function removeServer(id) {
-  const form = conn.form; // the form that asked, which the failure is said in
   const s = serverById(id);
   const p = conn.probes[id] || {};
   const url = p.state === "lan" || p.state === "remote" ? p.url : "";
@@ -1612,7 +1649,7 @@ async function removeServer(id) {
   try {
     res = await conn.bridge.remove(id, url);
   } catch (e) {
-    if (form) form.say(t("connect.removeFailed", { error: e.message }), false);
+    say(t("connect.removeFailed", { error: e.message }), { bad: true });
     await loadServers();
     renderServers();
     probeServer(serverById(id)); // the server stays, perhaps gone since the last probe (D108-A)
@@ -1620,7 +1657,7 @@ async function removeServer(id) {
   }
   conn.servers = conn.servers.filter((x) => x.id !== id);
   delete conn.probes[id];
-  settingsClosed();
+  if (conn.open === id) settingsClosed(); // another server's settings may be open: the ⋯ removes any
   renderServers();
   const name = s ? s.name || hostOf(s.lan || s.remote) : "";
   const ids = (list) => (Array.isArray(list) ? list.filter((k) => Number.isInteger(k) && k > 0 && k <= MAX_KEY_ID) : []);
@@ -1635,8 +1672,6 @@ async function removeServer(id) {
   if (res && res.local === true) text += " " + t("connect.removedKeyListed");
   if (res && res.refusedUnknown === true) text += " " + t("connect.removedKeyRefusedUnknown", { name }); // D142-A
   say(text);
-  if (conn.servers.length) menuButton()?.focus();
-  else focusLinks();
 }
 
 // --- the page links: Servers, Add server and Settings -----------------

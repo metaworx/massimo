@@ -244,9 +244,9 @@ class CodesTest : EmulatorTest() {
         ready(id)
     }
 
-    // settings opens the server [id]'s settings while it does not answer.
+    // settings opens the server [id]'s settings while it does not answer, through its ⋯.
     private fun settings(id: String) {
-        page.click(row(id) + " .server-cog")
+        menuItem(id, "settings")
         page.waitFor("!!document.querySelector(${q(row(id) + " .server-panel")})", "the server's settings")
     }
 

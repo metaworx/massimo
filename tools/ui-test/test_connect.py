@@ -9,7 +9,7 @@ list's ☰, the names a server is shown by, the toast saying what an
 action came to, the fingerprint sheet of a self-signed certificate and
 of a changed one, a server's settings with Open at start and when the
 fingerprint is asked, the panel taking the focus, a tap that leaves the
-fingerprint to the app and the row's sign-in icon, Turn off and Forget all with the keys they
+fingerprint to the app and the row's ⋯, Turn off and Forget all with the keys they
 leave valid, the sessions the app holds with Sign out and Sign out of
 all, a server's Info with its version, its id and its certificate, the
 take-on of another server answering at its addresses, App settings with the appearance, the card
@@ -83,6 +83,33 @@ def open_connect(new_context, guard, watch, config=None):
 
 def row(page, name):
     return page.locator(".server-row", has=page.locator(".server-name", has_text=name))
+
+
+def row_item(rw, item):
+    """Opens the row's ⋯ (AP AppPages v1.2, Block 12) and gives its item of that name, shown: open, signin, sign-out, forget,
+    logins, info, settings or remove."""
+    if not rw.locator("details.dots[open]").count():
+        rw.locator(".server-menu-btn").click()
+    entry = rw.locator(f".server-menu-{item}")
+    entry.wait_for(state="visible")
+    return entry
+
+
+def remove_via_menu(inside):
+    """Chooses Remove server… in the ⋯ of the row that holds inside, a row or the panel under it: the question floats from the ⋯."""
+    row_item(inside.locator("xpath=ancestor-or-self::li[contains(@class, 'server-row')]"), "remove").click()
+
+
+def open_settings(rw, item="settings"):
+    """Opens a server's settings through its row's ⋯: at Connection (the Settings item), Login (logins) or Info (info)."""
+    row_item(rw, item).click()
+
+
+def close_settings(rw):
+    """Closes a server's open settings by their ✕, which the cog did by itself (AP AppPages v1.2, Block 12): the question of
+    unsaved changes is the page's, not asked here."""
+    rw.locator(".server-close").click()
+    rw.locator(".server-panel").wait_for(state="detached")
 
 
 def wait_state(page, name, text):
@@ -330,26 +357,34 @@ def test_connect_fingerprint_sheet(new_context, case, watch, guard):
 
 
 def test_connect_settings(new_context, case, watch, guard):
-    """A server's settings open under its row from the cog and from a
-    long press (the context menu), the panel taking the focus and not
+    """A server's settings open under its row from its ⋯ and a long press
+    (the context menu) opens the ⋯, the panel taking the focus and not
     its name's field, which would open a phone's keyboard (AP MobileApp,
     F17): when the fingerprint is asked is saved, Open at start is on at
     one server at most (D43-A), the notification switch is there where
     the app has push, a server without a kept login offers no Turn off,
-    and Remove asks in place and forgets the server."""
+    and Remove server… asks from the ⋯ and forgets the server; the panel
+    has no Remove section of its own (AP AppPages v1.2, Block 12, D23-A)."""
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Cabin", NODE2, lan=CABIN_LAN, start=True)],
               "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}, "push": True}
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
     home = row(page, "Home")
+    # a long press opens the row's ⋯, where it opened the settings (D18-A)
     home.locator(".server-open").click(button="right")
+    home.locator(".server-menu-settings").wait_for(state="visible")
+    assert home.locator("details.dots[open]").count() == 1, "the ⋯ is open"
+    page.keyboard.press("Escape")
+    home.locator(".server-menu-settings").wait_for(state="hidden")
     panel = home.locator(".server-panel")
+    assert panel.count() == 0, "a long press opens no panel"
+    open_settings(home)
     panel.wait_for(state="visible")
-    assert home.locator(".server-cog").get_attribute("aria-expanded") == "true"
     assert page.evaluate("document.activeElement.classList.contains('server-panel')"), "the panel takes the focus, not a field"
-    home.locator(".server-cog").click()
+    panel.locator(".server-close").click()
     panel.wait_for(state="detached")
-    home.locator(".server-cog").click()
+    assert page.evaluate("document.activeElement === document.querySelector(\".server-row[data-id='s1'] .server-menu-btn\")"), "the focus back on the ⋯"
+    open_settings(home)
     panel.wait_for(state="visible")
     assert page.evaluate("document.activeElement.classList.contains('server-panel')"), "the panel takes the focus again"
     assert panel.locator("input[name=push]").count() == 1, "the notification switch, the app having push"
@@ -359,7 +394,7 @@ def test_connect_settings(new_context, case, watch, guard):
     assert_axe(page, "a server's settings")
 
     assert panel.locator("select[name=ask]").input_value() == "start", "when the app starts, until the user chooses"
-    assert panel.locator(".server-login-off").count() == 0 and home.locator(".server-signin").is_hidden(), "no kept login, no Turn off"
+    assert panel.locator(".server-login-off").count() == 0 and home.locator(".server-menu-forget").count() == 0, "no kept login, no Turn off"
     panel.locator("select[name=ask]").select_option("return")
     panel.locator("label.switch", has=page.locator("input[name=start]")).locator(".slider").click()
     panel.locator("button[type=submit]").click()
@@ -369,46 +404,36 @@ def test_connect_settings(new_context, case, watch, guard):
     assert saved["start"] is True, f"Open at start is saved: {saved}"
     assert page.evaluate("window.__fakeBridge.servers.map((s) => s.start)") == [True, False], "and is off at the other server"
     wait_toast(page, "Home")
-    row(page, "Cabin").locator(".server-cog").click()
+    open_settings(row(page, "Cabin"))
     cabin_panel = row(page, "Cabin").locator(".server-panel")
     cabin_panel.wait_for(state="visible")
     assert not cabin_panel.locator("input[name=start]").is_checked(), "the list read again: Cabin no longer opens at start"
-    row(page, "Cabin").locator(".server-cog").click()
+    cabin_panel.locator(".server-close").click()
     cabin_panel.wait_for(state="detached")
 
-    home.locator(".server-cog").click()
+    open_settings(home)
     close_toast(page)  # at 390 px it covers the panel's foot
     assert panel.locator("select[name=ask]").input_value() == "return", "and shown as saved"
     assert panel.locator("input[name=start]").is_checked()
-    # Remove server on a line of its own under Cancel and Save, after a rule, with what it does (AP MobileApp, F34)
-    box = panel.locator(".server-remove-box")
-    connection = panel.locator(".server-connection")
-    assert connection.evaluate("""(f) => f.lastElementChild.classList.contains('server-remove-box')
-      && f.lastElementChild.previousElementSibling.classList.contains('actions')"""), "under the form's footer, last"
-    assert panel.locator(".server-remove").count() == 1 and box.locator(".server-remove").count() == 1, "out of the footer"
-    assert box.locator(".server-remove").inner_text() == REMOVE_SERVER[case.lang]
-    assert box.locator(".server-remove-hint").inner_text() == REMOVE_HINT[case.lang], "the line saying what it does"
-    m = connection.evaluate("""(f) => { const foot = f.querySelector(':scope > .actions').getBoundingClientRect();
-      const box = f.querySelector('.server-remove-box'); const r = box.getBoundingClientRect(); const cs = getComputedStyle(box);
-      return {below: r.top >= foot.bottom, rule: cs.borderTopStyle === 'solid' && parseFloat(cs.borderTopWidth) >= 1}; }""")
-    assert m["below"] and m["rule"], f"below Cancel and Save, after a rule: {m}"
-    named_buttons(page, "a server's settings with Remove server")
-    assert_axe(page, "a server's settings with Remove server")
-    panel.locator(".server-remove").click()
+    # Remove server is the row's ⋯, not a section of the panel (D23-A)
+    assert panel.locator(".server-remove, .server-remove-box, .server-remove-hint").count() == 0, "no Remove section in the panel"
+    named_buttons(page, "a server's settings")
+    assert_axe(page, "a server's settings")
+    remove_via_menu(panel)
     question = page.locator(".float.confirm-box")
     question.wait_for(state="visible")
     assert REMOVE_QUESTION[case.lang] in question.inner_text(), f"its question as before: {question.inner_text()!r}"
-    assert panel.locator(".server-connection > .actions button[type=submit]").is_visible(), "asked beside Remove, Save stays"
-    assert panel.locator(".server-remove").is_visible(), "Remove server stays where it is"
+    assert panel.locator(".server-connection > .actions button[type=submit]").is_visible(), "asked from the ⋯, the panel stays"
     page.locator(".float.confirm-box .confirm-no").click()
     question.wait_for(state="detached")
-    assert page.evaluate("document.activeElement.classList.contains('server-remove')"), "No gives the focus back to Remove server"
-    panel.locator(".server-remove").click()
+    assert page.evaluate("document.activeElement.classList.contains('server-menu-btn')"), "No gives the focus back to the ⋯"
+    remove_via_menu(panel)
     page.locator(".confirm-box .confirm-yes").click()
     home.wait_for(state="detached")
     assert bridge_calls(page, "remove") == [["remove", "s1", HOME_LAN]], "at the address the probe chose"
     wait_toast(page, "Home")
-    assert page.evaluate("document.activeElement.closest('#servers-menu') !== null"), "the focus goes to the ☰"
+    assert page.evaluate("document.activeElement === document.querySelector(\".server-row[data-id='s2'] .server-menu-btn\")"), \
+        "the focus goes on to the ⋯ of the row beside"
 
 
 def ask_yes(page):
@@ -419,11 +444,6 @@ def ask_yes(page):
     box.locator(".confirm-yes").click()
 
 
-REMOVE_SERVER = {"en": "Remove server", "de": "Server entfernen"}
-REMOVE_HINT = {"en": "The server leaves this list; where it answers, this phone is signed out there first.",
-               "de": "Der Server wird aus dieser Liste entfernt; antwortet er, wird dieses Telefon dort zuerst abgemeldet."}
-REMOVE_HINT_LOGIN = {"en": "The server leaves this list; where it answers, this phone is signed out there first and its key revoked.",
-                     "de": "Der Server wird aus dieser Liste entfernt; antwortet er, wird dieses Telefon dort zuerst abgemeldet und sein Schlüssel widerrufen."}
 REMOVE_QUESTION = {"en": "Remove Home from the app, with its sign-in?", "de": "Home mit seiner Anmeldung aus der App entfernen?"}
 SHOW_OFF = {"en": "Off until the server answers", "de": "Aus, bis der Server antwortet"}
 
@@ -726,7 +746,7 @@ def test_connect_names(new_context, case, watch, guard):
     assert cellar_row.locator(".server-where").inner_text() == "192.168.1.20:8099"
     assert page.evaluate(f"window.__fakeBridge.servers.find((s) => s.node === {NODE2!r}).name") == "Cellar", "the name is saved"
 
-    cellar_row.locator(".server-cog").click()
+    open_settings(cellar_row)
     panel = cellar_row.locator(".server-panel")
     panel.locator("input").first.fill("Basement")
     panel.locator("button[type=submit]").click()
@@ -798,15 +818,18 @@ def test_server_page_token_from_bridge(new_context, case, watch, guard):
     assert bridge_calls(page, "setToken")[-1] == ["setToken", None], "Sign out forgets the session in the app"
 
 
-SIGN_IN_ICON = {"en": "Sign in with password or key", "de": "Mit Passwort oder Schlüssel anmelden"}
+SIGN_IN_ANOTHER = {"en": "Sign in another way…", "de": "Anders anmelden…"}
+SIGN_IN_PLAIN = {"en": "Sign in…", "de": "Anmelden…"}
+OPEN_AS = {"en": "Open as {user}", "de": "Öffnen als {user}"}
 
 
 def test_connect_login_by_fingerprint(new_context, case, watch, guard):
     """A tap on a server opens it with open(id, url) alone, the app asking
     for the fingerprint first as its rule says (AP MobileApp, D72-B,
-    D74-A); a server with a kept login has the sign-in icon on its row,
-    labelled "Sign in with password or key", which opens its sign-in card
-    without the prompt (open with {signIn: true}). Its settings name the
+    D74-A); a server with a kept login has Open as its user in its row's
+    ⋯, the fingerprint its icon, and Sign in another way…, which opens its
+    sign-in card without the prompt (open with {signIn: true}; AP
+    AppPages v1.2, Block 12, D21-A). Its settings name the
     user with Turn off, which forgets it at the address the probe chose;
     Forget all stored credentials asks in place and forgets every one."""
     config = {
@@ -817,12 +840,16 @@ def test_connect_login_by_fingerprint(new_context, case, watch, guard):
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
     home, cabin, office = row(page, "Home"), row(page, "Cabin"), row(page, "Office")
-    button = home.locator(".server-signin")
-    assert button.is_visible(), "the sign-in icon where a login is kept"
-    assert button.get_attribute("aria-label") == SIGN_IN_ICON[case.lang] and button.get_attribute("title") == SIGN_IN_ICON[case.lang], \
-        f"labelled: {button.get_attribute('aria-label')!r}"
-    assert button.locator("use").get_attribute("href") == "#icon-signin", "the mirror of the sign-out icon"
-    assert office.locator(".server-signin").is_hidden(), "a server without a kept login has none"
+    open_as = row_item(home, "open")
+    assert open_as.inner_text().strip() == OPEN_AS[case.lang].format(user="anna"), f"Open as the login's user: {open_as.inner_text()!r}"
+    assert open_as.locator("use").get_attribute("href") == "#icon-fingerprint", "the fingerprint is asked first"
+    button = home.locator(".server-menu-signin")
+    assert button.inner_text().strip() == SIGN_IN_ANOTHER[case.lang] and button.locator("use").get_attribute("href") == "#icon-signin"
+    page.keyboard.press("Escape")
+    other = row_item(office, "signin")
+    assert other.inner_text().strip() == SIGN_IN_PLAIN[case.lang], "neither a login nor a session: Sign in…"
+    assert office.locator(".server-menu-open, .server-menu-sign-out, .server-menu-forget").count() == 0, "and nothing to open as, sign out or forget"
+    page.keyboard.press("Escape")
     assert page.locator("#icon-signin").count() == 1, "the icon is the page's"
     named_buttons(page, "the list with kept logins")
     assert_axe(page, "the list with kept logins")
@@ -831,7 +858,7 @@ def test_connect_login_by_fingerprint(new_context, case, watch, guard):
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 3)
     assert bridge_calls(page, "open") == [["open", "s1", HOME_LAN]], f"a tap leaves the asking to the app: {bridge_calls(page, 'open')}"
     assert wait_until(page, "!conn.opening", 3), "one opening at a time, the first answered"
-    button.click()
+    row_item(home, "signin").click()
     assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'open').length === 2", 3)
     assert bridge_calls(page, "open")[-1] == ["open", "s1", HOME_LAN, {"signIn": True}], f"the sign-in card, no prompt: {bridge_calls(page, 'open')}"
     # one opening at a time: a second tap while the app's prompt shows asks nothing
@@ -847,7 +874,7 @@ def test_connect_login_by_fingerprint(new_context, case, watch, guard):
     page.evaluate("() => { window.massimo.open = window.__open; }")
 
     # Turn off: the fingerprint once, the key revoked at the probed address.
-    home.locator(".server-cog").click()
+    open_settings(home)
     panel = home.locator(".server-panel")
     panel.wait_for(state="visible")
     open_section(panel, "login")
@@ -858,11 +885,14 @@ def test_connect_login_by_fingerprint(new_context, case, watch, guard):
     assert bridge_calls(page, "forget") == [["forget", "s1", HOME_LAN]]
     wait_toast(page, LOGIN_OFF_DONE[case.lang])
     assert wait_until(page, "!document.querySelector(\".server-row[data-id='s1'] .server-login-kept\")", 3), "the settings drawn again without it"
-    assert home.locator(".server-signin").is_hidden(), "and the row without its sign-in icon"
+    assert home.locator(".server-menu-forget").count() == 0 and row_item(home, "signin").inner_text().strip() == SIGN_IN_PLAIN[case.lang], \
+        "and the ⋯ without Open as and Forget login…"
+    page.keyboard.press("Escape")
 
     # Forget all, from the ☰ where a login is kept: asked in the card
     # under the list, then every login forgotten.
-    assert cabin.locator(".server-signin").is_visible()
+    assert row_item(cabin, "forget").count() == 1, "Forget login… where a login is kept"
+    page.keyboard.press("Escape")
     menu_entry(page, "menu-forget-all").click()
     ask = page.locator(".float.confirm-box")
     ask.wait_for(state="visible")
@@ -877,7 +907,7 @@ def test_connect_login_by_fingerprint(new_context, case, watch, guard):
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'forgetAll')", 3)
     ask.wait_for(state="detached")
     wait_toast(page, FORGOT_ALL[case.lang])
-    assert cabin.locator(".server-signin").is_hidden()
+    assert wait_until(page, "!document.querySelector(\".server-row[data-id='s2'] .server-menu-forget\")", 3), "no login left on Cabin"
     page.locator("#servers-menu > summary").click()
     page.locator("#servers-menu[open]").wait_for()
     assert page.locator("#menu-forget-all").is_hidden(), "no login left, no Forget all"
@@ -920,11 +950,11 @@ def close_toast(page):
 
 
 def settings_of(page, name, section=None):
-    """Opens a server's settings from its cog and gives the panel, with
+    """Opens a server's settings from its row's ⋯ and gives the panel, with
     section ("login", "info") that section shown, else Connection,
     the first."""
     r = row(page, name)
-    r.locator(".server-cog").click()
+    open_settings(r, {"login": "logins", "info": "info"}.get(section, "settings"))
     panel = r.locator(".server-panel")
     panel.wait_for(state="visible")
     if section:
@@ -978,7 +1008,7 @@ def test_connect_keys_left(new_context, case, watch, guard):
     line = panel.locator(".server-key-left")
     line.wait_for(state="visible")
     assert KEY_LEFT[case.lang].format(id=45, user="anna") in line.inner_text()
-    row(page, "Home").locator(".server-cog").click()
+    close_settings(row(page, "Home"))
     close_toast(page)
     # and at none: Attic does not answer, its key left all the same
     panel = settings_of(page, "Attic", "login")
@@ -995,14 +1025,13 @@ def test_connect_keys_left(new_context, case, watch, guard):
       window.dispatchEvent(new CustomEvent('massimo', {{ detail: {{ type: 'network' }} }})); }}""")
     assert wait_until(page, "!document.querySelector(\".server-row[data-id='s6'] .server-key-show\").disabled", 5), "on once the server answers"
     assert not show.get_attribute("title"), "nothing to say then"
-    row(page, "Attic").locator(".server-cog").click()
+    close_settings(row(page, "Attic"))
     close_toast(page)
 
     # Remove with a kept login: turned off first, the key it could not
     # revoke named
     panel = settings_of(page, "Garage")
-    assert panel.locator(".server-remove-hint").inner_text() == REMOVE_HINT_LOGIN[case.lang], "with a kept login, its key revoked too"
-    panel.locator(".server-remove").click()
+    remove_via_menu(panel)
     box = page.locator(".confirm-box")
     box.wait_for(state="visible")
     assert REMOVE_LOGIN[case.lang] in box.inner_text(), f"Remove says it forgets the login first: {box.inner_text()!r}"
@@ -1016,7 +1045,7 @@ def test_connect_keys_left(new_context, case, watch, guard):
     panel = settings_of(page, "Office", "login")
     assert KEY_LEFT[case.lang].format(id=47, user="anna") in panel.locator(".server-key-left").inner_text()
     open_section(panel, "connection")
-    panel.locator(".server-remove").click()
+    remove_via_menu(panel)
     box = page.locator(".confirm-box")
     box.wait_for(state="visible")
     assert REMOVE_KEYS_LEFT[case.lang] in box.inner_text(), f"Remove warns of the key: {box.inner_text()!r}"
@@ -1025,7 +1054,7 @@ def test_connect_keys_left(new_context, case, watch, guard):
     # a session found there revokes the key: the list read again, the line gone
     page.evaluate("() => { window.__fakeBridgeConfig.sessions = { s3: 'anna' }; window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'network' } })); }")
     assert wait_until(page, "!document.querySelector(\".server-row[data-id='s3'] .server-key-left\")", 5), "the key's line goes"
-    row(page, "Office").locator(".server-cog").click()
+    close_settings(row(page, "Office"))
 
     # Forget all: the question says what it does; Cabin's key left, Shed's
     # forgotten on the phone alone (no id, no address), Barn's revoked
@@ -1041,7 +1070,7 @@ def test_connect_keys_left(new_context, case, watch, guard):
     assert FORGOT_PHONE[case.lang] in text and FORGOT_LOCAL_ON[case.lang] in text, f"the toast names both: {text!r}"
     assert "Barn" not in text, f"a revoked key is not named: {text!r}"
     assert bridge_calls(page, "forgetAll") == [["forgetAll"]]
-    assert row(page, "Cabin").locator(".server-signin").is_hidden()
+    assert wait_until(page, "!document.querySelector(\".server-row[data-id='s2'] .server-menu-forget\")", 3), "no login kept on Cabin now"
     close_toast(page)
 
     # Cabin's key left, shown in its settings and in My profile
@@ -1071,7 +1100,7 @@ REMOVED_BOTH = {"en": ["Barn removed.", "Key 48 of this phone is still valid the
 def removed(page, name):
     """Removes a server from its settings, Yes to the question."""
     panel = settings_of(page, name)
-    panel.locator(".server-remove").click()
+    remove_via_menu(panel)
     page.locator(".confirm-box .confirm-yes").click()
     row(page, name).wait_for(state="detached")
 
@@ -1097,7 +1126,7 @@ def test_connect_turn_off_and_remove_say_how_the_key_went(new_context, case, wat
     ask_yes(page)
     wait_toast(page, LOGIN_OFF_LOCAL[case.lang])
     assert panel.locator(".server-key-left").count() == 0, "nothing left by an id it does not know"
-    row(page, "Home").locator(".server-cog").click()
+    close_settings(row(page, "Home"))
     close_toast(page)
     removed(page, "Cabin")
     wait_toast(page, REMOVED_REVOKED[case.lang])
@@ -1129,7 +1158,7 @@ def test_connect_turn_off_key_refused(new_context, case, watch, guard):
     noted = page.evaluate("window.__fakeBridge.servers.find((s) => s.id === 's1').unrevoked.filter((k) => k.id === 45 && k.refused === true && !k.code).length")
     assert noted == 1, "the key's id is noted as refused, with no code"
     assert panel.locator(".server-key-left").count() == 0, "a refused key shows no line: the app cannot tell whether it lives"
-    row(page, "Home").locator(".server-cog").click()
+    close_settings(row(page, "Home"))
     close_toast(page)
     wait_state(page, "Cabin", STATE[case.lang]["lan"])
     other = settings_of(page, "Cabin", "login")
@@ -1184,7 +1213,7 @@ def test_connect_remove_says_one_line_of_a_refused_key(new_context, case, watch,
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
     wait_state(page, "Cabin", STATE[case.lang]["lan"])
-    settings_of(page, "Cabin").locator(".server-remove").click()
+    remove_via_menu(settings_of(page, "Cabin"))
     question = page.locator(".confirm-box").inner_text()
     assert said_n(page, "connect.removeKeysRefused", 1, ids="47", name="Cabin") in question, f"its question: {question!r}"
     page.locator(".confirm-box .confirm-yes").click()
@@ -1220,7 +1249,7 @@ def test_connect_settings_show_no_line_for_a_refused_key(new_context, case, watc
 def test_connect_login_refused(new_context, case, watch, guard):
     """A kept key the server refused at a tap is forgotten by the app: the
     open says why in the toast, and the list read again loses the row's
-    sign-in icon."""
+    Forget login… and Open as."""
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna")], "answers": {HOME_LAN: {"node": NODE1}},
               "openLogin": "error:the server no longer takes the kept key"}
     page = open_connect(new_context, guard, watch, config)
@@ -1228,7 +1257,7 @@ def test_connect_login_refused(new_context, case, watch, guard):
     before = len(bridge_calls(page, "servers"))
     row(page, "Home").locator(".server-open").click()
     wait_toast(page, "no longer takes", bad=True)
-    assert wait_until(page, "document.querySelector(\".server-row[data-id='s1'] .server-signin\").classList.contains('hidden')", 3)
+    assert wait_until(page, "!document.querySelector(\".server-row[data-id='s1'] .server-menu-forget\")", 3), "no login kept, no Forget login…"
     assert len(bridge_calls(page, "servers")) > before, "the list read again"
 
 
@@ -1286,8 +1315,8 @@ def test_connect_menu_and_add_card(new_context, case, watch, guard):
     assert page.locator("#probe-btn").is_visible(), "↻ is back with Servers"
 
     home = row(page, "Home")
-    home.locator(".server-cog").click()
-    home.locator(".server-remove").click()
+    open_settings(home)
+    remove_via_menu(home)
     page.locator(".confirm-box .confirm-yes").click()
     page.locator("#add").wait_for(state="visible")
     assert page_link(page, "add").get_attribute("aria-current") == "page", "an empty list opens at the Add page"
@@ -1334,7 +1363,7 @@ def test_connect_sessions(new_context, case, watch, guard):
     assert_axe(page, "the sessions")
 
     home = row(page, "Home")
-    home.locator(".server-cog").click()
+    open_settings(home)
     panel = home.locator(".server-panel")
     panel.wait_for(state="visible")
     panel.locator("input").first.fill("Home sweet")
@@ -1352,7 +1381,8 @@ def test_connect_sessions(new_context, case, watch, guard):
     assert panel.locator("input").first.input_value() == "Home sweet", "the settings keep what is typed"
     open_section(panel, "connection")
     assert panel.locator("input").first.input_value() == "Home sweet", "and show it again in Connection"
-    home.locator(".server-cog").click()
+    panel.locator(".server-close").click()  # unsaved: asked, and Discard closes
+    ask_yes(page)
     panel.wait_for(state="detached")
 
     menu_entry(page, "menu-sign-out-all").click()
@@ -1395,7 +1425,7 @@ def test_connect_sessions_left(new_context, case, watch, guard):
     assert line.count() == 1 and SESSION_LEFT[case.lang].format(id=11, user="carl") in line.inner_text(), "the session left named"
     named_buttons(page, "a server's settings with a session left")
     assert_axe(page, "a server's settings with a session left")
-    row(page, "Office").locator(".server-cog").click()
+    close_settings(row(page, "Office"))
 
     # Sign out with the server not answering: the session left, its line at once
     panel = settings_of(page, "Cabin", "login")
@@ -1405,7 +1435,7 @@ def test_connect_sessions_left(new_context, case, watch, guard):
     wait_toast(page, SIGNED_OUT_LOCAL[case.lang])
     panel.locator(".server-session-left").wait_for(state="visible")
     assert SESSION_LEFT[case.lang].format(id=9, user="bob") in panel.locator(".server-session-left").inner_text()
-    row(page, "Cabin").locator(".server-cog").click()
+    close_settings(row(page, "Cabin"))
     close_toast(page)
 
     # Remove of a server that answers: signed out there first, nothing left
@@ -1417,7 +1447,7 @@ def test_connect_sessions_left(new_context, case, watch, guard):
 
     # Remove of one with a session left: the question warns, the toast names it
     panel = settings_of(page, "Office")
-    panel.locator(".server-remove").click()
+    remove_via_menu(panel)
     box = page.locator(".confirm-box")
     box.wait_for(state="visible")
     assert REMOVE_SESSIONS_LEFT[case.lang] in box.inner_text(), f"Remove warns of the session: {box.inner_text()!r}"
@@ -1495,7 +1525,7 @@ def test_connect_server_down_and_revoke_codes(new_context, case, watch, guard):
     wait_toast(page, page_text(page, "connect.signedOutPending", name="Office"))
     panel.locator(".server-session-left").wait_for(state="visible")
     assert page_text(page, "connect.sessionPending", id=9, name="bob") in panel.locator(".server-session-left").inner_text()
-    row(page, "Office").locator(".server-cog").click()
+    close_settings(row(page, "Office"))
     close_toast(page)
 
     # Home, over plain HTTP, its settings open: a probe still running keeps what the last one found
@@ -1518,7 +1548,7 @@ def test_connect_server_down_and_revoke_codes(new_context, case, watch, guard):
     assert wait_until(page, f"document.querySelector('.server-panel .server-session').textContent.startsWith({json.dumps(page_text(page, 'connect.sessionDown', name='anna'))})", 5), \
         f"the line of a server down over plain HTTP: {panel.locator('.server-session').inner_text()!r}"
     assert "mode" in row(page, "Home").locator(".session-badge").get_attribute("class")
-    row(page, "Home").locator(".server-cog").click()
+    close_settings(row(page, "Home"))
 
     # Turn off while it does not answer: its key left with its code
     panel = settings_of(page, "Cabin", "login")
@@ -1535,7 +1565,7 @@ def test_connect_server_down_and_revoke_codes(new_context, case, watch, guard):
         "the entries taken at the probe gone from the list"
     panel = settings_of(page, "Office")
     assert panel.locator(".server-key-left").count() == 0 and panel.locator(".server-session-left").count() == 0, "their lines gone"
-    row(page, "Office").locator(".server-cog").click()
+    close_settings(row(page, "Office"))
 
     # Remove of a server whose codes wait: the toast says the app ends them
     removed(page, "Cabin")
@@ -1579,7 +1609,7 @@ def test_connect_certificate(new_context, case, watch, guard):
     panel = settings_of(page, "Cabin", "info")
     sec = panel.locator(".server-certificate")
     assert sec.inner_text() == page_text(page, "connect.certPlain") and sec.locator(".server-cert").count() == 0, f"plain HTTP: none: {sec.inner_text()!r}"
-    row(page, "Cabin").locator(".server-cog").click()
+    close_settings(row(page, "Cabin"))
 
     panel = settings_of(page, "Home", "info")
     sec = panel.locator(".server-certificate")
@@ -1602,7 +1632,7 @@ def test_connect_certificate(new_context, case, watch, guard):
             cut = page.evaluate(FITS, ".server-panel .server-certificate, .server-panel .server-certificate *")
             assert not cut, f"cut or out of the window in {lang}: {cut}"
         page.evaluate("async () => { await setLanguage('auto'); applyI18n(document); }")
-    row(page, "Home").locator(".server-cog").click()
+    close_settings(row(page, "Home"))
 
     # the server does not answer: the fingerprint pinned, and since when
     panel = settings_of(page, "Office", "info")
@@ -1612,10 +1642,10 @@ def test_connect_certificate(new_context, case, watch, guard):
     assert sec.locator(".cert-subject").count() == 0 and sec.locator(".cert-address").count() == 0, "nothing of a probe"
     copy_fingerprint(page, ".server-certificate .cert-fp", FP2, "connect.cert.fingerprint")
     assert_axe(page, "the Certificate section of a server that does not answer")
-    row(page, "Office").locator(".server-cog").click()
+    close_settings(row(page, "Office"))
     panel = settings_of(page, "Shed", "info")
     assert panel.locator(".server-certificate").inner_text() == page_text(page, "connect.certWaiting"), "none pinned: it shows once the server answers"
-    row(page, "Shed").locator(".server-cog").click()
+    close_settings(row(page, "Shed"))
 
     # the certificate changed: the one trusted and the new one, said so; nothing of a server that does not answer
     panel = settings_of(page, "Barn", "info")
@@ -1691,7 +1721,7 @@ def test_connect_info_server(new_context, case, watch, guard):
                   "window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'network' } })); }", HOME_LAN)
     shown, last = settled(page, sec.locator(".server-version").inner_text, lambda got: got == "0.19.1-test")
     assert shown, f"the version of the last probe: {last!r}"
-    row(page, "Home").locator(".server-cog").click()
+    close_settings(row(page, "Home"))
 
     # the server does not answer: its id, the version unknown until it answers
     panel = settings_of(page, "Cabin", "info")
@@ -1783,7 +1813,7 @@ def test_connect_another_server_answers(new_context, case, watch, guard):
     assert bridge_calls(page, "takeNode") == [["takeNode", "s1", NODE3]], "the id of the one answering, taken"
     wait_state(page, "Home", st["lan"])
     box.wait_for(state="hidden")
-    assert home.locator(".session-badge").count() == 0 and home.locator(".server-signin").is_hidden(), "no session, no login"
+    assert home.locator(".session-badge").count() == 0 and home.locator(".server-menu-open, .server-menu-forget").count() == 0, "no session, no login"
     open_section(panel, "login")
     assert panel.locator(".server-login-none").is_visible() and panel.locator(".server-key-left").count() == 0, "the login, the session and the key left gone"
     open_section(panel, "info")
@@ -1792,7 +1822,7 @@ def test_connect_another_server_answers(new_context, case, watch, guard):
     assert facts.locator(".server-node-old").count() == 0 and panel.locator(".server-certificate .cert-fp").inner_text() == FP1, "the certificate kept"
     kept = page.evaluate("window.__fakeBridge.servers.find((s) => s.id === 's1')")
     assert (kept["node"], kept["fp"], kept["lan"], kept["name"]) == (NODE3, FP1, lan, "Home"), f"the same server, the new id: {kept}"
-    home.locator(".server-cog").click()
+    close_settings(home)
 
     # a take-on the app refuses: the server saved answers again meanwhile; the probe after it slow, so that the line is
     # seen before the probe finds the server and the take-on goes
@@ -1943,11 +1973,11 @@ def test_connect_sections(new_context, case, watch, guard):
     assert bridge_calls(page, "save") == [], "Discard saves nothing"
     back_open(page, False)
 
-    # ✕ without changes closes at once, the focus on the cog
+    # ✕ without changes closes at once, the focus on the ⋯
     panel = settings_of(page, "Cabin")
     panel.locator(".server-close").click()
     panel.wait_for(state="detached")
-    assert page.evaluate("document.activeElement === document.querySelector(\".server-row[data-id='s2'] .server-cog\")"), "the focus on the cog"
+    assert page.evaluate("document.activeElement === document.querySelector(\".server-row[data-id='s2'] .server-menu-btn\")"), "the focus on the ⋯"
 
     # Login's dot goes with the last key left
     panel = settings_of(page, "Home")
@@ -2386,7 +2416,6 @@ def test_connect_opens_what_the_address_names(new_context, case, watch, guard):
     panel = row(page, "Cabin").locator(".server-panel")
     panel.wait_for(state="visible")
     assert page.evaluate("document.activeElement.classList.contains('server-panel')"), "the panel takes the focus"
-    assert row(page, "Cabin").locator(".server-cog").get_attribute("aria-expanded") == "true"
     assert page.evaluate("location.hash") == "", "the fragment taken from the address"
     assert row(page, "Home").locator(".server-panel").count() == 0
     page.goto("about:blank")  # a load of its own, not a change of the fragment
@@ -2607,7 +2636,7 @@ def test_connect_login_key_id(new_context, case, watch, guard):
     wait_state(page, "Home", STATE[case.lang]["lan"])
     panel = settings_of(page, "Home", "login")
     assert panel.locator(".server-login-kept").inner_text().startswith(LOGIN_KEPT_KEY[case.lang]), panel.locator(".server-login-kept").inner_text()
-    row(page, "Home").locator(".server-cog").click()
+    close_settings(row(page, "Home"))
     panel = settings_of(page, "Cabin", "login")
     text = panel.locator(".server-login-kept").inner_text()
     assert text.startswith(LOGIN_KEPT[case.lang]) and "45" not in text, f"no id it does not know: {text!r}"
@@ -2647,7 +2676,7 @@ def test_connect_login_binding(new_context, case, watch, guard):
         panel = settings_of(page, name, "login")
         got = {c: panel.locator("." + c).count() for c in ("server-login-bound", "server-login-unbound", "server-login-bind-old")}
         text = {c: panel.locator("." + c).inner_text() for c, n in got.items() if n}
-        row(page, name).locator(".server-cog").click()
+        close_settings(row(page, name))
         return text
 
     assert lines("Home") == {"server-login-bound": page_text(page, "connect.loginBound")}
@@ -2660,7 +2689,7 @@ def test_connect_login_binding(new_context, case, watch, guard):
     panel = settings_of(page, "Home", "login")
     ahead = page_text(page, "connect.clockOff", offset=42, how=page_text(page, "connect.clockAhead"))
     assert panel.locator(".server-clock-off").inner_text() == ahead, panel.locator(".server-clock-off").inner_text()
-    row(page, "Home").locator(".server-cog").click()
+    close_settings(row(page, "Home"))
     panel = settings_of(page, "Barn", "login")
     behind = page_text(page, "connect.clockOff", offset=7, how=page_text(page, "connect.clockBehind"))
     assert panel.locator(".server-clock-off").inner_text() == behind, panel.locator(".server-clock-off").inner_text()
@@ -2906,7 +2935,7 @@ def test_connect_back(new_context, case, watch, guard):
     back_open(page)
     pressed_back(page)
     panel.wait_for(state="detached")
-    assert page.evaluate("document.activeElement === document.querySelector(\".server-row[data-id='s1'] .server-cog\")"), "the focus on the server's cog"
+    assert page.evaluate("document.activeElement === document.querySelector(\".server-row[data-id='s1'] .server-menu-btn\")"), "the focus on the server's ⋯"
     back_open(page, False)
 
     # settings with changes: asked once, Stay, Back again, Discard; the page tells something is open all the while
@@ -3013,14 +3042,14 @@ def test_connect_back(new_context, case, watch, guard):
     # closed by other means: the page tells it
     panel = settings_of(page, "Cabin")
     back_open(page)
-    row(page, "Cabin").locator(".server-cog").click()
+    close_settings(row(page, "Cabin"))
     panel.wait_for(state="detached")
     back_open(page, False)
     assert row(page, "Home").count() == 1 and page.evaluate("location.pathname").endswith("/ui/connect.html"), "the list stays"
     # the settings of a server removed: told, Back leaves
     panel = settings_of(page, "Cabin")
     back_open(page)
-    panel.locator(".server-remove").click()
+    remove_via_menu(panel)
     ask_yes(page)
     row(page, "Cabin").wait_for(state="detached")
     back_open(page, False)
@@ -3042,7 +3071,7 @@ def test_connect_back_before_contract_10(new_context, case, watch, guard):
     older.locator("#servers-menu[open]").wait_for(state="detached")
     panel = settings_of(older, "Home")
     assert bridge_calls(older, "backOpen") == [], "nothing told"
-    row(older, "Home").locator(".server-cog").click()
+    close_settings(row(older, "Home"))
     panel.wait_for(state="detached")
     assert not press_back(older), "no Back reaches the page"
     now = open_connect(new_context, guard, watch, config)
@@ -3088,8 +3117,9 @@ def test_connect_store_login(new_context, case, watch, guard):
     kept = panel.locator(".server-login-kept")
     kept.wait_for(state="visible")
     assert kept.inner_text().startswith(page_text(page, "connect.loginKeptKey", name="anna", id=61)), f"the login kept, its key named: {kept.inner_text()!r}"
-    assert panel.locator(".server-store-login").count() == 0 and row(page, "Home").locator(".server-signin").is_visible(), "no Store login now"
-    row(page, "Home").locator(".server-cog").click()
+    assert panel.locator(".server-store-login").count() == 0 and row_item(row(page, "Home"), "forget").is_visible(), "no Store login now, and Forget login… in the ⋯"
+    page.keyboard.press("Escape")
+    close_settings(row(page, "Home"))
     close_toast(page)
 
     # a prompt not passed: nothing kept, said so
@@ -3097,18 +3127,18 @@ def test_connect_store_login(new_context, case, watch, guard):
     panel.locator(".server-store-login").click()
     wait_toast(page, page_text(page, "login.keepFailed"), bad=True)
     assert panel.locator(".server-store-login").is_visible() and panel.locator(".server-login-kept").count() == 0, "nothing kept"
-    row(page, "Shed").locator(".server-cog").click()
+    close_settings(row(page, "Shed"))
     close_toast(page)
 
     for name, why in (("Office", "connect.keyLeftShowOff"), ("Attic", "connect.storeLoginPlain")):
         panel = settings_of(page, name, "login")
         store = panel.locator(".server-store-login")
         assert store.is_disabled() and store.get_attribute("title") == page_text(page, why), f"{name}: off, saying why: {store.get_attribute('title')!r}"
-        row(page, name).locator(".server-cog").click()
+        close_settings(row(page, name))
     for name in ("Cabin", "Barn"):
         panel = settings_of(page, name)
         assert panel.locator(".server-store-login").count() == 0, f"{name}: no Store login"
-        row(page, name).locator(".server-cog").click()
+        close_settings(row(page, name))
 
     older = open_connect(new_context, guard, watch, dict(config, contract=6))
     wait_state(older, "Home", st["lan"])
@@ -3495,7 +3525,7 @@ def test_connect_show_in_profile_probes_first(new_context, case, watch, guard):
     assert len(bridge_calls(page, "open")) == 2, "nothing more opened"
     assert wait_until(page, "document.querySelector(\".server-row[data-id='s1'] .server-key-show\").disabled", 3), "the button off"
     assert show.get_attribute("title") == SHOW_OFF[case.lang], "its title saying why"
-    row(page, "Home").locator(".server-cog").click()
+    close_settings(row(page, "Home"))
     close_toast(page)
 
     # Turn off and Sign out that the server did not answer: probed again
@@ -3507,7 +3537,7 @@ def test_connect_show_in_profile_probes_first(new_context, case, watch, guard):
     wait_toast(page, "Cabin")
     assert probe_started(page, CABIN_LAN, before), "Turn off that the server did not answer probes it again"
     wait_state(page, "Cabin", STATE[case.lang]["offline"])
-    row(page, "Cabin").locator(".server-cog").click()
+    close_settings(row(page, "Cabin"))
     close_toast(page)
     panel = settings_of(page, "Home", "login")
     before = probes_started(page, HOME_LAN)
@@ -3715,36 +3745,37 @@ def focus_is(page, cls, what):
 
 
 def test_connect_remove_server_asks_in_a_floating_warning(new_context, case, watch, guard):
-    """Remove server asks in the shared box, a warning under its button,
-    which stays where it is: the action has the focus; No (and Cancel's
-    Escape) keep the server and give the button the focus back, Yes removes
-    it (A1, Dropdowns.D15-C)."""
+    """Remove server… of the row's ⋯ asks in the shared box, a warning
+    floating from the ⋯, which stays where it is: the action has the
+    focus; No (and Cancel's Escape) keep the server and give the ⋯ the
+    focus back, Yes removes it (A1, Dropdowns.D15-C; AP AppPages v1.2,
+    Block 12, D23-A, which took Remove out of the settings)."""
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
-    panel = settings_of(page, "Home")
-    remove = panel.locator(".server-remove")
+    home = row(page, "Home")
+    dots = home.locator(".server-menu-btn")
     top = "(e) => e.getBoundingClientRect().top + window.scrollY"
-    place = remove.evaluate(top)
-    remove.click()
+    place = dots.evaluate(top)
+    remove_via_menu(home)
     box = asked(page)
     assert REMOVE_QUESTION[case.lang] in box.inner_text()
     assert box.locator(".confirm-yes").inner_text() == page_text(page, "connect.remove")
     assert box.locator(".confirm-no").inner_text() == page_text(page, "action.cancel")
     focus_is(page, "confirm-yes", "the action has the focus")
-    assert remove.evaluate(top) == place, "Remove server stays where it is"
-    assert panel.locator(".server-remove-box").count() == 1 and panel.locator(".panel.confirm-box").count() == 0, "nothing drawn in the panel"
+    assert dots.evaluate(top) == place, "the ⋯ stays where it is"
+    assert home.locator(".server-panel, .server-remove, .server-remove-box").count() == 0, "nothing drawn in the row but the question's box"
     assert_axe(page, "Remove server's question")
     box.locator(".confirm-no").click()
     box.wait_for(state="detached")
-    assert page.evaluate("document.activeElement.classList.contains('server-remove')"), "No gives the button the focus"
+    assert page.evaluate("document.activeElement.classList.contains('server-menu-btn')"), "No gives the ⋯ the focus"
     assert bridge_calls(page, "remove") == [], "No removes nothing"
-    remove.click()
+    remove_via_menu(home)
     asked(page)
     page.keyboard.press("Escape")
     page.locator(".float.confirm-box").wait_for(state="detached")
     assert bridge_calls(page, "remove") == [] and row(page, "Home").count() == 1, "Escape is No too"
-    remove.click()
+    remove_via_menu(home)
     ask_yes(page)
     row(page, "Home").wait_for(state="detached")
     assert bridge_calls(page, "remove") == [["remove", "s1", HOME_LAN]], "Yes removes it, at the address the probe chose"
@@ -3921,3 +3952,164 @@ def test_connect_unsaved_settings_ask_with_stay_focused(new_context, case, watch
     ask_yes(page)
     panel.wait_for(state="detached")
     assert bridge_calls(page, "save") == [], "Discard saves nothing"
+
+
+def test_connect_row_menu_follows_what_the_app_holds(new_context, case, watch, guard):
+    """A server's row has a ⋯ (AP AppPages v1.2, Block 12, D18-A, D21-A),
+    whose first items follow what the app holds: neither a login nor a
+    session, Sign in…; a session alone, Open as its user with the person's
+    icon; a login alone, Open as its user with the fingerprint (asked
+    first); both, the session's user, the key where a login opens at once
+    (the session held, asked at the start), the fingerprint where the
+    phone asks (at each return); then Sign in another way…, Sign out
+    where a session is held, Forget login… (no icon) where a login is
+    kept, and Stored logins, Server info, Settings and Remove server…
+    always, in that order, each with its icon."""
+    servers = [server("s1", "Alpha", NODE1, lan=HOME_LAN),
+               server("s2", "Bravo", NODE2, lan=CABIN_LAN, session="bob"),
+               server("s3", "Charlie", NODE3, remote=OFFICE_REMOTE, login="anna"),
+               server("s4", "Delta", "44444444-4444-4444-8444-444444444444", lan="http://192.168.1.44:8099/", login="anna", session="carol"),
+               server("s5", "Echo", "55555555-5555-4555-8555-555555555555", lan="http://192.168.1.45:8099/", login="anna", session="dora", ask="return")]
+    page = open_connect(new_context, guard, watch, {"servers": servers, "answers": {s["lan"]: {"node": s["node"]} for s in servers if s["lan"]}})
+    wait_state(page, "Alpha", STATE[case.lang]["lan"])
+
+    def items(name):
+        """The row's ⋯ opened: its items' classes in order, the icon each draws (None for a blank place) and its label."""
+        rw = row(page, name)
+        row_item(rw, "settings")
+        got = rw.locator(".menu-items > button").evaluate_all("""(bs) => bs.map((b) => [b.className, b.querySelector('svg use') && b.querySelector('svg use').getAttribute('href'),
+          b.querySelector('.menu-item-label').textContent])""")
+        page.keyboard.press("Escape")
+        rw.locator(".menu-items").wait_for(state="hidden")
+        return got
+
+    tail = [["server-menu-logins", "#icon-id", page_text(page, "connect.rowLogins")], ["server-menu-info", "#icon-info", page_text(page, "connect.rowInfo")],
+            ["server-menu-settings", "#icon-cog", page_text(page, "connect.settings")], ["server-menu-remove", "#icon-trash", page_text(page, "connect.removeServerMenu")]]
+    another = ["server-menu-signin", "#icon-signin", SIGN_IN_ANOTHER[case.lang]]
+    out = ["server-menu-sign-out", "#icon-signout", page_text(page, "connect.signOut")]
+    forget = ["server-menu-forget", None, page_text(page, "connect.loginOff")]
+
+    def open_as(user, icon):
+        return ["server-menu-open", icon, OPEN_AS[case.lang].format(user=user)]
+    assert items("Alpha") == [["server-menu-signin", "#icon-signin", SIGN_IN_PLAIN[case.lang]]] + tail, "none: Sign in…"
+    assert items("Bravo") == [open_as("bob", "#icon-user"), another, out] + tail, "a session alone: the person"
+    assert items("Charlie") == [open_as("anna", "#icon-fingerprint"), another, forget] + tail, "a login alone: the fingerprint, asked first"
+    assert items("Delta") == [open_as("carol", "#icon-key"), another, out, forget] + tail, "both: the session's user, the key"
+    assert items("Echo") == [open_as("dora", "#icon-fingerprint"), another, out, forget] + tail, "asked at each return: the fingerprint"
+    # the ⋯ is named for its server, and every button has a name
+    assert row(page, "Delta").locator(".server-menu-btn").get_attribute("aria-label") == page_text(page, "connect.rowMenu", name="Delta")
+    named_buttons(page, "the list with a ⋯ on each row")
+    row_item(row(page, "Delta"), "settings")
+    assert_axe(page, "a row's ⋯ open")
+    page.keyboard.press("Escape")
+
+    # each item's action
+    row_item(row(page, "Bravo"), "open").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 3)
+    assert bridge_calls(page, "open") == [["open", "s2", CABIN_LAN]], "Open as: as a tap on the row opens it"
+    assert wait_until(page, "!conn.opening", 3)
+    row_item(row(page, "Bravo"), "signin").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'open').length === 2", 3)
+    assert bridge_calls(page, "open")[-1] == ["open", "s2", CABIN_LAN, {"signIn": True}], "the sign-in card, no prompt"
+    assert wait_until(page, "!conn.opening", 3)
+    row_item(row(page, "Alpha"), "signin").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'open').length === 3", 3)
+    assert bridge_calls(page, "open")[-1] == ["open", "s1", HOME_LAN], "Sign in… is the row's tap"
+    row_item(row(page, "Bravo"), "sign-out").click()
+    wait_toast(page, "Bravo")
+    assert bridge_calls(page, "signOut") == [["signOut", "s2", CABIN_LAN]], "Sign out asks nothing, at the address the probe chose"
+    assert page.locator(".float.confirm-box").count() == 0
+    assert wait_until(page, "!document.querySelector(\".server-row[data-id='s2'] .server-menu-sign-out\")", 3), "no session, no Sign out"
+    for item, tab in (("logins", "login"), ("info", "info"), ("settings", "connection")):
+        open_settings(row(page, "Delta"), item)
+        assert row(page, "Delta").locator(f".server-tab[data-tab='{tab}'][aria-selected='true']").count() == 1, f"{item} opens {tab}"
+        assert page.evaluate("document.activeElement.classList.contains('server-panel')"), "the panel takes the focus"
+    assert row(page, "Delta").locator(".server-panel").count() == 1, "the one panel stays, at another tab"
+    assert row(page, "Alpha").locator(".server-panel").count() == 0
+
+
+def test_connect_row_menu_says_how_open_goes_by_the_app(new_context, case, watch, guard):
+    """Open as's icon is the app's word (`opening`, within bridge version
+    10): a trade owed asks with the key, so the fingerprint; a kept login
+    that opens at once, the key; an app before version 10 gives none, and
+    the item has a blank place of the icon's width (AP AppPages v1.2,
+    Block 12)."""
+    servers = [server("s1", "Alpha", NODE1, lan=HOME_LAN, login="anna", session="anna"),
+               server("s2", "Bravo", NODE2, lan=CABIN_LAN, login="bob", session="bob")]
+    answers = {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}
+    page = open_connect(new_context, guard, watch, {"servers": servers, "answers": answers, "owed": {"s1": True}})
+    wait_state(page, "Alpha", STATE[case.lang]["lan"])
+    assert row_item(row(page, "Alpha"), "open").locator("use").get_attribute("href") == "#icon-fingerprint", "a trade owed asks first"
+    page.keyboard.press("Escape")
+    assert row_item(row(page, "Bravo"), "open").locator("use").get_attribute("href") == "#icon-key", "a kept login opens at once"
+    page.keyboard.press("Escape")
+    older = open_connect(new_context, guard, watch, {"servers": servers, "answers": answers, "contract": 9})
+    wait_state(older, "Alpha", STATE[case.lang]["lan"])
+    open_as = row_item(row(older, "Alpha"), "open")
+    assert open_as.locator("svg").count() == 0 and open_as.locator(".menu-icon-none").count() == 1, "no word from the app: a blank place, no icon"
+    assert open_as.inner_text().strip() == OPEN_AS[case.lang].format(user="anna")
+
+
+def test_connect_row_menu_long_user_name_and_failures(new_context, case, watch, guard):
+    """A long user name ends in "…" in Open as, its title the whole name;
+    a failure of Sign out, Forget login… or Remove server… from the ⋯ goes
+    to the toast, red, the ⋯ turning meanwhile, and the server stays (AP
+    AppPages v1.2, Block 12)."""
+    user = "a-user-name-that-is-far-too-long-for-a-row"
+    servers = [server("s1", "Alpha", NODE1, lan=HOME_LAN, login="anna", session=user)]
+    config = {"servers": servers, "answers": {HOME_LAN: {"node": NODE1}},
+              "fails": {"signOut": "the server said no", "forget": "the key stays", "remove": "no way"}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Alpha", STATE[case.lang]["lan"])
+    alpha = row(page, "Alpha")
+    open_as = row_item(alpha, "open")
+    shown = open_as.locator(".menu-item-label").inner_text()
+    assert shown.endswith("…") and user not in shown and len(shown) < len(OPEN_AS[case.lang]) + len(user), f"cut with …: {shown!r}"
+    assert open_as.get_attribute("title") == user, "the whole name in its title"
+    page.keyboard.press("Escape")
+    alpha.locator(".server-menu-btn").evaluate("(b) => { window.__busy = []; new MutationObserver(() => window.__busy.push(b.classList.contains('busy'))).observe(b, {attributes: true}); }")
+    page.evaluate("() => { const b = window.massimo, f = b.signOut; b.signOut = (...a) => new Promise((r) => setTimeout(() => r(f.apply(b, a)), 600)); }")
+    row_item(alpha, "sign-out").click()
+    alpha.locator(".server-menu-btn.busy").wait_for()
+    row_item(alpha, "sign-out").click()  # a second choice while the first runs sends nothing
+    wait_toast(page, page_text(page, "connect.signOutFailed", error="the server said no"), bad=True)
+    assert len(bridge_calls(page, "signOut")) == 1, "one call"
+    assert page.evaluate("window.__busy.includes(true)"), "the ⋯ turned while it ran"
+    assert wait_until(page, "!document.querySelector('.server-row .server-menu-btn.busy')", 3), "and stopped"
+    close_toast(page)
+    row_item(alpha, "forget").click()
+    ask_yes(page)
+    wait_toast(page, page_text(page, "connect.loginOffFailed", error="the key stays"), bad=True)
+    close_toast(page)
+    remove_via_menu(alpha)
+    ask_yes(page)
+    wait_toast(page, page_text(page, "connect.removeFailed", error="no way"), bad=True)
+    assert row(page, "Alpha").count() == 1, "the server stays"
+    assert alpha.locator(".server-panel").count() == 0, "and no settings opened to say it"
+
+
+def test_connect_row_menu_remove_hands_the_focus_to_the_next_row(new_context, case, watch, guard):
+    """Removing the first of three rows gives the focus to the second's ⋯,
+    the row beside it where it stood (AP AppPages v1.2, Block 12)."""
+    servers = [server("s1", "Alpha", NODE1, lan=HOME_LAN), server("s2", "Bravo", NODE2, lan=CABIN_LAN), server("s3", "Charlie", NODE3, remote=OFFICE_REMOTE)]
+    page = open_connect(new_context, guard, watch, {"servers": servers, "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}})
+    wait_state(page, "Alpha", STATE[case.lang]["lan"])
+    remove_via_menu(row(page, "Alpha"))
+    ask_yes(page)
+    row(page, "Alpha").wait_for(state="detached")
+    assert wait_until(page, "document.activeElement === document.querySelector(\".server-row[data-id='s2'] .server-menu-btn\")", 3), "the focus on Bravo's ⋯"
+
+
+def test_connect_row_menu_open_has_no_prompt_over_plain_http_outside(new_context, case, watch, guard):
+    """Over plain HTTP outside the home network a tap sends no key (D36-A):
+    a login opens the card with no prompt, so Open as has no icon; a trade
+    opens the page at once, so it shows the key (the page maps the app's
+    `opening` by the address its probe chose)."""
+    one, two = "http://home.example.net/", "http://cabin.example.net/"
+    servers = [server("s1", "Alpha", NODE1, remote=one, login="anna"), server("s2", "Bravo", NODE2, remote=two, login="bob", session="bob")]
+    page = open_connect(new_context, guard, watch, {"servers": servers, "answers": {one: {"node": NODE1}, two: {"node": NODE2}}, "owed": {"s2": True}})
+    wait_state(page, "Alpha", STATE[case.lang]["remote"])
+    wait_state(page, "Bravo", STATE[case.lang]["remote"])
+    assert row_item(row(page, "Alpha"), "open").locator("svg").count() == 0, "no prompt comes: no fingerprint"
+    page.keyboard.press("Escape")
+    assert row_item(row(page, "Bravo"), "open").locator("use").get_attribute("href") == "#icon-key", "a trade owed opens at once there"

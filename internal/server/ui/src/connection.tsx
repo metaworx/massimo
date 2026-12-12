@@ -15,9 +15,9 @@
  * what they hold (values), the line under them (say), the tab shown
  * (show) and Login's dot (left). The plain script reaches the page's
  * elements by the classes and ids it always did: .server-tab[data-tab],
- * .server-section[data-section] with the class hidden, .server-connection
- * and the box .server-remove-box, which it fills, under the form's
- * footer.
+ * .server-section[data-section] with the class hidden and
+ * .server-connection. Remove server is no part of the panel: the row's ⋯
+ * asks it (AP AppPages v1.2, Block 12; src/rowmenu.tsx).
  */
 
 import { render } from "preact";
@@ -55,8 +55,6 @@ export interface ConnectionOptions {
   pick: (key: string) => void;
   /** Save was pressed with the values valid to send: it settles when the answer is in, Save turning until then. */
   save: () => Promise<void>;
-  /** Fills the box under the footer (Remove server) once, as it is drawn. */
-  fillRemove: (box: HTMLElement) => void;
 }
 
 /** The handle of one panel's form. */
@@ -168,9 +166,6 @@ function Panel({ c }: { c: Core }) {
             options={o.asks.map((a): [string, string] => [a, t("connect.ask." + a)])} />
           <ResultLine res={c.said.value} cls="small cubes-msg server-msg" role="status" />
           <FormFooter submit={t("action.save")} busy={busy} off={!differs} cancel={c.reset} cancelOff={!differs} />
-          <div class="server-remove-box" ref={(el) => {
-            if (el && !el.firstChild) o.fillRemove(el);
-          }} />
         </form>
       </div>
     </>
