@@ -593,7 +593,9 @@
   "appearance.scheme.contrast": "Hoher Kontrast",
   "appearance.scheme.graphite": "Graphit",
   "appearance.customGroup": "Eigene Schemata",
+  "appearance.menuLabel": "Aktionen für das Farbschema",
   "appearance.customise": "Anpassen…",
+  "appearance.closeEditor": "Editor schließen",
   "appearance.export": "Exportieren",
   "appearance.import": "Importieren…",
   "appearance.importFile": "zu importierende Schema-Datei",
@@ -642,7 +644,7 @@
   "help.iconWindow": "Wie ein offenes Fenster gezeichnet wird, im Kopf eines Raums und in seinen Listen, mit dem Dreieck einer Warnung und dem Kreuz eines Fehlers: der öffnende Flügel, das Zeichen in seinem Rahmen, oder das Sprossenfenster der Original-MAX!-Software, das Zeichen unten rechts. Das Symbol eines Fensterkontakts folgt.",
   "help.iconRadio": "Wie eine Funkstörung gezeichnet wird, ein Gerät, das seine Verbindung verloren hat oder das der Cube nicht erreicht hat: der WLAN-Fächer oder der Funkturm aus der Anzeige der Thermostate. Das Zeichen steht unten rechts.",
   "help.iconFactor": "Wie die Kopfzeile warnt, dass deine Rolle einen zweiten Faktor verlangt und du keinen hast: zwei Schlüssel, ein Schild mit Schlüsselloch oder ein Telefon mit Schlüssel. Ein Teil davon blinkt, außer dein Gerät wünscht weniger Bewegung.",
-  "help.scheme": "Die Farben der Seite, als heller und dunkler Satz; der Modus wählt, welcher gezeigt wird. Anpassen… bearbeitet eine Kopie des gewählten Schemas, Speichern als behält sie in diesem Browser unter einem Namen, Exportieren speichert sie als Datei und Importieren liest eine solche Datei.",
+  "help.scheme": "Die Farben der Seite, als heller und dunkler Satz; der Modus wählt, welcher gezeigt wird. Im Menü ⋯ der Gruppenüberschrift bearbeitet Anpassen… eine Kopie des gewählten Schemas, Exportieren speichert sie als Datei und Importieren… liest eine solche Datei; Speichern als behält die Kopie im Editor in diesem Browser unter einem Namen.",
 
   "sysinfo.install": "Installation",
   "sysinfo.install.apt": "Debian-Paket (apt)",
@@ -902,7 +904,7 @@
 
   "help.profileTokens": "Jeder als du angemeldete Browser ist eine Sitzung; ein API-Schlüssel meldet ein Programm an. Widerrufen beendet eine sofort und meldet diesen Browser oder dieses Programm ab. Schlüssel anlegen macht einen Schlüssel, der nur einmal gezeigt wird: kopiere ihn dann. Wo der Server unbenutzte Schlüssel beendet, sagt die Zeile eines Schlüssels, wann; Auch unbenutzt behalten, das sieht, wer deinen Benutzer verwaltet, nimmt einen Schlüssel davon aus. Ein Schlüssel kann ein Enddatum bekommen, beim Anlegen oder später mit Ändern…; ab dann wird er abgewiesen. Neues Geheimnis gibt einem Schlüssel ein neues Geheimnis, das einmal gezeigt wird; er behält seine ID und seinen Namen, und was das alte hatte, wird abgewiesen, die mit ihm erstellten Schlüssel aber bleiben; Widerrufen beendet einen Schlüssel und die mit ihm erstellten.",
 
-  "help.profileLinked": "Verknüpfen meldet dich einmal beim Anmeldedienst an; das zurückgekommene Konto wird gezeigt, und Verknüpfen dort lässt es dich auch hier anmelden. Erneutes Verknüpfen bei einem Anmeldedienst ersetzt die Verknüpfung dort. Entfernen beendet eine Verknüpfung, aber nicht deinen letzten Weg zur Anmeldung.",
+  "help.profileLinked": "Verknüpfen meldet dich einmal beim Anmeldedienst an; das zurückgekommene Konto wird gezeigt, und Verknüpfen dort lässt es dich auch hier anmelden. Im ⋯-Menü eines Kontos ersetzt Neu verknüpfen die Verknüpfung dort, und Entfernen beendet eine Verknüpfung, aber nicht deinen letzten Weg zur Anmeldung.",
   "help.roomName": "Der Name des Raums, gespeichert im Cube und in jedem Programm sichtbar, das mit ihm spricht.",
   "help.comfort": "Die Komforttemperatur (Sonnensymbol), ab Werk 21,0 °C. Die Thermostate wechseln mit ihrer Komfort-/Absenktaste zu ihr.",
   "help.eco": "Die Absenktemperatur (Mondsymbol) für die Nacht und Abwesenheiten, ab Werk 17,0 °C. Die Thermostate wechseln mit ihrer Komfort-/Absenktaste zu ihr.",
@@ -2407,9 +2409,11 @@
 
   "users.identityRemoved": "Identität entfernt.",
 
-  "users.identityChange": "Ändern",
+  "users.identityChange": "Ändern…",
 
   "users.identityChangeLabel": "{email} bei {provider} ändern",
+
+  "users.identityMenuLabel": "Aktionen für {email} bei {provider}",
 
   "users.identityChanged": "Identität geändert.",
   "users.identityFormName": "Benutzer {name}, Identität {account}",
@@ -3082,6 +3086,7 @@
   "notify.noDevices": "Noch kein Gerät wird benachrichtigt.",
   "notify.noLabel": "(ohne Namen)",
   "notify.thisBrowser": "dieser Browser",
+  "notify.menuLabel": "Aktionen für {name}",
   "notify.remove": "Entfernen",
   "notify.added": "hinzugefügt {when}",
   "notify.lastOk": "zuletzt benachrichtigt {when}",

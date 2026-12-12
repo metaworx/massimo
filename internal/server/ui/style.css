@@ -739,6 +739,7 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
 .group-title { display: flex; align-items: center; justify-content: space-between; gap: 4px 10px; margin: 0; padding: 12px 0 2px; border-top: 1px solid var(--line); color: var(--muted); font-size: 1rem; font-weight: 600; }
 .group-title-text { min-width: 0; overflow-wrap: anywhere; }
 .group-title-end { display: flex; flex: none; align-items: center; gap: 6px; margin-left: auto; font-weight: 400; }
+.group-title-end .menu > summary { color: var(--fg); } /* a ⋯ in the title's row is drawn as the ⋯ of a row, not in the title's muted colour */
 .section-badges { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
 .section-fold {
   display: inline-flex;
@@ -1067,7 +1068,6 @@ dialog.unlock-ask { width: min(92vw, 440px); }
 .unlisted-msg { margin: 0; padding: 0 14px 12px; }
 
 /* appearance: mode and colour scheme (appearance.js), the scheme editor */
-.scheme-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
 .scheme-msg { margin: 0 0 10px; }
 .scheme-msg.ok { color: var(--ok); }
 .scheme-msg.bad { color: var(--bad); }
@@ -2481,12 +2481,16 @@ massimo-week-program { display: contents; }
 .user-tokens li[data-id] { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .token-head { display: flex; align-items: flex-start; gap: 6px; }
 .token-what { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; padding-top: 3px; }
-/* a user's identities at the sign-in providers, as its sessions and keys */
+/* a user's identities at the sign-in providers, as its sessions and keys: a
+   row's first line holds its provider, account and state, its menu ⋯ at
+   the right end of it, whatever wraps; what the provider said under it */
 .user-identities-box { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
-.user-identities { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
-.user-identities li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
-.user-identities li .identity-buttons { margin-left: auto; display: flex; gap: 6px; }
-.user-identities li .identity-details { flex-basis: 100%; }
+.user-identities { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.user-identities li { overflow-wrap: anywhere; }
+.identity-head { display: flex; align-items: flex-start; gap: 6px; }
+.identity-what { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; padding-top: 3px; }
+.user-identities li .identity-buttons { display: flex; flex: none; gap: 6px; }
+.user-identities li .identity-details { display: block; margin-top: 2px; }
 .user-identities li .identity-change { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
 .user-identities li .identity-change input { flex: 1 1 12em; min-width: 0; }
 .profile-link-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -2638,7 +2642,6 @@ massimo-week-program { display: contents; }
 /* My settings' rows: no column where the settings do not follow the user */
 .no-sync .dev-row, .no-sync .dev-group { grid-template-columns: minmax(0, 1fr); }
 .settings .dev-row > .field { margin: 0; padding: 10px 0; }
-.dev-row > .scheme-actions { margin: 0; padding: 10px 0; }
 
 /* The apps' connect page (connect.html, connect.js, docs/app.md): the
    list's ☰ in the header at the logo's right, where a server's page has

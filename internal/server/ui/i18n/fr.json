@@ -595,7 +595,9 @@
   "appearance.scheme.contrast": "Contraste élevé",
   "appearance.scheme.graphite": "Graphite",
   "appearance.customGroup": "Vos jeux de couleurs",
+  "appearance.menuLabel": "Actions du jeu de couleurs",
   "appearance.customise": "Personnaliser…",
+  "appearance.closeEditor": "Fermer l'éditeur",
   "appearance.export": "Exporter",
   "appearance.import": "Importer…",
   "appearance.importFile": "fichier de jeu de couleurs à importer",
@@ -644,7 +646,7 @@
   "help.iconWindow": "Comment une fenêtre ouverte est dessinée, dans l’en-tête d’une pièce et dans ses listes, avec le triangle d’un avertissement et la croix d’une panne : le battant ouvrant, le signe dans son cadre, ou la fenêtre à carreaux du logiciel MAX! d’origine, le signe en bas à droite. L’icône d’un contact de fenêtre suit.",
   "help.iconRadio": "Comment un défaut radio est dessiné, un appareil qui a perdu sa liaison ou que le Cube n’a pas pu joindre : l’éventail Wi-Fi ou l’antenne de l’écran des thermostats. Le signe est en bas à droite.",
   "help.iconFactor": "Comment l’en-tête signale que votre rôle exige un second facteur et que vous n’en avez pas : deux clés, un bouclier avec une serrure, ou un téléphone avec une clé. Une partie clignote, sauf si votre appareil demande moins d’animations.",
-  "help.scheme": "Les couleurs de la page, en un jeu clair et un jeu sombre ; le mode choisit lequel est affiché. Personnaliser… modifie une copie du jeu choisi, Enregistrer sous la garde dans ce navigateur sous un nom, Exporter l’enregistre dans un fichier et Importer lit un tel fichier.",
+  "help.scheme": "Les couleurs de la page, en un jeu clair et un jeu sombre ; le mode choisit lequel est affiché. Dans le menu ⋯ du titre du groupe, Personnaliser… modifie une copie du jeu choisi, Exporter l’enregistre dans un fichier et Importer… lit un tel fichier ; Enregistrer sous, dans l’éditeur, garde la copie dans ce navigateur sous un nom.",
 
   "sysinfo.install": "Installation",
   "sysinfo.install.apt": "Paquet Debian (apt)",
@@ -904,7 +906,7 @@
 
   "help.profileTokens": "Chaque navigateur connecté en votre nom est une session ; une clé d'API connecte un programme. Révoquer en met fin aussitôt et déconnecte ce navigateur ou ce programme. Créer la clé en crée une, montrée une seule fois : copiez-la alors. Là où le serveur fait expirer les clés inutilisées, la ligne d'une clé dit quand ; Garder même inutilisée, proposé à qui gère votre utilisateur, l'en exempte. Une clé peut recevoir une date de fin, à sa création ou plus tard avec Modifier… ; elle est ensuite refusée. Nouveau secret donne à une clé un nouveau secret, affiché une fois ; elle garde son ID et son nom, et ce qui détenait l'ancien est refusé, tandis que les clés créées avec elle restent ; Révoquer met fin à une clé et aux clés créées avec elle.",
 
-  "help.profileLinked": "Lier vous connecte une fois chez le fournisseur ; le compte revenu est montré, et Lier là le fait vous connecter ici aussi. Lier à nouveau chez un fournisseur y remplace le lien. Supprimer met fin à un lien, mais pas à votre dernier moyen de connexion.",
+  "help.profileLinked": "Lier vous connecte une fois chez le fournisseur ; le compte revenu est montré, et Lier là le fait vous connecter ici aussi. Dans le menu ⋯ d'un compte, Lier à nouveau y remplace le lien et Supprimer met fin à un lien, mais pas à votre dernier moyen de connexion.",
   "help.roomName": "Le nom de la pièce, enregistré dans le Cube et affiché par tous les programmes qui communiquent avec lui.",
   "help.comfort": "La température confort (symbole soleil), 21,0 °C en réglage d’usine. Les thermostats y passent avec leur touche confort/éco.",
   "help.eco": "La température éco ou température réduite (symbole lune), pour la nuit et les absences, 17,0 °C en réglage d’usine. Les thermostats y passent avec leur touche confort/éco.",
@@ -2409,9 +2411,11 @@
 
   "users.identityRemoved": "Identité supprimée.",
 
-  "users.identityChange": "Modifier",
+  "users.identityChange": "Modifier…",
 
   "users.identityChangeLabel": "Modifier {email} chez {provider}",
+
+  "users.identityMenuLabel": "Actions de {email} chez {provider}",
 
   "users.identityChanged": "Identité modifiée.",
   "users.identityFormName": "Utilisateur {name}, identité {account}",
@@ -3084,6 +3088,7 @@
   "notify.noDevices": "Aucun appareil ne reçoit encore de notifications.",
   "notify.noLabel": "(sans nom)",
   "notify.thisBrowser": "ce navigateur",
+  "notify.menuLabel": "Actions de {name}",
   "notify.remove": "Retirer",
   "notify.added": "ajouté {when}",
   "notify.lastOk": "dernière notification {when}",

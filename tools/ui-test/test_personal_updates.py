@@ -14,7 +14,7 @@ import json
 import pytest
 
 from conftest import TOKEN, URL, api_call, forget_rules
-from helpers import (OPERATOR_PASSWORD, answered, commit_field, frames, hold, mark, open_main_menu, pause_clock, released, replaced, show_view,
+from helpers import (OPERATOR_PASSWORD, answered, choose_dots, commit_field, frames, hold, mark, open_main_menu, pause_clock, released, replaced, show_view,
                      wait_held, wait_rooms, wait_until, sign_in, expire, sign_off, FAKE_PUSH, OIDC_CLIENT_ID, OIDC_SECRET, STALE_ROW, WINDOW_ROW,
                      flip_stale, menu_mark, notify_puts, notify_shown, reload_with, own_page, request_taken)
 
@@ -164,7 +164,10 @@ def test_the_app_names_a_linked_account_by_its_provider(new_context, case, watch
         row = page.locator("#profile-identities .user-identities li[data-id]").filter(has_text=provider.email)
         row.wait_for(state="visible")
         assert row.locator(".identity-provider").inner_text() == name, "the account named by its provider's name"
-        assert page.locator("#profile-identities button[data-provider]").count() == 0, "no Link button in the app"
+        assert page.locator("#profile-identities button[data-provider]").count() == 0, "no Link button in the app, nor Link again in the row's ⋯"
+        assert row.locator("details.dots .menu-items button").evaluate_all("(bs) => bs.map((b) => b.className)") == ["remove-identity"], \
+            "the row's ⋯ holds Remove alone in the app"
+        assert page.locator("#profile-identities .group-title .help-btn").count() == 1, "the group's ⓘ is in the title's row, in the app too"
     finally:
         api_call("DELETE", f"api/v1/providers/{key}")
 
@@ -235,8 +238,8 @@ def test_a_poll_being_typed_stays_when_the_settings_arrive(page, case):
 def open_editor(page):
     """My settings shown, the scheme editor open on the chosen scheme."""
     show_view(page, "prefs")
-    if page.locator("#scheme-customise").get_attribute("aria-expanded") != "true":
-        page.locator("#scheme-customise").click()
+    if page.locator("#scheme-customise").get_attribute("aria-current") != "true":
+        choose_dots(page.locator("#appearance .dev-group"), "#scheme-customise")
     page.locator("#scheme-name").wait_for(state="visible")
 
 

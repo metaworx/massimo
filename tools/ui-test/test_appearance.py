@@ -9,7 +9,10 @@ nothing is left for the next test."""
 import json
 from pathlib import Path
 
-from helpers import CONTRAST_SCHEME, HEX_BAD, HEX_LABEL, NOT_A_SCHEME, SAVED, named_buttons, scroll_width, show_view, wait_until
+from helpers import CONTRAST_SCHEME, HEX_BAD, HEX_LABEL, NOT_A_SCHEME, SAVED, choose_dots, named_buttons, scroll_width, show_view, wait_until
+
+# Appearance's title row, which holds its menu ⋯ with Customise…, Export and Import….
+TITLE_ROW = "#appearance .dev-group"
 
 
 def css_var(page, name):
@@ -35,7 +38,7 @@ def test_schemes_editor_export_import(page, case, tmp_path):
     assert page.evaluate("localStorage.getItem('massimo.theme')") == "dark", "mode stored"
     mode.select_option("system")
     assert not page.evaluate("document.documentElement.hasAttribute('data-theme')"), "mode system removes data-theme"
-    page.locator("#scheme-customise").click()
+    choose_dots(page.locator(TITLE_ROW), "#scheme-customise")
     editor = page.locator("#scheme-editor")
     assert editor.is_visible() and editor.locator("input[type=color]").count() == 40, "editor with a colour input per token and set"
     assert editor.locator(".contrast.ok").count() == 16, "contrast badges, all ok for a built-in scheme: seven backgrounds and the icons' amber, twice"
@@ -55,7 +58,7 @@ def test_schemes_editor_export_import(page, case, tmp_path):
         and len(kept[0]["light"]) == 20 and len(kept[0]["dark"]) == 20, "the scheme is in the browser"
     assert not editor.locator("#scheme-delete").is_disabled(), "Delete for the user's scheme"
     with page.expect_download() as dl:
-        page.locator("#scheme-export").click()
+        choose_dots(page.locator(TITLE_ROW), "#scheme-export")
     doc = json.loads(Path(dl.value.path()).read_text())
     assert dl.value.suggested_filename == "massimo-scheme-test-scheme.json", "export file name"
     assert doc.get("format") == "massimo-scheme/1" and doc.get("name") == "Test scheme" and doc["light"]["bg"] == "#112233" \
@@ -87,7 +90,7 @@ def test_schemes_editor_export_import(page, case, tmp_path):
     assert wait_until(page, "document.getElementById('scheme-msg').classList.contains('bad')", 5) \
         and msg.inner_text() == NOT_A_SCHEME[lang], f"a bad file shows a message in {lang}"
     assert page.evaluate("state.settings.scheme") == "custom:Round trip", "a bad file changes nothing"
-    page.locator("#scheme-customise").click()
+    choose_dots(page.locator(TITLE_ROW), "#scheme-customise")
     assert editor.is_visible() and scroll_width(page) <= width, "no horizontal scroll with the editor open on the imported scheme"
     editor.locator(".actions-right button").click()
     assert editor.is_hidden(), "Close hides the editor"

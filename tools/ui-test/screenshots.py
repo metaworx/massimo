@@ -55,7 +55,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
-from helpers import open_personal_page, page_defaults, show_view, wait_rooms
+from helpers import choose_dots, open_personal_page, page_defaults, show_view, wait_rooms
 from helpers import wait_until as holds
 
 OUT = Path(__file__).resolve().parents[2] / "docs" / "screenshots"
@@ -434,7 +434,7 @@ def step(page, which):
         show_view(page, "maint")
     elif which == "appearance":
         show_view(page, "prefs")
-        page.locator("#scheme-customise").click()
+        choose_dots(page.locator("#appearance .dev-group"), "#scheme-customise")
         page.locator("#scheme-editor").wait_for(state="visible")
         to_top(page, page.locator("#prefs .appearance"))
     elif which == "pile-list":

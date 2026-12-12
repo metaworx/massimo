@@ -593,7 +593,9 @@
   "appearance.scheme.contrast": "High contrast",
   "appearance.scheme.graphite": "Graphite",
   "appearance.customGroup": "Your schemes",
+  "appearance.menuLabel": "Actions of the colour scheme",
   "appearance.customise": "Customise…",
+  "appearance.closeEditor": "Close the editor",
   "appearance.export": "Export",
   "appearance.import": "Import…",
   "appearance.importFile": "scheme file to import",
@@ -642,7 +644,7 @@
   "help.iconWindow": "How an open window is drawn, in a room's head and its lists, with the triangle of a warning and the cross of a failure: the opening sash, its mark inside its frame, or the paned window of the original MAX! software, its mark at the bottom right. A window contact's icon follows.",
   "help.iconRadio": "How a radio fault is drawn, a device that lost its link or that the Cube could not reach: the Wi-Fi fan, or the tower of the thermostats' display. Its mark is at the bottom right.",
   "help.iconFactor": "How the header warns that your role requires a second factor and you have none: two keys, a shield with a keyhole, or a phone with a key. One part of it blinks, unless your device asks for reduced motion.",
-  "help.scheme": "The page's colours, as a light and a dark set; the mode picks which is shown. Customise… edits a copy of the chosen scheme, Save as keeps it in this browser under a name, Export saves it as a file and Import reads such a file.",
+  "help.scheme": "The page's colours, as a light and a dark set; the mode picks which is shown. In the ⋯ menu of the group's title, Customise… edits a copy of the chosen scheme, Export saves it as a file and Import… reads such a file; Save as, in the editor, keeps the copy in this browser under a name.",
 
   "sysinfo.install": "Installation",
   "sysinfo.install.apt": "Debian package (apt)",
@@ -902,7 +904,7 @@
 
   "help.profileTokens": "Each browser signed in as you is a session; an API key signs in a program. Revoke ends one at once, signing that browser or program out. Create key makes a key, shown only once: copy it then. Where the server ends keys left unused, a key's line says when; Keep while unused, offered to whoever manages your user, keeps a key from that. A key may take an end date, at Create key or later with Change…; from then on it is refused. New secret gives a key a new secret, shown once; it keeps its id and label, and whatever held the old one is refused, while the keys made with it stay; Revoke ends a key and the keys made with it.",
 
-  "help.profileLinked": "Link signs you in once at the provider; the account that comes back is shown, and Link there makes it sign you in here too. Linking again at a provider replaces the link there. Remove ends a link, but not your last way to sign in.",
+  "help.profileLinked": "Link signs you in once at the provider; the account that comes back is shown, and Link there makes it sign you in here too. In an account's ⋯ menu, Link again replaces the link there and Remove ends a link, but not your last way to sign in.",
   "help.roomName": "The room's name, stored on the Cube and shown by every program that talks to it.",
   "help.comfort": "The comfort temperature (sun symbol), 21.0 °C from the factory. The thermostats switch to it with their comfort/eco button.",
   "help.eco": "The eco or set-back temperature (moon symbol), for nights and absences, 17.0 °C from the factory. The thermostats switch to it with their comfort/eco button.",
@@ -2407,9 +2409,11 @@
 
   "users.identityRemoved": "Identity removed.",
 
-  "users.identityChange": "Change",
+  "users.identityChange": "Change…",
 
   "users.identityChangeLabel": "Change {email} at {provider}",
+
+  "users.identityMenuLabel": "Actions of {email} at {provider}",
 
   "users.identityChanged": "Identity changed.",
   "users.identityFormName": "User {name}, identity {account}",
@@ -3082,6 +3086,7 @@
   "notify.noDevices": "No device is notified yet.",
   "notify.noLabel": "(no name)",
   "notify.thisBrowser": "this browser",
+  "notify.menuLabel": "Actions of {name}",
   "notify.remove": "Remove",
   "notify.added": "added {when}",
   "notify.lastOk": "last notified {when}",

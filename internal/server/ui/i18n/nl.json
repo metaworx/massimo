@@ -594,7 +594,9 @@
   "appearance.scheme.contrast": "Hoog contrast",
   "appearance.scheme.graphite": "Grafiet",
   "appearance.customGroup": "Uw schema's",
+  "appearance.menuLabel": "Acties voor het kleurenschema",
   "appearance.customise": "Aanpassen…",
+  "appearance.closeEditor": "Editor sluiten",
   "appearance.export": "Exporteren",
   "appearance.import": "Importeren…",
   "appearance.importFile": "schemabestand om te importeren",
@@ -643,7 +645,7 @@
   "help.iconWindow": "Hoe een open raam wordt getekend, in de kop van een ruimte en in haar lijsten, met de driehoek van een waarschuwing en het kruis van een storing: de openslaande vleugel, het teken in zijn kozijn, of het raam met roeden van de originele MAX!-software, het teken rechtsonder. Het pictogram van een raamcontact volgt.",
   "help.iconRadio": "Hoe een radiostoring wordt getekend, een apparaat dat zijn verbinding kwijt is of dat de Cube niet kon bereiken: de wifi-waaier of de zendmast van het display van de thermostaten. Het teken staat rechtsonder.",
   "help.iconFactor": "Hoe de kopregel waarschuwt dat je rol een tweede factor vereist en je er geen hebt: twee sleutels, een schild met een sleutelgat of een telefoon met een sleutel. Eén deel knippert, tenzij je apparaat om minder beweging vraagt.",
-  "help.scheme": "De kleuren van de pagina, als een lichte en een donkere set; de modus kiest welke wordt getoond. Aanpassen… bewerkt een kopie van het gekozen schema, Opslaan als bewaart die in deze browser onder een naam, Exporteren slaat die op als bestand en Importeren leest zo'n bestand.",
+  "help.scheme": "De kleuren van de pagina, als een lichte en een donkere set; de modus kiest welke wordt getoond. In het menu ⋯ van de titel van de groep bewerkt Aanpassen… een kopie van het gekozen schema, Exporteren slaat die op als bestand en Importeren… leest zo'n bestand; Opslaan als bewaart de kopie in de editor in deze browser onder een naam.",
 
   "sysinfo.install": "Installatie",
   "sysinfo.install.apt": "Debian-pakket (apt)",
@@ -903,7 +905,7 @@
 
   "help.profileTokens": "Elke browser die als jou is aangemeld is een sessie; een API-sleutel meldt een programma aan. Intrekken beëindigt er een meteen en meldt die browser of dat programma af. Sleutel aanmaken maakt een sleutel die maar één keer getoond wordt: kopieer hem dan. Waar de server ongebruikte sleutels laat vervallen, zegt de regel van een sleutel wanneer; Ook ongebruikt bewaren, aangeboden aan wie je gebruiker beheert, zondert een sleutel daarvan uit. Een sleutel kan een einddatum krijgen, bij het aanmaken of later met Wijzigen…; daarna wordt hij geweigerd. Nieuw geheim geeft een sleutel een nieuw geheim, één keer getoond; hij houdt zijn id en naam, en wat het oude had, wordt geweigerd, terwijl de sleutels die ermee zijn aangemaakt blijven; Intrekken beëindigt een sleutel en de sleutels die ermee zijn aangemaakt.",
 
-  "help.profileLinked": "Koppelen meldt je één keer aan bij de provider; het teruggekomen account wordt getoond, en Koppelen daar laat het je ook hier aanmelden. Opnieuw koppelen bij een provider vervangt daar de koppeling. Verwijderen beëindigt een koppeling, maar niet je laatste manier om aan te melden.",
+  "help.profileLinked": "Koppelen meldt je één keer aan bij de provider; het teruggekomen account wordt getoond, en Koppelen daar laat het je ook hier aanmelden. In het ⋯-menu van een account vervangt Opnieuw koppelen daar de koppeling en beëindigt Verwijderen een koppeling, maar niet je laatste manier om aan te melden.",
   "help.roomName": "De naam van de ruimte, opgeslagen in de Cube en zichtbaar in elk programma dat met de Cube praat.",
   "help.comfort": "De comforttemperatuur (zonsymbool), af fabriek 21,0 °C. De thermostaten schakelen ernaar om met hun comfort/verlaagd-toets.",
   "help.eco": "De verlaagde temperatuur (maansymbool), voor de nacht en tijdens afwezigheid, af fabriek 17,0 °C. De thermostaten schakelen ernaar om met hun comfort/verlaagd-toets.",
@@ -2408,9 +2410,11 @@
 
   "users.identityRemoved": "Identiteit verwijderd.",
 
-  "users.identityChange": "Wijzigen",
+  "users.identityChange": "Wijzigen…",
 
   "users.identityChangeLabel": "{email} bij {provider} wijzigen",
+
+  "users.identityMenuLabel": "Acties voor {email} bij {provider}",
 
   "users.identityChanged": "Identiteit gewijzigd.",
   "users.identityFormName": "Gebruiker {name}, identiteit {account}",
@@ -3083,6 +3087,7 @@
   "notify.noDevices": "Nog geen apparaat krijgt meldingen.",
   "notify.noLabel": "(zonder naam)",
   "notify.thisBrowser": "deze browser",
+  "notify.menuLabel": "Acties voor {name}",
   "notify.remove": "Verwijderen",
   "notify.added": "toegevoegd {when}",
   "notify.lastOk": "laatste melding {when}",

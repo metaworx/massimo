@@ -783,7 +783,17 @@ hence `failed_checks_forgotten`.
   and they and Change…'s form end where ⋯ does,
   or start 16 px from the window's left where it lacks the room;
   the arrow keys move between the items, of a room tile's ⋯ too,
-  and Escape gives the focus back to ⋯.
+  and Escape gives the focus back to ⋯;
+  and the ⋯ of Block 11: a linked account's row, in My profile
+  (Link again, Remove; Link under the list for a provider with no account,
+  ⓘ in the title's row) and in a user's panel (Change…, Remove, Change…'s form
+  floating from ⋯ and giving the focus back), a row that goes while its menu
+  is open, an account's or a device's, and the focus it leaves (next row's ⋯,
+  else the title; the card's head where the group goes with its last
+  account), Your devices'
+  Remove (no question, ⋯ turning, the test holds the request) and Appearance's
+  ⋯ (Customise… reading Close the editor, Import… opening the file choice of
+  the input beside ⋯, the preview row last).
 - `test_group_title.py`, section titles and one fold (Dropdowns v1.3, Block 8):
   each title of a section inside a card is an `h3.group-title` of one size,
   weight and colour, in My profile (Sessions and keys, Linked accounts),

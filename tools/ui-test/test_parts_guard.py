@@ -882,8 +882,54 @@ def factor_off(page):
 
 def scheme_editor(page):
     personal("prefs")(page)
-    page.locator("#scheme-customise").click()
+    choose_dots(page.locator("#appearance .dev-group"), "#scheme-customise")
     page.locator("#scheme-editor input").first.wait_for(state="visible")
+
+
+def appearance_menu(page):
+    """Appearance's menu ⋯ open in the title's row (AP Dropdowns v1.3, Block 11), the
+    focus on Export; the scheme editor, which Customise… opens, closed first."""
+    personal("prefs")(page)
+    if page.locator("#scheme-customise").get_attribute("aria-current") == "true":
+        choose_dots(page.locator("#appearance .dev-group"), "#scheme-customise")
+    page.locator("#appearance .dev-group details.dots > summary").click()
+    page.locator("#scheme-export").wait_for(state="visible")
+
+
+# A device of the user's other than this browser, and an identity at a provider no sign-in used
+# yet, as the card's reads give them: the guard holds the focus on the menu ⋯ of each row.
+DEVICE_STUB = [{"id": 990002, "endpoint": "http://127.0.0.1:9/push/ui-test/guard", "label": "Guard phone",
+                "created_at": "2026-11-20T08:00:00Z", "failures": 0, "current": False}]
+IDENTITY_STUB = [{"id": 990003, "provider": "cloud", "email": "guard@example.org", "subject": "", "bound": False, "name": "", "username": "",
+                  "created_at": "2026-11-20T08:00:00Z"}]
+
+
+def device_menu(page):
+    """Notifications with a device of the user's stubbed, its menu ⋯ open
+    (AP Dropdowns v1.3, Block 11), the focus on Remove."""
+    constant(page, "**/api/v1/me/push", DEVICE_STUB)
+    personal("notify")(page)
+    row = page.locator(".notify-device", has_text="Guard phone")
+    row.wait_for(timeout=scaled_ms(10))
+    if row.locator("details.dots").get_attribute("open") is None:
+        row.locator("details.dots > summary").click()
+    row.locator(".remove-device").wait_for(state="visible")
+    answered(page)
+
+
+def identity_menu(page):
+    """My profile with a linked account stubbed, its menu ⋯ open
+    (AP Dropdowns v1.3, Block 11), the focus on Remove."""
+    name = page.evaluate("state.me.user.name")
+    constant(page, f"**/api/v1/users/{name}/identities", IDENTITY_STUB)
+    show_view(page, "tiles")
+    personal("profile")(page)
+    row = page.locator("#profile-identities .user-identities li[data-id='990003']")
+    row.wait_for(timeout=scaled_ms(10))
+    if row.locator("details.dots").get_attribute("open") is None:
+        row.locator("details.dots > summary").click()
+    row.locator(".remove-identity").wait_for(state="visible")
+    answered(page)
 
 
 def sections_menu(page):
@@ -1188,11 +1234,16 @@ REGIONS = (
     Region("appearance", ("#prefs-sec .appearance",), (
         View("My settings", personal("prefs")),
         View("the scheme editor open", scheme_editor),
+        View("its menu ⋯ open, the focus on Export", appearance_menu, "#scheme-export"),
     )),
-    Region("notifications", ("#notify-sec",), (View("Notifications", personal("notify")),), sources=("the page shown again: me",)),
+    Region("notifications", ("#notify-sec",), (
+        View("Notifications", personal("notify")),
+        View("a device's menu ⋯ open, the focus on Remove", device_menu, ".notify-device .remove-device"),
+    ), sources=("the page shown again: me",)),
     Region("my-profile", ("#profile-sec",), (
         View("My profile", profile),
         View("its second factor being turned off, the focus on Cancel", factor_off, ".factor-off .confirm-no"),
+        View("a linked account's menu ⋯ open, the focus on Remove", identity_menu, ".user-identities .remove-identity"),
     ), sources=("the page shown again: me",)),
     # The pages' rows are parts (AP UiParts, Block 14), drawn from who is
     # in as well, and the cards' folds are the skeleton's, their badges and
