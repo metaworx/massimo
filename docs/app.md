@@ -52,10 +52,16 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   the user the app is signed in as there (`session`); a tap opens the server,
   the app asking for the fingerprint first where a login is kept,
   as `open`'s rule says (below), a long press opens the row's ⋯;
-  each row ends in a **⋯ menu** (AP AppPages v1.2, Block 12; the shared
-  `Dots`, drawn by `MassimoParts.rowMenu` of `ui/src/rowmenu.tsx`), in
-  place of the cog and the sign-in icon, whose items follow what the app
-  holds for the server (D21-A): where a login is kept or a session held,
+  a row is the shared list row's head (AP AppPages, Block 14, D27-D;
+  `MassimoParts.serverHead` of `ui/src/serverhead.tsx`, which draws `RowHead`,
+  below): one button (`button.server-open`) with the servers icon, the name
+  (`.server-name`) and the badges after it on its line, and the address under
+  both (`.server-where`, none drawn where it is the name), and, beside it,
+  never inside, the row's
+  **⋯ menu** (AP AppPages v1.2, Block 12; the shared `Dots`,
+  `summary.server-menu-btn`), always the head's right-most item, as tall as
+  the row, in place of the cog and the sign-in icon, whose items follow
+  what the app holds for the server (D21-A): where a login is kept or a session held,
   **Open as {user}** (the session's user where the app holds both, a name
   longer than 24 characters ending in "…", its title the whole name) with
   the icon of how Open goes, the fingerprint where the phone asks first,
@@ -457,6 +463,22 @@ with its head, Login and Info:
   trimmed), `say(text, ok)`, `show(key)`, `left(on)` and `destroy()`.
 
 The page's script keeps the sections of Login and Info.
+
+### A server's row
+
+A server's row draws the shared list row's head (`RowHead` of
+`ui/src/shared/listrow.tsx`, AP Dropdowns v1.5, Block 19; docs/ui.md;
+AP AppPages, Block 14, D27-D):
+`MassimoParts.serverHead(host, actions)` of `ui/src/serverhead.tsx` draws
+`RowHead` with `main` `"button"` as elements, for
+the ⋯'s items keep their icons, `busy` and the hand-over of the row; the page
+gives it the name, the address (`""` where it is the name) and the badges as
+data (`{kind, text}`).
+The row stays `li.server-row` with `div.server-head` for the head and the
+settings panel after it, and the Android tests read the classes they read
+before: `.server-row`, `button.server-open`, `.server-menu-btn` and
+`.server-menu-<item>`; `.server-name` and `.server-where` stay for the UI tests
+and the styles.
 
 ## The bridge, `window.massimo`
 

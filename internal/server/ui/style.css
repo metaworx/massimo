@@ -922,12 +922,11 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .sb-backup-error, .sb-copy-error { color: var(--bad); }
 .sb-copies, .sb-key-list, .sb-target-states { list-style: none; margin: 0 0 6px; padding: 0; }
 .sb-copy, .sb-key, .sb-target-state { border-top: 1px solid var(--line); padding: 6px 0; overflow-wrap: anywhere; }
-.sb-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .settings .sb-row-head > .actions { margin: 0 0 0 auto; gap: 6px; }
-/* a key's first line (AP Dropdowns v1.3, Block 13): its label and badges wrap in a column of their own, its menu ⋯ at the right end, top right whatever wraps */
-.sb-key > .sb-row-head { flex-wrap: nowrap; align-items: flex-start; }
-.sb-key-what { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; padding-top: 3px; }
-.sb-key > .sb-row-head > details.dots { flex: none; }
+/* a key's first line and a target's state (AP Dropdowns v1.3, Block 13; the head is the list row's, "A list row's head" below, AP Dropdowns v1.5, Block 19): the head's and the who's gap, a key's label centred on its ⋯ by its padding */
+.sb-key > .sb-row-head, .sb-target-state > .sb-row-head { gap: 4px 10px; }
+.sb-row-head > .sb-key-what, .sb-row-head > .sb-target-what { gap: 4px 10px; }
+.sb-key-what { padding-top: 3px; }
 .sb-copy-error, .sb-key-fp, .sb-key-pending { margin: 2px 0 0; overflow-wrap: anywhere; }
 .settings .sb-backup-actions, .settings .sb-key-actions { justify-content: flex-start; gap: 6px; margin: 6px 0 0; flex-wrap: wrap; }
 /* a backup's rows (AP ServerBackup, Block 13): its head wrapping (a panel's
@@ -1941,11 +1940,16 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
   border-top: 1px solid var(--line);
 }
 .device:first-child { border-top: none; }
-/* A device's first line (AP Dropdowns v1.3, Block 13): its icon, its name with its badges, which wrap in a column of their own, and its menu ⋯ at the right end, top right whatever wraps, as an identity's row. */
-.device-head { display: flex; align-items: flex-start; gap: 4px 8px; }
+/* A list row's head (shared/listrow.tsx, AP Dropdowns v1.5, Block 19; the first lines of AP Dropdowns v1.3, Block 13): its icon, its who (the title, then the badges), which wrap in a column of their own, and its menu ⋯, always the right-most item of the head, top right whatever wraps; or, with main "button", one button that holds the icon, the who and the sub-line, with ⋯ beside it, never inside. A text given as the title or the sub-line (the plain code's) is a span of its own (.list-row-title, .list-row-sub) that breaks anywhere, an address among it. A row's own classes (.device-head, .device-main, .sb-row-head, .notify-device-head) add what is theirs alone, and the root takes no rule here. */
+.list-row-head { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 4px 8px; }
+.list-row-icon { display: inline-flex; flex: none; }
+.list-row-who { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.list-row-head > details.dots { flex: none; order: 1; }
+.list-row-open { display: flex; flex: 1 1 auto; align-items: flex-start; gap: 4px 8px; min-width: 0; text-align: start; }
+.list-row-text { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.list-row-title, .list-row-sub { overflow-wrap: anywhere; }
+/* a device's first line: its icon placed on the name's first line */
 .device-head > .device-type-icon { margin-top: 0.15em; }
-.device-who { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-.device-head > details.dots, .device-main > details.dots { flex: none; }
 .device-name { font-weight: 600; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .device-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
 .device-sub { font-size: 0.85rem; display: flex; flex-wrap: wrap; gap: 0 6px; }
@@ -1987,7 +1991,7 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
   stroke-linejoin: round;
   align-self: center;
 }
-.device-main { display: flex; align-items: flex-start; gap: 4px 10px; }
+.device-main { gap: 4px 10px; }
 .device-main > .device-who { gap: 4px 10px; align-items: baseline; }
 .flag {
   font-size: 0.8rem;
@@ -2734,24 +2738,15 @@ massimo-week-program { display: contents; }
 .notice a { color: inherit; font-weight: 600; }
 .connect-sub { font-size: 0.95rem; font-weight: 600; margin: 0 0 6px; }
 .server-list, .found-servers { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+/* a server's row: its head (ui/src/serverhead.tsx, the shared list row's head, AP AppPages, Block 14) and the settings panel full width under it */
 .server-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
-.server-open {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 10px;
-  padding: 10px 12px;
-  text-align: left;
-}
-.server-name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-.server-where { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
-.server-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
-/* the row's ⋯ (ui/src/rowmenu.tsx, AP AppPages v1.2, Block 12): at the row's end, as tall as the row, its button centred in it */
-.server-menu-host { flex: none; display: flex; align-self: stretch; }
-.server-menu-host > details.dots { display: flex; }
-.server-menu-host > details.dots > summary { display: flex; align-items: center; min-width: 36px; justify-content: center; }
+.server-head { flex: 1 1 100%; min-width: 0; }
+/* the head as tall as the row: its button fills it, the ⋯ right-most, as tall as the row, its button centred in it */
+.server-head > .list-row-head { align-items: stretch; gap: 6px; }
+.server-open { align-items: center; padding: 10px 12px; }
+.server-name { font-weight: 600; }
+.server-head > .list-row-head > details.dots { display: flex; }
+.server-head > .list-row-head > details.dots > summary { display: flex; align-items: center; min-width: 36px; justify-content: center; }
 /* a server's lines in its settings: the login kept, the session, the
    certificate, each with its button */
 .server-login-kept, .server-fact { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; overflow-wrap: anywhere; }
@@ -2821,9 +2816,11 @@ massimo-week-program { display: contents; }
 .notify-state { margin: 6px 0 10px; }
 .notify-row { border-top: 1px solid var(--line); padding: 10px 0 2px; }
 .settings .notify-row > .field { margin-bottom: 8px; }
-.notify-device { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; border-top: 1px solid var(--line); padding: 10px 0; }
-.notify-device-name { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
-.notify-device > p { flex: 1 1 100%; margin: 0; }
+.notify-device { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--line); padding: 10px 0; }
+/* a device's head (the list row's): its name, which wraps as text with its badge, and its ⋯ on one line, centred on each other; its facts under it */
+.notify-device-head { align-items: center; gap: 4px 10px; }
+.notify-device-name { display: block; overflow-wrap: anywhere; }
+.notify-device > p { margin: 0; }
 
 /* The page's toast at its foot (components.js showToast): a notification
    while the page is open, the Cube search's outcome, the first owner

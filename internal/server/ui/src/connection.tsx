@@ -17,7 +17,7 @@
  * elements by the classes and ids it always did: .server-tab[data-tab],
  * .server-section[data-section] with the class hidden and
  * .server-connection. Remove server is no part of the panel: the row's ⋯
- * asks it (AP AppPages v1.2, Block 12; src/rowmenu.tsx).
+ * asks it (AP AppPages v1.2, Block 12; src/serverhead.tsx).
  */
 
 import { render } from "preact";

@@ -23,14 +23,13 @@ import { useRef, useState } from "preact/hooks";
 import type { PushSubscription } from "../api";
 import { Badge, Notice, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
-import { Dots } from "../shared/dots";
 import { type Limit, NumberField, Switch, TextField, useDraft } from "../shared/field";
 import { GroupTitle } from "../shared/grouptitle";
 import { useLang } from "../shared/lang";
+import { ListRow } from "../shared/listrow";
 import { can, me } from "../shared/me";
 import { MenuItem } from "../shared/menu";
 import { BusyButton, useBusy } from "../shared/question";
-import { useHandover } from "../shared/handover";
 import { fmtWhen } from "../shared/time";
 import { removeDevice, rules, saveRules, shown, thisBrowser, turnOff, turnOn, unavailable, unsupported } from "./send";
 import { AFTER, BELOW, KINDS, NEEDS, notify, said } from "./store";
@@ -90,24 +89,18 @@ function RuleRow({ kind }: { kind: string }) {
  * the group's title (title).
  */
 function Device({ s, title }: { s: PushSubscription; title: RefObject<HTMLElement | null> }) {
-  const row = useRef<HTMLDivElement>(null);
   const removing = useBusy();
-  useHandover(row, { fallback: () => [title.current] });
   const name = s.label || t("notify.noLabel");
   const facts = [t("notify.added", { when: s.created_at ? fmtWhen(s.created_at) : "" })];
   if (s.last_ok_at) facts.push(t("notify.lastOk", { when: fmtWhen(s.last_ok_at) }));
   if (s.failures) facts.push(t("notify.failures", { n: s.failures }));
   return (
-    <div ref={row} class="notify-device">
-      <span class="notify-device-name">
-        <span>{name}</span>
-        {s.endpoint === notify.endpoint && <> <Badge kind="ok" text={t("notify.thisBrowser")} /></>}
-      </span>
-      <Dots cls="notify-device-menu" label={t("notify.menuLabel", { name })} busy={removing.busy}>
-        <MenuItem cls="remove-device" label={t("notify.remove")} busy={removing.busy} onClick={() => void removing.run(() => removeDevice(s))} />
-      </Dots>
-      <p class="muted small">{facts.join(" · ")}</p>
-    </div>
+    <ListRow cls="notify-device" fallback={() => [title.current]}
+      headCls="notify-device-head" whoCls="notify-device-name" title={<span>{name}</span>}
+      badges={s.endpoint === notify.endpoint && <> <Badge kind="ok" text={t("notify.thisBrowser")} /></>}
+      sub={<p class="muted small">{facts.join(" · ")}</p>}
+      menuCls="notify-device-menu" busy={removing.busy} label={t("notify.menuLabel", { name })}
+      items={<MenuItem cls="remove-device" label={t("notify.remove")} busy={removing.busy} onClick={() => void removing.run(() => removeDevice(s))} />} />
   );
 }
 

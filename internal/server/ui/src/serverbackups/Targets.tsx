@@ -47,6 +47,7 @@ import { Dots, keepFold } from "../shared/dots";
 import { Fold, FoldHead } from "../shared/fold";
 import { focusForm, hasChanges, type Place, useForm } from "../shared/forms";
 import { GroupTitle } from "../shared/grouptitle";
+import { ListRow } from "../shared/listrow";
 import { useLook } from "../shared/look";
 import { can } from "../shared/me";
 import { MenuItem } from "../shared/menu";
@@ -619,18 +620,19 @@ function NewTarget() {
   );
 }
 
-/** TargetState is a target as a holder of backup.retry alone sees it: its name, its kind, its marks and its line. */
+/** TargetState is a target as a holder of backup.retry alone sees it: its name, its kind, its marks and its line; the shared list row's head (ListRow), with no ⋯. */
 function TargetState({ s }: { s: ServerBackupTargetState }) {
   useLook();
   return (
-    <li class="sb-target-state" data-uuid={s.uuid}>
-      <div class="sb-row-head">
-        <span class="panel-name">{s.name}</span>
-        <span class="muted small">{kindLabel(s.kind)}</span>
-        {stateBadges(s)}
-      </div>
-      <p class="muted small">{factsText(s)}</p>
-    </li>
+    <ListRow as="li" cls="sb-target-state" rootProps={{ "data-uuid": s.uuid }} headCls="sb-row-head" whoCls="sb-target-what"
+      title={<span class="panel-name">{s.name}</span>}
+      badges={(
+        <>
+          <span class="muted small">{kindLabel(s.kind)}</span>
+          {stateBadges(s)}
+        </>
+      )}
+      sub={<p class="muted small">{factsText(s)}</p>} />
   );
 }
 
