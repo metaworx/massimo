@@ -12,13 +12,15 @@
  * window.MassimoParts.facts (docs/app.md, "A confirmation on the connect
  * page", and the Info bullet of a server's settings), and the boxes open as
  * MassimoParts.open (their count), closeTop and watch, which Back reads
- * (docs/app.md, "Back"), and MassimoParts.takeOn, the form of the take-on of
+ * (docs/app.md, "Back"), MassimoParts.takeOn, the form of the take-on of
  * another server, the shared TypedConfirm (AP AppPages v1.1, Block 7;
- * docs/app.md). The page
+ * docs/app.md), and the list's row of page links as MassimoParts.pageLinks
+ * (Block 11). The page
  * holds what it draws with: the style sheet, the texts of i18n.js and the
  * marks' symbols, mark-warn and mark-x.
  */
 
+import { signal } from "@preact/signals";
 import { render } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Outcome } from "./shared/action";
@@ -26,6 +28,7 @@ import { ResultLine } from "./shared/badge";
 import { CopyPair, copyHandlers } from "./shared/copy";
 import { type Fact, KvList } from "./shared/kv";
 import { live } from "./shared/live";
+import { type PageLink, PageLinks } from "./shared/pagelinks";
 import { closeTopPopup, openPopups, watchPopups } from "./shared/popup";
 import { type Kind, Question, useAsk, useBusy } from "./shared/question";
 import { parts, register } from "./shared/region";
@@ -176,6 +179,34 @@ function takeOn(host: HTMLElement, p: TakeOnProps | null): void {
   render(p && <TakeOn {...p} />, host);
 }
 
+/** The list's pages, in the row's order (AP AppPages v1.1, Block 11): Servers, Add server and the app's Settings. */
+const LIST_PAGES: PageLink[] = [
+  { view: "servers", icon: "icon-servers", key: "connect.servers" },
+  { view: "add", icon: "icon-plus", key: "connect.pageAdd" },
+  { view: "app", icon: "icon-cog", key: "connect.pageApp" },
+];
+
+/** What the plain code holds of the row it mounted: show names the page shown, and whether the app has Settings. */
+export interface PageLinksHandle {
+  show: (current: string, settings: boolean) => void;
+}
+
+/**
+ * mountPageLinks draws the list's row of page links into box, and returns
+ * the handle that says which page is shown; a click on another page is
+ * told to onPick with its view ("servers", "add" or "app").
+ */
+function mountPageLinks(box: HTMLElement, onPick: (view: string) => void): PageLinksHandle {
+  const state = signal({ current: "", settings: false });
+  const Row = () => {
+    const { current, settings } = state.value;
+    // the names are measured again at each show, the language being the page's own at its start and the plain code's to change
+    return <PageLinks pages={settings ? LIST_PAGES : LIST_PAGES.filter((p) => p.view !== "app")} current={current} onPick={onPick} watch={[state.value]} label="connect.pages" />;
+  };
+  render(<Row />, box);
+  return { show: (current, settings) => { state.value = { current, settings }; } };
+}
+
 /** A fingerprint a fact shows: it copies itself, its class (cls) on its own element, its copy named name. */
 export interface FingerprintFact {
   cls: string;
@@ -223,6 +254,7 @@ function facts(host: HTMLElement, rows: InfoFact[]): void {
 register("confirm", confirm);
 register("takeOn", takeOn);
 register("facts", facts);
+register("pageLinks", mountPageLinks);
 register("open", openPopups);
 register("closeTop", closeTopPopup);
 register("watch", watchPopups);

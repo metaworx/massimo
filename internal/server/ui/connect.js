@@ -72,14 +72,15 @@ const conn = {
   found: [], // the servers discovery found that are not in the list: {name, url, node}
   searching: false,
   searchError: "",
-  adding: false, // the Add card chosen from the ☰, shown with a list that is not empty
+  page: null, // the page chosen, "servers", "add" or "app"; null for the first page (firstPage), which a server saved or removed moves
+  links: null, // the row of page links (MassimoParts.pageLinks), once drawn
   app: { appearance: "system" }, // the app's settings, as settings() said
   open: null, // the id of the server whose settings are open
   opening: false, // a server being opened, its prompt perhaps shown (openServer)
   panel: null, // their form
   fields: null, // its fields, {name, lan, remote, start, ask, push} (connectionDiffers)
   opened: null, // what they held as the settings opened, or as what is kept last changed (takeKept)
-  panels: [], // the panels open, "settings", "add" or "app", the one opened last at the end (closeTop)
+  panels: [], // the panels open, "settings" for a server's (closeTop)
   can: true, // the phone has a strong biometric enrolled, as about() said (Store login)
   toastServer: null, // the id of the server the toast says does not answer (say)
 };
@@ -536,20 +537,18 @@ function fillRow(li, s) {
 
 // renderMenu shows the ☰'s entries that do something: Sign out of all
 // where there is a server, Forget all stored credentials where a login
-// is kept, App settings and Exit where the app has them, the rule before
-// them with them.
+// is kept, Exit where the app has it. Add server and App settings are
+// the page links' (renderPages).
 function renderMenu() {
   const any = conn.servers.length > 0;
   $("menu-sign-out-all").classList.toggle("hidden", !(any && can("signOutAll")));
   $("menu-forget-all").classList.toggle("hidden", !conn.servers.some((s) => s.login));
-  $("menu-app").classList.toggle("hidden", !can("settings"));
   $("menu-exit").classList.toggle("hidden", !can("exit"));
-  $("menu-app-sep").classList.toggle("hidden", !can("settings") && !can("exit"));
 }
 
 // renderServers brings the list up to date row by row, in the order of
 // the names shown (byName), so that a probe that answers keeps the focus
-// and what is typed in the settings; then the ☰ and the Add card, and what
+// and what is typed in the settings; then the ☰ and the page shown, and what
 // the app is told is open (syncBack).
 function renderServers() {
   const list = $("server-list");
@@ -567,8 +566,7 @@ function renderServers() {
   for (const li of rows.values()) li.remove();
   $("servers-empty").classList.toggle("hidden", conn.servers.length > 0);
   renderMenu();
-  renderAdd();
-  syncBack();
+  renderPages();
 }
 
 // openServer opens a server in the app at the address its probe found,
@@ -1739,40 +1737,81 @@ async function removeServer(id, msg) {
   if (res && res.refusedUnknown === true) text += " " + t("connect.removedKeyRefusedUnknown", { name }); // D142-A
   say(text);
   if (conn.servers.length) menuButton().focus();
-  else $("add").focus();
+  else focusLinks();
 }
 
-// --- the Add card and App settings --------------------------------------
+// --- the page links: Servers, Add server and Settings -----------------
 
-// renderAdd shows the Add card while the list is empty, or once the ☰
-// chose it, with × where the list is not empty.
-function renderAdd() {
-  const empty = conn.servers.length === 0;
-  $("add").classList.toggle("hidden", !(empty || conn.adding));
-  $("add-close").classList.toggle("hidden", empty);
+// PAGE_VIEWS are the list's pages, in the row's order (src/connect.tsx):
+// the Servers card's list, the Add card, and App settings, whose link the
+// app has where it keeps settings.
+const PAGE_VIEWS = ["servers", "add", "app"];
+
+// firstPage is the page the list opens at, and Back returns to: Servers
+// once a server is saved, Add server while none is.
+function firstPage() {
+  return conn.servers.length > 0 ? "servers" : "add";
 }
 
-// openAdd shows the Add card from the ☰ and starts its search; the card
-// takes the focus, not its address field, so that a phone's keyboard
-// stays closed until the field is touched.
-function openAdd() {
-  conn.adding = true;
-  panelShown("add", true);
-  renderAdd();
-  const card = $("add");
-  card.focus({ preventScroll: true });
-  card.scrollIntoView({ block: "nearest" });
-  search();
+// pageNow is the page shown: the one chosen, else the first; App settings
+// only where the app has them.
+function pageNow() {
+  const p = conn.page;
+  if (p === "app" && !can("settings")) return firstPage();
+  return PAGE_VIEWS.includes(p) ? p : firstPage();
 }
 
-// closeAdd hides the Add card where the list is not empty: its ×, and a
-// server added. With refocus the focus goes back to the ☰.
-function closeAdd(refocus) {
-  conn.adding = false;
-  showResult($("add-msg"), "", false);
-  panelShown("add", false);
-  renderAdd();
-  if (refocus && conn.servers.length) menuButton().focus();
+// renderPages shows the page chosen: the Servers card's list and its ↻
+// for Servers, the Add card, or App settings, the row of page links with
+// the one shown marked; and tells the app what is open (syncBack).
+function renderPages() {
+  const now = pageNow();
+  $("servers-body").classList.toggle("hidden", now !== "servers");
+  $("probe-btn").classList.toggle("hidden", now !== "servers");
+  $("add").classList.toggle("hidden", now !== "add");
+  $("app-card").classList.toggle("hidden", now !== "app");
+  if (conn.links) conn.links.show(now, can("settings"));
+  syncBack();
+}
+
+// initPages draws the row of page links into the Servers card's head,
+// where the bundle has it; a link chosen shows its page (showPage).
+function initPages() {
+  const parts = window.MassimoParts;
+  if (!parts || typeof parts.pageLinks !== "function") return;
+  conn.links = parts.pageLinks($("page-links"), showPage);
+}
+
+// focusLinks gives the focus to the link of the page shown (found by its
+// view, the row being drawn again a moment later), where a page
+// closed or a server removed leaves it nowhere.
+function focusLinks() {
+  const link = document.querySelector(`#page-links .page-link[data-view="${pageNow()}"]`);
+  if (link) link.focus();
+}
+
+// showPage shows a page: a link chosen, Back, a server added; null is the
+// first page. The Add page starts discovery, as it opens from a link; App
+// settings are noted in the page's address, which the app loads again once
+// it took another appearance (initApp), and the note goes with them. A page
+// other than the first counts as open for Back (anyOpen); no page takes the
+// focus, which stays on the link chosen.
+function showPage(view) {
+  const was = pageNow();
+  conn.page = view && view !== firstPage() ? view : null;
+  const now = pageNow();
+  if (now === was) {
+    renderPages();
+    return;
+  }
+  if (was === "add") showResult($("add-msg"), "", false);
+  if (was === "app") {
+    showResult($("app-msg"), "", false);
+    history.replaceState(history.state, "", location.pathname + location.search);
+  }
+  if (now === "app") history.replaceState(history.state, "", location.pathname + location.search + APP_HASH);
+  renderPages();
+  if (now === "add") search();
 }
 
 // applyAppearance gives the page the app's appearance, as theme.js gives
@@ -1788,26 +1827,6 @@ function applyAppearance(a) {
     root.removeAttribute("data-theme");
     root.style.colorScheme = "";
   }
-}
-
-// openApp shows App settings, from the ☰, and notes them in the page's
-// address: the app loads the page again when it takes another
-// appearance, and the page opens them again (initApp).
-function openApp() {
-  const card = $("app-card");
-  card.classList.remove("hidden");
-  history.replaceState(history.state, "", location.pathname + location.search + APP_HASH);
-  panelShown("app", true);
-  card.focus({ preventScroll: true });
-  card.scrollIntoView({ block: "nearest" });
-}
-
-function closeApp() {
-  $("app-card").classList.add("hidden");
-  showResult($("app-msg"), "", false);
-  history.replaceState(history.state, "", location.pathname + location.search);
-  panelShown("app", false);
-  menuButton().focus();
 }
 
 // saveAppearance keeps the appearance chosen (saveSettings) and gives it
@@ -1844,7 +1863,7 @@ async function initApp() {
   $("app-appearance").value = conn.app.appearance;
   $("app-appearance").disabled = false;
   applyAppearance(conn.app.appearance);
-  if (location.hash === APP_HASH) openApp();
+  if (location.hash === APP_HASH) showPage("app");
 }
 
 // initMenu shows the list's ☰ in the header, makes it a dropdown of the
@@ -1856,13 +1875,9 @@ function initMenu() {
   menu.classList.remove("hidden");
   dropdown(menu);
   menuArrows(menu, ".menu-items > button:not(.hidden)");
-  $("menu-add").addEventListener("click", openAdd);
   $("menu-sign-out-all").addEventListener("click", signOutAll);
   $("menu-forget-all").addEventListener("click", forgetAll);
-  $("menu-app").addEventListener("click", openApp);
   $("menu-exit").addEventListener("click", exitApp);
-  $("add-close").addEventListener("click", () => closeAdd(true));
-  $("app-close").addEventListener("click", closeApp);
   $("app-appearance").addEventListener("change", saveAppearance);
 }
 
@@ -1938,19 +1953,12 @@ async function exitApp() {
 
 // --- Back -------------------------------------------------------------
 
-// panelShown notes that a panel ("settings", "add" or "app") was opened,
-// the last opened at the end, or closed, and tells the app what is open
-// (syncBack).
+// panelShown notes that a server's settings panel ("settings") was opened,
+// or closed, and tells the app what is open (syncBack).
 function panelShown(name, on) {
   conn.panels = conn.panels.filter((x) => x !== name);
   if (on) conn.panels.push(name);
   syncBack();
-}
-
-// counts reports whether a panel open counts for Back: the Add card only
-// where the list is not empty, without which it is always shown.
-function counts(name) {
-  return name !== "add" || conn.servers.length > 0;
 }
 
 // boxes is the number of floating boxes open (MassimoParts.open of
@@ -1963,9 +1971,9 @@ function boxes() {
 
 // anyOpen reports whether anything is open that Back closes: the ☰, a box,
 // a dialog (the fingerprint sheet, the password's, the move sheet), a
-// panel, the settings' question among them.
+// panel, the settings' question among them, a page other than the first.
 function anyOpen() {
-  return $("servers-menu").open || boxes() > 0 || $("fp-dialog").open || $("password-ask").open || $("move-dialog").open || conn.panels.some(counts);
+  return $("servers-menu").open || boxes() > 0 || $("fp-dialog").open || $("password-ask").open || $("move-dialog").open || pageNow() !== firstPage() || conn.panels.length > 0;
 }
 
 // syncBack tells the app, through backOpen (contract version 10), whether
@@ -1996,9 +2004,10 @@ function onBack() {
 // dialog so (askPassword resolves null) and the move sheet as its Not now
 // does; then a floating box, as Escape closes it (MassimoParts.closeTop),
 // a held one staying, before the panel under it (D3-A, D13-A); then the
-// open menu, the focus back on its summary; else the panel opened last, a
-// server's settings with changes asking first, the focus where its own
-// close puts it.
+// open menu, the focus back on its summary; else a page other than the
+// first, which Back shows the first page instead (Servers once a server is
+// saved); else a server's settings, with changes asking first, the focus
+// where its own close puts it.
 function closeTop() {
   for (const id of ["fp-dialog", "password-ask", "move-dialog"]) {
     if ($(id).open) {
@@ -2016,11 +2025,14 @@ function closeTop() {
     menuButton().focus();
     return;
   }
-  const top = conn.panels.filter(counts).pop();
-  if (top === "settings" && !conn.open) panelShown("settings", false); // gone by other means: nothing to close
-  else if (top === "settings") closeSettingsAsked();
-  else if (top === "add") closeAdd(true);
-  else if (top === "app") closeApp();
+  if (pageNow() !== firstPage()) {
+    showPage(null);
+    focusLinks();
+    return;
+  }
+  if (!conn.panels.includes("settings")) return;
+  if (!conn.open) panelShown("settings", false); // gone by other means: nothing to close
+  else closeSettingsAsked();
 }
 
 // initBack wires Back: the ☰'s opening and closing and the floating boxes'
@@ -2210,7 +2222,7 @@ async function saveNew({ name, url, node, fp }) {
   await loadServers();
   conn.found = conn.found.filter((f) => !(node && f.node === node) && f.url !== url);
   renderFound();
-  closeAdd(false);
+  showPage(null);
   renderServers();
   say(known ? t("connect.known", { name: saved.name }) : t("connect.added", { name: saved.name }));
   const open = document.querySelector(`.server-row[data-id="${CSS.escape(saved.id)}"] .server-open`);
@@ -2441,6 +2453,7 @@ async function init() {
     return;
   }
   $("servers").classList.remove("hidden");
+  initPages();
   window.addEventListener("massimo", onBridgeEvent);
   $("add-form").addEventListener("submit", (ev) => {
     ev.preventDefault();

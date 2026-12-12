@@ -127,10 +127,23 @@ def menu_entry(page, entry):
     return item
 
 
+def page_link(page, view):
+    """The list's page link of that view, "servers", "add" or "app" (AP AppPages v1.1, Block 11)."""
+    return page.locator(f"#page-links .page-link[data-view={view}]")
+
+
+PAGE_SHOWN = {"servers": "#servers-body", "add": "#add", "app": "#app-card"}
+
+
+def open_page(page, view):
+    """Shows a page of the list through its link, and waits until it shows."""
+    page_link(page, view).click()
+    page.locator(PAGE_SHOWN[view]).wait_for(state="visible")
+
+
 def open_add(page):
-    """Shows the Add card from the ☰ (Add server…)."""
-    menu_entry(page, "menu-add").click()
-    page.locator("#add").wait_for(state="visible")
+    """Shows the Add card through the Add server link."""
+    open_page(page, "add")
 
 
 def discovers(page):
@@ -207,7 +220,7 @@ def test_connect_add_by_address(new_context, case, watch, guard):
     of."""
     lan = "http://192.168.1.20:8099/"
     page = open_connect(new_context, guard, watch, {"servers": [], "answers": {lan: {"node": NODE2}}})
-    assert page.locator("#servers-empty").is_visible(), "an empty list says how to add one"
+    assert page_link(page, "add").get_attribute("aria-current") == "page", "an empty list opens at the Add page"
     address = page.locator("#add-address")
     address.fill("not an address!")
     page.locator("#add-form button[type=submit]").click()
@@ -434,9 +447,16 @@ def test_connect_discovery(new_context, case, watch, guard):
     box.wait_for()
     assert page.locator(".found-server").count() == 1, "a saved server is not offered again"
     assert box.locator(".found-where").inner_text() == "192.168.1.30:8099"
+    open_page(page, "servers")  # the list is the Servers page's
     wait_state(page, "Home", STATE[case.lang]["lan"])
     assert page.evaluate("window.__fakeBridge.servers[0].lan") == moved, "the LAN address that changed is taken"
     assert row(page, "Home").locator(".server-where").inner_text() == "192.168.1.11:8099"
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
+    before = discovers(page)
+    open_add(page)
+    assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'discover').length === {before + 1}", 3), "each opening of the Add page searches"
+    box = page.locator(".found-server", has_text="massimo-box")
+    box.wait_for()
 
     box.locator(".found-add").click()
     box.wait_for(state="detached")
@@ -444,12 +464,12 @@ def test_connect_discovery(new_context, case, watch, guard):
     assert saved["name"] == "massimo-box" and saved["lan"] == found and saved["node"] == NODE3, f"added from the search: {saved}"
     assert saved["start"] is False, "only the first server opens at start"
     wait_state(page, "massimo-box", STATE[case.lang]["lan"])
-    assert page.locator("#add").is_hidden(), "the Add card closes once a server is added"
+    assert page.locator("#add").is_hidden() and page_link(page, "servers").get_attribute("aria-current") == "page", "Servers shows once a server is added"
     assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the search ends"
     open_add(page)
     assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "its search ends"
     page.locator("#search-btn").click()
-    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'discover').length === 4", 3), "Search again"
+    assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'discover').length === {before + 3}", 3), "Search again"
 
 
 NODE4 = "44444444-4444-4444-8444-444444444444"
@@ -692,20 +712,24 @@ def test_connect_names(new_context, case, watch, guard):
     page.evaluate(f"window.__fakeBridgeConfig.found = [{json.dumps(service('Cellar', '192.168.1.20', NODE2))}]")
     open_add(page)  # its search hears the name
     cellar_row = row(page, "Cellar")
-    cellar_row.wait_for()
+    cellar_row.wait_for(state="attached")  # in the list, the Servers page's, while the Add page shows
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the second search ends"
+    open_page(page, "servers")
     assert cellar_row.locator(".server-where").inner_text() == "192.168.1.20:8099"
     assert page.evaluate(f"window.__fakeBridge.servers.find((s) => s.node === {NODE2!r}).name") == "Cellar", "the name is saved"
-    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the second search ends"
 
     cellar_row.locator(".server-cog").click()
     panel = cellar_row.locator(".server-panel")
     panel.locator("input").first.fill("Basement")
     panel.locator("button[type=submit]").click()
     panel.wait_for(state="detached")
+    open_add(page)
+    assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the Add page's search ends"
     searched = discovers(page)
     page.locator("#search-btn").click()
     assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'discover').length === {searched + 1}", 3), "Search again"
     assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the third search ends"
+    open_page(page, "servers")
     assert row(page, "Basement").count() == 1 and row(page, "Cellar").count() == 0, "a name the user gave stays"
     assert page.evaluate(f"window.__fakeBridge.servers.find((s) => s.node === {NODE2!r}).name") == "Basement"
     assert_axe(page, "the names")
@@ -847,7 +871,7 @@ def test_connect_login_by_fingerprint(new_context, case, watch, guard):
     wait_toast(page, FORGOT_ALL[case.lang])
     assert cabin.locator(".server-signin").is_hidden()
     page.locator("#servers-menu > summary").click()
-    page.locator("#menu-add").wait_for(state="visible")
+    page.locator("#servers-menu[open]").wait_for()
     assert page.locator("#menu-forget-all").is_hidden(), "no login left, no Forget all"
     page.keyboard.press("Escape")
 
@@ -1205,58 +1229,74 @@ CERT_SELF = {"en": "the certificate itself (self-signed)", "de": "das Zertifikat
 
 
 def test_connect_menu_and_add_card(new_context, case, watch, guard):
-    """The Servers card's ☰ (AP MobileApp, F21, F22): Add server…, Sign
-    out of all and App settings, Forget all stored credentials only where
-    a login is kept; closed, it opens at ArrowDown and Alt+ArrowDown too,
-    the focus on its first entry, the page not scrolling (AP ServerLimits,
-    D16-A). Add server… shows the Add card, which takes the focus
-    and not its address field, searches as it opens, and closes with ×;
-    the last server removed leaves the card shown without ×."""
+    """The Servers card's ☰ (AP MobileApp, F21, F22): Sign out of all,
+    Forget all stored credentials only where a login is kept, and neither
+    Add server nor App settings, which are page links (AP AppPages v1.1,
+    Block 11); closed, it opens at ArrowDown and Alt+ArrowDown too, the
+    focus on its first entry, the page not scrolling (AP ServerLimits,
+    D16-A). The Add server link shows the Add card, in the place of the
+    list, without a title or a ×, and the address field without the focus;
+    it searches as it opens, and Servers shows the list again; the last
+    server removed leaves the Add card shown."""
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
     assert page.locator("#add").is_hidden()
-    menu_entry(page, "menu-add")
-    for entry in ("menu-sign-out-all", "menu-app"):
-        assert page.locator(f"#{entry}").is_visible(), f"{entry} in the ☰"
+    assert [b.get_attribute("data-view") for b in page.locator("#page-links .page-link").all()] == ["servers", "add", "app"], "the three page links"
+    assert page_link(page, "servers").get_attribute("aria-current") == "page" and page.locator("#page-links [aria-current]").count() == 1, "Servers is the first page"
+    assert page.locator("#probe-btn").is_visible(), "↻ with Servers"
+    assert page.locator("#page-links nav").get_attribute("aria-label") == page_text(page, "connect.pages"), "the row is named by the list's pages, not the settings pages"
+    menu_entry(page, "menu-sign-out-all")
+    assert page.locator("#menu-sign-out-all").is_visible(), "Sign out of all in the ☰"
+    assert page.locator("#menu-add, #menu-app, #menu-app-sep").count() == 0, "Add server and App settings are page links, not entries"
     assert page.locator("#menu-forget-all").is_hidden(), "no login kept, no Forget all"
     named_buttons(page, "the list's ☰")
     assert_axe(page, "the list's ☰")
     page.keyboard.press("Escape")
     assert wait_until(page, "!document.getElementById('servers-menu').open", 3), "Escape closes the ☰"
     page.locator("#servers-menu > summary").click()
-    page.locator("#menu-add").wait_for(state="visible")
+    page.locator("#menu-sign-out-all").wait_for(state="visible")
     page.mouse.click(3, page.viewport_size["height"] - 3)
     assert wait_until(page, "!document.getElementById('servers-menu').open", 3), "a click outside closes the ☰"
     for key in ("ArrowDown", "Alt+ArrowDown"):
-        open_by_key(page, "#servers-menu", key, "#menu-add")
+        open_by_key(page, "#servers-menu", key, "#menu-sign-out-all")
         page.keyboard.press("Escape")
         assert wait_until(page, "!document.getElementById('servers-menu').open", 3), f"{key}: Escape closes the ☰"
         assert page.evaluate("document.activeElement === document.querySelector('#servers-menu > summary')"), f"{key}: the focus back on the ☰"
     assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the start's search ends"
     before = discovers(page)
     open_add(page)
-    assert page.evaluate("document.activeElement.id") == "add", "the card takes the focus, not its address field"
+    assert page.evaluate("document.activeElement.id") != "add-address", "the address field takes no focus"
+    assert page_link(page, "add").get_attribute("aria-current") == "page" and page_link(page, "servers").get_attribute("aria-current") is None, "the Add link is the page shown"
     assert wait_until(page, f"window.__fakeBridge.calls.filter((c) => c[0] === 'discover').length === {before + 1}", 3), "and searches"
-    close = page.locator("#add-close")
-    assert close.is_visible(), "× where the list is not empty"
-    named_buttons(page, "the Add card from the ☰")
-    assert_axe(page, "the Add card from the ☰")
-    close.click()
+    assert page.locator("#add > .tile-head, #add-close, #add-h").count() == 0, "the Add card has no title and no ×"
+    assert page.locator("#servers-body").is_hidden() and page.locator("#probe-btn").is_hidden(), "the list and ↻ go with Servers"
+    named_buttons(page, "the Add page")
+    assert_axe(page, "the Add page")
+    open_page(page, "servers")
     page.locator("#add").wait_for(state="hidden")
-    assert page.evaluate("document.activeElement.closest('#servers-menu') !== null"), "the focus back on the ☰"
+    assert page.locator("#probe-btn").is_visible(), "↻ is back with Servers"
 
     home = row(page, "Home")
     home.locator(".server-cog").click()
     home.locator(".server-remove").click()
     page.locator(".confirm-box .confirm-yes").click()
     page.locator("#add").wait_for(state="visible")
-    assert page.locator("#add-close").is_hidden(), "an empty list keeps the Add card"
-    assert page.locator("#servers-empty").is_visible()
-    assert page.evaluate("document.activeElement.id") == "add", "which takes the focus"
+    assert page_link(page, "add").get_attribute("aria-current") == "page", "an empty list opens at the Add page"
     page.locator("#servers-menu > summary").click()
-    page.locator("#menu-add").wait_for(state="visible")
+    page.locator("#servers-menu[open]").wait_for()
     assert page.locator("#menu-sign-out-all").is_hidden(), "no server, no Sign out of all"
+    page.keyboard.press("Escape")
+    open_page(page, "servers")
+    assert page.locator("#servers-empty").is_visible(), "the Servers page of an empty list says so"
+    # with no server the first page is Add server, which Back shows, from Servers and from Settings
+    pressed_back(page)
+    page.locator("#add").wait_for(state="visible")
+    open_page(page, "app")
+    pressed_back(page)
+    page.locator("#add").wait_for(state="visible")
+    assert page_link(page, "add").get_attribute("aria-current") == "page" and page.locator("#app-card").is_hidden(), "Back from Settings shows Add server"
+    assert wait_until(page, "document.activeElement === document.querySelector('#page-links .page-link[data-view=add]')", 3), "and the focus is on the Add link"
 
 
 def test_connect_sessions(new_context, case, watch, guard):
@@ -1917,7 +1957,7 @@ def test_connect_appearance_waits_for_the_app(new_context, case, watch, guard):
     as the system."""
     page = open_connect(new_context, guard, watch, {"holdSettings": True, "settings": {"appearance": "dark"}})
     assert wait_until(page, "!!window.__fakeBridge.answerSettings", 3), "the page asks for the app's settings"
-    menu_entry(page, "menu-app").click()
+    open_page(page, "app")
     select = page.locator("#app-appearance")
     select.wait_for(state="visible")
     assert select.is_disabled(), "disabled until the app has answered"
@@ -1925,25 +1965,27 @@ def test_connect_appearance_waits_for_the_app(new_context, case, watch, guard):
     assert wait_until(page, "!document.getElementById('app-appearance').disabled", 3), "enabled once it has"
     assert select.input_value() == "dark", "with the app's appearance"
     failing = open_connect(new_context, guard, watch, {"settings": "error:the phone said no"})
-    menu_entry(failing, "menu-app").click()
+    open_page(failing, "app")
     assert wait_until(failing, "!document.getElementById('app-appearance').disabled", 3), "no answer to wait for: enabled"
     assert failing.locator("#app-appearance").input_value() == "system", "as the system"
 
 
 def test_connect_app_settings(new_context, case, watch, guard):
-    """App settings, from the ☰ (AP MobileApp, D53-A): the appearance the
-    app keeps, as the system at first; another is saved in the app and
-    given to the page at once; the page loaded again with the card open,
-    as the app does once it took another appearance, opens it again; ×
-    closes it; an appearance the app refused is said in the card."""
+    """App settings, on the Settings page link (AP MobileApp, D53-A; AP
+    AppPages v1.1, Block 11): the appearance the app keeps, as the system
+    at first; another is saved in the app and given to the page at once;
+    the page loaded again with the page open, as the app does once it took
+    another appearance, opens it again; the Servers link closes it, and
+    takes the address's note of it; an appearance the app refused is said
+    in the page; the card has no title and no ×."""
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
     page = open_connect(new_context, guard, watch, config)
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'settings')", 3), "the page reads the app's settings"
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") is None, "as the system"
-    menu_entry(page, "menu-app").click()
+    open_page(page, "app")
     card = page.locator("#app-card")
-    card.wait_for(state="visible")
-    assert page.evaluate("document.activeElement.id") == "app-card"
+    assert page_link(page, "app").get_attribute("aria-current") == "page", "the Settings link is the page shown"
+    assert page.locator("#app-card > .tile-head, #app-close, #app-h").count() == 0, "App settings have no title and no ×"
     select = page.locator("#app-appearance")
     assert select.input_value() == "system"
     named_buttons(page, "App settings")
@@ -1964,10 +2006,9 @@ def test_connect_app_settings(new_context, case, watch, guard):
     page.locator("#app-msg.bad").wait_for()
     assert "the phone said no" in page.locator("#app-msg").inner_text()
     assert select.input_value() == "system", "the choice as it was"
-    page.locator("#app-close").click()
+    open_page(page, "servers")
     card.wait_for(state="hidden")
     assert page.evaluate("location.hash") == ""
-    assert page.evaluate("document.activeElement.closest('#servers-menu') !== null"), "the focus back on the ☰"
 
 
 SELECT_SERVER = {"en": "Select server", "de": "Server wählen"}
@@ -2348,6 +2389,8 @@ def test_connect_opens_what_the_address_names(new_context, case, watch, guard):
     page.goto("about:blank")
     page.goto(CONNECT + "#app-settings")
     page.locator("#app-card").wait_for(state="visible")
+    assert page_link(page, "app").get_attribute("aria-current") == "page", "#app-settings shows the Settings page"
+    assert page.locator("#servers-body").is_hidden(), "in the place of the list"
 
 
 SERVER_MORE = {"en": "About this server", "de": "Über diesen Server"}
@@ -2621,19 +2664,29 @@ def test_connect_login_binding(new_context, case, watch, guard):
 
 APP_VERSION = "0.18.0-alpha.1+3.gfb15396"
 # the ☰'s entries in order, by id, with the rules between them
-MENU_ORDER = ["menu-version-row", "menu-version-sep", "menu-add", "menu-sign-out-all", "menu-forget-all", "menu-app-sep", "menu-app", "menu-exit"]
+MENU_ORDER = ["menu-version-row", "menu-version-sep", "menu-sign-out-all", "menu-forget-all", "menu-exit"]
 MENU_SHOWN = """() => [...document.querySelectorAll('#servers-menu .menu-items > *')].filter((e) => !e.classList.contains('hidden')).map((e) => e.id)"""
-MENU_LABELS = {"en": {"menu-add": "Add server…", "menu-app": "App settings", "menu-exit": "Exit"},
-               "de": {"menu-add": "Server hinzufügen…", "menu-app": "App-Einstellungen", "menu-exit": "Beenden"}}
+MENU_LABELS = {"en": {"menu-exit": "Exit"}, "de": {"menu-exit": "Beenden"}}
+# the list's page links (AP AppPages v1.1, Block 11) inside the Servers card's head, ↻ beside them, none cut: each
+# label whole on the page shown, the row not wider than its place
+PAGE_LINKS_FIT = """() => {
+  const row = document.getElementById('page-links');
+  const head = document.querySelector('#servers > .tile-head').getBoundingClientRect();
+  const nav = row.querySelector('.page-switch').getBoundingClientRect();
+  const label = row.querySelector('.page-link.current .page-link-label');
+  const probe = document.getElementById('probe-btn').getBoundingClientRect();
+  return {inside: nav.left >= head.left - 0.5 && nav.right <= head.right + 0.5, cut: label.scrollWidth > label.clientWidth + 0.5,
+    over: probe.width > 0 && nav.right > probe.left + 0.5, links: row.querySelectorAll('.page-link').length};
+}"""
 # the open ☰'s list inside the window, nothing of it cut or out of it, and
-# the short entries (App settings, Exit) each on one line, at the case's width
+# the short entry (Exit) on one line, at the case's width
 LIST_MENU_FITS = """() => {
   const list = document.querySelector('#servers-menu .menu-items');
   const items = list.getBoundingClientRect();
   const vw = document.documentElement.clientWidth;
   const out = [...list.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect();
     return r.width && (r.left < items.left - 0.5 || r.right > items.right + 0.5); }).map((e) => e.id || e.className.baseVal || e.className);
-  const wrapped = [...document.querySelectorAll('#menu-app > span, #menu-exit > span')].filter((n) => {
+  const wrapped = [...document.querySelectorAll('#menu-exit > span')].filter((n) => {
     const r = document.createRange();
     r.selectNodeContents(n);
     return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1;
@@ -2645,10 +2698,11 @@ LIST_MENU_FITS = """() => {
 def test_connect_list_menu(new_context, case, watch, guard):
     """The list's ☰ in the header at the logo's right, where a server's page
     has its ☰ (AP MobileApp, D90-A): the app's version first, Massimo's mark
-    and the build's version with its copy icon, then a rule, Add server…,
-    Sign out of all, Forget all stored credentials where a login is kept, a
-    rule, App settings without "…" (D96-A) and Exit; the Servers card keeps
-    ↻ alone. A tap on the version copies it whole and closes ☰, the focus
+    and the build's version with its copy icon, then a rule, Sign out of
+    all, Forget all stored credentials where a login is kept and Exit, and
+    neither Add server nor App settings, which are page links (AP AppPages
+    v1.1, Block 11); the Servers card's head holds the three links and ↻,
+    at 390 px in the six languages without a label cut. A tap on the version copies it whole and closes ☰, the focus
     back on it; Exit calls the app (D91-A); the list fits the window at the
     case's width, each entry on one line, at 390 px in the six languages.
     An app before contract version 7 has neither the version nor Exit."""
@@ -2664,10 +2718,13 @@ def test_connect_list_menu(new_context, case, watch, guard):
       return {right: s.left >= b.right, end: Math.abs(h.right - s.right) < 2}; }""")
     assert m["right"] and m["end"], f"right of the logo, at the header's end: {m}"
     head = page.locator("#servers .tile-head")
-    assert head.locator("button").count() == 1 and head.locator("#probe-btn").count() == 1 and head.locator("details").count() == 0, "↻ alone in the card's head"
+    assert head.locator("button:not(.page-link)").count() == 1 and head.locator("#probe-btn").count() == 1 and head.locator("details").count() == 0, "↻ alone beside the links in the card's head"
+    assert head.locator(".page-link").count() == 3, "Servers, Add server and Settings"
+    fits = page.evaluate(PAGE_LINKS_FIT)
+    assert fits["inside"] and not fits["cut"] and not fits["over"] and fits["links"] == 3, f"the links fit the head at {case.width} px: {fits}"
     assert wait_until(page, "!document.getElementById('menu-version-row').classList.contains('hidden')", 3), "the version row, the bridge giving it"
     page.locator("#servers-menu > summary").click()
-    page.locator("#menu-add").wait_for(state="visible")
+    page.locator("#menu-sign-out-all").wait_for(state="visible")
     assert page.evaluate(MENU_SHOWN) == MENU_ORDER, f"the entries in order: {page.evaluate(MENU_SHOWN)}"
     for entry, label in MENU_LABELS[case.lang].items():
         assert page.locator(f"#{entry}").inner_text().strip() == label, f"{entry}: {page.locator(f'#{entry}').inner_text()!r}"
@@ -2685,6 +2742,11 @@ def test_connect_list_menu(new_context, case, watch, guard):
             page.evaluate("async (l) => { await setLanguage(l); applyI18n(document); }", lang)
             fits = page.evaluate(LIST_MENU_FITS)
             assert fits["inside"] and not fits["out"] and not fits["wrapped"], f"☰ fits in {lang}: {fits}"
+            for view in ("servers", "add", "app"):
+                page.evaluate("(v) => showPage(v)", view)
+                fits = page.evaluate(PAGE_LINKS_FIT)
+                assert fits["inside"] and not fits["cut"] and not fits["over"], f"the links fit in {lang}, {view} shown: {fits}"
+            page.evaluate("() => showPage(null)")
         page.evaluate("async () => { await setLanguage('auto'); applyI18n(document); }")
 
     # the version: a tap copies it whole and closes ☰, the focus back on it, "Copied" at the window's foot, not over
@@ -2718,10 +2780,10 @@ def test_connect_list_menu(new_context, case, watch, guard):
     older = open_connect(new_context, guard, watch, dict(config, contract=6))
     wait_state(older, "Home", STATE[case.lang]["lan"])
     older.locator("#servers-menu > summary").click()
-    older.locator("#menu-add").wait_for(state="visible")
+    older.locator("#servers-menu[open]").wait_for()
     shown = older.evaluate(MENU_SHOWN)
     assert "menu-version-row" not in shown and "menu-exit" not in shown and "about" not in [c[0] for c in bridge_calls(older)], f"no version, no Exit: {shown}"
-    assert shown[-1] == "menu-app", f"App settings last: {shown}"
+    assert page_link(older, "app").count() == 1, "the Settings link stays, the app having settings from contract version 5"
 
 
 def test_connect_width(new_context, case, watch, guard):
@@ -2791,9 +2853,11 @@ def test_connect_back(new_context, case, watch, guard):
     Block 3; MobileApp.D187-A): the page keeps no history entry, and tells
     the app through the bridge, ahead of Back, whether anything is open;
     the app's Back (the fake bridge's back()) then sends the event back,
-    which closes the top layer: the open menu, then the panel opened last: ☰,
-    a server's settings, the Add card from the ☰, App settings; a box opened
-    through the handle first, the panel under it staying (D3-A), a held one
+    which closes the top layer: the open menu, then a page other than the
+    first, which Back shows instead (Block 11), else a server's
+    settings: ☰, a server's settings, the Add server page, the Settings
+    page; a box opened through the handle first, the page under it staying
+    (D3-A), a held one
     staying (D13-A), the focus given back as Escape gives it; settings whose
     fields differ from what is kept ask once, in place of Cancel and Save,
     the focus on the question, Stay keeping them, Discard closing them; the
@@ -2821,7 +2885,7 @@ def test_connect_back(new_context, case, watch, guard):
     panel = settings_of(page, "Home")
     back_open(page)
     page.locator("#servers-menu > summary").click()
-    page.locator("#menu-add").wait_for(state="visible")
+    page.locator("#servers-menu[open]").wait_for()
     pressed_back(page)
     assert wait_until(page, "!document.getElementById('servers-menu').open", 3), "☰ first"
     assert panel.is_visible(), "the settings stay"
@@ -2862,6 +2926,7 @@ def test_connect_back(new_context, case, watch, guard):
     back_open(page)
     pressed_back(page)
     page.locator("#add").wait_for(state="hidden")
+    assert page_link(page, "servers").get_attribute("aria-current") == "page" and page.locator("#servers-body").is_visible(), "Back shows Servers"
     back_open(page, False)
     # the fingerprint sheet over the Add card: Back closes the sheet alone, as its Cancel does
     open_add(page)
@@ -2875,18 +2940,17 @@ def test_connect_back(new_context, case, watch, guard):
     assert page.locator("#add").is_visible(), "the Add card stays"
     back_open(page)
     assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "nothing added"
-    page.locator("#add-close").click()
+    pressed_back(page)
     page.locator("#add").wait_for(state="hidden")
     back_open(page, False)
     close_toast(page)
 
     # App settings with the ☰ over them: Back, Back, both closed, a third Back leaves the app
-    menu_entry(page, "menu-app").click()
-    page.locator("#app-card").wait_for(state="visible")
+    open_page(page, "app")
     back_open(page)
     assert page.evaluate("location.hash") == "#app-settings"
     page.locator("#servers-menu > summary").click()
-    page.locator("#menu-add").wait_for(state="visible")
+    page.locator("#servers-menu[open]").wait_for()
     pressed_back(page)
     assert wait_until(page, "!document.getElementById('servers-menu').open", 3), "☰ closed by the first Back"
     assert page.locator("#app-card").is_visible(), "App settings stay"
@@ -2894,16 +2958,17 @@ def test_connect_back(new_context, case, watch, guard):
     pressed_back(page)
     page.locator("#app-card").wait_for(state="hidden")
     assert page.evaluate("location.hash") == "", "App settings' fragment gone with them"
+    assert page.locator("#servers-body").is_visible(), "Servers shown"
+    assert wait_until(page, "document.activeElement === document.querySelector('#page-links .page-link[data-view=servers]')", 3), "the focus on the Servers link after Back from Settings"
     back_open(page, False)
     left = page.evaluate("window.__fakeBridge.left")
     assert not press_back(page) and page.evaluate("window.__fakeBridge.left") == left + 1, "a third Back leaves the app"
 
     # a box asked through the handle closes alone, the panel under it staying; the focus goes back as Escape gives it
-    menu_entry(page, "menu-app").click()
-    page.locator("#app-card").wait_for(state="visible")
+    open_page(page, "app")
     box = page.locator(".float.confirm-box")
-    page.locator("#probe-btn").focus()
-    page.evaluate(ASK_THROUGH_HANDLE, ["#probe-btn", "warning"])
+    page.locator("#app-appearance").focus()
+    page.evaluate(ASK_THROUGH_HANDLE, ["#app-appearance", "warning"])
     box.wait_for()
     assert wait_until(page, "document.activeElement === document.querySelector('.float.confirm-box .confirm-yes')", 3), "the action has the focus"
     assert page.evaluate("MassimoParts.open()") == 1 and page.evaluate("window.__fakeBridge.backOpen"), "the box counts"
@@ -2911,12 +2976,12 @@ def test_connect_back(new_context, case, watch, guard):
     box.wait_for(state="detached")
     assert page.locator("#app-card").is_visible(), "the panel under the box stays"
     assert page.evaluate("window.__answers") == ["warning no"], "the box's no is told"
-    assert page.evaluate("document.activeElement === document.querySelector('#probe-btn')"), "the focus on the button, as Escape gives it"
+    assert page.evaluate("document.activeElement === document.querySelector('#app-appearance')"), "the focus on the control, as Escape gives it"
     back_open(page)
     # a held box (its Yes being sent) stays, and Back does not leave the app
     left = page.evaluate("window.__fakeBridge.left")
     page.evaluate("window.__answers = []")
-    page.evaluate(ASK_THROUGH_HANDLE, ["#probe-btn", "warning"])
+    page.evaluate(ASK_THROUGH_HANDLE, ["#app-appearance", "warning"])
     box.wait_for()
     page.keyboard.press("Enter")
     assert wait_until(page, "window.__answers.join() === 'warning yes'", 3), "its Yes is sent"
@@ -2958,9 +3023,9 @@ def test_connect_back_before_contract_10(new_context, case, watch, guard):
     wait_state(older, "Home", STATE[case.lang]["lan"])
     assert older.evaluate("typeof window.massimo.backOpen") == "undefined" and older.evaluate("window.massimo.version") == 9, "a bridge of version 9"
     older.locator("#servers-menu > summary").click()
-    older.locator("#menu-add").wait_for(state="visible")
+    older.locator("#servers-menu[open]").wait_for()
     older.locator("#servers-menu > summary").click()
-    older.locator("#menu-add").wait_for(state="hidden")
+    older.locator("#servers-menu[open]").wait_for(state="detached")
     panel = settings_of(older, "Home")
     assert bridge_calls(older, "backOpen") == [], "nothing told"
     row(older, "Home").locator(".server-cog").click()
@@ -3387,7 +3452,9 @@ def test_connect_asks_in_the_shared_box(new_context, case, watch, guard):
     page.evaluate("""() => {
       const menu = document.querySelector("#servers-menu");
       menu.open = true;
-      menu.querySelector("#menu-add").focus();
+      const item = menu.querySelector("#menu-exit");
+      item.classList.remove("hidden"); // the app has Exit or not; the item only needs to be shown to take the focus
+      item.focus();
       MassimoParts.confirm(menu.querySelector("summary"), { text: "Go on?", yes: "Go on", onYes: () => {} });
       menu.open = false;
     }""")

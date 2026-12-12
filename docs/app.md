@@ -55,17 +55,28 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   a server with a kept login has the sign-in icon on its row,
   the mirror of the sign-out icon, labelled "Sign in with password or key",
   which opens its sign-in card at once, without the prompt;
+- **the page links** in the Servers card's head (AP AppPages v1.1,
+  Block 11): **Servers**, **Add server** and **Settings** (the app's own
+  settings, where the app has `settings`), each with its icon and its name,
+  as the server page's settings pages (docs/ui.md, `PageLinks`), the icon
+  alone below 900 px but for the page shown.
+  The page shown is filled and marked current; the first page is Servers
+  once a server is saved, Add server while none is.
+  Only the page shown has its content: the list with ↻ for Servers, the
+  Add server card, the Settings card, each without a title of its own and
+  without ×; a click on a link takes the page shown, the focus staying on
+  the link.
+  Back on Add server or Settings shows the first page (below);
 - **the list's ☰**, in the header at the logo's right,
   where a server's page has its ☰ (D90-A): first the app's version (`about`,
   version 7), Massimo's mark and the build's version with its copy icon,
-  a tap on either copying it whole and closing ☰; after a rule **Add server…**;
+  a tap on either copying it whole and closing ☰; then
   **Sign out of all**, where there is a server, which asks first too;
   **Forget all stored credentials**, where a server has a kept login,
   which asks first, in a box under the ☰,
   and forgets every kept login as **Forget login…** does,
   its toast naming the servers that keep a key,
   left to revoke at the next sign-in or listed at the server alone;
-  after a rule **App settings**, without "…" since it only opens a card (D96-A);
   and **Exit** (`exit`, version 7, Android),
   which ends the app as a swipe from the recent apps does:
   the sessions held in memory dropped,
@@ -76,17 +87,20 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   the arrow keys move between its entries,
   and the version's copy text and icon are reached by Tab alone,
   as in a server's ☰ (docs/ui.md; AP ServerLimits, D16-A).
-  The Servers card keeps ↻ alone; pulling the list down in the app,
-  at its top, does what ↻ does (the event `refresh`, version 7);
-- **add a server**, a card shown while the list is empty,
-  or from the ☰ with × at its top right until a server is added:
+  Add server and App settings are page links, no longer entries of the ☰.
+  ↻ stays beside the links, on the Servers page alone; pulling the list
+  down in the app, at its top, does what ↻ does (the event `refresh`,
+  version 7);
+- **add a server**, the page of the Add server link, the first page while
+  the list is empty, without title or × (the link names it), shown until a
+  server is added or another page is chosen:
   the servers discovery finds as they arrive,
   its search started as the card opens, or an address typed (`host`,
   `host:port` or a URL); the probe,
   then the fingerprint sheet for a self-signed certificate, each
   fingerprint on it with a copy icon, its "Copied" shown in the sheet
   (`showBubble` places the bubble in an open modal dialog);
-  the card takes the focus itself, not the address's field,
+  the address's field takes no focus,
   so that a phone's keyboard stays closed until the field is touched;
 - **the toast** at the page's foot, the web UI's (`showToast`),
   saying what an action came to: a server added, saved or removed,
@@ -206,7 +220,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   there once (D93-A, below);
   the other ways the settings close (another server's cog,
   a tap on a row) close them without asking;
-- **App settings**, from the ☰, with ×: **Appearance**, as the phone,
+- **App settings**, the page of the Settings link, without title or ×:
+  **Appearance**, as the phone,
   light or dark,
   for the list and for every server's page whose own appearance is "as the
   system" (`settings`),
@@ -217,7 +232,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   It tells the app, through `backOpen(open)` (version 10), whether anything is
   open that Back closes: the ☰, a floating box (a question), a dialog (the
   fingerprint sheet, the password's, the move sheet), a panel (a server's
-  settings, the Add card from the ☰, App settings);
+  settings, a page other than the first: Add server or Settings, which Back
+  closes by showing the first page: Servers once a server is saved, Add
+  server while none is);
   it tells it when that changes, and once at its start.
   While the list is shown, the adapter's back callback is on exactly while
   the page says so, and sends the event `back`, never `web.goBack()`
@@ -558,7 +575,7 @@ Block 7 adds what else Block 1's `Status()` carries.
 | `login.fingerprint()` | a string, or `null` | asks for the fingerprint, opens the kept key, makes a session with it (`POST /api/v1/login/key`) and resolves to that session, which it keeps as `setToken` would, the session it replaces ended whoever's it is and those noted there ended by their revoke codes ("A fingerprint login ends the others", D169-C); `null` where the prompt was dismissed; a key the server refuses is forgotten and rejects |
 | `connect()` | `null` | shows the connect page, "Select server", the sign-in's "Cancel", and Sign out once the page has ended and forgotten its session (AP MobileApp, Block 20); the server's session stays as the page left it |
 | `openServerSettings()` | `null` | shows the connect page with the settings of the server the page was opened for open (`ui/connect.html#settings=<id>`, the id the adapter's), ☰'s "This server's settings" (version 5; AP MobileApp, D73-A); the page passes no id and reads and saves nothing of them, since a server's page that could would turn its own login off, trust another certificate or see the other servers |
-| `openAppSettings()` | `null` | shows the connect page with App settings open (`ui/connect.html#app-settings`), ☰'s "App settings" (version 5) |
+| `openAppSettings()` | `null` | shows the connect page with App settings open, its Settings page (`ui/connect.html#app-settings`), ☰'s "App settings" of a server's page (version 5) |
 
 The page asks `token()` once, at its start, before it asks the server who is in;
 without a token, or with one the server refuses,
