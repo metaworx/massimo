@@ -1,0 +1,28 @@
+# The legs of CI's job Android emulator (.github/workflows/ci.yml,
+# tools/app-emulator/README.md, "In CI"): the test classes each of its runs
+# takes, as `legs.sh <leg>` gives them to run.sh's APP_EMU_CLASS.
+#
+# Every androidTest class with @Test methods but EnrollTest, which every
+# leg runs first and alone, is in exactly one leg: TestLegsHoldEveryClass
+# (legs_test.go) fails where one is in none or in two, or a listed one does
+# not exist; TestLegsAreTheJobsMatrix fails where the legs here are not those
+# of the job's matrix, its name's count or its artifacts. A new class goes
+# into one line of this file, the leg with the shortest recent job time.
+# The guard holds for one package and top-level classes only: a class in a
+# subpackage, a nested class or an @Test in an abstract base fails safe, but
+# its message advises wrongly.
+#
+# A line is `<leg>: <class> ...`; the classes are of the package named.
+# The estimates are the seconds of a class's tests and the orchestrator's
+# second between them, from the means of five passing runs of 2026-12-12;
+# a leg's job adds about 215 s of builds, boot and enrollment.
+# They are not measured legs: the real times replace them once CI has
+# run the legs.
+#   BoundTest 171, HeldTest 109                             = 280
+#   TapTest 143, CodesTest 113                              = 256
+#   ListTest 111, SessionsTest 56, ForgetAllTest 29,
+#   KeepTest 26, ConnectPageTest 23                         = 245
+package ch.metaworx.massimo
+1: BoundTest HeldTest
+2: TapTest CodesTest
+3: ListTest SessionsTest ForgetAllTest KeepTest ConnectPageTest
