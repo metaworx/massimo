@@ -3094,9 +3094,13 @@ def days_ahead(page, days, hhmm):
     }""", [days, hhmm])
 
 
-def has_focus(page, sel):
-    """Whether the element of selector has the focus."""
-    return page.evaluate("(s) => document.activeElement === document.querySelector(s)", sel)
+def has_focus(page, sel, seconds=0):
+    """Whether the element of selector has the focus: at one look, or with
+    seconds (scaled) once it has come within them, for a focus a part gives
+    in the drawing that follows a press or a key, such as the one Escape,
+    Cancel or an answer gives back to the button that asked (settled)."""
+    ok, _ = settled(page, lambda: page.evaluate("(s) => document.activeElement === document.querySelector(s)", sel), bool, seconds)
+    return ok
 
 
 def open_house(page):
