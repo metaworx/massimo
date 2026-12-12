@@ -13,7 +13,8 @@
  * settings form kept by the integration (shared/forms.ts) with Reset,
  * Save by its state and the disk in the section's pill, Enabled, saved at
  * once, its users each with who it acts as and Link, and Revoke, which
- * asks first; the installations seen on the LAN, with Register, or why
+ * asks first, in the menu ⋯ of the panel's head (AP Dropdowns v1.3, Block
+ * 10, D24-A); the installations seen on the LAN, with Register, or why
  * the server does not look, nothing of either before the LAN's answer;
  * Look again.
  */
@@ -27,11 +28,13 @@ import { type Choice, Choices } from "../shared/choices";
 import { hid } from "../shared/cls";
 import { Copy, CopyPair } from "../shared/copy";
 import { Field, FormFooter, Meanwhile, Select, Switch, TextField, useDraft } from "../shared/field";
+import { Dots, keepFold } from "../shared/dots";
 import { Fold, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { type Fact, KvList } from "../shared/kv";
 import { Link } from "../shared/link";
-import { BusyButton, Question, useAsk, useSetAtOnce, useSetOnceRead } from "../shared/question";
+import { MenuItem } from "../shared/menu";
+import { type Asked, BusyButton, Question, useAsk, useSetAtOnce, useSetOnceRead } from "../shared/question";
 import {
   type FoundIntegration, INTEGRATION_CEILING, data, formKey, integrationPath, keyState, loadDetails, loadIntegrations, loadSeen, panelUI, msgIn, requestUI, requestsOn, run, said, setRequests, shown, watchApproval,
 } from "./store";
@@ -293,16 +296,46 @@ function UserRow({ i, u }: { i: Integration; u: IntegrationUser }) {
 }
 
 /**
+ * IntegrationMenu is an integration's ⋯ in its head (AP Dropdowns v1.3,
+ * Block 10, D24-A, the pattern of a server backup's): Revoke, which asks
+ * first, the panel opened first, since its question's text sits in the
+ * panel's body, and its users read as a click on its head reads them (show,
+ * which a fold opened from code does not run). ⋯ turns while the request is
+ * sent.
+ */
+function IntegrationMenu({ i, ask, show }: { i: Integration; ask: Asked; show: (open: boolean) => void }) {
+  useLook();
+  const ui = panelUI.of(i.uuid);
+  return (
+    <Dots cls="integration-menu" summaryCls="integration-menu-sum" summaryRef={ask.ref} busy={ask.sending.busy} onClick={keepFold}
+      label={t("integrations.menuLabel", { name: i.name })}>
+      <MenuItem cls="revoke-integration" label={t("integrations.revoke")} disabled={ask.sending.busy} onClick={() => {
+        if (!ui.open) show(true);
+        ask.ask();
+      }} />
+    </Dots>
+  );
+}
+
+/**
  * IntegrationPanel is an integration: what it is, its name, a new
  * installation to accept, Enabled, its maximum, its users, read when the
- * panel opens, and Revoke.
+ * panel opens, and its menu ⋯ in the head, Revoke, which asks first, in
+ * the panel's body (AP Dropdowns v1.3, Block 10).
  */
 function IntegrationPanel({ i }: { i: Integration }) {
   useLook();
   const ui = panelUI.of(i.uuid);
   const key = keyState(i);
   const enabled = useSetAtOnce(i.state === "active");
-  const ask = useAsk<HTMLButtonElement>();
+  const ask = useAsk<HTMLElement>();
+  // the panel's opening, which a click on its head and Revoke in ⋯ both make: its users are read as it opens
+  const show = (o: boolean) => {
+    ui.open = o;
+    if (!o) return;
+    const n = session();
+    loadDetails(i.uuid).catch((e: Error) => msgIn(n, t("integrations.failed", { name: i.name, error: e.message }), false));
+  };
   const badges = [];
   if (i.state === "disabled") badges.push(<Badge key="off" kind="bad" text={t("integrations.disabled")} />);
   if (i.pending_instance) badges.push(<Badge key="instance" kind="warn" text={t("integrations.pendingInstance")} />);
@@ -310,12 +343,8 @@ function IntegrationPanel({ i }: { i: Integration }) {
   const issued = Date.parse(i.key_issued_at || "");
   const users = data.details[i.uuid]?.users;
   return (
-    <Fold cls="panel integration-panel" open={ui.open} data={{ uuid: i.uuid }} summary={<FoldHead name={i.name} badges={badges} />} onToggle={(o) => {
-      ui.open = o;
-      if (!o) return;
-      const n = session();
-      loadDetails(i.uuid).catch((e: Error) => msgIn(n, t("integrations.failed", { name: i.name, error: e.message }), false));
-    }}>
+    <Fold cls="panel integration-panel" open={ui.open} data={{ uuid: i.uuid }} onToggle={show} leaveTo={() => [document.querySelector<HTMLElement>("#sys-integrations-h .section-fold")]}
+      summary={<FoldHead name={i.name} badges={badges} menu={<IntegrationMenu i={i} ask={ask} show={show} />} />}>
       <div class="integration-body">
         {key === "waiting" && (
           <p class="notice small integration-key-waiting">{t("integrations.keyWaiting", { time: fmtShortTime(Date.parse(i.request_expires || "")) })}</p>
@@ -355,15 +384,12 @@ function IntegrationPanel({ i }: { i: Integration }) {
           {users && !users.length && <li class="muted small">{t("integrations.usersNone")}</li>}
           {(users || []).map((u) => <UserRow key={u.id} i={i} u={u} />)}
         </ul>
-        <div class="actions">
-          <span class="actions-left"><button ref={ask.ref} type="button" class="revoke-integration" onClick={ask.ask}>{t("integrations.revoke")}</button></span>
-          {ask.asking && (
-            <Question ask={ask} kind="warning" text={t("integrations.revokeConfirm", { name: i.name })} yes={t("integrations.revoke")} onYes={async () => {
-              await run(i.name, () => api("DELETE", integrationPath(i.uuid)), t("integrations.revoked", { name: i.name }));
-              ask.done(); // revoked, the integration stays listed, disabled
-            }} />
-          )}
-        </div>
+        {ask.asking && (
+          <Question ask={ask} kind="warning" text={t("integrations.revokeConfirm", { name: i.name })} yes={t("integrations.revoke")} onYes={async () => {
+            await run(i.name, () => api("DELETE", integrationPath(i.uuid)), t("integrations.revoked", { name: i.name }));
+            ask.done(); // revoked, the integration stays listed, disabled
+          }} />
+        )}
       </div>
     </Fold>
   );

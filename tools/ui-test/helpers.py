@@ -1783,19 +1783,30 @@ def choose_cube(page, value):
     cube_item(page, value).click()
 
 
-def dots_button(at):
+def _dots_menu(at, own=False):
+    """The details of the menu ⋯ (shared/dots.tsx) of at: the one such menu
+    that at holds, anywhere in it; with own, the menu of at itself, in its
+    head (a panel's summary, FoldHead's menu) or directly in it, which is
+    needed where at holds others (a user's panel holds its head's ⋯ and its
+    token rows')."""
+    return at.locator(":scope > summary > details.dots, :scope > details.dots" if own else "details.dots")
+
+
+def dots_button(at, own=False):
     """The button ⋯ (shared/dots.tsx) of at, a locator of what has one such
     menu: a row of a user's sessions and keys, a Cube backup's row, a room's
-    tile."""
-    return at.locator("details.dots > summary")
+    tile; with own, of the menu of at itself where it holds others (_dots_menu).
+    """
+    return _dots_menu(at, own).locator(":scope > summary")
 
 
-def choose_dots(at, item):
+def choose_dots(at, item, own=False):
     """The menu ⋯ of at opened and the item of the selector item chosen, as a
-    user does."""
-    if at.locator("details.dots").get_attribute("open") is None:
-        dots_button(at).click()
-    at.locator("details.dots " + item).click()
+    user does; with own, the menu of at itself (_dots_menu)."""
+    menu = _dots_menu(at, own)
+    if menu.get_attribute("open") is None:
+        dots_button(at, own).click()
+    menu.locator(item).click()
 
 
 def open_main_menu(page):

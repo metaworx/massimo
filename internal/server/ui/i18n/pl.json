@@ -1343,7 +1343,7 @@
   "put.noRooms": "Cube nie ma pomieszczenia, w którym można umieścić urządzenie.",
   "help.cubes": "Urządzenia Cube obsługiwane przez ten serwer, przechowywane w jego bazie. Zmiana działa od razu: nowy adres łączy ponownie, nowy adres proxy uruchamia ten proxy ponownie, a ukryte urządzenia znikają z kafelków, API i oryginalnego oprogramowania. Wiersze pliku ustawień dodają tylko Cube, którego serwer jeszcze nie zna; jeśli któryś różni się od tego, co ustawiono tutaj, Cube to pokazuje i proponuje wartość z pliku.",
   "help.providers": "Użytkownicy logują się, oprócz hasła, przez dostawcę OpenID Connect, takiego jak Nextcloud, Google lub Microsoft. Zarejestruj ten serwer u dostawcy jako klienta z pokazanym URI przekierowania, a następnie dodaj tu dostawcę z jego wystawcą, identyfikatorem klienta i sekretem. Dostawca może tworzyć logujących się użytkowników, z rolą i ich domenami e-mail; w przeciwnym razie użytkownik łączy konto dostawcy na stronie osobistej.",
-  "help.integrations": "Programy takie jak Home Assistant działają tu w imieniu swoich użytkowników. Gdy przełącznik jest włączony, integracja może poprosić o rejestrację bez klucza: porównaj pokazany przez nią kod z kodem tutaj, a następnie zatwierdź ją z tym, co najwyżej może robić. Zarejestrowana integracja działa jako własny użytkownik lub jako użytkownik Massimo, z którym ją połączysz; Unieważnij odbiera jej klucz.",
+  "help.integrations": "Programy takie jak Home Assistant działają tu w imieniu swoich użytkowników. Gdy przełącznik jest włączony, integracja może poprosić o rejestrację bez klucza: porównaj pokazany przez nią kod z kodem tutaj, a następnie zatwierdź ją z tym, co najwyżej może robić. Zarejestrowana integracja działa jako własny użytkownik lub jako użytkownik Massimo, z którym ją połączysz; Unieważnij, w menu ⋯ jej panelu, odbiera jej klucz.",
   "log.kind.cube_found": "znaleziony",
   "log.kind.pairing_started": "parowanie",
   "log.kind.paired": "sparowano",
@@ -2050,6 +2050,7 @@
   "integrations.linked": "{name} działa teraz jako {user}.",
   "integrations.unlinked": "{name} znów działa jako własny użytkownik.",
   "integrations.revoke": "Unieważnij",
+  "integrations.menuLabel": "Akcje: {name}",
   "integrations.revokeConfirm": "Unieważnić klucz {name}? Jej użytkownicy i powiązania zostają, na nową prośbę z tej samej instalacji.",
   "integrations.revoked": "{name} unieważniona.",
   "integrations.found": "Widziane w sieci lokalnej",
@@ -2127,6 +2128,8 @@
   "providers.domainsHint": "Oddzielone przecinkami; puste: każda domena.",
 
   "providers.remove": "Usuń",
+
+  "providers.menuLabel": "Akcje: {name}",
 
   "providers.removeConfirm": "Usunąć dostawcę {name}? Nikt już się przez niego nie zaloguje, a tożsamości u niego znikną.",
 
@@ -2625,9 +2628,11 @@
   "roles.create": "Utwórz",
   "roles.created": "{role} utworzona.",
   "roles.remove": "Usuń",
+  "roles.menuLabel": "Akcje: {name}",
   "roles.removeConfirm": "Usunąć rolę {role}?",
   "roles.removed": "{role} usunięta.",
   "roles.disable": "Wyłącz",
+  "roles.disableConfirm": "Wyłączyć rolę {role}? Jej użytkownicy pozostają zalogowani i odmawia się im wszystkiego, dopóki nie zostanie ponownie włączona.",
   "roles.enable": "Włącz",
   "roles.disabledNow": "{role} wyłączona: jej użytkownicy pozostają zalogowani i odmawia się im wszystkiego.",
   "roles.enabledNow": "{role} włączona.",

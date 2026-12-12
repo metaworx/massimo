@@ -808,6 +808,32 @@ hence `failed_checks_forgotten`.
   role holds, the new role's form keeping its grid, opened by a changed switch,
   by a change made meanwhile, by the pill and by the unsaved dialog, and not
   closed by Reset.
+- `test_head_dots.py`, the menu **⋯** in the head of a provider's, a role's
+  and an integration's panel (Dropdowns v1.3, Block 10):
+  ⋯ at the head's top right, at 390 px without a horizontal scroll,
+  the head's own part in the column before it,
+  and no Remove, Disable or Revoke left in the form or at the panel's end;
+  a provider's ⋯ holds Remove;
+  a role's Disable or Enable and Remove, the owner's none,
+  a built-in role's Disable alone,
+  a holder of `roles` without `roles.disable` seeing neither on a built-in role;
+  an integration's Revoke, a request keeping Refuse beside Approve;
+  an item opens a closed panel and asks under ⋯
+  (Revoke reads the integration's users first);
+  Cancel and Escape give the focus back to ⋯;
+  Enter on the question presses its action once,
+  a held-down Enter that opened it presses nothing;
+  Disable asks, as a warning, only where the role has users, Enable never,
+  and the question of who would need a second factor (stubbed) floats from ⋯;
+  a panel that Yes removes,
+  or that goes while its menu is open (the page shown again),
+  leaves the focus on the next panel's ⋯,
+  or on the list's Add button, or on the card's title,
+  which is where it goes when the new provider's form hides Add a provider;
+  a Disable question's Yes acts on the role it asked about,
+  disabled elsewhere meanwhile it still sends disabled;
+  a choice in the menu replaces the question that is shown;
+  Save and Reset are off while a Disable from the menu is sent.
 - `test_settings.py`:
   My settings and System settings open, each alone, with their parts;
   with the Cube's panel open in System settings,

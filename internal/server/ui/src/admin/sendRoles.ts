@@ -95,10 +95,15 @@ export function saveRole(r: Role, body: Record<string, unknown>, confirmed: Conf
   return run(r.key, () => confirmed((q) => api("PUT", rolePath(r.key) + q, body)), t("roles.saved", { role: r.key }));
 }
 
-/** disableRole disables a role, or enables it again (PUT …/disabled). */
-export function disableRole(r: Role, confirmed: Confirmed): Promise<boolean> {
-  return run(r.key, () => confirmed((q) => api("PUT", rolePath(r.key, "/disabled") + q, { disabled: !r.disabled })),
-    t(r.disabled ? "roles.enabledNow" : "roles.disabledNow", { role: r.key }));
+/**
+ * disableRole disables a role, or enables it again (PUT …/disabled): disabled
+ * says which, the other way from what the role is where the caller leaves it
+ * out. A question that asked to disable a role names it, so that a role
+ * disabled elsewhere meanwhile is not enabled by its Yes.
+ */
+export function disableRole(r: Role, confirmed: Confirmed, disabled = !r.disabled): Promise<boolean> {
+  return run(r.key, () => confirmed((q) => api("PUT", rolePath(r.key, "/disabled") + q, { disabled })),
+    t(disabled ? "roles.disabledNow" : "roles.enabledNow", { role: r.key }));
 }
 
 /** removeRole removes a created role nobody has (DELETE). */

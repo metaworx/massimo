@@ -3231,7 +3231,8 @@ settings forms and have none of it.
   which holds no administrative capability, and their e-mail domains; **Save**,
   which for an enabled provider first reads its discovery document and says what
   is wrong where the issuer is not reached or named otherwise, **Reset**,
-  **Remove**, which asks first;
+  and, in the menu **⋯** at the top right of its head (AP Dropdowns v1.3,
+  Block 10), **Remove**, which asks first, under ⋯, and opens a closed panel to do so;
   a client secret typed stays in its field alone, in no draft;
   **Add a provider** opens the form for one, with its key.
 - **Integrations** (with `integrations`,
@@ -3289,7 +3290,9 @@ settings forms and have none of it.
   which reads the users to link to:
   a holder of `integrations` alone sees who each acts as,
   without Link (AP AccessEnds, D46-A, Users alone); and **Revoke**,
-  which asks first.
+  in the menu **⋯** at the top right of its head (AP Dropdowns v1.3, Block 10),
+  which asks first, under ⋯, and opens a closed panel, reading its users,
+  to do so; a request has no ⋯, its **Refuse** stays beside **Approve**.
   A request's maximum, once changed, and what it was registered as before
   stay as chosen while the integrations are read again,
   until it is approved or refused.
@@ -3369,10 +3372,19 @@ settings forms and have none of it.
   `restart` on and off with why where `update` or `reboot` is on,
   since each includes it (docs/api-v1.md, "Authentication"),
   in a new role's form too; what is held alone is not saved,
-  **Save**, off while nothing differs from the role, and **Reset**,
-  **Disable** (with `roles.disable`), **Remove**, which asks first,
-  for a created role nobody has,
+  **Save**, off while nothing differs from the role, **Reset**,
   and **Add a role**; the owner cannot be changed.
+  The menu **⋯** at the top right of the role's head
+  (AP Dropdowns v1.3, Block 10) holds, in this order,
+  **Disable** or **Enable** (with `roles.disable`),
+  and **Remove**, which asks first, for a created role nobody has.
+  **Disable** asks first, as a warning, where the role has users,
+  **Enable** never;
+  where the change would make users need a second factor,
+  the question of who they are floats from ⋯.
+  The owner role has no ⋯, and a role that offers nothing has none;
+  a built-in role has none for a holder of `roles` without `roles.disable`;
+  an item opens a closed panel to ask in it.
   A role that holds a capability that needs a second factor has the factor's
   icon as a badge in its head, and every such capability has it after its
   label, in a new role's form too (AP SecondFactor v1.14, Block 19);
@@ -3869,8 +3881,9 @@ The server's sign, when it says an update is out, opens it at Software update.
     for the owner alone **Restore…** and **Check with the key…** (below),
     and with `backup.server` **Delete** where no target holds a copy of it (it failed,
     or its copies are missing), which asks first, under **⋯**,
-    and the backup goes from the list, the focus going to the next backup,
-    else the one before, else to **Back up now** or **Upload a backup…**.
+    and the backup goes from the list, the focus going to the **⋯** of the next backup,
+    else of the one before, else to **Back up now**, **Upload a backup…**
+    or the card's title.
     A choice of it gives the focus back to **⋯**;
     Check all, Pin and Delete open the fold, whose line says how they went,
     Download only where it failed, and Restore… and Check with the key…,
@@ -4725,13 +4738,13 @@ for the first owner's toast and the log's `open_setup` line.
 | `update`, `updateOut`, `updateLatest` | `update.ts` | the update's state as Software update last read it, null before (UiParts D219): whether a newer version is out and which, for the server's sign in the header and Software update's card | — |
 | `useLook`, `useIcons`, `iconsChanged` | `look.ts` | what every part's drawing reads beside its data, the language and the icons chosen (`useLook`); the icons chosen for the window and the radio alone, as a signal raised by `redrawSigns` (`MassimoParts.icons`, `iconsChanged`), which `Sign` reads | – |
 | `Island` | `island.tsx` | a plain piece inside a part: an element the part draws empty and plain code fills, again where a key or the language changed | `tag` (div, p, span), `cls`, `keys`, `fill(el)` |
-| `Fold`, `FoldHead` | `fold.tsx` | a details that opens and closes, the toggle of its making not passed on; a panel's head | `id` (the plain markup's id, which a region keeps: System info's two folds), `cls`, `open`, `onToggle(open)`, `summary`, `summaryProps`, `data`, the body as children; `before`, `name`, `mono`, `after` (after the monospaced part, a sign of the thing's state), `badges` |
+| `Fold`, `FoldHead` | `fold.tsx` | a details that opens and closes, the toggle of its making not passed on; a panel's head | `id` (the plain markup's id, which a region keeps: System info's two folds), `cls`, `open`, `onToggle(open)`, `summary`, `summaryProps`, `data`, the body as children; `before`, `name`, `mono`, `after` (after the monospaced part, a sign of the thing's state), `badges`, `menu` (a `Dots` at the head's top right: the head is then a grid of the class `panel-head` and the menu, which keeps the panel from folding through `keepFold`); `Fold`'s `leaveTo`, for a fold in a list of folds (a panel taken from the page, by a Yes, a poll or another browser, with the focus in it, or last put there, as a Yes leaves it on the body, gives the focus without scrolling where it is in view: to the next panel's ⋯, else its head, else the one before's, else the first of the elements `leaveTo` gives that is drawn and not off: the list's Add button, hidden while the new item's form is shown, its other buttons, its card's title) |
 | `Foldable` | `fold.tsx` | a plain fold of one class, `foldable` (AP Dropdowns v1.3, Block 8): a `Fold` with a muted summary of 0.9 rem and the chevron of a panel's head, which turns as it opens, for what is rarely used and sits in a card's flow: My profile's **Change password** and **Second factor (2FA)**, **New API key** at the top of Sessions and keys (`Tokens`, class `key-new`) and a role's **Capabilities** (`RoleForm`, class `role-caps-fold`; AP Dropdowns v1.3, Block 9), whose state each caller keeps live, per place and user, or per role (`profile.keyOpen`, `userUI`'s `keyOpen`, `roleUI`'s `capsOpen`); the plain fold of `sys-sub` is another class; it reads no global of the web page | `Fold`'s, but `cls` is the caller's classes beside `foldable` |
 | `GroupTitle` | `grouptitle.tsx` | the title of a section inside a card (AP Dropdowns v1.3, Block 8): one `h3` of the class `group-title`, muted, 1 rem, weight 600, a line above it (none above the first of Notifications' groups, and none in a column's group row, which draws its own), named by its text alone; it takes `tabIndex` -1, so that a part can give it the focus by script where the row that held it goes, without its being a stop of the Tab key; used by My profile's **Sessions and keys** and **Linked accounts** (a user's panel's and an integration's user's too), Notifications' **On this device**, **What notifies you** and **Your devices**, My settings' **Appearance** (`ColumnGroup`) and Maintenance's **Backups**, **Targets** and **Keys** of the server backups; not the cards' own titles (`section-title`), `ColumnHead`, nor the plain `h4`s that head Integrations' lists in a card; it reads no global of the web page | `title` (its text), `id` (a section's `aria-labelledby`), `end` (content at the right end of its row, an ⓘ or a ⋯; the title is then the heading's name alone, by an id of its text from a counter, since `useId` restarts in each root the page draws), `titleRef` (the heading's element, a component's own `ref` being no prop: where the row that held the focus goes, the part gives it to the title) |
 | `mainMenuButton` | `menu.tsx` | the header's ☰ button, filled by the page's chrome, for a part that gives the focus back there (the open server's Hide, ☰'s Create the owner…) | |
 | `Dropdown` | `menu.tsx` | a menu that drops down, a `details.menu` whose list is a floating box (`float`) while it is open, with `arrows` its arrow keys (`menuArrows`): open, ArrowDown and ArrowUp move between its entries alone, those shown (a box, and not hidden by visibility), round at the ends, while a list, a field or a radio button in it keeps its own arrow keys; closed, ArrowDown and Alt+ArrowDown on its summary open it, the focus on its first item, the key's scroll of the page prevented (AP ServerLimits, D16-A); with no item on, it opens all the same, the focus staying on its summary, where the arrow keys then scroll nothing; with `focusCurrent` the focus on its current item when it opens (among `arrows`' items, else its list's buttons that are on), and with `arrows` too it opens as a choice, at Alt+ArrowUp and F4 as well, the focus on that item at every key; it is placed again, the page not scrolled, where its list changes its size while it is open; a click on any button of its list closes it, but on one marked `data-keep-open` (`MenuItem`'s `keepOpen`); with `greyed` (`useTipOn`'s) it cannot be used now: its summary greyed, its click and its arrow keys opening nothing but the reason, and a menu left open closed (a tile's MORE without an RT or WT); with `focusBack` a click on a button of its list, but one marked `data-keep-open`, gives its summary the focus before the button's own handler runs, which may open what takes it from there | `id`, `cls`, `summaryId`, `summaryCls`, `label` (without it the summary is named by its text), `title` (where the tooltip is not the label), `summary`, `listCls`, `arrows` (a selector of its items; `MENU_BUTTONS`, the list's own buttons that are on, for a menu of `MenuItem`s: ☰, Sections, the `Picker`), `focusCurrent`, `focusBack`, `busy` (the summary turning while a request sent from its list runs), `greyed`, `onClick`, `onOpen` (told each time it opens), `onClose` (told each time it closes), the items as children |
 | `MenuItem` | `menu.tsx` | a menu's button, its icon, label, the icons after it and a grey second line | `icon`, `blank`, `label`, `icons`, `sub` (the second line, a text or elements, there whenever given, empty too), `subCls` (its class), `cls`, `value` (its `data-value`), `current`, `disabled`, `busy`, `keepOpen` (a click on it leaves the menu open, for an item whose result shows in the list), `onClick`; `current` "page" for the entry of the page shown (☰'s), `id`, `title`, `aria` (its name for a screen reader), `labelId` and `after` (a mark at its end) where the page names them |
-| `Dots` | `dots.tsx` | the menu **⋯** of what can be done with a row, a tile or a box (AP Dropdowns v1.2, Block 5): a `Dropdown` whose summary is ⋯ and whose list is its `MenuItem`s, the arrow keys between them; an item chosen gives ⋯ the focus (`focusBack`), and a question or a form that the item opens floats from ⋯ (`summaryRef` is the button of its `useAsk` or `Float`), takes the focus from there and gives it back; ⋯ turns while a request sent from it runs; with no item there is no ⋯; a room tile's, a row's of a user's sessions and keys, a Cube backup's row's and a server backup's | `label` (its name, after what it acts on), `title`, `cls`, `summaryCls`, `summaryRef`, `busy`, `onClick`, the items as children |
+| `Dots` | `dots.tsx` | the menu **⋯** of what can be done with a row, a tile or a box (AP Dropdowns v1.2, Block 5): a `Dropdown` whose summary is ⋯ and whose list is its `MenuItem`s, the arrow keys between them; an item chosen gives ⋯ the focus (`focusBack`), and a question or a form that the item opens floats from ⋯ (`summaryRef` is the button of its `useAsk` or `Float`), takes the focus from there and gives it back; ⋯ turns while a request sent from it runs; with no item there is no ⋯; a room tile's, a row's of a user's sessions and keys, a Cube backup's row's, and the head of a server backup's, a provider's, a role's and an integration's panel (`FoldHead`'s `menu`; `keepFold` keeps a click in ⋯ from folding the panel) | `label` (its name, after what it acts on), `title`, `cls`, `summaryCls`, `summaryRef`, `busy`, `onClick`, the items as children |
 | `Picker` | `menu.tsx` | a menu that chooses one item, its summary the chosen one; closed, it opens at ArrowDown, Alt+ArrowDown, Alt+ArrowUp and F4, the focus on the chosen item (`Dropdown`'s `arrows` and `focusCurrent`) | `id`, `cls`, `summaryId`, `summaryCls`, `entries` (an item `{ value, label, sub, icon, icons, disabled }`, `{ group }` or `{ separator: true }`), `value`, `onPick(value)`, `shown` (`{ icon, label, title, aria }`) |
 | `useTipOn` | `tip.tsx` | a tip for buttons that are there already, which cannot be used now and say why (a room tile's controls without an RT or WT, its configuration's tabs, `Tabs`; AP Dropdowns v1.0, Block 1): `greyed`, spread on each of them in place of what it does, makes it greyed with `aria-disabled` (never `disabled`, which would swallow the tap), names the tip as its description and opens the tip under the button pressed, by a click, a tap, Enter or Space, the same button closing it; the tip is placed again at every drawing while open, and what holds its box (a tile, the tabs' row) is positioned meanwhile, so that it follows its button; the click goes no further, a menu's summary opening nothing; `box` is the one tip, drawn once near the buttons; a floating box as `Tip`'s | `text` (the tip's, "" for none: the box left out and an open tip closed); gives `{ greyed, box }`; a `Greyed` is what `greyed` is |
 | `Tip` | `tip.tsx` | a button with a short label that shows a text in a small box under itself while open, its first letter a capital (the label's full term: a room tile's IS and SET, the House tile's), named by its label and then the text (`aria-labelledby`, the box's text in the name while hidden too: "IS measured temperature"); a floating box (`usePopup`): one open at a time, the menus among them, Escape closing it alone, the focus staying on the button, a click outside, a change of page and a sign-out closing it; the button says whether it is open (`aria-expanded`) and names the box as what it controls; no menu, it has no items and takes no focus | `text` (the box's text), `label` (the short label, after the children in the button), `labelCls` (its class), `cls` (the button's classes beside `tip-btn`), the button's content before the label as children (an icon) |
@@ -5183,7 +5196,13 @@ AP UiParts Block 13), drawn with this list's runner,
 a panel a `Fold` with its `FoldHead`,
 its settings form a `useForm` of the key `users:<name>` (an identity's change
 `users:<name>:identity:<id>` under it), `roles:<key>` or `providers:<key>`,
-its footer a `FormFooter` with Reset, its Remove a `useAsk` with a `Question`,
+its footer a `FormFooter` with Reset,
+a user's Remove a `useAsk` with a `Question`;
+a provider's and a role's Remove, and a role's Disable where it has users,
+are items of the `Dots` that is the `menu` of the panel's `FoldHead`
+(`ProviderMenu`, `RoleMenu`), asking through the panel's `useAsk`
+and a `Question` in its body, and the item opens the fold first (`ui.open = true`),
+so that the question has its place,
 the new item's form under an `Adder`,
 a role's set and the capabilities a `Choices` of the class `cap-grid`,
 inside the role's fold Capabilities (`roleUI`'s `capsOpen`, a `Foldable` that opens by
@@ -5391,7 +5410,10 @@ of the class `integration-caps`,
 an integration's name and its maximum each a `useForm` of the key
 `integrations:<uuid>:name` and `:max`,
 Acts as a `Select` with its draft beside Link,
-Refuse and Revoke a `useAsk` with a `Question`;
+Refuse a `useAsk` with a `Question` beside Approve,
+Revoke the same, an item of the `Dots` in the panel's head
+(`IntegrationMenu`), which opens a closed panel
+and reads its users first, as its opening does;
 a request's maximum has chosen at first what whoever approves has themselves,
 of what an integration may have (AP SecondFactor, D108-C).
 The Cubes' backups (`ui/src/backups/`) draw Maintenance's folds, Cube backups,
@@ -5411,7 +5433,7 @@ as `GET /api/v1/backups/unserved` last listed them (`unserved`,
 read at the page's showing and after a delete, not `state.found`);
 and what it reads and sends; `Backups.tsx` the box,
 a fold a `Fold` whose `FoldHead` has the Cube's sign `after` its serial,
-a backup's actions a `Dots` of `MenuItem`s,
+a backup's actions a `Dots` of `MenuItem`s, the `menu` of its `FoldHead`,
 its deletion a `useAsk` with a `Question` under it;
 a Cube not served has a fold whose head has a `Badge` in place of the sign,
 and a box drawn with `served` false.

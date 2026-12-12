@@ -13,7 +13,7 @@ import json
 import pytest
 
 from conftest import api_call, case_ended, raw_call
-from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, proofs_of,
+from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, choose_dots, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, proofs_of,
                      reads_of, released, safe_route, scaled_ms, scroll_width, show_view, taken, undo, wait_held, wait_rooms, wait_until, sign_in,
                      sign_out_asked, is_read, GUARD_IG, GUARD_REQ, IG_STUB, IG_USER, ON_BEHALF_HEADER, REQ_STUB, stub_integrations, own_page)
 
@@ -621,6 +621,16 @@ def test_seen_on_the_lan_register(page, case):
 USERS_COUNTED = "(n) => document.querySelector('#sys-users .section-badges').textContent === tn('roles.users', n)"
 
 
+def press_ask(panel, ask):
+    """The button of a request's or an integration's question pressed: Refuse
+    of a request, beside Approve, or Revoke, an item of the menu ⋯ in the
+    integration panel's head (AP Dropdowns v1.3, Block 10)."""
+    if ask == ".revoke-integration":
+        choose_dots(panel, ask, own=True)
+    else:
+        panel.locator(ask).click()
+
+
 def test_users_read_again_after_a_refusal_and_a_removal(page, case):
     """A request refused and an integration removed (both stubbed, so
     that nothing is registered): each time the Users head counts what
@@ -650,7 +660,7 @@ def test_users_read_again_after_a_refusal_and_a_removal(page, case):
             panel = page.locator(sel)
             if page.evaluate("(s) => document.querySelector(s).tagName === 'DETAILS' && !document.querySelector(s).open", sel):
                 panel.locator("> summary").click()
-            panel.locator(ask).click()
+            press_ask(panel, ask)
             panel.locator(".confirm-yes").click()
             assert wait_held(page, held), f"{what}: the users read again"
             words = page.evaluate(f"(n) => t({said!r}, {{name: n}})", "Guard request" if what == "refused" else "Guard home")
@@ -695,7 +705,7 @@ def test_an_older_users_answer_writes_nothing(page, case):
             panel = page.locator(sel)
             if page.evaluate("(s) => document.querySelector(s).tagName === 'DETAILS' && !document.querySelector(s).open", sel):
                 panel.locator("> summary").click()
-            panel.locator(ask).click()
+            press_ask(panel, ask)
             panel.locator(".confirm-yes").click()
             assert wait_held(page, held, n=n), f"users read {n} held"
         extra["n"] = 2

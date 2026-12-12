@@ -453,8 +453,8 @@ def test_backup_without_copy_deleted(page, case):
         assert wait_until(page, f"!document.querySelector(\".sb-backup[data-uuid='{gone['uuid']}']\")", 10), "gone from the list"
         assert gone["uuid"] not in backup_ids() and kept["uuid"] in backup_ids(), "and from the server, the other kept"
         assert page.locator("#sb-msg").inner_text() == page_text(page, "serverbackup.deletedLast", when=when), "it says so"
-        assert page.evaluate(f"document.activeElement === document.querySelector(\".sb-backup[data-uuid='{kept['uuid']}'] > summary\")"), \
-            "the focus on the backup before it, the list's last"
+        assert wait_until(page, f"document.activeElement === document.querySelector(\".sb-backup[data-uuid='{kept['uuid']}'] > summary > details.dots > summary\")", 5), \
+            "the focus on the ⋯ of the backup before it, the list's last (Fold's leaveTo)"
     finally:
         backups_cleaned()
     show_view(page, "tiles")

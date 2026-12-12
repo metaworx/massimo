@@ -1300,7 +1300,7 @@
   "put.noRooms": "Il Cube non ha alcun locale in cui inserire il dispositivo.",
   "help.cubes": "I Cube che questo server gestisce, conservati nel suo archivio. Una modifica vale subito: un nuovo indirizzo riconnette, un nuovo indirizzo del proxy riavvia quel proxy, e i dispositivi nascosti spariscono dalle tessere, dall'API e dal software originale. Le righe del file delle impostazioni aggiungono solo un Cube che il server non conosce ancora; se una differisce da ciò che è impostato qui, il Cube lo segnala e propone il valore del file.",
   "help.providers": "Gli utenti accedono tramite un provider OpenID Connect come Nextcloud, Google o Microsoft, oltre alla password. Registrare questo server presso il provider come client con l'URI di reindirizzamento mostrato, poi aggiungere qui il provider con issuer, ID client e segreto. Un provider può creare gli utenti che accedono, con un ruolo e i loro domini e-mail; altrimenti un utente collega l'account del provider nella pagina personale.",
-  "help.integrations": "Programmi come Home Assistant agiscono qui per i loro utenti. Con l'interruttore attivo, un'integrazione può chiedere di essere registrata senza chiave: confrontare il codice che mostra con quello qui, poi approvarla con il massimo che può fare. Un'integrazione registrata agisce come utente proprio, o come l'utente Massimo a cui la si collega; Revoca le toglie la chiave.",
+  "help.integrations": "Programmi come Home Assistant agiscono qui per i loro utenti. Con l'interruttore attivo, un'integrazione può chiedere di essere registrata senza chiave: confrontare il codice che mostra con quello qui, poi approvarla con il massimo che può fare. Un'integrazione registrata agisce come utente proprio, o come l'utente Massimo a cui la si collega; Revoca, nel menu ⋯ del suo pannello, le toglie la chiave.",
   "log.kind.cube_found": "trovato",
   "log.kind.pairing_started": "associazione",
   "log.kind.paired": "associato",
@@ -2001,6 +2001,7 @@
   "integrations.linked": "{name} ora agisce come {user}.",
   "integrations.unlinked": "{name} agisce di nuovo come il proprio utente.",
   "integrations.revoke": "Revoca",
+  "integrations.menuLabel": "Azioni di {name}",
   "integrations.revokeConfirm": "Revocare la chiave di {name}? Utenti e collegamenti restano, per una nuova richiesta dalla stessa installazione.",
   "integrations.revoked": "{name} revocata.",
   "integrations.found": "Viste sulla LAN",
@@ -2074,6 +2075,8 @@
   "providers.domainsHint": "Separati da virgole; vuoto: qualsiasi dominio.",
 
   "providers.remove": "Rimuovi",
+
+  "providers.menuLabel": "Azioni di {name}",
 
   "providers.removeConfirm": "Rimuovere il provider {name}? Nessuno accede più tramite esso, e le identità presso di esso vengono eliminate.",
 
@@ -2556,9 +2559,11 @@
   "roles.create": "Crea",
   "roles.created": "{role} creato.",
   "roles.remove": "Rimuovi",
+  "roles.menuLabel": "Azioni di {name}",
   "roles.removeConfirm": "Rimuovere il ruolo {role}?",
   "roles.removed": "{role} rimosso.",
   "roles.disable": "Disattiva",
+  "roles.disableConfirm": "Disattivare il ruolo {role}? I suoi utenti restano connessi e viene loro rifiutato tutto finché non viene riattivato.",
   "roles.enable": "Attiva",
   "roles.disabledNow": "{role} disattivato: i suoi utenti restano connessi e viene loro rifiutato tutto.",
   "roles.enabledNow": "{role} attivato.",
