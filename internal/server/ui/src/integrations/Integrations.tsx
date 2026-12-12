@@ -39,6 +39,7 @@ import { type BadgeSpec, cardBadges, showCard } from "../shared/card";
 import { isShown, mayShow, showView } from "../shared/pages";
 import { can } from "../shared/me";
 import { useLook } from "../shared/look";
+import { fmtShortTime } from "../shared/time";
 
 /**
  * capOptions are the capabilities of the ceiling as a choice of switches,

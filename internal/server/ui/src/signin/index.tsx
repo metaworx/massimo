@@ -23,7 +23,7 @@
 
 import { effect, untracked } from "@preact/signals";
 import type { LoginProvider } from "../api";
-import { minuteNow } from "../shared/data";
+import { minuteNow } from "../shared/clock";
 import { me } from "../shared/me";
 import { register, mounter } from "../shared/region";
 import { dialogs } from "../shared/affected";

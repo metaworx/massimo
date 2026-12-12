@@ -43,6 +43,12 @@ class ConnectPageTest {
             assertEquals("the bridge's contract version", 9, got.getInt("version"))
             assertTrue("massimo.servers() answers a list", got.getBoolean("list"))
             assertEquals("the connect page's massimo.token", "undefined", got.getString("token"))
+            // The bundle ran to its end under the page's CSP: a part that read a global of the web page would have broken it at load (tools/uibundle's guard).
+            val confirm = page.run(
+                "return window.MassimoParts ? typeof window.MassimoParts.confirm : 'no MassimoParts';",
+                "the connect page's parts",
+            )
+            assertEquals("MassimoParts.confirm in the connect page", "function", confirm)
         }
     }
 

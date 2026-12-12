@@ -39,6 +39,7 @@ import { me } from "../shared/me";
 import { session, stillSession } from "../shared/session";
 import { askAtProvider, confirmFactor, factorChanged, readFactor, renewCodes, startFactor, turnOffFactor } from "./send";
 import { profile } from "./store";
+import { fmtShortTime } from "../shared/time";
 
 /** What the fold shows: where it stands, or one of its steps. */
 type Step =

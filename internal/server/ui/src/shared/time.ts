@@ -31,6 +31,11 @@ export function fmtWhen(iso: string): string {
     .format(new Date(iso));
 }
 
+/** fmtShortTime is an instant (ms) as day, month and time, in the page's language, the hour of 24; the plain scripts reach it as MassimoParts.fmtShortTime. */
+export function fmtShortTime(ms: number): string {
+  return new Intl.DateTimeFormat(i18n.lang, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ms));
+}
+
 /**
  * fmtServerClock is an API time as the server's clock reads it: at the
  * offset the time carries (Z for none), which the server writes in its

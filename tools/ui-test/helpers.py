@@ -834,7 +834,7 @@ def held_poll(page):
 #   minute after the last from the page's load on, which the ages and the
 #   log's time range follow, and an open window's next warning or alert
 #   time, at which every problem list that names the window, the tiles',
-#   the header's and a Cube's, is drawn again (shared/data.ts minuteNow,
+#   the header's and a Cube's, is drawn again (shared/clock.ts minuteNow,
 #   windowNow, clockTick; the server's window times come 5 and 10 minutes
 #   after the set's start, docs/ui-testing.md, section 1).
 TIMED = ("copied", "toast", "push", "minute", "window")

@@ -36,6 +36,7 @@ import { fmtSetpoint, type Preset, PresetMark, presetOf, TEMP_OFF } from "../sha
 import { deviceBadges, deviceItems, mismatchWords, problemsLabel, vwtItems } from "./facts";
 import { useLook } from "../shared/look";
 import { openSettings, vwtFormKey } from "./store";
+import { fmtShortTime } from "../shared/time";
 
 /**
  * useDetail is a device's detail (deviceDetail of app.js, which keeps it in

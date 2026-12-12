@@ -12,6 +12,7 @@
 
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { useLang } from "./lang";
+import { fmtShortTime } from "./time";
 
 /**
  * NewCode shows code with the time it ends at (until, RFC 3339), Copy, and
