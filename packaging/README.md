@@ -1500,6 +1500,12 @@ the web UI and two proxy listeners:
 - The whole system uses about 110 MB (`free -m`), leaving over 300 MB available;
   the root filesystem needs 2.1 GB.
 - The web UI's page loads in about 0.25 s over the 100 Mbit Ethernet.
+- Wrong passwords, ten in a row (measured on 2026-12-12): each check hashes
+  19 MiB for a few seconds, one at a time on this board,
+  and the server collects the garbage after every hash, about 50 ms,
+  so `massimo` peaks at 66 MB (`VmHWM`) where it reached 175 to 214 MB
+  while the 32-bit collector kept the dead states;
+  `docs/store.md`, "The lockout", says why.
 
 ## Learnings
 

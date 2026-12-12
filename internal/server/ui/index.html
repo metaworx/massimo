@@ -15,10 +15,33 @@
 <link rel="apple-touch-icon" href="ui/brand/apple-touch-180.png">
 <meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#151514" media="(prefers-color-scheme: dark)">
+<!-- the stored Light or Dark choice on the root element before the first paint, and
+     the loading state's error after 15 s (boot.js); a file of its own, since
+     the page's Content-Security-Policy refuses an inline script -->
+<script src="ui/boot.js"></script>
 </head>
 <!-- signed out until the server has said who is in (login.js loadMe): no button
-     shows before the sign-in -->
-<body class="signed-out">
+     shows before the sign-in; loading until then, which shows #boot, the mark
+     alone, in place of the page (style.css) -->
+<body class="signed-out loading">
+<!-- the loading state (boot.js, login.js endLoading): Massimo's mark in the
+     middle of the window, drawn from the sprite as components.js brandMarks
+     draws it, so that no script is needed for the first paint; the error
+     shows in its place when the server cannot be reached -->
+<div id="boot">
+  <svg class="brand-mark" aria-hidden="true" focusable="false">
+    <use href="ui/brand/brand.svg#mark-cover" class="brand-cover"/>
+    <use href="ui/brand/brand.svg#mark-back" class="brand-back"/>
+    <use href="ui/brand/brand.svg#mark-m" class="brand-m"/>
+    <use href="ui/brand/brand.svg#mark-hour" class="brand-hands"/>
+    <use href="ui/brand/brand.svg#mark-minute" class="brand-hands"/>
+  </svg>
+  <div id="boot-error" role="alert">
+    <p class="boot-title" data-i18n="boot.error">Massimo can't reach the server</p>
+    <p class="boot-hint" data-i18n="boot.hint">Reload the page or try again later.</p>
+    <button type="button" id="boot-retry" data-i18n="boot.retry">Retry</button>
+  </div>
+</div>
 <svg xmlns="http://www.w3.org/2000/svg" class="icon-defs" aria-hidden="true" focusable="false">
   <!-- The pair in use: icon-is (a thermometer) for the measured
        temperature, icon-set (a gauge) for the setpoint. Swap by editing
