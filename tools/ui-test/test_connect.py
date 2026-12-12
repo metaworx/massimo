@@ -367,12 +367,13 @@ def test_connect_settings(new_context, case, watch, guard):
     named_buttons(page, "a server's settings with Remove server")
     assert_axe(page, "a server's settings with Remove server")
     panel.locator(".server-remove").click()
-    question = box.locator(".confirm-box")
+    question = page.locator(".float.confirm-box")
     question.wait_for(state="visible")
     assert REMOVE_QUESTION[case.lang] in question.inner_text(), f"its question as before: {question.inner_text()!r}"
-    assert panel.locator(".server-connection > .actions button[type=submit]").is_visible(), "asked in Remove's place, Save stays"
-    page.locator(".confirm-box .confirm-no").click()
-    box.locator(".server-remove").wait_for(state="visible")
+    assert panel.locator(".server-connection > .actions button[type=submit]").is_visible(), "asked beside Remove, Save stays"
+    assert panel.locator(".server-remove").is_visible(), "Remove server stays where it is"
+    page.locator(".float.confirm-box .confirm-no").click()
+    question.wait_for(state="detached")
     assert page.evaluate("document.activeElement.classList.contains('server-remove')"), "No gives the focus back to Remove server"
     panel.locator(".server-remove").click()
     page.locator(".confirm-box .confirm-yes").click()
@@ -380,6 +381,14 @@ def test_connect_settings(new_context, case, watch, guard):
     assert bridge_calls(page, "remove") == [["remove", "s1", HOME_LAN]], "at the address the probe chose"
     wait_toast(page, "Home")
     assert page.evaluate("document.activeElement.closest('#servers-menu') !== null"), "the focus goes to the ☰"
+
+
+def ask_yes(page):
+    """Answers Yes to the question the page has just asked in the shared
+    floating box (Remove server, Forget login, Forget all, Sign out of all)."""
+    box = page.locator(".float.confirm-box")
+    box.wait_for()
+    box.locator(".confirm-yes").click()
 
 
 REMOVE_SERVER = {"en": "Remove server", "de": "Server entfernen"}
@@ -805,6 +814,7 @@ def test_connect_login_by_fingerprint(new_context, case, watch, guard):
     open_section(panel, "login")
     assert "anna" in panel.locator(".server-login-kept").inner_text()
     panel.locator(".server-login-off").click()
+    ask_yes(page)
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'forget')", 3)
     assert bridge_calls(page, "forget") == [["forget", "s1", HOME_LAN]]
     wait_toast(page, LOGIN_OFF_DONE[case.lang])
@@ -815,16 +825,16 @@ def test_connect_login_by_fingerprint(new_context, case, watch, guard):
     # under the list, then every login forgotten.
     assert cabin.locator(".server-signin").is_visible()
     menu_entry(page, "menu-forget-all").click()
-    ask = page.locator("#servers-ask .confirm-box")
+    ask = page.locator(".float.confirm-box")
     ask.wait_for(state="visible")
-    assert page.evaluate("document.activeElement.classList.contains('confirm-no')"), "the question takes the focus"
+    assert wait_until(page, "document.activeElement.classList.contains('confirm-yes')", 3), "the question gives the action the focus"
     named_buttons(page, "Forget all's question")
     assert_axe(page, "Forget all's question")
     ask.locator(".confirm-no").click()
     ask.wait_for(state="detached")
     assert bridge_calls(page, "forgetAll") == [], "No forgets nothing"
     menu_entry(page, "menu-forget-all").click()
-    page.locator("#servers-ask .confirm-yes").click()
+    page.locator(".float.confirm-box .confirm-yes").click()
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'forgetAll')", 3)
     ask.wait_for(state="detached")
     wait_toast(page, FORGOT_ALL[case.lang])
@@ -835,8 +845,8 @@ def test_connect_login_by_fingerprint(new_context, case, watch, guard):
     page.keyboard.press("Escape")
 
 
-LOGIN_OFF_DONE = {"en": "The login by fingerprint of Home is off: its key is revoked at the server",
-                  "de": "Die Anmeldung mit Fingerabdruck bei Home ist aus: ihr Schlüssel ist beim Server widerrufen"}
+LOGIN_OFF_DONE = {"en": "The login by fingerprint of Home is forgotten: its key is revoked at the server",
+                  "de": "Die Anmeldung mit Fingerabdruck bei Home ist vergessen: ihr Schlüssel ist beim Server widerrufen"}
 FORGOT_ALL = {"en": "Every stored login is forgotten, and its key revoked at its server.",
               "de": "Alle gespeicherten Anmeldungen sind vergessen und ihre Schlüssel bei den Servern widerrufen."}
 FORGET_ALL_SAYS = {"en": ["Each key is revoked at its server too", "the app signed out there"],
@@ -845,14 +855,14 @@ FORGOT_PHONE = {"en": "Every stored login is forgotten.", "de": "Alle gespeicher
 FORGOT_LEFT_ON = {"en": "The key on Cabin stays valid until the app signs in there again as the same user",
                   "de": "Der Schlüssel bei Cabin bleibt gültig, bis die App sich dort wieder als derselbe Benutzer anmeldet"}
 FORGOT_LOCAL_ON = {"en": "The key on Shed is still listed there under My profile", "de": "Der Schlüssel bei Shed steht dort noch unter Mein Profil"}
-LOGIN_OFF_LEFT = {"en": "is off on this phone, and the app signed out; its key is still valid at the server",
-                  "de": "ist auf diesem Telefon aus, und die App ist abgemeldet; ihr Schlüssel gilt beim Server noch"}
+LOGIN_OFF_LEFT = {"en": "is forgotten on this phone, and the app signed out; its key is still valid at the server",
+                  "de": "ist auf diesem Telefon vergessen, und die App ist abgemeldet; ihr Schlüssel gilt beim Server noch"}
 KEY_LEFT = {"en": "A key of this phone is still valid here: key {id} of {user}.", "de": "Ein Schlüssel dieses Telefons gilt hier noch: Schlüssel {id} von {user}."}
 SHOW_IN_PROFILE = {"en": "Show in My profile", "de": "In Mein Profil zeigen"}
 SHOW_KEY = {"en": "Show in My profile, key {id}", "de": "In Mein Profil zeigen, Schlüssel {id}"}
 REMOVE_KEYS_LEFT = {"en": "Key 47 of this phone stays valid there", "de": "Schlüssel 47 dieses Telefons bleibt dort gültig"}
-REMOVE_LOGIN = {"en": "Its login by fingerprint is turned off first: its key is revoked at the server where it answers",
-                "de": "Die Anmeldung mit Fingerabdruck wird zuerst ausgeschaltet: ihr Schlüssel wird beim Server widerrufen, wo er antwortet"}
+REMOVE_LOGIN = {"en": "Its login by fingerprint is forgotten first: its key is revoked at the server where it answers",
+                "de": "Die Anmeldung mit Fingerabdruck wird zuerst vergessen: ihr Schlüssel wird beim Server widerrufen, wo er antwortet"}
 REMOVED_KEYS = {"en": "Key 50 of this phone is still valid there", "de": "Schlüssel 50 dieses Telefons gilt dort noch"}
 
 NODE4, NODE5, NODE6, NODE7 = ("44444444-4444-4444-8444-444444444444", "55555555-5555-4555-8555-555555555555",
@@ -924,6 +934,7 @@ def test_connect_keys_left(new_context, case, watch, guard):
     panel = settings_of(page, "Home", "login")
     assert panel.locator(".server-key-left").count() == 0, "no key left yet"
     panel.locator(".server-login-off").click()
+    ask_yes(page)
     wait_toast(page, LOGIN_OFF_LEFT[case.lang])
     line = panel.locator(".server-key-left")
     line.wait_for(state="visible")
@@ -933,6 +944,7 @@ def test_connect_keys_left(new_context, case, watch, guard):
     # and at none: Attic does not answer, its key left all the same
     panel = settings_of(page, "Attic", "login")
     panel.locator(".server-login-off").click()
+    ask_yes(page)
     wait_toast(page, LOGIN_OFF_LEFT[case.lang])
     assert bridge_calls(page, "forget")[-1] == ["forget", "s6", ""]
     panel.locator(".server-key-left").wait_for(state="visible")
@@ -954,7 +966,7 @@ def test_connect_keys_left(new_context, case, watch, guard):
     panel.locator(".server-remove").click()
     box = page.locator(".confirm-box")
     box.wait_for(state="visible")
-    assert REMOVE_LOGIN[case.lang] in box.inner_text(), f"Remove says it turns the login off: {box.inner_text()!r}"
+    assert REMOVE_LOGIN[case.lang] in box.inner_text(), f"Remove says it forgets the login first: {box.inner_text()!r}"
     box.locator(".confirm-yes").click()
     row(page, "Garage").wait_for(state="detached")
     assert bridge_calls(page, "remove") == [["remove", "s7", GARAGE_LAN]]
@@ -979,7 +991,7 @@ def test_connect_keys_left(new_context, case, watch, guard):
     # Forget all: the question says what it does; Cabin's key left, Shed's
     # forgotten on the phone alone (no id, no address), Barn's revoked
     menu_entry(page, "menu-forget-all").click()
-    ask = page.locator("#servers-ask .confirm-box")
+    ask = page.locator(".float.confirm-box")
     ask.wait_for(state="visible")
     for said in FORGET_ALL_SAYS[case.lang]:
         assert said in ask.inner_text(), f"the question says {said!r}: {ask.inner_text()!r}"
@@ -1007,9 +1019,9 @@ def test_connect_keys_left(new_context, case, watch, guard):
     assert bridge_calls(page, "open") == [["open", "s2", CABIN_LAN + "#profile?key=46"]], f"My profile with the key marked: {bridge_calls(page, 'open')}"
 
 
-LOGIN_OFF_LOCAL = {"en": "The login by fingerprint of Home is off on this phone, and the app signed out; its key is still listed at the server under "
+LOGIN_OFF_LOCAL = {"en": "The login by fingerprint of Home is forgotten on this phone, and the app signed out; its key is still listed at the server under "
                          "My profile, to revoke there.",
-                   "de": "Die Anmeldung mit Fingerabdruck bei Home ist auf diesem Telefon aus, und die App ist abgemeldet; ihr Schlüssel steht beim "
+                   "de": "Die Anmeldung mit Fingerabdruck bei Home ist auf diesem Telefon vergessen, und die App ist abgemeldet; ihr Schlüssel steht beim "
                          "Server noch unter Mein Profil und lässt sich dort widerrufen."}
 REMOVED_REVOKED = {"en": "Cabin removed; its key is revoked at the server, and the app signed out there.",
                    "de": "Cabin entfernt; sein Schlüssel ist beim Server widerrufen, und die App ist dort abgemeldet."}
@@ -1043,6 +1055,7 @@ def test_connect_turn_off_and_remove_say_how_the_key_went(new_context, case, wat
     wait_state(page, "Barn", STATE[case.lang]["lan"])
     panel = settings_of(page, "Home", "login")
     panel.locator(".server-login-off").click()
+    ask_yes(page)
     wait_toast(page, LOGIN_OFF_LOCAL[case.lang])
     assert panel.locator(".server-key-left").count() == 0, "nothing left by an id it does not know"
     row(page, "Home").locator(".server-cog").click()
@@ -1072,6 +1085,7 @@ def test_connect_turn_off_key_refused(new_context, case, watch, guard):
     wait_state(page, "Home", STATE[case.lang]["lan"])
     panel = settings_of(page, "Home", "login")
     panel.locator(".server-login-off").click()
+    ask_yes(page)
     wait_toast(page, page_text(page, "connect.loginOffRefused", name="Home"))
     noted = page.evaluate("window.__fakeBridge.servers.find((s) => s.id === 's1').unrevoked.filter((k) => k.id === 45 && k.refused === true && !k.code).length")
     assert noted == 1, "the key's id is noted as refused, with no code"
@@ -1081,6 +1095,7 @@ def test_connect_turn_off_key_refused(new_context, case, watch, guard):
     wait_state(page, "Cabin", STATE[case.lang]["lan"])
     other = settings_of(page, "Cabin", "login")
     other.locator(".server-login-off").click()
+    ask_yes(page)
     wait_toast(page, page_text(page, "connect.loginOffRefused", name="Cabin"))
     assert other.locator(".server-key-left").count() == 0, "nothing noted by an id it does not know"
 
@@ -1103,7 +1118,7 @@ def test_connect_forget_all_says_nothing_more_of_a_refused_key(new_context, case
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
     menu_entry(page, "menu-forget-all").click()
-    ask = page.locator("#servers-ask .confirm-box")
+    ask = page.locator(".float.confirm-box")
     ask.wait_for(state="visible")
     ask.locator(".confirm-yes").click()
     ask.wait_for(state="detached")
@@ -1286,6 +1301,7 @@ def test_connect_sessions(new_context, case, watch, guard):
     panel.wait_for(state="detached")
 
     menu_entry(page, "menu-sign-out-all").click()
+    ask_yes(page)
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signOutAll')", 3)
     wait_toast(page, SIGNED_OUT_ALL[case.lang])
     assert wait_until(page, "!document.querySelector('.session-badge')", 3), "no mark left"
@@ -1452,6 +1468,7 @@ def test_connect_server_down_and_revoke_codes(new_context, case, watch, guard):
     # Turn off while it does not answer: its key left with its code
     panel = settings_of(page, "Cabin", "login")
     panel.locator(".server-login-off").click()
+    ask_yes(page)
     wait_toast(page, page_text(page, "connect.loginOffPending", name="Cabin"))
     close_toast(page)
 
@@ -1839,7 +1856,7 @@ def test_connect_sections(new_context, case, watch, guard):
     close_toast(page)
 
     # Back and ✕ from Login and from Info, Connection changed: Connection shown with the question, the focus on it
-    question = panel.locator(".server-connection .confirm-box")
+    question = page.locator(".float.confirm-box")
     for key, how in (("login", "back"), ("login", "close"), ("info", "back"), ("info", "close")):
         open_section(panel, key)
         back_open(page)
@@ -1850,7 +1867,7 @@ def test_connect_sections(new_context, case, watch, guard):
         question.wait_for(state="visible")
         assert panel.locator(f".server-section[data-section='{key}']").is_hidden() and panel.locator(".server-connection").is_visible(), \
             f"{how} from {key}: Connection shown"
-        assert page.evaluate("document.activeElement.classList.contains('confirm-no')"), f"{how} from {key}: the focus on the question"
+        assert wait_until(page, "document.activeElement.classList.contains('confirm-no')", 3), f"{how} from {key}: the focus on Stay"
         question.locator(".confirm-no").click()
         question.wait_for(state="detached")
     back_open(page)
@@ -2811,12 +2828,12 @@ def test_connect_back(new_context, case, watch, guard):
     panel = settings_of(page, "Home")
     panel.locator("input").first.fill("Home sweet")
     pressed_back(page)
-    question = panel.locator(".confirm-box")
+    question = page.locator(".float.confirm-box")
     question.wait_for(state="visible")
-    assert page.evaluate("document.activeElement.classList.contains('confirm-no')"), "the focus on the question"
+    assert wait_until(page, "document.activeElement.classList.contains('confirm-no')", 3), "the focus on Stay"
     assert page_text(page, "connect.discardQuestion", name="Home") in question.inner_text()
     assert question.locator(".confirm-yes").inner_text() == DISCARD[case.lang] and question.locator(".confirm-no").inner_text() == STAY[case.lang]
-    assert panel.locator("button[type=submit]").count() == 0, "asked in place of Cancel and Save"
+    assert panel.locator("button[type=submit]").count() == 1, "asked under the ✕, Cancel and Save stay"
     assert page.evaluate("window.__fakeBridge.backOpen"), "open while it asks: a second Back does not leave the app"
     named_buttons(page, "the question of settings with changes")
     assert_axe(page, "the question of settings with changes")
@@ -2918,7 +2935,7 @@ def test_connect_back(new_context, case, watch, guard):
     panel = settings_of(page, "Cabin")
     back_open(page)
     panel.locator(".server-remove").click()
-    panel.locator(".confirm-yes").click()
+    ask_yes(page)
     row(page, "Cabin").wait_for(state="detached")
     back_open(page, False)
     assert page.evaluate("conn.panels") == [], "no panel left open"
@@ -3231,6 +3248,7 @@ def test_connect_show_in_profile_probes_first(new_context, case, watch, guard):
     panel = settings_of(page, "Cabin", "login")
     before = probes_started(page, CABIN_LAN)
     panel.locator(".server-login-off").click()
+    ask_yes(page)
     wait_toast(page, "Cabin")
     assert probe_started(page, CABIN_LAN, before), "Turn off that the server did not answer probes it again"
     wait_state(page, "Cabin", STATE[case.lang]["offline"])
@@ -3414,3 +3432,236 @@ def test_connect_asks_in_the_shared_box(new_context, case, watch, guard):
     page.keyboard.press("Enter")
     box.wait_for(state="detached")
     answered_with("normal no")
+
+
+# --- the page's questions in the shared box (AP AppPages v1.1, Block 4) ---
+
+FORGET_LOGIN = {"en": "Forget login…", "de": "Anmeldung vergessen…"}
+FORGET_LOGIN_YES = {"en": "Forget login", "de": "Anmeldung vergessen"}
+SIGN_OUT_ALL_QUESTION = {"en": "Sign the app out of every server?", "de": "Die App bei jedem Server abmelden?"}
+
+
+def asked(page, mark="#mark-warn"):
+    """The question the page has asked in the shared box, a warning (its
+    triangle drawn), the action having the focus unless the test says
+    otherwise; returns the box."""
+    box = page.locator(".float.confirm-box")
+    box.wait_for()
+    got = page.evaluate("""() => { const use = document.querySelector(".float.confirm-box .confirm-mark use");
+      return use && [use.getAttribute("href"), use.getBBox().width > 0]; }""")
+    assert got == [mark, True], f"a warning, with its triangle: {got}"
+    assert box.get_attribute("role") == "alertdialog"
+    return box
+
+
+def focus_is(page, cls, what):
+    assert wait_until(page, f"document.activeElement.classList.contains({cls!r}) && !!document.activeElement.closest('.float.confirm-box')", 3), what
+
+
+def test_connect_remove_server_asks_in_a_floating_warning(new_context, case, watch, guard):
+    """Remove server asks in the shared box, a warning under its button,
+    which stays where it is: the action has the focus; No (and Cancel's
+    Escape) keep the server and give the button the focus back, Yes removes
+    it (A1, Dropdowns.D15-C)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    panel = settings_of(page, "Home")
+    remove = panel.locator(".server-remove")
+    top = "(e) => e.getBoundingClientRect().top + window.scrollY"
+    place = remove.evaluate(top)
+    remove.click()
+    box = asked(page)
+    assert REMOVE_QUESTION[case.lang] in box.inner_text()
+    assert box.locator(".confirm-yes").inner_text() == page_text(page, "connect.remove")
+    assert box.locator(".confirm-no").inner_text() == page_text(page, "action.cancel")
+    focus_is(page, "confirm-yes", "the action has the focus")
+    assert remove.evaluate(top) == place, "Remove server stays where it is"
+    assert panel.locator(".server-remove-box").count() == 1 and panel.locator(".panel.confirm-box").count() == 0, "nothing drawn in the panel"
+    assert_axe(page, "Remove server's question")
+    box.locator(".confirm-no").click()
+    box.wait_for(state="detached")
+    assert page.evaluate("document.activeElement.classList.contains('server-remove')"), "No gives the button the focus"
+    assert bridge_calls(page, "remove") == [], "No removes nothing"
+    remove.click()
+    asked(page)
+    page.keyboard.press("Escape")
+    page.locator(".float.confirm-box").wait_for(state="detached")
+    assert bridge_calls(page, "remove") == [] and row(page, "Home").count() == 1, "Escape is No too"
+    remove.click()
+    ask_yes(page)
+    row(page, "Home").wait_for(state="detached")
+    assert bridge_calls(page, "remove") == [["remove", "s1", HOME_LAN]], "Yes removes it, at the address the probe chose"
+
+
+def test_connect_forget_all_asks_in_a_floating_warning(new_context, case, watch, guard):
+    """Forget all stored credentials asks in the shared box under the ☰,
+    a warning with the action focused, in place of the card under the
+    list (A2, D17-A): No forgets nothing and gives the ☰ the focus, Yes
+    forgets every login."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna")], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    assert page.locator("#servers-ask").count() == 0, "the card under the list is gone"
+    menu_entry(page, "menu-forget-all").click()
+    box = asked(page)
+    assert page_text(page, "connect.forgetAllQuestion") in box.inner_text()
+    assert box.locator(".confirm-yes").inner_text() == page_text(page, "connect.forgetAll")
+    focus_is(page, "confirm-yes", "the action has the focus")
+    assert not page.locator("#servers-menu").evaluate("(m) => m.open"), "the ☰ closed, its question outside it"
+    assert_axe(page, "Forget all's question")
+    box.locator(".confirm-no").click()
+    box.wait_for(state="detached")
+    assert page.evaluate("document.activeElement.closest('#servers-menu') !== null"), "No gives the ☰ the focus"
+    assert bridge_calls(page, "forgetAll") == [], "No forgets nothing"
+    menu_entry(page, "menu-forget-all").click()
+    ask_yes(page)
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'forgetAll')", 3)
+    wait_toast(page, FORGOT_ALL[case.lang])
+
+
+def test_connect_sign_out_of_all_asks_first(new_context, case, watch, guard):
+    """Sign out of all asks in the shared box under the ☰ (N3, D17-A),
+    the action focused: No signs nobody out, Yes signs the app out of
+    every server. Sign out of one server asks nothing."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, session="anna"), server("s2", "Cabin", NODE2, lan=CABIN_LAN, session="bob")],
+              "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    menu_entry(page, "menu-sign-out-all").click()
+    box = asked(page)
+    assert SIGN_OUT_ALL_QUESTION[case.lang] in box.inner_text()
+    assert box.locator(".confirm-yes").inner_text() == page_text(page, "connect.signOutAll")
+    focus_is(page, "confirm-yes", "the action has the focus")
+    box.locator(".confirm-no").click()
+    box.wait_for(state="detached")
+    assert bridge_calls(page, "signOutAll") == [], "No signs nobody out"
+    menu_entry(page, "menu-sign-out-all").click()
+    ask_yes(page)
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'signOutAll')", 3)
+    wait_toast(page, SIGNED_OUT_ALL[case.lang])
+
+
+def test_connect_sign_out_of_one_server_asks_nothing(new_context, case, watch, guard):
+    """The app's Sign out of one server in its settings' Login section
+    asks nothing, as before (N2): the session ends at once."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, session="anna")], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-sign-out").click()
+    wait_toast(page, "Home")
+    assert page.locator(".float.confirm-box").count() == 0, "no question"
+    assert len(bridge_calls(page, "signOut")) == 1, f"signed out: {bridge_calls(page)}"
+
+
+def test_connect_forget_login_asks_first(new_context, case, watch, guard):
+    """The Login section's "Forget login…" (D22-A, in place of Turn off)
+    asks in the shared box, a warning under its button naming the server,
+    the action focused: No forgets nothing and gives the button the focus,
+    Yes forgets the login at the address the probe chose, its toast saying
+    "forgotten"."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna")], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    panel = settings_of(page, "Home", "login")
+    off = panel.locator(".server-login-off")
+    assert off.inner_text() == FORGET_LOGIN[case.lang], f"named Forget login…: {off.inner_text()!r}"
+    top = "(e) => e.getBoundingClientRect().top + window.scrollY"
+    place = off.evaluate(top)
+    off.click()
+    box = asked(page)
+    assert page_text(page, "connect.loginOffQuestion", name="Home") in box.inner_text()
+    assert box.locator(".confirm-yes").inner_text() == FORGET_LOGIN_YES[case.lang]
+    focus_is(page, "confirm-yes", "the action has the focus")
+    assert off.evaluate(top) == place, "the button stays where it is"
+    assert_axe(page, "Forget login's question")
+    box.locator(".confirm-no").click()
+    box.wait_for(state="detached")
+    assert page.evaluate("document.activeElement.classList.contains('server-login-off')"), "No gives the button the focus"
+    assert bridge_calls(page, "forget") == [], "No forgets nothing"
+    off.click()
+    ask_yes(page)
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'forget')", 3)
+    assert bridge_calls(page, "forget") == [["forget", "s1", HOME_LAN]]
+    wait_toast(page, LOGIN_OFF_DONE[case.lang])
+    assert page.locator(".float.confirm-box").count() == 0, "the question is gone with its answer"
+
+
+def test_connect_forget_login_question_goes_with_its_button(new_context, case, watch, guard):
+    """A redraw of the Login section that removes the "Forget login…"
+    button (the login forgotten elsewhere meanwhile) takes its question
+    with it; the settings stay open, so the next Back closes them, not a
+    box, and then the page tells the app nothing is open."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna")], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-login-off").click()
+    asked(page)
+    back_open(page)
+    page.evaluate("""async ([url]) => { await window.massimo.forget('s1', url);
+      await loadServers(); renderServers(); }""", [HOME_LAN])
+    assert wait_until(page, "!document.querySelector('.server-login-off')", 5), "the button goes with the login"
+    page.locator(".float.confirm-box").wait_for(state="detached")
+    assert panel.is_visible(), "the settings stay"
+    # the panel is still open, so the page still says something is open; a Back closes the settings, not a box
+    pressed_back(page)
+    panel.wait_for(state="detached")
+    back_open(page, False)
+
+
+def test_connect_back_closes_a_question_and_leaves_the_settings(new_context, case, watch, guard):
+    """Back closes a question of the shared box as its Cancel does, the
+    settings under it staying; a second Back closes the settings."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna")], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-login-off").click()
+    asked(page)
+    back_open(page)
+    pressed_back(page)
+    page.locator(".float.confirm-box").wait_for(state="detached")
+    assert panel.is_visible() and bridge_calls(page, "forget") == [], "the settings stay, nothing forgotten"
+    back_open(page)
+    pressed_back(page)
+    panel.wait_for(state="detached")
+    back_open(page, False)
+
+
+def test_connect_unsaved_settings_ask_with_stay_focused(new_context, case, watch, guard):
+    """The settings with changes ask in the shared box under the panel's
+    ✕, a warning, Stay its other button and the one with the focus
+    (A3, D14-A); Stay and Escape keep the changes, Discard closes the
+    settings and saves nothing."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    panel = settings_of(page, "Home")
+    name = panel.locator("input").first
+    close = panel.locator(".server-close")
+    name.fill("Home sweet")
+    close.click()
+    box = asked(page)
+    assert page_text(page, "connect.discardQuestion", name="Home") in box.inner_text()
+    assert box.locator(".confirm-yes").inner_text() == DISCARD[case.lang] and box.locator(".confirm-no").inner_text() == STAY[case.lang]
+    focus_is(page, "confirm-no", "Stay has the focus, not Discard")
+    got = page.evaluate("""() => { const b = document.querySelector('.server-close').getBoundingClientRect(), r = document.querySelector('.float.confirm-box').getBoundingClientRect();
+      return r.top >= b.bottom - 1; }""")
+    assert got, "the box under the ✕"
+    assert panel.locator("button[type=submit]").count() == 1 and panel.locator(".panel.confirm-box").count() == 0, "nothing drawn in place of Save and Cancel"
+    assert_axe(page, "the unsaved settings' question")
+    box.locator(".confirm-no").click()
+    box.wait_for(state="detached")
+    assert panel.is_visible() and name.input_value() == "Home sweet", "Stay keeps the settings and what is typed"
+    assert page.evaluate("document.activeElement.classList.contains('server-close')"), "the focus back on the ✕"
+    close.click()
+    asked(page)
+    page.keyboard.press("Escape")
+    page.locator(".float.confirm-box").wait_for(state="detached")
+    assert panel.is_visible(), "Escape is Stay"
+    close.click()
+    ask_yes(page)
+    panel.wait_for(state="detached")
+    assert bridge_calls(page, "save") == [], "Discard saves nothing"

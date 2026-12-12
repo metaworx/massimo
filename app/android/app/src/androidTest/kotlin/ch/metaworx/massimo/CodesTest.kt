@@ -18,7 +18,7 @@ import java.io.File
  * The revoke codes (AP MobileApp, Block 21; F43, F44, F47; D102-A, D103-A,
  * D112-A), each read back from the server's audit, where a revoke by code
  * is a row without a user (`token.revoke_code`): a session the process
- * forgot, a key and a session Turn off left, a session Sign out left, and
+ * forgot, a key and a session Forget login left, a session Sign out left, and
  * Remove's, each ended by its code at the next contact. A server that does
  * not answer is one whose address the app holds closed, the rig's serve
  * running on: the instrumentation runs in the app's process, which no
@@ -70,13 +70,14 @@ class CodesTest : EmulatorTest() {
         settings(id)
         section(id, "login")
         page.click(row(id) + " .server-login-off")
-        page.waitFor("!!conn.servers.find((s) => s.id === ${q(id)}) && !conn.servers.find((s) => s.id === ${q(id)}).login", "the login turned off")
-        page.waitFor("!!document.getElementById('toast') && !document.getElementById('toast').classList.contains('hidden')", "Turn off's toast")
+        confirm()
+        page.waitFor("!!conn.servers.find((s) => s.id === ${q(id)}) && !conn.servers.find((s) => s.id === ${q(id)}).login && !document.querySelector('.float.confirm-box')", "the login forgotten, its question gone")
+        page.waitFor("!!document.getElementById('toast') && !document.getElementById('toast').classList.contains('hidden')", "Forget login's toast")
         val mark = h.mark()
         up(id, t)
         // the key's code first, which ends the key's session with it; the session's then matches nothing
         h.revokedByCode(mark, key)
-        // Turn off took the signing key with the login, so the session is read in the user's list, not by a request of its own
+        // Forget login took the signing key with the login, so the session is read in the user's list, not by a request of its own
         assertFalse("the session made from the key still valid", h.listed(session))
     }
 
@@ -177,7 +178,8 @@ class CodesTest : EmulatorTest() {
         settings(id)
         section(id, "login")
         page.click(row(id) + " .server-login-off")
-        page.waitFor("!!conn.servers.find((s) => s.id === ${q(id)}) && !conn.servers.find((s) => s.id === ${q(id)}).login", "the login turned off")
+        confirm()
+        page.waitFor("!!conn.servers.find((s) => s.id === ${q(id)}) && !conn.servers.find((s) => s.id === ${q(id)}).login && !document.querySelector('.float.confirm-box')", "the login forgotten, its question gone")
         up(id, t)
         openSettings(id)
         section(id, "login")
@@ -202,7 +204,8 @@ class CodesTest : EmulatorTest() {
         settings(id)
         section(id, "login")
         page.click(row(id) + " .server-login-off")
-        page.waitFor("!!conn.servers.find((s) => s.id === ${q(id)}) && !conn.servers.find((s) => s.id === ${q(id)}).login", "the login turned off")
+        confirm()
+        page.waitFor("!!conn.servers.find((s) => s.id === ${q(id)}) && !conn.servers.find((s) => s.id === ${q(id)}).login && !document.querySelector('.float.confirm-box')", "the login forgotten, its question gone")
         val mark = h.mark()
         up(id, t)
         h.revokedByCode(mark, key)

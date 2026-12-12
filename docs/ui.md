@@ -317,7 +317,7 @@ a login kept before the app could bind it, at a server that can,
 shows the password and no fingerprint,
 with a line that says the app keeps a new, bound login after it,
 ending the old key, or, with the switch turned off,
-turns the old login off and keeps none,
+forgets the old login and keeps none,
 the switch on by itself (`login.status`'s `rebind`, `login.off()`, D155-C);
 the fingerprint first in the row where a login is kept,
 named with the user's name,
@@ -4114,10 +4114,10 @@ the sign-in icon, where a login is kept, that card without the prompt,
 where a server's page has its ☰: the app's version first,
 Massimo's mark and the version with its copy icon,
 a tap copying it whole and closing ☰, then **Add server…**, **Sign out of all**,
-**Forget all stored credentials** where a login is kept, asked first,
-under the list,
+**Forget all stored credentials** where a login is kept, asked first
+in the shared box, a warning under the ☰ (**Sign out of all** asks so too),
 which revokes each login's key at its server and signs out there,
-as **Turn off** does, its message naming the servers that keep a key,
+as **Forget login…** does, its message naming the servers that keep a key,
 **App settings** and **Exit**,
 which ends the app as a swipe from the recent apps does,
 the sessions it held ended by their codes at the next start;
@@ -4138,12 +4138,12 @@ and when the fingerprint is asked, Cancel and Save,
 off while nothing differs from what is kept,
 its tab marked with the disk of unsaved changes while something does,
 and under them, after a rule, **Remove server** on a line of its own,
-with a line saying what it does, which turns a kept login off first,
+with a line saying what it does, which forgets a kept login first,
 or signs out first, its question and its message naming a key or a session left.
 **Login**, each line acting at once, holds the session with **Sign out**,
 whose line says, while the server does not answer, that Sign out ends the
 session there the next time the app reaches the server,
-the login by fingerprint with **Turn off**,
+the login by fingerprint with **Forget login…**, asked first in the shared box,
 which revokes its key and signs out,
 and a line under it, **Bound to this phone**,
 **Kept before binding: the next sign-in binds it**
@@ -4166,7 +4166,7 @@ a key or a session whose revoke code waits saying instead that it ends the
 next time the app reaches the server (docs/app.md, "The revoke codes"),
 its line gone once the server took the code;
 its tab has a dot while a key or a session is left there;
-the toasts of Sign out, Turn off and Remove that left a code say so.
+the toasts of Sign out, Forget login and Remove that left a code say so.
 **Certificate** shows the certificate in place: its address, subject, issuer,
 names, validity, fingerprint and since when it is trusted,
 the fingerprint pinned while the server does not answer,

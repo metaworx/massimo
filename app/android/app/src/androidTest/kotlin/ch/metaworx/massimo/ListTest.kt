@@ -86,6 +86,25 @@ class ListTest : EmulatorTest() {
     }
 
     @Test
+    fun backClosesAQuestionAndTheSettingsUnderItStay() {
+        val t = Rig.a
+        val id = add(t, A)
+        openSettings(id)
+        section(id, "connection")
+        // a question of the shared box, opened without a touch: Back closes it, as Cancel does, and the panel stays (AP AppPages v1.1, Block 4)
+        page.click(row(id) + " .server-remove")
+        page.waitFor("!!document.querySelector('.float.confirm-box .confirm-yes')", "Remove's question")
+        told(true)
+        Rig.device.pressBack()
+        page.waitFor("!document.querySelector('.float.confirm-box')", "the question closed by Back")
+        assertEquals("the settings stay", "true", page.eval("!!document.querySelector(${q(row(id) + " .server-panel")})", "the settings open"))
+        assertTrue("the list stays", page.url().startsWith(Origins.CONNECT_URL))
+        told(true)
+        Rig.device.pressBack()
+        page.waitFor("!document.querySelector(${q(row(id) + " .server-panel")})", "the settings closed by the second Back")
+    }
+
+    @Test
     fun twoBacksCloseAppSettingsWithTheMenuOverThemAndAThirdLeavesTheApp() {
         val t = Rig.a
         val id = add(t, A)

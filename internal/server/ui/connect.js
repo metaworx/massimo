@@ -79,7 +79,6 @@ const conn = {
   panel: null, // their form
   fields: null, // its fields, {name, lan, remote, start, ask, push} (connectionDiffers)
   opened: null, // what they held as the settings opened, or as what is kept last changed (takeKept)
-  discard: null, // the question of settings with changes, while it is asked (closeSettingsAsked)
   panels: [], // the panels open, "settings", "add" or "app", the one opened last at the end (closeTop)
   can: true, // the phone has a strong biometric enrolled, as about() said (Store login)
   toastServer: null, // the id of the server the toast says does not answer (say)
@@ -766,9 +765,10 @@ function showSection(panel, key) {
 // closeSettingsAsked closes the open settings as Back does and as their ✕
 // does, asking once where Connection's fields differ from what is kept
 // (D93-A, D94-A): Connection shown first where another section is, the
-// question in place of its Cancel and Save, the focus on it; Discard
-// closes them, Stay keeps them. A question asked already takes the focus
-// again, as a second Back asks it.
+// question a warning in the shared box under the panel's ✕ (A3), Stay its
+// Cancel and the focus on it (D14-A), Discard closes them, Stay keeps
+// them. A question asked already is not asked again (the handle), and
+// Back closes it as its Stay (closeTop).
 function closeSettingsAsked() {
   const s = serverById(conn.open);
   if (!s || !conn.panel || !connectionDiffers(s)) {
@@ -776,16 +776,20 @@ function closeSettingsAsked() {
     return;
   }
   showSection(conn.panel, "connection");
-  if (conn.discard && conn.discard.isConnected) {
-    conn.discard.focusFirst();
-    return;
-  }
-  const actions = conn.panel.querySelector(".server-connection > .actions");
-  conn.discard = confirmInPlace(actions, t("connect.discardQuestion", { name: shownName(s) }), { yes: t("connect.discard"), no: t("leave.stay") },
-    () => closeSettings(), "button[type=submit]", () => {
+  const close = conn.panel.querySelector(".server-close");
+  close.focus(); // asked by Back from a field: the box takes the focus from its anchor alone
+  window.MassimoParts.confirm(close, {
+    kind: "warning",
+    text: t("connect.discardQuestion", { name: shownName(s) }),
+    yes: t("connect.discard"),
+    no: t("leave.stay"),
+    focusNo: true,
+    onYes: () => closeSettings(),
+    onNo: () => {
       markConnection(); // the fields as they stand now, put back meanwhile perhaps
       syncBack();
-    });
+    },
+  });
 }
 
 function addressInput(value) {
@@ -812,7 +816,7 @@ let sectionSeq = 0;
 // it holds what is kept, and under them, after a rule, Remove server
 // with a line that says what it does, whose question warns of a key or a
 // session left; Login, its session with Sign out, the login by
-// fingerprint kept with its user, its key's id and Turn off, or Store
+// fingerprint kept with its user, its key's id and Forget login, or Store
 // login, and the keys and sessions left valid there, each acting at once
 // (fillLogin); Info (AP MobileApp v1.7, D163-A), the server's version and
 // id under Server (fillServer) and the certificate in place under
@@ -852,7 +856,8 @@ function settingsPanel(s) {
     if (left.length) question += " " + tn("connect.removeKeysLeft", left.length, { ids: left.map((k) => k.id).join(", ") });
     if (refused.length) question += " " + tn("connect.removeKeysRefused", refused.length, { ids: refused.map((k) => k.id).join(", "), name: s.name }); // D142-A
     if (unended.length) question += " " + tn("connect.removeSessionsLeft", unended.length, { ids: unended.map((x) => x.id).join(", ") });
-    confirmInPlace(removeBox.querySelector(".actions"), question, { yes: t("connect.remove") }, () => removeServer(s.id, msg), ".server-remove");
+    hideToast(); // the box may reach the window's foot, where the toast would cover it
+    window.MassimoParts.confirm(remove, { kind: "warning", text: question, yes: t("connect.remove"), onYes: () => removeServer(s.id, msg) });
   });
   // Remove on a line of its own under Cancel and Save, after a rule, with
   // what it does (AP MobileApp, F34); its line follows the login (fillFacts)
@@ -906,7 +911,6 @@ function settingsPanel(s) {
   panel.append(head, tabs, connection, login, info);
   conn.fields = { name, lan, remote, start, ask, push };
   conn.opened = keptValues(s);
-  conn.discard = null;
   showSection(panel, "connection");
   fillFacts(panel, s);
   return panel;
@@ -956,7 +960,7 @@ async function saveSettings(id, form, f) {
 // profile's address takes it (ui/src/profile/index.tsx).
 const MAX_KEY_ID = 999999999999999;
 
-// keysLeft are the keys of the phone's that Turn off or Forget all could
+// keysLeft are the keys of the phone's that Forget login or Forget all could
 // not revoke at a server, each {user, id} (`unrevoked`, contract version
 // 4), with `refused: true` where the server refused the key's own revoke
 // (AP MobileApp, D139-A); none from an app before it.
@@ -1013,7 +1017,7 @@ function fillFacts(panel, s) {
 // MobileApp, D111-A): the session the app holds there, with Sign out,
 // which says while the server does not answer that Sign out ends it there
 // the next time the app reaches the server (F42, D105-A), the login by
-// fingerprint kept there, with its user, its key's id and Turn off, or,
+// fingerprint kept there, with its user, its key's id and Forget login, or,
 // where the app holds a session and keeps no login, Store login,
 // each key of the phone's left valid there, with Show in My profile,
 // which opens the server's page at My profile with that key marked, off
@@ -1364,8 +1368,22 @@ async function signOut(id, btn, msg) {
   if (!(res && res.ended)) probeServer(serverById(id));
 }
 
-// signOutAll signs the app out of every server (signOutAll), from the ☰.
-async function signOutAll() {
+// signOutAll signs the app out of every server (signOutAll), from the ☰,
+// once the user confirmed it in the shared box, a warning under the ☰
+// (AP AppPages v1.1, D17-A).
+function signOutAll() {
+  conn.toastServer = null;
+  hideToast();
+  window.MassimoParts.confirm(menuButton(), {
+    kind: "warning",
+    text: t("connect.signOutAllQuestion"),
+    yes: t("connect.signOutAll"),
+    onYes: signedOutAll,
+  });
+}
+
+// signedOutAll is signOutAll's action: the sessions dropped, the list drawn again.
+async function signedOutAll() {
   try {
     await conn.bridge.signOutAll();
   } catch (e) {
@@ -1630,19 +1648,34 @@ function fillCert(panel, s) {
   box.appendChild(facts);
 }
 
-// turnOff turns a server's login by fingerprint off (forget, which
+// turnOff asks, in the shared box under its button, a warning, whether to
+// forget a server's login by fingerprint (AP AppPages v1.1, D17-A, D22-A),
+// and forgets it (forgetLogin) on Yes. The box lives beside the button: a
+// redraw of the Login section that removes the button takes it away too.
+function turnOff(id, btn, msg) {
+  const s = serverById(id);
+  hideToast(); // the box may reach the window's foot, where the toast would cover it
+  window.MassimoParts.confirm(btn, {
+    kind: "warning",
+    text: t("connect.loginOffQuestion", { name: s ? s.name : "" }),
+    yes: t("connect.loginOffYes"),
+    onYes: () => forgetLogin(id, btn, msg),
+  });
+}
+
+// forgetLogin forgets a server's login by fingerprint (forget, which
 // revokes the key at the address the probe chose, with the session the
 // app holds there or with the key itself after the fingerprint, and
 // signs the app out there); the open settings lose its line and the
 // session's, drawn again from the list read again (fillFacts), and keep
 // what is typed in them, and the toast says whether
-// the server revoked the key, or whether this Turn off left it, to revoke
+// the server revoked the key, or whether this Forget login left it, to revoke
 // at the next sign-in there (`left`, contract version 4), or by its revoke
 // code the next time the app reaches the server (`pending`, version 6), or
 // whether the server refused the key, revoked or given a new secret elsewhere,
 // which its words say no more of (`refused`, AP MobileApp D137-A, D142-A); a
 // server that did not revoke it is probed again (AP MobileApp, D108-A).
-async function turnOff(id, btn, msg) {
+async function forgetLogin(id, btn, msg) {
   const s = serverById(id);
   const p = conn.probes[id] || {};
   const url = p.state === "lan" || p.state === "remote" ? p.url : "";
@@ -1671,37 +1704,9 @@ function menuButton() {
   return $("servers-menu").querySelector("summary");
 }
 
-// askInCard asks in the Servers card, under the list, what an entry of
-// the ☰ asks before it acts: No and Escape take the question back, Yes
-// runs onYes (which returns its promise, see confirmBox) and then takes
-// it back; the focus goes back to the ☰ either way. The toast of an
-// earlier action goes, so that it covers no part of the question on a
-// phone.
-function askInCard(text, yes, onYes) {
-  conn.toastServer = null;
-  hideToast();
-  const spot = $("servers-ask");
-  const done = () => {
-    clear(spot);
-    spot.classList.add("hidden");
-    menuButton().focus();
-  };
-  const box = confirmBox(text, { yes }, async () => {
-    try {
-      await onYes();
-    } finally {
-      done();
-    }
-  }, done);
-  clear(spot);
-  spot.appendChild(box);
-  spot.classList.remove("hidden");
-  box.focusFirst();
-  box.scrollIntoView({ block: "nearest" });
-}
-
-// forgetAll turns every kept login off, from the ☰, once the user
-// confirmed it in the card: each key revoked at its server as Turn off
+// forgetAll forgets every kept login, from the ☰, once the user
+// confirmed it in the shared box, a warning under the ☰ (AP AppPages v1.1,
+// D17-A): each key revoked at its server as Forget login
 // revokes it and the app signed out there, the fingerprint asked once per
 // server where the app holds no session there, then forgotten on the phone
 // (forgetAll, contract version 4); the toast names the servers that keep a
@@ -1710,7 +1715,9 @@ function askInCard(text, yes, onYes) {
 // here (D142-A). An app before version 4 answers
 // without them, and forgot on the phone alone.
 function forgetAll() {
-  askInCard(t("connect.forgetAllQuestion"), t("connect.forgetAll"), async () => {
+  conn.toastServer = null; // the toast of an earlier action goes, so that it covers no part of the question on a phone
+  hideToast();
+  window.MassimoParts.confirm(menuButton(), { kind: "warning", text: t("connect.forgetAllQuestion"), yes: t("connect.forgetAll"), onYes: async () => {
     const names = new Map(conn.servers.map((s) => [s.id, s.name || hostOf(s.lan || s.remote)]));
     const named = (ids) => ids.map((id) => names.get(id) || id).join(", ");
     let res;
@@ -1738,11 +1745,11 @@ function forgetAll() {
     if (res.left.length) text += " " + tn("connect.forgotKeysLeft", res.left.length, { names: named(res.left) });
     if (res.local.length) text += " " + tn("connect.forgotKeysLocal", res.local.length, { names: named(res.local) });
     say(text);
-  });
+  } });
 }
 
 // removeServer forgets a server, its certificate, its session and its
-// kept login, the login turned off first as Turn off does, else the session
+// kept login, the login forgotten first as Forget login does, else the session
 // signed out, at the address the probe chose (remove, contract version 5),
 // and says so in the toast: the login's key revoked, the ids of the phone's
 // keys and sessions still valid there, whether their revoke codes end them
@@ -2061,14 +2068,6 @@ function closeTop() {
     return;
   }
   const top = conn.panels.filter(counts).pop();
-  // the settings' question open: Back is its Stay (its Cancel, D3-A), the settings staying with their changes
-  if (top === "settings" && conn.discard && conn.discard.isConnected) {
-    const stay = conn.discard.querySelector(".confirm-no");
-    if (stay) {
-      stay.click();
-      return;
-    }
-  }
   if (top === "settings" && !conn.open) panelShown("settings", false); // gone by other means: nothing to close
   else if (top === "settings") closeSettingsAsked();
   else if (top === "add") closeAdd(true);
