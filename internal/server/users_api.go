@@ -1024,13 +1024,19 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	// which takes the second factor and a pending one-time code too (AP
 	// Dropdowns v1.6, Block 17, D56-D): that is users', with the rank rule,
 	// which neither passwords nor guests give; refused before anything is
-	// written, a display name of the same request included. One's own removal
-	// and an integration's user's keep their rule and take nothing else.
+	// written, a display name of the same request included, and asked again
+	// inside the transactions that write (keyOnlyOn). One's own removal and an
+	// integration's user's keep their rule and take nothing else.
 	keyOnly := req.Password != nil && *req.Password == "" && req.Record == nil && !a.self && u.IntegrationID == 0
-	keyOnlyMay := func(c store.User) error { return s.mayKeyOnly(r, c, a) }
+	var keyOnlyCheck func(store.User) error
 	if keyOnly {
-		if err := keyOnlyMay(u); err != nil {
+		if err := s.mayKeyOnly(r, u, a); err != nil {
 			return err
+		}
+		// read now, outside any transaction (keyOnlyOn)
+		keyOnlyCheck = s.keyOnlyOn(r, u, a)
+		if h := s.opts.keyOnlyChecked; h != nil {
+			h(u.Name)
 		}
 	}
 	if req.Password != nil && *req.Password != "" {
@@ -1173,6 +1179,14 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	if req.DisplayName != nil || req.Role != nil || req.Disabled != nil || setEnd {
 		u, err = st.UpdateUser(ctx, u.Name, func(c *store.User) error {
+			// Key only's rule on the user as the write reads it, before the
+			// name, role or state is written: a refusal leaves them as they
+			// were (a factor set up since the check above, say).
+			if keyOnlyCheck != nil {
+				if err := keyOnlyCheck(*c); err != nil {
+					return err
+				}
+			}
 			// Asked again of the user as the write reads it: another change
 			// since the check above, an owner's making it an owner, say,
 			// leaves what the caller may change of it smaller.
@@ -1229,8 +1243,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			// the rule asked again of the user as the write reads it: a role
 			// changed, or a second factor set up, since the check above
 			// leaves what the caller may remove smaller, as UpdateUser's
-			// closure has it
-			took, err := s.setKeyOnly(r, st, u, by, keyOnlyMay)
+			// closure has it; u is the user as the write of the name, role or
+			// state above left it, whose role the roles are read for now
+			took, err := s.setKeyOnly(r, st, u, by, s.keyOnlyOn(r, u, a))
 			if err != nil {
 				return err
 			}
@@ -1284,6 +1299,43 @@ func (s *Server) mayKeyOnly(r *http.Request, c store.User, a access) error {
 		return a.rankFail(c.Role, "users")
 	}
 	return nil
+}
+
+// keyOnlyOn is mayKeyOnly for a closure that a store transaction runs on the
+// user it reads, UpdateUser's change and SetKeyOnly's check, was being the
+// user as the caller read it. Such a closure runs inside the transaction that
+// holds the store's one connection, and so may read nothing from the store: a
+// read of its own would wait for the connection for ever, with factorMu held
+// and every other request of the store behind it. The rank rule reads the roles
+// from the store, the first time it is asked of one; the roles it is asked of
+// here are read before the closure exists (ranks, lifts), outside any
+// transaction, and a user whose role is no longer was's is refused without
+// asking it, as a rank that no longer holds is, since a role the rule has not
+// read would be read in the transaction. Nothing else mayKeyOnly does reads
+// the store (mayReset, signedInOnly and refuseCapability read the principal
+// alone).
+func (s *Server) keyOnlyOn(r *http.Request, was store.User, a access) func(store.User) error {
+	a.ranks(was.Role)
+	if a.lifts != nil {
+		a.lifts(was.Role)
+	}
+	return func(c store.User) error {
+		if c.Role != was.Role {
+			return roleMoved(c.Role)
+		}
+		return s.mayKeyOnly(r, c, a)
+	}
+}
+
+// roleMoved is the refusal of a user whose role is no longer the one the rank
+// rule was asked of: the answers of rankFail for a role the caller does not
+// outrank, given without asking the rule, which would read the role from the
+// store. The caller may ask again: the rule then reads the role it is now.
+func roleMoved(role string) error {
+	if role == store.RoleOwner {
+		return refuse(http.StatusForbidden, codeUserOwnerOnly)
+	}
+	return refuse(http.StatusForbidden, codeRoleBeyondYours, role)
 }
 
 // setKeyOnly removes the password of the user u, another's, and with it the

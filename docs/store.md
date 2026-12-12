@@ -2032,8 +2032,9 @@ takes the second factor with its recovery codes, what asks the factor at a
 provider's sign-in and a pending one-time code in the same transaction, and
 reports which of the two it took (AP Dropdowns v1.6, Block 17); the caller's
 rule is asked again of the user as that transaction reads it (a `check`, as
-`UpdateUser`'s change is), so that a role or a factor changed since the caller
-looked is judged, and a refusal takes nothing;
+`UpdateUser`'s change is, which reads nothing from the store, the transaction
+holding its one connection), so that a role or a factor changed since the
+caller looked is judged, and a refusal takes nothing;
 the removal of `SetPassword`, one's own and an integration's user's, takes the
 password alone.
 

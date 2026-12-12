@@ -4,7 +4,11 @@
 package server
 
 import (
+	"context"
+	"errors"
+	"net/http/httptest"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,9 +26,13 @@ type keyOnlyRig struct {
 	keeper, manager, greeter string // their API keys
 }
 
-func newKeyOnlyRig(t *testing.T) keyOnlyRig {
+func newKeyOnlyRig(t *testing.T, mod ...func(*Options)) keyOnlyRig {
 	t.Helper()
-	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
+	opts := storeOptions(t, t.TempDir(), "secret")
+	for _, m := range mod {
+		m(&opts)
+	}
+	r := startServer(t, withOptions(opts))
 	st := r.st
 	for _, role := range []store.Role{
 		{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users"}},
@@ -330,5 +338,169 @@ func TestKeyOnlyOwnRemovalPrunesNothing(t *testing.T) {
 	}
 	if code, text := callAPI(t, r.ts, "GET", "/api/v1/me", session, ""); code != 200 {
 		t.Errorf("the session after one's own removal: %d %s", code, text)
+	}
+}
+
+// The rule's closures run inside a store transaction, which holds the store's
+// one connection: one that asked the store for a role it had not read would
+// wait for ever. A user whose role changed after the caller looked is
+// refused at once with the answers of a rank that no longer holds, the
+// closure asking the real rule on a user whose role is the one it was made
+// for, which reads nothing (keyOnlyOn). Both go through the real rule in
+// SetKeyOnly's transaction, with a deadline far above what they take.
+func TestKeyOnlyCheckReadsNothingInTheTransaction(t *testing.T) {
+	t.Parallel()
+	r := newKeyOnlyRig(t)
+	s, st := r.s, r.st
+	r.plain(t, "viewer1", store.RoleViewer) // its role stays
+	r.plain(t, "viewer2", store.RoleViewer) // its role changes after the read, twice
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	p, err := s.resolve(ctx, modeUsers, r.keeper, clientFrom{ip: "127.0.0.1"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := withPrincipal(httptest.NewRequestWithContext(ctx, "PUT", "/api/v1/users/viewer1", nil), p)
+	// the caller's read of the user, and what the request did before the write
+	checkOf := func(name string) func(store.User) error {
+		was, _, err := st.User(ctx, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.keyOnlyOn(req, was, s.accessOf(ctx, p, name))
+	}
+	unchanged, moved, movedToOwner := checkOf("viewer1"), checkOf("viewer2"), checkOf("viewer2")
+	// another request gave viewer2 a role the rule has not read: greeter, whose set
+	// is no part of the keeper's, and then the owner's
+	if _, err := st.UpdateUser(ctx, "viewer2", func(u *store.User) error { u.Role = "greeter"; return nil }, 0); err != nil {
+		t.Fatal(err)
+	}
+	refusedAtOnce := func(what string, check func(store.User) error, code *errCode, user string) {
+		t.Helper()
+		start := time.Now()
+		got, err := st.SetKeyOnly(ctx, user, 0, check)
+		var he *httpError
+		if !errors.As(err, &he) || he.status != 403 || he.code != code || got != (store.Pruned{}) {
+			t.Errorf("%s: %+v %v, want 403 %s", what, got, err, code.name)
+		}
+		if errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 2*time.Second {
+			t.Errorf("%s: waited %v for the store: %v", what, time.Since(start), err)
+		}
+		if u, _, _ := st.User(ctx, user); !u.HasPassword {
+			t.Errorf("%s: the password went", what)
+		}
+	}
+	refusedAtOnce("a role changed to one not read", moved, codeRoleBeyondYours, "viewer2")
+	if _, err := st.UpdateUser(ctx, "viewer2", func(u *store.User) error { u.Role = store.RoleOwner; return nil }, 0); err != nil {
+		t.Fatal(err)
+	}
+	refusedAtOnce("a role changed to owner", movedToOwner, codeUserOwnerOnly, "viewer2")
+
+	// the role as read: the real rule is asked inside the transaction and lets it through
+	start := time.Now()
+	if got, err := st.SetKeyOnly(ctx, "viewer1", 0, unchanged); err != nil || got != (store.Pruned{}) {
+		t.Fatalf("a role as read: %+v %v", got, err)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Errorf("a role as read: waited %v", time.Since(start))
+	}
+	if u, _, _ := st.User(ctx, "viewer1"); u.HasPassword {
+		t.Error("the password stayed")
+	}
+}
+
+// A second factor set up, or a role changed, after the request read the user
+// is judged where the write reads it: Key only for a user who has a factor
+// by then is refused for a key as it is for one who had it from the start,
+// and a display name of the same request is not written; a signed-in session
+// is let through.
+func TestKeyOnlyAsksAgainOnTheRowWritten(t *testing.T) {
+	t.Parallel()
+	var meanwhile atomic.Pointer[func(name string)]
+	r := newKeyOnlyRig(t, func(o *Options) {
+		o.keyOnlyChecked = func(name string) {
+			if h := meanwhile.Load(); h != nil {
+				(*h)(name)
+			}
+		}
+	})
+	ts, st, ctx := r.ts, r.st, t.Context()
+	setUp := func(name string) {
+		u, ok, err := st.User(ctx, name)
+		if err != nil || !ok {
+			t.Errorf("user %s: %v %v", name, ok, err)
+			return
+		}
+		if _, err := st.SetFactor(ctx, u.ID, secondSecret, 0); err != nil {
+			t.Error(err)
+		}
+	}
+	meanwhile.Store(&setUp)
+	const reset = "another user's second factor is reset, and a one-time code made for them, by a signed-in user, never with an API key, or with massimo on the server"
+	for _, c := range []struct{ name, body string }{
+		{"viewer1", `{"display_name":"Changed","password":""}`},
+		{"viewer2", `{"password":""}`},
+	} {
+		r.plain(t, c.name, store.RoleViewer)
+		code, text := callAPI(t, ts, "PUT", "/api/v1/users/"+c.name, r.keeper, c.body)
+		if code != 403 || answerCode(text) != "2fa_reset_session" || errorOf(text) != reset {
+			t.Errorf("%s, a factor set up after the read, by a key: %d %s", c.body, code, text)
+		}
+		u, _, _ := st.User(ctx, c.name)
+		if !u.HasPassword || !u.HasFactor || u.DisplayName == "Changed" {
+			t.Errorf("%s: the refused request wrote: %+v", c.body, u)
+		}
+		if left, _ := st.RecoveryLeft(ctx, u.ID); left == 0 {
+			t.Errorf("%s: the recovery codes went", c.body)
+		}
+	}
+	// a signed-in session may take it
+	r.plain(t, "viewer3", store.RoleViewer)
+	code, text := callAPI(t, ts, "PUT", "/api/v1/users/viewer3", signedIn(t, st, "keeper1"), `{"display_name":"Changed","password":""}`)
+	if u := decodeUserView(text); code != 200 || u.HasPassword || u.SecondFactor || u.DisplayName != "Changed" {
+		t.Errorf("a factor set up after the read, by a session: %d %s", code, text)
+	}
+}
+
+// Key only through an integration's call is refused for a user who has a
+// second factor: a call through an integration is no signed-in session
+// (signedInOnly), however many capabilities it holds. An integration's key
+// holds no users, so that the route itself refuses it (the answer below); the
+// rule's own answer is asked of a principal through an integration that does
+// hold it and has a session, which only the rule can tell from a user's.
+func TestKeyOnlyOfAFactorThroughAnIntegrationIsRefused(t *testing.T) {
+	t.Parallel()
+	r := newKeyOnlyRig(t)
+	r.target(t, "viewer1", store.RoleViewer)
+	_, integ := registerHA(t, r.st, []string{"read", "users"})
+	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/users/viewer1", integ, `{"password":""}`); code != 403 {
+		t.Errorf("an integration's key: %d %s, want 403", code, text)
+	}
+	if password, factor := r.is(t, "viewer1"); !password || !factor {
+		t.Errorf("the refused request wrote: password %v, factor %v", password, factor)
+	}
+	factored := store.User{Name: "viewer1", Role: store.RoleViewer, HasFactor: true}
+	req := httptest.NewRequest("PUT", "/api/v1/users/viewer1", nil)
+	for _, c := range []struct {
+		what string
+		p    *principal
+	}{
+		{"an integration's call, a session of a user", &principal{mode: modeUsers, user: store.User{Name: "keeper1", Role: "keeper"},
+			integration: &store.Integration{ID: 7}, token: store.Token{Kind: store.TokenSession}, caps: map[string]bool{"users": true}}},
+		{"a user of an integration, a session", &principal{mode: modeUsers, user: store.User{Name: "keeper1", Role: "keeper", IntegrationID: 7},
+			token: store.Token{Kind: store.TokenSession}, caps: map[string]bool{"users": true}}},
+	} {
+		err := r.s.mayKeyOnly(withPrincipal(req, c.p), factored, access{all: true, p: c.p})
+		var he *httpError
+		if !errors.As(err, &he) || he.status != 403 || he.code != code2FAResetSession {
+			t.Errorf("%s: %v, want 403 2fa_reset_session", c.what, err)
+		}
+	}
+	// the same principal for a user without a factor passes the rule, as a key does
+	plainUser := store.User{Name: "viewer2", Role: store.RoleViewer}
+	p := &principal{mode: modeUsers, user: store.User{Name: "keeper1", Role: "keeper"}, integration: &store.Integration{ID: 7},
+		token: store.Token{Kind: store.TokenSession}, caps: map[string]bool{"users": true}}
+	if err := r.s.mayKeyOnly(withPrincipal(req, p), plainUser, access{all: true, p: p}); err != nil {
+		t.Errorf("a user without a factor: %v", err)
 	}
 }

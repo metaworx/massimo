@@ -635,6 +635,8 @@ type Pruned struct {
 // before anything is written: the caller's rule, judged again on the row
 // written, since a role changed after the caller looked would leave it a
 // user the caller may not remove; its error ends the call with nothing taken.
+// check runs inside the transaction, which holds the store's one connection:
+// it must read nothing from the store, a read would wait for it for ever.
 // It does not look at who the user is otherwise: an integration's user has
 // no factor and no code to take, and the caller, the server's PUT of a user,
 // lets another's removal through only to a holder of users.
