@@ -1,4 +1,4 @@
-# Testing the web UI (v1.72.0)
+# Testing the web UI (v1.73.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -1501,6 +1501,32 @@ the server's and the test's, in order,
   and fails the test on anything else, naming what it could not undo;
   `cleanup(*steps)` runs every step of a cleanup, one that fails among them,
   and raises the first error once all have run.
+- **A second ask on the same page** (`reboot_says` of `test_error_texts.py`):
+  a helper that answers a route,
+  shows the view and reads what the page drew names what it waits for,
+  the text of that answer, in a parameter with no default;
+  a second ask on one page waits for what its own answer says,
+  never for what any answer says.
+  A wait that the first answer already meets (the reboot's last failure,
+  `includes('exit status 1')`, a list's `length > 0`, a view's visibility,
+  which `show_view` waits for alone) returns before the page draws the second answer,
+  and the read that follows it has the first's text:
+  `test_kept_errors_in_the_page_language[1100-de]` failed so on CI, 2026-12-12,
+  its second answer's text expected and the first's read.
+  With the second answer drawn 1.5 s late,
+  the old helper failed the test in 1100-en and 1100-de,
+  and with `want` given for both asks it passed in both.
+  The sweep of `tools/ui-test` for the shape found that one: `restart_says`,
+  `software_says`, `wait_state`, `msg_is`, `keys_msg_is`,
+  `values_are` and `rows` name their text or count,
+  `refused_line` waits for a text other than the one before its ask,
+  `press` for a value other than the old one,
+  `wait_toast` for the text of its own,
+  `close_toast` between two asks of the same text,
+  a copy empties the clipboard before each (`test_copy.py`, `test_connect.py`),
+  and `wait_held` on one list is asked again after `answer_all`
+  or `release_settings` emptied it.
+  A new helper of this shape takes its text as a required parameter.
 - **The scale** (`scaled(seconds)`, `UI_TEST_SCALE`, AP SteadyTests, Block 3):
   each wait of the suite lasts its seconds times `UI_TEST_SCALE`,
   a positive number,
