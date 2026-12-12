@@ -83,6 +83,12 @@ class Bridge(
          * the recent apps.
          */
         fun exit()
+
+        /**
+         * backOpen is told by the list's page whether anything on it is open that Back closes (contract version 10): while
+         * the list is shown the back callback is on exactly while it is.
+         */
+        fun backOpen(open: Boolean)
     }
 
     /** Reply posts a message back to the frame that sent one. */
@@ -463,6 +469,11 @@ class Bridge(
             "openAppSettings" -> {
                 answer.ok(null)
                 host.connectPage(Origins.APP_SETTINGS)
+            }
+            // whether the list's page has anything open (contract version 10; AP AppPages v1.1, Block 3): the back callback follows
+            "backOpen" -> {
+                host.backOpen(args.opt(0) == true)
+                answer.ok(null)
             }
             // the list's ☰ (contract version 7; AP MobileApp, Block 19): the build's version, whether the phone has a strong
             // biometric enrolled, which Store login needs, and Exit: from then on nothing of this activity's goes to a server, not

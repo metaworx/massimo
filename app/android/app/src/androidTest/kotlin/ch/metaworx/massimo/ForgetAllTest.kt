@@ -27,14 +27,14 @@ class ForgetAllTest : EmulatorTest() {
         val ka = keepLogin(ta, A, ia)
         val kb = keepLogin(tb, B, ib)
         page.click("#menu-sign-out-all") // no session held: every key opens only after the prompt
-        page.waitFor("conn.servers.length === 2 && conn.servers.every((s) => !s.session)", "signed out of both")
+        confirm()
+        page.waitFor("conn.servers.length === 2 && conn.servers.every((s) => !s.session) && !document.querySelector('.float.confirm-box')", "signed out of both, its question gone")
         val ma = ha.mark()
         val mb = hb.mark()
         page.click("#menu-forget-all")
-        page.waitFor("!!document.querySelector('#servers-ask .confirm-yes')", "Forget all's question")
-        page.click("#servers-ask .confirm-yes")
+        confirm()
         Prompt.pass(Prompt.forgetAll())
-        page.waitFor("conn.servers.length === 2 && conn.servers.every((s) => !s.login)", "both logins forgotten")
+        page.waitFor("conn.servers.length === 2 && conn.servers.every((s) => !s.login) && !document.querySelector('.float.confirm-box')", "both logins forgotten, its question gone")
         Prompt.none(NO_MORE_MS)
         for ((h, mark, key) in listOf(Triple(ha, ma, ka), Triple(hb, mb, kb))) {
             val rows = h.since(mark)

@@ -669,59 +669,6 @@ function showResult(el, text, ok) {
 // app.js).
 const failedLines = new Set();
 
-// confirmBox asks in the page whether to go on, for the app's page (the
-// parts ask in a floating box, Question of ui/src/shared/question.tsx): the
-// question, No and Yes (yes and no their labels, Yes the primary), Escape for No. The
-// caller puts it where the action was asked for, and may focus it. Yes
-// is busy (setBusy) and No off from Yes's click until the promise onYes
-// returns has settled, so that a double click sends one request.
-function confirmBox(text, { yes, no }, onYes, onNo) {
-  const box = document.createElement("div");
-  box.className = "panel confirm-box";
-  box.setAttribute("role", "group");
-  const q = textEl("span", text, "confirm-text");
-  q.id = "confirm-" + ++fieldSeq;
-  box.setAttribute("aria-labelledby", q.id);
-  const noBtn = button(no || t("action.cancel"), "confirm-no", onNo);
-  const yesBtn = button(yes, "confirm-yes primary", () => {
-    if (isBusy(yesBtn)) return;
-    const noWas = noBtn.disabled;
-    noBtn.disabled = true;
-    whileBusy(yesBtn, () => onYes && onYes()).finally(() => {
-      noBtn.disabled = noWas;
-    });
-  });
-  const actions = document.createElement("div");
-  actions.className = "actions";
-  actions.append(noBtn, yesBtn);
-  box.append(q, actions);
-  box.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Escape") return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    if (onNo) onNo();
-  });
-  box.focusFirst = () => noBtn.focus();
-  return box;
-}
-
-// confirmInPlace asks in place of a row of actions, as the Remove of the
-// app's page does: the question takes the row's place, Yes runs onYes (which
-// returns the removal's promise, see confirmBox), and No and Escape put
-// the row back with the focus on the element of focusSelector in it,
-// then tell onNo, where given.
-function confirmInPlace(actions, text, labels, onYes, focusSelector, onNo) {
-  const box = confirmBox(text, labels, onYes, () => {
-    box.replaceWith(actions);
-    const el = focusSelector && actions.querySelector(focusSelector);
-    if (el) el.focus();
-    if (onNo) onNo();
-  });
-  actions.replaceWith(box);
-  box.focusFirst();
-  return box;
-}
-
 // fromTemplate clones the first element of a <template> of the page.
 // The template's data-i18n texts are those of the language of the last
 // applyI18n(document); a change of language applies them again and then

@@ -27,7 +27,7 @@ import { DateTime, Field, FormFooter, NumberField, numberNorm, Select, Switch, T
 import { Fold, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { Question, busyProps, useAsk, useBusy, useSetAtOnce, useSetOnceRead } from "../shared/question";
-import { isoOf, localOf } from "../shared/time";
+import { fmtShortTime, isoOf, localOf } from "../shared/time";
 import { type Changes, Identities } from "../shared/identities";
 import { Tokens } from "../shared/tokens";
 import { useAffected } from "../shared/affected";

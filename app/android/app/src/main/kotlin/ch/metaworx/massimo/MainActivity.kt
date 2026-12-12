@@ -97,6 +97,7 @@ class MainActivity : AppCompatActivity() {
     private val returnAsk = ReturnAsk()
     private var shown: String? = null // the origin of the page the WebView shows
     private var listLoading = false // the list's own load started, not yet finished (onPageFinished)
+    private var listOpen = false // what the list's page last said is open (Bridge.Host.backOpen), closed at each page start
     private var serverScript: ScriptHandler? = null
     private var scriptFor: String? = null
     private var warned = false
@@ -219,6 +220,14 @@ class MainActivity : AppCompatActivity() {
                         main.post { finishAndRemoveTask() }
                     }
                 }
+
+                // Back on the list (contract version 10): the callback follows what the page says is open. A stale
+                // true from the old list, arriving after a list-to-list load's onPageStarted, holds only until the
+                // new page's first word, which each load sends.
+                override fun backOpen(open: Boolean) {
+                    listOpen = open
+                    followBack()
+                }
             },
             servers = servers,
             keeper = keeper,
@@ -252,7 +261,10 @@ class MainActivity : AppCompatActivity() {
         setContentView(insetted(swipe, cover))
 
         back = object : OnBackPressedCallback(false) {
-            override fun handleOnBackPressed() = web.goBack()
+            // on the list, the page closes its top layer (the event back); on a server's page, the WebView goes back
+            override fun handleOnBackPressed() {
+                if (shown == Origins.APP) bridge.event(JSONObject().put("type", "back")) else web.goBack()
+            }
         }
         onBackPressedDispatcher.addCallback(this, back)
 
@@ -451,6 +463,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // followBack sets the back callback: while the list is shown, on exactly while its page says something is open, never
+    // from the WebView's history (the page keeps no entry of its own, and the pages before the list are forgotten); on a
+    // server's page, while the WebView can go back.
+    private fun followBack() {
+        back.isEnabled = if (shown == Origins.APP) listOpen else web.canGoBack()
+    }
+
     // pullDown is [web] in a SwipeRefreshLayout: pulled down while the
     // connect page is shown at its top (on in onPageStarted for the list
     // alone; SwipeRefreshLayout takes the pull only where the page cannot
@@ -583,9 +602,7 @@ class MainActivity : AppCompatActivity() {
             return true
         }
 
-        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-            back.isEnabled = view.canGoBack()
-        }
+        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) = followBack()
 
         // The page shown decides whether Recents may keep its picture. The
         // list in a server's page's place withholds the session of a server
@@ -594,6 +611,8 @@ class MainActivity : AppCompatActivity() {
         override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
             shown = url?.let(Origins::of)
             listLoading = shown == Origins.APP
+            listOpen = false // the page says what it has open again once it has loaded
+            followBack()
             if (shown == Origins.APP) bridge.leaving()
             swipe.isEnabled = shown == Origins.APP // the list's pull down alone
             privacy()
@@ -603,14 +622,14 @@ class MainActivity : AppCompatActivity() {
         // before it are forgotten, so that Back from it leaves the app, never
         // back into a server's page past its prompt. Its own load alone, an
         // onPageStarted's: the WebView may tell the end of a page's own
-        // history entry too (pushState, the list's menus and panels, AP
-        // MobileApp Block 19), which starts no load and keeps its entries,
-        // so that Back reaches the page.
+        // history entry too (replaceState, the list's App settings), which
+        // starts no load. The list's back callback is the page's state's,
+        // never canGoBack()'s (followBack).
         override fun onPageFinished(view: WebView, url: String?) {
             if (url?.let(Origins::of) != Origins.APP || !listLoading) return
             listLoading = false
             view.clearHistory()
-            back.isEnabled = view.canGoBack()
+            followBack()
             // the list shown: a removed server's revoke codes where the probe finds it (D112-A)
             bridge.postGone()
         }

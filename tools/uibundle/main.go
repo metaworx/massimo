@@ -8,7 +8,8 @@
 // scripts, from src/index.ts and what it imports; and
 // internal/server/ui/connect-parts.js, which the apps' connect page loads
 // and the app carries (docs/app.md), from src/connect.tsx and what it
-// imports, the shared parts alone. Preact and its signals come from
+// imports, the shared parts alone, which take no global of the web page
+// (guard.go). Preact and its signals come from
 // third_party/preact/, never from a node_modules; an import of anything
 // else is an error.
 //
@@ -37,14 +38,17 @@ import (
 const vendor = "third_party/preact"
 
 // A target is one bundle: its entry point and the file made of it, both
-// from the repository's top, and what its banner says it is.
-type target struct{ entry, out, what string }
+// from the repository's top, and what its banner says it is. A target with
+// a page is guarded (guard.go): the page, from the top, is the one that
+// loads the bundle, and the bundle takes no global of the web page's
+// scripts that the page does not load itself.
+type target struct{ entry, out, what, page string }
 
 // targets are the bundles make ui makes: the web page's, whose entry
 // point marks the repository's top, and the apps' connect page's.
 var targets = []target{
-	{"internal/server/ui/src/index.ts", "internal/server/ui/parts.js", "The web UI's parts"},
-	{"internal/server/ui/src/connect.tsx", "internal/server/ui/connect-parts.js", "The connect page's parts"},
+	{"internal/server/ui/src/index.ts", "internal/server/ui/parts.js", "The web UI's parts", ""},
+	{"internal/server/ui/src/connect.tsx", "internal/server/ui/connect-parts.js", "The connect page's parts", "internal/server/ui/connect.html"},
 }
 
 // banner opens a bundle: the licence of Massimo's own code, and where
@@ -142,7 +146,17 @@ func findRoot(dir string) (string, error) {
 
 // bundle is a target's bytes, made from the sources under root.
 func bundle(root string, t target) ([]byte, error) {
+	var define map[string]string
+	if t.page != "" {
+		names, err := pageGlobals(root, t.page)
+		if err != nil {
+			return nil, err
+		}
+		define = guardDefines(names)
+	}
 	res := api.Build(api.BuildOptions{
+		Define:        define,
+		Metafile:      t.page != "",
 		AbsWorkingDir: root,
 		EntryPoints:   []string{t.entry},
 		Outfile:       t.out,
@@ -177,6 +191,9 @@ func bundle(root string, t target) ([]byte, error) {
 	}
 	if len(res.OutputFiles) != 1 {
 		return nil, fmt.Errorf("esbuild wrote %d files, want 1", len(res.OutputFiles))
+	}
+	if found := markersIn(res.OutputFiles[0].Contents); len(found) > 0 {
+		return nil, guardError(root, t, found, res.Metafile)
 	}
 	return res.OutputFiles[0].Contents, nil
 }

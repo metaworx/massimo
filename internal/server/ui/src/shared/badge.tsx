@@ -7,13 +7,14 @@
  * A badge, a notice, a value's age and an action's result line as parts:
  * badgeEl and showResult of components.js and app.js, where the plain
  * code still has them. An age shows how old its value is by the page's
- * minute (minuteNow of shared/data.ts), which it reads as a signal.
+ * minute (minuteNow of shared/clock.ts), which it reads as a signal.
  */
 
 import type { ComponentChildren } from "preact";
 import type { Outcome } from "./action";
-import { minuteNow } from "./data";
+import { minuteNow } from "./clock";
 import { Mark, Sign } from "./icon";
+import { fmtShortTime } from "./time";
 
 /**
  * Badge is a small label (.flag) of a kind (ok, warn, bad, mode, fill-…):

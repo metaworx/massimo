@@ -1174,7 +1174,7 @@ Block 7):
   and an open window's warning and alert times,
   at which every problem list that names the window is drawn again,
   the tiles', the header's and a Cube's,
-  since each reads the window's state (`windowNow` of `shared/data.ts`).
+  since each reads the window's state (`windowNow` of `shared/clock.ts`).
   The fake Cube's window contact is open from the set's start,
   so its times come 5 and 10 minutes after it, into whichever test runs then:
   `test_unsaved.py`'s virtual thermostat drew its disk three times

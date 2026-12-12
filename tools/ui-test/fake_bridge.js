@@ -92,9 +92,9 @@
 //            waits, forgetAll names those servers, and session(id, url)
 //            takes the server's pending entries first, as a server that
 //            takes codes does, its entries gone from the list
-//   contract for kind "connect", the contract's version, 9 by default; 6
+//   contract for kind "connect", the contract's version, 10 by default; 6
 //            leaves out version 7's about, exit and keep, 8 version 9's
-//            takeNode
+//            takeNode, 9 version 10's backOpen
 //   appVersion the app's version about() gives, "0.18.0-test" by default
 //   canStrong false for a phone without a strong biometric enrolled, as
 //            about()'s can says (true by default)
@@ -139,6 +139,12 @@
 // fingerprint); else the server answered with the node taken, its login,
 // its key, its session and the keys and sessions left there forgotten,
 // its certificate kept.
+// backOpen (version 10; AP AppPages v1.1, Block 3) keeps what the page says is
+// open in window.__fakeBridge.backOpen, as the app's back callback is on
+// exactly while it is true; window.__fakeBridge.back() presses the phone's
+// Back as the app does: the event "back" sent to the page where the state
+// says open, and where it does not, the app left, counted in
+// window.__fakeBridge.left. It returns whether the event was sent.
 // Every call is recorded in window.__fakeBridge.calls as [name, args…]
 // (keep's proof only where one is given, proofStart's without its ke1,
 // proofFinish's without its login and ke3),
@@ -152,6 +158,16 @@
     servers: copy(cfg.servers || []),
     settings: copy(cfg.settings || { appearance: "system" }),
     token: cfg.token === undefined ? null : cfg.token,
+    backOpen: false, // what the page last said is open (version 10)
+    left: 0, // the times a Back found nothing open: the app left
+    back() {
+      if (!rec.backOpen) {
+        rec.left += 1;
+        return false;
+      }
+      window.dispatchEvent(new CustomEvent("massimo", { detail: { type: "back" } }));
+      return true;
+    },
   };
   window.__fakeBridge = rec;
   const call = (name, ...args) => rec.calls.push([name, ...copy(args)]);
@@ -349,7 +365,7 @@
   let seq = 0;
   const stores = copy(cfg.storeLogin || [true]);
   window.massimo = {
-    version: cfg.contract || 9,
+    version: cfg.contract || 10,
     servers() {
       call("servers");
       return later(rec.servers);
@@ -539,6 +555,14 @@
       }
       Object.assign(s, { node: want, login: "", login_key: 0, session: null, unrevoked: [], unended: [] });
       return later(s, 30);
+    };
+  }
+  if (!(cfg.contract < 10)) {
+    // version 10: whether anything is open on the page, which the app's Back follows
+    window.massimo.backOpen = (open) => {
+      call("backOpen", open);
+      rec.backOpen = open === true;
+      return later(null);
     };
   }
   if (cfg.push) window.massimo.push = {};

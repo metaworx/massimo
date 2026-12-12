@@ -2103,7 +2103,7 @@ def test_second_factor_badges(new_context, case, watch, guard, after_pages):
     assert not page.locator(".user-panel[data-name='b-provider'] summary .flag", has_text=keys).count(), "not for one who signs in through a provider"
     head = page.locator(".user-panel[data-name='b-both'] summary").first
     assert head.locator(".flag", has_text="2FA").get_attribute("title") == page.evaluate("t('users.has2fa')")
-    until = page.evaluate("(at) => t('users.hasCode', { time: fmtShortTime(Date.parse(at)) })", soon)
+    until = page.evaluate("(at) => t('users.hasCode', { time: MassimoParts.fmtShortTime(Date.parse(at)) })", soon)
     assert head.locator(".flag", has_text="OTP").get_attribute("title") == until
     sign = page.locator(".user-panel[data-name='b-missing'] summary .flag-sign")
     needs = page.evaluate("t('users.needs2fa')")

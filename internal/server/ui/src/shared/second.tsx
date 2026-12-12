@@ -41,6 +41,7 @@ import { useLang } from "./lang";
 import { NewPassword, newPasswordProblem, useListWait } from "./password";
 import { busyProps } from "./question";
 import { NewCode } from "./setupcode";
+import { fmtShortTime } from "./time";
 
 /** What the last step answers, as the password alone would have: a session, or a proof of the password. */
 export interface Passed {

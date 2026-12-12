@@ -53,7 +53,9 @@ class OriginsTest {
         val v7 = listOf("about", "exit", "keep", "proofStart", "proofFinish")
         // contract version 9: the take-on of another server at a server's addresses (AP MobileApp, D164-C)
         val v9 = listOf("takeNode")
-        for (call in connect + v3 + v7 + v9) {
+        // contract version 10: whether the list's page has anything open, which the app's Back follows (AP AppPages v1.1, Block 3)
+        val v10 = listOf("backOpen")
+        for (call in connect + v3 + v7 + v9 + v10) {
             assertTrue(call, Origins.allowed(Caller.CONNECT, call))
             assertFalse(call, Origins.allowed(Caller.SERVER, call))
         }

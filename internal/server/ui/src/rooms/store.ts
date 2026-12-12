@@ -17,7 +17,7 @@
 import { roomFormKey } from "../model/cube";
 import { focusForm } from "../shared/forms";
 import { effect } from "@preact/signals";
-import { clockTick, windowNow } from "../shared/data";
+import { clockTick, windowNow } from "../shared/clock";
 import { live } from "../shared/live";
 import { windowState } from "../model/device";
 import { isShown, showView } from "../shared/pages";

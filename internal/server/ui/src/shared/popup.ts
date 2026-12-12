@@ -23,6 +23,14 @@
  * alone, and takes an Escape pressed in it without doing anything. A box
  * whose button is gone from the page is closed as it would be placed.
  *
+ * The app's Back (AP AppPages v1.1, Block 3): openPopups counts the boxes
+ * that are shown, closeTopPopup closes the one opened last as Escape does
+ * (a held one stays), and watchPopups tells a page whenever one opens or
+ * goes, so that the page can tell the app whether Back has something to
+ * close. A modal dialog of dialog.tsx (Modal) joins the stack for those
+ * three (joinDialog) and for them alone: no click, focus or page change
+ * closes it.
+ *
  * Its place (D11-A): under its button, as wide as its content, kept EDGE
  * inside the window's sides; one placed by script (under) lines up with its
  * button's left edge, or with align "right" its right one, and is moved from
@@ -101,6 +109,8 @@ export interface Floated {
  */
 interface Open {
   f: Floating;
+  /** A modal dialog (joinDialog): it counts and Back closes it, and nothing else of the file's closes or places it. */
+  dialog?: boolean;
   top: number;
   fitted?: boolean;
   foot?: HTMLElement;
@@ -109,6 +119,19 @@ interface Open {
 
 /** The open boxes, the one opened last at the end. */
 const stack: Open[] = [];
+
+/** The open boxes that float, as the file's closing and placing reach them: not the dialogs that joined for Back. */
+function floats(): Open[] {
+  return stack.filter((o) => !o.dialog);
+}
+
+/** What watchPopups was given. */
+const watchers = new Set<() => void>();
+
+/** changed tells the watchers that a box opened or went. */
+function changed(): void {
+  for (const w of [...watchers]) w();
+}
 
 /** Counts the sign-outs, so that what a closed box keeps is dropped at one (float.tsx). */
 export const signOuts = signal(0);
@@ -120,11 +143,11 @@ export const signOuts = signal(0);
  */
 export function float(f: Floating): Floated {
   const button = f.button();
-  for (const o of [...stack]) {
+  for (const o of floats()) {
     if (!(button && o.f.box()?.contains(button))) dismiss(o);
   }
   const o: Open = { f, top: 0 };
-  if (!stack.length) listen(true);
+  if (!floats().length) listen(true);
   stack.push(o);
   place(o, true);
   // a box placed by script follows its button where the page above it grows or shrinks, or the dialog it is in
@@ -134,6 +157,7 @@ export function float(f: Floating): Floated {
     const dialog = modalOf(button);
     if (dialog) o.watch.observe(dialog);
   }
+  changed();
   return {
     place: (page) => {
       if (stack.includes(o)) place(o, !!page);
@@ -149,7 +173,8 @@ function drop(o: Open): void {
   stack.splice(i, 1);
   o.watch?.disconnect();
   o.foot?.remove();
-  if (!stack.length) listen(false);
+  if (!o.dialog && !floats().length) listen(false);
+  changed();
 }
 
 /** shut closes a box. */
@@ -165,18 +190,18 @@ function dismiss(o: Open): void {
 
 /** dismissPopups closes every open box that is not held: at a change of page (pages.ts). */
 export function dismissPopups(): void {
-  for (const o of [...stack]) dismiss(o);
+  for (const o of floats()) dismiss(o);
 }
 
 /** closePopups closes every open box, a held one too: at a sign-out (MassimoParts.signedOut), so that nothing of one stays for the next user. */
 export function closePopups(): void {
-  for (const o of [...stack]) shut(o);
+  for (const o of floats()) shut(o);
   signOuts.value++;
 }
 
 /** placePopups places again, without scrolling the page, the open boxes whose button is in root: where the header's row has changed (header/fold.ts). */
 export function placePopups(root: Node): void {
-  for (const o of [...stack]) {
+  for (const o of floats()) {
     const b = o.f.button();
     if (b && root.contains(b)) place(o, false);
   }
@@ -198,7 +223,7 @@ const before = new WeakMap<Event, Open[]>();
 // dialog may be closed by the time it ends.
 function clickStarts(ev: Event): void {
   const over = ev.composedPath().find((n): n is HTMLDialogElement => n instanceof HTMLDialogElement && n.matches(":modal"));
-  before.set(ev, stack.filter((o) => !over || over.contains(o.f.box() || null)));
+  before.set(ev, floats().filter((o) => !over || over.contains(o.f.box() || null)));
 }
 
 // Seen after the page's own handlers, so that a button that has just taken a
@@ -212,7 +237,7 @@ function clicked(ev: Event): void {
 
 function focused(ev: Event): void {
   const path = ev.composedPath();
-  for (const o of [...stack]) {
+  for (const o of floats()) {
     if (o.f.leave && !inside(o, path)) dismiss(o);
   }
 }
@@ -224,7 +249,7 @@ function focused(ev: Event): void {
 function pressed(ev: Event): void {
   if ((ev as KeyboardEvent).key !== "Escape") return;
   // the one opened last that is seen: one left on a page not shown, a held one, is not
-  const o = [...stack].reverse().find((x) => x.f.box()?.getClientRects().length);
+  const o = floats().reverse().find((x) => x.f.box()?.getClientRects().length);
   const box = o?.f.box();
   if (!o || !box || [...document.querySelectorAll("dialog:modal")].some((d) => !d.contains(box))) return;
   const held = !!o.f.held?.();
@@ -232,10 +257,65 @@ function pressed(ev: Event): void {
   ev.preventDefault();
   ev.stopPropagation();
   if (held) return;
+  closeOne(o);
+}
+
+/** closeOne closes a box that is not held as Escape does, the focus going to its button where it was in the box or on the button. */
+function closeOne(o: Open): void {
+  const box = o.f.box();
   const button = o.f.button();
-  const had = box.contains(document.activeElement) || !!button?.contains(document.activeElement);
+  const had = !!box?.contains(document.activeElement) || !!button?.contains(document.activeElement);
   shut(o);
   if (had) button?.focus({ preventScroll: true });
+}
+
+/** seen says whether an open box counts for Back: a box still in the page and shown, a dialog that is open. */
+function seen(o: Open): boolean {
+  const box = o.f.box();
+  if (!box?.isConnected) return false;
+  return o.dialog ? (box as HTMLDialogElement).open : box.getClientRects().length > 0;
+}
+
+/** openPopups counts the open boxes that are still in the page and shown, and the open dialogs that joined (joinDialog): what Back may close. A stale entry, whose box has left the page, does not count. */
+export function openPopups(): number {
+  return stack.filter(seen).length;
+}
+
+/**
+ * closeTopPopup closes the box opened last that is counted (openPopups) as
+ * Escape does, the focus given back to its button where it was in the box,
+ * and says whether there was one. A held box stays open (and counts as the
+ * one Back found): it is closed by a sign-out alone, a held dialog by its
+ * own end.
+ */
+export function closeTopPopup(): boolean {
+  const o = [...stack].reverse().find(seen);
+  if (!o) return false;
+  if (o.f.held?.()) return true;
+  if (o.dialog) (o.f.box() as HTMLDialogElement).close();
+  else closeOne(o);
+  return true;
+}
+
+/** watchPopups calls fn whenever a box opens or goes, and returns the function that stops it. */
+export function watchPopups(fn: () => void): () => void {
+  watchers.add(fn);
+  return () => {
+    watchers.delete(fn);
+  };
+}
+
+/**
+ * joinDialog has a modal dialog join the stack for Back (openPopups,
+ * closeTopPopup) while it is open: box is the dialog, close what Back does
+ * to it (as its Cancel does), held that Back leaves it open. It returns the
+ * function that takes it off the stack.
+ */
+export function joinDialog(f: { box: () => HTMLDialogElement | null | undefined; held?: () => boolean }): () => void {
+  const o: Open = { f: { button: () => null, box: f.box, close: () => f.box()?.close(), held: f.held }, top: 0, dialog: true };
+  stack.push(o);
+  changed();
+  return () => drop(o);
 }
 
 // A menu that is not on the base, the connect page's ☰ (dropdown of
@@ -244,19 +324,19 @@ function pressed(ev: Event): void {
 function toggled(ev: Event): void {
   const d = ev.target;
   if (!(d instanceof HTMLDetailsElement) || !d.open || !d.matches("details.menu")) return;
-  for (const o of [...stack]) {
+  for (const o of floats()) {
     const button = o.f.button();
     if (!(button && d.contains(button)) && !o.f.box()?.contains(d)) dismiss(o);
   }
 }
 
 function resized(): void {
-  for (const o of [...stack]) place(o, false);
+  for (const o of floats()) place(o, false);
 }
 
 // A box fixed in the window over a modal dialog follows its button as the dialog is scrolled.
 function dialogScrolled(ev: Event): void {
-  for (const o of [...stack]) {
+  for (const o of floats()) {
     if (o.f.under && ev.target === modalOf(o.f.button())) place(o, false);
   }
 }

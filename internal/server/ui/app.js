@@ -939,12 +939,6 @@ function fmtTimeOfDay(d) {
   return new Intl.DateTimeFormat(undefined, { day: "2-digit", month: "2-digit" }).format(d) + " " + time;
 }
 
-// fmtShortTime is an instant (ms) as day, month and time.
-function fmtShortTime(ms) {
-  const opts = { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false };
-  return new Intl.DateTimeFormat(i18n.lang, opts).format(new Date(ms));
-}
-
 function isThermostat(d) {
   return d.type === "radiator_thermostat" || d.type === "radiator_thermostat_plus" || d.type === "wall_thermostat";
 }
@@ -1156,7 +1150,7 @@ function linkText(c) {
   const s = linkState(c);
   if (s === "held") {
     const until = Date.parse((c.link && c.link.until) || "");
-    return t("link.held", { time: isNaN(until) ? "–" : fmtShortTime(until) });
+    return t("link.held", { time: isNaN(until) ? "–" : MassimoParts.fmtShortTime(until) });
   }
   if (s === "stale" || s === "busy" || s === "rebooting") return t("link." + s);
   return "";

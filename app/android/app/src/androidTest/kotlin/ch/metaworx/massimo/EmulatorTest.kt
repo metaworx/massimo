@@ -137,6 +137,15 @@ abstract class EmulatorTest {
     }
 
     /**
+     * confirm answers Yes to the question the page has just asked, in the floating box of the shared parts (AP AppPages
+     * v1.1, Block 4): Remove server, Forget login, Forget all and Sign out of all all ask there.
+     */
+    protected fun confirm() {
+        page.waitFor("!!document.querySelector('.float.confirm-box .confirm-yes')", "the page's question")
+        page.click(".float.confirm-box .confirm-yes")
+    }
+
+    /**
      * section shows the section [key] (connection, login or certificate) of
      * the server [id]'s open settings by its tab, as a user does (AP
      * MobileApp, D111-A).
