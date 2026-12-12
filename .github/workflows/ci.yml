@@ -16,7 +16,13 @@ name: CI
 # build and its flows on an emulator, only when it changes the app, the
 # web UI's files it bundles, its scripts or the release's workflows, and
 # the server backup's targets against Samba and MinIO only when it
-# changes the targets, their test, the Go module or this file; a
+# changes the targets, their test, the Go module or this file, and the
+# Debian package jobs and Race only when it changes a file they build, test
+# or read (the job reach, packaging/ci-reach.sh). A markdown document is no path for the
+# filters of the UI, LAN, platform, Android and backup targets jobs (but in
+# the web UI's own directory), and reaches the Debian package jobs and Race
+# only through the directories they read or a Go file of their packages
+# that names it. A
 # push to main, to a maintenance branch or of a tag runs all of it, but for
 # a push of a release commit to main or a maintenance branch, which its
 # tag's run tests (What to test).
@@ -143,7 +149,11 @@ jobs:
   # touches internal/serverbackup/, tools/target-test/, the Go module or
   # this file (AP ServerBackup, Block 8). The record has no room for a
   # word of its own: the job is skipped where tested is true, as Vet and
-  # test is. macos and windows, for
+  # test is. What the path filters of the jobs above do not see is a
+  # markdown document (changed, below), but for the web UI's directory,
+  # whose documents the app's bundle may take. The Debian package jobs and
+  # Race are no answer of this job: the job reach (below) asks
+  # packaging/ci-reach.sh for them on a pull request. macos and windows, for
   # the macOS LaunchDaemon and Windows service jobs, are true for a push
   # and a tag; for a pull request when it touches the announcement (one
   # list, which lan reads too: AP TestSpeed, D3-A) or the job's own paths:
@@ -177,7 +187,8 @@ jobs:
   # app (android), macos, windows and target (targets) answer false for
   # them, and left, the words comma-padded (",go,race,"), is what
   # the jobs without an answer of their own read: Vet and test, Race,
-  # armv6, govulncheck, the Debian package, actionlint, UI types and Site.
+  # armv6, govulncheck, the Debian package, actionlint, UI types and Site
+  # (Race and the Debian package jobs read it beside the answers of reach).
   # An unknown word, or both inputs set, makes this job fail after it has
   # written suite=false (and every other answer false) to its outputs, so
   # that no other job runs, All tests passed included, and the run is red.
@@ -235,7 +246,8 @@ jobs:
           # The words a manual run leaves out, comma-padded (",go,race,": a
           # blank at either end of an output might not survive), for the jobs whose answer is no answer of their own: Vet and
           # test, Race, armv6, govulncheck, the Debian package, actionlint,
-          # UI types and Site.
+          # UI types and Site (Race and the Debian package jobs read it
+          # beside the answers of reach).
           left="" leftwords=""
           # Each reason the answers have, for the log and the summary.
           why=()
@@ -371,7 +383,22 @@ jobs:
             fi
           fi
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            changed="$(git diff --name-only HEAD^1 HEAD)"
+            # Every file the change touches, a renamed one by both its names
+            # (--no-renames), which reach reads in its own job as well.
+            listed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
+            # The paths the filters below see: no markdown document (AP
+            # SteadyTests, D138-A). None of the six jobs they decide (UI,
+            # LAN, macOS, Windows, Android, Backup targets) runs, reads or
+            # ships a document: an embed pattern names none, and what the
+            # jobs run is Python, Kotlin, shell and Go tests that open none
+            # (the Go tests that read one run in Vet and test, which no
+            # filter limits). A document the web UI's directory holds
+            # stays, though, as the app's bundle takes what that directory
+            # has but for the leaves BundleUi names. This is no copy of
+            # config.ini's [ci] untested and site, which say what is no code
+            # at all (code=false, fingerprint.sh): these are the documents of
+            # tested code, among its files.
+            changed="$(awk '!/\.md$/ || /^internal\/server\/ui\//' <<<"$listed")"
             # The announcement, which the LAN, macOS and Windows jobs each
             # test beside another mDNS (AP TestSpeed, D3-A): the announcer,
             # the shared port, serve's setup and flags, and the Go module,
@@ -475,6 +502,93 @@ jobs:
             echo "macos_done=${macos_done}"
             echo "windows_done=${windows_done}"
           } >> "$GITHUB_OUTPUT"
+
+  # Whether a pull request's change reaches the Debian package jobs and Race
+  # (packaging/ci-reach.sh; AP SteadyTests, D138-A;
+  # GUIDELINES/project/CI.md, section 2): a job of its own, so that the Go
+  # it sets up and the modules go list downloads (about 25 to 30 s, no cache
+  # kept: cache: false, as in the jobs that keep their own) delay those two
+  # jobs alone, and What to test and every other job not at all. It runs for
+  # a pull request that tests code and whose code no Tested status holds;
+  # on a push, a tag and a manual run it is skipped, and so are its outputs,
+  # which leaves both jobs running. Only an answer of false skips a job: a
+  # reach that failed or was skipped has none, setup-go may fail (the script
+  # answers true without Go), and the script itself fails safe. The jobs
+  # that read it name their status function, as every job does. As target
+  # is, the two have no word in the Tested record (it is full at 140
+  # characters): where tested is true they are skipped, and a pull request
+  # that the rule kept them out of counts them as passed with the rest.
+  # A reach that fails is a failed job of the run, which All tests passed
+  # reports and does not take for a pass; a skipped one it does.
+  reach:
+    name: Debian and Race reach
+    needs: changes
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      deb: ${{ steps.reach.outputs.deb }}
+      race: ${{ steps.reach.outputs.race }}
+    steps:
+      # The pull request's merge commit and its parents: the list is the
+      # diff against the first, as What to test takes it. No submodule is
+      # read.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      # go list for the script: the runner's own Go may be older than
+      # go.mod's, and a newer one would be fetched by the first go command.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        continue-on-error: true
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache: false
+
+      - name: Reach of the change
+        id: reach
+        run: |
+          deb=true race=true
+          why=()
+          say() { echo "$1"; why+=("$1"); }
+          # Every file the change touches, a renamed one by both its names,
+          # documents among them: a diff that fails leaves the list empty,
+          # which the script answers true for.
+          listed="$(git diff --no-renames --name-only HEAD^1 HEAD)" || listed=""
+          # An answer that is not exactly deb=false or race=false, the
+          # script failing or missing among them, leaves the job to run.
+          reach="$(packaging/ci-reach.sh <<<"$listed" 2>"${RUNNER_TEMP:-/tmp}/ci-reach.err")" || reach=""
+          while IFS= read -r line; do
+            say "${line#ci-reach: }"
+          done <"${RUNNER_TEMP:-/tmp}/ci-reach.err"
+          while IFS= read -r line; do
+            case "$line" in
+            deb=false) deb=false ;;
+            race=false) race=false ;;
+            esac
+          done <<<"$reach"
+          echo "deb=${deb} race=${race}"
+          {
+            echo "### Debian package jobs and Race"
+            echo
+            if [ "${#why[@]}" -gt 0 ]; then
+              printf -- '- %s\n' "${why[@]}"
+              echo
+            fi
+            echo "| Answer | Value | So |"
+            echo "|--------|-------|----|"
+            row() { # <answer> <value> <job>
+              if [ "$2" = true ]; then so="${3} runs"; else so="${3} is not needed for this change: skipped"; fi
+              echo "| $1 | \`$2\` | ${so} |"
+            }
+            row deb "$deb" "Debian package"
+            row race "$race" "Race"
+          } >>"$GITHUB_STEP_SUMMARY"
+          {
+            echo "deb=${deb}"
+            echo "race=${race}"
+          } >>"$GITHUB_OUTPUT"
 
   # Each job's time limit (timeout-minutes) is about three times its
   # longest run among the 57 runs before 2026-11-18, ten minutes at least,
@@ -637,8 +751,8 @@ jobs:
   # summary of the skipped and the slowest tests, as in Vet and test.
   race:
     name: Race
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' && !contains(needs.changes.outputs.left, ',race,') }}
+    needs: [ changes, reach ]
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' && needs.reach.outputs.race != 'false' && !contains(needs.changes.outputs.left, ',race,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -1245,8 +1359,8 @@ jobs:
   # upgrade from v0.12.0-alpha.1 with the service running.
   deb:
     name: Debian package (${{ matrix.image }})
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' && !contains(needs.changes.outputs.left, ',deb,') }}
+    needs: [ changes, reach ]
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' && needs.reach.outputs.deb != 'false' && !contains(needs.changes.outputs.left, ',deb,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -1471,7 +1585,7 @@ jobs:
   # a read-only token, and the step's failure fails nothing.
   tests:
     name: ${{ github.event_name == 'workflow_dispatch' && 'All tests passed (manual run)' || 'All tests passed' }}
-    needs: [ changes, test, actionlint, ui-types, race, armv6, fuzz, screenshots, lan, targets, android, emulator, govulncheck, deb, platforms, guidelines, site, code-result ]
+    needs: [ changes, reach, test, actionlint, ui-types, race, armv6, fuzz, screenshots, lan, targets, android, emulator, govulncheck, deb, platforms, guidelines, site, code-result ]
     if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

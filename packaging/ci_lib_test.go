@@ -222,10 +222,10 @@ for p in "${CI_NOT_CODE[@]}"; do echo "$p"; done`
 // runWhatToTestOnPullRequest runs ci.yml's What to test as a pull request's
 // run, in a scratch repository: main, whose GUIDELINES/config.ini is the one
 // given; a branch with a commit tested before and a head that changes the
-// file given; and their merge checked out, as GitHub gives it. The code's
-// fingerprint and what it ships are fakeFingerprint's, and the commit tested
-// before has the statuses given. It returns the run, which passed, and that
-// commit.
+// files given, one a line; and their merge checked out, as GitHub gives it.
+// The code's fingerprint and what it ships are fakeFingerprint's, and the
+// commit tested before has the statuses given. It returns the run, which
+// passed, and that commit.
 func runWhatToTestOnPullRequest(t *testing.T, config, changed string, statuses ...any) (run whatToTestRun, before string) {
 	t.Helper()
 	r := newScratchRepo(t)
@@ -234,7 +234,9 @@ func runWhatToTestOnPullRequest(t *testing.T, config, changed string, statuses .
 	r.commit(t, "base")
 	r.git(t, "checkout", "-q", "-b", "feature")
 	before = r.commit(t, "before")
-	r.write(t, changed, "changed\n")
+	for _, file := range strings.Split(changed, "\n") {
+		r.write(t, file, "changed\n")
+	}
 	head := r.commit(t, "head")
 	r.git(t, "checkout", "-q", "main")
 	r.git(t, "merge", "-q", "--no-ff", "-m", "merge", "feature")

@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.99.0)
+# Massimo — CI Conventions (v1.100.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -62,7 +62,7 @@ flowchart TD
     known -->|"yes, or a pull request"| docs["Guidelines and Code result,<br/>Site where site=true"]
     record -->|"yes: tested=true"| retest["Guidelines, and what had not passed<br/>for this code: UI test, LAN,<br/>Android app and emulator, Fuzz, macOS, Windows"]
     record -->|no| full["Every test job, Guidelines, Site;<br/>Fuzz on a push only"]
-    paths["A pull request runs UI test, LAN, Backup targets,<br/>Android app and emulator,<br/>macOS and Windows only where it touches their paths"]
+    paths["A pull request runs UI test, LAN, Backup targets,<br/>Android app and emulator, macOS and Windows<br/>only where it touches their paths, no document counting;<br/>Debian package and Race only where it reaches<br/>what they build or test: ci-reach.sh"]
     retest -.- paths
     full -.- paths
     docs --> atp["All tests passed:<br/>green, it writes the Tested record;<br/>a macOS or Windows job no runner took<br/>is not run on a pull request, a manual run<br/>or main, run again by Retry on a tag"]
@@ -118,7 +118,7 @@ flowchart TD
 
 | Trigger | Jobs |
 |---------|------|
-| push to `main`, pull request (each push to its branch) | Vet and test (gofmt, go vet per platform, go test with `-count=1`, its skipped tests and its slowest tests and packages named in the summary, the three tests that need root once more as root, the store's benchmarks once each with `-short`, `make cross-check`, every platform built and none kept); actionlint (`make actionlint`: the workflows by actionlint, their `run:` scripts by the runner's shellcheck); UI types (`make ui-check`: `tsc --noEmit` over the web UI's parts, `internal/server/ui/src/`, then Biome's two hooks rules over them); Race (`make race`, the race detector on `internal/server`, `internal/store`, `internal/cubelan`, `internal/proxy`, `internal/serve`, `internal/announce`, `internal/notify`, `internal/engine`, `internal/cubeio` and `internal/certs`, `-count=1` and `-timeout 30m`, `checkptr` off for the packages under `modernc.org` alone, its skipped and its slowest tests named in the summary); armv6 (ARM runner) (every package's tests with `-short`, `-count=1` and `-timeout 30m` on 32-bit ARM, on GitHub's 64-bit ARM runner `ubuntu-24.04-arm`, whose machine `packaging/arm32-probe.sh` tries first: where it runs 32-bit ARM programs, `make test-armv6 QEMU_ARM=` runs them as they are, then `make test-armv6-qemu` the tests of `internal/certs`, `internal/testkit/storekit` and `internal/protocol/cube` under Ubuntu's `qemu-user` as the Raspberry Pi 1's core; where it does not, `make test-armv6` runs every package's under that emulation; the summary says which, and names the skipped and the slowest tests); Fuzz on a push to `main` only (`make fuzz`, every fuzz target for 10 s, a crash's input kept as the artifact `fuzz-crash`, Go 1.26's own deadline passed with a warning); govulncheck for linux and windows; Debian package (`make packages`, then the amd64 one installed, checked and purged in a trixie and a bookworm container, then under systemd, each case in a container of its own (`make deb-systemd-test`: the first start, the restart, the upgrade from v0.12.0-alpha.1 with the service running), and installed again from an apt repository built with a throwaway key; the packages uploaded as the artifact `packages`); Platforms (platforms.yml, which nightly.yml calls too, its jobs "Platforms / Windows service" and "Platforms / macOS LaunchDaemon"): Windows service (the unit tests of the update, the installer, the command line, the start's guard among them, discovery, `internal/safefile`, the causes of errors, `internal/cause`, the kit's own tests, `internal/testkit`, and the settings file's parser, `internal/env`; install, run, update from the API and by hand, roll back, remove, on a Windows runner; then a second `serve` announcing itself beside Windows' own mDNS, found by `massimo discover`; on a pull request only when it changes the job's own paths or the announcement's, as the job What to test answers, and not on the merge of a pull request that found it not needed); macOS LaunchDaemon (the unit tests of the update, the installer, the command line, `internal/safefile`, `internal/cause` and the kit's own tests, `internal/testkit`; first `install` on the template's settings, `packaging/launchd/template-test.sh`: the message and its owner line run as printed, a loaded job restarted, a booted-out one left stopped, the web UI's way, the purge; then the same as Windows on a macOS runner, with a self-signed certificate: the service installed with `-tls self-signed`, the health check and the API over `https://`; then the Homebrew formula rendered for a tarball of the checkout, built from source, tested and checked for the marker; then a second `serve` beside Apple's mDNSResponder, found and resolved by `dns-sd`; on a pull request as the Windows job, with its own paths); UI test (the web UI's pytest suite, two jobs per case, each with half of its tests (`UI_TEST_HALF`), "UI test (1100-en, 1/2)" and "UI test (1100-en, 2/2)" to "UI test (390-de, 2/2)", each its half of its case in four workers, its log naming the 20 slowest phases of the tests; on failure the failed tests' screenshots, and the screenshots, videos and traces of their run once more, as `ui-test-results-<case>-<half>`; and "UI test (screenshots)", the screenshot set in a job of its own, uploaded as the artifact `ui-screenshots`, the PNGs only; on a pull request only when it changes the UI, its bundler (`tools/uibundle`), the vendored Preact, the server's own Go files but for its tests, the OpenAPI file, its suite, the suites' work-directory helper (`tools/workdir/`) or `ci.yml`, as the job What to test answers); LAN against avahi (`make lan-test`: a second `serve`'s searches finding a fake Cube, losing it with its cable pulled and finding it again, then from a box's proxy too; `serve` beside avahi-daemon, `avahi-browse` and `massimo discover` on a client; a third `serve` following the Cube by its serial to another address after the loss; in Docker; on a pull request only when it changes the announcement, discovery, the shared port, the server's own files, the proxy, the Go module, the LAN test or `ci.yml`, as the job What to test answers, and not on the merge of a pull request that found it not needed); Backup targets (`make target-test`: the server backup's SMB target against Samba with signing and encryption required, and its S3 target against MinIO, in Docker, their live tests run with each server's address and account, a skipped one failing the run; on a pull request only when it changes `internal/serverbackup/`, `tools/target-test/`, the Go module or `ci.yml`, as the job What to test answers, and not for code that passed before, as Vet and test); Android app (`app/version.json` against its tag, Go set up for Gradle, which builds the web UI's bundle itself, the debug build with its unit tests and lint, the release APK built at two paths and compared byte for byte, then the AAB and the nightly APK signed with a key made for the run; on a pull request only when it changes `app/`, the web UI's files the app bundles, what the app's bundle is made from, the action that builds the bundle in the emulator job (`.github/actions/ui-bundle/`), `packaging/app-*.sh`, `tools/app-emulator/`, the suites' work-directory helper (`tools/workdir/`), `ci.yml`, `build.yml` or `release.yml`, as the job What to test answers, and not on the merge of a pull request that found it not needed); Android emulator (`make app-emulator-test`: the app's instrumented tests on an emulator of the pinned image, KVM given to the runner's user, against two servers on the runner with the fake Cube, the fingerprint simulated, in a step with a time limit of its own, strict: a test skipped or fewer run than the sources declare fail it; its results, the emulator's log, the device's, the servers', the screens of failed tests and Gradle's report and JUnit results, as the artifact `app-emulator-results`, on a failure or a cancellation, and kept seven days on a pass; where Android app runs, its result counted with Android app's under the Tested record's `app=`); Guidelines (section 4); Site (`packaging/site/build.sh --no-apt`: the site's pages and the docs of the commit, every link checked, a document under `docs/` missing from `docs/fragments/_documents.md` failing it; never deployed; also for a change to the site's documents alone); Code result, for a change to documents alone only (`packaging/code-result.sh`: the verdict of the last run that tested the code, below) |
+| push to `main`, pull request (each push to its branch) | Vet and test (gofmt, go vet per platform, go test with `-count=1`, its skipped tests and its slowest tests and packages named in the summary, the three tests that need root once more as root, the store's benchmarks once each with `-short`, `make cross-check`, every platform built and none kept); actionlint (`make actionlint`: the workflows by actionlint, their `run:` scripts by the runner's shellcheck); UI types (`make ui-check`: `tsc --noEmit` over the web UI's parts, `internal/server/ui/src/`, then Biome's two hooks rules over them); Race (`make race`, the race detector on `internal/server`, `internal/store`, `internal/cubelan`, `internal/proxy`, `internal/serve`, `internal/announce`, `internal/notify`, `internal/engine`, `internal/cubeio` and `internal/certs`, `-count=1` and `-timeout 30m`, `checkptr` off for the packages under `modernc.org` alone, its skipped and its slowest tests named in the summary; on a pull request only where a changed file reaches what it tests, as the job Debian and Race reach answers, `packaging/ci-reach.sh`, below); armv6 (ARM runner) (every package's tests with `-short`, `-count=1` and `-timeout 30m` on 32-bit ARM, on GitHub's 64-bit ARM runner `ubuntu-24.04-arm`, whose machine `packaging/arm32-probe.sh` tries first: where it runs 32-bit ARM programs, `make test-armv6 QEMU_ARM=` runs them as they are, then `make test-armv6-qemu` the tests of `internal/certs`, `internal/testkit/storekit` and `internal/protocol/cube` under Ubuntu's `qemu-user` as the Raspberry Pi 1's core; where it does not, `make test-armv6` runs every package's under that emulation; the summary says which, and names the skipped and the slowest tests); Fuzz on a push to `main` only (`make fuzz`, every fuzz target for 10 s, a crash's input kept as the artifact `fuzz-crash`, Go 1.26's own deadline passed with a warning); govulncheck for linux and windows; Debian package (`make packages`, then the amd64 one installed, checked and purged in a trixie and a bookworm container, then under systemd, each case in a container of its own (`make deb-systemd-test`: the first start, the restart, the upgrade from v0.12.0-alpha.1 with the service running), and installed again from an apt repository built with a throwaway key; the packages uploaded as the artifact `packages`; on a pull request only where a changed file reaches what it builds, as Race); Platforms (platforms.yml, which nightly.yml calls too, its jobs "Platforms / Windows service" and "Platforms / macOS LaunchDaemon"): Windows service (the unit tests of the update, the installer, the command line, the start's guard among them, discovery, `internal/safefile`, the causes of errors, `internal/cause`, the kit's own tests, `internal/testkit`, and the settings file's parser, `internal/env`; install, run, update from the API and by hand, roll back, remove, on a Windows runner; then a second `serve` announcing itself beside Windows' own mDNS, found by `massimo discover`; on a pull request only when it changes the job's own paths or the announcement's, as the job What to test answers, and not on the merge of a pull request that found it not needed); macOS LaunchDaemon (the unit tests of the update, the installer, the command line, `internal/safefile`, `internal/cause` and the kit's own tests, `internal/testkit`; first `install` on the template's settings, `packaging/launchd/template-test.sh`: the message and its owner line run as printed, a loaded job restarted, a booted-out one left stopped, the web UI's way, the purge; then the same as Windows on a macOS runner, with a self-signed certificate: the service installed with `-tls self-signed`, the health check and the API over `https://`; then the Homebrew formula rendered for a tarball of the checkout, built from source, tested and checked for the marker; then a second `serve` beside Apple's mDNSResponder, found and resolved by `dns-sd`; on a pull request as the Windows job, with its own paths); UI test (the web UI's pytest suite, two jobs per case, each with half of its tests (`UI_TEST_HALF`), "UI test (1100-en, 1/2)" and "UI test (1100-en, 2/2)" to "UI test (390-de, 2/2)", each its half of its case in four workers, its log naming the 20 slowest phases of the tests; on failure the failed tests' screenshots, and the screenshots, videos and traces of their run once more, as `ui-test-results-<case>-<half>`; and "UI test (screenshots)", the screenshot set in a job of its own, uploaded as the artifact `ui-screenshots`, the PNGs only; on a pull request only when it changes the UI, its bundler (`tools/uibundle`), the vendored Preact, the server's own Go files but for its tests, the OpenAPI file, its suite, the suites' work-directory helper (`tools/workdir/`) or `ci.yml`, as the job What to test answers); LAN against avahi (`make lan-test`: a second `serve`'s searches finding a fake Cube, losing it with its cable pulled and finding it again, then from a box's proxy too; `serve` beside avahi-daemon, `avahi-browse` and `massimo discover` on a client; a third `serve` following the Cube by its serial to another address after the loss; in Docker; on a pull request only when it changes the announcement, discovery, the shared port, the server's own files, the proxy, the Go module, the LAN test or `ci.yml`, as the job What to test answers, and not on the merge of a pull request that found it not needed); Backup targets (`make target-test`: the server backup's SMB target against Samba with signing and encryption required, and its S3 target against MinIO, in Docker, their live tests run with each server's address and account, a skipped one failing the run; on a pull request only when it changes `internal/serverbackup/`, `tools/target-test/`, the Go module or `ci.yml`, as the job What to test answers, and not for code that passed before, as Vet and test); Android app (`app/version.json` against its tag, Go set up for Gradle, which builds the web UI's bundle itself, the debug build with its unit tests and lint, the release APK built at two paths and compared byte for byte, then the AAB and the nightly APK signed with a key made for the run; on a pull request only when it changes `app/`, the web UI's files the app bundles, what the app's bundle is made from, the action that builds the bundle in the emulator job (`.github/actions/ui-bundle/`), `packaging/app-*.sh`, `tools/app-emulator/`, the suites' work-directory helper (`tools/workdir/`), `ci.yml`, `build.yml` or `release.yml`, as the job What to test answers, and not on the merge of a pull request that found it not needed); Android emulator (`make app-emulator-test`: the app's instrumented tests on an emulator of the pinned image, KVM given to the runner's user, against two servers on the runner with the fake Cube, the fingerprint simulated, in a step with a time limit of its own, strict: a test skipped or fewer run than the sources declare fail it; its results, the emulator's log, the device's, the servers', the screens of failed tests and Gradle's report and JUnit results, as the artifact `app-emulator-results`, on a failure or a cancellation, and kept seven days on a pass; where Android app runs, its result counted with Android app's under the Tested record's `app=`); Guidelines (section 4); Site (`packaging/site/build.sh --no-apt`: the site's pages and the docs of the commit, every link checked, a document under `docs/` missing from `docs/fragments/_documents.md` failing it; never deployed; also for a change to the site's documents alone); Code result, for a change to documents alone only (`packaging/code-result.sh`: the verdict of the last run that tested the code, below) |
 | beside the jobs above, on a push | Build (build.yml): What to release decides what the run releases, then every target built without cgo with the Debian packages, the build record, `SHA256SUMS` and the manifest, the provenance attested; for a version tag the Android app's APK and AAB, for the nightly build its nightly APK, unsigned, attested too; nothing signed (section 6) |
 | after every job above | All tests passed: fails unless none of them failed or was cancelled, but for a macOS or Windows job no runner took on a pull request, a manual run or a push to `main`, which counts as not run, and names each with its result in its summary, an annotation for each that did not pass, and on a pull request in one comment; a job that passed only on a re-run counts, and is named in a line of the summary, a warning, that comment and, on a pull request, a comment of its own; then, on a push, once Build is done, Release (release.yml): a push to `main` becomes the `devel` build, the GitHub release `release/devel` replaced in place, signed with the rolling key (section 6); then, at every run of release.yml, Site (site.yml): the site built with the newest release's signed apt index and the docs of every channel, and deployed to GitHub Pages; nothing where no release carries the index yet; for a push to `main` of the site's documents alone, which has no Build and so no Release, Deploy site (site.yml) instead |
 | push to a maintenance branch `maint/<x.y>` (`make freeze`, section 6) | every job of the first row, as for a push to `main`, Fuzz included, and a release commit's push runs What to test alone, as on `main`; All tests passed writes the Tested record, but a macOS or Windows job no runner took fails it, as on a tag, since no nightly build follows the branch; no Build and no Release: the `devel` and nightly builds and the site stay `main`'s, and release.yml's Site, which runs for a release of nothing too, would deploy the site from the branch |
@@ -274,7 +274,8 @@ and so is the Android app where it answered `app=false` (AP MobileApp, D17-A),
 and so are macOS and Windows, where it answered `macos=false` or `windows=false`
 (AP TestSpeed, D1-A, D2-A).
 The Android app passed where both its jobs did, Android app and Android emulator
-(AP MobileApp, Block 18), the record having no room for a word of its own.
+(AP MobileApp, Block 18), the record having no room for a word of its own;
+Backup targets, the Debian package jobs and Race have none either (below).
 GitHub takes 140 characters for a status's description,
 and the record fills them at its longest:
 the fingerprint's 68 and the six words' 72,
@@ -891,6 +892,139 @@ The server's own files are among them because discovery's runs are decided there
 which the follower's step checks;
 `internal/server/ui/` is not,
 since the LAN test never reaches the web UI (owner, 2026-11-15, D1-A).
+
+The filters of the UI test, LAN, Backup targets, Android, macOS and Windows jobs
+do not see a markdown document (owner, 2026-12-12, AP SteadyTests, D138-A):
+What to test takes the `.md` paths out of the list they read,
+so that `app/README.md` or `tools/ui-test/README.md`,
+a file of a directory a filter takes whole,
+starts no emulator and no UI run.
+That list is `git diff --no-renames --name-only`,
+so that a renamed file counts under both its names.
+No document is an input of those jobs:
+no `go:embed` pattern names one,
+no job's script reads one (those that name a README do so in a message),
+and the Go tests `platforms.yml` runs open none.
+The Go tests that read documents run in Vet and test,
+which no filter limits.
+The web UI's directory is the one exception,
+and keeps its documents in the list:
+the app's bundle takes what that directory holds
+but for the files `BundleUi` names (`app/android/app/build.gradle.kts`),
+`vendor/README.md` among them, the only document there now.
+This is no copy of `[ci] untested` and `[ci] site` in `GUIDELINES/config.ini`,
+which say what is no code at all (`code=false`, above):
+`app/README.md` is still code there, and its record is made.
+The filters say which jobs a change to code needs.
+
+A pull request runs the Debian package jobs and Race only where a changed file
+reaches what they build or test (owner, 2026-12-12, AP SteadyTests, D138-A).
+The job Debian and Race reach (`reach`) calls `packaging/ci-reach.sh`
+on a pull request that tests code and whose code no Tested record holds,
+and writes the script's two answers, `deb` and `race`, as outputs of its own,
+with the script's reasons and a row for each in its summary,
+in the words of What to test's table.
+Race and the Debian package jobs read them (`needs.reach.outputs.race` and `.deb`)
+beside the words of a manual run and the other conditions of every job.
+A push, a tag and a manual run skip `reach`,
+which leaves both outputs empty and both jobs running,
+less the manual run's words;
+so does a run that tests no code, or whose code a Tested record holds,
+where both jobs are skipped anyway.
+Only an answer of `false` skips a job:
+a `reach` that failed or was skipped has none, and both jobs run.
+A `reach` that failed is a failed job of the run,
+which All tests passed names and does not take for a pass,
+as it does a skipped one.
+It is a job of its own so that its Go setup delays those two jobs alone,
+and What to test and every other job not at all.
+The script reads the packages the jobs run from the `Makefile`,
+`PKG` for the Debian jobs and `RACEPKGS` for Race,
+and `go list -deps -test` gives each its closure:
+the packages and all they and their tests import,
+the Debian jobs' for linux on amd64, arm64 and 32-bit ARM,
+Race's on amd64 with `-race`, for the files the race detector adds.
+A variable is read only where the `Makefile` assigns it exactly once,
+as `VAR = value` or `VAR := value` at the start of a line, and includes nothing.
+Anything else (a second assignment, `+=`, `?=`,
+a target's or an exported one, an `include`) fails safe,
+and both answers are true:
+Race would test packages the closure does not hold.
+A changed file reaches a job where it lies below the directory of one of those packages,
+whatever it is (testdata and what `go:embed` takes among them,
+and a package nested below one that the closure lacks),
+where it is one of the job's other inputs:
+`go.mod`, `go.sum`, `go.work`, `go.work.sum`,
+a `vendor/` at the root, the `Makefile`,
+`.gitattributes`, `.github/workflows/ci.yml`, `.github/actions/`,
+`internal/server/ui/`, `tools/uibundle/`, `third_party/` and `packaging/`
+(`.gitignore` is none: it says what git adds and shows,
+not what a checkout holds or a job builds,
+and `git describe --dirty`, which is in the Debian package's version,
+reads tracked files only);
+or where a Go file of the closure names it outside its comment lines:
+by its path or, if it is no markdown document,
+by a directory of it with two path components or more, named as a whole.
+A file at the root has no directory in its path,
+and is named only by a path that climbs to it, `"../../README.md"`:
+the bare word `README.md` or `LICENSE`, a name in a comparison or a message,
+the end of `packaging/README.md` or `preact/LICENSE`
+and a directory joined to it (`dir + "/README.md"`) name no file of the root.
+A test that joins the root and a bare name is missed by that,
+the rare read for the many words.
+A directory is no name for the documents in it:
+the test of `internal/server` that walks `../../docs` runs in Vet and test and armv6 too,
+which stay unfiltered,
+and Race adds the race detector to it, which no document changes.
+The Go files of `packaging/` are not read for names:
+the directory is an input as a whole,
+and its tests, which only Vet and test runs, name the paths of CI as data.
+A tool no closure package imports, a document no Go file of the closure names,
+another workflow and the Android app's files reach neither job.
+Vet and test, armv6, govulncheck, actionlint, UI types, Guidelines and Site
+are not limited this way, nor are the UI jobs beyond their own filter.
+The script fails safe, as a job that only an answer of `false` skips:
+a Go that is missing or fails, a Makefile it cannot read,
+an error of `go list` but a `go:embed` pattern that matches no file
+(git holds no bundle of the web UI: `make ui` writes it),
+an empty closure, a list that is empty or holds a path it was not made for,
+or a half, the closures or the decision, that takes more than five minutes:
+the answer is true for both, with the reason in the job's summary.
+The step does the same for a script that fails,
+and for any answer but `deb=false` and `race=false`,
+and the setup of Go may fail without failing the job:
+the script answers true where it finds no Go.
+`packaging/ci_reach_test.go` asks the script of the project's own tree,
+which needs the Go module cache (CI's is warm for it),
+and of a small module of its own.
+The job sets up Go for it, `actions/setup-go` pinned as the other jobs pin it
+and its own cache off.
+Setup-go and the modules `go list` downloads on a cold cache run in `reach` alone:
+the Debian package jobs and Race start about 25 to 30 seconds later,
+on a pull request that tests code and whose code no Tested record holds,
+and nothing else waits.
+
+The Tested record has no word for the two jobs, as for Backup targets:
+the status description is full at 140 characters (above).
+Where a pull request's reach rule kept them out,
+they count as passed with the rest of its run,
+and a push whose record holds that code skips them as it skips Vet and test.
+That is sound by induction over `main`'s push runs:
+the base's jobs passed there (a push runs every job,
+or skips the ones its Tested record holds),
+and a change that reaches neither job leaves what they build and test as it was,
+so they pass with it.
+It does not rest on the fingerprint:
+an equal fingerprint is equal code and not an equal base,
+since `main` may have moved by documents no test reads in between.
+Where `main` moved by code in between, the merge's fingerprint is new,
+and a push runs every job, the reach rule asked of a pull request alone.
+What the rule does not find, the residue:
+a job already red on the base,
+which a pull request that cannot reach it does not run again.
+The next pull request that reaches it finds it,
+and so does a push of untested code or a tag;
+neither job is in the nightly build.
 
 The Backup targets job runs `make target-test` (`tools/target-test/README.md`;
 AP ServerBackup, Block 8):
