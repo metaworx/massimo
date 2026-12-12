@@ -1147,7 +1147,7 @@ dialog.unlock-ask { width: min(92vw, 440px); }
 /* A panel's head with its menu ⋯ (FoldHead's menu, shared/fold.tsx; AP
    Dropdowns v1.3, Block 10: a server backup's, a provider's, a role's and an
    integration's): the chevron, the head, which wraps, and ⋯ top right
-   whatever wraps, as a Cube's pill */
+   whatever wraps, as a Cube's ⋯ */
 .panel > summary:has(> .panel-head) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
 .panel > summary:has(> .panel-head)::before { grid-column: 1; grid-row: 1; align-self: start; margin-top: 0.55em; }
 .panel-head { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
