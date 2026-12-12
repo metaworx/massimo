@@ -35,6 +35,7 @@ import { Badge, ResultLine } from "../shared/badge";
 import { Copy } from "../shared/copy";
 import { Dots } from "../shared/dots";
 import { Fold, FoldHead } from "../shared/fold";
+import { GroupTitle } from "../shared/grouptitle";
 import { Icon, Mark } from "../shared/icon";
 import { useLook } from "../shared/look";
 import { can, ownerOf } from "../shared/me";
@@ -331,7 +332,7 @@ export function Backups() {
   const targets = l?.targets || [];
   return (
     <section class="sb-group sb-backups" aria-labelledby="sb-backups-h">
-      <h4 id="sb-backups-h" class="sb-group-title">{t("serverbackup.backups")}</h4>
+      <GroupTitle id="sb-backups-h" title={t("serverbackup.backups")} />
       {l && !list.length && <p class="muted small sb-none">{t("serverbackup.none")}</p>}
       <div class="sb-backup-list">{list.map((b) => <BackupRow key={b.uuid} b={b} targets={targets} />)}</div>
     </section>

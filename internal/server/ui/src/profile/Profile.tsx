@@ -12,9 +12,11 @@
  * a draft; the second factor (Factor.tsx), above it a notice where the role requires one and there is none; the own sessions and keys (shared/tokens.tsx), the API key the
  * page's address names marked and brought into view; and the own linked
  * accounts (shared/identities.tsx) with Link per enabled provider
- * and a link come back shown before it is stored. Behind the last button
- * of each group an ⓘ explains its buttons. Another user signed in draws
- * all of it from nothing.
+ * and a link come back shown before it is stored. An ⓘ explains each
+ * group's buttons: the sessions and keys' at the right end of its title,
+ * the others' behind the group's last button. Change password and the
+ * second factor are folds of one kind (Foldable, shared/fold.tsx).
+ * Another user signed in draws all of it from nothing.
  */
 
 import type { ComponentChildren } from "preact";
@@ -23,7 +25,7 @@ import type { User } from "../api";
 import { Notice, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { FormFooter, TextField, useDraft } from "../shared/field";
-import { Fold } from "../shared/fold";
+import { Foldable } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { useHelp } from "../shared/help";
 import { Identities } from "../shared/identities";
@@ -155,7 +157,7 @@ function PasswordForm({ who }: { who: User }) {
     form.save(() => changePassword(who, current, password));
   };
   return (
-    <Fold id="me-password" cls="" open={profile.passwordOpen} onToggle={(o) => { profile.passwordOpen = o; }} summary={t(title)} summaryProps={{ id: "me-password-title" }}>
+    <Foldable id="me-password" open={profile.passwordOpen} onToggle={(o) => { profile.passwordOpen = o; }} summary={t(title)} summaryProps={{ id: "me-password-title" }}>
       <p id="me-password-hint" class={"muted small" + hid(hasPw)}>{t("me.setPasswordHint")}</p>
       <form {...form.props} id="me-password-form" onSubmit={submit}>
         <PasswordField label={t("users.currentPassword")} id="me-current" name="current_password" autocomplete="current-password"
@@ -168,7 +170,7 @@ function PasswordForm({ who }: { who: User }) {
         <ResultLine id="me-password-msg" cls="small cubes-msg" role="status" res={said.password} />
         {help.text}
       </form>
-    </Fold>
+    </Foldable>
   );
 }
 

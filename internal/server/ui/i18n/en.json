@@ -2197,7 +2197,7 @@
   "factor.providerOffText": "Signing in through a provider then takes no second factor.",
   "factor.providerOnYes": "Ask it",
   "factor.providerOffYes": "Stop asking",
-  "factor.title": "Second factor",
+  "factor.title": "Second factor (2FA)",
   "factor.isOff": "Off. When it is on, signing in with your password also takes a code from an authenticator app on your phone.",
   "factor.isOn": "On.",
   "factor.onSince": "On since {date}.",

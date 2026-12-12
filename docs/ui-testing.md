@@ -71,6 +71,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   waits until the page has not scrolled for ten animation frames.
 - `scrolled_to`:
   scrolls to a position at once and waits until the page rests there.
+- `animations_done`:
+  waits until the transitions and animations under an element have ended,
+  before a test reads the style a change leads to.
+  ("A style read after a change")
 - `ApiReads`:
   the page's requests to the server that have no answer yet.
 - `api_reads`:
@@ -986,8 +990,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `VIEWER`, `VIEW_BUTTON`, `VIEW_MENU`, `VIEW_CARD`, `VIEW_SECTION`,
   `CUBE_PANEL`: the viewer's `/me` answer and the selectors of the views.
 - `FIELD_CHANGES`, `BUBBLE`, `BUBBLE_STATUS`, `BUBBLE_AT`, `BUBBLE_FOOT`,
-  `BOXES`, `FOLD_TOGGLE`: the page scripts of `commit_field`, the bubble,
-  `boxes` and the folds.
+  `BOXES`, `FOLD_TOGGLE`, `ANIMATIONS_DONE`: the page scripts of `commit_field`,
+  the bubble, `boxes`, the folds and `animations_done`.
 - `PROOF_HEADER`, `ASK_OPEN`:
   the header of a password's proof and the selector of the dialog that asks.
 - `REPAIR_BUDGET`:
@@ -1433,6 +1437,23 @@ Block 7):
   and the part's drawing after it, before the test acts inside the fold;
   a click that toggles nothing fails within seconds (`FOLD_TOGGLE`),
   not at the test's end.
+- **A style read after a change** (`animations_done` of `helpers.py`,
+  AP Dropdowns v1.3, Block 8):
+  a style that a CSS transition leads to, read the moment after the change,
+  is the transition's first frame, the value from before:
+  a click that was waited for (`toggle_fold`) has not waited for it.
+  A chevron's turn (`.foldable > summary::before`, 0.15 s) read after the click
+  was the one it had closed on a loaded runner,
+  and `test_group_title.py` failed on it once on CI, passing on the retry.
+  `animations_done` waits, within the page, for the finite animations
+  under the element, its pseudo-elements' and its descendants' among them,
+  to end (`getAnimations({subtree: true})`, which first brings the style up to date,
+  so that the transition the change has just started is among them),
+  and returns whether they had, for an `assert`;
+  endless ones, the blink and the busy spinner, are not waited for.
+  A test reads a computed style that a change leads to after it,
+  never straight after the click;
+  a style that no transition leads to is read at once.
 - **A value typed and committed once** (`commit_field(field, value, keep_focus=False)`
   of `helpers.py`, AP SteadyTests v1.4, Block 23):
   a field the page saves or pushes at its `change`, as a person leaves it,
@@ -1573,7 +1594,8 @@ the server's and the test's, in order,
   a positive number,
   as `MASSIMO_TEST_SCALE` does for the Go tests:
   the kit's `wait_until`, `settled`, `wait_held`, `scroll_settled`,
-  `Stream.wait`, `ApiReads.answered`, `wait_log_live`, the folds' helpers and
+  `animations_done`, `Stream.wait`, `ApiReads.answered`, `wait_log_live`,
+  the folds' helpers and
   the page fixture's waits for the tiles and the stream,
   and every Playwright call and request of a test's own (AP SteadyTests v1.9,
   Block 46, D41-A):

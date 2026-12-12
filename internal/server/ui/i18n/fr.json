@@ -2199,7 +2199,7 @@
   "factor.providerOffText": "La connexion via un fournisseur ne demandera plus de second facteur.",
   "factor.providerOnYes": "Le demander",
   "factor.providerOffYes": "Ne plus le demander",
-  "factor.title": "Second facteur",
+  "factor.title": "Second facteur (2FA)",
   "factor.isOff": "Désactivé. Une fois activé, la connexion par mot de passe demande aussi un code d’une application d’authentification sur votre téléphone.",
   "factor.isOn": "Activé.",
   "factor.onSince": "Activé depuis le {date}.",

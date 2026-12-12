@@ -44,6 +44,7 @@ import { Mark } from "../shared/icon";
 import { type Draft, FormFooter, Meanwhile, NumberField, Select, Switch, TextField, useDraft } from "../shared/field";
 import { Fold, FoldHead } from "../shared/fold";
 import { focusForm, type Place, useForm } from "../shared/forms";
+import { GroupTitle } from "../shared/grouptitle";
 import { useLook } from "../shared/look";
 import { can } from "../shared/me";
 import { Question, BusyButton, busyProps, useAsk, useBusy } from "../shared/question";
@@ -587,7 +588,7 @@ export function Targets() {
   const none = server ? sb.targetsLoaded && !sb.targets.length : !!sb.list && !states.length;
   return (
     <section class="sb-group sb-targets" aria-labelledby="sb-targets-h">
-      <h4 id="sb-targets-h" class="sb-group-title">{t("serverbackup.targets")}</h4>
+      <GroupTitle id="sb-targets-h" title={t("serverbackup.targets")} />
       {none && <p class="muted small sb-targets-none">{t("serverbackup.targetsNone")}</p>}
       {server ? (
         <>

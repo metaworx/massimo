@@ -28,6 +28,7 @@ import { showCard } from "../shared/card";
 import { Copy, CopyIcon } from "../shared/copy";
 import { FormFooter, Select, TextField, useDraft } from "../shared/field";
 import { focusForm, useForm } from "../shared/forms";
+import { GroupTitle } from "../shared/grouptitle";
 import { useLook } from "../shared/look";
 import { ownerOf } from "../shared/me";
 import { isShown, showView } from "../shared/pages";
@@ -214,7 +215,7 @@ export function Keys() {
   const keys = sb.keys;
   return (
     <section class="sb-group sb-keys" aria-labelledby="sb-keys-h">
-      <h4 id="sb-keys-h" class="sb-group-title">{t("serverbackup.keys")}</h4>
+      <GroupTitle id="sb-keys-h" title={t("serverbackup.keys")} />
       <p class="muted small">{t("serverbackup.keysText")}</p>
       {sb.keysLoaded && !keys.length && <p class="muted small sb-keys-none">{t("serverbackup.keysNone")}</p>}
       <ul class="sb-key-list">{keys.map((k) => <KeyRow key={k.uuid} k={k} />)}</ul>

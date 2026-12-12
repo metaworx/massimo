@@ -22,6 +22,7 @@ import type { PushSubscription } from "../api";
 import { Badge, Notice, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { type Limit, NumberField, Switch, TextField, useDraft } from "../shared/field";
+import { GroupTitle } from "../shared/grouptitle";
 import { useLang } from "../shared/lang";
 import { can, me } from "../shared/me";
 import { BusyButton } from "../shared/question";
@@ -98,7 +99,7 @@ function ThisDevice() {
   const on = !!thisBrowser();
   return (
     <>
-      <h3 class="notify-group">{t("notify.thisDevice")}</h3>
+      <GroupTitle title={t("notify.thisDevice")} />
       <p id="notify-device-state" class="small notify-state" role="status">{why || t(on ? "notify.isOn" : "notify.isOff")}</p>
       <div id="notify-label-row" class={hid(!!why || on).trim() || undefined}>
         <TextField label={t("notify.label")} id="notify-label" name="label" help="notify.label" maxLength={100}
@@ -125,9 +126,9 @@ export function NotifyCard() {
       <Notice id="notify-none" role="note" hidden={!none} text={none} />
       <div id="notify-body" class={"notify" + hid(!!none)}>
         {!none && <ThisDevice />}
-        <h3 class="notify-group">{t("notify.events")}</h3>
+        <GroupTitle title={t("notify.events")} />
         <div id="notify-rules">{!none && KINDS.filter(([kind]) => !NEEDS[kind] || can(NEEDS[kind])).map(([kind]) => <RuleRow key={kind} kind={kind} />)}</div>
-        <h3 class="notify-group">{t("notify.devices")}</h3>
+        <GroupTitle title={t("notify.devices")} />
         <div id="notify-devices">
           {!none && !notify.subs.length && <p class="muted small">{t("notify.noDevices")}</p>}
           {!none && notify.subs.map((s) => <Device key={s.id} s={s} />)}
