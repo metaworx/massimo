@@ -30,8 +30,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from helpers import (answered, boxes, frames, held_poll, hold, mark, replaced, safe_route, wait_held, wait_until, days_ahead, open_house,
-                     UNLISTED_DEVICE, first_thermostat_room, in_tile)
+from helpers import (answered, boxes, choose_dots, dots_button, frames, held_poll, hold, mark, replaced, safe_route, wait_held, wait_until, days_ahead,
+                     open_house, UNLISTED_DEVICE, first_thermostat_room, in_tile)
 from helpers import settled as looked_until
 
 
@@ -238,18 +238,29 @@ def test_device_list_stays_open(page, case):
     page.locator(tile + " .tile-info").click()
 
 
-def test_focus_on_lock_stays(page, case):
-    """The focus on a device's Lock in the list stays through a state
-    event."""
+def test_focus_on_a_devices_menu_stays(page, case):
+    """The focus on a device's menu ⋯ in the list, and its menu open with
+    the focus on Lock, stay through a state event (AP Dropdowns v1.3,
+    Block 13: Lock is an item of the menu)."""
     held(page)
     room = first_thermostat_room(page)
     rid, tile = room["id"], in_tile(room)
     open_devices(page, tile)
-    page.locator(tile + " .devices .device-lock").first.focus()
-    state_event(page, rid)
-    focus = active(page)
-    page.locator(tile + " .tile-info").click()
-    assert "device-lock" in focus, f"the focus on Lock: {focus}"
+    device = page.locator(tile + " .devices .device:not(.virtual)").filter(has=page.locator(".device-lock")).first
+    try:
+        dots_button(device).focus()
+        state_event(page, rid)
+        focus = active(page)
+        assert "device-menu-sum" in focus, f"the focus on ⋯: {focus}"
+        dots_button(device).click()
+        device.locator(".device-lock").focus()
+        state_event(page, rid)
+        focus = active(page)
+        assert "device-lock" in focus, f"the focus on Lock: {focus}"
+        assert device.locator("details.dots").get_attribute("open") is not None, "its menu still open"
+    finally:
+        page.keyboard.press("Escape")
+        page.locator(tile + " .tile-info").click()
 
 
 def test_virtual_thermostat_address_stays(page, case):
@@ -890,7 +901,7 @@ def test_a_put_stays_with_its_cube_through_a_change_of_cube(page, case, reads):
     page.evaluate("loadRooms()")
     row = page.locator("#unlisted .device[data-rf='0a0f01']")
     row.wait_for(state="visible")
-    row.locator(".put-open").click()
+    choose_dots(row, ".put-open")
     form = row.locator("form.pair-device-form")
     form.wait_for(state="visible")
     before = form.locator("select").first.get_attribute("id")

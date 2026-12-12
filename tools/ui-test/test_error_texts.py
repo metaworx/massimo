@@ -112,20 +112,20 @@ KEPT_BEFORE = {
 }
 
 
-def reboot_says(page, answer, want=None):
+def reboot_says(page, answer, want):
     """Maintenance's reboot text once GET /api/v1/reboot answers answer:
-    once it says the last failure, exit status 1; with want, an answer
-    without a failure, once it reads want, or what it reads after
-    waiting for it."""
+    once it reads want, or what it reads after waiting for it. want is
+    always given: the page is asked again by the same helper (a second
+    answer on one page), and a wait for something the first answer's text
+    already says, such as its last failure, returns before the page
+    draws the second, since show_view only waits for the view; the
+    caller's check of the text it gets back says what was wrong."""
     page.unroute(REBOOT)
     safe_route(page, REBOOT, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
                if route.request.method == "GET" else route.abort())
     show_view(page, "tiles")
     show_view(page, "maint")
-    if want is None:
-        assert wait_until(page, "(document.getElementById('reboot-text')?.textContent || '').includes('exit status 1')", 5), "the reboot's text"
-    else:
-        wait_until(page, "(document.getElementById('reboot-text')?.textContent || '') === %s" % json.dumps(want), 5)
+    wait_until(page, "(document.getElementById('reboot-text')?.textContent || '') === %s" % json.dumps(want), 5)
     return page.locator("#reboot-text").inner_text()
 
 
@@ -135,9 +135,9 @@ def test_kept_errors_in_the_page_language(page, case):
     without codes, by their English text."""
     try:
         text = reboot_says(page, {"available": False, "by": "systemd", "blocked": MISSING, "blocked_code": "reboot_no_helper",
-                                  "error": "exit status 1", "code": "reboot_failed", "params": {"reason": "exit status 1"}})
+                                  "error": "exit status 1", "code": "reboot_failed", "params": {"reason": "exit status 1"}}, KEPT[case.lang])
         assert text == KEPT[case.lang], f"the reboot's text: {text!r}"
-        text = reboot_says(page, {"available": False, "by": "systemd", "blocked": MISSING, "error": "exit status 1"})
+        text = reboot_says(page, {"available": False, "by": "systemd", "blocked": MISSING, "error": "exit status 1"}, KEPT_BEFORE[case.lang])
         assert text == KEPT_BEFORE[case.lang], f"the reboot's text without codes: {text!r}"
     finally:
         page.unroute(REBOOT)

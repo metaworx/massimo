@@ -431,6 +431,34 @@ export function useAsk<E extends HTMLElement>(held?: { asking: boolean }) {
 export type Asked = ReturnType<typeof useAsk<HTMLElement>>;
 
 /**
+ * useAskWhat is the state of a menu ⋯ whose items ask more than one question
+ * (AP Dropdowns v1.3, Block 13: a role's, a Cube's, a user's): one useAsk,
+ * whose ref is ⋯'s button, which every question floats from and the focus
+ * goes back to, and which question it is, what, in state: the part is drawn
+ * again where one chosen while another shows replaces it, which a ref would
+ * not do. asks(which) sets it and asks; first is what it is before any is
+ * asked. The part draws one Question at a time, by what, and a Yes acts on
+ * what its question named, a value the part holds in state or the question's
+ * own, never on a toggle read as Yes is pressed (a role that is disabled
+ * meanwhile is not enabled by a Yes that asked about disabling it).
+ */
+export function useAskWhat<W extends string>(first: W) {
+  const ask = useAsk<HTMLElement>();
+  const [what, setWhat] = useState<W>(first);
+  return {
+    ask,
+    what,
+    asks: (which: W) => {
+      setWhat(which);
+      ask.ask();
+    },
+  };
+}
+
+/** A ⋯'s questions' state, as useAskWhat gives it. */
+export type AskWhat<W extends string> = ReturnType<typeof useAskWhat<W>>;
+
+/**
  * A row's line, how its last change went (useSetRow), kept by the row's
  * store beyond the part: get reads it in the drawing, as a signal, set
  * writes it, null for none. The store says there too that a read of

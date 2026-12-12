@@ -94,7 +94,7 @@ def test_device_repairs(page, case):
         tile.locator(".room-name-btn").click()
         device = tile.locator(".device").first
         device.wait_for(state="visible")
-        device.locator(".repair-open").click()
+        choose_dots(device, ".repair-open")
         box = page.locator(".device .repair-box:not(.hidden)").first
         box.wait_for(state="visible")
         listing = box.locator(".repair-item[data-repair=list]")
@@ -207,11 +207,11 @@ def listing_offering(page, room, name, want):
     def offer():
         assert wait_until(page, "state.rooms.find((r) => r.id === %d).devices.some((d) => d.name === %s)" % (room, json.dumps(name)), 5), \
             "the room's devices as renamed"
-        device.locator(".repair-open").click()
+        choose_dots(device, ".repair-open")
         assert wait_until(page, "(%s)() !== ''" % OFFERED, 5), "a name offered"
         got = page.evaluate(OFFERED)
         if got != want:
-            device.locator(".repair-open").click()  # closed, to be opened anew
+            choose_dots(device, ".repair-open")  # closed, to be opened anew
             assert wait_until(page, "(%s)() === ''" % OFFERED, 5), "the repairs closed"
         return got
 
@@ -227,7 +227,7 @@ def open_device_listing(page):
     tile.locator(".room-name-btn").click()
     device = tile.locator(".device").first
     device.wait_for(state="visible")
-    device.locator(".repair-open").click()
+    choose_dots(device, ".repair-open")
     return page.locator(".device .repair-box .repair-item[data-repair=list]").first
 
 
@@ -323,7 +323,7 @@ def test_listing_name_too_long(page, case):
         tile.locator(".room-name-btn").click()
         device = tile.locator(".device").first
         device.wait_for(state="visible")
-        device.locator(".repair-open").click()
+        choose_dots(device, ".repair-open")
         listing = page.locator(".device .repair-box:not(.hidden) .repair-item[data-repair=list]").first
         field = listing.locator("input[name=name]")
         field.wait_for(state="visible")
@@ -477,7 +477,7 @@ def test_repair_refusals_in_the_page_language(page, case, watch):
         tile.locator(".room-name-btn").click()
         device = tile.locator('.device[data-rf="0a0109"]')
         device.wait_for(state="visible")
-        device.locator(".repair-open").click()
+        choose_dots(device, ".repair-open")
         box = page.locator(".device .repair-box:not(.hidden)").first
         box.wait_for(state="visible")
         none = box.locator(".repair-item[data-repair=config] .repair-none")

@@ -596,10 +596,8 @@ func TestOutageTooLong(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return true
 	}
-	gone := httptest.NewServer(http.NotFoundHandler())
-	gone.Close()
 	refused := busy.source()
-	refused.base = gone.URL + "/range/"
+	refused.base = "http://" + testkit.RefusedAddr(t) + "/range/"
 	for name, src := range map[string]source{"status 503": busy.source(), "connection refused": refused} {
 		t.Run(name, func(t *testing.T) {
 			src.patience = 100 * time.Millisecond

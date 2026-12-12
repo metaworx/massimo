@@ -55,17 +55,28 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   a server with a kept login has the sign-in icon on its row,
   the mirror of the sign-out icon, labelled "Sign in with password or key",
   which opens its sign-in card at once, without the prompt;
+- **the page links** in the Servers card's head (AP AppPages v1.1,
+  Block 11): **Servers**, **Add server** and **Settings** (the app's own
+  settings, where the app has `settings`), each with its icon and its name,
+  as the server page's settings pages (docs/ui.md, `PageLinks`), the icon
+  alone below 900 px but for the page shown.
+  The page shown is filled and marked current; the first page is Servers
+  once a server is saved, Add server while none is.
+  Only the page shown has its content: the list with ↻ for Servers, the
+  Add server card, the Settings card, each without a title of its own and
+  without ×; a click on a link takes the page shown, the focus staying on
+  the link.
+  Back on Add server or Settings shows the first page (below);
 - **the list's ☰**, in the header at the logo's right,
   where a server's page has its ☰ (D90-A): first the app's version (`about`,
   version 7), Massimo's mark and the build's version with its copy icon,
-  a tap on either copying it whole and closing ☰; after a rule **Add server…**;
+  a tap on either copying it whole and closing ☰; then
   **Sign out of all**, where there is a server, which asks first too;
   **Forget all stored credentials**, where a server has a kept login,
   which asks first, in a box under the ☰,
   and forgets every kept login as **Forget login…** does,
   its toast naming the servers that keep a key,
   left to revoke at the next sign-in or listed at the server alone;
-  after a rule **App settings**, without "…" since it only opens a card (D96-A);
   and **Exit** (`exit`, version 7, Android),
   which ends the app as a swipe from the recent apps does:
   the sessions held in memory dropped,
@@ -76,17 +87,20 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   the arrow keys move between its entries,
   and the version's copy text and icon are reached by Tab alone,
   as in a server's ☰ (docs/ui.md; AP ServerLimits, D16-A).
-  The Servers card keeps ↻ alone; pulling the list down in the app,
-  at its top, does what ↻ does (the event `refresh`, version 7);
-- **add a server**, a card shown while the list is empty,
-  or from the ☰ with × at its top right until a server is added:
+  Add server and App settings are page links, no longer entries of the ☰.
+  ↻ stays beside the links, on the Servers page alone; pulling the list
+  down in the app, at its top, does what ↻ does (the event `refresh`,
+  version 7);
+- **add a server**, the page of the Add server link, the first page while
+  the list is empty, without title or × (the link names it), shown until a
+  server is added or another page is chosen:
   the servers discovery finds as they arrive,
   its search started as the card opens, or an address typed (`host`,
   `host:port` or a URL); the probe,
   then the fingerprint sheet for a self-signed certificate, each
   fingerprint on it with a copy icon, its "Copied" shown in the sheet
   (`showBubble` places the bubble in an open modal dialog);
-  the card takes the focus itself, not the address's field,
+  the address's field takes no focus,
   so that a phone's keyboard stays closed until the field is touched;
 - **the toast** at the page's foot, the web UI's (`showToast`),
   saying what an action came to: a server added, saved or removed,
@@ -114,9 +128,14 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     compared field by field at each input,
     Cancel giving the fields what is kept again (D94-A),
     its tab carrying the "changed here" disk while it differs;
-    a field still holding what the settings opened with takes what is kept where
-    it changed meanwhile (a name discovery heard, a LAN address found again),
-    no change of the user's; and under them, after a rule,
+    the tabs and the form are drawn by the shared parts
+    (`MassimoParts.connection` of `ui/src/connection.tsx`, AP AppPages v1.1,
+    Block 8: `Tabs`, `TextField`, `Select`, `Switch`, `FormFooter`),
+    each field a draft of what is kept (`useDraft`): a field the user has not
+    changed takes what is kept where it changed meanwhile (a name discovery
+    heard, a LAN address found again), no change of the user's; a field the
+    user changed keeps the change and says under it that what is kept
+    changed, with Take theirs; and under them, after a rule,
     **Remove server** on a line of its own (F34),
     with a line saying what it does: the server leaves the list,
     and where it answers the phone is signed out there first,
@@ -209,7 +228,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   there once (D93-A, below);
   the other ways the settings close (another server's cog,
   a tap on a row) close them without asking;
-- **App settings**, from the ☰, with ×: **Appearance**, as the phone,
+- **App settings**, the page of the Settings link, without title or ×:
+  **Appearance**, as the phone,
   light or dark,
   for the list and for every server's page whose own appearance is "as the
   system" (`settings`),
@@ -221,7 +241,9 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   open that Back closes: the ☰, a floating box (a question), a dialog (the
   fingerprint sheet and the move sheet, and the password's dialog, a box of
   the shared parts), a panel (a server's
-  settings, the Add card from the ☰, App settings);
+  settings, a page other than the first: Add server or Settings, which Back
+  closes by showing the first page: Servers once a server is saved, Add
+  server while none is);
   it tells it when that changes, and once at its start.
   While the list is shown, the adapter's back callback is on exactly while
   the page says so, and sends the event `back`, never `web.goBack()`
@@ -333,7 +355,22 @@ the focus given back as Escape gives it, a held box staying open, and says
 whether there was one; and `MassimoParts.watch(fn)`, which calls `fn` whenever
 a box opens or goes and returns the function that stops it.
 
-The handle holds one entry more for the password's dialog (AP AppPages v1.1,
+One entry more, `takeOn`, draws the take-on of another server (AP AppPages v1.1, Block 7):
+`MassimoParts.takeOn(host, { n, node, onTake })` draws its form in `host`, an
+element of the page, the shared `TypedConfirm` (docs/ui.md): the warning, what
+taking it on means, `node`, the id of the server answering, as a text that
+copies itself, a field to enter it into, and Take on, off until the field holds
+that id, spaces at its ends aside, the line under the field saying where it
+differs.
+`n` numbers the form's ids; `onTake(node, taken)` is called with the id typed,
+where Enter or Take on is pressed with it, and returns a promise: where it
+fails, the form says `connect.takeOn.failed` with the error under the field;
+`taken()` empties the field and that line once the app has taken the server
+on.
+Drawn again with another `node` the form keeps what is typed;
+`MassimoParts.takeOn(host, null)` takes it away.
+
+Another entry, `askPassword`, is the password's dialog (AP AppPages v1.1,
 Block 5): `MassimoParts.askPassword(params, host)`, the shared dialog of a
 server's page (`shared/passwordask.tsx`) for a refusal `password_needed`'s
 `params`, which resolves to `{proof}` or `null`.
@@ -346,6 +383,35 @@ step's code (`proofSecond`: the proof, or a further step; a wrong code rejects
 calls of the same names. Its ways are `password`, `provider` (which says to
 sign out and in again), `none` and `code`, not `first`: the server's first
 password is set on a server's page.
+
+### A server's settings
+
+`MassimoParts.connection(host, options)`
+(AP AppPages v1.1, Block 8; `ui/src/connection.tsx`)
+draws a server's settings' row of tabs and Connection's form into `host`,
+an element the page's script made and put in the panel
+with its head, Login and Info:
+
+- **the tabs** are `Tabs`: the classes `page-link server-tab`, `current` for
+  the one shown, `data-tab`, the ids `server-tab-<n>-<key>` and the
+  `aria-controls` of their section; Connection's carries the "changed here"
+  disk while the form differs, Login's a dot while a key or a session is left;
+- **Connection** is the section `.server-section[data-section="connection"]`,
+  its `hidden` class set as the other sections' are (EmulatorTest's `section`
+  clicks the tabs and reads the sections as before), holding the form
+  `.server-connection`: `TextField`s for the name and the two addresses, a
+  `Switch` for Open at start and one for notifications where the app has push,
+  a `Select` for when the fingerprint is asked, the line `.server-msg`,
+  `FormFooter` with Cancel and Save, and the box `.server-remove-box`, which
+  the page's script fills once (Remove server and its line);
+- **the options** are `kept` (what the app keeps now), `asks`, `push`, `n`
+  (the panel's number), `tab` (the tab shown first: the panel opens at a tab
+  given, the way in of a row's menu), `pick(key)`, `save()` and `fillRemove(box)`;
+- **the handle** it returns has `kept(k)` (the app keeps these now: a field not
+  changed follows them), `differs()`, `values()` (the fields, the texts
+  trimmed), `say(text, ok)`, `show(key)`, `left(on)` and `destroy()`.
+
+The page's script keeps the sections of Login and Info.
 
 ## The bridge, `window.massimo`
 
@@ -568,7 +634,7 @@ Block 7 adds what else Block 1's `Status()` carries.
 | `login.fingerprint()` | a string, or `null` | asks for the fingerprint, opens the kept key, makes a session with it (`POST /api/v1/login/key`) and resolves to that session, which it keeps as `setToken` would, the session it replaces ended whoever's it is and those noted there ended by their revoke codes ("A fingerprint login ends the others", D169-C); `null` where the prompt was dismissed; a key the server refuses is forgotten and rejects |
 | `connect()` | `null` | shows the connect page, "Select server", the sign-in's "Cancel", and Sign out once the page has ended and forgotten its session (AP MobileApp, Block 20); the server's session stays as the page left it |
 | `openServerSettings()` | `null` | shows the connect page with the settings of the server the page was opened for open (`ui/connect.html#settings=<id>`, the id the adapter's), ☰'s "This server's settings" (version 5; AP MobileApp, D73-A); the page passes no id and reads and saves nothing of them, since a server's page that could would turn its own login off, trust another certificate or see the other servers |
-| `openAppSettings()` | `null` | shows the connect page with App settings open (`ui/connect.html#app-settings`), ☰'s "App settings" (version 5) |
+| `openAppSettings()` | `null` | shows the connect page with App settings open, its Settings page (`ui/connect.html#app-settings`), ☰'s "App settings" of a server's page (version 5) |
 
 The page asks `token()` once, at its start, before it asks the server who is in;
 without a token, or with one the server refuses,

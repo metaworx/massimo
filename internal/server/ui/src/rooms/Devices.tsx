@@ -7,30 +7,36 @@
  * A device's row, in a tile's device list and among the devices without a
  * room: its type's icon before its name, its problems as icons that list
  * them, its badges in words, in expert mode its type, serial and radio
- * address; a thermostat's values; New batteries while its battery is
- * weak or low and its flag off, with its result line under the actions;
- * Lock and the device's Repair…, whose box
- * (the shared RepairBox) opens under the row. The room's
+ * address; a thermostat's values; and the row's menu ⋯ at the right end of
+ * its first line (AP Dropdowns v1.3, Block 13): New batteries while its
+ * battery is weak or low and its flag off, with its result line under the
+ * row's facts, Lock or Unlock and the device's Repair…, whose box
+ * (the shared RepairBox) opens under the row, and what the caller adds
+ * (Put into a room…, Remove from the Cube). The room's
  * virtual wall thermostat, in expert mode, has its two settings under it,
  * a settings form kept by the room (shared/forms.ts), whose unsaved
  * changes its row's pill and the tile's show. Built once per device and
- * updated in place, so that a focused Lock and an address typed stay when
+ * updated in place, so that a focused ⋯ and an address typed stay when
  * data comes in.
  */
 
-import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import type { ComponentChildren, Ref } from "preact";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { Device, DeviceDetail } from "../api";
 import { deviceEntry, deviceIcon, mismatchText } from "../model/device";
 import { actionRunner, fader, type Outcome } from "../shared/action";
 import { Age, Badge, ResultLine } from "../shared/badge";
 import { DeviceIds } from "../shared/device";
+import { Dots } from "../shared/dots";
 import { FormFooter, Select, TextField, useDraft } from "../shared/field";
 import { hasChanges, useForm } from "../shared/forms";
+import { useFocusReturn, useHandover } from "../shared/handover";
 import { Icon } from "../shared/icon";
+import { can } from "../shared/me";
+import { MenuItem } from "../shared/menu";
 import { Problems } from "../shared/problems";
-import { busyProps, useBusy } from "../shared/question";
-import { RepairBox, RepairButton, repairScope } from "../shared/repair";
+import { useBusy } from "../shared/question";
+import { RepairBox, repairOpen, repairScope, toggleRepair } from "../shared/repair";
 import { session, stillSession } from "../shared/session";
 import { fmtSetpoint, type Preset, PresetMark, presetOf, TEMP_OFF } from "../shared/setpoint";
 import { deviceBadges, deviceItems, mismatchWords, problemsLabel, vwtItems } from "./facts";
@@ -155,24 +161,24 @@ function Values({ d, shown, offset }: { d: Device; shown: Device; offset?: numbe
 }
 
 /**
- * Lock is a thermostat's Lock or Unlock, a write of its room's tile, busy
- * while it runs and off while another write of the tile does; a device in
- * no room turns by itself.
+ * useLock is a thermostat's Lock or Unlock, an item of its row's menu ⋯: a
+ * write of its room's tile, busy while it runs and off while another write of
+ * the tile does; a device in no room turns by itself.
  */
-function Lock({ d, ui }: { d: Device; ui?: RoomUI }) {
+function useLock(d: Device, ui?: RoomUI) {
   const own = useBusy();
   const locked = !!d.state?.panel_locked;
   const key = "device:" + d.rf_address;
   const busy = ui ? ui.sending === key : own.busy;
-  const off = !!ui?.sending && !busy;
-  return (
-    <button type="button" {...busyProps("needs-lock device-lock", busy, off)} onClick={() => {
+  return {
+    locked,
+    busy,
+    off: !!ui?.sending && !busy,
+    send() {
       if (ui) lockDevice(d, !locked, null);
-      else own.run(() => lockDevice(d, !locked, null));
-    }}>
-      {t(locked ? "device.unlock" : "device.lock")}
-    </button>
-  );
+      else void own.run(() => lockDevice(d, !locked, null));
+    },
+  };
 }
 
 /**
@@ -193,14 +199,14 @@ interface BatteryAnswer {
 }
 
 /**
- * NewBatteries is a device's New batteries, for a role with configure:
- * it tells the server that the device has new batteries, whose level is
- * then ok at once, and turns until the answer, which say gives the row's
- * result line, the error's text where it failed. The badge and the
- * button go with the level's battery event, or with the next device
- * list, not with the answer.
+ * useNewBatteries is a device's New batteries, an item of its row's menu ⋯,
+ * for a role with configure: it tells the server that the device has new
+ * batteries, whose level is then ok at once, and turns ⋯ until the answer,
+ * which say gives the row's result line, the error's text where it failed.
+ * The item and the badge go with the level's battery event, or with the next
+ * device list, not with the answer.
  */
-function NewBatteries({ d, say }: { d: Device; say: (res: Outcome | null) => void }) {
+function useNewBatteries(d: Device, say: (res: Outcome | null) => void) {
   const own = useBusy();
   const send = async () => {
     const n = session();
@@ -211,12 +217,7 @@ function NewBatteries({ d, say }: { d: Device; say: (res: Outcome | null) => voi
       if (stillSession(n)) say({ text: t("device.newBatteriesFailed", { error: (e as Error).message }), ok: false });
     }
   };
-  return (
-    <button type="button" {...busyProps("needs-configure device-batteries", own.busy)} title={t("device.newBatteriesTitle")}
-      aria-label={t("device.newBatteriesLabel", { device: deviceName(d) })} onClick={() => own.run(send)}>
-      {t("device.newBatteries")}
-    </button>
-  );
+  return { busy: own.busy, send: () => void own.run(send) };
 }
 
 const rfNorm = (x: string) => x.trim().toLowerCase();
@@ -291,21 +292,35 @@ function roomNames(id: number): string[] {
 /**
  * DeviceRow is a device of a room's list or of the devices without a
  * room: ui is its room's tile's, absent for a device in no room; room
- * names the sources of a virtual wall thermostat by the room's devices;
- * actions follow Lock and Repair… in the row's actions, children follow
- * the row (a form, a question).
+ * names the sources of a virtual wall thermostat by the room's devices.
+ * Its menu ⋯ (AP Dropdowns v1.3, Block 13) holds, each where the role holds
+ * what it needs (can) and the device offers it: New batteries, Lock or Unlock,
+ * Repair…, marked current while its box is open, and then items, what the
+ * caller adds (MenuItems, drawn in the markup); menuRef is ⋯'s button, which a
+ * caller's question floats from and gives the focus back to, busy turns ⋯ while
+ * what the caller sent from it runs. Without an item there is no ⋯, as for the
+ * room's virtual wall thermostat; children follow the row (a form, a question).
+ * A row that goes with the focus in it gives it to the next row's ⋯, else the
+ * one before's, else a tile's device the tile's own ⋯, and the last device
+ * without a room, which has no tile, the Cube choice of the header,
+ * `#cube-choice` (useHandover); a repairs box that closes with the focus last in the row, its
+ * Close pressed, gives the focus to ⋯.
  */
-export function DeviceRow({ d, ui, room, actions, children }: {
+export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   d: Device;
   ui?: RoomUI;
   room?: PageRoom;
-  actions?: ComponentChildren;
+  items?: ComponentChildren;
+  menuRef?: Ref<HTMLElement>;
+  busy?: boolean;
   children?: ComponentChildren;
 }) {
   useLook();
-  // New batteries' outcome, kept by the row while its button goes with the level
+  // New batteries' outcome, kept by the row while its item goes with the level
   const [battery, setBattery] = useState<Outcome | null>(null);
   const [sayBattery] = useState(() => fader(setBattery, RESULT_FADE_MS));
+  const batteries = useNewBatteries(d, sayBattery);
+  const lock = useLock(d, ui);
   const virtual = !!d.virtual;
   // An out-of-date device shows the values of its last report.
   const values = isThermostat(d) && !!(d.reported || (d.out_of_date && d.last_known));
@@ -315,7 +330,7 @@ export function DeviceRow({ d, ui, room, actions, children }: {
   const expert = virtual && !(room && hasChanges(vwtFormKey(serial, room.id)));
   const type = virtual ? t("vwt.type") : typeName(d.type);
   // the virtual thermostat's row lists its settings while unsaved (vwtItems), as the tile's head does
-  const items = virtual && room ? [...deviceItems(d), ...vwtItems(room)] : deviceItems(d);
+  const rowItems = virtual && room ? [...deviceItems(d), ...vwtItems(room)] : deviceItems(d);
   const seen = Date.parse(d.last_seen || "");
   const seenLine = isNaN(seen) ? "" : t("age.lastSeen", { time: fmtShortTime(seen) });
   // the virtual thermostat's sources by their serial, the radio address of one not in the room
@@ -323,24 +338,58 @@ export function DeviceRow({ d, ui, room, actions, children }: {
   const from = virtual ? (d.sources?.actual_temp || []).map((rf) => known.get(rf)?.serial || rf) : [];
   const cfg = detail?.thermostat || detail?.wall_thermostat;
   const scope = repairScope(state.roomsOf || "", "device", d.rf_address); // the Cube the row's rooms are of, also while another one's load is on its way
+  const row = useRef<HTMLDivElement>(null);
+  const dots = useRef<HTMLElement | null>(null);
+  const dotsAre = useCallback((el: HTMLElement | null) => {
+    dots.current = el;
+    if (typeof menuRef === "function") menuRef(el);
+    else if (menuRef) menuRef.current = el;
+  }, [menuRef]);
+  useHandover(row, {
+    dots: ":scope > .device-head > details.dots > summary",
+    fallback: () => [row.current?.closest(".tile")?.querySelector<HTMLElement>(".tile-head details.dots > summary"), document.getElementById("cube-choice")],
+  });
+  // the repairs box closed with the focus last in the row, its Close pressed: ⋯ takes the focus the box takes with it
+  const repairing = repairOpen(scope);
+  useFocusReturn(repairing, row, dots);
+  const name = deviceName(d);
   return (
-    <div class={virtual ? "device virtual" + (expert ? " expert-only" : "") : "device"} data-rf={d.rf_address}>
+    <div ref={row} class={virtual ? "device virtual" + (expert ? " expert-only" : "") : "device"} data-rf={d.rf_address}>
       <div class="device-head">
         <span class="device-type-icon" role="img" title={type} aria-label={type}>
           <Icon symbol={virtual ? "icon-room" : deviceIcon(d)} cls="ni" />
         </span>
-        <span class="device-name">{d.name || t("device.unnamed") + " · " + (d.serial || d.rf_address)}</span>
-        <span class="device-badges">
-          <Problems entries={[deviceEntry(d, items)]} label={problemsLabel(items)} />
-          {(d.mismatches || []).map((m, i) => (
-            <Badge key={"m" + i} kind="warn mismatch-badge" text={mismatchWords(m)} title={mismatchText(m)} />
-          ))}
-          {deviceBadges(d).map((b) => (
-            <Badge key={b.kind + ":" + b.text} kind={b.kind} text={b.text} title={b.kind.includes("stale-badge") && seenLine ? seenLine : undefined}>
-              <Age at={b.at} stale={d.stale} />
-            </Badge>
-          ))}
+        <span class="device-who">
+          <span class="device-name">{d.name || t("device.unnamed") + " · " + (d.serial || d.rf_address)}</span>
+          <span class="device-badges">
+            <Problems entries={[deviceEntry(d, rowItems)]} label={problemsLabel(rowItems)} />
+            {(d.mismatches || []).map((m, i) => (
+              <Badge key={"m" + i} kind="warn mismatch-badge" text={mismatchWords(m)} title={mismatchText(m)} />
+            ))}
+            {deviceBadges(d).map((b) => (
+              <Badge key={b.kind + ":" + b.text} kind={b.kind} text={b.text} title={b.kind.includes("stale-badge") && seenLine ? seenLine : undefined}>
+                <Age at={b.at} stale={d.stale} />
+              </Badge>
+            ))}
+          </span>
         </span>
+        <Dots cls="device-menu" summaryCls="device-menu-sum" summaryRef={dotsAre} busy={!!busy || batteries.busy || lock.busy} label={t("device.menuLabel", { device: name })}>
+          {newBatteriesOffered(d) && can("configure") && (
+            <MenuItem cls="device-batteries" label={t("device.newBatteries")} title={t("device.newBatteriesTitle")} aria={t("device.newBatteriesLabel", { device: name })}
+              busy={batteries.busy} onClick={batteries.send} />
+          )}
+          {isThermostat(d) && !virtual && can("lock") && (
+            <MenuItem cls="device-lock" label={t(lock.locked ? "device.unlock" : "device.lock")} busy={lock.busy} disabled={lock.off} onClick={lock.send} />
+          )}
+          {!virtual && can("repair") && (
+            // The device's repairs: its configuration for a thermostat, its
+            // room by radio or in the list, under the name its room's
+            // devices leave free.
+            <MenuItem cls="repair-open" label={t("repair.open")} aria={t("repair.openLabel", { what: name })} current={repairing}
+              onClick={() => toggleRepair(scope, "device", devicePath(d), { skip: isThermostat(d) ? [] : ["config"], names: roomNames })} />
+          )}
+          {items}
+        </Dots>
       </div>
       <div class="device-sub muted expert-only">
         <span class="device-type">{type}</span>
@@ -349,18 +398,6 @@ export function DeviceRow({ d, ui, room, actions, children }: {
         {from.length > 0 && <span class="device-seen">{t("vwt.from", { devices: from.join(", ") })}</span>}
       </div>
       {values ? <Values d={d} shown={d.reported ? d : { ...d, state: d.last_known }} offset={cfg?.temp_offset} /> : <div class="device-vals hidden" />}
-      <div class="device-actions">
-        {newBatteriesOffered(d) && <NewBatteries d={d} say={sayBattery} />}
-        {isThermostat(d) && !virtual && <Lock d={d} ui={ui} />}
-        {!virtual && (
-          // The device's repairs: its configuration for a thermostat, its
-          // room by radio or in the list, under the name its room's
-          // devices leave free.
-          <RepairButton scope={scope} kind="device" path={devicePath(d)} label={deviceName(d)} skip={isThermostat(d) ? [] : ["config"]}
-            names={roomNames} />
-        )}
-        {actions}
-      </div>
       {!virtual && <ResultLine res={battery} cls="tile-result battery-result" role="status" />}
       {!virtual && <RepairBox scope={scope} />}
       {virtual && room && <VirtualSettings v={d} room={room} serial={serial} detail={detail} error={error} saved={again} />}

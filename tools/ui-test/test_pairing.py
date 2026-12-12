@@ -208,7 +208,7 @@ def test_pair_put_into_a_room_and_remove(page, case, clean):
     tile.locator(".tile-cog").click()
     tile.locator(".config-tabs [data-tab=devices]").click()
     dev = tile.locator(".cfg-device", has_text="Pair test")
-    dev.locator(".remove-device").click()
+    choose_dots(dev, ".remove-device")
     dev.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, GONE, 15), "the device is gone" + reconnected(len(before))
     assert page.evaluate("state.rooms.find((r) => r.id === %d).devices.length" % room["id"]) == room["n"], \
@@ -229,11 +229,12 @@ def test_put_into_a_room_from_devices_without_a_room(page, case, clean):
     row = page.locator("#unlisted .device[data-rf='%s']" % DEV)
     assert row.is_visible(), "the device among the devices without a room"
     named_buttons(page, "the devices without a room")
-    row.locator(".remove-device").click()
-    assert row.locator(".confirm-box").is_visible() and row.locator(".remove-device").is_visible(), "Remove asks, its button staying"
+    choose_dots(row, ".remove-device")
+    assert row.locator(".confirm-box").is_visible(), "Remove asks, under ⋯"
     row.locator(".confirm-box .confirm-no").click()
-    assert row.locator(".confirm-box").count() == 0 and row.locator(".put-open").is_visible(), "Cancel takes the question back"
-    row.locator(".put-open").click()
+    assert row.locator(".confirm-box").count() == 0 and has_focus(page, "#unlisted .device[data-rf='%s'] details.dots > summary" % DEV, 3), \
+        "Cancel takes the question back, the focus on ⋯"
+    choose_dots(row, ".put-open")
     form = row.locator("form.pair-device-form")
     form.locator("select[name=room]").select_option(str(room["id"]))
     name = form.locator("input[name=name]")
@@ -292,7 +293,7 @@ def test_remove_from_devices_without_a_room(page, case, clean):
     page.reload()
     wait_rooms(page)
     row = page.locator("#unlisted .device[data-rf='%s']" % DEV)
-    row.locator(".remove-device").click()
+    choose_dots(row, ".remove-device")
     row.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, GONE, 15), "the device is gone"
     assert api("GET", CUBE + "/devices/" + DEV)[0] == 404, "the server forgot it"

@@ -364,7 +364,7 @@ def test_removing_the_last_device_still_says_so(page, case, reads):
         route.fulfill(json={})  # nothing reaches the Cube
 
     safe_route(page, "**/api/v1/cubes/*/devices/*", removed)
-    form.locator(".remove-device").click()
+    choose_dots(form, ".remove-device")
     form.locator(".confirm-box .confirm-yes").click()
     shown(page, room, "room")
     ok, got = settled(page, lambda: result_line(page, room).text_content(), lambda text: name in text)

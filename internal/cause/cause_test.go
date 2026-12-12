@@ -286,13 +286,11 @@ func dialError(addr net.Addr, errno syscall.Errno) error {
 	return &net.OpError{Op: "dial", Net: "tcp", Addr: addr, Err: os.NewSyscallError("connect", errno)}
 }
 
-// refusedDial is the error of a dial to an address of the loopback that
-// nothing listens at, a listener's just closed, and that address.
+// refusedDial is the error of a dial to an address of the loopback where
+// a dial is refused (testkit.RefusedAddr), and that address.
 func refusedDial(t *testing.T) (string, error) {
 	t.Helper()
-	ln := testkit.Listen(t)
-	addr := ln.Addr().String()
-	ln.Close()
+	addr := testkit.RefusedAddr(t)
 	conn, err := net.DialTimeout("tcp", addr, testkit.Scale(10*time.Second))
 	if err == nil {
 		conn.Close()

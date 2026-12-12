@@ -131,7 +131,7 @@ def test_a_users_pill_and_the_menu_say_unsaved(page, case, watch):
         assert "tone-bad" in (page.locator(menu).get_attribute("class") or ""), "the worse of the two: red"
     finally:
         page.unroute("**/api/v1/users/operator")
-    watch.problems[:] = [p for p in watch.problems if "500" not in p]
+    watch.problems[:] = [p for p in watch.problems if "status of 500" not in p]
     panel.locator(".form-reset").click()
     assert wait_until(page, "!document.querySelector('#sys-users .section-pill .problems')", 5), "Reset: no pill"
     assert page.locator(item).count() == 0, "no disk on System settings"
@@ -293,7 +293,7 @@ def test_a_capability_refused_shows_it_as_stored(page, case, watch):
         assert switch.locator("input").is_enabled() and switch.locator("input").is_checked() == was, "shown as stored"
     finally:
         unhold(page, "**/api/v1/capabilities/*", held)
-    watch.problems[:] = [p for p in watch.problems if "403" not in p]
+    watch.problems[:] = [p for p in watch.problems if "status of 403" not in p]
     show_view(page, "tiles")
 
 
@@ -666,7 +666,7 @@ def test_a_users_remove_question_stays_and_removes_that_user(page, case, after_p
             submit_quietly(mine.locator("input[name=display_name]"))
             assert wait_until(page, "document.getElementById('users-msg').classList.contains('ok')", 5), "the other saved"
 
-        remove_question(page, panel, ".remove-user", save_other, lambda: reload_users(page))
+        remove_question(page, panel, ".remove-user", save_other, lambda: reload_users(page), menu=True)
         deletes_of(page, sent)
         panel.locator(".confirm-yes").click()
         assert wait_until(page, f"!document.querySelector(\".user-panel[data-name='{victim}']\")", 5), "the user removed"
@@ -742,7 +742,7 @@ def test_a_remove_question_goes_with_its_user(page, case, after_pages):
     make_user(victim)
     try:
         panel = open_system_panel(page, f".user-panel[data-name='{victim}']")
-        panel.locator(".remove-user").click()
+        choose_dots(panel, ".remove-user", own=True)
         panel.locator(".confirm-box").wait_for()
         answered(page)  # the open panel's reads over before its user goes
         remove_user(victim)
@@ -810,7 +810,7 @@ def test_a_capability_switch_keeps_the_focus(page, case, watch):
     cap = page.locator("#caps-list .cap-on").first
     cap.wait_for()
     switch_saved_at_once(page, cap, "**/api/v1/capabilities/*")
-    watch.problems[:] = [p for p in watch.problems if "403" not in p]
+    watch.problems[:] = [p for p in watch.problems if "status of 403" not in p]
     show_view(page, "tiles")
 
 
@@ -838,7 +838,7 @@ def test_two_capabilities_switched_while_one_saves(page, case, watch):
                           % (str(was[0]).lower(), str(was[1]).lower()), 5), "refused: both as stored"
     finally:
         unhold(page, "**/api/v1/capabilities/*", held)
-    watch.problems[:] = [p for p in watch.problems if "403" not in p]
+    watch.problems[:] = [p for p in watch.problems if "status of 403" not in p]
     show_view(page, "tiles")
 
 
@@ -909,7 +909,7 @@ def test_integrations_may_ask_keeps_the_focus(page, case, watch):
     asks = page.locator("#sys-integrations-body .switch").first
     asks.wait_for()
     switch_saved_at_once(page, asks, "**/api/v1/settings")
-    watch.problems[:] = [p for p in watch.problems if "403" not in p]
+    watch.problems[:] = [p for p in watch.problems if "status of 403" not in p]
     show_view(page, "tiles")
 
 

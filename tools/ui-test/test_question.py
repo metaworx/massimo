@@ -403,7 +403,7 @@ def test_the_repairs_open_under_the_facts_and_settings(page, case):
 
 
 def test_a_question_on_a_devices_form_moves_no_button(page, case):
-    """Remove from the Cube asks under its button and a move under Send;
+    """Remove from the Cube, an item of the device's menu ⋯, asks under ⋯ and a move under Send;
     Cancel and a click outside leave the new room chosen, which Reset takes
     back; nothing is sent."""
     removed = sent_requests(page, "DELETE", "**/devices/**")
@@ -413,7 +413,7 @@ def test_a_question_on_a_devices_form_moves_no_button(page, case):
     config_tab(tile, "devices")
     form = tile.locator(".cfg-device").first
     form.wait_for(state="visible")
-    asks_in_place(page, case, form, form.locator(".remove-device"), "Remove from the Cube")
+    asks_in_place(page, case, form, dots_button(form), "Remove from the Cube", press=lambda: choose_dots(form, ".remove-device"))
     select = form.locator("select[name=room_id]")
     here = select.input_value()
     other = next(v for v in select.locator("option").evaluate_all("(os) => os.map((o) => o.value)") if v != here)

@@ -490,7 +490,8 @@ hence `failed_checks_forgotten`.
   each case of the fresh look's probe a test,
   with a state event or a reload of the rooms between: More,
   ⋯ and a problem list stay open; the focus stays on +, also after Enter on it,
-  and on a device's Lock; a text selected stays selected;
+  and on a device's ⋯ and its Lock item, its menu staying open;
+  a text selected stays selected;
   a failed write's result line stays;
   the holiday form's temperature typed and its focus stay,
   also through a reload; the device list stays open;
@@ -744,6 +745,17 @@ hence `failed_checks_forgotten`.
   and after a refused stream (the test hands out a used ticket first,
   which the server answers with 401) the page opens it again with a new ticket;
   the events that make the page load again leave no failed load uncaught.
+- `test_api_reads.py`, the kit's count of the page's reads (`ApiReads`,
+  `answered`), on a page of the test's own at a host that does not exist,
+  whose PUTs are held:
+  a read the page's document left open when `page.goto` (to another address
+  or the same one, from the network, not `about:blank`) or a reload gave it
+  a new document is forgotten,
+  the new document's first read is open until it is answered,
+  and a hash change or `history.pushState` keeps a read open,
+  after a request for a 204, a 205, a download or a zip as well;
+  the order of a document that ends before it commits is replayed with stand-ins.
+  It runs in 1100-en alone (the mark `cases`).
 - `test_discover.py`:
   the Cube choice's "Search for new Cubes…" shows "Searching…" until the server answers,
   then lists the Cube the fake Cube announces in discovery (KEQ0000000,
@@ -858,6 +870,24 @@ hence `failed_checks_forgotten`.
   disabled elsewhere meanwhile it still sends disabled;
   a choice in the menu replaces the question that is shown;
   Save and Reset are off while a Disable from the menu is sent.
+- `test_more_dots.py`, the menu **⋯** on more lists (Dropdowns v1.3, Block 13):
+  a user's panel (Remove; Create setup code and One-time code instead of
+  password for a page signed in with a session, in test_users.py and
+  test_second_factor.py), a server backup target's (Test, Remove), a key's
+  (Remove), a room's device rows (Lock, Repair…, New batteries in
+  test_new_batteries.py), a device without a room (Lock, Repair…, Put into a room…,
+  Remove from the Cube) and a device of a room's settings (Remove from the Cube):
+  ⋯ at the top right of the head or row, at 390 px without a horizontal scroll,
+  the head's own part in the column before it, no button left where the items were;
+  an item that asks does it under ⋯, Cancel and Escape give ⋯ the focus and send
+  nothing, a held-down Enter that opened the question presses nothing; a panel or
+  row that Yes removes, or that goes while its menu is open, leaves the focus on a
+  neighbour's ⋯, or on the list's Add button or the section's way out, never on the
+  page's body; Test sends one request, is off while the target's form holds
+  changes and is described by the line that says save first; Lock sends one
+  request, Repair… is marked while its box is open; a role without lock and repair
+  has no ⋯ on a device row, one without structure none in a room's settings;
+  Put into a room… takes Put and Remove out while its form is open.
 - `test_cube_menu.py`, a Cube's actions in the menu ⋯ of its panel's head
   (Dropdowns v1.3, Block 12), on Cube settings and in System settings → Cubes alike:
   ⋯ left of the problems pill and at the head's top right, at 390 px without a

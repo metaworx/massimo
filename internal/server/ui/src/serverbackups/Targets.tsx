@@ -21,9 +21,10 @@
  * the page does not know a target's kind, its fields are shown off, with
  * why, and Save leaves them as they are; the
  * form is a settings form kept by the target's uuid (shared/forms.ts),
- * with Test, which reaches the target as saved and is off while the
- * form holds changes, "Save first" beside it (v1.1, D27-A), Remove,
- * which asks, Reset and Save. A key the server made
+ * with Reset and Save; Test, which reaches the target as saved and is off
+ * while the form holds changes, "Save first" in the form describing it
+ * (v1.1, D27-A), and Remove, which asks, are in the menu ⋯ of the panel's
+ * head (AP Dropdowns v1.3, Block 13). A key the server made
  * for a target (an SFTP target's, D8-A) shows its public line with its
  * copy and where it goes; the host's key that a test or the add's scan
  * stopped at shows with Trust this host key where none is trusted, and
@@ -42,12 +43,14 @@ import { Badge, ResultLine } from "../shared/badge";
 import { Copy } from "../shared/copy";
 import { Mark } from "../shared/icon";
 import { type Draft, FormFooter, Meanwhile, NumberField, Select, Switch, TextField, useDraft } from "../shared/field";
+import { Dots, keepFold } from "../shared/dots";
 import { Fold, FoldHead } from "../shared/fold";
-import { focusForm, type Place, useForm } from "../shared/forms";
+import { focusForm, hasChanges, type Place, useForm } from "../shared/forms";
 import { GroupTitle } from "../shared/grouptitle";
 import { useLook } from "../shared/look";
 import { can } from "../shared/me";
-import { Question, BusyButton, busyProps, useAsk, useBusy } from "../shared/question";
+import { MenuItem } from "../shared/menu";
+import { type Asked, Question, BusyButton, busyProps, useAsk, useBusy } from "../shared/question";
 import { showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 import { fmtWhen } from "../shared/time";
@@ -389,8 +392,8 @@ function useDrafts(tg: ServerBackupTarget, place: <T>(field: string) => Place<T>
   };
 }
 
-/** TargetForm is a target's settings in its panel: its fields, Test, off with "Save first" beside it while the form holds changes, since it reaches the target as saved (D27-A), Remove, which asks first, Reset and Save; the secret written only, and asked for again while a change to the kind's fields would send it elsewhere (D26-A); the host's key its test stopped at. */
-function TargetForm({ tg }: { tg: ServerBackupTarget }) {
+/** TargetForm is a target's settings in its panel: its fields, Reset and Save, "Save first" while the form holds changes, which Test in the panel's menu ⋯ is off for, since it reaches the target as saved (D27-A); the secret written only, and asked for again while a change to the kind's fields would send it elsewhere (D26-A); the host's key its test stopped at. held keeps its buttons off while the panel's question is sent. */
+function TargetForm({ tg, held }: { tg: ServerBackupTarget; held: boolean }) {
   useLook();
   const uuid = tg.uuid || "";
   const kind = (sb.kinds || []).find((k) => k.name === tg.kind);
@@ -398,7 +401,6 @@ function TargetForm({ tg }: { tg: ServerBackupTarget }) {
   const v = useDrafts(tg, form.place);
   // written only: the part's own state, not the forms' store
   const [secret, setSecret] = useState("");
-  const ask = useAsk<HTMLButtonElement>();
   const drafts = [v.name, v.config, v.takes, v.keep, v.enabled].map((x) => x.draft as Draft<unknown>);
   const changed = drafts.some((x) => x.changed) || secret !== "";
   // a change that would send a secret kept elsewhere asks for it again, naming the fields, as the server does (D26-A)
@@ -414,36 +416,22 @@ function TargetForm({ tg }: { tg: ServerBackupTarget }) {
     form.save(() => saveTarget(tg, bodyOf(v, kind, secret)));
   };
   // a host's key trusted: kept in a draft of other changes to the kind's fields, whose Save would otherwise send the host_key they hold;
-  // the focus on Test, where the host's key stood, which goes, or on Save where changes wait for it, which keep Test off
+  // the focus on ⋯, whose Test the host's key stood beside and goes on offering, or on Save where changes wait for it, which keep Test off
   const trusted = (key: string, before: Record<string, string>) => {
     const cur = form.place<Record<string, string>>("config").slot(before).value;
     if (configNorm(cur) !== configNorm(before)) v.config.set({ ...cur, host_key: key });
     const el = form.props.ref.current;
-    (el?.querySelector<HTMLElement>(".sb-target-test:not(:disabled)") || el?.querySelector<HTMLElement>("button[type=submit]"))?.focus();
+    const panel = el?.closest("details");
+    (panel?.querySelector(":scope > summary .sb-target-test:not(:disabled)") ? panel.querySelector<HTMLElement>(":scope > summary > details.dots > summary") : el?.querySelector<HTMLElement>("button[type=submit]"))?.focus();
   };
-  // Test reaches the target as saved: off while the form holds changes, saying so (D27-A)
-  const test = useBusy();
-  const firstId = "sb-target-" + uuid + "-save-first";
   return (
     <form {...form.props} class="sb-target-form" onSubmit={submit}>
       <Fields id={uuid} kind={kind} v={v} secret={secret} stored={tg} again={again} setSecret={(x) => {
         setSecret(x);
         form.place("secret").changed();
       }} />
-      <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed} held={ask.sending.busy}
-        extra={(
-          <>
-            <button type="button" {...busyProps("sb-target-test", test.busy, changed || ask.sending.busy)} aria-describedby={changed ? firstId : undefined}
-              onClick={() => void test.run(() => testTarget(tg))}>{t("serverbackup.target.test")}</button>
-            {changed && <span id={firstId} class="muted small sb-target-save-first">{t("serverbackup.target.saveFirst")}</span>}
-            <button ref={ask.ref} type="button" class="sb-target-remove" disabled={ask.sending.busy} onClick={ask.ask}>{t("serverbackup.target.remove")}</button>
-          </>
-        )} />
-      {ask.asking && (
-        <Question ask={ask} kind="warning" text={t("serverbackup.target.removeAsk", { name: tg.name || "" })} yes={t("serverbackup.target.remove")} onYes={async () => {
-          if (!(await removeTarget(tg))) ask.done();
-        }} />
-      )}
+      <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed} held={held}
+        extra={holdsChanges(uuid) && <span id={saveFirstId(uuid)} class="muted small sb-target-save-first">{t("serverbackup.target.saveFirst")}</span>} />
       <ResultLine cls="small cubes-msg sb-target-msg" role="status" res={targetUI.of(uuid).said} />
       <HostKey tg={tg} trusted={trusted} />
     </form>
@@ -502,17 +490,83 @@ function HostKey({ tg, trusted }: { tg: ServerBackupTarget; trusted: (key: strin
   );
 }
 
-/** TargetPanel is a target's panel: its head with its name, its kind and its marks; its line; the public line of a key the server made for it; its form. */
+/**
+ * holdsChanges says whether the target's form holds changes: the one check
+ * of Test in the menu ⋯, which is off while it does, and of the line "Save
+ * first" that describes it, so that the two never disagree (a secret typed
+ * and cleared again).
+ */
+function holdsChanges(uuid: string): boolean {
+  return hasChanges(targetFormKey(uuid));
+}
+
+/** saveFirstId is the id of the line "Save first" of the target's form, which Test in the menu ⋯ is described by while it is off. */
+function saveFirstId(uuid: string): string {
+  return "sb-target-" + uuid + "-save-first";
+}
+
+/**
+ * TargetMenu is a target's ⋯ in its head (AP Dropdowns v1.3, Block 13, the
+ * pattern of a server backup's): Test, which reaches the target as saved, so
+ * it is off while the form holds changes (D27-A), described by the form's line
+ * "Save first", and sends at once, the panel opened first where its result
+ * and the host's key it may stop at are drawn, ⋯ turning meanwhile; and
+ * Remove, which asks first, in the panel's body. Both are the holder of
+ * backup.server's, who alone sees the panels.
+ */
+function TargetMenu({ tg, ask, test }: { tg: ServerBackupTarget; ask: Asked; test: ReturnType<typeof useBusy> }) {
+  useLook();
+  const uuid = tg.uuid || "";
+  const ui = targetUI.of(uuid);
+  const changed = holdsChanges(uuid);
+  const off = ask.sending.busy || test.busy;
+  return (
+    <Dots cls="sb-target-menu" summaryCls="sb-target-menu-sum" summaryRef={ask.ref} busy={off} onClick={keepFold}
+      label={t("serverbackup.target.menuLabel", { name: tg.name || "" })}>
+      {can("backup.server") && (
+        <MenuItem cls="sb-target-test" label={t("serverbackup.target.test")} disabled={off || changed} busy={test.busy} describedBy={changed ? saveFirstId(uuid) : undefined}
+          onClick={() => {
+            ui.open = true;
+            void test.run(() => testTarget(tg));
+          }} />
+      )}
+      {can("backup.server") && (
+        <MenuItem cls="sb-target-remove" label={t("serverbackup.target.remove")} disabled={off} onClick={() => {
+          ui.open = true;
+          ask.ask();
+        }} />
+      )}
+    </Dots>
+  );
+}
+
+/**
+ * TargetPanel is a target's panel: its head with its name, its kind, its marks
+ * and its menu ⋯ (TargetMenu); its line; the public line of a key the server made
+ * for it; its form; and Remove's question, floating from ⋯. A target that Yes
+ * removes leaves the focus on the next panel's ⋯, else the one before's, else on
+ * Add a target, or on the card's title where the new target's form hides that
+ * button (Fold, leaveTo).
+ */
 function TargetPanel({ tg }: { tg: ServerBackupTarget }) {
   useLook();
   const uuid = tg.uuid || "";
   const ui = targetUI.of(uuid);
+  const ask = useAsk<HTMLElement>();
+  const test = useBusy();
   return (
     <Fold cls="panel sb-target" open={ui.open} onToggle={(o) => { ui.open = o; }} data={{ uuid }}
-      summary={<FoldHead name={tg.name} after={<span class="muted small">{kindLabel(tg.kind)}</span>} badges={stateBadges(tg)} />}>
+      leaveTo={() => [document.getElementById("sb-target-add"), document.querySelector<HTMLElement>("#sys-server-backups-h .section-fold")]}
+      summary={<FoldHead name={tg.name} after={<span class="muted small">{kindLabel(tg.kind)}</span>} badges={stateBadges(tg)}
+        menu={<TargetMenu tg={tg} ask={ask} test={test} />} />}>
       <p class="muted small sb-target-facts">{factsText(tg, tg.retention)}</p>
       {tg.public_key && <PublicKey tg={tg} />}
-      <TargetForm tg={tg} />
+      <TargetForm tg={tg} held={ask.sending.busy} />
+      {ask.asking && (
+        <Question ask={ask} kind="warning" text={t("serverbackup.target.removeAsk", { name: tg.name || "" })} yes={t("serverbackup.target.remove")} onYes={async () => {
+          if (!(await removeTarget(tg))) ask.done();
+        }} />
+      )}
     </Fold>
   );
 }

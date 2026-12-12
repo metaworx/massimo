@@ -763,7 +763,7 @@ def test_a_shown_code_waits_for_whoever_keeps_it(new_context, case, watch, guard
         show_view(page, "system")
         panel = page.locator(f".user-panel[data-name='{other}']")
         panel.locator("summary").first.click()
-        panel.locator(".make-code").click()
+        choose_dots(panel, ".make-code", own=True)
         value = page.locator("dialog.unlock-ask .new-code-value")
         value.wait_for()
         code = value.inner_text()
@@ -775,7 +775,7 @@ def test_a_shown_code_waits_for_whoever_keeps_it(new_context, case, watch, guard
         page.locator("dialog.unlock-ask .unlock-later").click()
         assert page.evaluate("() => window.asked") is False, "closed without unlocking"
 
-        panel.locator(".make-code").click()
+        choose_dots(panel, ".make-code", own=True)
         page.locator(".confirm-yes").click()  # in place of the good one
         value.wait_for()
         code = value.inner_text()

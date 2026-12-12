@@ -33,7 +33,7 @@ from pathlib import Path
 import pytest
 
 from conftest import api_call, backup_ids, backup_key_made, backups_cleaned
-from helpers import (VIEWER, named_buttons, safe_route, scaled_ms, show_view, wait_until, BACKUPS_API, BACKUPS_CARD, BACKUPS_KEEP, BACKUP_KEYS_API,
+from helpers import (VIEWER, choose_dots, named_buttons, safe_route, scaled_ms, show_view, wait_until, BACKUPS_API, BACKUPS_CARD, BACKUPS_KEEP, BACKUP_KEYS_API,
                      BACKUP_TARGETS_API, data_path, maintenance_shown, page_text, has_focus)
 
 BODY = "#sys-server-backups-body"
@@ -216,7 +216,7 @@ def test_target_added_tested_and_backup_made(page, case):
         panel = page.locator(f".sb-target[data-uuid='{target['uuid']}']")
         assert panel.get_attribute("open") is not None, "added, its panel is open"
         assert page.locator("#sb-targets-msg").inner_text() == page_text(page, "serverbackup.target.added", name=name)
-        panel.locator(".sb-target-test").click()
+        choose_dots(panel, ".sb-target-test", own=True)
         works = page_text(page, "serverbackup.target.works", name=name)
         assert wait_until(page, f"document.querySelector(\".sb-target[data-uuid='{target['uuid']}'] .sb-target-msg\").textContent === {works!r}", 10), \
             "the test says it works"
@@ -569,7 +569,7 @@ def test_errors_in_the_page_language(page, case):
         page.keyboard.press("Escape")
         panel = page.locator(f".sb-target[data-uuid='{target}']")
         panel.locator(":scope > summary").click()
-        panel.locator(".sb-target-test").click()
+        choose_dots(panel, ".sb-target-test", own=True)
         want = page_text(page, "serverbackup.target.fails", name="Here", error=page_text(page, "err.backup_target_secret_lost", target="Here"))
         assert wait_until(page, f"document.querySelector(\".sb-target[data-uuid='{target}'] .sb-target-msg\")?.textContent === {want!r}", 10), \
             panel.locator(".sb-target-msg").inner_text()

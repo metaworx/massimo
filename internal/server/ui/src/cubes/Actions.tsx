@@ -19,15 +19,15 @@
  */
 
 import type { RefObject } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useRef } from "preact/hooks";
 import type { Cube } from "../api";
 import { hid } from "../shared/cls";
 import { Dots, keepFold } from "../shared/dots";
-import { useFocusTrail } from "../shared/fold";
+import { useFocusReturn } from "../shared/handover";
 import { can } from "../shared/me";
 import { MenuItem } from "../shared/menu";
 import { cubePath } from "../shared/path";
-import { Question, useAsk, useBusy } from "../shared/question";
+import { type AskWhat, Question, useAskWhat, useBusy } from "../shared/question";
 import { RepairBox, repairOpen, repairScope, toggleRepair } from "../shared/repair";
 import { flowOf, openPairing } from "./flow";
 import { Pairing } from "./Pairing";
@@ -40,30 +40,17 @@ import { useLook } from "../shared/look";
 type Which = "clocks" | "reboot" | "remove";
 
 /**
- * useCubeAsk is the state of the Cube's ⋯ questions, which the panel keeps
- * and its head and its body share: one ask, whose ref is ⋯'s button, which
- * the question floats from and the focus goes back to, and which of the three
- * it is, in state so that the question is redrawn when one chosen while
- * another shows replaces it. The pattern, a `what` state beside the one
- * `useAsk` and an `asks(which)` that sets it and asks, is Block 10's role
- * panel's as well; a shared helper for both is made with Block 13, which has
- * the role panel adopt it with the Cube's.
+ * CubeAsk is the state of the Cube's ⋯ questions (useAskWhat), which the panel
+ * keeps and its head and its body share: one ask, whose ref is ⋯'s button,
+ * which the question floats from and the focus goes back to, and which of the
+ * three it is.
  */
-export function useCubeAsk() {
-  const ask = useAsk<HTMLElement>();
-  const [what, setWhat] = useState<Which>("remove");
-  return {
-    ask,
-    what,
-    asks: (which: Which) => {
-      setWhat(which);
-      ask.ask();
-    },
-  };
-}
+export type CubeAsk = AskWhat<Which>;
 
-/** A Cube's ⋯ questions' state, as useCubeAsk gives it. */
-export type CubeAsk = ReturnType<typeof useCubeAsk>;
+/** useCubeAsk is the Cube's ⋯ questions' state; Remove's is the one it holds before another is asked. */
+export function useCubeAsk(): CubeAsk {
+  return useAskWhat<Which>("remove");
+}
 
 /**
  * clockQuestion is Set the clocks' question: that the Cube and its devices
@@ -145,8 +132,8 @@ function Asks({ c, a }: { c: Cube; a: CubeAsk }) {
  * here (editable); the separator stands between the two groups where both
  * hold an item. State shows on the items: Pair a device is off while its form
  * or a run shows, Refresh turns (⋯ too) until the answer, Repair… is marked
- * current while its box is open and toggles it as the shared RepairButton
- * does, but for a box that is open in a panel the list has folded, which it
+ * current while its box is open and toggles it (toggleRepair),
+ * but for a box that is open in a panel the list has folded, which it
  * shows, and every item is off while a question's Yes is sent. Pair a device
  * and Repair… open the panel in System settings' list first, for their part
  * is in its body; page says the panel is Cube settings', open already.
@@ -200,25 +187,18 @@ export function CubeMenu({ c, page, editable, a }: { c: Cube; page: boolean; edi
  * shared RepairBox of the Cube's repairs. It is drawn only while one of them
  * shows something, as a role that holds its capability sees it, so that no
  * empty row stays under the facts and the form; made once, it is hidden and
- * shown in place. Where the repairs box closes with the focus last put in it
- * (useFocusTrail), its Close pressed, and the page's body has it now, ⋯ takes
- * the focus the box takes with it.
+ * shown in place. Where the repairs box closes with the focus last put in it,
+ * its Close pressed, and the page's body has it now, ⋯ takes the focus the box
+ * takes with it (useFocusReturn).
  */
 export function Work({ c, menu }: { c: Cube; menu: RefObject<HTMLElement | null> }) {
   useLook();
   const f = flowOf(c.serial);
   const scope = repairScope(c.serial, "cube");
   const repairing = repairOpen(scope);
-  const was = useRef(repairing);
   const area = useRef<HTMLDivElement>(null);
-  const had = useFocusTrail(area);
   // the box closed, and the focus that was in it is on the page: ⋯ takes it
-  useLayoutEffect(() => {
-    const closed = was.current && !repairing;
-    was.current = repairing;
-    const at = document.activeElement;
-    if (closed && had.current && (!at || at === document.body)) menu.current?.focus();
-  }, [repairing, menu, had]);
+  useFocusReturn(repairing, area, menu);
   const shown = (can("pair") && (f.form || f.active || !!f.msg || f.paired.length > 0)) || (can("repair") && repairing);
   return (
     <div class={"cube-work" + hid(!shown)}>
