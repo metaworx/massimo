@@ -72,7 +72,8 @@ BUTTON = """(sel) => {
     kids: [...head.children].map((c) => c.localName),
     next: b.nextElementSibling === dots, outside: !dots.closest("button"),
     nested: b.querySelectorAll("details, summary, button, a, input, select").length,
-    inside: { icon: !!b.querySelector(".list-row-icon"), who: !!b.querySelector(".list-row-who"), flags: b.querySelectorAll(".flag").length, text: b.innerText },
+    inside: { icon: !!b.querySelector(".list-row-icon"), who: !!b.querySelector(".list-row-who"), flags: b.querySelectorAll(".flag").length,
+      title: b.querySelector(".list-row-title")?.textContent, sub: b.querySelector(".list-row-sub")?.textContent },
     head: box(head), button: box(b), dots: box(dots),
   };
 }"""
@@ -174,7 +175,7 @@ def test_a_button_head_holds_one_button_with_its_menu_beside_it(new_context, cas
     assert got["buttons"] == 1 and got["kids"] == ["button", "details"], f"one button and ⋯ in the head: {got['kids']}"
     assert got["next"] and got["outside"] and got["nested"] == 0, f"⋯ beside the button, not inside it, which holds no other control: {got}"
     assert got["inside"]["icon"] and got["inside"]["who"] and got["inside"]["flags"] == 3, f"the icon, the title and the badges inside it: {got}"
-    assert "https://server.example.test:8099/" in got["inside"]["text"] and "A server" in got["inside"]["text"], f"the title and the sub-line inside it: {got}"
+    assert [got["inside"]["title"], got["inside"]["sub"]] == ["A server", "https://server.example.test:8099/"], f"the title and the sub-line inside it: {got}"
     assert "row-open-btn" in host.locator("button.list-row-open").get_attribute("class").split(), "the caller's class on the button"
     title, sub = host.locator("button.list-row-open .list-row-who > .list-row-title"), host.locator("button.list-row-open .list-row-text > .list-row-sub")
     assert title.get_attribute("class").split() == ["my-title", "list-row-title"] and title.inner_text() == "A server", "the title's span, the caller's class on it"
