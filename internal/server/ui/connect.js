@@ -81,6 +81,8 @@ const conn = {
   form: null, // its tabs and Connection's form, which MassimoParts.connection draws (ui/src/connection.tsx)
   panels: [], // the panels open, "settings" for a server's (closeTop)
   can: true, // the phone has a strong biometric enrolled, as about() said (Store login)
+  version: "", // the app's version, as about() said (the ☰'s first row), "" for none
+  menu: null, // the list's ☰ (MassimoParts.menu), once drawn
   toastServer: null, // the id of the server the toast says does not answer (say)
 };
 
@@ -534,15 +536,19 @@ function fillRow(li, s) {
   }
 }
 
-// renderMenu shows the ☰'s entries that do something: Sign out of all
-// where there is a server, Forget all stored credentials where a login
-// is kept, Exit where the app has it. Add server and App settings are
-// the page links' (renderPages).
+// renderMenu tells the ☰ (MassimoParts.menu) what it holds: the app's
+// version where the bridge gave it, Sign out of all where there is a
+// server, Forget all stored credentials where a login is kept, Exit where
+// the app has it; the ☰ draws no button where it holds nothing. Add server
+// and App settings are the page links' (renderPages).
 function renderMenu() {
-  const any = conn.servers.length > 0;
-  $("menu-sign-out-all").classList.toggle("hidden", !(any && can("signOutAll")));
-  $("menu-forget-all").classList.toggle("hidden", !conn.servers.some((s) => s.login));
-  $("menu-exit").classList.toggle("hidden", !can("exit"));
+  if (!conn.menu) return;
+  conn.menu.show({
+    version: conn.version,
+    signOutAll: conn.servers.length > 0 && can("signOutAll"),
+    forgetAll: conn.servers.some((s) => s.login),
+    exit: can("exit"),
+  });
 }
 
 // renderServers brings the list up to date row by row, in the order of
@@ -1540,7 +1546,7 @@ async function forgetLogin(id, btn, msg) {
 // menuButton is the summary of the list's ☰, in the header, where the
 // focus goes back to once what it opened is done.
 function menuButton() {
-  return $("servers-menu").querySelector("summary");
+  return conn.menu ? conn.menu.button() : null;
 }
 
 // forgetAll forgets every kept login, from the ☰, once the user
@@ -1629,7 +1635,7 @@ async function removeServer(id) {
   if (res && res.local === true) text += " " + t("connect.removedKeyListed");
   if (res && res.refusedUnknown === true) text += " " + t("connect.removedKeyRefusedUnknown", { name }); // D142-A
   say(text);
-  if (conn.servers.length) menuButton().focus();
+  if (conn.servers.length) menuButton()?.focus();
   else focusLinks();
 }
 
@@ -1759,28 +1765,23 @@ async function initApp() {
   if (location.hash === APP_HASH) showPage("app");
 }
 
-// initMenu shows the list's ☰ in the header, makes it a dropdown of the
-// page (dropdown, components.js) and wires its entries; the arrow keys
-// move between its entries, the list's own buttons, and not to the
-// version row's copy icon, as in a server's ☰ (menuArrows).
+// initMenu draws the list's ☰ in the header, the shared menu
+// (MassimoParts.menu, src/listmenu.tsx), its entries calling the page's
+// actions; what it holds is told at renderMenu.
 function initMenu() {
-  const menu = $("servers-menu");
-  menu.classList.remove("hidden");
-  dropdown(menu);
-  menuArrows(menu, ".menu-items > button:not(.hidden)");
-  $("menu-sign-out-all").addEventListener("click", signOutAll);
-  $("menu-forget-all").addEventListener("click", forgetAll);
-  $("menu-exit").addEventListener("click", exitApp);
+  const parts = window.MassimoParts;
+  if (parts && typeof parts.menu === "function") {
+    conn.menu = parts.menu($("list-menu"), { signOutAll, forgetAll, exit: exitApp });
+  }
   $("app-appearance").addEventListener("change", saveAppearance);
 }
 
-// initVersion fills the ☰'s first row where the bridge gives the app's
-// version (about, contract version 7), and notes whether the phone has a
-// strong biometric enrolled (its can, conn.can): Massimo's mark, the version and
-// its copy icon; a tap on either copies the whole version (copied, as
-// every copy goes, its word at the window's foot, since the ☰ it was in
-// closes: AP MobileApp, D115-D) and closes the ☰, the focus back on its
-// summary. No row where the bridge has no about, or it gives no version.
+// initVersion notes the app's version where the bridge gives it (about,
+// contract version 7), and whether the phone has a strong biometric
+// enrolled (its can, conn.can); the ☰'s first row shows it, Massimo's mark,
+// the version and its copy icon, a tap on either copying the whole version
+// and closing the ☰ (VersionRow, src/shared/server.tsx; AP MobileApp,
+// D115-D). No row where the bridge has no about, or it gives no version.
 async function initVersion() {
   if (!can("about")) return;
   let v = "";
@@ -1791,27 +1792,8 @@ async function initVersion() {
   } catch (e) {
     return;
   }
-  if (!v) return;
-  const text = $("menu-version");
-  const name = t("copy.what", { what: t("connect.version", { version: v }) });
-  text.textContent = v;
-  copyable(text, () => v, name, { foot: true });
-  const icon = copyIcon(() => v, name, { foot: true });
-  $("menu-version-row").appendChild(icon);
-  // after the copy's own listener, which keeps the click from the menu's
-  const close = () =>
-    setTimeout(() => {
-      $("servers-menu").open = false;
-      menuButton().focus();
-    }, 0);
-  for (const el of [text, icon]) {
-    el.addEventListener("click", close);
-    el.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" || ev.key === " ") close();
-    });
-  }
-  $("menu-version-row").classList.remove("hidden");
-  $("menu-version-sep").classList.remove("hidden");
+  conn.version = v;
+  renderMenu();
 }
 
 // askCan reads again whether the phone has a strong biometric enrolled
@@ -1862,12 +1844,12 @@ function boxes() {
   return parts && typeof parts.open === "function" ? parts.open() : 0;
 }
 
-// anyOpen reports whether anything is open that Back closes: the ☰, a box,
-// a dialog (the fingerprint sheet, the move sheet; the password's is a box of
-// the shared parts), a panel, the settings' question among them, a page other
-// than the first.
+// anyOpen reports whether anything is open that Back closes: a box (the ☰
+// is one), a dialog (the fingerprint sheet, the move sheet; the password's is
+// a box of the shared parts), a panel, the settings' question among them, a
+// page other than the first.
 function anyOpen() {
-  return $("servers-menu").open || boxes() > 0 || $("fp-dialog").open || $("move-dialog").open || pageNow() !== firstPage() || conn.panels.length > 0;
+  return boxes() > 0 || $("fp-dialog").open || $("move-dialog").open || pageNow() !== firstPage() || conn.panels.length > 0;
 }
 
 // syncBack tells the app, through backOpen (contract version 10), whether
@@ -1895,11 +1877,12 @@ function onBack() {
 
 // closeTop closes what Back closes, the topmost first: the fingerprint
 // sheet, as its Cancel does (askTrust resolves false) and the move sheet as
-// its Not now does; then a floating box, among them the password's dialog,
-// as Escape closes it (MassimoParts.closeTop; askPassword resolves null),
-// a held one staying, before the panel under it (D3-A, D13-A); then the
-// open menu, the focus back on its summary; else a page other than the
-// first, which Back shows the first page instead (Servers once a server is
+// its Not now does; then a floating box, among them the password's dialog
+// and the ☰, as Escape closes it (MassimoParts.closeTop; askPassword
+// resolves null), the focus going back to the button where it was in the box
+// or on the button, a held one staying, before the panel under it (D3-A,
+// D13-A); else a page other than the first, which Back shows the first page
+// instead (Servers once a server is
 // saved); else a server's settings, with changes asking first, the focus
 // where its own close puts it.
 function closeTop() {
@@ -1913,12 +1896,6 @@ function closeTop() {
     window.MassimoParts.closeTop();
     return;
   }
-  const menu = $("servers-menu");
-  if (menu.open) {
-    menu.open = false;
-    menuButton().focus();
-    return;
-  }
   if (pageNow() !== firstPage()) {
     showPage(null);
     focusLinks();
@@ -1929,10 +1906,9 @@ function closeTop() {
   else closeSettingsAsked();
 }
 
-// initBack wires Back: the ☰'s opening and closing and the floating boxes'
-// (MassimoParts.watch) tell the app what is open.
+// initBack wires Back: the floating boxes' (MassimoParts.watch), the ☰
+// among them, opening and closing tell the app what is open.
 function initBack() {
-  $("servers-menu").addEventListener("toggle", syncBack);
   const parts = window.MassimoParts;
   if (parts && typeof parts.watch === "function") parts.watch(syncBack);
 }

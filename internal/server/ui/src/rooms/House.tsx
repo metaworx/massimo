@@ -276,7 +276,7 @@ export function House() {
   });
   useEffect(() => {
     // A click outside closes the panel once it has sent (and an open
-    // menu, dropdown of components.js).
+    // menu, Dropdown of shared/menu.tsx).
     const outside = (ev: MouseEvent) => {
       if (house.open && house.result && !(ev.target as Element).closest("#house")) closeHouse();
     };

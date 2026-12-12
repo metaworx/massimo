@@ -88,7 +88,7 @@ import { ModeSelect } from "../shared/mode";
 import { PasswordInput } from "../shared/password";
 import { BusyButton, busyProps, useBusy } from "../shared/question";
 import { StepForm, stepTitle } from "../shared/second";
-import { VersionRow, version } from "../shared/server";
+import { VersionRow, splitVersion, version } from "../shared/server";
 import { TlsCommand } from "../shared/tlscommand";
 import { keepLogin, kept, offer, plainHere } from "./app";
 import { Owner } from "./Owner";

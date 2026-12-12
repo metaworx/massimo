@@ -32,7 +32,7 @@
  * badge at its bottom corner, the mark first, the mark alone while nothing
  * is counted (AP FailedSignIns, D3-A). The entry of the
  * page shown is current, and ☰ filled while one of its pages is shown;
- * a choice closes ☰ (dropdown of components.js), the arrow keys move
+ * a choice closes ☰ (Dropdown of shared/menu.tsx), the arrow keys move
  * between its entries shown, and ArrowDown and Alt+ArrowDown open it
  * closed, the focus on its first (AP ServerLimits, D16-A). Drawn once
  * into the header's nav, the details kept, so that ☰ stays open through
@@ -144,7 +144,7 @@ function Menu({ view }: { view: string }) {
             )}
           </>
         }>
-        <VersionRow id="version-short" copy />
+        <VersionRow id="version-short" />
         <hr class="menu-sep" />
         {entry(MENU_PAGES[0])}
         <hr class="menu-sep" />

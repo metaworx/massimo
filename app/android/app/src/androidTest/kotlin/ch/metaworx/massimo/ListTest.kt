@@ -50,7 +50,7 @@ class ListTest : EmulatorTest() {
         ready(id) // the list's check of the session asked before Exit
         val mark = h.mark()
         page.click("#servers-menu > summary")
-        page.waitFor("document.getElementById('servers-menu').open && !document.getElementById('menu-exit').classList.contains('hidden')", "Exit in the list's ☰")
+        page.waitFor("document.getElementById('servers-menu').open && !!document.getElementById('menu-exit')", "Exit in the list's ☰")
         page.click("#menu-exit")
         gone()
         assertTrue("the app is still in the recent apps", noTasks())

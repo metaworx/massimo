@@ -1254,9 +1254,8 @@ button.subtle { color: var(--muted); }
 .menu.dots > summary:hover, .menu.dots[open] > summary { background: color-mix(in srgb, var(--card-head) 85%, var(--fg)); }
 /* A menu's list: under its summary, right-aligned to it, as wide as its
    items up to the window less its margins, kept in the window by the
-   floating box it is (shared/popup.ts; the connect page's by
-   components.js placeMenu), which caps its height too: it then scrolls in
-   itself, and the page does not take the scroll over. */
+   floating box it is (shared/popup.ts), which caps its height too: it then
+   scrolls in itself, and the page does not take the scroll over. */
 .menu-items {
   position: absolute;
   right: 0;
@@ -2683,7 +2682,7 @@ massimo-week-program { display: contents; }
    MobileApp, D92-A), phone first. */
 .connect-top > .brand { flex: 0 1 auto; margin-right: auto; }
 .connect-main { display: grid; gap: 16px; max-width: 1100px; }
-/* the ☰'s first row, the app's version (connect.js initVersion), with its
+/* the ☰'s first row, the app's version (ui/src/listmenu.tsx), with its
    copy icon at the row's end */
 .servers-menu .menu-version { margin: 2px 4px 0 10px; }
 .servers-menu .menu-version #menu-version { min-width: 0; overflow-wrap: anywhere; }

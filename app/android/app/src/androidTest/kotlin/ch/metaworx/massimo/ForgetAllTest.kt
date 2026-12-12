@@ -26,11 +26,13 @@ class ForgetAllTest : EmulatorTest() {
         val ib = add(tb, B)
         val ka = keepLogin(ta, A, ia)
         val kb = keepLogin(tb, B, ib)
+        page.waitFor("!!document.getElementById('menu-sign-out-all')", "Sign out of all in the ☰") // drawn only where it does something
         page.click("#menu-sign-out-all") // no session held: every key opens only after the prompt
         confirm()
         page.waitFor("conn.servers.length === 2 && conn.servers.every((s) => !s.session) && !document.querySelector('.float.confirm-box')", "signed out of both, its question gone")
         val ma = ha.mark()
         val mb = hb.mark()
+        page.waitFor("!!document.getElementById('menu-forget-all')", "Forget all in the ☰")
         page.click("#menu-forget-all")
         confirm()
         Prompt.pass(Prompt.forgetAll())

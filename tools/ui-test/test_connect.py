@@ -2672,8 +2672,8 @@ def test_connect_login_binding(new_context, case, watch, guard):
 
 APP_VERSION = "0.18.0-alpha.1+3.gfb15396"
 # the ☰'s entries in order, by id, with the rules between them
-MENU_ORDER = ["menu-version-row", "menu-version-sep", "menu-sign-out-all", "menu-forget-all", "menu-exit"]
-MENU_SHOWN = """() => [...document.querySelectorAll('#servers-menu .menu-items > *')].filter((e) => !e.classList.contains('hidden')).map((e) => e.id)"""
+MENU_ORDER = ["menu-version", "menu-version-sep", "menu-sign-out-all", "menu-forget-all", "menu-exit"]
+MENU_SHOWN = """() => [...document.querySelectorAll('#servers-menu .menu-items > *')].map((e) => e.id || (e.classList.contains('menu-version') ? 'menu-version' : ''))"""
 MENU_LABELS = {"en": {"menu-exit": "Exit"}, "de": {"menu-exit": "Beenden"}}
 # the list's page links (AP AppPages v1.1, Block 11) inside the Servers card's head, ↻ beside them, none cut: each
 # label whole on the page shown, the row not wider than its place
@@ -2719,8 +2719,8 @@ def test_connect_list_menu(new_context, case, watch, guard):
     page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=page.evaluate("location.origin"))
     wait_state(page, "Home", STATE[case.lang]["lan"])
     menu = page.locator("#servers-menu")
-    assert page.evaluate("document.getElementById('servers-menu').parentElement.matches('header.connect-top')"), "☰ in the header"
-    assert page.evaluate("document.getElementById('servers-menu').previousElementSibling.classList.contains('brand')"), "at the logo's right"
+    assert page.evaluate("document.getElementById('servers-menu').closest('header.connect-top') !== null"), "☰ in the header"
+    assert page.evaluate("document.getElementById('list-menu').previousElementSibling.classList.contains('brand')"), "at the logo's right"
     m = page.evaluate("""() => { const b = document.querySelector('.connect-top .brand').getBoundingClientRect();
       const s = document.querySelector('#servers-menu > summary').getBoundingClientRect(); const h = document.querySelector('.connect-top').getBoundingClientRect();
       return {right: s.left >= b.right, end: Math.abs(h.right - s.right) < 2}; }""")
@@ -2730,13 +2730,13 @@ def test_connect_list_menu(new_context, case, watch, guard):
     assert head.locator(".page-link").count() == 3, "Servers, Add server and Settings"
     fits = page.evaluate(PAGE_LINKS_FIT)
     assert fits["inside"] and not fits["cut"] and not fits["over"] and fits["links"] == 3, f"the links fit the head at {case.width} px: {fits}"
-    assert wait_until(page, "!document.getElementById('menu-version-row').classList.contains('hidden')", 3), "the version row, the bridge giving it"
+    assert wait_until(page, "!!document.getElementById('menu-version')", 3), "the version row, the bridge giving it"
     page.locator("#servers-menu > summary").click()
     page.locator("#menu-sign-out-all").wait_for(state="visible")
     assert page.evaluate(MENU_SHOWN) == MENU_ORDER, f"the entries in order: {page.evaluate(MENU_SHOWN)}"
     for entry, label in MENU_LABELS[case.lang].items():
         assert page.locator(f"#{entry}").inner_text().strip() == label, f"{entry}: {page.locator(f'#{entry}').inner_text()!r}"
-    row_ = page.locator("#menu-version-row")
+    row_ = page.locator("#servers-menu .menu-version")
     assert row_.locator("[data-brand] svg").count() == 2, "Massimo's mark before the version"
     assert page.locator("#menu-version").inner_text() == APP_VERSION, "the build's version, whole"
     assert row_.locator(".copy-icon").count() == 1 and page_text(page, "connect.version", version=APP_VERSION) in (row_.locator(".copy-icon").get_attribute("aria-label") or ""), \
@@ -2747,7 +2747,7 @@ def test_connect_list_menu(new_context, case, watch, guard):
     assert fits["inside"] and not fits["out"] and not fits["wrapped"], f"☰ fits at {case.width} px: {fits}"
     if case.width == 390:
         for lang in LANGUAGES:
-            page.evaluate("async (l) => { await setLanguage(l); applyI18n(document); }", lang)
+            page.evaluate("async (l) => { await setLanguage(l); applyI18n(document); renderMenu(); }", lang)
             fits = page.evaluate(LIST_MENU_FITS)
             assert fits["inside"] and not fits["out"] and not fits["wrapped"], f"☰ fits in {lang}: {fits}"
             for view in ("servers", "add", "app"):
@@ -2755,7 +2755,7 @@ def test_connect_list_menu(new_context, case, watch, guard):
                 fits = page.evaluate(PAGE_LINKS_FIT)
                 assert fits["inside"] and not fits["cut"] and not fits["over"], f"the links fit in {lang}, {view} shown: {fits}"
             page.evaluate("() => showPage(null)")
-        page.evaluate("async () => { await setLanguage('auto'); applyI18n(document); }")
+        page.evaluate("async () => { await setLanguage('auto'); applyI18n(document); renderMenu(); }")
 
     # the version: a tap copies it whole and closes ☰, the focus back on it, "Copied" at the window's foot, not over
     # the row, which goes with ☰ (AP MobileApp, D115-D)
@@ -2790,8 +2790,14 @@ def test_connect_list_menu(new_context, case, watch, guard):
     older.locator("#servers-menu > summary").click()
     older.locator("#servers-menu[open]").wait_for()
     shown = older.evaluate(MENU_SHOWN)
-    assert "menu-version-row" not in shown and "menu-exit" not in shown and "about" not in [c[0] for c in bridge_calls(older)], f"no version, no Exit: {shown}"
+    assert "menu-version" not in shown and "menu-exit" not in shown and "about" not in [c[0] for c in bridge_calls(older)], f"no version, no Exit: {shown}"
     assert page_link(older, "app").count() == 1, "the Settings link stays, the app having settings from contract version 5"
+
+    # no server and an app before contract version 7: nothing for the ☰ to hold, so it draws no button
+    empty = open_connect(new_context, guard, watch, {"servers": [], "contract": 6})
+    # the list read and the page drawn: an empty list opens at Add server
+    assert wait_until(empty, "conn.menu !== null && !document.getElementById('add').classList.contains('hidden')", 5), "the list read and the page drawn"
+    assert empty.locator("#servers-menu, .connect-top summary").count() == 0, "an empty ☰ has no button"
 
 
 def test_connect_width(new_context, case, watch, guard):
@@ -3630,7 +3636,6 @@ def test_connect_asks_in_the_shared_box(new_context, case, watch, guard):
       const menu = document.querySelector("#servers-menu");
       menu.open = true;
       const item = menu.querySelector("#menu-exit");
-      item.classList.remove("hidden"); // the app has Exit or not; the item only needs to be shown to take the focus
       item.focus();
       MassimoParts.confirm(menu.querySelector("summary"), { text: "Go on?", yes: "Go on", onYes: () => {} });
       menu.open = false;

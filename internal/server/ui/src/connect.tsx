@@ -16,9 +16,10 @@
  * another server, the shared TypedConfirm (AP AppPages v1.1, Block 7;
  * docs/app.md), the list's row of page links as MassimoParts.pageLinks
  * (Block 11), the server settings' tabs and Connection's form as
- * MassimoParts.connection (src/connection.tsx, Block 8), and the password's
+ * MassimoParts.connection (src/connection.tsx, Block 8), the password's
  * dialog as MassimoParts.askPassword(params, host), the host the page's own
- * (Block 5). The page
+ * (Block 5), and the list's ☰ as MassimoParts.menu (src/listmenu.tsx,
+ * Block 6). The page
  * holds what it draws with: the style sheet, the texts of i18n.js and the
  * marks' symbols, mark-warn and mark-x.
  */
@@ -29,6 +30,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Outcome } from "./shared/action";
 import { ResultLine } from "./shared/badge";
 import "./connection";
+import "./listmenu";
 import { CopyPair, copyHandlers } from "./shared/copy";
 import { type Fact, KvList } from "./shared/kv";
 import { live } from "./shared/live";
@@ -65,22 +67,9 @@ function Asking({ from, item, q, gone }: { from: HTMLElement; item: Element | nu
   const [held] = useState(() => live({ asking: true }));
   const ask = useAsk<HTMLElement>(held);
   const went = useRef(false);
-  const sending = useRef(false);
-  sending.current = ask.sending.busy;
   ask.ref.current = from;
   ask.from.current = item; // the box may take the focus from there, as from its button
   const over = !ask.asking && !ask.sending.busy;
-  // A menu's question goes as the menu opens again, as where the menu is a floating box too: the connect page's ☰ is
-  // not one, and popup.ts keeps a box whose button is in the menu that opens.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: listens from the first drawing on; done writes through held and refs
-  useLayoutEffect(() => {
-    const menu = from.closest<HTMLDetailsElement>("details.menu");
-    const opened = () => {
-      if (menu?.open && !sending.current) ask.done(false);
-    };
-    menu?.addEventListener("toggle", opened);
-    return () => menu?.removeEventListener("toggle", opened);
-  }, []);
   // after useAsk's effect, which has given the focus back by then
   // biome-ignore lint/correctness/useExhaustiveDependencies: told once, as the question ends
   useLayoutEffect(() => {

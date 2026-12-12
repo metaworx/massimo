@@ -46,8 +46,8 @@ def test_system_info_of_the_test_server(page, case):
     address; the card shown, nothing overflowing."""
     show_view(page, "info")
     assert wait_until(page, "document.getElementById('info-client').textContent !== '–'", 5), "System Info filled"
-    version = page.evaluate("splitVersion(state.version)")
-    assert cell(page, "version") == version["short"], "the server's version"
+    short = page.evaluate("state.version.replace(/^massimo\\s+/, '').split(/\\s/)[0]")
+    assert cell(page, "version") == short, "the server's version"
     assert cell(page, "started") not in ("", "–"), "when the server started"
     assert cell(page, "tls") == NO_TLS[case.lang], "no certificate without TLS"
     assert cell(page, "install") == OTHER[case.lang], "run from a terminal: other"

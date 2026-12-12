@@ -29,6 +29,7 @@ import { Link } from "../shared/link";
 import { data, folds, tick } from "./store";
 import { CreditsFold } from "./Credits";
 import { cardBadges } from "../shared/card";
+import { splitVersion } from "../shared/server";
 import { useLook } from "../shared/look";
 
 /** OS_NAMES are the operating systems as Go names them, where the server has no distribution's name. */
