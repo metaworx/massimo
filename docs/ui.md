@@ -3881,6 +3881,12 @@ applies every source in every region (docs/ui-testing.md, sections 1 and 2).
 The plain scripts are classic scripts sharing the page's global scope,
 in the order the page loads them:
 
+- `boot.js`, loaded in `<head>`: the stored Light or Dark choice on `<html>`
+  before the first paint, and the error of the loading state after 15 s.
+  Until `login.js` knows who is in (`endLoading`) the body is `loading`
+  and shows only `#boot`, Massimo's mark in the middle of the window (`style.css`);
+  a read of who is in that fails shows the error there, with Retry, in place
+  of the signed-out bar;
 - `i18n.js`, the texts, `t()` and `tn()`, and `applyI18n` for the skeleton;
   the connect page loads it too;
 - `components.js`, the builders the connect page, `login.js`,

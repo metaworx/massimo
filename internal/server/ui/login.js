@@ -171,13 +171,50 @@ async function loadMe(asks = true) {
     me = await api("GET", "api/v1/me", undefined, undefined, meAfterSignIn);
   } catch (e) {
     me = null;
+    if (loadingNow()) {
+      // nothing is known of who is in, nor of the server: its error, with Retry, in place of the mark (a page
+      // that has been shown keeps what it shows: the next read of who is in tries again)
+      bootError(true); // boot.js
+      return state.me;
+    }
   }
   if (!MassimoParts.stillSession(n)) return state.me; // who was in before a sign-out: the next sign-in reads who is in, and asks for the owner there
   takeMe(me);
   if (asks && MassimoParts.signIn.asksOwner()) askLogin("owner"); // ui/src/signin/store.ts: open, with a store, kept open by nobody, not skipped in this load
   if (!$("login-dialog").open) document.body.classList.remove("signed-out");
+  endLoading(); // in the turn the next state is set: the card is open, or the page shows
   return state.me;
 }
+
+// loadingNow reports whether the page is still in its loading state
+// (index.html, style.css): the mark alone, until who is in is known.
+function loadingNow() {
+  return document.body.classList.contains("loading");
+}
+
+// endLoading ends the loading state, where the page has the next state to
+// show: the sign-in's card (askLogin) or the page (loadMe). Idempotent,
+// and a late answer after the error showed ends it as well, the error
+// going with the state.
+function endLoading() {
+  document.body.classList.remove("loading");
+}
+
+// retryLoading is the error's Retry: the read of who is in again, under the
+// mark, not twice at once; a read that fails again shows the error again.
+let loadingRetry = false;
+async function retryLoading() {
+  if (loadingRetry || !loadingNow()) return;
+  loadingRetry = true;
+  bootError(false); // boot.js
+  try {
+    await loadMe();
+  } finally {
+    loadingRetry = false;
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => $("boot-retry").addEventListener("click", retryLoading));
 
 // takeMe applies who is in, /me's answer or null for not known, as loadMe
 // read it or a sign-in before its card closed (finishSignIn): the token it
@@ -527,6 +564,7 @@ function askLogin(on) {
     MassimoParts.signIn.readApp(); // the app's login by fingerprint, as login.status() answers, not awaited (ui/src/shared/app.ts)
     dlg.onclose = dismiss;
     document.body.classList.add("signed-out");
+    endLoading(); // the card is the next state, shown in this turn
     // Not modal: the page behind is empty, and a modal dialog makes the
     // rest of the document inert, where a password manager draws its
     // choices, which then take no click. The card gives the focus to the
