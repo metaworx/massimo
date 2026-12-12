@@ -2448,6 +2448,17 @@ def open_details(details):
         details.locator(":scope > summary").click(timeout=look_ms())
 
 
+def open_system_panel(page, sel):
+    """System settings shown and the panel of sel (a user's, a role's, a
+    provider's, an integration's) open by its own summary; the panel."""
+    show_view(page, "system")
+    panel = page.locator(sel)
+    panel.wait_for()
+    if not panel.evaluate("(d) => d.open"):
+        panel.locator("> summary").click()
+    return panel
+
+
 # --- the page's start -----------------------------------------------------
 
 # How long the page's start may take, before the scale: longer than the

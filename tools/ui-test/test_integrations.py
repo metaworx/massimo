@@ -75,7 +75,7 @@ def test_register_and_link(page, case):
         status, me = raw_call("GET", "api/v1/me", headers={"Authorization": "Bearer " + key["key"], ON_BEHALF_HEADER: on_behalf})
         assert status == 200 and me["acts_for"]["id"] == subject, "the integration acts for its user"
 
-        approved.locator("summary").click()
+        approved.locator("> summary").click()
         row = approved.locator(f".integration-user[data-id='{subject}']")
         row.wait_for()
         select = row.locator("select")
@@ -194,10 +194,10 @@ def _approval_expired(page, case, uuid):
         show_view(page, "system")
         notice = page.locator(f"{sel} .integration-approval-expired")
         notice.wait_for(state="attached")
-        assert page.evaluate("t('integrations.approvalExpired')") in page.locator(f"{sel} summary").inner_text(), \
+        assert page.evaluate("t('integrations.approvalExpired')") in page.locator(f"{sel} > summary").inner_text(), \
             "approval expired in the panel's head"
         if not page.locator(sel).evaluate("d => d.open"):
-            page.locator(f"{sel} summary").click()
+            page.locator(f"{sel} > summary").click()
         _record_opens(page)
         notice.locator(".register-integration").click()
         assert page.evaluate("window.__opened") == ["http://192.0.2.20:8123/_my_redirect/config_flow_start?domain=massimo"], \
@@ -548,7 +548,7 @@ def test_a_key_only_from_the_request(page, case, reads):
             "no switch where the request's address is not known"
 
         panel = page.locator(f".integration-panel[data-uuid='{GUARD_IG}']")
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         assert wait_until(page, "(document.querySelector(%r) || {}).textContent?.includes('192.0.2.30/32')" % f".integration-panel[data-uuid='{GUARD_IG}']", 5), \
             "the integration's panel names the addresses its key is held to"
         assert page.evaluate("t('integrations.keyFrom')") in panel.inner_text(), "under Key only from"

@@ -82,6 +82,16 @@ function capChoices(chosen: string[], lock = false): Choice[] {
   }]);
 }
 
+/**
+ * capCount is how many switches of the grid show on for chosen: the
+ * capabilities chosen and those a chosen one includes (restart with update
+ * or reboot, capChoices' held), so that the fold's summary counts what the
+ * grid shows, following the draft (AP Dropdowns v1.3, Block 9).
+ */
+function capCount(chosen: string[]): number {
+  return roles.caps.filter((c) => chosen.includes(c.key) || includedHint(c.key, chosen)).length;
+}
+
 const trim = (v: string) => v.trim();
 const asSet = (l: string[]) => [...l].sort().join(",");
 
@@ -102,8 +112,8 @@ type Which = "remove" | "disable";
  * asks about those it affects), sent naming Save as what sent it, and its
  * button is the one that question floats from (submitRef); Save and Reset
  * are off while the panel's Remove or Disable is sent (held). The set is
- * the fold Capabilities, closed, its summary saying how many capabilities
- * the role holds; it opens by itself where the set holds an unsaved
+ * the fold Capabilities, closed, its summary saying how many switches show
+ * on (capCount); it opens by itself where the set holds an unsaved
  * change, or a change the stored set made meanwhile, and where the unsaved
  * dialog opens the role (openRole), so that no change of the set is out of
  * sight; a Reset does not close it (AP Dropdowns v1.3, Block 9, D32-A).
@@ -147,7 +157,7 @@ function RoleForm({ r, affected, sent, submitRef, held }: {
       <TextField label={t("roles.name")} id={"role-" + r.key + "-name"} name="name" maxLength={64} placeholder={t("roles.nameHint")} disabled={owner} draft={name} />
       {owner && <p class="muted small role-owner-note">{t("roles.ownerNote")}</p>}
       <Foldable cls="role-caps-fold" open={ui.capsOpen} onToggle={(o) => { ui.capsOpen = o; }}
-        summary={tn("roles.capsSummary", owner ? roles.caps.length : set.value.length)}>
+        summary={tn("roles.capsSummary", owner ? roles.caps.length : capCount(set.value))}>
         <div class="role-caps">
           <Choices cls="cap-grid" label={t("roles.capabilities")} options={capChoices(set.value, owner)} chosen={owner ? roles.caps.map((c) => c.key) : set.value}
             set={set.set} />

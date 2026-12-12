@@ -51,17 +51,20 @@ PANEL_HEAD = """(sel) => {
     const s = document.querySelector(sel + ' > summary');
     const box = (q) => s.querySelector(q).getBoundingClientRect();
     const name = box('.panel-name'), key = box('.mono'), badges = box('.panel-badges');
+    const head = s.querySelector(':scope > .panel-head');
     return {
         gap: key.left - name.right,
         sameLine: Math.abs(key.top - name.top) < 4,
-        right: s.getBoundingClientRect().right - badges.right,
+        // the badges end at the right edge of the head, which ⋯ (a role's menu, AP Dropdowns v1.3, Block 10) bounds where there is one
+        right: (head || s).getBoundingClientRect().right - badges.right,
     };
 }"""
 
 
 def test_panel_heads(page, case):
     """A user's and a role's head (FoldHead of shared/fold.tsx): the name
-    and the login or key apart, the badges at the right edge, and on the
+    and the login or key apart, the badges at the right edge (a role's, where
+    its ⋯ begins), and on the
     signed-in owner's own panel the you badge first."""
     show_view(page, "system")
     assert wait_until(page, "document.querySelectorAll('.user-panel').length >= 2 && "

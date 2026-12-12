@@ -476,10 +476,18 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
   );
 }
 
-/** Shown is what the box of the key just made shows: the secret, and the id of the key given it as a new secret, null for a key just made. */
+/**
+ * Shown is what the box of the key just made shows: the secret, and the id
+ * of the key given it as a new secret, null for a key just made; focus,
+ * where Create key made it, that the box's Copy takes the focus once the
+ * key is drawn, the button that had it gone with the closed fold (AP
+ * Dropdowns v1.3, Block 9): it belongs to the key, so that a new secret
+ * made after a read that failed never takes it.
+ */
 interface Shown {
   key: string;
   id: number | null;
+  focus?: boolean;
 }
 
 /**
@@ -544,8 +552,6 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, keyOpen,
   const [shown, setShown] = useState<Shown | null>(null);
   const made = useRef<Shown | null>(null);
   const keyBox = useRef<HTMLDivElement>(null); // the box of the key just made
-  // Create key made a key: the box's Copy takes the focus once the read that follows shows it, as the button that had it goes with the closed fold
-  const focusCopy = useRef(false);
   const listed = useRef<number[]>([]); // the ids the last read gave
   const [label, setLabel] = useState("");
   const [keep, setKeep] = useState(false);
@@ -589,11 +595,9 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, keyOpen,
   useLayoutEffect(() => {
     if (list && drawn) drawn(ul.current?.querySelector<HTMLElement>("li.token-marked") || null);
   }, [list]);
-  // the key just made drawn: its Copy has the focus, where Create key asked for it
+  // the key just made drawn: its Copy has the focus, where Create key made it
   useLayoutEffect(() => {
-    if (!shown || !focusCopy.current) return;
-    focusCopy.current = false;
-    keyBox.current?.querySelector<HTMLElement>(".user-key")?.focus();
+    if (shown?.focus) keyBox.current?.querySelector<HTMLElement>(".user-key")?.focus();
   }, [shown]);
   const labels = new Map((list || []).map((tk) => [tk.id, tk.label || t("users.kind." + tk.kind)]));
   const rekeys = ends && !listOnly;
@@ -616,8 +620,7 @@ export function Tokens({ u, off, open, reads, run, say, labelId, forms, keyOpen,
       return;
     }
     const ok = await createKey(run, u.name, l, (key) => {
-      made.current = key ? { key, id: null } : null;
-      focusCopy.current = !!key;
+      made.current = key ? { key, id: null, focus: true } : null;
     }, keeps && keep, isoOf(end), addressList(from), manage);
     if (ok) {
       setLabel("");

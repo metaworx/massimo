@@ -378,7 +378,7 @@ def test_groups_admitted(page, new_context, case, provider, after_pages):
         wait_rooms(page)
         show_view(page, "system")
         panel = page.locator(f".provider-panel[data-key='{key}']")
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         assert panel.locator("[name=allowed_groups]").input_value() == "family, admins", "the groups admitted"
         assert panel.locator("[name=groups_claim]").input_value() == "groups", "the claim, by default"
 
