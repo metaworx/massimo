@@ -77,8 +77,9 @@ const ROW_DOTS = ":scope details.dots > summary";
  *   drawn: the ⋯ of the item's next sibling, the head of that sibling where
  *   the item is a panel, the ⋯ and the head of the sibling before, and then
  *   the elements fallback gives, in order: the list's Add button, which is
- *   hidden while the new item's form is open, its other buttons, its title,
- *   what stays of its card (cardHead). A sibling is of the item's kind: the
+ *   hidden while the new item's form is open, or its card's ⋯ where the card
+ *   holds the item that adds one (cardMenuButton; AP Dropdowns v1.4, Block 18),
+ *   its other buttons, its title, what stays of its card (cardHead). A sibling is of the item's kind: the
  *   same element and the item's first class. An item's ⋯ is found under the
  *   item itself, never by its place in the page: dots is a selector read
  *   with the item as its :scope, ":scope > summary > details.dots > summary"

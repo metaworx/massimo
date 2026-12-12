@@ -8,11 +8,13 @@
  * at a glance, and its fold. A card is the page's skeleton, a
  * section.section-card with an id: its head an h3 holding a
  * button.section-fold (aria-controls its body) with the title, then a
- * span.section-badges, its pill and its help; its body the element the
- * button controls. Its badges are a signal per card's id, which a region
- * sets from a layout effect of its drawing, or from an effect of the data
- * they count (cardBadges), and the page's chrome draws
- * into the head (chrome/Cards.tsx), also while it is folded. Its fold is
+ * span.section-badges, its pill, its help and span.section-menu; its body
+ * the element the button controls. Its badges are a signal per card's id,
+ * which a region sets from a layout effect of its drawing, or from an
+ * effect of the data they count (cardBadges), and the page's chrome draws
+ * into the head (chrome/Cards.tsx), also while it is folded. So is its
+ * menu ⋯ (AP Dropdowns v1.4, Block 18), a signal per card's id of the items
+ * the region offers (cardMenu): Add a user, Look again. Its fold is
  * kept in this browser (massimo.fold.<card id>) and set on the skeleton
  * at once, so that a card shown is open before it is scrolled to; a
  * region may have something run as its card is folded (onFold). A card
@@ -48,6 +50,66 @@ export function cardBadges(id: string, list: BadgeSpec[]): void {
   const was = s.peek();
   if (was.length === list.length && was.every((b, i) => b.text === list[i].text && b.kind === list[i].kind)) return;
   s.value = list;
+}
+
+/** An item of a card's menu ⋯: the id of its button, its text and what it does (cardMenu). */
+export interface CardItem {
+  id: string;
+  label: string;
+  run: () => void;
+}
+
+/** What a card's menu ⋯ shows: its items, and whether a request sent from it runs (⋯ turns). */
+export interface CardMenu {
+  items: CardItem[];
+  busy: boolean;
+}
+
+/** A card's menu: what it shows, and what each item does as the region gave it last. */
+interface Menu {
+  shown: Signal<CardMenu>;
+  runs: Map<string, () => void>;
+}
+
+/** The menu ⋯ of each card, by its id. */
+const menus = new Map<string, Menu>();
+
+/** menuOf is a card's menu, made on first use: the chrome reads its signal, cardMenu writes it. */
+function menuOf(id: string): Menu {
+  let m = menus.get(id);
+  if (!m) {
+    m = { shown: signal<CardMenu>({ items: [], busy: false }), runs: new Map() };
+    menus.set(id, m);
+  }
+  return m;
+}
+
+/** cardMenuOf is the signal of what a card's menu ⋯ shows, made on first use: the chrome reads it. */
+export function cardMenuOf(id: string): Signal<CardMenu> {
+  return menuOf(id).shown;
+}
+
+/**
+ * cardMenu gives a card's head the menu ⋯ with the items given in place of
+ * the ones it had, [] for none, which leaves the head without ⋯; busy makes
+ * ⋯ turn while a request sent from an item runs. A region gives it from a
+ * layout effect of its drawing, as it gives its badges. The items' text
+ * and ids are what the menu is drawn from, so that a new drawing of the same
+ * items changes nothing in the page; what each item does is the newest given,
+ * and the menu calls it, so that an item acts on what the region holds now.
+ * It reads no global of the web page.
+ */
+export function cardMenu(id: string, items: CardItem[], busy = false): void {
+  const m = menuOf(id);
+  m.runs = new Map(items.map((i) => [i.id, i.run]));
+  const was = m.shown.peek();
+  if (was.busy === busy && was.items.length === items.length && was.items.every((i, n) => i.id === items[n].id && i.label === items[n].label)) return;
+  m.shown.value = { items: items.map((i) => ({ id: i.id, label: i.label, run: () => m.runs.get(i.id)?.() })), busy };
+}
+
+/** cardMenuButton is the button ⋯ of the head of the card of the id, null where the card has no menu (cardMenu): where the focus goes back as a form that an item opened closes. */
+export function cardMenuButton(id: string): HTMLElement | null {
+  return document.getElementById(id)?.querySelector<HTMLElement>(".section-menu > details.dots > summary") ?? null;
 }
 
 /** foldKey is where a card's fold is kept in this browser. */
@@ -98,6 +160,19 @@ export function wireCards(): void {
 }
 
 /**
+ * unfoldCard opens the card of the id, as its button does, kept in this
+ * browser, without scrolling to it or moving the focus: a card's menu item
+ * that shows a form in its body (showCard does both of the others).
+ */
+export function unfoldCard(id: string): void {
+  const card = document.getElementById(id);
+  if (card?.classList.contains("folded")) {
+    foldCard(card, false);
+    store(foldKey(card), null);
+  }
+}
+
+/**
  * showCard brings the card of the id into view, opened, with the focus on
  * its heading's button (a page-section's on its summary, where it has
  * one). On a page just opened (instant) the cards above it still grow as
@@ -108,10 +183,7 @@ export function wireCards(): void {
 export function showCard(id: string, instant?: boolean): void {
   const card = document.getElementById(id);
   if (!card) return;
-  if (card.classList.contains("folded")) {
-    foldCard(card, false);
-    store(foldKey(card), null);
-  }
+  unfoldCard(id);
   const smooth = !instant && !matchMedia("(prefers-reduced-motion: reduce)").matches;
   card.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
   const head = card.querySelector<HTMLElement>(".section-fold") || card.querySelector<HTMLElement>("summary");

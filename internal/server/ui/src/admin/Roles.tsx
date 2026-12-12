@@ -28,7 +28,7 @@ import type { Ref } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Capability, Role } from "../api";
 import { capLabel, includedHint } from "../model/cap";
-import { Adder } from "../shared/adder";
+import { Adder, showAdder } from "../shared/adder";
 import { Badge, FactorBadge, ResultLine } from "../shared/badge";
 import { type Choice, Choices } from "../shared/choices";
 import { Dots, keepFold } from "../shared/dots";
@@ -42,7 +42,7 @@ import { useAffected } from "../shared/affected";
 import { ColumnHead, ColumnRow } from "../shared/column";
 import { can, me } from "../shared/me";
 import { adding, roleFormKey, roleUI, roles, said } from "./store";
-import { cardBadges, showCard } from "../shared/card";
+import { cardBadges, cardMenu, cardMenuButton, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 import { useLook } from "../shared/look";
 
@@ -220,8 +220,8 @@ function RoleMenu({ r, ask, asks, busy, turn }: {
  * where the role has users, and SecondFactor's, who would need a factor,
  * with the form's Save, Enable and its 409 dialog as they were. A role that
  * Yes removes leaves the focus on the next panel's ⋯, else the one before's,
- * else on Add a role, or on the card's title where the new role's form hides
- * that button (Fold, leaveTo). A question's Yes acts on what it asked: Disable's
+ * else on the card's ⋯, which holds Add a role, or on the card's title (Fold,
+ * leaveTo). A question's Yes acts on what it asked: Disable's
  * disables the role, whatever the role has become meanwhile, and what the menu
  * chooses while a question is shown replaces it.
  */
@@ -245,7 +245,7 @@ function RolePanel({ r }: { r: Role }) {
   if (r.second_factor) badges.push(<FactorBadge key="second" title={t("roles.needs2fa")} />);
   badges.push(<Badge key="users" kind="mode" text={tn("roles.users", r.users || 0)} />);
   return (
-    <Fold cls="panel role-panel" open={ui.open} onToggle={(o) => { ui.open = o; }} data={{ key: r.key }} leaveTo={() => [document.getElementById("role-add"), document.querySelector<HTMLElement>("#sys-roles-h .section-fold")]}
+    <Fold cls="panel role-panel" open={ui.open} onToggle={(o) => { ui.open = o; }} data={{ key: r.key }} leaveTo={() => [cardMenuButton("sys-roles"), document.querySelector<HTMLElement>("#sys-roles-h .section-fold")]}
       summary={<FoldHead name={roleLabel(r.key, r.name)} mono={r.key} badges={badges} menu={<RoleMenu r={r} ask={ask} asks={asks} busy={sending.busy} turn={turn} />} />}>
       <RoleForm r={r} affected={affected} sent={sent} submitRef={save} held={ask.sending.busy || sending.busy} />
       {affected.question}
@@ -299,19 +299,24 @@ function NewRole() {
   );
 }
 
-/** RolesCard is System settings → Roles' body: a panel per role, the form that adds one, the message line. */
+/** RolesCard is System settings → Roles' body: a panel per role, the form that adds one, the message line; the card's menu ⋯ holds Add a role (AP Dropdowns v1.4, Block 18). */
 export function RolesCard() {
   useLook();
   const list = roles.list || [];
   const count = roles.loaded ? tn("roles.badge.count", list.length) : "";
+  const add = t("roles.add");
   // the card's head counts them, in the page's language, once they are read; nothing once forgotten
   useLayoutEffect(() => {
     cardBadges("sys-roles", count ? [{ text: count, kind: "mode" }] : []);
   }, [count]);
+  // its menu ⋯ holds Add a role, in the page's language
+  useLayoutEffect(() => {
+    cardMenu("sys-roles", [{ id: "role-add", label: add, run: () => showAdder("sys-roles", "role-new", adding.role, (v) => { adding.role = v; }) }]);
+  }, [add]);
   return (
     <>
       <div id="roles-list">{list.map((r) => <RolePanel key={r.key} r={r} />)}</div>
-      <Adder id="role-add" formId="role-new" label={t("roles.add")} shown={adding.role} set={(v) => { adding.role = v; }}>
+      <Adder card="sys-roles" formId="role-new" shown={adding.role} set={(v) => { adding.role = v; }}>
         <NewRole />
       </Adder>
       <ResultLine id="roles-msg" cls="small cubes-msg" role="status" res={said.roles} />

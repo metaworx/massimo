@@ -242,7 +242,8 @@ def test_why_the_server_does_not_look(page, case):
             want = page.evaluate(f"t('integrations.{key}')")
             assert box.locator("p").first.inner_text() == want, f"the text for {stored or 'auto'}"
             assert page.locator("#integrations-open-maint").is_visible(), f"Open Maintenance for {stored or 'auto'}"
-            assert not page.locator("#integrations-look").is_visible(), "no Look again where the server does not look"
+            assert page.locator("#integrations-look").count() == 0 and page.locator("#sys-integrations .section-menu details.dots").count() == 0, \
+                "no Look again, and no ⋯ for it, where the server does not look"
         named_buttons(page, "System settings → Integrations, not looking")
         assert scroll_width(page) <= case.width, "no horizontal scroll with the reason"
         page.locator("#integrations-open-maint").click()
@@ -312,7 +313,7 @@ def test_nothing_of_the_lan_before_its_answer(page, case):
         frames(page)
         box = page.locator("#integrations-found")
         assert box.inner_text() == "", f"nothing of the LAN before its answer: {box.inner_text()!r}"
-        assert not page.locator("#integrations-look").is_visible(), "no Look again"
+        assert page.locator("#integrations-look").count() == 0 and page.locator("#sys-integrations .section-menu details.dots").count() == 0, "no Look again, no ⋯"
         held.pop().continue_()
         assert wait_until(page, "(document.querySelector('#integrations-found p') || {}).textContent === t('integrations.foundLoopback')", 5), \
             "the reason once the answer has come"

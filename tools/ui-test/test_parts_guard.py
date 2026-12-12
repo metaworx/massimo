@@ -54,7 +54,7 @@ from typing import Callable
 
 import pytest
 
-from helpers import (LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, choose_dots, dots_button, log_lines,
+from helpers import (card_dots, LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, choose_dots, dots_button, log_lines,
                      open_fold, open_main_menu, reads_of, safe_route, scaled_ms, scrolled_to, show_view, stub_log_command, wait_until, expert, GUARD_IG,
                      IG_STUB, IG_USER, INTEGRATION_USERS, REQ_STUB, long_page, open_house)
 
@@ -698,8 +698,8 @@ def users(page):
         "the operator's tokens are listed"
     # New API key's fold open, so that its fields are among those the guard types into (AP Dropdowns v1.3, Block 9)
     open_fold(page, ".user-panel[data-name='operator'] .key-new")
-    if page.locator("#user-add").is_visible():  # shown already in a view before
-        page.locator("#user-add").click()
+    if page.locator("#user-new input").count() == 0:  # shown already in a view before
+        card_dots(page, "sys-users", "#user-add")
     page.locator("#user-new input").first.wait_for(state="visible")
 
 
@@ -708,7 +708,7 @@ def roles(page):
     page.locator(".role-panel[data-key='operator'] > summary").click()
     # the role's Capabilities open, its switches among what the guard holds
     open_fold(page, ".role-panel[data-key='operator'] .role-caps-fold")
-    page.locator("#role-add").click()
+    card_dots(page, "sys-roles", "#role-add")
     page.locator("#role-new input").first.wait_for(state="visible")
 
 
@@ -746,8 +746,8 @@ def users_question(page):
 
 def providers(page):
     system(page)
-    if page.locator("#provider-add").is_visible():  # shown already in a view before
-        page.locator("#provider-add").click()
+    if page.locator("#provider-new input").count() == 0:  # shown already in a view before
+        card_dots(page, "sys-providers", "#provider-add")
     page.locator("#provider-new input").first.wait_for(state="visible")
 
 
@@ -768,8 +768,8 @@ def provider_panel(page):
     system(page)
     page.locator(".provider-panel[data-key='guard'] > summary").click()
     page.locator(".provider-panel[data-key='guard'] input[name=name]").wait_for(state="visible")
-    if page.locator("#provider-add").is_visible():
-        page.locator("#provider-add").click()
+    if page.locator("#provider-new input").count() == 0:
+        card_dots(page, "sys-providers", "#provider-add")
     page.locator("#provider-new input").first.wait_for(state="visible")
 
 
@@ -1233,6 +1233,13 @@ def users_fold(folded):
     return show
 
 
+def card_menu(page):
+    """The Users card's ⋯ in its head open (AP Dropdowns v1.4, Block 18), the one that holds Add a user."""
+    system(page)
+    page.keyboard.press("Escape")
+    card_dots(page, "sys-users").click()
+
+
 # --- the regions ----------------------------------------------------------
 
 # Every region of the page, the header first, then Rooms, the settings
@@ -1485,6 +1492,8 @@ REGIONS = (
         View("System settings, its sections menu open", sections_menu),
         View("the Users card folded, the focus on its fold", users_fold(True), "#sys-users .section-fold"),
         View("the Users card opened again, the focus on its fold", users_fold(False), "#sys-users .section-fold"),
+        # the card's ⋯ is made once with the card and its items updated in place (cardMenu, chrome/Cards.tsx), the box open on Add a user
+        View("the Users card's ⋯ open, the focus on Add a user", card_menu, "#user-add"),
         View("the personal page's sections menu open, the focus on an item", personal_sections, "#me .sec-menu .toc-link[data-target='prefs']"),
     )),
     # The first owner's form is a part (AP UiParts, Block 14), in the

@@ -897,6 +897,8 @@
   "limits.keepCommandsAsk": "Garder les commandes terminées {value} seulement ? Les plus anciennes disparaissent tout de suite et ne peuvent pas être récupérées.",
   "limits.failed": "Non enregistré : {error}",
 
+  "card.menuLabel": "Actions de {title}",
+
   "help.button": "aide : {label}",
   "help.title": "À quoi cela sert-il ?",
 
@@ -2042,7 +2044,7 @@
 
   "providers.none": "Aucun fournisseur pour l'instant.",
 
-  "providers.add": "Ajouter un fournisseur",
+  "providers.add": "Ajouter un fournisseur…",
 
   "providers.key": "Clé",
 
@@ -2319,7 +2321,7 @@
   "users.keptOpenOff": "Désactivé : la page redemande le propriétaire au prochain chargement.",
   "users.keepOpenFailed": "Non désactivé : {error}",
   "users.title": "Utilisateurs",
-  "users.add": "Ajouter un utilisateur",
+  "users.add": "Ajouter un utilisateur…",
   "users.none": "Aucun utilisateur.",
   "users.you": "vous",
   "users.name": "Nom",
@@ -2547,7 +2549,7 @@
   "users.resetKeysToo": "Les supprimer aussi",
   "users.secondResetKeysLeft": "Le second facteur de {name} a été réinitialisé, mais toutes les clés API n’ont pas pu être supprimées.",
   "roles.title": "Rôles",
-  "roles.add": "Ajouter un rôle",
+  "roles.add": "Ajouter un rôle…",
   "roles.key": "Clé",
   "roles.keyHint": "lettres, chiffres, _ et -",
   "roles.name": "Nom affiché",

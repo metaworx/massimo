@@ -34,8 +34,8 @@ is kept as the document writes it, which the sign-in compares exactly.
 ## Adding it in Massimo
 
 As the owner (the capability `auth`),
-System settings → Sign-in providers → **Add a provider**: a key (`nextcloud`),
-the name on the button (`Nextcloud`), the issuer,
+System settings → Sign-in providers → the card's menu ⋯ → **Add a provider…**:
+a key (`nextcloud`), the name on the button (`Nextcloud`), the issuer,
 the client ID and the client secret.
 The secret is written only; the page never shows it again.
 Massimo keeps it sealed with a key derived from `opaque.key` beside the store,

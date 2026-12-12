@@ -19,7 +19,7 @@
 
 import { useLayoutEffect, useState } from "preact/hooks";
 import type { Provider } from "../api";
-import { Adder } from "../shared/adder";
+import { Adder, showAdder } from "../shared/adder";
 import { Badge, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { Copy } from "../shared/copy";
@@ -31,7 +31,7 @@ import { MenuItem } from "../shared/menu";
 import { type Asked, Question, busyProps, useAsk, useBusy } from "../shared/question";
 import { addProvider, autoRoleOptions, removeProvider, saveProvider } from "./sendProviders";
 import { adding, providerFormKey, providers, providerUI, said } from "./store";
-import { cardBadges, showCard } from "../shared/card";
+import { cardBadges, cardMenu, cardMenuButton, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 import { useLook } from "../shared/look";
 
@@ -202,9 +202,9 @@ function ProviderMenu({ p, ask }: { p: Provider; ask: Asked }) {
  * ProviderPanel is a provider's panel: its head with its name, its key, its
  * badges, disabled and creates users, and its menu ⋯ (Remove); its form, and
  * Remove's question, which asks first and, once it is answered Yes, leaves the
- * focus on the next panel's ⋯, else the one before's, else on Add a provider,
- * or on the card's title where the new provider's form hides that button
- * (Fold, leaveTo). Its Yes removes the provider the question named.
+ * focus on the next panel's ⋯, else the one before's, else on the card's ⋯,
+ * which holds Add a provider, or on the card's title (Fold, leaveTo). Its Yes
+ * removes the provider the question named.
  */
 function ProviderPanel({ p }: { p: Provider }) {
   useLook();
@@ -214,7 +214,7 @@ function ProviderPanel({ p }: { p: Provider }) {
   if (!p.enabled) badges.push(<Badge key="off" kind="bad" text={t("providers.off")} />);
   if (p.auto_create) badges.push(<Badge key="auto" kind="warn" text={t("providers.createsUsers")} />);
   return (
-    <Fold cls="panel provider-panel" open={ui.open} onToggle={(o) => { ui.open = o; }} data={{ key: p.key }} leaveTo={() => [document.getElementById("provider-add"), document.querySelector<HTMLElement>("#sys-providers-h .section-fold")]}
+    <Fold cls="panel provider-panel" open={ui.open} onToggle={(o) => { ui.open = o; }} data={{ key: p.key }} leaveTo={() => [cardMenuButton("sys-providers"), document.querySelector<HTMLElement>("#sys-providers-h .section-fold")]}
       summary={<FoldHead name={p.name || p.key} mono={p.key} badges={badges} menu={<ProviderMenu p={p} ask={ask} />} />}>
       <ProviderForm p={p} held={ask.sending.busy} />
       {ask.asking && (
@@ -226,16 +226,21 @@ function ProviderPanel({ p }: { p: Provider }) {
   );
 }
 
-/** ProvidersCard is the section's body: what to register at a provider, the panels, the form that adds one, the message line. */
+/** ProvidersCard is the section's body: what to register at a provider, the panels, the form that adds one, the message line; the card's menu ⋯ holds Add a provider (AP Dropdowns v1.4, Block 18). */
 export function ProvidersCard() {
   useLook();
   const list = providers.list;
   const callback = pageBase() + "api/v1/login/oidc/callback";
   const count = providers.loaded && list.length ? String(list.length) : "";
+  const add = t("providers.add");
   // the card's head counts them, once they are read; nothing for none or once forgotten
   useLayoutEffect(() => {
     cardBadges("sys-providers", count ? [{ text: count, kind: "mode" }] : []);
   }, [count]);
+  // its menu ⋯ holds Add a provider, in the page's language
+  useLayoutEffect(() => {
+    cardMenu("sys-providers", [{ id: "provider-add", label: add, run: () => showAdder("sys-providers", "provider-new", adding.provider, (v) => { adding.provider = v; }) }]);
+  }, [add]);
   return (
     <>
       <p class="muted small">{t("providers.text")}</p>
@@ -246,7 +251,7 @@ export function ProvidersCard() {
         {providers.loaded && !list.length && <p class="muted small">{t("providers.none")}</p>}
         {list.map((p) => <ProviderPanel key={p.key} p={p} />)}
       </div>
-      <Adder id="provider-add" formId="provider-new" label={t("providers.add")} shown={adding.provider} set={(v) => { adding.provider = v; }}>
+      <Adder card="sys-providers" formId="provider-new" shown={adding.provider} set={(v) => { adding.provider = v; }}>
         <NewProvider />
       </Adder>
       <ResultLine id="providers-msg" cls="small cubes-msg" role="status" res={said.providers} />

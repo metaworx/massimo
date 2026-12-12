@@ -895,6 +895,8 @@
   "limits.keepCommandsAsk": "Erledigte Befehle nur noch {value} aufbewahren? Die älteren gehen sofort verloren und lassen sich nicht zurückholen.",
   "limits.failed": "Nicht gespeichert: {error}",
 
+  "card.menuLabel": "Aktionen für {title}",
+
   "help.button": "Hilfe: {label}",
   "help.title": "Was bewirkt das?",
 
@@ -2040,7 +2042,7 @@
 
   "providers.none": "Noch kein Anmeldedienst.",
 
-  "providers.add": "Anmeldedienst hinzufügen",
+  "providers.add": "Anmeldedienst hinzufügen…",
 
   "providers.key": "Schlüssel",
 
@@ -2317,7 +2319,7 @@
   "users.keptOpenOff": "Ausgeschaltet: die Seite fragt beim nächsten Laden wieder nach dem Eigentümer.",
   "users.keepOpenFailed": "Nicht ausgeschaltet: {error}",
   "users.title": "Benutzer",
-  "users.add": "Benutzer hinzufügen",
+  "users.add": "Benutzer hinzufügen…",
   "users.none": "Keine Benutzer.",
   "users.you": "du",
   "users.name": "Name",
@@ -2545,7 +2547,7 @@
   "users.resetKeysToo": "Auch entfernen",
   "users.secondResetKeysLeft": "Der zweite Faktor von {name} wurde zurückgesetzt, aber nicht jeder API-Schlüssel konnte entfernt werden.",
   "roles.title": "Rollen",
-  "roles.add": "Rolle hinzufügen",
+  "roles.add": "Rolle hinzufügen…",
   "roles.key": "Kürzel",
   "roles.keyHint": "Buchstaben, Ziffern, _ und -",
   "roles.name": "Anzeigename",

@@ -34,11 +34,11 @@ import { focusForm, useForm } from "../shared/forms";
 import { type Fact, KvList } from "../shared/kv";
 import { Link } from "../shared/link";
 import { MenuItem } from "../shared/menu";
-import { type Asked, BusyButton, Question, useAsk, useSetAtOnce, useSetOnceRead } from "../shared/question";
+import { type Asked, BusyButton, Question, useAsk, useBusy, useSetAtOnce, useSetOnceRead } from "../shared/question";
 import {
   type FoundIntegration, INTEGRATION_CEILING, data, formKey, integrationPath, keyState, loadDetails, loadIntegrations, loadSeen, panelUI, msgIn, requestUI, requestsOn, run, said, setRequests, shown, watchApproval,
 } from "./store";
-import { type BadgeSpec, cardBadges, showCard } from "../shared/card";
+import { type BadgeSpec, cardBadges, cardMenu, showCard } from "../shared/card";
 import { isShown, mayShow, showView } from "../shared/pages";
 import { can } from "../shared/me";
 import { useLook } from "../shared/look";
@@ -443,7 +443,11 @@ function Seen({ f, n }: { f: FoundIntegration; n: number }) {
   );
 }
 
-/** IntegrationsCard is the section's body; its switch whether integrations may ask is disabled until the setting is read. */
+/**
+ * IntegrationsCard is the section's body; its switch whether integrations may ask is disabled until the setting is read.
+ * The card's menu ⋯ holds Look again (AP Dropdowns v1.4, Block 18) where the server looks at the LAN: the look asks the
+ * LAN again at once, ⋯ turns while it runs, and its line stays under the found installations.
+ */
 export function IntegrationsCard() {
   useLook();
   const list = data.list;
@@ -460,6 +464,24 @@ export function IntegrationsCard() {
     if (badges?.[1]) out.push({ text: badges[1], kind: "mode" });
     cardBadges("sys-integrations", out);
   }, [counts]);
+  const look = useBusy();
+  const again = t("integrations.lookAgain");
+  // Look again reads the installations on the LAN and the integrations again, and says how it went under the found ones
+  const lookAgain = () => look.run(async () => {
+    const n = session();
+    try {
+      await loadSeen(true);
+      await loadIntegrations();
+      msgIn(n, tn("integrations.lookDone", data.found.length), true);
+    } catch (e) {
+      msgIn(n, t("integrations.failed", { name: "", error: (e as Error).message }), false);
+    }
+  });
+  // the card's menu ⋯ holds Look again where the server looks, turning while it runs, in the page's language
+  // biome-ignore lint/correctness/useExhaustiveDependencies: lookAgain is a new function at every drawing and cardMenu keeps the newest; the menu changes with what it shows alone.
+  useLayoutEffect(() => {
+    cardMenu("sys-integrations", data.looks ? [{ id: "integrations-look", label: again, run: () => void lookAgain() }] : [], look.busy);
+  }, [data.looks, again, look.busy]);
   return (
     <>
       <p class="muted small">{t("integrations.text")}</p>
@@ -480,20 +502,6 @@ export function IntegrationsCard() {
         {data.looks && data.found.length > 0 && (
           <ul class="integrations-found-list">{data.found.map((f, n) => <Seen key={f.instance_id + "|" + f.address} f={f} n={n} />)}</ul>
         )}
-      </div>
-      <div class="actions">
-        <span class="actions-left">
-          <BusyButton id="integrations-look" cls={hid(!data.looks).trim()} label={t("integrations.lookAgain")} run={async () => {
-            const n = session();
-            try {
-              await loadSeen(true);
-              await loadIntegrations();
-              msgIn(n, tn("integrations.lookDone", data.found.length), true);
-            } catch (e) {
-              msgIn(n, t("integrations.failed", { name: "", error: (e as Error).message }), false);
-            }
-          }} />
-        </span>
       </div>
       <ResultLine id="integrations-msg" cls="small cubes-msg" role="status" res={said.value} />
     </>

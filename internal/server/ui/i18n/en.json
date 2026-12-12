@@ -895,6 +895,8 @@
   "limits.keepCommandsAsk": "Keep finished commands for {value} only? The older ones go at once and cannot be brought back.",
   "limits.failed": "Not saved: {error}",
 
+  "card.menuLabel": "Actions of {title}",
+
   "help.button": "help: {label}",
   "help.title": "What does this do?",
 
@@ -2040,7 +2042,7 @@
 
   "providers.none": "No provider yet.",
 
-  "providers.add": "Add a provider",
+  "providers.add": "Add a provider…",
 
   "providers.key": "Key",
 
@@ -2317,7 +2319,7 @@
   "users.keptOpenOff": "Turned off: the page asks for the owner again at its next load.",
   "users.keepOpenFailed": "Not turned off: {error}",
   "users.title": "Users",
-  "users.add": "Add a user",
+  "users.add": "Add a user…",
   "users.none": "No users.",
   "users.you": "you",
   "users.name": "Name",
@@ -2545,7 +2547,7 @@
   "users.resetKeysToo": "Remove them too",
   "users.secondResetKeysLeft": "The second factor of {name} was reset, but not every API key could be removed.",
   "roles.title": "Roles",
-  "roles.add": "Add a role",
+  "roles.add": "Add a role…",
   "roles.key": "Key",
   "roles.keyHint": "letters, digits, _ and -",
   "roles.name": "Display name",
