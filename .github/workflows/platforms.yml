@@ -78,13 +78,15 @@ jobs:
       # case. ./cmd/... holds the start's guard, which runs the built
       # massimo.exe once per refused setting. internal/cause's too, as
       # Windows answers a socket and a file with errnos of its own.
+      # And the kit's own, ./internal/testkit/ alone: its refused address
+      # is held by a socket that each system refuses in its own way.
       # -count=1: setup-go's cache, which main's run of this job saved,
       # holds that run's results, and go test would take a package's pass
       # from it where it sees no change (AP TestSpeed, D10-A).
       - name: Unit tests
         shell: bash
         run: |
-          go test -count=1 ./internal/update/... ./internal/install/... ./cmd/... ./internal/cubelan/... ./internal/safefile/... ./internal/env/... ./internal/cause/...
+          go test -count=1 ./internal/update/... ./internal/install/... ./cmd/... ./internal/cubelan/... ./internal/safefile/... ./internal/env/... ./internal/cause/... ./internal/testkit/
           go test -count=1 -run 'Update|Discovery|Search|FailedRun|FoundCube|RemovedCubeIsListedAsFound|FollowsItsAddress' ./internal/server/
 
       # The service against the fake Cube, with the update from the web
@@ -424,9 +426,11 @@ jobs:
 
       - uses: ./.github/actions/ui-bundle
 
-      # -count=1, as in the Windows job.
+      # -count=1, as in the Windows job; and the kit's own tests, as there:
+      # macOS drops a SYN at a port that a socket only binds, so that the
+      # kit's refused address is held by a connected one.
       - name: Unit tests
-        run: go test -count=1 ./internal/update/... ./internal/install/... ./cmd/... ./internal/safefile/... ./internal/cause/...
+        run: go test -count=1 ./internal/update/... ./internal/install/... ./cmd/... ./internal/safefile/... ./internal/cause/... ./internal/testkit/
 
       # install on the template's settings, as a new Mac gets it
       # (packaging/launchd/template-test.sh): left for its owner with the

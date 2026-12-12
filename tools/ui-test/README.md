@@ -744,6 +744,17 @@ hence `failed_checks_forgotten`.
   and after a refused stream (the test hands out a used ticket first,
   which the server answers with 401) the page opens it again with a new ticket;
   the events that make the page load again leave no failed load uncaught.
+- `test_api_reads.py`, the kit's count of the page's reads (`ApiReads`,
+  `answered`), on a page of the test's own at a host that does not exist,
+  whose PUTs are held:
+  a read the page's document left open when `page.goto` (to another address
+  or the same one, from the network, not `about:blank`) or a reload gave it
+  a new document is forgotten,
+  the new document's first read is open until it is answered,
+  and a hash change or `history.pushState` keeps a read open,
+  after a request for a 204, a 205, a download or a zip as well;
+  the order of a document that ends before it commits is replayed with stand-ins.
+  It runs in 1100-en alone (the mark `cases`).
 - `test_discover.py`:
   the Cube choice's "Search for new Cubes…" shows "Searching…" until the server answers,
   then lists the Cube the fake Cube announces in discovery (KEQ0000000,

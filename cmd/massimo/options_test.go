@@ -93,12 +93,7 @@ func TestDirectAndNoDirect(t *testing.T) {
 			c.Close()
 		}
 	}()
-	dl, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dead := dl.Addr().String()
-	dl.Close()
+	dead := testkit.RefusedAddr(t)
 	t.Setenv("MASSIMO_CUBE_ADDRESS", "")
 	t.Setenv("MASSIMO_CUBE_PROXY", "")
 	t.Setenv("MASSIMO_CUBE_KEQ0000001_ADDRESS", "10.0.0.1")
