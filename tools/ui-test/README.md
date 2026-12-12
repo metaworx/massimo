@@ -361,6 +361,8 @@ the stubbed answers, `wait_until`, `named_buttons` and `found_text`,
 `scroll_settled`, which waits for a smooth scroll to end
 before a test scrolls on its own
 (Chromium's compositor can undo an instant scroll sent during it),
+`animations_done`, which waits for the transitions under an element to end
+before a test reads the style they lead to,
 `open_main_menu` (the header's ☰) and `sign_out` (on the personal page),
 and `show_view`, which opens a page as a user does:
 Rooms, the log and System settings with their header button,

@@ -14,8 +14,8 @@ state kept when the page reads again, their ids as they were."""
 import json
 
 from conftest import URL, api_call
-from helpers import (INTEGRATION_USERS, INTEGRATION_UUID, OPERATOR_PASSWORD, PHONE_USER, ax_name, named_buttons, own_page, safe_route, scroll_settled,
-                     scroll_width, settled, show_view, sign_in, toggle_fold, wait_until)
+from helpers import (INTEGRATION_USERS, INTEGRATION_UUID, OPERATOR_PASSWORD, PHONE_USER, animations_done, ax_name, boxes, named_buttons, own_page,
+                     safe_route, scroll_settled, scroll_width, settled, show_view, sign_in, toggle_fold, wait_until)
 
 OPERATOR = ".user-panel[data-name='operator']"
 TITLE = "h3.group-title"
@@ -122,8 +122,7 @@ def test_sessions_and_keys_has_its_help_at_its_title(new_context, case, watch, g
         assert ax_name(page, f"#profile-tokens {TITLE}") == text, "the heading is named by its text, not by the button in it"
         button = title.locator(".help-btn")
         assert button.count() == 1 and page.locator("#profile-tokens .actions .help-btn").count() == 0, "the ⓘ is in the title, not behind Create key"
-        box, label = button.bounding_box(), title.locator(".group-title-text").bounding_box()
-        row = title.bounding_box()
+        box, label, row = boxes(page, button, title.locator(".group-title-text"), title)  # one moment: the page may draw between three calls
         assert abs(box["x"] + box["width"] - (row["x"] + row["width"])) <= 1.5 and box["x"] >= label["x"] + label["width"] - 1, \
             f"at the right end of the row: {box}, {label}, {row}"
         explanation = page.locator("#" + button.get_attribute("aria-controls"))
@@ -182,11 +181,13 @@ def test_change_password_and_second_factor_share_one_fold(new_context, case, wat
         page.locator(title).wait_for(state="visible")
         assert page.locator(f"details{fold}.foldable").count() == 1 and page.locator(f"{fold} > summary{title}").count() == 1, f"{fold}: the foldable, its ids as they were"
         assert page.evaluate("(k) => t(k)", key) in page.locator(title).inner_text(), f"{fold}: its title"
+        assert animations_done(page, fold), f"{fold}: nothing is moving"
         closed = page.locator(fold).evaluate(chevron)
         assert closed["content"] in ('""', "") and closed["border"] == "2px solid" and closed["marker"] == "none", f"{fold}: the chevron: {closed}"
         assert closed["size"] == "14.4px" and closed["cursor"] == "pointer" and closed["color"] == muted, f"{fold}: a muted summary of 0.9 rem: {closed}"
         assert page.locator(fold).evaluate("(d) => d.open") is False, f"{fold}: closed at first"
         assert toggle_fold(page, fold), f"{fold}: a click opens it"
+        assert animations_done(page, fold), f"{fold}: the chevron's turn ends"  # read at once, it is the one it had closed
         opened = page.locator(fold).evaluate(chevron)
         assert opened["turn"] != closed["turn"], f"{fold}: the chevron turns as it opens"
         if fold == "#me-password":
@@ -201,7 +202,8 @@ def test_change_password_and_second_factor_share_one_fold(new_context, case, wat
     assert page.evaluate("t('factor.title')").endswith("(2FA)"), "the second factor's title"
     for lang in ("en", "de", "fr", "it", "nl", "pl"):
         page.evaluate("async (l) => { await changeLanguage(l); applyLanguage(); }", lang)
-        assert page.locator("#me-factor-title").inner_text().strip().endswith("(2FA)"), f"{lang}: its summary says (2FA)"
+        assert page.evaluate("t('factor.title')").endswith("(2FA)"), f"{lang}: its title says (2FA)"
+        assert wait_until(page, "document.getElementById('me-factor-title').textContent.includes(t('factor.title'))", 3), f"{lang}: its summary shows it"
     page.evaluate("async (l) => { await changeLanguage(l); applyLanguage(); }", case.lang)
 
     # the address opens a fold that is closed; #profile?factor starts the setup, whose request is answered here, so that nothing is begun in the store

@@ -46,7 +46,8 @@ wait_bubble_foot at one shown at the window's foot. page_defaults gives
 every page of a context the suite's default timeout and counts its
 reads; wait_rooms waits for the room tiles after a load, a reload or a
 sign-in of the test's own; open_details opens a list within a look of
-settled's.
+settled's. animations_done waits until the transitions under an element
+have ended, before a test reads the style a change leads to.
 
 Every wait of this kit, and every page's of the suite, lasts its seconds
 times UI_TEST_SCALE (scaled), a positive number, 1 where it is not set: a
@@ -323,6 +324,40 @@ def scrolled_to(page, y):
     page.evaluate("(y) => window.scrollTo({top: y, behavior: 'instant'})", y)
     assert scroll_settled(page), f"the page rests at {y}"
     return page.evaluate("window.scrollY")
+
+
+# ANIMATIONS_DONE waits in the page for the finite animations under an
+# element, transitions among them, its pseudo-elements' too, to finish.
+# getAnimations flushes the style first, so that a transition a change just
+# made has started and is among them; one that starts as another ends is
+# looked for again. An endless one (the blink, the busy spinner) is not
+# waited for.
+ANIMATIONS_DONE = """async ([sel, ms]) => {
+  const end = performance.now() + ms;
+  const el = document.querySelector(sel);
+  if (!el) return false;
+  const running = () => el.getAnimations({ subtree: true })
+    .filter((a) => a.playState !== 'finished' && a.effect.getComputedTiming().endTime !== Infinity);
+  for (;;) {
+    const now = running();
+    if (!now.length) return true;
+    const left = end - performance.now();
+    if (left <= 0) return false;
+    await Promise.race([Promise.allSettled(now.map((a) => a.finished)), new Promise((done) => setTimeout(done, left))]);
+  }
+}"""
+
+
+def animations_done(page, sel, seconds=3):
+    """Waits until the finite CSS transitions and animations of the element
+    sel, of what is under it and of their pseudo-elements have ended, for
+    seconds (scaled) at most; returns whether they had. A style read the
+    moment after a change is the first frame of the transition it starts,
+    which still has the value from before: a chevron's turn read then is
+    the one it had closed (test_group_title.py, AP Dropdowns v1.3, Block
+    8), and a click that is waited for has not waited for it. A test reads
+    a style a change leads to after this."""
+    return page.evaluate(ANIMATIONS_DONE, [sel, int(scaled_ms(seconds))])
 
 
 # The ApiReads of each page, the first made for it (api_reads).
