@@ -797,7 +797,17 @@ hence `failed_checks_forgotten`.
   hovered, or open with the mouse away,
   it is filled with a mix of `--card-head` and `--fg`,
   in the light and the dark set
-  (Playwright's colour scheme; AP Dropdowns v1.3, Block 7).
+  (Playwright's colour scheme; AP Dropdowns v1.3, Block 7);
+  and the ⋯ of Block 11: a linked account's row, in My profile
+  (Link again, Remove; Link under the list for a provider with no account,
+  ⓘ in the title's row) and in a user's panel (Change…, Remove, Change…'s form
+  floating from ⋯ and giving the focus back), a row that goes while its menu
+  is open, an account's or a device's, and the focus it leaves (next row's ⋯,
+  else the title; the card's head where the group goes with its last
+  account), Your devices'
+  Remove (no question, ⋯ turning, the test holds the request) and Appearance's
+  ⋯ (Customise… reading Close the editor, Import… opening the file choice of
+  the input beside ⋯, the preview row last).
 - `test_group_title.py`, section titles and one fold (Dropdowns v1.3, Block 8):
   each title of a section inside a card is an `h3.group-title` of one size,
   weight and colour, in My profile (Sessions and keys, Linked accounts),

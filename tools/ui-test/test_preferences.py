@@ -149,12 +149,19 @@ def test_a_deleted_scheme_stays_deleted(page, new_context, case):
 def test_device_column(page, case):
     """My settings: every "only on this device" switch in one column at
     the right end of its row, headed at the top, its tooltip naming its
-    setting; the page at most 640 px wide."""
+    setting; the page at most 640 px wide. The rows with a cell are ten, each
+    with its switch: the poll, the expert view, the clock and the language of
+    My settings, and Appearance's mode, colour scheme, blinking signs and
+    three icons. Appearance's row of buttons, which had an empty cell, is
+    gone: its Customise…, Export and Import… are in the ⋯ of the group's
+    title row (AP Dropdowns v1.3, Block 11), the title row and the heading
+    having no cell of this class."""
     assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the owner's settings follow the owner"
     show_view(page, "prefs")
     cells = page.evaluate("""[...document.querySelectorAll('#prefs .dev-row > .dev-cell')]
         .map((c) => [Math.round(c.getBoundingClientRect().left), Math.round(c.getBoundingClientRect().right)])""")
-    assert len(cells) == 11 and len({c[0] for c in cells}) == 1, f"one column, a cell per row ({cells})"
+    assert len(cells) == 10 and len({c[0] for c in cells}) == 1, f"one column, a cell per row ({cells})"
+    assert page.locator("#prefs .dev-row > .dev-cell input[data-device-only]").count() == 10, "each of the ten cells holds its switch"
     head = page.evaluate("document.querySelector('#prefs .dev-colhead').getBoundingClientRect().left")
     assert round(head) == cells[0][0], "the column headed at the top"
     body = page.evaluate("document.querySelector('#prefs .settings-body').getBoundingClientRect().right "

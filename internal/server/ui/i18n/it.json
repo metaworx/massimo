@@ -595,7 +595,9 @@
   "appearance.scheme.contrast": "Alto contrasto",
   "appearance.scheme.graphite": "Grafite",
   "appearance.customGroup": "I tuoi schemi",
+  "appearance.menuLabel": "Azioni dello schema di colori",
   "appearance.customise": "Personalizza…",
+  "appearance.closeEditor": "Chiudi l'editor",
   "appearance.export": "Esporta",
   "appearance.import": "Importa…",
   "appearance.importFile": "file dello schema da importare",
@@ -644,7 +646,7 @@
   "help.iconWindow": "Come viene disegnata una finestra aperta, nell’intestazione di una stanza e nei suoi elenchi, con il triangolo di un avviso e la croce di un guasto: l’anta che si apre, il segno nel suo telaio, o la finestra a riquadri del software MAX! originale, il segno in basso a destra. L’icona di un contatto finestra segue.",
   "help.iconRadio": "Come viene disegnato un guasto radio, un dispositivo che ha perso il collegamento o che il Cube non ha raggiunto: il ventaglio Wi-Fi o la torre del display dei termostati. Il segno è in basso a destra.",
   "help.iconFactor": "Come l’intestazione avvisa che il tuo ruolo richiede un secondo fattore e tu non ne hai: due chiavi, uno scudo con la serratura o un telefono con una chiave. Una parte lampeggia, salvo che il dispositivo chieda meno animazioni.",
-  "help.scheme": "I colori della pagina, come set chiaro e set scuro; la modalità sceglie quale viene mostrato. Personalizza… modifica una copia dello schema scelto, Salva come la conserva in questo browser con un nome, Esporta la salva come file e Importa legge un file di questo tipo.",
+  "help.scheme": "I colori della pagina, come set chiaro e set scuro; la modalità sceglie quale viene mostrato. Nel menu ⋯ del titolo del gruppo, Personalizza… modifica una copia dello schema scelto, Esporta la salva come file e Importa… legge un file di questo tipo; Salva come, nell’editor, conserva la copia in questo browser con un nome.",
 
   "sysinfo.install": "Installazione",
   "sysinfo.install.apt": "Pacchetto Debian (apt)",
@@ -904,7 +906,7 @@
 
   "help.profileTokens": "Ogni browser connesso a tuo nome è una sessione; una chiave API connette un programma. Revoca ne termina una subito, disconnettendo quel browser o programma. Nuova chiave API apre un piccolo modulo; Crea la chiave, al suo interno, ne crea una, mostrata una sola volta: copiala allora. Dove il server fa scadere le chiavi inutilizzate, la riga di una chiave dice quando; Tieni anche se inutilizzata, offerto a chi gestisce il tuo utente, la esenta. Una chiave può avere una data di fine, alla creazione o più tardi con Modifica…; da allora è rifiutata. Nuovo segreto dà a una chiave un nuovo segreto, mostrato una volta; la chiave mantiene ID e nome, e ciò che deteneva il vecchio viene rifiutato, mentre le chiavi create con essa restano; Revoca termina una chiave e le chiavi create con essa.",
 
-  "help.profileLinked": "Collega ti fa accedere una volta presso il provider; l'account tornato viene mostrato, e Collega lì ti fa accedere con esso anche qui. Collegare di nuovo presso un provider vi sostituisce il collegamento. Rimuovi termina un collegamento, ma non il tuo ultimo modo di accedere.",
+  "help.profileLinked": "Collega ti fa accedere una volta presso il provider; l'account tornato viene mostrato, e Collega lì ti fa accedere con esso anche qui. Nel menu ⋯ di un account, Collega di nuovo vi sostituisce il collegamento e Rimuovi termina un collegamento, ma non il tuo ultimo modo di accedere.",
   "help.roomName": "Il nome del locale, memorizzato sul Cube e mostrato da ogni programma che comunica con esso.",
   "help.comfort": "La temperatura comfort (simbolo del sole), 21,0 °C di fabbrica. I termostati passano a essa con il tasto comfort/ridotta.",
   "help.eco": "La temperatura ridotta (simbolo della luna), per la notte e le assenze, 17,0 °C di fabbrica. I termostati passano a essa con il tasto comfort/ridotta.",
@@ -2413,9 +2415,11 @@
 
   "users.identityRemoved": "Identità rimossa.",
 
-  "users.identityChange": "Modifica",
+  "users.identityChange": "Modifica…",
 
   "users.identityChangeLabel": "Modifica {email} presso {provider}",
+
+  "users.identityMenuLabel": "Azioni di {email} presso {provider}",
 
   "users.identityChanged": "Identità modificata.",
   "users.identityFormName": "Utente {name}, identità {account}",
@@ -3101,6 +3105,7 @@
   "notify.noDevices": "Nessun dispositivo riceve ancora notifiche.",
   "notify.noLabel": "(senza nome)",
   "notify.thisBrowser": "questo browser",
+  "notify.menuLabel": "Azioni di {name}",
   "notify.remove": "Rimuovi",
   "notify.added": "aggiunto {when}",
   "notify.lastOk": "ultima notifica {when}",

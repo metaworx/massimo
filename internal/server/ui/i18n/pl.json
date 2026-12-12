@@ -600,7 +600,9 @@
   "appearance.scheme.contrast": "Wysoki kontrast",
   "appearance.scheme.graphite": "Grafit",
   "appearance.customGroup": "Twoje schematy",
+  "appearance.menuLabel": "Akcje: schemat kolorów",
   "appearance.customise": "Dostosuj…",
+  "appearance.closeEditor": "Zamknij edytor",
   "appearance.export": "Eksportuj",
   "appearance.import": "Importuj…",
   "appearance.importFile": "plik schematu do importu",
@@ -649,7 +651,7 @@
   "help.iconWindow": "Jak rysowane jest otwarte okno, w nagłówku pomieszczenia i w jego listach, z trójkątem ostrzeżenia i krzyżykiem awarii: otwierane skrzydło, znak wewnątrz ramy, albo okno ze szprosami z oryginalnego oprogramowania MAX!, znak w prawym dolnym rogu. Ikona czujnika okna podąża za wyborem.",
   "help.iconRadio": "Jak rysowana jest awaria radiowa, urządzenie, które straciło łączność lub którego Cube nie mógł osiągnąć: wachlarz Wi-Fi albo maszt z wyświetlacza termostatów. Znak jest w prawym dolnym rogu.",
   "help.iconFactor": "Jak nagłówek ostrzega, że twoja rola wymaga drugiego składnika, a nie masz go: dwa klucze, tarcza z dziurką od klucza albo telefon z kluczem. Jedna część miga, chyba że urządzenie prosi o mniej ruchu.",
-  "help.scheme": "Kolory strony jako zestaw jasny i ciemny; tryb wybiera, który jest pokazywany. Dostosuj… edytuje kopię wybranego schematu, Zapisz jako zachowuje ją w tej przeglądarce pod nazwą, Eksportuj zapisuje ją do pliku, a Importuj wczytuje taki plik.",
+  "help.scheme": "Kolory strony jako zestaw jasny i ciemny; tryb wybiera, który jest pokazywany. W menu ⋯ tytułu grupy Dostosuj… edytuje kopię wybranego schematu, Eksportuj zapisuje ją do pliku, a Importuj… wczytuje taki plik; Zapisz jako w edytorze zachowuje kopię w tej przeglądarce pod nazwą.",
 
   "sysinfo.install": "Instalacja",
   "sysinfo.install.apt": "Pakiet Debiana (apt)",
@@ -915,7 +917,7 @@
 
   "help.profileTokens": "Każda przeglądarka zalogowana jako ty to sesja; klucz API loguje program. Unieważnij kończy ją od razu, wylogowując tę przeglądarkę lub program. Nowy klucz API otwiera mały formularz, a przycisk Utwórz klucz w tym formularzu tworzy klucz, pokazany tylko raz: wtedy go skopiuj. Gdy serwer unieważnia nieużywane klucze, wiersz klucza mówi kiedy; Zachowaj mimo nieużywania, dostępne dla tego, kto zarządza twoim użytkownikiem, wyłącza z tego klucz. Klucz może mieć datę końca, przy tworzeniu lub później przez Zmień…; od tej chwili jest odrzucany. Nowy sekret daje kluczowi nowy sekret, pokazany raz; klucz zachowuje swój identyfikator i nazwę, a to, co miało stary, zostaje odrzucone, podczas gdy klucze nim utworzone zostają; Unieważnij kończy klucz i klucze nim utworzone.",
 
-  "help.profileLinked": "Powiąż loguje cię raz u dostawcy; konto, które wróci, jest pokazane, a Powiąż tam sprawia, że loguje cię także tutaj. Ponowne powiązanie u dostawcy zastępuje tam powiązanie. Usuń kończy powiązanie, ale nie twój ostatni sposób logowania.",
+  "help.profileLinked": "Powiąż loguje cię raz u dostawcy; konto, które wróci, jest pokazane, a Powiąż tam sprawia, że loguje cię także tutaj. W menu ⋯ konta Powiąż ponownie zastępuje tam powiązanie, a Usuń kończy powiązanie, ale nie twój ostatni sposób logowania.",
   "help.roomName": "Nazwa pomieszczenia, zapisana w Cube i widoczna w każdym programie, który się z nim komunikuje.",
   "help.comfort": "Temperatura komfortowa (symbol słońca), fabrycznie 21,0 °C. Termostaty przełączają się na nią przyciskiem temperatury komfortowej/obniżonej.",
   "help.eco": "Temperatura obniżona (symbol księżyca) na noc i czas nieobecności, fabrycznie 17,0 °C. Termostaty przełączają się na nią przyciskiem temperatury komfortowej/obniżonej.",
@@ -2476,9 +2478,11 @@
 
   "users.identityRemoved": "Usunięto tożsamość.",
 
-  "users.identityChange": "Zmień",
+  "users.identityChange": "Zmień…",
 
   "users.identityChangeLabel": "Zmień {email} u {provider}",
+
+  "users.identityMenuLabel": "Akcje: {email} u {provider}",
 
   "users.identityChanged": "Tożsamość zmieniona.",
   "users.identityFormName": "Użytkownik {name}, tożsamość {account}",
@@ -3200,6 +3204,7 @@
   "notify.noDevices": "Żadne urządzenie nie dostaje jeszcze powiadomień.",
   "notify.noLabel": "(bez nazwy)",
   "notify.thisBrowser": "ta przeglądarka",
+  "notify.menuLabel": "Akcje: {name}",
   "notify.remove": "Usuń",
   "notify.added": "dodano {when}",
   "notify.lastOk": "ostatnie powiadomienie {when}",

@@ -19,7 +19,7 @@ import pytest
 from conftest import URL, api_call, case_ended, raw_call
 from helpers import (open_add_user, OPERATOR_PASSWORD, focus_in_turn, frames, has_focus, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route,
                      scaled_ms, sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked,
-                     choose_dots, click_aside, open_fold, open_system_panel, scroll_width,
+                     choose_dots, click_aside, dots_button, open_fold, open_system_panel, scroll_width,
                      sign_off, remove_user, revoke_keys, IG_STUB, LEAVING_DIALOG, OIDC_CLIENT_ID, OIDC_SECRET, REQ_STUB, alerts_route, menu_mark,
                      stub_integrations, own_page, request_taken, remove_role, answered)
 
@@ -856,7 +856,7 @@ def test_an_identity_form_goes_with_its_provider(page, case, provider, after_pag
         panel = open_system_panel(page, f".user-panel[data-name='{user}']")
         row = panel.locator(".user-identities li[data-id]")
         row.wait_for()
-        row.locator(".change-identity").click()
+        choose_dots(row, ".change-identity")
         row.locator(".identity-change input[name=account]").fill("draft@example.org")
         leave(page)
         assert wait_until(page, "!!document.querySelector('#sys-users .section-pill .problems')", 5), "the pill names it"
@@ -1012,7 +1012,7 @@ def test_an_identitys_change(page, case, provider, after_pages):
         panel = open_system_panel(page, f".user-panel[data-name='{user}']")
         row = panel.locator(".user-identities li[data-id]")
         row.wait_for()
-        row.locator(".change-identity").click()
+        choose_dots(row, ".change-identity")
         field = row.locator(".identity-change input[name=account]")
         field.fill(f"second-{case.width}{case.lang}@example.org")
         held, sent = [], []
@@ -1021,33 +1021,36 @@ def test_an_identitys_change(page, case, provider, after_pages):
         try:
             row.locator(".identity-change button[type=submit]").click()
             assert wait_held(page, held), "Save sends"
+            assert dots_button(row).get_attribute("aria-busy") == "true", "⋯ turns while the change is sent"
+            dots_button(row).click()
             row.locator(".change-identity").click()
             frames(page)
-            assert row.locator(".identity-change").is_visible(), "while it saves, Change leaves the box open"
+            assert row.locator(".identity-change").is_visible(), "while it saves, Change… leaves the box open"
             assert row.locator(".remove-identity").is_disabled(), "and Remove is off, no second box beside it"
             held[0].continue_()
             row.locator(".identity-change").wait_for(state="hidden")  # saved, the box closes
         finally:
             unhold(page, url, held)
         assert row.locator(".remove-identity").is_enabled(), "Remove on again"
-        row.locator(".change-identity").click()
+        choose_dots(row, ".change-identity")
         sel = f".user-panel[data-name='{user}'] .user-identities li[data-id]"
         # the clock paused: the page's next frame comes only when the test runs it, so that
         # a focus given a frame late, in an effect, is not there yet when Enter is pressed
         pause_clock(page)
         try:
-            back = focus_in_turn(page, sel + " .identity-change .form-cancel", sel + " .change-identity")
-            page.keyboard.press("Enter")  # at once, before the next frame: Change, where the focus is, opens again
-            opened = page.evaluate("(s) => !!document.querySelector(s)?.getClientRects().length", sel + " .identity-change")
+            back = focus_in_turn(page, sel + " .identity-change .form-cancel", sel + " .identity-menu > summary")
+            page.keyboard.press("Enter")  # at once, before the next frame: ⋯, where the focus is, opens its menu
+            opened = page.evaluate("(s) => document.querySelector(s)?.open === true", sel + " .identity-menu")
             page.clock.run_for(200)
         finally:
             page.clock.resume()
-        assert back, "Cancel gives the focus back to Change in the drawing that shows it"
-        assert opened, "Enter at once opens Change again: the focus was on it before the next frame"
+        assert back, "Cancel gives the focus back to ⋯ in the drawing that shows it"
+        assert opened, "Enter at once opens ⋯'s menu: the focus was on it before the next frame"
+        row.locator(".change-identity").click()
         row.locator(".identity-change input[name=account]").fill("third@example.org")
         leave(page)
         assert wait_until(page, "!!document.querySelector('#sys-users .section-pill .problems')", 5), "the pill names it"
-        row.locator(".remove-identity").click()
+        choose_dots(row, ".remove-identity")
         asked = page.evaluate("([e, p]) => t('users.identityRemoveAsk', { email: e, provider: p })", ["second-%d%s@example.org" % (case.width, case.lang), "Ident"])
         assert row.locator(".confirm-box .confirm-text").inner_text() == asked, "Remove asks, naming the account"
         row.locator(".confirm-box .confirm-yes").click()
