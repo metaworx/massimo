@@ -394,8 +394,16 @@ race: ui
 # internal/server in 59 s against 397 under QEMU on a PC, its waits at the
 # scale the caller's environment gives (CI's 1, else the host's load), and
 # with the 64-bit core's instructions, so test-armv6-qemu runs beside it.
+#
+# GODEBUG=asyncpreemptoff=1: the GC scans the frame of a goroutine that async
+# preemption stopped conservatively, and on a 32-bit heap the random block
+# words of argon2 look like pointers, so dead 19 MiB states are pinned and the
+# next goal, twice the live heap, grows past the 4 GB a process has. Without
+# async preemption stop-the-world only waits longer on a tight loop. It
+# replaces a GODEBUG of the caller's here (CI.md, section 2; AP SteadyTests,
+# D137-A).
 QEMU_ARM ?= qemu-arm -cpu arm1176
-ARMV6_TEST = GOOS=linux GOARCH=arm GOARM=6 CGO_ENABLED=0 MASSIMO_ENV_FILE=/dev/null $(NICE) go test -short -count=1 -timeout 30m $(TESTFLAGS)
+ARMV6_TEST = GOOS=linux GOARCH=arm GOARM=6 CGO_ENABLED=0 GODEBUG=asyncpreemptoff=1 MASSIMO_ENV_FILE=/dev/null $(NICE) go test -short -count=1 -timeout 30m $(TESTFLAGS)
 
 test-armv6: ui
 	$(if $(QEMU_ARM),MASSIMO_TEST_SCALE=4) $(ARMV6_TEST) $(if $(QEMU_ARM),-exec '$(QEMU_ARM)') ./...
