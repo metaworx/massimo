@@ -289,28 +289,12 @@ adb connect 192.168.1.30:41000
 
 The two ports are the ones the phone shows, the first with the pairing code.
 A server for the phone to try is a `serve` against the fake Cube in WSL,
-as `tools/ui-test/run.sh` starts one (never with the checkout's `.env`),
-reached through `adb reverse` as `http://127.0.0.1:8099/` on the phone:
-
-```bash
-adb reverse tcp:8099 tcp:8099
-```
-
-The phone test of 2026-11-17 ran such a `serve` with `-tls self-signed`
-and `-listen 127.0.0.1:9443`, in an empty directory of its own,
-so that adding it shows the fingerprint sheet;
-on the phone it is then `https://127.0.0.1:9443/`:
-
-```bash
-adb reverse tcp:9443 tcp:9443
-```
-
-`adb reverse` can stall on one port:
-on that test the phone's connections to port 8443 never reached WSL,
-while 9443 to the same server worked.
-A port that stalls is left for another, on both sides.
-Type the whole URL, with `https://`, which the page probes over one connection;
-`host:port` probes two, by HTTPS and by HTTP (`docs/app.md`).
+reached through `adb reverse`.
+`tools/app-phone/rig.sh` builds, starts and watches such servers
+([tools/app-phone/README.md](../tools/app-phone/README.md)):
+the stores that stay between runs, the audit, the ports,
+and what the phone checks learned,
+the port that stalls and the whole URL to type.
 
 A debug build lets Chrome's DevTools inspect the WebView.
 Its socket is `webview_devtools_remote_<pid>`, forwarded to a port in WSL:
