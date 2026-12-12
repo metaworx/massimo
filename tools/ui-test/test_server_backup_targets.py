@@ -15,21 +15,13 @@ each test starts from nothing and takes away what it made (backups_cleaned)."""
 import json
 import os
 
-from conftest import api_call, backup_ids, backup_key_made, backups_cleaned
-from helpers import (answered, named_buttons, safe_route, scaled_ms, show_view, wait_until, BACKUPS_API, BACKUPS_CARD, BACKUPS_KEEP,
-                     BACKUP_TARGETS_API, data_path, maintenance_shown, page_text)
+from conftest import api_call, backup_ids, backup_key_made, backups_cleaned, sftp_target
+from helpers import (answered, choose_dots, has_focus, named_buttons, safe_route, scaled_ms, show_view, wait_until, BACKUPS_API, BACKUPS_CARD,
+                     BACKUPS_KEEP, BACKUP_TARGETS_API, data_path, maintenance_shown, page_text)
 
 # The fingerprints a stubbed test answers: the host's key, and another one trusted before.
 HOST_KEY = "SHA256:" + "A" * 43
 OTHER_KEY = "SHA256:" + "B" * 43
-
-
-def sftp_target(name):
-    """An SFTP target added through the API, its host a loopback port
-    where nothing listens, so that the add's read fails at once; the
-    server makes its key. The target, with its public_key."""
-    config = {"host": "127.0.0.1", "port": "1", "user": "backup", "path": "massimo"}
-    return api_call("POST", BACKUP_TARGETS_API, {"name": name, "kind": "sftp", "config": config, "retention": BACKUPS_KEEP})["target"]
 
 
 def target_now(uuid):
@@ -85,7 +77,7 @@ def test_sftp_key_and_host_key(page, case):
         assert wait_until(page, f"navigator.clipboard.readText().then((t) => t === {key!r})", 3), "the line copies"
 
         answers.append({"ok": False, "error": "the host's key is not confirmed", "host_key": HOST_KEY})
-        panel.locator(".sb-target-test").click()
+        choose_dots(panel, ".sb-target-test", own=True)
         host = panel.locator(f"#sb-target-{uuid}-host")
         host.wait_for(timeout=scaled_ms(10))
         assert host.get_attribute("data-state") == "new", "a key to trust"
@@ -96,14 +88,14 @@ def test_sftp_key_and_host_key(page, case):
         host.locator(".sb-host-key-trust").click()
         assert msg_is(page, uuid, page_text(page, "serverbackup.target.hostKeyTrusted", name=name)), "it says so"
         assert host.count() == 0, "trusted: the host's key goes from the panel"
-        assert page.evaluate("document.activeElement.classList.contains('sb-target-test')"), "the focus on Test"
+        assert has_focus(page, f".sb-target[data-uuid='{uuid}'] > summary details.dots > summary", 3), "the focus on ⋯, whose Test stays on offer"
         now = target_now(uuid)
         assert now["config"] == dict(target["config"], host_key=HOST_KEY), f"host_key set, the rest as stored: {now['config']}"
         assert now["public_key"] == key, "its own key stays"
         assert wait_until(page, f"document.querySelector('#sb-target-{uuid}-field-host_key').value === {HOST_KEY!r}", 5), "the form follows"
 
         answers.append({"ok": False, "error": "the host's key is not the one confirmed: refused", "host_key": OTHER_KEY, "pinned_host_key": HOST_KEY})
-        panel.locator(".sb-target-test").click()
+        choose_dots(panel, ".sb-target-test", own=True)
         host.wait_for(timeout=scaled_ms(10))
         assert host.get_attribute("data-state") == "changed", "a changed key"
         assert host.locator(".sb-host-key-pinned").inner_text() == HOST_KEY and host.locator(".sb-host-key-shown").inner_text() == OTHER_KEY, \
@@ -147,7 +139,7 @@ def test_host_key_follows_its_host(page, case):
             """A field of the target's form."""
             return panel.locator(f"#sb-target-{uuid}-field-{key}")
 
-        panel.locator(".sb-target-test").click()
+        choose_dots(panel, ".sb-target-test", own=True)
         host.wait_for(timeout=scaled_ms(10))
         field("path").fill("elsewhere")
         host.locator(".sb-host-key-trust").click()
@@ -161,7 +153,7 @@ def test_host_key_follows_its_host(page, case):
         assert puts[-1]["config"]["host_key"] == HOST_KEY and puts[-1]["config"]["path"] == "elsewhere", f"the pin sent with the change: {puts[-1]}"
         assert target_now(uuid)["config"]["host_key"] == HOST_KEY, "still pinned"
 
-        panel.locator(".sb-target-test").click()
+        choose_dots(panel, ".sb-target-test", own=True)
         host.wait_for(timeout=scaled_ms(10))
         field("host").fill("127.0.0.2")
         assert host.count() == 1, "not saved yet: the key still the stored host's"
@@ -169,7 +161,7 @@ def test_host_key_follows_its_host(page, case):
         assert msg_is(page, uuid, page_text(page, "serverbackup.target.saved", name=name)), "another host saved"
         assert host.count() == 0, "its key goes: it was the other host's"
 
-        panel.locator(".sb-target-test").click()
+        choose_dots(panel, ".sb-target-test", own=True)
         host.wait_for(timeout=scaled_ms(10))
         api_call("PUT", f"{BACKUP_TARGETS_API}/{uuid}", {"config": dict(target_now(uuid)["config"], host="127.0.0.3")})
         page.evaluate("window.MassimoParts.serverEvent({kind: 'resync'})")
@@ -377,7 +369,7 @@ def test_nextcloud_form_tests_what_is_saved(page, case, watch):
         test = panel.locator(".sb-target-test")
         first = panel.locator(f"#sb-target-{uuid}-save-first")
         assert test.is_enabled() and first.count() == 0, "nothing changed: Test on"
-        test.click()
+        choose_dots(panel, ".sb-target-test", own=True)
         assert msg_is(page, uuid, page_text(page, "serverbackup.target.works", name=name)), "it works"
         assert wait_until(page, "document.querySelector('#sb-targets-msg').classList.contains('hidden')", 5), "the old failure gone"
 
@@ -393,6 +385,15 @@ def test_nextcloud_form_tests_what_is_saved(page, case, watch):
         now = target_now(uuid)
         assert now["config"]["folder"] == "Backups" and now["has_secret"], now
         assert wait_until(page, f"!document.querySelector('#sb-target-{uuid}-save-first')", 5) and test.is_enabled(), "saved: Test on"
+
+        # a secret typed and cleared again leaves nothing to save: Test and its line "Save first" follow the same check
+        secret = panel.locator(f"#sb-target-{uuid}-secret")
+        secret.fill("typed")
+        first.wait_for()
+        assert test.is_disabled() and test.get_attribute("aria-describedby") == f"sb-target-{uuid}-save-first", "a secret typed: Test off, Save first describes it"
+        secret.fill("")
+        assert wait_until(page, f"!document.querySelector('#sb-target-{uuid}-save-first')", 5), "the secret cleared: no line"
+        assert test.is_enabled() and test.get_attribute("aria-describedby") is None, "Test on, describing nothing"
 
         switch.click()
         assert wait_until(page, f"document.querySelector(\".sb-target[data-uuid='{uuid}'] .sb-target-test\").disabled", 5), "the switch changed: Test off"

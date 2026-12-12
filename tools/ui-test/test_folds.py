@@ -18,7 +18,7 @@ import json
 import pytest
 
 from conftest import URL, api_call
-from helpers import (INTEGRATION_USERS, INTEGRATION_UUID, LEAVING_DIALOG, OPERATOR_PASSWORD, PHONE_USER, animations_done, choose_dots, close_fold, frames,
+from helpers import (INTEGRATION_USERS, INTEGRATION_UUID, LEAVING_DIALOG, OPERATOR_PASSWORD, PHONE_USER, animations_done, answered, choose_dots, close_fold, frames,
                      named_buttons, open_fold, open_system_panel, own_page, remove_role, remove_user, revoke_keys, safe_route, scroll_width, show_view, sign_in, sign_out, wait_until)
 
 OPERATOR = ".user-panel[data-name='operator']"
@@ -62,6 +62,8 @@ def test_new_api_key_is_a_closed_fold_at_the_top(page, case, reads):
         new_key_fold(page, f"{OPERATOR} .user-tokens-box")
         phone = open_system_panel(page, f".user-panel[data-name='{PHONE_USER}']")
         phone.locator(".user-tokens-box").wait_for()
+        # the panel's read of the user's keys (the stub's) is answered before the stub goes: one started after it would reach the server, which knows no such user
+        answered(page)
         assert phone.locator(".key-new").count() == 0 and phone.locator(".user-key-box").count() == 0, "an integration's user: no new key, no fold"
         assert page.evaluate(ORDER, f".user-panel[data-name='{PHONE_USER}'] .user-tokens-box") == ["title", "list"], "its title and its list alone"
         assert scroll_width(page) <= case.width, "no horizontal scroll in a user's panel"

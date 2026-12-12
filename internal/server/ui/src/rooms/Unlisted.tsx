@@ -6,10 +6,11 @@
  *
  * The devices without a room, at the end of Rooms: a device just paired,
  * or one the original software paired through the proxy and never put
- * into a room, each its device's row with Put into a room… and Remove from
- * the Cube (capability structure). The form that puts it into a room is
+ * into a room, each its device's row (DeviceRow) with Put into a room… and
+ * Remove from the Cube (capability structure) among the items of its menu ⋯
+ * (AP Dropdowns v1.3, Block 13). The form that puts it into a room is
  * the shared PutForm, as the pairing has it, over the chosen Cube's rooms;
- * Remove from the Cube asks first, under its button (Question). Built once
+ * Remove from the Cube asks first, under ⋯ (Question). Built once
  * per device and updated in place, so that the form keeps what is typed and
  * the focus when data comes in.
  */
@@ -17,6 +18,8 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Device } from "../api";
 import { actionRunner } from "../shared/action";
+import { can } from "../shared/me";
+import { MenuItem } from "../shared/menu";
 import { newPut, PutForm } from "../shared/put";
 import { Question, useAsk } from "../shared/question";
 import { session, stillSession } from "../shared/session";
@@ -57,31 +60,33 @@ function Put({ d, done, cancel }: { d: Device; done: () => void; cancel: () => v
 }
 
 /**
- * UnlistedRow is a device without a room: its row with Put into a room…
- * and Remove from the Cube while the form that puts it into a room is not
- * open, and that form under it; Remove asks first, both buttons off while it
- * removes. Cancel puts the focus back on the button that opened the form or
- * the question.
+ * UnlistedRow is a device without a room: its row with Put into a room… and
+ * Remove from the Cube in the menu ⋯ while the form that puts it into a room
+ * is not open, and that form under it; Remove asks first, under ⋯, the menu's
+ * items off while it removes. Cancel puts the focus back on ⋯, which opened
+ * the form or the question.
  */
 function UnlistedRow({ d }: { d: Device }) {
   const [form, setForm] = useState(false);
-  const ask = useAsk<HTMLButtonElement>();
-  const put = useRef<HTMLButtonElement>(null);
+  const ask = useAsk<HTMLElement>();
   const back = useRef(false);
-  // Cancel puts the focus back on Put into a room… in the drawing that shows it again
+  // Cancel puts the focus back on ⋯ in the drawing that shows the menu again
   useLayoutEffect(() => {
     if (form || !back.current) return;
     back.current = false;
-    put.current?.focus();
-  }, [form]);
+    ask.ref.current?.focus();
+  }, [form, ask.ref]);
   const label = deviceName(d);
-  const actions = !form && (
+  const items = !form && can("structure") && (
     <>
-      <button ref={put} type="button" class="needs-structure put-open" aria-label={t("pairing.putOpenLabel", { device: label })}
-        disabled={ask.sending.busy} onClick={() => setForm(true)}>{t("pairing.putOpen")}</button>
-      <button ref={ask.ref} type="button" class="needs-structure remove-device" aria-label={t("device.removeLabel", { device: label })}
-        disabled={ask.sending.busy} onClick={ask.ask}>{t("device.remove")}</button>
-      {ask.asking && (
+      <MenuItem cls="put-open" label={t("pairing.putOpen")} aria={t("pairing.putOpenLabel", { device: label })} disabled={ask.sending.busy}
+        onClick={() => setForm(true)} />
+      <MenuItem cls="remove-device" label={t("device.remove")} aria={t("device.removeLabel", { device: label })} disabled={ask.sending.busy} onClick={ask.ask} />
+    </>
+  );
+  return (
+    <DeviceRow d={d} items={items} menuRef={ask.ref} busy={ask.sending.busy}>
+      {!form && ask.asking && (
         <Question ask={ask} kind="warning" text={t("device.removeConfirm", { device: label })} yes={t("device.remove")} onYes={async () => {
           const n = session();
           const res = await removeFromCube(d);
@@ -89,10 +94,6 @@ function UnlistedRow({ d }: { d: Device }) {
           if (res && stillSession(n)) said.say(res.text, res.ok); // an answer after a sign-out says nothing
         }} />
       )}
-    </>
-  );
-  return (
-    <DeviceRow d={d} actions={actions}>
       {form && <Put d={d} done={() => setForm(false)} cancel={() => {
         back.current = true;
         setForm(false);

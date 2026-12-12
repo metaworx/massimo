@@ -36,7 +36,7 @@ import { FormFooter, Meanwhile, Switch, TextField, useDraft } from "../shared/fi
 import { Fold, Foldable, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { MenuItem } from "../shared/menu";
-import { type Asked, Question, busyProps, useAsk, useBusy, useSetAtOnce } from "../shared/question";
+import { type Asked, Question, busyProps, useAskWhat, useBusy, useSetAtOnce } from "../shared/question";
 import { createRole, disableRole, removeRole, rolesMsg, saveRole, setCapability, setCapabilityFactor } from "./sendRoles";
 import { useAffected } from "../shared/affected";
 import { ColumnHead, ColumnRow } from "../shared/column";
@@ -228,13 +228,8 @@ function RoleMenu({ r, ask, asks, busy, turn }: {
 function RolePanel({ r }: { r: Role }) {
   useLook();
   const ui = roleUI.of(r.key);
-  const ask = useAsk<HTMLElement>();
-  // which question the panel's ask is: both float from ⋯, one at a time, and what is chosen while one is shown replaces it
-  const [what, setWhat] = useState<Which>("remove");
-  const asks = (which: Which) => {
-    setWhat(which);
-    ask.ask();
-  };
+  // both questions float from ⋯, one at a time, and what is chosen while one is shown replaces it
+  const { ask, what, asks } = useAskWhat<Which>("remove");
   const sending = useBusy();
   const save = useRef<HTMLButtonElement>(null);
   // what sent the change that asks about those it affects: Save, or Enable in ⋯, which its question floats from

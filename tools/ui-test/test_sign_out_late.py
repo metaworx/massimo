@@ -204,7 +204,7 @@ def test_the_device_removed(new_context, case, watch, guard, way):
     held, sent = [], []
     hold(page, "**/api/v1/cubes/*/devices/0a0f01", "DELETE", held, sent)
     hold(page, "**/api/v1/cubes/*/devices/MEQ0000901", "DELETE", held, sent)
-    row.locator(".remove-device").click()
+    choose_dots(row, ".remove-device")
     row.locator(".confirm-yes").click()
     assert wait_held(page, held), "the removal is on its way"
     sign_off(page, way)
@@ -223,7 +223,7 @@ def test_the_device_put_into_a_room(new_context, case, watch, guard, way):
     before: it read the rooms again and said the device was put."""
     page = own_page(new_context, guard, watch, token=True, ready="started")
     row = unlisted_row(page)
-    row.locator(".put-open").click()
+    choose_dots(row, ".put-open")
     form = row.locator("form.pair-device-form")
     form.wait_for(state="visible")
     form.locator("select").first.select_option(index=1)
@@ -269,7 +269,7 @@ def test_the_device_put_during_its_reload(new_context, case, watch, guard, way):
     the page before: it said the device was put once the read had come."""
     page = own_page(new_context, guard, watch, token=True, ready="started")
     row = unlisted_row(page)
-    row.locator(".put-open").click()
+    choose_dots(row, ".put-open")
     form = row.locator("form.pair-device-form")
     form.wait_for(state="visible")
     form.locator("select").first.select_option(index=1)
