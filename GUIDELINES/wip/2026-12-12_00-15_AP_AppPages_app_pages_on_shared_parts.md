@@ -1,4 +1,4 @@
-# AP AppPages v1.1: App pages on shared parts
+# AP AppPages v1.2: App pages on shared parts
 
 ## TL;DR
 
@@ -33,6 +33,13 @@ Store login learns the second factor's code.
 11. Servers, Add server and Settings are page links
 12. A server's row has a ⋯ menu
 
+State on 2026-12-12: Blocks 1 (#688), 2 (#690), 3 and 4 (#693), 5 (#704),
+6 (#713), 7 (#701), 8 (#706), 9 (#695), 10 (#694) and 11 (#703) are merged
+into `main`; Block 12 is next.
+#703 and #706 landed by a fast-forward of `main` onto a fresh branch from
+`main` merged with the pull request's branch, the owner's way of
+2026-12-12.
+
 ## Discussion
 
 ### What the owner asked for
@@ -60,7 +67,7 @@ is a few MBs?"
 
 ### Decisions
 
-The owner's, on 2026-12-11 and 2026-12-12; the next is D24.
+The owner's, on 2026-12-11 and 2026-12-12; the next is D26.
 
 - **D1-A.** A plan of its own, run by this session; not a block of AP
   MobileApp.
@@ -132,8 +139,27 @@ The owner's, on 2026-12-11 and 2026-12-12; the next is D24.
 - **D22-A.** One name, "Forget login…", in the ⋯ and in the Login tab, in
   place of "Turn off".
   Not taken: "Turn off" kept in the Login tab (B).
-- **D23.** Asked at v1.1's gate: whether the settings panel keeps its
-  Remove section once the ⋯ removes the server (Block 12).
+- **D23-A.** The settings panel's Remove section goes once the ⋯ removes
+  the server (Block 12).
+  Not taken: the panel keeps it (B).
+- **D24-C.** Asked at Block 10: when the form's own submit hides a
+  password the eye showed, does the repetition keep its mirrored value?
+  A kept it, B emptied it; taken is C, the owner's own: "A, and on a
+  refused submit the password is masked again with both fields holding it,
+  so that no password shows unexpectedly after a submit".
+  Block 10 (#694) already does it: the submit's capture hides the
+  password, the repetition keeps the copy, and
+  `test_a_submit_keeps_the_repetition_the_eye_showed` asserts both.
+  No code was needed.
+- **D25.** Asked: where Block 5's two carried points go: the skew note at
+  Store login (the bridge hands the clock offset it notes from every
+  answer's Date on the step it gives the page), and a UI case of a user
+  with both a TOTP factor and one-time codes (a kit helper for such a
+  user).
+  - A (recommended): a Block 13 of this plan, after Block 12: the code
+    and its tests are fresh, and both points are small.
+  - B: a later plan: both wait for a plan not yet written, and the case of
+    TOTP with one-time codes stays untested meanwhile.
 - **Taken over from AP MobileApp, decided there on 2026-12-12:**
   - MobileApp.D187-A and MobileApp.D188-A (AP MobileApp's finding F53):
     Back is told over the bridge what is open (Analysis, Block 3), in place
@@ -367,7 +393,7 @@ Back as the app does.
   `dropdown` and `placeMenu` lose their last user in Block 6 (`menu.tsx`
   passes its own place; `connect.js` alone takes the default).
 - `.server-remove-box` is the Remove section's container, not its question:
-  it stays.
+  it stays (until Block 12, D23-A).
 - `useDraft` needs no registry of `forms.ts`: a draft without a place is
   the component's own state (`field.tsx`).
 - `FormsDialog` does not call `askLogin`; `KeepOpen.tsx`, `owner.ts` and
@@ -418,6 +444,37 @@ Back as the app does.
   only.
 - Phone checks are the owner's.
 
+### The run of 2026-12-12
+
+What the merged blocks found or changed beyond v1.1's text:
+
+- Block 9: with Info's facts in the shared `KvList`, a name sits beside its
+  value above 480 px (as in System info), and in one column at a phone's
+  width.
+  No fragment was owed, since Info is unreleased.
+- Block 8: the app's meanwhile notice is the app's own: "Changed meanwhile
+  by the app, now: {value}. Save keeps yours." with the button "Use the
+  app's" (`connect.keptMeanwhile`, `connect.takeKept`), since the app
+  moved its own record (a name heard, an address found again).
+  The switches show on/off.
+  Contract v1.33.0.
+- Block 6: `formEl` and `submitButton` left `components.js` with
+  `dropdown` and `placeMenu` (D11-A, their last users gone with Blocks 7
+  and 8), and "the take-on's field" left the contract's connect-page
+  clause; both went in Block 6's contract revision, v1.34.0, so that the
+  contract took one revision.
+  With nothing to show (an app older than contract 7 and no server), the
+  list's ☰ draws no button.
+- Block 11: the empty list says "No server yet: add one under Add
+  server."; the row of page links is named "Pages" (`connect.pages`); the
+  focus after Back goes to the link of the page shown.
+- Block 5: a one-time code shown at the server's proof limit is kept (the
+  answer without a proof still carries the next code).
+  The skew note at Store login and the TOTP-plus-one-time-code UI case are
+  carried (D25).
+- Block 7: the take-on's id copies under the name "Copy <id>", as on
+  `main` before.
+
 ### Collisions
 
 - ReviewTwo's H7 (the move sheet) and M60 (Add leaves a saved server as it
@@ -431,8 +488,12 @@ Back as the app does.
   (`#fp-compare`, `connect.fpCompare` with `{command}`) at each `askTrust`,
   beside Block 1's copies there; whichever of #689 and Block 1 merges
   second takes the other in.
-- The cog `.server-cog` that Block 12 removes is clicked by 41 lines of
-  `test_connect.py`, `EmulatorTest.kt` (135) and `CodesTest.kt` (246).
+- The cog `.server-cog` that Block 12 removes is clicked by 42 lines of
+  `test_connect.py`, `EmulatorTest.kt` (`openSettings`) and `CodesTest.kt`
+  (its private `settings`); the sign-in icon `.server-signin` is read by 10
+  lines of `test_connect.py`; the panel's Remove section
+  (`.server-remove`, D23-A) is read by `ListTest.kt` (95), `SessionsTest.kt`
+  (83) and 21 lines of `test_connect.py`.
 
 ## Implementation Plan
 
@@ -458,8 +519,10 @@ follows Blocks 3 and 11; Block 12 follows Blocks 4 and 6; Block 9 follows
 Block 1.
 A block starts from `origin/main` once the blocks it needs, and the plan's
 revision that describes it, are merged.
-v1.1 rides in Block 1's pull request: Block 2, unchanged since v1.0,
-starts before that merge and cites v1.0; every other block waits for it.
+v1.1 rode in Block 1's pull request: Block 2, unchanged since v1.0,
+started before that merge and cited v1.0.
+v1.2 rides in Block 12's pull request, which starts from `origin/main`,
+Blocks 1 to 11 merged.
 Eleven pull requests into `main`: Blocks 3 and 4 in one, a commit each;
 every other block alone.
 
@@ -582,9 +645,9 @@ Back.
   Back, its anchor is the panel's `×`.
   The other four give the action the focus (Dropdowns.D15-C).
 - A Turn off button removed by `fillLogin`'s redraw takes its box with it.
-- `back.ask`, `askInCard` and `#servers-ask` go; `confirmBox` and
-  `confirmInPlace` leave `components.js` with the CSS only they use,
-  `.panel.confirm-box` (D11-A); `.float.confirm-box` and `.confirm-text`
+- `askInCard` and `#servers-ask` go (`back.ask` went with Block 3);
+  `confirmBox` and `confirmInPlace` leave `components.js` with the CSS only
+  they use, `.panel.confirm-box` (D11-A); `.float.confirm-box` and `.confirm-text`
   are the shared `Question`'s and stay.
 - Kotlin: a `confirm()` helper in `EmulatorTest.kt` clicks the floating
   box's Yes; `ForgetAllTest`, `SessionsTest` (Yes before the biometric
@@ -798,10 +861,23 @@ Add server and from Settings, a first start with no server.
 
 ### Block 12: A server's row has a ⋯ menu
 
-D18-A with D21-A and D22-A; after Blocks 4 and 6.
+D18-A with D21-A, D22-A and D23-A; after Blocks 4 and 6.
+
+It builds on what is merged since v1.1: Block 6's list ☰
+(`MassimoParts.menu`, `src/listmenu.tsx`, with a handle `button()`);
+Block 8's `toggleSettings(id, tab)`, which shows the tab on an open panel,
+the way in of the ⋯'s Stored logins, Server info and Settings items;
+Block 11's pages, the rows being on the Servers page; Dropdowns' `dots.tsx`
+and `shared/handover.ts` (`useHandover`, `useFocusReturn`, AP Dropdowns'
+Block 13, #707), and `MenuItem`'s `blank`.
+`handover.ts` serves Remove: its Yes takes the row while the focus is in
+its ⋯, and `useHandover` gives the focus on; the row's handle is unmounted
+before `renderServers` removes the `li`.
 
 - Each row ends in the shared `Dots` (`dots.tsx`), drawn by a handle of
-  `connect.tsx` per row, redrawn by `fillRow` with an open ⋯ kept open, in
+  `connect.tsx` per row, giving `button()` as the ☰'s handle does (the
+  anchor for `MassimoParts.confirm` and the focus target of
+  `closeSettings`), redrawn by `fillRow` with an open ⋯ kept open, in
   place of the cog (`.server-cog`) and the sign-in icon (`.server-signin`).
   A long press opens the ⋯, where it opened the settings: `Dots` has no
   `open` prop, so through its `<details>` (`summaryRef`) or a prop added.
@@ -809,6 +885,7 @@ D18-A with D21-A and D22-A; after Blocks 4 and 6.
 - Their users change with them: `fillRow` (the cog's `aria-expanded`, the
   sign-in icon's `hidden`), `closeSettings` (the focus back on the ⋯'s
   button, which `test_connect_back` asserts), the `tpl-server` template,
+  the items' classes for the tests,
   the rows' rules in `style.css`, and `docs/app.md`'s lines on the row's
   sign-in icon.
 - Its items, by what the app holds for the server (D21-A):
@@ -821,28 +898,54 @@ D18-A with D21-A and D22-A; after Blocks 4 and 6.
   - neither: "Sign in…" (`icon-signin`), as the row's tap;
   - "Sign out" (`icon-signout`) where a session is held: the session ends,
     a kept login stays;
-  - "Forget login…" where a login is kept, without an icon (`MenuItem`'s
-    `blank`, so that the labels line up), as the server page's ⋯ draws
-    Delete and Revoke: Block 4's question, from the ⋯ (D22-A);
+  - "Forget login…" where a login is kept, without an icon, like
+    Delete and Revoke there, with `MenuItem`'s `blank`, since this ⋯'s
+    other items have icons: Block 4's question, from the ⋯ (D22-A);
   - Stored logins (`icon-id`), Server info (`icon-info`) and Settings
     (`icon-cog`): the panel at the Login, Info and Connection tab, through
     the tabs as they are (Block 8 keeps the way in, D19-A);
   - Remove server… (`icon-trash`, which the owner named for it in D18-A,
     unlike the server page's Delete): Block 4's question, a warning, from
-    the ⋯; the panel's Remove section stays or goes by D23.
+    the ⋯ (D23-A): the panel's Remove section goes, with its users
+    (`.server-remove`, which `ListTest.kt`, `SessionsTest.kt` and
+    `test_connect.py` read; grep them), the tests' path to Remove being the
+    ⋯.
+    Leaving with it: `connection.tsx`'s `fillRemove` option and
+    `.server-remove-box`; `connect.js`'s `fillRemoveBox` and `fillRemove()`;
+    `.server-remove-hint`, its rules in `style.css`, and the keys
+    `connect.removeHint` and `connect.removeHintLogin`; `test_connect.py`'s
+    reads of `.server-remove-box` and `.server-remove-hint`.
+    The question's text (keys and sessions left, D142-A) moves to the ⋯
+    item's question.
+  - A failure of Sign out, Forget login… or Remove from the ⋯ goes to the
+    toast (`say(…, {bad: true})`, as Sign out of all does), since
+    `signOut`, `turnOff` and `forgetLogin` report it in the Login line
+    through `showResult(msg, …)`, and the ⋯ has no `msg`; the ⋯ shows its
+    work with `Dots`' `busy`, not with `whileBusy` on a button.
 - How Open goes is the app's rule (`Opening.kt`: the phone's setting, a
   kept login, a held session, an owed trade asked with the key, D166-A),
   which the page cannot rebuild from `login`, `ask` and `session` of the
   server's state; the bridge gives the rule's answer as a field of each
-  server, the contract's next version, with `docs/app.md`, `bridge.js`,
-  `fake_bridge.js` and a case at the version before.
+  server, within the bridge's version 10, no new number, since 10 is
+  unreleased (as Block 5's calls came; maint/0.18's bridge is 7;
+  `_CONTRACT.md` is not bumped), in `Bridge.kt`'s server JSON beside
+  `Opening.of`, with `docs/app.md`, `bridge.js` and `fake_bridge.js`.
+  An app before 10 has no such field: "Open as {user}" then draws `blank`,
+  with no icon of how.
 - `connect.html`'s sprite gains `icon-fingerprint`, `icon-user` and
   `icon-id`, copied from `index.html`, and `icon-trash`, new, drawn in the
   sprite's style and held by `connect.html` alone.
 - New keys for the items, in six languages.
-- `EmulatorTest.kt`'s `section` and `CodesTest.kt` open the panel through
-  the ⋯; `test_connect.py`'s uses of `.server-cog` go through one helper.
-- `docs/app.md`: the list's rows; `docs/ui.md`: `Dots` on the app's page.
+- `EmulatorTest.kt`'s `openSettings` and `CodesTest.kt`'s `settings` open
+  the panel through the ⋯; `ListTest`'s
+  `backClosesAQuestionAndTheSettingsUnderItStay`, which opens Remove's
+  question in the panel to show that the panel stays (D3-A), takes a
+  question that stays in the panel: Forget login… of the Login tab;
+  `test_connect.py`'s uses of `.server-cog` go through one helper.
+- `docs/app.md`: the list's rows, the confirmation table's "its button in
+  the settings", and the Remove section's lines (grep "Remove" and
+  "sign-in icon"); `docs/ui.md`: `Dots` on the app's page and the Remove
+  box.
 
 **Verification:** new cases of `test_connect.py` for each holding (none, a
 session, a login, both; the phone asking first or not): the items, their
@@ -861,7 +964,7 @@ on the Login section and the list rows' badges (D2-A).
 
 ## Proposed commit messages
 
-- The plan: `chore(aps): +AppPages v1.1, with the decisions of 2026-12-12`
+- The plan: `chore(aps): +AppPages v1.2, with the run of 2026-12-12`
 - Block 1: `feat(app): A server's fingerprint copies from its Info page and
   its trust sheet`
 - Block 2: `build(ui): The app's bundle refuses a part that needs the
@@ -902,3 +1005,9 @@ login and Sign out of all ask`.
   login…"; Block 6's version row always copies; Blocks 10 to 12 added;
   the NOTE "AppPages v1.0: decisions of 2026-12-12" folded in and removed;
   reviewed by an Opus sub-agent before its commit.
+- v1.2 (2026-12-12): by `PLAN++`, with D23-A and D24-C of 2026-12-12 and
+  D25 asked; Block 12 made current, on what Blocks 6, 8 and 11 and
+  Dropdowns' Block 13 built; the blocks' state (Blocks 1 to 11 merged);
+  the run's findings folded in (Analysis, "The run of 2026-12-12"; Block 4
+  no longer lists `back.ask`); reviewed by an Opus sub-agent before its
+  commit, and its findings worked in.
