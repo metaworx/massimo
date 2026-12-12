@@ -16,7 +16,7 @@ import pytest
 from conftest import TOKEN, URL, api_call, forget_rules
 from helpers import (OPERATOR_PASSWORD, answered, commit_field, frames, hold, mark, open_main_menu, pause_clock, released, replaced, show_view,
                      wait_held, wait_rooms, wait_until, sign_in, expire, sign_off, FAKE_PUSH, OIDC_CLIENT_ID, OIDC_SECRET, STALE_ROW, WINDOW_ROW,
-                     flip_stale, menu_mark, notify_puts, notify_shown, reload_with, own_page, request_taken)
+                     flip_stale, menu_mark, notify_puts, notify_shown, close_fold, open_fold, reload_with, own_page, request_taken)
 
 
 NAME = "#profile-display-name"
@@ -46,7 +46,9 @@ def test_my_profile_keeps_what_is_typed_when_shown_again(page, case):
     page.locator(NAME).fill("Typed and not saved")
     open_password(page)
     page.locator(NEW).fill("typed-not-sent")
-    sels = [NAME, "#profile-name button[type=submit]", NEW, "#profile-tokens .create-key"]
+    open_fold(page, "#profile-tokens .key-new")
+    page.locator("#profile-tokens input[name=label]").fill("typed-key-label")
+    sels = [NAME, "#profile-name button[type=submit]", NEW, "#profile-tokens input[name=label]", "#profile-tokens .create-key"]
     mark(page, sels)
     writes = []
     page.on("request", lambda r: writes.append(r.url) if r.method != "GET" and "/api/v1/users/" in r.url else None)
@@ -55,10 +57,14 @@ def test_my_profile_keeps_what_is_typed_when_shown_again(page, case):
     assert replaced(page, sels) == [], f"the same elements after the read: {replaced(page, sels)}"
     assert page.locator(NAME).input_value() == "Typed and not saved", "the display name typed kept"
     assert page.locator(NEW).input_value() == "typed-not-sent", "the password typed kept"
+    assert page.locator("#profile-tokens .key-new").evaluate("(d) => d.open"), "New API key still open, as the user left it"
+    assert page.locator("#profile-tokens input[name=label]").input_value() == "typed-key-label", "the key's purpose typed kept"
     assert writes == [], f"nothing sent: {writes}"
     page.locator("#profile-name .form-reset").click()
     page.locator("#me-password-form .form-reset").click()
     assert page.locator(NEW).input_value() == "", "Reset empties the password"
+    page.locator("#profile-tokens input[name=label]").fill("")
+    close_fold(page, "#profile-tokens .key-new")
     show_view(page, "tiles")
 
 
@@ -95,12 +101,14 @@ def test_my_profile_pill_and_the_menu_say_unsaved(page, case):
 
 
 def typed(page):
-    """On the owner's page, My profile with its display name and a new password typed."""
+    """On the owner's page, My profile with its display name and a new password typed, and a key's purpose, its fold New API key left open."""
     profile_shown(page)
     page.locator(NAME).fill("Typed by the first")
     open_password(page)
     page.locator(NEW).fill("secret-of-the-first")
     page.locator("#me-again").fill("secret-of-the-first")
+    open_fold(page, "#profile-tokens .key-new")
+    page.locator("#profile-tokens input[name=label]").fill("Typed by the first")
 
 
 def nothing_of_the_first(page):
@@ -123,6 +131,7 @@ def test_the_next_user_finds_nothing_typed_in_my_profile(new_context, case, watc
     profile_shown(page, "operator")
     nothing_of_the_first(page)
     assert page.locator(NAME).input_value() != "Typed by the first", "the operator's own name"
+    assert page.locator("#profile-tokens .key-new").evaluate("(d) => !d.open"), "New API key closed again for the next user"
 
 
 @pytest.mark.parametrize("how", ["sign-out", "expired"])

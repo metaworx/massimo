@@ -18,7 +18,7 @@ import pytest
 from conftest import URL, api_call, case_ended, raw_call
 from helpers import (open_add_user, OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route, scaled_ms,
                      sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked,
-                     choose_dots,
+                     choose_dots, open_fold,
                      sign_off, remove_user, revoke_keys, IG_STUB, LEAVING_DIALOG, OIDC_CLIENT_ID, OIDC_SECRET, REQ_STUB, alerts_route, menu_mark,
                      stub_integrations, own_page, request_taken, remove_role, answered)
 
@@ -179,6 +179,7 @@ def type_everything(page, label):
     panel = open_panel(page, OP)
     panel.locator("input[name=display_name]").fill("Typed by the first")
     panel.locator("input[name=password]").fill("secret-of-the-first")
+    open_fold(page, OP + " .key-new")
     panel.locator("input[name=label]").fill(label)
     panel.locator(".create-key").click()
     assert wait_until(page, "!document.querySelector(%r).classList.contains('hidden')" % (OP + " .user-key-box"), 5), "the key shown"
@@ -252,6 +253,7 @@ def test_a_roles_draft_stays_through_another_panel_and_a_reload(page, case):
     try:
         panel = open_panel(page, ROLE_OP)
         panel.locator("input[name=name]").fill("Typed role")
+        open_fold(page, ROLE_OP + " .role-caps-fold")
         switch = panel.locator(".cap-grid .switch").last
         was = switch.locator("input").is_checked()
         switch.click()
@@ -757,6 +759,7 @@ def test_a_key_made_is_gone_at_the_next_read(page, case):
     revoke_keys(label, exact=True)
     try:
         panel = open_panel(page, OP)
+        open_fold(page, OP + " .key-new")
         panel.locator("input[name=label]").fill(label)
         panel.locator(".create-key").click()
         box = OP + " .user-key-box"

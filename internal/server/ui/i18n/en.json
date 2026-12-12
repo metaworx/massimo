@@ -900,7 +900,7 @@
 
   "help.profilePassword": "A password lets you sign in by your name in any browser. It is registered by OPAQUE in this browser, so the server never sees it; a change asks for the current one. Save sets it.",
 
-  "help.profileTokens": "Each browser signed in as you is a session; an API key signs in a program. Revoke ends one at once, signing that browser or program out. Create key makes a key, shown only once: copy it then. Where the server ends keys left unused, a key's line says when; Keep while unused, offered to whoever manages your user, keeps a key from that. A key may take an end date, at Create key or later with Change…; from then on it is refused. New secret gives a key a new secret, shown once; it keeps its id and label, and whatever held the old one is refused, while the keys made with it stay; Revoke ends a key and the keys made with it.",
+  "help.profileTokens": "Each browser signed in as you is a session; an API key signs in a program. Revoke ends one at once, signing that browser or program out. New API key opens a small form; Create key in it makes a key, shown only once: copy it then. Where the server ends keys left unused, a key's line says when; Keep while unused, offered to whoever manages your user, keeps a key from that. A key may take an end date, at Create key or later with Change…; from then on it is refused. New secret gives a key a new secret, shown once; it keeps its id and label, and whatever held the old one is refused, while the keys made with it stay; Revoke ends a key and the keys made with it.",
 
   "help.profileLinked": "Link signs you in once at the provider; the account that comes back is shown, and Link there makes it sign you in here too. Linking again at a provider replaces the link there. Remove ends a link, but not your last way to sign in.",
   "help.roomName": "The room's name, stored on the Cube and shown by every program that talks to it.",
@@ -2506,6 +2506,7 @@
   "users.keyManagesHint": "Whoever controls an allowed address can make with this key a sign-in that works from anywhere. Give a script its own user with a narrow role.",
   "users.keyManagesBadge": "manages users",
   "users.newKey": "New API key",
+  "users.keyPurpose": "Purpose",
   "users.keyLabel": "what the key is for",
   "users.keyLabelNeeded": "Say what the key is for.",
   "users.createKey": "Create key",
@@ -2546,6 +2547,8 @@
   "roles.badge.count.one": "{n} role",
   "roles.badge.count.other": "{n} roles",
   "roles.capabilities": "Capabilities",
+  "roles.capsSummary.one": "Capabilities ({n} granted)",
+  "roles.capsSummary.other": "Capabilities ({n} granted)",
   "roles.ownerNote": "The owner has every capability and cannot be changed, disabled or removed.",
   "roles.saved": "{role} saved.",
   "roles.create": "Create",

@@ -900,7 +900,7 @@
 
   "help.profilePassword": "Mit einem Passwort meldest du dich in jedem Browser mit deinem Namen an. Es wird per OPAQUE in diesem Browser registriert, der Server sieht es also nie; eine Änderung verlangt das aktuelle. Speichern setzt es.",
 
-  "help.profileTokens": "Jeder als du angemeldete Browser ist eine Sitzung; ein API-Schlüssel meldet ein Programm an. Widerrufen beendet eine sofort und meldet diesen Browser oder dieses Programm ab. Schlüssel anlegen macht einen Schlüssel, der nur einmal gezeigt wird: kopiere ihn dann. Wo der Server unbenutzte Schlüssel beendet, sagt die Zeile eines Schlüssels, wann; Auch unbenutzt behalten, das sieht, wer deinen Benutzer verwaltet, nimmt einen Schlüssel davon aus. Ein Schlüssel kann ein Enddatum bekommen, beim Anlegen oder später mit Ändern…; ab dann wird er abgewiesen. Neues Geheimnis gibt einem Schlüssel ein neues Geheimnis, das einmal gezeigt wird; er behält seine ID und seinen Namen, und was das alte hatte, wird abgewiesen, die mit ihm erstellten Schlüssel aber bleiben; Widerrufen beendet einen Schlüssel und die mit ihm erstellten.",
+  "help.profileTokens": "Jeder als du angemeldete Browser ist eine Sitzung; ein API-Schlüssel meldet ein Programm an. Widerrufen beendet eine sofort und meldet diesen Browser oder dieses Programm ab. Neuer API-Schlüssel klappt ein kleines Formular auf; Schlüssel anlegen darin macht einen Schlüssel, der nur einmal gezeigt wird: kopiere ihn dann. Wo der Server unbenutzte Schlüssel beendet, sagt die Zeile eines Schlüssels, wann; Auch unbenutzt behalten, das sieht, wer deinen Benutzer verwaltet, nimmt einen Schlüssel davon aus. Ein Schlüssel kann ein Enddatum bekommen, beim Anlegen oder später mit Ändern…; ab dann wird er abgewiesen. Neues Geheimnis gibt einem Schlüssel ein neues Geheimnis, das einmal gezeigt wird; er behält seine ID und seinen Namen, und was das alte hatte, wird abgewiesen, die mit ihm erstellten Schlüssel aber bleiben; Widerrufen beendet einen Schlüssel und die mit ihm erstellten.",
 
   "help.profileLinked": "Verknüpfen meldet dich einmal beim Anmeldedienst an; das zurückgekommene Konto wird gezeigt, und Verknüpfen dort lässt es dich auch hier anmelden. Erneutes Verknüpfen bei einem Anmeldedienst ersetzt die Verknüpfung dort. Entfernen beendet eine Verknüpfung, aber nicht deinen letzten Weg zur Anmeldung.",
   "help.roomName": "Der Name des Raums, gespeichert im Cube und in jedem Programm sichtbar, das mit ihm spricht.",
@@ -2506,6 +2506,7 @@
   "users.keyManagesHint": "Wer eine erlaubte Adresse kontrolliert, kann mit diesem Schlüssel eine Anmeldung erstellen, die von überall funktioniert. Gib einem Skript einen eigenen Benutzer mit einer engen Rolle.",
   "users.keyManagesBadge": "verwaltet Benutzer",
   "users.newKey": "Neuer API-Schlüssel",
+  "users.keyPurpose": "Zweck",
   "users.keyLabel": "wofür der Schlüssel ist",
   "users.keyLabelNeeded": "Sag, wofür der Schlüssel ist.",
   "users.createKey": "Schlüssel anlegen",
@@ -2546,6 +2547,8 @@
   "roles.badge.count.one": "{n} Rolle",
   "roles.badge.count.other": "{n} Rollen",
   "roles.capabilities": "Fähigkeiten",
+  "roles.capsSummary.one": "Fähigkeiten ({n} erteilt)",
+  "roles.capsSummary.other": "Fähigkeiten ({n} erteilt)",
   "roles.ownerNote": "Der Eigentümer hat jede Fähigkeit und kann nicht geändert, gesperrt oder entfernt werden.",
   "roles.saved": "{role} gespeichert.",
   "roles.create": "Anlegen",

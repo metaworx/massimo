@@ -30,7 +30,7 @@ import { Badge, FactorBadge, ResultLine } from "../shared/badge";
 import { type Choice, Choices } from "../shared/choices";
 import { hid } from "../shared/cls";
 import { FormFooter, Meanwhile, Switch, TextField, useDraft } from "../shared/field";
-import { Fold, FoldHead } from "../shared/fold";
+import { Fold, Foldable, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { BusyButton, Question, busyProps, useAsk, useBusy, useSetAtOnce } from "../shared/question";
 import { createRole, disableRole, removeRole, rolesMsg, saveRole, setCapability, setCapabilityFactor } from "./sendRoles";
@@ -42,11 +42,18 @@ import { cardBadges, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 import { useLook } from "../shared/look";
 
-/** openRole shows a role's settings and puts the focus into them, from any page: System settings shown, the role's panel open. */
+/**
+ * openRole shows a role's settings and puts the focus into them, from any
+ * page, the unsaved dialog's way in among them: System settings shown, the
+ * role's panel open and its fold Capabilities, where an unsaved change of
+ * the set would be out of sight (AP Dropdowns v1.3, Block 9, D32-A).
+ */
 function openRole(key: string): void {
   if (!isShown("system")) showView("system");
   showCard("sys-roles"); // a folded card unfolded, its form in sight
-  roleUI.of(key).open = true;
+  const ui = roleUI.of(key);
+  ui.open = true;
+  ui.capsOpen = true;
   focusForm(roleFormKey(key));
 }
 
@@ -77,11 +84,17 @@ const asSet = (l: string[]) => [...l].sort().join(",");
 /**
  * RoleForm is a role's settings: its display name and its set, Disable
  * and Remove, Reset and Save; the owner's, every capability on and
- * nothing to change, says so.
+ * nothing to change, says so. The set is the fold Capabilities, closed,
+ * its summary saying how many capabilities the role holds; it opens by
+ * itself where the set holds an unsaved change, or a change the stored set
+ * made meanwhile, and where the unsaved dialog opens the role (openRole),
+ * so that no change of the set is out of sight; a Reset does not close it
+ * (AP Dropdowns v1.3, Block 9, D32-A).
  */
 function RoleForm({ r }: { r: Role }) {
   useLook();
   const owner = r.key === "owner";
+  const ui = roleUI.of(r.key);
   const form = useForm({ key: roleFormKey(r.key), name: { key: "roles.formName", args: { name: roleLabel(r.key, r.name) } }, open: () => openRole(r.key) });
   const name = useDraft(r.name || "", trim, form.place("name"));
   const set = useDraft(r.capabilities || [], asSet, form.place("capabilities"));
@@ -94,6 +107,12 @@ function RoleForm({ r }: { r: Role }) {
   if (!owner && set.changed) body.capabilities = set.value;
   const changed = Object.keys(body).length > 0;
   form.track(changed, [name, set]);
+  // the set coming to hold a change, or to differ from what the server now stores, opens its fold, in the drawing's own turn: the changed switches and the notice are never drawn out of sight
+  const edited = !owner && set.changed;
+  const behind = !owner && set.meanwhile;
+  useLayoutEffect(() => {
+    if (edited || behind) ui.capsOpen = true;
+  }, [edited, behind, ui]);
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (owner) return;
@@ -118,12 +137,14 @@ function RoleForm({ r }: { r: Role }) {
     <form {...form.props} class="role-form" onSubmit={submit}>
       <TextField label={t("roles.name")} id={"role-" + r.key + "-name"} name="name" maxLength={64} placeholder={t("roles.nameHint")} disabled={owner} draft={name} />
       {owner && <p class="muted small role-owner-note">{t("roles.ownerNote")}</p>}
-      <span class="muted small">{t("roles.capabilities")}</span>
-      <div class="role-caps">
-        <Choices cls="cap-grid" label={t("roles.capabilities")} options={capChoices(set.value, owner)} chosen={owner ? roles.caps.map((c) => c.key) : set.value}
-          set={set.set} />
-        <Meanwhile draft={set} show={(l) => l.map(capLabel).join(", ")} />
-      </div>
+      <Foldable cls="role-caps-fold" open={ui.capsOpen} onToggle={(o) => { ui.capsOpen = o; }}
+        summary={tn("roles.capsSummary", owner ? roles.caps.length : set.value.length)}>
+        <div class="role-caps">
+          <Choices cls="cap-grid" label={t("roles.capabilities")} options={capChoices(set.value, owner)} chosen={owner ? roles.caps.map((c) => c.key) : set.value}
+            set={set.set} />
+          <Meanwhile draft={set} show={(l) => l.map(capLabel).join(", ")} />
+        </div>
+      </Foldable>
       <FormFooter submit={owner ? undefined : t("action.save")} look={form.look} reset={owner ? undefined : form.reset} off={!changed} held={asked} extra={left} />
       {affected.question}
       {ask.asking && (

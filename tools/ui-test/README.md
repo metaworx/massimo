@@ -796,6 +796,16 @@ hence `failed_checks_forgotten`.
   Change password and Second factor (2FA) are the foldable,
   with the chevron and their ids, opened and closed by a click,
   and opened by the address, the state kept as the page reads again.
+- `test_folds.py`, New API key and a role's Capabilities as folds
+  (Dropdowns v1.3, Block 9): New API key is a closed foldable at the top of
+  Sessions and keys, in My profile and a user's panel, none for an integration's
+  user; the key just made, or a new secret, shows once above the fold and
+  outside it, Create key closes the fold again with the focus on the box's Copy,
+  and a refusal leaves it open with what was typed; the state is kept per user
+  through a redraw; a role's Capabilities is a closed foldable counting what the
+  role holds, the new role's form keeping its grid, opened by a changed switch,
+  by a change made meanwhile, by the pill and by the unsaved dialog, and not
+  closed by Reset.
 - `test_settings.py`:
   My settings and System settings open, each alone, with their parts;
   with the Cube's panel open in System settings,

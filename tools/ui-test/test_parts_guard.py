@@ -55,7 +55,7 @@ from typing import Callable
 import pytest
 
 from helpers import (LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, choose_dots, log_lines,
-                     open_main_menu, reads_of, safe_route, scaled_ms, scrolled_to, show_view, stub_log_command, wait_until, expert, GUARD_IG,
+                     open_fold, open_main_menu, reads_of, safe_route, scaled_ms, scrolled_to, show_view, stub_log_command, wait_until, expert, GUARD_IG,
                      IG_STUB, IG_USER, INTEGRATION_USERS, REQ_STUB, long_page, open_house)
 
 # The cases the guard runs in (D176-D); in the others its tests are
@@ -590,6 +590,8 @@ def users(page):
         panel.locator("> summary").click()
     assert wait_until(page, "document.querySelectorAll(\".user-panel[data-name='operator'] .user-tokens li\").length >= 1", 5), \
         "the operator's tokens are listed"
+    # New API key's fold open, so that its fields are among those the guard types into (AP Dropdowns v1.3, Block 9)
+    open_fold(page, ".user-panel[data-name='operator'] .key-new")
     if page.locator("#user-add").is_visible():  # shown already in a view before
         page.locator("#user-add").click()
     page.locator("#user-new input").first.wait_for(state="visible")
@@ -597,7 +599,9 @@ def users(page):
 
 def roles(page):
     system(page)
-    page.locator(".role-panel[data-key='operator'] summary").click()
+    page.locator(".role-panel[data-key='operator'] > summary").click()
+    # the role's Capabilities open, its switches among what the guard holds
+    open_fold(page, ".role-panel[data-key='operator'] .role-caps-fold")
     page.locator("#role-add").click()
     page.locator("#role-new input").first.wait_for(state="visible")
 
@@ -860,6 +864,7 @@ def profile(page):
     personal("profile")(page)
     if page.locator("#me-password").is_visible():
         page.locator("#me-password-title").click()
+    open_fold(page, "#profile-tokens .key-new")  # its fields are among those the guard types into
 
 
 FACTOR_STUB = {"enabled": True, "kind": "totp", "since": "2026-11-15T10:00:00Z", "recovery_left": 10}

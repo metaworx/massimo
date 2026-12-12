@@ -133,7 +133,7 @@ def test_passwords_registered_in_the_browser(page, case, new_context, after_page
         user = api_call("GET", f"api/v1/users/{name}")
         assert user["auth_version"] == 2 and user["has_password"], f"added with a record: {user}"
         panel = page.locator(f".user-panel[data-name='{name}']")
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         panel.locator("[name=password]").fill("second-pass")
         panel.locator(".user-form button[type=submit]").first.click()
         # The add's "<name> created." is ok too: the save's own words.

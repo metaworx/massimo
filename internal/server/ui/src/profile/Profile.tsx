@@ -258,7 +258,7 @@ function Mine({ who }: { who: User }) {
       )}
       {u && !ofIntegration && (u.has_password || u.second_factor || u.second_factor_required || me.value?.setup_without_code) && <Factor u={u} />}
       <div id="profile-tokens">
-        {u && <Tokens u={u} off={false} open reads={profile.reads} run={run} say={profileMsg} labelId={"profile-key-label-" + u.name} forms={keyForms} help="profileTokens"
+        {u && <Tokens u={u} off={false} open reads={profile.reads} run={run} say={profileMsg} labelId={"profile-key-label-" + u.name} forms={keyForms} keyOpen={profile.keyOpen} onKeyOpen={(o) => { profile.keyOpen = o; }} help="profileTokens"
           marked={profile.marked} drawn={keysDrawn} listOnly={ofIntegration} keeps={!ofIntegration && keepsOwn(u)} ends={!ofIntegration} />}
       </div>
       <div id="profile-identities">

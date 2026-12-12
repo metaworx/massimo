@@ -902,7 +902,7 @@
 
   "help.profilePassword": "Un mot de passe vous permet de vous connecter par votre nom dans n'importe quel navigateur. Il est enregistré par OPAQUE dans ce navigateur, le serveur ne le voit donc jamais ; un changement demande l'actuel. Enregistrer le définit.",
 
-  "help.profileTokens": "Chaque navigateur connecté en votre nom est une session ; une clé d'API connecte un programme. Révoquer en met fin aussitôt et déconnecte ce navigateur ou ce programme. Créer la clé en crée une, montrée une seule fois : copiez-la alors. Là où le serveur fait expirer les clés inutilisées, la ligne d'une clé dit quand ; Garder même inutilisée, proposé à qui gère votre utilisateur, l'en exempte. Une clé peut recevoir une date de fin, à sa création ou plus tard avec Modifier… ; elle est ensuite refusée. Nouveau secret donne à une clé un nouveau secret, affiché une fois ; elle garde son ID et son nom, et ce qui détenait l'ancien est refusé, tandis que les clés créées avec elle restent ; Révoquer met fin à une clé et aux clés créées avec elle.",
+  "help.profileTokens": "Chaque navigateur connecté en votre nom est une session ; une clé d'API connecte un programme. Révoquer en met fin aussitôt et déconnecte ce navigateur ou ce programme. Nouvelle clé API déplie un petit formulaire ; Créer la clé, dedans, en crée une, montrée une seule fois : copiez-la alors. Là où le serveur fait expirer les clés inutilisées, la ligne d'une clé dit quand ; Garder même inutilisée, proposé à qui gère votre utilisateur, l'en exempte. Une clé peut recevoir une date de fin, à sa création ou plus tard avec Modifier… ; elle est ensuite refusée. Nouveau secret donne à une clé un nouveau secret, affiché une fois ; elle garde son ID et son nom, et ce qui détenait l'ancien est refusé, tandis que les clés créées avec elle restent ; Révoquer met fin à une clé et aux clés créées avec elle.",
 
   "help.profileLinked": "Lier vous connecte une fois chez le fournisseur ; le compte revenu est montré, et Lier là le fait vous connecter ici aussi. Lier à nouveau chez un fournisseur y remplace le lien. Supprimer met fin à un lien, mais pas à votre dernier moyen de connexion.",
   "help.roomName": "Le nom de la pièce, enregistré dans le Cube et affiché par tous les programmes qui communiquent avec lui.",
@@ -2508,6 +2508,7 @@
   "users.keyManagesHint": "Quiconque contrôle une adresse autorisée peut créer avec cette clé un accès qui fonctionne depuis n'importe où. Donnez à un script son propre utilisateur avec un rôle restreint.",
   "users.keyManagesBadge": "gère les utilisateurs",
   "users.newKey": "Nouvelle clé API",
+  "users.keyPurpose": "Usage",
   "users.keyLabel": "à quoi sert la clé",
   "users.keyLabelNeeded": "Dites à quoi sert la clé.",
   "users.createKey": "Créer la clé",
@@ -2548,6 +2549,8 @@
   "roles.badge.count.one": "{n} rôle",
   "roles.badge.count.other": "{n} rôles",
   "roles.capabilities": "Capacités",
+  "roles.capsSummary.one": "Capacités ({n} accordée)",
+  "roles.capsSummary.other": "Capacités ({n} accordées)",
   "roles.ownerNote": "Le propriétaire a toutes les capacités et ne peut être ni modifié, ni désactivé, ni supprimé.",
   "roles.saved": "{role} enregistré.",
   "roles.create": "Créer",

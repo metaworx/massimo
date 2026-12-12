@@ -392,7 +392,7 @@ def test_a_users_panel(page, case, after_pages):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='%s']" % name)
         panel.wait_for()
-        panel.locator("summary").click()
+        panel.locator("> summary").click()
         page.locator("#" + field).wait_for(state="visible")
         check_line(page, field)
         save = panel.locator("form button[type=submit]")
@@ -807,7 +807,7 @@ def test_the_other_forms_ask_too(page, case, after_pages):
         show_view(page, "system")
         panel = f".user-panel[data-name={name}]"
         page.locator(panel).wait_for()
-        page.locator(f"{panel} summary").click()
+        page.locator(f"{panel} > summary").click()
         page.locator(f"#user-{name}-password").fill(FINE)
         page.locator(f"{panel} form button[type=submit]").click()
         asked(page, panel).locator(".pw-ask-cancel").click()
