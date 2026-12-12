@@ -220,9 +220,11 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `choose_cube`:
   the Cube choice opened and an entry chosen, as a user does.
 - `dots_button`:
-  the button ⋯ of a row, or of what else has one such menu.
+  the button ⋯ of a row, or of what else has one such menu;
+  with `own`, of the menu of the element itself, in its head or directly in it,
+  where it holds others (a panel's head and its rows').
 - `choose_dots`:
-  opens a ⋯ menu and chooses an item of it.
+  opens a ⋯ menu and chooses an item of it; with `own`, as `dots_button`'s.
 - `open_main_menu`:
   the main menu opened, as a user does.
 - `press_watched`:

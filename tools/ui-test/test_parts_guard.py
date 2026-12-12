@@ -54,7 +54,7 @@ from typing import Callable
 
 import pytest
 
-from helpers import (LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, choose_dots, log_lines,
+from helpers import (LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, choose_dots, dots_button, log_lines,
                      open_fold, open_main_menu, reads_of, safe_route, scaled_ms, scrolled_to, show_view, stub_log_command, wait_until, expert, GUARD_IG,
                      IG_STUB, IG_USER, INTEGRATION_USERS, REQ_STUB, long_page, open_house)
 
@@ -606,6 +606,22 @@ def roles(page):
     page.locator("#role-new input").first.wait_for(state="visible")
 
 
+def roles_menu(page):
+    """A role's ⋯ in its head open (AP Dropdowns v1.3, Block 10), the operator role's, whose Disable and Remove it holds."""
+    system(page)
+    page.keyboard.press("Escape")
+    dots_button(page.locator(".role-panel[data-key='operator']"), own=True).click()
+
+
+def roles_question(page):
+    """The operator role's Disable asking in its panel: the role has users, so Disable asks, from ⋯."""
+    system(page)
+    page.keyboard.press("Escape")
+    panel = page.locator(".role-panel[data-key='operator']")
+    choose_dots(panel, ".disable-role", own=True)
+    panel.locator(".confirm-box").wait_for()
+
+
 def users_question(page):
     """A user's Remove asking in its panel, the operator's."""
     users(page)
@@ -642,6 +658,16 @@ def provider_panel(page):
     page.locator("#provider-new input").first.wait_for(state="visible")
 
 
+def provider_question(page):
+    """A provider's Remove asking in its panel, from ⋯ in its head (AP Dropdowns v1.3, Block 10), the stubbed provider's, which the view before
+    stubbed and opened: the item opens a closed panel as well."""
+    system(page)
+    page.keyboard.press("Escape")
+    panel = page.locator(".provider-panel[data-key='guard']")
+    choose_dots(panel, ".remove-provider", own=True)
+    panel.locator(".confirm-box").wait_for()
+
+
 def integrations(page):
     """A request waiting, an integration's panel open with a user and its
     choice of whom it acts as, and an installation seen on the LAN with
@@ -657,6 +683,16 @@ def integrations(page):
     panel.locator(".integration-user select").wait_for(state="visible")
     page.locator("#integrations-found .register-integration").click()
     page.locator("#integrations-found .register-address input").wait_for(state="visible")
+
+
+def integration_question(page):
+    """An integration's Revoke asking in its panel, from ⋯ in its head (AP Dropdowns v1.3, Block 10), the stubbed one, which the view before
+    stubbed and opened: the item opens a closed panel as well."""
+    system(page)
+    page.keyboard.press("Escape")
+    panel = page.locator(f".integration-panel[data-uuid='{GUARD_IG}']")
+    choose_dots(panel, ".revoke-integration", own=True)
+    panel.locator(".confirm-box").wait_for()
 
 
 def backups_maint(page):
@@ -1114,7 +1150,11 @@ REGIONS = (
         # rows themselves hold nothing a user can hold.
         View("an integration's users listed, the focus on Open Integrations", users_open_listed, "#users-open-integrations"),
     ), sources=("the page shown again: system",)),
-    Region("roles", ("#sys-roles-body",), (View("the operator role's panel and the new role's form", roles),)),
+    Region("roles", ("#sys-roles-body",), (
+        View("the operator role's panel and the new role's form", roles),
+        View("the operator role's ⋯ in its head open", roles_menu),
+        View("the operator role's Disable asking", roles_question),
+    )),
     Region("capabilities", ("#sys-caps-body",), (View("System settings", system),)),
     Region("providers", ("#sys-providers-body",), (
         View("the new provider's form", providers),
@@ -1123,6 +1163,7 @@ REGIONS = (
         # the list's own reads (an action in another panel, the list read
         # again, the page shown again) are test_admin_updates.py's.
         View("a provider's panel open and the new provider's form", provider_panel),
+        View("a provider's Remove asking", provider_question),
     )),
     Region("integrations", ("#sys-integrations-body",), (
         View("System settings", system),
@@ -1132,6 +1173,7 @@ REGIONS = (
         # the list's own reads (an action in another panel, the list read
         # again, the page shown again) are test_admin_updates.py's.
         View("a request, an integration's panel with a user, Register's address", integrations),
+        View("an integration's Revoke asking", integration_question),
     )),
     Region("backups", ("#sys-backup-body", "#cube-backup-body"), (
         View("Maintenance, the Cube's fold open", backups_maint),

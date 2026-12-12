@@ -608,11 +608,22 @@ def test_the_pill_opens_a_folded_card(page, case):
     show_view(page, "tiles")
 
 
-def remove_question(page, panel, remove_sel, other_save, reload):
+def press_remove(panel, remove_sel, menu):
+    """The panel's Remove pressed: the button in its form's footer, or, with
+    menu, its item in the menu ⋯ of its head (a role's, a provider's; AP
+    Dropdowns v1.3, Block 10)."""
+    if menu:
+        choose_dots(panel, remove_sel, own=True)
+    else:
+        panel.locator(remove_sel).click()
+
+
+def remove_question(page, panel, remove_sel, other_save, reload, menu=False):
     """An item's Remove asking: it stays through a save in another panel and
     the list read again; System settings left, it is taken back (AP
-    Dropdowns v1.0); asked again, its Yes is there."""
-    panel.locator(remove_sel).click()
+    Dropdowns v1.0); asked again, its Yes is there. With menu its Remove is
+    an item of the menu ⋯ of the panel's head."""
+    press_remove(panel, remove_sel, menu)
     panel.locator(".confirm-box").wait_for()
     mark(page, [".confirm-box .confirm-yes"])
     other_save()
@@ -624,7 +635,7 @@ def remove_question(page, panel, remove_sel, other_save, reload):
     show_view(page, "system")
     frames(page)
     assert panel.locator(".confirm-box").count() == 0, "a change of page takes it back"
-    panel.locator(remove_sel).click()
+    press_remove(panel, remove_sel, menu)
     panel.locator(".confirm-box").wait_for()
 
 
@@ -680,7 +691,7 @@ def test_a_roles_remove_question_stays_and_removes_that_role(page, case):
             submit_quietly(mine.locator("input[name=name]"))
             assert wait_until(page, "document.getElementById('roles-msg').classList.contains('ok')", 5), "the other saved"
 
-        remove_question(page, panel, ".remove-role", save_other, lambda: None)
+        remove_question(page, panel, ".remove-role", save_other, lambda: None, menu=True)
         deletes_of(page, sent)
         with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/roles")):  # the list read after the DELETE
             panel.locator(".confirm-yes").click()
@@ -712,7 +723,7 @@ def test_a_providers_remove_question_stays_and_removes_that_provider(page, case)
             submit_quietly(mine.locator("input[name=name]"))
             assert wait_until(page, "document.getElementById('providers-msg').classList.contains('ok')", 5), "the other saved"
 
-        remove_question(page, panel, ".remove-provider", save_other, lambda: None)
+        remove_question(page, panel, ".remove-provider", save_other, lambda: None, menu=True)
         deletes_of(page, sent)
         with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/providers")):  # the list read after the DELETE
             panel.locator(".confirm-yes").click()
@@ -850,7 +861,7 @@ def test_an_identity_form_goes_with_its_provider(page, case, provider, after_pag
         leave(page)
         assert wait_until(page, "!!document.querySelector('#sys-users .section-pill .problems')", 5), "the pill names it"
         prov = open_system_panel(page, f".provider-panel[data-key='{key}']")
-        prov.locator(".remove-provider").click()
+        choose_dots(prov, ".remove-provider", own=True)
         prov.locator(".confirm-yes").click()
         assert wait_until(page, f"!document.querySelector(\".provider-panel[data-key='{key}']\")", 5), "the provider removed"
         assert wait_until(page, "!document.querySelector('#sys-users .section-pill .problems')", 5), "no pill"

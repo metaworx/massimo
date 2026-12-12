@@ -29,11 +29,11 @@
  * where it failed.
  */
 
-import type { Ref, TargetedMouseEvent } from "preact";
+import type { Ref } from "preact";
 import type { ServerBackup, ServerBackupCopy, ServerBackupTargetState } from "../api";
 import { Badge, ResultLine } from "../shared/badge";
 import { Copy } from "../shared/copy";
-import { Dots } from "../shared/dots";
+import { Dots, keepFold } from "../shared/dots";
 import { Fold, FoldHead } from "../shared/fold";
 import { GroupTitle } from "../shared/grouptitle";
 import { Icon, Mark } from "../shared/icon";
@@ -179,11 +179,6 @@ function CopyRow({ b, target, c, alone, last, localThere }: {
   );
 }
 
-/** keepFold keeps a click in a backup's menu from folding the backup: one on the menu's own button opens the menu alone. */
-function keepFold(ev: TargetedMouseEvent<HTMLDetailsElement>) {
-  if (!(ev.target as Element).closest(".sb-backup-menu > summary")) ev.preventDefault();
-}
-
 /**
  * BackupMenu is a backup's ⋯ in its head (Dots, D28-A): with backup.server
  * Download, Check all (each copy read back for its size and hash) and Pin
@@ -233,22 +228,17 @@ function BackupMenu({ b, there, ask }: { b: ServerBackup; there: number; ask: As
  * DeleteQuestion asks, under the menu ⋯, whether to delete a backup no
  * target holds a copy of, one that failed or whose copies are missing
  * (DELETE …/{id}): Cancel gives the focus back to ⋯; deleted, the backup
- * goes from the list, the focus going to the list's next backup, else the
- * one before, else Back up now or Upload a backup…; refused, the question
- * stays, the message under the backup.
+ * goes from the list, the focus going where its fold's leaveTo says: the
+ * ⋯ of the list's next backup, else of the one before, else Back up now,
+ * Upload a backup… or the card's title; refused, the question stays, the
+ * message under the backup.
  */
 function DeleteQuestion({ b, ask }: { b: ServerBackup; ask: Ask }) {
   return (
     <Question ask={ask} kind="warning" text={t("serverbackup.deleteBackupAsk", { when: b.time ? fmtWhen(b.time) : "" })} yes={t("action.delete")}
       onYes={async () => {
-        // where the focus goes once the backup's fold has left the list, found while it is there
-        const fold = ask.box.current?.closest(".sb-backup");
-        const body = fold?.closest(".sb-backups")?.parentElement;
-        const next = (fold?.nextElementSibling || fold?.previousElementSibling)?.querySelector<HTMLElement>(":scope > summary")
-          || body?.querySelector<HTMLElement>("#sb-now:not([disabled])") || body?.querySelector<HTMLElement>("#sb-upload:not([disabled])");
         if (!(await deleteBackup(b))) return;
-        ask.done(false);
-        next?.focus();
+        ask.done(false); // the focus goes on with the fold that leaves the list (BackupRow's leaveTo)
       }} />
   );
 }
@@ -295,12 +285,8 @@ function BackupRow({ b, targets }: { b: ServerBackup; targets: ServerBackupTarge
   );
   return (
     <Fold cls="panel sb-backup" open={ui.open} onToggle={(o) => { ui.open = o; }} data={{ uuid, state: b.state || "" }}
-      summary={
-        <>
-          <span class="sb-backup-head"><FoldHead name={b.time ? fmtWhen(b.time) : ""} after={after} badges={badges} /></span>
-          <BackupMenu b={b} there={there.length} ask={ask} />
-        </>
-      }>
+      leaveTo={() => [document.getElementById("sb-now"), document.getElementById("sb-upload"), document.querySelector<HTMLElement>("#sys-server-backups-h .section-fold")]}
+      summary={<FoldHead name={b.time ? fmtWhen(b.time) : ""} after={after} badges={badges} menu={<BackupMenu b={b} there={there.length} ask={ask} />} />}>
       {facts(b).map((x, i) => <p key={i} class="muted small sb-fact">{x}</p>)}
       {b.state === "failed" && (
         <p class="small sb-backup-error">

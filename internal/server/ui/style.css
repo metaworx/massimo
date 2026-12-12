@@ -880,7 +880,7 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .sb-group > p { margin: 0 0 8px; overflow-wrap: anywhere; }
 .sb-backup-list, .sb-target-list { display: grid; gap: 8px; margin-bottom: 8px; }
 .sb-backup, .sb-target { padding: 8px 12px; }
-.sb-backup > summary > .sb-size, .sb-target > summary > .muted { white-space: nowrap; }
+.sb-target > summary > .muted { white-space: nowrap; }
 .sb-fact, .sb-backup-error, .sb-target-facts { margin: 0 0 6px; overflow-wrap: anywhere; }
 .sb-backup-error, .sb-copy-error { color: var(--bad); }
 .sb-copies, .sb-key-list, .sb-target-states { list-style: none; margin: 0 0 6px; padding: 0; }
@@ -889,17 +889,12 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .settings .sb-row-head > .actions { margin: 0 0 0 auto; gap: 6px; }
 .sb-copy-error, .sb-key-fp, .sb-key-pending { margin: 2px 0 0; overflow-wrap: anywhere; }
 .settings .sb-backup-actions, .settings .sb-key-actions { justify-content: flex-start; gap: 6px; margin: 6px 0 0; flex-wrap: wrap; }
-/* a backup's rows (AP ServerBackup, Block 13): its head wrapping, its
-   SHA-256 after its size, and its menu ⋯ top right whatever wraps, as a
-   Cube's pill; a menu button per target in a row that wraps, its copy's
+/* a backup's rows (AP ServerBackup, Block 13): its head wrapping (a panel's
+   head with its menu ⋯, "A panel's head with its menu" below), its SHA-256
+   after its size; a menu button per target in a row that wraps, its copy's
    state in its colour, an icon and a word, its list the copy's file and
    SHA-256, then what can be done with it */
-.panel.sb-backup > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
-.panel.sb-backup > summary::before { grid-column: 1; grid-row: 1; align-self: start; margin-top: 0.55em; }
-.sb-backup-head { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
-.sb-backup-head > .sb-size, .sb-backup-head > .sb-sha { white-space: nowrap; }
-.sb-backup > summary > .sb-backup-menu { grid-column: 3; grid-row: 1; align-self: start; }
-.sb-backup-menu > summary.sb-backup-menu-sum { line-height: 1.2; }
+.sb-backup .panel-head > .sb-size, .sb-backup .panel-head > .sb-sha { white-space: nowrap; }
 .sb-copies { display: flex; flex-wrap: wrap; gap: 6px; }
 .sb-copies > .sb-copy { border-top: none; padding: 0; max-width: 100%; }
 .menu.sb-copy-menu { max-width: 100%; }
@@ -1131,7 +1126,16 @@ dialog.unlock-ask { width: min(92vw, 440px); }
 }
 .panel[open] > summary::before, .sys-sub[open] > summary::before, .foldable[open] > summary::before { transform: rotate(45deg); }
 .panel[open] > summary { margin-bottom: 10px; }
-.panel > summary > .mono, .cube-head-who > .mono { color: var(--muted); }
+.panel > summary > .mono, .panel-head > .mono, .cube-head-who > .mono { color: var(--muted); }
+/* A panel's head with its menu ⋯ (FoldHead's menu, shared/fold.tsx; AP
+   Dropdowns v1.3, Block 10: a server backup's, a provider's, a role's and an
+   integration's): the chevron, the head, which wraps, and ⋯ top right
+   whatever wraps, as a Cube's pill */
+.panel > summary:has(> .panel-head) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+.panel > summary:has(> .panel-head)::before { grid-column: 1; grid-row: 1; align-self: start; margin-top: 0.55em; }
+.panel-head { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.panel-head + details.dots { grid-column: 3; grid-row: 1; align-self: start; }
+.panel-head + details.dots > summary { line-height: 1.2; }
 .panel-name { font-weight: 600; }
 .panel-badges { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
 .user-panel, .role-panel { margin-bottom: 8px; padding: 8px 12px; }
@@ -2426,7 +2430,7 @@ massimo-week-program { display: contents; }
 .no-rename .needs-rename, .no-structure .needs-structure, .no-pair .needs-pair, .no-discover .needs-discover,
 .no-backup .needs-backup, .no-backup-server .needs-backup-server, .no-backup-retry .needs-backup-retry,
 .no-restore .needs-restore, .no-repair .needs-repair, .no-users-admin .needs-users-admin, .no-roles .needs-roles,
-.no-roles-disable .needs-roles-disable, .no-capabilities .needs-capabilities, .no-cubes .needs-cubes, .no-cubes-reboot .needs-cubes-reboot,
+.no-capabilities .needs-capabilities, .no-cubes .needs-cubes, .no-cubes-reboot .needs-cubes-reboot,
 .no-settings .needs-settings, .no-auth .needs-auth, .no-integrations .needs-integrations, .no-update .needs-update, .no-restart .needs-restart, .no-reboot .needs-reboot, .no-sync .needs-sync,
 .no-system .needs-system, .no-maint .needs-maint,
 .no-cubes.no-pair .needs-cubes-or-pair, .no-restart.no-settings.no-reboot .needs-maintenance { display: none !important; }

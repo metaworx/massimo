@@ -10,7 +10,9 @@
  * the role's key (shared/forms.ts) so that what is changed outlives an
  * action in another panel, a reload of the roles and the panel's closing,
  * with Reset, Save by its state and the disk in the section's pill; its
- * Disable and its Remove, which asks first; the form
+ * Disable or Enable and its Remove, which asks first (and Disable, where
+ * the role has users), in the menu ⋯ of the panel's head (AP Dropdowns
+ * v1.3, Block 10, D25-A); the form
  * that adds a role; and the switch per capability that disables it for
  * every role but the owner, saved at once and off while its request
  * runs. The owner has every capability and cannot be changed. A role that
@@ -22,21 +24,23 @@
  * (Block 20, shared/affected.tsx).
  */
 
+import type { Ref } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Capability, Role } from "../api";
 import { capLabel, includedHint } from "../model/cap";
 import { Adder } from "../shared/adder";
 import { Badge, FactorBadge, ResultLine } from "../shared/badge";
 import { type Choice, Choices } from "../shared/choices";
-import { hid } from "../shared/cls";
+import { Dots, keepFold } from "../shared/dots";
 import { FormFooter, Meanwhile, Switch, TextField, useDraft } from "../shared/field";
 import { Fold, Foldable, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
-import { BusyButton, Question, busyProps, useAsk, useBusy, useSetAtOnce } from "../shared/question";
+import { MenuItem } from "../shared/menu";
+import { type Asked, Question, busyProps, useAsk, useBusy, useSetAtOnce } from "../shared/question";
 import { createRole, disableRole, removeRole, rolesMsg, saveRole, setCapability, setCapabilityFactor } from "./sendRoles";
 import { useAffected } from "../shared/affected";
 import { ColumnHead, ColumnRow } from "../shared/column";
-import { me } from "../shared/me";
+import { can, me } from "../shared/me";
 import { adding, roleFormKey, roleUI, roles, said } from "./store";
 import { cardBadges, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
@@ -92,26 +96,41 @@ const trim = (v: string) => v.trim();
 const asSet = (l: string[]) => [...l].sort().join(",");
 
 /**
- * RoleForm is a role's settings: its display name and its set, Disable
- * and Remove, Reset and Save; the owner's, every capability on and
- * nothing to change, says so. The set is the fold Capabilities, closed,
- * its summary saying how many switches show on (capCount); it opens by
- * itself where the set holds an unsaved change, or a change the stored set
- * made meanwhile, and where the unsaved dialog opens the role (openRole),
- * so that no change of the set is out of sight; a Reset does not close it
- * (AP Dropdowns v1.3, Block 9, D32-A).
+ * What sent the change that asks about those it affects (useAffected): the
+ * form's Save, or Disable or Enable in the panel's menu ⋯, which the
+ * question floats from.
  */
-function RoleForm({ r }: { r: Role }) {
+type Sender = "save" | "menu";
+
+/** Which question the panel's ⋯ asks: Remove's, or Disable's where the role has users. */
+type Which = "remove" | "disable";
+
+/**
+ * RoleForm is a role's settings: its display name and its set, Reset and
+ * Save; the owner's, every capability on and nothing to change, says so.
+ * Its Save sends through affected (the panel's, with the question that
+ * asks about those it affects), sent naming Save as what sent it, and its
+ * button is the one that question floats from (submitRef); Save and Reset
+ * are off while the panel's Remove or Disable is sent (held). The set is
+ * the fold Capabilities, closed, its summary saying how many switches show
+ * on (capCount); it opens by itself where the set holds an unsaved
+ * change, or a change the stored set made meanwhile, and where the unsaved
+ * dialog opens the role (openRole), so that no change of the set is out of
+ * sight; a Reset does not close it (AP Dropdowns v1.3, Block 9, D32-A).
+ */
+function RoleForm({ r, affected, sent, submitRef, held }: {
+  r: Role;
+  affected: ReturnType<typeof useAffected>;
+  sent: { current: Sender };
+  submitRef: Ref<HTMLButtonElement>;
+  held: boolean;
+}) {
   useLook();
   const owner = r.key === "owner";
   const ui = roleUI.of(r.key);
   const form = useForm({ key: roleFormKey(r.key), name: { key: "roles.formName", args: { name: roleLabel(r.key, r.name) } }, open: () => openRole(r.key) });
   const name = useDraft(r.name || "", trim, form.place("name"));
   const set = useDraft(r.capabilities || [], asSet, form.place("capabilities"));
-  const ask = useAsk<HTMLButtonElement>();
-  // the button that sent the change which asks about those it affects: Save, or Enable
-  const sent = useRef("button[type=submit]");
-  const affected = useAffected(() => form.props.ref.current?.querySelector<HTMLElement>(sent.current));
   const body: Record<string, unknown> = {};
   if (!owner && name.changed) body.name = name.value.trim();
   if (!owner && set.changed) body.capabilities = set.value;
@@ -130,19 +149,9 @@ function RoleForm({ r }: { r: Role }) {
       rolesMsg(t("users.unchanged"), true);
       return;
     }
-    sent.current = "button[type=submit]";
+    sent.current = "save";
     form.save(() => saveRole(r, body, affected.send));
   };
-  const asked = ask.sending.busy;
-  const left = (
-    <>
-      <BusyButton cls={"disable-role needs-roles-disable" + hid(owner)} label={t(r.disabled ? "roles.enable" : "roles.disable")} off={asked} run={() => {
-        sent.current = ".disable-role";
-        return disableRole(r, affected.send);
-      }} />
-      <button ref={ask.ref} type="button" class={"remove-role" + hid(!!r.builtin || (r.users || 0) > 0)} disabled={asked} onClick={ask.ask}>{t("roles.remove")}</button>
-    </>
-  );
   return (
     <form {...form.props} class="role-form" onSubmit={submit}>
       <TextField label={t("roles.name")} id={"role-" + r.key + "-name"} name="name" maxLength={64} placeholder={t("roles.nameHint")} disabled={owner} draft={name} />
@@ -155,30 +164,109 @@ function RoleForm({ r }: { r: Role }) {
           <Meanwhile draft={set} show={(l) => l.map(capLabel).join(", ")} />
         </div>
       </Foldable>
-      <FormFooter submit={owner ? undefined : t("action.save")} look={form.look} reset={owner ? undefined : form.reset} off={!changed} held={asked} extra={left} />
-      {affected.question}
-      {ask.asking && (
-        <Question ask={ask} kind="warning" text={t("roles.removeConfirm", { role: r.key })} yes={t("roles.remove")} onYes={async () => {
-          if (!(await removeRole(r))) ask.done();
-        }} />
-      )}
+      <FormFooter submit={owner ? undefined : t("action.save")} submitRef={submitRef} look={form.look} reset={owner ? undefined : form.reset} off={!changed} held={held} />
     </form>
   );
 }
 
-/** RolePanel is a role's panel: its head with its name, its key and its badges, built in, disabled and how many users have it; its form. */
+/**
+ * RoleMenu is a role's ⋯ in its head (AP Dropdowns v1.3, Block 10, D25-A, the
+ * pattern of a server backup's): Disable or Enable, with roles.disable, and
+ * Remove, for a role that is not built in and has no user; the owner's has
+ * neither, so it has no ⋯, and a role that holds neither item has none. Each
+ * item opens the panel first, since the question's text sits in its body, and
+ * goes through the panel's question (ask): Remove asks; Disable asks, as a
+ * warning, where the role has users, who are refused until it is enabled
+ * again, and Enable never; the SecondFactor question of those it makes need a
+ * factor (affected) floats from ⋯ too. ⋯ turns while a request sent from it
+ * runs.
+ */
+function RoleMenu({ r, ask, asks, busy, turn }: {
+  r: Role;
+  ask: Asked;
+  asks: (which: Which) => void;
+  busy: boolean;
+  turn: (disabled: boolean) => void;
+}) {
+  useLook();
+  const ui = roleUI.of(r.key);
+  const owner = r.key === "owner";
+  const users = r.users || 0;
+  const off = busy || ask.sending.busy;
+  return (
+    <Dots cls="role-menu" summaryCls="role-menu-sum" summaryRef={ask.ref} busy={off} onClick={keepFold} label={t("roles.menuLabel", { name: roleLabel(r.key, r.name) })}>
+      {!owner && can("roles.disable") && (
+        <MenuItem cls="disable-role" label={t(r.disabled ? "roles.enable" : "roles.disable")} disabled={off} onClick={() => {
+          ui.open = true;
+          if (r.disabled || !users) turn(!r.disabled);
+          else asks("disable");
+        }} />
+      )}
+      {!owner && !r.builtin && !users && (
+        <MenuItem cls="remove-role" label={t("roles.remove")} disabled={off} onClick={() => {
+          ui.open = true;
+          asks("remove");
+        }} />
+      )}
+    </Dots>
+  );
+}
+
+/**
+ * RolePanel is a role's panel: its head with its name, its key, its badges,
+ * built in, disabled and how many users have it, and its menu ⋯ (Disable or
+ * Enable, Remove); its form, and what the menu asks, which the panel keeps
+ * (AP Dropdowns v1.3, Block 10): the question before Remove, and before Disable
+ * where the role has users, and SecondFactor's, who would need a factor,
+ * with the form's Save, Enable and its 409 dialog as they were. A role that
+ * Yes removes leaves the focus on the next panel's ⋯, else the one before's,
+ * else on Add a role, or on the card's title where the new role's form hides
+ * that button (Fold, leaveTo). A question's Yes acts on what it asked: Disable's
+ * disables the role, whatever the role has become meanwhile, and what the menu
+ * chooses while a question is shown replaces it.
+ */
 function RolePanel({ r }: { r: Role }) {
   useLook();
   const ui = roleUI.of(r.key);
+  const ask = useAsk<HTMLElement>();
+  // which question the panel's ask is: both float from ⋯, one at a time, and what is chosen while one is shown replaces it
+  const [what, setWhat] = useState<Which>("remove");
+  const asks = (which: Which) => {
+    setWhat(which);
+    ask.ask();
+  };
+  const sending = useBusy();
+  const save = useRef<HTMLButtonElement>(null);
+  // what sent the change that asks about those it affects: Save, or Enable in ⋯, which its question floats from
+  const sent = useRef<Sender>("save");
+  const affected = useAffected(() => (sent.current === "save" ? save.current : ask.ref.current));
+  const turn = (disabled: boolean) => {
+    sent.current = "menu";
+    void sending.run(() => disableRole(r, affected.send, disabled));
+  };
   const badges = [];
   if (r.builtin) badges.push(<Badge key="builtin" kind="mode" text={t("roles.builtin")} />);
   if (r.disabled) badges.push(<Badge key="disabled" kind="bad" text={t("roles.disabled")} />);
   if (r.second_factor) badges.push(<FactorBadge key="second" title={t("roles.needs2fa")} />);
   badges.push(<Badge key="users" kind="mode" text={tn("roles.users", r.users || 0)} />);
   return (
-    <Fold cls="panel role-panel" open={ui.open} onToggle={(o) => { ui.open = o; }} data={{ key: r.key }}
-      summary={<FoldHead name={roleLabel(r.key, r.name)} mono={r.key} badges={badges} />}>
-      <RoleForm r={r} />
+    <Fold cls="panel role-panel" open={ui.open} onToggle={(o) => { ui.open = o; }} data={{ key: r.key }} leaveTo={() => [document.getElementById("role-add"), document.querySelector<HTMLElement>("#sys-roles-h .section-fold")]}
+      summary={<FoldHead name={roleLabel(r.key, r.name)} mono={r.key} badges={badges} menu={<RoleMenu r={r} ask={ask} asks={asks} busy={sending.busy} turn={turn} />} />}>
+      <RoleForm r={r} affected={affected} sent={sent} submitRef={save} held={ask.sending.busy || sending.busy} />
+      {affected.question}
+      {ask.asking && what === "remove" && (
+        <Question ask={ask} kind="warning" text={t("roles.removeConfirm", { role: r.key })} yes={t("roles.remove")} onYes={async () => {
+          if (!(await removeRole(r))) ask.done();
+        }} />
+      )}
+      {ask.asking && what === "disable" && (
+        <Question ask={ask} kind="warning" text={t("roles.disableConfirm", { role: r.key })} yes={t("roles.disable")} onYes={async () => {
+          sent.current = "menu";
+          // what the question asked: the role disabled, whatever it has become meanwhile, not turned the other way
+          await disableRole(r, affected.send, true);
+          ask.done(); // answered, the role stays listed, and a refusal says so under the roles, as Remove's does
+        }} />
+      )}
     </Fold>
   );
 }

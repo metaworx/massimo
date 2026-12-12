@@ -1300,7 +1300,7 @@
   "put.noRooms": "Le Cube n’a aucune pièce où placer l’appareil.",
   "help.cubes": "Les Cubes que ce serveur prend en charge, gardés dans sa base. Une modification s'applique tout de suite : une nouvelle adresse reconnecte, une nouvelle adresse de proxy redémarre ce proxy, et les appareils masqués disparaissent des tuiles, de l'API et du logiciel d'origine. Les lignes du fichier de réglages n'ajoutent qu'un Cube que le serveur ne connaît pas encore ; si l'une diffère de ce qui est réglé ici, le Cube le signale et propose la valeur du fichier.",
   "help.providers": "Les utilisateurs se connectent par un fournisseur OpenID Connect comme Nextcloud, Google ou Microsoft, en plus de leur mot de passe. Enregistrez ce serveur chez le fournisseur comme client avec l'URI de redirection affichée, puis ajoutez ici le fournisseur avec son émetteur, l'ID client et le secret. Un fournisseur peut créer les utilisateurs qui se connectent, avec un rôle et leurs domaines e-mail ; sinon un utilisateur lie le compte du fournisseur sur sa page personnelle.",
-  "help.integrations": "Des programmes comme Home Assistant agissent ici pour leurs utilisateurs. Interrupteur activé, une intégration peut demander à être enregistrée sans clé : comparez le code qu'elle affiche avec celui d'ici, puis approuvez-la avec le maximum qu'elle peut faire. Une intégration enregistrée agit comme son propre utilisateur, ou comme l'utilisateur Massimo auquel vous la liez ; Révoquer lui retire sa clé.",
+  "help.integrations": "Des programmes comme Home Assistant agissent ici pour leurs utilisateurs. Interrupteur activé, une intégration peut demander à être enregistrée sans clé : comparez le code qu'elle affiche avec celui d'ici, puis approuvez-la avec le maximum qu'elle peut faire. Une intégration enregistrée agit comme son propre utilisateur, ou comme l'utilisateur Massimo auquel vous la liez ; Révoquer, dans le menu ⋯ de son panneau, lui retire sa clé.",
   "log.kind.cube_found": "trouvé",
   "log.kind.pairing_started": "appairage",
   "log.kind.paired": "appairé",
@@ -2001,6 +2001,7 @@
   "integrations.linked": "{name} agit maintenant comme {user}.",
   "integrations.unlinked": "{name} agit de nouveau comme son propre utilisateur.",
   "integrations.revoke": "Révoquer",
+  "integrations.menuLabel": "Actions de {name}",
   "integrations.revokeConfirm": "Révoquer la clé de {name} ? Ses utilisateurs et liens restent, pour une nouvelle demande de la même installation.",
   "integrations.revoked": "{name} révoquée.",
   "integrations.found": "Vues sur le réseau local",
@@ -2074,6 +2075,8 @@
   "providers.domainsHint": "Séparés par des virgules ; vide : tout domaine.",
 
   "providers.remove": "Supprimer",
+
+  "providers.menuLabel": "Actions de {name}",
 
   "providers.removeConfirm": "Supprimer le fournisseur {name} ? Plus personne ne se connecte par lui, et les identités chez lui disparaissent.",
 
@@ -2556,9 +2559,11 @@
   "roles.create": "Créer",
   "roles.created": "{role} créé.",
   "roles.remove": "Supprimer",
+  "roles.menuLabel": "Actions de {name}",
   "roles.removeConfirm": "Supprimer le rôle {role} ?",
   "roles.removed": "{role} supprimé.",
   "roles.disable": "Désactiver",
+  "roles.disableConfirm": "Désactiver le rôle {role} ? Ses utilisateurs restent connectés et tout leur est refusé jusqu'à sa réactivation.",
   "roles.enable": "Activer",
   "roles.disabledNow": "{role} désactivé : ses utilisateurs restent connectés et tout leur est refusé.",
   "roles.enabledNow": "{role} activé.",
