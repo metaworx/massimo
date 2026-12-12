@@ -1,4 +1,4 @@
-# AP AppPages v1.0: App pages on shared parts
+# AP AppPages v1.1: App pages on shared parts
 
 ## TL;DR
 
@@ -8,26 +8,30 @@ Store login learns the second factor's code.
 
 - app's bundle: a web-page global breaks it → the build refuses one
 - fingerprint: shown → copies, on Info and the trust sheet
-- Back with a question open: closes the panel → closes the question
-- Turn off, Sign out of all: at once → ask first; five questions float
-- password dialog: the app's copy → the server's, through a host;
-  Store login asks for the second factor's code (a bug on `main`)
-- ☰, typed-id confirmation, Connection form, tabs, Info's facts: hand
-  copies → `Dropdown`, `TypedConfirm`, the fields, `Draft`, `Tabs`,
-  `KvList`
-- then a stop: the twins left; the list rows and the Login section decided
+- Back: the page's history entry → the page tells the app what is open
+- Turn off ("Forget login…"), Sign out of all: at once → ask first
+- password dialog: the server's, through a host; Store login asks for the
+  second factor's code (a bug on `main`)
+- the list: two cards → page links; a row's cog → a ⋯ menu
+- ☰, typed-id confirmation, Connection form, tabs, Info's facts →
+  `Dropdown`, `TypedConfirm`, the fields, `Tabs`, `KvList`
+- a new password's repetition hides while the eye shows it
+- then a stop: the twins left; the rows' badges and the Login section
 
 ### Blocks
 
 1. The certificate's fingerprint copies, on Info and on the trust sheet
 2. The app's bundle takes no global of the web page
-3. Back closes the shared box, and its Cancel has a label
-4. Turn off and Sign out of all ask, and the page's questions float
+3. Back closes what is open, told over the bridge, and Cancel has a label
+4. Forget login and Sign out of all ask, and the page's questions float
 5. The server's password dialog, with the second factor's code
-6. The ☰ is the shared menu
+6. The ☰ is the shared menu, and every version row copies
 7. One shared typed-id confirmation
 8. The Connection form and its tabs on the shared parts
 9. Info's facts in the shared list
+10. A new password's repetition hides while the eye shows it
+11. Servers, Add server and Settings are page links
+12. A server's row has a ⋯ menu
 
 ## Discussion
 
@@ -56,7 +60,7 @@ is a few MBs?"
 
 ### Decisions
 
-The owner's, on 2026-12-11 and 2026-12-12; the next is D17.
+The owner's, on 2026-12-11 and 2026-12-12; the next is D24.
 
 - **D1-A.** A plan of its own, run by this session; not a block of AP
   MobileApp.
@@ -85,7 +89,8 @@ The owner's, on 2026-12-11 and 2026-12-12; the next is D17.
   Not taken: a stopgap by MobileApp's session (B), SecondFactor's session
   in plain JS (C).
 - **D13-A.** Back while a box is held (its Yes being sent) closes nothing,
-  as Escape does; the page's history entry is pushed again.
+  as Escape does; the app stays (in a browser, the page's history entry is
+  pushed again).
 - **D14-A.** The unsaved-settings question (A3) gives "Stay" the focus, as
   today and as the server's unsaved dialog does.
   Not taken: Discard, by Dropdowns.D15-C (B).
@@ -96,6 +101,47 @@ The owner's, on 2026-12-11 and 2026-12-12; the next is D17.
 - **D16-A.** The guard lives in `tools/uibundle`: esbuild `Define` markers
   for the web page's globals; a marker in the app's bundle fails the build.
   Not taken: a Go test grepping the bundle (B), a hand-kept list (C).
+- **D17-A.** "Sign out of all" asks first, and "Forget all stored
+  credentials" asks in the shared box, each a warning floating from the ☰,
+  as the server's ☰ asks "Forget key" (Block 4).
+- **D18-A.** A server's row gets a ⋯ menu, the shared `Dots`, in place of
+  the cog and the sign-in icon, after Block 6 (Block 12).
+  Its items: the server opened; signed out, where a session is held; at
+  its sign-in card; Stored logins, Server info and Settings, the panel at
+  their tab; Remove server.
+  Not taken: the sign-in icon kept beside the ⋯ (B).
+- **D19-A.** The settings stay a panel unfolding under the row, with the
+  shared `Tabs` (Block 8); the ⋯'s items open it at their tab.
+  Not taken: Info alone as a float (B), all three as floats (C).
+- **D20-A.** The App settings and Add a server cards become page links, as
+  the server page's settings bar: Servers, the first page once a server is
+  saved; Add server, while none is; Settings.
+  Before Block 6, so that the ☰ is built once (Block 11).
+  Not taken: the links before the Servers card (B), the cards as floats
+  (C), the cards kept (D).
+- **D21-A.** The ⋯'s first items follow what the app holds for the server.
+  A login kept and a session held are one case, no sign-in form: "Open as
+  {user}", its icon the fingerprint where the phone asks first, the key
+  where a kept login opens at once, the person where a held session does;
+  then "Sign in another way…", the sign-in card past what the app holds.
+  With neither, "Sign in…".
+  "Sign out" wherever a session is held, a login kept or not; "Forget
+  login…" wherever a login is kept.
+  Not taken: "Open" only where a login is kept, "Sign in" always, and
+  "Advanced sign-in…" (B).
+- **D22-A.** One name, "Forget login…", in the ⋯ and in the Login tab, in
+  place of "Turn off".
+  Not taken: "Turn off" kept in the Login tab (B).
+- **D23.** Asked at v1.1's gate: whether the settings panel keeps its
+  Remove section once the ⋯ removes the server (Block 12).
+- **Taken over from AP MobileApp, decided there on 2026-12-12:**
+  - MobileApp.D187-A and MobileApp.D188-A (AP MobileApp's finding F53):
+    Back is told over the bridge what is open (Analysis, Block 3), in place
+    of v1.0's history entry.
+  - MobileApp.D191-A, placed here by MobileApp.D192-B: a new password's
+    repetition hides while the eye shows it (Block 10).
+  - MobileApp.D193-A: `VersionRow` always copies, and the app list's
+    version row is one (Block 6).
 - **The coordinating session's addition:** a guard so that no shared part
   reading a global of the web page can enter the app's bundle (Block 2).
 
@@ -108,7 +154,7 @@ The owner's, on 2026-12-11 and 2026-12-12; the next is D17.
 - The app's trust of a plain-HTTP LAN address (ReviewTwo H6, H10): open,
   with its design decision pending.
   It changes `probeServer`/`checkSession`, which no block here touches;
-  the stop after Block 9 states where it stands.
+  the stop after the last block states where it stands.
 
 ## Analysis
 
@@ -126,10 +172,12 @@ With them the copies of `components.js` that only `connect.js` uses go,
 each with its last user (D11-A).
 
 These stay the app's own, drawn from the bridge's state with no twin:
-the list rows and their badges, the Login section's lines, the Add card and
-the found list, the core card, App settings, the toast and status line,
-the no-bridge notice, the pull-down refresh.
-After Block 9, only the rows' `badgeEl`/`signEl` and the DOM builders
+the list rows and their badges, the Login section's lines, the Add page's
+form and the found list, the core card, the App settings' rows, the toast
+and status line, the no-bridge notice, the pull-down refresh.
+Block 11 makes Add a server and App settings pages of shared links, and
+Block 12 gives each row the shared ⋯.
+After the last block, only the rows' `badgeEl`/`signEl` and the DOM builders
 (`elem`, `button`, `fromTemplate`, `setOff`) are expected to be left of
 the hand-made parts; the stop measures it.
 
@@ -248,7 +296,7 @@ Further differences the host must keep:
 - the `Modal` is not on `popup.ts`'s stack and opens in a layout effect:
   Block 3's stack takes the shared `Modal` too, so Back sees it; a held
   dialog (a step being sent, a new code shown) reopens on a close
-  (`dialog.tsx`), so Back pushes its entry again (D13-A);
+  (`dialog.tsx`), so Back leaves it open and the app stays (D13-A);
 - the dialog's parts draw `icon-eye`, `icon-eye-off`, `icon-dice`,
   `icon-info`, `icon-help` and `icon-check`, which `connect.html`'s sprite
   lacks (Block 2 adds them);
@@ -272,6 +320,45 @@ a resize and a few other times: after `fillLogin`'s redraw removes the Turn
 off button, a stale entry can stay in the stack.
 So the count Back reads takes only boxes still in the page.
 A held box ignores Escape (`popup.ts`); Back does the same (D13-A).
+
+### Back over the bridge (F53)
+
+AP MobileApp's phone check found (F53): with App settings open and the ☰
+over them, the second Back leaves the app.
+The page keeps one history entry while anything is open (AP MobileApp,
+Block 19) and pushes it again after a Back without a user's activation, so
+the WebView marks it skippable, `canGoBack()` answers false, and the app's
+back callback (`MainActivity`, `doUpdateVisitedHistory`) is off.
+`BACK_READY_MS` and the wait for the first touch (`awaitTouch`) work
+around the same mark.
+
+MobileApp.D187-A and MobileApp.D188-A: on the list, the page tells the app
+over the bridge, ahead of time, whether anything is open; the app's back
+callback follows that state, not `canGoBack()`, and asks the page to close
+its top layer; with nothing open, Back leaves the app.
+On a server's page the callback stays `canGoBack()`.
+
+Two of `MainActivity`'s paths set the callback from `canGoBack()` today,
+`doUpdateVisitedHistory` (586) and `onPageFinished` (609 to 613), which
+answers false on the list after its `clearHistory`.
+The list's own `replaceState` (`openApp`, `openFromAddress`) and its load
+with a panel opened by its address (`#app-settings`, `#settings=<id>`) run
+them with a panel open, which would turn the callback off: F53 again.
+So while the list is shown, both leave the callback to the page's state,
+and that state is reset to closed at each `onPageStarted`.
+
+App-to-page messages are one-way events (`Bridge.event`, `docs/app.md`
+"The events"): the app sends Back as an event and does not wait for an
+answer.
+While the page's state says something is open, Back never leaves the app,
+so a held box keeps the app (D13-A); the page closes its top layer and
+tells its state again.
+
+MobileApp.D187-A's case of a browser has none here: without a bridge the
+page stops at its notice (`#no-bridge`, `init()`,
+`test_connect_without_bridge`), so the page's history path goes whole.
+The fake bridge of the UI tests is a bridge: it keeps the state and sends
+Back as the app does.
 
 ### Facts the review corrected
 
@@ -313,8 +400,11 @@ A held box ignores Escape (`popup.ts`); Back does the same (D13-A).
   (145-146).
   They evaluate JS in the WebView; a floating box's Yes is clicked the
   same way.
-  A synthetic click gives no user activation, so a Back test opens its box
-  with `touch()`, a real tap.
+  Until Block 3, a synthetic click gives no user activation, so a Back
+  test opens its box with `touch()`, a real tap; once the page tells the
+  app what is open, Back needs no activation.
+  `canGoBack()` is asserted by `ListTest.kt` (74) and `TapTest.kt`
+  (114, 120).
 - `internal/server/ui_test.go`: the page loads `connect-parts.js` before
   `connect.js`, its marks, `TestUIPage`, `TestSharedPartsKnowNoRegion`,
   `TestUITranslations`.
@@ -331,12 +421,18 @@ A held box ignores Escape (`popup.ts`); Back does the same (D13-A).
 ### Collisions
 
 - ReviewTwo's H7 (the move sheet) and M60 (Add leaves a saved server as it
-  is) are on `main`: the move sheet stays in Back's list (Block 3), and the
-  trust sheet's wording needs no change for D5-B's copy.
+  is) are on `main`: the move sheet stays in Back's list (Block 3).
 - H6/H10 are open (above, "Not this plan's"); Block 3 takes dialogs
   generically, so a sheet they add joins Back without a change here.
 - SecondFactor (#660, on `main`) is the base of Block 5: `passwordask.tsx`
   and `second.tsx` grew the code way and steps that answer a further step.
+- AP MobileApp's #689 (MobileApp.D194-D, with MobileApp.D189-A and
+  MobileApp.D190-B) fills the trust sheet's compare paragraph
+  (`#fp-compare`, `connect.fpCompare` with `{command}`) at each `askTrust`,
+  beside Block 1's copies there; whichever of #689 and Block 1 merges
+  second takes the other in.
+- The cog `.server-cog` that Block 12 removes is clicked by 41 lines of
+  `test_connect.py`, `EmulatorTest.kt` (135) and `CodesTest.kt` (246).
 
 ## Implementation Plan
 
@@ -355,11 +451,16 @@ from Block 2 on), and updates `docs/app.md` and `docs/ui.md` where it
 changes what they say.
 No build runs `./gradlew --stop`.
 
-Order: Blocks 1 and 2 are independent; Blocks 3 and 4 need neither;
-Blocks 5, 7 and 8 need Block 2; Block 5 follows Blocks 3 and 4 and lands
-before 0.19 is cut; Block 6 follows Block 3; Block 9 follows Block 1.
-A block starts from `origin/main` once the blocks it needs are merged.
-Eight pull requests into `main`: Blocks 3 and 4 in one, a commit each;
+Order: Blocks 1, 2 and 10 are independent; Blocks 3 and 4 need neither
+1 nor 2; Blocks 5, 7 and 8 need Block 2; Block 5 follows Blocks 3 and 4
+and lands before 0.19 is cut; Block 11 follows Blocks 2 and 3; Block 6
+follows Blocks 3 and 11; Block 12 follows Blocks 4 and 6; Block 9 follows
+Block 1.
+A block starts from `origin/main` once the blocks it needs, and the plan's
+revision that describes it, are merged.
+v1.1 rides in Block 1's pull request: Block 2, unchanged since v1.0,
+starts before that merge and cites v1.0; every other block waits for it.
+Eleven pull requests into `main`: Blocks 3 and 4 in one, a commit each;
 every other block alone.
 
 ### Block 1: The certificate's fingerprint copies, on Info and on the trust sheet
@@ -411,7 +512,7 @@ it, naming its globals (both shown in the pull request, not committed);
 help, the notices and the minute, chosen by grep, in their four cases; the
 emulator on CI.
 
-### Block 3: Back closes the shared box, and its Cancel has a label
+### Block 3: Back closes what is open, told over the bridge, and Cancel has a label
 
 - `popup.ts` exports the count of open boxes still in the page, the close
   of the top box (Escape's path, the focus given back as Escape gives it,
@@ -419,27 +520,62 @@ emulator on CI.
   The stack takes the shared `Modal` (`dialog.tsx`) too, so that Block 5's
   dialog and, later, the sheets join Back.
 - `connect.tsx` puts them on `MassimoParts` (`open`, `closeTop`, `watch`).
-- `connect.js`: `anyOpen` counts the boxes; `onPopState` closes the top
-  box first and pushes the entry again where it closed nothing; `syncBack`
-  runs on `watch`; the move sheet stays in the list (H7).
+- AP MobileApp's F53 (MobileApp.D187-A, MobileApp.D188-A, Analysis): the
+  page keeps no history entry of its own.
+  `connect.js`: `anyOpen` counts the boxes too; `syncBack` runs on `watch`
+  and on each open and close, and tells the app over a new bridge call
+  whether anything is open (the ☰, a box, a dialog, the fingerprint sheet,
+  the move sheet of H7, a panel, the settings' question).
+  A new event `back` from the app closes the top layer (a box before the
+  panel under it, D3-A; a held box stays, D13-A), and the page tells its
+  state again.
+  The history path goes: the entry's push and take-back, `onPopState`,
+  `keepHash`'s use there, `BACK_MS`, `awaitTouch` and `BACK_READY_MS`.
+- Kotlin (`MainActivity`, `Bridge`): while the list is shown, the back
+  callback is on exactly while the page's state says something is open,
+  and sends the event; `doUpdateVisitedHistory` and `onPageFinished` leave
+  it to that state, which is reset to closed at each `onPageStarted`; on a
+  server's page the callback stays `canGoBack()`.
+- The contract goes to version 10: `bridge.js`'s `api.version` and the new
+  call, `Origins.kt`'s `connectCalls` (the list's page alone) with
+  `OriginsTest`, a "Version 10 adds …" paragraph and the event in "The
+  events" of `docs/app.md`; `fake_bridge.js`'s `contract` default, with a
+  case at version 9.
+- `fake_bridge.js` keeps the state and sends Back as the app does.
 - `Question` takes an optional `no` label (D4-A) and an option that gives
   its escape button the focus (D14-A); the handle's `Confirmation` passes
   both.
 - `docs/ui.md`: `Question`'s options, `popup.ts`'s exports, the entries of
   `MassimoParts` (it holds more than `confirm`); `docs/app.md`: the
-  handle's entries, Back on a box.
+  handle's entries, the bridge's new call and version, Back.
 
-**Verification:** `test_connect_back` with a box opened through the handle
-(as `test_connect_asks_in_the_shared_box` opens one): Back closes it and
-the panel stays; a held box stays; `test_connect_asks_in_the_shared_box`
-for the `no` label and the focus; in their four cases.
+**Verification:** `test_connect_back` through the fake bridge's Back: a
+box opened through the handle closes and the panel under it stays; a held
+box stays; App settings with the ☰ over them, Back, Back, and both are
+closed; `test_connect_asks_in_the_shared_box` for the `no` label and the
+focus; in their four cases.
+Emulator (CI): `ListTest` presses the system Back with App settings open
+and the ☰ over them, twice, the list still shown, and a third Back leaves
+the app; the same with a server's settings; the list opened by
+`#app-settings` and by `#settings=<id>`, and after `openApp`'s
+`replaceState`, Back closes the panel.
+`ListTest`'s `assertTrue(canGoBack())` (74) and its waits on `back.ready`
+and the entry go; `TapTest`'s `assertFalse` (114, 120) stay.
+Phone check (the owner's): App settings open, the ☰ over them, Back, Back;
+the same with a server's settings; the settings' question with a second
+Back.
 
-### Block 4: Turn off and Sign out of all ask, and the page's questions float
+### Block 4: Forget login and Sign out of all ask, and the page's questions float
 
 - `turnOff` and `signOutAll` ask through `MassimoParts.confirm`, a warning
   each (N2, N3); new keys `connect.loginOffQuestion`,
   `connect.signOutAllQuestion`.
   The app's sign-out of one server asks nothing, as before.
+- D22-A: the Login tab's "Turn off" is "Forget login…", and its question
+  and outcomes say "forget"; the keys `connect.loginOff*` keep their
+  names, their texts change in six languages, and so does
+  `connect.removeQuestionLogin` ("turned off first"); `docs/app.md`'s
+  "Turn off" lines and `docs/ui.md`'s (4120, 4146, 4169) follow.
 - Remove server (A1), Forget all (A2, from the ☰) and the unsaved settings
   (A3) move to the handle, each a warning.
   A3 says "Stay" (`leave.stay`) and gives it the focus (D14-A); asked by
@@ -453,13 +589,13 @@ for the `no` label and the focus; in their four cases.
 - Kotlin: a `confirm()` helper in `EmulatorTest.kt` clicks the floating
   box's Yes; `ForgetAllTest`, `SessionsTest` (Yes before the biometric
   prompt), `CodesTest` and `HeldTest` use it; `ListTest` opens a question
-  by `touch()`, presses Back, and the question closes while the panel
-  stays.
+  (without `touch()`, since Block 3), presses Back, and the question closes
+  while the panel stays.
 - `docs/app.md`: the confirmation table; "The page's own questions … still
   ask in the page" goes.
 
 **Verification:** about ten cases of `test_connect.py` (remove, forget all,
-discard, turn off, sign out of all), each answered No and Yes, in their
+discard, forget login, sign out of all), each answered No and Yes, in their
 four cases; the androidTests on CI.
 Phone check (the owner's): a question near the bottom of the screen, Back
 with a question open, Back on a held question, a rotation, the keyboard
@@ -480,7 +616,7 @@ open, a question while a probe answers.
   its own dialog and its `password-ask*` lookups, and keeps the bridge's
   proof (`makeProof`) as the host's `prove`.
 - Back reads the dialog through Block 3's `open`/`closeTop`; a held dialog
-  is not closed, and the entry is pushed again (D13-A).
+  is not closed, and the app stays (D13-A).
 - D15-B: the second factor's flag from `GET /api/v1/me` with the server's
   held session; the code way's call with that session as its bearer.
 - Kotlin: `ServerApi.proofFinish` hands a pending step on instead of
@@ -504,26 +640,30 @@ chosen by grep, since its host changes; `ServerApiTest`, `OriginsTest`;
 the guard passes.
 Phone check (the owner's): Store login for a user with a second factor.
 
-### Block 6: The ☰ is the shared menu
+### Block 6: The ☰ is the shared menu, and every version row copies
 
 - `connect.tsx` draws `Dropdown`, `MenuItem` and `VersionRow` into a
   container of `connect.html`; the `Dropdown` keeps the id `servers-menu`
   with its `summary` as a direct child.
-  `renderMenu` writes their state as a signal (a server saved, Sign out of
-  all possible, a login kept, the settings, exit, the version); the
-  actions come back as callbacks.
+  `renderMenu` writes their state as a signal (Sign out of all possible, a
+  login kept, exit, the version); the actions come back as callbacks.
+  Add and App settings left the ☰ with Block 11.
 - `VersionRow` takes the version and its copy's name (the app's version,
   `connect.version`; the server's page passes its own).
+- MobileApp.D193-A: `VersionRow` always copies; its `copy` option goes, so
+  that the sign-in card's ☰ (`signin/Card.tsx`) copies too (AP MobileApp's
+  F56), and the
+  app list's version row is a `VersionRow`.
 - `splitVersion` moves into shared TS: `server.tsx`, `SysInfo.tsx` and
   `signin/Card.tsx` import it; `header.js`'s definition and its line in
   `header.d.ts` go; `test_system_info.py` stops reading the global.
 - The ☰ floats on `popup.ts`, so Back closes it as the top box (Block 3).
 - Forget all and Sign out of all are drawn in TSX, as the server's ☰ draws
   "Forget key", with the same classes.
-- The ids `menu-add`, `menu-sign-out-all`, `menu-forget-all`, `menu-app`,
-  `menu-exit`, `menu-version`, `menu-version-row`, `menu-version-sep`,
-  `menu-app-sep` and the `hidden` the tests read stay, or the tests
-  (`test_connect.py`, `ListTest.kt`) change with the block.
+- The ids `menu-sign-out-all`, `menu-forget-all`, `menu-exit`,
+  `menu-version`, `menu-version-row`, `menu-version-sep` and the `hidden`
+  the tests read stay, or the tests (`test_connect.py`, `ListTest.kt`)
+  change with the block.
 - `dropdown` and `placeMenu` leave `components.js` (D11-A); `menuArrows`
   stays; `popup.ts`'s path for plain menus goes where nothing else uses
   it.
@@ -539,9 +679,12 @@ Phone check (the owner's): Store login for a user with a second factor.
   `docs/app.md`: the ☰.
 
 **Verification:** `test_connect_list_menu`, `_menu_and_add_card`,
-`_back`; `test_system_info.py` and the server page's ☰ tests, chosen by
-grep; in their four cases; `ListTest`, `ForgetAllTest` on CI.
-Phone check (the owner's): the ☰ open, its version copied, Back.
+`_back`; `test_system_info.py`, the server page's ☰ tests and the sign-in
+card's ☰, chosen by grep; in their four cases; `ListTest`, `ForgetAllTest`
+on CI.
+Phone check (the owner's): the ☰ open, Back; the version copied, with its
+toast and the ☰ closed, from the sign-in card's ☰ in a browser and in the
+app, the signed-in ☰ and the list's ☰.
 
 ### Block 7: One shared typed-id confirmation
 
@@ -569,6 +712,8 @@ four cases.
   `aria-controls`; the class `server-tab`, `data-tab` and
   `.server-section[data-section]` with `hidden` stay for
   `EmulatorTest.kt`'s `section`.
+  The panel keeps opening at a tab given, the way in of Block 12's items
+  (D19-A).
 - The contract's "the connect page's own inputs aside"
   (`GUIDELINES/project/_CONTRACT.md`) is rewritten, a minor version, as in
   Block 6.
@@ -597,34 +742,151 @@ a change kept.
 and `test_connect_another_server_answers`, in their four cases; the web
 page's `KvList` users, chosen by grep.
 
-### After Block 9: the stop
+### Block 10: A new password's repetition hides while the eye shows it
+
+MobileApp.D191-A, placed here by MobileApp.D192-B; independent of the
+other blocks; on the app's page too once Block 5 brings the password
+dialog there.
+
+- `NewPassword` (`shared/password.tsx`, one eye for both fields): while the
+  eye shows the password, the repetition is hidden and not required, and
+  `NewPassword` keeps its value equal to the password through the pair's
+  setter, so that each caller's own `newPasswordProblem` passes unchanged;
+  when the eye hides the password again, the repetition comes back empty
+  and required.
+- Its users, each unchanged: the first owner's card (`signin/Owner.tsx`),
+  Change password (`profile/Profile.tsx`), `shared/passwordask.tsx` and
+  `shared/second.tsx`.
+  A new user's password (`admin/Users.tsx`) is a single field, not the
+  pair.
+- `docs/ui.md`: `NewPassword`'s row.
+
+**Verification:** `test_password_eye.py` and the UI tests of the four
+users, chosen by grep: the pair submitted with the password shown and the
+repetition hidden; the eye closed again, the repetition empty and
+required; in their four cases.
+
+### Block 11: Servers, Add server and Settings are page links
+
+D20-A; after Blocks 2 and 3, and before Block 6, so that the ☰ is built
+once.
+
+- A shared row of page links, out of `chrome/Bar.tsx`'s `page-switch` (a
+  button per page with its icon and `.page-link-label`, `aria-current` on
+  the page shown, the labels' width); `Bar.tsx` takes it.
+- `connect.tsx` draws it through a handle in place of the Servers card's
+  title: Servers (`icon-servers`), Add server (`icon-plus`), Settings
+  (`icon-cog`).
+  Servers is the first page once a server is saved, Add server while none
+  is; ↻ stays with Servers, on its page alone.
+- The Add a server and App settings cards are the pages of their links:
+  their own title and `×` go; the core card stays where it is.
+- The ☰ loses Add and App settings (`menu-add`, `menu-app`,
+  `menu-app-sep`); `ListTest.kt` and `test_connect.py` change with it.
+- Back on Add server or Settings shows Servers: Block 3's state counts a
+  page other than the first as open.
+- The list opened at `#app-settings` (`openAppSettings`, `APP_HASH`, kept
+  across the activity made anew) shows the Settings page.
+- `connect.html`'s sprite gains `icon-servers`, copied from `index.html`.
+- `docs/app.md`: the list's page links; `docs/ui.md`: the shared row.
+
+**Verification:** `test_connect_menu_and_add_card`, `_list_menu`, `_back`
+and the App settings cases, chosen by grep; the server page's settings-bar
+tests, chosen by grep; in their four cases; the androidTests on CI.
+Phone check (the owner's): the links at 390 px in each language, Back from
+Add server and from Settings, a first start with no server.
+
+### Block 12: A server's row has a ⋯ menu
+
+D18-A with D21-A and D22-A; after Blocks 4 and 6.
+
+- Each row ends in the shared `Dots` (`dots.tsx`), drawn by a handle of
+  `connect.tsx` per row, redrawn by `fillRow` with an open ⋯ kept open, in
+  place of the cog (`.server-cog`) and the sign-in icon (`.server-signin`).
+  A long press opens the ⋯, where it opened the settings: `Dots` has no
+  `open` prop, so through its `<details>` (`summaryRef`) or a prop added.
+  The row's tap opens the server as before.
+- Their users change with them: `fillRow` (the cog's `aria-expanded`, the
+  sign-in icon's `hidden`), `closeSettings` (the focus back on the ⋯'s
+  button, which `test_connect_back` asserts), the `tpl-server` template,
+  the rows' rules in `style.css`, and `docs/app.md`'s lines on the row's
+  sign-in icon.
+- Its items, by what the app holds for the server (D21-A):
+  - a login kept or a session held: "Open as {user}", its icon saying how
+    Open goes: the fingerprint where the phone asks first, the key where a
+    kept login opens at once, the person where a held session does; the
+    user is the session's where the app holds both; a long name ends in
+    "…"; then "Sign in another way…" (`icon-signin`), the server opened at
+    its sign-in card (`{signIn: true}`);
+  - neither: "Sign in…" (`icon-signin`), as the row's tap;
+  - "Sign out" (`icon-signout`) where a session is held: the session ends,
+    a kept login stays;
+  - "Forget login…" where a login is kept, without an icon (`MenuItem`'s
+    `blank`, so that the labels line up), as the server page's ⋯ draws
+    Delete and Revoke: Block 4's question, from the ⋯ (D22-A);
+  - Stored logins (`icon-id`), Server info (`icon-info`) and Settings
+    (`icon-cog`): the panel at the Login, Info and Connection tab, through
+    the tabs as they are (Block 8 keeps the way in, D19-A);
+  - Remove server… (`icon-trash`, which the owner named for it in D18-A,
+    unlike the server page's Delete): Block 4's question, a warning, from
+    the ⋯; the panel's Remove section stays or goes by D23.
+- How Open goes is the app's rule (`Opening.kt`: the phone's setting, a
+  kept login, a held session, an owed trade asked with the key, D166-A),
+  which the page cannot rebuild from `login`, `ask` and `session` of the
+  server's state; the bridge gives the rule's answer as a field of each
+  server, the contract's next version, with `docs/app.md`, `bridge.js`,
+  `fake_bridge.js` and a case at the version before.
+- `connect.html`'s sprite gains `icon-fingerprint`, `icon-user` and
+  `icon-id`, copied from `index.html`, and `icon-trash`, new, drawn in the
+  sprite's style and held by `connect.html` alone.
+- New keys for the items, in six languages.
+- `EmulatorTest.kt`'s `section` and `CodesTest.kt` open the panel through
+  the ⋯; `test_connect.py`'s uses of `.server-cog` go through one helper.
+- `docs/app.md`: the list's rows; `docs/ui.md`: `Dots` on the app's page.
+
+**Verification:** new cases of `test_connect.py` for each holding (none, a
+session, a login, both; the phone asking first or not): the items, their
+icons and names, each item's action; the long press; the settings cases
+through the helper; in their four cases; the androidTests on CI.
+`OpeningTest` and `ServerStoreTest` for the new field.
+Phone check (the owner's): the ⋯ of each kind of row at 390 px in each
+language, a long user name, "Open as" with the fingerprint asked, Forget
+login… and Remove server… answered No and Yes.
+
+### After the last block: the stop
 
 A gate, not a block: the hand-made parts left in `connect.js` and
 `components.js`, measured; where ReviewTwo's H6/H10 stand; and the decision
-on the Login section and the list rows (D2-A).
+on the Login section and the list rows' badges (D2-A).
 
 ## Proposed commit messages
 
-- The plan: `chore(aps): +AppPages v1.0, with the analysis and its review`
+- The plan: `chore(aps): +AppPages v1.1, with the decisions of 2026-12-12`
 - Block 1: `feat(app): A server's fingerprint copies from its Info page and
   its trust sheet`
 - Block 2: `build(ui): The app's bundle refuses a part that needs the
   server page's scripts`
-- Block 3: `feat(app): The phone's Back closes an open question, and its
-  Cancel can say Stay`
-- Block 4: `feat(app): Turn off and Sign out of all ask first, and the
+- Block 3: `feat(app): The phone's Back closes what the list has open,
+  however many layers`
+- Block 4: `feat(app): Forget login and Sign out of all ask first, and the
   page's questions float`
 - Block 5: `feat(app): Store login asks for the second factor's code in the
   server's dialog`
-- Block 6: `refactor(app): The ☰ is the server page's menu`
+- Block 6: `feat(app): The ☰ is the server page's menu, and every version
+  row copies`
 - Block 7: `refactor(ui): The typed-id confirmation is one shared part`
 - Block 8: `refactor(app): The Connection form is drawn by the shared
   fields`
 - Block 9: `refactor(app): Info shows its facts in the shared list`
+- Block 10: `feat(ui): A new password's repetition hides while its eye
+  shows it`
+- Block 11: `feat(app): Servers, Add server and Settings are page links`
+- Block 12: `feat(app): A server's row opens, signs in and signs out from
+  a ⋯ menu`
 
 Pull request titles: `merge(AppPages/Block-<n>): <headline>`; Blocks 3
-and 4: `merge(AppPages/Blocks-3-4): Back closes an open question, and Turn
-off and Sign out of all ask`.
+and 4: `merge(AppPages/Blocks-3-4): Back closes what is open, and Forget
+login and Sign out of all ask`.
 
 ## Change History
 
@@ -633,3 +895,10 @@ off and Sign out of all ask`.
   and D11-A of 2026-12-11, D2-A, D9-B, D12-A, D13-A, D14-A, D15-B and
   D16-A of 2026-12-12; reviewed by an Opus sub-agent before its commit,
   and its findings worked in.
+- v1.1 (2026-12-12): by `PLAN++`, with D17-A to D22-A of 2026-12-12 and
+  D23 asked; MobileApp.D187-A, MobileApp.D188-A (AP MobileApp's F53),
+  MobileApp.D191-A and MobileApp.D193-A taken over;
+  Block 3's Back told over the bridge; Block 4's "Turn off" is "Forget
+  login…"; Block 6's version row always copies; Blocks 10 to 12 added;
+  the NOTE "AppPages v1.0: decisions of 2026-12-12" folded in and removed;
+  reviewed by an Opus sub-agent before its commit.
