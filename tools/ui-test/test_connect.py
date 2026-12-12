@@ -1777,7 +1777,6 @@ def test_connect_sections(new_context, case, watch, guard):
               "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}, "sessions": {"s1": "carl"}}
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
-    back_ready(page)
     panel = settings_of(page, "Home")
     head = panel.locator(".server-panel-head")
     assert head.locator(".server-panel-title").inner_text() == "Home", "the server's name in the head"
@@ -1843,9 +1842,9 @@ def test_connect_sections(new_context, case, watch, guard):
     question = panel.locator(".server-connection .confirm-box")
     for key, how in (("login", "back"), ("login", "close"), ("info", "back"), ("info", "close")):
         open_section(panel, key)
-        entry(page)
+        back_open(page)
         if how == "back":
-            page.evaluate("history.back()")
+            pressed_back(page)
         else:
             close.click()
         question.wait_for(state="visible")
@@ -1854,9 +1853,9 @@ def test_connect_sections(new_context, case, watch, guard):
         assert page.evaluate("document.activeElement.classList.contains('confirm-no')"), f"{how} from {key}: the focus on the question"
         question.locator(".confirm-no").click()
         question.wait_for(state="detached")
-    entry(page)
+    back_open(page)
     # Stay once the field was put back meanwhile: Save and Cancel off, no mark (markConnection)
-    page.evaluate("history.back()")
+    pressed_back(page)
     question.wait_for(state="visible")
     name.fill("Home")
     question.locator(".confirm-no").click()
@@ -1870,7 +1869,7 @@ def test_connect_sections(new_context, case, watch, guard):
     question.locator(".confirm-yes").click()
     panel.wait_for(state="detached")
     assert bridge_calls(page, "save") == [], "Discard saves nothing"
-    entry(page, False)
+    back_open(page, False)
 
     # ✕ without changes closes at once, the focus on the cog
     panel = settings_of(page, "Cabin")
@@ -2740,15 +2739,23 @@ def test_connect_order(new_context, case, watch, guard):
     assert page.evaluate("window.__fakeBridge.servers.map((s) => s.id)") == ["s1", "s2", "s3", "s4", "s5", "s6"], "the app's order as it was"
 
 
-def back_ready(page):
-    """Waits until the page may hold a history entry of its own (back.ready)."""
-    assert wait_until(page, "back.ready", 5), "the page's history entries ready"
+def back_open(page, want=True):
+    """Waits until the page has told the app that something is open (the
+    fake bridge's backOpen), or that nothing is."""
+    assert wait_until(page, f"window.__fakeBridge.backOpen === {'true' if want else 'false'}", 3), \
+        f"the page tells the app that {'something' if want else 'nothing'} is open"
 
 
-def entry(page, there=True):
-    """Waits until the page's own history entry is there, or gone."""
-    js = "!!(history.state && history.state.massimo) && back.entry" if there else "!(history.state && history.state.massimo) && !back.entry && !back.leaving"
-    assert wait_until(page, js, 3), f"the page's history entry {'there' if there else 'gone'}"
+def press_back(page):
+    """Presses the phone's Back as the app does (the fake bridge's back()):
+    the event back goes to the page where it said something is open, else
+    the app is left; returns whether the page was sent the event."""
+    return page.evaluate("window.__fakeBridge.back()")
+
+
+def pressed_back(page):
+    """press_back, asserting that the page was sent the event."""
+    assert press_back(page), "the app's Back goes to the page: it said something is open"
 
 
 DISCARD = {"en": "Discard", "de": "Verwerfen"}
@@ -2756,120 +2763,188 @@ STAY = {"en": "Stay", "de": "Bleiben"}
 
 
 def test_connect_back(new_context, case, watch, guard):
-    """Back on the list (AP MobileApp, Block 19; D93-A): a menu or a panel
-    that opens has a history entry of the page's own, the address unchanged,
-    so that Back (history.back() here, the app's Back there) closes the open
-    menu first, then the panel opened last: ☰, a server's settings, the Add
-    card, App settings; settings whose fields differ from what is kept ask
-    once, in place of Cancel and Save, the focus on the question, Stay
-    keeping them with the entry again, Discard closing them; the fingerprint
-    sheet over the Add card closes first, as its Cancel does, nothing added;
-    with nothing open there is no entry, so that Back leaves the app; a
-    panel closed by other means, the settings of a server removed among
-    them, takes its entry back."""
+    """Back on the list (AP MobileApp, Block 19; D93-A; AP AppPages v1.1,
+    Block 3; MobileApp.D187-A): the page keeps no history entry, and tells
+    the app through the bridge, ahead of Back, whether anything is open;
+    the app's Back (the fake bridge's back()) then sends the event back,
+    which closes the top layer: the open menu, then the panel opened last: ☰,
+    a server's settings, the Add card from the ☰, App settings; a box opened
+    through the handle first, the panel under it staying (D3-A), a held one
+    staying (D13-A), the focus given back as Escape gives it; settings whose
+    fields differ from what is kept ask once, in place of Cancel and Save,
+    the focus on the question, Stay keeping them, Discard closing them; the
+    fingerprint sheet over the Add card closes first, as its Cancel does,
+    nothing added; with nothing open Back leaves the app; a panel closed by
+    other means, the settings of a server removed among them, tells it."""
     selfsigned = "https://192.168.1.14:8443/"
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
               "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}, selfsigned: {"node": NODE3, "fingerprint": FP2, "self_signed": True}}}
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
-    back_ready(page)
     start = page.evaluate("history.length")
-    entry(page, False)
+    back_open(page, False)
+    assert not press_back(page) and page.evaluate("window.__fakeBridge.left") == 1, "nothing open: Back leaves the app"
 
     # ☰, then Back: closed, the focus on its summary
     page.locator("#servers-menu > summary").click()
-    entry(page)
-    page.evaluate("history.back()")
+    back_open(page)
+    pressed_back(page)
     assert wait_until(page, "!document.getElementById('servers-menu').open", 3), "Back closes ☰"
     assert page.evaluate("document.activeElement === document.querySelector('#servers-menu > summary')"), "the focus on ☰"
-    entry(page, False)
+    back_open(page, False)
 
     # a server's settings, then ☰ over them: Back closes ☰ first, then the settings
     panel = settings_of(page, "Home")
-    entry(page)
+    back_open(page)
     page.locator("#servers-menu > summary").click()
     page.locator("#menu-add").wait_for(state="visible")
-    page.evaluate("history.back()")
+    pressed_back(page)
     assert wait_until(page, "!document.getElementById('servers-menu').open", 3), "☰ first"
     assert panel.is_visible(), "the settings stay"
-    entry(page)
-    page.evaluate("history.back()")
+    back_open(page)
+    pressed_back(page)
     panel.wait_for(state="detached")
     assert page.evaluate("document.activeElement === document.querySelector(\".server-row[data-id='s1'] .server-cog\")"), "the focus on the server's cog"
-    entry(page, False)
+    back_open(page, False)
 
-    # settings with changes: asked once, Stay, Back again, Discard
+    # settings with changes: asked once, Stay, Back again, Discard; the page tells something is open all the while
     panel = settings_of(page, "Home")
-    entry(page)
     panel.locator("input").first.fill("Home sweet")
-    page.evaluate("history.back()")
+    pressed_back(page)
     question = panel.locator(".confirm-box")
     question.wait_for(state="visible")
     assert page.evaluate("document.activeElement.classList.contains('confirm-no')"), "the focus on the question"
     assert page_text(page, "connect.discardQuestion", name="Home") in question.inner_text()
     assert question.locator(".confirm-yes").inner_text() == DISCARD[case.lang] and question.locator(".confirm-no").inner_text() == STAY[case.lang]
     assert panel.locator("button[type=submit]").count() == 0, "asked in place of Cancel and Save"
-    entry(page, False)
+    assert page.evaluate("window.__fakeBridge.backOpen"), "open while it asks: a second Back does not leave the app"
     named_buttons(page, "the question of settings with changes")
     assert_axe(page, "the question of settings with changes")
-    question.locator(".confirm-no").click()
-    question.wait_for(state="detached")
+    page.locator("#probe-btn").focus()
+    pressed_back(page)
+    question.wait_for(state="detached")  # a second Back is the question's Stay
+    assert panel.is_visible(), "the settings stay"
     assert panel.locator("input").first.input_value() == "Home sweet", "Stay keeps what is typed"
-    entry(page)
-    page.evaluate("history.back()")
+    back_open(page)
+    pressed_back(page)
     question.wait_for(state="visible")
     question.locator(".confirm-yes").click()
     panel.wait_for(state="detached")
     assert bridge_calls(page, "save") == [], "Discard saves nothing"
-    entry(page, False)
+    back_open(page, False)
 
     # the Add card and App settings
     open_add(page)
-    entry(page)
-    page.evaluate("history.back()")
+    back_open(page)
+    pressed_back(page)
     page.locator("#add").wait_for(state="hidden")
-    entry(page, False)
+    back_open(page, False)
     # the fingerprint sheet over the Add card: Back closes the sheet alone, as its Cancel does
     open_add(page)
     page.locator("#add-address").fill(selfsigned)
     page.locator("#add-form button[type=submit]").click()
     page.locator("#fp-dialog").wait_for(state="visible")
-    entry(page)
-    page.evaluate("history.back()")
+    back_open(page)
+    pressed_back(page)
     assert wait_until(page, "!document.getElementById('fp-dialog').open", 3), "Back closes the sheet"
     wait_toast(page, page_text(page, "connect.notTrusted"), bad=True)
     assert page.locator("#add").is_visible(), "the Add card stays"
-    entry(page)
+    back_open(page)
     assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "nothing added"
     page.locator("#add-close").click()
     page.locator("#add").wait_for(state="hidden")
-    entry(page, False)
+    back_open(page, False)
     close_toast(page)
+
+    # App settings with the ☰ over them: Back, Back, both closed, a third Back leaves the app
     menu_entry(page, "menu-app").click()
     page.locator("#app-card").wait_for(state="visible")
-    entry(page)
+    back_open(page)
     assert page.evaluate("location.hash") == "#app-settings"
-    page.evaluate("history.back()")
+    page.locator("#servers-menu > summary").click()
+    page.locator("#menu-add").wait_for(state="visible")
+    pressed_back(page)
+    assert wait_until(page, "!document.getElementById('servers-menu').open", 3), "☰ closed by the first Back"
+    assert page.locator("#app-card").is_visible(), "App settings stay"
+    back_open(page)
+    pressed_back(page)
     page.locator("#app-card").wait_for(state="hidden")
     assert page.evaluate("location.hash") == "", "App settings' fragment gone with them"
-    entry(page, False)
+    back_open(page, False)
+    left = page.evaluate("window.__fakeBridge.left")
+    assert not press_back(page) and page.evaluate("window.__fakeBridge.left") == left + 1, "a third Back leaves the app"
 
-    # closed by other means: the entry taken back
+    # a box asked through the handle closes alone, the panel under it staying; the focus goes back as Escape gives it
+    menu_entry(page, "menu-app").click()
+    page.locator("#app-card").wait_for(state="visible")
+    box = page.locator(".float.confirm-box")
+    page.locator("#probe-btn").focus()
+    page.evaluate(ASK_THROUGH_HANDLE, ["#probe-btn", "warning"])
+    box.wait_for()
+    assert wait_until(page, "document.activeElement === document.querySelector('.float.confirm-box .confirm-yes')", 3), "the action has the focus"
+    assert page.evaluate("MassimoParts.open()") == 1 and page.evaluate("window.__fakeBridge.backOpen"), "the box counts"
+    pressed_back(page)
+    box.wait_for(state="detached")
+    assert page.locator("#app-card").is_visible(), "the panel under the box stays"
+    assert page.evaluate("window.__answers") == ["warning no"], "the box's no is told"
+    assert page.evaluate("document.activeElement === document.querySelector('#probe-btn')"), "the focus on the button, as Escape gives it"
+    back_open(page)
+    # a held box (its Yes being sent) stays, and Back does not leave the app
+    left = page.evaluate("window.__fakeBridge.left")
+    page.evaluate("window.__answers = []")
+    page.evaluate(ASK_THROUGH_HANDLE, ["#probe-btn", "warning"])
+    box.wait_for()
+    page.keyboard.press("Enter")
+    assert wait_until(page, "window.__answers.join() === 'warning yes'", 3), "its Yes is sent"
+    pressed_back(page)
+    frames(page)
+    assert box.count() == 1 and page.locator("#app-card").is_visible(), "a held box stays, and the panel under it"
+    pressed_back(page)
+    assert page.evaluate("window.__fakeBridge.left") == left, "the app stays while the box is held"
+    page.evaluate("window.__sent()")
+    box.wait_for(state="detached")
+    pressed_back(page)
+    page.locator("#app-card").wait_for(state="hidden")
+    back_open(page, False)
+
+    # closed by other means: the page tells it
     panel = settings_of(page, "Cabin")
-    entry(page)
+    back_open(page)
     row(page, "Cabin").locator(".server-cog").click()
     panel.wait_for(state="detached")
-    entry(page, False)
+    back_open(page, False)
     assert row(page, "Home").count() == 1 and page.evaluate("location.pathname").endswith("/ui/connect.html"), "the list stays"
-    # the settings of a server removed: their entry taken back, Back leaves
+    # the settings of a server removed: told, Back leaves
     panel = settings_of(page, "Cabin")
-    entry(page)
+    back_open(page)
     panel.locator(".server-remove").click()
     panel.locator(".confirm-yes").click()
     row(page, "Cabin").wait_for(state="detached")
-    entry(page, False)
+    back_open(page, False)
     assert page.evaluate("conn.panels") == [], "no panel left open"
-    assert page.evaluate("history.length") <= start + 1, "no entry piled up"
+    assert page.evaluate("history.length") == start, "the page kept no history entry"
+
+
+def test_connect_back_before_contract_10(new_context, case, watch, guard):
+    """An app before contract version 10 has no backOpen: the page tells it
+    nothing, opens and closes its menu and panels all the same, and a page
+    error would fail the case."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
+    older = open_connect(new_context, guard, watch, dict(config, contract=9))
+    wait_state(older, "Home", STATE[case.lang]["lan"])
+    assert older.evaluate("typeof window.massimo.backOpen") == "undefined" and older.evaluate("window.massimo.version") == 9, "a bridge of version 9"
+    older.locator("#servers-menu > summary").click()
+    older.locator("#menu-add").wait_for(state="visible")
+    older.locator("#servers-menu > summary").click()
+    older.locator("#menu-add").wait_for(state="hidden")
+    panel = settings_of(older, "Home")
+    assert bridge_calls(older, "backOpen") == [], "nothing told"
+    row(older, "Home").locator(".server-cog").click()
+    panel.wait_for(state="detached")
+    assert not press_back(older), "no Back reaches the page"
+    now = open_connect(new_context, guard, watch, config)
+    wait_state(now, "Home", STATE[case.lang]["lan"])
+    assert now.evaluate("window.massimo.version") == 10, "the contract's version is 10"
 
 
 STORE_LOGIN = {"en": "Store login", "de": "Anmeldung speichern"}
@@ -3036,10 +3111,9 @@ def test_connect_kept_meanwhile(new_context, case, watch, guard):
     config = {"servers": [server("s1", "192.168.1.12:8099", NODE1, lan=lan)], "answers": {lan: {"node": NODE1}}}
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "192.168.1.12:8099", STATE[case.lang]["lan"])
-    back_ready(page)
     settings_of(page, "192.168.1.12:8099")
     panel = page.locator(".server-row[data-id='s1'] .server-panel")  # by its id: its name changes
-    entry(page)
+    back_open(page)
     heard = f"window.dispatchEvent(new CustomEvent('massimo', {{ detail: {{ type: 'found', service: {{ name: '%s', host: '192.168.1.12', port: 8099, node: '{NODE1}', tls: false }} }} }}))"
     page.evaluate(heard % "Kitchen")
     assert wait_until(page, "conn.servers[0].name === 'Kitchen'", 3), "the name heard saved"
@@ -3049,7 +3123,7 @@ def test_connect_kept_meanwhile(new_context, case, watch, guard):
     assert save.is_disabled() and panel.locator(".server-connection .form-cancel").is_disabled(), "Save and Cancel off"
     assert panel.locator(".server-tab-unsaved").count() == 0, "Connection not marked"
     assert panel.locator(".server-panel-title").inner_text() == "Kitchen", "the head named anew"
-    page.evaluate("history.back()")
+    pressed_back(page)
     panel.wait_for(state="detached")
     assert bridge_calls(page, "save")[-1][1]["name"] == "Kitchen" and len(bridge_calls(page, "save")) == 1, "nothing written back"
 
@@ -3173,14 +3247,15 @@ def test_connect_show_in_profile_probes_first(new_context, case, watch, guard):
 # Asks through the page's handle, MassimoParts.confirm (ui/src/connect.tsx),
 # from the element of a selector, as the page's own script would:
 # window.__answers gets each answer the script is told, by the kind asked,
-# and what a yes sends has ended once the test calls window.__sent().
-ASK_THROUGH_HANDLE = """([selector, kind]) => {
+# and what a yes sends has ended once the test calls window.__sent(); a third
+# argument adds to the question (no, focusNo).
+ASK_THROUGH_HANDLE = """([selector, kind, more]) => {
   window.__answers = window.__answers || [];
-  MassimoParts.confirm(document.querySelector(selector), {
+  MassimoParts.confirm(document.querySelector(selector), Object.assign({
     kind, text: "Go on?", yes: "Go on",
     onYes: () => { window.__answers.push(kind + " yes"); return new Promise((done) => { window.__sent = done; }); },
     onNo: () => window.__answers.push(kind + " no"),
-  });
+  }, more || {}));
 }"""
 
 # The open question's mark, its symbol and whether the page draws it, null
@@ -3207,7 +3282,9 @@ def test_connect_asks_in_the_shared_box(new_context, case, watch, guard):
     menu, and the menu opening takes it back; asked while a menu's item
     has the focus, the action gets it, and asked while the user is
     elsewhere, the focus stays there. A question from a second element
-    takes the first one back, which is told no."""
+    takes the first one back, which is told no. The other button takes the
+    label the page gives (`no`, D4-A) and, with `focusNo`, the focus as the
+    box opens (D14-A)."""
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
@@ -3315,3 +3392,25 @@ def test_connect_asks_in_the_shared_box(new_context, case, watch, guard):
     page.keyboard.press("Escape")
     box.wait_for(state="detached")
     answered_with("warning no", "error no")
+
+    # D4-A, D14-A: the other button's label, and the focus on it as the box opens
+    page.evaluate("window.__answers = []")
+    button.focus()
+    page.evaluate(ASK_THROUGH_HANDLE, ["#probe-btn", "warning", {"no": "Stay", "focusNo": True}])
+    box.wait_for()
+    focus_on(".float.confirm-box .confirm-no", "focusNo: the other button has the focus")
+    assert no.inner_text() == "Stay" and yes.inner_text() == "Go on", "the label the page gave, the action's as asked"
+    assert no.get_attribute("class").split()[0] == "confirm-no" and "primary" not in no.get_attribute("class") and "amber" not in no.get_attribute("class"), \
+        "it keeps its white colour and its class"
+    assert_axe(page, "a confirmation with a label of its own")
+    page.keyboard.press("Escape")
+    box.wait_for(state="detached")
+    focus_on("#probe-btn", "Escape gives the button the focus back")
+    answered_with("warning no")
+    # without them: Cancel, and the action has the focus (above); Enter on the other button answers no
+    page.evaluate("window.__answers = []")
+    page.evaluate(ASK_THROUGH_HANDLE, ["#probe-btn", "normal", {"no": "Stay", "focusNo": True}])
+    box.wait_for()
+    page.keyboard.press("Enter")
+    box.wait_for(state="detached")
+    answered_with("normal no")

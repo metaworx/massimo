@@ -9,13 +9,16 @@
  * connect.html loads before its own script: the floating box and its
  * confirmation, and no region of the web page. The plain script reaches it
  * as window.MassimoParts.confirm (docs/app.md, "A confirmation on the
- * connect page"). The page holds what it draws with: the style sheet, the
- * texts of i18n.js and the marks' symbols, mark-warn and mark-x.
+ * connect page"), and the boxes open as MassimoParts.open (their count),
+ * closeTop and watch, which Back reads (docs/app.md, "Back"). The page
+ * holds what it draws with: the style sheet, the texts of i18n.js and the
+ * marks' symbols, mark-warn and mark-x.
  */
 
 import { render } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { live } from "./shared/live";
+import { closeTopPopup, openPopups, watchPopups } from "./shared/popup";
 import { type Kind, Question, useAsk } from "./shared/question";
 import { parts, register } from "./shared/region";
 
@@ -23,8 +26,12 @@ import { parts, register } from "./shared/region";
 export interface Confirmation {
   /** The question. */
   text: string;
-  /** The label of the button that goes on; the other one is Cancel. */
+  /** The label of the button that goes on. */
   yes: string;
+  /** The label of the other button, Cancel where not given: "Stay" for the unsaved settings' question. */
+  no?: string;
+  /** Gives the other button the focus as the box opens, in the place of the one that goes on. */
+  focusNo?: boolean;
   /** "normal" where not given, "warning" or "error" (Kind of shared/question.tsx). */
   kind?: Kind;
   /** What the button that goes on does: it turns until the promise returned has settled, and the box then goes. */
@@ -66,7 +73,7 @@ function Asking({ from, item, q, gone }: { from: HTMLElement; item: Element | nu
   }, [over]);
   if (!ask.asking) return null;
   return (
-    <Question ask={ask} kind={q.kind} text={q.text} yes={q.yes} onYes={async () => {
+    <Question ask={ask} kind={q.kind} text={q.text} yes={q.yes} no={q.no} focusNo={q.focusNo} onYes={async () => {
       went.current = true;
       try {
         await q.onYes();
@@ -107,4 +114,7 @@ function confirm(from: HTMLElement, q: Confirmation): void {
 }
 
 register("confirm", confirm);
+register("open", openPopups);
+register("closeTop", closeTopPopup);
+register("watch", watchPopups);
 (window as unknown as { MassimoParts: typeof parts }).MassimoParts = parts;

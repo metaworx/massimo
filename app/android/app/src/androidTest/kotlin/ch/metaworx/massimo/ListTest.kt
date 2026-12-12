@@ -5,11 +5,9 @@ package ch.metaworx.massimo
 
 import android.app.ActivityManager
 import android.os.SystemClock
-import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
-import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,7 +20,10 @@ import org.junit.runner.RunWith
  * it, read back from the server's audit where it shows there: Exit from the
  * list's ☰ ends the app's task, and the session it dropped is ended by its
  * code at the next start; Back closes ☰, then a server's settings, and leaves
- * the app from the bare list; Store login keeps the login of the session
+ * the app from the bare list, App settings and a server's with the ☰ over
+ * them taking two Backs and a third leaving, the list loaded with either
+ * open (the app's handover) closing it by Back too, all by what the page
+ * tells the app is open (AP AppPages v1.1, Block 3; F53); Store login keeps the login of the session
  * held with one prompt, its key made at the server; the list pulled down
  * checks every server again; and a server's page that fails to load gives
  * way to the list, which says the server does not answer (D108-A). The
@@ -67,19 +68,78 @@ class ListTest : EmulatorTest() {
         val t = Rig.a
         val id = add(t, A)
         ready(id)
-        page.waitFor("back.ready", "the page's history entries ready")
-        // a finger's tap: an entry the page adds before the user touched it is one Back passes over
-        touch("#servers-menu > summary")
-        entry()
-        assertTrue("the WebView cannot go back to the list's own entry", page.canGoBack())
+        // the page tells the app what is open, ahead of Back: no touch is needed, nor the WebView's history
+        page.click("#servers-menu > summary")
+        told(true)
         Rig.device.pressBack()
-        page.waitFor("!document.getElementById('servers-menu').open && !back.entry", "☰ closed by Back")
+        page.waitFor("!document.getElementById('servers-menu').open", "☰ closed by Back")
+        told(false)
         openSettings(id)
-        entry()
+        told(true)
         Rig.device.pressBack()
-        page.waitFor("!document.querySelector(${q(row(id) + " .server-panel")}) && !back.entry", "the settings closed by Back")
+        page.waitFor("!document.querySelector(${q(row(id) + " .server-panel")})", "the settings closed by Back")
         assertTrue("the list left behind", page.url().startsWith(Origins.CONNECT_URL))
         // the bare list: Back leaves the app
+        told(false)
+        Rig.device.pressBack()
+        gone()
+    }
+
+    @Test
+    fun twoBacksCloseAppSettingsWithTheMenuOverThemAndAThirdLeavesTheApp() {
+        val t = Rig.a
+        val id = add(t, A)
+        ready(id)
+        // App settings opened from the ☰, which notes them in the address (replaceState)
+        page.click("#menu-app")
+        page.waitFor("!document.getElementById('app-card').classList.contains('hidden')", "App settings")
+        overThem("!document.getElementById('app-card').classList.contains('hidden')", "App settings")
+        page.waitFor("document.getElementById('app-card').classList.contains('hidden') && location.hash === ''", "App settings closed by the second Back")
+        assertTrue("the list left behind", page.url().startsWith(Origins.CONNECT_URL))
+        told(false)
+        Rig.device.pressBack()
+        gone()
+    }
+
+    @Test
+    fun twoBacksCloseAServersSettingsWithTheMenuOverThemAndAThirdLeavesTheApp() {
+        val t = Rig.a
+        val id = add(t, A)
+        openSettings(id)
+        val panel = "!!document.querySelector(${q(row(id) + " .server-panel")})"
+        overThem(panel, "the server's settings")
+        page.waitFor("!document.querySelector(${q(row(id) + " .server-panel")})", "the settings closed by the second Back")
+        assertTrue("the list left behind", page.url().startsWith(Origins.CONNECT_URL))
+        told(false)
+        Rig.device.pressBack()
+        gone()
+    }
+
+    @Test
+    fun theListOpenedWithAServersSettingsOrAppSettingsClosesThemByBack() {
+        val t = Rig.a
+        val id = add(t, A)
+        // the list loaded with #settings=<id>, from the server's ☰, with the panel open at its start
+        tap(id)
+        card(t)
+        page.eval("setTimeout(() => massimo.openServerSettings(), 0); 1", "the server's ☰, This server's settings")
+        list()
+        page.waitFor("!!document.querySelector(${q(row(id) + " .server-panel")})", "the server's settings, opened at the list's start")
+        told(true)
+        Rig.device.pressBack()
+        page.waitFor("!document.querySelector(${q(row(id) + " .server-panel")})", "the settings closed by Back")
+        assertTrue("the list left behind", page.url().startsWith(Origins.CONNECT_URL))
+        // the same with #app-settings
+        tap(id)
+        card(t)
+        page.eval("setTimeout(() => massimo.openAppSettings(), 0); 1", "the server's ☰, App settings")
+        list()
+        page.waitFor("!document.getElementById('app-card').classList.contains('hidden')", "App settings, opened at the list's start")
+        told(true)
+        Rig.device.pressBack()
+        page.waitFor("document.getElementById('app-card').classList.contains('hidden')", "App settings closed by Back")
+        assertTrue("the list left behind", page.url().startsWith(Origins.CONNECT_URL))
+        told(false)
         Rig.device.pressBack()
         gone()
     }
@@ -166,22 +226,28 @@ class ListTest : EmulatorTest() {
         assertEquals("a toast of a server that does not answer", "true", page.eval("document.getElementById('toast').classList.contains('hidden')", "the toast"))
     }
 
-    // entry waits until the page holds its own history entry, a menu or a panel open.
-    private fun entry() = page.waitFor("!!(history.state && history.state.massimo) && back.entry", "the page's history entry")
-
-    // touch taps the element [selector] names as a finger does, at its
-    // middle on the screen: the WebView's CSS pixels are the density's.
-    private fun touch(selector: String) {
-        val at = JSONArray(
-            page.eval("(() => { const b = document.querySelector(${q(selector)}).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()", "where $selector is"),
-        )
-        val loc = IntArray(2)
-        var density = 1f
-        sc.onActivity { a ->
-            a.findViewById<WebView>(R.id.web).getLocationOnScreen(loc)
-            density = a.resources.displayMetrics.density
+    // told waits until the page has told the app that something is open ([open] true) or nothing is, which its back callback follows.
+    private fun told(open: Boolean) {
+        page.waitFor("back.told === $open", "the page's word of whether anything is open")
+        // the word has reached the activity too: its back callback is on exactly while something is open
+        Wait.until("the back callback ${if (open) "on" else "off"}") {
+            var on = false
+            sc.onActivity { on = it.onBackPressedDispatcher.hasEnabledCallbacks() }
+            on == open
         }
-        Rig.device.click((loc[0] + at.getDouble(0) * density).toInt(), (loc[1] + at.getDouble(1) * density).toInt())
+    }
+
+    // overThem opens the ☰ over a panel that [shown] says is open, presses Back, which closes the ☰ and leaves the panel and the list, and presses it again, which closes the panel.
+    private fun overThem(shown: String, what: String) {
+        page.click("#servers-menu > summary")
+        page.waitFor("document.getElementById('servers-menu').open", "the ☰ open")
+        told(true)
+        Rig.device.pressBack()
+        page.waitFor("!document.getElementById('servers-menu').open", "the ☰ closed by the first Back")
+        assertTrue("the list is shown after the first Back", page.url().startsWith(Origins.CONNECT_URL))
+        assertEquals("$what stays", "true", page.eval("($shown)", "$what open"))
+        told(true)
+        Rig.device.pressBack()
     }
 
     // noTasks waits until the app has no task in the recent apps.

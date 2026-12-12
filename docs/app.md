@@ -209,25 +209,29 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   system" (`settings`),
   disabled until that call has answered or failed;
 - **Back**
-  (Android): a menu or a panel that opens (☰, a server's settings,
-  the Add card from the ☰,
-  App settings) pushes a history entry of the page's own, the address unchanged,
-  from half a second after the page's load on,
-  once the adapter has forgotten the pages before the list,
-  which it does at the list's own load alone (`onPageFinished` after an `onPageStarted`),
-  and once the user has touched the page (`navigator.userActivation`):
-  an entry a page adds before that is one the WebView's Back passes over,
-  as Chromium's history intervention marks it,
-  so that a panel opened at the start by the app's handover has its entry at the
-  first touch; the adapter's Back (`web.goBack()`,
-  on while the WebView can go back) reaches the page as a `popstate`,
-  which closes the open menu first, then the panel opened last,
-  the fingerprint sheet before them, as its Cancel does;
-  a server's settings whose Connection differs from what is kept show Connection
+  (Android; AP AppPages v1.1, Block 3, in place of the history entry of
+  v1.0): the page keeps no history entry of its own.
+  It tells the app, through `backOpen(open)` (version 10), whether anything is
+  open that Back closes: the ☰, a floating box (a question), a dialog (the
+  fingerprint sheet, the password's, the move sheet), a panel (a server's
+  settings, the Add card from the ☰, App settings) or the settings' question;
+  it tells it when that changes, and once at its start.
+  While the list is shown, the adapter's back callback is on exactly while
+  the page says so, and sends the event `back`, never `web.goBack()`
+  (`MainActivity.followBack`, which `doUpdateVisitedHistory` and `onPageFinished`
+  leave to that state; it is reset to closed at each `onPageStarted`):
+  with something open Back never leaves the app, and with nothing open it does.
+  On a server's page the callback stays on while the WebView can go back.
+  The page closes the top layer at each `back` and tells its state again:
+  the fingerprint sheet, as its Cancel does, the password's dialog and the move
+  sheet before the rest; then a floating box, as Escape closes it
+  (`MassimoParts.closeTop`), the panel under it staying (D3-A), and a box held,
+  its Yes being sent, staying open (D13-A); then the open ☰; then the panel
+  opened last.
+  A server's settings whose Connection differs from what is kept show Connection
   and ask once, in place of its Cancel and Save, the focus on the question:
-  **Discard**, or **Stay**, which pushes the entry again (D93-A);
-  a menu or a panel closed by other means takes its entry back,
-  so that with nothing open there is none, and Back leaves the app;
+  **Discard**, or **Stay**, which keeps them (D93-A); a second Back, with the
+  question open, is its Stay: the question closes, the settings stay with their changes;
 - **what a server's ☰ asked for**:
   the page loaded with `#settings=<id>` opens that server's settings at its
   start and takes the fragment from the address,
@@ -271,7 +275,9 @@ and the second click of a double click presses nothing.
 | `question` | |
 |---|---|
 | `text` | the question |
-| `yes` | the action's label; the other button is Cancel |
+| `yes` | the action's label |
+| `no` | the label of the other button, Cancel where not given (D4-A, "Stay" for the unsaved settings' question) |
+| `focusNo` | true gives the other button the focus as the box opens, in the action's place (D14-A) |
 | `kind` | `"normal"` where not given, `"warning"` with an amber mark, `"error"` with a red one |
 | `onYes()` | the action: its button turns, and nothing closes the box, until the promise it returns has settled; the box then goes |
 | `onNo()` | where given, told once the box has gone without the action |
@@ -286,6 +292,15 @@ The box draws the symbols `mark-warn` and `mark-x`, which `connect.html` holds.
 The page's own questions, Remove, Forget all stored credentials
 and the unsaved settings, still ask in the page (`confirmBox` of
 `components.js`).
+
+The handle holds three entries more, which Back reads (AP AppPages v1.1,
+Block 3; "Back" above): `MassimoParts.open()`, the number of boxes open that
+are still in the page (a question's box, and a modal dialog of the shared
+parts, `Modal`), a stale entry whose box has gone not counted;
+`MassimoParts.closeTop()`, which closes the box opened last as Escape does,
+the focus given back as Escape gives it, a held box staying open, and says
+whether there was one; and `MassimoParts.watch(fn)`, which calls `fn` whenever
+a box opens or goes and returns the function that stops it.
 
 ## The bridge, `window.massimo`
 
@@ -308,7 +323,7 @@ the page sees only what follows.
   within version 7 in 0.18 and 9 in 0.19, AP MobileApp, D162-A).
 - **Values are JSON**:
   objects, arrays, strings, numbers, booleans and `null`.
-- **`massimo.version`** is the contract's version, the number `9`.
+- **`massimo.version`** is the contract's version, the number `10`.
   `refused` of `forget`, `forgetAll` and `remove`,
   and `refusedUnknown` of `remove`, came within version 7,
   with no new number (AP MobileApp, D137-A, D142-A);
@@ -381,6 +396,10 @@ the page sees only what follows.
   came within version 9, with no new number (AP MobileApp, D165-A):
   the page passes it to every app,
   and one before it answers `true` and keeps the password's session.
+  Version 10 adds on the connect page `backOpen(open)`, whether the list's page
+  has anything open that Back closes (AP AppPages v1.1, Block 3; MobileApp.D187-A,
+  MobileApp.D188-A), and the event `back`, the system's Back sent while it does;
+  the page tests for `backOpen` and tells an app before it nothing.
 - **Where the bridge exists, and with what:**
   - on the connect page, the shell's own origin: every call below
     but `token` and `setToken`;
@@ -430,6 +449,7 @@ the page sees only what follows.
 | `keep(id, url, proof)` | `true`, or `false` | Store login (version 7): keeps the login by fingerprint for the session the app holds for the server at `url`, one of its addresses without a fragment, the one the probe found, as `login.keep` does for a server's page: the user from `GET /api/v1/me`, a key of the user's made with the session (`POST /api/v1/users/{name}/tokens`, labelled with the phone, bound to the phone where the server can bind: version 8), the fingerprint asked once and the key sealed under the app key with its revoke code beside its id; a login kept bound then has the app hold a session of its key in place of the password's, which it ends (within version 9, "The login bound to the phone", D165-A), or where that fails, the password's owed it at the next opening (D166-A); `false`, nothing kept and the key revoked again, where the prompt was not passed; never over plain HTTP outside the private ranges; refused without a session held there. `proof`, optional (within version 7 in 0.18 and 9 in 0.19, AP MobileApp, D162-A), a proof of the user's password that `proofFinish` answered, goes with the key's request as `X-Massimo-Password-Proof`, beside `bind_key` and `bind_proof` where the server can bind; where the server asks for the password first, it rejects with the `code` `password_needed` and its `params`, `user` and `way` (docs/api-v1.md, "The password asked again"), in plain words, as `login.keep` does |
 | `proofStart(id, url, user, ke1)` | `{login, ke2, ksf, v1}` | the start of a proof of `user`'s password (within version 7 in 0.18 and 9 in 0.19, D162-A): `POST /api/v1/login/start` with `ke1`, the page's OPAQUE client's, and the purpose `proof`, without a token, at `url`, one of the server's addresses, the one the probe found, never over plain HTTP outside the private ranges; the server's answer as it is, but `expires_at`; a refusal rejects with its `code` and `params` |
 | `proofFinish(id, url, login, ke3)` | the proof, a string | its end: `POST /api/v1/login/finish` with the page's `ke3`, at the same address; a wrong password rejects with the `code` `login_wrong`. The page makes both messages, so the password stays in the page, as on a server's page |
+| `backOpen(open)` | `null` | version 10: the page's word of whether anything on it is open that Back closes (`open` true, else false); the adapter's back callback follows it while the list is shown, and sends the event `back` (Android `MainActivity.followBack`); the list's page alone may call it |
 | `takeNode(id, node)` | the server as saved | the take-on of another server at the server's addresses (version 9; AP MobileApp v1.7, D164-C, F50), the node the user typed, trimmed: probes the server's two addresses with its pinned fingerprint, as `probe` does, and refuses where one of them answers with the `node` saved ("The server saved answers at one of its addresses again") or none answers with the node given ("No server answers at the server's addresses with that id now"), changing nothing; else forgets on the phone the session held for the server, what was checked of it and the clock found off for it (`Sessions.forget`), then the kept login with its Keystore keys (`forgetLogin`: a login kept at the old server never moves to the new one), and saves the server with the new `node`, which drops `unrevoked`, `unended` and `held` as `save` does where the node changes; a removed server's codes of the new node are taken back as `save` takes them (D117-A). Its id, name, addresses, choices and pinned certificate stay: a certificate that changed too is trusted by its own step (`trust`). A node equal to the one saved answers the server as it is, without a probe (`TakeOn`) |
 | `core.start()`, `core.stop()`, `core.status()` | the core's status | the server on the phone (Block 7); absent where it is not built in |
 | `push` | | push to this phone (Block 8); absent where the app has none |
@@ -535,6 +555,7 @@ on the page the event is for, `detail.type` naming it:
 | `found` | `service`: `name`, `host` (an address, IPv6 without brackets, or a name), `port`, `node`, `version`, `tls` (a boolean), `fp` | discovery resolved a server: `host` and `port` from its SRV and address records, the rest from its TXT record (`name`, else the instance's name; `node`; `v`; `tls=1`; `fp`, with TLS) |
 | `network` | | the phone's network changed (Android `ConnectivityManager`, iOS `NWPathMonitor`); the page probes again |
 | `refresh` | | the list pulled down at its top (version 7; Android, the WebView in a `SwipeRefreshLayout`, on while the connect page is shown, its spinner stopping as the event is sent); the page probes every server again as ↻ does, ↻ turning meanwhile |
+| `back` | | the system's Back (version 10; Android, the back callback, on while the list is shown and the page says something is open): the page closes its top layer and tells its state again ("Back"); the adapter never goes back in the WebView's history for it |
 | `core` | `status`, as `core.status()` | the server on the phone started or stopped (Block 7) |
 | `notification` | | Block 11 |
 

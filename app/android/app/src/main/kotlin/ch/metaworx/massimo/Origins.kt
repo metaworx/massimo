@@ -56,10 +56,11 @@ object Origins {
 
     // about, exit and keep (contract version 7): the app's version, Exit, and Store login in a server's settings (AP MobileApp, Block 19);
     // proofStart and proofFinish, within version 7 on 0.18 and 9 on 0.19, the two messages of the password's proof Store login asks for
-    // (D162-A); takeNode (version 9): the take-on of another server at a server's addresses (AP MobileApp, D164-C)
+    // (D162-A); takeNode (version 9): the take-on of another server at a server's addresses (AP MobileApp, D164-C); backOpen
+    // (version 10): whether the list's page has anything open, which its Back closes (AP AppPages v1.1, Block 3)
     private val connectCalls = setOf(
         "hello", "servers", "save", "remove", "discover", "probe", "trust", "open", "forget", "forgetAll",
-        "session", "signOut", "signOutAll", "settings", "saveSettings", "about", "exit", "keep", "proofStart", "proofFinish", "takeNode",
+        "session", "signOut", "signOutAll", "settings", "saveSettings", "about", "exit", "keep", "proofStart", "proofFinish", "takeNode", "backOpen",
     )
     // openServerSettings and openAppSettings (contract version 5) hand over to the connect page, as connect does: the server's
     // page passes no id and reads nothing of them (AP MobileApp, D73-A)
