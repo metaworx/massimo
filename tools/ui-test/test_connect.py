@@ -266,6 +266,13 @@ def test_connect_fingerprint_sheet(new_context, case, watch, guard):
     assert page.locator("#fp-title").inner_text() == FP_TITLE[case.lang]
     assert page.locator("#fp-new").inner_text() == FP1, "the sheet shows the server's fingerprint"
     assert not page.locator("#fp-old-row").is_visible(), "and no earlier one"
+    command = page.locator("#fp-compare .tls-command")
+    assert command.inner_text() == "massimo tls show", "the sheet's command is drawn as copyable code (AP MobileApp, D194-D)"
+    assert "monospace" in command.evaluate("(e) => getComputedStyle(e).fontFamily"), "in monospace"
+    assert page.locator("#fp-compare").inner_text() != "massimo tls show", "inside its sentence"
+    grant_clipboard(page)
+    command.click()
+    assert wait_until(page, "navigator.clipboard.readText().then((t) => t === 'massimo tls show')", 3), "a click copies the command"
     named_buttons(page, "the fingerprint sheet")
     assert_axe(page, "the fingerprint sheet")
     copy_fingerprint(page, "#fp-new", FP1, "connect.fpCopyNew")

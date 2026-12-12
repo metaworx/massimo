@@ -749,7 +749,7 @@ A question shows what it is, **Cancel** white on each:
 | Kind | Mark | The answer that goes on | Asked where |
 |---|---|---|---|
 | normal | none | the accent colour | nothing is lost: setting a Cube's clocks, moving a device to another room, a repair that only resets or adds |
-| warning | amber triangle | amber | the action removes, ends, restarts or overwrites something, or goes against advice: every other question |
+| warning | amber triangle | amber | the action removes, ends, restarts or overwrites something, or goes against advice: every other question, a Cube restore's commands among them |
 | error | red cross | the accent colour | a failure; nothing asks one yet |
 
 The amber and the red are the colour scheme's warning and error colours.
@@ -1040,6 +1040,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   and in the sign-in dialog, asks to compare the SHA-256 fingerprint in
   the browser's certificate details with the one `massimo tls show` prints on the box,
   or the server's log, before signing in.
+  The command is drawn as code and copies itself, with its icon,
+  inside the sentence, here and in the app's trust sheet.
   The page shows no fingerprint itself:
   it comes over the very connection in question,
   and a man in the middle would pass the server's along, or rewrite it.
@@ -4062,8 +4064,19 @@ The server's sign, when it says an update is out, opens it at Software update.
   **Restore from file…** (with `restore`) takes a backup file instead.
   A restore first shows its plan, the steps with the radio ones marked,
   the notes and what the radio commands cost of the hourly budget,
-  and sends nothing until **Send N commands**;
-  then each step is marked as the Cube took it, and the end is said.
+  and sends nothing until **Send N commands**, which asks first
+  (AP Dropdowns v1.3, D35-A, Block 14), for a stored backup's plan and a file's alike:
+  a warning under the button that the Cube's settings become the backup's or the file's,
+  and, once the Cube's list is read and the server keeps backups of it,
+  that its present ones are kept first as a backup,
+  and the answer that goes on is named like the button and has the focus.
+  Cancel, Escape, a tap outside and a change of page send nothing;
+  Cancel and Escape give **Send N commands** the focus back.
+  While the answer is sent **Send N commands** stays, off, and the question with it;
+  once the Cube has taken the restore both go and the plan's title has the focus,
+  and where the server refuses it, the plan stays, the box says it was not sent,
+  and **Send N commands** is back with the focus.
+  Then each step is marked as the Cube took it, and the end is said.
   A Cube's boxes on both pages show the same restore, and a fold open,
   a deletion asking,
   the format chosen and a restore shown stay while the lists are read again;
@@ -4721,7 +4734,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `mainMenuButton` | `menu.tsx` | the header's ☰ button, filled by the page's chrome, for a part that gives the focus back there (the open server's Hide, ☰'s Create the owner…) | |
 | `Dropdown` | `menu.tsx` | a menu that drops down, a `details.menu` whose list is a floating box (`float`) while it is open, with `arrows` its arrow keys (`menuArrows`): open, ArrowDown and ArrowUp move between its entries alone, those shown (a box, and not hidden by visibility), round at the ends, while a list, a field or a radio button in it keeps its own arrow keys; closed, ArrowDown and Alt+ArrowDown on its summary open it, the focus on its first item, the key's scroll of the page prevented (AP ServerLimits, D16-A); with no item on, it opens all the same, the focus staying on its summary, where the arrow keys then scroll nothing; with `focusCurrent` the focus on its current item when it opens (among `arrows`' items, else its list's buttons that are on), and with `arrows` too it opens as a choice, at Alt+ArrowUp and F4 as well, the focus on that item at every key; it is placed again, the page not scrolled, where its list changes its size while it is open; a click on any button of its list closes it, but on one marked `data-keep-open` (`MenuItem`'s `keepOpen`); with `greyed` (`useTipOn`'s) it cannot be used now: its summary greyed, its click and its arrow keys opening nothing but the reason, and a menu left open closed (a tile's MORE without an RT or WT); with `focusBack` a click on a button of its list, but one marked `data-keep-open`, gives its summary the focus before the button's own handler runs, which may open what takes it from there | `id`, `cls`, `summaryId`, `summaryCls`, `label` (without it the summary is named by its text), `title` (where the tooltip is not the label), `summary`, `listCls`, `arrows` (a selector of its items; `MENU_BUTTONS`, the list's own buttons that are on, for a menu of `MenuItem`s: ☰, Sections, the `Picker`), `focusCurrent`, `focusBack`, `busy` (the summary turning while a request sent from its list runs), `greyed`, `onClick`, `onOpen` (told each time it opens), `onClose` (told each time it closes), the items as children |
 | `MenuItem` | `menu.tsx` | a menu's button, its icon, label, the icons after it and a grey second line | `icon`, `blank`, `label`, `icons`, `sub` (the second line, a text or elements, there whenever given, empty too), `subCls` (its class), `cls`, `value` (its `data-value`), `current`, `disabled`, `busy`, `keepOpen` (a click on it leaves the menu open, for an item whose result shows in the list), `onClick`; `current` "page" for the entry of the page shown (☰'s), `id`, `title`, `aria` (its name for a screen reader), `labelId` and `after` (a mark at its end) where the page names them |
-| `Dots` | `dots.tsx` | the menu **⋯** of what can be done with a row, a tile or a box (AP Dropdowns v1.2, Block 5): a `Dropdown` whose summary is ⋯ and whose list is its `MenuItem`s, the arrow keys between them; an item chosen gives ⋯ the focus (`focusBack`), and a question or a form that the item opens floats from ⋯ (`summaryRef` is the button of its `useAsk` or `Float`), takes the focus from there and gives it back; ⋯ turns while a request sent from it runs; with no item there is no ⋯; a room tile's, a row's of a user's sessions and keys, a Cube backup's row's and a server backup's | `label` (its name, after what it acts on), `title`, `cls`, `summaryCls`, `summaryRef`, `busy`, `onClick`, the items as children |
+| `Dots` | `dots.tsx` | the menu **⋯** of what can be done with a row, a tile or a box (AP Dropdowns v1.2, Block 5): a `Dropdown` whose summary is ⋯ and whose list is its `MenuItem`s, the arrow keys between them; an item chosen gives ⋯ the focus (`focusBack`), and a question or a form that the item opens floats from ⋯ (`summaryRef` is the button of its `useAsk` or `Float`), takes the focus from there and gives it back; ⋯ turns while a request sent from it runs; its button is filled with the grey of the section heads (`--card-head`) and outlined by `--line`, a step toward the text colour (`--fg`) hovered or open (`.menu.dots` in `style.css`: AP Dropdowns v1.3, Block 7); with no item there is no ⋯; a room tile's, a row's of a user's sessions and keys, a Cube backup's row's and a server backup's | `label` (its name, after what it acts on), `title`, `cls`, `summaryCls`, `summaryRef`, `busy`, `onClick`, the items as children |
 | `Picker` | `menu.tsx` | a menu that chooses one item, its summary the chosen one; closed, it opens at ArrowDown, Alt+ArrowDown, Alt+ArrowUp and F4, the focus on the chosen item (`Dropdown`'s `arrows` and `focusCurrent`) | `id`, `cls`, `summaryId`, `summaryCls`, `entries` (an item `{ value, label, sub, icon, icons, disabled }`, `{ group }` or `{ separator: true }`), `value`, `onPick(value)`, `shown` (`{ icon, label, title, aria }`) |
 | `useTipOn` | `tip.tsx` | a tip for buttons that are there already, which cannot be used now and say why (a room tile's controls without an RT or WT, its configuration's tabs, `Tabs`; AP Dropdowns v1.0, Block 1): `greyed`, spread on each of them in place of what it does, makes it greyed with `aria-disabled` (never `disabled`, which would swallow the tap), names the tip as its description and opens the tip under the button pressed, by a click, a tap, Enter or Space, the same button closing it; the tip is placed again at every drawing while open, and what holds its box (a tile, the tabs' row) is positioned meanwhile, so that it follows its button; the click goes no further, a menu's summary opening nothing; `box` is the one tip, drawn once near the buttons; a floating box as `Tip`'s | `text` (the tip's, "" for none: the box left out and an open tip closed); gives `{ greyed, box }`; a `Greyed` is what `greyed` is |
 | `Tip` | `tip.tsx` | a button with a short label that shows a text in a small box under itself while open, its first letter a capital (the label's full term: a room tile's IS and SET, the House tile's), named by its label and then the text (`aria-labelledby`, the box's text in the name while hidden too: "IS measured temperature"); a floating box (`usePopup`): one open at a time, the menus among them, Escape closing it alone, the focus staying on the button, a click outside, a change of page and a sign-out closing it; the button says whether it is open (`aria-expanded`) and names the box as what it controls; no menu, it has no items and takes no focus | `text` (the box's text), `label` (the short label, after the children in the button), `labelCls` (its class), `cls` (the button's classes beside `tip-btn`), the button's content before the label as children (an icon) |
@@ -4819,6 +4832,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `app`, `readApp`, `appKeyId`, `signInRevoked` | `app.ts` | the app's status of the login by fingerprint, a signal read again at each opening of the sign-in, a fingerprint refused, the first owner's form and My profile shown (`login.status`), null in a browser; its key of this device's id, 0 for none; the ids of what the last sign-in's `setToken` revoked, `[]` in a browser (`tokenAnswer` of `login.js`) | `st` (the status) |
 | `KvList`, `CountList` | `kv.tsx` | a list of facts, a name and its value each (a text, or a node that draws itself: Info's fingerprint, which copies itself), every fact given, the caller leaving out those it does not show, a fact's value in the monospaced font or with a class of its own (`.server-version`, which the tests read); a list of counts by name, sorted, in columns | `facts` (`[name, value, mono, cls]`); `counts` |
 | `Copy`, `CopyIcon`, `CopyPair`, `copyHandlers` | `copy.tsx` | a text that copies itself, a copy icon (`copyEl`, `copyIcon`); something with its copy icon after it, a text or a link (an address served: an integration's, System info's) | `text`, `value` (what it copies, where it is not the text), `label` (named "Copy …"), `name` (its whole name in its place: the server's version, a suggested password's Copy the password, the key just made's Copy the key), `icon`, `quiet` (the text hidden from a screen reader inside it, the name alone told, given only with `name`: a suggested password), `cls`, `id`, `foot` (the bubble at the window's foot, where the copy closes the menu its control is in: a ☰'s version row, AP MobileApp, D115-D), `after` (told of the control once the copy has started: the version row's, which closes its menu); `get`, `label`, `foot`, `after`; `get`, `label`, `foot`, `after`, what it follows as children; `copyHandlers(get, { foot, after })` the click, Enter and Space handlers alone, for a text that is its own name (the connect page's Info fingerprint, `connect.tsx`) |
+| `TlsCommand`, `TLS_COMMAND` | `tlscommand.tsx` | the command that prints the server's certificate, `massimo tls show`, as code with its copy icon, for the `{command}` of `header.selfSigned` (the header's line, the sign-in card, the first owner's card; AP MobileApp v1.7, D194-D) | none |
 | `Link` | `link.tsx` | a link in a tab of its own, the text alone for a url that is not http(s) | `url`, `text`, `cls` |
 | `DeviceIds` | `device.tsx` | a device's serial and radio address | `serial`, `rf`, `always` |
 | `fmtSetpoint`, `TEMP_OFF` | `setpoint.tsx` | a setpoint as the devices' displays show it, OFF for 4.5 °C without a unit, else as `fmtTemp` gives it, no ON for 30.5 °C, in every text that shows one (a tile's SET, a device row, More, a write's result, the log's "OFF (4.5 °C)"); the number fields keep 4.5; `fmtSetpoint` of `app.js` is the plain scripts' | `v`, `unit` |
@@ -5401,6 +5415,10 @@ and what it reads and sends; `Backups.tsx` the box,
 a fold a `Fold` whose `FoldHead` has the Cube's sign `after` its serial,
 a backup's actions a `Dots` of `MenuItem`s,
 its deletion a `useAsk` with a `Question` under it;
+a restore's plan (`PlanBox`) has Send as the button of a `useAsk` with a warning `Question`
+(AP Dropdowns v1.3, Block 14): Send stays drawn, off, while Yes is sent,
+so that the question stays with it, and the plan's title is the `row` that takes the focus
+once the restore is taken and Send has gone;
 a Cube not served has a fold whose head has a `Badge` in place of the sign,
 and a box drawn with `served` false.
 Leaving the page (`ui/src/leaving/`) is a region of its own,

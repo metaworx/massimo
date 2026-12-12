@@ -71,8 +71,6 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     the budget reconnects; `serve -log` writing twice under a supervisor that
     keeps stderr; `detailsPanel` and `stepper` in components.js, written and
     without a caller; a UI test for each new panel in tools/ui-test/;
-    `api: token not resolved` logged at ERROR for a request cancelled
-    during the auth check;
     the update's own command marked dropped at the next start;
     a note in README.md and docs/update-windows.md
     that a Windows service created before v0.7.0 needs `install` again
