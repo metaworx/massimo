@@ -2612,7 +2612,7 @@ The page's row, **Cube settings** filled among the settings pages,
 stays under the header as the page scrolls, as every page's does,
 with **Sections** at its right end: the Cube and Backup and restore.
 Under it the panel is open and stays open: its head, the Cube's sign, name,
-serial, radio budget and pill, is its first row,
+serial, radio budget, the menu **⋯** of its actions and its pill, is its first row,
 and a click on it folds nothing.
 The page follows the Cube choice and every poll, as the card does,
 and what it saves shows in System settings.
@@ -2896,7 +2896,7 @@ settings forms and have none of it.
   amber **few memory slots free** below 5, red **memory slots full** below 2,
   and a notice with the free slots and since when,
   that they hold radiograms for devices that do not answer and that radio
-  commands wait for free slots, pointing to **Reboot the Cube** below,
+  commands wait for free slots, pointing to **Reboot the Cube** in the menu ⋯ above,
   the owner's, which drops them; the log has its **memory slots** line,
   a warning below 5, an error below 2, until the slots are free;
   where the Cube's clock was more than 5 minutes off the server's at a greeting
@@ -2904,7 +2904,7 @@ settings forms and have none of it.
   and a notice that it was about so many minutes ahead or behind,
   what the Cube and the server said, since when,
   and that its programmes switch early or late,
-  pointing to **Set the clocks** below;
+  pointing to **Set the clocks** in the menu ⋯ above;
   the log has its **Cube clock** line, a warning until a greeting has it right;
   where its settings came from (the settings file, changed here,
   or for this run only), and the fields **Name**, **Address** (empty:
@@ -2933,19 +2933,31 @@ settings forms and have none of it.
   sends the changes, which apply at once:
   a hidden device leaves the tiles, the API and the original software,
   and a room that holds only hidden devices goes with it.
-  **Repair…**, in the panel's actions for a role with `repair`,
-  opens the Cube's repairs under them (Rooms, Repairs):
-  the reset of every communication error of the Cube.
-  **Refresh the Cube**, in the panel's actions beside Reboot for a role with `restart`,
+  The panel's actions are the items of one menu **⋯** in its head,
+  left of the problems pill (at the top right at 390 px), on Cube settings and
+  in this list alike, so that it is there with the list's fold closed too
+  (AP Dropdowns v1.3, Block 12):
+  **Pair a device**, **Set the clocks**, **Refresh the Cube**, **Repair…**,
+  a separator, **Reboot the Cube** and **Remove**,
+  each for the roles that hold what it needs,
+  the separator only between two groups that both show,
+  and no ⋯ for a role that holds none of them.
+  A click in its box or in a question folds nothing, and Escape,
+  Cancel and the end of what an item opened give the focus back to ⋯.
+  **Repair…**, for a role with `repair`,
+  opens the Cube's repairs in a row under the panel's facts and settings
+  (Rooms, Repairs), marked as current in ⋯ while they are open,
+  and closes them again; the reset of every communication error of the Cube.
+  **Refresh the Cube**, for a role with `restart`,
   reads the Cube again at once (`POST /api/v1/cubes/{sn}/refresh`):
   the server connects to it anew and reads everything it holds,
   as the periodic refresh does, and nothing goes by radio, so it asks nothing;
-  it turns until the answer, and the message line says the Cube was read again,
-  or the error.
-  **Set the clocks**, before it for a role with `cubes`,
+  it turns, ⋯ with it, until the answer,
+  and the message line says the Cube was read again, or the error.
+  **Set the clocks**, for a role with `cubes`,
   gives the Cube the server's time (`POST /api/v1/cubes/{sn}/clock`),
   which the Cube sends on to its devices by radio:
-  it asks first, saying that the Cube and its devices
+  it asks first, in a box under ⋯, saying that the Cube and its devices
   take the server's time and what that costs of the radio budget,
   about 8 points of the duty cycle per device, for the Cube's count of devices,
   next to the points the duty cycle leaves before radio commands wait
@@ -2958,10 +2970,10 @@ settings forms and have none of it.
   with the estimate and the budget, or that it did not take it, or the error;
   the server reads the Cube again 15 s later, and its clock's notice goes once
   a greeting has it right.
-  **Reboot the Cube**, in the panel's actions for a role with `cubes.reboot`,
+  **Reboot the Cube**, for a role with `cubes.reboot`,
   restarts the Cube (`POST /api/v1/cubes/{sn}/reboot`),
   which frees one that still holds the server's old connection at once:
-  it asks first, naming the Cube's serial,
+  it asks first, in a box under ⋯, naming the Cube's serial,
   that it is gone for about a minute and its rooms refuse commands for a while,
   the radiograms pending as the Cube last said and when,
   which the restart drops,
@@ -2969,9 +2981,11 @@ settings forms and have none of it.
   the head's badge then says rebooting until the Cube greets the server.
   When a line of the server's settings file says something else than the panel,
   a notice names the line and **Take the file's value** takes it.
-  **Remove**, once asked, stops serving the Cube;
+  **Remove**, for a role with `cubes`, once asked, stops serving the Cube;
   its settings and history stay in the store with its removed row,
-  and it is listed as found while discovery hears it.
+  and it is listed as found while discovery hears it;
+  the focus goes to the ⋯ of the Cube next in the list, else the one before,
+  and on Cube settings to the header's Cube choice.
   Under the panels, what discovery found and the server does not serve is one fold,
   **Found on the network, not set up**, closed at first:
   its head the found Cubes' sign and how many Cubes and Massimo proxies; open,
@@ -3003,16 +3017,17 @@ settings forms and have none of it.
   "Cube variables").
   A Cube served for this run only (`serve -addr` or `-sn`) cannot be changed here.
 
-  A Cube's panel has three groups: its facts,
-  its settings with **Hidden devices** and **Save**,
-  and its actions in one row under both, **Pair a device**,
-  **Set the clocks**, **Refresh the Cube**, **Reboot the Cube** and **Remove**,
-  the pairing's progress and the repairs' box in lines under them,
-  each question in a box under its button;
+  A Cube's panel has two groups under its head: its facts,
+  and its settings with **Hidden devices** and **Save**;
+  under both, a row with the pairing's progress and the repairs' box,
+  there only while one of them shows;
   from 760 px the facts and the settings are side by side.
-  **Pair a device** shows the pairing time (60 seconds, at most 255,
-  the longest a Cube keeps) and **Start**,
+  **Pair a device**, in ⋯, opens the panel (the list's fold too)
+  and shows the pairing time (60 seconds, at most 255,
+  the longest a Cube keeps), the focus in it, and **Start**,
   which puts the Cube into pairing mode;
+  the item is off while that form or a run shows,
+  and the focus goes back to ⋯ at **Cancel**, at **Stop** and where the run ends;
   then the device's pairing button is pressed, as its manual says.
   A time out of range outlines the field in red as it is typed,
   the range in amber before it, and **Start** goes back to the field instead.
@@ -4774,13 +4789,13 @@ for the first owner's toast and the log's `open_setup` line.
 | `update`, `updateOut`, `updateLatest` | `update.ts` | the update's state as Software update last read it, null before (UiParts D219): whether a newer version is out and which, for the server's sign in the header and Software update's card | — |
 | `useLook`, `useIcons`, `iconsChanged` | `look.ts` | what every part's drawing reads beside its data, the language and the icons chosen (`useLook`); the icons chosen for the window and the radio alone, as a signal raised by `redrawSigns` (`MassimoParts.icons`, `iconsChanged`), which `Sign` reads | – |
 | `Island` | `island.tsx` | a plain piece inside a part: an element the part draws empty and plain code fills, again where a key or the language changed | `tag` (div, p, span), `cls`, `keys`, `fill(el)` |
-| `Fold`, `FoldHead` | `fold.tsx` | a details that opens and closes, the toggle of its making not passed on; a panel's head | `id` (the plain markup's id, which a region keeps: System info's two folds), `cls`, `open`, `onToggle(open)`, `summary`, `summaryProps`, `data`, the body as children; `before`, `name`, `mono`, `after` (after the monospaced part, a sign of the thing's state), `badges`, `menu` (a `Dots` at the head's top right: the head is then a grid of the class `panel-head` and the menu, which keeps the panel from folding through `keepFold`); `Fold`'s `leaveTo`, for a fold in a list of folds (a panel taken from the page, by a Yes, a poll or another browser, with the focus in it, or last put there, as a Yes leaves it on the body, gives the focus without scrolling where it is in view: to the next panel's ⋯, else its head, else the one before's, else the first of the elements `leaveTo` gives that is drawn and not off: the list's Add button, hidden while the new item's form is shown, its other buttons, its card's title) |
+| `Fold`, `FoldHead`, `useFocusTrail` | `fold.tsx` | a details that opens and closes, the toggle of its making not passed on; a panel's head; where the focus was last put (a press counts, a click on plain text takes it out), read by a part that gives the focus on as what held it goes: `Fold`'s `leaveTo`, a Cube's pairing run and its repairs box (AP Dropdowns v1.3, Block 12) | `id` (the plain markup's id, which a region keeps: System info's two folds), `cls`, `open`, `onToggle(open)`, `summary`, `summaryProps`, `data`, the body as children; `before`, `name`, `mono`, `after` (after the monospaced part, a sign of the thing's state), `badges`, `menu` (a `Dots` at the head's top right: the head is then a grid of the class `panel-head` and the menu, which keeps the panel from folding through `keepFold`); `Fold`'s `leaveTo`, for a fold in a list of folds (a panel taken from the page, by a Yes, a poll or another browser, with the focus in it, or last put there, as a Yes leaves it on the body, gives the focus without scrolling where it is in view: to the next panel's ⋯, else its head, else the one before's, else the first of the elements `leaveTo` gives that is drawn and not off: the list's Add button, hidden while the new item's form is shown, its other buttons, its card's title); `useFocusTrail`'s `within` (the ref of the element the focus is asked about; the hook's ref holds whether the focus was last put in it) and `on` |
 | `Foldable` | `fold.tsx` | a plain fold of one class, `foldable` (AP Dropdowns v1.3, Block 8): a `Fold` with a muted summary of 0.9 rem and the chevron of a panel's head, which turns as it opens, for what is rarely used and sits in a card's flow: My profile's **Change password** and **Second factor (2FA)**, **New API key** at the top of Sessions and keys (`Tokens`, class `key-new`) and a role's **Capabilities** (`RoleForm`, class `role-caps-fold`; AP Dropdowns v1.3, Block 9), whose state each caller keeps live, per place and user, or per role (`profile.keyOpen`, `userUI`'s `keyOpen`, `roleUI`'s `capsOpen`); the plain fold of `sys-sub` is another class; it reads no global of the web page | `Fold`'s, but `cls` is the caller's classes beside `foldable` |
 | `GroupTitle` | `grouptitle.tsx` | the title of a section inside a card (AP Dropdowns v1.3, Block 8): one `h3` of the class `group-title`, muted, 1 rem, weight 600, a line above it (none above the first of Notifications' groups, and none in a column's group row, which draws its own), named by its text alone; it takes `tabIndex` -1, so that a part can give it the focus by script where the row that held it goes, without its being a stop of the Tab key; used by My profile's **Sessions and keys** and **Linked accounts** (a user's panel's and an integration's user's too), Notifications' **On this device**, **What notifies you** and **Your devices**, My settings' **Appearance** (`ColumnGroup`) and Maintenance's **Backups**, **Targets** and **Keys** of the server backups; not the cards' own titles (`section-title`), `ColumnHead`, nor the plain `h4`s that head Integrations' lists in a card; it reads no global of the web page | `title` (its text), `id` (a section's `aria-labelledby`), `end` (content at the right end of its row, an ⓘ or a ⋯; the title is then the heading's name alone, by an id of its text from a counter, since `useId` restarts in each root the page draws), `titleRef` (the heading's element, a component's own `ref` being no prop: where the row that held the focus goes, the part gives it to the title) |
 | `mainMenuButton` | `menu.tsx` | the header's ☰ button, filled by the page's chrome, for a part that gives the focus back there (the open server's Hide, ☰'s Create the owner…) | |
 | `Dropdown` | `menu.tsx` | a menu that drops down, a `details.menu` whose list is a floating box (`float`) while it is open, with `arrows` its arrow keys (`menuArrows`): open, ArrowDown and ArrowUp move between its entries alone, those shown (a box, and not hidden by visibility), round at the ends, while a list, a field or a radio button in it keeps its own arrow keys; closed, ArrowDown and Alt+ArrowDown on its summary open it, the focus on its first item, the key's scroll of the page prevented (AP ServerLimits, D16-A); with no item on, it opens all the same, the focus staying on its summary, where the arrow keys then scroll nothing; with `focusCurrent` the focus on its current item when it opens (among `arrows`' items, else its list's buttons that are on), and with `arrows` too it opens as a choice, at Alt+ArrowUp and F4 as well, the focus on that item at every key; it is placed again, the page not scrolled, where its list changes its size while it is open; a click on any button of its list closes it, but on one marked `data-keep-open` (`MenuItem`'s `keepOpen`); with `greyed` (`useTipOn`'s) it cannot be used now: its summary greyed, its click and its arrow keys opening nothing but the reason, and a menu left open closed (a tile's MORE without an RT or WT); with `focusBack` a click on a button of its list, but one marked `data-keep-open`, gives its summary the focus before the button's own handler runs, which may open what takes it from there | `id`, `cls`, `summaryId`, `summaryCls`, `label` (without it the summary is named by its text), `title` (where the tooltip is not the label), `summary`, `listCls`, `arrows` (a selector of its items; `MENU_BUTTONS`, the list's own buttons that are on, for a menu of `MenuItem`s: ☰, Sections, the `Picker`), `focusCurrent`, `focusBack`, `busy` (the summary turning while a request sent from its list runs), `greyed`, `onClick`, `onOpen` (told each time it opens), `onClose` (told each time it closes), the items as children |
 | `MenuItem` | `menu.tsx` | a menu's button, its icon, label, the icons after it and a grey second line | `icon`, `blank`, `label`, `icons`, `sub` (the second line, a text or elements, there whenever given, empty too), `subCls` (its class), `cls`, `value` (its `data-value`), `current`, `disabled`, `busy`, `keepOpen` (a click on it leaves the menu open, for an item whose result shows in the list), `onClick`; `current` "page" for the entry of the page shown (☰'s), `id`, `title`, `aria` (its name for a screen reader), `labelId` and `after` (a mark at its end) where the page names them |
-| `Dots` | `dots.tsx` | the menu **⋯** of what can be done with a row, a tile or a box (AP Dropdowns v1.2, Block 5): a `Dropdown` whose summary is ⋯ and whose list is its `MenuItem`s, the arrow keys between them; an item chosen gives ⋯ the focus (`focusBack`), and a question or a form that the item opens floats from ⋯ (`summaryRef` is the button of its `useAsk` or `Float`), takes the focus from there and gives it back; ⋯ turns while a request sent from it runs; its button is filled with the grey of the section heads (`--card-head`) and outlined by `--line`, a step toward the text colour (`--fg`) hovered or open (`.menu.dots` in `style.css`: AP Dropdowns v1.3, Block 7); with no item there is no ⋯; a room tile's, a row's of a user's sessions and keys, a Cube backup's row's, and the head of a server backup's, a provider's, a role's and an integration's panel (`FoldHead`'s `menu`; `keepFold` keeps a click in ⋯ from folding the panel) | `label` (its name, after what it acts on), `title`, `cls`, `summaryCls`, `summaryRef`, `busy`, `onClick`, the items as children |
+| `Dots` | `dots.tsx` | the menu **⋯** of what can be done with a row, a tile or a box (AP Dropdowns v1.2, Block 5): a `Dropdown` whose summary is ⋯ and whose list is its `MenuItem`s, the arrow keys between them; an item chosen gives ⋯ the focus (`focusBack`), and a question or a form that the item opens floats from ⋯ (`summaryRef` is the button of its `useAsk` or `Float`), takes the focus from there and gives it back; ⋯ turns while a request sent from it runs; its button is filled with the grey of the section heads (`--card-head`) and outlined by `--line`, a step toward the text colour (`--fg`) hovered or open (`.menu.dots` in `style.css`: AP Dropdowns v1.3, Block 7); with no item there is no ⋯; a room tile's, a row's of a user's sessions and keys, a Cube backup's row's, and the head of a server backup's, a provider's, a role's, an integration's and a Cube's panel (`FoldHead`'s `menu`, or the Cube head's own; `keepFold` keeps a click in ⋯, or in a question drawn beside it, from folding the panel) | `label` (its name, after what it acts on), `title`, `cls`, `summaryCls`, `summaryRef`, `busy`, `onClick`, the items as children |
 | `Picker` | `menu.tsx` | a menu that chooses one item, its summary the chosen one; closed, it opens at ArrowDown, Alt+ArrowDown, Alt+ArrowUp and F4, the focus on the chosen item (`Dropdown`'s `arrows` and `focusCurrent`) | `id`, `cls`, `summaryId`, `summaryCls`, `entries` (an item `{ value, label, sub, icon, icons, disabled }`, `{ group }` or `{ separator: true }`), `value`, `onPick(value)`, `shown` (`{ icon, label, title, aria }`) |
 | `useTipOn` | `tip.tsx` | a tip for buttons that are there already, which cannot be used now and say why (a room tile's controls without an RT or WT, its configuration's tabs, `Tabs`; AP Dropdowns v1.0, Block 1): `greyed`, spread on each of them in place of what it does, makes it greyed with `aria-disabled` (never `disabled`, which would swallow the tap), names the tip as its description and opens the tip under the button pressed, by a click, a tap, Enter or Space, the same button closing it; the tip is placed again at every drawing while open, and what holds its box (a tile, the tabs' row) is positioned meanwhile, so that it follows its button; the click goes no further, a menu's summary opening nothing; `box` is the one tip, drawn once near the buttons; a floating box as `Tip`'s | `text` (the tip's, "" for none: the box left out and an open tip closed); gives `{ greyed, box }`; a `Greyed` is what `greyed` is |
 | `Tip` | `tip.tsx` | a button with a short label that shows a text in a small box under itself while open, its first letter a capital (the label's full term: a room tile's IS and SET, the House tile's), named by its label and then the text (`aria-labelledby`, the box's text in the name while hidden too: "IS measured temperature"); a floating box (`usePopup`): one open at a time, the menus among them, Escape closing it alone, the focus staying on the button, a click outside, a change of page and a sign-out closing it; the button says whether it is open (`aria-expanded`) and names the box as what it controls; no menu, it has no items and takes no focus | `text` (the box's text), `label` (the short label, after the children in the button), `labelCls` (its class), `cls` (the button's classes beside `tip-btn`), the button's content before the label as children (an icon) |
@@ -4886,7 +4901,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `cubePath` | `path.ts` | a Cube's path in the API, which every part's request about a Cube starts from, Backup and restore's too; `base()` of `app.js` is its next user, with its block | `serial` |
 | `hid` | `cls.ts` | the class `hidden`, with its space, for an element kept in its place and hidden | `off` |
 | `PutForm`, `newPut` | `put.tsx` | the form that puts a device in no room into one (with `structure`), wherever such a device is shown, a device that joined while its Cube pairs or one of the devices without a room: its name (with `rename`), offered for the room chosen until one is typed (D200-A) and marked where it is too long for the Cube (D201), the room, for a thermostat the copy of the room's settings (with `configure`), on by default, then `PUT …/devices/{rf}` and its outcome; what the caller keeps of it, live; the room chosen is pinned at its first drawing, the first of the rooms, and moves only where it is gone; a part with state that two regions draw, its texts its own (`put.…`, `help.putCopy`, and `name.long` for the name's limit) | `id` (its fields' ids' beginning), `serial`, `dev`, `rooms`, `put` (what `newPut` makes: the name typed, the room and the copy, the request under way, the outcome, done), `reload` (what follows the request, before `onDone` or `onFail`), `onDone`, `onFail`, `onCancel` (its Cancel, of the class `form-cancel`, none without), `focus` (its first field takes the focus when it comes) |
-| `RepairButton`, `RepairBox`, `toggleRepair`, `repairScope`, `forgetRepairs` | `repair.tsx` | the repairs of a Cube, a room or a device (with `repair`), wherever it is shown (Rooms, Repairs): the button that opens and closes the box of a scope, and the box while it is open, each repair with its preview (`GET`, which sends nothing), its cost, its lines in expert mode, a name it asks for, and Run… that asks first (`Question`, a warning where the run overwrites a device's settings, takes it out of its room or unlinks, normal where it only resets or adds) before it sends (`POST` with the preview's plan), "unlink all and re-link" warning first and asking twice in one box (`step`); a device's Wake up without a preview, its button sending it at once; a box's state kept by its scope, live, across its being drawn again, a question gone wherever its preview is read again, nothing read for a box closed meanwhile; the box opened from elsewhere (a tile's ⋯); a box's scope; every box forgotten at a sign-out and for another user after a 401 (`MassimoParts.signedOut`); a part with state that two regions draw, its texts its own (`repair.…`, and `name.long` for the name's limit) | `scope`, `kind` (`cube`, `room`, `device`), `path` (the API path its routes hang off), `label` (what it repairs, in its accessible name), `skip` (the repairs it leaves out), `names(room)` (the names of a room's devices, for the name a listing offers); `scope`; `scope`, `kind`, `path`, `{ skip, names }`; `serial`, `kind`, `id`; – |
+| `RepairButton`, `RepairBox`, `toggleRepair`, `repairOpen`, `repairScope`, `forgetRepairs` | `repair.tsx` | the repairs of a Cube, a room or a device (with `repair`), wherever it is shown (Rooms, Repairs): the button that opens and closes the box of a scope, and the box while it is open, each repair with its preview (`GET`, which sends nothing), its cost, its lines in expert mode, a name it asks for, and Run… that asks first (`Question`, a warning where the run overwrites a device's settings, takes it out of its room or unlinks, normal where it only resets or adds) before it sends (`POST` with the preview's plan), "unlink all and re-link" warning first and asking twice in one box (`step`); a device's Wake up without a preview, its button sending it at once; a box's state kept by its scope, live, across its being drawn again, a question gone wherever its preview is read again, nothing read for a box closed meanwhile; the box opened from elsewhere (a tile's ⋯, a Cube's ⋯, whose item reads `repairOpen(scope)` to mark itself current); a box's scope; every box forgotten at a sign-out and for another user after a 401 (`MassimoParts.signedOut`); a part with state that two regions draw, its texts its own (`repair.…`, and `name.long` for the name's limit) | `scope`, `kind` (`cube`, `room`, `device`), `path` (the API path its routes hang off), `label` (what it repairs, in its accessible name), `skip` (the repairs it leaves out), `names(room)` (the names of a room's devices, for the name a listing offers); `scope`; `scope`, `kind`, `path`, `{ skip, names }`; `scope` (whether its box is open); `serial`, `kind`, `id`; – |
 | `NAME_BYTES`, `byteLength`, `nameFits`, `defaultDeviceName` | `name.ts` | a name as the Cube keeps it, at most 32 bytes of UTF-8; the name a device is offered in a room, "<room> <type> <n>" with the lowest free number whatever the case (D185, D200-A), as the server's default; the text of the limit, `name.long`, is the shared parts' | –; `s`; `s`; `room`, `word`, `taken` |
 
 What the table cannot say:
@@ -5059,8 +5074,12 @@ by `forgetSession` of `login.js`),
 with its `limit`, Start and Cancel a `FormFooter`,
 the outcome a `ResultLine`, each joined device its type, a `DeviceIds`
 and the shared `PutForm`;
-`Actions.tsx` the row of a Cube's actions, Repair… with its box
-the shared `RepairButton` and `RepairBox`;
+`Actions.tsx` a Cube's menu ⋯ (`CubeMenu`, in the panel's head, with the items
+Pair a device, Set the clocks, Refresh the Cube, Repair…, Reboot the Cube and Remove,
+each gated by `can()`) and its three questions (`useCubeAsk`: one `useAsk` of ⋯'s button
+and the question it is asked, as Block 10's role panel does), and the row under the
+groups (`Work`): the pairing and the shared `RepairBox`,
+which `repairOpen(scope)` of `shared/repair.tsx` says is open;
 `Form.tsx` a Cube's settings as a `useForm` of the key `cubeFormKey(serial)`
 (`model/cube.tsx`, which lists its `unsavedItems` in `cubeEntry`,
 so in the panel head's pill and in the header's entry of the Cube),

@@ -31,7 +31,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from helpers import (choose_cube, frames, hold, reads_of, released, safe_route, show_view, wait_held, sign_off, config_tab, first_thermostat_room,
+from helpers import (choose_cube, choose_dots, frames, hold, reads_of, released, safe_route, show_view, wait_held, sign_off, config_tab, first_thermostat_room,
                      in_tile, nothing_busy, unlisted_row, own_page)
 
 SERIAL = "KEQ0000100"
@@ -153,7 +153,7 @@ def test_the_pairing_started(new_context, case, watch, guard, way):
     page = own_page(new_context, guard, watch, token=True, ready="started")
     show_view(page, "cube")
     pairing = page.locator("#cube-page-body .cube-pairing")
-    pairing.locator(".pair-open").click()
+    choose_dots(page.locator("#cube-page .cube-panel"), ".pair-open", own=True)
     pairing.locator("input[name=seconds]").fill("60")
     held, sent = [], []
     hold(page, "**/api/v1/cubes/%s/pairing" % SERIAL, "POST", held, sent)

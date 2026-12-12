@@ -790,26 +790,32 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 
 /* System settings → Cubes (ui/src/cubes/): a Cube's panel in three groups, its
    facts (Info), its settings (the form, Hidden devices last, then Save)
-   and its actions in one row last; Info and the settings side by side
-   where there is room, one after the other on a phone. The pairing lends
-   its parts to the actions' row (display: contents): Pair a device beside
-   Reboot and Remove, its form, countdown and joined devices under it. */
+   and, last, what the actions of its menu ⋯ show (the pairing's form, run
+   and joined devices, the repairs' box), which has its place only while
+   there is something to show; Info and the settings side by side where
+   there is room, one after the other on a phone. */
 .cube-panel { margin-bottom: 8px; padding: 8px 12px; }
 .cube-cols { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "info" "settings" "actions"; gap: 4px 28px; }
 .cube-cols > .cube-info { grid-area: info; margin-bottom: 10px; align-self: start; }
 /* a Cube's radio budget in its head, between its serial and its badges */
 .cube-head-stats { font-variant-numeric: tabular-nums; }
 /* a Cube's panel's head (ui/src/cubes/Panel.tsx Head): the cube, its
-   name, serial and radio budget at the left, wrapping; its problems in
-   one pill top-right, whatever wraps, led by its sign, which stands for
-   the green check where nothing else is wrong; the neutral source badge a
-   line of its own under them; its own badges the top line of the open
-   panel */
-.panel.cube-panel > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+   name, serial and radio budget at the left, wrapping; its menu ⋯ (the
+   Cube's actions) and its problems in one pill, in that order, top-right,
+   whatever wraps, the pill led by its sign, which stands for the green
+   check where nothing else is wrong; the neutral source badge a line of its
+   own under them; its own badges the top line of the open panel. A role
+   without an action has no ⋯ and no cell for it. A question of the menu
+   (.cube-asks) takes no cell: it floats. */
+.panel.cube-panel > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; }
+.panel.cube-panel > summary:not(:has(> details.dots)) { grid-template-columns: auto minmax(0, 1fr) auto; }
 .panel.cube-panel > summary::before { grid-column: 1; grid-row: 1; }
 .cube-head-who { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
 .cube-head-who > .cube-icon { flex: none; }
-.cube-pill { grid-column: 3; grid-row: 1; align-self: start; display: inline-flex; }
+.cube-dots { grid-column: 3; grid-row: 1; align-self: start; }
+.cube-dots > summary { line-height: 1.2; }
+.cube-asks { display: contents; }
+.cube-pill { grid-column: -2; grid-row: 1; align-self: start; display: inline-flex; }
 .cube-pill:empty { display: none; }
 .cube-pill .problems-list { right: 0; left: auto; }
 .panel.cube-panel > summary > .panel-badges { grid-column: 2 / -1; grid-row: 2; justify-content: flex-start; margin-left: 0; }
@@ -827,10 +833,11 @@ body.scrolled .nav .top-btn { display: inline-flex; }
    chosen Cube's panel, open, its head its first row, without the fold's
    chevron */
 .cube-page .panel.cube-panel > summary {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   cursor: default;
   font-size: 1.1rem;
 }
+.cube-page .panel.cube-panel > summary:not(:has(> details.dots)) { grid-template-columns: minmax(0, 1fr) auto; }
 .cube-page .panel.cube-panel > summary::before { display: none; }
 /* its Backup and restore under the panel (backup.js renderCubeBackup) */
 .cube-page > .section-card { margin-top: 16px; }
@@ -840,14 +847,13 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .backup-fold > summary > .conn-sign, .backup-fold > summary > .cube-icon { width: 18px; height: 18px; flex: none; }
 .backup-fold > summary > .panel-badges { margin-left: auto; }
 .cube-page .cube-head-who { grid-column: 1; }
-.cube-page .cube-pill { grid-column: 2; }
+.cube-page .cube-dots { grid-column: 2; }
 .cube-page .panel.cube-panel > summary > .panel-badges { grid-column: 1 / -1; }
 .cube-cols > p.needs-cubes { grid-area: settings; }
-.cube-cols > .cube-actions { grid-area: actions; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--line); }
-.cube-cols > .cube-actions > .cube-pairing, .cube-cols > .cube-actions > .cube-refresh, .cube-cols > .cube-actions > .cube-reboot,
-.cube-cols > .cube-actions > .cube-repair-area, .cube-cols .cube-repair-area > .cube-repair { display: contents; } /* over .panel .actions */
-.cube-actions > .cube-pairing > :not(.pair-open) { flex-basis: 100%; order: 3; }
-.cube-actions > .cube-repair-area > .repair-box { flex-basis: 100%; order: 4; } /* under the whole row, which stays as it is */
+/* what the menu ⋯ shows in the body (ui/src/cubes/Actions.tsx Work): the
+   pairing's form, run and devices, then the repairs' box, under the facts
+   and the form; it is drawn only while one of them has something to show */
+.cube-cols > .cube-work { grid-area: actions; padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--line); }
 .cube-cols > .cube-differs { grid-column: 1 / -1; }
 @media (min-width: 760px) {
   .cube-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "info settings" "actions actions"; align-items: start; }
@@ -1016,8 +1022,6 @@ dialog.unlock-ask { width: min(92vw, 440px); }
 /* A Cube proxy that does not listen (noticeEl): under the proxy address,
    and in System Info's line of the listener. */
 .cube-proxy-state .notice { margin: -6px 0 12px; overflow-wrap: anywhere; }
-/* A Cube's Reboot, alone at the bottom of its panel (ui/src/cubes/Actions.tsx Reboot). */
-.cube-reboot { margin-top: 12px; }
 /* Why a Cube is not connected, where the server knows (ui/src/cubes/Panel.tsx
    LinkState): above its facts. */
 .cube-link-state .notice { margin: 4px 0 12px; overflow-wrap: anywhere; }
@@ -1044,8 +1048,6 @@ dialog.unlock-ask { width: min(92vw, 440px); }
 /* pairing in a Cube's panel (ui/src/cubes/Pairing.tsx), and the form that
    puts a device into a room (ui/src/shared/put.tsx), there and under
    Devices without a room (ui/src/rooms/Unlisted.tsx) */
-.cube-pairing { margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
-.no-cubes .cube-pairing { border-bottom: none; padding-bottom: 0; }
 .pairing-form, .pairing-running { margin-top: 2px; }
 .pairing-how { margin: 0 0 4px; }
 .pairing-countdown { margin: 0; font-weight: 600; }

@@ -514,7 +514,7 @@ def cubes_repair(page):
     cubes_open(page)
     panel = page.locator("#cubes-list .cube-panel").first
     if panel.locator(".repair-box:not(.hidden)").count() == 0:
-        panel.locator(".cube-repair .repair-open").click()
+        choose_dots(panel, ".repair-open", own=True)
     ask_run(panel.locator(".repair-box .repair-item[data-repair=reset]"))
     answered(page)
 
@@ -526,9 +526,34 @@ def cube_page_repair(page):
     cube_page(page)
     panel = page.locator("#cube-page-body .cube-panel")
     if panel.locator(".repair-box:not(.hidden)").count() == 0:
-        panel.locator(".cube-repair .repair-open").click()
+        choose_dots(panel, ".repair-open", own=True)
     ask_run(panel.locator(".repair-box .repair-item[data-repair=reset]"))
     answered(page)
+
+
+def cubes_menu(page):
+    """A Cube's ⋯ in its head open (AP Dropdowns v1.3, Block 12), the panel closed: the box of its items among what the guard holds."""
+    cubes_closed(page)
+    page.keyboard.press("Escape")
+    dots_button(page.locator("#cubes-list .cube-panel").first, own=True).click()
+
+
+def cubes_reboot(page):
+    """The Cube's Reboot asking from ⋯, the panel closed: the question is drawn in the head beside ⋯ (`.cube-asks`), as the panel's fold keeps no body."""
+    cubes_closed(page)
+    page.keyboard.press("Escape")
+    panel = page.locator("#cubes-list .cube-panel").first
+    choose_dots(panel, ".cube-reboot-btn", own=True)
+    panel.locator(":scope > summary .confirm-box").wait_for()
+
+
+def cubes_remove(page):
+    """The Cube's Remove asking from ⋯, in place of Reboot's: one question shows at a time, the other kind drawn in the same place."""
+    cubes_closed(page)
+    page.keyboard.press("Escape")
+    panel = page.locator("#cubes-list .cube-panel").first
+    choose_dots(panel, ".remove-cube", own=True)
+    panel.locator(":scope > summary .confirm-box").wait_for()
 
 
 def cubes_found(page):
@@ -557,9 +582,34 @@ def cube_page_problems(page):
     page.locator("#cube-page-body .cube-pill .problems-list").wait_for(state="visible")
 
 
+def cube_page_menu(page):
+    """The chosen Cube's ⋯ in its head open on Cube settings."""
+    cube_page(page)
+    page.keyboard.press("Escape")
+    dots_button(page.locator("#cube-page-body .cube-panel"), own=True).click()
+
+
+def cube_page_reboot(page):
+    """The Cube's Reboot asking from ⋯ on Cube settings."""
+    cube_page(page)
+    page.keyboard.press("Escape")
+    panel = page.locator("#cube-page-body .cube-panel")
+    choose_dots(panel, ".cube-reboot-btn", own=True)
+    panel.locator(":scope > summary .confirm-box").wait_for()
+
+
+def cube_page_remove(page):
+    """The Cube's Remove asking from ⋯ on Cube settings."""
+    cube_page(page)
+    page.keyboard.press("Escape")
+    panel = page.locator("#cube-page-body .cube-panel")
+    choose_dots(panel, ".remove-cube", own=True)
+    panel.locator(":scope > summary .confirm-box").wait_for()
+
+
 def pairing_form(page):
     cube_page(page)
-    page.locator("#cube-page-body .cube-pairing .pair-open").click()
+    choose_dots(page.locator("#cube-page-body .cube-panel"), ".pair-open", own=True)
     page.locator("#cube-page-body .cube-pairing .pairing-form").wait_for(state="visible")
 
 
@@ -1107,6 +1157,9 @@ REGIONS = (
         # question open, stays through the data; the renames and the
         # reads again are test_repair_updates.py's and test_repair.py's.
         View("a Cube's repairs open, the reset's question open", cubes_repair),
+        View("a Cube's ⋯ in its head open", cubes_menu),
+        View("a Cube's Reboot asking from ⋯", cubes_reboot),
+        View("a Cube's Remove asking from ⋯", cubes_remove),
     ), exclude=".cube-pairing"),
     Region("cube-settings", ("#cube-page-body", "#cube-page-msg"), (
         View("the chosen Cube's panel", cube_page),
@@ -1117,6 +1170,9 @@ REGIONS = (
         # question open, stays through the data; the renames and the
         # reads again are test_repair_updates.py's and test_repair.py's.
         View("the Cube's repairs open, the reset's question open", cube_page_repair),
+        View("the Cube's ⋯ in its head open", cube_page_menu),
+        View("the Cube's Reboot asking from ⋯", cube_page_reboot),
+        View("the Cube's Remove asking from ⋯", cube_page_remove),
     ), exclude=".cube-pairing"),
     Region("pairing", ("#cube-page-body .cube-pairing",), (
         View("the pairing form on Cube settings", pairing_form),

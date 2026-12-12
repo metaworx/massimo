@@ -11,7 +11,7 @@ The repairs' routes are stubbed (RepairStub), a GET with a preview;
 nothing is run (test_repair.py has the runs)."""
 import json
 
-from helpers import OPERATOR_PASSWORD, RepairStub, frames, mark, replaced, show_view, sign_out, state_events, wait_until, sign_in, expire, own_page
+from helpers import OPERATOR_PASSWORD, RepairStub, choose_dots, frames, mark, replaced, show_view, sign_out, state_events, wait_until, sign_in, expire, own_page
 
 PANEL = ".cube-panel[data-serial='KEQ0000100']"
 # A preview with something to send, and a listing of a device the
@@ -96,15 +96,15 @@ def test_a_cube_box_stays_open_through_a_rename(page, case, reads):
     try:
         show_view(page, "system")
         panel = page.locator("#cubes-list " + PANEL)
-        panel.locator(":scope > summary").click()
-        panel.locator(".cube-repair .repair-open").click()
+        panel.locator(":scope > summary .cube-head-who").click()
+        choose_dots(panel, ".repair-open", own=True)
         item = panel.locator(".repair-item[data-repair=reset]")
         item.locator(".repair-run").wait_for(state="visible")
         item.locator(".repair-run").click()
         no = item.locator(".confirm-box .confirm-no")
         no.wait_for(state="visible")
         base = "#cubes-list " + PANEL
-        held = [base + " .repair-box", base + " .repair-item[data-repair=reset] .confirm-no", base + " .cube-repair .repair-open"]
+        held = [base + " .repair-box", base + " .repair-item[data-repair=reset] .confirm-no", base + " > summary .repair-open"]
         mark(page, held)
         no.focus()
         reads.cube("KEQ0000100", name="Renamed Cube")
