@@ -975,6 +975,9 @@ dialog.sb-restore-dialog { width: min(92vw, 560px); }
    which keeps no place while empty */
 .password-ask h3 { margin: 0 0 8px; }
 .password-ask p { margin: 0 0 8px; overflow-wrap: anywhere; }
+/* the one line that leads the bodies of the password, the provider and none
+   (AP Dropdowns v1.4, D50-A): what the change needs, before how to give it */
+.password-ask .password-ask-lead { font-weight: 600; }
 .password-ask .password-ask-error:empty { display: none; }
 .password-ask .password-ask-providers { display: flex; flex-wrap: wrap; gap: 8px; }
 /* the steps of a sign-in (shared/second.tsx), in the sign-in card's one
@@ -2074,29 +2077,30 @@ dialog label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 1
    its eye), its label before it, as a label wrapping its input stands */
 dialog .login-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
 dialog .login-field > label { margin: 0; }
-/* a password field with its eye (ui/src/shared/password.tsx; AP MobileApp,
-   D84-A): the button inside the field's box at its right end, the text
-   kept clear of it */
-.pw-box { position: relative; display: flex; align-items: center; min-width: 0; }
-.pw-box > input { flex: 1 1 auto; width: 100%; min-width: 0; }
-.pw-box.has-eye > input { padding-right: 42px; }
+/* a password field with its eye and dice (ui/src/shared/password.tsx; AP
+   MobileApp, D84-A; AP Dropdowns v1.4, D51-A): the box is the field's frame,
+   its border, its fill and, where the input has the focus, its ring, and
+   the input in it has none of its own; the dice and the eye are the input's
+   neighbours in the flow, at its right, none laid over it, so that a
+   password manager's icon, which the browser's extension draws at the
+   input's right edge, sits left of them and does not hide them */
+.pw-box { display: flex; align-items: center; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.pw-box > input { flex: 1 1 auto; width: 100%; min-width: 0; border: 0; border-radius: 7px; background: none; outline: none; }
+.pw-box:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* the browser's own eye and clear button (Edge's) hidden on every field of
    the page, the setting on or off: a password field has ours at most, and
    no field shows a password the setting switched off */
 input::-ms-reveal, input::-ms-clear { display: none; }
-button.pw-eye { position: absolute; top: 2px; right: 2px; bottom: 2px; display: inline-flex; align-items: center; justify-content: center; width: 38px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
+button.pw-eye { flex: none; align-self: stretch; display: inline-flex; align-items: center; justify-content: center; width: 38px; margin: 1px 1px 1px 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
 button.pw-eye:hover, button.pw-eye:focus-visible { color: var(--accent); }
 button.pw-eye:focus-visible { outline-offset: -2px; }
 button.pw-eye .ni { width: 20px; height: 20px; }
 /* a new password's dice (AP PasswordRules, D19-A): beside the eye, before
-   it, or at the field's end where there is no eye; the text kept clear of
-   both, two buttons at 390 px leaving the field room for its words; the
-   line right under the field that shows the suggestion whole and copies
+   it, or at the field's end where there is no eye, the input leaving them
+   its width, two buttons at 390 px leaving the field room for its words;
+   the line right under the field that shows the suggestion whole and copies
    it (D58-A; AP AccessEnds, D44-A), coming with the first press */
-.pw-box.has-dice > input { padding-right: 42px; }
-.pw-box.has-dice.has-eye > input { padding-right: 80px; }
-button.pw-dice { position: absolute; top: 2px; right: 2px; bottom: 2px; display: inline-flex; align-items: center; justify-content: center; width: 38px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
-.pw-box.has-eye > button.pw-dice { right: 40px; }
+button.pw-dice { flex: none; align-self: stretch; display: inline-flex; align-items: center; justify-content: center; width: 38px; margin: 1px 1px 1px 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
 button.pw-dice:hover, button.pw-dice:focus-visible { color: var(--accent); }
 button.pw-dice:focus-visible { outline-offset: -2px; }
 button.pw-dice .ni { width: 20px; height: 20px; }
@@ -2129,8 +2133,9 @@ button.pw-dice .ni { width: 20px; height: 20px; }
 .pw-rule-sign { position: absolute; left: 0; top: 0.1em; width: 1.1em; height: 1.1em; }
 .pw-rule-line.bad .pw-rule-sign { color: var(--warn-mark); }
 /* a new password a submit refused, until the next key: its box outlined
-   as a refused value's, and its line, sign and words, in the same red */
-.pw-box > input[aria-invalid="true"] { border-color: var(--bad); outline-color: var(--bad); }
+   as a refused value's, the frame's border and ring, and its line, sign
+   and words, in the same red */
+.pw-box:has(> input[aria-invalid="true"]) { border-color: var(--bad); outline-color: var(--bad); }
 .pw-rule-line.refused, .pw-rule-line.refused .pw-rule-sign { color: var(--bad); }
 /* a new password's repetition that differs from it (NewPassword; AP
    MobileApp, D98-A): its box outlined as above, and the line under it in

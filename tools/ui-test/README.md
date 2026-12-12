@@ -1010,7 +1010,12 @@ hence `failed_checks_forgotten`.
   the owner's password of the old kind is said to be changed in My profile first;
   a page marked `fresh_session` changes unasked;
   in the app a page leaving the screen sends `DELETE api/v1/me/password-mark`;
-  a user with keys alone is told who can give it a password.
+  a user with keys alone is told who can give it a password;
+  the bodies of the password, the provider and none lead with one line,
+  "This change requires your authorization." (`passwordAsk.lead`), a `p` of its
+  own above the one text and outside it, and the first password's, the code's
+  and the second step's draw none, the texts that came with it in the six
+  languages (AP Dropdowns v1.4, Block 16).
 - `test_second_factor.py`, the second factor (AP SecondFactor v1.4),
   its codes computed by the test from the user's secret:
   after the password the sign-in card asks for the code in the form's place,
@@ -1041,7 +1046,11 @@ hence `failed_checks_forgotten`.
   and the page's fields follow at once,
   a password shown before hidden and staying so when the eye comes back;
   no eye while `/healthz` is held, and none once it says off,
-  the browser's own hidden on every field.
+  the browser's own hidden on every field;
+  the box is the field's frame, with its border, its ring and its red,
+  and the dice and the eye are in the flow beside the input, so that a
+  password manager's icon at the input's right edge, which a probe stands in
+  for, sits clear of them (AP Dropdowns v1.4, Block 16).
 - `test_sign_in_resend.py`,
   a request that meets an expired session (AP SignInResend),
   its 401 answered by a route: a write is never sent again after the sign-in,
