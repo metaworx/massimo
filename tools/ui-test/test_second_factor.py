@@ -18,7 +18,7 @@ import time
 
 from conftest import TOKEN, URL, api_call
 from helpers import (ASK_OPEN, DIALOG_OPEN, FACTOR_PASSWORD, OWNER_PASSWORD, answer_ask, assert_login_card_centred, choose_dots, code_user, each_language,
-                     factor_user, frames, grant_clipboard, hold, named_buttons, open_fold, own_page, released, remove_role, remove_user, reopen, safe_route,
+                     factor_user, frames, grant_clipboard, hold, named_buttons, new_code_shown, open_fold, own_page, released, remove_role, remove_user, reopen, safe_route,
                      scroll_width,
                      sessions_of, settled, show_view, sign_in, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
 
@@ -549,16 +549,6 @@ def after_the_one_time_code(page, name, code):
     page.locator(".factor-qr").wait_for()
     reset = page.locator("#login-second .second-reset").inner_text()
     assert "owner" in reset and page.evaluate("t('second.resetHint')") in reset, f"who reset it, and what to do: {reset!r}"
-
-
-def new_code_shown(page):
-    """The new one-time code the page shows once, kept."""
-    shown = page.locator(".new-code-value")
-    shown.wait_for()
-    code = shown.inner_text()
-    assert len(code) == 11 and code[5] == "-", f"a one-time code: {code!r}"
-    page.locator(".new-code-kept").click()
-    return code
 
 
 def test_a_reset_user_puts_the_setup_off_and_is_told(new_context, case, watch, guard, after_pages):

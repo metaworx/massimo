@@ -12,7 +12,9 @@
  * and window.MassimoParts.facts (docs/app.md, "A confirmation on the
  * connect page", and the Info bullet of a server's settings), and the boxes
  * open as MassimoParts.open (their count), closeTop and watch, which Back
- * reads (docs/app.md, "Back"). The page
+ * reads (docs/app.md, "Back"); the password's dialog is
+ * MassimoParts.askPassword(params, host), the host the page's own (AP
+ * AppPages v1.1, Block 5). The page
  * holds what it draws with: the style sheet, the texts of i18n.js and the
  * marks' symbols, mark-warn and mark-x.
  */
@@ -22,6 +24,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CopyPair, copyHandlers } from "./shared/copy";
 import { type Fact, KvList } from "./shared/kv";
 import { live } from "./shared/live";
+import { askPassword } from "./shared/passwordask";
 import { closeTopPopup, openPopups, watchPopups } from "./shared/popup";
 import { type Kind, Question, useAsk } from "./shared/question";
 import { parts, register } from "./shared/region";
@@ -163,6 +166,7 @@ function facts(host: HTMLElement, rows: InfoFact[]): void {
 
 register("confirm", confirm);
 register("facts", facts);
+register("askPassword", askPassword);
 register("open", openPopups);
 register("closeTop", closeTopPopup);
 register("watch", watchPopups);

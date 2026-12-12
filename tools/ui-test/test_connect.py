@@ -30,7 +30,7 @@ import json
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import (safe_route, ASK_OPEN, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
+from helpers import (safe_route, ASK_OPEN, FACTOR_PASSWORD, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
                      frames, held_timers, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
                      sign_in, sign_out, own_page, toast_gone, page_text)
 
@@ -66,7 +66,15 @@ def open_connect(new_context, guard, watch, config=None):
     """The connect page in a context of its own, with the fake bridge
     answering from config, or without a bridge for None."""
     page = own_page(new_context, guard, watch, bridge=config)
-    page.on("console", lambda m: watch.problems.append(f"console: {m.text}") if m.type == "error" else None)
+
+    def on_console(m):
+        # a refusal the test lists (watch.expected, as the other pages' guard reads it) is on purpose: the proof's wrong code
+        src = m.location.get("url", "")
+        listed = m.text.startswith("Failed to load resource") and any(src.endswith(end) and str(status) in m.text for end, status in watch.expected)
+        if m.type == "error" and not listed:
+            watch.problems.append(f"console: {m.text}")
+
+    page.on("console", on_console)
     page.goto(CONNECT)
     if config is not None:
         page.locator("#servers").wait_for(state="visible")
@@ -1525,9 +1533,9 @@ def test_connect_certificate(new_context, case, watch, guard):
     wait_state(page, "Office", st["offline"])
     wait_state(page, "Shed", st["offline"])
     wait_state(page, "Barn", st["cert"])
-    # the page's dialogs: the fingerprint sheet, the move sheet (H7-move: A), and the password Store login may ask for (AP MobileApp, D162-A)
+    # the page's dialogs: the fingerprint sheet and the move sheet (H7-move: A); the password Store login may ask for is the shared parts', drawn at its first ask
     dialogs = page.locator("dialog").evaluate_all("(ds) => ds.map((d) => d.id)")
-    assert page.locator("#cert-dialog").count() == 0 and dialogs == ["fp-dialog", "move-dialog", "password-ask"], f"no certificate's dialog: {dialogs!r}"
+    assert page.locator("#cert-dialog").count() == 0 and dialogs == ["fp-dialog", "move-dialog"], f"no certificate's dialog: {dialogs!r}"
     panel = settings_of(page, "Cabin", "info")
     sec = panel.locator(".server-certificate")
     assert sec.inner_text() == page_text(page, "connect.certPlain") and sec.locator(".server-cert").count() == 0, f"plain HTTP: none: {sec.inner_text()!r}"
@@ -3067,10 +3075,10 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     panel.locator(".server-store-login").click()
     assert wait_until(page, ASK_OPEN, 5), "the password asked in its dialog"
     assert ask.locator(".password-ask-text").inner_text() == page_text(page, "passwordAsk.text", user=user), "its words name the user"
-    assert ask.locator("#password-ask-send").is_disabled(), "Confirm off while the field is empty"
+    assert ask.locator("button[type=submit]").is_disabled(), "Confirm off while the field is empty"
     named_buttons(page, "the password asked in its dialog")
     assert_axe(page, "the password asked in its dialog")
-    ask.locator("#password-ask-cancel").click()
+    ask.locator("button.form-cancel").click()
     assert wait_until(page, "!" + ASK_OPEN, 3), "Cancel closes it"
     line = panel.locator(".server-msg")
     said = page_text(page, "connect.storeLoginAsked", user=user)
@@ -3101,11 +3109,168 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     assert wait_until(provider, ASK_OPEN, 5), "the dialog shows"
     ask = provider.locator("dialog.password-ask")
     assert ask.locator(".password-ask-text").inner_text() == page_text(provider, "passwordAsk.providerApp", user=user), "how to sign in again"
-    assert not ask.locator("#password-ask-input").is_visible() and not ask.locator("#password-ask-send").is_visible(), "no password field"
-    ask.locator("#password-ask-cancel").click()
+    assert not ask.locator("#password-ask-input").count() and not ask.locator("button[type=submit]").count(), "no password field"
+    ask.locator("button.form-cancel").click()
     said = page_text(provider, "connect.storeLoginAsked", user=user)
     assert wait_until(provider, f"document.querySelector('.server-login .server-msg').textContent === {json.dumps(said)}", 3), "said so"
     assert bridge_calls(provider, "keep") == [["keep", "s1", HOME_LAN]] and not bridge_calls(provider, "proofStart"), "no proof made"
+
+
+def store_config(user, held=None, way="password"):
+    """The connect page's config for Store login at a server whose session
+    is user's, which asks for the password first (way)."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, session=user)], "answers": {HOME_LAN: {"node": NODE1}},
+              "keys": {"s1": {"user": user, "id": 62}}, "storeLogin": [{"asked": {"user": user, "way": way}}]}
+    if held:
+        config["held"] = {"s1": held}
+    return config
+
+
+def start_store_login(page, case, opened=None):
+    """Home's Store login pressed, from its settings (opened: the panel, where they are open already); the panel."""
+    panel = opened
+    if panel is None:
+        wait_state(page, "Home", STATE[case.lang]["lan"])
+        panel = settings_of(page, "Home", "login")
+    panel.locator(".server-store-login").click()
+    assert wait_until(page, ASK_OPEN, 5), "the password asked in its dialog"
+    return panel
+
+
+def test_connect_store_login_asks_the_second_factor(new_context, case, watch, guard, after_pages):
+    """Store login for a user with a second factor (AP AppPages v1.1,
+    Block 5): the password is followed by the code's form in the same
+    dialog, which the bridge's proofFinish hands the pending step for and
+    proofSecond answers; a wrong code is said with its tries left, the field
+    emptied, the dialog staying; a right one makes the proof and the login is
+    kept, once, with it. A recovery code does as well. No request and no
+    bridge call carries the password."""
+    name = f"sf-store-{case.width}-{case.lang}"
+    after_pages(lambda: remove_user(name))
+    secret, recovery = opaque_factor_user(new_context, guard, watch, name)
+    watch.expected += [("/api/v1/login/second", 401)]
+    page = open_connect(new_context, guard, watch, store_config(name))
+    bodies = []
+    page.on("request", lambda r: bodies.append(r.post_data or ""))
+    panel = start_store_login(page, case)
+    ask = page.locator("dialog.password-ask")
+    page.locator("#password-ask-input").fill(FACTOR_PASSWORD)
+    ask.locator("button[type=submit]").click()
+    code = page.locator("#password-ask-code")
+    code.wait_for()
+    assert not page.locator("#password-ask-input").count(), "the code in the password's place"
+    assert wait_until(page, "document.activeElement && document.activeElement.id === 'password-ask-code'", 5), "the focus in it"
+    assert bridge_calls(page, "proofFinish") == [["proofFinish", "s1", HOME_LAN]] and not bridge_calls(page, "proofSecond"), "the step handed on, no code sent yet"
+    named_buttons(page, "the code asked in the dialog")
+    assert_axe(page, "the code asked in the dialog")
+
+    # a wrong code: said with its tries left, the field emptied, the dialog stays
+    code.fill(wrong_totp(secret))
+    ask.locator("button[type=submit]").click()
+    wrong = page_text(page, "second.wrong", tries=2)
+    assert wait_until(page, f"document.querySelector('dialog.password-ask .second-error').textContent === {json.dumps(wrong)}", 5), \
+        f"the tries left said: {ask.locator('.second-error').text_content()!r}"
+    assert page.evaluate(ASK_OPEN) and code.input_value() == "", "the dialog stays, its field emptied"
+    assert not bridge_calls(page, "keep")[1:], "nothing kept yet"
+
+    # the right code: the proof, and the login kept with it
+    code.fill(totp_code(secret, 1))
+    ask.locator("button[type=submit]").click()
+    wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
+    keeps = bridge_calls(page, "keep")
+    assert len(keeps) == 2 and len(keeps[1]) == 4 and keeps[1][3], f"asked, then kept with the proof: {keeps!r}"
+    assert [c[0] for c in bridge_calls(page)].count("proofSecond") == 2, "the wrong code and the right one sent"
+    assert not any(FACTOR_PASSWORD in b for b in bodies) and not any(FACTOR_PASSWORD in str(c) for c in bridge_calls(page)), "the password is nowhere sent"
+    panel.locator(".server-login-kept").wait_for(state="visible")
+
+    # a recovery code does as well
+    other = open_connect(new_context, guard, watch, store_config(name))
+    start_store_login(other, case)
+    other.locator("#password-ask-input").fill(FACTOR_PASSWORD)
+    other.locator("dialog.password-ask button[type=submit]").click()
+    other.locator("#password-ask-code").fill(recovery[0])
+    other.locator("dialog.password-ask button[type=submit]").click()
+    wait_toast(other, page_text(other, "connect.storeLoginDone", name="Home"))
+    assert len(bridge_calls(other, "keep")) == 2 and bridge_calls(other, "proofSecond"), "kept with the recovery code's proof"
+
+    # Cancel at the code: nothing kept, the refusal in plain words
+    third = open_connect(new_context, guard, watch, store_config(name))
+    panel = start_store_login(third, case)
+    third.locator("#password-ask-input").fill(FACTOR_PASSWORD)
+    third.locator("dialog.password-ask button[type=submit]").click()
+    third.locator("#password-ask-code").wait_for()
+    third.locator("dialog.password-ask .second-cancel").click()
+    assert wait_until(third, "!" + ASK_OPEN, 3), "Cancel closes the dialog"
+    said = page_text(third, "connect.storeLoginAsked", user=name)
+    assert wait_until(third, f"document.querySelector('.server-login .server-msg').textContent === {json.dumps(said)}", 3), "said in plain words"
+    assert len(bridge_calls(third, "keep")) == 1 and not bridge_calls(third, "proofSecond"), "nothing kept, no code sent"
+
+
+def test_connect_store_login_shows_the_next_code_once(new_context, case, watch, guard, after_pages):
+    """Store login for a user without a password (AP AppPages v1.1, Block
+    5; D15-B): the dialog asks for the user's current one-time code, with
+    the bridge's oneTimeCode on the session the app holds, which the page
+    never sees; the next code is shown once and the login is kept once it
+    is marked kept. A user without a second factor is not asked its code."""
+    name = f"sf-codes-{case.width}-{case.lang}"
+    after_pages(lambda: remove_user(name))
+    first = api_call("POST", "api/v1/login/code", {"user": name, "code": code_user(name)})
+    held = api_call("POST", "api/v1/login/second", {"pending": first["pending"], "new_code": True})
+    page = open_connect(new_context, guard, watch, store_config(name, held["token"], "code"))
+    bodies = []
+    page.on("request", lambda r: bodies.append(r.post_data or ""))
+    start_store_login(page, case)
+    ask = page.locator("dialog.password-ask")
+    assert ask.locator(".password-ask-text").inner_text() == page_text(page, "passwordAsk.codeText", user=name), "its words name the user"
+    assert not page.locator("#password-ask-factor").count(), "no second factor: no code of it asked"
+    assert [c[:3] for c in bridge_calls(page, "secondFactor")] == [["secondFactor", "s1", HOME_LAN]], "the factor's flag read through the bridge"
+    named_buttons(page, "the one-time code asked in the dialog")
+    page.locator("#password-ask-one-time").fill(held["setup_code"])
+    ask.locator("button[type=submit]").click()
+    page.locator(".new-code-value").wait_for()
+    assert page.evaluate(ASK_OPEN), "the dialog stays while the code is shown"
+    assert len(bridge_calls(page, "keep")) == 1, "nothing kept before the code is kept"
+    new_code_shown(page)
+    wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
+    keeps = bridge_calls(page, "keep")
+    assert len(keeps) == 2 and len(keeps[1]) == 4 and keeps[1][3], f"kept with the proof: {keeps!r}"
+    assert not any(held["token"] in b for b in bodies) and not any(held["token"] in str(c) for c in bridge_calls(page)), "the session never reaches the page"
+    assert [c[:3] for c in bridge_calls(page, "oneTimeCode")] == [["oneTimeCode", "s1", HOME_LAN]], "one call"
+
+
+def test_connect_back_with_the_password_dialog(new_context, case, watch, guard, after_pages):
+    """Back with the password's dialog open closes it as Cancel does, the
+    app staying; with a code shown once, which it holds (D13-A), it leaves
+    the dialog open and the app stays, until the code is kept."""
+    name = f"sf-back-{case.width}-{case.lang}"
+    after_pages(lambda: remove_user(name))
+    first = api_call("POST", "api/v1/login/code", {"user": name, "code": code_user(name)})
+    held = api_call("POST", "api/v1/login/second", {"pending": first["pending"], "new_code": True})
+    page = open_connect(new_context, guard, watch, store_config(name, held["token"], "code"))
+    panel = start_store_login(page, case)
+    back_open(page)
+    assert page.evaluate("MassimoParts.open()") == 1, "the dialog counts as open"
+    pressed_back(page)
+    assert wait_until(page, "!" + ASK_OPEN, 3), "Back closes the dialog"
+    assert wait_until(page, "MassimoParts.open() === 0", 3), "no box left; the settings it was asked in stay, which Back closes next"
+    back_open(page)
+    said = page_text(page, "connect.storeLoginAsked", user=name)
+    assert wait_until(page, f"document.querySelector('.server-login .server-msg').textContent === {json.dumps(said)}", 3), "as Cancel does: said in plain words"
+    assert page.evaluate("window.__fakeBridge.left") == 0, "the app stayed"
+
+    # the next code shown is held: Back leaves the dialog open and the app stays
+    start_store_login(page, case, panel)
+    page.locator("#password-ask-one-time").fill(held["setup_code"])
+    page.locator("dialog.password-ask button[type=submit]").click()
+    page.locator(".new-code-value").wait_for()
+    back_open(page)
+    pressed_back(page)
+    assert page.evaluate(ASK_OPEN) and page.locator(".new-code-value").is_visible(), "held: the dialog and its code stay"
+    back_open(page)
+    assert page.evaluate("window.__fakeBridge.left") == 0, "and the app stays"
+    new_code_shown(page)
+    assert wait_until(page, "!" + ASK_OPEN, 5), "kept, the dialog goes"
+    assert wait_until(page, "MassimoParts.open() === 0", 3), "no box left"
 
 
 def test_connect_pull_down(new_context, case, watch, guard):

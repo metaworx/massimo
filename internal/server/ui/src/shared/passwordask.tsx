@@ -26,16 +26,21 @@
  * that has no place of its own for it: the current password of one's own
  * change, and the first owner's where its role requires a factor to be set
  * up (Block 8). One dialog at a time: a second ask waits for the first.
+ *
+ * What it asks of its page (the sign-in, a step's request, the second
+ * factor's flag, the clock) goes through a host (host.ts): the web page's,
+ * which index.ts registers, or the one an ask is given, the apps' connect
+ * page's (AP AppPages v1.1, Block 5). A way the host does not offer ends
+ * the ask at once, as a way with no answer here does.
  */
 
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { loadIdentities, userPath } from "./account";
 import { Modal } from "./dialog";
 import { FormFooter } from "./field";
+import { type AskHost, type AskProvider, type AskWay, offers, webHost } from "./host";
 import { useLang } from "./lang";
 import { NewPassword, newPasswordProblem, PasswordField, useListWait } from "./password";
-import { me } from "./me";
 import { mounter } from "./region";
 import { type CodeWait, codeWait, type Passed, type Step, StepForm, stepTitle } from "./second";
 import { NewCode } from "./setupcode";
@@ -57,6 +62,7 @@ interface Asking {
   user: string;
   way: string;
   wait?: CodeWait;
+  host: AskHost;
   done: (a: AskAnswer | null) => void;
 }
 
@@ -107,10 +113,10 @@ function show(what: Omit<Asking, "id" | "done">): Promise<AskAnswer | null> {
  * page, and a way with no answer here; at once null where the page has
  * no place for it.
  */
-export function askPassword(params: AskParams | null): Promise<AskAnswer | null> {
+export function askPassword(params: AskParams | null, host: AskHost = webHost()): Promise<AskAnswer | null> {
   const user = typeof params?.user === "string" ? params.user : "";
   const way = typeof params?.way === "string" ? params.way : "password";
-  return user ? show({ user, way }) : Promise.resolve(null);
+  return user && offers(host, way as AskWay) ? show({ user, way, host }) : Promise.resolve(null);
 }
 
 /**
@@ -119,8 +125,9 @@ export function askPassword(params: AskParams | null): Promise<AskAnswer | null>
  * of login.js calls where its caller asks nowhere else).
  */
 export function askCode(step: Step): Promise<Passed | null> {
-  const { wait, answer } = codeWait(step);
-  show({ user: "", way: "code", wait }).then(wait.left); // Cancel, Escape, a sign-out
+  const host = webHost();
+  const { wait, answer } = codeWait(step, host);
+  show({ user: "", way: "code", wait, host }).then(wait.left); // Cancel, Escape, a sign-out
   // the step passed or ended while its dialog shows: the dialog goes
   const close = () => {
     const a = asking.peek();
@@ -160,7 +167,7 @@ function failedText(e: unknown): string {
  * calls with it. A form that is gone (its dialog cancelled or closed)
  * leaves the step, and asks no more for one that comes after.
  */
-function useCodeHere(): { wait: CodeWait | null; gone: () => boolean; ask: (step: Step) => Promise<Passed | null> } {
+function useCodeHere(host: AskHost): { wait: CodeWait | null; gone: () => boolean; ask: (step: Step) => Promise<Passed | null> } {
   const [wait, setWait] = useState<CodeWait | null>(null);
   const open = useRef<CodeWait | null>(null);
   const gone = useRef(false);
@@ -176,7 +183,7 @@ function useCodeHere(): { wait: CodeWait | null; gone: () => boolean; ask: (step
     gone: () => gone.current,
     ask(step) {
       if (gone.current) return Promise.resolve(null);
-      const w = codeWait(step);
+      const w = codeWait(step, host);
       open.current = w.wait;
       setWait(w.wait);
       return w.answer.finally(() => {
@@ -202,7 +209,7 @@ function WithPassword({ a }: { a: Asking }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const code = useCodeHere();
+  const code = useCodeHere(a.host);
   // the password's field in focus as it comes, at the start and again where the code's form gave way to it
   useEffect(() => {
     if (!code.wait) input.current?.focus();
@@ -213,7 +220,7 @@ function WithPassword({ a }: { a: Asking }) {
     setBusy(true);
     setError("");
     try {
-      const r = await signIn(a.user, password, "proof", code.ask);
+      const r = await a.host.prove(a.user, password, code.ask);
       if (!r.proof) throw new Error(t("api.badToken"));
       a.done({ proof: r.proof });
     } catch (e) {
@@ -254,7 +261,7 @@ function FirstPassword({ a }: { a: Asking }) {
   const newRef = useRef<HTMLInputElement>(null);
   const againRef = useRef<HTMLInputElement>(null);
   const listWait = useListWait();
-  const code = useCodeHere();
+  const code = useCodeHere(a.host);
   useEffect(() => {
     if (!code.wait) newRef.current?.focus();
   }, [code.wait]);
@@ -274,11 +281,12 @@ function FirstPassword({ a }: { a: Asking }) {
     setBusy(true);
     try {
       if (!setPw.current) {
-        await apiRequest("PUT", userPath(a.user), await registerPassword(a.user, password));
+        if (!a.host.setFirstPassword) throw new Error("this host sets no first password");
+        await a.host.setFirstPassword(a.user, password);
         setPw.current = password;
       }
-      const r = await signIn(a.user, setPw.current, "proof", code.ask);
-      loadMe();
+      const r = await a.host.prove(a.user, setPw.current, code.ask);
+      a.host.loadMe?.();
       if (!r.proof) throw new Error(t("api.badToken"));
       a.done({ proof: r.proof });
     } catch (e) {
@@ -307,20 +315,19 @@ function FirstPassword({ a }: { a: Asking }) {
  * says to sign out and in again.
  */
 function WithProvider({ a }: { a: Asking }) {
-  const [providers, setProviders] = useState<{ key: string; name: string }[] | null>(null);
+  const [providers, setProviders] = useState<AskProvider[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    if (appBridge()) {
+    if (a.host.inApp() || !a.host.providers) {
       setProviders([]);
       return;
     }
-    Promise.all([loadIdentities(a.user), loadLoginProviders()])
-      .then(([ids, enabled]) => setProviders(enabled.filter((p) => ids.some((i) => i.provider === p.key))))
-      .catch(() => setProviders([]));
-  }, [a.user]);
+    a.host.providers(a.user).then(setProviders, () => setProviders([]));
+  }, [a.user, a.host]);
   const go = async (key: string) => {
     try {
-      const url = await startProvider(key);
+      const url = await a.host.startProvider?.(key);
+      if (!url) throw new Error("no provider");
       a.done(null);
       location.assign(url);
     } catch (e) {
@@ -350,7 +357,10 @@ function WithProvider({ a }: { a: Asking }) {
  * the user has kept the next code, which the server gives for the one spent.
  */
 function WithOneTimeCode({ a }: { a: Asking }) {
-  const factor = !!me.peek()?.user?.second_factor;
+  // the host is asked once: a web page answers at once, the app's answer comes through its bridge
+  const asked = useRef<boolean | Promise<boolean> | null>(null);
+  if (asked.current === null) asked.current = a.host.factor();
+  const [factor, setFactor] = useState(asked.current === true);
   const [code, setCode] = useState("");
   const [second, setSecond] = useState("");
   const [error, setError] = useState("");
@@ -360,6 +370,14 @@ function WithOneTimeCode({ a }: { a: Asking }) {
   useEffect(() => {
     input.current?.focus();
   }, []);
+  // whether the user has a factor, which the form then asks the code of too; the host may have to read it first
+  useEffect(() => {
+    let live = true;
+    Promise.resolve(asked.current).then((f) => live && setFactor(!!f), () => {});
+    return () => {
+      live = false;
+    };
+  }, []);
   const submit = async (ev: Event) => {
     ev.preventDefault();
     if (busy || !code.trim() || (factor && !second.trim())) return;
@@ -367,11 +385,13 @@ function WithOneTimeCode({ a }: { a: Asking }) {
     keeping.value = true;
     setError("");
     try {
-      setGot(await apiRequest("POST", "api/v1/me/second-factor", { code: code.trim(), proof: true, factor_code: factor ? second.trim() : undefined }));
-      loadMe(); // the session has given a second factor now
+      setGot(await a.host.oneTimeCode(code.trim(), factor ? second.trim() : undefined));
+      a.host.loadMe?.(); // the session has given a second factor now
     } catch (e) {
       keeping.value = false;
-      if (!me.peek()) a.done(null); // signed out meanwhile
+      if (a.host.signedOut()) a.done(null); // signed out meanwhile
+      // the factor's flag could not be read, and the server wants its code: the field for it is shown now
+      if ((e as { code?: string }).code === "2fa_code_needed") setFactor(true);
       setError((e as Error).message);
     } finally {
       setBusy(false);
