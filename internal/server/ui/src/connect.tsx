@@ -19,9 +19,8 @@
  * MassimoParts.connection (src/connection.tsx, Block 8), the password's
  * dialog as MassimoParts.askPassword(params, host), the host the page's own
  * (Block 5), and the list's ☰ as MassimoParts.menu (src/listmenu.tsx,
- * Block 6), and a server's row ⋯ as MassimoParts.rowMenu (src/rowmenu.tsx,
- * Block 12), and a list row's head as MassimoParts.rowHead
- * (src/shared/listrow.tsx, AP Dropdowns v1.5, Block 19). The page
+ * Block 6), and a server's row, its head and ⋯, as MassimoParts.serverHead
+ * (src/serverhead.tsx, Blocks 12 and 14). The page
  * holds what it draws with: the style sheet, the texts of i18n.js and the
  * marks' symbols, mark-warn and mark-x.
  */
@@ -33,11 +32,10 @@ import type { Outcome } from "./shared/action";
 import { ResultLine } from "./shared/badge";
 import "./connection";
 import "./listmenu";
-import "./rowmenu";
+import "./serverhead";
 import { CopyPair, copyHandlers } from "./shared/copy";
 import { type Fact, KvList } from "./shared/kv";
 import { live } from "./shared/live";
-import { mountRowHead } from "./shared/listrow";
 import { type PageLink, PageLinks } from "./shared/pagelinks";
 import { askPassword } from "./shared/passwordask";
 import { closeTopPopup, openPopups, watchPopups } from "./shared/popup";
@@ -254,7 +252,6 @@ register("takeOn", takeOn);
 register("facts", facts);
 register("askPassword", askPassword);
 register("pageLinks", mountPageLinks);
-register("rowHead", mountRowHead);
 register("open", openPopups);
 register("closeTop", closeTopPopup);
 register("watch", watchPopups);

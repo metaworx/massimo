@@ -438,21 +438,26 @@ function moveSheet(s, url) {
   });
 }
 
-// stateBadge says what a server's probe found.
+// rowBadge is a badge as the row's head takes it, data (MassimoParts.serverHead).
+function rowBadge(text, kind) {
+  return { kind, text };
+}
+
+// stateBadge says what a server's probe found, as a badge's data.
 function stateBadge(state) {
   switch (state) {
     case "lan":
-      return badgeEl(t("connect.state.lan"), "ok");
+      return rowBadge(t("connect.state.lan"), "ok");
     case "remote":
-      return badgeEl(t("connect.state.remote"), "ok");
+      return rowBadge(t("connect.state.remote"), "ok");
     case "cert":
-      return badgeEl(t("connect.state.cert"), "warn");
+      return rowBadge(t("connect.state.cert"), "warn");
     case "other":
-      return badgeEl(t("connect.state.other"), "warn");
+      return rowBadge(t("connect.state.other"), "warn");
     case "offline":
-      return badgeEl(t("connect.state.offline"), "bad");
+      return rowBadge(t("connect.state.offline"), "bad");
     default:
-      return badgeEl(t("connect.state.probing"), "mode");
+      return rowBadge(t("connect.state.probing"), "mode");
   }
 }
 
@@ -475,21 +480,22 @@ function byName(servers) {
   return [...servers].sort((a, b) => c.compare(shownName(a), shownName(b)));
 }
 
-// rowMenus are the ⋯ of the rows (MassimoParts.rowMenu), by row.
+// rowMenus are the heads of the rows (MassimoParts.serverHead), by row.
 const rowMenus = new WeakMap();
 
 // serverRow is a server's row, wired by its id: a tap opens the server,
 // the app asking for the fingerprint first where a login is kept, as its
 // rule says (open, contract version 5); a long press (the context menu)
-// opens the row's ⋯ (AP AppPages v1.2, Block 12), whose items open the
+// opens the row's ⋯ (AP AppPages v1.2, Block 12; the row's head is the
+// shared list row's, Block 14), whose items open the
 // server as the tap does or at its sign-in card ({signIn: true}), sign
 // out, forget the login, open the settings at a tab or remove the server.
 function serverRow(id) {
   const li = fromTemplate("tpl-server");
   li.dataset.id = id;
-  const open = li.querySelector(".server-open");
-  open.addEventListener("click", () => openServer(id));
-  const menu = window.MassimoParts.rowMenu(li.querySelector(".server-menu-host"), {
+  const host = li.querySelector(".server-head");
+  const menu = window.MassimoParts.serverHead(host, {
+    tap: () => openServer(id),
     open: () => menu.run(() => openServer(id)),
     signIn: () => menu.run(() => openServer(id, { signIn: true })),
     signOut: () => menu.run(() => signOut(id, null, null)),
@@ -502,14 +508,16 @@ function serverRow(id) {
     },
   });
   rowMenus.set(li, menu);
-  open.addEventListener("contextmenu", (ev) => {
+  // a long press on the row's button (not on the ⋯, nor on the settings under the head)
+  host.addEventListener("contextmenu", (ev) => {
+    if (!ev.target.closest(".server-open")) return;
     ev.preventDefault();
     menu.open();
   });
   return li;
 }
 
-// rowMenuState says what a server's ⋯ holds (rowmenu.tsx, D21-A): where a
+// rowMenuState says what a server's ⋯ holds (serverhead.tsx, D21-A): where a
 // login is kept or a session held, Open as the session's user, else the
 // login's, its icon saying how Open goes, which the app's rule answers
 // (`opening`, within contract version 10: ask, login and trade ask for the
@@ -529,10 +537,10 @@ function rowMenuState(s) {
   let rule = s.opening;
   if (rule === "trade" && plain) rule = "open";
   const how = !user || !rule || (rule === "login" && plain) ? "" : rule !== "open" ? "fingerprint" : s.login ? "key" : "person";
-  return { name: shownName(s), as: !!user, user, how, signOut: !!s.session, forget: !!s.login };
+  return { as: !!user, user, how, signOut: !!s.session, forget: !!s.login };
 }
 
-// showWhere writes a row's address, or leaves it out where it is the
+// showWhere writes a found row's address, or leaves it out where it is the
 // row's name already, as for a server named by its address.
 function showWhere(el, where, name) {
   el.textContent = where === name ? "" : where;
@@ -549,20 +557,17 @@ function shownDown(p) {
   return st !== undefined && st !== "lan" && st !== "remote";
 }
 
-// fillRow writes a server's name, address, state and session into its
-// row, and its settings under it while they are open; the session's badge
+// fillRow hands a server's name, address, state and session to its row's
+// head (serverhead.tsx), and its settings under it while they are open; the session's badge
 // is grey while the server is shown down (shownDown).
 function fillRow(li, s) {
   const p = conn.probes[s.id] || { state: "probing" };
   const name = shownName(s);
-  li.querySelector(".server-name").textContent = name;
-  showWhere(li.querySelector(".server-where"), hostOf(p.url || s.lan || s.remote), name);
-  const badges = li.querySelector(".server-badges");
-  clear(badges);
-  badges.appendChild(stateBadge(p.state));
-  if (p.url && plainOutside(p.url)) badges.appendChild(badgeEl(t("connect.state.plain"), "warn"));
-  if (s.session) badges.appendChild(badgeEl(t("connect.signedIn", { name: s.session }), (shownDown(p) ? "mode" : "fill-ok") + " session-badge"));
-  rowMenus.get(li).show(rowMenuState(s));
+  const where = hostOf(p.url || s.lan || s.remote);
+  const badges = [stateBadge(p.state)];
+  if (p.url && plainOutside(p.url)) badges.push(rowBadge(t("connect.state.plain"), "warn"));
+  if (s.session) badges.push(rowBadge(t("connect.signedIn", { name: s.session }), (shownDown(p) ? "mode" : "fill-ok") + " session-badge"));
+  rowMenus.get(li).show({ ...rowMenuState(s), name, where: where === name ? "" : where, badges });
   if (conn.open === s.id && conn.panel && conn.panel.parentNode !== li) li.appendChild(conn.panel);
   if (conn.open === s.id && conn.panel) fillFacts(conn.panel, s);
   if (conn.open !== s.id) {
@@ -1649,7 +1654,7 @@ function askRemove(id, menu) {
 // the next time the app reaches the server (`pending`, contract version 6),
 // and a key listed at the server alone, to revoke under My profile. An
 // error is said in the toast, the list read again for what the app did
-// before it. The row's ⋯ hands the focus on as the row goes (rowmenu.tsx).
+// before it. The row's ⋯ hands the focus on as the row goes (serverhead.tsx).
 async function removeServer(id) {
   const s = serverById(id);
   const p = conn.probes[id] || {};

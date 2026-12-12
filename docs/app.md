@@ -52,10 +52,16 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   the user the app is signed in as there (`session`); a tap opens the server,
   the app asking for the fingerprint first where a login is kept,
   as `open`'s rule says (below), a long press opens the row's ⋯;
-  each row ends in a **⋯ menu** (AP AppPages v1.2, Block 12; the shared
-  `Dots`, drawn by `MassimoParts.rowMenu` of `ui/src/rowmenu.tsx`), in
-  place of the cog and the sign-in icon, whose items follow what the app
-  holds for the server (D21-A): where a login is kept or a session held,
+  a row is the shared list row's head (AP AppPages, Block 14, D27-D;
+  `MassimoParts.serverHead` of `ui/src/serverhead.tsx`, which draws `RowHead`,
+  below): one button (`button.server-open`) with the servers icon, the name
+  (`.server-name`) and the badges after it on its line, and the address under
+  both (`.server-where`, none drawn where it is the name), and, beside it,
+  never inside, the row's
+  **⋯ menu** (AP AppPages v1.2, Block 12; the shared `Dots`,
+  `summary.server-menu-btn`), always the head's right-most item, as tall as
+  the row, in place of the cog and the sign-in icon, whose items follow
+  what the app holds for the server (D21-A): where a login is kept or a session held,
   **Open as {user}** (the session's user where the app holds both, a name
   longer than 24 characters ending in "…", its title the whole name) with
   the icon of how Open goes, the fingerprint where the phone asks first,
@@ -458,67 +464,21 @@ with its head, Login and Info:
 
 The page's script keeps the sections of Login and Info.
 
-### A list row's head
+### A server's row
 
-`MassimoParts.rowHead(host, props)` (AP Dropdowns v1.5, Block 19;
-`ui/src/shared/listrow.tsx`, the shared `RowHead`, docs/ui.md) draws a list
-row's head into `host`, an element of the page that stays where it is in the
-row, and returns a handle: `set(props)` draws it again with new props, in
-place, and `destroy()` takes it from the host.
-The part is the one the web page's own list rows draw (a device's, a server
-backup key's, a device of Your devices): the app gets the same head and the
-same rule, the menu **⋯** always the head's right-most item, top right
-whatever wraps.
-The page's own script calls it once for each row and redraws the row through
-`set`: a redraw that happens while the row's ⋯ is open or holds the focus
-leaves both, for no prop change remounts, every slot of the head keeps its
-place and a slot left out is empty there.
-The part mounted alone hands no focus over where its row goes: it has no root
-to read the row's neighbours from, so that stays the page's, as `rowMenu`'s
-does for the servers of the list.
-
-The props, all but `title` optional:
-
-- **`icon`**, a symbol of the page's sprite, drawn before the title in a `span`
-  of the class `iconCls` and `list-row-icon`, named by `iconLabel` (its `title`
-  and `aria-label`, its role `img`); none given, none drawn;
-- **`title`** and **`badges`**, drawn in the who (`.list-row-who`, `whoCls`
-  beside it), the title first; `title` is a text, which the part draws in a
-  `span` of the classes `titleCls` and `list-row-title`, so that the page's
-  script styles it as it styles its own markup, and which a redraw with
-  another text changes in place; `badges` is a list of `{kind, text, title}`,
-  which the part draws as the badges of the page (`Badge`: `ok`, `warn`,
-  `bad`, `mode`, …), each kept by its kind and text through a redraw;
-- **`sub`**, a text, which the part draws in a `span` of the classes `subCls`
-  and `list-row-sub`: in the plain mode as the head's next sibling, under it
-  (`.list-row-head + .list-row-sub`), with `main` `"button"` inside the button,
-  after the who, in `.list-row-text`; a redraw with another text changes it in
-  place;
-- **`items`**, a list of `{cls, label, disabled, onClick}`, which the part draws
-  as the `MenuItem`s of the ⋯; `cls` gives an item an identity that a redraw
-  keeps, so that an item whose label changes is the same node, the focus on it
-  and the ⋯ open as they were, and an item without a `cls` is kept by its
-  place in the list; none given, or an empty list, no ⋯; with `label`, the ⋯'s
-  name for a screen reader, after what it acts on, `busy`, which turns it, and
-  `menuCls` and `menuSummaryCls`, the classes of its menu and its button
-  beside the part's;
-- **`main`**, `"plain"` where not given, or `"button"` with `onOpen`, where the
-  icon, the title, the sub-line and the badges are the content of ONE `button`
-  (`openCls` beside `list-row-open`), with ⋯ its next sibling, never inside
-  it, so that the sub-line is text and no more;
-- **`headCls`**, the head's class beside the part's `list-row-head`.
-
-A caller of the parts, not the page's script, gives `title`, `badges`, `sub`
-and `items` as elements, as `RowHead` takes them (docs/ui.md), and the other
-props as `ListRow` does; it is the web page's rows that do, and an element
-given as `title` or `sub` is drawn as it is, with no span of the part's round
-it and so no `titleCls` or `subCls`.
-`MassimoParts.rowHead` is the one entry that takes a text for `title` and
-`sub` and `badges` and `items` as data, for the page's script has no way to
-make an element.
-The Android tests read none of it yet: the app's server row stays
-`li.server-row` with `button.server-open` and `.server-menu-btn` until it
-takes the part (AP AppPages).
+A server's row draws the shared list row's head (`RowHead` of
+`ui/src/shared/listrow.tsx`, AP Dropdowns v1.5, Block 19; docs/ui.md;
+AP AppPages, Block 14, D27-D):
+`MassimoParts.serverHead(host, actions)` of `ui/src/serverhead.tsx` draws
+`RowHead` with `main` `"button"` as elements, for
+the ⋯'s items keep their icons, `busy` and the hand-over of the row; the page
+gives it the name, the address (`""` where it is the name) and the badges as
+data (`{kind, text}`).
+The row stays `li.server-row` with `div.server-head` for the head and the
+settings panel after it, and the Android tests read the classes they read
+before: `.server-row`, `button.server-open`, `.server-menu-btn` and
+`.server-menu-<item>`; `.server-name` and `.server-where` stay for the UI tests
+and the styles.
 
 ## The bridge, `window.massimo`
 
