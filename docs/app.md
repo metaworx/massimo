@@ -483,17 +483,25 @@ The props, all but `title` optional:
   of the class `iconCls` and `list-row-icon`, named by `iconLabel` (its `title`
   and `aria-label`, its role `img`); none given, none drawn;
 - **`title`** and **`badges`**, drawn in the who (`.list-row-who`, `whoCls`
-  beside it), the title first; `title` is a text, `badges` a text or a list of
-  `{kind, text, title}`, which the part draws as the badges of the page
-  (`Badge`: `ok`, `warn`, `bad`, `mode`, …), each kept by its kind and text
-  through a redraw;
-- **`sub`**, a text, under the head in the plain mode (`.list-row-head + *`),
-  inside the button with `main` `"button"`;
+  beside it), the title first; `title` is a text, which the part draws in a
+  `span` of the classes `titleCls` and `list-row-title`, so that the page's
+  script styles it as it styles its own markup, and which a redraw with
+  another text changes in place; `badges` is a list of `{kind, text, title}`,
+  which the part draws as the badges of the page (`Badge`: `ok`, `warn`,
+  `bad`, `mode`, …), each kept by its kind and text through a redraw;
+- **`sub`**, a text, which the part draws in a `span` of the classes `subCls`
+  and `list-row-sub`: in the plain mode as the head's next sibling, under it
+  (`.list-row-head + .list-row-sub`), with `main` `"button"` inside the button,
+  after the who, in `.list-row-text`; a redraw with another text changes it in
+  place;
 - **`items`**, a list of `{cls, label, disabled, onClick}`, which the part draws
-  as the `MenuItem`s of the ⋯ (`cls` also keys them); none given, or an empty
-  list, no ⋯; with `label`, the ⋯'s name for a screen reader, after what it
-  acts on, `busy`, which turns it, and `menuCls` and `menuSummaryCls`, the
-  classes of its menu and its button beside the part's;
+  as the `MenuItem`s of the ⋯; `cls` gives an item an identity that a redraw
+  keeps, so that an item whose label changes is the same node, the focus on it
+  and the ⋯ open as they were, and an item without a `cls` is kept by its
+  place in the list; none given, or an empty list, no ⋯; with `label`, the ⋯'s
+  name for a screen reader, after what it acts on, `busy`, which turns it, and
+  `menuCls` and `menuSummaryCls`, the classes of its menu and its button
+  beside the part's;
 - **`main`**, `"plain"` where not given, or `"button"` with `onOpen`, where the
   icon, the title, the sub-line and the badges are the content of ONE `button`
   (`openCls` beside `list-row-open`), with ⋯ its next sibling, never inside
@@ -502,9 +510,12 @@ The props, all but `title` optional:
 
 A caller of the parts, not the page's script, gives `title`, `badges`, `sub`
 and `items` as elements, as `RowHead` takes them (docs/ui.md), and the other
-props as `ListRow` does; it is the web page's rows that do.
-`MassimoParts.rowHead` is the one entry that takes `badges` and `items` as
-data, for the page's script has no way to make an element.
+props as `ListRow` does; it is the web page's rows that do, and an element
+given as `title` or `sub` is drawn as it is, with no span of the part's round
+it and so no `titleCls` or `subCls`.
+`MassimoParts.rowHead` is the one entry that takes a text for `title` and
+`sub` and `badges` and `items` as data, for the page's script has no way to
+make an element.
 The Android tests read none of it yet: the app's server row stays
 `li.server-row` with `button.server-open` and `.server-menu-btn` until it
 takes the part (AP AppPages).

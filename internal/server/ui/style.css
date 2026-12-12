@@ -1935,13 +1935,14 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
   border-top: 1px solid var(--line);
 }
 .device:first-child { border-top: none; }
-/* A list row's head (shared/listrow.tsx, AP Dropdowns v1.5, Block 19; the first lines of AP Dropdowns v1.3, Block 13): its icon, its who (the title, then the badges), which wrap in a column of their own, and its menu ⋯, always the right-most item of the head, top right whatever wraps; or, with main "button", one button that holds the icon, the who and the sub-line, with ⋯ beside it, never inside. A row's own classes (.device-head, .device-main, .sb-row-head, .notify-device-head) add what is theirs alone, and the root takes no rule here. */
+/* A list row's head (shared/listrow.tsx, AP Dropdowns v1.5, Block 19; the first lines of AP Dropdowns v1.3, Block 13): its icon, its who (the title, then the badges), which wrap in a column of their own, and its menu ⋯, always the right-most item of the head, top right whatever wraps; or, with main "button", one button that holds the icon, the who and the sub-line, with ⋯ beside it, never inside. A text given as the title or the sub-line (the plain code's) is a span of its own (.list-row-title, .list-row-sub) that breaks anywhere, an address among it. A row's own classes (.device-head, .device-main, .sb-row-head, .notify-device-head) add what is theirs alone, and the root takes no rule here. */
 .list-row-head { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 4px 8px; }
 .list-row-icon { display: inline-flex; flex: none; }
 .list-row-who { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .list-row-head > details.dots { flex: none; order: 1; }
 .list-row-open { display: flex; flex: 1 1 auto; align-items: flex-start; gap: 4px 8px; min-width: 0; text-align: start; }
 .list-row-text { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.list-row-title, .list-row-sub { overflow-wrap: anywhere; }
 /* a device's first line: its icon placed on the name's first line */
 .device-head > .device-type-icon { margin-top: 0.15em; }
 .device-name { font-weight: 600; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }

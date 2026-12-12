@@ -912,19 +912,21 @@ hence `failed_checks_forgotten`.
 - `test_list_row.py`, a list row's head, the shared part of `ui/src/shared/listrow.tsx`
   (Dropdowns v1.5, Block 19), drawn on the connect page through
   `MassimoParts.rowHead(host, props)` (docs/app.md), a fake bridge that lists no server:
-  the plain head's icon (named, role img), title, badges and ⋯ in that order, ⋯ the
+  the plain head's icon (named, role img), title (a span of the classes the caller
+  gives beside `list-row-title`), badges and ⋯ in that order, ⋯ the
   head's last item at its top right and beside the who, the badges on a line of
   their own at 390 px where they do not fit and beside the title at 1100 px, the
-  sub-line under the head, no horizontal scroll;
+  sub-line (a span of the caller's classes) after the head, no horizontal scroll;
   with `main` `"button"` the icon, title, sub-line and badges are ONE button, its
   class the caller's, and ⋯ its next sibling and outside it, right-most with its
   right edge the head's, a tap on the button calling `onOpen` once, a tap on ⋯ and
   on an item not;
   a redraw (`set`: another title and sub-line, a badge gone and another come, an item
-  off) leaves the same nodes, the focus on ⋯ and an open ⋯ open, and the focus on a
+  off, an item without a class renamed) leaves the same nodes, the focus on ⋯ and an open ⋯ open, and the focus on a
   closed ⋯;
   the classes the caller gives beside the part's own, on the head, the who, the
-  icon, the menu and its button; no item, no ⋯, and an item brings it in.
+  icon, the menu and its button, and the part's alone on a title and a sub-line
+  given without any; no item, no ⋯, and an item brings it in.
   The five rows that draw the part are read by the tests of their pages
   (`test_more_dots.py`, `test_dots.py`, `test_rooms.py`, `test_server_backups.py` and
   the rest), which stand as they were.

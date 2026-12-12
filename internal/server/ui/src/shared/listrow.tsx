@@ -40,12 +40,16 @@ export interface RowHeadProps {
   iconCls?: string;
   /** The icon's name for a screen reader and its tooltip (title and aria-label of its span, whose role is img). */
   iconLabel?: string;
-  /** The title: first in the who. */
+  /** The title: first in the who. A text (the plain code's) is drawn in a span of the classes titleCls and list-row-title; a node is drawn as it is. */
   title: ComponentChildren;
   /** The badges: after the title in the who. */
   badges?: ComponentChildren;
-  /** The sub-line: under the head, in the row; inside the button, and so phrasing content, with main "button". */
+  /** The sub-line: under the head, in the row; inside the button, and so phrasing content, with main "button". A text is drawn in a span of the classes subCls and list-row-sub; a node is drawn as it is. */
   sub?: ComponentChildren;
+  /** The classes of the span that a title given as text is drawn in, before the part's list-row-title; none for a title given as a node. */
+  titleCls?: string;
+  /** The classes of the span that a sub-line given as text is drawn in, before the part's list-row-sub; none for a sub-line given as a node. */
+  subCls?: string;
   /** The ⋯'s items, MenuItems of the caller's, Dots' children: none drawn, no ⋯. */
   items?: ComponentChildren;
   /** The ⋯'s name for a screen reader, after what it acts on. */
@@ -97,6 +101,18 @@ function drawn(items: ComponentChildren): boolean {
 }
 
 /**
+ * wrapped draws a text, the plain code's title or sub-line, in a span of the
+ * classes the caller gives and the part's own, so that the caller can style
+ * it as it styles its own markup (the app's server name and address). A node
+ * is drawn as it is: a caller of the parts gives its own element, which
+ * gains no wrapper, and the empty text draws nothing.
+ */
+function wrapped(node: ComponentChildren, own: string, cls?: string): ComponentChildren {
+  if (typeof node !== "string" && typeof node !== "number") return node;
+  return node === "" ? null : <span class={join(cls, own)}>{node}</span>;
+}
+
+/**
  * RowHead is a row's head, left to right: the icon, the who (the title, then
  * the badges), and ⋯, the right-most item. In the plain mode the sub-line
  * follows the head, a sibling of it; with main "button" the icon and, in a
@@ -104,7 +120,9 @@ function drawn(items: ComponentChildren): boolean {
  * which fills the head up to ⋯. The ⋯ stays a sibling of the button: a
  * button holds no other control.
  */
-export function RowHead({ icon, iconCls, iconLabel, title, badges, sub, items, label, busy, menuRef, menuCls, menuSummaryCls, main, onOpen, openCls, headCls, whoCls }: RowHeadProps) {
+export function RowHead({ icon, iconCls, iconLabel, title, titleCls, badges, sub, subCls, items, label, busy, menuRef, menuCls, menuSummaryCls, main, onOpen, openCls, headCls, whoCls }: RowHeadProps) {
+  const name = wrapped(title, "list-row-title", titleCls);
+  const line = wrapped(sub, "list-row-sub", subCls);
   const mark = icon ? (
     <span class={join(iconCls, "list-row-icon")} role="img" title={iconLabel} aria-label={iconLabel}>
       <Icon symbol={icon} cls="ni" />
@@ -112,7 +130,7 @@ export function RowHead({ icon, iconCls, iconLabel, title, badges, sub, items, l
   ) : null;
   const who = (
     <span class={join(whoCls, "list-row-who")}>
-      {title}
+      {name}
       {badges}
     </span>
   );
@@ -128,7 +146,7 @@ export function RowHead({ icon, iconCls, iconLabel, title, badges, sub, items, l
           {mark}
           <span class="list-row-text">
             {who}
-            {sub}
+            {line}
           </span>
         </button>
         {menu}
@@ -142,7 +160,7 @@ export function RowHead({ icon, iconCls, iconLabel, title, badges, sub, items, l
         {who}
         {menu}
       </div>
-      {sub}
+      {line}
     </>
   );
 }
@@ -231,7 +249,13 @@ function isData<T extends object>(list: unknown, key: keyof T): list is T[] {
   return Array.isArray(list) && list.length > 0 && list.every((x) => typeof x === "object" && x !== null && !("props" in x) && key in x);
 }
 
-/** drawable is props as a RowHead draws them: the badges and items given as data made Badge and MenuItem elements, each kept by its own key. */
+/**
+ * drawable is props as a RowHead draws them: the badges and items given as
+ * data made Badge and MenuItem elements, each kept by its own key. A badge is
+ * kept by its kind and text, an item by its cls where it has one, else by its
+ * place, so that an item whose label changes is the same node, with the focus
+ * and an open ⋯ kept.
+ */
 function drawable({ badges, items, ...rest }: MountedRowProps): RowHeadProps {
   return {
     ...rest,
@@ -239,7 +263,7 @@ function drawable({ badges, items, ...rest }: MountedRowProps): RowHeadProps {
       ? badges.map((b) => <Badge key={b.kind + ":" + b.text} kind={b.kind} text={b.text} title={b.title} />)
       : (badges as ComponentChildren),
     items: isData<RowItem>(items, "label")
-      ? items.map((i) => <MenuItem key={i.cls || i.label} cls={i.cls} label={i.label} disabled={i.disabled} onClick={i.onClick} />)
+      ? items.map((i, n) => <MenuItem key={i.cls || n} cls={i.cls} label={i.label} disabled={i.disabled} onClick={i.onClick} />)
       : (items as ComponentChildren),
   };
 }

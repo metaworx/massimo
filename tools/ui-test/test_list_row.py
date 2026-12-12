@@ -45,13 +45,13 @@ MOUNT = """([id, props]) => {
 SET = "([id, props]) => window.__rows[id].set(window.__attach(props))"
 
 # The head's parts and where they lie: the order of its children, the boxes of the head, the who, ⋯ and the icon, and the
-# title's text, which is a text node, and the badges, against each other.
+# title, a span, and the badges, against each other.
 HEAD = """(sel) => {
   const host = document.querySelector(sel), head = host.querySelector(".list-row-head");
   const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
   const who = head.querySelector(".list-row-who"), dots = head.querySelector(":scope > details.dots"), icon = head.querySelector(".list-row-icon");
   const range = document.createRange();
-  range.selectNodeContents(who.firstChild);
+  range.selectNodeContents(who.querySelector(".list-row-title"));
   const flags = [...who.querySelectorAll(".flag")].map(box);
   return {
     kids: [...head.children].map((c) => c.classList[0]),
@@ -77,15 +77,12 @@ BUTTON = """(sel) => {
   };
 }"""
 
-# What follows the head in the row, a plain mode's sub-line: a text here, which the page's script gives, a node where a part does.
-AFTER = "(sel) => document.querySelector(sel + ' .list-row-head').nextSibling?.textContent"
-
 # The nodes a redraw has to leave, marked before it.
 MARK = """(sel) => {
   const head = document.querySelector(sel + " .list-row-head");
   window.__marked = { head, icon: head.querySelector(".list-row-icon"), who: head.querySelector(".list-row-who"), menu: head.querySelector("details.dots"),
     summary: head.querySelector("details.dots > summary"), mode: [...head.querySelectorAll(".flag")].find((f) => f.textContent === "Expert"),
-    title: head.querySelector(".list-row-who").firstChild };
+    title: head.querySelector(".list-row-title"), sub: head.nextElementSibling, item: null };
 }"""
 KEPT = """(sel) => {
   const head = document.querySelector(sel + " .list-row-head"), m = window.__marked, menu = head.querySelector("details.dots");
@@ -93,10 +90,12 @@ KEPT = """(sel) => {
     head: head === m.head, icon: head.querySelector(".list-row-icon") === m.icon, who: head.querySelector(".list-row-who") === m.who,
     menu: menu === m.menu, summary: head.querySelector("details.dots > summary") === m.summary,
     mode: [...head.querySelectorAll(".flag")].find((f) => f.textContent === "Expert") === m.mode,
-    title: head.querySelector(".list-row-who").firstChild === m.title,
+    title: head.querySelector(".list-row-title") === m.title, sub: head.nextElementSibling === m.sub,
+    item: !m.item || document.querySelectorAll(sel + " .menu-items button")[1] === m.item,
     focus: document.activeElement === m.summary, open: menu.open,
     flags: [...head.querySelectorAll(".flag")].map((f) => f.textContent),
-    text: head.querySelector(".list-row-who").firstChild.textContent,
+    text: head.querySelector(".list-row-title").textContent, subText: head.nextElementSibling.textContent,
+    itemText: document.querySelectorAll(sel + " .menu-items button")[1]?.textContent,
   };
 }"""
 
@@ -128,7 +127,7 @@ def test_the_plain_head_keeps_its_menu_right_most(new_context, case, watch, guar
     in it. The page has no horizontal scroll."""
     page = open_page(new_context, guard, watch)
     host = mount(page, "plain", {"icon": "icon-servers", "iconLabel": "A kind of device", "title": TITLE, "badges": BADGES, "sub": "A sub-line under the head",
-                                 "items": ITEMS, "label": "Actions of the row"})
+                                 "titleCls": "my-title", "subCls": "my-sub muted", "items": ITEMS, "label": "Actions of the row"})
     got = page.evaluate(HEAD, "#plain")
     assert got["kids"] == ["list-row-icon", "list-row-who", "menu"], f"the icon, the who and ⋯ in the head: {got['kids']}"
     assert got["last"], "⋯ is the head's last item"
@@ -145,7 +144,14 @@ def test_the_plain_head_keeps_its_menu_right_most(new_context, case, watch, guar
         assert got["flagTop"] >= got["titleBottom"] - 1, f"the badges on a line of their own where they do not fit: {got}"
     else:
         assert got["flagTop"] < got["titleBottom"], f"the badges beside the title where they fit: {got}"
-    assert page.evaluate(AFTER, "#plain") == "A sub-line under the head", "the sub-line follows the head, outside it"
+    title = host.locator(".list-row-who > .list-row-title")
+    assert title.get_attribute("class").split() == ["my-title", "list-row-title"] and title.inner_text() == TITLE, "the title in a span of the caller's class"
+    assert page.evaluate("(sel) => document.querySelector(sel + ' .list-row-who').firstElementChild.classList.contains('list-row-title')", "#plain"), \
+        "the title's span is the who's first item"
+    sub = host.locator(".list-row-head + .list-row-sub")
+    assert sub.get_attribute("class").split() == ["my-sub", "muted", "list-row-sub"], "the sub-line in a span of the caller's classes, after the head"
+    assert sub.inner_text() == "A sub-line under the head" and host.locator(".list-row-head .list-row-sub").count() == 0, \
+        "the sub-line follows the head, outside it"
     assert scroll_width(page) <= case.width, f"no horizontal scroll: {scroll_width(page)} px"
     dots_button(host).click()
     host.locator(".menu-items button").first.wait_for(state="visible")
@@ -162,13 +168,18 @@ def test_a_button_head_holds_one_button_with_its_menu_beside_it(new_context, cas
     an item's click calls the item's action alone."""
     page = open_page(new_context, guard, watch)
     host = mount(page, "open", {"main": "button", "openCls": "row-open-btn", "icon": "icon-servers", "iconLabel": "A server", "title": "A server",
-                                "sub": "https://server.example.test:8099/", "badges": BADGES, "items": ITEMS, "label": "Actions of the server"})
+                                "sub": "https://server.example.test:8099/", "titleCls": "my-title", "subCls": "my-sub mono", "badges": BADGES, "items": ITEMS,
+                                "label": "Actions of the server"})
     got = page.evaluate(BUTTON, "#open")
     assert got["buttons"] == 1 and got["kids"] == ["button", "details"], f"one button and ⋯ in the head: {got['kids']}"
     assert got["next"] and got["outside"] and got["nested"] == 0, f"⋯ beside the button, not inside it, which holds no other control: {got}"
     assert got["inside"]["icon"] and got["inside"]["who"] and got["inside"]["flags"] == 3, f"the icon, the title and the badges inside it: {got}"
     assert "https://server.example.test:8099/" in got["inside"]["text"] and "A server" in got["inside"]["text"], f"the title and the sub-line inside it: {got}"
     assert "row-open-btn" in host.locator("button.list-row-open").get_attribute("class").split(), "the caller's class on the button"
+    title, sub = host.locator("button.list-row-open .list-row-who > .list-row-title"), host.locator("button.list-row-open .list-row-text > .list-row-sub")
+    assert title.get_attribute("class").split() == ["my-title", "list-row-title"] and title.inner_text() == "A server", "the title's span, the caller's class on it"
+    assert sub.get_attribute("class").split() == ["my-sub", "mono", "list-row-sub"] and sub.inner_text() == "https://server.example.test:8099/", \
+        "the sub-line's span, in the button after the who, the caller's classes on it"
     assert abs(got["dots"]["right"] - got["head"]["right"]) <= 1.5, f"⋯ at the head's right edge: {got}"
     assert got["dots"]["top"] - got["head"]["top"] <= 1.5, f"⋯ at the head's top: {got}"
     assert got["button"]["right"] <= got["dots"]["left"] + 1, f"the button ends where ⋯ begins: {got}"
@@ -186,27 +197,31 @@ def test_a_button_head_holds_one_button_with_its_menu_beside_it(new_context, cas
 
 def test_a_redraw_keeps_the_nodes_the_focus_and_an_open_menu(new_context, case, watch, guard):
     """A redraw with new props (the handle's set: another title, a badge gone
-    and another come, another sub-line, an item off) is an update in place:
-    the head, the icon, the who, the title's text node, the badge that stays
-    and ⋯ with its button are the same nodes, the focus stays on ⋯'s button
-    and an open ⋯ stays open with its items."""
+    and another come, another sub-line, an item off, an item without a class
+    renamed) is an update in place: the head, the icon, the who, the title's
+    span and the sub-line's, the badge that stays, the renamed item and ⋯ with
+    its button are the same nodes, the focus stays on ⋯'s button and an open ⋯
+    stays open with its items."""
     page = open_page(new_context, guard, watch)
     host = mount(page, "again", {"icon": "icon-servers", "iconLabel": "A kind", "title": "First title", "badges": BADGES, "sub": "First sub-line",
-                                 "items": ITEMS, "label": "Actions of the row"})
+                                 "items": [ITEMS[0], {"label": "A plain item"}], "label": "Actions of the row"})
     page.evaluate(MARK, "#again")
     dots_button(host).click()
     host.locator(".menu-items button").first.wait_for(state="visible")
+    page.evaluate("(sel) => { window.__marked.item = document.querySelectorAll(sel + ' .menu-items button')[1]; }", "#again")
     assert page.evaluate("document.activeElement === window.__marked.summary"), "the focus on ⋯ after its tap"
     page.evaluate(SET, ["again", {"icon": "icon-servers", "iconLabel": "A kind", "title": "Second title",
                                   "badges": [{"kind": "mode", "text": "Expert"}, {"kind": "bad", "text": "Gone"}], "sub": "Second sub-line",
-                                  "items": [{"cls": "row-first", "label": "First action", "disabled": True}, ITEMS[1]], "label": "Actions of the row"}])
+                                  "items": [{"cls": "row-first", "label": "First action", "disabled": True}, {"label": "A renamed plain item"}],
+                                  "label": "Actions of the row"}])
     ok, got = settled(page, lambda: page.evaluate(KEPT, "#again"), lambda k: k["text"] == "Second title")
     assert ok, f"the title changed: {got}"
-    assert all(got[n] for n in ("head", "icon", "who", "menu", "summary", "mode", "title")), f"the same nodes after a redraw: {got}"
+    assert all(got[n] for n in ("head", "icon", "who", "menu", "summary", "mode", "title", "sub", "item")), f"the same nodes after a redraw: {got}"
     assert got["flags"] == ["Expert", "Gone"], f"a badge gone, another come, the one that stays: {got}"
     assert got["focus"] and got["open"], f"the focus on ⋯ and ⋯ open: {got}"
-    assert page.evaluate(AFTER, "#again") == "Second sub-line", "the sub-line follows"
-    assert host.locator(".menu-items .row-first").is_disabled() and host.locator(".menu-items .row-second").is_enabled(), "an item's state follows"
+    assert got["subText"] == "Second sub-line", "the sub-line follows"
+    assert got["itemText"] == "A renamed plain item", "an item without a class is the same node under another label"
+    assert host.locator(".menu-items .row-first").is_disabled(), "an item's state follows"
     assert host.locator(".menu-items button").first.is_visible(), "the open menu's items are drawn"
     # with ⋯ closed and the focus on it, a redraw leaves both as well
     page.keyboard.press("Escape")
@@ -224,12 +239,14 @@ def test_the_menu_passes_the_callers_classes_and_goes_with_its_items(new_context
     head without an item has no ⋯, one that gains an item has it, and one
     that loses its items has none again, its other parts staying."""
     page = open_page(new_context, guard, watch)
-    host = mount(page, "classes", {"icon": "icon-servers", "iconLabel": "A kind", "title": "A title", "badges": BADGES, "headCls": "my-head", "whoCls": "my-who",
+    host = mount(page, "classes", {"icon": "icon-servers", "iconLabel": "A kind", "title": "A title", "sub": "A sub-line", "badges": BADGES,
+                                   "headCls": "my-head", "whoCls": "my-who",
                                    "iconCls": "my-icon", "menuCls": "my-menu", "menuSummaryCls": "my-menu-sum", "items": ITEMS, "label": "Actions of the row"})
     classes = lambda sel: host.locator(sel).get_attribute("class").split()
     assert classes(".list-row-head") == ["my-head", "list-row-head"], "the head's class beside the part's"
     assert classes(".list-row-who") == ["my-who", "list-row-who"], "the who's"
     assert classes(".list-row-icon") == ["my-icon", "list-row-icon"], "the icon's"
+    assert classes(".list-row-title") == ["list-row-title"] and classes(".list-row-sub") == ["list-row-sub"], "a text's span with no class of the caller's: the part's alone"
     assert classes(".list-row-head > details") == ["menu", "dots", "my-menu"], "the menu's: Dots' own, then the caller's"
     assert classes(".list-row-head > details > summary") == ["my-menu-sum"], "the menu button's"
     assert host.locator(".list-row-head > details > summary").get_attribute("aria-label") == "Actions of the row", "named after what it acts on"
