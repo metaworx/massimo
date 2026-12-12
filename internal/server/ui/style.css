@@ -674,6 +674,12 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
   .page-switch .page-link:not(.current) { flex: none; width: 40px; padding: 0; justify-content: center; }
   .page-switch .page-link:not(.current) > .page-link-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
+/* the list's page links (ui/src/connect.tsx) in the Servers card's head, the
+   head alone where another page than Servers is shown */
+.page-links { flex: 1 1 auto; min-width: 0; }
+.page-links-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.page-links > .page-switch { max-width: 100%; }
+#servers:has(> #servers-body.hidden) > .tile-head { border-bottom-color: transparent; border-radius: 11px; }
 .menu.sec-menu > summary {
   display: inline-flex;
   align-items: center;

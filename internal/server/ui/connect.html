@@ -55,25 +55,25 @@
   <symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></symbol>
   <symbol id="icon-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><path d="M12 17h.01"/></symbol>
   <symbol id="icon-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <!-- the list's page links' Servers (src/shared/pagelinks.tsx), as index.html's -->
+  <symbol id="icon-servers" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.5"/><path d="M8 7.25h.01M8 16.75h.01"/></symbol>
 </svg>
 
 <header class="top connect-top">
   <div class="brand"><h1 class="brand-name" data-brand><span class="brand-word"><span class="brand-initial">M</span><span class="brand-rest">assimo</span></span></h1></div>
   <!-- the list's ☰ at the logo's right, where a server's page has its ☰
        (connect.js initMenu, renderMenu): the app's version where the
-       bridge gives it (about), a rule, Add server…, Sign out of all where
-       there is a server, Forget all stored credentials where a login is
-       kept, a rule, App settings, Exit where the app has it -->
+       bridge gives it (about), a rule, Sign out of all where there is a
+       server, Forget all stored credentials where a login is kept, Exit
+       where the app has it; Add server and App settings are page links
+       (#page-links) -->
   <details id="servers-menu" class="menu nav-menu servers-menu hidden">
     <summary class="nav-btn" aria-label="Servers menu" title="Servers menu" data-i18n-attr="aria-label:connect.menu title:connect.menu"><svg class="ni" aria-hidden="true"><use href="#icon-menu"/></svg></summary>
     <div class="menu-items">
       <p id="menu-version-row" class="menu-version hidden"><span class="menu-brand" data-brand aria-hidden="true"></span><span id="menu-version" class="mono small"></span></p>
       <hr id="menu-version-sep" class="menu-sep hidden">
-      <button type="button" id="menu-add"><svg class="ni" aria-hidden="true"><use href="#icon-plus"/></svg><span data-i18n="connect.menuAdd">Add server…</span></button>
       <button type="button" id="menu-sign-out-all" class="hidden"><svg class="ni" aria-hidden="true"><use href="#icon-signout"/></svg><span data-i18n="connect.signOutAll">Sign out of all</span></button>
       <button type="button" id="menu-forget-all" class="hidden"><svg class="ni" aria-hidden="true"><use href="#icon-key"/></svg><span data-i18n="connect.forgetAll">Forget all stored credentials</span></button>
-      <hr id="menu-app-sep" class="menu-sep hidden">
-      <button type="button" id="menu-app" class="hidden"><svg class="ni" aria-hidden="true"><use href="#icon-sliders"/></svg><span data-i18n="connect.app">App settings</span></button>
       <button type="button" id="menu-exit" class="hidden"><svg class="ni" aria-hidden="true"><use href="#icon-power"/></svg><span data-i18n="connect.exit">Exit</span></button>
     </div>
   </details>
@@ -84,21 +84,23 @@
 
   <section id="servers" class="tile section-card hidden" aria-labelledby="servers-h">
     <header class="tile-head">
-      <h2 id="servers-h" data-i18n="connect.servers">Servers</h2>
-      <!-- ↻ alone in the card's head; pulling the list down in the app does what it does (connect.js onBridgeEvent, refresh) -->
+      <!-- the page links in the title's place: Servers, Add server and Settings (connect.js renderPages, src/connect.tsx), the page shown below; the title stays for a screen reader, and for the order of the headings -->
+      <h2 id="servers-h" class="page-links-title" data-i18n="connect.servers">Servers</h2>
+      <div id="page-links" class="page-links"></div>
+      <!-- ↻ with Servers alone; pulling the list down in the app does what it does (connect.js onBridgeEvent, refresh) -->
       <button type="button" id="probe-btn" class="icon-btn refresh-btn" aria-label="check again" title="Check every server again" data-i18n-attr="aria-label:connect.probeAgain title:connect.probeAgainTitle">↻</button>
     </header>
-    <div class="section-body">
+    <div id="servers-body" class="section-body">
       <ul id="server-list" class="server-list"></ul>
-      <p id="servers-empty" class="muted hidden" data-i18n="connect.none">No server yet: add one below.</p>
+      <p id="servers-empty" class="muted hidden" data-i18n="connect.none">No server yet: add one under Add server.</p>
     </div>
   </section>
 
-  <!-- shown while the list is empty, or from the ☰ until a server is
-       added or × closes it; it takes the focus, not its address field,
-       so that a phone's keyboard stays closed (connect.js openAdd) -->
-  <section id="add" class="tile section-card hidden" aria-labelledby="add-h" tabindex="-1">
-    <header class="tile-head"><h2 id="add-h" data-i18n="connect.add">Add a server</h2><button type="button" id="add-close" class="icon-btn card-close hidden" aria-label="close" title="Close" data-i18n-attr="aria-label:action.close title:action.close">×</button></header>
+  <!-- the page of the Add server link: the first page while the list is
+       empty, else shown until a server is added or another page is chosen;
+       its address field takes no focus, so that a phone's keyboard stays
+       closed (connect.js showPage) -->
+  <section id="add" class="tile section-card hidden" aria-label="Add server" data-i18n-attr="aria-label:connect.pageAdd">
     <div class="section-body">
       <h3 class="connect-sub" data-i18n="connect.found">On this network</h3>
       <ul id="found-list" class="found-servers"></ul>
@@ -116,11 +118,10 @@
     </div>
   </section>
 
-  <!-- the app's own settings, from the ☰ (connect.js openApp): the
-       appearance of the list and of every server's page set to "as the
-       system" -->
-  <section id="app-card" class="tile section-card hidden" aria-labelledby="app-h" tabindex="-1">
-    <header class="tile-head"><h2 id="app-h" data-i18n="connect.app">App settings</h2><button type="button" id="app-close" class="icon-btn card-close" aria-label="close" title="Close" data-i18n-attr="aria-label:action.close title:action.close">×</button></header>
+  <!-- the page of the Settings link, the app's own settings (connect.js
+       showPage): the appearance of the list and of every server's page
+       set to "as the system" -->
+  <section id="app-card" class="tile section-card hidden" aria-label="Settings" data-i18n-attr="aria-label:connect.pageApp">
     <div class="section-body">
       <div class="field wide">
         <label for="app-appearance" data-i18n="appearance.title">Appearance</label>
