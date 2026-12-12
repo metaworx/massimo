@@ -112,8 +112,6 @@ declare global {
   function fmtInstant(date: Date, timeZone?: string): string;
   /** An API time as a Date, null for none (a zero time). */
   function timeOf(iso?: string): Date | null;
-  /** A time of day, short, from milliseconds. */
-  function fmtShortTime(ms: number): string;
   /** How old a value received at ms is, in the page's language ("3 min"); since marks one already there when the server first heard from the Cube. */
   function fmtAge(ms: number, since: boolean): string;
   /** When the server first heard from the chosen Cube, in milliseconds; NaN before. */

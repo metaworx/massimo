@@ -9,23 +9,34 @@
  * help.<key> of the texts, hidden until asked for. An explanation shown
  * stays shown wherever the part is drawn again or in another place, by
  * its key, until its button is pressed again. Which are shown is the
- * page's one set (helpOpen of app.js), which the plain help buttons keep
- * too; a part draws again by a counter of its own, so that a key is drawn
- * by one side only, as every key is today. useHelp gives the pair, which
- * a field's row, a switch and a group of My profile draw alike.
+ * page's one set, which the plain help buttons keep too: a host that the
+ * web page registers (helpHost, index.ts: helpOpen of app.js), so that
+ * this file reads no global of that page and the apps' connect page can
+ * take it. Where no host is registered the parts keep a set of their own.
+ * A part draws again by a counter of its own, so that a key is drawn by
+ * one side only, as every key is today. useHelp gives the pair, which a
+ * field's row, a switch and a group of My profile draw alike.
  */
 
 import { signal } from "@preact/signals";
 import { useId } from "preact/hooks";
 import { IconButton } from "./icon";
 
-/** Counts the parts' changes of helpOpen, so that the parts that read it are drawn again. */
+/** Counts the parts' changes of the set shown, so that the parts that read it are drawn again. */
 const changes = signal(0);
+
+/** The keys of the explanations shown: the page's set once a host is registered, else the parts' own. */
+let open = new Set<string>();
+
+/** helpHost registers the page's set of the keys of the explanations shown (helpOpen of app.js); the web page's index.ts calls it, the app's page has none. */
+export function helpHost(keys: Set<string>): void {
+  open = keys;
+}
 
 /** shown says whether the explanation of key is shown, read as a signal. */
 function shown(help: string): boolean {
   void changes.value;
-  return helpOpen.has(help);
+  return open.has(help);
 }
 
 /** HelpButton is the button that shows and hides the explanation of key, of the id given, named after label, the setting's name. */
@@ -34,8 +45,8 @@ export function HelpButton({ help, id, label }: { help: string; id: string; labe
   return (
     <IconButton symbol="icon-help" iconCls="hi" cls={on ? "help-btn active" : "help-btn"} label={t("help.button", { label })} title={t("help.title")}
       aria-controls={id} aria-expanded={on ? "true" : "false"} onClick={() => {
-        if (on) helpOpen.delete(help);
-        else helpOpen.add(help);
+        if (on) open.delete(help);
+        else open.add(help);
         changes.value++;
       }} />
   );

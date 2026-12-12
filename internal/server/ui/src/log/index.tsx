@@ -14,7 +14,7 @@
  */
 
 import { effect, untracked } from "@preact/signals";
-import { minuteNow } from "../shared/data";
+import { minuteNow } from "../shared/clock";
 import { me } from "../shared/me";
 import { ownAddress } from "../shared/pages";
 import { mounter, register } from "../shared/region";

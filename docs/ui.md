@@ -4248,7 +4248,9 @@ written in TSX under `ui/src/<region>/`, built once and updated in place.
 `tools/uibundle`) into `ui/parts.js`, which is not committed;
 `make ui-check` type-checks them and checks their hooks.
 `ui/src/index.ts` is the entry point:
-it imports `shared/data.ts` first and registers `window.MassimoParts`,
+it imports `shared/data.ts` first (the web page's data as signals,
+which write `state` of `app.js`: that page's alone)
+and registers `window.MassimoParts`,
 by region the functions the plain code calls,
 which are also the UI tests' one handle (UiParts D220).
 A region's root is drawn once into its place in the skeleton (`mounter` of
@@ -4304,7 +4306,22 @@ a `Question` under an element the page's script names (docs/app.md,
 "A confirmation on the connect page").
 A shared part that bundle takes, `popup.ts`, `float.tsx`, `question.tsx`
 and their imports, calls no plain script's global
-but those that page loads (`i18n.js`, `components.js`).
+but those that page loads (`i18n.js`, `components.js`),
+and imports nothing that writes the web page's state:
+`tools/uibundle` enforces it, and `make ui` fails, naming the global and the
+files that mention it, where the bundle holds one
+(`tools/uibundle/README.md`, "The guard").
+The page's clock, the minute that an age follows and an open window's
+next time, is `shared/clock.ts`, which touches no global of the web page,
+so that `Badge` can take it;
+`shared/data.ts` stays the web page's.
+A setting's help keeps the keys of the explanations shown in a host
+that the web page registers (`helpHost` of `shared/help.tsx`, called by
+`index.ts` with `helpOpen` of `app.js`);
+the connect page registers none.
+A helper of the plain scripts that a shared part needs moves into shared TS
+and the plain scripts reach it as `MassimoParts.<name>`
+(`fmtShortTime` of `shared/time.ts`); a part never copies it.
 
 What the parts share is under `ui/src/shared/` (the table below);
 read it before writing a part.
@@ -4352,9 +4369,9 @@ the header's clock reads them at its tick and at `MassimoParts.header.render`),
 `MassimoParts.chrome.version` writes the signal `version` of `shared/server.tsx`),
 the token, the stream and the poll's timer.
 An open window's state changes by the clock alone:
-`windowNow` of `shared/data.ts` is raised at the next warning or alert time,
+`windowNow` of `shared/clock.ts` is raised at the next warning or alert time,
 and `windowState` reads it.
-A value's age moves on with the page's minute: `minuteNow` of `shared/data.ts`,
+A value's age moves on with the page's minute: `minuteNow` of `shared/clock.ts`,
 raised once a minute by `minuteTick` (`MassimoParts.minute`,
 the UI tests' handle),
 which `Age` reads and at which the log drops the lines its time range no longer holds.
@@ -4713,14 +4730,14 @@ for the first owner's toast and the log's `open_setup` line.
 | `FactorBadge` | `badge.tsx` | the second factor's icon as a `Badge`, in the drawing chosen under Appearance: that a role or a capability needs a factor, or, of kind `bad`, that a user needs one and has none | `kind` (`mode` by default), `title` |
 | `ColumnHead`, `ColumnRow`, `ColumnGroup` | `column.tsx` | a column of its own at the right of rows, a tinted band with a heading: My settings' **only on this device** (`DevRow`) and Capabilities for every role's **needs 2FA** | `label`, `title` (the heading's tooltip); `cell` (the column's content, none for an empty cell), `last` (the column's rounded foot), children on the left; `title` (a group's); `cls`, `cellCls` (the caller's classes on the row and on the cell) |
 | `Notice` | `badge.tsx` | a lasting warning with since when | `text`, `since`, `next`, `cls`, `id`, `role`, `hidden` (the class `hidden`, the line kept in its place), children after |
-| `Age` | `badge.tsx` | how old a value is, by the page's minute (`minuteNow` of `shared/data.ts`), its exact time in expert mode and as its tooltip | `at`, `stale`, `plain` |
+| `Age` | `badge.tsx` | how old a value is, by the page's minute (`minuteNow` of `shared/clock.ts`), its exact time in expert mode and as its tooltip | `at`, `stale`, `plain` |
 | `Since` | `badge.tsx` | from when a badge's state holds, after its text (a problem list's item) | `at` |
 | `ResultLine` | `badge.tsx` | the line that says how an action went, green or red, hidden while there is none (`showResult`), as an `actionRunner`'s `set` gives it; with `kept`, there while there is none, empty, so that its status stays in the accessibility tree and a screen reader is told of the next (a row that saves at once, `useSetRow`) | `res` (an `Outcome` or null), `cls`, `role` (`status`, a screen reader told of each; `alert`, at once: the sign-in's lines), `id` (a section's message line the page names, a field's message it describes), `kept` |
 | `Problems` | `problems.tsx` | the problem list, entries under entries, an item with an action a button | `entries`, `label`, `ok` (the green check's label where nothing is wrong), `always` (the list there where nothing is wrong too; where `ok` is given, its summary the green check and `ok` a line of its list), `lead` (drawn first in the summary, a sign of the place's own state), `head` (drawn first in the list, items that act on the place or a row of its own state), `onClick`, `onOpen`, `onClose` (as `Dropdown`'s); an entry's `tail` is drawn after its name (a sign of its state where its icon says what it is) |
 | `KindIcons`, `problemKinds`, `kindsLabel`, `entryItems` | `problems.tsx` | the kinds' icons of entries without the list; an entry's items, those of the entries under it too; the kinds themselves, to know whether there are any; the label naming the kinds among items in an order of kinds, "" for none | `entries`, `skip`; `entries`, `skip`; `items`, `kinds` |
 | `OkPill` | `problems.tsx` | the green check in a list's place | `label` |
 | `useHelp` | `help.tsx` | a setting's or a group's help as a pair, the button and its explanation of an id of their own (`help-<key>-…`), which a field's row, a switch and a group of My profile draw where each belongs | `help` (the key), `label` (the name the button is named after); gives `button`, `text` |
-| `HelpButton`, `HelpText` | `help.tsx` | a setting's help (`helpParts`): the question mark that shows and hides its explanation, `help.<key>` of the texts, shown by its key wherever it is drawn again, in the page's one set of keys shown (`helpOpen` of `app.js`), the parts drawn again by a signal of their own, so a key is drawn by one side only; `Field` and `Switch` draw both from their `help` | `help` (the key), `id` (the explanation's, which the button controls), `label` (the setting's name); `help`, `id` |
+| `HelpButton`, `HelpText` | `help.tsx` | a setting's help (`helpParts`): the question mark that shows and hides its explanation, `help.<key>` of the texts, shown by its key wherever it is drawn again, in the page's one set of keys shown, a host the web page registers (`helpHost` of `help.tsx`, with `helpOpen` of `app.js`), the parts drawn again by a signal of their own, so a key is drawn by one side only; `Field` and `Switch` draw both from their `help` | `help` (the key), `id` (the explanation's, which the button controls), `label` (the setting's name); `help`, `id` |
 | `Field` | `field.tsx` | a label and its control, `.field` or `.field.wide` (`fieldRow`); with `limit`, what the field takes, said in amber just before the control while a value is refused, the box outlined in red and the limit its description (`TextField` and `NumberField` mark their input for it; a control of the caller's inside a `Field` with a limit has no marking of its own yet) | `label`, `id`, `wide`, `unit`, `hint`, `hintId` (the hint's id, which a `Select` names as its description), `help` (the key of the setting's help: its button after the label, its explanation under the control), `cls` (classes the row adds, a capability's `needs-…`), `labelCls` (the label's class, `action-title` for a row's title in bold: Maintenance's settings; `Select` passes it on), `limit` (`{ text, over, cls }`: the text, whether the value is refused, the line's class beside `field-limit`; in the unit's line where there is one, else on a line of its own above the box), `draft`, `show`, the control as children |
 | `TextField` | `field.tsx` | a row with a text input that shows a stored text, from its draft, or a free text (a name offered) by `value` and `set`, or, with neither, a field not controlled that its caller reads through `inputRef` (the sign-in card's, UiParts D210); with `row={false}` the input alone, standing in a tile's head (the log's search), as plain as written: `aria` its name for a screen reader, no name, `autocomplete` or `spellcheck` of its own | `label`, `id`, `name`, `draft` and `show`, or `value` and `set`, or `inputRef` alone; `wide` (on by default), `unit`, `hint`, `help`, `cls`, `limit`, `placeholder`, `type` (`password` too, by `value` and `set` or not controlled, never a draft; `search`), `autocomplete`, `inputCls` (the input's class, `mono` for a key), `maxLength`, `pattern`, `required`, `disabled`, `inputRef`, `row`, `aria`, `describedBy` (the ids of a note the caller draws under the row that describes the input: a target's field warned of) |
 | `NumberField`, `numberNorm` | `field.tsx` | a number input that shows a stored number (`numberInput`), its draft the input's text, "" for none, or a free number (a time) by `value` and `set`; with `row={false}` the input alone, in a row of the caller's, which draws its notice (`Meanwhile`); how such a draft compares, as a number | `label`, `id`, `name`, `min`, `max`, `step`, `draft` and `show`, or `value` and `set`; `aria` (its name where no label names it), `disabled`, `inputMode` (the keyboard a phone offers: `numeric` for the reboot's delay), `inputRef`, `onChange` (told of the value as the field is left changed: My settings' poll, saved then), `row`, and a row's `wide`, `unit`, `hint`, `help`, `cls`, `limit`, `describedBy` (as `TextField`'s); `v` |
@@ -4729,6 +4746,8 @@ for the first owner's toast and the log's `open_setup` line.
 | `DateTime` | `field.tsx` | a date and time field (`datetime-local`), its value as the input takes it; with a limit, the limit's line before it and the field marked while the value is refused, as a number field's | `value`, `set`, `id`, `cls`, `step`, `required`, `disabled`, `inputRef`, `limit` (needs `id`) |
 | `localOf`, `isoOf` | `time.ts` | a `DateTime`'s value and the API's time as each other, for a field that shows a stored end and sends it (a user's end); the draft compares the field's minute, all it holds | `iso`; `local` |
 | `fmtWhen` | `time.ts` | an API time as date and time in the page's language, the hour of 24 (a backup's time, a device's in Notifications) | `iso` |
+| `fmtShortTime` | `time.ts` | an instant (ms) as day, month and time in the page's language, the hour of 24 (a badge's "since", a time in a notice); the plain scripts call `MassimoParts.fmtShortTime` | `ms` |
+| `minuteNow`, `windowNow`, `clockTick`, `holdClock` | `clock.ts` | the page's clock as signals, raised by its timer: the minute an age follows and an open window's next time; it touches no global of the web page, so the connect page's bundle can take it (`data.ts` is the web page's) | — |
 | `durationLabel`, `daysLabel`, `parseGoDuration`, `apiDurationLabel` | `duration.ts` | how long a setting lasts, as a list of steps names it, by one rule in the page's short units (`fmtUnit`; AP ServerLimits v1.1, D13-A): seconds under a minute, minutes under an hour, hours up to and including 48 hours, days up to 366 days, years beyond, a value not whole in its unit with the units below it ("1 hr, 30 min", "2 days, 2 hr"); a count of days in days up to 366, then in years; 0 the row's word; a duration as the API writes it ("1h30m") in seconds, NaN for none, and named by the same rule, a text that is none as it is (`MassimoParts.apiDuration`, a refusal's durations in `refusalText` of `app.js`) | `sec`, `zero`; `days`, `zero`; `text`; `text` |
 | `Switch` | `field.tsx` | a checkbox drawn as a switch (`switchEl`), in its own row with its help where asked (`fieldRow` without a label) | `name`, `label`, `checked` and `onChange`, or `draft` and `show`; `row`, `help`, `rowCls` (classes its own row adds, a capability's `needs-…`), `cls` (the switch's classes), `id`, `disabled`, `title`, `aria` (its name where `label` is empty, which draws no text: My settings' "only on this device"), `data` (the checkbox's `data-` attributes), `badge` (inside the switch after its label, a capability's state), children after the switch |
 | `Choices` | `choices.tsx` | a choice of several among a list: a group of switches under its heading, All and None as buttons where asked (the configuration's Copy tab), under a legend (an integration's maximum) or without a heading (a role's capabilities, Capabilities for every role), or of checkboxes, All a checkbox first (`look` `check`, the House panel); an option locked shows whether it is chosen and is off (the owner's set, a capability while its request runs), an option held shows chosen and is off whatever is chosen, its why in a badge, and All chooses it not (a capability another chosen one includes) | `title`, `legend` (a fieldset under it), `label` (the group's name for a screen reader), `id`, `cls` (a class the group adds, `cap-grid`, `integration-caps`), `options` (`[value, label, disabled, { title, badge, lock, held }]`, the last for switches alone, `held` the why), `chosen`, `set(chosen)`, `all` (`{ all, none }`, their labels, `none` left out for All alone), `empty` (said where there is no option), `look` (`switch`, the default, or `check`) |

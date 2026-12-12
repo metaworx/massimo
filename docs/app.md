@@ -281,7 +281,18 @@ is not asked again.
 A menu's question is asked from the menu's button, its `summary`,
 since its items are hidden once one is chosen;
 opening the menu again takes the question back.
-The box draws the symbols `mark-warn` and `mark-x`, which `connect.html` holds.
+The box draws the symbols `mark-warn` and `mark-x`, which `connect.html` holds,
+and the sprite holds the icons of the shared parts the page may take
+(`icon-eye`, `icon-eye-off`, `icon-dice`, `icon-info`, `icon-help`,
+`icon-check`), copied exactly from `index.html`;
+a Go test keeps each symbol both pages hold equal and each name in the
+bundle a symbol of the page.
+
+The bundle takes no global of the web page's scripts, those that `connect.html`
+does not load: `make ui` and the app's Gradle build refuse to build one that
+does, naming the global and the files that mention it
+(`tools/uibundle/README.md`, "The guard"), so that no app goes out with a page
+that broke at load.
 
 The page's own questions, Remove, Forget all stored credentials
 and the unsaved settings, still ask in the page (`confirmBox` of

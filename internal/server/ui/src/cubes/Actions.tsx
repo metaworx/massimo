@@ -22,6 +22,7 @@ import { RepairBox, RepairButton, repairScope } from "../shared/repair";
 import { Pairing } from "./Pairing";
 import { rebootCube, refreshCube, removeCube, setClocks } from "./send";
 import { cubeUI } from "./store";
+import { fmtShortTime } from "../shared/time";
 
 /**
  * Repair is the Cube's Repair… and the box of its repairs (the shared
