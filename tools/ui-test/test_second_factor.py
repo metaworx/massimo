@@ -17,8 +17,8 @@ import json
 import time
 
 from conftest import TOKEN, URL, api_call
-from helpers import (ASK_OPEN, DIALOG_OPEN, card_dots, FACTOR_PASSWORD, OWNER_PASSWORD, answer_ask, assert_login_card_centred, choose_dots, code_user, each_language,
-                     factor_user, frames, grant_clipboard, hold, named_buttons, new_code_shown, open_fold, own_page, released, remove_role, remove_user, reopen, safe_route,
+from helpers import (ASK_OPEN, DIALOG_OPEN, card_dots, FACTOR_PASSWORD, answer_ask, assert_login_card_centred, choose_dots, code_user, each_language,
+                     factor_user, frames, grant_clipboard, hold, named_buttons, new_code_shown, one_time_code_for, open_fold, own_page, released, remove_role, remove_user, reopen, safe_route,
                      scroll_width,
                      sessions_of, settled, show_view, sign_in, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
 
@@ -522,15 +522,6 @@ def test_new_recovery_codes_and_off(new_context, case, watch, guard, after_pages
         after_pages(lambda: remove_user(name))
 
 
-def reset_factor(name):
-    """name's second factor reset by the owner, and the one-time code the
-    reset gives: the reset is a signed-in person's, not a key's."""
-    owner = api_call("POST", "api/v1/login", {"user": "owner", "password": OWNER_PASSWORD, "label": "ui-test-reset"})["token"]
-    code = api_call("DELETE", f"api/v1/users/{name}/second-factor", token=owner, password=OWNER_PASSWORD)["setup_code"]
-    api_call("POST", "api/v1/logout", token=owner)
-    return code
-
-
 def at_the_one_time_code(page, name):
     """name's password given after a reset: the card asks the one-time
     code."""
@@ -561,7 +552,7 @@ def test_a_reset_user_puts_the_setup_off_and_is_told(new_context, case, watch, g
     notice = "#factor-reset"
     try:
         factor_user(name)
-        code = reset_factor(name)
+        code = one_time_code_for(name, reset=True)
         watch.expected += [("/api/v1/login/second", 403)]
         page = own_page(new_context, guard, watch, ready="card")
         at_the_one_time_code(page, name)
@@ -614,7 +605,7 @@ def test_a_reset_user_sets_it_up_again(new_context, case, watch, guard, after_pa
     name = user_name(case, "again")
     try:
         factor_user(name)
-        code = reset_factor(name)
+        code = one_time_code_for(name, reset=True)
         page = own_page(new_context, guard, watch, ready="card")
         at_the_one_time_code(page, name)
         after_the_one_time_code(page, name, code)
@@ -1164,16 +1155,6 @@ def test_a_factor_on_without_a_session_is_said(new_context, case, watch, guard, 
         says(page, "#login-error", "err.2fa_on_no_session")
     finally:
         after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
-
-
-def one_time_code_for(name):
-    """A one-time code the owner makes for name: a signed-in person's, not
-    a key's, and made while no capability is marked, which would limit the
-    owner's session."""
-    owner = api_call("POST", "api/v1/login", {"user": "owner", "password": OWNER_PASSWORD, "label": "ui-test-code"})["token"]
-    code = api_call("POST", f"api/v1/users/{name}/second-factor/code", token=owner, password=OWNER_PASSWORD)["setup_code"]
-    api_call("POST", "api/v1/logout", token=owner)
-    return code
 
 
 def factor_started(name):

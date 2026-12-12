@@ -12,7 +12,11 @@
  * Its two callers are System settings → Users' New user form and the box of a
  * user's Reset password… (admin/Users.tsx), the variants new and reset: they
  * differ in the words of the choices and in what Key only does, none for a
- * new user, the removal of the password for a reset. The caller keeps the
+ * new user, the removal of the password, of the second factor and of a pending
+ * one-time code for a reset (AP Dropdowns v1.6, D56-D), whose hint says so, and
+ * that a sign-in through a provider stays where the user has one (provider);
+ * the reset's one-time code says that the password stops working only for a
+ * user who has one (hasPassword). The caller keeps the
  * state, which useCreatePassword gives it: the choice, the two values, the
  * refusals the rule made and the fields' refs; it draws the form, sends what
  * the choice says and asks useListWait about the list of common passwords. A
@@ -138,14 +142,19 @@ export function useCreatePassword({ code, keys, first }: { code: boolean; keys: 
  * id + "-password-again", its first labelled by the variant (Password for a
  * new user, New password for a reset), its rule's words context; the pair
  * stays in its place, hidden, while another choice is made, what was typed
- * kept. name is the user's, which the reset's hints name. reset hides a
+ * kept. name is the user's, which the reset's hints name; hasPassword and
+ * provider are what the reset's hints say of the user. reset hides a
  * password shown again at each of its changes (NewPassword's).
  */
-export function CreatePassword({ state, id, variant, name = "", context, reset }: {
+export function CreatePassword({ state, id, variant, name = "", hasPassword = true, provider = false, context, reset }: {
   state: CreatePasswordState;
   id: string;
   variant: "new" | "reset";
   name?: string;
+  /** Whether the user has a password (a reset's one-time code hint says it stops working only then). */
+  hasPassword?: boolean;
+  /** Whether the user signs in through a provider too (a reset's Key only hint says that stays). */
+  provider?: boolean;
   context: () => readonly string[];
   reset?: unknown;
 }) {
@@ -153,8 +162,9 @@ export function CreatePassword({ state, id, variant, name = "", context, reset }
   const options: [string, string][] = [["password", t("login.password")]];
   if (state.code) options.unshift(["code", t("code.label")]);
   if (state.keys) options.push(["keys", t(fresh ? "users.keyOnlyOption" : "users.keyOnlyRemoveOption")]);
-  const hint = state.oneTime ? t(fresh ? "users.codeHint" : "users.resetCodeHint", { name })
-    : state.keysOnly ? t(fresh ? "users.keyOnlyHint" : "users.keyOnlyRemoveHint", { name }) : undefined;
+  const codeHint = fresh ? "users.codeHint" : hasPassword ? "users.resetCodeHint" : "users.resetCodeHintNoPassword";
+  const keysHint = fresh ? t("users.keyOnlyHint") : t("users.keyOnlyRemoveHint", { name }) + (provider ? " " + t("users.keyOnlyRemoveProvider") : "");
+  const hint = state.oneTime ? t(codeHint, { name }) : state.keysOnly ? keysHint : undefined;
   return (
     <>
       <Select label={t("users.signInWith")} id={id + "-how"} wide options={options} value={state.how} onChange={(v) => state.setHow(v === "code" || v === "keys" ? v : "password")}

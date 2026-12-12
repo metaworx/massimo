@@ -390,6 +390,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `code_factor_user`:
   `code_user` with a second factor on too (AP AppPages, Block 13 (D25-A)): its
   secret, its recovery codes, the session it holds and its current one-time code.
+- `one_time_code_for`:
+  a one-time code the owner makes for a user (Prepare 2FA…, by the API: a
+  signed-in person's to make, not a key's), the user's password and sessions
+  kept; with `reset`, the user's second factor reset and the code the reset gives.
 - `new_code_shown`:
   the next one-time code a page shows once, read and marked kept.
 - `open_add_user`:

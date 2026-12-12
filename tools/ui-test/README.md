@@ -1086,10 +1086,15 @@ hence `failed_checks_forgotten`.
   takes it away, both giving the focus back to ⋯; **Password** with the pair's
   Save off until it is acceptable, one eye for both, the line of two that
   differ, one PUT; the password asked once and not again within five minutes;
-  **One-time code** says what happens, sends at once, shows the code once, ends
-  the password and the session; **Key only – removes the password** is offered
-  for a user with a password, sends an empty password, ends the sessions and
-  keeps the keys; Add a user starts at One-time code, takes the pair, refuses
+  **One-time code** says what happens (the password stops working only for a
+  user who has one), sends at once, shows the code once, ends the password and
+  the session; **Key only – removes the password** is offered to a holder of
+  `users`, never to a manager, for a user with a password (Dropdowns v1.6,
+  Block 17, D56-D), sends an empty password, ends the sessions, keeps the keys
+  and takes the second factor and a pending one-time code with the password;
+  its hint adds that a sign-in through a provider stays where the user has one,
+  and the focus is in the choice where the box opens again with it chosen;
+  Add a user starts at One-time code, takes the pair, refuses
   two that differ and both empty, has Key only, and the new user's form has no
   password, its Save and Reset working.
 - `test_sign_in_resend.py`,

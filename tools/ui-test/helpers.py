@@ -2849,6 +2849,20 @@ def code_factor_user(name, role="operator"):
     return secret, recovery, token, proof["setup_code"]
 
 
+def one_time_code_for(name, reset=False):
+    """A one-time code the owner makes for name: a signed-in person's, not
+    a key's, and made while no capability is marked, which would limit the
+    owner's session. With reset, name's second factor is reset and the code
+    is the one the reset gives; else the code is made by Prepare 2FA…, the
+    user's password, factor and sessions kept."""
+    from conftest import api_call  # conftest imports this file
+    owner = api_call("POST", "api/v1/login", {"user": "owner", "password": OWNER_PASSWORD, "label": "ui-test-code"})["token"]
+    path, method = f"api/v1/users/{name}/second-factor", "DELETE" if reset else "POST"
+    code = api_call(method, path if reset else path + "/code", token=owner, password=OWNER_PASSWORD)["setup_code"]
+    api_call("POST", "api/v1/logout", token=owner)
+    return code
+
+
 def code_user(name, role="operator"):
     """A user made anew with a one-time code in place of a password, and
     the code. The owner makes it, signed in, since a key makes no code: so

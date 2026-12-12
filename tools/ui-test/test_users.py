@@ -1905,6 +1905,7 @@ def test_manager_sets_passwords_but_not_the_owners(new_context, case, watch, gua
         choose_dots(op, ".reset-password", own=True)
         form = op.locator("form.reset-password")
         assert form.locator("input[name=password]").is_visible(), "the operator's password offered, in Reset password…"
+        assert form.locator("option[value=keys]").count() == 0, "no Key only for a manager, which holds no users (AP Dropdowns v1.6, D56-D)"
         assert op.locator("input[name=display_name]").is_hidden() and op.locator("select[name=role]").is_hidden(), \
             "nothing else of it"
         page.keyboard.press("Escape")  # the box, which at 390 px lies over Add a user

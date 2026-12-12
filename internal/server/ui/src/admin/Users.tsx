@@ -18,10 +18,12 @@
  * Remove, Reset 2FA…, Prepare 2FA…, Reset password… and, for an
  * integration's user, Remove the password, each where the signed-in user
  * may, and each but the code that asks nothing asking first. Reset
- * password… opens the choice of a password, typed twice, or a one-time
- * code in its place, in a box under ⋯ (AP Dropdowns v1.4, Block 17); the
- * settings form has no password. A new password and a key just made are a
- * part's own state alone, never in the forms' store.
+ * password… opens the choice of a password, typed twice, a one-time code in
+ * its place or, for a holder of users, Key only, which removes the password
+ * and takes the user's second factor and a pending one-time code with it, in
+ * a box under ⋯ (AP Dropdowns v1.4, Block 17; v1.6, D56-D); the settings form
+ * has no password. A new password and a key just made are a part's own state
+ * alone, never in the forms' store.
  */
 
 import type { Ref, RefObject } from "preact";
@@ -259,9 +261,11 @@ type Sender = "save" | "menu";
  * for one or the need of a factor, and no factor yet; Reset password… (AP
  * Dropdowns v1.4, Block 17), for another user whose password the signed-in
  * user may set, from a session, never one's own (My profile has that) nor an
- * integration's; Remove the password, for an integration's user that holds
- * one. A code is for another user and a signed-in person's to make, no
- * key's.
+ * integration's; keyOnly, whether its box offers Key only (D56-D): the user
+ * has a password, the signed-in user holds users and manages the user (the
+ * rank rule, which the server checks too); Remove the password, for an
+ * integration's user that holds one. A code is for another user and a
+ * signed-in person's to make, no key's.
  */
 function actionsOf(u: User) {
   const manage = mayManage(u);
@@ -277,6 +281,7 @@ function actionsOf(u: User) {
     reset: !!u.second_factor && manage && !self && can("users") && session,
     code: others && manage && can("users") && !u.second_factor && (!!u.has_password || goodCode || !!u.setup_code_at_sign_in || !!u.second_factor_required),
     password: others && mayPassword(u),
+    keyOnly: others && manage && can("users") && !!u.has_password,
     unset: ofIntegration && mayPassword(u) && !!u.has_password,
   };
 }
@@ -320,19 +325,23 @@ function UserMenu({ u, ask, asks, turn, resets, busy }: {
 /**
  * ResetPassword is Reset password… of a user (AP Dropdowns v1.4, Block 17,
  * D44-A): the choice of how the user signs in from now on, a password typed
- * twice, a one-time code in its place or, for a user who has a password, Key
- * only (CreatePassword, D52-C), in a box that floats from the user's ⋯
- * (button; open while it shows), with Cancel and Save, a settings form of its
- * own (forms.ts, passwordFormKey) as a key's Change… is: the focus in the
- * first field as it opens, Cancel and a Save taken close it and give the focus
- * back to ⋯ (done), and what else closes it (onClose: a tap outside, Escape, a
- * change of page) keeps what was typed (D7-C), in this part's own state alone,
- * never in the forms' store, until Cancel, a save or a sign-out. It starts at
- * the password, whose Save is off until the pair is acceptable (the rule, and
- * the two alike); the one-time code and Key only are Save's to send at once,
- * the box being the question (D53-A): the password stops working, the user's
- * sessions end, and the code is shown once; Key only removes the password as
- * an integration's user's Remove the password does, the user's sessions ended
+ * twice, a one-time code in its place or, for a holder of users of a user who
+ * has a password (actionsOf keyOnly), Key only (CreatePassword, D52-C, D56-D),
+ * in a box that floats from the user's ⋯ (button; open while it shows), with
+ * Cancel and Save, a settings form of its own (forms.ts, passwordFormKey) as a
+ * key's Change… is: the focus in the first field that shows as it opens, the
+ * password's or the choice's (a choice kept with Escape hides the password),
+ * Cancel and a Save taken close it and give the focus back to ⋯ (done), and
+ * what else closes it (onClose: a tap outside, Escape, a change of page) keeps
+ * what was typed (D7-C), in this part's own state alone, never in the forms'
+ * store, until Cancel, a save or a sign-out. It starts at the password, whose
+ * Save is off until the pair is acceptable (the rule, and the two alike); the
+ * one-time code and Key only are Save's to send at once, the box being the
+ * question (D53-A, open point 11 of the plan): the password stops working, the
+ * user's sessions end, and the code is shown once; Key only removes the
+ * password, which the server takes with the user's second factor and a pending
+ * one-time code in one step (PUT …/users/{name} with an empty password), as an
+ * integration's user's Remove the password sends it, the user's sessions ended
  * and its API keys kept. A password is registered by OPAQUE in the browser and
  * sent by PUT …/users/{name}, which asks the signed-in user's own password in
  * the page's dialog where the server says so (it holds for 5 minutes once
@@ -359,14 +368,20 @@ function ResetPassword({ u, button, open, onClose, done, affected, sent }: {
       focusForm(key);
     },
   });
-  const pw = useCreatePassword({ code: true, keys: !!u.has_password, first: "password" });
+  const pw = useCreatePassword({ code: true, keys: actionsOf(u).keyOnly, first: "password" });
   const listWait = useListWait();
   const words = () => [u.name, u.display_name || ""];
   form.track(pw.changed, [{ take: pw.clear }]);
   const saving = form.look === "saving";
+  const id = "user-" + u.name;
+  // the focus goes in as the box opens, once it is placed (Float): to the first field that shows, the password
+  // where Password is chosen, else the choice, never to the password hidden by a choice kept with Escape
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as it opens, not again where the choice changes
+  useLayoutEffect(() => {
+    if (open) (pw.how === "password" ? pw.passRef.current : document.getElementById(id + "-how"))?.focus();
+  }, [open]);
   // the code and Key only ask nothing more; a password only once the pair is acceptable
   const ready = !pw.problem(words());
-  const id = "user-" + u.name;
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (saving || !ready) return;
@@ -380,10 +395,10 @@ function ResetPassword({ u, button, open, onClose, done, affected, sent }: {
     }));
   };
   return (
-    <Float button={button} open={open} onClose={onClose} held={saving} keep focus="input:not([disabled])" cls="reset-password-box" labelledBy={id + "-reset-title"}>
+    <Float button={button} open={open} onClose={onClose} held={saving} keep cls="reset-password-box" labelledBy={id + "-reset-title"}>
       <form {...form.props} class="reset-password" noValidate onSubmit={submit}>
         <p id={id + "-reset-title"} class="reset-password-title">{t("users.resetPasswordTitle", { name: userName(u) })}</p>
-        <CreatePassword state={pw} id={id} variant="reset" name={userName(u)} context={words} reset={open} />
+        <CreatePassword state={pw} id={id} variant="reset" name={userName(u)} hasPassword={!!u.has_password} provider={!!u.has_provider} context={words} reset={open} />
         {listWait.question}
         <FormFooter submit={t("action.save")} look={form.look} off={!ready} held={saving} cancel={() => {
           form.reset();

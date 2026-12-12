@@ -12,8 +12,12 @@ an integration's user, never on a page signed in with a key. The box
 starts at Password, whose Save is off until the pair is acceptable; with
 the one-time code or Key only chosen, the select's hint says what
 happens, the user's password stops working and its sessions end, and Save
-sends at once (D53-A, D52-C). A password is asked of the signed-in user
-once, and not again for five minutes. Add a user takes the same pair, its
+sends at once (D53-A, D52-C). Key only is offered to a holder of users for
+a user who has a password, and takes the user's second factor and a
+pending one-time code with the password (AP Dropdowns v1.6, D56-D); the
+focus goes to the choice where the box is opened again with the code or
+Key only chosen. A password is asked of the signed-in user once, and not
+again for five minutes. Add a user takes the same pair, its
 select starting at One-time code where the page holds a session, with Key
 only a choice of its own. Test_password_rule.py, test_password_eye.py,
 test_password_suggest.py and test_password_names.py hold the pair's
@@ -22,10 +26,10 @@ import urllib.error
 
 import pytest
 
-from conftest import api_call, status_with
+from conftest import URL, api_call, status_with
 from helpers import (ASK_OPEN, EYE_STATE, FACTOR_PASSWORD, INTEGRATION_USERS, INTEGRATION_UUID, OWNER_PASSWORD, PHONE_USER, answer_ask, card_dots, choose_dots,
-                     eye_of, fill_pair, frames, has_focus, named_buttons, new_code_shown, own_page, page_text, proofs_of, remove_user, scroll_width,
-                     show_view, wait_until)
+                     enrol_factor, eye_of, fill_pair, frames, has_focus, named_buttons, new_code_shown, one_time_code_for, own_page, page_text, proofs_of, remove_user,
+                     scroll_width, show_view, sign_in, sign_out, wait_until)
 
 FINE = "mxtqvzlp"
 OTHER = "qzvtrwkp-41"
@@ -99,6 +103,7 @@ def test_reset_password_is_offered_for_another_user_from_a_session(page, case, a
         choose_dots(panel, ".reset-password", own=True)
         page.locator("#" + field).wait_for(state="visible")
         assert page.locator("#" + field).input_value() == FINE, "what was typed is kept"
+        assert has_focus(page, "#" + field, 3), "the focus in the password as the box opens again"
         panel.locator("form.reset-password .form-cancel").click()
         box_closed(page, name)
         assert has_focus(page, dots_of(name), 3), "Cancel gives the focus back to ⋯"
@@ -210,10 +215,12 @@ def test_a_one_time_code_instead_of_the_password(page, case, after_pages):
     the sessions end and the user signs in with the code shown next; the
     pair is hidden, Save on at once and sends at once; the code is shown
     once and signs the user in; the password is gone and the user's
-    session has ended."""
-    name = f"rp-code-{case.width}-{case.lang}"
+    session has ended. For a user without a password the hint does not say
+    that the password stops working."""
+    name, bare = f"rp-code-{case.width}-{case.lang}", f"rp-codebare-{case.width}-{case.lang}"
     made(name)
-    after_pages(lambda: remove_user(name))
+    made(bare, password=None)
+    after_pages(lambda: remove_user(name), lambda: remove_user(bare))
     session = api_call("POST", "api/v1/login", {"user": name, "password": FACTOR_PASSWORD})["token"]
     assert status_with(session) == 200, "the user's session"
     panel, box = open_box(page, name)
@@ -235,22 +242,33 @@ def test_a_one_time_code_instead_of_the_password(page, case, after_pages):
         assert e.code in (401, 403), f"the old password is refused: {e.code}"
     assert status_with(session) == 401, "the user's session has ended"
     assert api_call("POST", "api/v1/login/code", {"user": name, "code": code})["second"] == "password", "the code signs in"
+    panel, box = open_box(page, bare)
+    page.locator(f"#user-{bare}-how").select_option("code")
+    hint = page.locator(f"#user-{bare}-how-hint")
+    assert hint.inner_text() == page.evaluate("(name) => t('users.resetCodeHintNoPassword', { name })", bare), "no password to stop working: not said"
+    assert hint.inner_text() != page.evaluate("(name) => t('users.resetCodeHint', { name })", bare), "the other words"
+    page.keyboard.press("Escape")
     show_view(page, "tiles")
 
 
 @pytest.mark.fresh_session
-def test_key_only_removes_the_password(page, case, after_pages):
-    """Key only is offered for a user who has a password, named so, its hint
-    saying that the password is removed, the sessions end and the API keys
-    stay; Save sends an empty password, asked of nothing (a removal
-    is not), and the user keeps its key and loses its password and its
-    session. It is not offered for a user without a password."""
+def test_key_only_removes_the_password_and_the_second_factor(page, case, after_pages):
+    """Key only is offered to a holder of users for a user who has a
+    password, named so, its hint saying that the password, the second factor
+    and a pending one-time code are removed, the sessions end and the API
+    keys stay; Save sends an empty password, asked of nothing (a removal is
+    not), and the user keeps its key and loses its password, its second
+    factor and its session (AP Dropdowns v1.6, D56-D). The box opened again
+    after Escape with Key only chosen puts the focus in the choice, the
+    password being hidden. It is not offered for a user without a password."""
     name, bare = f"rp-keys-{case.width}-{case.lang}", f"rp-bare-{case.width}-{case.lang}"
     made(name)
     made(bare, password=None)
     after_pages(lambda: remove_user(name), lambda: remove_user(bare))
     session = api_call("POST", "api/v1/login", {"user": name, "password": FACTOR_PASSWORD})["token"]
+    enrol_factor(name, session, password=FACTOR_PASSWORD)
     key = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "ui-test-keep"})["token"]
+    assert api_call("GET", f"api/v1/users/{name}")["second_factor"], "the user has a second factor"
     puts = proofs_of(page, f"/users/{name}")
     panel, box = open_box(page, name)
     how = page.locator(f"#user-{name}-how")
@@ -263,10 +281,17 @@ def test_key_only_removes_the_password(page, case, after_pages):
     save = panel.locator("form.reset-password button[type=submit]")
     assert save.is_enabled(), "Save is on at once"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
+    page.keyboard.press("Escape")
+    box_closed(page, name)
+    choose_dots(panel, ".reset-password", own=True)
+    how.wait_for(state="visible")
+    assert has_focus(page, f"#user-{name}-how", 3), "the focus in the choice as the box opens again, the password hidden"
+    assert how.input_value() == "keys", "the choice is kept"
     save.click()
     box_closed(page, name)
     user = api_call("GET", f"api/v1/users/{name}")
     assert not user["has_password"], f"the password removed: {user}"
+    assert not user.get("second_factor"), f"the second factor removed with it: {user}"
     assert puts and puts[-1] == ({"password": ""}, False), f"an empty password sent, no proof asked: {puts}"
     assert status_with(session) == 401, "the session has ended"
     assert status_with(key) == 200, "the API key stays"
@@ -275,6 +300,76 @@ def test_key_only_removes_the_password(page, case, after_pages):
     assert values == ["code", "password"], f"no Key only for a user without a password: {values}"
     page.keyboard.press("Escape")
     show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_key_only_takes_a_pending_one_time_code_too(page, case, after_pages):
+    """A user with a password and a one-time code made for it (Prepare
+    2FA…) that has not been used: Key only removes the password and the
+    code, the user's record afterwards holding neither (AP Dropdowns v1.6,
+    D56-D)."""
+    name = f"rp-keycode-{case.width}-{case.lang}"
+    made(name)
+    after_pages(lambda: remove_user(name))
+    one_time_code_for(name)
+    assert api_call("GET", f"api/v1/users/{name}").get("setup_code_expires_at"), "a code is pending"
+    panel, box = open_box(page, name)
+    page.locator(f"#user-{name}-how").select_option("keys")
+    panel.locator("form.reset-password button[type=submit]").click()
+    box_closed(page, name)
+    user = api_call("GET", f"api/v1/users/{name}")
+    assert not user["has_password"], f"the password removed: {user}"
+    assert not user.get("setup_code_expires_at"), f"the pending code removed with it: {user}"
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_key_only_says_that_a_provider_sign_in_stays(page, case, reads, after_pages):
+    """For a user that signs in through a provider too (the list stubbed:
+    the page reads has_provider) the hint of Key only adds that a sign-in
+    through a provider stays (D56-D)."""
+    name = f"rp-prov-{case.width}-{case.lang}"
+    made(name)
+    after_pages(lambda: remove_user(name))
+    reads.change("**/api/v1/users", lambda body: [dict(u, has_provider=True) if u.get("name") == name else u for u in body])
+    try:
+        show_view(page, "system")
+        panel, box = open_box(page, name)
+        page.locator(f"#user-{name}-how").select_option("keys")
+        hint = " ".join(page.locator(f"#user-{name}-how-hint").inner_text().split())
+        want = page.evaluate("(name) => t('users.keyOnlyRemoveHint', { name }) + ' ' + t('users.keyOnlyRemoveProvider')", name)
+        assert hint == want, f"the hint says that a provider sign-in stays: {hint!r}"
+        page.keyboard.press("Escape")
+    finally:
+        reads.clear("**/api/v1/users")
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_key_only_is_for_a_holder_of_users_alone(page, new_context, case, watch, guard, after_pages):
+    """A manager (guests and passwords, no users) is offered Reset password…
+    for a user with a password, the password and the code in its box and no
+    Key only, which takes more than a password (the server refuses it,
+    capability users); the owner is offered it for the same user (AP
+    Dropdowns v1.6, D56-D)."""
+    name, mgr = f"rp-solo-{case.width}-{case.lang}", f"rp-mgr-{case.width}-{case.lang}"
+    made(name)
+    made(mgr, "mgr-pass-1", role="manager")
+    after_pages(lambda: remove_user(name), lambda: remove_user(mgr))
+    panel, box = open_box(page, name)
+    values = page.locator(f"#user-{name}-how option").evaluate_all("(os) => os.map((o) => o.value)")
+    assert "keys" in values, f"the owner holds users: Key only offered: {values}"
+    page.keyboard.press("Escape")
+    other = own_page(new_context, guard, watch)
+    other.goto(URL)
+    sign_in(other, mgr, "mgr-pass-1")
+    panel, box = open_box(other, name)
+    values = other.locator(f"#user-{name}-how option").evaluate_all("(os) => os.map((o) => o.value)")
+    assert "password" in values and "keys" not in values, f"the manager's box offers no Key only: {values}"
+    assert other.locator(f"#user-{name}-how option[value=keys]").count() == 0, "no option of Key only at all"
+    other.keyboard.press("Escape")
+    sign_out(other)
+    other.close()
 
 
 @pytest.mark.fresh_session
