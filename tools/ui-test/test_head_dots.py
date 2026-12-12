@@ -9,7 +9,8 @@ item opens the panel and asks as its button did: the question floats from ⋯,
 Cancel and Escape give the focus back to it, Enter presses the action once,
 a held-down Enter that opened the question presses nothing. A panel that Yes
 removes, or that goes while its menu is open, leaves the focus on the next
-panel's ⋯, the one before's, or on the list's Add button or its card's title.
+panel's ⋯, the one before's, or on the card's ⋯ (Providers, Roles), which holds the
+Add item (AP Dropdowns v1.4, Block 18), or its title.
 The owner role has no ⋯; Disable asks, as a warning, only where a role has
 users, Enable never; SecondFactor's question, who would need a factor,
 floats from ⋯; a role without roles.disable that has nothing else to offer
@@ -20,7 +21,7 @@ import json
 import pytest
 
 from conftest import api_call
-from helpers import (OPERATOR_PASSWORD, GUARD_IG, GUARD_REQ, answered, choose_dots, dots_button, frames, has_focus, hold, named_buttons, own_page,
+from helpers import (OPERATOR_PASSWORD, GUARD_IG, card_dots, GUARD_REQ, answered, choose_dots, dots_button, frames, has_focus, hold, named_buttons, own_page,
                      remove_role, remove_user, reads_of, safe_route, scroll_width, settled, show_view, sign_in, stub_integrations, undo, unhold, wait_held,
                      wait_until)
 
@@ -40,6 +41,10 @@ BOX_UNDER = """([panel, box]) => {
   const b = document.querySelector(box).getBoundingClientRect();
   return { below: b.top >= d.bottom - 1, right: Math.abs(b.right - d.right) <= 1.5 || b.left <= 16.5 };
 }"""
+
+
+# The ⋯ in the head of the card of an id (AP Dropdowns v1.4, Block 18), which holds Add a provider.
+CARD_DOTS = "#%s .section-menu > details.dots > summary"
 
 
 def dots_of(key, cls, attr="key"):
@@ -165,11 +170,12 @@ def test_a_providers_remove_is_in_its_head_menu(page, case):
         assert wait_until(page, "document.activeElement === document.querySelector(%r)" % dots_of(second, "provider-panel"), 5), \
             "the focus on the next panel's ⋯"
 
-        # the last of them: the focus on Add a provider
+        # the last of them: the focus on the card's ⋯, which holds Add a provider
         choose_dots(two, ".remove-provider", own=True)
         two.locator(".confirm-yes").click()
         assert wait_until(page, f"!document.querySelector(\".provider-panel[data-key='{second}']\")", 5), "the second removed"
-        assert wait_until(page, "document.activeElement === document.getElementById('provider-add')", 5), "the focus on Add a provider"
+        assert wait_until(page, "document.activeElement === document.querySelector(%r)" % (CARD_DOTS % "sys-providers"), 5), \
+            "the focus on the card's ⋯"
     finally:
         for k in (first, second):
             undo(f"the provider {k}", lambda k=k: api_call("DELETE", f"api/v1/providers/{k}"))
@@ -464,23 +470,23 @@ def test_an_integrations_revoke_is_in_its_head_menu(page, case):
 
 
 @pytest.mark.fresh_session
-def test_a_last_provider_removed_with_the_add_form_open_leaves_the_focus_on_the_title(page, case):
-    """The new provider's form is shown, which hides Add a provider: the
-    last provider's panel that Yes removes leaves the focus on the card's
-    title, where the button it would go to is not there."""
+def test_a_last_provider_removed_with_the_add_form_open_leaves_the_focus_on_the_cards_menu(page, case):
+    """The new provider's form is shown, opened from the card's ⋯: the last
+    provider's panel that Yes removes leaves the focus on the card's ⋯,
+    which stays while the form is shown."""
     key = f"hf{case.width}{case.lang}"
     make_provider(key, "The only one")
     try:
         show_view(page, "system")
         panel = page.locator(f".provider-panel[data-key='{key}']")
         panel.wait_for()
-        page.locator("#provider-add").click()
+        card_dots(page, "sys-providers", "#provider-add")
         page.locator("#provider-new input").first.wait_for(state="visible")
-        assert not page.locator("#provider-add").is_visible(), "Add a provider is hidden while its form is shown"
+        assert card_dots(page, "sys-providers").is_visible(), "the card's ⋯ stays while the form is shown"
         choose_dots(panel, ".remove-provider", own=True)
         panel.locator(".confirm-yes").click()
         assert wait_until(page, f"!document.querySelector(\".provider-panel[data-key='{key}']\")", 5), "the provider removed"
-        assert wait_until(page, "document.activeElement === document.querySelector('#sys-providers-h .section-fold')", 5), "the focus on the card's title"
+        assert wait_until(page, "document.activeElement === document.querySelector(%r)" % (CARD_DOTS % "sys-providers"), 5), "the focus on the card's ⋯"
     finally:
         undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}"))
     show_view(page, "tiles")

@@ -29,7 +29,9 @@ import { useHandover } from "./handover";
  * each null where it is not drawn, that take the focus when no fold next to
  * it can, in order, as useHandover's fallback, whose contract holds for the
  * fold: the list's Add button, which is hidden while the new item's form is
- * open, the buttons that act on the list as a whole, or its card's title. It
+ * open, or its card's ⋯ where that holds the item that adds one (Users,
+ * Roles, Sign-in providers; AP Dropdowns v1.4, Block 18), the buttons that
+ * act on the list as a whole, or its card's title. It
  * covers a fold that is taken away from the page, whatever takes it: a
  * Remove answered Yes, a poll or a change from another browser that the list
  * no longer has it after; it does not cover a fold that is only closed, a

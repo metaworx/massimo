@@ -1910,6 +1910,18 @@ def choose_dots(at, item, own=False):
     menu.locator(item).click()
 
 
+def card_dots(page, card, item=None):
+    """The button ⋯ in the head of a section card (ui/src/chrome/Cards.tsx,
+    shared/card.ts cardMenu; AP Dropdowns v1.4, Block 18), card its id
+    (sys-users), a locator; with item, a selector, the menu opened first
+    and that item chosen, as a user does (choose_dots): Add a user, Add a
+    role, Add a provider, Look again."""
+    menu = page.locator(f"#{card} > .section-head > .section-menu")
+    if item:
+        choose_dots(menu, item)
+    return dots_button(menu)
+
+
 def open_main_menu(page):
     """☰ in the header opened, as a user does."""
     menu = page.locator("#nav-menu")
@@ -2783,10 +2795,10 @@ def new_code_shown(page):
 
 
 def open_add_user(page):
-    """Add a user pressed and, where the form offers a one-time code (a
-    page signed in with a session), Password chosen, as the tests of the
-    password's field want it."""
-    page.locator("#user-add").click()
+    """Add a user chosen in the Users card's ⋯ and, where the form offers
+    a one-time code (a page signed in with a session), Password chosen, as
+    the tests of the password's field want it."""
+    card_dots(page, "sys-users", "#user-add")
     page.locator("#user-new-name").wait_for()
     how = page.locator("#user-new-how")
     if how.count():

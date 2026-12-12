@@ -896,6 +896,8 @@
   "limits.keepCommandsAsk": "Afgeronde opdrachten alleen nog {value} bewaren? De oudere verdwijnen meteen en kunnen niet worden teruggehaald.",
   "limits.failed": "Niet opgeslagen: {error}",
 
+  "card.menuLabel": "Acties voor {title}",
+
   "help.button": "help: {label}",
   "help.title": "Wat doet dit?",
 
@@ -2041,7 +2043,7 @@
 
   "providers.none": "Nog geen provider.",
 
-  "providers.add": "Provider toevoegen",
+  "providers.add": "Provider toevoegen…",
 
   "providers.key": "Sleutel",
 
@@ -2319,7 +2321,7 @@
   "users.keptOpenOff": "Uitgezet: de pagina vraagt bij het volgende laden weer om de eigenaar.",
   "users.keepOpenFailed": "Niet uitgezet: {error}",
   "users.title": "Gebruikers",
-  "users.add": "Gebruiker toevoegen",
+  "users.add": "Gebruiker toevoegen…",
   "users.none": "Geen gebruikers.",
   "users.you": "jij",
   "users.name": "Naam",
@@ -2547,7 +2549,7 @@
   "users.resetKeysToo": "Ook verwijderen",
   "users.secondResetKeysLeft": "De tweede factor van {name} is opnieuw ingesteld, maar niet elke API-sleutel kon worden verwijderd.",
   "roles.title": "Rollen",
-  "roles.add": "Rol toevoegen",
+  "roles.add": "Rol toevoegen…",
   "roles.key": "Sleutel",
   "roles.keyHint": "letters, cijfers, _ en -",
   "roles.name": "Weergavenaam",

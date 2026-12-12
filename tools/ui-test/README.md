@@ -869,12 +869,28 @@ hence `failed_checks_forgotten`.
   a panel that Yes removes,
   or that goes while its menu is open (the page shown again),
   leaves the focus on the next panel's ⋯,
-  or on the list's Add button, or on the card's title,
-  which is where it goes when the new provider's form hides Add a provider;
+  or on the card's ⋯, which holds Add a provider (Dropdowns v1.4, Block 18),
+  or on the card's title, which is where an integration's goes,
+  the card's ⋯ staying while the new provider's form is shown;
   a Disable question's Yes acts on the role it asked about,
   disabled elsewhere meanwhile it still sends disabled;
   a choice in the menu replaces the question that is shown;
   Save and Reset are off while a Disable from the menu is sent.
+- `test_card_menu.py`, the menu **⋯** in a section card's head (Dropdowns v1.4,
+  Block 18): Add a user…, Add a role…, Add a provider… and Look again are items of
+  it, where the cards had buttons at their ends:
+  ⋯ the head's right-most item, the ? left of it, at its top right at 390 px,
+  named after the card, nothing outside the head or the page and the badges and
+  Users' pill (an unsaved form left) not pushed out; Escape gives ⋯ the focus;
+  each item for the capabilities its button had (`/me` stubbed), the three
+  that open a form ending in …, none with none of them and then no ⋯;
+  an item chosen from a folded card opens it, shows the form with the focus in its
+  first field, chosen again with a later field typed in it moves the focus to the
+  first and keeps what is typed, ⋯ and its item staying while the form is shown;
+  Cancel and Create (a role made) give ⋯ the focus, and ArrowDown and Enter on ⋯
+  open the same form; the last provider that Yes removes leaves the focus on the
+  card's ⋯; Look again, with the LAN's answer held, turns ⋯, a second choice sends
+  nothing, and its line stays in the card's body.
 - `test_more_dots.py`, the menu **⋯** on more lists (Dropdowns v1.3, Block 13):
   a user's panel (Remove; Create setup code and One-time code instead of
   password for a page signed in with a session, in test_users.py and

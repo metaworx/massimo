@@ -747,6 +747,25 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
 .group-title-end { display: flex; flex: none; align-items: center; gap: 6px; margin-left: auto; font-weight: 400; }
 .group-title-end .menu > summary { color: var(--fg); } /* a ⋯ in the title's row is drawn as the ⋯ of a row, not in the title's muted colour */
 .section-badges { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
+/* A card's menu ⋯ (ui/src/chrome/Cards.tsx, shared/card.ts cardMenu; AP
+   Dropdowns v1.4, Block 18): the head's right-most item, the help's ? left
+   of it, in the place of the head's markup after the ?; nothing where the
+   card has no item (an empty place). A head with a ⋯ keeps it at the top
+   right of the head whatever wraps: where the window is narrow the head is a
+   grid, the title, the pill, the ? and the ⋯ in its first row and the badges
+   in a row of their own under the title, as a Cube's head (.cube-panel). */
+.section-menu { display: inline-flex; flex: none; align-items: center; }
+.section-menu:empty { display: none; }
+@media (max-width: 480px) {
+  .section-head:has(> .section-menu > .dots) { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: start; gap: 0; }
+  .section-head:has(> .section-menu > .dots) > h3 { grid-column: 1; grid-row: 1; }
+  .section-head:has(> .section-menu > .dots) > .section-pill > .problems { grid-column: 2; grid-row: 1; margin-left: 8px; }
+  .section-head:has(> .section-menu > .dots) > [data-help] { grid-column: 3; grid-row: 1; margin: 3px 0 0 8px; }
+  .section-head:has(> .section-menu > .dots) > .section-menu { grid-column: 4; grid-row: 1; margin-left: 4px; }
+  .section-head:has(> .section-menu > .dots) > .section-badges { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; margin: 4px 0 0 26px; } /* under the title's text, after its chevron */
+  .section-head:has(> .section-menu > .dots) > .section-badges:empty { display: none; }
+  .section-head:has(> .section-menu > .dots) > .help-text { grid-column: 1 / -1; margin-top: 6px; }
+}
 .section-fold {
   display: inline-flex;
   align-items: center;
