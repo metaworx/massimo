@@ -884,7 +884,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `days_ahead`:
   a day so many days from the page's today at a time, as a date and time field holds it.
 - `has_focus`:
-  whether the element of a selector has the focus.
+  whether the element of a selector has the focus, at one look,
+  or with `seconds` once it has come within them (`settled`):
+  the focus a part gives in the drawing that follows a press or a key,
+  such as the one Escape or Cancel gives back to the button that asked.
 - `open_house`:
   the House panel opened with AUTO.
 - `toast_gone`:

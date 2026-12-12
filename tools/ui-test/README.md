@@ -556,7 +556,14 @@ hence `failed_checks_forgotten`.
   an approval is followed across pages and not while its card is folded;
   "Integrations may ask" keeps the focus;
   the integrations are forgotten at a sign-out and for another user after a 401,
-  and a list that answers late shows nothing; a running restore stays in sight,
+  and a list that answers late shows nothing; a restore's Send asks a warning
+  first (AP Dropdowns v1.3, Block 14), on Cube settings and in Maintenance's
+  fold: Escape and Cancel give Send the focus, an Enter held down presses
+  nothing, Yes sends once with Send staying off meanwhile, the plan's title has
+  the focus once it is taken, a refusal leaves the plan, a file's plan asks too,
+  and says that the Cube's settings are kept first as a backup only where its
+  list is read and the server keeps one (a list that answers 503 has no such
+  line), and a plan that goes takes its question; a running restore stays in sight,
   a plan goes with its backup, a plan that answers late shows nothing,
   and the backups are forgotten for another user after a 401;
   a backup's Delete asking and the format chosen stay,

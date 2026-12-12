@@ -8,7 +8,8 @@ not saved shows as the disk in the section's pill, which opens it, and on
 ☰ and its System settings, the worse of it and the log's (AP UnsavedMarks,
 Block 5); a user gone from the server forgets its form. At a sign-out,
 and for another user signed in after an expired session, nothing typed,
-no list and no key shown once is left. The users the tests make are
+no list and no key shown once is left. A Cube restore's Send asks a
+warning first (AP Dropdowns v1.3, Block 14). The users the tests make are
 removed again, and nothing typed is saved."""
 import json
 import re
@@ -16,9 +17,9 @@ import re
 import pytest
 
 from conftest import URL, api_call, case_ended, raw_call
-from helpers import (open_add_user, OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route, scaled_ms,
-                     sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked,
-                     choose_dots,
+from helpers import (open_add_user, OPERATOR_PASSWORD, focus_in_turn, frames, has_focus, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route,
+                     scaled_ms, sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked,
+                     choose_dots, click_aside, open_fold, scroll_width,
                      sign_off, remove_user, revoke_keys, IG_STUB, LEAVING_DIALOG, OIDC_CLIENT_ID, OIDC_SECRET, REQ_STUB, alerts_route, menu_mark,
                      stub_integrations, own_page, request_taken, remove_role, answered)
 
@@ -1226,6 +1227,7 @@ def test_a_running_restore_stays_in_sight(page, case):
         show_view(page, "cube")
         choose_dots(first_row(page, CUBE_BOX), ".backup-row-restore")
         page.locator(CUBE_BOX + " .restore-plan .restore-actions button.primary").click()
+        page.locator(CUBE_BOX + " .restore-plan .confirm-yes").click()  # Send asks first (AP Dropdowns v1.3, Block 14)
         assert wait_held(page, restores), "the restore sent to its stub, before the test goes on and its route goes"
         page.evaluate("(s) => MassimoParts.backups.restoreEvent({kind: 'restore_step', cube: s, restore: {id: 'rw-run', step: 1, ok: true}})", SERIAL)
         frames(page)
@@ -1263,6 +1265,7 @@ def test_a_restore_unseen_at_a_resync(page, case):
         show_view(page, "cube")
         choose_dots(first_row(page, CUBE_BOX), ".backup-row-restore")
         page.locator(CUBE_BOX + " .restore-plan .restore-actions button.primary").click()
+        page.locator(CUBE_BOX + " .restore-plan .confirm-yes").click()  # Send asks first (AP Dropdowns v1.3, Block 14)
         assert wait_held(page, restores), "the restore sent to its stub, before the test goes on and its route goes"
         page.evaluate("(s) => MassimoParts.backups.restoreEvent({kind: 'restore_step', cube: s, restore: {id: 'rw-lost', step: 1, ok: true}})", SERIAL)
         assert wait_until(page, f"document.querySelector('{CUBE_BOX} .restore-file').disabled", 5), "running: Restore from file… off"
@@ -1276,6 +1279,242 @@ def test_a_restore_unseen_at_a_resync(page, case):
         page.unroute("**/restore/plan*")
         page.unroute(f"**/cubes/{SERIAL}/restore?*")
         drop_backup(bid)
+    show_view(page, "tiles")
+
+
+RESTORE = f"**/cubes/{SERIAL}/restore?*"
+FOLD = f"#backups-cubes > .backup-fold[data-serial='{SERIAL}']"
+# A plan's Send, the question it asks and its Yes, under the plan's selector.
+SEND = " .restore-actions > button.primary"
+ASKED = " .restore-actions .float.confirm-box"
+YES = ASKED + " .confirm-yes"
+
+
+def stub_plan(page, plan=PLAN):
+    """The plan asked for answered with plan: nothing is planned."""
+    safe_route(page, "**/restore/plan*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(plan)))
+
+
+def open_plan(page, where):
+    """A stored backup's plan shown in the box of where, "cube" (Cube
+    settings) or "maint" (Maintenance's fold of the Cube); the plan's selector."""
+    if where == "cube":
+        show_view(page, "cube")
+        box = CUBE_BOX
+    else:
+        show_view(page, "maint")
+        open_fold(page, FOLD)
+        box = FOLD + " .backup-box"
+    choose_dots(first_row(page, box), ".backup-row-restore")
+    page.locator(box + " .restore-plan").wait_for(timeout=scaled_ms(10))
+    return box + " .restore-plan"
+
+
+def end_restore(page, plan, rid):
+    """The restore of id rid ends, as the stream says, and its plan is closed."""
+    page.evaluate("(a) => MassimoParts.backups.restoreEvent({kind: 'restore_done', cube: a[0], restore: {id: a[1], ok: true, state: 'done', sent: 1}})",
+                  [SERIAL, rid])
+    page.locator(plan + " .restore-actions button").first.click()
+    assert wait_until(page, "!document.querySelector('.restore-plan')", 5), "the plan closed"
+
+
+@pytest.mark.parametrize("where", ["cube", "maint"])
+def test_send_asks_before_a_restore_goes(page, case, where):
+    """B14 (AP Dropdowns v1.3, D35-A): a stored backup's plan on Cube
+    settings and in Maintenance's fold alike: Send asks a warning under it,
+    named as Send is, saying what the commands change, and sends nothing;
+    Escape and Cancel give Send the focus, and a click outside sends
+    nothing; an Enter held down that opened it presses nothing; Yes, which
+    Enter presses, sends the restore once, Send staying in the page, off,
+    while it is sent; once it is taken the question and Send go, the plan
+    stays and its title has the focus. The plan and the restore are stubbed:
+    nothing is restored."""
+    bid = take_backup()
+    held, sent = [], []
+    stub_plan(page)
+    hold(page, RESTORE, "POST", held, sent)
+    try:
+        plan = open_plan(page, where)
+        send, box = page.locator(plan + SEND), page.locator(plan + ASKED)
+        label = page.evaluate("(n) => tn('restore.send', n)", 1)
+        assert send.inner_text() == label and sent == [], "Send names its commands and has sent none"
+        send.click()
+        box.wait_for(state="visible")
+        assert has_focus(page, plan + YES, 5), "the focus on Yes"
+        assert box.locator(".confirm-yes").inner_text() == label, "Yes is named as Send is"
+        assert box.evaluate("(b) => b.classList.contains('confirm-warning')"), "a warning"
+        want = page.evaluate("(n) => tn('restore.askStored', n) + ' ' + t('restore.askKept')", 1)
+        assert box.locator(".confirm-text").inner_text() == want, "it says what the commands change and that the Cube's backup is kept first"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        page.keyboard.press("Escape")
+        box.wait_for(state="detached")
+        assert has_focus(page, plan + SEND, 5), "Escape gives Send the focus"
+        send.click()
+        box.locator(".confirm-no").click()
+        box.wait_for(state="detached")
+        assert has_focus(page, plan + SEND, 5), "Cancel gives Send the focus"
+        send.click()
+        box.wait_for(state="visible")
+        click_aside(page)
+        box.wait_for(state="detached")
+        frames(page)
+        assert sent == [] and page.locator(plan).count() == 1, f"a click outside sends nothing, the plan stays: {sent}"
+        send.focus()
+        page.keyboard.down("Enter")
+        box.wait_for(state="visible")
+        assert has_focus(page, plan + YES, 5), "the focus on Yes again"
+        for _ in range(3):
+            page.keyboard.down("Enter")  # held: the key repeats
+        page.keyboard.up("Enter")
+        frames(page)
+        assert sent == [] and box.is_visible(), f"the held Enter presses nothing: {sent}"
+        page.keyboard.press("Enter")
+        assert wait_held(page, held), "Enter presses Yes"
+        page.keyboard.press("Enter")
+        frames(page)
+        assert len(sent) == 1, f"once: {sent}"
+        assert send.count() == 1 and send.is_disabled() and box.is_visible(), "Send stays, off, and the question with it, while it is sent"
+        released(page, held[0], status=202, content_type="application/json", body='{"id":"rw-ask"}')
+        box.wait_for(state="detached")
+        assert send.count() == 0 and page.locator(plan + " .restore-steps li").count() == 1, "Send goes, the plan stays"
+        assert has_focus(page, plan + " .restore-title", 5), "the plan's title has the focus"
+        end_restore(page, plan, "rw-ask")
+    finally:
+        unhold(page, RESTORE, held)
+        page.unroute("**/restore/plan*")
+        drop_backup(bid)
+    show_view(page, "tiles")
+
+
+def test_a_refused_restore_leaves_its_plan(page, case, watch):
+    """B14: a restore the server refuses (its plan changed): the question
+    goes, the plan stays with its steps, the box says it was not sent, and
+    Send is back with the focus and asks again. The plan and the restore
+    are stubbed: nothing is restored."""
+    bid = take_backup()
+    sent = []
+
+    def refuse(route):
+        sent.append(route.request.url)
+        route.fulfill(status=409, content_type="application/json", body=json.dumps({"error": "plan changed", "code": "restore_plan_changed"}))
+    stub_plan(page)
+    safe_route(page, RESTORE, refuse)
+    watch.expected.append((f"/restore?plan=rw-plan&backup={bid}", 409))  # the refusal is the test's
+    try:
+        plan = open_plan(page, "cube")
+        send, box = page.locator(plan + SEND), page.locator(plan + ASKED)
+        send.click()
+        box.locator(".confirm-yes").click()
+        assert wait_held(page, sent), "the restore sent to its stub"
+        box.wait_for(state="detached")
+        want = page.evaluate("t('restore.refused', { error: t('err.restore_plan_changed') })")
+        assert wait_until(page, f"document.querySelector('{CUBE_BOX} .backup-msg')?.textContent === {json.dumps(want)}", 5), "it says it was not sent"
+        assert page.locator(plan + " .restore-steps li").count() == 1 and send.is_enabled(), "the plan stays, with Send"
+        assert has_focus(page, plan + SEND, 5), "Send has the focus"
+        send.click()
+        box.wait_for(state="visible")
+        page.keyboard.press("Escape")
+        box.wait_for(state="detached")
+        assert len(sent) == 1, f"nothing more sent: {sent}"
+        page.locator(plan + " .restore-actions button").first.click()
+    finally:
+        page.unroute("**/restore/plan*")
+        page.unroute(RESTORE)
+        drop_backup(bid)
+    show_view(page, "tiles")
+
+
+def test_a_files_restore_asks_too(page, case):
+    """B14: Restore from file…, its plan of two steps: Send asks, in the
+    words of a file, and Yes sends the file's own body once. The plan and
+    the restore are stubbed: nothing is restored."""
+    held, sent = [], []
+    stub_plan(page, {**PLAN, "steps": [{"what": "set the name", "radio": False}, {"what": "set a week programme", "radio": False}]})
+    hold(page, RESTORE, "POST", held, sent)
+    try:
+        show_view(page, "cube")
+        page.locator(CUBE_BOX + " input[type=file]").set_input_files(files=[{"name": "backup.json", "mimeType": "application/json", "buffer": b"{}"}])
+        plan = CUBE_BOX + " .restore-plan"
+        page.locator(plan).wait_for(timeout=scaled_ms(10))
+        send, box = page.locator(plan + SEND), page.locator(plan + ASKED)
+        label = page.evaluate("(n) => tn('restore.send', n)", 2)
+        assert send.inner_text() == label and sent == [], "Send names its two commands and has sent none"
+        send.click()
+        box.wait_for(state="visible")
+        want = page.evaluate("(n) => tn('restore.askFile', n) + ' ' + t('restore.askKept')", 2)
+        assert box.locator(".confirm-text").inner_text() == want, "it speaks of the file, and of the Cube's backup kept first"
+        box.locator(".confirm-yes").click()
+        assert wait_held(page, held), "Yes sends"
+        assert sent == [{}], f"the file's body, once: {sent}"
+        released(page, held[0], status=202, content_type="application/json", body='{"id":"rw-file"}')
+        box.wait_for(state="detached")
+        end_restore(page, plan, "rw-file")
+    finally:
+        unhold(page, RESTORE, held)
+        page.unroute("**/restore/plan*")
+    show_view(page, "tiles")
+
+
+def test_no_backup_is_promised_where_the_server_keeps_none(page, case, watch):
+    """B14: a Cube the server keeps no backups of (its list answers 503, as
+    a Cube without a row in the store's does): Restore from file… plans and
+    its Send asks, but the question says nothing of the Cube's settings
+    kept first as a backup, as none is. The list and the plan are stubbed:
+    nothing is restored."""
+    pattern = f"**/cubes/{SERIAL}/backups"
+
+    def no_list(route):
+        if route.request.method == "GET":
+            route.fulfill(status=503, content_type="application/json", body=json.dumps({"error": "no row in the store"}))
+        else:
+            route.continue_()
+    watch.expected.append((f"/cubes/{SERIAL}/backups", 503))  # the refusal is the test's
+    safe_route(page, pattern, no_list)
+    stub_plan(page)
+    try:
+        show_view(page, "cube")
+        page.evaluate("MassimoParts.backups.cubeChanged()")  # the list read again, whatever the page read before
+        assert wait_until(page, f"document.querySelector('{CUBE_BOX} .backups-list')?.textContent.includes(t('backup.noHistory'))", 10), "the Cube has no history"
+        page.locator(CUBE_BOX + " input[type=file]").set_input_files(files=[{"name": "backup.json", "mimeType": "application/json", "buffer": b"{}"}])
+        plan = CUBE_BOX + " .restore-plan"
+        page.locator(plan).wait_for(timeout=scaled_ms(10))
+        box = page.locator(plan + ASKED)
+        page.locator(plan + SEND).click()
+        box.wait_for(state="visible")
+        want = page.evaluate("(n) => tn('restore.askFile', n)", 1)
+        assert box.locator(".confirm-text").inner_text() == want, "the question says what the commands change and no backup kept first"
+        page.keyboard.press("Escape")
+        box.wait_for(state="detached")
+        page.locator(plan + " .restore-actions button").first.click()
+    finally:
+        page.unroute(pattern)
+        page.unroute("**/restore/plan*")
+    show_view(page, "tiles")
+
+
+def test_a_plan_that_goes_takes_its_question(page, case):
+    """B14: a plan asking whose backup is deleted elsewhere: the list read
+    again closes the plan and its question with it, and the next plan
+    comes up without one. The plan is stubbed: nothing is restored."""
+    first, newest = take_backup(), take_backup()
+    stub_plan(page)
+    try:
+        plan = open_plan(page, "cube")
+        page.locator(plan + SEND).click()
+        page.locator(plan + ASKED).wait_for(state="visible")
+        api_call("DELETE", f"api/v1/cubes/{SERIAL}/backups/{newest}")
+        page.evaluate("MassimoParts.backups.cubeChanged()")
+        assert wait_until(page, "!document.querySelector('.restore-plan')", 10), "the plan closed"
+        assert page.locator(".float.confirm-box").count() == 0, "and its question"
+        answered(page)
+        plan = open_plan(page, "cube")
+        frames(page)
+        assert page.locator(plan + ASKED).count() == 0 and page.locator(plan + SEND).is_enabled(), "the next plan has Send and no question"
+        page.locator(plan + " .restore-actions button").first.click()
+    finally:
+        page.unroute("**/restore/plan*")
+        drop_backup(newest)
+        drop_backup(first)
     show_view(page, "tiles")
 
 

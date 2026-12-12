@@ -749,7 +749,7 @@ A question shows what it is, **Cancel** white on each:
 | Kind | Mark | The answer that goes on | Asked where |
 |---|---|---|---|
 | normal | none | the accent colour | nothing is lost: setting a Cube's clocks, moving a device to another room, a repair that only resets or adds |
-| warning | amber triangle | amber | the action removes, ends, restarts or overwrites something, or goes against advice: every other question |
+| warning | amber triangle | amber | the action removes, ends, restarts or overwrites something, or goes against advice: every other question, a Cube restore's commands among them |
 | error | red cross | the accent colour | a failure; nothing asks one yet |
 
 The amber and the red are the colour scheme's warning and error colours.
@@ -4064,8 +4064,19 @@ The server's sign, when it says an update is out, opens it at Software update.
   **Restore from file…** (with `restore`) takes a backup file instead.
   A restore first shows its plan, the steps with the radio ones marked,
   the notes and what the radio commands cost of the hourly budget,
-  and sends nothing until **Send N commands**;
-  then each step is marked as the Cube took it, and the end is said.
+  and sends nothing until **Send N commands**, which asks first
+  (AP Dropdowns v1.3, D35-A, Block 14), for a stored backup's plan and a file's alike:
+  a warning under the button that the Cube's settings become the backup's or the file's,
+  and, once the Cube's list is read and the server keeps backups of it,
+  that its present ones are kept first as a backup,
+  and the answer that goes on is named like the button and has the focus.
+  Cancel, Escape, a tap outside and a change of page send nothing;
+  Cancel and Escape give **Send N commands** the focus back.
+  While the answer is sent **Send N commands** stays, off, and the question with it;
+  once the Cube has taken the restore both go and the plan's title has the focus,
+  and where the server refuses it, the plan stays, the box says it was not sent,
+  and **Send N commands** is back with the focus.
+  Then each step is marked as the Cube took it, and the end is said.
   A Cube's boxes on both pages show the same restore, and a fold open,
   a deletion asking,
   the format chosen and a restore shown stay while the lists are read again;
@@ -5401,6 +5412,10 @@ and what it reads and sends; `Backups.tsx` the box,
 a fold a `Fold` whose `FoldHead` has the Cube's sign `after` its serial,
 a backup's actions a `Dots` of `MenuItem`s,
 its deletion a `useAsk` with a `Question` under it;
+a restore's plan (`PlanBox`) has Send as the button of a `useAsk` with a warning `Question`
+(AP Dropdowns v1.3, Block 14): Send stays drawn, off, while Yes is sent,
+so that the question stays with it, and the plan's title is the `row` that takes the focus
+once the restore is taken and Send has gone;
 a Cube not served has a fold whose head has a `Badge` in place of the sign,
 and a box drawn with `served` false.
 Leaving the page (`ui/src/leaving/`) is a region of its own,
