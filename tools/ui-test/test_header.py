@@ -378,8 +378,8 @@ def test_expert_line_of_the_cube(page, case, reads):
 
 def test_no_buttons_before_the_session_is_known(page, case, watch):
     """The page starts signed out (login.js loadMe): while the server has
-    not said who is in, the header shows the name and none of its buttons,
-    so that none flickers before a sign-in; once it has, they show. A
+    not said who is in, the page shows Massimo's mark alone (no header, so
+    no button flickers before a sign-in); once it has, they show. A
     server that answers with an error shows the page all the same, with
     what it can say."""
     held, sent = [], []
@@ -388,7 +388,8 @@ def test_no_buttons_before_the_session_is_known(page, case, watch):
     assert wait_held(page, held), "the page asks who is in"
     for part in (".top-line > .nav", ".top-line .cube"):
         assert page.locator(part).is_hidden(), f"{part} hidden before the answer"
-    assert page.locator(".top .brand-name").is_visible(), "the name shows"
+    assert page.locator(".top").is_hidden(), "no header before the answer"
+    assert page.locator("#boot .brand-mark").is_visible(), "the mark shows"
     held[0].continue_()
     page.unroute("**/api/v1/me")
     assert wait_until(page, "!document.body.classList.contains('signed-out')", 5), "shown once the server has answered"

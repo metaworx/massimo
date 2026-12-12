@@ -101,29 +101,43 @@ def test_the_mark_alone_until_signed_in_is_known(new_context, case, watch, guard
     let_go_beside(mode)
 
 
-def test_an_error_with_retry_where_the_server_cannot_be_reached(new_context, case, watch, guard):
-    """A read of who is in that fails shows the error and Retry in the
-    mark's place at once, in the page's language, not the signed-out bar;
-    Retry shows the mark alone while it reads, and an answer ends in the
-    page."""
+def test_an_error_with_retry_where_the_server_does_not_answer(new_context, case, watch, guard):
+    """A read of who is in that is not answered shows the error and Retry
+    in the mark's place, in the page's language (boot.js shows it after 15 s;
+    bootError(true) is its timer's call); Retry shows the mark alone while it
+    reads again, and an answer ends in the page."""
     page = own_page(new_context, guard, watch, token=True)
     held, mode = hold_me(page)
-    mode["abort"] = True
     page.goto(URL)
+    assert wait_held(page, held), "the read of who is in is held"
+    page.evaluate("bootError(true)")
     page.locator("#boot-error").wait_for(state="visible")
     for key in ("boot.error", "boot.hint", "boot.retry"):
         assert page.locator(f"#boot [data-i18n='{key}']").inner_text() == page.evaluate("(k) => t(k)", key), f"{key} in the page's language"
     assert page.locator("#boot-retry").is_visible(), "Retry"
     assert page.locator(BOOT_MARK).is_visible(), "the mark stays"
     assert not page.locator(".top").is_visible(), "no bar"
-    mode["abort"], mode["pass"] = False, False
     page.locator("#boot-retry").click()
-    assert wait_held(page, held), "Retry reads again"
+    assert wait_held(page, held, n=2), "Retry reads again"
     assert page.locator("#boot-error").is_hidden(), "under the mark alone while it reads"
-    released(page, held.pop(0))
+    released(page, held.pop(1))
     assert wait_until(page, "!document.body.classList.contains('loading')", 5), "the state ended"
     assert page.locator(".top").is_visible(), "signed in: the bar"
     assert page.locator("#boot").is_hidden(), "no mark"
+    released(page, held.pop(0))  # the first read's late answer changes nothing
+    let_go_beside(mode)
+
+
+def test_a_failed_read_ends_the_loading_state_as_before(new_context, case, watch, guard):
+    """A read of who is in that fails shows no error: the state ends and the
+    page goes on with nobody known, as it always did."""
+    page = own_page(new_context, guard, watch, token=True)
+    held, mode = hold_me(page)
+    mode["abort"] = True
+    page.goto(URL)
+    assert wait_until(page, "!document.body.classList.contains('loading')", 10), "the state ended"
+    assert page.locator("#boot").is_hidden(), "no mark, no error"
+    mode["pass"], mode["abort"] = True, False
     let_go_beside(mode)
 
 

@@ -171,12 +171,6 @@ async function loadMe(asks = true) {
     me = await api("GET", "api/v1/me", undefined, undefined, meAfterSignIn);
   } catch (e) {
     me = null;
-    if (loadingNow()) {
-      // nothing is known of who is in, nor of the server: its error, with Retry, in place of the mark (a page
-      // that has been shown keeps what it shows: the next read of who is in tries again)
-      bootError(true); // boot.js
-      return state.me;
-    }
   }
   if (!MassimoParts.stillSession(n)) return state.me; // who was in before a sign-out: the next sign-in reads who is in, and asks for the owner there
   takeMe(me);
@@ -200,8 +194,9 @@ function endLoading() {
   document.body.classList.remove("loading");
 }
 
-// retryLoading is the error's Retry: the read of who is in again, under the
-// mark, not twice at once; a read that fails again shows the error again.
+// retryLoading is the error's Retry, which boot.js shows when the server has
+// not answered in 15 s: the read of who is in again, under the mark, not
+// twice at once; one that hangs again shows the error again after 15 s.
 let loadingRetry = false;
 async function retryLoading() {
   if (loadingRetry || !loadingNow()) return;

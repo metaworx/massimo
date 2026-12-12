@@ -12,9 +12,10 @@
 //   not in the browser's first: a user who chose Dark on a light system
 //   would otherwise see a light flash. A scheme of the user's own, or the
 //   system's mode, is left to theme.js.
-// - The loading state shows an error when the server has not answered
-//   after BOOT_SECONDS, whatever the page's scripts are doing (login.js
-//   endLoading ends the state, bootError shows or hides the error).
+// - The loading state shows an error, with Retry, when the server has not
+//   answered after BOOT_SECONDS, whatever the page's scripts are doing
+//   (login.js endLoading ends the state, bootError shows or hides the
+//   error). A read that fails ends the state as it always did.
 "use strict";
 
 try {

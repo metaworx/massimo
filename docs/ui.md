@@ -3885,8 +3885,8 @@ in the order the page loads them:
   before the first paint, and the error of the loading state after 15 s.
   Until `login.js` knows who is in (`endLoading`) the body is `loading`
   and shows only `#boot`, Massimo's mark in the middle of the window (`style.css`);
-  a read of who is in that fails shows the error there, with Retry, in place
-  of the signed-out bar;
+  no answer to the read of who is in in 15 s shows the error there, with Retry;
+  a read that fails ends the state as it always did;
 - `i18n.js`, the texts, `t()` and `tn()`, and `applyI18n` for the skeleton;
   the connect page loads it too;
 - `components.js`, the builders the connect page, `login.js`,
