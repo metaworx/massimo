@@ -115,7 +115,7 @@ def close_settings(rw):
 def wait_state(page, name, text):
     """Waits until the server's row shows what its probe found, for 5 s
     (scaled, settled)."""
-    badge = row(page, name).locator(".server-badges .flag").first
+    badge = row(page, name).locator(".server-open .flag").first
     badge.wait_for()
     shown, last = settled(page, badge.inner_text, lambda got: got == text)
     assert shown, f"{name} shows {text!r}, not {last!r}"
@@ -4151,6 +4151,63 @@ def test_connect_row_menu_remove_hands_the_focus_to_the_next_row(new_context, ca
     ask_yes(page)
     row(page, "Alpha").wait_for(state="detached")
     assert wait_until(page, "document.activeElement === document.querySelector(\".server-row[data-id='s2'] .server-menu-btn\")", 3), "the focus on Bravo's ⋯"
+
+
+def test_connect_row_head_is_the_shared_list_row(new_context, case, watch, guard):
+    """A server's row draws the shared list row's head (AP AppPages, Block
+    14, D27-D): one button, class server-open, holding the icon, the name,
+    the address under it and the badges, the ⋯ outside it as the head's
+    last item; a server named by its address shows it once; and a redraw of
+    the row by a probe that answers, while the ⋯ is open, keeps it open
+    with the focus on its item."""
+    long_name = "A server with a rather long name for the cabin on the hill"
+    servers = [server("s1", "Alpha", NODE1, lan=HOME_LAN, session="bob"), server("s2", "192.168.1.20:8099", NODE2, lan="http://192.168.1.20:8099/"),
+               server("s3", long_name, NODE3, lan=CABIN_LAN, session="a-user-with-a-long-name")]
+    answers = {HOME_LAN: {"node": NODE1}, "http://192.168.1.20:8099/": {"node": NODE2}, CABIN_LAN: {"node": NODE3}}
+    page = open_connect(new_context, guard, watch, {"servers": servers, "answers": answers})
+    wait_state(page, "Alpha", STATE[case.lang]["lan"])
+    alpha = row(page, "Alpha")
+    shape = alpha.evaluate("""(li) => {
+      const head = li.querySelector(':scope > .server-head > .list-row-head'), b = head && head.querySelector(':scope > button.server-open.list-row-open');
+      const dots = head && head.querySelector(':scope > details.dots'), summary = dots && dots.querySelector(':scope > summary.server-menu-btn');
+      return {head: !!head, button: !!b, last: !!dots && head.lastElementChild === dots, outside: !!summary && !b.contains(summary),
+        icon: !!b && !!b.querySelector('.list-row-icon use[href="#icon-servers"]'), name: b && b.querySelector('.server-name').textContent,
+        where: b && b.querySelector('.server-where').textContent, flags: b ? [...b.querySelectorAll('.flag')].map((f) => f.textContent.trim()) : [],
+        session: b ? b.querySelectorAll('.flag.session-badge.fill-ok').length : 0, nested: b ? b.querySelectorAll('summary, details, button, a').length : -1};
+    }""")
+    assert shape["head"] and shape["button"] and shape["last"] and shape["outside"], f"the shared head, the ⋯ beside the button: {shape}"
+    assert shape["icon"] and shape["name"] == "Alpha" and shape["where"] == "192.168.1.10:8099", f"icon, name and address in the button: {shape}"
+    assert STATE[case.lang]["lan"] in shape["flags"] and shape["session"] == 1 and shape["nested"] == 0, f"the badges in the button: {shape}"
+    wait_state(page, "192.168.1.20:8099", STATE[case.lang]["lan"])
+    assert row(page, "192.168.1.20:8099").locator(".server-where").count() == 0, "a server named by its address shows it once"
+
+    # a long name and several badges: the ⋯ stays right-most, as tall as the row, and nothing runs over the row
+    wait_state(page, long_name, STATE[case.lang]["lan"])
+    fit = row(page, long_name).evaluate("""(li) => {
+      const r = (e) => e.getBoundingClientRect(), head = r(li.querySelector('.list-row-head')), dots = r(li.querySelector('.list-row-head > details.dots')),
+        b = r(li.querySelector('.server-open')), summary = r(li.querySelector('.server-menu-btn'));
+      return {right: Math.abs(dots.right - head.right) < 1, tall: Math.abs(dots.height - head.height) < 1, beside: b.right <= dots.left + 1,
+        inside: [...li.querySelectorAll('.server-open *')].every((e) => r(e).right <= b.right + 1), centred: Math.abs((summary.top + summary.bottom) / 2 - (head.top + head.bottom) / 2) < 2};
+    }""")
+    assert all(fit.values()), f"the ⋯ right-most and as tall as the row, its button centred, the button's content within it: {fit}"
+
+    # a redraw while the ⋯ is open: the same ⋯, still open, the focus on its item
+    row_item(alpha, "info").focus()
+    page.evaluate("window.__fakeBridgeConfig.probeMs = 600")  # the probe's answer comes late, so that the row is seen probing
+    page.evaluate("""() => {
+      const d = document.querySelector(".server-row[data-id='s1'] details.dots");
+      window.__dots = d; window.__item = d.querySelector('.server-menu-info');
+      probeServer(serverById('s1'));
+    }""")
+    probing = page_text(page, "connect.state.probing")
+    assert wait_until(page, f"[...document.querySelectorAll(\".server-row[data-id='s1'] .flag\")].some((f) => f.textContent.includes({probing!r}))", 3), "the row was drawn again, probing"
+    wait_state(page, "Alpha", STATE[case.lang]["lan"])
+    kept = page.evaluate("""() => {
+      const d = document.querySelector(".server-row[data-id='s1'] details.dots");
+      return {same: d === window.__dots, open: d.open, item: document.activeElement === window.__item && window.__item.isConnected};
+    }""")
+    assert kept == {"same": True, "open": True, "item": True}, f"a redraw keeps the ⋯ open with the focus on its item: {kept}"
+    page.keyboard.press("Escape")
 
 
 def test_connect_row_menu_open_has_no_prompt_over_plain_http_outside(new_context, case, watch, guard):

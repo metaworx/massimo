@@ -10,24 +10,21 @@
  * once in style.css (.list-row-head). RowHead is the head alone; ListRow is
  * the root of a row, the head, what follows it and the row's focus (the
  * hand-over of a row that goes with the focus in it, and the focus back on
- * ⋯ as a box that held it closes); mountRowHead draws a head into a host of
- * the page's own, as the app's plain script does (MassimoParts.rowHead,
- * docs/app.md). It reads no global of the web page and imports from the
- * parts of the apps' connect page alone, so that connect-parts.js holds it.
+ * ⋯ as a box that held it closes). The app's server row draws RowHead
+ * through its own part (serverhead.tsx). It reads no global of the web page
+ * and imports from the parts of the apps' connect page alone, so that
+ * connect-parts.js holds it.
  *
  * A redraw is an update in place: every slot of the markup keeps its place
  * among its parent's children, a slot left out being null there, so that a
  * redraw with other props keeps the nodes, the focus on ⋯ and an open ⋯.
  */
 
-import { signal } from "@preact/signals";
-import { type ComponentChildren, Fragment, type Ref, render, toChildArray } from "preact";
+import { type ComponentChildren, Fragment, type Ref, toChildArray } from "preact";
 import { useCallback, useRef } from "preact/hooks";
-import { Badge } from "./badge";
 import { Dots } from "./dots";
 import { useFocusReturn, useHandover } from "./handover";
 import { Icon } from "./icon";
-import { MenuItem } from "./menu";
 
 /**
  * What a row's head draws. The nodes (title, badges, sub) are the caller's,
@@ -215,76 +212,9 @@ export function ListRow({ as, cls, rootRef, rootProps, dots, fallback, focusBack
   );
 }
 
-/** A badge as the plain code gives it, data in place of a Badge element it has no way to make: its kind (ok, warn, bad, mode, …), its text and its tooltip. */
+/** A badge as the app's server row gives it, data the part draws as a Badge: its kind (ok, warn, bad, mode, …), its text and its tooltip. */
 export interface RowBadge {
   kind: string;
   text: string;
   title?: string;
-}
-
-/** An item of ⋯ as the plain code gives it, data in place of a MenuItem: its class, its label, whether it is off and what it does. */
-export interface RowItem {
-  cls?: string;
-  label: string;
-  disabled?: boolean;
-  onClick?: () => void;
-}
-
-/** What MassimoParts.rowHead draws: a RowHead's props, its badges and items also as data. */
-export interface MountedRowProps extends Omit<RowHeadProps, "badges" | "items"> {
-  badges?: ComponentChildren | RowBadge[];
-  items?: ComponentChildren | RowItem[];
-}
-
-/** What the plain code holds of the head it mounted. */
-export interface RowHeadHandle {
-  /** Draws the head again with these props, in place: a prop's change remounts nothing. */
-  set: (props: MountedRowProps) => void;
-  /** Takes the head from the host. */
-  destroy: () => void;
-}
-
-/** isData says whether a list is data the plain code gave (objects with a key) and no elements: a vnode has props. */
-function isData<T extends object>(list: unknown, key: keyof T): list is T[] {
-  return Array.isArray(list) && list.length > 0 && list.every((x) => typeof x === "object" && x !== null && !("props" in x) && key in x);
-}
-
-/**
- * drawable is props as a RowHead draws them: the badges and items given as
- * data made Badge and MenuItem elements, each kept by its own key. A badge is
- * kept by its kind and text, an item by its cls where it has one, else by its
- * place, so that an item whose label changes is the same node, with the focus
- * and an open ⋯ kept.
- */
-function drawable({ badges, items, ...rest }: MountedRowProps): RowHeadProps {
-  return {
-    ...rest,
-    badges: isData<RowBadge>(badges, "text")
-      ? badges.map((b) => <Badge key={b.kind + ":" + b.text} kind={b.kind} text={b.text} title={b.title} />)
-      : (badges as ComponentChildren),
-    items: isData<RowItem>(items, "label")
-      ? items.map((i, n) => <MenuItem key={i.cls || n} cls={i.cls} label={i.label} disabled={i.disabled} onClick={i.onClick} />)
-      : (items as ComponentChildren),
-  };
-}
-
-/**
- * mountRowHead draws a row's head into host, an element of the page that
- * stays where it is in the row, and returns the handle that changes it:
- * set changes the signal the root reads, so that a redraw while ⋯ is open
- * or holds the focus keeps both. The plain code gives the badges and the
- * items as data (RowBadge, RowItem), the nodes it cannot make; a caller of
- * the parts gives elements as RowHead takes them. The hand-over of the row
- * is the caller's, which knows its row (the app's server row, rowmenu.tsx).
- */
-export function mountRowHead(host: HTMLElement, props: MountedRowProps): RowHeadHandle {
-  const shown = signal<MountedRowProps>(props);
-  const Head = () => <RowHead {...drawable(shown.value)} />;
-  render(<Head />, host);
-  return {
-    set: (p) => {
-      shown.value = p;
-    },
-    destroy: () => render(null, host),
-  };
 }

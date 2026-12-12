@@ -2733,24 +2733,15 @@ massimo-week-program { display: contents; }
 .notice a { color: inherit; font-weight: 600; }
 .connect-sub { font-size: 0.95rem; font-weight: 600; margin: 0 0 6px; }
 .server-list, .found-servers { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+/* a server's row: its head (ui/src/serverhead.tsx, the shared list row's head, AP AppPages, Block 14) and the settings panel full width under it */
 .server-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
-.server-open {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 10px;
-  padding: 10px 12px;
-  text-align: left;
-}
-.server-name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-.server-where { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
-.server-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
-/* the row's ⋯ (ui/src/rowmenu.tsx, AP AppPages v1.2, Block 12): at the row's end, as tall as the row, its button centred in it */
-.server-menu-host { flex: none; display: flex; align-self: stretch; }
-.server-menu-host > details.dots { display: flex; }
-.server-menu-host > details.dots > summary { display: flex; align-items: center; min-width: 36px; justify-content: center; }
+.server-head { flex: 1 1 100%; min-width: 0; }
+/* the head as tall as the row: its button fills it, the ⋯ right-most, as tall as the row, its button centred in it */
+.server-head > .list-row-head { align-items: stretch; gap: 6px; }
+.server-open { align-items: center; padding: 10px 12px; }
+.server-name { font-weight: 600; }
+.server-head > .list-row-head > details.dots { display: flex; }
+.server-head > .list-row-head > details.dots > summary { display: flex; align-items: center; min-width: 36px; justify-content: center; }
 /* a server's lines in its settings: the login kept, the session, the
    certificate, each with its button */
 .server-login-kept, .server-fact { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; overflow-wrap: anywhere; }
