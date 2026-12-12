@@ -1235,11 +1235,11 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `2fa_code_not_own` | 403 | – | a one-time code asked for one's own user |
 | `2fa_none` | 404 | – | the user has no second factor |
 | `2fa_enrol_not_started` | 409 | – | no secret waits for a code of this token, or it took too long |
-| `2fa_reset_session` | 403 | – | another user's factor reset, or a one-time code made for them or for a new user, by an API key, an integration or a server without users |
+| `2fa_reset_session` | 403 | – | another user's factor reset, or taken with the password by Key only, or a one-time code made for them or for a new user, by an API key, an integration or a server without users |
 | `2fa_own_session` | 403 | – | one's own factor turned off, new recovery codes asked for or a session unlocked with an API key used directly |
 | `2fa_needed_for_key` | 403 | – | `POST …/tokens` or `POST …/tokens/{id}/rekey` by a token that did not pass the second factor its user has, or needs |
 | `capability_needs_2fa` | 403 | `capability` | the session lacks the capability only because it has given no second factor ("Needing a second factor") |
-| `2fa_full_session` | 403 | – | a route of the owner's alone, a reset of a second factor, or switching a capability's requirement, by a limited session |
+| `2fa_full_session` | 403 | – | a route of the owner's alone, a reset of a second factor or Key only for a user who has one, or switching a capability's requirement, by a limited session |
 | `password_busy` | 503 | – | the store runs as many password checks as it takes; `Retry-After` is 5 |
 | `oidc_code_unknown` | 401 | – | no sign-in through a provider under the code, or it took too long |
 | `oidc_user_gone` | 401 | – | the user of the sign-in through a provider was removed since |
@@ -2301,6 +2301,14 @@ is `403 capability_required` with `capability "users" required`, a user beyond
 the caller's rank `403 role_beyond_yours` and an owner `403 user_owner_only`,
 each before anything of the request is written, a `display_name` of the same
 request included.
+For a user who **has a second factor**, which it takes away, it needs what a
+reset of the factor needs (below, "A reset"), by the same rule: a **session**
+of a sign-in or made from a key, not limited; an API key used directly, one
+switched to manage users, the settings file's key and a call through an
+integration are `403 2fa_reset_session`, and a limited session is
+`403 2fa_full_session`, each before anything is written.
+For a user without a factor, a pending one-time code aside, a key does it as it
+does a password removed.
 It asks nothing, as a password removed never does;
 the change line of the request, `user.update`, says what it took besides the
 password, `second_factor` and `setup_code` from `true` to `false`;

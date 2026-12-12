@@ -1027,8 +1027,11 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	// written, a display name of the same request included. One's own removal
 	// and an integration's user's keep their rule and take nothing else.
 	keyOnly := req.Password != nil && *req.Password == "" && req.Record == nil && !a.self && u.IntegrationID == 0
-	if keyOnly && !(a.all && a.ranks(u.Role)) {
-		return a.rankFail(u.Role, "users")
+	keyOnlyMay := func(c store.User) error { return s.mayKeyOnly(r, c, a) }
+	if keyOnly {
+		if err := keyOnlyMay(u); err != nil {
+			return err
+		}
 	}
 	if req.Password != nil && *req.Password != "" {
 		// Before the current password is checked or a proof used up.
@@ -1223,7 +1226,11 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 				return passwordFail(err)
 			}
 		} else if keyOnly {
-			took, err := s.setKeyOnly(r, st, u, by)
+			// the rule asked again of the user as the write reads it: a role
+			// changed, or a second factor set up, since the check above
+			// leaves what the caller may remove smaller, as UpdateUser's
+			// closure has it
+			took, err := s.setKeyOnly(r, st, u, by, keyOnlyMay)
 			if err != nil {
 				return err
 			}
@@ -1260,6 +1267,25 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// mayKeyOnly is who may remove the password of another regular user, Key
+// only, of the user c as it is now: a holder of users who outranks it (rankFail
+// says why not); and where the user has a second factor, which Key only takes
+// away, only whoever may reset it, by the very rule of a reset (mayReset,
+// D79-A of AP SecondFactor): a signed-in session that is not limited, never an
+// API key used directly, a key switched to manage users, the settings file's
+// key or a call through an integration, which could otherwise strip the factor
+// and set a password of its own next (AP Dropdowns v1.6, Block 17). A user
+// without a factor is the rank rule's and users' alone.
+func (s *Server) mayKeyOnly(r *http.Request, c store.User, a access) error {
+	if c.HasFactor {
+		return s.mayReset(r, c, a)
+	}
+	if !a.all || !a.ranks(c.Role) {
+		return a.rankFail(c.Role, "users")
+	}
+	return nil
+}
+
 // setKeyOnly removes the password of the user u, another's, and with it the
 // second factor, its recovery codes and a pending one-time code, and ends its
 // sessions, in one store transaction (SetKeyOnly); API keys stay. It does what
@@ -1269,8 +1295,10 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 // password that went too, the user's streams look again, and the user is told
 // that its factor was reset, by name. It writes no second_factor_reset
 // finding: Key only gives no one a way in (AP Dropdowns v1.6, Block 17, open
-// point 12).
-func (s *Server) setKeyOnly(r *http.Request, st *store.Store, u store.User, by int64) (store.Pruned, error) {
+// point 12). may is the caller's rule on the user as the store's transaction
+// reads it (SetKeyOnly's check). A factor is dropped only by a signed-in user
+// (mayKeyOnly), so the notice that its factor was reset names who did it.
+func (s *Server) setKeyOnly(r *http.Request, st *store.Store, u store.User, by int64, may func(store.User) error) (store.Pruned, error) {
 	ctx := r.Context()
 	values := map[string]any{}
 	if p := principalOf(r); p.named() {
@@ -1281,7 +1309,7 @@ func (s *Server) setKeyOnly(r *http.Request, st *store.Store, u store.User, by i
 	// read before the removal ends the sessions, and their subscriptions with
 	// them (D88-A)
 	tellSessions := s.partingPush(ctx, u.ID, factorReset, values)
-	took, err := st.SetKeyOnly(ctx, u.Name, by)
+	took, err := st.SetKeyOnly(ctx, u.Name, by, may)
 	if err != nil {
 		return store.Pruned{}, passwordFail(err)
 	}

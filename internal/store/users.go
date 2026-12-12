@@ -630,11 +630,15 @@ type Pruned struct {
 // sign-in (provider_2fa) and a pending one-time code, the sessions end, and
 // all of it in one transaction, so that a failure of any step leaves the user
 // as it was; API keys stay, as GivePasswordCode's do. It reports what was
-// taken beside the password. ErrNoUser for no user. It does not look at who
-// the user is: an integration's user has no factor and no code to take, and
-// the caller, the server's PUT of a user, lets another's removal through only
-// to a holder of users.
-func (s *Store) SetKeyOnly(ctx context.Context, name string, by int64) (Pruned, error) {
+// taken beside the password. ErrNoUser for no user. check, where not nil, is
+// asked of the user as the transaction reads it, as UpdateUser's change is,
+// before anything is written: the caller's rule, judged again on the row
+// written, since a role changed after the caller looked would leave it a
+// user the caller may not remove; its error ends the call with nothing taken.
+// It does not look at who the user is otherwise: an integration's user has
+// no factor and no code to take, and the caller, the server's PUT of a user,
+// lets another's removal through only to a holder of users.
+func (s *Store) SetKeyOnly(ctx context.Context, name string, by int64, check func(User) error) (Pruned, error) {
 	if err := s.writable(); err != nil {
 		return Pruned{}, err
 	}
@@ -644,14 +648,19 @@ func (s *Store) SetKeyOnly(ctx context.Context, name string, by int64) (Pruned, 
 		return failed(err)
 	}
 	defer tx.Rollback()
-	var id int64
-	err = tx.QueryRowContext(ctx, `SELECT id FROM users WHERE name = ? AND deleted_at IS NULL`, NormalName(name)).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
+	u, ok, err := s.user(ctx, tx, name)
+	if err != nil {
+		return Pruned{}, err
+	}
+	if !ok {
 		return Pruned{}, fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
 	}
-	if err != nil {
-		return failed(err)
+	if check != nil {
+		if err := check(u); err != nil {
+			return Pruned{}, err
+		}
 	}
+	id := u.ID
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = '', opaque_record = NULL, opaque_ksf = '', auth_version = 1, provider_2fa = 0, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 		s.nowText(), nullID(by), s.nodeID, id); err != nil {
 		return failed(err)

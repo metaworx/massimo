@@ -47,7 +47,7 @@ func TestSetKeyOnlyTakesAllThree(t *testing.T) {
 	s := open(t, t.TempDir())
 	anna, session, key := keyOnlyUser(t, s, "anna")
 	bert, bertSession, _ := keyOnlyUser(t, s, "bert")
-	got, err := s.SetKeyOnly(ctx, "Anna", 0)
+	got, err := s.SetKeyOnly(ctx, "Anna", 0, nil)
 	if err != nil || !got.Factor || !got.Code {
 		t.Fatalf("SetKeyOnly: %+v %v", got, err)
 	}
@@ -85,7 +85,7 @@ func TestSetKeyOnlyTakesAllThree(t *testing.T) {
 		t.Error("bert's session ended")
 	}
 	// the second time takes nothing but is no error
-	if got, err := s.SetKeyOnly(ctx, "anna", 0); err != nil || got.Factor || got.Code {
+	if got, err := s.SetKeyOnly(ctx, "anna", 0, nil); err != nil || got.Factor || got.Code {
 		t.Errorf("a second time: %+v %v", got, err)
 	}
 }
@@ -100,7 +100,7 @@ func TestSetKeyOnlyTakesWhatThereIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.SetKeyOnly(ctx, "plain", 0)
+	got, err := s.SetKeyOnly(ctx, "plain", 0, nil)
 	if err != nil || got != (Pruned{}) {
 		t.Fatalf("a password alone: %+v %v", got, err)
 	}
@@ -115,11 +115,11 @@ func TestSetKeyOnlyTakesWhatThereIs(t *testing.T) {
 	if _, _, err := s.MakeSetupCode(ctx, coded.ID, SetupCodeUse{}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.SetKeyOnly(ctx, "coded", 0); err != nil || got != (Pruned{Code: true}) {
+	if got, err := s.SetKeyOnly(ctx, "coded", 0, nil); err != nil || got != (Pruned{Code: true}) {
 		t.Errorf("a plain code: %+v %v", got, err)
 	}
 	other, _, _ := keyOnlyUser(t, s, "other")
-	if _, err := s.SetKeyOnly(ctx, "nobody", 0); !errors.Is(err, ErrNoUser) {
+	if _, err := s.SetKeyOnly(ctx, "nobody", 0, nil); !errors.Is(err, ErrNoUser) {
 		t.Errorf("no user: %v", err)
 	}
 	if u, _, _ := s.User(ctx, "other"); !u.HasFactor || !u.HasPassword {
@@ -142,7 +142,7 @@ func TestSetKeyOnlyIsOneTransaction(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, `CREATE TRIGGER code_refused BEFORE DELETE ON setup_codes BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.SetKeyOnly(ctx, "anna", 0); err == nil || got != (Pruned{}) {
+	if got, err := s.SetKeyOnly(ctx, "anna", 0, nil); err == nil || got != (Pruned{}) {
 		t.Fatalf("SetKeyOnly with the code's deletion refused: %+v %v", got, err)
 	}
 	u, _, _ := s.User(ctx, "anna")
@@ -163,5 +163,56 @@ func TestSetKeyOnlyIsOneTransaction(t *testing.T) {
 	}
 	if _, ok, _ := s.TokenByHash(ctx, HashToken(session)); !ok {
 		t.Error("the session ended")
+	}
+}
+
+// The caller's rule is asked of the user as the transaction reads it, before
+// anything is written: a role changed after the caller looked, here between
+// the check made by hand and the call, refuses the removal and takes nothing
+// (UpdateUser's closure has the same shape); a check that passes lets it
+// through.
+func TestSetKeyOnlyAsksTheCallersRuleOnTheRowWritten(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	anna, session, _ := keyOnlyUser(t, s, "anna")
+	// the caller read anna as an operator, which it may remove
+	errBeyond := errors.New("beyond the caller")
+	may := func(c User) error {
+		if c.Role != RoleOperator {
+			return errBeyond
+		}
+		return nil
+	}
+	// then anna's role changed, as another request may have done meanwhile
+	if _, err := s.UpdateUser(ctx, "anna", func(u *User) error { u.Role = RoleViewer; return nil }, 0); err != nil {
+		t.Fatal(err)
+	}
+	before, _, _ := s.User(ctx, "anna")
+	if got, err := s.SetKeyOnly(ctx, "anna", 0, may); !errors.Is(err, errBeyond) || got != (Pruned{}) {
+		t.Fatalf("SetKeyOnly of a user whose role changed: %+v %v", got, err)
+	}
+	u, _, _ := s.User(ctx, "anna")
+	if !u.HasPassword || !u.HasFactor || u.Version != before.Version {
+		t.Errorf("the user changed: %+v, was %+v", u, before)
+	}
+	if err := s.CheckPassword(ctx, "anna", "pass-anna-1"); err != nil {
+		t.Errorf("the password: %v", err)
+	}
+	if left, _ := s.RecoveryLeft(ctx, anna.ID); left == 0 {
+		t.Error("the recovery codes went")
+	}
+	if _, ok, _ := s.SetupCodeOf(ctx, anna.ID); !ok {
+		t.Error("the code went")
+	}
+	if _, ok, _ := s.TokenByHash(ctx, HashToken(session)); !ok {
+		t.Error("the session ended")
+	}
+	// the role as it was: the check passes and all three go
+	if _, err := s.UpdateUser(ctx, "anna", func(u *User) error { u.Role = RoleOperator; return nil }, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.SetKeyOnly(ctx, "anna", 0, may); err != nil || !got.Factor || !got.Code {
+		t.Fatalf("SetKeyOnly of a user the check lets through: %+v %v", got, err)
 	}
 }

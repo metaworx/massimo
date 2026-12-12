@@ -4,15 +4,19 @@
 package server
 
 import (
+	"net/netip"
 	"testing"
+	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
 )
 
 // keyOnlyRig is a server over a store with the roles and users the removal
 // of another's password (Key only, AP Dropdowns v1.6, Block 17) is tried with:
-// the keeper, a role with users; the greeter, a role with guests alone, which
-// outranks a guest; and a manager, who holds passwords and guests.
+// the keeper, a role with users; the warden, one with users and passwords; the
+// limiter, one with users and lock, which a second factor can be required
+// for without taking users from it; the greeter, a role with guests alone,
+// which outranks a guest; and a manager, who holds passwords and guests.
 type keyOnlyRig struct {
 	*rig
 	keeper, manager, greeter string // their API keys
@@ -24,6 +28,8 @@ func newKeyOnlyRig(t *testing.T) keyOnlyRig {
 	st := r.st
 	for _, role := range []store.Role{
 		{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users"}},
+		{Key: "warden", Capabilities: []string{"read", "preferences", "notifications", "users", "passwords"}},
+		{Key: "limiter", Capabilities: []string{"read", "preferences", "notifications", "users", "lock"}},
 		{Key: "greeter", Capabilities: []string{"read", "setpoint", "configure", "guests"}},
 	} {
 		if _, err := st.AddRole(t.Context(), role, 0); err != nil {
@@ -45,6 +51,14 @@ func (r keyOnlyRig) target(t *testing.T, name, role string) (key, session string
 	return key, signedIn(t, r.st, name)
 }
 
+// plain adds a user with a password and nothing else, and returns its API
+// key.
+func (r keyOnlyRig) plain(t *testing.T, name, role string) string {
+	t.Helper()
+	key, _ := keyWithPassword(t, r.st, name, role, "pw-"+name+"-1")
+	return key
+}
+
 // is says whether the user has a password and a second factor, read from the
 // store.
 func (r keyOnlyRig) is(t *testing.T, name string) (password, factor bool) {
@@ -59,7 +73,8 @@ func (r keyOnlyRig) is(t *testing.T, name string) (password, factor bool) {
 // Another user's password removed by a holder of users takes the second
 // factor with its recovery codes, and a pending one-time code, in the same
 // request; the user's sessions end and its API keys stay; the request is the
-// user's change line, saying what it took.
+// user's change line, saying what it took. A second factor goes by a
+// signed-in session, a pending code by a key too.
 func TestKeyOnlyByUsersTakesAllThree(t *testing.T) {
 	t.Parallel()
 	r := newKeyOnlyRig(t)
@@ -68,7 +83,8 @@ func TestKeyOnlyByUsersTakesAllThree(t *testing.T) {
 	if code, text := callAPI(t, ts, "GET", "/api/v1/me", session, ""); code != 200 {
 		t.Fatalf("the session before: %d %s", code, text)
 	}
-	code, text := callAPI(t, ts, "PUT", "/api/v1/users/viewer1", r.keeper, `{"display_name":"Vera","password":""}`)
+	keeper := signedIn(t, st, "keeper1")
+	code, text := callAPI(t, ts, "PUT", "/api/v1/users/viewer1", keeper, `{"display_name":"Vera","password":""}`)
 	if u := decodeUserView(text); code != 200 || u.HasPassword || u.SecondFactor || u.DisplayName != "Vera" {
 		t.Fatalf("PUT, the password removed by users: %d %s", code, text)
 	}
@@ -119,13 +135,104 @@ func TestKeyOnlyByUsersTakesAllThree(t *testing.T) {
 		t.Errorf("cora's change line: %v", changes)
 	}
 
-	// the server's own key holds users with no rank to keep: it removes too
-	r.target(t, "viewer2", store.RoleViewer)
+	// the server's own key holds users with no rank to keep: it removes too,
+	// of a user without a factor
+	r.plain(t, "viewer2", store.RoleViewer)
 	if code, text := callAPI(t, ts, "PUT", "/api/v1/users/viewer2", "secret", `{"password":""}`); code != 200 {
 		t.Errorf("the settings file's key: %d %s", code, text)
 	}
 	if password, factor := r.is(t, "viewer2"); password || factor {
 		t.Errorf("viewer2 after: password %v, factor %v", password, factor)
+	}
+}
+
+// Key only on a user with a second factor, which it takes away, is the rule of
+// a reset of one (mayReset): an API key used directly, a key switched to
+// manage users, the settings file's key and a limited session are refused,
+// with the reset's codes, before anything is written, the display name of the
+// same request included; the same keys remove a password of a user without a
+// factor; a signed-in session that is not limited removes a user's factor
+// with it, as a reset does.
+func TestKeyOnlyOfAFactorNeedsASignedInSession(t *testing.T) {
+	t.Parallel()
+	r := newKeyOnlyRig(t)
+	ts, st, ctx := r.ts, r.st, t.Context()
+	key, session := r.target(t, "viewer1", store.RoleViewer)
+	keeper, _, _ := st.User(ctx, "keeper1")
+	_, switched, err := st.AddKey(ctx, keeper.ID, store.KeyOptions{Label: "switched", ManagesUsers: true,
+		AllowedFrom: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a holder of users with a factor of its own, whose sessions are limited
+	// once lock needs one: made now, marked below
+	r.target(t, "limiter1", "limiter")
+	limiter1, _, _ := st.User(ctx, "limiter1")
+
+	// untouched says that the refused request wrote nothing
+	untouched := func(what string) {
+		t.Helper()
+		u, _, _ := st.User(ctx, "viewer1")
+		if !u.HasPassword || !u.HasFactor || u.DisplayName == "Changed" {
+			t.Errorf("%s: the refused request wrote: %+v", what, u)
+		}
+		if code, text := callAPI(t, ts, "GET", "/api/v1/me", session, ""); code != 200 {
+			t.Errorf("%s: the user's session ended: %d %s", what, code, text)
+		}
+	}
+	refused := func(what, bearer, body, errCode, errText string) {
+		t.Helper()
+		code, text := callAPI(t, ts, "PUT", "/api/v1/users/viewer1", bearer, body)
+		if code != 403 || answerCode(text) != errCode || errorOf(text) != errText {
+			t.Errorf("%s: %d %s, want 403 %s %q", what, code, text, errCode, errText)
+		}
+		untouched(what)
+	}
+	const reset = "another user's second factor is reset, and a one-time code made for them, by a signed-in user, never with an API key, or with massimo on the server"
+	const named = `{"display_name":"Changed","password":""}`
+	refused("a plain API key", r.keeper, named, "2fa_reset_session", reset)
+	refused("a key switched to manage users", switched, named, "2fa_reset_session", reset)
+	refused("the settings file's key", "secret", named, "2fa_reset_session", reset)
+	refused("a plain API key, the password alone", r.keeper, `{"password":""}`, "2fa_reset_session", reset)
+	refused("a key switched to manage users, the password alone", switched, `{"password":""}`, "2fa_reset_session", reset)
+
+	// the same keys, a user without a factor: its password removed, as before
+	for _, c := range []struct{ what, name, bearer string }{
+		{"a plain API key", "plain1", r.keeper},
+		{"a switched key", "plain2", switched},
+		{"the settings file's key", "plain3", "secret"},
+	} {
+		r.plain(t, c.name, store.RoleViewer)
+		code, text := callAPI(t, ts, "PUT", "/api/v1/users/"+c.name, c.bearer, `{"password":""}`)
+		if u := decodeUserView(text); code != 200 || u.HasPassword {
+			t.Errorf("%s, a user without a factor: %d %s", c.what, code, text)
+		}
+	}
+
+	// a limited session: lock, which the role holds beside users, needs a
+	// second factor that it has not given, and users stays
+	requireFactor(t, st, "lock")
+	_, limited, err := st.AddSession(ctx, limiter1.ID, "browser", time.Now().Add(SessionLifetime), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused("a limited session", limited, `{"password":""}`, "2fa_full_session", "give your second factor first: this session has not got all your rights")
+	refused("a limited session, with a display name", limited, named, "2fa_full_session", "give your second factor first: this session has not got all your rights")
+
+	// one that has given it: the factor goes with the password
+	_, full, err := st.AddSession(ctx, limiter1.ID, "browser", time.Now().Add(SessionLifetime), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, text := callAPI(t, ts, "PUT", "/api/v1/users/viewer1", full, `{"display_name":"Changed","password":""}`)
+	if u := decodeUserView(text); code != 200 || u.HasPassword || u.SecondFactor || u.DisplayName != "Changed" {
+		t.Fatalf("a full session: %d %s", code, text)
+	}
+	if code, _ := callAPI(t, ts, "GET", "/api/v1/me", session, ""); code != 401 {
+		t.Errorf("the session after: %d, want 401", code)
+	}
+	if code, text := callAPI(t, ts, "GET", "/api/v1/me", key, ""); code != 200 {
+		t.Errorf("the key after: %d %s", code, text)
 	}
 }
 
@@ -153,15 +260,19 @@ func TestKeyOnlyRefusals(t *testing.T) {
 		{"users, an operator", r.keeper, "operator1", 403, "the role operator has capabilities yours lacks", "role_beyond_yours"},
 		{"users, an owner", r.keeper, "boss", 403, "only an owner changes an owner", "user_owner_only"},
 	} {
-		code, text := callAPI(t, ts, "PUT", "/api/v1/users/"+c.path, c.key, `{"display_name":"Changed","password":""}`)
-		if code != c.code || errorOf(text) != c.err || answerCode(text) != c.errCode {
-			t.Errorf("%s: %d %s, want %d %q %s", c.what, code, text, c.code, c.err, c.errCode)
-		}
-		if _, ok, _ := r.st.User(t.Context(), c.path); !ok {
-			t.Fatalf("%s: no user", c.what)
-		}
-		if u, _, _ := r.st.User(t.Context(), c.path); u.DisplayName == "Changed" || c.path != "boss" && (!u.HasPassword || !u.HasFactor) {
-			t.Errorf("%s: the refused request wrote: %+v", c.what, u)
+		// with a display name, which users' own reach is asked of first, and the
+		// password alone, which the removal's rule is
+		for _, body := range []string{`{"display_name":"Changed","password":""}`, `{"password":""}`} {
+			code, text := callAPI(t, ts, "PUT", "/api/v1/users/"+c.path, c.key, body)
+			if code != c.code || errorOf(text) != c.err || answerCode(text) != c.errCode {
+				t.Errorf("%s, %s: %d %s, want %d %q %s", c.what, body, code, text, c.code, c.err, c.errCode)
+			}
+			if _, ok, _ := r.st.User(t.Context(), c.path); !ok {
+				t.Fatalf("%s: no user", c.what)
+			}
+			if u, _, _ := r.st.User(t.Context(), c.path); u.DisplayName == "Changed" || c.path != "boss" && (!u.HasPassword || !u.HasFactor) {
+				t.Errorf("%s, %s: the refused request wrote: %+v", c.what, body, u)
+			}
 		}
 	}
 	// a holder of passwords still sets one, the removal's rule not touching it
@@ -170,6 +281,28 @@ func TestKeyOnlyRefusals(t *testing.T) {
 	}
 	if password, factor := r.is(t, "operator1"); !password || !factor {
 		t.Errorf("operator1 after a password set: password %v, factor %v", password, factor)
+	}
+
+	// users marked as needing a second factor: a session that has given none
+	// is limited, and the refusal says that the factor would give users
+	// (rankFail, refuseCapability), not that users is missing; a warden,
+	// whose passwords sets a password all the same, is refused the removal
+	r.plain(t, "viewer9", store.RoleViewer)
+	r.target(t, "warden1", "warden")
+	warden1, _, _ := r.st.User(t.Context(), "warden1")
+	requireFactor(t, r.st, "users")
+	_, limited, err := r.st.AddSession(t.Context(), warden1.ID, "browser", time.Now().Add(SessionLifetime), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{`{"password":""}`, `{"display_name":"Changed","password":""}`} {
+		code, text := callAPI(t, ts, "PUT", "/api/v1/users/viewer9", limited, body)
+		if code != 403 || answerCode(text) != "capability_needs_2fa" {
+			t.Errorf("a limited session whose users is marked, %s: %d %s, want 403 capability_needs_2fa", body, code, text)
+		}
+		if u, _, _ := r.st.User(t.Context(), "viewer9"); !u.HasPassword || u.DisplayName == "Changed" {
+			t.Errorf("the limited session's refused request wrote: %+v", u)
+		}
 	}
 }
 
