@@ -30,7 +30,7 @@ import json
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import (safe_route, ASK_OPEN, FACTOR_PASSWORD, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
+from helpers import (safe_route, ASK_OPEN, FACTOR_PASSWORD, code_factor_user, code_user, new_code_shown, opaque_factor_user, remove_user, totp_code, wrong_totp, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, copies, grant_clipboard, bridge_calls, assert_login_row, cleanup, click_aside,
                      frames, held_timers, named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_at, wait_bubble_foot, wait_rooms, wait_until,
                      sign_in, sign_out, own_page, toast_gone, page_text)
 
@@ -3259,6 +3259,7 @@ def test_connect_store_login_asks_the_second_factor(new_context, case, watch, gu
     ask.locator("button[type=submit]").click()
     code = page.locator("#password-ask-code")
     code.wait_for()
+    assert not page.locator(".second-skew").count(), "no clock note where the app noted none (skew 0)"
     assert not page.locator("#password-ask-input").count(), "the code in the password's place"
     assert wait_until(page, "document.activeElement && document.activeElement.id === 'password-ask-code'", 5), "the focus in it"
     assert bridge_calls(page, "proofFinish") == [["proofFinish", "s1", HOME_LAN]] and not bridge_calls(page, "proofSecond"), "the step handed on, no code sent yet"
@@ -3284,22 +3285,30 @@ def test_connect_store_login_asks_the_second_factor(new_context, case, watch, gu
     assert not any(FACTOR_PASSWORD in b for b in bodies) and not any(FACTOR_PASSWORD in str(c) for c in bridge_calls(page)), "the password is nowhere sent"
     panel.locator(".server-login-kept").wait_for(state="visible")
 
-    # a recovery code does as well
-    other = open_connect(new_context, guard, watch, store_config(name))
+    # a recovery code does as well; the server's clock 2 minutes off the phone's, as the app noted it (the step's skew, AP AppPages v1.2,
+    # Block 13), is noted in the dialog as a server's page notes it
+    off = store_config(name)
+    off["skew"] = {"s1": 120000}
+    other = open_connect(new_context, guard, watch, off)
     start_store_login(other, case)
     other.locator("#password-ask-input").fill(FACTOR_PASSWORD)
     other.locator("dialog.password-ask button[type=submit]").click()
+    other.locator("#password-ask-code").wait_for()
+    assert other.locator("dialog.password-ask .second-skew").inner_text() == page_text(other, "second.skew"), "the clock's note shown"
     other.locator("#password-ask-code").fill(recovery[0])
     other.locator("dialog.password-ask button[type=submit]").click()
     wait_toast(other, page_text(other, "connect.storeLoginDone", name="Home"))
     assert len(bridge_calls(other, "keep")) == 2 and bridge_calls(other, "proofSecond"), "kept with the recovery code's proof"
 
     # Cancel at the code: nothing kept, the refusal in plain words
-    third = open_connect(new_context, guard, watch, store_config(name))
+    near = store_config(name)
+    near["skew"] = {"s1": -20000}  # within the 30 s the note allows, whichever way
+    third = open_connect(new_context, guard, watch, near)
     panel = start_store_login(third, case)
     third.locator("#password-ask-input").fill(FACTOR_PASSWORD)
     third.locator("dialog.password-ask button[type=submit]").click()
     third.locator("#password-ask-code").wait_for()
+    assert not third.locator(".second-skew").count(), "20 s is no note"
     third.locator("dialog.password-ask .second-cancel").click()
     assert wait_until(third, "!" + ASK_OPEN, 3), "Cancel closes the dialog"
     said = page_text(third, "connect.storeLoginAsked", user=name)
@@ -3337,6 +3346,50 @@ def test_connect_store_login_shows_the_next_code_once(new_context, case, watch, 
     assert len(keeps) == 2 and len(keeps[1]) == 4 and keeps[1][3], f"kept with the proof: {keeps!r}"
     assert not any(held["token"] in b for b in bodies) and not any(held["token"] in str(c) for c in bridge_calls(page)), "the session never reaches the page"
     assert [c[:3] for c in bridge_calls(page, "oneTimeCode")] == [["oneTimeCode", "s1", HOME_LAN]], "one call"
+
+
+def test_connect_store_login_asks_both_the_one_time_code_and_the_factor(new_context, case, watch, guard, after_pages):
+    """Store login for a user without a password who has a second factor
+    (AP AppPages, Block 13 (D25-A)): the dialog asks the one-time code and the
+    factor's code together, and the bridge's oneTimeCode sends both on the
+    session the app holds, which the page never sees. The app's code signs
+    in, the next one-time code is shown once and the login is kept; a
+    recovery code in place of the app's code does as well."""
+    name = f"sf-both-{case.width}-{case.lang}"
+    after_pages(lambda: remove_user(name))
+    secret, recovery, held, now = code_factor_user(name)
+    page = open_connect(new_context, guard, watch, store_config(name, held, "code"))
+    bodies = []
+    page.on("request", lambda r: bodies.append(r.post_data or ""))
+    start_store_login(page, case)
+    ask = page.locator("dialog.password-ask")
+    page.locator("#password-ask-factor").wait_for()
+    assert ask.locator("#password-ask-one-time").count() == 1, "both ways asked in the one dialog"
+    assert [c[:3] for c in bridge_calls(page, "secondFactor")] == [["secondFactor", "s1", HOME_LAN]], "the factor's flag read through the bridge"
+    named_buttons(page, "the one-time code and the factor's code asked together")
+    assert_axe(page, "the one-time code and the factor's code asked together")
+    page.locator("#password-ask-one-time").fill(now)
+    page.locator("#password-ask-factor").fill(totp_code(secret))
+    ask.locator("button[type=submit]").click()
+    page.locator(".new-code-value").wait_for()
+    assert len(bridge_calls(page, "keep")) == 1, "nothing kept before the code is kept"
+    nxt = new_code_shown(page)
+    wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
+    calls = bridge_calls(page, "oneTimeCode")
+    assert len(calls) == 1 and calls[0][:3] == ["oneTimeCode", "s1", HOME_LAN], "one call"
+    keeps = bridge_calls(page, "keep")
+    assert len(keeps) == 2 and len(keeps[1]) == 4 and keeps[1][3], f"kept with the proof: {keeps!r}"
+    assert not any(held in b for b in bodies) and not any(held in str(c) for c in bridge_calls(page)), "the session never reaches the page"
+
+    # a recovery code in place of the app's, with the next one-time code
+    other = open_connect(new_context, guard, watch, store_config(name, held, "code"))
+    start_store_login(other, case)
+    other.locator("#password-ask-one-time").fill(nxt)
+    other.locator("#password-ask-factor").fill(recovery[0])
+    other.locator("dialog.password-ask button[type=submit]").click()
+    new_code_shown(other)
+    wait_toast(other, page_text(other, "connect.storeLoginDone", name="Home"))
+    assert len(bridge_calls(other, "keep")) == 2, "kept"
 
 
 def test_connect_back_with_the_password_dialog(new_context, case, watch, guard, after_pages):

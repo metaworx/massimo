@@ -120,7 +120,9 @@
 //            of the proof, an object with second, pending, expires_at and
 //            recovery_left, which proofSecond(id, url, pending, code)
 //            answers with the proof or a further step (AP AppPages v1.1,
-//            Block 5). held {<server id>: token} is the session the app
+//            Block 5), each with skew, the server's clock less the phone's
+//            in ms the app noted (config skew {<server id>: ms}, 0 by
+//            default; Block 13). held {<server id>: token} is the session the app
 //            holds at a server, which secondFactor(id, url) (GET api/v1/me)
 //            and oneTimeCode(id, url, code, factorCode) (POST
 //            api/v1/me/second-factor) use as their bearer
@@ -210,8 +212,9 @@
     if (!resp.ok) return refused(o.error || "status " + resp.status, o.code || "", o.params, 0);
     return pick(o);
   };
-  // proved is a proof's end as the app's bridge answers it (Bridge.kt proved): the proof, a string, or the pending step, its four fields
-  const proved = (o) => (o.second ? { second: o.second, pending: o.pending, expires_at: o.expires_at || "", recovery_left: o.recovery_left || 0 } : o.proof);
+  // proved is a proof's end as the app's bridge answers it (Bridge.kt proved): the proof, a string, or the pending step, its four fields and skew
+  // the step also carries skew, the server's clock less the phone's the app noted, config skew {<server id>: ms} (AP AppPages, Block 13 (D25-A))
+  const proved = (id) => (o) => (o.second ? { second: o.second, pending: o.pending, expires_at: o.expires_at || "", recovery_left: o.recovery_left || 0, skew: (cfg.skew || {})[id] || 0 } : o.proof);
   // held is the session the app holds at server id, config held: never given to the page
   const held = (id) => (cfg.held || {})[id] || "";
   // answerOf resolves an answer, or rejects one of "error:<message>".
@@ -568,12 +571,12 @@
       },
       proofFinish(id, url, login, ke3) {
         call("proofFinish", id, url);
-        return relay("api/v1/login/finish", { login, ke3 }, proved);
+        return relay("api/v1/login/finish", { login, ke3 }, proved(id));
       },
       // the code of the second factor a proof's pending step asks for (AP AppPages v1.1, Block 5): the proof, or a further step
       proofSecond(id, url, pending, code) {
         call("proofSecond", id, url, pending);
-        return relay("api/v1/login/second", { pending, code }, proved);
+        return relay("api/v1/login/second", { pending, code }, proved(id));
       },
       // whether the user of the session the app holds at the server has a second factor (GET api/v1/me with it)
       async secondFactor(id, url) {
