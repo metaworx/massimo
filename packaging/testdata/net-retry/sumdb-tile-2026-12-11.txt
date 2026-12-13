@@ -1,0 +1,2 @@
+go: downloading golang.org/x/net v0.60.0
+../../../go/pkg/mod/github.com/goreleaser/nfpm/v2@v2.48.0/msix/msix.go:17:2: go.digitalxero.dev/go-msix@v1.0.1: verifying module: using key sum.golang.org+c987407f: go.digitalxero.dev/go-msix@v1.0.1: reading https://sum.golang.org/tile/8/1/950: stream error: stream ID 117; INTERNAL_ERROR; received from peer
