@@ -23,11 +23,13 @@
 #     the job builds or tests and everything they and their tests import, as
 #     `go list -deps -test` gives them. Any file there counts, Go, testdata,
 #     what go:embed takes, a sub-directory, a package nested below that the
-#     closure lacks;
+#     closure lacks (for Race but for the web UI's files that are no Go
+#     files, below);
 #   - is one of the job's other inputs: go.mod, go.sum, go.work, go.work.sum,
 #     a vendor/ at the root, the Makefile, .gitattributes,
 #     .github/workflows/ci.yml, .github/actions/, the web UI's directory
-#     internal/server/ui/, its bundler tools/uibundle/, third_party/ and
+#     internal/server/ui/ (for Race but for the files that are no Go files,
+#     below), its bundler tools/uibundle/, third_party/ and
 #     packaging/ (which holds the files nfpm and the Debian container tests
 #     take, Race's report and cache scripts, and a package of both closures,
 #     as embed.go is in it). .gitattributes is one because it sets the line
@@ -57,6 +59,34 @@
 # closure source names, a document no closure source names, another
 # workflow, a Kotlin file of the app.
 #
+# The web UI, for Race alone (AP SteadyTests, D139-A). A changed file that
+# lies below internal/server/ui/ and is no .go file is no reason for Race: it
+# is left out of the list before any rule above is asked of it, so it is no
+# file below a package's directory, no input and no file that a Go source
+# names. The directory holds the web UI and no Go package: the parts' sources
+# (.ts, .tsx), which make ui bundles into the bundle the server embeds, the
+# scripts, style sheet, pages and partials the browser runs (.js, .css,
+# .html), the texts, images, manifest and vendored script the server embeds
+# (.json, .txt, .svg, .png, .ico, .webmanifest, .js) and notes only a test
+# reads (a README, licences, the brand's marker .make_brand). Every non-Go
+# file there is data, what the Go build embeds, what the browser runs or what
+# make ui bundles into the first; none is a Go build input of another kind:
+# no go:generate names one, internal/server/ui.go holds the directory's one
+# go:embed, and no test of Race's closure is built for -race alone. Race adds
+# only the race detector to the Go tests, which watches Go code and its
+# goroutines, and no script, style, page or text changes what a race there
+# would find. Vet and test run the same Go tests without -race and stay
+# unfiltered, so a UI file that breaks a Go test (internal/server's tests read
+# and check the UI's files) is still caught there. A .go file below the
+# directory, if one is ever added, is Go code and reaches Race as any does,
+# and so does a list with a UI file and a Go file, through the Go file. The
+# Debian jobs keep counting every file of the directory, since their package
+# embeds the web UI. Not asked here, and left as they are: third_party/, where
+# vendored scripts lie beside Go packages of both closures (bytemare-ksf,
+# rsc-qr) and files that Go tests read, and tools/uibundle/, a module of its
+# own that no closure package imports and make ui runs before the Go jobs;
+# both still reach both jobs.
+#
 # The closures. The Debian jobs: the Makefile's PKG as `make packages` builds
 # it, for linux/amd64, linux/arm64 and linux/arm (GOARM=6) without cgo, the
 # three together; the jobs run no Go test, but the imports of the named
@@ -85,6 +115,10 @@ shopt -s inherit_errexit 2>/dev/null || true
 
 self="${BASH_SOURCE[0]}"
 export LC_ALL=C
+
+# The web UI's directory, whose files that are no Go files Race leaves out
+# (the header says why).
+ui_dir=internal/server/ui/
 
 say() { echo "ci-reach: $*" >&2; }
 
@@ -264,7 +298,8 @@ needles() {
 
 # by_place <dirs file> <list>: the first changed file below a directory of
 # the closure or an input of the job, and how, as "<path><TAB><how>"; nothing
-# where there is none.
+# where there is none. The web UI's directory is an input for every job; for
+# Race, inner_decide has left its non-Go files out of the list it is given.
 by_place() {
 	awk -v OFS='\t' '
 	FNR == NR { dirs[$0] = 1; next }
@@ -359,18 +394,61 @@ check_list() {
 	}
 }
 
+# race_list <list> <out>: the changed files Race looks at, written to <out>:
+# the list but for the files below the web UI's directory that are no .go
+# files (AP SteadyTests, D139-A). Prints how many it left out.
+race_list() {
+	: >"$2"
+	awk -v ui="$ui_dir" -v out="$2" '
+	index($0, ui) == 1 && $0 !~ /\.go$/ { left++; next }
+	{ print > out }
+	END { close(out); print left + 0 }' "$1"
+}
+
 # inner_decide <dir> <list>: the two answers, the reasons on stderr.
 inner_decide() {
-	local dir=$1 list=$2 job answer hit count
+	local dir=$1 list=$2 job answer hit count seen left
 	check_list "$list"
 	count="$(grep -c . "$list")"
 	for job in deb race; do
-		answer=false
-		hit="$(by_place "$dir/$job.dirs" "$list")"
-		[ -n "$hit" ] || hit="$(by_name "$dir/$job.corpus" "$list")"
+		answer=false seen="$list" left=0
+		if [ "$job" = race ]; then
+			# Applied before every rule of the job, the Debian jobs' list
+			# whole: the package embeds the web UI.
+			seen="$(mktemp)"
+			left="$(race_list "$list" "$seen")"
+			# A count that is no number is doubt, and ends the half.
+			case "$left" in
+			"" | *[!0-9]*)
+				say "race_list gave '$left', no count"
+				return 1
+				;;
+			esac
+			if [ "$left" -eq "$count" ]; then
+				say "$(job_label race): leaves out all $count changed files, which lie below $ui_dir and are no Go files."
+			elif [ "$left" -gt 0 ]; then
+				say "$(job_label race): leaves out $left of the $count changed files, which lie below $ui_dir and are no Go files."
+			fi
+		fi
+		hit=""
+		# What is left of the list for the job: the lines race_list left out
+		# are every one a non-blank line (they begin with the directory's
+		# name), and count is the list's non-blank lines, so the difference is
+		# exactly the non-blank lines of $seen. It is a plain count and not a
+		# search of $seen, where an error of grep would read as an empty list
+		# and Race would answer false. None left: nothing is left to reach it.
+		if [ "$left" -lt "$count" ]; then
+			hit="$(by_place "$dir/$job.dirs" "$seen")"
+			[ -n "$hit" ] || hit="$(by_name "$dir/$job.corpus" "$seen")"
+		fi
+		[ "$seen" = "$list" ] || rm -f "$seen"
 		if [ -n "$hit" ]; then
 			answer=true
 			say "$(job_label "$job"): ${hit%%$'\t'*} ${hit#*$'\t'}."
+		elif [ "$left" -eq "$count" ]; then
+			: # all of them were left out: said above
+		elif [ "$left" -gt 0 ]; then
+			say "$(job_label "$job"): none of the remaining $((count - left)) changed files reaches what the job builds or tests."
 		else
 			say "$(job_label "$job"): none of the $count changed files reaches what the job builds or tests."
 		fi

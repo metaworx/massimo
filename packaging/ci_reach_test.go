@@ -15,11 +15,12 @@ import (
 	"testing"
 )
 
-// What a pull request's changed files reach (AP SteadyTests, D138-A;
-// GUIDELINES/project/CI.md, section 2): packaging/ci-reach.sh, which says
-// whether the Debian package jobs and Race are needed, the job reach that
-// calls it, the path filters that leave markdown documents out, and What to
-// test's use of them.
+// What a pull request's changed files reach (AP SteadyTests, D138-A and
+// D139-A; GUIDELINES/project/CI.md, section 2): packaging/ci-reach.sh, which
+// says whether the Debian package jobs and Race are needed (Race leaves the
+// web UI's files that are no Go files out, the Debian jobs do not), the job
+// reach that calls it, the path filters that leave markdown documents out,
+// and What to test's use of them.
 
 // reachBash returns bash, or skips where the platform has no bash or no Go,
 // which ci-reach.sh asks for the packages a job builds: CI runs it on Linux.
@@ -124,11 +125,13 @@ func (s reachSetup) check(t *testing.T, dir string, cases []reachCase) {
 
 // TestCIReachRealTree: against the project's own packages, a change of a
 // tool no closure imports, of documents no Go file names and of the Android
-// app reaches neither job, and a change of a package, of an input of the
-// jobs or of a file a Go test names reaches them. It needs the Go module
-// cache, which go list reads the project's dependencies from: CI's is warm
-// for it (the job reach runs setup-go, and go list fetches what is missing
-// beside), a clean checkout offline cannot run it.
+// app reaches neither job, a change of a package, of an input of the jobs or
+// of a file a Go test names reaches them, and a change of the web UI's files
+// that are no Go files reaches the Debian package jobs alone (AP SteadyTests,
+// D139-A). It needs the Go module cache, which go list reads the project's
+// dependencies from: CI's is warm for it (the job reach runs setup-go, and go
+// list fetches what is missing beside), a clean checkout offline cannot run
+// it.
 func TestCIReachRealTree(t *testing.T) {
 	s := reachSetup{}
 	dir := s.prepare(t)
@@ -156,9 +159,32 @@ func TestCIReachRealTree(t *testing.T) {
 		{"its document", []string{"packaging/README.md"}, "true", "true"},
 		{"this workflow", []string{".github/workflows/ci.yml"}, "true", "true"},
 		{"an action", []string{".github/actions/ui-bundle/action.yml"}, "true", "true"},
-		{"the web UI", []string{"internal/server/ui/src/x.tsx"}, "true", "true"},
+		// The web UI's files that are no Go files are no reason for Race
+		// (AP SteadyTests, D139-A): the race detector watches Go code, and
+		// Vet and test run the same Go tests without it. The Debian jobs
+		// embed the web UI and count every file of it.
+		{"the web UI's sources", []string{"internal/server/ui/src/x.tsx"}, "true", "false"},
+		{"its scripts", []string{"internal/server/ui/components.js"}, "true", "false"},
+		{"its style sheet", []string{"internal/server/ui/style.css"}, "true", "false"},
+		{"its page", []string{"internal/server/ui/index.html"}, "true", "false"},
+		{"a partial", []string{"internal/server/ui/partials/x.html"}, "true", "false"},
+		{"its vendored script", []string{"internal/server/ui/vendor/x.js"}, "true", "false"},
+		{"its vendored document", []string{"internal/server/ui/vendor/README.md"}, "true", "false"},
+		{"its texts, images, manifest and word list", []string{"internal/server/ui/i18n/en.json", "internal/server/ui/brand/brand.svg",
+			"internal/server/ui/brand/favicon.ico", "internal/server/ui/manifest.webmanifest", "internal/server/ui/words-en.txt"}, "true", "false"},
+		{"a Go file of its directory", []string{"internal/server/ui/x.go"}, "true", "true"},
+		{"a Go test file of its directory, beside its sources", []string{"internal/server/ui/src/x.tsx", "internal/server/ui/x_test.go"}, "true", "true"},
+		{"its sources beside the server's Go files", []string{"internal/server/ui/src/x.tsx", "internal/server/foo.go"}, "true", "true"},
+		{"the server's Go files alone", []string{"internal/server/foo.go"}, "true", "true"},
+		{"its sources beside the Go module", []string{"internal/server/ui/src/x.tsx", "go.mod"}, "true", "true"},
+		{"its sources beside a test of the UI suite", []string{"internal/server/ui/style.css", "tools/ui-test/test_x.py"}, "true", "false"},
+		{"a file of the server that is no Go file", []string{"internal/server/private-suffixes.txt"}, "true", "true"},
+		{"a file of the server whose name begins as the UI's directory", []string{"internal/server/ui-notes.txt"}, "true", "true"},
+		{"a directory of the server that begins as the UI's", []string{"internal/server/uitools/x.js"}, "true", "true"},
+		// Not part of that exclusion: the bundler and the vendored code.
 		{"its bundler", []string{"tools/uibundle/main.go"}, "true", "true"},
 		{"the vendored code", []string{"third_party/preact/x.js"}, "true", "true"},
+		{"the vendored Go code", []string{"third_party/rsc-qr/coding/x.go"}, "true", "true"},
 		{"the attributes of the checkout", []string{".gitattributes"}, "true", "true"},
 		{"the ignore file, which only git reads", []string{".gitignore"}, "false", "false"},
 		// Tests name README.md and LICENSE as words (a file name in a
@@ -176,6 +202,20 @@ func TestCIReachRealTree(t *testing.T) {
 		"ci-reach: Race: none of the 2 changed files reaches what the job builds or tests.")
 	_, reasons = s.answer(t, dir, "tools/app-phone/rig.sh\ninternal/store/x.go\n")
 	wants(t, "reasons", reasons, "ci-reach: Race: internal/store/x.go lies below internal/store, a package the job builds or tests.")
+	lacks(t, "reasons", reasons, "leaves out")
+	// Race says which files it leaves out; the Debian jobs say what reaches them.
+	_, reasons = s.answer(t, dir, "internal/server/ui/src/x.tsx\ninternal/server/ui/style.css\ntools/app-phone/rig.sh\n")
+	wants(t, "reasons", reasons, "ci-reach: the Debian package jobs: internal/server/ui/src/x.tsx is an input of the job.",
+		"ci-reach: Race: leaves out 2 of the 3 changed files, which lie below internal/server/ui/ and are no Go files.",
+		"ci-reach: Race: none of the remaining 1 changed files reaches what the job builds or tests.")
+	lacks(t, "reasons", reasons, "none of the 3 changed files")
+	// Where all of them are left out, one line says so, with no "none of" after it.
+	_, reasons = s.answer(t, dir, "internal/server/ui/src/x.tsx\ninternal/server/ui/style.css\n")
+	wants(t, "reasons", reasons, "ci-reach: Race: leaves out all 2 changed files, which lie below internal/server/ui/ and are no Go files.\n")
+	lacks(t, "reasons", reasons, "Race: none of", "Race: leaves out 2 of")
+	_, reasons = s.answer(t, dir, "internal/server/ui/src/x.tsx\ninternal/server/foo.go\n")
+	wants(t, "reasons", reasons, "ci-reach: Race: leaves out 1 of the 2 changed files, which lie below internal/server/ui/ and are no Go files.",
+		"ci-reach: Race: internal/server/foo.go lies below internal/server, a package the job builds or tests.")
 }
 
 // reachFixtureFiles is a small module for ci-reach.sh to read, by path: the
@@ -184,7 +224,8 @@ func TestCIReachRealTree(t *testing.T) {
 // cmd/app embeds a file no checkout holds (the web UI's bundle), lib imports
 // a package of its own for the race detector alone and one each for arm and
 // arm64, and lib's test imports a package of its own and reads files across
-// the module.
+// the module, two of the web UI's among them (one by its path, the directory
+// by its name).
 func reachFixtureFiles() map[string]string {
 	return map[string]string{
 		"go.mod": "module fx\n\ngo 1.21\n",
@@ -228,7 +269,8 @@ import (
 
 // notes/commented.txt is named in a comment alone.
 func TestReads(t *testing.T) {
-	for _, p := range []string{"../data/spec.txt", "../data/a+b.txt", "../assets/sub", "../docs/named.md", "../README.md", "/ROOTFILE.cfg"} {
+	for _, p := range []string{"../data/spec.txt", "../data/a+b.txt", "../assets/sub", "../docs/named.md", "../README.md", "/ROOTFILE.cfg",
+		"../internal/server/ui/named.html", "../internal/server/ui"} {
 		_, _ = os.ReadFile(p)
 	}
 	// Words that are no path to a file of the root: a name in a comparison,
@@ -270,6 +312,7 @@ func reachFixture(t *testing.T, edits map[string]string) reachSetup {
 // packages are the Makefile's, a test's imports count, any file below a
 // closure package reaches, so does one that a Go file names in code but not
 // in a comment, by its path or, but for a document, by a directory of it;
+// the web UI's files that are no Go files reach the Debian jobs and not Race;
 // the bundle that git does not hold is no error.
 func TestCIReachRules(t *testing.T) {
 	s := reachFixture(t, nil)
@@ -312,7 +355,26 @@ func TestCIReachRules(t *testing.T) {
 		{"this workflow", []string{".github/workflows/ci.yml"}, "true", "true"},
 		{"another", []string{".github/workflows/other.yml"}, "false", "false"},
 		{"an action", []string{".github/actions/a/action.yml"}, "true", "true"},
-		{"the web UI", []string{"internal/server/ui/x.html"}, "true", "true"},
+		// The web UI's files that are no Go files reach the Debian jobs alone
+		// (AP SteadyTests, D139-A), named by a Go file of the closure or not:
+		// they are left out of Race's list before any of its rules.
+		{"the web UI: the Debian jobs alone", []string{"internal/server/ui/x.html"}, "true", "false"},
+		{"a file of the web UI that a Go file names by its path", []string{"internal/server/ui/named.html"}, "true", "false"},
+		{"a file of the web UI that a Go file names, beside one that reaches neither", []string{"internal/server/ui/named.html", "tool/x.go"}, "true", "false"},
+		{"a file of the web UI in the directory a Go file names", []string{"internal/server/ui/src/other.tsx"}, "true", "false"},
+		{"a Go file of the web UI's directory", []string{"internal/server/ui/x.go"}, "true", "true"},
+		{"a Go test file of the web UI's directory", []string{"internal/server/ui/src/x_test.go"}, "true", "true"},
+		// A Go file is one whose path ends in .go: no more, no less.
+		{"a leftover of a Go file there", []string{"internal/server/ui/a.go.orig"}, "true", "false"},
+		{"a file below a directory there named like a Go file", []string{"internal/server/ui/dir.go/x.tsx"}, "true", "false"},
+		{"a file there that is only the extension", []string{"internal/server/ui/.go"}, "true", "true"},
+		{"the web UI beside a Go file of Race's closure", []string{"internal/server/ui/x.html", "lib/x.go"}, "true", "true"},
+		{"the web UI beside one that reaches neither", []string{"internal/server/ui/x.html", "tool/x.go"}, "true", "false"},
+		{"the web UI beside the Go module", []string{"internal/server/ui/x.html", "go.mod"}, "true", "true"},
+		{"the web UI beside the Makefile", []string{"internal/server/ui/x.html", "Makefile"}, "true", "true"},
+		{"the web UI beside a file of packaging", []string{"internal/server/ui/x.html", "packaging/x"}, "true", "true"},
+		{"a directory that only begins as the web UI's", []string{"internal/server/ui-x/x.html"}, "false", "false"},
+		{"a web UI's directory below a package of the closure", []string{"lib/internal/server/ui/x.html"}, "true", "true"},
 		{"its bundler", []string{"tools/uibundle/x.go"}, "true", "true"},
 		{"the vendored code", []string{"third_party/x/y.go"}, "true", "true"},
 		{"a rename: the old path and the new", []string{"tool/old.go", "cmd/app/new.go"}, "true", "false"},
