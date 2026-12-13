@@ -4,8 +4,8 @@
 /**
  * @file internal/server/ui/src/shared/icon.tsx
  *
- * An icon, a sign and a mark as parts, as iconEl and markEl of
- * components.js draw them (signEl is gone, its last user the connect page's tab mark), drawn once and updated in place; and a button that is an
+ * An icon, a sign and a mark as parts, drawn once and updated in place
+ * (an icon as iconEl of components.js draws one); and a button that is an
  * icon alone (iconButton). A mark is an element of
  * its own (use.mark), which is what blinks; it is made again only where
  * its state changes, and then starts its blinking where the mark of its
@@ -65,7 +65,7 @@ export function Sign({ kind, state, cls, blink, label }: { kind: string; state: 
   );
 }
 
-/** Mark is a mark alone (markEl), for a badge or a list: "warn" or "bad". */
+/** Mark is a mark alone, for a badge or a list: "warn" or "bad". */
 export function Mark({ state, blink }: { state: "warn" | "bad"; blink?: string }) {
   return (
     <svg class={"ni mark-sign tone-" + state} aria-hidden="true">

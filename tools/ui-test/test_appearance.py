@@ -146,10 +146,18 @@ def scheme_hex(page, lang):
         "the icons' amber graded by its contrast on a tile, at 3 for a graphic"
 
 
-# The animation of a mark drawn for the test (components.js markEl, which
-# a badge leads with, as the parts' Mark): its name and how often it runs.
+# A mark drawn for the test as the parts' Mark draws it (icon.tsx: the
+# svg's classes, the use's, keepBlink with the key), a function in the page.
+DRAW_MARK = """(key) => {
+  const s = iconEl("mark-x", "ni mark-sign tone-bad");
+  s.firstChild.setAttribute("class", "mark x");
+  keepBlink(s.firstChild, key);
+  return s;
+}"""
+
+# The animation of such a mark: its name and how often it runs.
 MARK_ANIMATION = """() => {
-  const s = markEl("bad");
+  const s = (""" + DRAW_MARK + """)();
   document.body.appendChild(s);
   const st = getComputedStyle(s.querySelector("use.mark"));
   const out = [st.animationName, st.animationIterationCount];
@@ -178,9 +186,10 @@ def test_blinking_signs(page, case):
     sel.select_option("on")
     assert page.evaluate(MARK_ANIMATION) == ["markblink", "infinite"], "on: always, reduced motion or not"
     delay = page.evaluate("""async () => {
-      const a = markEl("bad", "test:the same sign");
+      const draw = """ + DRAW_MARK + """;
+      const a = draw("test:the same sign");
       await new Promise((r) => setTimeout(r, 400));
-      const b = markEl("bad", "test:the same sign");
+      const b = draw("test:the same sign");
       return [a.querySelector("use.mark").style.animationDelay, b.querySelector("use.mark").style.animationDelay];
     }""")
     assert delay[0] in ("0s", "-0s") and float(delay[1].rstrip("s")) <= -0.3, f"drawn again, it goes on where it was ({delay})"

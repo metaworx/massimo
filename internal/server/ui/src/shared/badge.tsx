@@ -4,10 +4,11 @@
 /**
  * @file internal/server/ui/src/shared/badge.tsx
  *
- * A badge, a notice, a value's age and an action's result line as parts:
- * badgeEl and showResult of components.js and app.js, where the plain
- * code still has them. An age shows how old its value is by the page's
- * minute (minuteNow of shared/clock.ts), which it reads as a signal.
+ * A badge, a notice, a value's age and an action's result line as parts;
+ * the plain code still has its own result line, showResult of
+ * components.js, which app.js and connect.js call. An age shows how old
+ * its value is by the page's minute (minuteNow of shared/clock.ts), which
+ * it reads as a signal.
  */
 
 import type { ComponentChildren } from "preact";
