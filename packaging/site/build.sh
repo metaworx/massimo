@@ -215,7 +215,10 @@ for spec in ${refs[@]+"${refs[@]}"}; do
 	esac
 	case "$ch" in *[!a-z0-9]*) echo "build.sh: --ref $spec: a channel is a lower-case name" >&2; exit 2 ;; esac
 	commit=$(git -C "$root" rev-parse --verify "$ref^{commit}")
-	version=$(git -C "$root" describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' "$commit" 2>/dev/null || git -C "$root" rev-parse --short "$commit")
+	# The version the docs name, as a build of the commit is named
+	# (packaging/version.sh, run in the repository the commit is of).
+	version=$(cd "$root" || exit 1; "$root/packaging/version.sh" "$commit" 2>/dev/null) ||
+		version=$(git -C "$root" rev-parse --short "$commit")
 	date=$(git -C "$root" show -s --format=%cs "$commit")
 	pin=$(git -C "$root" rev-parse "$commit:GUIDELINES/shared")
 	tree=$work/tree-$ch

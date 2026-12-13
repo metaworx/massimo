@@ -379,6 +379,16 @@ A package built between releases,
 such as a rolling build's or one of `make packages`,
 carries what `git describe` adds behind a `+` (`0.7.0~alpha.1+3.gabc1234`),
 so that dpkg sorts it after the release it follows and before the next one.
+The tag is the nearest one of the branch's own release line where it has one,
+so that a release of an older line merged upward,
+which `git describe` would find nearer,
+does not take the name below the branch's own;
+where the line has no tag yet, it is the nearest tag there is.
+A build of a line that has no tag yet, which `main` builds once it has moved on
+(`packaging/line`, [README.md](../README.md#the-release-line)),
+is named for that line, `v0.19.0-0.dev-4242-g1a2b3c4`,
+and its package is `0.19.0~0.dev+4242.g1a2b3c4`:
+below the line's first alpha, above every release of the lines before it.
 The file name writes the `~` and the `+` as dots (`massimo_0.7.0.alpha.1_arm64.deb`),
 as GitHub names the asset.
 The armhf one holds the armv6 binary and runs on every 32-bit Raspberry Pi OS,
@@ -1015,7 +1025,9 @@ so that a box on `beta` stays on `beta` after a stable release;
 `massimo update` by hand cannot write the server's store, and says so instead.
 A build of anything but a release tag is of the flavour `devel`.
 A release is installed only when it is newer than the running version,
-so switching the channel never goes back in version;
+so switching the channel never goes back in version,
+and a box on a build of the line `main` builds before it has a tag
+(`0.19.0-0.dev-4242-g1a2b3c4`) is not offered the alphas of the lines before it;
 `-version <tag>` installs a given release (`release/devel` the devel build),
 older ones too.
 A check fetches the signed manifests of the releases its channel takes alone,
@@ -1373,8 +1385,11 @@ The rolling channels have a tap of their own, `metaworx/massimo-rolling`,
 with `massimo-devel` and `massimo-nightly`
 (`brew install metaworx/massimo-rolling/massimo-devel`):
 each rolling build's run renders its formula from the build's commit,
-versioned as `git describe` names it (`0.14.0-alpha.1-94-g38cfa28`),
+versioned as `packaging/version.sh` names it, `git describe`'s name
+off the nearest tag of the branch's own line (`0.14.0-alpha.1-94-g38cfa28`),
 which brew sorts after the tag it follows,
+or, for the line `main` builds before it has a tag,
+the line's own (`0.19.0-0.dev-4242-g1a2b3c4`; `render.sh` takes both),
 or from the newest numbered release where that is newer,
 and pushes it with a deploy key that only `main`'s runs reach
 (`HOMEBREW_ROLLING_TAP_DEPLOY_KEY`, the `signing-rolling` environment),

@@ -21,7 +21,7 @@ import (
 )
 
 func main() {
-	tag := flag.String("tag", "", "version: the release tag, v1.2.3 or v1.2.3-alpha.4, or for a rolling build git describe's v1.2.3-alpha.4-5-gabc1234")
+	tag := flag.String("tag", "", "version: the release tag, v1.2.3 or v1.2.3-alpha.4, or for a rolling build version.sh's name of the commit, v1.2.3-alpha.4-5-gabc1234")
 	commit := flag.String("commit", "", "commit the version names")
 	flavour := flag.String("flavour", "", "what the build is released as: the tag's label, stable without one, or devel or nightly")
 	release := flag.String("release", "", "the GitHub release's tag where it is not -tag: release/<flavour> for a rolling build")
