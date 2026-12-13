@@ -7672,10 +7672,12 @@ components:
     SystemInfo:
       type: object
       description: What System info shows, GET /api/v1/system
-      required: [version, started_at, install, os, arch, client_ip, now, interfaces, cube_proxies, common_passwords]
+      required: [version, started_at, install, os, arch, cpus, client_ip, now, interfaces, cube_proxies, common_passwords, password_slots, password_queue]
       properties:
         version: {type: string, description: "The build version with the Go details, as /healthz has it"}
         common_passwords: {type: boolean, description: "Whether a new password that is one of the commonest is refused, as /healthz has it; System info warns where it is false."}
+        password_slots: {type: integer, description: "How many password checks the server runs at once: one for each processor it uses (cpus), four at the most. 0 on a server without a store, which checks no password.", example: 4}
+        password_queue: {type: integer, description: "How many callers beyond password_slots may wait for a password check; the next is refused with the code password_busy (503). 0 on a server without a store.", example: 8}
         fips_only: {type: boolean, description: "true where the server runs in Go's strict FIPS 140-3 mode (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1 is used all the same, for the codes of authenticator apps and to look new passwords up in the list of common ones (README, SHA-1 under fips140=only).", example: true}
         started_at: {type: string, format: date-time, description: When the server process started.}
         tls: {$ref: "#/components/schemas/CertStatus"}
@@ -7688,6 +7690,7 @@ components:
         os: {type: string, description: "The operating system, as Go names it: linux, darwin, windows."}
         os_name: {type: string, description: The distribution's name from /etc/os-release; absent elsewhere.}
         arch: {type: string, description: "The processor, as Go names it: amd64, arm64, arm."}
+        cpus: {type: integer, description: "The processors the server uses: what Go's runtime takes, runtime.GOMAXPROCS(0), which honours a Linux container's CPU limit (since Go 1.25) and is not necessarily the machine's count. The password slots follow it.", example: 4}
         hostname: {type: string}
         client_ip: {type: string, description: The caller's address as the server sees it.}
         now: {type: string, format: date-time, description: The server's clock with its offset.}

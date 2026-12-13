@@ -7297,6 +7297,8 @@ the caller's address as the server sees it,
 the client a trusted proxy names (`serve -trusted-proxies`),
 that proxy, where the request came through one,
 whether common passwords are refused,
+how many processors it uses and how many password checks it runs at once
+and lets wait (`cpus`, `password_slots`, `password_queue`),
 and whether it runs under `GODEBUG=fips140=only` (`fips_only`).
 
 ```json
@@ -7308,6 +7310,7 @@ and whether it runs under `GODEBUG=fips140=only` (`fips_only`).
   "os": "linux",
   "os_name": "Debian GNU/Linux 13 (trixie)",
   "arch": "arm64",
+  "cpus": 4,
   "hostname": "massimo",
   "client_ip": "192.168.1.20",
   "now": "2026-11-13T09:53:10.25+01:00",
@@ -7330,7 +7333,9 @@ and whether it runs under `GODEBUG=fips140=only` (`fips_only`).
   "proxy": {"proto": "https", "host": "massimo.example.net", "port": 443,
     "certificate": {"source": "proxy", "names": ["massimo.example.net"], "not_after": "2027-02-10T12:00:00Z", "fingerprint": "…",
       "self_signed": false, "issuer": "R11", "trusted": true, "checked_at": "2026-11-13T09:50:02+01:00"}},
-  "common_passwords": true
+  "common_passwords": true,
+  "password_slots": 4,
+  "password_queue": 8
 }
 ```
 
@@ -7341,10 +7346,22 @@ the units of `massimo install` or others;
 `os` and `arch` are as Go names them (`linux`, `darwin`, `windows`;
 `amd64`, `arm64`, `arm`);
 `os_name` is the distribution's name from `/etc/os-release`, absent elsewhere.
+`cpus` is the processors the server uses, `runtime.GOMAXPROCS(0)`,
+always present.
+It is what Go's runtime takes, which since Go 1.25 honours the CPU limit of
+a Linux container: the count the server really uses,
+not necessarily the machine's.
 `tls` is absent without TLS.
 `common_passwords` is as `/healthz` has it:
 `false` where the list of common passwords is turned off,
 which System Info warns of.
+`password_slots` is how many password checks the server runs at once,
+one for each processor it uses, four at the most,
+and `password_queue` how many callers beyond them may wait for one, eight:
+the next is refused `503`, `password_busy` (`docs/store.md` section 6,
+"The lockout").
+Both are always present, and `0` on a server without a store,
+which checks no password.
 `fips_only` is `true` where the server runs under `GODEBUG=fips140=only`,
 absent otherwise:
 System Info then says that SHA-1 is used all the same, for what and why

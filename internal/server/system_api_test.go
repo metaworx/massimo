@@ -19,12 +19,13 @@ import (
 )
 
 // GET /api/v1/system: the version and start /healthz has, how the server
-// was installed, the computer, and the caller's address, the client a
-// trusted proxy names.
+// was installed, the computer with the processors the server uses, the
+// password checks it runs at once and lets wait, and the caller's address,
+// the client a trusted proxy names.
 func TestGetSystem(t *testing.T) {
 	t.Parallel()
 	proxies, _ := ParseTrustedProxies("127.0.0.1,::1")
-	ts := startServer(t, withOptions(Options{Token: "secret", Version: "v0.0.0-test (go1.26.0)", Install: "apt", TrustedProxies: proxies})).ts
+	ts := startServer(t, stored(), withOptions(Options{Token: "secret", Version: "v0.0.0-test (go1.26.0)", Install: "apt", TrustedProxies: proxies})).ts
 	get := func(forwarded string) systemView {
 		t.Helper()
 		req, _ := http.NewRequest("GET", ts.URL+"/api/v1/system", nil)
@@ -52,6 +53,12 @@ func TestGetSystem(t *testing.T) {
 		v.Arch != goruntime.GOARCH || v.Hostname != host || v.ClientIP != "127.0.0.1" || v.TLS != nil {
 		t.Fatalf("system %+v", v)
 	}
+	// the processors Go uses, a slot of the password gate for each, four at
+	// the most, and eight places to wait beside them (store.PasswordGate)
+	if want := min(goruntime.GOMAXPROCS(0), 4); v.CPUs != goruntime.GOMAXPROCS(0) || v.PasswordSlots != want || v.PasswordQueue != 8 {
+		t.Errorf("%d processors, %d password slots and %d places, want %d, %d and 8", v.CPUs, v.PasswordSlots, v.PasswordQueue,
+			goruntime.GOMAXPROCS(0), want)
+	}
 	if v := get("192.0.2.10"); v.ClientIP != "192.0.2.10" {
 		t.Fatalf("behind a trusted proxy: client %q", v.ClientIP)
 	}
@@ -72,6 +79,24 @@ func TestGetSystemInstallOther(t *testing.T) {
 	var v systemView
 	if code := getJSON(t, ts, "secret", "/api/v1/system", &v); code != 200 || v.Install != InstallOther {
 		t.Fatalf("%d %+v", code, v)
+	}
+}
+
+// A server without a store checks no password: its gate is none, and the
+// answer says so with 0 and 0, the fields there all the same, as they are
+// for every server; the processors are the Go runtime's.
+func TestGetSystemWithoutAStore(t *testing.T) {
+	t.Parallel()
+	ts := startServer(t, withOptions(Options{Token: "secret"})).ts
+	code, text := callAPI(t, ts, "GET", "/api/v1/system", "secret", "")
+	var v map[string]any
+	if code != 200 || json.Unmarshal([]byte(text), &v) != nil {
+		t.Fatalf("GET /api/v1/system: %d %s", code, text)
+	}
+	for key, want := range map[string]float64{"cpus": float64(goruntime.GOMAXPROCS(0)), "password_slots": 0, "password_queue": 0} {
+		if got, ok := v[key]; !ok || got != want {
+			t.Errorf("%s: %v (present: %v), want %v", key, got, ok, want)
+		}
 	}
 }
 

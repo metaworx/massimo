@@ -2551,6 +2551,8 @@ At most one a core, four at the most, run at once, and eight more wait;
 a check, a user add or a password change beyond them
 is answered `503` with `Retry-After: 5`.
 So a box holds at most that many 19 MiB blocks for passwords in use at once.
+`GET /api/v1/system` and System info tell the numbers a server runs with:
+`cpus`, `password_slots` and `password_queue`.
 Before the gate collected, the freed blocks waited for the collector as well:
 eight checks sent together peaked at 38 MiB of heap with one slot,
 152 MiB without the bound, and eight times 64 MiB with the parameters

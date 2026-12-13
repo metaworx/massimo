@@ -9,7 +9,8 @@ package server
 // operating system, the server's clock, whether it is synchronised, and
 // zone, the host's full name, the interfaces the server listens on, the
 // Cube proxies' listeners, the caller's address as the server sees it,
-// and the proxy in front of it (proxied.go).
+// the proxy in front of it (proxied.go), and the processors it uses and the
+// password checks it runs at once and lets wait.
 
 import (
 	"bufio"
@@ -57,6 +58,10 @@ type systemView struct {
 	ClockSynced *bool `json:"clock_synced,omitempty"`
 	// FQDN is the host's full name, as hostname -f gives it (fullName).
 	FQDN string `json:"fqdn,omitempty"`
+	// CPUs is the processors the server uses, runtime.GOMAXPROCS(0): the
+	// count Go's runtime takes, a container's CPU limit among its inputs,
+	// and the password slots follow it.
+	CPUs int `json:"cpus"`
 	// Interfaces are those the API or a Cube proxy listens on
 	// (listenedInterfaces), APIPort the API's port.
 	Interfaces []interfaceView `json:"interfaces"`
@@ -70,6 +75,12 @@ type systemView struct {
 	// CommonPasswords says whether a new password that is one of the
 	// commonest is refused, as the switch says (password.CommonOn).
 	CommonPasswords bool `json:"common_passwords"`
+	// PasswordSlots is how many password checks the store runs at once and
+	// PasswordQueue how many callers beyond them may wait, the next being
+	// refused with password_busy (store.PasswordGate); both 0 without a
+	// store, which checks no password.
+	PasswordSlots int `json:"password_slots"`
+	PasswordQueue int `json:"password_queue"`
 	// FIPSOnly says that the server runs in Go's strict FIPS 140-3 mode
 	// (GODEBUG=fips140=only), absent otherwise: System info then names the
 	// SHA-1 used all the same, and why (totp's mac, password's digest).
@@ -93,8 +104,11 @@ type addressView struct {
 // getSystem handles GET /api/v1/system.
 func (s *Server) getSystem(w http.ResponseWriter, r *http.Request) error {
 	v := systemView{Version: s.opts.Version, StartedAt: s.started, Install: s.opts.Install,
-		OS: goruntime.GOOS, OSName: osName(osReleasePath), Arch: goruntime.GOARCH, ClientIP: s.clientIP(r),
+		OS: goruntime.GOOS, OSName: osName(osReleasePath), Arch: goruntime.GOARCH, CPUs: goruntime.GOMAXPROCS(0), ClientIP: s.clientIP(r),
 		CommonPasswords: password.CommonOn(), FIPSOnly: fips140.Enforced()}
+	if s.opts.Store != nil {
+		v.PasswordSlots, v.PasswordQueue = s.opts.Store.PasswordGate()
+	}
 	if v.Install == "" {
 		v.Install = InstallOther
 	}
