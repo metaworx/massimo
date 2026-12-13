@@ -142,7 +142,9 @@ func ParsePublicKey(b []byte) (ed25519.PublicKey, error) {
 // Manifest is the signed description of one release.
 type Manifest struct {
 	// Tag is the version: the release tag, or for a rolling build what
-	// git describe calls its commit, v0.12.0-alpha.1-37-gabc1234.
+	// packaging/version.sh calls its commit: git describe's name,
+	// v0.12.0-alpha.1-37-gabc1234, or, for a line that has no tag yet, the
+	// line's own, v0.19.0-0.dev-4242-gabc1234.
 	Tag string `json:"tag"`
 	// Release is the tag of the GitHub release where it is not Tag:
 	// release/devel.
