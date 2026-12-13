@@ -31,6 +31,13 @@ this NOTE holds it.
     it fails (`KeyOverPlain`), and the Bridge's `fingerprint`, its tap rule,
     `login.status`'s `plain` and the Revoker's revoke by the key (Turn off,
     Remove, Forget all) ask it first.
+  - No key is made over `http://` either (D27-A, the owner's,
+    carried out in the same run):
+    `Bridge.keep` (Store login and the sign-in's switch) rejects with the same
+    words, `ServerApi.createKey` refuses,
+    and the connect page's Store login is off there with the same text.
+    Only the password's proof (`proofAt`) keeps `Origins.plainOutside`,
+    as it was.
   - Beyond the plan, the app now warns where the login is refused:
     the sign-in card's notice (`login.fingerprintPlain`, all six languages)
     and the bridge's refusal (`err_plain_login`, all six languages) say that
@@ -42,14 +49,6 @@ this NOTE holds it.
     shape they had.
 
 ## Findings left open
-
-- **Store login and the sign-in's switch over a private `http://` address.**
-  They still make a key there (only outside the private ranges they are refused,
-  `Origins.plainOutside`), so the key arrives in the clear and, under D26-A,
-  cannot be used at that address, only at an `https://` one.
-  The sign-in card no longer offers the switch there (`plain` is now true),
-  but the connect page's Store login still does, and its UI test relies on it.
-  A decision for the owner: close it with the same rule, and change that test.
 
 - **A WebView restored after a process kill** reloads a plain page an earlier
   tap opened, with the sealed session available to it.

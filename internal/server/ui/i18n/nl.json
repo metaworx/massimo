@@ -2708,7 +2708,6 @@
   "connect.loginOffFailed": "Niet uitgeschakeld: {error}",
   "connect.storeLogin": "Aanmelding opslaan",
   "connect.storeLoginTitle": "Aanmelden met vingerafdruk bewaren voor de gebruiker van deze sessie: de app maakt met de sessie een sleutel en vraagt één keer om de vingerafdruk.",
-  "connect.storeLoginPlain": "Hier niet versleuteld: de app bewaart een aanmelding alleen via HTTPS of op het thuisnetwerk.",
   "connect.storeLoginNoBiometric": "Registreer eerst een vingerafdruk op de telefoon: aanmelden met vingerafdruk heeft er een nodig.",
   "connect.storeLoginDone": "Aanmelden met vingerafdruk bij {name} is bewaard.",
   "connect.storeLoginAsked": "Aanmelden met vingerafdruk is niet bewaard: de server vraagt eerst om het wachtwoord van {user}.",

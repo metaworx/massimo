@@ -2707,7 +2707,6 @@
   "connect.loginOffFailed": "Nicht ausgeschaltet: {error}",
   "connect.storeLogin": "Anmeldung speichern",
   "connect.storeLoginTitle": "Die Anmeldung mit Fingerabdruck für den Benutzer dieser Sitzung speichern: Die App erstellt mit der Sitzung einen Schlüssel und fragt einmal nach dem Fingerabdruck.",
-  "connect.storeLoginPlain": "Hier nicht verschlüsselt: Die App speichert eine Anmeldung nur über HTTPS oder im Heimnetz.",
   "connect.storeLoginNoBiometric": "Zuerst einen Fingerabdruck auf dem Telefon einrichten: Die Anmeldung mit Fingerabdruck braucht einen.",
   "connect.storeLoginDone": "Die Anmeldung mit Fingerabdruck bei {name} ist gespeichert.",
   "connect.storeLoginAsked": "Die Anmeldung mit Fingerabdruck wurde nicht gespeichert: Der Server verlangt zuerst das Passwort von {user}.",

@@ -141,18 +141,18 @@ object Origins {
      * one, not a session) to [url]: an `https://` address alone, never a plain
      * one, in the home network or out of it, whether the user's tap or the
      * page starts the login (AP ServerTrust, D26-A; docs/app.md, "The login
-     * by fingerprint"). The one rule of every send of the key
-     * ([ServerApi.loginKey], [ServerApi.revokeSelf]) and of the sign-in
-     * card's notice.
+     * by fingerprint"). The same for making a key (AP ServerTrust, D27-A: it
+     * would arrive in the clear): the one rule of every making and send of
+     * the key ([ServerApi.createKey], [ServerApi.loginKey],
+     * [ServerApi.revokeSelf]) and of the sign-in card's notice.
      */
     fun keyAllowed(url: String): Boolean = !plain(url)
 
     /**
      * plainOutside reports a plain-HTTP [url] outside the home network,
-     * where the app makes no kept login (Store login, the sign-in's switch):
-     * the key it makes would arrive in the clear (docs/app.md, "The login by
-     * fingerprint"); an address it cannot read counts as one. It says
-     * nothing of what the app sends: that is [keyAllowed].
+     * where the app relays the password's proof (proofStart, proofFinish);
+     * an address it cannot read counts as one. It says nothing of the key:
+     * that is [keyAllowed].
      */
     fun plainOutside(url: String): Boolean {
         val u = try {

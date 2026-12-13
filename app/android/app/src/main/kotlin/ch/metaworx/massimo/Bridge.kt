@@ -595,7 +595,8 @@ class Bridge(
 
     // proofAt is the server and the address of a proof's message (proofStart,
     // proofFinish; D162-A): the server's own address, the one the probe
-    // found, never one of plain HTTP outside the private ranges.
+    // found, never one of plain HTTP outside the private ranges (the proof is
+    // the password's, not the key: it is left as it was).
     private fun proofAt(args: JSONArray): Pair<Server, String> {
         val s = servers.get(string(args, 0)) ?: throw BridgeException(R.string.err_no_server)
         val url = string(args, 1)
@@ -633,7 +634,8 @@ class Bridge(
     // params handed to the page, which asks for the password and keeps again
     // with its proof (D162-A).
     private fun keep(s: Server, url: String, answer: Answer, proof: String = "") {
-        if (Origins.plainOutside(url)) throw BridgeException(R.string.err_plain)
+        // no key is made over plain HTTP, in the home network too (AP ServerTrust, D27-A): it would arrive in the clear
+        if (!Origins.keyAllowed(url)) throw BridgeException(R.string.err_plain_login)
         if (!biometric.canStrong()) throw BridgeException(R.string.err_no_biometric)
         val session = sessions.held(s) ?: throw BridgeException(R.string.err_no_session)
         io.execute {

@@ -2709,7 +2709,6 @@
   "connect.loginOffFailed": "Non désactivée : {error}",
   "connect.storeLogin": "Enregistrer la connexion",
   "connect.storeLoginTitle": "Conserver la connexion par empreinte digitale pour l'utilisateur de cette session : l'app crée une clé avec la session et demande l'empreinte une fois.",
-  "connect.storeLoginPlain": "Non chiffré ici : l'app ne conserve une connexion que via HTTPS ou sur le réseau domestique.",
   "connect.storeLoginNoBiometric": "Enregistrez d'abord une empreinte digitale sur le téléphone : la connexion par empreinte digitale en a besoin.",
   "connect.storeLoginDone": "La connexion par empreinte digitale à {name} est conservée.",
   "connect.storeLoginAsked": "La connexion par empreinte digitale n'a pas été conservée : le serveur demande d'abord le mot de passe de {user}.",

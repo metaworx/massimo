@@ -130,7 +130,7 @@ class OriginsTest {
     }
 
     @Test
-    fun noLoginKeptOverPlainHttpOutside() {
+    fun theProofsRuleIsPlainHttpOutsideTheHomeNetwork() {
         assertTrue(Origins.plainOutside("http://massimo.example.net/"))
         assertTrue(Origins.plainOutside("http://8.8.8.8:8099/"))
         assertFalse(Origins.plainOutside("http://192.168.1.20:8099/"))

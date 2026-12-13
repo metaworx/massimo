@@ -33,12 +33,13 @@ class ServerApi(
     private val keyOver: (url: String) -> Boolean = Origins::keyAllowed,
 ) {
     /**
-     * KeyOverPlain is the refusal to send the kept key to a plain `http://`
-     * address ([Origins.keyAllowed], AP ServerTrust, D26-A): nothing is sent.
+     * KeyOverPlain is the refusal to make a key at, or send the kept key to, a
+     * plain `http://` address ([Origins.keyAllowed], AP ServerTrust, D26-A,
+     * D27-A): nothing is sent.
      * The Bridge refuses first, with its words; this is the last guard of
      * every way to the key.
      */
-    class KeyOverPlain : IOException("the kept key is not sent over plain HTTP")
+    class KeyOverPlain : IOException("no key is made or sent over plain HTTP")
 
     /** keyAllowed says whether the kept key may be sent to [url] ([Origins.keyAllowed]). */
     fun keyAllowed(url: String): Boolean = keyOver(url)
@@ -164,8 +165,10 @@ class ServerApi(
      * D28-A; AP MobileApp, D162-A): a server that asks for the password
      * refuses the key without it, [Failed] `403` `password_needed`, where
      * none was entered on the session in the last 5 minutes.
+     * [KeyOverPlain] at a plain address, nothing sent: the key would arrive in the clear.
      */
     fun createKey(base: String, fp: String, session: String, user: String, label: String, proof: String = ""): Key {
+        if (!keyOver(base)) throw KeyOverPlain()
         val headers = if (proof.isEmpty()) emptyMap() else mapOf(PROOF_HEADER to proof)
         val o = request("POST", base, "api/v1/users/${segment(user)}/tokens", fp, session, JSONObject().put("label", label), HttpURLConnection.HTTP_CREATED, headers)
         val token = ServerStore.str(o, "token")
