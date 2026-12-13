@@ -95,7 +95,13 @@ The first run on a machine also fetches the test libraries.
    the kernel's messages in its log (`-show-kernel`),
    and the device's log kept from the moment `adb` sees it,
    so that a boot that stalls leaves both.
-3. While it boots, the two servers and the app's debug and test APKs built.
+3. While it boots, the two servers and the app's debug and test APKs built,
+   the Go builds, the servers' start and Gradle's build one after the other.
+   The run logs how long each part took (`app-emulator: <part> took <n> s`:
+   the Go build, the servers' start, Gradle's build, the build phase,
+   the wait for the boot past the builds' end, the enrollment), and where
+   `GITHUB_STEP_SUMMARY` is set, as CI sets it,
+   writes the same into the job's summary as a table (AP SteadyTests, D151-F).
 4. Once it has booted (within `APP_EMU_BOOT_TIMEOUT`,
    counted from the builds' end, so that a slow first build takes none of it;
    420 s as CI sets it, and where it is not given,
@@ -707,6 +713,8 @@ These are estimates, not measured times:
 the legs' real times replace them once CI has run them.
 The job's limits (32 and 45 minutes) are those of the one job,
 until two weeks of the legs' times show how far they may be tightened.
+Each leg's log and the step's summary say how long each part of its run took
+(step 3 of "What it does"), which those two weeks can be read from.
 
 A test class added to the suite goes into one line of `legs.txt`,
 the leg with the shortest recent job time, in the same change:
