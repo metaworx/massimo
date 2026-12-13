@@ -63,6 +63,93 @@ func TestCompare(t *testing.T) {
 	}
 }
 
+// TestCompareDevBuildOfANewLine: a build named for the release line main
+// builds for before the line has a tag, v0.19.0-0.dev-4242-gabc1234
+// (packaging/version.sh), sorts above every release of the lines before it,
+// builds of them included, by its count among its own, and below the first
+// alpha of its line: the order of a box on it, and of the releases it is
+// offered.
+func TestCompareDevBuildOfANewLine(t *testing.T) {
+	order := []string{
+		"v0.18.0-alpha.2",
+		"v0.18.0-alpha.3",
+		"v0.18.0-alpha.3-12-gabc1234",
+		"v0.18.0",
+		"v0.18.9",
+		"v0.18.9-3-gabc1234",
+		"v0.19.0-0.dev-1-g1a2b3c4",
+		"v0.19.0-0.dev-4242-g1a2b3c4d",
+		"v0.19.0-0.dev-4243-g1a2b3c4d",
+		"v0.19.0-alpha.1",
+		"v0.19.0-alpha.1-3-gabc1234",
+		"v0.19.0",
+	}
+	for i := range order {
+		for j := range order {
+			a, ok1 := ParseVersion(order[i])
+			b, ok2 := ParseVersion(order[j])
+			if !ok1 || !ok2 {
+				t.Fatalf("parse %s / %s", order[i], order[j])
+			}
+			if got, want := Compare(a, b), cmpInt(i, j); got != want {
+				t.Errorf("Compare(%s, %s) = %d, want %d", order[i], order[j], got, want)
+			}
+		}
+	}
+	v, ok := ParseVersion("v0.19.0-0.dev-4242-g1a2b3c4d")
+	if !ok || v.Major != 0 || v.Minor != 19 || v.Patch != 0 || strings.Join(v.Pre, ".") != "0.dev" || v.Ahead != 4242 || v.Tag() || v.Dirty {
+		t.Fatalf("%+v %v", v, ok)
+	}
+	if v, ok := ParseVersion("v0.19.0-0.dev-4242-g1a2b3c4d-dirty"); !ok || !v.Dirty || v.Ahead != 4242 || strings.Join(v.Pre, ".") != "0.dev" {
+		t.Fatalf("%+v %v", v, ok)
+	}
+}
+
+// TestLatestDevBuildOfANewLine: a box on a development build of the line
+// main builds for is not offered an alpha of a line before it, which the
+// name of such a build before packaging/version.sh (v0.18.0-alpha.2-4242-g…)
+// put it below; it is offered the build of a later count, and the alpha of
+// its own line once there is one.
+func TestLatestDevBuildOfANewLine(t *testing.T) {
+	pub, priv := testKey(t)
+	rollPub, rollPriv := testKey(t)
+	gh := newFakeGitHub(t)
+	bin := map[string][]byte{"massimo-linux-armv6": []byte("v9")}
+	gh.add(t, priv, "v0.18.0-alpha.2", "alpha", bin, nil)
+	gh.add(t, priv, "v0.18.0-alpha.3", "alpha", bin, nil)
+	c := &Client{API: gh.srv.URL, Repo: Repo, HTTP: gh.srv.Client(), Key: pub, RollingKey: rollPub}
+	ctx := context.Background()
+	running, ok := ParseVersion("v0.19.0-0.dev-4242-g1a2b3c4d")
+	if !ok {
+		t.Fatal("the running version does not parse")
+	}
+	newer := func(r *Release) bool { return r != nil && Compare(r.Version, running) > 0 }
+
+	// Only the older line's alphas are out: the devel channel takes them
+	// (Accepts), and none is newer than the box.
+	r, err := c.Latest(ctx, "devel")
+	if err != nil || r == nil || r.Tag != "v0.18.0-alpha.3" || newer(r) {
+		t.Fatalf("devel with the older line's alphas: %+v %v, newer: %v", r, err, newer(r))
+	}
+
+	// The build of its own line after it, and the one before it.
+	gh.addRolling(t, rollPriv, "v0.19.0-0.dev-4300-gabc1234", "devel", bin)
+	r, err = c.Latest(ctx, "devel")
+	if err != nil || r == nil || r.Tag != "v0.19.0-0.dev-4300-gabc1234" || !newer(r) {
+		t.Fatalf("devel with a later build: %+v %v", r, err)
+	}
+	if r, err := c.Latest(ctx, "alpha"); err != nil || r == nil || r.Tag != "v0.18.0-alpha.3" || newer(r) {
+		t.Fatalf("alpha, which takes no devel build: %+v %v", r, err)
+	}
+
+	// The line's first alpha is above every build of it.
+	gh.add(t, priv, "v0.19.0-alpha.1", "alpha", bin, nil)
+	r, err = c.Latest(ctx, "devel")
+	if err != nil || r == nil || r.Tag != "v0.19.0-alpha.1" || !newer(r) {
+		t.Fatalf("devel with the line's first alpha: %+v %v", r, err)
+	}
+}
+
 func TestParseVersion(t *testing.T) {
 	v, ok := ParseVersion("v0.1.0-alpha.9-3-g1a2b3c4-dirty")
 	if !ok || v.Ahead != 3 || !v.Dirty || v.Tag() || strings.Join(v.Pre, ".") != "alpha.9" {

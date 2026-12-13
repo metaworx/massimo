@@ -32,7 +32,7 @@ import (
 
 // DebTag is the version the binary of a Debian package reports: the
 // Makefile's DEBVER read backwards, 0.13.0~alpha.1 for v0.13.0-alpha.1,
-// and for a build between tags the part git describe adds behind the +,
+// and for a build between tags the part its name adds behind the +,
 // 0.13.0~alpha.1+3.gabc1234 for v0.13.0-alpha.1-3-gabc1234. A package of
 // the older form, ~ throughout, reads as it did.
 func DebTag(v string) string {

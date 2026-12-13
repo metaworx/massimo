@@ -1566,11 +1566,17 @@ and does none of it;
 `ASSISTED_BY=agent:model` gives an agent's release commit its `Assisted-by` trailer.
 
 At a line's feature freeze, `make freeze <x.y>`
-(also `make freeze FREEZE=<x.y>`)
-cuts the maintenance branch `maint/<x.y>` at `origin/main` and pushes it;
+(also `make freeze FREEZE=<x.y>`) cuts the maintenance branch `maint/<x.y>`.
+`main` moves on to the next line, `x.(y+1)`.
+It runs on `main`, checked out and equal to `origin/main`,
+and the guidelines' `changelog.sh freeze` pushes the branch
+and a signed commit that changes `packaging/line` alone, or nothing
+(see "The release line", below);
 it refuses where that branch exists, where the name is not two numbers (`0.17`),
-and where a release of a later line is out,
-and `DRY=1` shows the push instead.
+where a release of a later line is out, where the line file says another line,
+and where `[Unreleased]` holds a bullet,
+and `DRY=1` shows what it would do and pushes nothing.
+No local branch moves: `git pull --ff-only` brings `main` along.
 From then on `main` takes the next line's features,
 and `maint/<x.y>` the line's completions and fixes:
 a pull request for x.y alone targets `maint/<x.y>`,
@@ -1617,8 +1623,50 @@ The documentation of each channel's newest build is on the site,
 (see [packaging/README.md](packaging/README.md#the-site)).
 Boxes get each release from `massimo update` or the web UI
 (see [packaging/README.md](packaging/README.md#updating)).
-`make` builds carry the version from `git describe`, `go run` builds
-report the commit only with `go run -buildvcs=true`.
+`make` builds carry the version of `packaging/version.sh` (see "The release line", below),
+`go run` builds report the commit only with `go run -buildvcs=true`.
+
+### The release line
+
+`packaging/line` names the release line the branch builds for, `X.Y`,
+in its first line that is not blank or a comment
+(the rule of the guidelines' `changelog.sh release-line`).
+On `maint/X.Y` it says `X.Y`;
+on `main` it says the line after the newest one frozen,
+and `make freeze` moves it.
+The changelog's fragments are kept per line,
+`CHANGELOG.d/<line>/<Heading>/<slug>.md`,
+so that a frozen line's fragments and `main`'s never mix.
+CI's job Guidelines holds the file to its branch (`packaging/version.sh check`):
+on a pull request the branch is the one it targets.
+
+A build's version is the base tag's, as `git describe` names it:
+`v0.18.0-alpha.2` for the tag itself,
+`v0.18.0-alpha.2-3-g1a2b3c4` for a build three commits after it.
+The base is the nearest tag of the build's own line where one is reachable,
+though a tag of an older line is nearer,
+which a release merged upward is:
+`main` on 0.19, with `v0.19.0-alpha.1` behind it,
+would otherwise take its name, its Debian version and its Android versionCode
+from the merged `v0.18.0`, and they would fall below the branch's own.
+Where the line has no tag yet, the base is the nearest tag there is.
+Once `main` has moved on to a line that has no tag yet,
+that name would be the previous line's,
+and a box on the devel channel would be offered its next alpha as a newer version.
+A build of a commit whose line is above the base tag's
+is named for the line it is built for instead:
+`v0.19.0-0.dev-4242-g1a2b3c4`,
+where 4242 counts every commit the build holds.
+`0.dev` sorts below the line's first alpha,
+above every release and build of the lines before it,
+and a later build above an earlier one;
+its Debian package is `0.19.0~0.dev+4242.g1a2b3c4`,
+its Android versionName `0.19.0-0.dev-4242-g1a2b3c4`
+(its versionCode is still counted from the base tag, as for every build),
+and the Homebrew formula of a rolling channel takes the name as it is.
+The line is read from the commit that is built, not from the working tree,
+and a branch without the file, or a shallow clone,
+whose commits cannot be counted, keeps `git describe`'s name.
 
 ## Legal
 

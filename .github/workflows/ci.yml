@@ -1293,8 +1293,9 @@ jobs:
   # Gates"): the generated documents are current, the declared languages
   # match the tree, every document version has its revision record, the
   # heading numbers, the line breaks, CHANGELOG.md's form and its released
-  # sections against their tags, and, on a pull request, the commit
-  # messages of the pull request's commits.
+  # sections against their tags, the release line file against its branch,
+  # and, on a pull request, the commit messages of the pull request's
+  # commits.
   guidelines:
     name: ${{ github.event_name == 'workflow_dispatch' && 'Guidelines (manual run)' || 'Guidelines' }}
     needs: changes
@@ -1310,6 +1311,15 @@ jobs:
           fetch-depth: 0
       - name: Tags
         run: git fetch --quiet --force --tags origin
+      # The release line file (packaging/line) fits its branch: X.Y on
+      # maint/X.Y, above every frozen line on main (packaging/version.sh
+      # check; GUIDELINES/project/CI.md, section 4). The branch is the base
+      # of a pull request, else the pushed ref; a tag is no branch, and its
+      # file need only be valid.
+      - name: Release line
+        env:
+          BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: packaging/version.sh check "$BRANCH"
       # The check for serials, MACs and radio addresses (tools/identifiers)
       # reads the project's documents and changelog too, which a change to
       # documents alone does not run Vet and test for (What to test).

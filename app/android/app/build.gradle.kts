@@ -11,8 +11,8 @@ plugins {
 // The version is the server's: app/version.json, which make release writes
 // with the tag's version and its versionCode (packaging/app-version.sh);
 // a checkout without the file is 0.0.0-dev. A nightly build gives its own,
-// git describe's, as -Pmassimo.version and -Pmassimo.versionCode
-// (.github/workflows/build.yml).
+// packaging/version.sh's name for the commit, as -Pmassimo.version and
+// -Pmassimo.versionCode (.github/workflows/build.yml).
 val versionFile = rootProject.file("../version.json")
 val fileVersion: Pair<String, Int> =
     if (versionFile.isFile) {
