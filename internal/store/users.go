@@ -618,7 +618,8 @@ func (s *Store) SetPassword(ctx context.Context, name, password string, by int64
 // first, so that a caller the gate refuses costs no SQL and the row is read
 // after the wait for its turn, not before it. The rehash's write has no
 // such deadline: it is rare, one write for each user and each change of
-// the parameters.
+// the parameters. A read that ends this way is logged, rate-limited
+// (readStallLog), since the 503 it answers leaves no trace of its own.
 const userReadWait = 500 * time.Millisecond
 
 // CheckPassword verifies a user's password; ErrBadPassword when it is
@@ -640,6 +641,7 @@ func (s *Store) CheckPassword(ctx context.Context, name, password string) error 
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		// The read's own deadline ended it. Where the caller's context ended
 		// first, the error stays the one that context gives.
+		s.stall.note(s.readWait)
 		return ErrBusy
 	}
 	if errors.Is(err, sql.ErrNoRows) || err == nil && hash == "" {
