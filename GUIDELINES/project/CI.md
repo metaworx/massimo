@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.104.0)
+# Massimo — CI Conventions (v1.105.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -1284,6 +1284,10 @@ or that ran fewer than declared,
 so `run.sh` counts what each of its two Gradle runs ran from the JUnit results
 against the tests the sources declare (`tools/app-emulator/tally/`),
 and in CI (`CI=true`) fails where one was skipped or not run.
+`run.sh` logs how long each of its parts took (AP SteadyTests, D151-F):
+the Go build, the servers' start, Gradle's build, the build phase,
+the wait for the boot past the builds' end and the enrollment,
+and writes them as a table into the step's summary.
 Its results are the artifact `app-emulator-results-<leg>`,
 `app-emulator-results-1` to `-3`, one a leg:
 on a failure or a cancellation,
