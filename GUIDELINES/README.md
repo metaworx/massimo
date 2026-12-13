@@ -57,7 +57,7 @@ Editing a generated file is wasted work — change the fragment and re-run
 ---
 
 
-# Massimo — Project Contract (v1.23.1)
+# Massimo — Project Contract (v1.24.0)
 
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
@@ -115,6 +115,7 @@ not this block:
 - `:!packaging/site/docs.js`
 - `:!packaging/site/site.css`
 - `:!packaging/site/privacy.html`
+- `:!packaging/line`
 - `:!*_test.go`
 - `:!**/testdata/**`
 - `:!packaging/apt/test.sh`
