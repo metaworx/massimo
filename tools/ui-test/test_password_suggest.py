@@ -4,7 +4,7 @@
 ui/src/shared/suggest.ts, ui/src/shared/password.tsx): a dice beside the
 eye in the first new password of each of the page's five forms, the first
 owner's, My profile's Set a password and Change password, and in System
-settings → Users the adding of a user and a user's panel. A press fills
+settings → Users the adding of a user and a user's Reset password…. A press fills
 the form, both fields where it has two, with five words of EFF's long list
 joined by "-" or twenty characters of an alphabet of 56, which the rule
 takes and the form saves, and shows it as text, eye or none, until it is
@@ -35,7 +35,7 @@ import os
 import pytest
 
 from conftest import URL, api_call, keys_only_page
-from helpers import (open_add_user, BUBBLE_STATUS, OPERATOR_PASSWORD, boxes, bubble, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width,
+from helpers import (choose_dots, open_add_user, BUBBLE_STATUS, OPERATOR_PASSWORD, boxes, bubble, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width,
                      show_view, toggle_fold, wait_bubble_at, wait_held, wait_rooms, wait_until, sign_in, own_page, remove_user, stub_creation,
                      EYE_STATE, OPEN_SERVER, REAL_REGISTER, SAME_LINE, STUB_REGISTER, WATCH_LINE, eye_of, mismatch_said_once, owner_card, reopen,
                      rule_line, say_reveal, page_text)
@@ -548,8 +548,9 @@ def test_my_profiles_change_password(new_context, case, watch, guard):
 @pytest.mark.fresh_session
 def test_the_users_forms(page, case, after_pages):
     """System settings → Users: adding a user, whose suggestion creates it
-    with that password, and a user's panel, its one field filled; the
-    panel closed and opened is a new start, the next press five words.
+    with that password, and a user's Reset password… (AP Dropdowns v1.4,
+    Block 17), its pair filled; the box closed and opened is a new start,
+    the next press five words.
     The page holds a session of the owner's, its password just entered
     (fresh_session), so that nothing is asked (AP KeyLife v1.3, Block 10)."""
     console = watch_console(page)
@@ -560,27 +561,29 @@ def test_the_users_forms(page, case, after_pages):
         open_add_user(page)
         page.locator("#user-new-password").wait_for(state="visible")
         page.locator("#user-new input[name=name]").fill(name)
-        check_suggest(page, case, "user-new-password", None, console)
+        check_suggest(page, case, "user-new-password", "user-new-password-again", console)
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/api/v1/users")):
             page.locator("#user-new button[type=submit]").click()
         assert wait_until(page, "!document.querySelector('#user-new form')", 10), "the suggestion creates the user"
         assert api_call("GET", f"api/v1/users/{name}")["auth_version"] == 2, "with the password, registered by OPAQUE"
         panel = page.locator(".user-panel[data-name='%s']" % name)
         panel.wait_for()
-        toggle_fold(page, ".user-panel[data-name='%s']" % name)
         field = f"user-{name}-password"
+        choose_dots(panel, ".reset-password", own=True)
         page.locator("#" + field).wait_for(state="visible")
-        check_suggest(page, case, field, None, console)
-        reset_ends(page, field, ".user-panel[data-name='%s'] form .form-reset" % name)
+        check_suggest(page, case, field, field + "-again", console)
+        reset_ends(page, field, ".user-panel[data-name='%s'] form.reset-password .form-cancel" % name)
+        choose_dots(panel, ".reset-password", own=True)
+        page.locator("#" + field).wait_for(state="visible")
         press(page, field)
-        says_next(page, field, "chars", "a press after Reset")
-        toggle_fold(page, ".user-panel[data-name='%s']" % name)
-        assert wait_until(page, f"!document.querySelector(\".user-panel[data-name='{name}']\").open", 3)
-        toggle_fold(page, ".user-panel[data-name='%s']" % name)
+        says_next(page, field, "chars", "a press after Cancel")
+        page.keyboard.press("Escape")
+        page.locator("#" + field).wait_for(state="hidden")
+        choose_dots(panel, ".reset-password", own=True)
         page.locator("#" + field).wait_for(state="visible")
-        assert page.locator(f"#{field}-shown").count() == 0, "the panel closed and opened: the shown line gone with the new start"
+        assert page.locator(f"#{field}-shown").count() == 0, "the box closed and opened: the shown line gone with the new start"
         assert page.evaluate(EYE_STATE, field)["type"] == "password", "and the suggestion hidden"
-        says_next(page, field, "words", "the panel closed and opened, a new start")
+        says_next(page, field, "words", "the box closed and opened, a new start")
     finally:
         after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
@@ -1136,8 +1139,9 @@ def test_a_late_suggestion_does_not_fill_after_my_profiles_reset(page, case):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
 def test_a_late_suggestion_does_not_fill_after_a_panels_reset(page, case, after_pages):
-    """A user's panel: Reset after a press while the list loads."""
+    """A user's Reset password…: Cancel after a press while the list loads."""
     name = f"late-reset-{case.width}-{case.lang}"
     remove_user(name)
     api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "fixed-pw-01"})
@@ -1145,10 +1149,10 @@ def test_a_late_suggestion_does_not_fill_after_a_panels_reset(page, case, after_
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='%s']" % name)
         panel.wait_for()
-        toggle_fold(page, ".user-panel[data-name='%s']" % name)
         field = f"user-{name}-password"
+        choose_dots(panel, ".reset-password", own=True)
         page.locator("#" + field).wait_for(state="visible")
-        reset_after_a_press(page, field, None, ".user-panel[data-name='%s'] form .form-reset" % name)
+        reset_after_a_press(page, field, field + "-again", ".user-panel[data-name='%s'] form.reset-password .form-cancel" % name)
     finally:
         after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
@@ -1219,11 +1223,12 @@ WORDS_LINES = """([words, width]) => {
 }"""
 
 
+@pytest.mark.fresh_session
 @pytest.mark.cases("390-en", "390-de")
 def test_the_widest_suggestion_in_a_users_panel(page, case, after_pages):
     """The widest suggestion of five words there can be, the list's widest
     word five times, the page's random numbers handed its place in the
-    list, in a user's panel at 390 px: the line under the field shows it
+    list, in a user's Reset password… box at 390 px: the line under the field shows it
     whole inside the field's row, its copy icon after it, broken after a
     "-" alone, on as many lines as the words' widths give at the width
     the icon leaves them (WORDS_LINES): three with the test machine's
@@ -1237,7 +1242,7 @@ def test_the_widest_suggestion_in_a_users_panel(page, case, after_pages):
     try:
         show_view(page, "system")
         page.locator(panel).wait_for()
-        toggle_fold(page, panel)
+        choose_dots(page.locator(panel), ".reset-password", own=True)
         field = f"user-{name}-password"
         page.locator("#" + field).wait_for(state="visible")
         widest = page.evaluate(WIDEST, [WORD_LIST, ALPHABET])[0]
@@ -1251,8 +1256,7 @@ def test_the_widest_suggestion_in_a_users_panel(page, case, after_pages):
         given = page.evaluate(WORDS_LINES, [[widest] * 5, s["room"]])
         assert s["lines"] == given >= 2, f"on the lines the widths give, {given}: {s}"
         assert scroll_width(page) <= case.width, f"no horizontal scroll: {scroll_width(page)}"
-        page.locator(panel + " form .form-reset").click()
-        toggle_fold(page, panel)
+        page.locator(panel + " form.reset-password .form-cancel").click()
     finally:
         after_pages(lambda: remove_user(name))
     show_view(page, "tiles")

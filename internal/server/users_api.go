@@ -962,6 +962,10 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request) error {
 // unasked. Another's password, a role beyond the user's, the user
 // enabled again and a later end ask too (Block 10); what takes access
 // away does not. A password set notes the server's first way in.
+// Another regular user's password removed is Key only (setKeyOnly): users
+// alone, with the rank rule, and it takes the user's second factor and a
+// pending one-time code with it, in one transaction (AP Dropdowns v1.6,
+// Block 17, D56-D).
 func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -1015,6 +1019,25 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	if setsPassword && !a.self && !a.maySetPassword(u) {
 		return a.manageFail(u, "passwords")
+	}
+	// Another regular user's password removed makes it a user with keys only,
+	// which takes the second factor and a pending one-time code too (AP
+	// Dropdowns v1.6, Block 17, D56-D): that is users', with the rank rule,
+	// which neither passwords nor guests give; refused before anything is
+	// written, a display name of the same request included, and asked again
+	// inside the transactions that write (keyOnlyOn). One's own removal and an
+	// integration's user's keep their rule and take nothing else.
+	keyOnly := req.Password != nil && *req.Password == "" && req.Record == nil && !a.self && u.IntegrationID == 0
+	var keyOnlyCheck func(store.User) error
+	if keyOnly {
+		if err := s.mayKeyOnly(r, u, a); err != nil {
+			return err
+		}
+		// read now, outside any transaction (keyOnlyOn)
+		keyOnlyCheck = s.keyOnlyOn(r, u, a)
+		if h := s.opts.keyOnlyChecked; h != nil {
+			h(u.Name)
+		}
 	}
 	if req.Password != nil && *req.Password != "" {
 		// Before the current password is checked or a proof used up.
@@ -1156,6 +1179,14 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	if req.DisplayName != nil || req.Role != nil || req.Disabled != nil || setEnd {
 		u, err = st.UpdateUser(ctx, u.Name, func(c *store.User) error {
+			// Key only's rule on the user as the write reads it, before the
+			// name, role or state is written: a refusal leaves them as they
+			// were (a factor set up since the check above, say).
+			if keyOnlyCheck != nil {
+				if err := keyOnlyCheck(*c); err != nil {
+					return err
+				}
+			}
 			// Asked again of the user as the write reads it: another change
 			// since the check above, an owner's making it an owner, say,
 			// leaves what the caller may change of it smaller.
@@ -1208,10 +1239,27 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			if err != nil {
 				return passwordFail(err)
 			}
+		} else if keyOnly {
+			// the rule asked again of the user as the write reads it: a role
+			// changed, or a second factor set up, since the check above
+			// leaves what the caller may remove smaller, as UpdateUser's
+			// closure has it; u is the user as the write of the name, role or
+			// state above left it, whose role the roles are read for now
+			took, err := s.setKeyOnly(r, st, u, by, s.keyOnlyOn(r, u, a))
+			if err != nil {
+				return err
+			}
+			if took.Factor {
+				auditChange(r, "second_factor", true, false)
+			}
+			if took.Code {
+				auditChange(r, "setup_code", true, false)
+			}
+			s.log.Info("password removed, keys only", "user", u.Name, "second_factor", took.Factor, "setup_code", took.Code, "remote", s.clientIP(r))
 		} else if err := st.SetPassword(ctx, u.Name, *req.Password, by); err != nil {
 			return passwordFail(err)
 		}
-		if !a.self {
+		if !a.self && !keyOnly {
 			if err := st.RevokeSessions(ctx, u.ID); err != nil {
 				return userFail(err)
 			}
@@ -1219,7 +1267,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		if req.Record != nil || *req.Password != "" {
 			s.noteWayIn(ctx) // the server's first way in, closed for good (D36-A)
 		}
-		s.log.Info("password set", "user", u.Name, "by_self", a.self, "remote", s.clientIP(r))
+		if !keyOnly {
+			s.log.Info("password set", "user", u.Name, "by_self", a.self, "remote", s.clientIP(r))
+		}
 		if u, _, err = st.User(ctx, u.Name); err != nil {
 			return userFail(err)
 		}
@@ -1230,6 +1280,99 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	v.May = a.mayOf(u, a.self, roles, maxCaps)
 	writeJSON(w, http.StatusOK, withOwnCode(v, own))
 	return nil
+}
+
+// mayKeyOnly is who may remove the password of another regular user, Key
+// only, of the user c as it is now: a holder of users who outranks it (rankFail
+// says why not); and where the user has a second factor, which Key only takes
+// away, only whoever may reset it, by the very rule of a reset (mayReset,
+// D79-A of AP SecondFactor): a signed-in session that is not limited, never an
+// API key used directly, a key switched to manage users, the settings file's
+// key or a call through an integration, which could otherwise strip the factor
+// and set a password of its own next (AP Dropdowns v1.6, Block 17). A user
+// without a factor is the rank rule's and users' alone.
+func (s *Server) mayKeyOnly(r *http.Request, c store.User, a access) error {
+	if c.HasFactor {
+		return s.mayReset(r, c, a)
+	}
+	if !a.all || !a.ranks(c.Role) {
+		return a.rankFail(c.Role, "users")
+	}
+	return nil
+}
+
+// keyOnlyOn is mayKeyOnly for a closure that a store transaction runs on the
+// user it reads, UpdateUser's change and SetKeyOnly's check, was being the
+// user as the caller read it. Such a closure runs inside the transaction that
+// holds the store's one connection, and so may read nothing from the store: a
+// read of its own would wait for the connection for ever, with factorMu held
+// and every other request of the store behind it. The rank rule reads the roles
+// from the store, the first time it is asked of one; the roles it is asked of
+// here are read before the closure exists (ranks, lifts), outside any
+// transaction, and a user whose role is no longer was's is refused without
+// asking it, as a rank that no longer holds is, since a role the rule has not
+// read would be read in the transaction. Nothing else mayKeyOnly does reads
+// the store (mayReset, signedInOnly and refuseCapability read the principal
+// alone).
+func (s *Server) keyOnlyOn(r *http.Request, was store.User, a access) func(store.User) error {
+	a.ranks(was.Role)
+	if a.lifts != nil {
+		a.lifts(was.Role)
+	}
+	return func(c store.User) error {
+		if c.Role != was.Role {
+			return roleMoved(c.Role)
+		}
+		return s.mayKeyOnly(r, c, a)
+	}
+}
+
+// roleMoved is the refusal of a user whose role is no longer the one the rank
+// rule was asked of: the answers of rankFail for a role the caller does not
+// outrank, given without asking the rule, which would read the role from the
+// store. The caller may ask again: the rule then reads the role it is now.
+func roleMoved(role string) error {
+	if role == store.RoleOwner {
+		return refuse(http.StatusForbidden, codeUserOwnerOnly)
+	}
+	return refuse(http.StatusForbidden, codeRoleBeyondYours, role)
+}
+
+// setKeyOnly removes the password of the user u, another's, and with it the
+// second factor, its recovery codes and a pending one-time code, and ends its
+// sessions, in one store transaction (SetKeyOnly); API keys stay. It does what
+// a reset of the second factor does for what it took (resetSecondFactor): the
+// sessions' push subscriptions are read before they end and told after it
+// where a factor was dropped, an enrolment under way ends, the proofs of the
+// password that went too, the user's streams look again, and the user is told
+// that its factor was reset, by name. It writes no second_factor_reset
+// finding: Key only gives no one a way in (AP Dropdowns v1.6, Block 17, open
+// point 12). may is the caller's rule on the user as the store's transaction
+// reads it (SetKeyOnly's check). A factor is dropped only by a signed-in user
+// (mayKeyOnly), so the notice that its factor was reset names who did it.
+func (s *Server) setKeyOnly(r *http.Request, st *store.Store, u store.User, by int64, may func(store.User) error) (store.Pruned, error) {
+	ctx := r.Context()
+	values := map[string]any{}
+	if p := principalOf(r); p.named() {
+		values["by"] = p.user.Name
+	}
+	s.factorMu.Lock()
+	defer s.factorMu.Unlock()
+	// read before the removal ends the sessions, and their subscriptions with
+	// them (D88-A)
+	tellSessions := s.partingPush(ctx, u.ID, factorReset, values)
+	took, err := st.SetKeyOnly(ctx, u.Name, by, may)
+	if err != nil {
+		return store.Pruned{}, passwordFail(err)
+	}
+	delete(s.enrolments, u.ID)
+	s.logins.dropProofs(u.ID) // of the password that went
+	s.streamNudge.nudge()
+	if took.Factor {
+		tellSessions()
+		s.tellFactor(u.ID, factorReset, values)
+	}
+	return took, nil
 }
 
 // integrationOwn reports whether u is an integration's own user, <uuid>:,

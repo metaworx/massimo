@@ -1,23 +1,22 @@
-# AP Dropdowns v1.5: One floating box everywhere
+# AP Dropdowns v1.6: One floating box everywhere
 
 ## TL;DR
 
 Menus, confirmations and the "Change" forms of the web UI are one box that
 floats from its button, and the buttons of lists are in ⋯ menus: Blocks 1 to
-14, merged.
-v1.4 added Blocks 15 to 18; v1.5 adds Block 19.
+16 and 18, merged.
+v1.6 settles who may remove a password, and what Key only takes with it.
 
-- Cube head: the problem pile wraps under the name; ⋯ stays right-most
-- password field: eye and dice beside the input, in one frame; the password
-  box leads with one line
 - Users: password leaves the user's form → Reset password… in ⋯ (a pair, a
-  one-time code or key only; Add a user gains key only); Reset 2FA…,
+  one-time code or Key only; Add a user gains Key only); Reset 2FA…,
   Prepare 2FA…
-- Add…, Look again → a ⋯ in the card's head (Users, Roles, Providers,
-  Integrations)
+- Key only takes the password, the 2FA and a pending one-time code, and is
+  for `users` alone (D56-D); Add a user keeps it for `guests` (D58-A)
 - list rows: one shared head part, ⋯ right-most → device rows, room
   settings' devices, backup keys, Notify's devices, targets' state
-- the sliding password window: AP SecondFactor's
+- AP SecondFactor, in one message once Block 17 is merged: the password
+  window, Reset 2FA… for whoever may set the password, only `audit` settles
+  a reset (D49-A, D57-C, D59-A)
 - open, built as option A: D22, D36 to D38
 
 ### Blocks
@@ -36,15 +35,16 @@ v1.4 added Blocks 15 to 18; v1.5 adds Block 19.
 12. A Cube's actions in a ⋯ in its head (built, #700, #712)
 13. ⋯ on more lists: Users, backup targets and keys, device rows (built, #707)
 14. A Cube restore asks before it sends (built, #692)
-15. A Cube head's problem pile wraps beside its name
-16. The password field's look, and the password box's text
-17. Reset password…, Add user with the pair, Reset 2FA… and Prepare 2FA…
+15. A Cube head's problem pile wraps beside its name (built, #721)
+16. The password field's look, and the password box's text (built, #719)
+17. Reset password…, Key only, Add user with the pair, Reset 2FA… and
+    Prepare 2FA… (draft, #722)
 18. The card menu: Add a user…, Add a role…, Add a provider…, Look again
-19. A list row's head is one shared part
+    (built, #720)
+19. A list row's head is one shared part (draft, #723)
 
-Blocks 1 to 14 are built and merged.
-Blocks 15 to 19 are one pull request each, from `main`, independent of each
-other as far as the files allow ("Build order and bases").
+Blocks 1 to 16 and 18 are built and merged.
+Blocks 17 and 19 are one pull request each ("Build order and bases").
 
 ## Discussion
 
@@ -177,6 +177,26 @@ Later on 2026-12-12, with Blocks 15 to 18 in the build, in short:
   said: "send D27-D to Dropdowns for the implementation of the common part.
   then once merged, you integrate it into the app's page." (D54-A, D55-B).
 
+Late on 2026-12-12, with Block 17 a draft pull request (#722) and its review
+read, in short:
+
+- Key only, which Block 17 built as the removal of the password alone, "must
+  prune all three: password, 2FA AND OTP" (D56-D);
+- whoever may set a user's password may also reset and prepare the user's 2FA:
+  "the passwords capability existed before 2FA, exactly with the idea that a
+  manager may create guests and help existing users by resetting their
+  passwords"; but "a user with only passwords must NOT set a user to Key only,
+  they may only reset the password" (D57-C, D56-D);
+- "if an owner locks themselves out and there is no other owner, they need the
+  sysadmin on the CLI", which is `massimo user totp <name> off`;
+- Add a user keeps Key only for a manager with `guests` and `passwords`
+  (D58-A);
+- "the audit mitigation makes no sense if the user themselves may settle the
+  log. only a person with audit may." (D59-A);
+- of the hand-off to AP SecondFactor: "message them only once block 17 is
+  merged";
+- the answer: "D56-D D57-C D58-A PLAN++".
+
 ### What is decided
 
 The owner, 2026-12-10 and 2026-12-11:
@@ -268,7 +288,7 @@ linked account's.
 As discussed with the owner, the dialog of Change… in a key's row is its
 form, with Cancel and Save; those of New secret and Revoke ask a question.
 
-The owner, 2026-12-12; the next is D56.
+The owner, 2026-12-12.
 D20 to D22 settle what the NOTE of v1.2 left open, D23-A to D35-A answer the
 request above; D36 to D38, after D35-A, are open; D27-B and D28-B follow
 D27-A and D28-A, built after Blocks 11 and 12.
@@ -608,6 +628,114 @@ offered was.
   Not taken: D55-A, the part with the device row and Room settings' device head
   alone; D55-C, the part with the device row alone.
 
+The owner, 2026-12-12, late: "D56-D D57-C D58-A PLAN++", with D59-A and the
+timing of a hand-off; the next is D60.
+The letter is the option the owner took, a new letter where none of those
+offered was.
+
+- **D56-D.** Key only prunes all three, and is `users`' alone:
+  - the owner: "'Key only' must prune all three: password, 2FA AND OTP";
+  - Key only, the third value of the create-password select (D52-C), takes
+    away the user's password, the second factor with its recovery codes and a
+    pending one-time code (`setup_codes`), together; the sessions end and the
+    API keys stay, as a password removed by someone else does today;
+  - it is built in Block 17, in the server and in the UI (its items 7 and 8);
+  - on the server, another user's password removed (`PUT /api/v1/users/{name}`
+    with `"password": ""`) needs `users` and the rank rule, which is not what
+    `mayManage` says (it lets `guests` reach a guest): a holder of `passwords`
+    alone and a holder of `guests` are refused, 403 `capability_required`
+    naming `users`, and the prune is made in the same store transaction as the
+    removal;
+  - an integration's user is the exception that keeps its rule: it has no
+    factor and no code to prune, and its Remove the password keeps its holders
+    and its behaviour;
+  - one's own password removed is unchanged and prunes nothing (open point 14);
+  - in the UI, the Reset password… box offers Key only for a user who has a
+    password and a caller with `users` and rank, and its hint names what goes;
+    Save sends at once, with no question (open point 11);
+  - no `second_factor_reset` warning is written for it, this plan's choice
+    (open point 12).
+
+  Not taken:
+  - D56-A, superseded by D: Key only prunes all three, built in Block 17 with
+    its server change; the select's hint names all three; a user who has a
+    second factor or a pending one-time code gets a Yes and No question first,
+    because those are not recoverable, and other users save at once (D53-A).
+    It did not gate the second-factor prune, so a holder of `passwords` alone
+    could strip a user's second factor and then set a password, an account
+    takeover through the factor that exists to stop it, and it skipped the
+    reset's audit and warning; D (`users` only, the rank rule) closes this by
+    construction;
+  - D56-B: AP SecondFactor builds the server part first, and Block 17 waits
+    for its merge;
+  - D56-C: Key only stays password-only, and the existing reset items clear
+    the factor and the code first.
+- **D57-C.** Whoever may set a user's password may also Reset 2FA… and Prepare
+  2FA… for that user:
+  - who may set it is `maySetPassword`: `users`, `passwords`, and `guests` for
+    a guest it reaches, each with the rank rule; Prepare 2FA… is the code
+    without `replaces_password`;
+  - today both run under `mayReset` (`internal/server/setupcode_api.go`:
+    `users`, the rank rule and a signed-in session that is not limited, AP
+    SecondFactor's D79-A), where a one-time code in place of the password
+    already runs under `maySetPassword` (`mayGivePasswordCode`);
+  - Key only stays `users`' alone (D56-D);
+  - the owner's reasons: "the passwords capability existed before 2FA, exactly
+    with the idea that a manager may create guests and help existing users by
+    resetting their passwords", and "a user with only passwords must NOT set a
+    user to Key only, they may only reset the password";
+  - the risk is small, and the rank rule is already "same or weaker" (Analysis,
+    "Who may do what with a user's password and second factor");
+  - it changes AP SecondFactor's rule, so SecondFactor builds it and Dropdowns
+    does not: it is a hand-off item ("Who is told").
+
+  Not taken:
+  - D57-A, superseded by C: holders of `passwords` also reset a second factor
+    for users they outrank, from a signed-in full session, the audit row and
+    the warning staying;
+  - D57-B: only `users` resets second factors, as in D79-A.
+- **D58-A.** In New user, Key only stays offered to a holder of `guests` and
+  `passwords` who adds a guest: it makes a user without a password and removes
+  nothing.
+
+  Not taken: D58-B, Key only for holders of `users` only, also in New user.
+- **D59-A.** Only a holder of `audit` settles a `second_factor_reset` finding:
+  - not the user of that name, not `users`, not `guests`, and the user's own
+    setting up a new factor no longer settles it: an impersonator who resets a
+    second factor receives the setup code, enrols a new factor, and the
+    warning would settle itself;
+  - the owner: "the audit mitigation makes no sense if the user themselves may
+    settle the log. only a person with audit may.";
+  - a failed sign-in's rules are not touched: the person of the name settling
+    their own is intended (AP FailedSignIns, D11-A);
+  - it changes AP SecondFactor's D94-C, so it is a hand-off item too, built
+    there and not here;
+  - for SecondFactor to settle: whether the user's own banner (`factor_resets`
+    of `GET /api/v1/me`) may drop on enrolment while the auditors' alert stays.
+- **D49-A, kept.** AP SecondFactor builds the sliding password window; D49-A,
+  D57-C and D59-A go to it in ONE message, sent once Block 17 is merged and not
+  before.
+
+A user with a second factor can be given a one-time code in place of the
+password (`replaces_password`): the sign-in with it asks the second factor
+first (AP SecondFactor's D112-A) and then a new password.
+Only the plain setup code, Prepare 2FA…, is refused for a user with a second
+factor (409 `2fa_exists`; `docs/api-v1.md`, "One-time codes" and "Signing in
+with a one-time code").
+
+Block 17's review, by an Opus sub-agent on 2026-12-12, found four things in the
+draft pull request (#722), which Block 17 lists as fixes (its item 8):
+
+1. the Reset password… box offers Key only to a holder of `passwords` alone
+   (`admin/Users.tsx`, `useCreatePassword({ code: true, keys:
+   !!u.has_password, … })`), which D56-D forbids;
+2. the box's first-input focus (`Float`'s `focus`, `input:not([disabled])`)
+   lands in a hidden password input where One-time code or Key only was chosen
+   and the box is opened again after Escape;
+3. `users.resetCodeHint` says "The password of {name} stops working…" for a
+   user without a password, to whom One-time code is offered all the same;
+4. the header comment of `admin/Users.tsx` lacks Key only.
+
 ## Analysis
 
 All paths are under `internal/server/ui/` unless they say otherwise;
@@ -619,7 +747,10 @@ those of `origin/main` on 2026-12-12, after AP AppPages' Block 1 (#688);
 that section too is the record Blocks 7 to 14 rest on, built and merged, and
 its tables say what the code was before them.
 The sections from "Four asks of 2026-12-12" on are read from `origin/main`
-on 2026-12-12, after AP AppPages' Block 13 (#716).
+on 2026-12-12, after AP AppPages' Block 13 (#716); the last, "Who may do what
+with a user's password and second factor", after Blocks 15, 16 and 18 (#721,
+#719, #720) and with the branch of Block 17 (#722), and its paths are under
+`internal/server/`.
 
 ### A room without a radiator or wall thermostat
 
@@ -1140,6 +1271,119 @@ What the part has to reckon with:
   `make ui` refuses a bundle in which a web-page global is left
   (`tools/uibundle/guard.go`), so a shared part for the app reads none.
 
+### Who may do what with a user's password and second factor
+
+Read for D56-D, D57-C and D59-A from `origin/main` after Blocks 15, 16 and 18
+(#721, #719, #720) and from the branch of Block 17
+(`claude/dropdowns-block-17-reset-password`, draft #722), on 2026-12-12.
+Paths are under `internal/server/` unless they say otherwise.
+
+What decides who may:
+
+- `access` (`users_api.go:260`) holds the principal's `users` (`all`),
+  `guests`, `passwords` and `integrations`, and `outranks`, the rank rule
+  (`:283`, built at `:343`): an owner outranks every role, owner included, no
+  other role outranks owner, and a role outranks one whose set is part of its
+  own, an equal one included: "same or weaker";
+- `mayManage(u)` (`:432`): `users`, or `guests` for a guest it reaches, with
+  the rank rule, or `integrations` for an integration's user;
+- `maySetPassword(u)` (`:440`): `users`, `passwords` or `guests` for a guest it
+  reaches, with the rank rule; `integrations` sets none, an integration's user
+  having no password of its own (`noWayIn`, `:168`);
+- `mayReset` (`setupcode_api.go:30`): `users` with the rank rule, from a
+  signed-in session that is not limited (`signedInOnly`, `:47`): a key used
+  directly, an integration's call and an open server never (D79-A);
+- `mayGivePasswordCode` (`setupcode_api.go:60`): `maySetPassword`, from a
+  signed-in session that is not limited, never for an integration's user.
+
+What each action asks of its caller, every yes held to the rank rule:
+
+| Action | Route | `users` | `passwords` | `guests`, a guest | In v1.6 |
+|---|---|---|---|---|---|
+| Reset password, a pair | `PUT /api/v1/users/{name}` with `password` or `record` | yes | yes | yes | as it is |
+| One-time code instead of password | `POST …/second-factor/code` with `replaces_password` (`mayGivePasswordCode`) | yes | yes | yes | as it is |
+| Key only, the password removed | `PUT /api/v1/users/{name}` with `"password": ""` | yes | yes | yes | `users` alone, and the second factor and a pending code go with it (D56-D) |
+| Reset 2FA | `DELETE …/second-factor`, another's (`mayReset`) | yes | no | no | whoever may set the password (D57-C, AP SecondFactor) |
+| Prepare 2FA | `POST …/second-factor/code` with no `replaces_password` (`mayReset`) | yes | no | no | whoever may set the password (D57-C, AP SecondFactor) |
+
+- An integration's user is outside the table: its Remove the password is the
+  Key only row for it, `maySetPassword` as today, and the store refuses it a
+  factor and a code (`ErrIntegrationUser`), so there is nothing to prune.
+- Reset password asks the signed-in user's own password once in 5 minutes
+  (`proofTTL`); One-time code instead, Reset 2FA and Prepare 2FA ask it always,
+  from a session alone; a password removed never asks ("The password asked
+  again", `docs/api-v1.md`).
+- Today a holder of `passwords` alone is refused Reset 2FA and Prepare 2FA
+  twice: in `targetUser`, where `postFactorCode` takes `needManage` for the
+  plain code and `needPassword` for the one in place of the password, and in
+  `mayReset`; D57-C changes both, in AP SecondFactor's hand.
+- A removal of another's password asks the capability `users` of nobody today:
+  `putUser` (`users_api.go:1016`) lets whoever `maySetPassword` through, and
+  `SetPassword` with `""` and `RevokeSessions` follow in two transactions
+  (`:1211`, `:1215`); the second factor and a pending code stay.
+- The `second_factor_reset` warning is written by a reset
+  (`resetSecondFactor`, `second_api.go:998`) and by the command line's
+  `totp off`, and by no code (`postFactorCode`); `docs/api-v1.md`, "One-time
+  codes", says "either" of a reset and a code, a line for AP SecondFactor to
+  correct.
+
+The states a user passes through, by what each action does to them (a plain
+setup code stays through Reset password, `passwordSet` clearing only a code
+that stands in place of the password):
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "Password" as P
+    state "Password and 2FA" as P2
+    state "Password and setup code" as PC
+    state "Code instead of password" as C
+    state "Code instead, 2FA kept" as C2
+    state "Key only" as K
+    P --> P : Reset password
+    P2 --> P2 : Reset password, the 2FA stays
+    PC --> PC : Reset password, the code stays
+    P --> C : One-time code instead
+    PC --> C : One-time code instead, replacing the code
+    P2 --> C2 : One-time code instead, the 2FA stays
+    C --> P : the sign-in with the code, a new password
+    C2 --> P2 : the sign-in with the code asks the 2FA first, then a new password
+    P --> PC : Prepare 2FA
+    P2 --> P2 : Prepare 2FA refused, 409 2fa_exists
+    P2 --> PC : Reset 2FA
+    PC --> P2 : the user enrols a new factor
+    P --> K : Key only
+    P2 --> K : Key only, the 2FA goes
+    PC --> K : Key only, the code goes
+    C --> K : Key only, the code goes
+    C2 --> K : Key only, the code and the 2FA go
+    K --> P : Reset password
+    K --> C : One-time code instead
+```
+
+- The server takes `"password": ""` in any state; the box offers Key only for a
+  user who has a password (D52-C), the first three.
+- A user with an account at a sign-in provider signs in through it in every
+  state, Key only included: the user view says `has_provider` and no more
+  (`users_api.go:674`, `HasIdentity`), the accounts being listed by `GET
+  …/users/{name}/identities` (`docs/api-v1.md`, "Users" and "Identities").
+
+The risk of D57-C, and what the rank rule bounds:
+
+- Massimo controls a heating system.
+  The worst a user can do, where the install enables it, is restart the host
+  or switch the heating.
+- A manager who resets the password or the second factor of a same-or-weaker
+  user, and then signs in as them, gains no capability: the target's set is
+  part of the manager's own, by the rank rule.
+  What is left is the impersonation, acting under another's name, which the
+  audit rows and D59-A's finding, settled by `audit` alone, answer.
+  That is a small risk, and the reason D57-C is taken.
+- Key only gives no one-time code and no way in, it only takes ways in away, so
+  D79-A's reason for a signed-in session alone (a key used directly must not
+  hand out a code) does not apply: Key only asks no more of its bearer than a
+  password removed does today, a session or a key.
+
 ## Implementation Plan
 
 Each block is built by a Sonnet sub-agent on a branch from `origin/main`
@@ -1550,9 +1794,10 @@ same-APK check among them, and the emulator job pass.
   Android job (`ci.yml`, `appfiles`).
   A shared part written or changed here reads no global of the web page, so
   that AppPages' guard passes if the app's bundle ever takes it.
-- **The commit** cites `AP Dropdowns v1.4, Block <n>` for Blocks 15 to 18
-  (v1.3 for the built 7 to 14, v1.5 for Block 19) and ends with `Assisted-by:`
-  alone.
+- **The commit** cites `AP Dropdowns v1.4, Block <n>` for Blocks 15, 16 and 18
+  and Block 17's first commit (v1.3 for the built 7 to 14, v1.5 for Block 19),
+  `AP Dropdowns v1.6, Block 17` for Block 17's follow-up commits, and ends with
+  `Assisted-by:` alone.
 
 ### Block 7: The ⋯ button's fill
 
@@ -2320,21 +2565,30 @@ built.
 - In the four cases; `go test ./tools/ui-test/idioms/` and `go test -run
   'TestUI|TestParallelOrListed' ./internal/server/`; CI's Android job.
 
-### Block 17: Reset password…, Add user with the pair, Reset 2FA… and Prepare 2FA…
+### Block 17: Reset password…, Key only, Add user with the pair, Reset 2FA… and Prepare 2FA…
 
-Branches from `origin/main`, on the commit of this revision: it needs no part
-of Block 16 merged, and meets it in `shared/password.tsx`, the `.pw-*` rules
-and the password tests, which whoever merges second adapts.
-Changes `src/shared/` (a new part) and `src/admin/`, so CI's Android job
-runs; large, with about 96 lines of tests that fill the password fields of
-Users.
+Built in part, on the branch `claude/dropdowns-block-17-reset-password`, in the
+draft pull request #722: items 1 to 6 are built as v1.5 had them (the
+create-password part, the box, the renames, the pair in Add a user and the
+tests), and v1.6 follows them with its changes to items 1 to 3 and 6 and the
+new items 7 to 9, in follow-up commits of the same branch, which take this text
+as their spec.
+The branch has merged `main`, which holds Blocks 15, 16 and 18.
+Its pull request carries this revision: the builder merges the local branch
+`claude/dropdowns-v16-plan`, which holds the commits of v1.5 and v1.6, so that
+whichever of #722 and #723 merges first brings v1.5 in and the other finds it
+there ("Build order and bases").
+Changes `src/shared/` (a new part), `src/admin/` and, from v1.6, the server
+(`internal/server/users_api.go`) and the store (`internal/store/`), so CI's
+Android job runs; large, with about 96 lines of tests that fill the password
+fields of Users.
 
-1. The create-password part (D44-A), in `src/shared/` (its name and file are
-   the builder's, its row in `docs/ui.md`): the select "Signs in with"
-   (`users.signInWith`, whose options say `login.password` and `code.label`,
-   as `NewUser` has it inline, `admin/Users.tsx:505-510`) and, shown for
-   Password, `NewPassword`: the new password and its repetition, one eye, the
-   dice, the rule's line, the pair's mismatch line.
+1. The create-password part (D44-A), in `src/shared/` (built as
+   `src/shared/createpassword.tsx`, `CreatePassword` and `useCreatePassword`,
+   its row in `docs/ui.md`): the select "Signs in with" (`users.signInWith`,
+   whose options say `login.password` and `code.label`, as `NewUser` had it
+   inline) and, shown for Password, `NewPassword`: the new password and its
+   repetition, one eye, the dice, the rule's line, the pair's mismatch line.
    The caller keeps the state (the choice, the two values) as `NewUser` does;
    the part reads no global of the web page, so that AppPages' guard passes
    if the app's bundle ever takes it.
@@ -2343,7 +2597,8 @@ Users.
    session's to give, as now), Password and Key only.
    Key only reads "Key only" in New user, with the hint "No password: the user
    acts through API keys only", and "Key only – removes the password" in the
-   Reset password… box, which offers it only for a user who has a password;
+   Reset password… box, which offers it only for a user who has a password and
+   a caller with `users` and rank (D56-D, item 8);
    with it chosen the pair is hidden, as it is with the code.
 2. New user (`NewUser`): the inline select and the single field go; the part
    takes their place, with ids kept, `user-new-how` and `user-new-password`,
@@ -2355,9 +2610,11 @@ Users.
    (`has_password` false); Password with both fields empty is refused as the
    pair refuses it (`login.missing`, nothing sent), with no exception.
    The select is drawn for a page signed in with a key too, with Password and
-   Key only (today it is drawn for a session alone, `signedIn`,
-   `admin/Users.tsx:506`), so that a user with keys only can still be made
-   there.
+   Key only (it was drawn for a session alone, `signedIn`), so that a user with
+   keys only can still be made there.
+   Key only stays in New user's select for every caller who may add a user, a
+   holder of `guests` and `passwords` adding a guest among them (D58-A): it
+   makes a user without a password and removes nothing.
    New user and the Reset password… box are no longer typed once:
    PasswordRules.D51-A is replaced for them (a different D51-A from
    Dropdowns').
@@ -2370,27 +2627,30 @@ Users.
      profile's Change password stays;
    - it opens the part in the floating box, the "Change" form pattern
      (Dropdowns D7-C), from ⋯, with Cancel and Save, the focus in the first
-     field; Escape and Cancel give ⋯ the focus;
+     field that shows (item 8); Escape and Cancel give ⋯ the focus;
    - Password: Save is off until the pair is acceptable (D53-A) and sends the
      password registered by OPAQUE (`saveUser(u, {}, password, …)`); the
      request asks the signed-in user's own password once through the password
      box (`password_needed`) and not again within the 5 minutes that hold on
      the server already (D44-A: `proofTTL`, KeyLife.D17-A and D19-A; no server
      change);
-   - One-time code: its hint says what `users.codeInsteadConfirm` said, and
-     Save sends at once (`makeCode(u, true)`), the box being the question
-     (D53-A); the code is shown once, as now;
-   - Key only – removes the password (D52-C), for a user who has a password
-     (`has_password`) alone: its hint says what it does, that the password
-     stops working, the user's sessions end (the server ends those of a
-     password removed by someone else) and the user acts through API keys only;
-     Save sends at once, as with the code, the box being the question
-     (`saveUser(u, { password: "" }, "", null, affected.send)`, the call of the
-     integration user's Remove the password, `unset`, `admin/Users.tsx:430`);
-     nothing is registered by OPAQUE and no password box asks, a password
-     removed never being asked (`docs/api-v1.md`, "The password asked again");
-     the list read again, the user has no password and the choice is gone from
-     the box;
+   - One-time code: its hint says what `users.codeInsteadConfirm` said for a
+     user who has a password, and for one who has none only that the sessions
+     end and the code signs the user in (item 8); Save sends at once
+     (`makeCode(u, true)`), the box being the question (D53-A); the code is
+     shown once, as now;
+   - Key only – removes the password (D52-C, D56-D), for a user who has a
+     password (`has_password`) and a caller with `users` and rank (item 8): its
+     hint names what goes, the password, the second factor and a pending
+     one-time code, and that the sessions end and the API keys stay, and says
+     that a sign-in through a provider stays where the user has one; Save sends
+     at once, as with the code, the box being the question, with no Yes or No
+     (open point 11), as `saveUser(u, { password: "" }, "", null,
+     affected.send)`, the call of the integration user's Remove the password
+     (`unset`, `admin/Users.tsx`); nothing is registered by OPAQUE and no
+     password box asks, a password removed never being asked (`docs/api-v1.md`,
+     "The password asked again"); the server prunes (item 7); the list read
+     again, the user has no password and the choice is gone from the box;
    - while it sends, Save and the form's are held and the ⋯ turns; the old
      question's `Which` value `instead` and its Yes (`users.codeInsteadYes`)
      go with it.
@@ -2403,10 +2663,9 @@ Users.
 5. Plainer items and switches (D46-A to D48-A):
    - the item Reset second factor reads "Reset 2FA…" and Create setup code
      reads "Prepare 2FA…" (`users.resetSecond` and `users.makeCode` are also
-     the Yes buttons of their questions, `Users.tsx` lines 408 and 416, so the
-     items take keys of their own and the Yes buttons keep their words);
-     "Prepare 2FA…" still asks only where a good code exists, and else makes
-     the code at once and shows it;
+     the Yes buttons of their questions, so the items take keys of their own
+     and the Yes buttons keep their words); "Prepare 2FA…" still asks only
+     where a good code exists, and else makes the code at once and shows it;
    - the switch `users.passwordReveal`, "Show password button", reads "Eye
      button on password fields"; `users.passwordLogin`, "Password sign-in",
      "Accept passwords sent to the server", with `auth.password_login` and
@@ -2418,22 +2677,159 @@ Users.
 6. Texts in all six languages (en, de, fr, it, nl, pl): the new item's, the
    box's title and its lines, the select's Key only (two labels and two
    hints), the two items' and two switches' titles, the hints; keys left
-   unused go from all six files, `users.noPasswordHint` among them (D52-C).
-   Docs: `docs/ui.md` (the Users text on Reset second factor, Create setup
-   code and One-time code instead of password, lines 3127-3138; the two
-   switches, `:2871` and `:3227-3232`; the `UserMenu` row, `:5342-5343`; the
-   New user text, "typed once"; the `NewPassword` row for the new part),
-   `docs/user-manual.md` and the `help.*` texts that name a button that
-   changed.
-   CHANGELOG fragment `CHANGELOG.d/Changed/claude-dropdowns-block-17.md`,
-   not reflowed: "A user's password is reset from a box in its ⋯ menu, which
-   takes the new password twice, a one-time code or Key only, and Add a user
-   takes the password twice; Reset 2FA… and Prepare 2FA… and two switches have
-   plainer names."
-   Commit: "A user's password is reset from a box in its ⋯ menu, and Add a user
-   takes it twice" (below).
+   unused go from all six files, `users.noPasswordHint` among them (D52-C);
+   and from v1.6 `users.keyOnlyRemoveHint` reworded to name what goes, and two
+   new keys, `users.keyOnlyRemoveProvider` and `users.resetCodeHintNoPassword`
+   (item 8).
+   Docs: `docs/ui.md` (the Users text on Reset 2FA…, Prepare 2FA… and Reset
+   password…, around lines 3147-3170 of the branch, which says Key only "removes
+   the password" and says what goes with it; the two switches; the `UserMenu`
+   row; the New user text, around line 3247; the `NewPassword` and
+   `CreatePassword` rows), `docs/user-manual.md` and the `help.*` texts that
+   name a button that changed.
+   CHANGELOG fragment `CHANGELOG.d/Changed/claude-dropdowns-block-17.md`, not
+   reflowed, at most three lines, which the follow-up changes to say it:
+   "A user's password is reset from a box in its ⋯ menu that takes the pair, a
+   one-time code or Key only, which needs `users` and takes the user's second
+   factor and a pending one-time code with the password, and Add a user offers
+   the same; Reset 2FA… and Prepare 2FA… and two switches have plainer names."
+   Commits: the built one, "Reset a user's password in a box from its menu; Add
+   a user takes it twice", and the follow-ups of items 7 and 8 (below).
+7. The server (D56-D), in a commit of its own, `feat(api)`, before the UI's:
+   - the rule, in `putUser` (`internal/server/users_api.go`), beside the check
+     of `setsPassword && !a.self && !a.maySetPassword(u)` (`:1016`) and before
+     any write: another user's password removed (`req.Password != nil &&
+     *req.Password == ""`, no record, not `a.self`) of a user who is not an
+     integration's (`u.IntegrationID == 0`) needs `a.all && a.ranks(u.Role)`,
+     else `return a.manageFail(u, "users")`: 403 `capability_required`
+     ("capability "users" required"), `capability_needs_2fa` where a second
+     factor would lift it, or the rank rule's `role_beyond_yours` and
+     `user_owner_only`, as every other refusal of the users routes gives them,
+     through `refuseCapability` (`TestCapabilityRefusalsGoThroughOne`); a
+     request that is refused writes nothing, a display name in the same body
+     included;
+   - the write, in the place of `st.SetPassword(…)` there (`:1211`), a new
+     store method, `SetKeyOnly(ctx, name, by)` (the name is the builder's),
+     which reports what it took (`Pruned{Factor, Code bool}`), in ONE
+     transaction:
+     - the removal `SetPassword` makes with `""` (`password_hash = ''`,
+       `opaque_record = NULL`, `opaque_ksf = ''`, `auth_version = 1`, the
+       version raised), `ErrNoUser` where no row, as `setCredential` has it;
+     - `dropFactor` (`internal/store/factors.go:490`: the recovery codes and
+       the factor), and `provider_2fa = 0`, as `DropFactor` clears it for a
+       factor its user turns off (`:468`): no one-time code follows, as it does
+       a reset, to ask it at a provider's sign-in;
+     - `DELETE FROM setup_codes WHERE user_id = ?`, as `DeleteUser` pairs it
+       with `dropFactor` (`internal/store/users.go:734`);
+     - `s.revokeSessions(ctx, tx, userID)`, in place of the handler's
+       `RevokeSessions` after the write (`:1215`), so that the sessions end
+       with the rest or not at all; API keys stay, as `GivePasswordCode`
+       (`internal/store/codepassword.go:101`), the pattern, has it;
+   - the handler then does what a reset does for what it takes
+     (`resetSecondFactor`, `second_api.go:998`): under `s.factorMu`, the
+     sessions' push subscriptions read before the write (`partingPush`) and
+     told after it where a factor was dropped (`factorReset`, `by` the
+     signed-in user's name), `delete(s.enrolments, u.ID)`,
+     `s.logins.dropProofs(u.ID)` as `postFactorCode` has it for the password
+     that went, `s.streamNudge.nudge()`, and `tellFactor(u.ID, factorReset, …)`
+     where a factor was dropped; no new event, no new notification kind;
+   - an integration's user, one's own removal and the command line keep
+     `SetPassword` and prune nothing: the holders of an integration's user's
+     Remove the password stay (`users_api_test.go:1298`, the manager removes an
+     integration's guest's password, a holder of `integrations` does not);
+   - no `second_factor_reset` warning: `logFactorReset` is not called (open
+     point 12);
+   - the audit row stays `user.update`, the route's action, which a removal is
+     today.
+     `second_factor.reset` (`actionFactorReset`, which a reset and the command
+     line's `totp off` write) is the closest existing action to a factor
+     dropped, and is not used: this request removes a password, and a row of
+     that name reads as a reset with its code and its warning.
+     What the prune took goes on the request's change line, `auditChange(r,
+     "second_factor", true, false)` and `auditChange(r, "setup_code", true,
+     false)` for each that was there, as `settings_api.go:643` and
+     `cubes_api.go:352` give what they changed;
+   - the answer is the user as today, with `has_password` and `second_factor`
+     false and its `may`;
+   - docs: `docs/api-v1.md`, the Users text of `PUT` (around line 2268, "an
+     empty password removes it": another user's by `users` with the rank rule,
+     with the second factor, its recovery codes and a pending one-time code, in
+     one step, the sessions ending and the keys staying; `403
+     capability_required` for a holder of `passwords` or `guests` alone; one's
+     own and an integration's user's remove the password alone), the table of
+     capabilities (rows `users`, which gains the removal with its prune, and
+     `passwords`, which sets a password and does not remove one, around line
+     316) and "One-time codes" (a removal takes a pending code too);
+     "The password asked again" and `askRoutes` (`internal/server/asks.go`)
+     stay: Key only takes access away and asks nothing, which their rows
+     ("a password removed") already say; `docs/store.md`, where "A password set
+     by someone else ends the sessions" and the One-time codes bullet say what
+     a removal does (the codes' deletion with the password's);
+   - Go tests, focused (`go test ./internal/store/ ./internal/server/ -run
+     'KeyOnly|RankRule|Asks'`, at nice 10; the whole suite is CI's):
+     - a store test: with a factor, its recovery codes and a code, one of
+       which stands in place of the password, `SetKeyOnly` takes all three,
+       clears `provider_2fa`, ends the sessions and keeps the API keys, in
+       one transaction; the same for a user with a password alone (nothing
+       pruned, `Pruned` empty) and a user not there (`ErrNoUser`, another
+       user's factor and code untouched); and nothing pruned where a later
+       statement fails: a test trigger that aborts the `DELETE` of
+       `setup_codes` leaves the password, the factor and the sessions as they
+       were;
+     - API tests, beside `TestRankRule` (`users_api_test.go:778`) and in a file
+       of their own: `users` removes another's password and prunes, the
+       sessions end and the keys stay; a holder of `passwords` alone and a
+       manager of `guests` for a guest are `403 capability_required` naming
+       `users`, and nothing changes; a user that outranks the caller is
+       `role_beyond_yours`, an owner `user_owner_only`; the request that is
+       refused changes no display name; an integration's user's Remove the
+       password as before (`users_api_test.go:1298`); one's own removal
+       prunes nothing, a user with a factor who removes their password keeps
+       the factor; the `asks_routes_test.go` rows (`:175`, `:176`) stand as
+       they are.
+8. The UI (D56-D, D58-A and the review's four fixes), in a commit of its own,
+   `fix(ui)`, after the server's:
+   - the gate (fix 1): `actionsOf` (`admin/Users.tsx`) gains `keyOnly: others
+     && mayManage(u) && can("users") && !!u.has_password`, and `ResetPassword`
+     calls `useCreatePassword({ code: true, keys: actionsOf(u).keyOnly, first:
+     "password" })` where it has `keys: !!u.has_password` (about line 362).
+     Neither `mayManage(u)` nor `can("users")` is enough alone:
+     `mayManage` is true for a holder of `guests` of a guest it reaches, and
+     `can("users")` knows no rank; the pair is `users` with the rank rule for a
+     regular user, as `reset` and `code` of `actionsOf` use it, and `others`
+     leaves out oneself, an integration's user and a page signed in with a key.
+     `NewUser` keeps `keys: true` (D58-A);
+   - the hint of Key only: `users.keyOnlyRemoveHint` reads, in English,
+     "Removes the password, the second factor and a pending one-time code of
+     {name}; their sessions end, their API keys stay."; where `u.has_provider`,
+     `CreatePassword` adds the sentence `users.keyOnlyRemoveProvider`, "A
+     sign-in through a provider stays." (open point 13); the part takes `{
+     provider }` as a prop for it;
+   - the focus (fix 2): `ResetPassword` no longer gives `Float` the selector
+     `focus="input:not([disabled])"`, which finds a password input that is
+     hidden where One-time code or Key only is chosen;
+     a layout effect of `ResetPassword` on `open`, which `float.tsx`'s own
+     documentation offers as the second way, puts the focus on the first
+     element that shows: the first password field (`pw.passRef`) where Password
+     is chosen, else the select (`#user-<name>-how`); `float.tsx` is not
+     changed;
+   - the hint of One-time code (fix 3): `CreatePassword` takes `{ hasPassword
+     }`, and for a user without one the hint is `users.resetCodeHintNoPassword`,
+     "Their sessions end, and they sign in with the code shown next.", where
+     `users.resetCodeHint` says the password stops working, for a user who has
+     one;
+   - the header comment of `admin/Users.tsx` (fix 4, lines 18 to 24) says that
+     Reset password… opens the choice of a password, typed twice, a one-time
+     code in its place or, for a holder of `users`, Key only;
+   - texts in the six languages for the three keys; `docs/ui.md` where it says
+     Key only "removes the password" (item 6).
+9. Not here: D57-C, D59-A and D49-A, which are AP SecondFactor's ("Who is
+   told"); the command line, whose commands prune nothing (open point 10); a
+   `second_factor_reset` finding for Key only (open point 12); a question
+   before Key only's Save (open point 11); one's own removal (open point 14).
 
-**Verification:** a new `test_reset_password.py`, in four cases:
+**Verification:** `test_reset_password.py`, built and extended by the
+follow-up commits, in four cases:
 - Reset password… is offered for another user whose password the signed-in
   user may set, and for none of oneself, an integration's user, nor a page
   signed in with a key; the box floats from ⋯, Escape and Cancel give the
@@ -2441,19 +2837,39 @@ Users.
 - Password: Save is off until the pair is acceptable, one eye shows both, the
   rule and the mismatch line show, and the password box asks the signed-in
   user's password once and not again for a second reset within 5 minutes (a
-  test of the form's requests; the server is unchanged);
+  test of the form's requests; the password's ask is unchanged);
 - One-time code: Save sends at once, the code shows once, the password stops
-  working and the user's sessions end;
+  working and the user's sessions end; for a user with no password the hint is
+  `users.resetCodeHintNoPassword`'s and not `users.resetCodeHint`'s (fix 3);
 - Key only – removes the password: offered for a user who has a password and
-  for no other; Save sends `{"password": ""}` once, with no password box and no
-  registration, the user's sessions end, the user then has no password and the
-  choice is gone from the box; the hint says what it does;
+  for no other, and to a caller with `users` and rank alone: a manager with
+  `guests` and `passwords`, as
+  `test_users.py::test_manager_sets_passwords_but_not_the_owners` signs in
+  (about line 1885), has Reset password… for the operator and no
+  `option[value=keys]` in it (the count is 0), where the owner has it;
+  Save sends `{"password": ""}` once, with no password box and no registration,
+  the user's sessions end, the user then has no password and the choice is gone
+  from the box; the hint is `users.keyOnlyRemoveHint`'s and, for a user with
+  a provider account (`has_provider`, made as `test_admin_updates.py` and
+  `test_dots.py` make one, by `POST …/identities`), has the provider sentence
+  too; a user with a second factor, and another with a pending setup code
+  (Prepare 2FA…), each end with it gone, read through `GET
+  /api/v1/users/{name}` (`second_factor` false, no `setup_code_expires_at`),
+  the sessions ended and the API keys kept (the three coexist only in the
+  store's test, where a password, a factor and a code in place of it are made
+  by hand);
+- the focus (fix 2): with One-time code chosen, then with Key only chosen,
+  Escape and open again: the select has the focus (`has_focus`); at first, and
+  with Password chosen, the first password field has it;
 - Add a user takes the pair, its select starts at One-time code and holds
   Password and Key only too; Key only makes a user with keys only, with no
   password sent and no registration; Password with both fields empty is refused
   with the pair's `login.missing` and sends nothing; a page signed in with a
-  key shows the select with Password and Key only; and the user's form has no
-  password field, Save and Reset working on the rest.
+  key shows the select with Password and Key only; a manager with `guests`
+  and `passwords` adding a guest has Key only too, and Create makes a user
+  without a password (D58-A); and the user's form has no password field, Save
+  and Reset working on the rest;
+- the header comment of `admin/Users.tsx` names Key only (a `grep`, fix 4).
 
 The ones that change, found by `grep` of `user-new-password`, `user-new-how`,
 `user-<name>-password` and `-current_password`: about 96 lines in
@@ -2743,29 +3159,38 @@ pull request):
 | 13 | `main`, once 10 and 12 were merged | took their pattern and the Repair… item; built on `EXEC` |
 | 14 | the plan commit | `backups/Backups.tsx` alone; independent, small |
 
-Blocks 15 to 19 are independent as far as their files allow:
+Blocks 15 to 19 are independent as far as their files allow; 15, 16 and 18 are
+merged (#721, #719, #720), 17 and 19 are draft pull requests (#722, #723):
 
 | Block | Branches from | Why |
 |---|---|---|
-| 15 | `origin/main`, the plan commit | CSS and `cubes/Panel.tsx`; nothing under `src/shared/` |
-| 16 | `origin/main`, the plan commit | `shared/password.tsx`, `shared/passwordask.tsx`, the `.pw-*` rules; small, ships first |
-| 17 | `origin/main`, the plan commit | needs no part of 16; meets it in `shared/password.tsx`, `.pw-*` and the password tests |
-| 18 | `origin/main`, the plan commit | `shared/card.ts`, `chrome/Cards.tsx` and the card partials; meets 17 in `admin/Users.tsx` |
-| 19 | `origin/main`, the plan commits of v1.4 and v1.5 | `shared/listrow.tsx` (new), the five rows' files and one line of `connect.tsx`; none of the source files of 15 to 18 |
+| 15 | `origin/main`, the plan commit; merged | CSS and `cubes/Panel.tsx`; nothing under `src/shared/` |
+| 16 | `origin/main`, the plan commit; merged | `shared/password.tsx`, `shared/passwordask.tsx`, the `.pw-*` rules; small, shipped first |
+| 17 | `origin/main`, the plan commit; draft, with the commits of v1.5 and v1.6 | needs no part of 16, which is merged; its follow-up is the server's and the UI's (items 7 and 8), in `internal/server/users_api.go`, `internal/store/` and `admin/Users.tsx` |
+| 18 | `origin/main`, the plan commit; merged | `shared/card.ts`, `chrome/Cards.tsx` and the card partials; met 17 in `admin/Users.tsx` |
+| 19 | `origin/main`, the plan commits of v1.4 and v1.5; draft | `shared/listrow.tsx` (new), the five rows' files and one line of `connect.tsx`; none of the source files of 15 to 18 |
 
-- The commit of v1.4 is one local commit that the four branches of Blocks 15
-  to 18 share as their first: the plan's revision rides with the code and is
-  not pushed alone, so whichever block merges first lands it and the others
-  find it there.
+- The commit of v1.4 was one local commit that the four branches of Blocks 15
+  to 18 shared as their first: the plan's revision rides with the code and is
+  not pushed alone, so whichever block merged first landed it and the others
+  found it there; it is on `main`.
   In the texts of Blocks 15 to 18 "the commit of this revision" is that of v1.4.
-  The commit of v1.5 follows it and rides with Block 19 alone, whose branch
-  carries both: its merge lands v1.5, and v1.4 with it where no other block has.
-- Block 17's text follows v1.5 (D52-C, D53-A): a builder that began on the text
-  of v1.4, which built D52 and D53 as option A, takes v1.5's items 1 to 3 and 6
-  of it, and its tests; Blocks 15, 16 and 18 are as v1.4 has them.
-- The order of merging is the owner's; Block 16 first is recommended, being
-  small and the one the owner checks with KeePassXC, then 15, 17 and 18 as they
-  are ready; Block 19 as soon as it is, AP AppPages' Block 14 waiting for it.
+  The commit of v1.5 follows it, that of v1.6 follows that, and both ride with
+  the pull requests of Block 17 and Block 19: the branch of Block 17 merges the
+  local branch `claude/dropdowns-v16-plan`, which holds the commits of v1.5 and
+  v1.6, and Block 19's branch carries v1.5; whichever of #722 and #723 merges
+  first brings v1.5 in, and the other finds it already there (v1.6 rides with
+  #722 alone).
+- Block 17's text follows v1.6 (D56-D, D58-A and the review's four fixes) on
+  top of v1.5 (D52-C, D53-A): its items 1 to 6 are built on the branch of
+  #722 as v1.5 had them, and the builder takes v1.6's changes to items 1 to 3
+  and 6 and its new items 7 to 9 as follow-up commits of the same branch, the
+  server's first (item 7) and the UI's after it (item 8), each checked as the
+  block's tests say; Block 19 stays as v1.5 has it.
+- The order of merging is the owner's; Blocks 15, 16 and 18 are merged, so
+  Block 17 and Block 19 are left, each as soon as it is ready, AP AppPages'
+  Block 14 waiting for Block 19 and AP SecondFactor's message (D49-A, D57-C,
+  D59-A) for Block 17.
 - A branch merges `origin/main` before its pull request (merge, never
   rebase), and so does one whose base has merged.
   The files that blocks meet are `style.css` (15, 16, 18, 19), the six language
@@ -2816,6 +3241,11 @@ For Block 19 it tells the MobileApp session once, when Block 19 starts, for
 `src/shared/listrow.tsx` is a shared part and CI's Android job runs for it; the
 AppPages session is told once Block 19 is MERGED, at its request, and not
 before.
+The SecondFactor session is told once Block 17 is MERGED, in one message, as
+the owner said on 2026-12-12: "message them only once block 17 is merged"; the
+MobileApp session was told once, when Block 19 started, and is told nothing of
+v1.6, whose server and UI changes touch no file under `src/shared/` that the
+app's bundle takes.
 
 - Session "MobileApp, Block 8".
   Its plan asks that a session changing the server page's shared code is
@@ -2843,16 +3273,38 @@ before.
     `mountRowHead` and `MassimoParts.rowHead`, at its request, and integrates
     the app's server row in its Block 14; Block 19 changes none of
     `connect.html`, `connect.js` and `rowmenu.tsx`.
-- The SecondFactor session, once Block 17 is merged and not before (D43-D): the
-  password window of D49-A.
-  Today the window is 5 minutes fixed from the entry of a password
-  (`asks.go`, `proofTTL` in `opaque_api.go`); the decision is an idle window of
-  5 minutes that every passed ask renews, capped (suggested 30 minutes from
-  the entry, the number settled in its block), the second factor's code
-  freshness (`second_fresh.go`) staying fixed.
-  It is a block of that plan, written by that session; Dropdowns builds and
-  plans nothing of it, and Block 17's Reset password… is only the form that
-  makes the window matter.
+- The SecondFactor session, once Block 17 is merged and not before (D43-D, and
+  the owner's word above), in ONE message of three items, none of which
+  Dropdowns builds or plans:
+  - the password window of D49-A.
+    Today the window is 5 minutes fixed from the entry of a password
+    (`asks.go`, `proofTTL` in `opaque_api.go`); the decision is an idle window
+    of 5 minutes that every passed ask renews, capped (suggested 30 minutes
+    from the entry, the number settled in its block), the second factor's code
+    freshness (`second_fresh.go`) staying fixed;
+  - D57-C: whoever may set a user's password may also Reset 2FA… and Prepare
+    2FA… for that user, Key only staying `users`' alone (D56-D, built in Block
+    17).
+    The server is `mayReset` and `postFactorCode`'s `needManage` for the plain
+    code (`internal/server/setupcode_api.go`, `second_api.go`), where the
+    one-time code in place of the password already asks `maySetPassword`;
+    `actionsOf`'s `reset` and `code` conditions in `admin/Users.tsx`; the
+    "One-time codes" section and the table of capabilities of
+    `docs/api-v1.md`, and the tests; the line of that section that says a
+    code writes a `second_factor_reset` warning, which the code does not, is
+    for it to correct;
+  - D59-A: only a holder of `audit` settles a `second_factor_reset` finding,
+    not the user of that name, `users` or `guests`, and the user's own setting
+    up of a new factor settles nothing: `signInRights` and `signInRightsOf`,
+    `settleFactorResets` and `settleLogAlert` in
+    `internal/server/logalerts.go`, and the alert table,
+    `alert_settle_forbidden` and the text of the warning in `docs/api-v1.md`.
+    Left to it: whether the user's own banner (`factor_resets` of `GET
+    /api/v1/me`) may drop on enrolment while the auditors' alert stays.
+    A failed sign-in's rules are not touched (FailedSignIns.D11-A).
+
+  Block 17's Key only writes no `second_factor_reset` finding (open point 12),
+  and Reset password… is only the form that makes the window matter.
 
 ### The app's pages, handed on
 
@@ -2885,12 +3337,14 @@ retirement while one is open, and none is offered with this revision.
 4. **D36 to D38**, built as their recommended option, A, and settled when the
    owner answers: Blocks 8, 9 and 11 are merged as built.
 5. **D52 and D53**, answered as D52-C and D53-A: settled; Block 17's text
-   follows them.
+   follows them, and D56-D, D57-C, D58-A and D59-A, answered 2026-12-12,
+   settle what Key only takes and who may use it.
 6. **The password manager's icon** (D51-A): the owner checks Block 16 with
    KeePassXC on its pull request; settled when the owner says it is right, or
    asks for another way.
-7. **The password window** (D49-A): handed to AP SecondFactor once Block 17 is
-   merged; nothing to do here after the telling.
+7. **The password window** (D49-A), **who may Reset 2FA… and Prepare 2FA…**
+   (D57-C) and **who settles a reset** (D59-A): handed to AP SecondFactor in one
+   message once Block 17 is merged; nothing to do here after the telling.
 8. **Server backups' Adders** (`sb-target-add`, `sb-key-add`), which D45-C
    does not name, and **a Card component**, which D45-C defers until AppPages
    asks: carried, and dropped at the retirement if nothing asks.
@@ -2901,10 +3355,42 @@ retirement while one is open, and none is offered with this revision.
    Block 14 once Block 19 is merged: carried, none planned here, dropped at the
    retirement if nothing asks.
    Recommended: carry.
+10. **The command line** (D56-D): `massimo user passwd`, `user totp <name>
+    off` and `rename -no-password` prune nothing for Key only, and no command
+    removes a user's password, second factor and pending code together.
+    The owner: "if an owner locks themselves out and there is no other owner,
+    they need the sysadmin on the CLI", which today is `massimo user totp
+    <name> off`.
+    Recommended: carry, Block 17 changes no command; a command that does what
+    Key only does is a later block if the owner asks for it.
+11. **A question before Key only's Save** (D56-D): the box's hint says what
+    goes, and Save sends at once, as One-time code does (D53-A).
+    What the prune takes is not given back but by a new password and a new
+    factor.
+    Recommended: no question, the hint is the warning; a Yes and No on Save
+    is one change if the owner wants it.
+12. **A `second_factor_reset` warning for Key only** (D56-D): none is written.
+    The finding says that someone reset a second factor, which lets an
+    impersonator who then enrols a new one in (D59-A's reason); Key only
+    leaves the user with no password and no factor, and gives no one a way in,
+    and the audit log has the row, `user.update`, with what the prune took on
+    its change line.
+    Recommended: no finding, as the removal of a password has none today; the
+    owner confirms.
+13. **The provider's sign-in beside Key only** (D56-D): the hint says "A
+    sign-in through a provider stays." where the user has one, from the
+    boolean `has_provider` of the user's view, and does not name the provider.
+    Recommended: the sentence alone; names would need `GET
+    …/users/{name}/identities` on opening the box.
+14. **One's own removal** (D56-D): a user who removes their own password keeps
+    their second factor and pending code, as today, and nothing is pruned; the
+    second factor's own turn-off is its own button.
+    Recommended: unchanged; Key only is another's removal, and one's own is
+    My profile's.
 
 ## Proposed commit messages
 
-- The plan: `chore(aps): +Dropdowns v1.5`
+- The plan: `chore(aps): +Dropdowns v1.6`
 - Block 1: `feat(ui): A room without an RT or WT greys out what needs one,
   and says why`
 - Block 2: `feat(ui): Menus and tips are one floating box that scrolls into
@@ -2935,14 +3421,18 @@ retirement while one is open, and none is offered with this revision.
 - Block 16: `feat(ui): A password field's eye and dice sit beside its input, and
   the password box leads with one line`
 - Block 17: `feat(ui): A user's password is reset from a box in its ⋯ menu, and
-  Add a user takes it twice`
+  Add a user takes it twice`; its follow-ups: `feat(api): Key only, a
+  user's password removed by another, takes the second factor and a pending
+  code with it, and needs users` and `fix(ui): Reset password… offers Key only
+  to a holder of users, and names what it takes`
 - Block 18: `feat(ui): A card's add buttons and Look again are in a ⋯ menu in
   its head`
 - Block 19: `refactor(ui): A list row's head is one shared part, the ⋯ always
   right-most`
 
-Blocks 1 to 14 are merged under these messages.
-The messages of Blocks 17 to 19 follow the owner's decisions above; another
+Blocks 1 to 16 and 18 are merged under these messages; Block 17's first commit
+is built and its follow-ups are the two above.
+The messages of Blocks 17 and 19 follow the owner's decisions above; another
 answer changes their words.
 Block 19's `Key changes:` has the line `- No CHANGELOG bullet:` and says why
 (Block 19, item 4).
@@ -3003,3 +3493,17 @@ characters, so that " (#n)" fits in 108.
   heads; Block 19 added, with its place in "Build order and bases", "Who is
   told" and the open points (5 settled, 9 new); D22 and D36 to D38 still open,
   built as option A; no retirement offered.
+- v1.6 (2026-12-12): by `PLAN++`, with the owner's D56-D, D57-C and D58-A (Key
+  only prunes the password, the second factor and a pending one-time code, and
+  is `users`' alone; whoever may set a user's password may also Reset 2FA… and
+  Prepare 2FA…; Add a user keeps Key only for `guests`), D59-A (only `audit`
+  settles a reset's warning) and the timing of the hand-off to AP SecondFactor
+  (one message, once Block 17 is merged); Blocks 15, 16 and 18 are merged
+  (#721, #719, #720), Block 17 is the draft #722, Block 19 the draft #723;
+  Block 17's text keeps items 1 to 6 as built, changes items 1 to 3 and 6, and
+  adds its server (item 7), its UI (item 8, with the review's four fixes) and
+  what stays out (item 9); the Analysis "Who may do what with a user's password
+  and second factor" is added, with a table and the states a user passes
+  through; "Build order and bases", "Who is told", the open points (10 to 14
+  new, 5 and 7 changed) and the proposed commit messages follow; D22 and D36 to
+  D38 still open, built as option A; no retirement offered.

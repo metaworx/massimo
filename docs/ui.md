@@ -2875,7 +2875,7 @@ whether integrations may ask, an integration's **Enabled**) shows the position
 chosen while its request runs and stays where the focus is; a second change
 meanwhile sends nothing; refused, it shows what is stored again.
 A switch or a list saved at once whose stored value is read after it is drawn
-(**Password sign-in**, **Show password button**,
+(**Accept passwords sent to the server**, **Eye button on password fields**,
 **Integrations may ask to be registered**, **Announce on the LAN**,
 the Cube intervals, the rows of the **Limits** card)
 is disabled until a read has given it,
@@ -3137,30 +3137,51 @@ settings forms and have none of it.
   a user with API keys alone and an integration's user have none of them;
   where a user has a second factor, a holder of `users` who outranks it,
   signed in with a session (not an API key), has
-  **Reset second factor** in the menu ⋯ of its panel's head,
+  **Reset 2FA…** in the menu ⋯ of its panel's head,
   which asks first, saying that the user's sessions end
   and that signing in again takes the one-time code shown
   next; it lists the user's API keys, which go on working, with the switch
   **Remove them too**, off at first; then the code is shown, once
   (AP SecondFactor v1.14, Block 20); one's own is turned off in My profile.
   Signed in with a session, the menu ⋯ at the top right of a panel's head
-  (AP Dropdowns v1.3, Block 13) holds, for who may, **Create setup code**
-  (with `users`, for a user without a factor),
+  (AP Dropdowns v1.3, Block 13) holds, for who may, **Reset password…**
+  (for another user whose password the signed-in user may set: never one's own,
+  which My profile's Change password sets, never an integration's user's),
+  **Prepare 2FA…** (with `users`, for a user without a factor),
   which makes a one-time code and shows it once, asking first where it
-  replaces a code that is still good;
-  and **One-time code instead of password** (for who may set the password),
-  which asks first, takes the password away, ends the user's sessions and
-  shows the code.
+  replaces a code that is still good,
+  **Reset 2FA…**, **Remove the password** of an integration's user and **Remove**.
+  **Reset password…** (AP Dropdowns v1.4, Block 17) opens a box that floats from
+  ⋯, a form of the same kind as a key's **Change…** (D7-C), with **Cancel** and
+  **Save**, the focus in its password; what is typed stays in it while the box
+  is closed by Escape, a tap outside or another page, until Cancel, a save or a
+  sign-out. **Signs in with** starts at **Password**, which shows the new password
+  typed twice, one eye for both, the rule's line under the first, the dice
+  beside it and the line that says the two differ under the repetition;
+  **Save** is off until the pair is acceptable, then registers it by OPAQUE in
+  the browser, never sent, sends it, ends the user's sessions and closes the box.
+  **One-time code** takes the pair away and says in its hint that the user's
+  password stops working (only where it has one), its sessions end and it signs
+  in with the code shown next; **Save** is then on at once, takes the password
+  away, ends the sessions and shows the code once.
+  **Key only – removes the password** (AP Dropdowns v1.6, Block 17, D56-D) is
+  offered for a user who has a password to a holder of `users` who outranks it,
+  and to none else (the manager's `passwords` sets a password and does not
+  remove one): its hint says that the password, the second factor and a pending
+  one-time code of the user are removed, its sessions end and its API keys
+  stay, and, where the user has an account at a sign-in provider, that a
+  sign-in through a provider stays; **Save** sends an empty password at once,
+  with no question (the box is the question) and no password asked, and the
+  server takes all three with it in one step. When the box is opened again after
+  Escape with the code or Key only chosen, the focus is in the choice, the
+  password being hidden, and with **Password** chosen it is in the password.
+  A password the server asks the signed-in user's own password for is asked in
+  the page's dialog, once, and not again for five minutes.
   In the panel the display name, role,
-  whether it is disabled, a guest's end, and a new password,
-  which ends the user's sessions and, as every password the page sets,
-  is registered by OPAQUE in the browser and never sent; **Save**,
+  whether it is disabled and a guest's end, with **Save**,
   off while nothing differs from the user, and **Reset**;
-  a new password typed stays in its field alone, in no draft,
-  and goes with a Save, a Reset or a sign-out;
-  it is typed once (AP PasswordRules, D51-A), the rule's line under it,
-  and a Save the rule refuses sends nothing and puts the focus in it;
-  left empty, the password stays as it is, unchecked; **Remove**,
+  the form has no password (D41-D): where the signed-in user manages the user
+  no more than its password, the panel has the menu alone; **Remove**,
   in the head's ⋯ with the items above, which asks first, under ⋯,
   and opens a closed panel to do so; the user's sessions and API keys,
   a row each as under My profile, **Revoke** in its ⋯,
@@ -3231,21 +3252,28 @@ settings forms and have none of it.
   the letters a to z, digits and `. _ - @`, starting with a letter or a digit,
   at most 64 characters, capitals taken as lower case, and not a name in use;
   spaces alone are no name.
-  Signed in with a session, **Signs in with** offers a **One-time code**,
-  chosen at first, or a **Password**;
-  with the code there is no password field, and after **Create** the code is
-  shown, once (AP SecondFactor v1.14, Block 20).
+  **Signs in with** (AP Dropdowns v1.4, Block 17, the part `CreatePassword`
+  Reset password… shares) offers, signed in with a session, a **One-time code**,
+  chosen at first, a **Password** and **Key only** (no password: the user acts
+  through API keys only; it removes nothing, so a holder of `guests` has it too,
+  D58-A); signed in with a key, the last two;
+  with the code or Key only there is no password field, and after **Create** the
+  code is shown, once (AP SecondFactor v1.14, Block 20).
   **Create** sends nothing while the name is wrong,
-  nor while the rule refuses the password, typed once with its line under it,
-  the focus then in it; an empty password is a user with keys only, unchecked;
+  nor while the rule refuses the password, typed twice with its line under it
+  and one eye for both, the focus then in it, nor while the two differ, the
+  focus then in the repetition, nor with both empty, said as missing; a user with
+  keys only is made by choosing **Key only**;
   Create turns until the browser has registered the password and the server has
   added the user.
-  With `settings`, **Password sign-in** switches off the sign-in that sends a
-  password to the server,
+  With `settings`, **Accept passwords sent to the server** switches off the
+  sign-in that sends a password to the server,
   which the page uses for users whose password the server still hashes;
   the line under it says how many those are,
-  and they cannot sign in once it is off until a password is set for them here.
-  Under it, **Show password button**, on by default (`auth.password_reveal`,
+  and they cannot sign in once it is off until a password is set for them here;
+  it says too that off, passwords are checked only in the browser (OPAQUE) and
+  never leave it.
+  Under it, **Eye button on password fields**, on by default (`auth.password_reveal`,
   AP MobileApp D84-A), offers the eye at the end of every password field,
   on every device; off, no field has one,
   and this page's fields lose theirs at once, the others' at their next look
@@ -4999,7 +5027,8 @@ for the first owner's toast and the log's `open_setup` line.
 | `Adder`, `showAdder` | `adder.tsx` | the end of a list that adds an item: the new item's form in its place while shown, the button that shows it hidden meanwhile, the focus in the form's first field when it comes, in the drawing's own turn, and back on the button when it goes (Server backups' targets and keys); with `card`, the id of the section card whose menu ⋯ holds the item that shows the form (Users, Roles, Sign-in providers; AP Dropdowns v1.4, Block 18), no button and the focus back on the card's ⋯; `showAdder` is that item's action: the card unfolded, the form shown, and the focus in its first field where it is shown already | `id` (the button's), `formId` (the form's place), `label`, `card`, `shown`, `set(shown)`, the form as children; `showAdder(card, formId, shown, set)` |
 | `UserNameField`, `useNameCheck`, `wordNameError` | `username.tsx` | a new user's login name (Add a user, the first owner's form): checked 2 s after the last keystroke and when left, the store's rule and the names in use; a fixed name clears the line at once; the server's refusal worded alike (a 409, the code `user_name_bad`); a name of spaces alone refused by the rule where `blank` is given (Add a user; the first owner's form says its own words) | `label`, `id`, `msgId` (the line under it, which describes it), `value` and `set` (Add a user's), or neither, the field not controlled and read through `inputRef` (the first owner's, UiParts D210), `nc` (`useNameCheck(taken, blank)`: `problem`, `say`, `check(v)`, `typed(v)`), `name` (the input's, Add a user's alone), `autocomplete`, `placeholder`, `inputRef`, `typed` (told of each keystroke and change event: the first owner's password line, whose rule takes the name) |
 | `PasswordInput`, `PasswordField`, `reveal` | `password.tsx` | a password's input with its eye, every password field's (AP MobileApp, D84-A): the button at the field's right end, beside the input in its box (`.pw-box`, the field's one frame: the border, the fill, the `:focus-within` ring and the red of an invalid field are the box's, the input in it has none; the eye and the dice are in the box's flow after the input, none laid over it, so that a password manager's icon, which an extension draws at the input's right edge, sits left of them: AP Dropdowns v1.4, Block 16), labelled Show password and Hide password, `aria-pressed`, that turns the type between `password` and `text`, the value, the caret and the `autocomplete` kept, the click keeping the focus in the field; hidden again at each change of `reset` (the card's openings, a fold's open state) and at the form's submit, in the capture before the form's handler, and when switched off, the type never turned inside a closed fold, but as it opens; no eye while `reveal`, the setting `auth.password_reveal` as `/healthz` says it (`MassimoParts.chrome.reveal`), is not `true`; the field in its row | `id`, `name`, `autocomplete`, `value` and `set`, or `inputRef`, `required`, `disabled`, `placeholder`, `reset`, `describedBy` (the line that describes it), `typed` (told of each keystroke and change event), `invalid`, `shown` (the state whether the password shows, held by the caller, so that two fields turn together), `eye` (false: no eye of its own), `controls` (the other fields its eye turns), `onEye` (told of each press of the eye, with what it turns the password to, in the press's own event: NewPassword's copy and its emptying); the row's `label`, `hint`, `cls`, `rule` (the rule's context words: given, its line under the field, following the value, or the keystrokes, change events and the value at each refusal of a field not controlled, empty again at each change of `reset`), `refused` (the caller's count of the submits the rule refused: the line says so until the next key, the field marked invalid, while its value is still refused), `suggest` (with `rule`, the dice before the eye, labelled by what its next press gives, Suggest five words or Suggest twenty characters: a press fills the field with a suggestion, `shared/suggest.ts`, five words at the first press and at each new start, then twenty characters and five words by turns, each press turning it whatever it fills and a key leaving it, drawn again where the rule refuses it, a controlled field by `set`, one not controlled by its element and an input event, shows it as text while the field holds it, not after an edit, a change by the form, a submit or a new start, and whole in a line right under the field (`<id>-shown`, `translate="no"`), a `Copy` of it with its icon, `quiet`, keyed by the suggestion, both named Copy the password, and writes the rule's line anew; the shown line's place, two lines tall, comes with the first press, empty while the suggestion is not shown, the line emptied as the dialog the field is in closes; a suggestion drawn while another press, a key, a submit, a change from outside (Reset, a save), a new start or a sign-out came, or after either field changed, fills nothing; the line's place, once there, stays through keys; the list not had says so, any other failure that no suggestion could be made), `also` (the form's other field: `set` filled with the suggestion, `get` what it holds), `problem` (what is wrong with the value now, "" for nothing: a red line under the field, `<id>-problem`, its description, the field marked invalid while it says something), `room` (the longest text that line may say, whose place it keeps while empty) |
-| `NewPassword`, `newPasswordProblem` | `password.tsx` | a new password typed twice (My profile's Change password, the first owner's form), one eye, the first field's, showing and hiding both (`PasswordInput`'s `shown`, `eye={false}` on the second, AP MobileApp, Block 20); while the eye shows the password (a suggestion's showing is not the eye's) the second is hidden and not required where `required` is given, and holds the first's value, copied in the event that changes it (a key, a fill, the eye's press) through `setAgain` or the field's element, so that a caller's `newPasswordProblem` passes unchanged even at a submit a frame later; the focus the repetition holds as the eye shows the password moves to the first field; the eye hiding the password again brings it back empty and required where `required` is given, while a hiding by the submit, a fold's closing or a new start keeps what it holds (AP AppPages, Block 10), the second outlined in red with "The two passwords differ." under it (`PasswordField`'s `problem`) while it is not empty and differs (D98-A), the rule's line under the first, free fields of the caller's own state, never a draft, or fields not controlled, read through their refs (the first owner's, UiParts D210); the pair's one check, the rule first (its line says it, the focus then in the first field), then the mismatch (`again` where the repetition is typed: its line says it, the form's line nothing, the focus then in the repetition, D118-A), then none typed | `ids` (the two inputs'), `names` (their name attributes, My profile's alone), `label` (the first's), `value`, `set`, `again`, `setAgain`, `inputRef` (the first's) and `againRef` (the second's), or instead `inputRefs` (the two inputs' refs), `required`, `reset`, `context` (the rule's words), `refused` (the submits the rule refused), `suggest` (the first field's dice, its suggestion filling the second too); `password`, `again`, `context` |
+| `NewPassword`, `newPasswordProblem` | `password.tsx` | a new password typed twice (My profile's Change password, the first owner's form, and through `CreatePassword` Add a user and Reset password…), one eye, the first field's, showing and hiding both (`PasswordInput`'s `shown`, `eye={false}` on the second, AP MobileApp, Block 20); while the eye shows the password (a suggestion's showing is not the eye's) the second is hidden and not required where `required` is given, and holds the first's value, copied in the event that changes it (a key, a fill, the eye's press) through `setAgain` or the field's element, so that a caller's `newPasswordProblem` passes unchanged even at a submit a frame later; the focus the repetition holds as the eye shows the password moves to the first field; the eye hiding the password again brings it back empty and required where `required` is given, while a hiding by the submit, a fold's closing or a new start keeps what it holds (AP AppPages, Block 10), the second outlined in red with "The two passwords differ." under it (`PasswordField`'s `problem`) while it is not empty and differs (D98-A), the rule's line under the first, free fields of the caller's own state, never a draft, or fields not controlled, read through their refs (the first owner's, UiParts D210); the pair's one check, the rule first (its line says it, the focus then in the first field), then the mismatch (`again` where the repetition is typed: its line says it, the form's line nothing, the focus then in the repetition, D118-A), then none typed | `ids` (the two inputs'), `names` (their name attributes, My profile's alone), `label` (the first's), `value`, `set`, `again`, `setAgain`, `inputRef` (the first's) and `againRef` (the second's), or instead `inputRefs` (the two inputs' refs), `required`, `reset`, `context` (the rule's words), `refused` (the submits the rule refused), `suggest` (the first field's dice, its suggestion filling the second too), `cls` (both rows' classes: `hidden` for a pair whose form chose something else); `password`, `again`, `context` |
+| `CreatePassword`, `useCreatePassword` | `createpassword.tsx` | how a user signs in, chosen where one is made or a password is reset (AP Dropdowns v1.4, Block 17; Add a user and a user's Reset password…, one part with `variant` `new` or `reset`, D44-A, D52-C): the select **Signs in with**, `<id>-how` with its hint `<id>-how-hint`, whose options are **One-time code** (where `code`: a page signed in with a session), **Password** and **Key only** (where `keys`: always for a new user, for a reset only where the user has a password, then named **Key only – removes the password**), and for **Password** the pair of `NewPassword` of the ids `<id>-password` and `<id>-password-again`, kept in its place, hidden, while another choice is made; the hint of the code or of Key only says what happens (a new user: the code is shown once after Create, or the user acts through API keys only; a reset: the password stops working, said only for a user who has one, the sessions end, and the code is shown next, or the password, the second factor and a pending one-time code are removed, the sessions end and the API keys stay, with a sentence that a sign-in through a provider stays where the user has one); `useCreatePassword`, the caller's state: the choice (`how`, `oneTime`, `keysOnly`), `password` and `again`, `typed` (what the choice sends: the password alone), `changed` (whether the form differs from how it started, for `useForm`'s `track`), `problem(context)` (null for the code, Key only and an acceptable pair), `refuses(context, say)` (its check at a submit: the rule's refusal in the first field's line, two that differ in the repetition's, else, an empty pair, in the words `say` is given, the focus in the field to change) and `clear()`; it reads no global of the web page, so that the app's bundle may take it | `state`, `id`, `variant`, `name` (the user's, for a reset's hints), `hasPassword` and `provider` (what the reset's hints say of the user), `context`, `reset`; `code`, `keys`, `first` |
 | `passwordProblem`, `passwordRefusal`, `serverNames`, `hostWord`, `passwordSaid`, `PasswordRule` | `password.tsx` | the rule of a new password, as Go's `internal/password` holds it (AP PasswordRules, D7-A, D50-A): `too_short` below 8 code points, `too_long` above 64, then `common` where it is on the server's list of common passwords as typed or lower-cased (where `commonOn` and the list has come), then `context` where it contains a word of the names given, `massimo` or `maxcube` (each name and each run of letters in it, of 4 letters or more, compared lower-cased a code point at a time), `""` where it may be set, the answers of its `testdata/cases.json`, which the UI test gives it through `MassimoParts.passwordProblem`; `passwordRefusal`, the rule with the server's names beside the user's, which every form asks; `serverNames`, the first label of the page's host (`hostWord`, none for an IP address or `localhost`, as Go's `HostWord` answers the hosts of `cases.json` through `MassimoParts.hostWord`) and in the app the name it gives the server; a refusal's words, while typed or for a refused submit; the line under a new password's field (D6-A), drawn by `PasswordField`'s `rule`: the hint with an i while empty, the refusal with a warning's sign or a tick, a refused submit until the next key, what it says of a suggestion (shown, the list not loaded, none found), never the password, a status region written only when what it says changes, its place the tallest of its texts | `password`, `context`; `password`, `names`; `host`; `answer`, `refused`; `id`, `value`, `context`, `refused`, `note`, `fresh` (raised at each suggestion: the line emptied and written again) |
 | `commonPasswords`, `commonOn`, `useListWait` | `password.tsx` | the list of common passwords (AP CommonPasswords): `/ui/common-passwords.bin` fetched once, a fetch running shared, taken only as entries of 5 bytes in order, one that fails tried again at the next call; `commonOn`, whether such are to be refused, as `/healthz` says it (`common_passwords`, `MassimoParts.chrome.commonPasswords`); `PasswordField`'s `rule` asks for the list at the first key; `useListWait`, for a form that sets a new password: `stops`, which its submit handler asks with the event, the new password as its field holds it and `refuses`, the form's own checks, which say what is wrong and answer true; true where they refuse (nothing waited for or asked, D14-B) and while the password cannot be checked yet, the form submitted again once it can, a password changed and submitted meanwhile held in the first one's place; `question`, which the form draws by its buttons where the list was not had within 5 s, its fetch failed or `/healthz` has not answered (D13-C): `.pw-ask`, a warning (`ConfirmBox`) under the submit button with Cancel (the escape button; the form as typed, the focus then on the submit button, as at Escape; a click outside leaves the form as typed too), Use it anyway (amber; the form submitted, the rest of the rule checked) and Try again (the default button, in the accent, with the focus as the question comes unless the user has gone to another field since the submit; submitting the form, busy while it fetches anew, keeping the focus; what was missing coming meanwhile answering the question as a try that got it); nothing sent or asked where the password changed meanwhile, the form is refused, gone or hidden, its fold or dialog closed, another page of the app shown (a form in no dialog), or the session ended, and nothing at all with the list turned off; `MassimoParts.commonPasswords`, so that the UI test loads it | —; —; `stops(ev, password(), refuses())`, `question` |
 | `sha1`, `sha1Hex` | `sha1.ts` | SHA-1 (FIPS 180-4) of a text's UTF-8 bytes, synchronous, for the list of common passwords alone, since `crypto.subtle` is a secure context's; a lone surrogate hashed as U+FFFD, as the server reads it; `MassimoParts.sha1Hex`, so that the UI test gives it the texts Go is tested with | `text` |
@@ -5376,8 +5405,8 @@ a panel a `Fold` with its `FoldHead`,
 its settings form a `useForm` of the key `users:<name>` (an identity's change
 `users:<name>:identity:<id>` under it), `roles:<key>` or `providers:<key>`,
 its footer a `FormFooter` with Reset,
-a user's menu ⋯ (`UserMenu`: Create setup code, One-time code instead of password,
-Reset second factor, Remove the password and Remove, each gated by `can()` and by
+a user's menu ⋯ (`UserMenu`: Reset password…, Prepare 2FA…,
+Reset 2FA…, Remove the password and Remove, each gated by `can()` and by
 what the user and the session allow) is the `menu` of its `FoldHead` too, asking
 through the panel's `useAskWhat` (one `useAsk` of ⋯'s button and what it asks) and
 a `Question` in the panel's body; a target's `TargetMenu` (Test, Remove) the same,

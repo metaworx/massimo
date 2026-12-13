@@ -314,8 +314,8 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
 | `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
-| `users` | every user: create, role, disable, password, tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `PUT …/users/{name}/second-factor/provider`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
-| `passwords` | set the password of a user (the manager's by default) | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
+| `users` | every user: create, role, disable, password set or removed (a removal, Key only, takes the second factor and a pending one-time code too), tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `PUT …/users/{name}/second-factor/provider`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
+| `passwords` | set the password of a user (the manager's by default), not remove it (that is `users`') | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
 | `roles` | a role's capabilities and name, create and delete roles | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
 | `capabilities` | disable and enable a capability for every role but `owner`, and say which need a second factor | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}`, `PUT /api/v1/capabilities/{key}/second-factor` |
@@ -1235,11 +1235,11 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `2fa_code_not_own` | 403 | – | a one-time code asked for one's own user |
 | `2fa_none` | 404 | – | the user has no second factor |
 | `2fa_enrol_not_started` | 409 | – | no secret waits for a code of this token, or it took too long |
-| `2fa_reset_session` | 403 | – | another user's factor reset, or a one-time code made for them or for a new user, by an API key, an integration or a server without users |
+| `2fa_reset_session` | 403 | – | another user's factor reset, or taken with the password by Key only, or a one-time code made for them or for a new user, by an API key, an integration or a server without users |
 | `2fa_own_session` | 403 | – | one's own factor turned off, new recovery codes asked for or a session unlocked with an API key used directly |
 | `2fa_needed_for_key` | 403 | – | `POST …/tokens` or `POST …/tokens/{id}/rekey` by a token that did not pass the second factor its user has, or needs |
 | `capability_needs_2fa` | 403 | `capability` | the session lacks the capability only because it has given no second factor ("Needing a second factor") |
-| `2fa_full_session` | 403 | – | a route of the owner's alone, a reset of a second factor, or switching a capability's requirement, by a limited session |
+| `2fa_full_session` | 403 | – | a route of the owner's alone, a reset of a second factor or Key only for a user who has one, or switching a capability's requirement, by a limited session |
 | `password_busy` | 503 | – | the store runs as many password checks as it takes; `Retry-After` is 5 |
 | `oidc_code_unknown` | 401 | – | no sign-in through a provider under the code, or it took too long |
 | `oidc_user_gone` | 401 | – | the user of the sign-in through a provider was removed since |
@@ -2274,7 +2274,9 @@ but while the server has never had a password or a provider's account (Authentic
 one's own password removed (`"password": ""`) is not asked;
 the rest needs `users` (`guests` for a guest it reaches, above),
 a password `passwords` too,
-each for a user the caller outranks ("Authentication");
+each for a user the caller outranks ("Authentication"),
+except that another regular user's password **removed** needs `users` alone
+(below, "Key only");
 a holder of `integrations` changes an integration's user's `display_name`,
 `disabled` and `expires_at`, and removes it, whatever its role but `owner`,
 and gives it a `role` it outranks within the integration's maximum,
@@ -2290,6 +2292,37 @@ before anything of the request is written,
 and for an integration's user it is `403` before that, whatever its length;
 a password set by someone else ends the user's sessions;
 an empty password removes it.
+
+**Key only** is another regular user's password removed (`"password": ""`,
+no `record`; AP Dropdowns v1.6, Block 17, D56-D):
+the user is then one with keys only, and the removal takes the user's
+**second factor with its recovery codes** (and what asks the factor at a
+provider's sign-in) and a **pending one-time code** with the password, in one
+step, so that it is done wholly or not at all; the user's sessions end and its
+API keys stay.
+It needs `users` and the rank rule, which neither `passwords` nor `guests`
+give for it: a holder of `passwords` alone or of `guests` for a guest it reaches
+is `403 capability_required` with `capability "users" required`, a user beyond
+the caller's rank `403 role_beyond_yours` and an owner `403 user_owner_only`,
+each before anything of the request is written, a `display_name` of the same
+request included.
+For a user who **has a second factor**, which it takes away, it needs what a
+reset of the factor needs (below, "A reset"), by the same rule: a **session**
+of a sign-in or made from a key, not limited; an API key used directly, one
+switched to manage users, the settings file's key and a call through an
+integration are `403 2fa_reset_session`, and a limited session is
+`403 2fa_full_session`, each before anything is written.
+For a user without a factor, a pending one-time code aside, a key does it as it
+does a password removed.
+It asks nothing, as a password removed never does;
+the change line of the request, `user.update`, says what it took besides the
+password, `second_factor` and `setup_code` from `true` to `false`;
+no `second_factor_reset` warning is written, since Key only gives no one a way in;
+the user is told, as of a reset, when a factor was dropped.
+Three removals are not Key only and take the password alone, as before: one's
+own, an integration's user's (its holders, `passwords` and `integrations`, keep
+their right to it, such a user having no factor and no code), and the command
+line's (`massimo user passwd`).
 
 A password of version 2 is set in two steps.
 `POST /api/v1/users/{name}/register` with `{"request": "…"}`,
@@ -2556,6 +2589,8 @@ and never for oneself.
 A password set afterwards, which a manager still can (D111-B),
 takes the code away; after a reset the sign-in goes on to ask it beside the
 password.
+A password removed, Key only ("Users", above), takes a pending code too, of
+either kind, with the second factor.
 On the box: `massimo user add <name> -code`,
 `massimo user passwd <name> -code`.
 

@@ -12,7 +12,7 @@ import time
 import pytest
 
 from conftest import TOKEN, URL, api_call, password_proof, token_user
-from helpers import open_add_user, OPERATOR_PASSWORD, OWNER_PASSWORD, PROOF_HEADER, show_view, wait_rooms, wait_until, sign_in, own_page, remove_user
+from helpers import choose_dots, fill_pair, open_add_user, OPERATOR_PASSWORD, OWNER_PASSWORD, PROOF_HEADER, show_view, wait_rooms, wait_until, sign_in, own_page, remove_user
 
 REGISTER = """async ([name, password, token, method, proof, header]) => {
   const opaque = await opaqueModule();
@@ -107,8 +107,8 @@ def sign_in_in(page, name, password):
 @pytest.mark.fresh_session
 def test_passwords_registered_in_the_browser(page, case, new_context, after_pages):
     """Every password set in the page is registered by OPAQUE and none
-    goes to the server: the owner adds a user with one and sets another,
-    in System settings → Users, and the user changes its own in My profile with a
+    goes to the server: the owner adds a user with one and sets another
+    in Reset password…, in System settings → Users, and the user changes its own in My profile with a
     proof of the current one. The page holds a session of the owner's, its
     password just entered (fresh_session), so that nothing is asked (AP
     KeyLife v1.3, Block 10)."""
@@ -127,15 +127,16 @@ def test_passwords_registered_in_the_browser(page, case, new_context, after_page
         open_add_user(page)
         new = page.locator("#user-new")
         new.locator("[name=name]").fill(name)
-        new.locator("[name=password]").fill("first-pass")
+        fill_pair(page, "user-new-password", "first-pass")
         new.locator("button[type=submit]").click()
         assert wait_until(page, f"!!document.querySelector(\".user-panel[data-name='{name}']\")", 10), "the user is added"
         user = api_call("GET", f"api/v1/users/{name}")
         assert user["auth_version"] == 2 and user["has_password"], f"added with a record: {user}"
         panel = page.locator(f".user-panel[data-name='{name}']")
         panel.locator("> summary").click()
-        panel.locator("[name=password]").fill("second-pass")
-        panel.locator(".user-form button[type=submit]").first.click()
+        choose_dots(panel, ".reset-password", own=True)
+        fill_pair(page, f"user-{name}-password", "second-pass")
+        panel.locator("form.reset-password button[type=submit]").click()
         # The add's "<name> created." is ok too: the save's own words.
         saved = page.evaluate("(name) => t('users.saved', { name })", name)
         assert wait_until(page, f"document.getElementById('users-msg').textContent === {json.dumps(saved)} && document.getElementById('users-msg').classList.contains('ok')", 10), \

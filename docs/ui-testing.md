@@ -390,11 +390,19 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `code_factor_user`:
   `code_user` with a second factor on too (AP AppPages, Block 13 (D25-A)): its
   secret, its recovery codes, the session it holds and its current one-time code.
+- `one_time_code_for`:
+  a one-time code the owner makes for a user (Prepare 2FA…, by the API: a
+  signed-in person's to make, not a key's), the user's password and sessions
+  kept; with `reset`, the user's second factor reset and the code the reset gives.
 - `new_code_shown`:
   the next one-time code a page shows once, read and marked kept.
 - `open_add_user`:
-  Add a user… chosen in the Users card's ⋯, and **Password** chosen where the
-  form offers a one-time code.
+  Add a user… chosen in the Users card's ⋯, and **Password** chosen in "Signs
+  in with" (the select starts at One-time code where the page is signed in
+  with a session).
+- `fill_pair`:
+  a new password's pair filled with one value, the field and, where it is
+  shown, its repetition (`<id>-again`).
 
 **helpers.py, the password asked again**
 

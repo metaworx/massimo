@@ -10,7 +10,7 @@ import re
 import pytest
 
 from conftest import TOKEN, URL, address_failures, api_call, case_ended, keys_only_page, raw_call, status_with
-from helpers import (card_dots, open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
+from helpers import (card_dots, fill_pair, open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
                      frames, grant_clipboard, has_focus, held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width,
                      show_view,
                      sign_out, stub_integration_users, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
@@ -113,11 +113,11 @@ PROVIDERS = [{"key": "cloud", "name": "Cloud"}]
 
 def test_an_integrations_user_has_no_way_in(page, case, reads):
     """An integration's users (the list stubbed, a provider enabled) are
-    offered no password, no new key and no identity to assign, and the
-    line says why; one that holds a password and a key from before is
+    offered no new key and no identity to assign, and the line says why; one that holds a password and a key from before is
     offered the password's removal, which sends an empty one, and the
-    key's Revoke; a regular user's panel offers all three as before (AP
-    LooseEnds, D1)."""
+    key's Revoke; a regular user's panel offers the new key and the identity
+    as before, and no password in its form, which a session's Reset
+    password… takes (AP LooseEnds, D1; AP Dropdowns v1.4, Block 17)."""
     held = [dict(u, has_password=u["name"] == PHONE_USER) for u in INTEGRATION_USERS]
     reads.change("**/api/v1/users", lambda body: body + held)
     reads.change("**/api/v1/login/providers", lambda body: PROVIDERS)
@@ -148,7 +148,7 @@ def test_an_integrations_user_has_no_way_in(page, case, reads):
             panel.wait_for()
             panel.locator("> summary").click()
             regular = name == "operator"
-            assert panel.locator("input[name='password']").count() == (1 if regular else 0), f"{name}: a password offered"
+            assert panel.locator("input[name='password']").count() == 0, f"{name}: no password in the user's form (Reset password… is a session's, test_reset_password.py)"
             assert panel.locator(".create-key").count() == (1 if regular else 0), f"{name}: a new key offered"
             assert panel.locator(f"[id='user-identity-provider-{name}']").count() == (1 if regular else 0), f"{name}: an identity to assign offered"
             said = panel.locator(".user-no-sign-in")
@@ -1666,7 +1666,7 @@ def test_create_is_busy_until_answered(page, case, after_pages):
         open_add_user(page)
         form = page.locator("#user-new form")
         form.locator("input[name=name]").fill(name)
-        form.locator("input[name=password]").fill("slow-pass-1")
+        fill_pair(page, "user-new-password", "slow-pass-1")
         form.locator("button[type=submit]").click()
         assert wait_held(page, held), "the POST is sent"
         assert_busy(page, "#user-new button[type=submit]", "Create")
@@ -1702,7 +1702,7 @@ def test_a_user_added_with_a_password_is_asked(page, case, watch, after_pages):
         open_add_user(page)
         form = page.locator("#user-new form")
         form.locator("input[name=name]").fill(name)
-        page.locator("#user-new-password").fill("qzvtrwkp-41")
+        fill_pair(page, "user-new-password", "qzvtrwkp-41")
         form.locator("button[type=submit]").click()
         answer_ask(page, "owner", OWNER_PASSWORD)
         assert wait_until(page, "!document.querySelector('#user-new form') && document.getElementById('users-msg').classList.contains('ok')", 5), \
@@ -1830,7 +1830,7 @@ def test_new_user_name_checked_while_typed(page, case, watch, after_pages):
     name.press("Tab")
     assert name_msg(page, msg) == NAME_TAKEN[case.lang].format(name="operator"), "a listed name is in use, in lower case"
     name.fill("bad name")
-    page.locator("#user-new input[name=password]").fill("own-secret-1")
+    fill_pair(page, "user-new-password", "own-secret-1")
     page.locator("#user-new button[type=submit]").click()
     page.wait_for_timeout(300)
     assert name_msg(page, msg) == NAME_BAD[case.lang] and not posts, f"Create with a bad name sends nothing: {posts}"
@@ -1901,10 +1901,14 @@ def test_manager_sets_passwords_but_not_the_owners(new_context, case, watch, gua
         assert owner.locator("form").is_hidden() and want in owner.inner_text(), "only an owner changes an owner"
         op = page.locator(".user-panel[data-name='operator']")
         op.locator("> summary").click()
-        form = op.locator("form")
-        assert form.locator("input[name=password]").is_visible(), "the operator's password offered"
-        assert form.locator("input[name=display_name]").is_hidden() and form.locator("select[name=role]").is_hidden(), \
+        assert op.locator("form.user-form").is_hidden(), "no settings of the operator's to change"
+        choose_dots(op, ".reset-password", own=True)
+        form = op.locator("form.reset-password")
+        assert form.locator("input[name=password]").is_visible(), "the operator's password offered, in Reset password…"
+        assert form.locator("option[value=keys]").count() == 0, "no Key only for a manager, which holds no users (AP Dropdowns v1.6, D56-D)"
+        assert op.locator("input[name=display_name]").is_hidden() and op.locator("select[name=role]").is_hidden(), \
             "nothing else of it"
+        page.keyboard.press("Escape")  # the box, which at 390 px lies over Add a user
         assert op.locator(".user-tokens-box").is_hidden(), "nor its keys"
         open_add_user(page)
         options = page.locator("#user-new select[name=role] option").evaluate_all("(os) => os.map((o) => o.value)")
@@ -2125,9 +2129,10 @@ def test_second_factor_badges(new_context, case, watch, guard, after_pages):
 def test_one_time_codes(new_context, case, watch, guard, after_pages):
     """A new user is given a one-time code, chosen at first, shown once
     after Create, and the code signs in; or a password. For a user with a
-    password Create setup code makes one, asking first where a good one
-    would be replaced, and One-time code instead of password takes the
-    password away."""
+    password Prepare 2FA… makes one, asking first where a good one would be
+    replaced, and Reset password… with One-time code chosen takes the
+    password away, saying so as the choice is made (AP Dropdowns v1.4,
+    Block 17)."""
     new, boss = f"otpnew-{case.width}-{case.lang}", f"otpboss-{case.width}-{case.lang}"
     old = f"otpold-{case.width}-{case.lang}"
     try:
@@ -2172,10 +2177,15 @@ def test_one_time_codes(new_context, case, watch, guard, after_pages):
         panel.locator(".confirm-box .confirm-yes").click()
         assert shown() != made, "another"
 
-        choose_dots(panel, ".code-instead", own=True)
-        assert text.inner_text() == page.evaluate("(name) => t('users.codeInsteadConfirm', { name })", old)
-        assert scroll_width(page) <= case.width, "no horizontal scroll with the question"
-        panel.locator(".confirm-box .confirm-yes").click()
+        choose_dots(panel, ".reset-password", own=True)
+        how = page.locator(f"#user-{old}-how")
+        how.wait_for(state="visible")
+        assert how.input_value() == "password", "the box starts at Password"
+        how.select_option("code")
+        hint = page.locator(f"#user-{old}-how-hint")
+        assert hint.inner_text() == page.evaluate("(name) => t('users.resetCodeHint', { name })", old), "the choice says what happens"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the box"
+        panel.locator("form.reset-password button[type=submit]").click()
         instead = shown()
         assert not api_call("GET", "api/v1/users/" + old)["has_password"], "the password gone"
         assert api_call("POST", "api/v1/login/code", {"user": old, "code": instead})["second"] == "password"
@@ -2185,7 +2195,7 @@ def test_one_time_codes(new_context, case, watch, guard, after_pages):
 
 def test_reset_second_factor(new_context, case, watch, guard, after_pages):
     """A user with a second factor has a badge in Users, and who manages
-    it Reset second factor, which asks first, saying the user's sessions
+    it Reset 2FA…, which asks first, saying the user's sessions
     end: Cancel leaves it, and Yes takes it away, badge and button with it. A
     page signed in with an API key shows the badge and no button, since the
     server resets for a session alone."""

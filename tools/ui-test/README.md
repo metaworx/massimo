@@ -892,12 +892,13 @@ hence `failed_checks_forgotten`.
   card's ⋯; Look again, with the LAN's answer held, turns ⋯, a second choice sends
   nothing, and its line stays in the card's body.
 - `test_more_dots.py`, the menu **⋯** on more lists (Dropdowns v1.3, Block 13):
-  a user's panel (Remove; Create setup code and One-time code instead of
-  password for a page signed in with a session, in test_users.py and
-  test_second_factor.py), a server backup target's (Test, Remove), a key's
-  (Remove), a room's device rows (Lock, Repair…, New batteries in
-  test_new_batteries.py), a device without a room (Lock, Repair…, Put into a room…,
-  Remove from the Cube) and a device of a room's settings (Remove from the Cube):
+  a user's panel (Remove; Reset password…, Prepare 2FA… and Reset 2FA…
+  for a page signed in with a session, in test_reset_password.py,
+  test_users.py and test_second_factor.py), a server backup target's
+  (Test, Remove), a key's (Remove), a room's device rows (Lock, Repair…,
+  New batteries in test_new_batteries.py), a device without a room (Lock,
+  Repair…, Put into a room…, Remove from the Cube) and a device of a room's
+  settings (Remove from the Cube):
   ⋯ at the top right of the head or row, at 390 px without a horizontal scroll,
   the head's own part in the column before it, no button left where the items were;
   an item that asks does it under ⋯, Cancel and Escape give ⋯ the focus and send
@@ -967,7 +968,7 @@ hence `failed_checks_forgotten`.
   a role with `backup` alone (`/me` stubbed) has Maintenance with Cube backups
   and no System settings.
 - `test_users.py`, System settings → Users and Roles as the owner:
-  **Reset second factor** of a user who has one asks first and takes it away,
+  **Reset 2FA…** of a user who has one asks first and takes it away,
   badge and button with it;
   the owner and the operator the runner creates (`massimo user add operator`,
   password `op-password`) are listed with the operator's tokens,
@@ -1057,14 +1058,16 @@ hence `failed_checks_forgotten`.
   a code the password's dialog took said to be used;
   a secret that took too long starting again.
 - `test_password_eye.py`, the password fields' eye (AP MobileApp, D84-A):
-  the sign-in's password, My profile's current one and the new user's have it,
-  and a new password typed twice, the first owner's and My profile's,
+  the sign-in's password and My profile's current one have it,
+  and a new password typed twice, the first owner's, My profile's, Add a
+  user's and a user's Reset password…'s,
   has one for both, on its first field (Block 20),
   which turns the field, or the two, to text and back with the value,
   the caret and the focus kept, by a click and by the keyboard,
   labelled Show password and Hide password and pressed while it shows;
   an API key's field has none; the password hidden again at the submit,
-  at the card's next opening and when My profile's fold or a user's panel opens again,
+  at the card's next opening and when My profile's fold or a user's Reset
+  password… box opens again,
   the field drawn, in a browser and in the app;
   System settings → Users' switch writes `auth.password_reveal` (stubbed)
   and the page's fields follow at once,
@@ -1075,6 +1078,25 @@ hence `failed_checks_forgotten`.
   and the dice and the eye are in the flow beside the input, so that a
   password manager's icon at the input's right edge, which a probe stands in
   for, sits clear of them (AP Dropdowns v1.4, Block 16).
+- `test_reset_password.py`, **Reset password…** in a user's ⋯ and Add a user's
+  pair (Dropdowns v1.4, Block 17): the item is offered for another user on a
+  page signed in with a session, never for oneself, an integration's user or on
+  a page signed in with a key; the box floats from ⋯ inside the window at
+  390 px, with the focus in the password, Escape keeps what is typed and Cancel
+  takes it away, both giving the focus back to ⋯; **Password** with the pair's
+  Save off until it is acceptable, one eye for both, the line of two that
+  differ, one PUT; the password asked once and not again within five minutes;
+  **One-time code** says what happens (the password stops working only for a
+  user who has one), sends at once, shows the code once, ends the password and
+  the session; **Key only – removes the password** is offered to a holder of
+  `users`, never to a manager, for a user with a password (Dropdowns v1.6,
+  Block 17, D56-D), sends an empty password, ends the sessions, keeps the keys
+  and takes the second factor and a pending one-time code with the password;
+  its hint adds that a sign-in through a provider stays where the user has one,
+  and the focus is in the choice where the box opens again with it chosen;
+  Add a user starts at One-time code, takes the pair, refuses
+  two that differ and both empty, has Key only, and the new user's form has no
+  password, its Save and Reset working.
 - `test_sign_in_resend.py`,
   a request that meets an expired session (AP SignInResend),
   its 401 answered by a route: a write is never sent again after the sign-in,

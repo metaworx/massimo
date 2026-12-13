@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
 """The menu ⋯ on more lists (ui/src/shared/dots.tsx; AP Dropdowns v1.3,
-Block 13, D33-F): a user's panel (Create setup code, One-time code instead
-of password, Reset second factor, Remove the password, Remove; the first two
-and the third are offered to a page signed in with a session, which
-test_users.py and test_second_factor.py choose), a server backup target's (Test, Remove) and
+Block 13, D33-F): a user's panel (Reset password…, Prepare 2FA…,
+Reset 2FA…, Remove the password, Remove; the first three are offered to a
+page signed in with a session, which test_users.py, test_second_factor.py
+and test_reset_password.py choose), a server backup target's (Test, Remove) and
 key's (Remove), a room's device rows (New batteries, Lock or Unlock,
 Repair…), a device without a room (Put into a room…, Remove from the Cube,
 Repair…) and a device of a room's settings (Remove from the Cube). ⋯ is at the
@@ -137,10 +137,10 @@ def test_a_users_menu_holds_its_actions(page, case, after_pages):
     two.wait_for()
     for n, panel in ((first, one), (second, two)):
         at_top_right(page, case, f".user-panel[data-name='{n}']", f"the user {n}", panel=True)
-        assert panel.locator(".user-form .remove-user, .user-form .make-code, .user-form .code-instead").count() == 0, "none in the form's footer"
+        assert panel.locator(".user-form .remove-user, .user-form .make-code, .user-form .reset-password").count() == 0, "none in the form's footer"
         assert not panel.evaluate("(d) => d.open"), "the panel is folded"
     holds(page, one, ["users.remove"], own=True)
-    assert one.locator(".make-code, .code-instead, .reset-second").count() == 0, "a page signed in with a key has no code and no reset to offer"
+    assert one.locator(".make-code, .reset-password, .reset-second").count() == 0, "a page signed in with a key has no code, no password reset and no 2FA reset to offer"
     assert not one.evaluate("(d) => d.open"), "a click in the menu does not open the panel"
     named_buttons(page, "the users' list")
 

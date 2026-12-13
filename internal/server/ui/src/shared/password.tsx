@@ -1132,7 +1132,8 @@ type Pair =
  * again empties it, and it is required again where required is given; a
  * hiding by the submit, a fold's closing or a new start leaves what it
  * holds (AP AppPages, Block 10, MobileApp.D191-A). The setting
- * auth.password_reveal turns the eye off as every other. The second is outlined in red while it is not empty and differs
+ * auth.password_reveal turns the eye off as every other. cls is the classes of both rows (hidden, for a pair whose form chose something
+ * else: CreatePassword, AP Dropdowns v1.4, Block 17). The second is outlined in red while it is not empty and differs
  * from the first, "The two passwords differ." under it (setup.mismatch,
  * D98-A), both gone as they match, the line's place kept, so that nothing
  * under the pair moves as it comes and goes: of the caller's values, or, the
@@ -1152,8 +1153,9 @@ export function NewPassword(props: Pair & {
   context: () => readonly string[];
   refused: number;
   suggest?: boolean;
+  cls?: string;
 }) {
-  const { ids, names, label, required, reset, context, refused, suggest } = props;
+  const { ids, names, label, required, reset, context, refused, suggest, cls } = props;
   // the second field's element, for a suggestion where it is not controlled; the caller's ref told too
   const againEl = useRef<HTMLInputElement | null>(null);
   const againRef = props.inputRefs?.[1] ?? props.againRef;
@@ -1244,10 +1246,10 @@ export function NewPassword(props: Pair & {
   };
   return (
     <>
-      <PasswordField label={label} id={ids[0]} name={names?.[0]} autocomplete="new-password" required={required} reset={reset} rule={context} refused={refused}
-        suggest={suggest} also={also} shown={pair} controls={ids[1]} onEye={onEye} {...first} />
+      <PasswordField label={label} id={ids[0]} name={names?.[0]} autocomplete="new-password" required={required} cls={cls} reset={reset} rule={context}
+        refused={refused} suggest={suggest} also={also} shown={pair} controls={ids[1]} onEye={onEye} {...first} />
       <PasswordField label={t("setup.again")} id={ids[1]} name={names?.[1]} autocomplete="new-password" required={required && !hidden} reset={reset} shown={pair} eye={false}
-        cls={hidden ? "hidden" : undefined} problem={differ ? t("setup.mismatch") : ""} room={t("setup.mismatch")} {...second} />
+        cls={[cls, hidden ? "hidden" : ""].filter(Boolean).join(" ") || undefined} problem={differ ? t("setup.mismatch") : ""} room={t("setup.mismatch")} {...second} />
     </>
   );
 }

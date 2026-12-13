@@ -336,6 +336,11 @@ type Options struct {
 	cubeClock     func() time.Time
 	noClockCheck  bool
 	clockReadBack time.Duration
+	// keyOnlyChecked, for the tests, is called with the user's name once
+	// Key only's rule has passed on the user as the request read it and
+	// before anything is written (users_api.go): what it changes is what
+	// another request changed meanwhile; nil for none.
+	keyOnlyChecked func(name string)
 	// Deliverers take a user's notifications beside Web Push: an app
 	// embedding the server shows them itself (push.Local).
 	Deliverers []push.Deliverer
