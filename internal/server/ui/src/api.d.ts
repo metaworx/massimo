@@ -1608,6 +1608,18 @@ export interface SystemInfo {
    */
   common_passwords: boolean;
   /**
+   * How many password checks the server runs at once: one for each processor it
+   * uses (cpus), four at the most. 0 on a server without a store, which checks
+   * no password.
+   */
+  password_slots: number;
+  /**
+   * How many callers beyond password_slots may wait for a password check; the
+   * next is refused with the code password_busy (503). 0 on a server without a
+   * store.
+   */
+  password_queue: number;
+  /**
    * true where the server runs in Go's strict FIPS 140-3 mode
    * (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1
    * is used all the same, for the codes of authenticator apps and to look new
@@ -1632,6 +1644,13 @@ export interface SystemInfo {
   os_name?: string;
   /** The processor, as Go names it: amd64, arm64, arm. */
   arch: string;
+  /**
+   * The processors the server uses: what Go's runtime takes,
+   * runtime.GOMAXPROCS(0), which honours a Linux container's CPU limit (since
+   * Go 1.25) and is not necessarily the machine's count. The password slots
+   * follow it.
+   */
+  cpus: number;
   hostname?: string;
   /** The caller's address as the server sees it. */
   client_ip: string;

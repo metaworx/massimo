@@ -198,6 +198,12 @@ func defaultHashGate() *hashGate {
 	return newHashGate(min(runtime.GOMAXPROCS(0), maxHashSlots), hashQueue)
 }
 
+// PasswordGate tells how many password checks the store's gate runs at
+// once, slots, and how many callers beyond them it lets wait, queue: a
+// caller that finds slots plus queue running and waiting is refused
+// (ErrBusy). System info shows both.
+func (s *Store) PasswordGate() (slots, queue int) { return s.hashes.slots, s.hashes.queue }
+
 // enter takes a hold of the gate, waiting for it behind those who came
 // first, and returns the function that gives it back, which acts once
 // however often it is called: ErrBusy when the gate is full, the

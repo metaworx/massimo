@@ -757,6 +757,22 @@ func TestHashGateFreezeCount(t *testing.T) {
 	}
 }
 
+// A store tells the slots and the queue of its gate, the numbers System
+// info shows: a slot a processor, four at the most, and eight places
+// beside them; the numbers of the gate a store holds, whatever it is.
+func TestStorePasswordGate(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	slots, queue := s.PasswordGate()
+	if want := min(runtime.GOMAXPROCS(0), maxHashSlots); slots != want || queue != hashQueue {
+		t.Errorf("a store's gate has %d slots and %d places, want %d and %d", slots, queue, want, hashQueue)
+	}
+	s.hashes = newHashGate(2, 16)
+	if slots, queue := s.PasswordGate(); slots != 2 || queue != 16 {
+		t.Errorf("a store with a gate of 2 and 16 says %d and %d", slots, queue)
+	}
+}
+
 // Two hundred callers of five holds each, on gates of every shape, all
 // finish (no deadlock, no hold lost, a freeze always ends), no more than
 // the slots run at once, every collection met the rig's checks, a gate
