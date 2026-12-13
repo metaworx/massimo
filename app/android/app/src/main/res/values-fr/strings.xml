@@ -21,7 +21,8 @@
     <string name="login_key_label">%1$s, connexion par empreinte</string>
     <string name="cover_text">Massimo est verrouillé. Déverrouillez-le avec votre empreinte digitale.</string>
     <string name="cover_unlock">Déverrouiller</string>
-    <string name="err_plain">Non chiffré ici : l\'application n\'envoie la connexion conservée qu\'en HTTPS ou sur le réseau domestique.</string>
+    <string name="err_plain">Non chiffré ici : l\'application n\'envoie la connexion conservée qu\'en HTTPS.</string>
+    <string name="err_plain_login">Non chiffré ici : la connexion par empreinte digitale exige une adresse https://. Mettez le serveur à niveau pour qu\'il parle https, et utilisez cette adresse.</string>
     <string name="err_no_biometric">Enregistrez d\'abord une empreinte digitale sur le téléphone : la connexion par empreinte en a besoin.</string>
     <string name="err_no_session">Non connecté : connectez-vous d\'abord avec votre mot de passe.</string>
     <string name="err_password_needed">Le serveur demande d\'abord à nouveau le mot de passe.</string>

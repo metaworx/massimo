@@ -122,9 +122,37 @@ object Origins {
     }
 
     /**
+     * plain reports whether [url] is an address of plain HTTP, whatever its
+     * host: the one rule of what the app sends to a server by itself, that is
+     * without the user's own act (a tap on the server, docs/app.md, "Over
+     * plain HTTP"). An address it cannot read counts as plain.
+     */
+    fun plain(url: String): Boolean = of(url)?.startsWith("http://") ?: true
+
+    /**
+     * byItself reports whether the app may contact the server at [url]
+     * without the user's act: an `https://` address alone, never a plain
+     * one, in the home network or out of it.
+     */
+    fun byItself(url: String): Boolean = !plain(url)
+
+    /**
+     * keyAllowed reports whether the app may send the kept key (the long-lived
+     * one, not a session) to [url]: an `https://` address alone, never a plain
+     * one, in the home network or out of it, whether the user's tap or the
+     * page starts the login (AP ServerTrust, D26-A; docs/app.md, "The login
+     * by fingerprint"). The one rule of every send of the key
+     * ([ServerApi.loginKey], [ServerApi.revokeSelf]) and of the sign-in
+     * card's notice.
+     */
+    fun keyAllowed(url: String): Boolean = !plain(url)
+
+    /**
      * plainOutside reports a plain-HTTP [url] outside the home network,
-     * where the app sends no kept key (docs/app.md, "The login by
-     * fingerprint"); an address it cannot read counts as one.
+     * where the app makes no kept login (Store login, the sign-in's switch):
+     * the key it makes would arrive in the clear (docs/app.md, "The login by
+     * fingerprint"); an address it cannot read counts as one. It says
+     * nothing of what the app sends: that is [keyAllowed].
      */
     fun plainOutside(url: String): Boolean {
         val u = try {

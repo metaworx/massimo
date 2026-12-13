@@ -103,6 +103,11 @@ class Checks {
  * writes nothing more, not even one asked for just before: the requests of
  * every method end at [ServerApi]'s gate as a broken connection (D134-A),
  * which forgets nothing and leaves what was noted, noted.
+ * Over plain HTTP the app checks no session by itself (docs/app.md, "Over
+ * plain HTTP"): [contact] says which addresses a check asks without the
+ * user's act, `https://` ones by default ([Origins.byItself]); the check of
+ * a session the user just handed in or made at a server's page (`tapped`)
+ * asks at the address the page was opened at, as before.
  */
 class Sessions(
     private val keeper: SessionKeeper,
@@ -113,6 +118,7 @@ class Sessions(
     private val log: Logger,
     checks: Checks = Checks(),
     private val stopped: () -> Boolean = { false },
+    private val contact: (url: String) -> Boolean = Origins::byItself,
 ) {
     // By server id: what the last check found of the session held, and the
     // key a session put from a key was made from, till a check finds it.
@@ -262,6 +268,8 @@ class Sessions(
      * (kept before contract version 3) takes the id of the key the session
      * was made from, so that Turn off revokes it with a session. A session
      * found is recorded as the server's `held`, a key the page holds not.
+     * It is the check the app makes by itself, the connect page's `session`:
+     * at a plain address it asks nothing ([look]).
      */
     fun check(s: Server, url: String): String? = look(s, url).user
 
@@ -275,9 +283,14 @@ class Sessions(
      * whose session was replaced or forgotten while its revoke ran answers the
      * same, not the replaced session's user (D133-A); once [stopped], a refusal
      * or a failure writes nothing and answers null (D133-A). A server's failure and a broken
-     * connection, which it swallows, go to the log as [end]'s do.
+     * connection, which it swallows, go to the log as [end]'s do. At a plain
+     * address it asks nothing and sends no token unless the user's tap opened
+     * the server there ([tapped]: the page's `setToken`, a fingerprint tap's
+     * session): it answers what the last check found, as when the server
+     * cannot be asked.
      */
-    fun look(s: Server, url: String): Look {
+    fun look(s: Server, url: String, tapped: Boolean = false): Look {
+        if (!tapped && !contact(url)) return Look(user(s))
         val token = held(s) ?: return Look(null)
         if (!s.has(url)) return Look(user(s))
         if (stopped()) return Look(null)
@@ -521,6 +534,9 @@ class Sessions(
         FAILED,
     }
 
+    /** keyAllowed says whether the kept key may be sent to [url]: an `https://` address alone ([ServerApi.keyAllowed], D26-A). */
+    fun keyAllowed(url: String): Boolean = api.keyAllowed(url)
+
     /**
      * revokeWithKey revokes the kept key with the key itself, [secret], opened
      * after the prompt, at [url]: Turn off where the app holds no session
@@ -532,7 +548,8 @@ class Sessions(
      * logged. A `403` (the key's list of addresses, a disabled user or role) is
      * answered at once with the key's revoke code in a second request, which
      * needs no token: a `204` is [KeyRevoke.REVOKED]; no answer, or any failure
-     * of it, is [KeyRevoke.FAILED], the key left with its code (D141-A).
+     * of it, is [KeyRevoke.FAILED], the key left with its code (D141-A). At a plain
+     * address nothing is sent ([ServerApi.KeyOverPlain]: [KeyRevoke.FAILED]; Revoker asks [keyAllowed] first).
      */
     fun revokeWithKey(s: Server, url: String, user: String, secret: LoginSecret): KeyRevoke {
         return try {

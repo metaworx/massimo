@@ -13,7 +13,10 @@ import java.util.concurrent.TimeUnit
  * does (docs/app.md, "Which address"): its LAN address where it answers with
  * the server's node, else its remote one. The app uses it where it opens a
  * server without the page: the server marked to open at start (D43-A), and
- * the sign-out of every server.
+ * the sign-out of every server. What it does by itself it does at an
+ * `https://` address alone ([Origins.byItself]): where a server's `https://`
+ * address answers, that one is used, and a server with a plain address alone
+ * waits for the user's tap (docs/app.md, "Over plain HTTP").
  */
 object Addresses {
     /** GRACE_MS is how long the LAN address may still answer once the remote one has. */
@@ -30,13 +33,15 @@ object Addresses {
      * one where it answers, without waiting for the remote one; the remote
      * one where the LAN one did not, or has not within [graceMs] of the
      * remote one's answer, so that a phone away from home does not wait for
-     * the LAN address's timeout. Null where neither answers. [took] is told
+     * the LAN address's timeout. A plain address is not asked at all
+     * ([Origins.byItself]): the server's `https://` address answers where it
+     * has one, else none does. Null where neither answers. [took] is told
      * the first answer pick takes, before it decides on it: its tests let
      * the other answer come only then, so that the order is theirs and no
      * thread's (AddressesTest).
      */
     fun pick(s: Server, probe: (String) -> ProbeResult, graceMs: Long = GRACE_MS, took: (ProbeResult) -> Unit = {}): String? {
-        val urls = listOf(s.lan, s.remote).filter { it.isNotEmpty() }
+        val urls = listOf(s.lan, s.remote).filter { it.isNotEmpty() && Origins.byItself(it) }
         if (urls.isEmpty()) return null
         val pool = Executors.newFixedThreadPool(urls.size)
         try {

@@ -21,6 +21,24 @@ class OriginsTest {
     }
 
     @Test
+    fun plainHttpIsNeverContactedByItself() {
+        // AP ServerTrust, Block 1: the one rule of what the app sends without the user's act
+        for (u in listOf("http://massimo.example.net/", "http://192.168.1.20:8099/", "http://10.0.0.5/massimo/", "http://[fd00::20]:8099/", "HTTP://Massimo.Example.net/", "http://massimo.local/")) {
+            assertTrue(u, Origins.plain(u))
+            assertFalse(u, Origins.byItself(u))
+        }
+        for (u in listOf("https://massimo.example.net/", "https://192.168.1.20:8099/", "https://[fd00::20]:8443/", "HTTPS://Massimo.Example.net/")) {
+            assertFalse(u, Origins.plain(u))
+            assertTrue(u, Origins.byItself(u))
+        }
+        // an address that cannot be read counts as plain, as for plainOutside
+        for (u in listOf("", "massimo.example.net", "ftp://massimo.example.net/", "http://", "https://[bad")) {
+            assertTrue(u, Origins.plain(u))
+            assertFalse(u, Origins.byItself(u))
+        }
+    }
+
+    @Test
     fun noOriginButOfHttp() {
         assertNull(Origins.of("ftp://massimo.example.net/"))
         assertNull(Origins.of("file:///data/local/tmp/x.html"))
@@ -100,7 +118,19 @@ class OriginsTest {
     }
 
     @Test
-    fun noKeyOverPlainHttpOutside() {
+    fun theKeyGoesOverHttpsAlone() {
+        // AP ServerTrust, D26-A: the home network's private ranges are no exception
+        for (u in listOf("http://massimo.example.net/", "http://8.8.8.8:8099/", "http://192.168.1.20:8099/", "http://10.0.0.5/massimo/",
+            "http://[fd00::20]:8099/", "http://127.0.0.1:8099/", "http://massimo.local/", "http://box/", "", "http://bad host/")) {
+            assertFalse(u, Origins.keyAllowed(u))
+        }
+        for (u in listOf("https://massimo.example.net/", "https://192.168.1.20:8099/", "https://[fd00::20]:8443/", "HTTPS://Massimo.Example.net/")) {
+            assertTrue(u, Origins.keyAllowed(u))
+        }
+    }
+
+    @Test
+    fun noLoginKeptOverPlainHttpOutside() {
         assertTrue(Origins.plainOutside("http://massimo.example.net/"))
         assertTrue(Origins.plainOutside("http://8.8.8.8:8099/"))
         assertFalse(Origins.plainOutside("http://192.168.1.20:8099/"))

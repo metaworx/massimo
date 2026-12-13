@@ -30,7 +30,19 @@ class ServerApi(
     private val userAgent: String,
     private val systemTrust: Prober.SystemTrust = AndroidTrust(),
     private val stopped: () -> Boolean = { false },
+    private val keyOver: (url: String) -> Boolean = Origins::keyAllowed,
 ) {
+    /**
+     * KeyOverPlain is the refusal to send the kept key to a plain `http://`
+     * address ([Origins.keyAllowed], AP ServerTrust, D26-A): nothing is sent.
+     * The Bridge refuses first, with its words; this is the last guard of
+     * every way to the key.
+     */
+    class KeyOverPlain : IOException("the kept key is not sent over plain HTTP")
+
+    /** keyAllowed says whether the kept key may be sent to [url] ([Origins.keyAllowed]). */
+    fun keyAllowed(url: String): Boolean = keyOver(url)
+
     /**
      * StoppedIO is the refusal to send after the list's Exit (D134-A): a
      * plain broken connection to its callers, never [Refused] or [Failed],
@@ -190,8 +202,12 @@ class ServerApi(
         return proof
     }
 
-    /** loginKey makes a session from [key] (`POST /api/v1/login/key`); [Refused] where the server takes the key no more. */
+    /**
+     * loginKey makes a session from [key] (`POST /api/v1/login/key`); [Refused] where the server takes the key no more;
+     * [KeyOverPlain] at a plain address, nothing sent.
+     */
     fun loginKey(base: String, fp: String, key: String): String {
+        if (!keyOver(base)) throw KeyOverPlain()
         val o = request("POST", base, "api/v1/login/key", fp, key, JSONObject(), HttpURLConnection.HTTP_OK)
         val token = ServerStore.str(o, "token")
         if (token.isEmpty()) throw Failed(HttpURLConnection.HTTP_OK, "no session in the answer")
@@ -237,9 +253,11 @@ class ServerApi(
      * key itself as the bearer: `DELETE /api/v1/me/token` (AP MobileApp,
      * D80-B), which needs neither the name nor the id, and at a server older
      * than that route, which answers 404 or 405, [revoke] by the user's name
-     * and the key's id. [Refused] where the server takes the key no more.
+     * and the key's id. [Refused] where the server takes the key no more;
+     * [KeyOverPlain] at a plain address, nothing sent.
      */
     fun revokeSelf(base: String, fp: String, key: String, user: String, id: Long) {
+        if (!keyOver(base)) throw KeyOverPlain()
         try {
             request("DELETE", base, "api/v1/me/token", fp, key, null, HttpURLConnection.HTTP_OK)
         } catch (e: Failed) {

@@ -6,11 +6,16 @@ package ch.metaworx.massimo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Where the server marked "Open at start" opens (AP MobileApp, D43-A): the LAN address first, as the connect page chooses. */
+/**
+ * Where the server marked "Open at start" opens (AP MobileApp, D43-A): the LAN address first, as the connect page chooses;
+ * at an `https://` address alone, never a plain one, which waits for the user's tap (AP ServerTrust, Block 1).
+ */
 class AddressesTest {
-    private val lan = "http://192.168.1.20:8099/"
+    private val lan = "https://192.168.1.20:8099/"
+    private val plainLan = "http://192.168.1.20:8099/"
     private val remote = "https://massimo.example.net/"
     private val s = Server("s1", "Home", "node-a", lan, remote, "", Server.ASK_START, false, start = true)
 
@@ -84,5 +89,31 @@ class AddressesTest {
         assertEquals(remote, Addresses.pick(s.copy(lan = ""), { u -> ok(u) }))
         assertEquals(lan, Addresses.pick(s.copy(remote = ""), { u -> ok(u) }))
         assertNull(Addresses.pick(s.copy(remote = ""), { u -> refused(u) }))
+    }
+
+    @Test
+    fun aPlainAddressIsNeverAskedByItself() {
+        val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val probe = { u: String ->
+            asked.add(u)
+            ok(u)
+        }
+        // a plain LAN address that answers, beside an https remote one that answers too: the https one, and the plain one is not even asked
+        assertEquals(remote, Addresses.pick(s.copy(lan = plainLan), probe))
+        assertEquals(listOf(remote), asked)
+        // a plain address alone, or two: the list, waiting for a tap, and nothing is sent
+        asked.clear()
+        assertNull(Addresses.pick(s.copy(lan = plainLan, remote = ""), probe))
+        assertNull(Addresses.pick(s.copy(lan = plainLan, remote = "http://massimo.example.net/"), probe))
+        assertNull("a plain address in the home network too", Addresses.pick(s.copy(lan = "", remote = "http://10.0.0.5:8099/"), probe))
+        assertTrue("nothing was sent to a plain address", asked.isEmpty())
+    }
+
+    @Test
+    fun aTlsAddressIsAskedAndTakenAsBefore() {
+        assertEquals(lan, Addresses.pick(s.copy(remote = ""), { u -> ok(u) }))
+        assertEquals(remote, Addresses.pick(s.copy(lan = ""), { u -> ok(u) }))
+        // where the https remote one does not answer, the plain LAN one is not taken in its place
+        assertNull(Addresses.pick(s.copy(lan = plainLan), { u -> if (u == plainLan) ok(u) else refused(u) }))
     }
 }
