@@ -1,4 +1,4 @@
-# AP AppPages v1.2: App pages on shared parts
+# AP AppPages v1.3: App pages on shared parts
 
 ## TL;DR
 
@@ -14,9 +14,10 @@ Store login learns the second factor's code.
   second factor's code (a bug on `main`)
 - the list: two cards → page links; a row's cog → a ⋯ menu
 - ☰, typed-id confirmation, Connection form, tabs, Info's facts →
-  `Dropdown`, `TypedConfirm`, the fields, `Tabs`, `KvList`
+  shared parts
 - a new password's repetition hides while the eye shows it
-- then a stop: the twins left; the rows' badges and the Login section
+- Store login: a clock off the server's → a note; both factors tested
+- a server's row → the shared list row; the Login section stays hand-made
 
 ### Blocks
 
@@ -32,10 +33,15 @@ Store login learns the second factor's code.
 10. A new password's repetition hides while the eye shows it
 11. Servers, Add server and Settings are page links
 12. A server's row has a ⋯ menu
+13. Store login warns of a clock off the server's, and a user with both
+    factors is tested
+14. A server's row in the app is the shared list row, its ⋯ right-most
 
-State on 2026-12-12: Blocks 1 (#688), 2 (#690), 3 and 4 (#693), 5 (#704),
-6 (#713), 7 (#701), 8 (#706), 9 (#695), 10 (#694) and 11 (#703) are merged
-into `main`; Block 12 is next.
+State on 2026-12-13: Blocks 1 (#688), 2 (#690), 3 and 4 (#693), 5 (#704),
+6 (#713), 7 (#701), 8 (#706), 9 (#695), 10 (#694), 11 (#703), 12 (#714,
+with v1.2), 13 (#716) and 14 (#724) are merged into `main`.
+What is left are the owner's phone checks and two open points
+(Implementation Plan, "Before the retirement").
 #703 and #706 landed by a fast-forward of `main` onto a fresh branch from
 `main` merged with the pull request's branch, the owner's way of
 2026-12-12.
@@ -67,7 +73,7 @@ is a few MBs?"
 
 ### Decisions
 
-The owner's, on 2026-12-11 and 2026-12-12; the next is D26.
+The owner's, on 2026-12-11 to 2026-12-13; the next is D29.
 
 - **D1-A.** A plan of its own, run by this session; not a block of AP
   MobileApp.
@@ -151,15 +157,34 @@ The owner's, on 2026-12-11 and 2026-12-12; the next is D26.
   password, the repetition keeps the copy, and
   `test_a_submit_keeps_the_repetition_the_eye_showed` asserts both.
   No code was needed.
-- **D25.** Asked: where Block 5's two carried points go: the skew note at
-  Store login (the bridge hands the clock offset it notes from every
-  answer's Date on the step it gives the page), and a UI case of a user
-  with both a TOTP factor and one-time codes (a kit helper for such a
-  user).
-  - A (recommended): a Block 13 of this plan, after Block 12: the code
-    and its tests are fresh, and both points are small.
-  - B: a later plan: both wait for a plan not yet written, and the case of
-    TOTP with one-time codes stays untested meanwhile.
+- **D25-A.** Block 5's two carried points, the skew note at Store login
+  (the bridge hands the clock offset it notes from every answer's Date on
+  the step it gives the page) and a UI case of a user with both a TOTP
+  factor and one-time codes (a kit helper for such a user), are Block 13 of
+  this plan, after Block 12: the code and its tests were fresh, and both
+  points small (2026-12-12).
+  Not taken: a later plan (B), where both would wait for a plan not yet
+  written and the case of TOTP with one-time codes stay untested meanwhile.
+- **D26-A.** The Login section stays hand-made (2026-12-12): it is bridge
+  state with no twin on the server's page, the most-tested and most
+  recently changed part, and the move buys no behaviour.
+  Not taken: a later plan, after ReviewTwo's H6/H10 is decided (B);
+  moving it onto parts as blocks of this plan (C).
+- **D27-D.** The owner's own option (2026-12-12): one shared list-row part,
+  an icon, a title, badges and the menu ⋯, for the app's server rows and
+  the server page's rows, a room's device rows among them.
+  - Built by AP Dropdowns v1.5, Block 19 (#723): `RowHead` and `ListRow`
+    in `src/shared/listrow.tsx`.
+  - Integrated into the app by this plan's Block 14 (#724).
+
+  Not taken: `Badge` for the three badge sites as a Block 14 (A); the whole
+  row to TSX with its badges (B); leaving them (C).
+- **D28-A.** `MassimoParts.rowHead`, the plain-script entry of the shared
+  row, is dropped in Block 14's PR (2026-12-13).
+  The app's row draws `RowHead` through its own part, `serverhead.tsx`,
+  because the ⋯'s items need icons, `busy` and the hand-over.
+  Any later row of the app is a TSX part too.
+  Not taken: keeping it for a later plain-script row (B).
 - **Taken over from AP MobileApp, decided there on 2026-12-12:**
   - MobileApp.D187-A and MobileApp.D188-A (AP MobileApp's finding F53):
     Back is told over the bridge what is open (Analysis, Block 3), in place
@@ -180,7 +205,11 @@ The owner's, on 2026-12-11 and 2026-12-12; the next is D26.
 - The app's trust of a plain-HTTP LAN address (ReviewTwo H6, H10): open,
   with its design decision pending.
   It changes `probeServer`/`checkSession`, which no block here touches;
-  the stop after the last block states where it stands.
+  the stop after Block 12 left it open.
+- The rest of the app's page in TSX: on the roadmap since 2026-12-13
+  (`docs/roadmap.md`, item 22; the owner's).
+  This plan moved the parts with a twin on the server's page (D2-A) and
+  leaves the rest (D26-A).
 
 ## Analysis
 
@@ -198,14 +227,16 @@ With them the copies of `components.js` that only `connect.js` uses go,
 each with its last user (D11-A).
 
 These stay the app's own, drawn from the bridge's state with no twin:
-the list rows and their badges, the Login section's lines, the Add page's
-form and the found list, the core card, the App settings' rows, the toast
-and status line, the no-bridge notice, the pull-down refresh.
-Block 11 makes Add a server and App settings pages of shared links, and
-Block 12 gives each row the shared ⋯.
-After the last block, only the rows' `badgeEl`/`signEl` and the DOM builders
-(`elem`, `button`, `fromTemplate`, `setOff`) are expected to be left of
-the hand-made parts; the stop measures it.
+the Login section's lines, the Add page's form and the found list, the
+core card, the App settings' rows, the toast and status line, the
+no-bridge notice, the pull-down refresh.
+Block 11 makes Add a server and App settings pages of shared links, Block
+12 gives each row the shared ⋯, and Block 14 draws each row's head, its
+badges among it, with the shared list row (D27-D).
+After Block 12, only the rows' `badgeEl`/`signEl` and the DOM builders
+(`elem`, `button`, `fromTemplate`, `setOff`) were expected to be left of
+the hand-made parts (`signEl` was gone already, and Block 14 took the
+badges); the stop measured it (Implementation Plan, "The stop, held").
 
 The whole page to TSX was not taken (D2-A).
 It removes no more duplication, and it would rewrite the 35 references of
@@ -446,7 +477,8 @@ Back as the app does.
 
 ### The run of 2026-12-12
 
-What the merged blocks found or changed beyond v1.1's text:
+What the merged blocks found or changed beyond the plan's text (v1.1's;
+Blocks 13 and 14 had none before they merged):
 
 - Block 9: with Info's facts in the shared `KvList`, a name sits beside its
   value above 480 px (as in System info), and in one column at a phone's
@@ -471,9 +503,29 @@ What the merged blocks found or changed beyond v1.1's text:
 - Block 5: a one-time code shown at the server's proof limit is kept (the
   answer without a proof still carries the next code).
   The skew note at Store login and the TOTP-plus-one-time-code UI case are
-  carried (D25).
+  carried to Block 13 (D25-A).
 - Block 7: the take-on's id copies under the name "Copy <id>", as on
   `main` before.
+- Block 13: the skew is the server's clock less the phone's, as the
+  answers' Date noted it.
+  It is a field within the bridge's version 10, which is unreleased, so
+  there is no new number and no change of the contract.
+- Block 14, an open point: the shared `RowHead` always draws its icon's
+  span with role "img", and axe then wants it named.
+  So the app's row passes the label "Server" (`connect.info.server`), and a
+  screen reader says "Server" before every row.
+  The fix is the Dropdowns plan's, its PR #727: `RowHead` draws an icon
+  without a label as decorative, and the PR drops the app's label too.
+  The point closes with its merge.
+- Block 14, an open point: with the rows' badges drawn by `Badge`,
+  `badgeEl` of `components.js` has no caller left; by D11-A it goes in the
+  block that removes its last user, and Block 14 left it: a small change of
+  this plan's, with `badge.tsx`'s header comment and `docs/ui.md`'s `Badge`
+  row, which name it.
+- Block 14: `src/rowmenu.tsx` is renamed `src/serverhead.tsx`
+  (`MassimoParts.serverHead`).
+  The classes the Android tests read are kept: `server-row`, `server-open`,
+  `server-menu-btn` and `server-menu-<item>`.
 
 ### Collisions
 
@@ -516,14 +568,17 @@ Order: Blocks 1, 2 and 10 are independent; Blocks 3 and 4 need neither
 1 nor 2; Blocks 5, 7 and 8 need Block 2; Block 5 follows Blocks 3 and 4
 and lands before 0.19 is cut; Block 11 follows Blocks 2 and 3; Block 6
 follows Blocks 3 and 11; Block 12 follows Blocks 4 and 6; Block 9 follows
-Block 1.
+Block 1; Block 13 follows Block 5; Block 14 follows Block 12 and AP
+Dropdowns' Block 19.
 A block starts from `origin/main` once the blocks it needs, and the plan's
 revision that describes it, are merged.
 v1.1 rode in Block 1's pull request: Block 2, unchanged since v1.0,
 started before that merge and cited v1.0.
-v1.2 rides in Block 12's pull request, which starts from `origin/main`,
-Blocks 1 to 11 merged.
-Eleven pull requests into `main`: Blocks 3 and 4 in one, a commit each;
+v1.2 rode in Block 12's pull request (#714), which started from
+`origin/main`, Blocks 1 to 11 merged.
+Blocks 13 and 14 were built and merged before their text, at the owner's
+word; v1.3 records them as merged.
+Thirteen pull requests into `main`: Blocks 3 and 4 in one, a commit each;
 every other block alone.
 
 ### Block 1: The certificate's fingerprint copies, on Info and on the trust sheet
@@ -956,15 +1011,113 @@ Phone check (the owner's): the ⋯ of each kind of row at 390 px in each
 language, a long user name, "Open as" with the fingerprint asked, Forget
 login… and Remove server… answered No and Yes.
 
-### After the last block: the stop
+### Block 13: Store login warns of a clock off the server's, and a user with both factors is tested
 
-A gate, not a block: the hand-made parts left in `connect.js` and
-`components.js`, measured; where ReviewTwo's H6/H10 stand; and the decision
-on the Login section and the list rows' badges (D2-A).
+D25-A: Block 5's two carried points; after Block 5.
+
+- `ServerApi`: a pending step carries `skew`, the server's clock less the
+  phone's in ms as the answers' Date noted it (`Proofs.offsetMs`, new, 0 by
+  default; `LoginProofs` gives `KeyProof.offsetMs`), for `proofFinish` and
+  for a further step of `proofSecond`.
+  The field is within the bridge's version 10, unreleased: no new number,
+  no change of the contract.
+- `connect.js`: the app's host keeps the step's skew and its `skew()`
+  gives it, so that the shared second step shows its note as on a server's
+  page.
+- `fake_bridge.js`: the step carries the config's `skew`, by server id.
+- `helpers.py`: `enrol_factor`, which `factor_user` and the new
+  `code_factor_user` (a user without a password who has a factor) share;
+  `conftest.py`: `api_call` takes a proof.
+- `docs/app.md`, `docs/ui.md`, `docs/ui-testing.md` and Block 5's
+  fragment, under Added.
+- Left out: the web page's sign-in has no case of a user with both factors
+  either, and none is added.
+
+**Verification:** `ServerApiTest` for the field; the Store login cases of
+`test_connect.py` at a skew of 2 minutes (the note shows), of -20 s and of
+none (no note), and for a user with both a TOTP factor and one-time codes,
+signed in with the app's code and with a recovery code;
+`test_second_factor.py`'s case that uses `factor_user`; in their four
+cases; the androidTests on CI.
+Phone check (the owner's): Store login of a user with a second factor, on a
+phone whose clock is off by more than 30 seconds, shows the note, and none
+with the clock right.
+
+### Block 14: A server's row in the app is the shared list row, its ⋯ right-most
+
+D27-D with D28-A; after Block 12 and AP Dropdowns' Block 19 (#723), which
+built `RowHead` and `ListRow` (`src/shared/listrow.tsx`).
+
+- `src/rowmenu.tsx` becomes `src/serverhead.tsx`: `MassimoParts.serverHead`
+  draws `RowHead` (its main part a "button") as elements, with Block 12's
+  items, their icons, `busy` and the hand-over kept, in place of
+  `MassimoParts.rowMenu`.
+- `connect.html`'s `tpl-server` is a `li.server-row` with one
+  `div.server-head`; `connect.js` mounts `serverHead` on it, wires the tap
+  as an action, and hands the name, the address and the badges over as
+  data.
+- A long press, a contextmenu from inside `button.server-open`, still opens
+  the ⋯; the hand-over's dots selector follows the new head.
+- `style.css`: `.server-open`'s own layout, `.server-where`,
+  `.server-badges` and `.server-menu-host` go for the part's `.list-row-*`;
+  the ⋯ stays as tall as the row, centred, right-most.
+- D28-A: `MassimoParts.rowHead` and its page-script cases go;
+  `mountRowHead` and what served only it leave `listrow.tsx`, and
+  `test_list_row.py` is deleted.
+- The classes the Android tests read stay (`server-row`, `server-open`,
+  `server-menu-btn`, `server-menu-<item>`), and so do `server-name` and
+  `server-where` for the UI tests and the styles: no Kotlin changes.
+  `RowHead` and `ListRow` are otherwise untouched.
+- The icon has the label "Server" (`connect.info.server`) until the part
+  draws an unlabelled icon as decorative (Analysis, the open point).
+- `docs/app.md` and `docs/ui.md`: the app's server row draws `RowHead`
+  through `serverHead`, and `rowHead` is gone; Block 12's fragment names
+  the new look.
+- The badges are data (`RowBadge`) that `serverHead` draws with the shared
+  `Badge`: `stateBadge` and `fillRow` call `badgeEl` no more, and it stays
+  in `components.js` with no caller (Analysis, an open point).
+
+**Verification:** `test_connect.py`'s `row_menu`, `list_and_open`,
+`connect_settings` and `remove_server_asks` cases, which read the badges in
+the head's button (`wait_state`), and a new case, `row_head`: the shared
+head, the ⋯ beside the button, a server named by its address shown once, a
+long name with badges at 390 px, and a redraw by a probe while the ⋯ is
+open; in their four cases; `make ui`, `make ui-check`, and the Go tests of
+`TestUI`, `TestConnectSprite` and `TestSharedParts`; the androidTests on CI.
+Phone check (the owner's): each server row shows the servers icon, the name
+with its badges, the address under them and the ⋯ right-most, as tall as the
+row.
+A tap opens the server; a long press opens the ⋯.
+With a long name and a session, the ⋯ stays right-most.
+
+### The stop, held
+
+A gate after Block 12, not a block, held on 2026-12-12 and given to the
+owner as an evaluation.
+It measured what was left of the hand-made parts: `connect.js` was 2,386
+lines, 533 of them hand-made DOM that a shared part does or could draw
+(the Login section's 134, with no twin, and the rows' badges' 25 among
+them); `components.js` 781; `connect.html` 212.
+D26-A left the Login section hand-made.
+D27-D led to Block 14, the shared list row.
+ReviewTwo's H6/H10 is still open, and not this plan's.
+
+### Before the retirement
+
+The plan is built; it does not retire until each of these is settled.
+
+- The owner's phone checks still to do, each in its block's "Phone check"
+  line: Blocks 3, 4, 5, 6, 8, 11, 12, 13 and 14.
+  Block 5's check adds: a wrong code, a recovery code, and Back with the
+  dialog open, as its PR said.
+- The icon's label, which Dropdowns' #727 drops: settled when it merges
+  (Analysis, "The run of 2026-12-12").
+- `badgeEl`, left in `components.js` with no caller since Block 14 (D11-A;
+  Analysis).
 
 ## Proposed commit messages
 
-- The plan: `chore(aps): +AppPages v1.2, with the run of 2026-12-12`
+- The plan: `chore(aps): +AppPages v1.3, with Blocks 13 and 14`
 - Block 1: `feat(app): A server's fingerprint copies from its Info page and
   its trust sheet`
 - Block 2: `build(ui): The app's bundle refuses a part that needs the
@@ -986,6 +1139,10 @@ on the Login section and the list rows' badges (D2-A).
 - Block 11: `feat(app): Servers, Add server and Settings are page links`
 - Block 12: `feat(app): A server's row opens, signs in and signs out from
   a ⋯ menu`
+- Block 13: `feat(app): Store login warns of a clock off the server's, and a
+  user with both factors is tested`
+- Block 14: `feat(app): A server's row in the app is the shared list row,
+  its ⋯ right-most`
 
 Pull request titles: `merge(AppPages/Block-<n>): <headline>`; Blocks 3
 and 4: `merge(AppPages/Blocks-3-4): Back closes what is open, and Forget
@@ -1011,3 +1168,9 @@ login and Sign out of all ask`.
   the run's findings folded in (Analysis, "The run of 2026-12-12"; Block 4
   no longer lists `back.ask`); reviewed by an Opus sub-agent before its
   commit, and its findings worked in.
+- v1.3 (2026-12-13): by `PLAN+`, with D25-A, D26-A and D27-D of 2026-12-12
+  and D28-A of 2026-12-13; Blocks 13 and 14 added as merged (#716, #724;
+  Blocks 1 to 14 are on `main`); the stop recorded as held; the roadmap's
+  item 22 named under "Not this plan's"; the run's findings folded in; the
+  phone checks and the open points listed before the retirement; reviewed
+  by an Opus sub-agent before its commit, and its findings worked in.

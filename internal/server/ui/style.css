@@ -1690,8 +1690,8 @@ button.subtle { color: var(--muted); }
 .tone-warn { color: var(--warn-mark); }
 .tone-ok { color: var(--ok); }
 .tone-open { color: var(--accent); } /* a window open, not yet for long */
-/* A sign's mark (`Sign` and components.js markEl), a part of its own: a
-   cross drawn heavier than the icon, so that it reads at a glance. */
+/* A sign's mark (`Sign` and `Mark`), a part of its own: a cross drawn
+   heavier than the icon, so that it reads at a glance. */
 .ni use.mark.x { stroke-width: 2.4; }
 /* What needs attention blinks, as each person chooses ("Blinking signs",
    theme.js applyBlink): an amber triangle and a red cross, the mark

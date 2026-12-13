@@ -112,20 +112,6 @@ async function whileBusy(btn, fn) {
   }
 }
 
-// badgeEl is a small outlined or filled label (.flag) of a kind: ok,
-// warn, bad, mode, fill-ok, fill-warn (the Manual mode), fill-bad,
-// fill-info. A warning or a failure (warn, bad, fill-bad) is set in bold
-// and led by its mark, a triangle or a cross, so that it reads without
-// its colour (markEl); the others are states, in the regular weight.
-// key names the badge across redraws (keepBlink): by default its kind
-// and text.
-function badgeEl(text, kind, key) {
-  const b = textEl("span", text, "flag " + kind);
-  const state = badgeState(kind);
-  if (state) b.prepend(markEl(state, key || (text && kind + ":" + text)));
-  return b;
-}
-
 // BADGE_STATE is the state a badge's kind stands for, where it is one a
 // mark shows: amber a warning, red a failure.
 const BADGE_STATE = { warn: "warn", bad: "bad", "fill-bad": "bad" };
@@ -206,15 +192,6 @@ function iconChoice(kind) {
 // and the second factor, SIGNS' for the others.
 function signOf(kind) {
   return ICON_CHOICES[kind] ? iconChoice(kind).sign : SIGNS[kind];
-}
-
-// markEl is a mark alone, the triangle of a warning or the cross of a
-// failure, for a badge or a list; key as for keepBlink.
-function markEl(state, key) {
-  const svg = iconEl(state === "bad" ? "mark-x" : "mark-warn", "ni mark-sign tone-" + state);
-  svg.firstChild.setAttribute("class", state === "bad" ? "mark x" : "mark");
-  keepBlink(svg.firstChild, key);
-  return svg;
 }
 
 // toastState is the page's toast's: its timer and the action of its
