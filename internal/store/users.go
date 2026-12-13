@@ -609,10 +609,23 @@ func (s *Store) SetPassword(ctx context.Context, name, password string, by int64
 	return nil
 }
 
+// userReadWait is how long CheckPassword's read of the user may wait,
+// for the store's one connection (a backup, a burst of writes, the event
+// writer) or for the file, inside its hold of the gate. Past it the read
+// ends, the hold is given back and the caller has ErrBusy: a stalled
+// database would otherwise keep every hold, and with the holds every
+// sign-in, for as long as the busy timeout, five seconds. The hold comes
+// first, so that a caller the gate refuses costs no SQL and the row is read
+// after the wait for its turn, not before it. The rehash's write has no
+// such deadline: it is rare, one write for each user and each change of
+// the parameters.
+const userReadWait = 500 * time.Millisecond
+
 // CheckPassword verifies a user's password; ErrBadPassword when it is
 // wrong or the user has none. The check costs the same time either way,
-// in a slot of the store's gate (ErrBusy when there is none). A match
-// against a stale hash rehashes the password (rehash).
+// in a slot of the store's gate (ErrBusy when there is none, or when the
+// read of the user waited longer than userReadWait, the store's readWait).
+// A match against a stale hash rehashes the password (rehash).
 func (s *Store) CheckPassword(ctx context.Context, name, password string) error {
 	leave, err := s.hashes.enter(ctx)
 	if err != nil {
@@ -621,7 +634,14 @@ func (s *Store) CheckPassword(ctx context.Context, name, password string) error 
 	defer leave()
 	var id int64
 	var hash string
-	err = s.db.QueryRowContext(ctx, `SELECT id, password_hash FROM users WHERE name = ? AND deleted_at IS NULL`, NormalName(name)).Scan(&id, &hash)
+	readCtx, endRead := context.WithTimeout(ctx, s.readWait)
+	err = s.db.QueryRowContext(readCtx, `SELECT id, password_hash FROM users WHERE name = ? AND deleted_at IS NULL`, NormalName(name)).Scan(&id, &hash)
+	endRead()
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		// The read's own deadline ended it. Where the caller's context ended
+		// first, the error stays the one that context gives.
+		return ErrBusy
+	}
 	if errors.Is(err, sql.ErrNoRows) || err == nil && hash == "" {
 		DummyVerify(password)
 		return ErrBadPassword
@@ -637,11 +657,12 @@ func (s *Store) CheckPassword(ctx context.Context, name, password string) error 
 }
 
 // rehash replaces a stale hash, whose password has just matched, by one
-// of the current parameters, in the caller's slot. Only the hash is
-// written, as the last login is: the password is the same, so the row
-// keeps its version and update time. A hash changed meanwhile is left
-// alone, and so is the hash of a read-only store; a failure is logged,
-// since the old hash still verifies.
+// of the current parameters, in the caller's slot, where its write has no
+// deadline: it is rare, one for each user and each change of the
+// parameters. Only the hash is written, as the last login is: the password
+// is the same, so the row keeps its version and update time. A hash
+// changed meanwhile is left alone, and so is the hash of a read-only
+// store; a failure is logged, since the old hash still verifies.
 func (s *Store) rehash(ctx context.Context, id int64, old, password string) {
 	if !stale(old) || s.writable() != nil {
 		return
