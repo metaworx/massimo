@@ -77,6 +77,10 @@ type Store struct {
 	// command that needs it alone (Downgrade).
 	exclusive bool
 	hashes    *hashGate // the password hashes at once
+	// readWait is how long CheckPassword's read of the user may wait
+	// inside its hold of hashes: userReadWait, which a test may shorten
+	// on its own store.
+	readWait time.Duration
 
 	schema    int // the file's schema version after Open
 	minReader int
@@ -223,7 +227,7 @@ func OpenReadOnly(dir string, o Options) (*Store, error) {
 }
 
 func newStore(dir string, o Options) *Store {
-	s := &Store{dir: dir, path: Path(dir), log: o.Logger, now: o.Now, version: o.Version, hashes: defaultHashGate(), seenWritten: map[string]bool{}}
+	s := &Store{dir: dir, path: Path(dir), log: o.Logger, now: o.Now, version: o.Version, hashes: defaultHashGate(), readWait: userReadWait, seenWritten: map[string]bool{}}
 	s.ev.init()
 	if s.log == nil {
 		s.log = slog.Default()

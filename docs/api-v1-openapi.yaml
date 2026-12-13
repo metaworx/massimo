@@ -6609,7 +6609,8 @@ components:
     Busy:
       description: >-
         Too many password checks at once (one a core, at most four, and
-        eight waiting); try again after Retry-After.
+        eight waiting), or a check's read of the user waited more than
+        half a second for the database; try again after Retry-After.
       headers:
         Retry-After:
           description: Seconds to wait before trying again

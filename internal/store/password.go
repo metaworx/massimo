@@ -63,7 +63,9 @@ const freezeFactor = 1
 
 // ErrBusy is the error of a password check or hash that found the gate
 // full: as many callers running and waiting as there are slots and queue
-// places (hashGate); the caller asks to try again shortly.
+// places (hashGate); or of a check whose read of the user waited longer
+// than userReadWait for the database (CheckPassword); the caller asks to
+// try again shortly.
 var ErrBusy = errors.New("store: too many password checks at once")
 
 // argonKey computes an argon2id key; the tests replace it to count and
@@ -94,10 +96,12 @@ var argonKey = argon2.IDKey
 // about 50 ms.
 //
 // A hold is the time from enter to its leave, and takes in what its caller
-// does under it: CheckPassword's SELECT, and the UPDATE of a rehash, run
-// inside its hold, so that one slow write keeps a frozen gate shut until it
-// ends. A follow-up could move the SQL out of the hold; it is not this
-// change's. The state is under mu:
+// does under it: CheckPassword's SELECT of the user, and the UPDATE of a
+// rehash, run inside its hold, so that a slow database keeps a frozen gate
+// shut until they end. The user's read has its own deadline, userReadWait,
+// after which the hold ends and the caller gets ErrBusy, so that a stalled
+// database holds the gate for that long at most; the rehash's write has
+// none. The state is under mu:
 //   - running is the holds now, at most slots;
 //   - started is the holds begun since the last collection;
 //   - phase says whether a hold may begin: gateOpen yes; gateFrozen no,

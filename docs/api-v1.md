@@ -1580,6 +1580,8 @@ and those held count among the waiting;
 a login beyond them is `503` with `Retry-After`, and so is a user add or a
 password change (`docs/store.md` section 6, "The lockout"),
 and one whose client went away while it waited for its turn.
+A check whose read of the user waited longer than half a second for the store
+is `503` with `Retry-After` too, and counts as no failed sign-in.
 Any other request of the users' routes whose client went away before the store answered,
 a token's revoke the client gave up on among them,
 is audited as `failed` with "the client went away before the answer",

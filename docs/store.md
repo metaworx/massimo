@@ -2581,6 +2581,11 @@ which takes about 50 ms against a hash's seconds;
 with several, a slot that frees up during a freeze waits for the collection,
 and a caller is refused (`503`) once those running and waiting are as many
 as the slots and the eight places, so one can be while a slot is free.
+A check reads its user inside its slot, and the read has a deadline of its own,
+`userReadWait`, half a second:
+past it the slot is given back and the caller is answered `503` as for a full gate,
+so that a stalled database cannot hold every sign-in;
+the write of a rehash has no deadline, being rare.
 The same code runs on every platform, with no case for the 32-bit one.
 
 ### Sign-in through OpenID Connect
