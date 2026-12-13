@@ -5,8 +5,11 @@
 # The release workflow runs it for the tag just published and pushes the
 # result to the tap; for a rolling build (--commit, --version) the rolling
 # job renders massimo-devel or massimo-nightly from the build's commit,
-# versioned as git describe names it, which brew sorts after the tag it
-# follows, and pushes it to the rolling tap. CI's macOS job renders it for
+# versioned as packaging/version.sh names it, git describe's name or, for the
+# line main builds before it has a tag, 0.19.0-0.dev-4242-gabc1234 (brew
+# sorts the first after the tag it follows and the second above the line's
+# alphas; the tap holds one formula per channel, so no two compete), and
+# pushes it to the rolling tap. CI's macOS job renders it for
 # a tarball of the checkout and builds it. The formula conflicts with the tap's other
 # formulae (--conflicts; all install bin/massimo), and only with those:
 # brew warns of a conflicts_with naming a formula it cannot find, and in
@@ -16,11 +19,11 @@ set -euo pipefail
 usage() {
 	cat >&2 <<'EOF'
 usage: render.sh --tag <vX.Y.Z[-channel.N]> --out <file> [--url <url>] [--sha256 <hex>] [--channel <name>] [--conflicts <names>]
-       render.sh --commit <sha> --version <vX.Y.Z[-label.N]-<n>-g<hash>> --channel devel|nightly --out <file> [...]
+       render.sh --commit <sha> --version <vX.Y.Z[-label.N|-0.dev]-<n>-g<hash>> --channel devel|nightly --out <file> [...]
 
   --tag <tag>        the release tag; the version and, unless --channel says, the channel come from it
   --commit <sha>     a rolling build's commit, whose archive on GitHub is the source …
-  --version <v>      … and its version, as git describe gives it (the rolling release's)
+  --version <v>      … and its version, as packaging/version.sh gives it (the rolling release's)
   --out <file>       the formula to write; its name is printed on stdout
   --url <url>        the source tarball (default: the tag's archive on GitHub)
   --sha256 <hex>     the tarball's SHA-256 (default: downloaded and computed)
@@ -61,7 +64,7 @@ if [ -z "$out" ]; then
 	usage
 fi
 if [ -n "$commit" ]; then
-	# A rolling build: its commit, the version git describe gives it, and
+	# A rolling build: its commit, the version version.sh gives it, and
 	# the rolling flavour it is released as.
 	if [ -n "$tag" ] || [ -z "$rolling_version" ]; then
 		usage
@@ -71,8 +74,10 @@ if [ -n "$commit" ]; then
 		echo "render.sh: $commit is not a full commit hash" >&2
 		exit 1
 	fi
-	if ! printf '%s\n' "$rolling_version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z][a-z0-9]*\.[0-9]+)?-[0-9]+-g[0-9a-f]+$'; then
-		echo "render.sh: $rolling_version is not a version git describe gives a commit after a tag" >&2
+	# git describe's name of a commit after a tag, or version.sh's for a
+	# build of a line that has no tag yet, whose label is 0.dev.
+	if ! printf '%s\n' "$rolling_version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-([a-z][a-z0-9]*\.[0-9]+|0\.dev))?-[0-9]+-g[0-9a-f]+$'; then
+		echo "render.sh: $rolling_version is not a version of a build between tags (vX.Y.Z[-label.N]-<n>-g<hash>, or vX.Y.Z-0.dev-<n>-g<hash>)" >&2
 		exit 1
 	fi
 	version=${rolling_version#v}

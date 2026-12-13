@@ -342,6 +342,43 @@ func TestMakeVersionTags(t *testing.T) {
 	if want, got := "v0.1.0-alpha.1-2-g"+head+" devel", version(); got != want {
 		t.Errorf("after tags that are no version: %q, want %q", got, want)
 	}
+
+	// A release line above the nearest tag's, which the repository itself
+	// holds (packaging/version.sh reads the repository it is run for, not
+	// the Makefile's own): the build is named for the line, flavour devel
+	// all the same, and DEBVER makes of that name the Debian version that
+	// sorts below the line's first alpha and above the lines before it.
+	if err := os.MkdirAll(filepath.Join(dir, "packaging"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "packaging", "line"), []byte("0.2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "packaging/line")
+	git("commit", "-q", "-m", "the line moves on")
+	head = git("rev-parse", "--short", "HEAD")
+	count := git("rev-list", "--count", "HEAD")
+	if want, got := "v0.2.0-0.dev-"+count+"-g"+head+" devel", version(); got != want {
+		t.Errorf("on a line above the tag's: %q, want %q", got, want)
+	}
+	out, err := exec.Command(makeCmd, "-s", "--no-print-directory", "-C", dir, "-f", makefile, "debver").CombinedOutput()
+	if err != nil {
+		t.Fatalf("make debver: %v: %s", err, out)
+	}
+	if want, got := "0.2.0~0.dev+"+count+".g"+head, strings.TrimSpace(string(out)); got != want {
+		t.Errorf("DEBVER on a line above the tag's: %q, want %q", got, want)
+	}
+	// A line the tag has reached is no line above it.
+	if err := os.WriteFile(filepath.Join(dir, "packaging", "line"), []byte("0.1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "packaging/line")
+	git("commit", "-q", "-m", "the line moves back")
+	head = git("rev-parse", "--short", "HEAD")
+	since := git("rev-list", "--count", "v0.1.0-alpha.1..HEAD")
+	if want, got := "v0.1.0-alpha.1-"+since+"-g"+head+" devel", version(); got != want {
+		t.Errorf("on the tag's own line: %q, want %q", got, want)
+	}
 }
 
 // TestDebVersion: the Makefile's DEBVER for each form git describe gives,
@@ -362,6 +399,9 @@ func TestDebVersion(t *testing.T) {
 		"v0.13.0-alpha.2-dirty":            "0.13.0~alpha.2+dirty",
 		"v1.0.0":                           "1.0.0",
 		"v1.0.0-3-gabc1234":                "1.0.0+3.gabc1234",
+		// A build named for a line that has no tag yet (packaging/version.sh).
+		"v0.19.0-0.dev-4242-g1a2b3c4d":       "0.19.0~0.dev+4242.g1a2b3c4d",
+		"v0.19.0-0.dev-4242-g1a2b3c4d-dirty": "0.19.0~0.dev+4242.g1a2b3c4d.dirty",
 	} {
 		out, err := exec.Command(makeCmd, "-s", "--no-print-directory", "-C", filepath.Join("..", ".."), "debver", "VERSION="+version).CombinedOutput()
 		if err != nil {
@@ -388,6 +428,17 @@ func TestDebVersion(t *testing.T) {
 		{"1.0.0", "1.0.0+3.gabc1234"},
 		{"1.0.0+3.gabc1234", "1.0.1~alpha.1"},
 		{"0.13.0~alpha.2~3~gabc1234", "0.13.0~alpha.2+3.gabc1234"},
+		// A build of the line main has moved on to: above every release of
+		// the line before it, and every later one above the one before,
+		// but below the line's first alpha, as its tag's 0.dev says.
+		{"0.18.0", "0.19.0~0.dev+4242.g1a2b3c4d"},
+		{"0.18.0~alpha.3+12.gabc1234", "0.19.0~0.dev+1.g1a2b3c4d"},
+		{"0.18.9", "0.19.0~0.dev+1.g1a2b3c4d"},
+		{"0.19.0~0.dev+9.g1a2b3c4d", "0.19.0~0.dev+10.g1a2b3c4d"},
+		{"0.19.0~0.dev+4242.g1a2b3c4d", "0.19.0~0.dev+4242.g1a2b3c4d.dirty"},
+		{"0.19.0~0.dev+4242.g1a2b3c4d.dirty", "0.19.0~alpha.1"},
+		{"0.19.0~0.dev+4242.g1a2b3c4d", "0.19.0~alpha.1"},
+		{"0.19.0~alpha.1", "0.19.0"},
 	} {
 		if err := exec.Command(dpkg, "--compare-versions", o[0], "lt", o[1]).Run(); err != nil {
 			t.Errorf("dpkg does not sort %s before %s: %v", o[0], o[1], err)

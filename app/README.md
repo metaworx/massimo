@@ -100,7 +100,16 @@ so every build of a version counts on from its first tag:
 | the nightly build 227 commits on | `0.16.0-alpha.1-227-g<commit>` | 16000227 |
 | `v0.16.0` cut two commits later | `0.16.0` | 16000229 |
 | `v0.17.0-alpha.1` | `0.17.0-alpha.1` | 17000000 |
+| the nightly build on `main`, which builds for 0.18 before it has a tag (`packaging/line`), after `v0.17.0-alpha.1` | `0.18.0-0.dev-<n>-g<commit>` | 17000227 for the 227th commit after the tag, still counted from it |
 
+A build between tags is named by `packaging/version.sh`:
+`git describe`'s name, or the line's own, `0.dev`, as in the last row,
+where `<n>` counts every commit the build holds.
+Its versionCode counts from the base tag the script names with `base-tag`:
+the nearest tag of the branch's own release line (`packaging/line`) where it has one,
+so that an older line's release merged upward,
+which `git describe` would find nearer, cannot bring the code down,
+and Android refuses a lower one; else the nearest tag there is.
 The nightly build gives its version to Gradle as `-Pmassimo.version` and
 `-Pmassimo.versionCode`; a debug build's versionName ends in `-dev`.
 `packaging/app-version.sh check` says whether the file is its tag's,
