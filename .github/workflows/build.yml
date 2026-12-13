@@ -8,10 +8,12 @@ name: Build
 #
 # `meta` decides what the run releases: a version tag (v1.2.3,
 # v0.1.0-alpha.10) as itself; a push to main as the devel build, the one
-# GitHub release tagged release/devel, its version what git describe calls
-# the commit; the schedule or a start by hand (nightly.yml) as the nightly
-# build, release/nightly, of the commit nightly.yml's What to ship picked
-# and tested (packaging/nightly-pick.sh, the inputs nightly_sha and
+# GitHub release tagged release/devel, its version the name
+# packaging/version.sh gives the commit (git describe's, off the nearest tag
+# of the line main builds for, or that line's own where it is above the
+# nearest tag's); the schedule or a start by hand (nightly.yml) as the
+# nightly build, release/nightly, of the commit nightly.yml's What to ship
+# picked and tested (packaging/nightly-pick.sh, the inputs nightly_sha and
 # nightly_site): the newest commit of main whose suite passed and that is
 # newer than the one it carries, and nothing, with no site (the output
 # site), where main's head is a release commit, which its tag's run
@@ -108,7 +110,11 @@ jobs:
               return
             fi
             kind="$1" flavour="$1" sha="$2"
-            version="$(git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' "$sha")"
+            # The name packaging/version.sh gives the commit: git describe's,
+            # off the nearest tag of main's release line, or, where that
+            # line is above the nearest tag's, the line's own:
+            # v0.19.0-0.dev-4242-gabc1234.
+            version="$(packaging/version.sh "$sha")"
           }
           # The event is the caller's (push) where ci.yml called this.
           case "${GITHUB_EVENT_NAME}:${GITHUB_REF}" in
@@ -248,8 +254,8 @@ jobs:
   # unsigned; release.yml signs them, a tag's in the signing environment,
   # the nightly one in rolling. A tag's app/version.json must be the tag's,
   # with the tag's versionCode (packaging/app-version.sh, D12-A, which make
-  # release wrote); a nightly build's version is git describe's, given to
-  # Gradle. The image's JDK 17 and Android SDK, Gradle through the
+  # release wrote); a nightly build's version is packaging/version.sh's name
+  # for the commit, given to Gradle. The image's JDK 17 and Android SDK, Gradle through the
   # committed wrapper, Go for the connect page's bundle, which the app
   # carries and Gradle makes itself (its task makeUi runs the bundler; AP
   # Dropdowns, Block 6), no cache, no secret. The files are attested

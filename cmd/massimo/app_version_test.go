@@ -141,6 +141,24 @@ func TestAppVersion(t *testing.T) {
 		check([]want{{"check", "!" + refusal}})
 	}
 
+	// A build on a release line the tags have not reached (packaging/line,
+	// above the nearest tag's): its name is the line's, and its versionCode
+	// is still counted from the nearest tag's version, 0.1.0, as before.
+	commit(2)
+	if err := os.MkdirAll(filepath.Join(repo, "packaging"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "packaging", "line"), []byte("0.2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "packaging/line")
+	git("commit", "-q", "-m", "the line moves on")
+	check([]want{
+		{"describe", "0.2.0-0.dev-" + git("rev-list", "--count", "HEAD") + "-g" + short("HEAD") + " 1000008"},
+		// A commit from before the file is named as it was.
+		{"describe " + mid, "0.1.0-alpha.1-3-g" + short(mid) + " 1000003"},
+	})
+
 	// A shallow clone cannot count.
 	shallow := filepath.Join(home, "shallow")
 	if out, err := command(home, "git", "clone", "-q", "--depth", "1", "file://"+repo, shallow); err != nil {

@@ -34,6 +34,12 @@ func TestRunRefusesWhatNoReleaseIs(t *testing.T) {
 		{"v1.0.0", "stable", "", ""},
 		{"v0.12.0-alpha.1-3-gabc1234", "devel", "release/devel", ""},
 		{"v0.12.0-alpha.1-3-gabc1234", "nightly", "release/nightly", ""},
+		// A build named for the line main builds, which has no tag yet
+		// (packaging/version.sh): a rolling build as the one before it.
+		{"v0.19.0-0.dev-4242-g1a2b3c4d", "devel", "release/devel", ""},
+		{"v0.19.0-0.dev-4242-g1a2b3c4d", "nightly", "release/nightly", ""},
+		{"v0.19.0-0.dev-4242-g1a2b3c4d", "alpha", "", "only a rolling flavour"},
+		{"v0.19.0-0.dev-4242-g1a2b3c4d-dirty", "devel", "release/devel", "not a release's version"},
 		{"v0.12.0-alpha.1-3-gabc1234", "alpha", "", "only a rolling flavour"},
 		{"v0.12.0-alpha.1-3-gabc1234", "devel", "", "is released as release/devel"},
 		{"v0.12.0-alpha.1-3-gabc1234", "devel", "release/nightly", "is released as release/devel"},

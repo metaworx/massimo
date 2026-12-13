@@ -5,8 +5,14 @@
 # cut commits in the release commit; build.yml asks for a nightly build's;
 # the job Android app checks the file.
 #
-# The versionName is the tag without its v, or git describe's for a build
-# between tags. The versionCode is MMmmPPbbbb: the major (at most 20, since
+# The versionName is the tag without its v, or version.sh's name for a build
+# between tags: git describe's, or, where the release line of packaging/line
+# is above the nearest tag's, the line's own, 0.19.0-0.dev-4242-gabc1234.
+# The versionCode is counted from the tag version.sh names as the base
+# (version.sh base-tag): the nearest tag of the branch's own release line
+# where it has one, so that a tag of an older line merged upward does not
+# bring the code down, else the nearest tag there is, a dev name's too. It is
+# MMmmPPbbbb: the major (at most 20, since
 # Play's largest code is 2100000000), the minor and the patch (at most 99
 # each), and the commits since the version's first tag (at most 9999). The
 # labels have no digits of their own: v0.16.0-alpha.1 is 16000000, a build
@@ -27,6 +33,8 @@
 set -euo pipefail
 
 TAG_RE='^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[a-z][a-z0-9]*\.[0-9]+)?$'
+# Where this script is, before it changes directory: version.sh is beside it.
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
 	echo "usage: app-version.sh describe [<commit>] | release <tag> [<n>] | write <tag> [<n>] | check [<tag>]" >&2
@@ -82,10 +90,10 @@ xyz() { # <tag>: its X.Y.Z
 
 describe() { # <commit>
 	local tag d v n c
-	tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "$1" 2>/dev/null)" ||
+	tag="$("$HERE/version.sh" base-tag "$1" 2>/dev/null)" ||
 		die "no version tag in the history of $1"
-	is_tag "$tag" || die "$tag, the newest tag of $1, is not a version tag (vX.Y.Z or vX.Y.Z-<label>.N)"
-	d="$(git describe --tags --match "$tag" "$1")"
+	is_tag "$tag" || die "$tag, the base tag of $1, is not a version tag (vX.Y.Z or vX.Y.Z-<label>.N)"
+	d="$("$HERE/version.sh" "$1")"
 	v="$(xyz "$tag")"
 	n="$(since "$v" "$1")"
 	c="$(code "$v" "$n")"
