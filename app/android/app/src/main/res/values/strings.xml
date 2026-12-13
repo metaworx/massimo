@@ -24,7 +24,8 @@
     <string name="login_key_label">%1$s, login by fingerprint</string>
     <string name="cover_text">Massimo is locked. Unlock it with your fingerprint.</string>
     <string name="cover_unlock">Unlock</string>
-    <string name="err_plain">Not encrypted here: the app sends the kept login only over HTTPS or on the home network.</string>
+    <string name="err_plain">Not encrypted here: the app sends the kept login only over HTTPS.</string>
+    <string name="err_plain_login">Not encrypted here: the login by fingerprint needs an https:// address. Upgrade the server so that it speaks https, and use that address.</string>
     <string name="err_no_biometric">Enroll a fingerprint on the phone first: the login by fingerprint needs one.</string>
     <string name="err_no_session">Not signed in: sign in with your password first.</string>
     <string name="err_password_needed">The server asks for the password again first.</string>

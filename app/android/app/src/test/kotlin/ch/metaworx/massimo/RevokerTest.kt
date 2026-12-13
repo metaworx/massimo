@@ -49,7 +49,7 @@ class RevokerTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private val api = ServerApi("Massimo/test (Android 17; SM-X)", Prober.SystemTrust { _, _, _ -> throw CertificateException("not trusted") })
+    private val api = ServerApi("Massimo/test (Android 17; SM-X)", Prober.SystemTrust { _, _, _ -> throw CertificateException("not trusted") }, keyOver = { true })
     private val plain = object : Sealer {
         override fun seal(plain: ByteArray, aad: ByteArray): ByteArray = plain.copyOf()
 
@@ -87,7 +87,7 @@ class RevokerTest {
         val probe = { urls: List<String>, _: String? ->
             urls.map { u -> if (u != fake.closed && u in nodes) ProbeResult(u, ok = true, node = nodes.getValue(u)) else ProbeResult(u, ok = false, error = "refused") }
         }
-        sessions = Sessions(keeper, logins, api, probe, left, logged::add)
+        sessions = Sessions(keeper, logins, api, probe, left, logged::add, contact = { true })
         // As the Bridge's forgetLogin: the login, and its Keystore key.
         revoker = Revoker(servers, logins, sessions, left, probe, Executor { it.run() }) { id ->
             logins.forget(id)
@@ -141,10 +141,22 @@ class RevokerTest {
         }
     }
 
-    private fun turnOff(s: Server, url: String, secret: LoginSecret? = null): Revoker.Off {
+    private fun turnOff(s: Server, url: String, secret: LoginSecret? = null, by: Revoker = revoker): Revoker.Off {
         var got: Revoker.Off? = null
-        revoker.turnOff(s.id, url, byKey(secret)) { got = it }
+        by.turnOff(s.id, url, byKey(secret)) { got = it }
         return got ?: throw AssertionError("turnOff did not answer")
+    }
+
+    // strict is a Revoker on the rule of the key as the app runs it ([ServerApi]'s own: the key goes over
+    // https:// alone, D26-A); the others take any address, as the fake's http one is
+    private fun strict(): Revoker {
+        val own = ServerApi("Massimo/test (Android 17; SM-X)", Prober.SystemTrust { _, _, _ -> throw CertificateException("not trusted") })
+        val probe = { urls: List<String>, _: String? -> urls.map { u -> if (u in nodes) ProbeResult(u, ok = true, node = nodes.getValue(u)) else ProbeResult(u, ok = false) } }
+        val held = Sessions(SessionKeeper(TokenStore(File(tmp.root, "tokens-strict.json"), plain)), logins, own, probe, left, logged::add, contact = { true })
+        return Revoker(servers, logins, held, left, probe, Executor { it.run() }) { id ->
+            logins.forget(id)
+            forgotten.add(id)
+        }
     }
 
     private fun forgetAll(byKey: Revoker.ByKey): Revoker.Summary {
@@ -537,7 +549,7 @@ class RevokerTest {
         // plain HTTP outside the private ranges: no prompt, no key sent
         val c = server("office", lan = "http://203.0.113.5:8099/")
         keep(c, 45)
-        assertEquals(Revoker.Off(leftHere, 45), turnOff(c, "http://203.0.113.5:8099/", LoginSecret("key-secret", 45)))
+        assertEquals(Revoker.Off(leftHere, 45), turnOff(c, "http://203.0.113.5:8099/", LoginSecret("key-secret", 45), strict()))
         assertEquals(listOf(KeyLeft("anna", 45)), left(c))
 
         // the revoke failing (500), with the session
@@ -549,6 +561,18 @@ class RevokerTest {
 
         assertEquals("one prompt, for the first", listOf("home"), prompts)
         assertTrue(logged.joinToString("\n"), logged.none { it.contains("session-") || it.contains("key-secret") })
+    }
+
+    @Test
+    fun theKeyIsNotSentOverPlainHttpInTheHomeNetworkEither() {
+        // AP ServerTrust, D26-A: the fake answers at a private (loopback) http address: no prompt, nothing sent, the key left with its code
+        val a = server("home")
+        keep(a, 42)
+        assertEquals(Revoker.Off(leftHere, 42), turnOff(a, fake.base, LoginSecret("key-secret", 42), strict()))
+        assertTrue("no prompt: $prompts", prompts.isEmpty())
+        assertTrue("nothing sent: ${fake.requests()}", fake.requests().isEmpty())
+        assertEquals(listOf(KeyLeft("anna", 42)), left(a))
+        assertNull("forgotten on the phone all the same", logins.get(a.id))
     }
 
     private fun remove(s: Server, url: String, byKey: Revoker.ByKey = byKey(null)): Revoker.Removed {
@@ -902,7 +926,7 @@ class RevokerTest {
 
         // Remove where the server does not answer: its codes kept in gone
         val gone = GoneStore(File(tmp.root, "gone.json"))
-        val codes = Codes(servers, gone, api, { urls, _ -> urls.map { ProbeResult(it, ok = false, error = "refused") } }, logged::add)
+        val codes = Codes(servers, gone, api, { urls, _ -> urls.map { ProbeResult(it, ok = false, error = "refused") } }, logged::add, contact = { true })
         val withCodes = Revoker(servers, logins, sessions, left, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, Executor { it.run() }, codes, gone) { id ->
             logins.forget(id)
             forgotten.add(id)
@@ -921,7 +945,7 @@ class RevokerTest {
         sessions.put(s, "session-anna")
         sessions.check(s, fake.base)
         val gone = GoneStore(File(tmp.root, "missing/gone.json")) // its directory is not there: every write fails
-        val codes = Codes(servers, gone, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, logged::add)
+        val codes = Codes(servers, gone, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, logged::add, contact = { true })
         val withCodes = Revoker(servers, logins, sessions, left, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, Executor { it.run() }, codes, gone, logged::add) { id ->
             logins.forget(id)
         }

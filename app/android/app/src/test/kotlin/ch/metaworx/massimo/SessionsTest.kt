@@ -32,7 +32,7 @@ class SessionsTest {
     val tmp = TemporaryFolder()
 
     private val noSystemTrust = Prober.SystemTrust { _, _, _ -> throw CertificateException("not trusted") }
-    private val api = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust)
+    private val api = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, keyOver = { true })
 
     private lateinit var server: HttpServer
     private lateinit var base: String
@@ -110,7 +110,7 @@ class SessionsTest {
     private fun probe(urls: List<String>, fp: String?): List<ProbeResult> =
         urls.map { u -> if (u == base) ProbeResult(u, ok = true, node = "node-a") else ProbeResult(u, ok = false, error = "refused") }
 
-    private fun sessions() = Sessions(keeper, logins, api, ::probe, log = Logger { logged.add(it) })
+    private fun sessions() = Sessions(keeper, logins, api, ::probe, log = Logger { logged.add(it) }, contact = { true })
 
     private fun home(lan: String = base, remote: String = "", id: String = "s1", node: String = "node-a") =
         Server(id, "Home", node, lan, remote, "", Server.ASK_START, false)
@@ -138,6 +138,46 @@ class SessionsTest {
         st.put(home(), "session-bob")
         assertNull(st.user(home()))
         assertEquals("bob", st.check(home(), base))
+    }
+
+    // Sessions as the app makes them, with their own say of what a check may contact: https:// addresses alone (AP ServerTrust, Block 1)
+    private fun byItself() = Sessions(keeper, logins, api, ::probe, log = Logger { logged.add(it) })
+
+    @Test
+    fun aPlainAddressIsNotCheckedByItself() {
+        val st = byItself()
+        st.put(home(), "session-anna")
+        assertEquals("the user's tap's check asks, plain or not", "anna", st.look(home(), base, tapped = true).user)
+        assertEquals(1, requests().size)
+        // the connect page's check, with nothing of its own to ask: no request, what the last check found
+        assertEquals("anna", st.check(home(), base))
+        assertEquals("anna", st.look(home(), base).user)
+        assertEquals("a plain address: no token goes out by itself", 1, requests().size)
+        // a session not checked yet says nothing, and asks nothing
+        st.put(home(), "session-bob")
+        assertNull(st.check(home(), base))
+        assertEquals(1, requests().size)
+        assertTrue("nothing logged either: $logged", logged.isEmpty())
+        // a session held for a server with none: nothing
+        assertNull(byItself().check(home(id = "s2"), base))
+        assertEquals(1, requests().size)
+    }
+
+    @Test
+    fun aTlsAddressIsCheckedByItself() {
+        // the address of no server: its connection is refused, which a check logs as a check that was made and failed
+        val tls = closed.replace("http://", "https://")
+        val st = byItself()
+        val s = home(lan = tls)
+        st.put(s, "session-anna")
+        assertNull("nothing checked before", st.check(s, tls))
+        assertTrue("the check was made, and failed: $logged", logged.any { it.contains("was not checked") })
+        // the same address over plain HTTP asks nothing and logs nothing
+        logged.clear()
+        val plainAt = home(lan = closed, id = "s3")
+        st.put(plainAt, "session-anna")
+        assertNull(st.check(plainAt, closed))
+        assertTrue(logged.isEmpty())
     }
 
     @Test
@@ -323,7 +363,7 @@ class SessionsTest {
         val checks = Checks()
         val left = KeysLeft(servers, logins, api, logged::add, checks.leaving)
         val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
-        test(fake, servers, Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, checks), s)
+        test(fake, servers, Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, checks, contact = { true }), s)
     }
 
     @Test
@@ -335,7 +375,7 @@ class SessionsTest {
             val left = KeysLeft(servers, logins, api, logged::add)
             val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
             val exited = AtomicBoolean(false)
-            val st = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, Checks(), exited::get)
+            val st = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, Checks(), exited::get, contact = { true })
             st.put(s, "session-anna")
             servers.leave(s.id, "anna", 42) // a key left there, which a check of anna's session revokes
             fake.onRequest = { if (it.startsWith("GET /api/v1/me ")) exited.set(true) }
@@ -424,10 +464,10 @@ class SessionsTest {
         held { fake, servers, _, s ->
             val checks = Checks()
             val left = KeysLeft(servers, logins, api, logged::add)
-            val first = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, checks)
+            val first = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, checks, contact = { true })
             first.put(s, "session-anna")
             first.check(s, fake.base)
-            val second = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, checks)
+            val second = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, checks, contact = { true })
             assertEquals("the new activity's Sessions knows the user", "anna", second.user(s))
             assertEquals("session-anna", second.held(s))
             assertFalse(second.signOut(s, ""))
@@ -494,7 +534,7 @@ class SessionsTest {
         held { fake, servers, st, s ->
             fun restart(): Sessions {
                 val k = SessionKeeper(TokenStore(File(tmp.root, "tokens.json"), plain))
-                return Sessions(k, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, KeysLeft(servers, logins, api, logged::add), logged::add, Checks())
+                return Sessions(k, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, KeysLeft(servers, logins, api, logged::add), logged::add, Checks(), contact = { true })
             }
             val left7 = listOf(SessionLeft("anna", 7, FakeServer.made(7)))
             st.put(s, "session-anna")
@@ -529,8 +569,8 @@ class SessionsTest {
             // asked after a logout: the session sealed, as without a kept login
             val s = servers.save(org.json.JSONObject().put("name", "Barn").put("node", "node-a").put("lan", fake.base).put("ask", Server.ASK_LOGOUT))
             logins.put(s.id, kept(42))
-            fun restart() = Sessions(SessionKeeper(TokenStore(File(tmp.root, "tokens.json"), plain)), logins, api, none, left, logged::add, Checks())
-            val first = Sessions(keeper, logins, api, none, left, logged::add, Checks())
+            fun restart() = Sessions(SessionKeeper(TokenStore(File(tmp.root, "tokens.json"), plain)), logins, api, none, left, logged::add, Checks(), contact = { true })
+            val first = Sessions(keeper, logins, api, none, left, logged::add, Checks(), contact = { true })
             first.put(s, "session-anna-fp", fake.base, keyId = 42)
             first.check(s, fake.base)
             assertEquals("the key kept with the record", 42L, servers.get(s.id)!!.held!!.keyId)
@@ -605,8 +645,8 @@ class SessionsTest {
     @Test
     fun aKeyRefusedWith403AfterExitSendsNoSecondRequest() {
         // D134-A, D141-A: the Exit comes after the first request: the code request is not sent, and the answer is a failure
-        val stopped = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = { requests().isNotEmpty() })
-        val st = Sessions(keeper, logins, stopped, ::probe, log = Logger { logged.add(it) })
+        val stopped = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = { requests().isNotEmpty() }, keyOver = { true })
+        val st = Sessions(keeper, logins, stopped, ::probe, log = Logger { logged.add(it) }, contact = { true })
         assertEquals(Sessions.KeyRevoke.FAILED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-forbidden", 42)))
         assertEquals(listOf("DELETE /api/v1/me/token key-forbidden"), requests())
     }
@@ -614,8 +654,8 @@ class SessionsTest {
     @Test
     fun turnOffWithTheKeyAfterExitIsAFailureNotARefusal() {
         // D134-A, D137-A: once stopped the key's revoke sends nothing and is no refusal, so no key is noted for it
-        val stopped = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = { true })
-        val st = Sessions(keeper, logins, stopped, ::probe, log = Logger { logged.add(it) })
+        val stopped = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = { true }, keyOver = { true })
+        val st = Sessions(keeper, logins, stopped, ::probe, log = Logger { logged.add(it) }, contact = { true })
         assertEquals(Sessions.KeyRevoke.FAILED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-revoked", 42)))
         assertTrue("nothing sent: ${requests()}", requests().isEmpty())
     }
@@ -796,7 +836,7 @@ class SessionsTest {
             val servers = ServerStore(File(tmp.root, "servers.json"))
             val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
             val exited = AtomicBoolean(false)
-            val st = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, null, logged::add, Checks(), exited::get)
+            val st = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, null, logged::add, Checks(), exited::get, contact = { true })
             st.put(s, "session-anna-fp", fake.base)
             assertEquals("anna", st.check(s, fake.base))
             fake.onRequest = { r -> if (r == "GET /api/v1/me session-anna-fp") exited.set(true) }
@@ -846,7 +886,7 @@ class SessionsTest {
         val left = KeysLeft(servers, logins, api, logged::add, checks.leaving)
         val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
         val none = { urls: List<String>, _: String? -> urls.map { ProbeResult(it, ok = answering, node = "node-a") } }
-        val st = Sessions(keeper, logins, api, none, left, logged::add, checks)
+        val st = Sessions(keeper, logins, api, none, left, logged::add, checks, contact = { true })
         val posted = java.util.Collections.synchronizedList(mutableListOf<String>())
         val codes = Codes(
             servers, GoneStore(File(tmp.root, "gone.json")), api, none, logged::add,
@@ -855,6 +895,7 @@ class SessionsTest {
                 ServerApi.Taken.TAKEN
             },
             leaving = checks.leaving,
+            contact = { true },
         )
         test(servers, st, codes, posted, s)
     }
@@ -986,6 +1027,7 @@ class SessionsTest {
                 ServerApi.Taken.TAKEN
             },
             leaving = leaving,
+            contact = { true },
         )
         val now = servers.get(s.id)!!
         leaving.add(code)
@@ -1007,10 +1049,10 @@ class SessionsTest {
         FakeServer().use { fake ->
             val servers = ServerStore(File(tmp.root, "servers.json"))
             val exited = AtomicBoolean(false)
-            val gated = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = exited::get)
+            val gated = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = exited::get, keyOver = { true })
             val left = KeysLeft(servers, logins, gated, logged::add)
             val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
-            val st = Sessions(keeper, logins, gated, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, Checks(), exited::get)
+            val st = Sessions(keeper, logins, gated, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, Checks(), exited::get, contact = { true })
             st.put(s, "session-anna-fp", fake.base)
             servers.leave(s.id, "anna", 45) // a key the fake would revoke
             val reached = java.util.concurrent.CountDownLatch(1)
@@ -1048,7 +1090,7 @@ class SessionsTest {
             val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
             logins.put(s.id, kept(0))
             val exited = AtomicBoolean(false)
-            val st = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, null, logged::add, Checks(), exited::get)
+            val st = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, null, logged::add, Checks(), exited::get, contact = { true })
             st.put(s, "session-anna-fp", fake.base)
             fake.onRequest = { r -> if (r == "GET /api/v1/me session-anna-fp") exited.set(true) }
             assertNull(st.look(s, fake.base).user)

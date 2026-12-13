@@ -301,7 +301,8 @@ class Revoker(
             Sessions.Revoke.REVOKED -> finish(s, login, url, true, login.keyId, done)
             Sessions.Revoke.FAILED -> finish(s, login, url, false, login.keyId, done)
             Sessions.Revoke.BY_KEY -> {
-                if (Origins.plainOutside(url)) {
+                if (!sessions.keyAllowed(url)) {
+                    // never the key over plain HTTP (D26-A): no prompt, the key left by its id with its code
                     finish(s, login, url, false, login.keyId, done)
                     return
                 }

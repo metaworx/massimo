@@ -19,6 +19,11 @@ package ch.metaworx.massimo
  * [stopped] (the list's Exit, AP MobileApp D91-A), nothing more is posted.
  * [revoke] posts one code at an address with the pin to hold the
  * certificate to, [api]'s by default; a test records the pin there.
+ * Over plain HTTP the app posts no code by itself (docs/app.md, "Over plain
+ * HTTP"): [contact] says which addresses it posts to without the user's act,
+ * `https://` ones by default ([Origins.byItself]); the user's tap on the
+ * server ([post]'s `tapped`) and Remove ([removing]) post at the address
+ * they act on, as before.
  */
 class Codes(
     private val servers: ServerStore,
@@ -29,6 +34,7 @@ class Codes(
     private val stopped: () -> Boolean = { false },
     private val revoke: (url: String, fp: String, code: String) -> ServerApi.Taken = api::revokeCode,
     private val leaving: Leaving = Leaving(),
+    private val contact: (url: String) -> Boolean = Origins::byItself,
 ) {
     /**
      * post posts the codes waiting for [s] at [url], an address of the
@@ -37,9 +43,13 @@ class Codes(
      * address. The code of a session whose sign-out is running in this
      * process ([leaving]) is left out: it waits until the logout has answered
      * (AP MobileApp, D126-A); [removing] and [postGone] leave such codes out too.
+     * Nothing is posted at a plain address unless the user's tap on the server
+     * opened it ([tapped]); the codes wait for such a tap, or for an `https://`
+     * address.
      */
-    fun post(s: Server, url: String): Boolean {
+    fun post(s: Server, url: String, tapped: Boolean = false): Boolean {
         if (!s.has(url)) return false
+        if (!tapped && !contact(url)) return false
         val now = servers.get(s.id) ?: return false
         var changed = false
         for (code in now.codes()) {
@@ -112,6 +122,8 @@ class Codes(
      * each server of the list with that node, each with its own pin, and
      * posts them at the first that answers with the node (D117-A). A
      * removed server without a node is found at its own addresses alone.
+     * Only an address [contact] allows is probed: no plain one, so that a
+     * removed server's codes wait for an `https://` address.
      * One run at a time; a run asked for meanwhile is skipped.
      */
     fun postGone() {
@@ -157,10 +169,10 @@ class Codes(
         return null
     }
 
-    // answering probes [s]'s addresses with its pin and is the first that
-    // answers with its node, the LAN one first, or null.
+    // answering probes [s]'s addresses [contact] allows, with its pin, and is the
+    // first that answers with its node, the LAN one first, or null.
     private fun answering(s: Server): String? {
-        val urls = listOf(s.lan, s.remote).filter { it.isNotEmpty() }
+        val urls = listOf(s.lan, s.remote).filter { it.isNotEmpty() && contact(it) }
         if (urls.isEmpty()) return null
         return Addresses.answering(s, runCatching { probe(urls, s.fp.ifEmpty { null }) }.getOrDefault(emptyList()))
     }
