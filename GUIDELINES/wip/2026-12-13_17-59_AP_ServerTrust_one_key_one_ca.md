@@ -1,4 +1,4 @@
-# AP ServerTrust v1.0: One key, one CA
+# AP ServerTrust v1.1: One key, one CA
 
 ## TL;DR
 
@@ -8,14 +8,15 @@ Plain HTTP ends for everything but the machine itself and trusted proxies.
 
 - key files: `opaque.key` + `node.key` → one `identity.key`;
   CA and signing key derived
+- backups: key file inside → left out, unless a start option includes it
 - server's certificate: self-signed → signed by the box's CA, name-limited
 - listener: plain or TLS → TLS always, same port;
-  plain for loopback and trusted proxies, a switch for more
+  plain for loopback and trusted proxies
 - app's pin: one certificate → the CA's key;
-  renewals and address changes ask nothing
-- public or proxied address: node id alone → a signed answer bound to the
-  certificate or the name
-- first contact: a trust question → also a link or code that carries the CA
+  renewals, moves and redirects ask nothing
+- public or proxied address: node id alone → a signed answer
+- first contact: a trust question → also a link on `app.massimo.metaworx.ch`
+- a stolen key: no way out → a command for a new key; apps follow
 - browsers: an exception per certificate → or the CA installed
 - 0.18.x now: the app sends nothing by itself over plain HTTP
 
@@ -32,6 +33,7 @@ Plain HTTP ends for everything but the machine itself and trusted proxies.
 9. Browsers: the CA shown, downloaded and documented
 10. A link, and its code, that adds a server
 11. The password confirms the server at the first sign-in
+12. A stolen key: the box takes a new one
 
 ## Discussion
 
@@ -51,7 +53,7 @@ where it and this plan differ, this plan holds.
 
 ### Decisions
 
-The owner's, on 2026-12-13; the next is D21.
+The owner's, on 2026-12-13; the next is D26.
 
 Taken:
 
@@ -90,6 +92,7 @@ Taken:
   with passwords moved at the next sign-in (D).
 - **D11-A.**
   No intermediate CA: the CA signs server certificates and nothing else.
+  From v1.1 on its key also signs the statement of a new key (D21-D).
   Not taken: root, intermediate, server certificate (B).
 - **D12-A.**
   The file is named `identity.key`.
@@ -104,9 +107,54 @@ Taken:
   and names the admin adds.
   It is shown on Server info.
   Not taken: no limit (B), the box's exact names only (C).
+- **D18-A.**
+  An app that pins today's certificate comes to pin the CA by a statement that
+  the old certificate's key signs, and follows it without a question.
+  An app that was not updated asks its trust question, as at a renewal today.
+  Not taken: one trust question for each server after the update (B), the old
+  certificate served until its renewal is due (C).
+- **D19-A.**
+  The phone's camera opens the link and the app takes it;
+  the app has no scanner of its own, for now.
+  Not taken: a scanner inside the app (B).
+- **D20-D.**
+  The key file is not in a backup,
+  unless a start option of the server includes it.
+  The option is written by `massimo install` into the settings file,
+  as `-tls` is, and is never a setting in the store.
+  A box that has backups and starts without the option warns,
+  in the log and the audit, that the key must be kept separately.
+  Only someone who may edit backup configurations settles the warning,
+  or a start with the option; it comes again when the option is taken away.
+  Not taken: the key file always travels with users and sign-in (A), with
+  the identity alone (B), users always bring the identity (C).
+- **D21-D.**
+  A command that gives the box a new key after a theft is a block of this plan
+  (Block 12), and the app follows the box to its new CA.
+  Not taken: a roadmap item (A),
+  also a list of revoked CA keys published for the app (B),
+  a CA of the project above the boxes' with a revocation list (C),
+  the app's rule alone (E).
+- **D22-B.**
+  The link's host is `app.massimo.metaworx.ch`.
+  AP Apartments set it for every app link on 2026-12-02 (its D14-C);
+  the owner confirmed it for this plan on 2026-12-13.
+  Not taken: a path on the project's site (A).
+- **D23-A.**
+  At a new key every password is set again.
+  Not taken: each record moved at its user's next sign-in (B).
+- **D24-A.**
+  Block 10 of this plan builds the app's host;
+  AP Apartments' Block 16 then adds its pages to it.
+  Not taken: Apartments builds it and this plan's link waits (B).
+- **D25-C.**
+  The app follows redirects, 301 and 302:
+  of a link that moved and of a server that moved.
+  Not taken: links alone (A), servers alone (B).
 
 Planned as recommended, not yet confirmed by the owner
-(the `PLAN+` of 2026-12-13 named none of them):
+(neither `PLAN+` of 2026-12-13 named them;
+the run the owner started that day builds on them as planned):
 
 - **D1-A.**
   The direction: an identity key pinned, and TLS on every connection of the app.
@@ -130,22 +178,17 @@ Planned as recommended, not yet confirmed by the owner
 - **D16-A.**
   The review process of the Implementation Plan.
 
-Asked with this revision:
+Names proposed in this revision, changed on the owner's word:
 
-- **D18.**
-  How an app that pins today's certificate comes to pin the CA (Analysis,
-  "The hand-over from today's pins").
-  Planned as A: the old certificate's key signs the CA over, and the app
-  follows without a question.
-- **D19.**
-  How the code is taken (Analysis, "The link and its code").
-  Planned as A: the phone's camera opens the link and the app takes it;
-  the app has no scanner of its own.
-- **D20.**
-  What a restore of users does with the key file (Analysis,
-  "What a restore does with one key").
-  Planned as A: the key file travels with the users and sign-in, as
-  `opaque.key` does today.
+- the start option `-key-in-backups`,
+  in the settings file `MASSIMO_KEY_IN_BACKUPS=on`,
+  and the restore's `-identity-key` (D20-D);
+- the command `massimo store new-key` (D21-D);
+- the repository `metaworx/massimo-app-host` and the source directory
+  `packaging/app-host/` (D24-A).
+
+The owner's to bring, for Block 10: the fingerprint of Play's app signing key,
+and from the "Android app" session whether F-Droid signs with a key of its own.
 
 ### Not this plan's
 
@@ -157,6 +200,10 @@ Asked with this revision:
   item's plan or joins it.
 - The CA signing certificates for other hosts,
   UPnP and the rest of the roadmap's item 7.
+- A list of revoked CA keys that the app reads from the project's site (D21-B),
+  and a CA of the project above the boxes' (D21-C).
+- AP Apartments' pages on the app's host, `/join` and `/open`,
+  and its scanner in the app.
 - An iOS app.
 - The F-Droid recipe, the "Android app" session's.
   This plan adds no library to the app and no permission.
@@ -232,8 +279,10 @@ the server never deletes it.
 
 The store's settings gain one key in the identity scope, beside `node.id`
 and `tenant.id` (`internal/store/restore.go`, `ScopeIdentity`):
-the fingerprints of the CA key, the signing key and the OPAQUE public key,
-and the former signing keys with their public halves.
+the fingerprints of the CA key, the signing key and the OPAQUE public key;
+the former signing keys and CA keys with their public halves,
+each with the day it was replaced (Block 12);
+and whether the last start included the key file in backups (D20-D).
 
 - At the start the server compares the file with the record and refuses on a
   mismatch, naming both.
@@ -243,34 +292,81 @@ and the former signing keys with their public halves.
 - Nothing outside the box trusts the record.
   Whoever can write the database can write the key file.
 
-### What a restore does with one key
+### The key file and the backups (D20-D)
 
-Today `opaque.key` travels with the users and sign-in,
+Today every backup holds `opaque.key` and `node.key`
+(`internal/serverbackup/serverbackup.go`),
+encrypted for recipients whose own keys the server never keeps.
+`opaque.key` travels with the users and sign-in,
 and `node.key` with the identity,
 which a restore takes only where it is asked to (`-identity`;
 `internal/serverbackup/restore.go`, `placeFiles`).
-So a restore of users onto a fresh box keeps their passwords today,
-without the identity.
+Whoever can open one backup has every key of the box.
 
-With one file the keys of the passwords and the box's CA travel together (D20):
+From Block 2 on a backup holds no key file: not `identity.key`,
+and not `opaque.key` and `node.key` while they lie beside it.
+From Block 4 on it holds no private key of the box's own certificate either.
+A backup adds the self-signed pair today (`internal/serve/tls.go`,
+`BackupTLSFiles`), and the app compares no names:
+that key alone would pose as the box until its certificate ends.
+A restore without it issues a new certificate.
+It holds the record of the keys' public parts,
+and the derived key signs it as before.
 
-- **A (planned).**
-  The key file travels with the users and sign-in, as `opaque.key` does today,
-  and with the identity.
-  No restore that keeps passwords today loses them.
-  A restore of users from another box gives this box that box's CA and signing
-  key: its apps trust anew, and the two boxes share their keys.
-- **B.**
-  The key file travels with the identity alone.
-  A restore of users without `-identity` loses every password and every sealed
-  secret, and that is the usual recovery onto a new box as the options stand.
-- **C.**
-  A restore of users always takes the identity, the node id too.
-  Every restore of users makes the box the backup's box.
+The start option (proposed: `-key-in-backups`,
+`MASSIMO_KEY_IN_BACKUPS=on`) puts the key file back into backups.
 
-Under each, the restore's plan says before it runs what the box's keys
-will be afterwards and what stops working:
-the apps' trust, or the passwords of users that stay.
+- `massimo install` writes it into the settings file,
+  and later installs keep it, as they keep `-tls` (`cmd/massimo/install.go`).
+- The server reads it at the start.
+  It is no setting in the store:
+  neither the web page nor a restored store changes it.
+  A restore that takes the backup's settings file keeps this box's line for the
+  option, and the server writes that line nowhere itself.
+- With it the key file travels with the users and sign-in and with the identity,
+  as `opaque.key` does today, and the box certificate's key with the TLS files.
+
+A restore of users and sign-in from a backup without the key file:
+
+- on a box whose key file is the one the backup's record names:
+  nothing more is needed;
+- otherwise the restore takes the key from a file the admin names (proposed:
+  `-identity-key`), checks it against the backup's record,
+  and refuses without one,
+  as it refuses a backup without `opaque.key` today (`ErrNoOpaqueKey`).
+- a key that this box's record lists as replaced (Block 12) is refused,
+  from a backup and from a file, and the restore's plan names it.
+
+A restore of users with another box's key file gives this box that box's
+CA and signing key: its apps trust anew, and the two boxes share their keys.
+The restore's plan says before it runs what the box's keys will be
+afterwards and what stops working.
+
+What the default costs: a box whose disk is lost, and whose admin kept no copy
+of the key file, gets its data back without passwords and sealed secrets,
+and its apps trust anew.
+The warning is what stands against that:
+
+- **When.**
+  The first start without the option,
+  on a store that has a backup or a backup configuration;
+  a first backup configuration made on such a box;
+  a start that finds the option gone after a start that had it;
+  and a new key (Block 12), which is a new file to keep.
+- **What.**
+  A log line and an audit entry:
+  the key file is not in backups and must be kept separately,
+  and backups made before still hold the earlier key file and the certificate's
+  key.
+- **Settled.**
+  By a holder of the right that edits backup configurations (`backup.server`),
+  or by a start with the option.
+  The right of the log alerts (`log.settle`) does not settle it.
+  Settled, it stays so across restarts until one of the occasions comes again.
+  Whether it is settled, and whether the last start had the option,
+  are this box's: no restore replaces them.
+
+`massimo install` prints the same at an install without the option.
 
 A backup made before Block 2 holds `opaque.key` and `node.key`.
 A restore reads it: `opaque.key` is the key file, and `node.key` gives a
@@ -344,7 +440,7 @@ The first certificate the CA signs is another certificate, so every app
 would ask its trust question again.
 On a network that is not the user's own, that question is the attack itself.
 
-- **A (planned).**
+- **A (taken).**
   At the first start with the CA the server signs,
   with the last self-signed certificate's key,
   a statement that names the node id and the CA key.
@@ -372,6 +468,104 @@ On a network that is not the user's own, that question is the attack itself.
 
 An app that was not updated sees a changed certificate and asks, as it
 does at a renewal today.
+The new app does the same where a statement cannot be checked.
+
+The statement is one signed text, which a new key (Block 12) uses too:
+
+    massimo key statement v1
+    <kind>
+    <node id>
+    <the SHA-256 the app has pinned>
+    <the new CA's public key, base64>
+    <the day>
+
+| kind | Signed by | What the app has pinned |
+|---|---|---|
+| `certificate` | the last self-signed certificate's key | that certificate's SHA-256 |
+| `ca` | the CA key before | that CA key's SHA-256 |
+
+The day is for the reader; nothing is decided by it.
+The app follows a statement of either kind only where its node id is the saved
+server's.
+
+The CA key signs this one text besides certificates (D11-A).
+A certificate's signed part starts with the byte of a DER sequence,
+and this text with its label, so neither reads as the other.
+The review of the whole is asked about it by name.
+
+### A stolen key (D21-D, D23-A)
+
+Whoever has the key file can pose as the server to every app that pinned its CA,
+and, to a browser that installed the CA, as any host inside the limit.
+With a copy of the store they also read the sealed secrets and can guess
+passwords without asking the server.
+
+Today a deleted `opaque.key` is replaced at the next start without a word.
+Block 2 refuses that start for a store with users or sealed secrets.
+So the plan owes a command that replaces the key on purpose (Block 12;
+proposed: `massimo store new-key`, with the server stopped):
+
+- it writes a new key file.
+  The old one stays as `identity.key.retired`, as `secret.key` did,
+  and the server never reads it again.
+  While `opaque.key` lies beside it ("A rollback") the command writes the
+  new bytes there too, and retires `node.key`:
+  a build before Block 2 then starts on the new key, and makes itself a
+  signing key with one log line, as it does today;
+- it seals every sealed secret again under the new key;
+- it removes every password record (D23-A), and ends every session.
+  Each user sets a new password by the ways a forgotten one is set today.
+  A thief with a copy of the store can guess the old passwords,
+  so new ones are needed whatever the server does;
+- it lists first what else is keyed from the file - sessions, API keys,
+  key proofs, the push keys - and makes each anew or shows that it is not;
+- it makes a new CA certificate and a new server certificate;
+- it signs, with the old CA key, a statement of the kind `ca`,
+  and keeps it with the earlier ones, which the server serves as a chain;
+- it records the former keys (D14-A), so a backup signed before is "this box";
+- it raises the warning of D20-D: there is a new file to keep.
+
+A failure half-way leaves the box as it was, or the next start finishes it.
+The new key is written beside the old as `identity.key.new`;
+the store changes in one transaction, which also records the new key;
+the files move last.
+A start that finds `identity.key.new` finishes the move where the record names
+its key, and removes it where the record names the old one.
+
+A restore never brings a replaced key back ("The key file and the backups").
+What a backup made before the new key still gives is settled in Block 12,
+and put to the owner where it loses data.
+
+Boxes that share a key file, after a restore of users with another box's key,
+each need the command: a new key on one leaves the other with the old.
+A statement moves only the apps of the box whose node id it names.
+
+The app follows a statement of the kind `ca` as it follows the hand-over's:
+
+- it asks for the statements with nothing it holds sent;
+- each statement's node id is the saved server's;
+- the first statement's old key is the CA key it has pinned,
+  and each next one's is the one before's new key, a few at most;
+- the certificate of the connection verifies under the last new CA key;
+- from then on the old CA key counts for nothing;
+- it tells the user once that the server has a new key.
+  That is a notice, not a question, and the user signs in again.
+
+What the statement is worth: the thief holds the old key too, and can sign one
+that names a CA of their own.
+They gain nothing by it that the old pin did not give them.
+It lets the real box move the apps that meet it first, without a question.
+An app that meets the thief first has the thief's CA,
+and asks its trust question when it meets the real box.
+A list of revoked keys published for the app would close that case;
+it is not taken (D21-B).
+
+A browser gets nothing from a statement:
+the old CA is removed by hand and the new one installed,
+and the documents say so.
+A link made before the new key (Block 10) names the old CA;
+the app follows the statements from it, or asks its trust question.
+
 
 ### The signed answer
 
@@ -381,7 +575,7 @@ The node id alone is public (`/healthz`, the announcement).
 
 The answer is signed by the key of the box's own server certificate, and
 carries that certificate, which the CA signed.
-So the CA signs certificates only (D11-A), no further key kind is needed,
+So the CA signs no answer (D11-A), no further key kind is needed,
 and the app verifies with ECDSA P-256,
 which every Android version of the app has.
 Ed25519 is in the platform only from Android 13 on (not checked here).
@@ -464,9 +658,67 @@ An old app with a new server:
   The user changes the address to `https://`, or the box allows plain
   HTTP for the LAN with the switch.
 
-The new app, where a saved plain address redirects, tries `https://` at
-the same host and port and asks its trust question once.
+The new app follows a redirect ("Redirects").
 A new app with an old server works as today (D3-A).
+
+### Redirects (D25-C)
+
+Today the app's probe follows no redirect (`Prober.kt`, `one`).
+The WebView follows one, to an origin that is not the opened server's,
+and refuses the certificate there.
+
+A server that moved (Block 7):
+
+- the app's probe follows a 301 or a 302, five in a row at most.
+  No other request of the app follows one:
+  it stops, and the probe runs first;
+- never from `https://` to `http://`;
+- the target is an address like any other.
+  Before the app sends anything it holds, the target passes the server's check:
+  a certificate under the pinned CA, or, at a public or proxied address,
+  the system's authorities and the signed answer for this node (Block 6);
+- for a server without a pinned CA,
+  a target on the same host and port asks the trust question once,
+  and a target on another host asks it with both addresses named;
+- a 301 replaces the saved address only where it came over TLS from an address
+  that passed the check itself, and its target passed without a question.
+  Every other redirect is used for this run, and the saved address stays;
+- the WebView is opened at the verified address,
+  so the origin it meets is the server's.
+
+A redirect that came over plain HTTP may be anyone's.
+It leads only to a target that must pass the same check,
+so a forged one gains a failure, not a server.
+
+A link that moved (Block 10):
+
+- a link whose fragment holds the data is read as it is, whatever its host:
+  the app asks before it adds, and trusts nothing of a link;
+- an `https://` link without the data is requested once,
+  with no cookie and nothing of the app's;
+  a 301 or a 302 is followed, five in a row at most, to `https://` only,
+  the fragment carried along where the target names none, as a browser does it.
+  The body is not read;
+- the last address's fragment holds the data,
+  else the app says that the link holds no server;
+- only on the user's own act: a pasted link, a scanned code, a tapped link.
+
+So the page can move to another address by a redirect, and a short link works.
+In a browser a redirect needs nothing of the app.
+
+The host itself moves by its DNS record, and everything stays.
+By a redirect it loses the direct opening:
+Android verifies `assetlinks.json` only where it is served without a redirect
+(Android's documentation, read on 2026-12-13; not tried).
+The link then opens in the browser, which follows the redirect to the page,
+and the page's button opens the app.
+GitHub Pages, the host's planned home, cannot be told to redirect a host or a
+page elsewhere (as remembered; not tried):
+a redirect of the host needs another home for it.
+It answers a folder's address without its last slash with a 301 of its own (as
+remembered).
+So the page is a file, `add.html`, which Pages serves at `/add`;
+Block 10 tries it.
 
 ### One listener for TLS and plain HTTP
 
@@ -522,7 +774,7 @@ Block 5 lists them before it changes the default, and the switch is their way.
 The link is the app's URL with everything in the fragment, which a
 browser does not send to the site:
 
-    https://app.massimo.metaworx.ch/#v=1&n=<node id>&ca=<hash>&a=<address>&a=<address>&name=<name>
+    https://app.massimo.metaworx.ch/add#v=1&n=<node id>&ca=<hash>&a=<address>&a=<address>&name=<name>
 
 - `v`:
   the form's version; an app refuses a higher one.
@@ -536,7 +788,7 @@ browser does not send to the site:
 
 How the link reaches the app:
 
-- **A (planned).**
+- **A (taken, for now).**
   The phone's camera reads the code and opens the link;
   Android hands it to the app, which the manifest declares for that host.
   Where the app does not take it, the site's page opens, with a button
@@ -570,11 +822,81 @@ The code's picture is made by the server, so one encoder serves all three.
 Not tried: that Android, and the camera apps, pass the fragment on to the app.
 Block 10's emulator test starts the app with such a link.
 
-Steps that are the owner's:
-the site's page at `app.massimo.metaworx.ch` is deployed with the project's site
-(`packaging/site`),
-and its `assetlinks.json` names the certificates the app is signed with,
-F-Droid's among them.
+### The app's host (D22-B, D24-A)
+
+`app.massimo.metaworx.ch` carries every link that is meant for the app,
+one static page for each action: `/add` here, and AP Apartments' `/join`
+and `/open` later.
+The rule is one: every link on the host is for the app.
+The project's site stays a website, with no page that takes data from a link;
+the host has a privacy note of its own.
+The site's privacy text says that it runs no scripts,
+and its document pages load `docs.js` (`packaging/site/doc.html.in`):
+found on 2026-12-13, not this plan's, and told to the owner.
+
+The host is a GitHub Pages site of its own,
+as one repository's site has one custom domain:
+
+- a repository (proposed:
+  `metaworx/massimo-app-host`) and the DNS record `app.massimo`,
+  a CNAME to the organisation's Pages domain, with HTTPS enforced.
+  The owner creates both;
+- the pages' source and their tests live in this repository (proposed:
+  `packaging/app-host/`), and are published to that one.
+  Block 10 reads first how the release publishes the Homebrew tap with a deploy
+  key (`.github/workflows/release.yml`),
+  and proposes the same or a copy by hand, before it builds either.
+
+`/.well-known/assetlinks.json` names each package with the certificate it is
+signed with:
+
+| Package | Signed with | Fingerprint from |
+|---|---|---|
+| `ch.metaworx.massimo` | the app key | `app/android/signing/app-cert.pem` |
+| `ch.metaworx.massimo` | Play's app signing key | the Play Console, by the owner |
+| `ch.metaworx.massimo.nightly` | the rolling key | `app/android/signing/rolling-cert.pem` |
+| `ch.metaworx.massimo` | F-Droid's key, where it signs itself | the "Android app" session |
+
+The upload key is not in it: no phone sees it.
+The nightly is in it so that a link can be tried before a release.
+The file is served with 200, as JSON and without a redirect.
+A site published from a branch needs a `.nojekyll` file for the folder that
+starts with a dot (as remembered; not tried).
+One published by `actions/upload-pages-artifact` needs its
+`include-hidden-files`, which version 5 has (its release notes,
+read on 2026-12-13; not tried).
+Block 10 tries the way it takes, before the owner's check.
+The owner checks it with Google's statement list tester, and on a phone
+with `adb shell pm get-app-links ch.metaworx.massimo`.
+
+The page `/add`:
+
+- static, one script, no resource from elsewhere, no referrer sent;
+- it reads the fragment in the page alone and sends it nowhere;
+- it shows the server's name and addresses as text, never as HTML;
+- a button opens the app by an `intent:` link that names the release's package
+  and the scheme `massimo:`, with the same data in its query,
+  so that no other app takes it (as remembered;
+  Block 10 tries it on the emulator).
+  Where a browser knows no `intent:` link, the page shows the link's text
+  to paste into the app;
+- a later `otp` never travels over a scheme that any app can declare;
+- it says how to install the app, and is kept out of search engines.
+
+The app declares the host with `autoVerify`, for every path,
+and the scheme `massimo:` for the button.
+
+AP Apartments planned the same host in its Block 16,
+with a join link that carries `fp=<certificate sha256>`,
+and without the scheme `massimo:`.
+Under this plan a link names the node id and the CA instead of a certificate.
+That plan is another session's and is not changed here:
+the owner is told, for its next revision.
+
+The information file of 2026-12-13 on the page and `assetlinks.json`
+(`GUIDELINES/messages/`,
+not committed) was written for a path on the project's site;
+this section replaces its host and its deploy.
 
 ### The password as the confirmation (D4-B)
 
@@ -611,9 +933,19 @@ may change with a later `auth_version`.
 - The roadmap's item 22 will rewrite `connect.js`.
   A block of this plan that lands after it is built on the TSX page.
 - The backup and restore code is also the store plans'.
-  Block 2 changes which key file a restore places.
+  Block 2 changes which key file a restore places,
+  and that a backup holds none.
+- AP Apartments' Block 16 builds on the app's host that Block 10 makes (D24-A),
+  and adds its pages and its scanner.
+  Its link's form and its word on the scheme `massimo:` differ ("The app's
+  host").
 
 ## Implementation Plan
+
+From this revision on a session of its own runs the blocks,
+by the owner's `EXEC` of 2026-12-13.
+It coordinates and verifies, and the plan is its from there:
+its NOTEs, its revisions and its retirement.
 
 Each block: a Sonnet sub-agent builds it on a branch of its own,
 an Opus sub-agent reviews it from the code alone, then the commit,
@@ -624,9 +956,11 @@ The owner merges; CI is watched with `gh run watch`.
 
 The review process (D16-A):
 
-- This plan was reviewed by an Opus sub-agent before its gate.
-- Blocks 2, 4, 6, 7, 8 and 10 get a second Opus review that plays the attacker,
-  against the three attackers of the analysis' section 1;
+- Each revision of this plan was reviewed by an Opus sub-agent before its gate.
+- Blocks 2, 4, 6, 7, 8, 10 and 12 get a second Opus review that plays the
+  attacker, against the three attackers of the analysis' section 1, and,
+  for Blocks 2 and 12,
+  a thief of the key file with and without a copy of the store;
   its brief names the threat, not this plan's reasoning.
 - Every derivation is fixed by a known-answer test:
   a fixed key file gives fixed public keys, in one vector file that the Go
@@ -635,7 +969,7 @@ The review process (D16-A):
   Go server produced.
 - Block 3 is a check on real browsers and phones,
   before any CA certificate is written.
-- After Block 10, one Opus review of the whole design as built ("The
+- After Blocks 10 and 12, one Opus review of the whole design as built ("The
   review of the whole").
 - These are reviews by a model, not an audit by a cryptographer.
 
@@ -651,15 +985,21 @@ a test or a document: `KEQ0000000`, `example.invalid`.
 Order: Block 1 starts from `origin/maint/0.18` and reaches `main` by the upward
 merge.
 Every other block starts from `origin/main`.
+The plan's own commits are on `maint/0.18` and reach `main` with that merge.
+Before it a commit on a branch from `main` cannot cite the plan:
+`commit-msg.sh` refuses a plan that the branch does not hold (tried on
+2026-12-13).
+Until then Block 2 is built and reviewed, and committed after.
 Block 3 needs nothing built.
 Block 4 follows Blocks 2 and 3; Block 5 follows Block 4;
 Block 6 follows Block 5; Block 7 follows Blocks 4 and 6;
 Block 8 follows Blocks 5 and 7; Block 9 follows Block 4;
 Block 10 follows Block 7;
-Block 11 follows Block 7 and the roadmap's item 22.
+Block 11 follows Block 7 and the roadmap's item 22;
+Block 12 follows Blocks 4 and 7.
 
 Block 2 may land alone.
-Blocks 4 to 10 and the review of the whole land in one release:
+Blocks 4 to 10, Block 12 and the review of the whole land in one release:
 in 0.19 if they are done before it is cut, else all in the next.
 A release with plain HTTP off and without the app's pin on the CA would
 leave every app asking at each renewal, with no way back to plain.
@@ -693,12 +1033,14 @@ no change of the page's contract.
 
 ### Block 2: One key file, `identity.key`
 
-D10-A, D12-A, D13-A, D14-A, D15-A, D20.
+D10-A, D12-A, D13-A, D14-A, D15-A, D20-D.
 Read first: `internal/store/opaque.go`, `identity.go`, `secret.go`,
 `restore.go`, `store.go` (`start`), `downgrade.go`;
-`internal/serverbackup/serverbackup.go`, `files.go`, `open.go`,
-`restore.go`; `cmd/massimo/store.go`; the fragment
-`CHANGELOG.d/Fixed/claude-restore-needs-opaque-key.md`.
+`internal/serverbackup/serverbackup.go`, `files.go`, `open.go`, `restore.go`;
+`cmd/massimo/store.go`, `install.go`, `serve.go`;
+the log alerts and how one is settled (`internal/server/audit.go`,
+`backups_api.go`);
+the fragment `CHANGELOG.d/Fixed/claude-restore-needs-opaque-key.md`.
 
 - The file: `identity.key`, mode 0600, one PEM block with a label of its own,
   the bytes those of `opaque.key`.
@@ -711,14 +1053,25 @@ Read first: `internal/store/opaque.go`, `identity.go`, `secret.go`,
 - `node.key`'s public half goes into the record.
 - The record and its checks (Analysis, "The record of the keys"):
   no key file is made for a store that has users or sealed secrets.
-- Backups are signed by the derived key and carry `identity.key`;
+- Backups are signed by the derived key and hold no key file (D20-D);
   `Verdict` knows the box's former keys.
-- The restore places the key file as D20 says, and its plan says what
-  the box's keys will be afterwards;
-  a backup made before this block restores.
+- The start option that includes the key file: in `serve`,
+  in the settings file, in `install` and its later runs (Analysis,
+  "The key file and the backups").
+- The warning: its four occasions, its log line and audit entry,
+  and how it is settled; `massimo install` prints it.
+- The restore takes the key file from the backup where it holds one,
+  from the box where it is the one the backup's record names,
+  else from the file named, and refuses without.
+  Its plan says what the box's keys will be afterwards.
+  A backup made before this block restores.
+- A restore that takes the backup's settings file keeps this box's line for the
+  option; a key that the record lists as replaced is refused.
 - The vector file of the known-answer tests.
-- `docs/store.md`, `docs/server.md`, `README.md` (the key files),
+- `docs/store.md`, `docs/server.md`, `README.md` (the key files, the backups),
   `packaging/README.md`, `docs/testing.md`.
+  The `CHANGELOG.d` fragment says what an upgrade changes:
+  backups no longer hold the key file.
 
 **Verification:**
 known-answer tests of both derivations; tests of each start case (fresh, copied,
@@ -727,7 +1080,12 @@ the store opened by this build, then by the code as it was before,
 signs a user in and reads a sealed secret;
 a backup made by the build before this block restores,
 with and without the identity;
-a restore of users onto a fresh store keeps their passwords.
+a backup without the key file restores users onto a fresh store with the key
+file named and keeps their passwords, and is refused without it;
+with the option a backup holds the key file and restores as before;
+each occasion of the warning raises it once, and each way settles it,
+`log.settle` alone not;
+a restore with the backup's settings file leaves the option as the box had it.
 
 ### Block 3: The CA's name limit, tried in browsers and on phones
 
@@ -748,7 +1106,7 @@ the table of results, each cell tried, none inferred.
 
 ### Block 4: The box's CA signs the server's certificate
 
-D2-D, D11-A, D17-A, D18.
+D2-D, D11-A, D17-A, D18-A.
 Read first: `internal/certs/selfsigned.go`, `certs.go`, `files.go`;
 `cmd/massimo/tls.go`.
 
@@ -759,9 +1117,14 @@ Read first: `internal/certs/selfsigned.go`, `certs.go`, `files.go`;
 - The server's certificate: a new key at each issue, the names as today,
   signed by the CA, renewed as today.
   The server sends it with the CA certificate.
-- The hand-over (D18-A): at the first start with the CA the statement is
-  signed with the last self-signed certificate's key; the statement and that
-  certificate are kept and served, and the old key is deleted.
+- The hand-over (D18-A): at the first start with the CA the statement,
+  of the kind `certificate` and in the Analysis' form, is signed with the
+  last self-signed certificate's key; the statement and that certificate
+  are kept and served, and the old key is deleted.
+  Statements are served as a chain, which Block 12 extends.
+- The box certificate's private key leaves the backups,
+  unless the option includes it (Analysis, "The key file and the backups");
+  a restore without it issues a new certificate.
 - `massimo tls show` names the CA's fingerprint and its limit;
   a subcommand writes the CA certificate.
 - `/healthz` names the CA key's fingerprint.
@@ -775,7 +1138,10 @@ a certificate issued after a restart verifies under the CA certificate written
 before it; a name outside the limit is refused,
 and accepted after the limit grew;
 the hand-over statement verifies with the kept certificate's key,
-and the old key is gone after it; `massimo tls show` in a test.
+and the old key is gone after it;
+a backup made without the option holds no private key of the CA or of the box's
+certificate, and its restore issues a new certificate;
+`massimo tls show` in a test.
 
 ### Block 5: TLS always on the server's port, and plain HTTP off
 
@@ -840,7 +1206,7 @@ the vectors verify with a second implementation in the test.
 
 ### Block 7: The app pins the CA
 
-D1-A, D17-A, D18.
+D1-A, D17-A, D18-A, D21-D, D25-C.
 Read first: `Prober.kt`, `MainActivity.kt` (`onReceivedSslError`, `der`),
 `Bridge.kt` (`trust`, `probe`, `session`, `token`, `openKept`),
 `ServerStore.kt`, `ServerApi.kt`, `connect.js` (`askTrust`, `fillCert`,
@@ -852,8 +1218,12 @@ Read first: `Prober.kt`, `MainActivity.kt` (`onReceivedSslError`, `der`),
 - The trust check of the Analysis, in the app's own requests and in the WebView.
 - The first contact: the trust sheet shows the CA's fingerprint, once.
 - The hand-over, under the five rules of the Analysis.
-- A saved plain address that redirects: `https://` at the same host and port,
-  and the trust question once.
+- A new key: the statements of the kind `ca`, under the rules of "A stolen key",
+  with its notice.
+  The rule is built here, so that the first app that pins a CA can follow one;
+  Block 12 builds the command that signs them.
+- A server that moved: the probe follows a 301 and a 302 under the rules of
+  "Redirects".
 - The signed answer: before a session check, a token, a login key,
   a key proof or a revoke code goes to an address whose certificate the pinned
   CA did not sign.
@@ -868,7 +1238,16 @@ Kotlin tests with the Go server's vectors: a certificate under the CA,
 one under another CA, an expired one,
 each signed answer and each of its failures; the hand-over: a right statement,
 one over a connection of another CA, one for a server that has a CA pinned,
-and the old fingerprint refused afterwards; the emulator on CI:
+and the old fingerprint refused afterwards;
+a statement of the kind `ca`: a right one, a chain of two, one whose old key
+is not the pinned one, one over a connection of another CA,
+one of either kind for another node id;
+a redirect: to `https://` on the same host, to another host,
+from `https://` to `http://` (refused), a sixth in a row (refused),
+a 301 over TLS that moves the saved address, a 301 over plain HTTP and one
+after a trust question that do not, a 302 that does not,
+and nothing held sent before the target is verified;
+the emulator on CI:
 a renewal and an address change ask nothing, another CA asks;
 `test_connect.py` for the sheet and Server info, in their four cases.
 
@@ -913,7 +1292,11 @@ the download's bytes are the CA certificate.
 
 ### Block 10: A link, and its code, that adds a server
 
-D5-B, D19.
+D5-B, D19-A, D22-B, D24-A, D25-C.
+Read first: `packaging/site/` and its `privacy.html`;
+`.github/workflows/site.yml` and the tap's publishing in `release.yml`;
+`app/android/signing/README.md`; `AndroidManifest.xml`, `build.gradle` (the
+flavours' package names).
 
 - The link's form (Analysis), parsed in one place in the app; a version
   it does not know is refused with a message.
@@ -925,9 +1308,14 @@ D5-B, D19.
   under the three rules of the Analysis: it always asks before it adds,
   it compares no fingerprint where the CA and the node id are the link's,
   and it changes nothing of a server it has.
-- The manifest declares the host.
-- The site's page (`packaging/site`): opens the app, or says how to install it;
-  it reads the fragment in the page alone and sends it nowhere.
+- A link that moved: followed under the rules of "Redirects".
+- The manifest declares the host with `autoVerify`, and the scheme `massimo:`.
+- The app's host (Analysis, "The app's host").
+  First the way its pages are published, put to the owner before it is built.
+  Then, in `packaging/app-host/` with their tests: the page `/add`,
+  `assetlinks.json`, the privacy note, `.nojekyll` and the `CNAME` file.
+- The owner's steps, asked for when the block starts:
+  the repository, the DNS record, Play's fingerprint, F-Droid's signer.
 - `docs/app.md`, `docs/ui.md`, `packaging/README.md`; the roadmap gains
   the one-time sign-in as an item.
 
@@ -937,7 +1325,16 @@ server is added, and no fingerprint asked;
 with a wrong `ca` or another node id it finds the trust question;
 with a node the app has, nothing of that server changed;
 with a higher `v` the message; unit tests of the parser,
-unknown keys among them; the code's picture decodes to the link in a test.
+unknown keys among them; the code's picture decodes to the link in a test;
+a link without the data that redirects to one with it adds the server after the
+question, and one that redirects to `http://`, or six times, does not;
+the page's tests: the fragment shown as text, markup in a name not run,
+no request made;
+`assetlinks.json` parses and names the certificates this repository holds;
+the emulator test starts the app's own component with the link,
+as a build that is not verified is not offered an `https://` link on Android 12
+and later (as remembered); the page's button opens the app on the emulator,
+and `/add` answers 200.
 
 ### Block 11: The password confirms the server at the first sign-in
 
@@ -957,15 +1354,59 @@ a test that a server with another CA and the same password record fails the
 check; that a relay which changes the CA fails it,
 and has read no session token and nothing that opens one; the emulator on CI.
 
+### Block 12: A stolen key: the box takes a new one
+
+D21-D, D23-A.
+Read first: Block 2's code as merged; `internal/store/secret.go` (how
+`secret.key` was retired and the secrets sealed again); the ways a forgotten
+password is set today (`cmd/massimo`, the users' and the sign-in's routes);
+what else reads the key file.
+
+- First the list of what is keyed from the file, in the pull request:
+  each made anew by the command, or shown not to depend on it.
+- The command (Analysis, "A stolen key"), with the server stopped:
+  the new key file, the old one retired, the secrets sealed again,
+  the password records removed and the sessions ended,
+  the new CA certificate and server certificate,
+  the statement of the kind `ca` added to the chain,
+  the former keys recorded, the warning of D20-D raised.
+- `opaque.key` gets the new bytes and `node.key` is retired,
+  while they lie beside the key file.
+- A start finishes a command that stopped after the store changed.
+- What a restore still takes from a backup made before the new key,
+  put to the owner where it loses data.
+- It says before it runs what stops working, and asks once.
+- A failure half-way leaves the box as it was.
+- The first start after it logs the new key's fingerprints.
+- `docs/server.md`, `docs/store.md`, `README.md` (a stolen key): the command,
+  what to do in a browser that has the old CA, the passwords,
+  and that a copy of the old key file opens the secrets of older backups.
+
+**Verification:**
+a test of the command on a store with users, sealed secrets and sessions:
+the secrets read under the new key, no password record and no session left,
+the old sign-in refused, the statement verifies with the old CA key,
+a backup signed before is "this box";
+a stop at each step leaves a box that starts with the old key,
+or whose next start finishes the command;
+the code as it was before Block 2 starts on the new key;
+a restore refuses the replaced key, from a backup and from a file;
+the emulator on CI: an app that pinned the old CA follows to the new one
+with the notice and without a question,
+and an app that meets another CA without a statement asks.
+
 ### The review of the whole
 
-After Block 10, before the release that carries Blocks 4 to 10:
+After Blocks 10 and 12, before the release that carries Blocks 4 to 10 and 12:
 one Opus review of the design as built, from the code and the documents,
 asked by name about
 
 - the key file's bytes used as they are and as the derivations' input;
 - a TLS key that signs the answer;
 - the hand-over statement;
+- the statement of a new key, and what the old key's thief can do with one;
+- the CA key that signs a statement besides certificates;
+- every redirect the app follows;
 - the link, and what a stranger's link can reach;
 - every path by which the app sends something it holds.
 
@@ -979,14 +1420,18 @@ Block 11 gets the attacker's review of its own.
   item 7's local CA is Block 4's, for the box itself.
 - The roadmap gains: `opaque.key` and `node.key` retired in the release
   after the one that carries Block 2, with the rule for a downgrade.
-- The owner's steps of Block 10: the site's page deployed,
-  and its `assetlinks.json`.
-- The owner's phone checks of Blocks 3, 7 and 10.
+- The owner's steps of Block 10:
+  the repository and the DNS record of the app's host,
+  and its `assetlinks.json` checked.
+- AP Apartments' session told, through the owner, of the host as built,
+  of the link's form and of the scheme `massimo:`.
+- The owner's phone checks of Blocks 3, 7, 10 and 12.
 - The analysis goes with the plan: kept or removed, decided at the retirement.
 
 ## Proposed commit messages
 
-- The plan: `chore(aps): +ServerTrust v1.0, with its analysis`
+- The plan: `chore(aps): +ServerTrust v1.0, with its analysis`, committed
+- This revision: `chore(aps): +ServerTrust v1.1`
 - Block 1: `fix(app): The app sends nothing by itself over plain HTTP`
 - Block 2: `feat(store): One key file, identity.key, holds the box's identity`
 - Block 3: none; its result rides in the plan's next revision
@@ -1002,6 +1447,8 @@ Block 11 gets the attacker's review of its own.
 - Block 10: `feat(app): A link, and its code, adds a server without a
   fingerprint to compare`
 - Block 11: `feat(app): The password confirms the server at the first sign-in`
+- Block 12:
+  `feat(store): A command gives the box a new key, and the apps follow it`
 
 Pull request titles: `merge(ServerTrust/Block-<n>): <headline>`.
 
@@ -1016,3 +1463,25 @@ Pull request titles: `merge(ServerTrust/Block-<n>): <headline>`.
   the restore's key (D20), the first sign-in that opens no session,
   the question a link always asks, the hand-over's rules, HSTS as it is today,
   the record of the certificate shown, and what an upgrade breaks.
+- v1.1 (2026-12-13): by `PLAN+`, on the owner's answers of that evening.
+  D18-A, D19-A, D20-D, D21-D, D22-B, D23-A, D24-A and D25-C taken.
+  New: Block 12, the command that gives the box a new key,
+  with the statement's one form and the app's rule in Block 7;
+  the Analysis' "The key file and the backups", "A stolen key",
+  "Redirects" and "The app's host".
+  Changed: a backup holds no key file unless a start option includes it,
+  with its warning (Block 2);
+  the link is `https://app.massimo.metaworx.ch/add#...`, on a host of its own
+  that Block 10 builds;
+  the app follows 301 and 302, for a server and for a link (Blocks 7 and 10);
+  blocks from `main` wait for the plan to reach it;
+  a session of its own runs the blocks, and the plan is its from here.
+  Reviewed by an Opus sub-agent before its commit,
+  and its eleven findings worked in:
+  the box certificate's key leaves the backups too;
+  a restored settings file does not turn the option on;
+  a replaced key is not restored; a new key keeps the rollback's files in step,
+  and a start finishes a command that stopped;
+  a 301 moves the saved address only over TLS;
+  a statement counts for its own node only;
+  the page's button names the app's package; the warning's right and its state.
