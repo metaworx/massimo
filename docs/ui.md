@@ -2204,6 +2204,16 @@ the line keeps it once the toast has gone:
   as the notice of failed sign-ins links to it (see Log),
   the form is open and the focus in its first field;
   the address then reads `#profile`.
+  Its summary says when the password was last set,
+  in a badge beside the title, such as "changed 12/14/2026" on an English page,
+  the date in the page's language with its year, the date and time as its tooltip;
+  there is none for a password set before the server kept the date,
+  nor for a user with keys only (AP UiCleanup, D67-A).
+  A change the server takes is said by the page's toast,
+  "Password set." or "Password changed.":
+  the fold closes with its fields empty and the focus on its title,
+  and no line is left.
+  A change refused is said on the form's line, the fold open.
   The new password has the rule's line under it,
   and one eye for it and its repetition,
   which is outlined in red while it differs (above, at the sign-in);

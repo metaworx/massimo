@@ -2279,6 +2279,7 @@
   "me.none": "Keine Anmeldung.",
   "me.changePassword": "Passwort ändern",
   "me.passwordChanged": "Passwort geändert.",
+  "me.passwordChangedOn": "geändert am {date}",
   "me.setPassword": "Passwort festlegen",
   "me.setPasswordHint": "Sie melden sich nur mit API-Schlüsseln an. Mit einem Passwort können Sie sich auch mit Ihrem Namen in jedem Browser anmelden; es wird per OPAQUE registriert und bleibt in diesem Browser.",
   "me.passwordSet": "Passwort festgelegt.",

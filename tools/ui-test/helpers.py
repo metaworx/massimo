@@ -3364,6 +3364,13 @@ def toast_gone(page):
     return wait_until(page, "document.getElementById('toast').classList.contains('hidden')", 5)
 
 
+def toast_says(page, key, seconds=10):
+    """Waits until the page's toast is shown with the text of key in the
+    page's language."""
+    return wait_until(page, "!document.getElementById('toast').classList.contains('hidden')"
+                      f" && document.getElementById('toast-body').textContent === t({json.dumps(key)})", seconds)
+
+
 # --- the first owner's card ------------------------------------------------------
 
 OPEN_SERVER = {"mode": "open", "user": None, "role": None, "capabilities": [], "setup": True}

@@ -2336,6 +2336,7 @@
   "me.none": "Bez uwierzytelniania.",
   "me.changePassword": "Zmień hasło",
   "me.passwordChanged": "Hasło zmienione.",
+  "me.passwordChangedOn": "zmienione {date}",
   "me.setPassword": "Ustaw hasło",
   "me.setPasswordHint": "Logujesz się tylko kluczami API. Z hasłem możesz też logować się swoją nazwą w każdej przeglądarce; jest rejestrowane przez OPAQUE i zostaje w tej przeglądarce.",
   "me.passwordSet": "Hasło ustawione.",

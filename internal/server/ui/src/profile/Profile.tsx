@@ -21,7 +21,7 @@
 
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { User } from "../api";
-import { Notice, ResultLine } from "../shared/badge";
+import { Badge, Notice, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { FormFooter, TextField, useDraft } from "../shared/field";
 import { Foldable } from "../shared/fold";
@@ -32,6 +32,7 @@ import { useLang } from "../shared/lang";
 import { NewPassword, newPasswordProblem, PasswordField, useListWait } from "../shared/password";
 import { can, factorMissing, me, needsCurrent, profileOf } from "../shared/me";
 import { BusyButton } from "../shared/question";
+import { fmtDate, fmtWhen } from "../shared/time";
 import { Tokens } from "../shared/tokens";
 import { Factor } from "./Factor";
 import { cancelLink, changePassword, confirmLink, passwordMsg, profileMsg, run, saveName, startLink } from "./send";
@@ -90,6 +91,18 @@ function NameForm({ u }: { u: User }) {
 }
 
 /**
+ * closePassword closes Change password once the change is taken and puts
+ * the focus on its title, unless the user went to something else while it
+ * was under way.
+ */
+function closePassword(): void {
+  profile.passwordOpen = false;
+  const title = document.getElementById("me-password-title");
+  const at = document.activeElement;
+  if (title && (!at || at === document.body || title.closest("details")?.contains(at))) title.focus();
+}
+
+/**
  * PasswordForm is Change password, for a user with a password, with the
  * current one, or Set a password for a user with keys only, without it
  * and with a line saying what a password adds; the new one twice. What is
@@ -103,7 +116,11 @@ function NameForm({ u }: { u: User }) {
  * so under the repetition alone and puts the focus in it (AP MobileApp,
  * D118-A); a repetition left empty, which no line under it says, the
  * form's line says, as it says a current password left empty where it is
- * needed (needsCurrent), the focus in that field.
+ * needed (needsCurrent), the focus in that field. The summary says when the
+ * password was last set, a badge with the date and, as its tooltip, the
+ * time, none where the server holds no date (AP UiCleanup, Block 2). A
+ * change taken closes the section, its fields empty, with the focus on its
+ * title and a toast (send.ts; D67-A).
  */
 function PasswordForm({ who }: { who: User }) {
   useLang();
@@ -127,6 +144,10 @@ function PasswordForm({ who }: { who: User }) {
     form.place("password").changed();
   };
   const help = useHelp("profilePassword", t("me.changePassword"));
+  const changedAt = who.password_changed_at;
+  const summary = changedAt
+    ? <>{t(title)}<Badge kind="mode" text={t("me.passwordChangedOn", { date: fmtDate(changedAt) })} title={fmtWhen(changedAt)} /></>
+    : t(title);
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (form.look === "saving") return;
@@ -153,10 +174,13 @@ function PasswordForm({ who }: { who: User }) {
       return true;
     };
     if (listWait.stops(ev, () => newRef.current?.value || "", refuses)) return;
-    form.save(() => changePassword(who, current, password));
+    form.save(() => changePassword(who, current, password).then((ok) => {
+      if (ok) closePassword();
+      return ok;
+    }));
   };
   return (
-    <Foldable id="me-password" open={profile.passwordOpen} onToggle={(o) => { profile.passwordOpen = o; }} summary={t(title)} summaryProps={{ id: "me-password-title" }}>
+    <Foldable id="me-password" open={profile.passwordOpen} onToggle={(o) => { profile.passwordOpen = o; }} summary={summary} summaryProps={{ id: "me-password-title" }}>
       <p id="me-password-hint" class={"muted small" + hid(hasPw)}>{t("me.setPasswordHint")}</p>
       <form {...form.props} id="me-password-form" onSubmit={submit}>
         <PasswordField label={t("users.currentPassword")} id="me-current" name="current_password" autocomplete="current-password"

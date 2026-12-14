@@ -39,8 +39,8 @@ import os
 import pytest
 
 from conftest import URL, api_call, keys_only_page
-from helpers import (choose_dots, open_add_user, BUBBLE_STATUS, OPERATOR_PASSWORD, boxes, bubble, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width,
-                     show_view, toggle_fold, wait_bubble_at, wait_held, wait_rooms, wait_until, sign_in, own_page, remove_user, stub_creation,
+from helpers import (choose_dots, close_fold, open_add_user, BUBBLE_STATUS, OPERATOR_PASSWORD, boxes, bubble, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width,
+                     show_view, toast_says, toggle_fold, wait_bubble_at, wait_held, wait_rooms, wait_until, sign_in, own_page, remove_user, stub_creation,
                      EYE_STATE, OPEN_SERVER, REAL_REGISTER, SAME_LINE, STUB_REGISTER, WATCH_LINE, eye_of, owner_card, reopen,
                      rule_line, say_reveal, page_text)
 
@@ -534,7 +534,7 @@ def test_my_profiles_set_a_password(new_context, case, watch, guard, after_pages
         page.evaluate(STUB_REGISTER)
         try:
             page.locator("#me-password-form button[type=submit]").click()
-            assert wait_until(page, "document.getElementById('me-password-msg').classList.contains('ok')", 10), "the suggestion is saved"
+            assert toast_says(page, "me.passwordSet"), "the suggestion is saved"
             assert page.evaluate("window.__registered") == [v] and len(put) == 1, f"registered as suggested: {put}"
             assert page.evaluate(EYE_STATE, "me-new")["type"] == "password", "hidden at the submit"
             assert page.locator("#me-new-shown").count() == 0, "saved: no shown line"
@@ -1235,7 +1235,7 @@ def test_a_late_suggestion_does_not_fill_after_a_save(page, case):
         dice_of(page, "me-new").click()
         assert wait_held(page, held)
         page.locator("#me-password-form button[type=submit]").click()
-        assert wait_until(page, "document.getElementById('me-password-msg').classList.contains('ok')", 10), "saved"
+        assert toast_says(page, "me.passwordChanged"), "saved"
         assert page.evaluate("window.__registered") == ["saved-by-hand"], "the typed password saved"
         let_list_go(page, held)
         left = [value(page, "me-new"), value(page, "me-again")]
@@ -1244,7 +1244,7 @@ def test_a_late_suggestion_does_not_fill_after_a_save(page, case):
     finally:
         page.evaluate(REAL_REGISTER)
         page.unroute("**/api/v1/users/owner")
-    toggle_fold(page, "#me-password")
+    close_fold(page, "#me-password")
     show_view(page, "tiles")
 
 

@@ -931,6 +931,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the House panel opened with AUTO.
 - `toast_gone`:
   waits until the page's toast is hidden.
+- `toast_says`:
+  waits until the page's toast shows the text of a key in the page's language.
 
 **conftest.py, the integrations the pages show**
 

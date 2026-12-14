@@ -2281,6 +2281,7 @@
   "me.none": "Pas d'authentification.",
   "me.changePassword": "Changer le mot de passe",
   "me.passwordChanged": "Mot de passe changé.",
+  "me.passwordChangedOn": "modifié le {date}",
   "me.setPassword": "Définir un mot de passe",
   "me.setPasswordHint": "Vous vous connectez uniquement avec des clés d'API. Avec un mot de passe, vous pouvez aussi vous connecter par votre nom dans n'importe quel navigateur ; il est enregistré par OPAQUE et reste dans ce navigateur.",
   "me.passwordSet": "Mot de passe défini.",

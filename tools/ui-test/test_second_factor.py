@@ -20,7 +20,7 @@ from conftest import TOKEN, URL, api_call
 from helpers import (ASK_OPEN, DIALOG_OPEN, card_dots, FACTOR_PASSWORD, answer_ask, assert_login_card_centred, choose_dots, code_user, each_language,
                      factor_user, frames, grant_clipboard, hold, named_buttons, new_code_shown, one_time_code_for, open_fold, own_page, released, remove_role, remove_user, reopen, safe_route,
                      scroll_width,
-                     sessions_of, settled, show_view, sign_in, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
+                     sessions_of, settled, show_view, sign_in, toast_says, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
 
 SECOND = "**/api/v1/login/second"
 SUBMIT = "#login-second button[type=submit]"
@@ -282,7 +282,7 @@ def test_the_current_password_asks_for_the_code(new_context, case, watch, guard,
         page.locator("#me-password-form button[type=submit]").click()
         page.locator("#password-ask-code").fill(totp_code(secret))
         page.locator("dialog.password-ask button[type=submit]").click()
-        says(page, "#me-password-msg", "me.passwordChanged")
+        assert toast_says(page, "me.passwordChanged"), "the password is changed"
     finally:
         after_pages(lambda: remove_user(name))
 
@@ -314,7 +314,7 @@ def test_a_password_of_the_old_kind_changes_with_the_password_sign_in_off(new_co
         says(page, "dialog.password-ask .second-text", "second.text")  # the app's code alone is taken with the current password
         page.locator("#password-ask-code").fill(totp_code(secret))
         page.locator("dialog.password-ask button[type=submit]").click()
-        says(page, "#me-password-msg", "me.passwordChanged")
+        assert toast_says(page, "me.passwordChanged"), "the password is changed"
         assert api_call("GET", "api/v1/users/" + name)["auth_version"] == 2, "the new password is stored"
     finally:
         after_pages(lambda: remove_user(name))

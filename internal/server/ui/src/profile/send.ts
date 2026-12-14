@@ -47,15 +47,20 @@ export const profileMsg = runner.say;
 /** run sends a change of the user name, says ok, or that it failed and why: what this card and its sessions, keys and identities send. */
 export const run: Run = (name, fn, ok) => runner.run(fn, ok, (error) => t("users.failed", { name, error }));
 
-/** The own password's runner: its message under its form, and nothing read again. */
+/**
+ * The own password's runner: a refusal in the line under its form, a
+ * change taken in the page's toast, no line left (AP UiCleanup, D67-A), and
+ * nothing read again.
+ */
 const passwordRunner = actionRunner({
   set: (res) => {
-    said.password = res;
+    said.password = res && !res.ok ? res : null;
+    if (res?.ok) showToast(res.text);
   },
   bound: true,
 });
 
-/** passwordMsg shows text under the password's form, ok green, else red. */
+/** passwordMsg says text of the password's form: a refusal in red under it, ok in the page's toast; no text hides the line. */
 export const passwordMsg = passwordRunner.say;
 
 /**

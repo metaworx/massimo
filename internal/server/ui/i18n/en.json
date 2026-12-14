@@ -2279,6 +2279,7 @@
   "me.none": "No authentication.",
   "me.changePassword": "Change password",
   "me.passwordChanged": "Password changed.",
+  "me.passwordChangedOn": "changed {date}",
   "me.setPassword": "Set a password",
   "me.setPasswordHint": "You sign in with API keys only. With a password you can also sign in by your name in any browser; it is registered by OPAQUE and stays in this browser.",
   "me.passwordSet": "Password set.",

@@ -2280,6 +2280,7 @@
   "me.none": "Geen aanmelding.",
   "me.changePassword": "Wachtwoord wijzigen",
   "me.passwordChanged": "Wachtwoord gewijzigd.",
+  "me.passwordChangedOn": "gewijzigd op {date}",
   "me.setPassword": "Een wachtwoord instellen",
   "me.setPasswordHint": "U meldt zich alleen aan met API-sleutels. Met een wachtwoord kunt u zich ook met uw naam in elke browser aanmelden; het wordt via OPAQUE geregistreerd en blijft in deze browser.",
   "me.passwordSet": "Wachtwoord ingesteld.",
