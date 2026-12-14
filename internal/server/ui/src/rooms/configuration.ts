@@ -220,9 +220,13 @@ export function saving(form: Form, fn: () => Promise<boolean>): Promise<boolean>
   return done;
 }
 
-/** say sets the result line under the tab. */
-function say(cs: ConfigState, text: string, ok: boolean, reload?: boolean): void {
-  cs.result = { text, ok, reload };
+/**
+ * say sets the result line under the tab; state marks what is no result, a
+ * write under way or a state of the tab, whose line has no × and no time;
+ * reload that Load the current programme follows it.
+ */
+function say(cs: ConfigState, text: string, ok: boolean, { reload, state }: { reload?: boolean; state?: boolean } = {}): void {
+  cs.result = { text, ok, reload, state };
 }
 
 /**
@@ -321,7 +325,7 @@ export async function sendRoomName(room: PageRoom, cs: ConfigState, typed: strin
     say(cs, t("cfg.nameUnchanged"), true);
     return true;
   }
-  say(cs, t("cfg.renaming"), true);
+  say(cs, t("cfg.renaming"), true, { state: true });
   const n = session();
   try {
     await api("PUT", base() + "/rooms/" + room.id, { name });
@@ -350,7 +354,7 @@ export async function sendRoomConfig(room: PageRoom, cs: ConfigState, body: Reco
     say(cs, t("cfg.nothingChanged", { label }), true);
     return true;
   }
-  say(cs, t("result.waiting", { label }), true);
+  say(cs, t("result.waiting", { label }), true, { state: true });
   const n = session();
   let ok = false;
   try {
@@ -394,7 +398,7 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
     say(cs, t("cfg.nothingChanged", { label }), true);
     return true;
   }
-  say(cs, t("result.waiting", { label }), true);
+  say(cs, t("result.waiting", { label }), true, { state: true });
   const n = session();
   const lines: string[] = [];
   let ok = true;
@@ -439,7 +443,7 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
  * meanwhile.
  */
 export async function removeDevice(room: PageRoom, cs: ConfigState, d: Device): Promise<boolean> {
-  say(cs, t("device.removing", { device: deviceName(d) }), true);
+  say(cs, t("device.removing", { device: deviceName(d) }), true, { state: true });
   const n = session();
   const res = await removeFromCube(d);
   if (!res || !stillSession(n)) return false; // an answer after a sign-out says nothing
@@ -485,7 +489,7 @@ export async function sendProgram(room: PageRoom, cs: ConfigState, edited: Progr
     return true;
   }
   const label = t("prog.label", { days: Object.keys(body).map(dayShort).join(", ") });
-  say(cs, t("result.waiting", { label }), true);
+  say(cs, t("result.waiting", { label }), true, { state: true });
   const n = session();
   let ok = false;
   try {
@@ -508,7 +512,7 @@ export async function sendProgram(room: PageRoom, cs: ConfigState, edited: Progr
     if ((e as { status?: number }).status === 412) {
       // Changed elsewhere since it was loaded, or a write still on its
       // way: nothing was sent; the edits stay until the reload.
-      say(cs, t("prog.outdated"), false, true);
+      say(cs, t("prog.outdated"), false, { reload: true, state: true });
       return false;
     }
     say(cs, errorText(label, e as Error), false);
@@ -528,7 +532,7 @@ export async function reloadProgram(room: PageRoom, cs: ConfigState): Promise<vo
     say(cs, t("prog.reloaded"), true);
   } catch (e) {
     if (!stillSession(n)) return;
-    say(cs, (e as Error).message, false);
+    say(cs, (e as Error).message, false, { state: true }); // a load that failed, no result
   }
 }
 
@@ -573,7 +577,7 @@ export async function sendCopy(cs: ConfigState, k: CopyChoice): Promise<boolean>
     if (!stillSession(n)) return false; // signed out meanwhile: the next rooms are not written, nothing is said
     const target = state.rooms.find((r) => r.id === id);
     const name = target ? target.name : String(id);
-    say(cs, lines.concat([t("copy.sending", { room: name })]).join("\n"), allOk);
+    say(cs, lines.concat([t("copy.sending", { room: name })]).join("\n"), allOk, { state: true });
     const parts: string[] = [];
     try {
       if (Object.keys(body).length) {

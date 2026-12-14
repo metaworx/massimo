@@ -137,7 +137,7 @@ export function PutForm({ id, serial, dev, rooms, put, reload, onDone, onFail, o
   const name = put.typed ? put.name : offered(dev, room);
   const long = byteLength(name.trim()) > NAME_BYTES;
   const thermostat = isThermostat(dev as Device);
-  const none: Outcome | null = rooms.length ? null : { text: t("put.noRooms"), ok: false };
+  const none: Outcome | null = rooms.length ? null : { text: t("put.noRooms"), ok: false, state: true };
   const submit = async (ev: Event) => {
     ev.preventDefault();
     if (put.busy || !room) return;
@@ -155,7 +155,7 @@ export function PutForm({ id, serial, dev, rooms, put, reload, onDone, onFail, o
       body.name = nm;
     }
     put.busy = true;
-    put.result = { text: t("put.putting", { device: label, room: room.name }), ok: true };
+    put.result = { text: t("put.putting", { device: label, room: room.name }), ok: true, state: true };
     const n = session();
     let res: Answer | null;
     try {

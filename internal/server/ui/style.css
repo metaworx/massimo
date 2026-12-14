@@ -1116,6 +1116,14 @@ dialog.unlock-ask { width: min(92vw, 440px); }
 .cube-found-list .found-adds { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 6px; }
 /* A found Cube outside this machine's networks: why, on a line of its own (cubes.js foundRow). */
 .cube-found-list .other-network { margin: 2px 0 6px; overflow-wrap: anywhere; }
+/* A result line with its × (ui/src/shared/result.tsx, AP UiCleanup v1.0,
+   D68-E): the × follows the text, so that it takes room on the last line
+   alone; 24 px to press, centred on the line, and counted as less than a
+   line high (the bottom margin), so that it makes no line taller, not by
+   a rounded layout unit either */
+.result-closable > button.result-x { display: inline-block; vertical-align: top; width: 24px; height: 24px; margin: calc((1.45em - 24px) / 2) 0 -6px 4px; margin: calc((1lh - 24px) / 2) 0 -6px 4px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); font: inherit; line-height: inherit; }
+.result-closable > button.result-x::before { content: "×"; font-size: 1.3em; line-height: 1; }
+.result-closable > button.result-x:hover, .result-closable > button.result-x:focus-visible { color: var(--accent); }
 .cubes-msg { margin: 4px 0 0; overflow-wrap: anywhere; }
 .cubes-msg.ok { color: var(--ok); }
 .cubes-msg.bad { color: var(--bad); }

@@ -154,10 +154,10 @@ async function houseRequests(): Promise<void> {
   const typedTemp = clampTemp(parseFloat(house.temp) || DEFAULT_TEMP);
   const rooms = state.rooms.filter((r) => roomThermostat(r) && ticked(r.id));
   if (!rooms.length) {
-    house.result = { text: t("house.noRoom"), ok: true };
+    house.result = { text: t("house.noRoom"), ok: true, state: true };
     return;
   }
-  house.result = { text: t("house.sending"), ok: true };
+  house.result = { text: t("house.sending"), ok: true, state: true };
   const n = session();
   const results: string[] = [];
   let failed = false;
@@ -184,7 +184,7 @@ async function houseRequests(): Promise<void> {
       failed = true;
     }
     if (!stillSession(n)) return;
-    house.result = { text: results.join("\n"), ok: true };
+    house.result = { text: results.join("\n"), ok: true, state: true }; // rooms still to come
   }
   house.result = { text: results.join("\n"), ok: !failed };
   loadCubes().catch(() => {});

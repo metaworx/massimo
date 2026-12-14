@@ -15,6 +15,7 @@ import type { ComponentChildren } from "preact";
 import type { Outcome } from "./action";
 import { minuteNow } from "./clock";
 import { Mark, Sign } from "./icon";
+import { Result } from "./result";
 import { fmtShortTime } from "./time";
 
 /**
@@ -92,19 +93,21 @@ export function Notice({ text, since, next, cls, id, role, hidden, children }: {
 
 /**
  * ResultLine is the line that says how an action went (showResult of
- * components.js), as an actionRunner's set gives it: the text, green where
- * it went well, red where not; hidden, in its place, while there is none.
- * cls is its class (tile-result, the small result line under a tile's or
- * a form's actions); role status has a screen reader told of each, alert
- * at once (the sign-in's lines); id is
- * its element's, for a field it describes (aria-describedby) or a
- * section's message line the page names. With kept it stays in its
- * place while there is none, empty, so that its status element stays in
- * the accessibility tree and a screen reader is told of the next one (a
- * row that saves at once, useSetRow).
+ * components.js), as an actionRunner's set gives it: a Result (result.tsx)
+ * whose × and time come from the outcome (AP UiCleanup v1.0, D68-E): a
+ * success has a × and the automatic time, an error a × and no end, a state
+ * or a hint (state) neither. cls is its class (tile-result, the small
+ * result line under a tile's or a form's actions); role status has a screen
+ * reader told of each, alert at once (the sign-in's lines); id is its
+ * element's, for a field it describes (aria-describedby) or a section's
+ * message line the page names. With kept it stays in its place while there
+ * is none, empty, so that its status element stays in the accessibility
+ * tree and a screen reader is told of the next one (a row that saves at
+ * once, useSetRow).
  */
 export function ResultLine({ res, cls, role, id, kept }: { res: Outcome | null | undefined; cls: string; role?: "status" | "alert"; id?: string; kept?: boolean }) {
-  return <p id={id} class={cls + (res ? (res.ok ? " ok" : " bad") : kept ? "" : " hidden")} role={role}>{res?.text}</p>;
+  const result = !!res && !res.state;
+  return <Result res={res} x={result} timeout={result && res?.ok ? -1 : 0} cls={cls} role={role} id={id} kept={kept} />;
 }
 
 /**

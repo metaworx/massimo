@@ -221,7 +221,7 @@ export function SetValue({ room, ui, shown, preset, greyed }: { room: PageRoom; 
                   setDraft(ev.currentTarget.value);
                   setBad(false);
                 }} />
-              <ResultLine id={msgId} cls="small set-msg" role="status" res={bad ? { text: rangeText(temps), ok: false } : null} />
+              <ResultLine id={msgId} cls="small set-msg" role="status" res={bad ? { text: rangeText(temps), ok: false, state: true } : null} />
             </form>
             <div ref={items} class="set-items" role="group" aria-label={t("room.setTemp")}>
               {temps.map((v) => {

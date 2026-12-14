@@ -113,7 +113,7 @@ function HexMessage() {
   const last = editor.refusedLast;
   const id = last && hexUI.of(last).refused !== null ? last : sets.find((x) => hexUI.of(x).refused !== null);
   const text = id ? t("appearance.hexBad", { token: tokenLabel(id.replace(/^scheme-(light|dark)-/, "")), value: hexUI.of(id).refused || "" }) : "";
-  return <ResultLine id="scheme-hex-msg" cls="small scheme-msg" role="status" res={text ? { text, ok: false } : null} />;
+  return <ResultLine id="scheme-hex-msg" cls="small scheme-msg" role="status" res={text ? { text, ok: false, state: true } : null} />;
 }
 
 /**

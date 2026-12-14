@@ -90,10 +90,10 @@ export const said = live({ from: "", res: null as Outcome | null });
  * that the read after turning this browser on keeps what that said; from
  * "" clears whatever it shows.
  */
-export function say(from: string, text: string, ok?: boolean): void {
+export function say(from: string, text: string, ok?: boolean, state?: boolean): void {
   if (!text && from && said.from !== from) return;
   said.from = text ? from : "";
-  said.res = text ? { text, ok: !!ok } : null;
+  said.res = text ? { text, ok: !!ok, state } : null;
 }
 
 /** forgetNotify forgets what the card kept of the user who was signed in (MassimoParts.signedOut): the rules, the devices, the name typed, the line. */

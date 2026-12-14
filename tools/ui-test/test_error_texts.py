@@ -57,12 +57,12 @@ def refuse_with(page, watch, body):
 def refused_line(page):
     """AUTO pressed on the room's tile; the tile's line once it says the
     failure, a text it did not say before, as text, and how many
-    elements it holds."""
+    elements its text holds (the line has its × beside it)."""
     before = page.evaluate("(s) => document.querySelector(s)?.textContent || ''", LINE)
     page.locator(TILE + " .mode-auto").click()
     assert wait_until(page, "(() => { const el = document.querySelector(%s); return !!el && el.classList.contains('bad') && el.textContent !== %s; })()"
                       % (json.dumps(LINE), json.dumps(before)), 5), "the tile says it failed"
-    return page.evaluate("(s) => { const el = document.querySelector(s); return [el.textContent, el.children.length]; }", LINE)
+    return page.evaluate("(s) => { const el = document.querySelector(s); return [el.textContent, el.querySelector('.result-text').children.length]; }", LINE)
 
 
 def test_refusal_in_the_page_language(page, case, watch):

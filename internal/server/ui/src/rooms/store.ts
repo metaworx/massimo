@@ -15,6 +15,7 @@
  */
 
 import { roomFormKey } from "../model/cube";
+import type { Outcome } from "../shared/action";
 import { focusForm } from "../shared/forms";
 import { effect } from "@preact/signals";
 import { clockTick, windowNow } from "../shared/clock";
@@ -48,7 +49,7 @@ export const house = live({
   untilTyped: false,
   untilRefused: false,
   ticks: {} as Record<number, boolean>,
-  result: null as { text: string; ok: boolean } | null,
+  result: null as Outcome | null,
 });
 
 /**

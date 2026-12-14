@@ -25,7 +25,7 @@ import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Device, DeviceDetail } from "../api";
 import { deviceEntry, deviceIcon, mismatchText } from "../model/device";
-import { actionRunner, fader, type Outcome } from "../shared/action";
+import { actionRunner, type Outcome } from "../shared/action";
 import { Age, Badge, ResultLine } from "../shared/badge";
 import { DeviceIds } from "../shared/device";
 import { FormFooter, Select, TextField, useDraft } from "../shared/field";
@@ -271,7 +271,7 @@ function VirtualSettings({ v, room, serial, detail, error, saved }: {
       await saved(sent); // its detail asked for again, before the drafts take it
     }, t("vwt.saved"), (e) => e));
   };
-  const failed: Outcome | null = !ready && error ? { text: t("msg.cannotLoad", { error }), ok: false } : null;
+  const failed: Outcome | null = !ready && error ? { text: t("msg.cannotLoad", { error }), ok: false, state: true } : null;
   return (
     <form {...form.props} class="vwt-settings needs-configure" onSubmit={submit}>
       <Select label={t("vwt.method")} id={id("method")} hint={t("vwt.methodHint")} name="temp_method" draft={method} disabled={!ready}
@@ -318,8 +318,7 @@ export function DeviceRow({ d, ui, room, items, menuRef, busy, children }: {
   useLook();
   // New batteries' outcome, kept by the row while its item goes with the level
   const [battery, setBattery] = useState<Outcome | null>(null);
-  const [sayBattery] = useState(() => fader(setBattery, RESULT_FADE_MS));
-  const batteries = useNewBatteries(d, sayBattery);
+  const batteries = useNewBatteries(d, setBattery);
   const lock = useLock(d, ui);
   const virtual = !!d.virtual;
   // An out-of-date device shows the values of its last report.

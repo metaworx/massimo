@@ -30,11 +30,11 @@ import { removeFromCube } from "./send";
 /**
  * said says under the devices without a room how the last action went,
  * the device's row being gone after it, or on the page's message line
- * when the section went with its last device; a success fades. It only
+ * when the section went with its last device. It only
  * says, never runs: the removal's answer and the put form's after a
  * sign-out are dropped where they come (below, and shared/put.tsx).
  */
-const said = actionRunner({ where: () => ($("unlisted")?.classList.contains("hidden") ? $("message") : $("unlisted-msg")), fade: RESULT_FADE_MS });
+const said = actionRunner({ where: () => ($("unlisted")?.classList.contains("hidden") ? $("message") : $("unlisted-msg")) });
 
 /**
  * Put is the form that puts the device into a room (the shared PutForm)

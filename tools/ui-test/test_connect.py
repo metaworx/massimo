@@ -1839,7 +1839,7 @@ def test_connect_another_server_answers(new_context, case, watch, guard):
     box.locator(".server-take-on-confirm").click()
     msg = box.locator(".server-take-on-msg")
     msg.wait_for(state="visible")
-    assert "nothing to take on" in msg.inner_text() and msg.get_attribute("role") == "alert", msg.inner_text()
+    assert "nothing to take on" in msg.inner_text() and msg.locator("[role=alert]").count() == 1, msg.inner_text()  # the role is the text's
     wait_state(page, "Shed", st["lan"])
     box.wait_for(state="hidden")
     assert page.evaluate("window.__fakeBridge.servers.find((s) => s.id === 's3').node") == NODE4, "nothing taken"
