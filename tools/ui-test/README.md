@@ -1048,7 +1048,10 @@ hence `failed_checks_forgotten`.
   an extension's z-index shown over it and clicked, Escape closing it
   wherever the focus is, not while held, the focus given back; over a modal
   dialog of the top layer it is one too, one opened over it after keeps its
-  Escape, and the sign-in card it opens over is inert.
+  Escape, and the sign-in card it opens over is inert;
+  the browser's close request, the Back of a phone's browser, closes it and
+  leaves a held one, an Escape from a body node leaves it, and a click on its
+  backdrop closes no box that floats under it.
 - `test_second_factor.py`, the second factor (AP SecondFactor v1.4),
   its codes computed by the test from the user's secret:
   after the password the sign-in card asks for the code in the form's place,
@@ -1361,7 +1364,9 @@ hence `failed_checks_forgotten`.
   by `login.status()`'s `key_id`,
   and reads its keys once the sign-in's revoke is done,
   a key it revoked not marked but named in a toast;
-  a server's settings name the kept login's key by its id. axe-core
+  a server's settings name the kept login's key by its id;
+  behind the password dialog the page's content, the toast in it, is inert
+  (AP Dropdowns, Block 20). axe-core
   (`axe-playwright-python`) finds no violation on the connect page in each state
   the tests open.
 - `test_notifications.py`, 👤 → Notifications:

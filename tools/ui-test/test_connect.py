@@ -3247,6 +3247,27 @@ def start_store_login(page, case, opened=None):
     return panel
 
 
+def test_connect_password_dialog_leaves_the_page_inert(new_context, case, watch, guard):
+    """The connect page's password dialog is modal without the browser's
+    top layer too (AP Dropdowns, Block 20): the page's content, one element
+    (#page-root), the toast in it, is inert while the dialog shows, the
+    dialog and its backdrop outside it, the body and the root never;
+    Cancel gives the page back."""
+    page = open_connect(new_context, guard, watch, store_config("operator"))
+    start_store_login(page, case)
+    got = page.evaluate("""() => {
+      const root = document.getElementById('page-root');
+      const d = document.querySelector('dialog.password-ask');
+      const back = document.querySelector('.page-backdrop');
+      return {modal: d.matches(':modal'), inert: root.inert, toast: document.getElementById('toast').closest('[inert]') === root,
+              outside: !root.contains(d) && !!back && !root.contains(back), body: document.body.inert, html: document.documentElement.inert};
+    }""")
+    assert got == {"modal": False, "inert": True, "toast": True, "outside": True, "body": False, "html": False}, f"the page behind the dialog: {got}"
+    page.locator("dialog.password-ask button.form-cancel").click()
+    assert wait_until(page, "!" + ASK_OPEN, 3), "Cancel closes it"
+    assert wait_until(page, "!document.getElementById('page-root').inert", 3), "and the page is its own again"
+
+
 def test_connect_store_login_asks_the_second_factor(new_context, case, watch, guard, after_pages):
     """Store login for a user with a second factor (AP AppPages v1.1,
     Block 5): the password is followed by the code's form in the same

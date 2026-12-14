@@ -194,10 +194,15 @@ export const PAGE_ROOT = "page-root";
  * Escape, which a dialog opened with show() gets no cancel event for, is
  * heard here, and for the box shown topmost alone (a box opened in it takes
  * its own first, and a modal dialog of the top layer opened over it keeps its
- * own); while held, Escape and Back leave it open; its close, by
- * onClose, is its caller's, and a close event heard after it opened again
- * says nothing (lateClose). The boxes that float in it are placed as in a
- * modal dialog (popup.ts, which counts it as one).
+ * own), from the box or from no field at all, never from a node an extension
+ * added to the body; a browser's own close request, the Back of a phone's
+ * browser among them, which a dialog opened with show() takes only where it
+ * says so (closedby), comes as a modal dialog's does, by cancel and close;
+ * while held, Escape and Back leave it open; its close, by onClose, is its
+ * caller's, and a close event heard after it opened again says nothing
+ * (lateClose). The boxes that float in it are placed as in a modal dialog
+ * (popup.ts, which counts it as one), and a click on its backdrop is a click
+ * on it for the boxes under it.
  *
  * Where the page's content cannot be made inert, because a modal dialog is
  * in the top layer already (a server backup's restore, whose request asks
@@ -214,6 +219,7 @@ export function PageModal({ shown, title, cls, held, focusRef, onClose, children
   close.current = onClose;
   // whether it is shown without the top layer: the backdrop's element is drawn then
   const [page, setPage] = useState(false);
+  const back = useRef<HTMLDivElement>(null);
   const own = useRef(false);
   // opened in the drawing that shows it, and closed as shown says: the page inert and given back, the focus too
   // biome-ignore lint/correctness/useExhaustiveDependencies: focusRef is a ref, read as the dialog opens
@@ -224,21 +230,27 @@ export function PageModal({ shown, title, cls, held, focusRef, onClose, children
     const opener = document.activeElement;
     own.current = !!root && "inert" in root && !document.querySelector("dialog:modal");
     if (own.current && root) {
-      root.inert = true;
+      // without it a dialog that show() opened takes no close request of the browser's, so no Back of a phone's
+      el.setAttribute("closedby", "closerequest");
       el.show();
+      // after it: a show that threw would leave the page inert
+      root.inert = true;
     } else {
       el.showModal();
     }
     setPage(own.current);
     focusRef?.current?.focus();
-    const leave = joinDialog({ box: () => el, held: () => !!keep.current, close: own.current ? () => close.current() : undefined });
+    const leave = joinDialog({ box: () => el, backdrop: () => back.current, held: () => !!keep.current, close: own.current ? () => close.current() : undefined });
     // Escape of the page's own: a dialog that show() opened is sent no cancel event; it is heard wherever the focus is, as a modal dialog's is
     const escape = (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape" || ev.defaultPrevented || ev.isComposing || !own.current || !onTopPopup(el)) return;
+      if (ev.key !== "Escape" || ev.defaultPrevented || ev.isComposing || !own.current) return;
       // a modal dialog of the top layer opened since lies over this one, one that is not on popup.ts's stack too (the forms with changes)
       if (document.querySelector("dialog:modal")) return;
+      // answered here, so that the browser makes no close request of the key as well (closedby)
       ev.preventDefault();
-      if (!keep.current) close.current();
+      // the box's own where it comes from the box, or from no field at all; one from a node an extension added to the body is not
+      const at = ev.target as Node;
+      if ((at === document.body || at === document.documentElement || el.contains(at)) && onTopPopup(el) && !keep.current) close.current();
     };
     document.addEventListener("keydown", escape);
     return () => {
@@ -254,7 +266,7 @@ export function PageModal({ shown, title, cls, held, focusRef, onClose, children
   }, [shown]);
   return (
     <>
-      {page && <div class="page-backdrop" aria-hidden="true" onMouseDown={(ev) => ev.preventDefault()} />}
+      {page && <div ref={back} class="page-backdrop" aria-hidden="true" onMouseDown={(ev) => ev.preventDefault()} />}
       <dialog ref={ref} class={"page-modal" + (cls ? " " + cls : "")} role="dialog" aria-modal="true" aria-labelledby={titleId} onCancel={(ev) => {
         if (held) ev.preventDefault();
       }} onClose={(ev) => {

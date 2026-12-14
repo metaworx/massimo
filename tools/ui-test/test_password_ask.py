@@ -15,15 +15,18 @@ that says the one thing each asks; the first password's, the code's and
 the second step's have none. The dialog is modal without the browser's
 top layer (AP Dropdowns, Block 20): the page's content behind it is
 inert, and what a password manager's extension adds to the body is not,
-nor hidden behind the dialog."""
+nor hidden behind the dialog; the browser's own close request, the Back
+of a phone's browser, closes it, a held one staying, an Escape from an
+extension's node does not, and a click on its backdrop closes no box
+that floats under it."""
 import json
 import urllib.error
 
 import pytest
 
 from conftest import URL, address_failures, api_call, fresh_session, password_proof, keys_only_page
-from helpers import (ASK_OPEN, OPEN_SERVER, OWNER_PASSWORD, answer_ask, choose_dots, frames, hold, named_buttons, owner_card, page_text, proofs_of, safe_route,
-                     scroll_width, show_view, unhold, wait_held, wait_rooms, wait_until, remove_user, revoke_keys, own_page)
+from helpers import (ASK_OPEN, OPEN_SERVER, OWNER_PASSWORD, answer_ask, choose_dots, frames, hold, named_buttons, open_main_menu, owner_card, page_text, proofs_of,
+                     safe_route, scroll_width, show_view, unhold, wait_held, wait_rooms, wait_until, remove_user, revoke_keys, own_page)
 
 KEY_TOKENS = "/users/operator/tokens/"
 
@@ -519,11 +522,101 @@ def test_the_dialog_is_modal_but_not_in_the_top_layer(page, case):
     page.evaluate("document.getElementById('ask-opener').remove()")
 
 
+# Every key kept from the page's own listeners, so that an Escape is the
+# browser's close request alone, as the Back of a phone's browser is one: a
+# headless browser has no Back, and its Escape makes the same request.
+KEYS_TO_THE_BROWSER = """() => {
+  window.__noKeys = (ev) => ev.stopPropagation();
+  addEventListener('keydown', window.__noKeys, true);
+}"""
+KEYS_TO_THE_PAGE = "() => removeEventListener('keydown', window.__noKeys, true)"
+
+
+def test_a_close_request_of_the_browser_closes_the_dialog(page, case):
+    """The Back of a phone's browser sends a dialog a close request, not a
+    key, which a dialog that show() opened takes only where it says so
+    (closedby), so the password dialog says it: the request closes it as
+    Cancel does, the page its own again and the focus back, and Back does
+    not leave the page behind an open dialog (AP Dropdowns, Block 20).
+    Sent here by an Escape that no listener of the page hears; the gesture
+    itself, and a browser without closedby, a headless Chromium cannot
+    show."""
+    page.evaluate(ASKED_FROM, "ask-close-request")
+    assert wait_until(page, ASK_OPEN, 5), "the dialog open"
+    page.locator("#password-ask-input").wait_for(state="visible")
+    assert page.evaluate("document.querySelector('dialog.password-ask').closedBy") == "closerequest", "it takes the browser's close requests"
+    page.evaluate(KEYS_TO_THE_BROWSER)
+    try:
+        page.keyboard.press("Escape")
+        assert wait_until(page, "!" + ASK_OPEN + " && window.__answer === null", 5), "the close request closes the dialog and answers none"
+        assert wait_until(page, "!document.getElementById('page-root').inert && !document.querySelector('.page-backdrop')", 5), "the page is its own again"
+        assert wait_until(page, "document.activeElement && document.activeElement.id === 'ask-opener'", 3), "the focus back on the control that had it"
+    finally:
+        page.evaluate(KEYS_TO_THE_PAGE)
+        page.evaluate("() => document.getElementById('ask-opener').remove()")
+
+
+def test_an_escape_from_a_node_of_the_body_leaves_the_dialog(page, case):
+    """An Escape pressed in a node that an extension added to the body (a
+    password manager's own field) is not the dialog's: it stays, and no
+    close request of the browser's is made of the key; one in the dialog
+    closes it (AP Dropdowns, Block 20)."""
+    page.evaluate(ASKED_FROM, "ask-escape-outside")
+    assert wait_until(page, ASK_OPEN, 5), "the dialog open"
+    page.locator("#password-ask-input").wait_for(state="visible")
+    try:
+        page.evaluate("""() => {
+          const b = document.createElement('button');
+          b.id = 'ext-field';
+          b.textContent = 'x';
+          Object.assign(b.style, { position: 'fixed', left: '20px', top: '40px', zIndex: '2147483646' });
+          document.body.append(b);
+          b.focus();
+        }""")
+        assert page.evaluate("document.activeElement.id") == "ext-field", "the focus in the extension's node"
+        page.keyboard.press("Escape")
+        frames(page)
+        assert page.evaluate(ASK_OPEN) and page.evaluate("window.__answer") == "waiting", "the dialog stays"
+        assert page.evaluate("document.getElementById('page-root').inert"), "the page still inert"
+        page.locator("#password-ask-input").focus()
+        page.keyboard.press("Escape")
+        assert wait_until(page, "!" + ASK_OPEN + " && window.__answer === null", 5), "an Escape in the dialog closes it"
+    finally:
+        page.evaluate("() => { for (const id of ['ext-field', 'ask-opener']) document.getElementById(id)?.remove(); }")
+
+
+def test_a_click_on_the_backdrop_closes_no_box_under_the_dialog(page, case):
+    """A modal dialog's backdrop is part of it, and the password dialog's,
+    an element of its own, is too: a click on it closes no box that floats
+    under the dialog, such as the one whose request asked for the password,
+    and nor does the dialog's Cancel; a click outside the box closes it
+    after, as before (AP Dropdowns, Block 20). The header's ☰ stands for
+    the box."""
+    menu = open_main_menu(page)
+    page.evaluate("""() => {
+      window.__answer = 'waiting';
+      MassimoParts.askPassword({ user: 'operator', way: 'password' }).then((a) => { window.__answer = a; });
+    }""")
+    assert wait_until(page, "!!document.querySelector('.page-backdrop')", 5), "the dialog and its backdrop"
+    page.mouse.click(5, 5)
+    frames(page)
+    assert page.evaluate(ASK_OPEN), "the dialog stays"
+    assert menu.get_attribute("open") is not None, "and the menu under it"
+    page.locator("dialog.password-ask .form-cancel").click()
+    assert wait_until(page, "!" + ASK_OPEN, 5), "Cancel closes the dialog"
+    frames(page)
+    assert menu.get_attribute("open") is not None, "the menu stays through its Cancel"
+    page.mouse.click(5, 5)
+    assert wait_until(page, "!document.getElementById('nav-menu').open", 5), "a click outside closes the menu"
+
+
 def test_a_held_dialog_stays_open_at_escape(page, case):
     """While the dialog holds something that must not be left (a request
     for the code that may show codes once is on its way), Escape leaves it
-    open as it leaves a modal dialog open, with the page still inert;
-    once nothing is held, Escape closes it (AP Dropdowns, Block 20)."""
+    open as it leaves a modal dialog open, with the page still inert, and
+    so do the browser's close requests, the one it lets no page refuse
+    among them, at which the dialog is opened again; once nothing is held,
+    Escape closes it (AP Dropdowns, Block 20)."""
     second = "**/api/v1/login/second"
     held, sent = [], []
     hold(page, second, "POST", held, sent)
@@ -539,6 +632,13 @@ def test_a_held_dialog_stays_open_at_escape(page, case):
         frames(page)
         assert page.evaluate(ASK_OPEN) and page.evaluate("window.__answer") == "waiting", "Escape leaves the held dialog open"
         assert page.evaluate("document.getElementById('page-root').inert"), "the page still inert"
+        page.evaluate(KEYS_TO_THE_BROWSER)
+        for n in (1, 2, 3):
+            page.keyboard.press("Escape")
+            frames(page)
+            assert wait_until(page, ASK_OPEN, 3) and page.evaluate("window.__answer") == "waiting", f"close request {n} leaves the held dialog open"
+        page.evaluate(KEYS_TO_THE_PAGE)
+        assert page.evaluate("document.getElementById('page-root').inert"), "the page inert through them"
     finally:
         unhold(page, second, held)
     assert wait_until(page, "!!document.querySelector('dialog.password-ask .second-error')?.textContent", 5), "the request failed, its line said"
@@ -640,10 +740,13 @@ def test_escape_over_a_later_modal_dialog_closes_that_one_first(page, case):
     """A modal dialog of the top layer opened after the password dialog
     lies over it, so Escape is that dialog's, as it is over any modal
     dialog, and the password dialog takes the next one (AP Dropdowns,
-    Block 20)."""
+    Block 20). A guard: the browser kept this order by itself while both
+    were modal dialogs; the password dialog is not in the top layer, so
+    its own listener has to."""
     page.evaluate(ASKED_FROM, "ask-top-layer")
     assert wait_until(page, ASK_OPEN, 5), "the dialog open"
     page.locator("#password-ask-input").wait_for(state="visible")
+    assert not page.evaluate("document.querySelector('dialog.password-ask').matches(':modal')"), "the password dialog is not in the top layer"
     try:
         page.evaluate(NATIVE_OVER)
         page.keyboard.press("Escape")

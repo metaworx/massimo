@@ -33,7 +33,8 @@
  * closes it. A dialog that joined counts as modal for the rest of the
  * file too, as one in the top layer (:modal) does: the boxes opened in it
  * are placed in the window, a click in it is not outside the boxes that
- * are not in it, and it keeps its Escape from them.
+ * are not in it, and it keeps its Escape from them; a click on the backdrop
+ * that such a dialog draws for itself (joinDialog's backdrop) is one on it.
  *
  * Its place (D11-A): under its button, as wide as its content, kept EDGE
  * inside the window's sides; one placed by script (under) lines up with its
@@ -115,6 +116,8 @@ interface Open {
   f: Floating;
   /** A modal dialog (joinDialog): it counts and Back closes it, and nothing else of the file's closes or places it; the file counts it as modal (modals). */
   dialog?: boolean;
+  /** A joined dialog's backdrop of its own, where it draws one: a click on it is one on the dialog. */
+  backdrop?: () => Element | null | undefined;
   top: number;
   fitted?: boolean;
   foot?: HTMLElement;
@@ -221,12 +224,15 @@ function inside(o: Open, path: EventTarget[]): boolean {
 /** The boxes open as a click started: those it may close, not one it opens. */
 const before = new WeakMap<Event, Open[]>();
 
-// A modal dialog lies over the boxes that are not in it, and a click in it is
-// not outside them: the password prompt that a held box's send opens, whose
-// Cancel leaves the box with what it holds. Asked as the click starts, as the
-// dialog may be closed by the time it ends.
+// A modal dialog lies over the boxes that are not in it, and a click in it, or
+// on the backdrop it draws for itself, is not outside them: the password
+// prompt that a held box's send opens, whose Cancel leaves the box with what
+// it holds. Asked as the click starts, as the dialog may be closed by the time
+// it ends.
 function clickStarts(ev: Event): void {
-  const over = ev.composedPath().find((n): n is HTMLDialogElement => n instanceof HTMLDialogElement && modals().includes(n));
+  const path = ev.composedPath();
+  const behind = stack.find((o) => o.backdrop && path.includes(o.backdrop() as EventTarget));
+  const over = behind ? behind.f.box() : path.find((n): n is HTMLDialogElement => n instanceof HTMLDialogElement && modals().includes(n));
   before.set(ev, floats().filter((o) => !over || over.contains(o.f.box() || null)));
 }
 
@@ -319,11 +325,12 @@ export function watchPopups(fn: () => void): () => void {
  * closeTopPopup) while it is open: box is the dialog, close what Back does
  * to it (as its Cancel does; without it, the dialog's own close, which a
  * dialog that is shown or hidden by its caller's state has run by that
- * state, as PageModal does), held that Back leaves it open. It returns the
- * function that takes it off the stack.
+ * state, as PageModal does), held that Back leaves it open, and backdrop the
+ * element of its own that dims the page behind it, where it draws one. It
+ * returns the function that takes it off the stack.
  */
-export function joinDialog(f: { box: () => HTMLDialogElement | null | undefined; close?: () => void; held?: () => boolean }): () => void {
-  const o: Open = { f: { button: () => null, box: f.box, close: f.close ?? (() => f.box()?.close()), held: f.held }, top: 0, dialog: true };
+export function joinDialog(f: { box: () => HTMLDialogElement | null | undefined; backdrop?: () => Element | null | undefined; close?: () => void; held?: () => boolean }): () => void {
+  const o: Open = { f: { button: () => null, box: f.box, close: f.close ?? (() => f.box()?.close()), held: f.held }, backdrop: f.backdrop, top: 0, dialog: true };
   stack.push(o);
   changed();
   return () => drop(o);
