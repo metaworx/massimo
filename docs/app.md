@@ -768,7 +768,8 @@ An unknown `type` is ignored by the page.
   An address in the private ranges (RFC 1918, loopback, link-local,
   IPv6 unique local, a `.local` name) becomes the server's `lan`,
   any other its `remote`.
-- **A self-signed certificate** comes back `trusted: false` with its fingerprint:
+- **A certificate the phone does not trust**, self-signed or signed by the
+  server's own CA, comes back `trusted: false` with its fingerprint:
   the sheet shows it,
   the user compares it with the server's log or `massimo tls show`,
   and Trust probes again with that fingerprint,

@@ -4,6 +4,9 @@
 package main
 
 import (
+	"bytes"
+	"crypto/x509"
+	"encoding/pem"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +15,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/env"
+	"go.metaworx.ch/massimo/internal/store"
 )
 
 func TestTLSCommand(t *testing.T) {
@@ -31,11 +35,31 @@ func TestTLSCommand(t *testing.T) {
 	if err := tlsCommand([]string{"show"}, &out); err != nil || !strings.Contains(out.String(), "no certificate in "+filepath.Join(data, "tls")+" yet") {
 		t.Fatalf("show before: %v %q", err, out.String())
 	}
-	out.Reset()
-	if err := tlsCommand([]string{"self-signed", "-names", "massimo.example.net"}, &out); err != nil {
+	// No key file yet, so no CA to sign with.
+	for _, args := range [][]string{{"self-signed"}, {"ca"}} {
+		if err := tlsCommand(args, &out); err == nil || !strings.Contains(err.Error(), "yet: serve makes it") {
+			t.Fatalf("%q before the key file: %v", args, err)
+		}
+	}
+	// A box of the build before: its pair is shown until serve replaces it.
+	oldCert, oldKey := certs.SelfSignedPaths(data)
+	old, err := certs.Generate(oldCert, oldKey, []string{"massimo.local"}, time.Now())
+	if err != nil {
 		t.Fatal(err)
 	}
-	certPath, keyPath := certs.SelfSignedPaths(data)
+	out.Reset()
+	if err := tlsCommand([]string{"show"}, &out); err != nil || !strings.Contains(out.String(), old.Fingerprint) || !strings.Contains(out.String(), "serve replaces it at its next start") {
+		t.Fatalf("show of the pair before: %v %q", err, out.String())
+	}
+	if err := os.WriteFile(store.IdentityKeyPath(data), store.EncodeIdentityKey(store.NewIdentityKey()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(tlsNamesVar, "massimo.example.net")
+	out.Reset()
+	if err := tlsCommand([]string{"self-signed"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	certPath, keyPath := certs.BoxPaths(data)
 	if _, err := os.Stat(keyPath); err != nil {
 		t.Fatal("no pair written")
 	}
@@ -46,15 +70,63 @@ func TestTLSCommand(t *testing.T) {
 	if !strings.Contains(out.String(), "wrote "+certPath) || !strings.Contains(out.String(), st.Fingerprint) || !strings.Contains(out.String(), "massimo.example.net") {
 		t.Fatalf("self-signed: %q", out.String())
 	}
+	// The old pair is serve's to hand over; the command leaves it.
+	if _, err := os.Stat(oldKey); err != nil {
+		t.Fatalf("the old pair's key: %v", err)
+	}
+	ca, err := certs.ReadCA(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := store.ReadCAKey(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
 	out.Reset()
-	if err := tlsCommand([]string{"show"}, &out); err != nil || !strings.Contains(out.String(), "tls:           self-signed") || !strings.Contains(out.String(), st.Fingerprint) || !strings.Contains(out.String(), "browsers warn once") {
-		t.Fatalf("show after: %v %q", err, out.String())
+	if err := tlsCommand([]string{"show"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"tls:           self-signed", st.Fingerprint, "browser warns once", "box CA key:    " + store.Fingerprint(spki),
+		certs.Fingerprint(ca.Raw), "may sign server certificates for the names ", "massimo.example.net", "10.0.0.0/8"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("show: no %q in %q", want, out.String())
+		}
 	}
 	// config prints the same (TestTLSShowIsConfigsView).
 	out.Reset()
 	printTLS(&out)
 	if !strings.Contains(out.String(), "tls:           self-signed ("+filepath.Join(data, "tls")) || !strings.Contains(out.String(), st.Fingerprint) {
 		t.Fatalf("config: %q", out.String())
+	}
+	// The CA certificate, printed and written to a file.
+	out.Reset()
+	if err := tlsCommand([]string{"ca"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	blk, _ := pem.Decode([]byte(out.String()))
+	if blk == nil || blk.Type != "CERTIFICATE" || !bytes.Equal(blk.Bytes, ca.Raw) {
+		t.Fatalf("ca: %q", out.String())
+	}
+	file := filepath.Join(t.TempDir(), "ca.crt")
+	out.Reset()
+	if err := tlsCommand([]string{"ca", file}, &out); err != nil || !strings.Contains(out.String(), "wrote "+file) {
+		t.Fatalf("ca %s: %v %q", file, err, out.String())
+	}
+	b, err := os.ReadFile(file)
+	if err != nil || bytes.Contains(b, []byte("PRIVATE")) {
+		t.Fatalf("the CA file: %v %q", err, b)
+	}
+	// A name asked for by hand that the CA may not sign is refused.
+	err = tlsCommand([]string{"self-signed", "-names", "other.example.org"}, &out)
+	if err == nil || !strings.Contains(err.Error(), "may not sign other.example.org") {
+		t.Fatalf("a name outside the limit: %v", err)
+	}
+	if err := tlsCommand([]string{"ca", "a", "b"}, &out); err == nil {
+		t.Error("tls ca with two files accepted")
 	}
 	t.Setenv(tlsVar, "acme")
 	t.Setenv(tlsNamesVar, "massimo.example.net")

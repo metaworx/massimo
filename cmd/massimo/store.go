@@ -51,7 +51,8 @@ func runStore(args []string) error {
                  backup taken first: settings, users, integrations, cubes or
                  cube:<serial>, history, all; -identity takes its node id and tenant
                  id, -env its env file, -tls its TLS files, each file replaced kept
-                 beside as <name>.before-restore; users bring the key file
+                 beside as <name>.before-restore (not the key of the server's
+                 own certificate); users bring the key file
                  (identity.key) with them: the backup's where it holds one, this
                  box's where it is the one the backup's record names, else the file
                  -identity-key names, without which the restore is refused; -plan

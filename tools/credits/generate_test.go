@@ -402,6 +402,7 @@ var licencesToday = map[string]map[string]string{
 	"@tabler/icons":                    {"LICENSE": "MIT"},
 	"@serenity-kit/opaque":             {"opaque.LICENSE": "MIT", "opaque.LICENSE-3RD-PARTY": ""},
 	"pwned-passwords":                  {"LICENSE": ""},
+	"public-suffix-list":               {"LICENSE": "MPL-2.0"},
 }
 
 // TestClassifyToday checks classify on the full texts the list holds:

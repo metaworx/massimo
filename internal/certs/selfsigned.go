@@ -23,8 +23,9 @@ import (
 	"go.metaworx.ch/massimo/internal/safefile"
 )
 
-// A self-signed certificate the server makes for the box's names at its
-// first start, into the data directory's tls/, the one place every
+// A self-signed certificate the server makes for the box's names, where it
+// has no key file for a CA of its own (box.go) - the build before the CA
+// made it at its first start -, into the data directory's tls/, the one place every
 // service may write. It is served through the files source, so that
 // "massimo tls self-signed" beside a running server takes effect at the
 // next handshake, and it is made anew 30 days before it expires. Names

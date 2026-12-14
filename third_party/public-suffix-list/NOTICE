@@ -1,0 +1,20 @@
+The Public Suffix List: the notice of the data Massimo's binary holds
+
+The list: Mozilla's Public Suffix List, the names under which Internet
+users can register names, kept at https://publicsuffix.org/ by its
+volunteers. Its file says of itself:
+
+  "This Source Code Form is subject to the terms of the Mozilla Public
+  License, v. 2.0. If a copy of the MPL was not distributed with this
+  file, You can obtain one at https://mozilla.org/MPL/2.0/."
+
+LICENSE beside this file is that licence.
+
+The source form of the list is
+https://publicsuffix.org/list/public_suffix_list.dat, its history at
+https://github.com/publicsuffix/list. Massimo holds it compiled into
+tables, unchanged by Massimo, as the Go module golang.org/x/net ships it
+in its package publicsuffix (https://go.googlesource.com/net), whose
+table.go names the revision of the list it was made from. The revision in
+a Massimo binary is that of the golang.org/x/net version System info's
+credits name.

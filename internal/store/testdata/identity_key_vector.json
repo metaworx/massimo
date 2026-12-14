@@ -25,5 +25,47 @@
   "opaque": {
     "public_hex": "6849a180d3bdc2c3cb5dfa8a896ffffc2e208761a99c3051fe388a3b47818535",
     "fingerprint": "SHA256:xPGHS1bhhV5aswfFKi1TQPt6kvWMO8pRi3GcJUm4zeo"
+  },
+  "certificates": {
+    "note": "Made from the CA key above (docs/store.md, \"The box's certificate authority\"; docs/api-v1.md, \"Key statements\"): the CA certificate's subject, subject key identifier and limit for the short name and the added names (server authentication the one purpose), and a hand-over statement signed by the key of the certificate given.",
+    "ca_subject": "Massimo box CA e1024017",
+    "ca_subject_key_id_hex": "cfd3d1532a07496d0af8af03edbe2ee6c677c077",
+    "short_name": "sample-box",
+    "added_names": [
+      "massimo.example.invalid",
+      "203.0.113.5",
+      "co.uk"
+    ],
+    "permitted_dns": [
+      "sample-box",
+      ".local",
+      "home.arpa",
+      "localhost",
+      "co.uk",
+      "massimo.example.invalid"
+    ],
+    "excluded_dns": [
+      ".co.uk"
+    ],
+    "permitted_ranges": [
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "169.254.0.0/16",
+      "127.0.0.0/8",
+      "::1/128",
+      "fc00::/7",
+      "fe80::/10",
+      "203.0.113.5/32"
+    ],
+    "permitted_email_and_uri": "invalid",
+    "statement": {
+      "kind": "certificate",
+      "node_id": "00000000-0000-7000-8000-000000000001",
+      "day": "2026-12-14",
+      "certificate_der_base64": "MIIBkzCCATigAwIBAgIRALO9hP3V8qHReMvQYQ1C9Q8wCgYIKoZIzj0EAwIwGzEZMBcGA1UEAxMQc2FtcGxlLWJveC5sb2NhbDAeFw0yNjEyMTQwODMzMTlaFw0yOTAzMTgwODMzMTlaMBsxGTAXBgNVBAMTEHNhbXBsZS1ib3gubG9jYWwwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARqs+OuBFOHrx+9R3DoSu79Z2eU92nkCfBkXYN3rTaVlx8oZuQ9/z5yR5TibAUMDRlWveuOfUv6RAkXMPbRD0eZo10wWzAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwEwDAYDVR0TAQH/BAIwADAmBgNVHREEHzAdghBzYW1wbGUtYm94LmxvY2Fsgglsb2NhbGhvc3QwCgYIKoZIzj0EAwIDSQAwRgIhALN66TKEdFN947xihhSAq873keZIZjWbBFoMUptdVziGAiEAlD48EPIVkdWDUPqwOQpsYaVbBgDzUNGsj7I2yMVC/aw=",
+      "text_base64": "bWFzc2ltbyBrZXkgc3RhdGVtZW50IHYxCmNlcnRpZmljYXRlCjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAwMQpTSEEyNTY6RTc6Q0E6RDQ6QTk6MEM6RUM6RTg6MUM6MEQ6RDY6NUI6M0M6QUU6RDE6NDA6QjQ6M0U6QzM6REE6M0Y6QkQ6RkM6Q0I6MEY6QzU6MDA6QTY6QjY6MDI6NTg6QzQ6QjkKTUZrd0V3WUhLb1pJemowQ0FRWUlLb1pJemowREFRY0RRZ0FFNjlxSkEwcGlTN05IYWJBa0FRWGt3Uk1oV0Z5U3BDd3JxR0J3aUY5T1JXNkNFWUNoaVIzWCszMWtGVUNYZWt6VjZwMkJ1TFdEb3lidFJHYjNYdk9yb0E9PQoyMDI2LTEyLTE0",
+      "signature_base64": "MEYCIQD+4uLHL1N01ZVvUZ1q1cXi/Sf1w1Uklhp7HHCVitT43AIhAJOmdLx8+MpvcJ4bN2oQiilpKcSGioMknyqfskQjAzPq"
+    }
   }
 }

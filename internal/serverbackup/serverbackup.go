@@ -47,6 +47,7 @@ import (
 	"filippo.io/age"
 	"github.com/google/uuid"
 
+	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/safefile"
 	"go.metaworx.ch/massimo/internal/store"
 )
@@ -445,6 +446,16 @@ func writePayload(ctx context.Context, path, snapPath string, in Inputs, recipie
 		}
 	}
 	taken := map[string]bool{}
+	// The hand-over statements are public and in every backup; they are
+	// not counted among the TLS files, which a restore takes where asked.
+	handover := certs.HandoverPath(dir)
+	switch fi, err := os.Stat(handover); {
+	case err == nil && fi.Mode().IsRegular():
+		taken[handoverName] = true
+		entries = append(entries, entry{InnerFile{handoverName, RoleHandover, absPath(handover)}, handover})
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return files, Payload{}, fmt.Errorf("serverbackup: the hand-over statements: %w", err)
+	}
 	for _, t := range in.TLSFiles {
 		name, err := tlsName(t.Path, taken)
 		if err != nil {
