@@ -38,7 +38,7 @@ jobs:
     steps:
       # Every branch and tag: the channels' docs are built from
       # release/<channel> (a branch, or a tag for the rolling ones) and
-      # main, each version named by git describe.
+      # main, each version named by packaging/version.sh.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0

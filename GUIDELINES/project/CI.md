@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.105.0)
+# Massimo — CI Conventions (v1.106.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -1840,6 +1840,17 @@ the vendored files, and the commit messages.
 The job checks out with the submodule and the full history with the tags,
 because the changelog check compares the released sections with the tag messages.
 
+Its step Release line runs `packaging/version.sh check` with the branch the run is for:
+the base of a pull request, else the pushed ref.
+The release line file `packaging/line` must exist and say one line, `X.Y`;
+on `maint/X.Y` it says `X.Y`,
+and on `main` a line above that of every `maint/X.Y` branch `origin` has,
+which `make freeze` keeps true by pushing the branch
+and the next line together (section 6).
+Any other branch is held to a valid file alone.
+The same file names the version of a build (`packaging/version.sh`)
+and the directory of the changelog's fragments (`CHANGELOG.d/<line>/`).
+
 The commit-message check reads a range,
 and the job gives it one on pull requests and on manual runs.
 On a pull request it is `base..head` of the pull request, not `..HEAD`,
@@ -1917,12 +1928,22 @@ So a released section and its tag agree from the start, which is what
 `DRY=1` runs every step as a dry run.
 
 At the feature freeze of a line `x.y`, `make freeze <x.y>` (AP MaintBranch,
-D2-A) cuts the maintenance branch `maint/<x.y>` at `origin/main` and pushes it,
-and refuses where it exists already, where the name is not two numbers,
-and where a version tag of a later line is out;
-it prints where `main`'s next store migration starts,
-the next multiple of 100 (docs/store.md, "Migrations"),
-and `DRY=1` prints the push instead.
+D2-A) runs the guidelines' `changelog.sh freeze` on `main`:
+it cuts the maintenance branch `maint/<x.y>` at `main` and moves the release line file,
+`packaging/line`, on `main` to the next line, `x.(y+1)`, in one atomic push
+of the branch and of a signed commit made without a checkout (COMMIT.md 5.6).
+The tool refuses where the branch exists already,
+where a version tag of a later line is out,
+where `[Unreleased]` holds a bullet,
+where the line file says another line than `x.y`,
+and where the base is a frozen line's own branch, a detached HEAD,
+or not what `origin` holds;
+the recipe refuses a name that is not two numbers and a branch other than `main`,
+which the tool does not know of,
+and prints where `main`'s next store migration starts,
+the next multiple of 100 (docs/store.md, "Migrations").
+`DRY=1` is the tool's dry run, which reads origin and pushes nothing.
+The Guidelines job holds the line file to its branch (section 4).
 Completions and fixes for `x.y` then go to `maint/<x.y>`,
 and every `x.y` release is cut there:
 `make release` counts the version tags of `x.y` and the lines before it alone,
@@ -2043,7 +2064,12 @@ the owner makes the keys (`app/README.md`).
 
 A push to `main` whose suite passed becomes the `devel` build:
 the same `make build-release`,
-as the version `git describe` calls the commit (`v0.12.0-alpha.1-37-gabc1234`),
+as the version `packaging/version.sh` calls the commit:
+`git describe`'s name (`v0.12.0-alpha.1-37-gabc1234`) off the nearest tag of
+`packaging/line`'s own line where it has one (a release of an older line merged
+upward may be nearer, and is not the base) or,
+where that line has no tag and is above the nearest tag's,
+the line's own (`v0.19.0-0.dev-4242-gabc1234`, build.yml's What to release),
 with the flavour `devel`,
 signed by `rolling` in the `signing-rolling` environment with `MASSIMO_ROLLING_KEY`,
 whose public half boxes accept for `devel` and `nightly` alone,
