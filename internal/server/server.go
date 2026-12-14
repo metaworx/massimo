@@ -88,6 +88,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -398,6 +399,16 @@ type Options struct {
 	// X-Real-IP name the client (clientIP); empty, the headers are
 	// ignored.
 	TrustedProxies []netip.Prefix
+	// PublicURL is MASSIMO_PUBLIC_URL, whose origin the signed answer
+	// vouches for (proof.go).
+	PublicURL string
+	// ProxyCerts are the certificate files of the reverse proxies
+	// (MASSIMO_PROXY_CERTS), which the signed answer names through a
+	// trusted one; none, it names the origin.
+	ProxyCerts []string
+	// proxyCertsEvery is how often those files are read beside the
+	// requests; zero, proxyCertsRead. A test's.
+	proxyCertsEvery time.Duration
 	// AllowedHosts are the names, in lower case, an open server answers
 	// to besides its own (openHostAllowed): MASSIMO_ALLOWED_HOSTS
 	// (ParseAllowedHosts) and the host of MASSIMO_PUBLIC_URL.
@@ -561,7 +572,13 @@ type Server struct {
 	// /api/v1/system; proxyCheck the proxy's certificate (proxied.go).
 	apiAddr    net.Addr
 	proxyCheck proxyCheck
-	proxiedURL proxiedURL // the announcement's url (proxied.go)
+	// The signed answer (proof.go): proofs bounds them per address,
+	// proofRefusals is when an address's refusal was last logged, and
+	// proxyCerts the proxy's certificate files, nil for none.
+	proofs        requestLimit
+	proofRefusals plainRefusals
+	proxyCerts    *certs.ProxyCerts
+	proxiedURL    proxiedURL // the announcement's url (proxied.go)
 
 	// Discovery, see discovery.go.
 	responder *proxy.Responder // the proxies' discovery socket, when serving
@@ -989,7 +1006,9 @@ func New(opts Options) *Server {
 	// the logger with their own (cube, queue, proxy, push).
 	s := &Server{opts: opts, log: opts.Logger.With("source", "server"), started: time.Now(), cubes: map[string]*runtime{}, token: opts.Token,
 		limiter: newLimiter(opts, opts.Logger.With("source", "server")), authLockout: opts.AuthLockout, tickets: newTicketStore(nil),
-		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1)}
+		found: map[string]*foundCube{}, discWake: make(chan struct{}, 1),
+		proofs: requestLimit{burst: proofBurst, window: proofWindow}}
+	s.proxyCerts = certs.NewProxyCerts(opts.ProxyCerts, opts.Logger.With("source", "server"))
 	s.ring.next = s.started.UnixMicro()
 	if s.authLockout <= 0 {
 		s.authLockout = DefaultAuthLockout
@@ -1087,6 +1106,10 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	s.wg.Add(1)
 	go func() { defer s.wg.Done(); s.discoveryLoop(ctx) }()
+	if s.proxyCerts != nil {
+		s.wg.Add(1)
+		go func() { defer s.wg.Done(); s.proxyCerts.Watch(ctx, cmp.Or(s.opts.proxyCertsEvery, proxyCertsRead)) }()
+	}
 	if s.opts.FindIntegrations != nil {
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.integrationsLoop(ctx) }()
@@ -1685,6 +1708,7 @@ func (s *Server) routes() {
 	}
 	api("GET /api/v1/cubes", "read", s.listCubes)
 	api("GET /api/v1/key-statements", "none", s.keyStatements)
+	api("POST /api/v1/server-proof", "none", s.serverProof)
 	api("POST /api/v1/login", "none", s.login)
 	api("POST /api/v1/login/start", "none", s.loginStart)
 	api("POST /api/v1/login/finish", "none", s.loginFinish)

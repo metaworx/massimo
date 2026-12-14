@@ -851,6 +851,12 @@ the UI needs the same token as the API either way.
 so the lockout and the first-owner form see the real client,
 and the page works under a path prefix such as `/massimo/`
 ([docs/reverse-proxy.md](docs/reverse-proxy.md), with nginx and Caddy samples).
+A later release of the Android app asks the server to vouch for such a proxy:
+name the proxy's host name in `MASSIMO_PUBLIC_URL`,
+or better give its certificate files in `MASSIMO_PROXY_CERTS`,
+which a proxy reached by an address by number needs
+(`-proxy-certs`, the certificate alone, never the proxy's key;
+[docs/reverse-proxy.md](docs/reverse-proxy.md), "The app behind the proxy").
 `-log <file>` (or `MASSIMO_LOG`) appends the log,
 including every device state change, to a file as well,
 one JSON object a line, made 0640;
