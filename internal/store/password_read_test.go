@@ -165,7 +165,18 @@ func TestCheckPasswordReadWithinItsDeadline(t *testing.T) {
 		t.Fatalf("the check answered while the connection was held: %v", <-done)
 	}
 	release()
-	testkit.Eventually(t, "the check to answer", func() bool { return len(done) == 1 })
+	// The answer comes after a hash, which a loaded 32-bit ARM runner can
+	// draw out past testkit.Wait: the bound here is for a hang, and the
+	// failure says where the check stood: with a hold of the gate and the
+	// connection free it was hashing, with the connection in use it waited
+	// for it.
+	const hang = time.Minute
+	if !testkit.Within(hang, func() bool { return len(done) == 1 }) {
+		running, _, phase, queued := rig.state()
+		db := s.db.Stats()
+		t.Fatalf("%s waiting for the check to answer: the gate has %d holds in phase %d and %d queued; the store's connection has %d in use and %d waits",
+			testkit.TimedOut(testkit.Scale(hang)), running, phase, queued, db.InUse, db.WaitCount)
+	}
 	if err := <-done; err != nil {
 		t.Fatalf("a read that waited within its deadline: %v", err)
 	}
