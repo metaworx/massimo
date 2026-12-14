@@ -318,9 +318,12 @@ func removeKey(path string) error {
 		}
 		removed = true
 	}
+	if !removed {
+		return nil
+	}
 	// Not every system syncs a directory (Windows refuses); the removal
 	// stands, and a key that came back is deleted again at the next start.
-	if d, err := os.Open(dir); removed && err == nil {
+	if d, err := os.Open(dir); err == nil {
 		_ = d.Sync()
 		d.Close()
 	}
