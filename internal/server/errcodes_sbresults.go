@@ -48,10 +48,24 @@ var (
 	codeBackupTargetKeyRefused = errorCode("backup_target_key_refused", "the host refused the target's key; put its public key into %s's authorized_keys (%s)", "user", "detail")
 )
 
+// A restore of users and sign-in that finds no key file (the backup
+// holds none, this box's is not the one its record names, and none was
+// named), one whose key the box's record lists as replaced on purpose,
+// and one whose named key file is not the one the backup's record names
+// (AP ServerTrust v1.1, Block 2).
+var (
+	codeServerRestoreNoIdentityKey = errorCode("server_restore_no_identity_key",
+		"the backup holds no key file, and this box's key file is not the one the backup's record names: give the key file of the box it is of (identity_key)")
+	codeServerRestoreKeyReplaced = errorCode("server_restore_key_replaced",
+		"the key of this backup was replaced by a new one on this box on purpose, and does not come back with a restore")
+	codeServerRestoreKeyWrong = errorCode("server_restore_key_wrong",
+		"the key file given is not the one the backup's record of its keys names")
+	codeServerIdentityKeyBad = errorCode("server_identity_key_bad", "identity_key does not read as a key file: give the text of identity.key")
+)
+
 // A restore that cannot put a file of the backup in place, or did not
 // after the store's commit, and one whose restart did not start.
 var (
-	codeServerRestoreNoNodeKey  = errorCode("server_restore_no_node_key", "the backup holds no node.key to take")
 	codeServerRestoreNoEnvFile  = errorCode("server_restore_no_env_file", "the backup holds no env file")
 	codeServerRestoreNoEnvPlace = errorCode("server_restore_no_env_place", "this server reads no env file to restore it into; start it with one (MASSIMO_ENV_FILE)")
 	codeServerRestoreNoTLSFiles = errorCode("server_restore_no_tls_files", "the backup holds no TLS files")
@@ -75,7 +89,6 @@ type sbOwn struct {
 // (restoreFail) and in its answer's error.
 var sbPlaces = []sbOwn{
 	{serverbackup.ErrFilesNotPlaced, codeServerRestoreFilesFailed},
-	{serverbackup.ErrNoNodeKey, codeServerRestoreNoNodeKey},
 	{serverbackup.ErrNoEnvFile, codeServerRestoreNoEnvFile},
 	{serverbackup.ErrNoEnvPlace, codeServerRestoreNoEnvPlace},
 	{serverbackup.ErrNoTLSFiles, codeServerRestoreNoTLSFiles},
@@ -98,6 +111,9 @@ var sbResults = []sbOwn{
 	{serverbackup.ErrKeyRefused, codeBackupTargetKeyRefused},
 	{store.ErrRestoreMissing, codeServerRestoreMissing},
 	{store.ErrRestoreNoOwner, codeServerRestoreNoOwner},
+	{serverbackup.ErrNoIdentityKey, codeServerRestoreNoIdentityKey},
+	{store.ErrKeyReplaced, codeServerRestoreKeyReplaced},
+	{store.ErrKeyMismatch, codeServerRestoreKeyWrong},
 }
 
 // sbOwnCode is the code and the params of the first error of table that

@@ -46,13 +46,18 @@ func runStore(args []string) error {
   pull <id> <target>
                  fetch a server backup's copy on a target to the local target, where
                  it stays until it is deleted
-  restore <file|id> -scope <list> -key <file> [-identity] [-env] [-tls] [-plan]
+  restore <file|id> -scope <list> -key <file> [-identity] [-identity-key <file>] [-env] [-tls] [-plan]
                  restore scopes of a server backup, each replaced whole, a pinned
                  backup taken first: settings, users, integrations, cubes or
-                 cube:<serial>, history, all; -identity takes its node.key, -env its
-                 env file, -tls its TLS files, each file replaced kept beside as
-                 <name>.before-restore; -plan prints what it would do and changes
-                 nothing; the key is read into memory and written nowhere; a new
+                 cube:<serial>, history, all; -identity takes its node id and tenant
+                 id, -env its env file, -tls its TLS files, each file replaced kept
+                 beside as <name>.before-restore; users bring the key file
+                 (identity.key) with them: the backup's where it holds one, this
+                 box's where it is the one the backup's record names, else the file
+                 -identity-key names, without which the restore is refused; -plan
+                 prints what it would do, and what the box's keys are afterwards,
+                 and changes nothing; the keys are read into memory and written
+                 nowhere; a new
                  box, without a regular user or a key, takes no backup first, and
                  through its open serve takes a file and every scope (-scope all)
                  (backup, backups, push, pull and restore go through this box's
@@ -77,8 +82,8 @@ func runStore(args []string) error {
                  read without the key
   decrypt <file> -key <file> -out <dir>
                  open a server backup with its secret key (age's, or an OpenSSH
-                 ssh-ed25519 key) into <dir>, empty or new: massimo.db, opaque.key,
-                 node.key, env and tls/; age -d -i opens it as well
+                 ssh-ed25519 key) into <dir>, empty or new: massimo.db, identity.key
+                 where the backup holds it, env and tls/; age -d -i opens it as well
 
 `+dataDirUsage("store", "info"))
 	}
@@ -124,7 +129,8 @@ func runStore(args []string) error {
 		set.Usage = usage
 		scope := set.String("scope", "", "the scopes, separated by commas: settings, users, integrations, cubes, cube:<serial>, history, all")
 		key := set.String("key", "", "the key file that opens the backup")
-		identity := set.Bool("identity", false, "take the backup's node.key and node id")
+		identity := set.Bool("identity", false, "take the backup's node id and tenant id")
+		identityKey := set.String("identity-key", "", "the key file (identity.key) of the box the backup is of, for a backup that holds none")
 		envFile := set.Bool("env", false, "put the backup's env file where serve reads its own")
 		tlsFiles := set.Bool("tls", false, "put the backup's TLS files where serve keeps its own")
 		plan := set.Bool("plan", false, "print what the restore would do, and change nothing")
@@ -144,7 +150,7 @@ func runStore(args []string) error {
 		if *scope != "" {
 			scopes = []string{*scope}
 		}
-		return newBackupCLI(ctx, os.Stdout).restore(ctx, rest[0], restoreArgs{scopes: scopes, keyFile: *key, identity: *identity, env: *envFile, tls: *tlsFiles, plan: *plan})
+		return newBackupCLI(ctx, os.Stdout).restore(ctx, rest[0], restoreArgs{scopes: scopes, keyFile: *key, identityKeyFile: *identityKey, identity: *identity, env: *envFile, tls: *tlsFiles, plan: *plan})
 	case "backup":
 		set := flag.NewFlagSet("store backup", flag.ContinueOnError)
 		set.Usage = usage
@@ -381,8 +387,8 @@ func storeInspect(args []string, usage func(), dir string, stdout io.Writer) err
 	if err != nil {
 		return fmt.Errorf("store inspect: %s: %w", rest[0], err)
 	}
-	local, lerr := store.ReadNodePublicKey(dir)
-	if sig.Verdict(local) == serverbackup.Bad {
+	local, lerr := store.ReadNodeKeys(context.Background(), dir)
+	if sig.Verdict(local...) == serverbackup.Bad {
 		// Nothing of a manifest its signature does not verify is shown.
 		fmt.Fprintf(stdout, "file:        %s\n", rest[0])
 		fmt.Fprintln(stdout, signatureLine(sig, local, lerr))
@@ -401,12 +407,12 @@ func storeInspect(args []string, usage func(), dir string, stdout io.Writer) err
 // signatureLine is store inspect's and store decrypt's line of who
 // signed a backup, this box being the one whose node key is local; lerr
 // is why it could not be read.
-func signatureLine(sig serverbackup.Signature, local ed25519.PublicKey, lerr error) string {
-	switch v := sig.Verdict(local); {
+func signatureLine(sig serverbackup.Signature, local []ed25519.PublicKey, lerr error) string {
+	switch v := sig.Verdict(local...); {
 	case v == serverbackup.Bad:
 		return "signature:   bad: the manifest was changed since it was made"
 	case v == serverbackup.OtherBox && lerr != nil:
-		return fmt.Sprintf("signature:   good, by the box %s (this box's node.key was not read: whether it is this one is not known)", sig.Fingerprint)
+		return fmt.Sprintf("signature:   good, by the box %s (this box's key file was not read: whether it is this one is not known)", sig.Fingerprint)
 	default:
 		return fmt.Sprintf("signature:   good, by %s (%s)", v, sig.Fingerprint)
 	}
@@ -437,7 +443,14 @@ func printManifest(w io.Writer, path string, m serverbackup.Manifest) {
 	fmt.Fprintf(w, "massimo:     %s, schema version %d (min_reader %d)\n", m.Version, m.Schema.Version, m.Schema.MinReader)
 	c := m.Counts
 	fmt.Fprintf(w, "holds:       %d users, %d integrations, %d Cubes, %d rooms, %d audit rows, %d log rows\n", c.Users, c.Integrations, c.Cubes, c.Rooms, c.Audit, c.Log)
-	files := "massimo.db, opaque.key, node.key"
+	files := "massimo.db"
+	switch {
+	case m.Files.Layout == 0:
+		// a backup of the build before the key file: both are always held
+		files += ", opaque.key and node.key (the key file of the build before)"
+	case m.Files.Key:
+		files += ", identity.key (the key file)"
+	}
 	if m.Files.Env {
 		files += ", env"
 	}
@@ -489,11 +502,11 @@ func storeDecrypt(args []string, usage func(), dir string, stdout, stderr io.Wri
 	if err != nil {
 		return fmt.Errorf("store decrypt: %s: %w", rest[0], err)
 	}
-	local, lerr := store.ReadNodePublicKey(dir)
+	local, lerr := store.ReadNodeKeys(context.Background(), dir)
 	fmt.Fprintf(stdout, "opened the backup %s of %s into %s\n", o.Manifest.UUID, o.Manifest.Created.Format(time.RFC3339), *out)
 	fmt.Fprintln(stdout, signatureLine(o.Signature, local, lerr))
-	if o.Signature.Verdict(local) == serverbackup.OtherBox {
-		fmt.Fprintf(stderr, "store decrypt: warning: the backup was made by the box %s, not by this one as far as its node.key tells; check that it is the box you meant\n", o.Signature.Fingerprint)
+	if o.Signature.Verdict(local...) == serverbackup.OtherBox {
+		fmt.Fprintf(stderr, "store decrypt: warning: the backup was made by the box %s, not by this one as far as its key file tells; check that it is the box you meant\n", o.Signature.Fingerprint)
 	}
 	return nil
 }

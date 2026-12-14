@@ -29,13 +29,15 @@ func runInstall(args []string) error {
 	acmeDirectory := fs.String("acme-directory", "", "with -tls acme, the CA's directory URL, such as Let's Encrypt's staging one, https://acme-staging-v02.api.letsencrypt.org/directory, for a first try (default: Let's Encrypt's)")
 	tlsHTTP := fs.String("tls-http", "", "with -tls acme, also listen on this plain address, such as :80, for the HTTP-01 challenge and the redirect to https://<name>:443/, the port a router forwards")
 	acmeDNSHook := fs.String("acme-dns-hook", "", "with -tls acme, get the certificate by the DNS-01 challenge through this executable, given by its absolute path (packaging/acme-dns-hooks/), readable and executable by the service user; no port, wildcards allowed")
+	keyInBackups := fs.Bool("key-in-backups", false, "put the key file, identity.key, into the server's backups: sets MASSIMO_KEY_IN_BACKUPS=on in the settings, kept by later installs; without it a backup holds no key file and an install says so")
+	noKeyInBackups := fs.Bool("no-key-in-backups", false, "take MASSIMO_KEY_IN_BACKUPS out of the settings again")
 	dryRun := fs.Bool("dry-run", false, "only show what would be done")
 	remove := fs.Bool("remove", false, "stop and remove the service and the binary")
 	purge := fs.Bool("purge", false, "with -remove: also remove the settings and the logs (Linux and macOS: the state and the user too)")
 	root := fs.String("root", "", "Linux and macOS: install below this directory instead of / and run no commands (for images and tests)")
 	fs.Usage = func() {
 		win := install.WindowsPaths("", "")
-		fmt.Fprintf(os.Stderr, `usage: massimo install [-settings <.env>] [-listen <addr>] [-tls-cert <pem> -tls-key <pem> | -tls self-signed [-tls-names <list>] | -tls acme -tls-names <name> [-acme-email <addr>] [-acme-directory <url>] [-tls-http :80 | -acme-dns-hook <script>]] [-no-update-helper] [-reboot-helper | -no-reboot-helper] [-no-start] [-dry-run]
+		fmt.Fprintf(os.Stderr, `usage: massimo install [-settings <.env>] [-listen <addr>] [-tls-cert <pem> -tls-key <pem> | -tls self-signed [-tls-names <list>] | -tls acme -tls-names <name> [-acme-email <addr>] [-acme-directory <url>] [-tls-http :80 | -acme-dns-hook <script>]] [-no-update-helper] [-reboot-helper | -no-reboot-helper] [-key-in-backups | -no-key-in-backups] [-no-start] [-dry-run]
        massimo install -remove [-purge]
 
 Install this binary and massimo serve as a service, or update both when
@@ -86,7 +88,10 @@ See packaging/README.md.
 	if *rebootHelper && *noRebootHelper {
 		return errors.New("-reboot-helper and -no-reboot-helper exclude each other")
 	}
-	o := install.Options{Root: *root, Settings: *settings, NoUpdateHelper: *noHelper, RebootHelper: *rebootHelper, NoRebootHelper: *noRebootHelper, NoStart: *noStart, DryRun: *dryRun, Listen: *listen, TLS: *tlsMode, TLSCert: *tlsCert, TLSKey: *tlsKey, TLSNames: *tlsNames, ACMEEmail: *acmeEmail, ACMEDirectory: *acmeDirectory, TLSHTTP: *tlsHTTP, ACMEDNSHook: *acmeDNSHook, StartChecks: installChecks}
+	if *keyInBackups && *noKeyInBackups {
+		return errors.New("-key-in-backups and -no-key-in-backups exclude each other")
+	}
+	o := install.Options{Root: *root, Settings: *settings, NoUpdateHelper: *noHelper, RebootHelper: *rebootHelper, NoRebootHelper: *noRebootHelper, KeyInBackups: *keyInBackups, NoKeyInBackups: *noKeyInBackups, NoStart: *noStart, DryRun: *dryRun, Listen: *listen, TLS: *tlsMode, TLSCert: *tlsCert, TLSKey: *tlsKey, TLSNames: *tlsNames, ACMEEmail: *acmeEmail, ACMEDirectory: *acmeDirectory, TLSHTTP: *tlsHTTP, ACMEDNSHook: *acmeDNSHook, StartChecks: installChecks}
 	switch runtime.GOOS {
 	case "linux":
 		if *remove {

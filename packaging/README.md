@@ -894,10 +894,17 @@ installer passes with `-data`:
 | Terminal run | the current directory, or `-data <dir>` / `MASSIMO_DATA` | you |
 
 Next to `massimo.db` (mode 0600) live `massimo.db-wal` and `massimo.db-shm`
-while the server runs, `node.key` (0600), the box's Ed25519 key,
-and `opaque.key` (0600), the server's OPAQUE keys,
+while the server runs, `identity.key` (0600), the box's one key file
+(the server's OPAQUE keys; the box's CA key and signing key follow from it),
 without which no password of `auth_version` 2 signs in
-and no secret sealed in the store opens;
+and no secret sealed in the store opens,
+and `opaque.key`, its copy for a rollback;
+the server's backups hold it, but for the one taken before a restore that
+changes the key, only if the server runs with `-key-in-backups`
+(`sudo massimo install -key-in-backups` sets `MASSIMO_KEY_IN_BACKUPS=on`
+in the settings file, `-no-key-in-backups` takes it out),
+and an install without it prints a warning that says so:
+keep a copy of `identity.key` elsewhere then;
 a copy of the database belongs with all of them,
 or is made with `massimo store backup <file>`,
 which is consistent while the server runs.

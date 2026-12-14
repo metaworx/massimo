@@ -3158,6 +3158,28 @@ export interface ServerBackupList {
   targets?: ServerBackupTargetState[];
   /** The keys set, not the pending ones; 0 makes no backup */
   keys?: number;
+  /**
+   * Whether the backups hold the key file, identity.key, and the state of the
+   * warning that they do not
+   */
+  key_file?: {
+    /**
+     * This server was started with the option that puts the key file into its
+     * backups (serve -key-in-backups, MASSIMO_KEY_IN_BACKUPS=on)
+     */
+    in_backups?: boolean;
+    /** The warning that the key file is not in the backups is open */
+    warning?: boolean;
+    /** What raised the warning */
+    occasion?: "first_start" | "first_config" | "option_gone" | "new_key";
+    /**
+     * While the warning is open, but for a new_key: any backup made before
+     * still holds the key file; the keys derived from it, the box's future CA
+     * included, are known to whoever can open one; a new key, a later release's
+     * command, closes that
+     */
+    note?: string;
+  };
   /** The daily time, HH:MM in the box's time (setting serverbackup.time) */
   time?: string;
   /** @format date-time */
@@ -3359,14 +3381,27 @@ export interface ServerRestoreRequest {
    */
   key_file: string;
   /**
+   * The text of identity.key (or the opaque.key of a build before it) of the
+   * box the backup is of, for a backup that holds no key file; held in memory
+   * for the request, kept by no audit row. Checked against the backup's record
+   * of its keys (422 server_restore_key_wrong)
+   */
+  identity_key?: string;
+  /**
    * settings, users, integrations, cubes (every Cube of the backup),
    * cube:<serial>, history, or all; each item may list several, separated by
    * commas
    */
   scopes?: string[];
-  /** Take the backup's node.key and node id; this box keeps its own without */
+  /**
+   * Take the backup's node id and tenant id; this box keeps its own without.
+   * The key file comes with users and sign-in
+   */
   take_identity?: boolean;
-  /** Put the backup's env file where this server reads its own */
+  /**
+   * Put the backup's env file where this server reads its own; this box's line
+   * of MASSIMO_KEY_IN_BACKUPS stays
+   */
   env?: boolean;
   /** Put the backup's TLS files where this server keeps its own */
   tls?: boolean;
@@ -3432,6 +3467,19 @@ export interface ServerRestoreFile {
   before?: string;
 }
 
+/**
+ * The fingerprints (SHA256: and unpadded base64 of a SHA-256) of a box's keys'
+ * public parts
+ */
+export interface KeyFingerprints {
+  /** Of the CA key's SubjectPublicKeyInfo */
+  ca?: string;
+  /** Of the signing key's 32 bytes */
+  signing?: string;
+  /** Of the OPAQUE server's public key */
+  opaque?: string;
+}
+
 export interface ServerRestorePlan {
   backup?: {
     uuid?: string;
@@ -3486,6 +3534,31 @@ export interface ServerRestorePlan {
   /** The params of tls_refused_code, by name */
   tls_refused_params?: Record<string, unknown>;
   files?: ServerRestoreFile[];
+  /** What the box's keys are afterwards (docs/store.md, "The key file") */
+  keys?: {
+    /** The restore takes a key file (users and sign-in) */
+    taken?: boolean;
+    /**
+     * Where the key file comes from: the backup's identity.key, the opaque.key
+     * of a backup made before it, this box's own, or the file named by
+     * identity_key; absent where none is found
+     */
+    source?: "backup" | "backup-opaque" | "box" | "file";
+    before?: KeyFingerprints;
+    after?: KeyFingerprints;
+    /** The box's keys differ afterwards */
+    changes?: boolean;
+    /** The key is another box's, by its fingerprints: that box keeps it too */
+    shared?: boolean;
+    /**
+     * How many former keys of the backup's box the restore adds to this box's
+     * record of former keys (only where the backup proves its record; never an
+     * entry the record has already); absent where none
+     */
+    former_added?: number;
+    /** What changes and what stops working, in words */
+    effects?: string[];
+  };
   restart?: {
     /** This server can restart itself */
     available?: boolean;
@@ -3613,7 +3686,12 @@ export interface NewBoxRestoreRequest {
    * a passphrase
    */
   key_file: string;
-  /** Take the backup's node.key and node id; this box keeps its own without */
+  /**
+   * The text of identity.key of the box the backup is of, for a backup that
+   * holds none, as ServerRestoreRequest says
+   */
+  identity_key?: string;
+  /** Take the backup's node id and tenant id; this box keeps its own without */
   take_identity?: boolean;
   /** Put the backup's env file where this server reads its own */
   env?: boolean;

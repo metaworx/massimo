@@ -187,6 +187,9 @@ func InstallDarwin(o Options) error {
 	if err := in.tlsFiles(EnvDir+"/"+certName, EnvDir+"/"+keyName, EnvPath, true); err != nil {
 		return err
 	}
+	if err := in.keyOption(EnvPath, true); err != nil {
+		return err
+	}
 	serve, helper, err := launchdPlists(listen, in.tlsEffective(in.path(EnvPath)), in.NoUpdateHelper)
 	if err != nil {
 		return err

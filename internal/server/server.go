@@ -397,6 +397,11 @@ type Options struct {
 	// to besides its own (openHostAllowed): MASSIMO_ALLOWED_HOSTS
 	// (ParseAllowedHosts) and the host of MASSIMO_PUBLIC_URL.
 	AllowedHosts []string
+	// KeyInBackups is whether this start puts the key file, identity.key,
+	// into the server's backups (serve -key-in-backups,
+	// MASSIMO_KEY_IN_BACKUPS; keyfile.go): the option of the start, never
+	// a setting of the store.
+	KeyInBackups bool
 	// BackupTLSFiles are the TLS files a server backup carries beside
 	// the store and the settings file (SettingsFile), with their roles,
 	// read at each backup: what serve was started with (internal/serve,

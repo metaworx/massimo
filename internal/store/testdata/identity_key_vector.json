@@ -1,0 +1,29 @@
+{
+  "note": "FAKE TEST KEY, NOT A SECRET OF ANY BOX: the known answers of the key file's derivations (docs/store.md, \"The key file\"). The CA key is HKDF-SHA256 (no salt) of the 96 key bytes with the info label and 32 bytes of output, read as a P-256 scalar; where the 32 bytes are no scalar from 1 to the order less one, the next label is tried, the label with a space and its number after it (retry_labels), from 1. The signing key is the Ed25519 key of the seed HKDF-SHA256 gives with its label. The key file's text is a PEM block of 96 bytes.",
+  "key_hex": "46414b452d544553542d4b45592d4e4f542d412d53454352455400000000000146414b45205445535420534545442c204e4f54204120534543524554204f4620414e5920424f583b204f4e4c5920464f5220544845204b4e4f574e2d414e5357",
+  "key_file": "-----BEGIN MASSIMO IDENTITY KEY-----\nRkFLRS1URVNULUtFWS1OT1QtQS1TRUNSRVQAAAAAAAFGQUtFIFRFU1QgU0VFRCwg\nTk9UIEEgU0VDUkVUIE9GIEFOWSBCT1g7IE9OTFkgRk9SIFRIRSBLTk9XTi1BTlNX\n-----END MASSIMO IDENTITY KEY-----\n",
+  "ca": {
+    "label": "massimo identity ca v1",
+    "retry_labels": [
+      "massimo identity ca v1 1",
+      "massimo identity ca v1 2"
+    ],
+    "retry_rule": "try the label, then the label and \" 1\", \" 2\", and on, up to 64 tries",
+    "hkdf_hex": "f90b409247c03bdcb0623970545631b7ab0b2d0a119d3f2b2556a5301b1ead49",
+    "private_hex": "f90b409247c03bdcb0623970545631b7ab0b2d0a119d3f2b2556a5301b1ead49",
+    "public_spki_der_base64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA==",
+    "fingerprint": "SHA256:4QJAF/GZ8uQZVGXrlzhri4xzuu3JGnhDeQ7Pcry3I4w"
+  },
+  "signing": {
+    "label": "massimo identity signing v1",
+    "seed_hex": "7ee7f50acd6a062f351fd65e99d9cbcdc20464c0d660020fa408efb17f7b9e09",
+    "public_base64": "MoD+RPktMEEdKab56ll4QlOdvJS8l3G6/ABwEImPtwU=",
+    "fingerprint": "SHA256:xDcgwKe4kK0saw1Ii+murqXXUUG8DtZkfJ8ILB7Pujw",
+    "text": "massimo identity vector v1: a fixed text",
+    "signature_base64": "8pvy6WxhYQOutbv5Ey4S8i2YXmP+dFxmbPRf9cuh/u/5KlTCenuozjEKVkG3JjPu61v/omr7vj0CC4Txh5FUCQ=="
+  },
+  "opaque": {
+    "public_hex": "6849a180d3bdc2c3cb5dfa8a896ffffc2e208761a99c3051fe388a3b47818535",
+    "fingerprint": "SHA256:xPGHS1bhhV5aswfFKi1TQPt6kvWMO8pRi3GcJUm4zeo"
+  }
+}

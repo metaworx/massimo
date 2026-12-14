@@ -328,7 +328,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `audit` | read the audit | `GET /api/v1/audit`; with `settings`, `PUT /api/v1/settings` with `audit.keep_days` |
 | `auth` | the OpenID Connect providers users sign in through; seeded for no role | `GET`/`POST /api/v1/providers`, `PUT`/`DELETE /api/v1/providers/{key}` |
 | `integrations` | the registered integrations: requests, approval, their maximum, their users and links ("Integrations", below); an integration's users but those stored as `owner`: their name, state, end date, keys and removal, and a role within their integration's maximum ("Users", below) | `GET /api/v1/integrations`, `GET …/integrations/found`, `GET`/`PUT`/`DELETE …/integrations/{uuid}`, `POST …/integrations/{uuid}/approve`, `POST …/integrations/{uuid}/refuse`, `POST …/integrations/{uuid}/accept-instance`, `PUT …/integrations/{uuid}/users/{id}`; the users routes for an integration's users |
-| `backup.server` | the server's own backups: make one now, pin, check, download and upload one, push and pull a copy, delete one, and the targets with what each takes and its retention; the keys' list; includes `backup.retry`; seeded for no role, never an integration's ("Server backups", below) | `POST /api/v1/server-backups`, `POST …/server-backups/upload`, `PUT …/server-backups/{id}/pin`, `POST …/server-backups/{id}/check`, `GET …/server-backups/{id}/file`, `PUT`/`DELETE …/server-backups/{id}/copies/{target}`, `POST …/copies/{target}/pull`, `DELETE …/server-backups/{id}`, `GET`/`POST /api/v1/server-backup-targets`, `GET …/server-backup-targets/kinds`, `PUT`/`DELETE …/server-backup-targets/{uuid}`, `POST …/server-backup-targets/{uuid}/test`, `GET /api/v1/server-backup-keys` |
+| `backup.server` | the server's own backups: make one now, pin, check, download and upload one, push and pull a copy, delete one, and the targets with what each takes and its retention; the keys' list; includes `backup.retry`; seeded for no role, never an integration's ("Server backups", below) | `POST /api/v1/server-backups`, `POST …/server-backups/upload`, `POST …/server-backups/key-file/settle`, `PUT …/server-backups/{id}/pin`, `POST …/server-backups/{id}/check`, `GET …/server-backups/{id}/file`, `PUT`/`DELETE …/server-backups/{id}/copies/{target}`, `POST …/copies/{target}/pull`, `DELETE …/server-backups/{id}`, `GET`/`POST /api/v1/server-backup-targets`, `GET …/server-backup-targets/kinds`, `PUT`/`DELETE …/server-backup-targets/{uuid}`, `POST …/server-backup-targets/{uuid}/test`, `GET /api/v1/server-backup-keys` |
 | `backup.retry` | see the state of the server's backups and retry a failed backup or copy, nothing more (the manager's by default) | `GET /api/v1/server-backups`, `POST …/server-backups/{id}/retry` |
 
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_capability-rules.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
@@ -594,6 +594,7 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/settings` | auth.key_idle_days changed; auth.password_login turned on | every other key |
 | `POST /api/v1/server-backups` | – | always |
 | `POST /api/v1/server-backups/upload` | always | – |
+| `POST /api/v1/server-backups/key-file/settle` | – | always |
 | `PUT /api/v1/server-backups/{id}/pin` | – | always |
 | `POST /api/v1/server-backups/{id}/check` | – | always |
 | `DELETE /api/v1/server-backups/{id}` | – | always |
@@ -1056,6 +1057,7 @@ first why this box starts none from the API, then why not now:
 | `server_backup_no_key` | 409 | – | no key is set, so no backup is made |
 | `server_backup_no_copy` | 409 | – | no target holds a copy of the backup |
 | `server_backup_has_copies` | 409 | – | `DELETE …/server-backups/{id}` of a backup a target holds a copy of |
+| `server_backup_key_stays_local` | 409 | – | a push by hand of a backup that holds the box's key file (the backup taken before a restore that changes the key) to a target that is not local, on a server started without `-key-in-backups` |
 | `server_backup_not_retried` | 409 | – | a retry of a backup made by hand that failed |
 | `server_backup_nothing_to_retry` | 409 | – | a retry of a backup of which nothing failed |
 | `server_backup_pull_local` | 409 | – | a pull from the local target |
@@ -1130,7 +1132,10 @@ answers its code with `502`:
 | `backup_target_host_key_unconfirmed` | – | `key_type`, `key` | an SFTP host's key, `key`, is not confirmed yet as the target's `host_key` |
 | `backup_target_host_key_changed` | – | `key_type`, `key`, `pinned` | an SFTP host shows the key `key`, not the one confirmed, `pinned` |
 | `backup_target_key_refused` | – | `user`, `detail` | an SFTP host refused the target's key for `user` |
-| `server_restore_no_node_key` | 502 | – | the identity asked of a backup that holds no `node.key` |
+| `server_restore_no_identity_key` | 422 | – | users and sign-in, or any scope whose rows hold a sealed value, asked of a backup that holds no key file, where this box's is not the one the backup's record names and no `identity_key` was given |
+| `server_restore_key_replaced` | 409 | – | the key file the restore would take is one this box's record lists as replaced on purpose (`new-key`) |
+| `server_restore_key_wrong` | 422 | – | the `identity_key` given is not the key file the backup's record names |
+| `server_identity_key_bad` | 400 | – | `identity_key` does not read as a key file |
 | `server_restore_no_env_file` | 502 | – | the env file asked of a backup that holds none |
 | `server_restore_no_env_place` | 502 | – | the server reads no env file the backup's could go into |
 | `server_restore_no_tls_files` | 502 | – | the TLS files asked of a backup that holds none |
@@ -1428,7 +1433,7 @@ A refusal of another kind has no code:
 | `start_trusted_proxy_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_TRUSTED_PROXIES`, is neither an address nor a CIDR |
 | `start_restart_bad` | – | `variable`, `value` | `MASSIMO_RESTART` is none of `auto`, `exit` and `off` |
 | `start_sighup_bad` | – | `variable`, `value` | `MASSIMO_SIGHUP` is none of `auto`, `reload` and `stop` |
-| `start_switch_bad` | – | `variable`, `value` | the switch `MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE` or `MASSIMO_COMMON_PASSWORDS` is neither on nor off |
+| `start_switch_bad` | – | `variable`, `value` | the switch `MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE`, `MASSIMO_KEY_IN_BACKUPS` or `MASSIMO_COMMON_PASSWORDS` is neither on nor off |
 | `start_cube_hidden_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_CUBE_IGNORE` or of a Cube's own, is no radio address of six hex digits |
 | `start_tls_mode_bad` | – | `variable`, `value` | `MASSIMO_TLS` is none of `off`, `files`, `self-signed` and `acme` |
 | `start_needs_acme` | – | `variable`, `value` | `MASSIMO_TLS_HTTP` or `MASSIMO_ACME_DNS_HOOK` is set without TLS by ACME |
@@ -8050,6 +8055,26 @@ The other routes of a backup, `backup.server`'s:
   all but a request of one byte range from an explicit byte above 0,
   `bytes=N-` or `bytes=N-M`, without `If-Range`:
   a download resumed, which is not checked again.
+- `POST /api/v1/server-backups/key-file/settle` (`backup.server`) settles the
+  warning that the key file, `identity.key`, is not in the server's backups,
+  and answers `{"settled": true}` where one was open.
+  The warning is the log's `key_file` line at warn,
+  with an audit row `serverbackup.key_file_warning` of the system,
+  raised once on each of four occasions (`first_start`, `first_config`,
+  `option_gone`,
+  `new_key`) of a server started without `-key-in-backups`
+  (`MASSIMO_KEY_IN_BACKUPS=on`);
+  a start with the option settles it as this route does,
+  each writing the log's `key_file_ok` line;
+  `POST /api/v1/log/alerts/{id}/settle` does not settle it.
+  `GET /api/v1/server-backups` says in `key_file` whether this server was
+  started with the option (`in_backups`) and whether the warning is open
+  (`warning`, with its `occasion` and, as `note`,
+  that any backup made before still holds the key file:
+  the keys derived from it, the box's future CA included,
+  are known to whoever can open one,
+  and a new key, a later release's command, closes that;
+  no `note` for a `new_key`).
 - `POST /api/v1/server-backups/upload`, the file as the body (at most 8 GiB),
   takes a backup made elsewhere to the local target, pulled;
   `400` for a file that is no backup,
@@ -8187,8 +8212,22 @@ held in memory for the request alone, never written, and kept by no audit row,
 `key_file` an age identity or an OpenSSH `ssh-ed25519` key without a passphrase;
 `scopes` of `settings`, `users`, `integrations`,
 `cubes` (every Cube of the backup), `cube:<serial>`, `history` and `all`;
-`take_identity` the backup's `node.key` and node id,
-this box keeping its own without;
+`take_identity` the backup's node id and tenant id,
+this box keeping its own without (the key file is no part of it:
+it comes with `users`);
+`identity_key` the text of `identity.key` of the box the backup is of,
+for a backup that holds none, held in memory like `key_file`:
+a restore of `users` takes the key file from the backup where it holds one,
+from this box where its key file is the one the backup's record names,
+else from `identity_key`,
+and is `422` `server_restore_no_identity_key` without one;
+the plan's `keys` says which,
+the fingerprints of the box's keys before and after (`before`, `after`),
+whether they `changes`, whether the key is another box's (`shared`,
+decided by the keys' fingerprints: a key this box had before is not),
+how many former keys of the backup's box the restore adds to this box's record
+(`former_added`, only where the backup proves its record;
+none that the record has already), and what that means (`effects`);
 `env` the backup's env file where this server reads its own,
 `tls` its TLS files where this server keeps its own,
 each file replaced kept beside as `<name>.before-restore`.
@@ -8298,10 +8337,11 @@ may hold them; `GET /api/v1/me` says `new_box` where they answer.
   a file the list names, fetches that backup and holds it as an upload;
   `404` for a name it does not list.
 - `POST /api/v1/setup/backup/plan`,
-  `{"backup": "0193…", "key_file": "…", "take_identity": false, "env": false,
-  "tls": false}`,
+  `{"backup": "0193…", "key_file": "…", "identity_key": "…", "take_identity": false, "env": false, "tls": false}`,
   answers as `POST …/server-backups/{id}/restore/plan` does, for every scope,
-  and changes nothing;
+  its `keys` too, and changes nothing;
+  `identity_key` is the text of the key file of a backup that holds none
+  (as for the restore of a server that has users);
   `backup` is the uuid the upload or the fetch answered,
   so that the plan and the restore are of the backup planned:
   another handed since is `409`;

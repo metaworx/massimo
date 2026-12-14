@@ -29,6 +29,17 @@
  * files where it holds them, each switch planned again; the plan's
  * refusal is said, Start from this backup off with it, it and the
  * restore's errors by their codes in the page's language (refusalText).
+ * A backup that holds no key file, or whose key the plan says is needed or
+ * wrong (the plan's keys, the refusals server_restore_no_identity_key and
+ * server_restore_key_wrong), asks for the key file of the box it is of
+ * (identity.key, pasted or read from a file, held like the key, sent as
+ * identity_key and emptied with it); the plan's keys are said as text: where
+ * the key file comes from, the CA and signing keys' fingerprints, whether they
+ * change, whether another box has them, and how many former keys of the
+ * backup's box are added to this box's record. The field takes the focus when
+ * it first appears. The server's effects, English sentences written for a box
+ * in use, are not shown: these lines say what holds here, in the page's
+ * language.
  * Start asks first, then restores (…/restore) and follows the restart as Maintenance
  * follows one, by /healthz's start; then who is in is read: the server
  * has the backup's users, since it restores no backup without an enabled
@@ -71,6 +82,9 @@ interface Options {
 }
 
 const NO_OPTIONS: Options = { identity: false, env: false, tls: false };
+
+/** KEY_ASKED says the codes of a plan's refusal, or of a restore's, that ask for the key file of the backup's box. */
+const KEY_ASKED = ["server_restore_no_identity_key", "server_restore_key_wrong", "server_identity_key_bad"];
 
 /** textOr is the text of key, else fallback where the texts have none (a kind or a field a later block adds without its text). */
 function textOr(key: string, fallback: string): string {
@@ -138,6 +152,11 @@ export function FromBackup() {
   const [opts, setOpts] = useState<Options>(NO_OPTIONS);
   const [said, setSaid] = useState<Outcome | null>(null);
   const keyRef = useRef<HTMLTextAreaElement>(null);
+  const idKeyRef = useRef<HTMLTextAreaElement>(null);
+  // the backup's box's key file is asked for once a plan or a refusal has said so, until the step is emptied
+  const [askKey, setAskKey] = useState(false);
+  // the field takes the focus once, when it first appears and can (not while a request disables it)
+  const focusIdKey = useRef(false);
   const sourceRef = useRef<HTMLSelectElement>(null);
   // the request under way, for its button's ring: one at a time, the card working meanwhile
   const [doing, setDoing] = useState("");
@@ -159,7 +178,9 @@ export function FromBackup() {
     setPlan(null);
     setOpts(NO_OPTIONS);
     setSaid(null);
+    setAskKey(false);
     if (keyRef.current) keyRef.current.value = "";
+    if (idKeyRef.current) idKeyRef.current.value = "";
   };
   // each opening empties the step, the key's field with it, as the card's own fields
   // biome-ignore lint/correctness/useExhaustiveDependencies: opened is read from the card's store, which Biome takes for a stable import; the effect is for each opening, so it is listed.
@@ -172,6 +193,7 @@ export function FromBackup() {
   useLayoutEffect(() => {
     if (open) return;
     if (keyRef.current) keyRef.current.value = "";
+    if (idKeyRef.current) idKeyRef.current.value = "";
     forgetTarget();
   }, [open]);
   // a sign-out empties the whole step (forgetCard)
@@ -185,12 +207,32 @@ export function FromBackup() {
     if (!focus.n || focus.on !== "backup") return;
     sourceRef.current?.focus();
   }, [focus]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: working and doing are what disable the field, listed so that the focus follows once the request is over.
+  useLayoutEffect(() => {
+    if (!focusIdKey.current || !askKey || working || doing) return;
+    focusIdKey.current = false;
+    idKeyRef.current?.focus();
+  }, [askKey, working, doing]);
   const kind0 = kinds?.find((k) => k.name === kind);
   const key = () => keyRef.current?.value.trim() || "";
+  /** idKeyBody is the key file of the backup's box as the requests carry it, none where the field is empty. */
+  const idKeyBody = () => {
+    const v = idKeyRef.current?.value.trim() || "";
+    return v ? { identity_key: v } : {};
+  };
+  /** asksKey says that a plan wants the backup's box's key file: its keys take one that no place gave, or the one given is not the record's. */
+  /** wantKey shows the field for the backup's box's key file, its focus where it was not shown. */
+  const wantKey = () => {
+    if (!askKey) focusIdKey.current = true;
+    setAskKey(true);
+  };
+  const asksKey = (p: ServerRestorePlan) =>
+    KEY_ASKED.includes(p.refused_code || "") || (!!p.keys?.taken && (!p.keys.source || p.keys.source === "file"));
   /** fails says a refusal: a 401 has turned the card already (api), a 409 reads who is in, which turns it where the server has users now. */
   const fails = (e: unknown, textKey: string) => {
-    const err = e as Error & { status?: number };
+    const err = e as Error & { status?: number; code?: string };
     if (err.status === 401) return;
+    if (KEY_ASKED.includes(err.code || "")) wantKey();
     setSaid({ text: t(textKey, { error: err.message }), ok: false });
     if (err.status === 409) void loadMe();
   };
@@ -280,8 +322,10 @@ export function FromBackup() {
       setOpts(o);
       try {
         // the backup handed, by its uuid: another handed since is refused, so that the plan is of the one shown
-        const body = { backup: held?.uuid || "", key_file: k, take_identity: o.identity, env: o.env, tls: o.tls };
-        setPlan(await api<ServerRestorePlan>("POST", SETUP + "/plan", body));
+        const body = { backup: held?.uuid || "", key_file: k, take_identity: o.identity, env: o.env, tls: o.tls, ...idKeyBody() };
+        const p = await api<ServerRestorePlan>("POST", SETUP + "/plan", body);
+        if (asksKey(p)) wantKey();
+        setPlan(p);
       } catch (e) {
         setPlan(null);
         fails(e, "newBox.failed");
@@ -293,8 +337,16 @@ export function FromBackup() {
       setPlan(null);
     });
   };
+  const readIdKey = (file: File) => {
+    file.text().then((text) => {
+      if (idKeyRef.current) idKeyRef.current.value = text;
+      setPlan(null);
+    });
+  };
   const back = () => {
     if (keyRef.current) keyRef.current.value = "";
+    if (idKeyRef.current) idKeyRef.current.value = "";
+    setAskKey(false);
     setPlan(null);
     setOpts(NO_OPTIONS);
     setSaid(null);
@@ -309,7 +361,7 @@ export function FromBackup() {
     let res: ServerRestoreResult | null = null;
     try {
       // the backup planned, by its uuid: one handed since is refused, not restored unplanned
-      const body = { backup: plan?.backup?.uuid || held?.uuid || "", key_file: k, take_identity: opts.identity, env: opts.env, tls: opts.tls };
+      const body = { backup: plan?.backup?.uuid || held?.uuid || "", key_file: k, take_identity: opts.identity, env: opts.env, tls: opts.tls, ...idKeyBody() };
       res = await api<ServerRestoreResult>("POST", SETUP + "/restore", body);
     } catch (e) {
       const err = e as Error & { status?: number; data?: ServerRestoreResult };
@@ -324,6 +376,7 @@ export function FromBackup() {
       }
     }
     if (keyRef.current) keyRef.current.value = "";
+    if (idKeyRef.current) idKeyRef.current.value = "";
     ask.done(false);
     const extra = res.error ? " " + t("newBox.fileFailed", { error: refusalText(res) }) : "";
     if (!res.restart?.started) {
@@ -367,6 +420,7 @@ export function FromBackup() {
         return <TextField key={id} id={id} label={label} value={config[fk] || ""} set={set} />;
     }
   };
+  const keys = plan?.keys;
   const refused = plan?.refused ? refusalText({ error: plan.refused, code: plan.refused_code, params: plan.refused_params }) : "";
   const answers = !!plan && !plan.identity?.this_box && plan.identity?.answers === true;
   const cubes = (plan?.cubes || []).map((c) => (c.name ? c.name + " (" + c.serial + ")" : c.serial || "")).join(", ");
@@ -414,6 +468,16 @@ export function FromBackup() {
               inputLabel={t("newBox.keyFile")} onFile={readKey} />
             <button type="button" id="new-box-open" {...busyProps("", doing === "plan", working || !!held.newer)} onClick={() => planWith(NO_OPTIONS)}>{t("newBox.open")}</button>
           </div>
+          <div id="new-box-idkey-box" class={"new-box-idkey" + hid(!askKey)}>
+            <Field label={t("newBox.idKey")} id="new-box-idkey" wide hint={t("newBox.idKeyHint")} hintId="new-box-idkey-hint">
+              <textarea ref={idKeyRef} id="new-box-idkey" class="field-control mono new-box-key" rows={3} autocomplete="off" autocapitalize="none"
+                spellcheck={false} aria-describedby="new-box-idkey-hint" disabled={working} onInput={() => setPlan(null)} />
+            </Field>
+            <div class="actions">
+              <FileButton id="new-box-idkey-file" label={t("newBox.idKeyFile")} accept=".txt,.key,text/plain" off={working} inputId="new-box-idkey-file-input"
+                inputLabel={t("newBox.idKeyFile")} onFile={readIdKey} />
+            </div>
+          </div>
         </div>
       )}
       {plan && (
@@ -426,6 +490,18 @@ export function FromBackup() {
           {answers && <p id="new-box-answers" class="notice small" role="note">{t("newBox.identityAnswers")}</p>}
           {plan.env && <Switch id="new-box-env" label={t("newBox.env")} checked={opts.env} disabled={working} onChange={(on) => planWith({ ...opts, env: on })} />}
           {(plan.tls || 0) > 0 && <Switch id="new-box-tls" label={t("newBox.tls")} checked={opts.tls} disabled={working} onChange={(on) => planWith({ ...opts, tls: on })} />}
+          {keys?.taken && (
+            <div id="new-box-keys" class="new-box-keys small">
+              {keys.source && <p id="new-box-keys-source">{t("newBox.keysSource", { source: t("newBox.keysFrom." + keys.source) })}</p>}
+              {keys.after && <p id="new-box-keys-after" class="mono">{t("newBox.keysAfter", { ca: keys.after.ca || "–", signing: keys.after.signing || "–" })}</p>}
+              {keys.changes && keys.before && (
+                <p id="new-box-keys-before" class="muted mono">{t("newBox.keysBefore", { ca: keys.before.ca || "–", signing: keys.before.signing || "–" })}</p>
+              )}
+              {keys.changes && <p id="new-box-keys-changes">{t("newBox.keysChanges")}</p>}
+              {keys.shared && <p id="new-box-keys-shared" class="notice" role="note">{t("newBox.keysShared")}</p>}
+              {(keys.former_added || 0) > 0 && <p id="new-box-keys-former">{t("newBox.keysFormer", { n: String(keys.former_added) })}</p>}
+            </div>
+          )}
           {refused && <p id="new-box-refused" class="notice small" role="alert">{refused}</p>}
         </div>
       )}

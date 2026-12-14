@@ -106,7 +106,7 @@ func TestOpaqueKeyFile(t *testing.T) {
 		t.Error("the record does not sign in after the store is opened again")
 	}
 	s.Close()
-	if err := os.WriteFile(OpaqueKeyPath(dir), []byte("not a key"), 0o600); err != nil {
+	if err := os.WriteFile(IdentityKeyPath(dir), []byte("not a key"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if s, err := Open(dir, Options{Logger: quiet()}); err == nil {

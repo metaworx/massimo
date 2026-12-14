@@ -188,11 +188,7 @@ func TestFactorSealed(t *testing.T) {
 	s := open(t, dir)
 	anna, codes := withFactor(t, s, "anna", 0)
 	s.Close()
-	opq, err := os.ReadFile(OpaqueKeyPath(dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Remove(OpaqueKeyPath(dir))
+	opq := anotherKey(t, dir)
 	s = open(t, dir)
 	f, ok, err := s.Factor(ctx, anna.ID)
 	if err != nil || !ok || !f.SecretLost || f.Secret != nil {
@@ -208,9 +204,8 @@ func TestFactorSealed(t *testing.T) {
 		t.Errorf("%d wrong codes counted", n)
 	}
 	s.Close()
-	if err := os.WriteFile(OpaqueKeyPath(dir), opq, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	setKey(t, dir, opq)
+	dropRecord(t, dir) // the record names the other key
 	s = open(t, dir)
 	if ok, _ := useRecovery(t, s, anna.ID, codes[0]); !ok {
 		t.Fatal("a recovery code with the key found again")

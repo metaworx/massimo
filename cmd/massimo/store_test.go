@@ -145,7 +145,7 @@ func TestStoreInspectAndDecrypt(t *testing.T) {
 	}
 	r.Label = "laptop"
 	backup := filepath.Join(t.TempDir(), "backup.zip")
-	m, err := serverbackup.Write(context.Background(), serverbackup.Inputs{Store: st, Trigger: serverbackup.TriggerManual, Label: "by hand", Version: "test"}, []serverbackup.Recipient{r}, backup)
+	m, err := serverbackup.Write(context.Background(), serverbackup.Inputs{Store: st, Trigger: serverbackup.TriggerManual, Label: "by hand", Version: "test", KeyInBackups: true}, []serverbackup.Recipient{r}, backup)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,9 +197,15 @@ func TestStoreInspectAndDecrypt(t *testing.T) {
 	if !strings.Contains(out.String(), "opened the backup "+m.UUID) || !strings.Contains(out.String(), "signature:   good, by this box ("+m.Node.Fingerprint+")") || errOut.Len() > 0 {
 		t.Fatalf("printed %q and %q", out.String(), errOut.String())
 	}
-	for _, name := range []string{store.FileName, store.OpaqueKeyFileName, store.KeyFileName, "files.json"} {
+	for _, name := range []string{store.FileName, store.IdentityKeyFileName, "files.json"} {
 		if _, err := os.Stat(filepath.Join(opened, name)); err != nil {
 			t.Error(err)
+		}
+	}
+	// the build before took opaque.key and node.key: this one's key file is the one, and only with the option
+	for _, name := range []string{store.OpaqueKeyFileName, store.KeyFileName} {
+		if _, err := os.Stat(filepath.Join(opened, name)); err == nil {
+			t.Errorf("the backup holds %s", name)
 		}
 	}
 

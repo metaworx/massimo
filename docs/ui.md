@@ -483,6 +483,24 @@ where the backup holds them, each switch planned again;
 a refusal of the plan, such as a server that cannot restart itself, is said,
 in the page's language as the restore's errors are (AP ErrorCauses, D3-A),
 and **Start from this backup** is off with it.
+A backup that holds no key file,
+or whose key file the plan says is needed or wrong (the plan's `keys` without a
+`source`, or `source: file`;
+the refusals `server_restore_no_identity_key` and `server_restore_key_wrong`),
+shows a second field, **Key file of the backup's box**, hidden before,
+where the text of that box's `identity.key` is pasted or read from a file
+(**Read the key file from a file…**);
+it is sent as `identity_key` in the bodies of the plan and of the restore where
+it is not empty, held like the key and emptied with it (at each opening,
+at Back, when the card closes and once the restore is sent),
+and **Open with the key** plans again with it.
+The plan's `keys` are said as text under the switches:
+where the key file comes from, the CA and signing keys' fingerprints after and,
+where they change, now, that they change, that another box has them,
+how many former keys of the backup's box are added to this box's record
+(`former_added`); the server's `effects`, English sentences written for a box
+in use, are not shown.
+The field takes the focus when it first appears.
 Start from this backup asks first, then restores and follows the restart
 by `/healthz`'s start as Maintenance's restart does;
 then the card turns to the sign-in, saying that the backup's users sign in now,

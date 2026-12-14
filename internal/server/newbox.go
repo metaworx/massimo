@@ -525,6 +525,7 @@ func (s *Server) fetchNewBoxTarget(w http.ResponseWriter, r *http.Request) error
 type newBoxRequest struct {
 	Backup       string `json:"backup"`
 	KeyFile      string `json:"key_file"`
+	IdentityKey  string `json:"identity_key"`
 	TakeIdentity bool   `json:"take_identity"`
 	Env          bool   `json:"env"`
 	TLS          bool   `json:"tls"`
@@ -548,8 +549,12 @@ func (s *Server) newBoxOptions(w http.ResponseWriter, r *http.Request) (serverba
 	if _, err := serverbackup.ParseIdentities([]byte(req.KeyFile)); err != nil {
 		return serverbackup.RestoreOptions{}, "", refuseSaying(http.StatusBadRequest, err.Error(), codeBackupKeyFileBad)
 	}
+	idKey, err := identityKeyOf(req.IdentityKey)
+	if err != nil {
+		return serverbackup.RestoreOptions{}, "", err
+	}
 	o := serverbackup.RestoreOptions{Key: []byte(req.KeyFile), Scopes: []string{serverbackup.ScopeAll}, Identity: req.TakeIdentity, Env: req.Env,
-		TLS: req.TLS, NoBackupFirst: true, NoUsers: true, NoData: true}
+		IdentityKey: idKey, TLS: req.TLS, NoBackupFirst: true, NoUsers: true, NoData: true}
 	if s.opts.RestoreTLSPlace != nil {
 		o.TLSPlace = s.opts.RestoreTLSPlace()
 	}
@@ -619,7 +624,7 @@ func (s *Server) planNewBox(w http.ResponseWriter, r *http.Request) error {
 		"backup": map[string]any{"uuid": p.Manifest.UUID, "time": p.Manifest.Created, "trigger": p.Manifest.Trigger, "label": p.Manifest.Label,
 			"version": p.Manifest.Version, "schema": p.Manifest.Schema.Version},
 		"identity": id, "migrated": p.Migrated, "scopes": p.Selection.Scopes, "serials": p.Selection.Serials, "cubes": orEmpty(p.Cubes),
-		"env": p.Env, "tls": p.TLS, "files": orEmpty(p.Files), "report": p.Report, "refused": p.Refused,
+		"env": p.Env, "tls": p.TLS, "files": orEmpty(p.Files), "keys": p.Keys, "report": p.Report, "refused": p.Refused,
 		"restart": planRestart(v),
 	}
 	sbBeside(ans, "refused", p.RefusedBy)

@@ -117,6 +117,10 @@ var startChecks = []startCheck{
 		_, err := parseSwitch(env.Announce, get(env.Announce))
 		return refusedValue(server.StartSwitch, env.Announce, get, err)
 	}},
+	{[]string{env.KeyInBackups}, func(get func(string) string, _ []string) error {
+		_, err := parseSwitch(env.KeyInBackups, get(env.KeyInBackups))
+		return refusedValue(server.StartSwitch, env.KeyInBackups, get, err)
+	}},
 	{[]string{env.CommonPasswords}, func(get func(string) string, _ []string) error {
 		_, err := parseSwitch(env.CommonPasswords, get(env.CommonPasswords))
 		return refusedValue(server.StartSwitch, env.CommonPasswords, get, err)

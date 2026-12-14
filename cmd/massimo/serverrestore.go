@@ -4,7 +4,7 @@
 package main
 
 // massimo store restore <file|id> -scope <list> -key <file> [-identity]
-// [-env] [-tls] [-plan]: a server backup restored by scope (AP
+// [-identity-key <file>] [-env] [-tls] [-plan]: a server backup restored by scope (AP
 // ServerBackup v1.0, Block 5; docs/store.md, "Restore by scope"). Through
 // a running serve, its API with MASSIMO_API_TOKEN, where one answers, a
 // file uploaded first, so that the restore is that server's, which then
@@ -46,6 +46,10 @@ type restoreArgs struct {
 	env      bool
 	tls      bool
 	plan     bool
+	// identityKeyFile names a key file, identity.key or opaque.key, of the
+	// box the backup is of, for a backup that holds none (AP ServerTrust
+	// v1.1, Block 2).
+	identityKeyFile string
 }
 
 // cliCube is a Cube of a restore or its plan.
@@ -75,6 +79,7 @@ type cliRestore struct {
 	Serials  []string                   `json:"serials"`
 	Cubes    []cliCube                  `json:"cubes"`
 	Files    []serverbackup.PlannedFile `json:"files"`
+	Keys     serverbackup.PlanKeys      `json:"keys"`
 	Report   store.RestoreReport        `json:"report"`
 	Refused  string                     `json:"refused"`
 	Restart  struct {
@@ -109,10 +114,30 @@ func readKeyFile(path string) ([]byte, error) {
 	return b, nil
 }
 
+// readIdentityKeyFile reads the key file named by -identity-key into
+// memory and checks that it is one; it is never written by this command.
+func readIdentityKeyFile(path string) ([]byte, error) {
+	if path == "" {
+		return nil, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("-identity-key: %w", err)
+	}
+	if _, err := store.ParseIdentityKey(b); err != nil {
+		return nil, fmt.Errorf("-identity-key %s: %w", path, err)
+	}
+	return b, nil
+}
+
 // restore is massimo store restore: ref a backup file, or a backup's id
 // as massimo store backups lists it.
 func (c *backupCLI) restore(ctx context.Context, ref string, a restoreArgs) error {
 	key, err := readKeyFile(a.keyFile)
+	if err != nil {
+		return fmt.Errorf("store restore: %w", err)
+	}
+	idKey, err := readIdentityKeyFile(a.identityKeyFile)
 	if err != nil {
 		return fmt.Errorf("store restore: %w", err)
 	}
@@ -124,7 +149,7 @@ func (c *backupCLI) restore(ctx context.Context, ref string, a restoreArgs) erro
 		file = ref
 	}
 	if c.api != nil {
-		return c.restoreThroughServe(ctx, ref, file, key, a)
+		return c.restoreThroughServe(ctx, ref, file, key, idKey, a)
 	}
 	uuid := ""
 	if file == "" {
@@ -152,7 +177,7 @@ func (c *backupCLI) restore(ctx context.Context, ref string, a restoreArgs) erro
 		return err
 	}
 	defer st.Close()
-	o := serverbackup.RestoreOptions{Backup: uuid, File: file, Key: key, Scopes: a.scopes, Identity: a.identity, Env: a.env, TLS: a.tls,
+	o := serverbackup.RestoreOptions{Backup: uuid, File: file, Key: key, Scopes: a.scopes, Identity: a.identity, IdentityKey: idKey, Env: a.env, TLS: a.tls,
 		TLSPlace: serve.RestoreTLSPlace(serve.TLS{Mode: os.Getenv(env.TLS), Cert: os.Getenv(env.TLSCert), Key: os.Getenv(env.TLSKey)}, c.dir)}
 	cat := c.catalogue(st)
 	if a.plan {
@@ -242,6 +267,7 @@ func planOf(p serverbackup.RestorePlan, st *store.Store) cliRestore {
 	r.Backup.UUID, r.Backup.Time, r.Backup.Label, r.Backup.Schema = p.Manifest.UUID, p.Manifest.Created, p.Manifest.Label, p.Manifest.Schema.Version
 	r.Identity.ThisBox, r.Identity.Fingerprint = p.ThisBox, p.Manifest.Node.Fingerprint
 	r.Migrated, r.Scopes, r.Serials, r.Files, r.Report, r.Refused = p.Migrated, p.Selection.Scopes, p.Selection.Serials, p.Files, p.Report, p.Refused
+	r.Keys = p.Keys
 	for _, cb := range p.Cubes {
 		r.Cubes = append(r.Cubes, cliCube{Serial: cb.Serial, Name: cb.Name, Live: cb.Live})
 	}
@@ -251,9 +277,9 @@ func planOf(p serverbackup.RestorePlan, st *store.Store) cliRestore {
 // restoreThroughServe restores through the API: a file uploaded first,
 // and for a plan removed again where the server did not hold it before,
 // so that a plan changes nothing.
-func (c *backupCLI) restoreThroughServe(ctx context.Context, ref, file string, key []byte, a restoreArgs) error {
+func (c *backupCLI) restoreThroughServe(ctx context.Context, ref, file string, key, idKey []byte, a restoreArgs) error {
 	if c.freshServe(ctx) {
-		return c.restoreNewBox(ctx, file, key, a)
+		return c.restoreNewBox(ctx, file, key, idKey, a)
 	}
 	uuid := ""
 	var err error
@@ -291,6 +317,9 @@ func (c *backupCLI) restoreThroughServe(ctx context.Context, ref, file string, k
 		return fmt.Errorf("store restore: %w", err)
 	}
 	body := map[string]any{"key_file": string(key), "scopes": a.scopes, "take_identity": a.identity, "env": a.env, "tls": a.tls}
+	if idKey != nil {
+		body["identity_key"] = string(idKey)
+	}
 	path := "/api/v1/server-backups/" + url.PathEscape(uuid) + "/restore"
 	if a.plan {
 		path += "/plan"
@@ -302,7 +331,7 @@ func (c *backupCLI) restoreThroughServe(ctx context.Context, ref, file string, k
 // owner's window's routes: the file handed, then its plan or its restore
 // of every scope, no backup taken first; a backup of the catalogue, or
 // fewer scopes, are refused, since the routes take a file and every scope.
-func (c *backupCLI) restoreNewBox(ctx context.Context, file string, key []byte, a restoreArgs) error {
+func (c *backupCLI) restoreNewBox(ctx context.Context, file string, key, idKey []byte, a restoreArgs) error {
 	sel, _ := serverbackup.ParseScopes(a.scopes)
 	switch {
 	case file == "":
@@ -318,6 +347,9 @@ func (c *backupCLI) restoreNewBox(ctx context.Context, file string, key []byte, 
 	fmt.Fprintf(c.out, "handed %s to the new box as %s, which holds it for an hour\n", file, shortBackupID(uuid))
 	// the backup handed, by its uuid: one another client handed since is refused
 	body := map[string]any{"backup": uuid, "key_file": string(key), "take_identity": a.identity, "env": a.env, "tls": a.tls}
+	if idKey != nil {
+		body["identity_key"] = string(idKey)
+	}
 	path := "/api/v1/setup/backup/restore"
 	if a.plan {
 		path = "/api/v1/setup/backup/plan"
@@ -411,6 +443,34 @@ func (c *backupCLI) printMissing(rep store.RestoreReport) {
 	}
 }
 
+// printKeys prints what a restore does to the box's keys: where the key
+// file comes from, the fingerprints before and after, and what changes.
+func (c *backupCLI) printKeys(k serverbackup.PlanKeys, plan bool) {
+	from := map[serverbackup.KeySource]string{
+		serverbackup.KeyFromBackup:    "the backup's key file",
+		serverbackup.KeyFromOldBackup: "the backup's opaque.key, a backup made before identity.key",
+		serverbackup.KeyFromBox:       "this box's own key file, the one the backup's record names",
+		serverbackup.KeyFromFile:      "the key file named by -identity-key",
+	}[k.Source]
+	if from == "" {
+		from = "no key file: the restore of users is refused"
+	}
+	fmt.Fprintf(c.out, "  key file: from %s\n", from)
+	if k.After != nil {
+		fmt.Fprintf(c.out, "    CA key %s, signing key %s", k.After.CA, k.After.Signing)
+		if k.Changes && k.Before != nil {
+			fmt.Fprintf(c.out, " (now %s, %s)", k.Before.CA, k.Before.Signing)
+		}
+		fmt.Fprintln(c.out)
+	}
+	if k.FormerAdded > 0 {
+		fmt.Fprintf(c.out, "    former keys the backup brings, added to this box's record: %d\n", k.FormerAdded)
+	}
+	for _, e := range k.Effects {
+		fmt.Fprintf(c.out, "    %s\n", e)
+	}
+}
+
 // printRestore prints a plan or a restore's outcome.
 func (c *backupCLI) printRestore(r cliRestore, plan bool) {
 	if plan {
@@ -466,6 +526,9 @@ func (c *backupCLI) printRestore(r cliRestore, plan bool) {
 			fmt.Fprintf(c.out, " (the file before: %s)", f.Before)
 		}
 		fmt.Fprintln(c.out)
+	}
+	if r.Keys.Taken {
+		c.printKeys(r.Keys, plan)
 	}
 	for _, cb := range r.Cubes {
 		switch {

@@ -55,7 +55,6 @@ var (
 // says why it cannot be written; ErrFilesNotPlaced, a failure after the
 // store's commit, one with reason, the files' errors.
 var (
-	ErrNoNodeKey      = errors.New("serverbackup: the backup holds no node.key to take")
 	ErrNoEnvFile      = errors.New("serverbackup: the backup holds no env file")
 	ErrNoEnvPlace     = errors.New("serverbackup: this server reads no env file to restore it into; start it with one (MASSIMO_ENV_FILE)")
 	ErrNoTLSFiles     = errors.New("serverbackup: the backup holds no TLS files")

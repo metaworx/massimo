@@ -52,7 +52,7 @@ func boxBackup(t *testing.T, users func(*store.Store)) (file string, keyFile str
 		t.Fatal(err)
 	}
 	file = filepath.Join(t.TempDir(), "old-box.zip")
-	if _, err := serverbackup.Write(ctx, serverbackup.Inputs{Store: old, Trigger: serverbackup.TriggerManual, Version: "test"}, []serverbackup.Recipient{k.Recipient}, file); err != nil {
+	if _, err := serverbackup.Write(ctx, serverbackup.Inputs{Store: old, Trigger: serverbackup.TriggerManual, Version: "test", KeyInBackups: true}, []serverbackup.Recipient{k.Recipient}, file); err != nil {
 		t.Fatal(err)
 	}
 	return file, string(k.File(time.Now()))
@@ -149,6 +149,10 @@ func TestNewBoxFromBackup(t *testing.T) {
 	restart := plan["restart"].(map[string]any)
 	if plan["identity"].(map[string]any)["this_box"] != false || plan["refused"] != "" || len(plan["scopes"].([]any)) != 5 || restart["available"] != true {
 		t.Fatalf("plan %v", plan)
+	}
+	keys, _ := plan["keys"].(map[string]any)
+	if keys["taken"] != true || keys["source"] != "backup" || keys["changes"] != true || keys["shared"] != true || keys["before"] == nil || keys["after"] == nil {
+		t.Fatalf("the plan's keys: %v", plan["keys"])
 	}
 	if _, ok, _ := st.User(ctx, "olga"); ok {
 		t.Fatal("the plan changed the store")

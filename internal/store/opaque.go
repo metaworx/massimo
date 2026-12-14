@@ -17,11 +17,8 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/pem"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -29,9 +26,12 @@ import (
 	"github.com/bytemare/opaque"
 )
 
-// OpaqueKeyFileName is the server's OPAQUE keys in the data directory:
-// the OPRF seed and the AKE key pair. Lost, every record of version 2
-// is useless and its user needs a password set again.
+// OpaqueKeyFileName is the file the server's OPAQUE keys were in before
+// identity.key (identitykey.go): the OPRF seed and the AKE key pair.
+// The bytes are the key file's still; the file stays, unused, for one
+// release, so that a build before this finds its keys (a rollback).
+// Lost with the key file, every record of version 2 is useless and its
+// user needs a password set again.
 const OpaqueKeyFileName = "opaque.key"
 
 // opaquePEM is the PEM block type of the key file; its bytes are the
@@ -65,54 +65,6 @@ func OpaqueKeyPath(dir string) string { return filepath.Join(dir, OpaqueKeyFileN
 // change, so that a name meets the same key whether it has a record,
 // a version 1 hash or no user at all.
 func credentialID(name string) []byte { return []byte(NormalName(name)) }
-
-// loadOpaque reads the server's OPAQUE keys, creating the key file
-// (mode 0600) when there is none, as loadIdentity does node.key; a store
-// opened read-only only reads it, and goes without where it cannot.
-func (s *Store) loadOpaque() error {
-	srv, err := opaqueConf.Server()
-	if err != nil {
-		return fmt.Errorf("store: opaque: %w", err)
-	}
-	p := OpaqueKeyPath(s.dir)
-	b, err := os.ReadFile(p)
-	switch {
-	case err == nil:
-		blk, _ := pem.Decode(b)
-		if blk == nil || blk.Type != opaquePEM {
-			return fmt.Errorf("store: %s: not a PEM %s", p, opaquePEM)
-		}
-		if err := setOpaqueKey(srv, blk.Bytes); err != nil {
-			return fmt.Errorf("store: %s: %w", p, err)
-		}
-		s.opq = srv
-		return s.setSealKey(blk.Bytes)
-	case !errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("store: %w", err)
-	case s.readOnly:
-		return nil
-	}
-	sk, _ := opaqueConf.KeyGen()
-	key := append(sk.Encode(), opaqueConf.GenerateOPRFSeed()...)
-	if err := setOpaqueKey(srv, key); err != nil {
-		return fmt.Errorf("store: opaque key: %w", err)
-	}
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return fmt.Errorf("store: %w", err)
-	}
-	if err := pem.Encode(f, &pem.Block{Type: opaquePEM, Bytes: key}); err != nil {
-		f.Close()
-		os.Remove(p)
-		return fmt.Errorf("store: %s: %w", p, err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("store: %s: %w", p, err)
-	}
-	s.opq = srv
-	s.log.Info("OPAQUE key created", "path", p)
-	return s.setSealKey(key)
-}
 
 // setSealKey derives the key of the sealed secrets (secret.go) from the
 // bytes of opaque.key (AP SealedSecrets v1.0, D32-A).

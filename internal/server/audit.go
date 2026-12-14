@@ -151,6 +151,7 @@ var actions = map[string]string{
 	"POST /api/v1/log/alerts/{id}/settle":                        "log.settle",
 	"POST /api/v1/server-backups":                                "serverbackup.make",
 	"POST /api/v1/server-backups/upload":                         "serverbackup.upload",
+	"POST /api/v1/server-backups/key-file/settle":                "serverbackup.key_file_settle",
 	"PUT /api/v1/server-backups/{id}/pin":                        "serverbackup.pin",
 	"POST /api/v1/server-backups/{id}/check":                     "serverbackup.check",
 	"POST /api/v1/server-backups/{id}/retry":                     "serverbackup.retry",
@@ -216,7 +217,7 @@ var changeLines = map[string]string{
 	// the server's backups: a job writes its own server_backup lines
 	// (serverbackups.go), a test of a target none
 	"serverbackup.make": "system", "serverbackup.upload": "system", "serverbackup.check": "system", "serverbackup.retry": "system",
-	"serverbackup.push": "system", "serverbackup.pull": "system", "serverbackup.target_test": "",
+	"serverbackup.push": "system", "serverbackup.pull": "system", "serverbackup.target_test": "", "serverbackup.key_file_settle": "",
 	"serverbackup.pin": "change", "serverbackup.copy_delete": "change", "serverbackup.delete": "change", "serverbackup.target_add": "change", "serverbackup.target_update": "change",
 	"serverbackup.target_remove": "change", "serverbackup.key_add": "change", "serverbackup.key_confirm": "change", "serverbackup.key_remove": "change",
 	"serverbackup.key_update": "change",
@@ -250,9 +251,10 @@ var noCommand = map[string]bool{"login": true, "login.start": true, "login.key":
 // secretFields are the body fields an audit row never keeps, and the
 // answer's a command row never keeps: a server backup target's secret, a
 // key made, shown once, and its last six characters typed back; a
-// recipient pasted, which may be a secret key pasted by mistake.
+// recipient pasted, which may be a secret key pasted by mistake; the
+// key file of a restore, identity_key.
 var secretFields = []string{"password", "current_password", "token", "record", "proof", "login", "ke1", "ke3", "client_secret", "code",
-	"secret", "identity", "key_file", "last_six", "recipient", "recovery", "setup_code"}
+	"secret", "identity", "key_file", "identity_key", "last_six", "recipient", "recovery", "setup_code"}
 
 // routeSecrets are the body fields that are secret on one route alone,
 // beside secretFields: pending is elsewhere a list or a count.
