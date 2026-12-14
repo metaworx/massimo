@@ -1676,6 +1676,7 @@ func (s *Server) routes() {
 		})
 	}
 	api("GET /api/v1/cubes", "read", s.listCubes)
+	api("GET /api/v1/key-statements", "none", s.keyStatements)
 	api("POST /api/v1/login", "none", s.login)
 	api("POST /api/v1/login/start", "none", s.loginStart)
 	api("POST /api/v1/login/finish", "none", s.loginFinish)
@@ -1833,6 +1834,24 @@ func (s *Server) routes() {
 			inner.ServeHTTP(w, r)
 		})
 	}
+}
+
+// keyStatements handles GET /api/v1/key-statements, without a sign-in:
+// the signed statements by which an app that pins an earlier certificate
+// or CA comes to pin the server's CA (certs.Statement), none where the
+// server's certificate source keeps none.
+func (s *Server) keyStatements(w http.ResponseWriter, _ *http.Request) error {
+	out := []certs.Statement{}
+	if src, ok := s.opts.TLS.(interface{ Statements() []certs.Statement }); ok {
+		out = append(out, src.Statements()...)
+	}
+	writeJSON(w, http.StatusOK, keyStatementsView{Statements: out})
+	return nil
+}
+
+// keyStatementsView is the answer of GET /api/v1/key-statements.
+type keyStatementsView struct {
+	Statements []certs.Statement `json:"statements"`
 }
 
 // crossOriginRefused answers a write another site's page sent, with 403;

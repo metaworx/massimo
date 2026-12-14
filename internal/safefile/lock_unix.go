@@ -3,7 +3,7 @@
 
 //go:build unix
 
-package serverbackup
+package safefile
 
 import (
 	"errors"

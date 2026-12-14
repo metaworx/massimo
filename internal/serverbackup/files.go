@@ -46,7 +46,15 @@ const (
 	RoleACMEAccount Role = "acme-account"
 	RoleACMECert    Role = "acme-cert"
 	RoleACMEKey     Role = "acme-key"
+	// RoleHandover is tls/handover.json, the signed statements that lead
+	// apps from an old certificate to the box's CA (internal/certs):
+	// public, in every backup of a box that has it, and restored to a box
+	// of the same node that has none.
+	RoleHandover Role = "handover"
 )
+
+// handoverName is the statements file's name in the payload.
+const handoverName = TLSDir + "/handover.json"
 
 // keyFile reports whether r is the role of a key file of the box
 // (identity.key, opaque.key): written 0600, and kept where a restore
@@ -120,7 +128,7 @@ func checkFiles(list filesList, inZip map[string]bool) error {
 			return fmt.Errorf("%w: files.json names %q twice", ErrNotABackup, f.Name)
 		case !inZip[f.Name]:
 			return fmt.Errorf("%w: files.json names %q, which the payload lacks", ErrNotABackup, f.Name)
-		case want != "" && f.Role != want, want == "" && !f.Role.TLS():
+		case want != "" && f.Role != want, want == "" && !f.Role.TLS() && (f.Name != handoverName || f.Role != RoleHandover):
 			return fmt.Errorf("%w: files.json gives %q the role %q", ErrNotABackup, f.Name, f.Role)
 		case !plainText(f.Source, maxSource):
 			return fmt.Errorf("%w: files.json's source of %q", ErrNotABackup, f.Name)

@@ -3,12 +3,12 @@
 
 //go:build !unix && !windows
 
-package serverbackup
+package safefile
 
 import "os"
 
-// tryLock takes no lock on a system without one; the jobs of one
-// process are still one at a time (internal/server).
+// tryLock takes no lock on a system without one; what one process does
+// it still has to order itself.
 func tryLock(*os.File) (bool, error) { return true, nil }
 
 // unlock releases nothing.

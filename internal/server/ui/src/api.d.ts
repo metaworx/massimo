@@ -2238,7 +2238,10 @@ export interface Discovery {
  * as tls; absent without TLS
  */
 export interface CertStatus {
-  /** Where the certificate comes from: files, self-signed, or acme. */
+  /**
+   * Where the certificate comes from: files, self-signed (the server's own,
+   * which the box's CA signs), or acme.
+   */
   source?: string;
   /** The certificate's names and addresses. */
   names?: string[];
@@ -2249,6 +2252,33 @@ export interface CertStatus {
   self_signed: boolean;
   /** Set while something needs the owner. */
   warning?: string;
+  /**
+   * Set where the box's own CA signed the certificate: the SHA-256 of the CA's
+   * public key (SubjectPublicKeyInfo) as SHA256: and unpadded base64, which
+   * stays when the CA certificate is made again.
+   */
+  ca_fingerprint?: string;
+}
+
+/** One signed key statement (docs/api-v1.md, "Key statements"). */
+export interface KeyStatement {
+  /**
+   * What is signed, six lines joined by newlines: massimo key statement v1, the
+   * kind (certificate), the node id, the SHA-256 the app has pinned (of that
+   * certificate, as SHA256: and colon-separated hex), the CA's public key
+   * (SubjectPublicKeyInfo) in base64, the day.
+   */
+  text: string;
+  /**
+   * ECDSA over the SHA-256 of text, ASN.1 DER, base64.
+   * @format byte
+   */
+  signature: string;
+  /**
+   * For the kind certificate, the certificate whose key signed, DER in base64.
+   * @format byte
+   */
+  certificate?: string;
 }
 
 export interface Cube {
@@ -3174,7 +3204,7 @@ export interface ServerBackupList {
     occasion?: "first_start" | "first_config" | "option_gone" | "new_key";
     /**
      * While the warning is open, but for a new_key: any backup made before
-     * still holds the key file; the keys derived from it, the box's future CA
+     * still holds the key file; the keys derived from it, the box's CA
      * included, are known to whoever can open one; a new key, a later release's
      * command, closes that
      */
