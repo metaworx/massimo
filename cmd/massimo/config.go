@@ -335,16 +335,7 @@ func printTLS(w io.Writer) {
 		return
 	}
 	if mode == "self-signed" {
-		certPath, keyPath = certs.SelfSignedPaths(dataDir())
-		fmt.Fprintf(w, "tls:           self-signed (%s; hsts %s)\n", filepath.Dir(certPath), hsts)
-		if names := os.Getenv(tlsNamesVar); names != "" {
-			fmt.Fprintf(w, "               names given: %s\n", names)
-		}
-		if _, err := os.Stat(certPath); err != nil {
-			fmt.Fprintf(w, "               no certificate in %s yet: serve makes one at its start, or make it now with: massimo tls self-signed\n", filepath.Dir(certPath))
-			return
-		}
-		printCertificate(w, mode, certPath, keyPath)
+		printBoxTLS(w, hsts)
 		return
 	}
 	fmt.Fprintf(w, "tls:           %s (cert %s, key %s; hsts %s)\n", mode, orNone(certPath), orNone(keyPath), hsts)
@@ -352,6 +343,44 @@ func printTLS(w io.Writer) {
 		return
 	}
 	printCertificate(w, mode, certPath, keyPath)
+}
+
+// printBoxTLS prints, for config and tls show, the server's own
+// certificate and the box's CA that signed it, its fingerprints and what
+// it may sign; before the first start with the CA, the self-signed pair
+// the next start replaces.
+func printBoxTLS(w io.Writer, hsts string) {
+	certPath, keyPath := certs.BoxPaths(dataDir())
+	fmt.Fprintf(w, "tls:           self-signed (%s; hsts %s)\n", filepath.Dir(certPath), hsts)
+	if names := os.Getenv(tlsNamesVar); names != "" {
+		fmt.Fprintf(w, "               names given: %s\n", names)
+	}
+	if _, err := os.Stat(certPath); errors.Is(err, fs.ErrNotExist) {
+		old, oldKey := certs.SelfSignedPaths(dataDir())
+		if _, err := os.Stat(oldKey); err == nil {
+			printCertificate(w, "self-signed", old, oldKey)
+			fmt.Fprintf(w, "               serve replaces it at its next start with a certificate that the box's CA signs\n")
+			return
+		}
+		fmt.Fprintf(w, "               no certificate in %s yet: serve makes one at its start\n", filepath.Dir(certPath))
+		return
+	}
+	printCertificate(w, "self-signed", certPath, keyPath)
+	ca, err := certs.ReadCA(dataDir())
+	if err != nil {
+		fmt.Fprintf(w, "               cannot read the box's CA certificate here: %v\n", err)
+		return
+	}
+	limit := certs.LimitOf(ca)
+	dns, ips := limit.Strings()
+	fmt.Fprintf(w, "               signed by the box's CA: a browser warns once per device until the CA is installed (massimo tls ca)\n")
+	fmt.Fprintf(w, "box CA key:    %s (what an app pins)\n", certs.KeyFingerprint(ca.RawSubjectPublicKeyInfo))
+	fmt.Fprintf(w, "box CA:        %s; expires %s\n", certs.Fingerprint(ca.Raw), ca.NotAfter.Format("2006-01-02"))
+	fmt.Fprintf(w, "               may sign server certificates for the names %s\n", strings.Join(dns, ", "))
+	if len(limit.Excluded) > 0 {
+		fmt.Fprintf(w, "               but none below %s\n", strings.Join(limit.Excluded, ", "))
+	}
+	fmt.Fprintf(w, "               and the addresses %s\n", strings.Join(ips, ", "))
 }
 
 // printACME prints, for config and tls show, the certificate autocert

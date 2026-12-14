@@ -486,6 +486,7 @@ def test_credits_fetched_once(page, case):
     assert {"golang.org/x/crypto", "modernc.org/sqlite", "rsc.io/qr", "@preact/signals", "@tabler/icons", "@serenity-kit/opaque"} <= set(names), \
         "the modules, the vendored packages, the icons and the OPAQUE client"
     assert "pwned-passwords" in names, f"the list of common passwords: {names}"
+    assert "public-suffix-list" in names, f"the list the box's CA limit reads: {names}"
     assert entry(page, "pwned-passwords").locator(".credit-licence").inner_text() == page.evaluate("t('credits.seeText')"), \
         "its terms in its text, under no licence named"
     assert str(len(names)) in page.locator("#credits-info-sum").inner_text(), "the number of entries in the fold's head"

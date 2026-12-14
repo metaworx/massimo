@@ -665,17 +665,60 @@ only a deploy hook that copies the files where the service user can read them
 (`massimo install -tls-cert … -tls-key …` does that once,
 see [packaging/README.md](packaging/README.md)).
 `-tls self-signed` needs no certificate:
-the server makes one at its first start for the box's names (its hostname,
-`<hostname>.local`, `localhost`, its addresses,
-and `-tls-names` for a name you gave it) into the data directory's `tls/`,
-valid 825 days and renewed 30 days before the end with the names it has;
-every browser warns once per device:
+the server has a certificate authority (CA) of its own,
+whose key derives from the box's key file,
+and the CA signs the certificate the server serves.
+The certificate is for the box's names
+(its hostname, `<hostname>.local`, `localhost`, its addresses,
+and `-tls-names` for a name you gave it),
+is kept in the data directory's `tls/`,
+is valid 825 days and is renewed 30 days before the end.
+The CA may sign server certificates alone, and for the local scope alone:
+names below `.local` and `home.arpa`, `localhost`, the box's short name,
+the private, link-local and loopback addresses,
+and the names and addresses of `-tls-names` (`MASSIMO_TLS_NAMES`).
+A short or added name that is a public suffix, under which anyone registers
+(`box`, `casa`, `co.uk`, `ck`),
+is permitted itself and nothing below it (`https://box/`, not `x.box`);
+a wildcard of one (`*.com`) is refused.
+The short name is the one the CA was first made with:
+a box renamed since adds its new name to `-tls-names`.
+A name or an address outside, such as a public address
+or the box's name in a router's own domain,
+is left out of the certificate and named in the log:
+add it to `-tls-names` and the next start makes the CA certificate again
+with it, with the same key;
+`massimo tls self-signed` then puts it into the server's certificate.
+Every browser warns once per device:
 compare the fingerprint in its certificate details with the one in the log,
 in `massimo config` or in `massimo tls show` on the box,
 before signing in, as the page asks (`/healthz` carries it too,
 but over the connection in question).
-A box whose address changed gets a new one with `massimo tls self-signed`,
-which a running server takes up at once.
+A browser that has the CA installed warns no more,
+also after a renewal or a new address:
+`massimo tls ca massimo-ca.crt` writes the CA certificate
+(`massimo tls show` prints its fingerprint and the names it may sign);
+import that file as a trusted authority for websites.
+A CA certificate made again, for a new name, is installed again.
+A box whose address changed gets a new certificate with
+`massimo tls self-signed`, which a running server takes up at once.
+
+**Upgrading** a box that already served `-tls self-signed`:
+its first start with the CA replaces the certificate,
+so every browser warns once more,
+and an app that trusted the old certificate asks once more
+until a later release of the app follows the box's statement by itself
+([docs/api-v1.md](docs/api-v1.md), "Key statements").
+The old certificate's key signs that statement and is then deleted.
+**Server backups made before the upgrade still hold that key**
+(`tls/self-signed.key`):
+whoever can open one can sign a statement
+that leads an app which has not moved yet to a CA of their own.
+Delete those backups, or encrypt them again for keys only you hold.
+A rollback to the release before makes itself a new self-signed pair,
+which browsers and apps ask about once more.
+A server given its own certificate files, and `-tls acme`, are as before.
+
 `-tls acme -tls-names <name>` gets a certificate from Let's Encrypt for a
 DNS name that resolves to the box, and renews it by itself:
 the validation reaches the box on port 443 (a router forwards its public
@@ -904,7 +947,7 @@ the instance is the box's host name,
 the SRV record its API's port on the host `massimo-<node>.local`,
 and the TXT record its node (`node`), version (`v`),
 whether it serves TLS (`tls`) and the certificate's SHA-256 (`fp`),
-which an app compares before it trusts a self-signed certificate;
+which an app compares before it trusts a certificate of the server's own;
 for the integrations, where the API is reached (`url`: `MASSIMO_PUBLIC_URL`,
 else the address a trusted reverse proxy serves the server at,
 as the last signed-in request through it said, else the server's own),
@@ -940,10 +983,14 @@ turns that off, for a test server, say;
 the switch takes the same values as `MASSIMO_REBOOT`.
 
 The key file, `identity.key` in the data directory, is the one file that opens
-the users' passwords and the sealed secrets of the store.
+the users' passwords and the sealed secrets of the store,
+and the box's CA key derives from it.
 The server's backups hold it only with `-key-in-backups` (or
 `MASSIMO_KEY_IN_BACKUPS=on` in the settings file;
 `massimo install -key-in-backups` sets it), the same kind of switch.
+With it they hold the key of the server's own certificate too
+(`-tls self-signed`);
+without it a restore issues a new certificate.
 One backup holds it without the switch: the one taken before a restore that
 changes the key, which stays on the box.
 Without the switch a backup restores users and sign-in only where the key file is named
@@ -1289,7 +1336,7 @@ whether the service user may read a file or run the DNS hook;
 on Windows, whose service manager picks the service's working directory,
 the TLS settings beside a relative path, with a warning;
 and the box's state at the start, such as a port already taken,
-or the self-signed pair only the start makes.
+or the server's own certificate, which only the start makes.
 On Linux and macOS the service user, the owner of `/etc/massimo/env`,
 reads that file alone and keeps its data in `/var/lib/massimo`,
 from any directory, as `sudo sshd` reads sshd's own configuration;
@@ -1386,7 +1433,8 @@ a pinned backup of the store taken first;
 `MASSIMO_KEY_IN_BACKUPS=on`,
 and the one taken before such a restore; docs/store.md, "The key file"),
 `-env` its env file and `-tls` its TLS files,
-each file replaced kept beside as `<name>.before-restore`;
+each file replaced kept beside as `<name>.before-restore`
+(but for the key of the server's own certificate);
 `-plan` prints what it would do and changes nothing.
 The key is read into memory and written nowhere.
 A new box, without a regular user or a key, takes no backup of itself first

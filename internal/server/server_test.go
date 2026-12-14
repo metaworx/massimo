@@ -307,6 +307,53 @@ func (f fakeSource) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, erro
 
 func (f fakeSource) Status() certs.Status { return f.st }
 
+// statementSource is a fakeSource with hand-over statements, as the box
+// certificate's source is.
+type statementSource struct {
+	fakeSource
+	list []certs.Statement
+}
+
+func (s statementSource) Statements() []certs.Statement { return s.list }
+
+// The key statements are served without a sign-in, none where the source
+// has none, and /healthz names the box CA's key.
+func TestKeyStatements(t *testing.T) {
+	t.Parallel()
+	get := func(t *testing.T, o Options, path string) map[string]any {
+		t.Helper()
+		ts := startServer(t, withOptions(o)).ts
+		resp, err := ts.Client().Get(ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var body map[string]any
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %s %v", path, resp.Status, err)
+		}
+		return body
+	}
+	box := statementSource{fakeSource{certs.Status{Source: "self-signed", CAFingerprint: "SHA256:abc"}},
+		[]certs.Statement{{Text: "massimo key statement v1", Signature: "c2ln", Certificate: "Y2VydA=="}}}
+	o := Options{Token: "secret", TLS: box}
+	list, _ := get(t, o, "/api/v1/key-statements")["statements"].([]any)
+	if len(list) != 1 {
+		t.Fatalf("statements %v", list)
+	}
+	if first, _ := list[0].(map[string]any); first["text"] != "massimo key statement v1" || first["signature"] != "c2ln" || first["certificate"] != "Y2VydA==" {
+		t.Fatalf("statement %v", list[0])
+	}
+	if tlsInfo, _ := get(t, o, "/healthz")["tls"].(map[string]any); tlsInfo["ca_fingerprint"] != "SHA256:abc" {
+		t.Errorf("healthz tls %v", tlsInfo)
+	}
+	for name, o := range map[string]Options{"owner's files": {Token: "secret", TLS: fakeSource{certs.Status{Source: "files"}}}, "no TLS": {Token: "secret"}} {
+		if list, ok := get(t, o, "/api/v1/key-statements")["statements"].([]any); !ok || len(list) != 0 {
+			t.Errorf("%s: %v", name, list)
+		}
+	}
+}
+
 func TestHSTSAndHealthzTLS(t *testing.T) {
 	t.Parallel()
 	st := certs.Status{Source: "files", Names: []string{"massimo.example.net"}, NotAfter: time.Now().Add(24 * time.Hour).Truncate(time.Second), Fingerprint: "SHA256:00:11"}

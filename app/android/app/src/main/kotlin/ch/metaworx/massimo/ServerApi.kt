@@ -479,7 +479,7 @@ class ServerApi(
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             }
             val code = conn.responseCode
-            // every answer teaches the phone the server's clock
+            // the server's clock, which [KeyProof.note] keeps from an https answer alone
             conn.getHeaderFieldDate("Date", -1L).takeIf { it >= 0 }?.let { proofs.note(base, it) }
             val text = (if (code < 400) conn.inputStream else conn.errorStream)?.use { readAtMost(it) } ?: ""
             return Answer(code, text, proof != null || signed)

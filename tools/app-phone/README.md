@@ -32,7 +32,7 @@ and the phone pins each server's certificate:
 a server that starts with a new certificate is a new server to it.
 The directory holds the build (`massimo`),
 each server's directory (`a/` to `d/`) with its store,
-its self-signed certificate and its node key,
+its CA's and its own certificate and its node key,
 and the logs and pid files (`a.log`, `a.pid`, `cube.log`, `adb.log`).
 Every massimo process of the rig, the servers and the fake Cube,
 starts with `env -i` and `MASSIMO_ENV_FILE=/dev/null`,

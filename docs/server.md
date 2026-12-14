@@ -93,7 +93,7 @@ The Cube's own memory and the radio are eQ-3's and out of reach.
   and then costs an argon2id per guess, at the record's parameters.
   A backup made before may still hold it (as `opaque.key` in one from before
   the key file, as `identity.key` in one made with `-key-in-backups` since):
-  the keys derived from it, the box's future CA included,
+  the keys derived from it, the box's CA included,
   are known to whoever can open one,
   and a new key, a later release's command, closes that;
   the server's warning about the key file says so.

@@ -290,14 +290,37 @@ func Open(ctx context.Context, cfg Config) (*Instance, error) {
 	}
 	// Every line says whose it is (AP OneLog, Block 3): serve's own are
 	// the system's, and each part gets the logger with its source.
-	src, err := tlsSource(cfg.TLS, cfg.Listen, cfg.DataDir, log.With("source", "tls"))
-	if err != nil {
-		return nil, err
+	// The server's own certificate (self-signed) needs the store's keys and
+	// node, so it is made once the store is open; every other source is
+	// made before, and what the flags refuse is refused before either.
+	if err := CheckTLS(cfg.TLS); err != nil {
+		return nil, fmt.Errorf("serve: %w", err)
+	}
+	tlsLog := log.With("source", "tls")
+	own := TLSMode(cfg.TLS.Mode, cfg.TLS.Cert, cfg.TLS.Key) == "self-signed"
+	var src certs.Source
+	if !own {
+		var err error
+		if src, err = tlsSource(cfg.TLS, cfg.Listen, cfg.DataDir, boxIdentity{}, tlsLog); err != nil {
+			return nil, err
+		}
 	}
 	stLog := log.With("source", "store")
 	st, err := openStore(cfg, stLog)
 	if err != nil {
 		return nil, err
+	}
+	if own {
+		box, err := identityOf(st, cfg.DataDir, tlsLog)
+		if err == nil {
+			src, err = tlsSource(cfg.TLS, cfg.Listen, cfg.DataDir, box, tlsLog)
+		}
+		if err != nil {
+			if st != nil {
+				closeStore(st, stLog)
+			}
+			return nil, err
+		}
 	}
 	inst, err := open(ctx, cfg, log, src, st)
 	if err != nil && st != nil {
@@ -366,7 +389,7 @@ func open(ctx context.Context, cfg Config, root *slog.Logger, src certs.Source, 
 	srv := server.New(server.Options{Cubes: su.cubes, Token: cfg.Token, PollInterval: poll, CubeHold: cfg.CubeHold, RefreshInterval: refresh, DiscoverInterval: discover, DiscoveryTargets: cfg.DiscoveryTargets, DiscoveryAddr: cfg.DiscoveryListen, DiscoveryWait: cfg.discoveryWait, Logger: root, Version: cfg.Version, Proxy: su.listeners, ShowHidden: cfg.ShowHidden,
 		Store: st, Queue: queue, FileCubes: su.fileCubes, SettingsFile: cfg.SettingsFile, SettingsNotes: cfg.SettingsNotes, StaleAfter: staleAfter, StaleAfterWall: staleAfterWall, SettingsFixedBy: fixedBy, ProxyFixed: len(cfg.Proxies) > 0, Update: cfg.Update, TLS: src, HSTSDays: cfg.HSTSDays, TrustedProxies: cfg.TrustedProxies, AllowedHosts: allowedHosts(cfg),
 		Restart: cfg.Restart, Reboot: cfg.Reboot, Install: cfg.Install, KeyInBackups: cfg.KeyInBackups, Deliverers: cfg.Deliverers, FindIntegrations: find, BrowseServers: browseServers,
-		BackupTLSFiles:        func() []serverbackup.TLSFile { return BackupTLSFiles(cfg.TLS, cfg.DataDir) },
+		BackupTLSFiles:        func() []serverbackup.TLSFile { return BackupTLSFiles(cfg.TLS, cfg.DataDir, cfg.KeyInBackups) },
 		RestoreTLSPlace:       func() serverbackup.TLSPlace { return RestoreTLSPlace(cfg.TLS, cfg.DataDir) },
 		ServerBackupNoCatchUp: cfg.NoBackupCatchUp,
 		Announce:              server.AnnounceState{On: cfg.Announce.On && st != nil, FixedBy: cfg.Announce.FixedBy, Loopback: LoopbackListen(cfg.Listen)}})
@@ -416,6 +439,9 @@ func (i *Instance) Run(ctx context.Context) error {
 		hs.TLSConfig = certs.Config(i.src)
 		cs := i.src.Status()
 		attrs = append(attrs, "tls", cs.Source, "names", strings.Join(cs.Names, ","), "expires", cs.NotAfter.Format(time.RFC3339), "fingerprint", cs.Fingerprint, "hsts_days", i.cfg.HSTSDays)
+		if cs.CAFingerprint != "" {
+			attrs = append(attrs, "ca", cs.CAFingerprint)
+		}
 	} else {
 		attrs = append(attrs, "tls", "off")
 	}

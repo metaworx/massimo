@@ -244,6 +244,14 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
     fun atStart(): Server? = servers.firstOrNull { it.start }
 
     /**
+     * secureOf is the `https://` address of the server that has the address [url] ([Server.has]), null where it has none,
+     * and where more than one server has [url]: two sites' home addresses can be the same, and the one's must not be read
+     * by the other's clock.
+     */
+    @Synchronized
+    fun secureOf(url: String): String? = servers.singleOrNull { it.has(url) }?.let { s -> listOf(s.lan, s.remote).firstOrNull { !Origins.plain(it) } }
+
+    /**
      * save adds [input] where it has no `id`, giving it one, or replaces the
      * server with its `id`, in place. `fp` and `trusted_at` are kept as
      * [trust] set them, `unrevoked` as [leave] and [revoked] set it,

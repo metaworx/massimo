@@ -1529,12 +1529,66 @@ the web UI's check follows it.
 `tls`, with TLS, describes the certificate served:
 `{"source": "files", "names": ["massimo.example.net"], "not_after": "2027-02-01T00:00:00Z", "fingerprint": "SHA256:…", "self_signed": false}`;
 `source` is `files` (the owner's files, re-read when they change),
-`self-signed` (the certificate the server made, `self_signed` true)
+`self-signed` (the server's own certificate)
 or `acme` (Let's Encrypt),
 the fingerprint is the SHA-256 of the certificate as browsers show it,
 and `warning` is set while something needs the owner:
 a certificate within two weeks of its end,
 or an order from Let's Encrypt that has not succeeded yet.
+
+With `self-signed` the box's own CA signs the certificate,
+so `self_signed` is `false` and `ca_fingerprint` is set:
+`SHA256:` and unpadded base64 of the SHA-256 of the CA's public key
+(SubjectPublicKeyInfo), which an app pins
+and which stays when the CA certificate is made again
+([README, "Server"](../README.md#server)).
+`self_signed` is `true` for a certificate that signs itself,
+such as an owner's own in `files` mode.
+
+### Key statements: GET /api/v1/key-statements
+
+Without a sign-in, and nothing of the asker's is read.
+`{"statements": [{"text": "…", "signature": "…", "certificate": "…"}]}`,
+empty where there is none.
+
+A server that served a self-signed certificate before it had a CA of its own
+signs one statement at its first start with the CA,
+with that certificate's key, and then deletes the key.
+`text` is six lines joined by newlines, the last without one:
+
+    massimo key statement v1
+    certificate
+    <node id>
+    <the certificate's SHA-256, "SHA256:" and colon-separated upper-case hex>
+    <the CA's public key, SubjectPublicKeyInfo, base64>
+    <the day, YYYY-MM-DD>
+
+`signature` is the ECDSA signature of the SHA-256 of `text`,
+ASN.1 DER in base64,
+and `certificate` the certificate whose key signed it, DER in base64.
+
+An app that pins that certificate follows the statement only
+while it has no CA pinned for the server,
+where the node id is the saved server's,
+the certificate's SHA-256 is its pin and the certificate's key verifies the
+signature,
+and the certificate of the connection the statement came over
+verifies under the CA it names.
+From then on the old fingerprint counts for nothing.
+The day is for the reader; nothing is decided by it.
+
+A server's backups hold the statements, which are public,
+and a restore puts those of the box's node whose signature verifies
+on a box that has none,
+so that a box set up on a new disk with its kept key still leads apps over.
+A backup made before the CA holds the old certificate's key,
+with which its holder can sign such a statement
+for an app that has not moved yet (docs/store.md,
+"The box's certificate authority").
+
+The list is oldest first:
+a box rolled back to a build before the CA makes a new self-signed pair,
+and the next start with the CA adds a statement for it.
 
 ### POST /api/v1/login, POST /api/v1/logout, DELETE /api/v1/me/token, GET /api/v1/me, DELETE /api/v1/me/password-mark
 
@@ -2940,6 +2994,10 @@ The phone signs by the server's clock, not its own (D161-C), which may be any
 amount off: every answer of the server carries its `Date` header, the errors
 and `clock_off` included, and the app keeps the difference between that and
 its own clock, correcting its estimate of the server's time with each answer.
+The app takes the `Date` of `https://` answers alone, since a plain one can be
+forged: an `http://` address is read by what was learnt at the same server's
+`https://` address, else by the phone's own clock, and no `clock_off` there is
+corrected from its `Date` (docs/app.md, "The server's clock").
 `t` is the Unix time in seconds of the server's clock as the phone estimates
 it, and `d` the correction it applied, its own clock less the server's in
 signed seconds (optional; the server only logs it, in the warning of a
@@ -8071,7 +8129,7 @@ The other routes of a backup, `backup.server`'s:
   started with the option (`in_backups`) and whether the warning is open
   (`warning`, with its `occasion` and, as `note`,
   that any backup made before still holds the key file:
-  the keys derived from it, the box's future CA included,
+  the keys derived from it, the box's CA included,
   are known to whoever can open one,
   and a new key, a later release's command, closes that;
   no `note` for a `new_key`).
@@ -8230,7 +8288,8 @@ how many former keys of the backup's box the restore adds to this box's record
 none that the record has already), and what that means (`effects`);
 `env` the backup's env file where this server reads its own,
 `tls` its TLS files where this server keeps its own,
-each file replaced kept beside as `<name>.before-restore`.
+each file replaced kept beside as `<name>.before-restore`,
+but for the key of the server's own certificate, which is issued anew.
 A key that does not open the backup is `422`,
 and so is a backup whose store is newer than this server's: update first.
 

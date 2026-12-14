@@ -1055,7 +1055,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   and the commands queued while there are any.
   The server's facts are in ☰ → **System info**,
   the Cube's in its panel under System settings → **Cubes**.
-- With a self-signed certificate (`massimo serve -tls self-signed`)
+- With a certificate of the server's own, signed by the box's CA
+  (`massimo serve -tls self-signed`) or by itself,
   the browser warned once, and a line under the header,
   and in the sign-in dialog, asks to compare the SHA-256 fingerprint in
   the browser's certificate details with the one `massimo tls show` prints on the box,

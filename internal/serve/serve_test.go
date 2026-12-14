@@ -242,8 +242,11 @@ func TestOpenErrorsNameTheSetting(t *testing.T) {
 		{"the data directory", Config{Listen: "127.0.0.1:0", DataDir: notDir},
 			"serve: -data or MASSIMO_DATA: store: mkdir " + notDir + ": "},
 		{"a store refused", Config{Listen: "127.0.0.1:0", DataDir: stranger}, "serve: store: "},
+		// The server's own certificate is made once the store is open.
 		{"the data directory, self-signed", Config{Listen: "127.0.0.1:0", DataDir: notDir, TLS: TLS{Mode: "self-signed"}},
-			"serve: -data or MASSIMO_DATA: mkdir " + notDir + ": "},
+			"serve: -data or MASSIMO_DATA: store: mkdir " + notDir + ": "},
+		{"the data directory, self-signed without a store", Config{Listen: "127.0.0.1:0", Addr: "127.0.0.1:1", DataDir: notDir, TLS: TLS{Mode: "self-signed"}},
+			"serve: -data or MASSIMO_DATA: store: "},
 		{"the data directory, DNS-01", Config{Listen: "127.0.0.1:0", DataDir: notDir,
 			TLS: TLS{Mode: "acme", Names: "massimo.example.net", DNSHook: hook, ACMEDirectory: "http://127.0.0.1:1/directory"}},
 			"serve: -data or MASSIMO_DATA: mkdir " + notDir + ": "},
