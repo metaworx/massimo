@@ -9,7 +9,9 @@ the form, both fields where it has two, with five words of EFF's long list
 joined by "-" or twenty characters of an alphabet of 56, which the rule
 takes and the form saves, and shows the pair as the eye does, eye or none
 (AP Dropdowns v1.7, Block 21, D62-A): the repetition hidden and holding
-the same, a key keeping the pair shown. The presses give five words and
+the same, a key keeping the pair shown; where there is no eye, one change
+that replaces the whole password, or leaves a character or none of it,
+hides it again (AP Dropdowns, D74-D). The presses give five words and
 twenty characters by turns, five
 words first and again at each new start, a key leaving the turn, and the
 dice's label says what the next gives (AP AccessEnds, D44-A, D50-A,
@@ -607,9 +609,11 @@ def test_shown_with_the_eye_off(new_context, case, watch, guard):
     """With auth.password_reveal off there is no eye, and the suggestion
     still shows, a key leaving it shown; the press after the key gives the
     kind the dice named before it, twenty characters after five words (a
-    key leaves the turn, AP AccessEnds, D50-A). With the eye on, a
-    password shown by it stays shown after an edit of a suggestion, and
-    the eye pressed on a suggestion hides it."""
+    key leaves the turn, AP AccessEnds, D50-A). With the eye on, a pair the
+    dice showed stays shown after whatever replaces the password (AP
+    Dropdowns, D74-D is for the eye off alone), as does one the eye showed
+    after an edit of a suggestion, and the eye pressed on a suggestion hides
+    it."""
     page = own_page(new_context, guard, watch, OPEN_SERVER)
     say_reveal(page, False)
     page.reload()
@@ -626,6 +630,20 @@ def test_shown_with_the_eye_off(new_context, case, watch, guard):
     assert is_chars(after), f"the press after a key gives the kind the dice named, twenty characters: {after!r}"
     on = own_page(new_context, guard, watch, OPEN_SERVER)
     owner_card(on)
+    press(on, "setup-password")
+    pair_shown(on, "setup-password", "setup-again", "with the eye on, the dice")
+    allow_clipboard(on)
+    select(on, "setup-password")
+    paste(on, "another-passphrase-0001")
+    pair_shown(on, "setup-password", "setup-again", "with the eye on, everything pasted over")
+    on.evaluate(FILL, ["setup-password", "another-passphrase-0002", "input"])
+    frames(on)
+    pair_shown(on, "setup-password", "setup-again", "with the eye on, a fill")
+    select(on, "setup-password", 1)
+    on.keyboard.press("Backspace")
+    frames(on)
+    pair_shown(on, "setup-password", "setup-again", "with the eye on, a character left")
+    eye_of(on, "setup-password").click()
     eye_of(on, "setup-password").click()
     press(on, "setup-password")
     edited_on = on.evaluate(EYE_STATE, "setup-password")
@@ -641,6 +659,131 @@ def test_shown_with_the_eye_off(new_context, case, watch, guard):
     assert s["type"] == "password" and s["pressed"] == "false", f"the eye pressed on a suggestion hides it: {s}"
     frames(on)
     assert shown_state(on, "setup-password")["text"] == "", "and the shown line with it"
+
+
+# A password manager's or the browser's fill: the value set and one event
+# fired, with no beforeinput.
+FILL = """([field, value, event]) => {
+  const el = document.getElementById(field);
+  el.value = value;
+  el.dispatchEvent(new Event(event, { bubbles: true }));
+}"""
+
+
+def allow_clipboard(page):
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=page.evaluate("location.origin"))
+
+
+def paste(page, text):
+    """text pasted by the keyboard over what is selected in the focused field."""
+    page.evaluate("(text) => navigator.clipboard.writeText(text)", text)
+    page.keyboard.press("ControlOrMeta+v")
+    frames(page)
+
+
+def select(page, field, start=0, end=None):
+    """field focused, its characters from start to end selected, to its end
+    where end is None."""
+    page.locator("#" + field).focus()
+    page.evaluate("([field, start, end]) => { const el = document.getElementById(field); el.setSelectionRange(start, end ?? el.value.length); }",
+                  [field, start, end])
+
+
+def pair_hidden(page, field, again, holds, what):
+    """The pair hidden as at the eye's press: field a password's input, what
+    it holds left in it, the repetition shown again and empty."""
+    frames(page)
+    s = page.evaluate(EYE_STATE, field)
+    assert s["type"] == "password" and s["value"] == holds, f"{field}: {what}: hidden, holding {holds!r}: {s}"
+    repetition = page.locator("#" + again)
+    assert repetition.is_visible() and repetition.input_value() == "" and repetition.get_attribute("type") == "password", \
+        f"{again}: {what}: shown, hidden and empty: {repetition.input_value()!r}"
+
+
+def replaced_hides(page, field, again):
+    """The dice's pair without the eye: an edit that keeps a part of the
+    password leaves it shown, the repetition following; a character or none
+    left, a paste over all of it and a fill that says nothing before it hide
+    it, the repetition emptied (AP Dropdowns, D74-D). Returns what field
+    then holds."""
+    press(page, field)
+    edited(page, field, again)
+    select(page, field, 0, 3)
+    page.keyboard.press("Q")
+    frames(page)
+    pair_shown(page, field, again, "its first characters replaced")
+    page.locator("#" + field).press("End")
+    paste(page, "-pasted")
+    pair_shown(page, field, again, "pasted at the end")
+    select(page, field, 1)
+    paste(page, "kept-first-character")
+    pair_shown(page, field, again, "all but the first character pasted over")
+    select(page, field, 2)
+    page.keyboard.press("Backspace")
+    frames(page)
+    pair_shown(page, field, again, "two characters left")
+    left = value(page, field)[:1]
+    page.keyboard.press("Backspace")
+    pair_hidden(page, field, again, left, "a character left")
+    page.keyboard.type("yz")
+    pair_hidden(page, field, again, left + "yz", "typed on")
+
+    press(page, field)
+    pair_shown(page, field, again, "the dice after the hiding")
+    select(page, field)
+    page.keyboard.press("Delete")
+    pair_hidden(page, field, again, "", "none left")
+
+    press(page, field)
+    select(page, field)
+    paste(page, "another-passphrase-0003")
+    pair_hidden(page, field, again, "another-passphrase-0003", "everything pasted over")
+    page.keyboard.type("!")
+    pair_hidden(page, field, again, "another-passphrase-0003!", "typed after the paste, the caret where it was")
+
+    press(page, field)
+    select(page, field)
+    page.keyboard.insert_text("keyboard-replacement-0004")
+    pair_hidden(page, field, again, "keyboard-replacement-0004", "everything selected and replaced")
+
+    for event in ("input", "change"):
+        press(page, field)
+        filled = f"filled-passphrase-{event}"
+        page.evaluate(FILL, [field, filled, event])
+        pair_hidden(page, field, again, filled, f"a fill with {event} alone")
+    return filled
+
+
+def test_without_the_eye_a_replaced_password_hides_the_pair(new_context, case, watch, guard):
+    """AP Dropdowns, D74-D, where auth.password_reveal is off: a pair the
+    dice showed stays shown while it is edited, and is hidden again, both
+    fields, when the whole password is replaced: a character or none left,
+    or one change that replaces all of it, as a paste over everything or a
+    password manager's fill does; what the first field holds stays, the
+    repetition comes back empty. In the first owner's form, its fields not
+    controlled, and in My profile's Change password, controlled. Fails on
+    the page before: the pair stayed shown, the repetition following."""
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
+    say_reveal(page, False)
+    page.reload()
+    owner_card(page)
+    assert wait_until(page, "state.version !== null", 5), "/healthz answered, its eye taken (checkVersion)"
+    frames(page)
+    assert page.locator(".pw-eye").count() == 0, "no eye"
+    allow_clipboard(page)
+    replaced_hides(page, "setup-password", "setup-again")
+
+    mine = own_page(new_context, guard, watch, ready="card")
+    say_reveal(mine, False)
+    mine.reload()
+    sign_in(mine, "operator", OPERATOR_PASSWORD)
+    assert wait_until(mine, "state.version !== null", 5), "/healthz answered"
+    show_view(mine, "profile")
+    open_fold(mine, "#me-password")
+    assert mine.locator("#me-password .pw-eye").count() == 0, "no eye"
+    allow_clipboard(mine)
+    holds = replaced_hides(mine, "me-new", "me-again")
+    assert value(mine, "me-new") == holds, "the form keeps what was filled"
 
 
 FOCUSED = "(sel) => document.activeElement === document.querySelector(sel)"

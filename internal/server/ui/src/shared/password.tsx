@@ -837,6 +837,20 @@ export function PasswordInput(props: One & {
 }
 
 /**
+ * replacesAll says whether the change of a password's field from before to v
+ * replaced the whole password at once, or left a character or none of it
+ * (AP Dropdowns, D74-D). announced is what the field's beforeinput said of
+ * the change, and null is a fill, a password manager's or the browser's,
+ * which sets the value and says nothing before it; all says that everything
+ * was selected as the change began, as at a paste, a drop or a key over all
+ * of it. A change is whole too where neither the first nor the last
+ * character stayed, as no change of one part leaves them.
+ */
+function replacesAll(announced: { all: boolean } | null, before: string, v: string): boolean {
+  return [...v].length <= 1 || !announced || announced.all || (v[0] !== before[0] && v[v.length - 1] !== before[before.length - 1]);
+}
+
+/**
  * PasswordField is a row (.field, wide) with a password's input and its
  * eye: label and id the row's and the input's, hint a grey line under
  * it, cls the row's classes; the rest as PasswordInput's (reset, a fold's
@@ -858,8 +872,11 @@ export function PasswordInput(props: One & {
  * suggest, given with rule, offers the dice (PasswordInput's suggest), and
  * only the first field of a pair has it (NewPassword, which gives it): get
  * reads the repetition, fill fills it with the suggestion and shows the
- * pair as the eye's press does (D62-A), and end hides a pair the dice
- * showed once its suggestion is gone otherwise than by a key. A
+ * pair as the eye's press does (D62-A), end hides a pair the dice showed
+ * once its suggestion is gone otherwise than by a key, and replaced is told
+ * of a change that replaced the whole password, or brought it down to a
+ * character or none (replacesAll), at which a pair the dice showed hides
+ * where there is no eye (D74-D). A
  * press draws a suggestion of the kind the field gives next
  * (shared/suggest.ts), five words at the first press and at each new
  * start, then twenty characters and five words by turns: each press
@@ -870,8 +887,9 @@ export function PasswordInput(props: One & {
  * one by its set, one not controlled by its element and an input event,
  * so that the line and the caller's state follow, and fills the pair
  * (suggest.fill), which shows it as text, eye or none. A key leaves the
- * pair shown, as under the eye, which hides it again; emptied or changed
- * by its form (Reset, a save), or the dialog it is in closed (the sign-in
+ * pair shown, as under the eye, which hides it again, and where there is no
+ * eye until the whole password is replaced (suggest.replaced); emptied or
+ * changed by its form (Reset, a save), or the dialog it is in closed (the sign-in
  * card's dismissal, which keeps the fields' values), a pair the dice
  * showed is a password's fields again, as at a submit and at a new start
  * (reset). The rule's line says that a password was
@@ -922,7 +940,7 @@ export function PasswordField(props: One & {
   reset?: unknown;
   rule?: () => readonly string[];
   refused?: number;
-  suggest?: { get: () => string; fill: (v: string) => void; end: () => void };
+  suggest?: { get: () => string; fill: (v: string) => void; end: () => void; replaced: (v: string) => void };
   problem?: string;
   room?: string;
   shown?: [boolean, (v: boolean) => void];
@@ -960,6 +978,24 @@ export function PasswordField(props: One & {
     el.current = v;
     setRef(callerRef, v);
   }, [callerRef]);
+  // what the browser said of a change the user makes in the field, before it: whether all of it was selected. A fill
+  // says nothing, or announces itself as a replacement of text, which the field, no spelling checked, has no other of.
+  // Read at the change's own input event, in the same task, and gone after it
+  const announced = useRef<{ all: boolean } | null>(null);
+  useEffect(() => {
+    const field = el.current;
+    if (!field || !offers) return;
+    const announce = (ev: InputEvent) => {
+      // not a script's event, as of one that fills, nor a fill's own
+      if (!ev.isTrusted || ev.inputType === "insertReplacementText") return;
+      announced.current = { all: field.selectionStart === 0 && field.selectionEnd === field.value.length };
+      setTimeout(() => {
+        announced.current = null;
+      });
+    };
+    field.addEventListener("beforeinput", announce);
+    return () => field.removeEventListener("beforeinput", announce);
+  }, [offers]);
   // a new start: a field not controlled starts again empty, where its caller empties it, and no refusal is said
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset is the caller's mark of a new start (the card's openings and successes, or a fold's open state), read for nothing else; the effect is for each change, so it is listed.
   useLayoutEffect(() => {
@@ -1036,6 +1072,9 @@ export function PasswordField(props: One & {
   const key = (v: string) => {
     // the list of common passwords asked for at the first key; one not had is asked for again at the next
     if (commonOn.peek()) commonPasswords().catch(() => {});
+    const before = known.current;
+    const change = announced.current;
+    announced.current = null;
     known.current = v;
     if (own) setTyped(v);
     setKeyed(refused);
@@ -1043,6 +1082,8 @@ export function PasswordField(props: One & {
     turn.current++; // a key: a suggestion still drawn does not replace what is typed
     setFilled("");
     setNote("");
+    // a change event after an input event brings no new value, and is no change
+    if (v !== before && replacesAll(change, before ?? "", v)) pairNow.current?.replaced(v);
   };
   // the field filled with a suggestion, and the repetition, the pair shown (suggest.fill); the line and the caller's state
   // follow, and the line is written anew, so that a screen reader hears that another password was suggested
@@ -1145,7 +1186,12 @@ type Pair =
  * where required is given; a hiding by the submit, a fold's closing, a
  * new start, or the form's change or the dialog's close after the dice,
  * leaves what it holds (AP AppPages, Block 10, MobileApp.D191-A). The
- * setting auth.password_reveal turns the eye off as every other. cls is the classes of both rows (hidden, for a pair whose form chose something
+ * setting auth.password_reveal turns the eye off as every other. With no
+ * eye, a pair the dice showed stays shown while the password is edited,
+ * and is hidden again, both fields, as at the eye's press, the second
+ * empty, where one change replaces the whole password, as a paste over all
+ * of it or a password manager's fill does, or leaves a character or none
+ * of it (AP Dropdowns, D74-D). cls is the classes of both rows (hidden, for a pair whose form chose something
  * else: CreatePassword, AP Dropdowns v1.4, Block 17). The second is outlined in red while it is not empty and differs
  * from the first, "The two passwords differ." under it (setup.mismatch,
  * D98-A), both gone as they match, the line's place kept, so that nothing
@@ -1258,7 +1304,8 @@ export function NewPassword(props: Pair & {
     else if (shownNow.current) put("");
   };
   // what the dice needs of the pair (PasswordField's suggest): what the repetition holds; a suggestion filled into it, which
-  // shows the pair as the eye's press does; and the hiding of a pair the dice showed, its suggestion gone without a key
+  // shows the pair as the eye's press does; the hiding of a pair the dice showed, its suggestion gone without a key; and,
+  // with no eye, its hiding as the password is replaced
   const dice = suggest ? {
     get: () => againEl.current?.value ?? "",
     fill: (v: string) => {
@@ -1270,6 +1317,15 @@ export function NewPassword(props: Pair & {
       if (!diced.current) return;
       diced.current = false;
       pair[1](false);
+    },
+    // as at the eye's press, the first field keeping v
+    replaced: (v: string) => {
+      if (reveal.value === true || !diced.current || !shownNow.current) return;
+      diced.current = false;
+      shownNow.current = false; // the value is copied to the repetition no more
+      pair[1](false);
+      if (!props.inputRefs) props.set(v); // a fill that fired a change event alone reached no setter
+      put("");
     },
   } : undefined;
   return (

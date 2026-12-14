@@ -402,13 +402,19 @@ function ResetPassword({ u, button, open, onClose, done, affected, sent }: {
   useLayoutEffect(() => {
     if (keys.asking && (!open || !pw.keysOnly)) keys.done(false);
   });
-  // what Save or the question's Yes sends, through the form's save, the box closed where it is taken; resolved once it is answered
+  // what Save or the question's Yes sends, through the form's save, the box closed where it is taken; resolved once it is
+  // answered, and at once where the form, saving already, sends nothing
   const send = (request: () => Promise<boolean>) => new Promise<void>((answered) => {
-    sent.current = "menu";
-    form.save(() => request().then((ok) => {
-      if (ok) done();
-      return ok;
-    }).finally(answered));
+    let asked = false;
+    form.save(() => {
+      asked = true;
+      sent.current = "menu";
+      return request().then((ok) => {
+        if (ok) done();
+        return ok;
+      }).finally(answered);
+    });
+    if (!asked) answered();
   });
   const submit = (ev: Event) => {
     ev.preventDefault();
