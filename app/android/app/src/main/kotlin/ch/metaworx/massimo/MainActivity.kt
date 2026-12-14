@@ -306,10 +306,13 @@ class MainActivity : AppCompatActivity() {
     // openAtStart opens the server marked "Open at start" at the address
     // it answers at, the LAN one first (Addresses.pick), in place of the
     // list; the list where it answers at neither, as a changed certificate
-    // does not. The window shows the app's background while it asks. A
-    // session held there owed a trade for one of the kept login's key is
-    // traded first, behind the login's prompt, as a tap does (Bridge.retrade,
-    // AP MobileApp D166-A); its prompt cancelled, the page opens at its card.
+    // does not. Only an https:// address is asked: a server with a plain
+    // address alone is not opened by itself and waits for a tap (AP
+    // ServerTrust, Block 1). The window shows the app's background while it
+    // asks. A session held there owed a trade for one of the kept login's key
+    // is traded first, behind the login's prompt, as a tap does
+    // (Bridge.retrade, AP MobileApp D166-A); its prompt cancelled, the page
+    // opens at its card.
     private fun openAtStart(s: Server) {
         val fp = s.fp.ifEmpty { null }
         io.execute {

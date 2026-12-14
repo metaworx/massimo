@@ -78,7 +78,7 @@ class RevokeCodeTest {
         val gone = GoneStore(File(tmp.root, "gone.json"), clock)
         // the probe finds node-a at the fake's address alone
         val probe = { urls: List<String>, _: String? -> urls.map { u -> if (u == base) ProbeResult(u, ok = true, node = "node-a") else ProbeResult(u, ok = false, error = "refused") } }
-        return Triple(servers, gone, Codes(servers, gone, api, probe, logged::add))
+        return Triple(servers, gone, Codes(servers, gone, api, probe, logged::add, contact = { true }))
     }
 
     @Test
@@ -126,7 +126,7 @@ class RevokeCodeTest {
         val gone = GoneStore(File(tmp.root, "gone.json"))
         val probe = { urls: List<String>, _: String? -> urls.map { u -> ProbeResult(u, ok = u == base, node = "node-a") } }
         val exited = AtomicBoolean(false)
-        val codes = Codes(servers, gone, api, probe, logged::add, exited::get)
+        val codes = Codes(servers, gone, api, probe, logged::add, exited::get, contact = { true })
         val s = servers.save(JSONObject().put("name", "Home").put("node", "node-a").put("lan", base))
         val first = RevokeCode.of("first")
         val second = RevokeCode.of("second")
@@ -215,7 +215,7 @@ class RevokeCodeTest {
             synchronized(pins) { pins[code] = fp }
             api.revokeCode(url, fp, code)
         }
-        return Triple(servers, gone, Codes(servers, gone, api, probe, logged::add, revoke = revoke))
+        return Triple(servers, gone, Codes(servers, gone, api, probe, logged::add, revoke = revoke, contact = { true }))
     }
 
     @Test
@@ -377,7 +377,7 @@ class RevokeCodeTest {
             urls.map { u -> ProbeResult(u, ok = u == base, node = "node-a") }
         }
         val exited = AtomicBoolean(true)
-        val codes = Codes(servers, gone, api, probe, logged::add, exited::get)
+        val codes = Codes(servers, gone, api, probe, logged::add, exited::get, contact = { true })
         val code = RevokeCode.of("left")
         gone.add(Server("removed", "", "node-a", base, "", "", Server.ASK_START, false), listOf(GoneCode(code, false, user = "anna", id = 42)))
         codes.postGone()
@@ -395,7 +395,7 @@ class RevokeCodeTest {
         val servers = ServerStore(File(tmp.root, "servers.json"))
         val gone = GoneStore(File(tmp.root, "gone.json"))
         val exited = AtomicBoolean(true)
-        val codes = Codes(servers, gone, api, { urls, _ -> urls.map { ProbeResult(it, ok = true, node = "node-a") } }, logged::add, exited::get)
+        val codes = Codes(servers, gone, api, { urls, _ -> urls.map { ProbeResult(it, ok = true, node = "node-a") } }, logged::add, exited::get, contact = { true })
         val s = servers.save(JSONObject().put("name", "Home").put("node", "node-a").put("lan", base))
         val key = RevokeCode.of("key")
         val session = RevokeCode.of("session")
@@ -405,5 +405,71 @@ class RevokeCodeTest {
         assertTrue("nothing posted: $posted", posted.isEmpty())
         assertTrue("none taken", r.taken.isEmpty())
         assertEquals("every code kept", setOf(key, session), r.waiting.map { it.code }.toSet())
+    }
+
+    // The codes are posted by the app itself only at an https address (AP ServerTrust, Block 1): a recording post and a probe
+    // that finds node-a at every address, so that the answer is the guard's alone; Codes' own default of what it may contact.
+    private fun byItself(asked: MutableList<String>, sent: MutableList<String>): Triple<ServerStore, GoneStore, Codes> {
+        val servers = ServerStore(File(tmp.root, "servers.json"))
+        val gone = GoneStore(File(tmp.root, "gone.json"))
+        val probe = { urls: List<String>, _: String? ->
+            synchronized(asked) { asked.addAll(urls) }
+            urls.map { ProbeResult(it, ok = true, node = "node-a") }
+        }
+        val revoke = { url: String, _: String, code: String ->
+            synchronized(sent) { sent.add("$url $code") }
+            ServerApi.Taken.TAKEN
+        }
+        return Triple(servers, gone, Codes(servers, gone, api, probe, logged::add, revoke = revoke))
+    }
+
+    @Test
+    fun noCodeIsPostedByItselfOverPlainHttpButOnATap() {
+        val sent = mutableListOf<String>()
+        val (servers, _, codes) = byItself(mutableListOf(), sent)
+        val tls = "https://massimo.example.net/"
+        val s = servers.save(JSONObject().put("name", "Home").put("node", "node-a").put("lan", base).put("remote", tls))
+        val first = RevokeCode.of("first")
+        servers.leave(s.id, "anna", 42, first)
+        assertFalse("a plain address: nothing posted by itself", codes.post(s, base))
+        assertTrue(sent.isEmpty())
+        assertEquals("the code waits", listOf(first), servers.get(s.id)!!.codes())
+        // a plain address of the home network too: this server has a code waiting, so that only the guard keeps it back
+        val home = "http://192.168.1.20:8099/"
+        val lan = servers.save(JSONObject().put("name", "Lan").put("node", "node-b").put("lan", home))
+        val lanCode = RevokeCode.of("lan")
+        servers.leave(lan.id, "bob", 44, lanCode)
+        assertFalse(codes.post(servers.get(lan.id)!!, home))
+        assertTrue(sent.isEmpty())
+        assertEquals("its code waits", listOf(lanCode), servers.get(lan.id)!!.codes())
+        // a TLS address: posted as before
+        assertTrue(codes.post(servers.get(s.id)!!, tls))
+        assertEquals(listOf("$tls $first"), sent)
+        // the user's tap on the server opens a plain address, and the codes go there as before
+        val second = RevokeCode.of("second")
+        servers.leave(s.id, "anna", 43, second)
+        assertTrue(codes.post(servers.get(s.id)!!, base, tapped = true))
+        assertEquals("$base $second", sent.last())
+    }
+
+    @Test
+    fun aRemovedServersCodesWaitForAnHttpsAddress() {
+        val asked = mutableListOf<String>()
+        val sent = mutableListOf<String>()
+        val (_, gone, codes) = byItself(asked, sent)
+        val tls = "https://massimo.example.net/"
+        val plainCode = RevokeCode.of("plain only")
+        val bothCode = RevokeCode.of("both")
+        gone.add(Server("plain", "", "node-a", base, "", "", Server.ASK_START, false), listOf(GoneCode(plainCode, false, user = "anna", id = 42)))
+        codes.postGone()
+        assertTrue("a plain address is not even asked: $asked", asked.isEmpty())
+        assertTrue(sent.isEmpty())
+        assertEquals("its code waits", listOf(plainCode), gone.list().single().codes.map { it.code })
+        // a server with a plain and an https address: the https one is asked and posted at, the plain one never
+        gone.add(Server("both", "", "node-a", base, tls, "", Server.ASK_START, false), listOf(GoneCode(bothCode, false, user = "bob", id = 43)))
+        codes.postGone()
+        assertEquals(listOf(tls), asked.distinct())
+        assertEquals(listOf("$tls $bothCode"), sent)
+        assertEquals(listOf(plainCode), gone.list().flatMap { g -> g.codes.map { it.code } })
     }
 }

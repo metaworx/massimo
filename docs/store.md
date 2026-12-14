@@ -2586,6 +2586,12 @@ A check reads its user inside its slot, and the read has a deadline of its own,
 past it the slot is given back and the caller is answered `503` as for a full gate,
 so that a stalled database cannot hold every sign-in;
 the write of a rehash has no deadline, being rare.
+Such a stall is logged as a warning to the server's log and stderr,
+never to the database, which is what stalled,
+and names the deadline and nothing of the user:
+the first at once, which starts a window of 30 seconds,
+then one line a window that counts the stalls since,
+by a timer, so that a flood that has stopped is logged too.
 The same code runs on every platform, with no case for the 32-bit one.
 
 ### Sign-in through OpenID Connect

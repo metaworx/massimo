@@ -23,7 +23,8 @@
     <string name="login_key_label">%1$s, aanmelden met vingerafdruk</string>
     <string name="cover_text">Massimo is vergrendeld. Ontgrendel het met je vingerafdruk.</string>
     <string name="cover_unlock">Ontgrendelen</string>
-    <string name="err_plain">Hier niet versleuteld: de app stuurt de bewaarde aanmelding alleen via HTTPS of op het thuisnetwerk.</string>
+    <string name="err_plain">Hier niet versleuteld: de app stuurt de bewaarde aanmelding alleen via HTTPS.</string>
+    <string name="err_plain_login">Hier niet versleuteld: aanmelden met vingerafdruk vereist een https://-adres. Werk de server bij zodat hij https spreekt en gebruik dat adres.</string>
     <string name="err_no_biometric">Registreer eerst een vingerafdruk op de telefoon: aanmelden met vingerafdruk heeft er een nodig.</string>
     <string name="err_no_session">Niet aangemeld: meld je eerst aan met je wachtwoord.</string>
     <string name="err_password_needed">De server vraagt eerst opnieuw om het wachtwoord.</string>

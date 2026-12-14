@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** The adapter's two requests of the login by fingerprint, and the revoke, against a fake server (docs/app.md, docs/api-v1.md). */
 class ServerApiTest {
     private val noSystemTrust = Prober.SystemTrust { _, _, _ -> throw CertificateException("not trusted") }
-    private val api = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust)
+    private val api = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, keyOver = { true })
 
     private lateinit var server: HttpServer
     private lateinit var base: String
@@ -358,10 +358,36 @@ class ServerApiTest {
     }
 
     @Test
+    fun theKeyGoesOverHttpsAlone() {
+        // AP ServerTrust, D26-A, D27-A: the key is the bearer of two requests, and the third makes one; at an http:// address,
+        // a private one (the fake's, loopback) as well as a public one, nothing is sent, whoever asked, the user's tap or the page
+        val strict = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust)
+        for (url in listOf(base, "http://192.168.1.20:8099/", "http://203.0.113.5:8099/", "http://massimo.example.invalid/")) {
+            assertThrows(url, ServerApi.KeyOverPlain::class.java) { strict.loginKey(url, "", "key-secret") }
+            assertThrows(url, ServerApi.KeyOverPlain::class.java) { strict.revokeSelf(url, "", "key-secret", "anna maria", 42) }
+            assertThrows(url, ServerApi.KeyOverPlain::class.java) { strict.createKey(url, "", "session-1", "anna maria", "SM-X, login by fingerprint") }
+            assertFalse(url, strict.keyAllowed(url))
+        }
+        assertTrue("nothing reached the server: $seen", seen.isEmpty())
+        // an https:// address passes the guard as before: the request is made and fails here, at an address where nothing answers
+        for (url in listOf("https://127.0.0.1:9/", "https://[::1]:9/")) {
+            assertTrue(url, strict.keyAllowed(url))
+            val e = assertThrows(url, java.io.IOException::class.java) { strict.loginKey(url, "", "key-secret") }
+            assertFalse("$url: asked, not refused: $e", e is ServerApi.KeyOverPlain)
+            val r = assertThrows(url, java.io.IOException::class.java) { strict.revokeSelf(url, "", "key-secret", "anna maria", 42) }
+            assertFalse("$url: asked, not refused: $r", r is ServerApi.KeyOverPlain)
+            val k = assertThrows(url, java.io.IOException::class.java) { strict.createKey(url, "", "session-1", "anna maria", "x") }
+            assertFalse("$url: asked, not refused: $k", k is ServerApi.KeyOverPlain)
+        }
+        // a session is no key: the checks and the logout go over http as before
+        assertEquals("anna maria", strict.me(base, "", "session-1"))
+    }
+
+    @Test
     fun nothingIsSentOnceTheListsExitStopped() {
         // AP MobileApp D134-A: the gate of send, which every request passes; a plain broken connection, never a refusal
         val exited = AtomicBoolean(true)
-        val stopped = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = exited::get)
+        val stopped = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = exited::get, keyOver = { true })
         assertThrows(ServerApi.StoppedIO::class.java) { stopped.me(base, "", "session-1") }
         assertThrows(ServerApi.StoppedIO::class.java) { stopped.tokens(base, "", "session-1", "anna maria") }
         assertThrows(ServerApi.StoppedIO::class.java) { stopped.loginKey(base, "", "key-secret") }

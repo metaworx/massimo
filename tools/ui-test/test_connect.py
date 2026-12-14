@@ -46,6 +46,7 @@ NODE2 = "22222222-2222-4222-8222-222222222222"
 NODE3 = "33333333-3333-4333-8333-333333333333"
 
 HOME_LAN = "http://192.168.1.10:8099/"
+HOME_TLS = "https://192.168.1.10:8443/"  # where Store login is offered: no key is made over http:// (AP ServerTrust, D27-A)
 HOME_REMOTE = "https://home.example.net/"
 CABIN_LAN = "http://192.168.1.40:8099/"
 OFFICE_REMOTE = "https://office.example.org/"
@@ -939,6 +940,7 @@ NODE4, NODE5, NODE6, NODE7 = ("44444444-4444-4444-8444-444444444444", "55555555-
                               "66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777")
 BARN_LAN = "http://192.168.1.50:8099/"
 SHED_LAN = "http://192.168.1.60:8099/"
+SHED_TLS = "https://192.168.1.60:8443/"
 ATTIC_LAN = "http://192.168.1.70:8099/"
 GARAGE_LAN = "http://192.168.1.80:8099/"
 
@@ -3089,19 +3091,22 @@ def test_connect_store_login(new_context, case, watch, guard):
     with the address the probe found, the list read again names the login
     kept and its key, and the toast says it is kept; a prompt not passed
     says nothing is kept; it is off while the server does not answer, and
-    at an address of plain HTTP outside the home network, and on a phone
+    at an address of plain HTTP, the home network's included (no key is
+    made there, its title saying to use an https:// address), and on a phone
     without a strong biometric enrolled (about's can), its title saying
     why; there is none without a session, with a login kept, or in an app
     before contract version 7."""
     plain = "http://203.0.113.7:8099/"
-    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, session="anna"), server("s2", "Cabin", NODE2, lan=CABIN_LAN, session="bob", login="bob"),
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_TLS, session="anna"), server("s2", "Cabin", NODE2, lan=CABIN_LAN, session="bob", login="bob"),
                           server("s3", "Office", NODE3, remote=OFFICE_REMOTE, session="carla"), server("s4", "Barn", NODE4, lan=BARN_LAN),
-                          server("s5", "Shed", NODE5, lan=SHED_LAN, session="dora"), server("s6", "Attic", NODE6, remote=plain, session="eve")],
-              "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}, BARN_LAN: {"node": NODE4}, SHED_LAN: {"node": NODE5}, plain: {"node": NODE6}},
+                          server("s5", "Shed", NODE5, lan=SHED_TLS, session="dora"), server("s6", "Attic", NODE6, remote=plain, session="eve"),
+                          server("s7", "Loft", NODE7, lan=ATTIC_LAN, session="gus")],
+              "answers": {HOME_TLS: {"node": NODE1, "fingerprint": FP1}, CABIN_LAN: {"node": NODE2}, BARN_LAN: {"node": NODE4},
+                          SHED_TLS: {"node": NODE5, "fingerprint": FP2}, plain: {"node": NODE6}, ATTIC_LAN: {"node": NODE7}},
               "keys": {"s1": {"user": "anna", "id": 61}}, "storeLogin": [True, False]}
     page = open_connect(new_context, guard, watch, config)
     st = STATE[case.lang]
-    for name in ("Home", "Cabin", "Barn", "Shed", "Attic"):
+    for name in ("Home", "Cabin", "Barn", "Shed", "Attic", "Loft"):
         wait_state(page, name, st["lan"] if name != "Attic" else st["remote"])
     wait_state(page, "Office", st["offline"])
 
@@ -3113,7 +3118,7 @@ def test_connect_store_login(new_context, case, watch, guard):
     assert_axe(page, "a server's settings with Store login")
     store.click()
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'keep')", 3)
-    assert bridge_calls(page, "keep") == [["keep", "s1", HOME_LAN]], "at the address the probe found"
+    assert bridge_calls(page, "keep") == [["keep", "s1", HOME_TLS]], "at the address the probe found"
     wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
     kept = panel.locator(".server-login-kept")
     kept.wait_for(state="visible")
@@ -3131,11 +3136,12 @@ def test_connect_store_login(new_context, case, watch, guard):
     close_settings(row(page, "Shed"))
     close_toast(page)
 
-    for name, why in (("Office", "connect.keyLeftShowOff"), ("Attic", "connect.storeLoginPlain")):
+    for name, why in (("Office", "connect.keyLeftShowOff"), ("Attic", "login.fingerprintPlain"), ("Loft", "login.fingerprintPlain")):
         panel = settings_of(page, name, "login")
         store = panel.locator(".server-store-login")
         assert store.is_disabled() and store.get_attribute("title") == page_text(page, why), f"{name}: off, saying why: {store.get_attribute('title')!r}"
         close_settings(row(page, name))
+    assert not [c for c in bridge_calls(page, "keep") if c[1] in ("s3", "s6", "s7")], "no key asked for over http:// or where nothing answers"
     for name in ("Cabin", "Barn"):
         panel = settings_of(page, name)
         assert panel.locator(".server-store-login").count() == 0, f"{name}: no Store login"
@@ -3164,7 +3170,7 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     the proof, once, and the login is kept. A provider's sign-in, which
     the dialog cannot answer at once, keeps nothing, said so."""
     user = "operator"
-    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, session=user)], "answers": {HOME_LAN: {"node": NODE1}},
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_TLS, session=user)], "answers": {HOME_TLS: {"node": NODE1, "fingerprint": FP1}},
               "keys": {"s1": {"user": user, "id": 62}}, "storeLogin": [{"asked": {"user": user, "way": "password"}}]}
     page = open_connect(new_context, guard, watch, config)
     bodies = []
@@ -3186,7 +3192,7 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     said = page_text(page, "connect.storeLoginAsked", user=user)
     assert wait_until(page, f"document.querySelector('.server-login .server-msg').textContent === {json.dumps(said)}", 3), \
         f"the refusal in plain words: {line.inner_text()!r}"
-    assert bridge_calls(page, "keep") == [["keep", "s1", HOME_LAN]] and not bridge_calls(page, "proofStart"), "asked once, no proof made"
+    assert bridge_calls(page, "keep") == [["keep", "s1", HOME_TLS]] and not bridge_calls(page, "proofStart"), "asked once, no proof made"
     assert panel.locator(".server-login-kept").count() == 0 and panel.locator(".server-store-login").is_visible(), "nothing kept"
 
     # the password given: its proof made, and kept again with it
@@ -3194,10 +3200,10 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     answer_ask(page, user, OPERATOR_PASSWORD)
     wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
     keeps = bridge_calls(page, "keep")
-    assert len(keeps) == 3 and keeps[1] == ["keep", "s1", HOME_LAN], f"asked, then kept with the proof: {keeps!r}"
-    assert keeps[2][:3] == ["keep", "s1", HOME_LAN] and len(keeps[2]) == 4 and keeps[2][3], "the second keep carries the proof"
-    assert bridge_calls(page, "proofStart") == [["proofStart", "s1", HOME_LAN, user]], "the proof's start at the address the probe found"
-    assert bridge_calls(page, "proofFinish") == [["proofFinish", "s1", HOME_LAN]], "and its end"
+    assert len(keeps) == 3 and keeps[1] == ["keep", "s1", HOME_TLS], f"asked, then kept with the proof: {keeps!r}"
+    assert keeps[2][:3] == ["keep", "s1", HOME_TLS] and len(keeps[2]) == 4 and keeps[2][3], "the second keep carries the proof"
+    assert bridge_calls(page, "proofStart") == [["proofStart", "s1", HOME_TLS, user]], "the proof's start at the address the probe found"
+    assert bridge_calls(page, "proofFinish") == [["proofFinish", "s1", HOME_TLS]], "and its end"
     assert not any(OPERATOR_PASSWORD in b for b in bodies), "no request carries the password"
     kept = panel.locator(".server-login-kept")
     kept.wait_for(state="visible")
@@ -3215,13 +3221,13 @@ def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
     ask.locator("button.form-cancel").click()
     said = page_text(provider, "connect.storeLoginAsked", user=user)
     assert wait_until(provider, f"document.querySelector('.server-login .server-msg').textContent === {json.dumps(said)}", 3), "said so"
-    assert bridge_calls(provider, "keep") == [["keep", "s1", HOME_LAN]] and not bridge_calls(provider, "proofStart"), "no proof made"
+    assert bridge_calls(provider, "keep") == [["keep", "s1", HOME_TLS]] and not bridge_calls(provider, "proofStart"), "no proof made"
 
 
 def store_config(user, held=None, way="password"):
     """The connect page's config for Store login at a server whose session
     is user's, which asks for the password first (way)."""
-    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, session=user)], "answers": {HOME_LAN: {"node": NODE1}},
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_TLS, session=user)], "answers": {HOME_TLS: {"node": NODE1, "fingerprint": FP1}},
               "keys": {"s1": {"user": user, "id": 62}}, "storeLogin": [{"asked": {"user": user, "way": way}}]}
     if held:
         config["held"] = {"s1": held}
@@ -3263,7 +3269,7 @@ def test_connect_store_login_asks_the_second_factor(new_context, case, watch, gu
     assert not page.locator(".second-skew").count(), "no clock note where the app noted none (skew 0)"
     assert not page.locator("#password-ask-input").count(), "the code in the password's place"
     assert wait_until(page, "document.activeElement && document.activeElement.id === 'password-ask-code'", 5), "the focus in it"
-    assert bridge_calls(page, "proofFinish") == [["proofFinish", "s1", HOME_LAN]] and not bridge_calls(page, "proofSecond"), "the step handed on, no code sent yet"
+    assert bridge_calls(page, "proofFinish") == [["proofFinish", "s1", HOME_TLS]] and not bridge_calls(page, "proofSecond"), "the step handed on, no code sent yet"
     named_buttons(page, "the code asked in the dialog")
     assert_axe(page, "the code asked in the dialog")
 
@@ -3334,7 +3340,7 @@ def test_connect_store_login_shows_the_next_code_once(new_context, case, watch, 
     ask = page.locator("dialog.password-ask")
     assert ask.locator(".password-ask-text").inner_text() == page_text(page, "passwordAsk.codeText", user=name), "its words name the user"
     assert not page.locator("#password-ask-factor").count(), "no second factor: no code of it asked"
-    assert [c[:3] for c in bridge_calls(page, "secondFactor")] == [["secondFactor", "s1", HOME_LAN]], "the factor's flag read through the bridge"
+    assert [c[:3] for c in bridge_calls(page, "secondFactor")] == [["secondFactor", "s1", HOME_TLS]], "the factor's flag read through the bridge"
     named_buttons(page, "the one-time code asked in the dialog")
     page.locator("#password-ask-one-time").fill(held["setup_code"])
     ask.locator("button[type=submit]").click()
@@ -3346,7 +3352,7 @@ def test_connect_store_login_shows_the_next_code_once(new_context, case, watch, 
     keeps = bridge_calls(page, "keep")
     assert len(keeps) == 2 and len(keeps[1]) == 4 and keeps[1][3], f"kept with the proof: {keeps!r}"
     assert not any(held["token"] in b for b in bodies) and not any(held["token"] in str(c) for c in bridge_calls(page)), "the session never reaches the page"
-    assert [c[:3] for c in bridge_calls(page, "oneTimeCode")] == [["oneTimeCode", "s1", HOME_LAN]], "one call"
+    assert [c[:3] for c in bridge_calls(page, "oneTimeCode")] == [["oneTimeCode", "s1", HOME_TLS]], "one call"
 
 
 def test_connect_store_login_asks_both_the_one_time_code_and_the_factor(new_context, case, watch, guard, after_pages):
@@ -3366,7 +3372,7 @@ def test_connect_store_login_asks_both_the_one_time_code_and_the_factor(new_cont
     ask = page.locator("dialog.password-ask")
     page.locator("#password-ask-factor").wait_for()
     assert ask.locator("#password-ask-one-time").count() == 1, "both ways asked in the one dialog"
-    assert [c[:3] for c in bridge_calls(page, "secondFactor")] == [["secondFactor", "s1", HOME_LAN]], "the factor's flag read through the bridge"
+    assert [c[:3] for c in bridge_calls(page, "secondFactor")] == [["secondFactor", "s1", HOME_TLS]], "the factor's flag read through the bridge"
     named_buttons(page, "the one-time code and the factor's code asked together")
     assert_axe(page, "the one-time code and the factor's code asked together")
     page.locator("#password-ask-one-time").fill(now)
@@ -3377,7 +3383,7 @@ def test_connect_store_login_asks_both_the_one_time_code_and_the_factor(new_cont
     nxt = new_code_shown(page)
     wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
     calls = bridge_calls(page, "oneTimeCode")
-    assert len(calls) == 1 and calls[0][:3] == ["oneTimeCode", "s1", HOME_LAN], "one call"
+    assert len(calls) == 1 and calls[0][:3] == ["oneTimeCode", "s1", HOME_TLS], "one call"
     keeps = bridge_calls(page, "keep")
     assert len(keeps) == 2 and len(keeps[1]) == 4 and keeps[1][3], f"kept with the proof: {keeps!r}"
     assert not any(held in b for b in bodies) and not any(held in str(c) for c in bridge_calls(page)), "the session never reaches the page"

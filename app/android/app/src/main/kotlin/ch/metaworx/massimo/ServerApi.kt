@@ -35,7 +35,20 @@ class ServerApi(
     private val systemTrust: Prober.SystemTrust = AndroidTrust(),
     private val stopped: () -> Boolean = { false },
     private val proofs: Proofs = Proofs.NONE,
+    private val keyOver: (url: String) -> Boolean = Origins::keyAllowed,
 ) {
+    /**
+     * KeyOverPlain is the refusal to make a key at, or send the kept key to, a
+     * plain `http://` address ([Origins.keyAllowed], AP ServerTrust, D26-A,
+     * D27-A): nothing is sent.
+     * The Bridge refuses first, with its words; this is the last guard of
+     * every way to the key.
+     */
+    class KeyOverPlain : IOException("no key is made or sent over plain HTTP")
+
+    /** keyAllowed says whether the kept key may be sent to [url] ([Origins.keyAllowed]). */
+    fun keyAllowed(url: String): Boolean = keyOver(url)
+
     /**
      * StoppedIO is the refusal to send after the list's Exit (D134-A): a
      * plain broken connection to its callers, never [Refused] or [Failed],
@@ -202,8 +215,10 @@ class ServerApi(
      * `password_needed`, where none was entered on the session in the last 5 minutes. The server judges `bind_proof`
      * before it takes the password's proof (AP KeyLife, D32-A), so a `clock_off` spends none, and the request sent
      * once more carries the same.
+     * [KeyOverPlain] at a plain address, nothing sent: the key would arrive in the clear.
      */
     fun createKey(base: String, fp: String, session: String, user: String, label: String, bindKey: String = "", bindAlias: String = "", proof: String = ""): Key {
+        if (!keyOver(base)) throw KeyOverPlain()
         val text = send(
             "POST", base, "api/v1/users/${segment(user)}/tokens", fp, session,
             {
@@ -305,8 +320,12 @@ class ServerApi(
         return Proved.Proof(proof)
     }
 
-    /** loginKey makes a session from [key] (`POST /api/v1/login/key`); [Refused] where the server takes the key no more. */
+    /**
+     * loginKey makes a session from [key] (`POST /api/v1/login/key`); [Refused] where the server takes the key no more;
+     * [KeyOverPlain] at a plain address, nothing sent.
+     */
     fun loginKey(base: String, fp: String, key: String): String {
+        if (!keyOver(base)) throw KeyOverPlain()
         val o = request("POST", base, "api/v1/login/key", fp, key, JSONObject(), HttpURLConnection.HTTP_OK)
         val token = ServerStore.str(o, "token")
         if (token.isEmpty()) throw Failed(HttpURLConnection.HTTP_OK, "no session in the answer")
@@ -352,9 +371,11 @@ class ServerApi(
      * key itself as the bearer: `DELETE /api/v1/me/token` (AP MobileApp,
      * D80-B), which needs neither the name nor the id, and at a server older
      * than that route, which answers 404 or 405, [revoke] by the user's name
-     * and the key's id. [Refused] where the server takes the key no more.
+     * and the key's id. [Refused] where the server takes the key no more;
+     * [KeyOverPlain] at a plain address, nothing sent.
      */
     fun revokeSelf(base: String, fp: String, key: String, user: String, id: Long) {
+        if (!keyOver(base)) throw KeyOverPlain()
         try {
             request("DELETE", base, "api/v1/me/token", fp, key, null, HttpURLConnection.HTTP_OK)
         } catch (e: Failed) {

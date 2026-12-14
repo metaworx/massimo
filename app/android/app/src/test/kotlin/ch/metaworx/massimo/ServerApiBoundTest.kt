@@ -51,7 +51,7 @@ class ServerApiBoundTest {
 
         override fun note(base: String, dateMs: Long) = proof.note(base, dateMs)
     }
-    private val api = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, proofs = proofs)
+    private val api = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, proofs = proofs, keyOver = { true })
 
     private lateinit var server: HttpServer
     private lateinit var base: String
