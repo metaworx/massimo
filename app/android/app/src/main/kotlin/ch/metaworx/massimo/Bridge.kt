@@ -416,8 +416,8 @@ class Bridge(
             }
             // the phone's signature of a bound login for this server's page (version 8; AP MobileApp v1.7, Block 22): the
             // window, its signature and the server's clock less the phone's in ms, from which the page makes each request's
-            // header; the argument true is the page's clock_off: the app learns the server's clock again itself, over the
-            // pinned connection, and never from the page, which could name any time (D161-C); null for a login not bound
+            // header; the argument true is the page's clock_off: the app learns the server's clock again itself, from its
+            // own request, and never from the page, which could name any time (D161-C); null for a login not bound
             "proof" -> {
                 val o = now ?: throw bad()
                 val resync = args.opt(0) == true
@@ -1111,8 +1111,9 @@ class Bridge(
 
     private val bindCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Boolean>>()
 
-    // resync learns the server's clock again with a plain GET /healthz, whose Date every answer of ServerApi teaches; not
-    // more than once in 10 s per address, the clock learnt then being the one to use
+    // resync learns the server's clock again with a GET /healthz of its own, whose Date is noted as every answer's of
+    // ServerApi is, and at an http:// address not kept (KeyProof.note, D32-A); not more than once in 10 s per address, the
+    // clock learnt then being the one to use
     private fun resync(url: String, fp: String) {
         val origin = Origins.of(url) ?: return
         val now = System.currentTimeMillis()
@@ -1125,7 +1126,7 @@ class Bridge(
     private val resynced = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     // proofOf is the signature of the bound login of the page [o] is for, null for none. With [resync] the phone first learns
-    // the server's clock again from its own request over the pinned connection (D161-C): never from the page. A signing key
+    // the server's clock again from its own request (D161-C): never from the page. A signing key
     // gone for good turns the login off (D153-C); any other failure of the Keystore is a failure of this call alone, and the
     // login stays (a locked phone fails to sign).
     private fun proofOf(o: Opened, resync: Boolean): JSONObject? {

@@ -28,7 +28,7 @@ class ClockOff(val offset: Long) : IOException("clock_off: $offset") {
 /**
  * Proofs gives [ServerApi] the phone's signature for a request to the server
  * at [base], and takes the `Date` of every answer to learn that server's
- * clock (D161-C).
+ * clock (D161-C), of which an `https://` one's alone is kept ([KeyProof.note]).
  */
 interface Proofs {
     /** header is the value of `X-Massimo-Key-Proof` for a request now, or null where the login kept for that server is not bound; [BindGone] where it is and its key is not given. */

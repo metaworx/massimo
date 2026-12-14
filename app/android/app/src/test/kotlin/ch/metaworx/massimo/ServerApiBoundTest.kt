@@ -40,16 +40,21 @@ class ServerApiBoundTest {
     private val proof = KeyProof(keys) { phoneMs }
     private var bound = true
 
+    // the fake speaks plain HTTP: the proofs take it for an https address, whose clock is learnt (D32-A), unless [asPlain]
+    private var asPlain = false
+
+    private fun seenAs(base: String): String = if (asPlain) base else base.replaceFirst("http://", "https://")
+
     private val proofs = object : Proofs {
         override fun header(base: String): String? {
             if (!bound) return null
             if (!keys.has(alias)) throw BindGone()
-            return proof.header(alias, base, 42)
+            return proof.header(alias, seenAs(base), 42)
         }
 
-        override fun make(alias: String, base: String): String = proof.make(alias, base)
+        override fun make(alias: String, base: String): String = proof.make(alias, seenAs(base))
 
-        override fun note(base: String, dateMs: Long) = proof.note(base, dateMs)
+        override fun note(base: String, dateMs: Long) = proof.note(seenAs(base), dateMs)
     }
     private val api = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, proofs = proofs, keyOver = { true })
 
@@ -191,6 +196,21 @@ class ServerApiBoundTest {
             fail("a clock off is no refusal of the session: $e")
         }
         assertEquals("one retry only", 2, headers.size)
+    }
+
+    @Test
+    fun atAPlainAddressAClockOffIsNotCorrectedFromTheAnswersDate() {
+        asPlain = true
+        clockOffs = 2
+        try {
+            api.me(base, "", "session-1")
+            fail("a second clock_off is thrown")
+        } catch (e: ClockOff) {
+            assertEquals(90L, e.offset)
+        }
+        assertEquals(2, headers.size)
+        assertTrue(headers.toString(), headers.all { field(it, "d") == "0" && field(it, "t") == phoneS.toString() })
+        assertEquals(0L, proof.offsetMs(base))
     }
 
     @Test
