@@ -2267,6 +2267,25 @@ export interface CertStatus {
   ca_fingerprint?: string;
 }
 
+/** A signed answer (docs/api-v1.md, "The signed answer"). */
+export interface ServerProof {
+  /**
+   * Six lines: massimo server proof v1, the purpose, the nonce, the node id,
+   * cert or origin, the value
+   */
+  text: string;
+  /**
+   * ECDSA P-256 over the SHA-256 of text, ASN.1 DER
+   * @format byte
+   */
+  signature: string;
+  /**
+   * The box's server certificate, whose key signed, DER
+   * @format byte
+   */
+  certificate: string;
+}
+
 /** One signed key statement (docs/api-v1.md, "Key statements"). */
 export interface KeyStatement {
   /**
