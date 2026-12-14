@@ -230,7 +230,7 @@ export function toSignIn(): boolean {
   card.ownerStep = "form";
   card.ownerSaid = null;
   card.keepSaid = null;
-  card.said = restored ? { text: t("newBox.signIn"), ok: true } : { text: t("setup.exists"), ok: false };
+  card.said = restored ? { text: t("newBox.signIn"), ok: true, state: true } : { text: t("setup.exists"), ok: false };
   restored = false;
   askFocus("way");
   return true;

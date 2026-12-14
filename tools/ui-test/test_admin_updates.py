@@ -1284,6 +1284,15 @@ def test_a_restore_unseen_at_a_resync(page, case):
         assert wait_until(page, f"document.querySelector('{CUBE_BOX} .restore-result')?.textContent === {json.dumps(want)}", 5), "its end not seen, said"
         assert page.locator(CUBE_BOX + " .restore-file").is_enabled(), "Restore from file… back"
         assert first_row(page, CUBE_BOX).locator(".backup-row-restore").is_enabled(), "Restore… back"
+        # the run's end is one outcome: closed by its ×, it stays closed where Cube backups draws the plan
+        page.locator(CUBE_BOX + " .restore-result .result-x").click()
+        assert wait_until(page, f"document.querySelector('{CUBE_BOX} .restore-result').classList.contains('hidden')", 5), "closed"
+        show_view(page, "maint")
+        fold = page.locator(FOLD)
+        if not fold.evaluate("(d) => d.open"):
+            fold.locator("> summary").click()
+        assert fold.locator(".restore-result").count() == 1 and not fold.locator(".restore-result").is_visible(), "closed there too"
+        show_view(page, "cube")
         page.locator(CUBE_BOX + " .restore-actions button").first.click()
     finally:
         page.unroute("**/restore/plan*")

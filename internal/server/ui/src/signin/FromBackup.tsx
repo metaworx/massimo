@@ -386,7 +386,7 @@ export function FromBackup() {
       return;
     }
     setPlan(null);
-    setSaid({ text: t("newBox.restarting") + extra, ok: true });
+    setSaid({ text: t("newBox.restarting") + extra, ok: true, state: true });
     if (!(await cameBack(before))) {
       card.working = false;
       setSaid({ text: t("newBox.notBack"), ok: false });

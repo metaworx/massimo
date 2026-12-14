@@ -14,8 +14,8 @@
  * while a draft differs from its stored value; unsaved once the focus has
  * left it, it has been taken away, or a minute has passed since the last
  * change; failed after a save that did not go through, until one does, a
- * Reset, or nothing left to send; saved for as long as a result line
- * shows a success (RESULT_FADE_MS). A region chooses the keys, such as
+ * Reset, or nothing left to send; saved for RESULT_FADE_MS, the check on
+ * its Save. A region chooses the keys, such as
  * "<kind>:<id>", and forgets the forms of what is gone; the page forgets
  * them all at a sign-out. Every form with changes, the merely changed
  * among them, is what leaving the page would drop: the page asks for
@@ -24,7 +24,6 @@
 
 import { signal, type Signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
-import { fader } from "./action";
 import type { Item } from "./problems";
 
 /**
@@ -102,8 +101,8 @@ interface FormRecord {
   timer?: ReturnType<typeof setTimeout>;
   /** The form is to take the focus once it is shown (focusForm). */
   focus: boolean;
-  /** The saved check, which fades as a result line does (fader). */
-  said?: (res: { text: string; ok: boolean } | null) => void;
+  /** The timer that takes the saved check back. */
+  check?: ReturnType<typeof setTimeout>;
 }
 
 const records = new Map<string, FormRecord>();
@@ -154,6 +153,17 @@ function publish(): void {
 function setPhase(r: FormRecord, p: string): void {
   r.phase.value = p;
   publish();
+}
+
+/** settled shows how a form's save went: the check, which goes again after RESULT_FADE_MS, or the failure. */
+function settled(r: FormRecord, ok: boolean): void {
+  clearTimeout(r.check);
+  setPhase(r, ok ? "saved" : "failed");
+  if (ok) {
+    r.check = setTimeout(() => {
+      if (r.phase.peek() === "saved") setPhase(r, "");
+    }, RESULT_FADE_MS);
+  }
 }
 
 /** left marks a changed form unsaved: the focus went elsewhere, it was taken away, or a minute passed; a failed one stays failed. */
@@ -305,8 +315,7 @@ export interface Form {
 /**
  * useForm is a settings form kept by key: name names it in the problem
  * list's item, open shows it and puts the focus into it (focusForm). The
- * saved check stays as long as a result line's success (RESULT_FADE_MS),
- * the message of the same save. Its fields
+ * saved check stays for RESULT_FADE_MS. Its fields
  * keep their drafts at its place(field) (useDraft), its part calls track
  * after them, puts props on the form element and gives look, save and
  * reset to its footer.
@@ -317,12 +326,6 @@ export function useForm({ key, name, open }: { key: string; name: FormName; open
   void r.phase.value;
   r.name = name;
   r.open = open;
-  if (!r.said) {
-    r.said = fader((res) => {
-      if (res) setPhase(r, res.ok ? "saved" : "failed");
-      else if (r.phase.peek() === "saved") setPhase(r, "");
-    }, RESULT_FADE_MS);
-  }
   const ref = useRef<HTMLFormElement>(null);
   const pressed = useRef(false);
   // after every drawing, once track has said what changed: a form with nothing left to send is clean again; publish does nothing where nothing did
@@ -396,14 +399,14 @@ export function useForm({ key, name, open }: { key: string; name: FormName; open
           for (const d of r.drafts) d.take();
           r.changed = false; // taken away before its next drawing, it is not unsaved
         }
-        r.said?.({ text: "", ok });
-      }, () => r.said?.({ text: "", ok: false }));
+        settled(r, ok);
+      }, () => settled(r, false));
     },
     reset() {
       clearTimeout(r.timer);
       for (const d of r.drafts) d.take();
       r.changed = false; // a Cancel that resets and closes leaves nothing unsaved
-      r.said?.(null);
+      clearTimeout(r.check);
       setPhase(r, "");
     },
   };

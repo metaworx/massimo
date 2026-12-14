@@ -198,9 +198,10 @@ function typeName(type) {
 
 // showTileResult says how an action went on the room's tile (roomUI's
 // result, MassimoParts.rooms.result), or on the page's message line when
-// the tile is gone; a success fades.
-function showTileResult(roomId, text, ok) {
-  if (!MassimoParts.rooms.result(roomId, text, ok)) showMessage(text, ok);
+// the tile is gone; state marks what is under way, "waiting", which is no
+// result yet.
+function showTileResult(roomId, text, ok, state) {
+  if (!MassimoParts.rooms.result(roomId, text, ok, state)) showMessage(text, ok);
 }
 
 // --- actions ----------------------------------------------------------
@@ -354,7 +355,7 @@ function sendRoomSetpoint(room, body, label, key) {
 }
 
 async function setpointRequest(room, body, label) {
-  showTileResult(room.id, t("result.waiting", { label }), true);
+  showTileResult(room.id, t("result.waiting", { label }), true, true);
   const n = MassimoParts.session();
   try {
     const res = await api("PUT", base() + "/rooms/" + room.id + "/setpoint", body);
@@ -374,7 +375,7 @@ async function setpointRequest(room, body, label) {
 async function setLock(d, locked) {
   const label = t(locked ? "label.lock" : "label.unlock", { name: deviceName(d) });
   const roomId = d.room_id;
-  showTileResult(roomId, t("result.waiting", { label }), true);
+  showTileResult(roomId, t("result.waiting", { label }), true, true);
   const n = MassimoParts.session();
   try {
     const res = await api("PUT", devicePath(d) + "/lock", { locked });
@@ -406,7 +407,7 @@ async function wakeRoom(room, el) {
   closeMenu(el);
   await tileWrite(room, "wakeup", async () => {
     const label = t("label.wakeup", { name: room.name });
-    showTileResult(room.id, t("result.waiting", { label }), true);
+    showTileResult(room.id, t("result.waiting", { label }), true, true);
     const n = MassimoParts.session();
     try {
       const res = await api("POST", base() + "/rooms/" + room.id + "/wakeup");

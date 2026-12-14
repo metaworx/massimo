@@ -15,15 +15,16 @@
  * first word of the box's name.
  * A setting saved at once, and the row it stands in (useSetRow, AP
  * ServerLimits v1.1, D18-A): the control, the line saying how its last
- * change went, which names the value saved and fades, and the question a
- * choice asks first.
+ * change went, which names the value saved, and the question a choice asks
+ * first.
  */
 
 import type { ComponentChildren, RefObject } from "preact";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { fader, type Outcome } from "./action";
+import type { Outcome } from "./action";
 import { Float } from "./float";
 import { Icon } from "./icon";
+import { lastUsed } from "./result";
 import { session, stillSession } from "./session";
 
 /**
@@ -493,11 +494,11 @@ type QuestionProps = Parameters<typeof Question>[0];
  * gives each of the row's places what it draws: the control its value,
  * change and ref (useSetAtOnce: on while it saves, so that the focus
  * stays on it); the row its ref; the line, line's
- * value, "Saved: {value}." with the choice as named names it, taken back
- * after RESULT_FADE_MS (fader), or failed's text of the error, which
- * stays until the next try; each try starts with the line empty, so that
- * a screen reader is told of its outcome even where its text is the
- * last one's. A request that answers after a sign-out says nothing.
+ * value, "Saved: {value}." with the choice as named names it, or failed's
+ * text of the error, each closed by its line (result.tsx) as any result;
+ * each try starts with the line empty, so that a screen reader is told of
+ * its outcome even where its text is the last one's. A request that answers
+ * after a sign-out says nothing.
  * With ask, a choice it names asks first, under the control: it shows
  * the choice and keeps the focus, so that the arrow keys move on through
  * the choices, the question following them; a choice that needs no
@@ -521,28 +522,18 @@ export function useSetRow<T, E extends HTMLElement = HTMLSelectElement>(stored: 
   const asking = useAsk<E>(ask?.held);
   const at = useRef(line);
   at.current = line;
-  // a success taken back where the line still holds it: the store may have said something else there meanwhile, or taken it back
-  const [say] = useState(() => {
-    let mine: Outcome | null = null;
-    return fader((res) => {
-      if (res) at.current.set((mine = res));
-      else if (mine && at.current.get() === mine) {
-        mine = null;
-        at.current.set(null);
-      }
-    }, RESULT_FADE_MS);
-  });
   const send = (v: T) => {
     const said = named(v); // the choice as the control names it as it is chosen
+    const from = lastUsed();
     choice.set(v, async (x) => {
       const n = session();
       at.current.set(null);
       try {
         await save(x);
         // a unit that ends in a full stop ("2 Std.") ends the sentence too
-        if (stillSession(n)) say({ text: t("action.saved", { value: said }).replace(/\.\.$/, "."), ok: true });
+        if (stillSession(n)) at.current.set({ text: t("action.saved", { value: said }).replace(/\.\.$/, "."), ok: true, from });
       } catch (e) {
-        if (stillSession(n)) say({ text: failed((e as Error).message), ok: false });
+        if (stillSession(n)) at.current.set({ text: failed((e as Error).message), ok: false, from });
       }
     });
   };

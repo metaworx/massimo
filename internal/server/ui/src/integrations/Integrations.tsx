@@ -105,7 +105,7 @@ function Register({ url, address, name, id }: { url?: string; address: string; n
             }} />
             <button type="button" class="register-open" onClick={go}>{t("integrations.registerOpen")}</button>
           </span>
-          <ResultLine cls="small cubes-msg" role="status" res={bad ? { text: t("integrations.registerBad"), ok: false } : null} />
+          <ResultLine cls="small cubes-msg" role="status" res={bad ? { text: t("integrations.registerBad"), ok: false, state: true } : null} />
         </Field>
       )}
     </div>
