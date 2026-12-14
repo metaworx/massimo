@@ -6,10 +6,9 @@ and what it leaves open.
 
 ## Deviations
 
-- **Block 4 is built before the phone half of block 3.**
+- **Block 4 was built before the phone half of block 3.**
   The owner decided this on 2026-12-14 (D33-A).
-  The block's pull request stays a draft until the results of
-  Chrome on Android and Safari on iOS are in.
+  The results came the same day, below, and changed nothing in the code.
   What the limit permits and whether it is marked critical stand in one file,
   `internal/certs/namelimit.go`.
 
@@ -33,24 +32,63 @@ and what it leaves open.
 - **A restore keeps no `box.key.before-restore`**:
   the server certificate's key is none of the box's key files.
 
-## What the desktop browsers did with the name limit (block 3)
+## What browsers and phones did with the name limit (block 3)
 
-Chrome 156 and Firefox 162, the limit of D17-A with `.local`,
-`home.arpa` and a short name, marked critical and not;
-Go agrees in all 30 cells.
-Block 4 writes the same form of names, marked critical.
+Tried on 2026-12-14 with the CA certificate as block 4 writes it,
+critical, installed in the browser or the system.
+The server certificates were opened by address.
+Inside the limit: the address, `heating.local`, `box`.
+Outside it: `x.box`, a foreign name, a public address.
 
-| Server certificate | With the limit | Without |
-|--------------------|----------------|---------|
-| a name or the short name inside; an address inside (loopback v4 and v6, LAN); an inside address whose certificate also lists an inside name | accepted | accepted |
-| a name outside; an address outside; an inside address whose certificate also lists an outside name or address | refused: Chrome `ERR_CERT_INVALID`, Firefox `SEC_ERROR_CERT_NOT_IN_NAME_SPACE` | accepted |
+| Browser | Inside | Outside |
+|---------|--------|---------|
+| Windows: Chrome 158, Firefox 162 | accepted | refused |
+| macOS Sequoia: Safari 27.2, Chrome 159, Firefox 162 | accepted | refused |
+| Linux desktop: Chrome 156, Firefox 162 (with openssl and Go) | accepted | refused |
+| iOS 27: Safari | accepted | refused |
+| Android 17: Firefox 163 | accepted | refused |
+| Android 17: Chrome 159 | accepted | **accepted** |
+| iOS 12.5.8: Safari | accepted | **accepted** |
 
-That test had neither the extended key usage,
-the e-mail and URI constraints nor an excluded name.
-Chrome 156 alone was then tried with the CA certificate as block 4 writes it:
-it accepts inside names, addresses and `box`,
-and refuses `x.box` and an outside name or address.
-Firefox and the phones have not been tried with it.
+So Chrome on Android and the old iOS apply no limit of an installed CA.
+The excluded `.box` is needed: without it desktop browsers accept `x.box`.
+
+## The install where the limit is not applied (D34-C)
+
+The owner's decision of 2026-12-14:
+**block 4 stays as built**;
+the CA's installation is offered and documented only where the limit was seen
+applied (Windows, macOS, desktop Linux, current iOS);
+for Android the app, and no installation of the CA,
+Firefox on Android included,
+since its CA lies in the store that Chrome reads;
+the CA's fingerprint is shown, so that it can be checked at the installation.
+
+Not taken:
+
+- D34-A, an intermediate with the limit under a root whose random key is kept nowhere.
+  Tried: Chrome on Android, both iOS versions and desktop Firefox applied
+  the intermediate's limit; Firefox on Android opened nothing, unexplained.
+- D34-B, keeping block 4 and only warning.
+
+Not carried out here:
+the fingerprint in the app is block 7's,
+the install page and the docs are block 9's,
+and the plan is revised for D34-C before block 9 is built.
+
+For block 9, seen on the way:
+
+- iOS uses an installed CA only once it is switched on under Settings,
+  General, About, Certificate Trust Settings.
+  iOS 12.5.8 needed a restart as well.
+- A CA sent with `Content-Disposition: attachment` did not install on iOS
+  (the likely cause; without the header it did).
+- Firefox on Windows did not use the system's store; it imports the CA itself.
+  On macOS it used the keychain.
+- Between iOS 12.5.8 and 27 nothing was tried:
+  from which version the limit holds is open.
+- Whoever stands between the box and a browser while the CA is downloaded
+  can hand it another one; the fingerprint is the check.
 
 ## Chosen where the plan is silent
 
