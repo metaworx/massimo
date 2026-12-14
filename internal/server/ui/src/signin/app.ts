@@ -27,7 +27,7 @@ export function kept(st: AppLoginStatus | null): boolean {
   return !!(st && st.user && !st.plain);
 }
 
-/** plainHere says whether the phone could keep a login but the address takes no key (plain HTTP outside the home network): the card's notice. */
+/** plainHere says whether the phone could keep a login but the address takes no key (plain HTTP, the home network's included): the card's notice. */
 export function plainHere(st: AppLoginStatus | null): boolean {
   return !!(st && st.can && st.plain);
 }

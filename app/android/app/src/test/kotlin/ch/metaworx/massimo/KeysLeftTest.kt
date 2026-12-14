@@ -56,7 +56,7 @@ class KeysLeftTest {
         logins = LoginStore(File(tmp.root, "logins.json"))
         val keeper = SessionKeeper(TokenStore(File(tmp.root, "tokens.json"), plain))
         left = KeysLeft(servers, logins, api, logged::add)
-        sessions = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add)
+        sessions = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, contact = { true })
     }
 
     @After
@@ -372,7 +372,7 @@ class KeysLeftTest {
         val next = SessionKeeper(TokenStore(File(tmp.root, "tokens.json"), plain))
         next.leaveForgotten(servers, logins)
         assertEquals(listOf(left(7)), sessionsLeft(s.id))
-        val after = Sessions(next, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add)
+        val after = Sessions(next, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, contact = { true })
         after.put(s, "session-anna-fp")
         after.check(s, fake.base)
         assertTrue(fake.requests().contains("DELETE /api/v1/users/anna/tokens/7 session-anna-fp"))
@@ -436,7 +436,7 @@ class KeysLeftTest {
         val s = home()
         sessions.put(s, "session-anna")
         sessions.check(s, fake.base)
-        val restarted = Sessions(SessionKeeper(TokenStore(File(tmp.root, "tokens.json"), plain)), logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, Checks())
+        val restarted = Sessions(SessionKeeper(TokenStore(File(tmp.root, "tokens.json"), plain)), logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, Checks(), contact = { true })
         assertEquals(Sessions.SignedOut(false, true), restarted.signOutWith(s, ""))
         assertEquals(RevokeCode.of("session-anna"), sessionsLeft(s.id).single().code)
     }
@@ -445,7 +445,7 @@ class KeysLeftTest {
     private fun checking(checks: Checks): Sessions {
         val shared = KeysLeft(servers, logins, api, logged::add, checks.leaving)
         val keeper = SessionKeeper(TokenStore(File(tmp.root, "tokens-leaving.json"), plain))
-        return Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, shared, logged::add, checks)
+        return Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, shared, logged::add, checks, contact = { true })
     }
 
     @Test

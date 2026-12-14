@@ -192,6 +192,17 @@ function plainOutside(url) {
   }
 }
 
+// plainHTTP reports an address of plain HTTP, the home network's included,
+// where the app makes no key and sends none (AP ServerTrust, D26-A, D27-A:
+// Kotlin Origins.keyAllowed); an address it cannot read counts as one.
+function plainHTTP(url) {
+  try {
+    return new URL(url).protocol !== "https:";
+  } catch (e) {
+    return true;
+  }
+}
+
 // serviceURL is the address of a server discovery found.
 function serviceURL(svc) {
   const host = String(svc.host || "");
@@ -525,15 +536,15 @@ function serverRow(id) {
 // session held); an app before it gives none, and the item has no icon.
 // The app's tap then makes two exceptions by the address it opens, which
 // the app cannot know when it lists the servers (the probe chose it):
-// over plain HTTP outside the home network the key is not sent (D36-A), so
-// that a login opens the card with no prompt (no icon) and a trade opens
-// the page at once with the session held. A login kept before binding at a
+// over any plain HTTP, the home network's included, the key is not sent
+// (D36-A, AP ServerTrust D26-A), so that a login opens the card with no
+// prompt (no icon) and a trade opens the page at once with the session held. A login kept before binding at a
 // server that can bind (D155-C) also opens the card with no prompt; the
 // page cannot tell, and shows the fingerprint.
 function rowMenuState(s) {
   const user = s.session || s.login || "";
   const p = conn.probes[s.id] || {};
-  const plain = !!p.url && plainOutside(p.url);
+  const plain = !!p.url && plainHTTP(p.url);
   let rule = s.opening;
   if (rule === "trade" && plain) rule = "open";
   const how = !user || !rule || (rule === "login" && plain) ? "" : rule !== "open" ? "fingerprint" : s.login ? "key" : "person";
@@ -1012,9 +1023,9 @@ function fillLogin(panel, s) {
 // the server answers, else off with its title saying why: the page it
 // opens is the server's (AP MobileApp, F33); and Store login so, which is
 // also off where the phone has no strong biometric enrolled (conn.can)
-// and at an address of plain HTTP outside the home network, where the
-// app sends no kept key (D36-A), its title saying what it does where it
-// is on.
+// and at an address of plain HTTP, the home network's included, where the
+// app makes and sends no key (D36-A, D27-A), its title saying what it does
+// where it is on.
 function showsKeys(box, p) {
   const answers = p.state === "lan" || p.state === "remote";
   const why = answers ? "" : t("connect.keyLeftShowOff");
@@ -1024,11 +1035,11 @@ function showsKeys(box, p) {
   }
   const store = box.querySelector(".server-store-login");
   if (store) {
-    const plain = answers && plainOutside(p.url);
+    const plain = answers && plainHTTP(p.url);
     let title = t("connect.storeLoginTitle");
     if (!conn.can) title = t("connect.storeLoginNoBiometric");
     else if (!answers) title = why;
-    else if (plain) title = t("connect.storeLoginPlain");
+    else if (plain) title = t("login.fingerprintPlain");
     setOff(store, !conn.can || !answers || plain);
     if (store.title !== title) store.title = title;
   }

@@ -23,7 +23,8 @@
     <string name="login_key_label">%1$s, logowanie odciskiem</string>
     <string name="cover_text">Massimo jest zablokowany. Odblokuj go odciskiem palca.</string>
     <string name="cover_unlock">Odblokuj</string>
-    <string name="err_plain">Tutaj bez szyfrowania: aplikacja wysyła zapisane logowanie tylko przez HTTPS lub w sieci domowej.</string>
+    <string name="err_plain">Tutaj bez szyfrowania: aplikacja wysyła zapisane logowanie tylko przez HTTPS.</string>
+    <string name="err_plain_login">Tutaj bez szyfrowania: logowanie odciskiem palca wymaga adresu https://. Zaktualizuj serwer, aby obsługiwał https, i użyj tego adresu.</string>
     <string name="err_no_biometric">Najpierw zarejestruj odcisk palca w telefonie: logowanie odciskiem go wymaga.</string>
     <string name="err_no_session">Nie zalogowano: najpierw zaloguj się hasłem.</string>
     <string name="err_password_needed">Serwer najpierw ponownie prosi o hasło.</string>

@@ -81,6 +81,9 @@ type Store struct {
 	// inside its hold of hashes: userReadWait, which a test may shorten
 	// on its own store.
 	readWait time.Duration
+	// stall logs the reads of readWait that ended at their deadline
+	// (readstall.go); Close stops it.
+	stall *readStallLog
 
 	schema    int // the file's schema version after Open
 	minReader int
@@ -232,6 +235,7 @@ func newStore(dir string, o Options) *Store {
 	if s.log == nil {
 		s.log = slog.Default()
 	}
+	s.stall = newReadStallLog(func() *slog.Logger { return s.log })
 	if s.now == nil {
 		s.now = time.Now
 	}
@@ -282,8 +286,10 @@ func (s *Store) open(readOnly bool) error {
 // while another program has the file open, such as massimo config or
 // sqlite3; then massimo.db alone would stay behind the WAL. A checkpoint
 // that cannot finish is an error, and the database is closed anyway:
-// the WAL keeps what it holds, and the next open reads it.
+// the WAL keeps what it holds, and the next open reads it. It stops the
+// log of stalled password reads first: no line of it follows the close.
 func (s *Store) Close() error {
+	s.stall.stop()
 	var cerr error
 	if ck, err := s.Checkpoint(context.Background()); err != nil {
 		cerr = err

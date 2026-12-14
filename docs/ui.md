@@ -331,7 +331,7 @@ as while the first owner is created (AP AccessEnds, D1):
 the app ends the session it held as it keeps the fingerprint's,
 so that no other way's session is made beside it,
 and it does not start while the password's or the key's sign-in runs;
-a line instead of both where the page is open over plain HTTP outside the home network,
+a line instead of both where the page is open over plain HTTP, the home network included,
 where the app sends no key; **Select server**, back to the app's servers,
 last in the card's ☰ (no "…", D96-A); and **Cancel** left of each **Sign in**,
 the password's and the key's, and of the first owner's **Create the owner**,
