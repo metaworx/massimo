@@ -539,7 +539,7 @@ func TestResetSecondFactor(t *testing.T) {
 	sess := passedSession(t, r, "anna", codes[0])
 	key := userKeyOf(t, r.st, "anna")
 	// a key's subscription to push outlives the reset, a session's does not
-	subscribePush(t, r, "anna", key)
+	subscribePush(t, r.ts, "anna", key)
 	mona := r.withKeeper(t, "mona")
 	manager := signedInSession(t, r, "mona")
 	f := factorPath("anna")
@@ -593,10 +593,10 @@ func (r secondRig) withKeeper(t *testing.T, name string) store.User {
 
 // subscribePush subscribes the user of bearer to push, so that the rules of
 // the notifications follow it.
-func subscribePush(t *testing.T, r secondRig, name, bearer string) {
+func subscribePush(t *testing.T, ts *httptest.Server, name, bearer string) {
 	t.Helper()
-	svc := pushService(t, r.ts)
-	if code, text := callAPI(t, r.ts, "POST", "/api/v1/me/push", bearer, svc.Subscription("/send/"+name, "phone")); code != 201 {
+	svc := pushService(t, ts)
+	if code, text := callAPI(t, ts, "POST", "/api/v1/me/push", bearer, svc.Subscription("/send/"+name, "phone")); code != 201 {
 		t.Fatalf("%s subscribes: %d %s", name, code, text)
 	}
 }
@@ -747,7 +747,7 @@ func TestSecondFactorChangesTold(t *testing.T) {
 	})
 	r.withPassword(t, "anna", store.RoleOwner)
 	sess := signedInSession(t, r, "anna")
-	subscribePush(t, r, "anna", sess)
+	subscribePush(t, r.ts, "anna", sess)
 	f := factorPath("anna")
 	idem := func(key, method, path, body string) factorAnswer {
 		resp, text := callWith(t, r.ts, method, path, sess, body, map[string]string{"Idempotency-Key": key})

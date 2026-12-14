@@ -112,8 +112,7 @@ func (s *Server) getSystem(w http.ResponseWriter, r *http.Request) error {
 	if v.Install == "" {
 		v.Install = InstallOther
 	}
-	if s.opts.TLS != nil {
-		st := s.opts.TLS.Status()
+	if st, ok := s.shownTLS(r); ok {
 		v.TLS = &st
 	}
 	if h, err := os.Hostname(); err == nil {

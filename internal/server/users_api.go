@@ -1352,12 +1352,15 @@ func roleMoved(role string) error {
 // a reset of the second factor does for what it took (resetSecondFactor): the
 // sessions' push subscriptions are read before they end and told after it
 // where a factor was dropped, an enrolment under way ends, the proofs of the
-// password that went too, the user's streams look again, and the user is told
-// that its factor was reset, by name. It writes no second_factor_reset
-// finding: Key only gives no one a way in (AP Dropdowns v1.6, Block 17, open
-// point 12). may is the caller's rule on the user as the store's transaction
-// reads it (SetKeyOnly's check). A factor is dropped only by a signed-in user
-// (mayKeyOnly), so the notice that its factor was reset names who did it.
+// password that went too, the user's streams look again, and where a factor
+// was dropped the second_factor_reset finding is written (logFactorReset; AP
+// Dropdowns v1.7, Block 21, D64-A: whoever removed it could else set a
+// password of its own next, sign in as the user and set a factor up, with
+// nothing to say that the old one went) and the user is told that its factor
+// was reset, by name; none where no factor was taken. may is the caller's rule
+// on the user as the store's transaction reads it (SetKeyOnly's check). A
+// factor is dropped only by a signed-in user (mayKeyOnly), so the finding and
+// the notice name who did it.
 func (s *Server) setKeyOnly(r *http.Request, st *store.Store, u store.User, by int64, may func(store.User) error) (store.Pruned, error) {
 	ctx := r.Context()
 	values := map[string]any{}
@@ -1377,6 +1380,7 @@ func (s *Server) setKeyOnly(r *http.Request, st *store.Store, u store.User, by i
 	s.logins.dropProofs(u.ID) // of the password that went
 	s.streamNudge.nudge()
 	if took.Factor {
+		s.logFactorReset(u.Name, principalOf(r).user, s.clientIP(r))
 		tellSessions()
 		s.tellFactor(u.ID, factorReset, values)
 	}

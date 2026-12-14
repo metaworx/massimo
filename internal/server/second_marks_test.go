@@ -406,7 +406,7 @@ func TestLimitedSessionIsToldNothingMarked(t *testing.T) {
 	r.role(t, "watcher", "read", "notifications", "audit", "backup.retry")
 	anna, _ := r.withSecond(t, "anna", "watcher")
 	sess := r.session(t, anna, false)
-	subscribePush(t, r, "anna", sess)
+	subscribePush(t, r.ts, "anna", sess)
 	subs, err := r.st.PushSubscriptions(t.Context(), anna.ID)
 	if err != nil || len(subs) != 1 {
 		t.Fatalf("subscriptions: %v %v", subs, err)

@@ -2241,8 +2241,8 @@ export interface Discovery {
 }
 
 /**
- * The certificate the server serves, as /healthz and GET /api/v1/system give it
- * as tls; absent without TLS
+ * The certificate the connection showed, as /healthz and GET /api/v1/system
+ * give it as tls; absent over plain HTTP
  */
 export interface CertStatus {
   /**

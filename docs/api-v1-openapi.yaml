@@ -8078,7 +8078,7 @@ components:
           items: {$ref: "#/components/schemas/FoundCube"}
     CertStatus:
       type: object
-      description: "The certificate the server serves, as /healthz and GET /api/v1/system give it as tls; absent without TLS"
+      description: "The certificate the connection showed, as /healthz and GET /api/v1/system give it as tls; absent over plain HTTP"
       required: [not_after, self_signed]
       properties:
         source: {type: string, description: "Where the certificate comes from: files, self-signed (the server's own, which the box's CA signs), or acme."}

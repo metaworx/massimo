@@ -8,11 +8,16 @@ import (
 	"errors"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/notify"
+	"go.metaworx.ch/massimo/internal/push"
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // keyOnlyRig is a server over a store with the roles and users the removal
@@ -312,6 +317,85 @@ func TestKeyOnlyRefusals(t *testing.T) {
 			t.Errorf("the limited session's refused request wrote: %+v", u)
 		}
 	}
+}
+
+// Key only that takes a second factor writes the finding a reset writes (AP
+// Dropdowns v1.7, Block 21, D64-A): one second_factor_reset line naming the
+// user and who did it, an open alert, which the user is told of by GET
+// /api/v1/me, and the notice as before. Where it takes no factor, a password
+// alone or a pending code alone, it writes none; nor does a refused request,
+// nor one's own removal.
+func TestKeyOnlyWritesTheFactorResetsFinding(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var told []string
+	r := newKeyOnlyRig(t, func(o *Options) {
+		o.Deliverers = []push.Deliverer{push.Local(func(_ int64, n notify.Notification) {
+			mu.Lock()
+			defer mu.Unlock()
+			told = append(told, n.Kind+" "+jsonOf(n.Values))
+		})}
+	})
+	ts, st := r.ts, r.st
+	written := func() []event {
+		t.Helper()
+		var lines []event
+		if code := getJSON(t, ts, "secret", "/api/v1/log?kind="+kindFactorReset, &lines); code != 200 {
+			t.Fatalf("the log: %d", code)
+		}
+		return lines
+	}
+	remove := func(what, name, bearer string, want int) {
+		t.Helper()
+		if code, text := callAPI(t, ts, "PUT", "/api/v1/users/"+name, bearer, `{"password":""}`); code != want {
+			t.Fatalf("%s: %d %s, want %d", what, code, text, want)
+		}
+		if lines := written(); len(lines) != 0 {
+			t.Errorf("%s: written: %+v", what, lines)
+		}
+	}
+
+	// no factor taken
+	r.plain(t, "viewer1", store.RoleViewer)
+	remove("a password alone", "viewer1", r.keeper, 200)
+	cora, err := st.AddUser(t.Context(), store.User{Name: "cora", Role: store.RoleViewer}, "pw-cora-1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.MakeSetupCode(t.Context(), cora.ID, store.SetupCodeUse{ReplacesPassword: true}); err != nil {
+		t.Fatal(err)
+	}
+	remove("a pending code alone", "cora", r.keeper, 200)
+	if _, ok, _ := st.SetupCodeOf(t.Context(), cora.ID); ok {
+		t.Error("the code stayed")
+	}
+	key, _ := r.target(t, "viewer2", store.RoleViewer)
+	remove("refused, an API key on a user with a factor", "viewer2", r.keeper, 403)
+	own, _ := r.target(t, "keeper2", "keeper")
+	remove("one's own removal", "keeper2", own, 200)
+
+	// a factor taken, by a signed-in holder of users
+	subscribePush(t, ts, "viewer2", key)
+	keeper := signedIn(t, st, "keeper1")
+	if code, text := callAPI(t, ts, "PUT", "/api/v1/users/viewer2", keeper, `{"password":""}`); code != 200 {
+		t.Fatalf("the removal: %d %s", code, text)
+	}
+	lines := written()
+	if len(lines) != 1 || lines[0].Summary["user"] != "viewer2" || lines[0].Summary["by"] != "keeper1" || lines[0].Summary["remote"] != "127.0.0.1" {
+		t.Fatalf("the finding's line: %+v", lines)
+	}
+	resets := myResets(t, ts, key)
+	if len(resets) != 1 || resets[0].By != "keeper1" {
+		t.Fatalf("me: %+v, want one reset by keeper1", resets)
+	}
+	if alerts := resetAlerts(t, ts, keeper); len(alerts) != 1 || !alerts[resets[0].ID] {
+		t.Errorf("the alerts of a holder of users: %v, want line %d to settle", alerts, resets[0].ID)
+	}
+	testkit.Eventually(t, "the user told", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Contains(told, `second_factor {"by":"keeper1","event":"reset"}`)
+	})
 }
 
 // A user removing its own password prunes nothing: the second factor and a

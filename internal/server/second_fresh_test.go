@@ -176,7 +176,7 @@ func TestAWrongCodeOfOnesOwnChangeIsNotPushed(t *testing.T) {
 	})
 	anna, _ := r.withSecond(t, "anna", store.RoleViewer)
 	sess := r.session(t, anna, true)
-	subscribePush(t, r, "anna", sess)
+	subscribePush(t, r.ts, "anna", sess)
 	factorCall(t, r, "DELETE", factorPath("anna"), sess, `{"code":"`+r.wrongCode()+`"}`, "").want(t, "a wrong code", 403, "2fa_code_wrong")
 	factorCall(t, r, "DELETE", factorPath("anna"), sess, `{"code":"`+r.code(0)+`"}`, "").want(t, "the right one", 200, "")
 	testkit.Eventually(t, "the turn-off told", func() bool {

@@ -328,7 +328,7 @@ func TestWrongOneTimeCode(t *testing.T) {
 		})}
 	})
 	anna, code := r.resetUser(t, "anna", store.RoleOperator)
-	subscribePush(t, r, "anna", signedIn(t, r.st, "anna"))
+	subscribePush(t, r.ts, "anna", signedIn(t, r.st, "anna"))
 	step := codeStepFor(t, r.ts, "anna")
 	for range secondTries {
 		wantRefused(t, "a wrong code", answerSecond(t, r.ts, step.Pending, "code", "aaaaa-aaaaa"), 403, "2fa_setup_code_wrong")

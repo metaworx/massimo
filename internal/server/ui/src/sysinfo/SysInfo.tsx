@@ -188,9 +188,9 @@ function Address({ url }: { url: string }) {
  * page's language (refusalText), "being read…" while it reads it, "could
  * not be read" once the readings gave up), with the address the proxy
  * serves, the page's own where the proxy names no scheme, and the header
- * it does not send; the page's own HTTPS while the server serves none,
- * which only a proxy does, with the setting that would tell more; else
- * the server's own.
+ * it does not send; the page's own HTTPS while the server's connection
+ * showed no certificate, which only a proxy does, with the setting that
+ * would tell more; else the one the server showed.
  */
 function Certificate({ v }: { v: SystemInfo }) {
   const p = v.proxy;
