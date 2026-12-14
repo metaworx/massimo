@@ -11,8 +11,10 @@ package serverbackup
 // whole in one transaction (internal/store, Restore); the key file
 // (identity.key, and opaque.key beside it) with users and sign-in
 // (identitykey.go), the env file and the TLS files where asked for, each
-// file replaced kept beside as <name>.before-restore. The identity takes
-// node.id and tenant.id and no key. Plan answers what a restore would do, and
+// file replaced kept beside as <name>.before-restore, but for the key of
+// the server's own certificate; the hand-over statements of the box's
+// node where it has none. The identity takes node.id and tenant.id and no
+// key. Plan answers what a restore would do, and
 // CheckKey opens a backup and checks its store, changing nothing. Who
 // may restore is the caller's to decide: the owner's routes, or a new
 // box's first-owner window (Block 11).
@@ -31,6 +33,7 @@ import (
 	"strings"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/safefile"
 	"go.metaworx.ch/massimo/internal/store"
 )
@@ -53,6 +56,11 @@ const maxRestoredFile = 1 << 20
 type TLSPlace struct {
 	Cert, Key string
 	ACMEDir   string
+	// KeyIssued is a Key that is the key of the server's own certificate,
+	// which it issues anew at will and which is none of the box's key
+	// files: a restore keeps no copy of the one it replaces, a key the
+	// box's CA vouches for.
+	KeyIssued bool
 }
 
 // RestoreOptions ask for a restore, its plan or a check with the key.
@@ -114,8 +122,11 @@ type PlannedFile struct {
 	Before string `json:"before,omitempty"`
 
 	// data is what the file holds where it is made, not read from the
-	// payload: a key file chosen among the places (identitykey.go).
+	// payload: a key file chosen among the places (identitykey.go), the
+	// hand-over statements of this node.
 	data []byte
+	// noCopy keeps no copy of the file replaced (TLSPlace.KeyIssued).
+	noCopy bool
 }
 
 // PlanCube is a Cube the backup holds, and whether this store holds it.
@@ -362,11 +373,12 @@ func (c *Catalogue) placeFiles(ob *openedBackup, sel Selection, o RestoreOptions
 			}
 			n++
 			var to string
+			noCopy := false
 			switch {
 			case f.Role == RoleTLSCert:
 				to = o.TLSPlace.Cert
 			case f.Role == RoleTLSKey:
-				to = o.TLSPlace.Key
+				to, noCopy = o.TLSPlace.Key, o.TLSPlace.KeyIssued
 			case o.TLSPlace.ACMEDir != "":
 				to = filepath.Join(o.TLSPlace.ACMEDir, acmeName(f))
 			}
@@ -374,7 +386,7 @@ func (c *Catalogue) placeFiles(ob *openedBackup, sel Selection, o RestoreOptions
 				return nil, fault(ErrNoTLSPlace, map[string]any{"file": f.Name, "role": string(f.Role)},
 					"serverbackup: this server has no place for the TLS file %s (%s)", f.Name, f.Role)
 			}
-			out = append(out, PlannedFile{Role: f.Role, Name: f.Name, To: to})
+			out = append(out, PlannedFile{Role: f.Role, Name: f.Name, To: to, noCopy: noCopy})
 		}
 		if n == 0 {
 			return nil, ErrNoTLSFiles
@@ -388,6 +400,40 @@ func (c *Catalogue) placeFiles(ob *openedBackup, sel Selection, o RestoreOptions
 		}
 	}
 	return out, nil
+}
+
+// handover is the backup's hand-over statements where this box takes
+// them: those that name the node it has after the restore, into a box
+// that has none of its own, whatever else the restore takes, so that a
+// box set up on a new disk with its kept key still leads apps over.
+// Where the place cannot be written they are left, and logged.
+func (c *Catalogue) handover(ob *openedBackup, o RestoreOptions) []PlannedFile {
+	f, ok := ob.file(RoleHandover)
+	if !ok {
+		return nil
+	}
+	to := certs.HandoverPath(c.Store.Dir())
+	if _, err := os.Lstat(to); !errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	node := c.Store.NodeID()
+	if o.Identity {
+		node = ob.nodeID
+	}
+	b, err := readInner(ob.dir, f.Name)
+	if err != nil {
+		c.log().Warn("the backup's hand-over statements are left", "error", err)
+		return nil
+	}
+	data, ok := certs.StatementsOfNode(b, node)
+	if !ok {
+		return nil
+	}
+	if err := writable(filepath.Dir(to)); err != nil {
+		c.log().Warn("the backup's hand-over statements are left: this server cannot write their place", "path", to, "error", err)
+		return nil
+	}
+	return []PlannedFile{{Role: f.Role, Name: f.Name, To: to, data: data}}
 }
 
 // writable reports whether this process may make a file in dir, a
@@ -487,6 +533,7 @@ func (c *Catalogue) Plan(ctx context.Context, o RestoreOptions) (RestorePlan, er
 		p.Refused, p.RefusedBy = err.Error(), err
 		return p, nil
 	}
+	p.Files = append(p.Files, c.handover(ob, o)...)
 	p.Report, err = c.Store.Restore(ctx, storeSelection(sel, o, ob, true))
 	switch {
 	case errors.Is(err, store.ErrRestoreNoSourceKey):
@@ -530,6 +577,7 @@ func (c *Catalogue) Restore(ctx context.Context, o RestoreOptions) (Restored, er
 	if err != nil {
 		return res, err
 	}
+	files = append(files, c.handover(ob, o)...)
 	data := make([][]byte, len(files))
 	for i, f := range files {
 		if f.data != nil {
@@ -662,6 +710,9 @@ func stageFiles(files []PlannedFile, data [][]byte, now time.Time) ([]stagedFile
 			// A key file is 0600 whatever mode the one replaced had.
 			if fi, err := os.Stat(f.To); err == nil && !f.Role.keyFile() {
 				mode = fi.Mode().Perm()
+			}
+			if f.noCopy {
+				break
 			}
 			if st.tmpBefore, err = writeBeside(f.To, old, 0o600, "restore-before-"); err != nil {
 				return fail(err)

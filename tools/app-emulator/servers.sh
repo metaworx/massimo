@@ -3,11 +3,11 @@
 #
 # The emulator suite's two servers on the host (tools/app-emulator/README.md,
 # "The servers"), sourced by run.sh: massimo serve built from this tree,
-# each in a temporary directory of its own (its store and its self-signed
+# each in a temporary directory of its own (its store, its CA and its
 # certificate there, nothing of the checkout's .env: MASSIMO_ENV_FILE is
 # /dev/null), against a fake Cube of its own with the UI suite's greeting
 # (tools/ui-test/greeting.txt, the serial KEQ0000100), over HTTPS with the
-# certificate it makes at its start, on a loopback port that the emulator
+# certificate its CA signs at its start, on a loopback port that the emulator
 # reaches through adb reverse; no proxy, no announcement, no search for
 # Cubes but at the fake one. The owner's key is the run's own, the
 # servers' MASSIMO_API_TOKEN, and the user signs in with a password.
@@ -53,8 +53,9 @@ servers_start() {
 # every program started must still run then, since a server of another
 # run on the port would answer the same way. Each is waited for as long
 # as its program runs, for servers_start_seconds at most (AP SteadyTests
-# v2.8, Block 25). It prints the certificate's fingerprint, which the
-# server's log names as it makes it.
+# v2.8, Block 25). It prints the server certificate's fingerprint, which
+# the server's log names as it makes it: the one the app pins, the CA's
+# own being another line of the log.
 servers_ready() {
 	local s=$1 api cube fp seen fake serve rc=0
 	api=$(servers_port api "$s")
@@ -80,7 +81,7 @@ servers_ready() {
 		echo "app-emulator: the user was not added at server $s; its log: $out/serve-$s.log" >&2
 		return 1
 	fi
-	fp=$(sed -n '/msg="tls: self-signed certificate made"/{s/.* fingerprint=\(SHA256:[0-9A-F:]*\).*/\1/p;q;}' "$out/serve-$s.log")
+	fp=$(sed -n '/msg="tls: server certificate made"/{s/.* fingerprint=\(SHA256:[0-9A-F:]*\).*/\1/p;q;}' "$out/serve-$s.log")
 	if [ "${#fp}" -ne 102 ]; then
 		echo "app-emulator: server $s's log names no certificate it made; its log: $out/serve-$s.log" >&2
 		return 1

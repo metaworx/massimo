@@ -38,6 +38,28 @@ paths:
                   tls: {$ref: "#/components/schemas/CertStatus"}
                   password_reveal: {type: boolean, description: "The setting auth.password_reveal: the web UI's password fields offer their eye, which shows the password as it is typed; true without a store. The sign-in learns it here, before anyone is signed in."}
                   common_passwords: {type: boolean, description: "Whether a new password that is one of the commonest is to be refused; false where serve's -common-passwords=off or MASSIMO_COMMON_PASSWORDS=off turned the list off. The web UI's check of a new password follows it. True also where the server itself cannot check, SHA-1 being refused (GODEBUG=fips140=only): GET /api/v1/system then says so."}
+  /api/v1/key-statements:
+    get:
+      summary: The statements that lead a pinned certificate to the box's CA
+      x-capability: none
+      description: |
+        Without a sign-in. An app that pins the self-signed certificate the
+        server served before its own CA finds here the statement that the
+        old certificate's key signed, and checks it before it pins the CA
+        (docs/api-v1.md, "Key statements"). Empty where the server has no
+        statement, or serves a certificate of its owner's or of Let's
+        Encrypt.
+      security: []
+      responses:
+        "200":
+          description: The statements, oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [statements]
+                properties:
+                  statements: {type: array, items: {$ref: "#/components/schemas/KeyStatement"}}
   /api/v1/login:
     post:
       summary: Log in with a name and a password
@@ -5488,10 +5510,10 @@ paths:
         local backup taken first; opaque.key with users, the backup's
         node.key and node id with take_identity, the env file with env and
         the TLS files with tls, each file replaced kept beside as
-        <name>.before-restore. Then the server restarts, as POST
-        /api/v1/restart does, and the answer says so first; where it
-        cannot, restart says why, and the server is to be restarted by
-        hand. The Cubes restored are named, with the Cube backup the Cube
+        <name>.before-restore (but for the key of the server's own
+        certificate). Then the server restarts, as POST /api/v1/restart
+        does, and the answer says so first; where it cannot, restart says
+        why, and the server is to be restarted by hand. The Cubes restored are named, with the Cube backup the Cube
         restore could write onto each (POST /api/v1/cubes/{sn}/restore).
         The key is held in memory for the request alone, never written,
         and kept by no audit row.
@@ -6236,7 +6258,8 @@ paths:
         taken first, since the box has nothing to keep; opaque.key with the users, the backup's node.key
         and node id with take_identity, the env file with env and the TLS
         files with tls, each file replaced kept beside as
-        <name>.before-restore. Then the server restarts, from the local
+        <name>.before-restore (but for the key of the server's own
+        certificate). Then the server restarts, from the local
         network too, and the answer says so first; a server that cannot
         restart itself is refused before anything is done. The backup held
         goes once the server changed. The key is held in memory for the
@@ -8057,12 +8080,21 @@ components:
       description: "The certificate the server serves, as /healthz and GET /api/v1/system give it as tls; absent without TLS"
       required: [not_after, self_signed]
       properties:
-        source: {type: string, description: "Where the certificate comes from: files, self-signed, or acme."}
+        source: {type: string, description: "Where the certificate comes from: files, self-signed (the server's own, which the box's CA signs), or acme."}
         names: {type: array, items: {type: string}, description: The certificate's names and addresses.}
         not_after: {type: string, format: date-time}
         fingerprint: {type: string, description: "The SHA-256 of the certificate, as browsers show it."}
         self_signed: {type: boolean}
         warning: {type: string, description: Set while something needs the owner.}
+        ca_fingerprint: {type: string, description: "Set where the box's own CA signed the certificate: the SHA-256 of the CA's public key (SubjectPublicKeyInfo) as SHA256: and unpadded base64, which stays when the CA certificate is made again."}
+    KeyStatement:
+      type: object
+      description: "One signed key statement (docs/api-v1.md, \"Key statements\")."
+      required: [text, signature]
+      properties:
+        text: {type: string, description: "What is signed, six lines joined by newlines: massimo key statement v1, the kind (certificate), the node id, the SHA-256 the app has pinned (of that certificate, as SHA256: and colon-separated hex), the CA's public key (SubjectPublicKeyInfo) in base64, the day."}
+        signature: {type: string, format: byte, description: "ECDSA over the SHA-256 of text, ASN.1 DER, base64."}
+        certificate: {type: string, format: byte, description: "For the kind certificate, the certificate whose key signed, DER in base64."}
     Cube:
       type: object
       required: [serial, address, configured_address, follow_discovery, proxy_virtual, hidden, backups, connected, link, budget, pending_radiograms, updated, clock_estimate_pct, clock_room_pct]
@@ -8648,7 +8680,7 @@ components:
             in_backups: {type: boolean, description: 'This server was started with the option that puts the key file into its backups (serve -key-in-backups, MASSIMO_KEY_IN_BACKUPS=on)'}
             warning: {type: boolean, description: The warning that the key file is not in the backups is open}
             occasion: {type: string, enum: [first_start, first_config, option_gone, new_key], description: What raised the warning}
-            note: {type: string, description: 'While the warning is open, but for a new_key: any backup made before still holds the key file; the keys derived from it, the box''s future CA included, are known to whoever can open one; a new key, a later release''s command, closes that'}
+            note: {type: string, description: 'While the warning is open, but for a new_key: any backup made before still holds the key file; the keys derived from it, the box''s CA included, are known to whoever can open one; a new key, a later release''s command, closes that'}
         time: {type: string, description: "The daily time, HH:MM in the box's time (setting serverbackup.time)"}
         next_run: {type: string, format: date-time}
     ServerBackupResult:

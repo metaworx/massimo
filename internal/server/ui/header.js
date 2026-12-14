@@ -103,15 +103,15 @@ function somethingOpen() {
 }
 
 // renderTLS takes /healthz's tls: the line under the header
-// (ui/src/header/Tls.tsx), and while the certificate is self-signed the
-// sign-in dialog's line asking to compare its fingerprint before signing
-// in. In the app (appBridge, app.js) neither asks for the comparison:
+// (ui/src/header/Tls.tsx), and while the certificate is the server's own,
+// signed by the box's CA or by itself, the sign-in dialog's line asking to
+// compare its fingerprint before signing in. In the app (appBridge, app.js) neither asks for the comparison:
 // the app pinned the fingerprint the user compared when the server was
 // added, and refuses a certificate with another; the warnings of a
 // certificate near its end stay (docs/app.md).
 function renderTLS(tls) {
   const pinned = !!appBridge();
-  MassimoParts.signIn.selfSigned(!pinned && !!(tls && tls.self_signed)); // the card's line (ui/src/signin/)
+  MassimoParts.signIn.selfSigned(!pinned && !!(tls && (tls.self_signed || tls.ca_fingerprint))); // the card's line (ui/src/signin/)
   MassimoParts.header.tls(tls || null, pinned);
 }
 

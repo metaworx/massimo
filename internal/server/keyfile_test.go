@@ -103,7 +103,7 @@ func TestKeyFileWarningFirstStart(t *testing.T) {
 	}
 	// the warning says, everywhere, that the backups made before hold the key file
 	for what, text := range map[string]string{"the log line": keyFileMessage, "the answer's note": list.KeyFile.Note} {
-		if !strings.Contains(text, "any backup made before still holds the key file") || !strings.Contains(text, "the box's future CA included") || !strings.Contains(text, "a new key") {
+		if !strings.Contains(text, "any backup made before still holds the key file") || !strings.Contains(text, "the box's CA included") || !strings.Contains(text, "a new key") {
 			t.Errorf("%s does not say that the backups made before hold the key file: %q", what, text)
 		}
 	}
