@@ -23,6 +23,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/announce"
 	"go.metaworx.ch/massimo/internal/backup"
+	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/server"
 	"go.metaworx.ch/massimo/internal/store"
@@ -733,5 +734,53 @@ func TestOpenServerAnswersTheMachineName(t *testing.T) {
 		if rec.Code != want {
 			t.Errorf("%s: %d %s, want %d", host, rec.Code, rec.Body.String(), want)
 		}
+	}
+}
+
+// heldBox is the box's certificate, whose check waits at the gate.
+type heldBox struct {
+	certs.Source
+	gate *testkit.Gate
+}
+
+func (h heldBox) Check(time.Time) { h.gate.Pass() }
+
+// Run returns only once a check of the box's certificate under way has
+// ended: the check writes into the data directory, which the caller may
+// remove once Run has returned.
+func TestRunWaitsForTheCertificateCheck(t *testing.T) {
+	t.Parallel()
+	noCubeEnv(t)
+	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", DataDir: t.TempDir(), Proxies: []string{"off"}, DiscoverInterval: &never, Logger: serverLog(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gate testkit.Gate
+	release := gate.Hold()
+	inst.src = certs.NewByName(heldBox{inst.src.Box(), &gate}, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- inst.Run(ctx) }()
+	t.Cleanup(func() {
+		release()
+		cancel()
+	})
+	gate.Held(t, "the first check of the box's certificate")
+	cancel()
+	// Nothing says that Run goes on to wait; what must not come is its
+	// return.
+	select {
+	case err := <-done:
+		t.Fatalf("Run returned (%v) with the check of the box's certificate under way", err)
+	case <-time.After(testkit.Scale(time.Second)):
+	}
+	release()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(testkit.Scale(20 * time.Second)):
+		t.Fatal("Run did not return")
 	}
 }

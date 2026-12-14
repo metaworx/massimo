@@ -44,7 +44,7 @@ import (
 // stopGrace is how long Run waits for the server to stop, taking the
 // backups of the changes pending (5 s at most, server's backupsAtStop)
 // and writing the log's pending events, before the store closes under
-// it.
+// it; a check of the box's certificate under way has the same time.
 const stopGrace = 10 * time.Second
 
 // Config is what a server is started with.
@@ -471,12 +471,25 @@ func (i *Instance) Run(ctx context.Context) error {
 	go certs.Watch(ctx, i.src, certWatch)
 	err := serveHTTP(ctx, hs, port)
 	// The store is closed when this returns; the server's run writes the
-	// log's pending events first.
+	// log's pending events first. A check of the box's certificate, which
+	// writes into the data directory, ends first too.
 	cancel()
+	checked := i.src.Stop()
+	grace, done := context.WithTimeout(context.Background(), stopGrace)
+	defer done()
 	select {
 	case <-runDone:
-	case <-time.After(stopGrace):
+	case <-grace.Done():
 		i.log.Warn("the server did not stop within 10s: the store closes under it, and what it writes from now on is lost")
+	}
+	select {
+	case <-checked:
+	case <-grace.Done():
+		select {
+		case <-checked: // ended while the run took the grace
+		default:
+			i.log.Warn("tls: the server certificate's check did not end within 10s; the server stops without it")
+		}
 	}
 	return err
 }

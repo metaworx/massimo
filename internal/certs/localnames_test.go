@@ -114,7 +114,7 @@ func listenByName(t *testing.T, b *ByName) string {
 	t.Cleanup(func() {
 		l.Close()
 		conns.Wait()
-		b.following.Wait()
+		b.busy.Wait()
 	})
 	return l.Addr().String()
 }
@@ -282,7 +282,7 @@ func TestNameMovesToDNS01(t *testing.T) {
 		t.Fatalf("before the order: public %v %v", public, leaf.DNSNames)
 	}
 	d.Check(time.Now())
-	b.following.Wait()
+	b.busy.Wait()
 	if leaf, public := answer(t, b, acmeName); !public || leaf.Issuer.CommonName != "Fake ACME CA" {
 		t.Fatalf("after the order: public %v %v %+v", public, leaf.Issuer, d.Status())
 	}
@@ -367,7 +367,7 @@ func TestBoxLeavesNamesToFiles(t *testing.T) {
 	// has the box take it.
 	write("other.example.org")
 	b.pick("box.example.com")
-	b.following.Wait()
+	b.busy.Wait()
 	leaf2, ca2 := served(t, box)
 	if !slices.Contains(leaf2.DNSNames, "box.example.com") || bytes.Equal(ca2.Raw, ca.Raw) {
 		t.Fatalf("given up by the files: %v, the CA the same %v", leaf2.DNSNames, bytes.Equal(ca2.Raw, ca.Raw))
@@ -383,7 +383,7 @@ func TestBoxLeavesNamesToFiles(t *testing.T) {
 	// And cover it again: the server certificate alone.
 	write("*.example.com")
 	b.pick("box.example.com")
-	b.following.Wait()
+	b.busy.Wait()
 	leaf3, ca3 := served(t, box)
 	if slices.Contains(leaf3.DNSNames, "box.example.com") || !bytes.Equal(ca3.Raw, ca2.Raw) {
 		t.Fatalf("taken by the files: %v, the CA the same %v", leaf3.DNSNames, bytes.Equal(ca3.Raw, ca2.Raw))
@@ -714,7 +714,7 @@ func TestOneCheckForTheChanges(t *testing.T) {
 			}
 		}
 	}
-	b.following.Wait()
+	b.busy.Wait()
 	if n := box.checks.Load(); n != 0 {
 		t.Fatalf("%d checks for the same certificates", n)
 	}
@@ -726,9 +726,69 @@ func TestOneCheckForTheChanges(t *testing.T) {
 		b.follow()
 	}
 	release()
-	b.following.Wait()
+	b.busy.Wait()
 	if n := box.checks.Load(); n != 2 {
 		t.Errorf("%d checks", n)
+	}
+}
+
+// countedPublic is a public certificate's source that counts its checks.
+type countedPublic struct {
+	Named
+	checks atomic.Int32
+}
+
+func (*countedPublic) OnChange(func()) {}
+
+func (c *countedPublic) Check(time.Time) { c.checks.Add(1) }
+
+// Stop waits for a check of the box's certificate under way, the
+// watcher's as the one after a change of the public certificate, and no
+// check starts after it, the one still due included.
+func TestStopEndsTheChecks(t *testing.T) {
+	t.Parallel()
+	for _, under := range []struct {
+		what  string
+		start func(*ByName)
+	}{
+		{"the watcher's check", func(b *ByName) { go b.Check(time.Now()) }},
+		{"the check after a change", (*ByName).follow},
+	} {
+		t.Run(under.what, func(t *testing.T) {
+			t.Parallel()
+			mem, err := NewMemory([]string{"box.lan"}, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			box := &countedBox{Memory: mem, held: make(chan struct{})}
+			release := sync.OnceFunc(func() { close(box.held) })
+			defer release()
+			public := &countedPublic{}
+			b := NewByName(box, public)
+			under.start(b)
+			testkit.Eventually(t, under.what, func() bool { return box.checks.Load() == 1 })
+			b.follow() // one more check is due
+			done := b.Stop()
+			// Nothing says that it goes on to wait; what must not come is
+			// its end.
+			select {
+			case <-done:
+				t.Fatalf("stopped with %s under way", under.what)
+			case <-time.After(testkit.Scale(100 * time.Millisecond)):
+			}
+			release()
+			select {
+			case <-done:
+			case <-time.After(testkit.Scale(5 * time.Second)):
+				t.Fatal("Stop's channel did not close")
+			}
+			b.follow()
+			b.Check(time.Now())
+			b.busy.Wait()
+			if n, p := box.checks.Load(), public.checks.Load(); n != 1 || p != 0 {
+				t.Errorf("after Stop: %d checks of the box's certificate, %d of the public one", n, p)
+			}
+		})
 	}
 }
 

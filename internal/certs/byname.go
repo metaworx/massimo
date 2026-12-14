@@ -57,10 +57,11 @@ type ByName struct {
 	public Named // nil where there is none
 	// One goroutine at a time checks the box's certificate after changes
 	// of the public one (checking), and one more check at most waits for it
-	// (due); following counts it.
-	mu            sync.Mutex
-	checking, due bool
-	following     sync.WaitGroup
+	// (due). None starts once stopped; busy counts that goroutine and
+	// Check's own of the box's certificate, which Stop waits for.
+	mu                     sync.Mutex
+	checking, due, stopped bool
+	busy                   sync.WaitGroup
 }
 
 // NewByName chooses between box, the box's own certificate, and public,
@@ -85,26 +86,29 @@ func (b *ByName) follow() {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.stopped {
+		return
+	}
 	b.due = true
 	if b.checking {
 		return
 	}
 	b.checking = true
-	b.following.Add(1)
+	b.busy.Add(1)
 	go func() {
-		defer b.following.Done()
+		defer b.busy.Done()
 		for b.takeDue() {
 			c.Check(time.Now())
 		}
 	}()
 }
 
-// takeDue says whether a check is due, and takes it; where none is, the
-// goroutine that asks ends.
+// takeDue says whether a check is due, and takes it; where none is, or
+// after Stop, the goroutine that asks ends.
 func (b *ByName) takeDue() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	due := b.due
+	due := b.due && !b.stopped
 	b.due, b.checking = false, due
 	return due
 }
@@ -195,14 +199,50 @@ func (b *ByName) Statements() []Statement {
 	return nil
 }
 
-// Check runs the check of each source that has one.
+// Check runs the check of each source that has one, none after Stop.
 func (b *ByName) Check(now time.Time) {
-	if c, ok := b.box.(Checker); ok {
+	if c, ok := b.box.(Checker); ok && b.begin() {
+		c.Check(now)
+		b.busy.Done()
+	}
+	if c, ok := b.public.(Checker); ok && !b.isStopped() {
 		c.Check(now)
 	}
-	if c, ok := b.public.(Checker); ok {
-		c.Check(now)
+}
+
+// begin counts a check of the box's certificate that Stop is to wait for;
+// false after Stop, when none may start.
+func (b *ByName) begin() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stopped {
+		return false
 	}
+	b.busy.Add(1)
+	return true
+}
+
+func (b *ByName) isStopped() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.stopped
+}
+
+// Stop ends the checks, for a server that stops: none starts after it,
+// and the channel it returns closes once those of the box's certificate
+// under way have ended, which write into the data directory. It does not
+// wait for the public certificate's, an order of which goes to a
+// certificate authority over the network.
+func (b *ByName) Stop() <-chan struct{} {
+	b.mu.Lock()
+	b.stopped = true
+	b.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		b.busy.Wait()
+		close(done)
+	}()
+	return done
 }
 
 // Shown is the certificate one connection showed.
