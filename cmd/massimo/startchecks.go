@@ -101,6 +101,10 @@ var startChecks = []startCheck{
 		_, err := server.ParseTrustedProxies(get(env.TrustedProxies)) // names the entry refused itself
 		return err
 	}},
+	{[]string{env.PlainHTTP}, func(get func(string) string, _ []string) error {
+		_, err := server.ParsePlainHTTP(get(env.PlainHTTP)) // names the entry refused itself
+		return err
+	}},
 	{[]string{restartVar}, func(get func(string) string, _ []string) error {
 		_, _, err := restartBy(get(restartVar), currentProcess())
 		return refusedValue(server.StartRestart, restartVar, get, err)

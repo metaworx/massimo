@@ -110,16 +110,20 @@ func CheckACMENames(names []string) error {
 	return nil
 }
 
+// Covers reports whether name is one of the names the certificates are
+// ordered for.
+func (a *ACME) Covers(name string) bool { return coversName(a.names, name) }
+
 // NextProtos is the ALPN protocol of the TLS-ALPN-01 challenge, which
 // Config adds to the listener's.
 func (a *ACME) NextProtos() []string { return []string{acme.ALPNProto} }
 
 // GetCertificate serves the name's certificate, ordering or renewing it
 // when needed, and answers the TLS-ALPN-01 challenge. A handshake
-// without a server name, as clients make to an address (the update
-// helper's https://127.0.0.1 health check, a browser at https://<ip>),
-// gets the first name's: a copy of the hello names it, since autocert
-// refuses a hello without one.
+// without a server name gets the first name's: a copy of the hello names
+// it, since autocert refuses a hello without one. Behind ByName, as the
+// server's port has it, such a hello gets the box's certificate and does
+// not come here.
 func (a *ACME) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	if hello.ServerName == "" {
 		named := *hello

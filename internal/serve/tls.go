@@ -14,9 +14,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/announce"
 	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/serverbackup"
@@ -27,8 +29,9 @@ import (
 // days before the end needs no finer clock.
 const certWatch = time.Hour
 
-// TLS names the certificate source of the listener (internal/certs),
-// as serve's -tls flags give it; one tls.Config serves it.
+// TLS names the public certificate of the server's port (internal/certs),
+// as serve's -tls flags give it; the box's own certificate is served
+// beside it in every mode.
 type TLS struct {
 	// Mode is off, files, self-signed or acme; "" is files where Cert
 	// or Key is given, else off (TLSMode).
@@ -139,40 +142,96 @@ func identityOf(st *store.Store, dataDir string, log *slog.Logger) (boxIdentity,
 	return boxIdentity{key: key}, nil
 }
 
-// tlsSource is the certificate source o names, nil for off; listen is
-// the API's address, whose host the server's own certificate holds,
-// dataDir where that certificate and the ACME cache live, and box what
-// the box's CA signs it with. What CheckTLS refuses it refuses first.
-func tlsSource(o TLS, listen, dataDir string, box boxIdentity, log *slog.Logger) (certs.Source, error) {
+// publicSource is the source of the public certificate o names, the
+// owner's files' or Let's Encrypt's, nil for off and self-signed, which
+// have none. What CheckTLS refuses it refuses first; it makes nothing of
+// the box's own certificate, which needs the store's keys (boxSource).
+func publicSource(o TLS, dataDir string, log *slog.Logger) (certs.Named, error) {
 	if err := CheckTLS(o); err != nil {
 		return nil, fmt.Errorf("serve: %w", err)
 	}
-	var src certs.Source
+	var src certs.Named
 	var err error
 	switch TLSMode(o.Mode, o.Cert, o.Key) {
 	case "files":
-		src, err = certs.OpenFiles(o.Cert, o.Key, log)
-	case "self-signed":
-		given := certs.ParseNames(o.Names)
-		names := certs.Names(ListenHost(listen), given)
-		if box.key == nil {
-			src, err = certs.OpenSelfSigned(dataDir, names, log, nil)
-			break
+		var f *certs.Files
+		if f, err = certs.OpenFiles(o.Cert, o.Key, log); err == nil {
+			src = f
 		}
-		src, err = certs.OpenBox(certs.BoxOptions{DataDir: dataDir, Key: box.key, NodeID: box.node, Names: names, Added: given, Log: log})
 	case "acme":
 		if o.DNSHook != "" {
-			src, err = certs.OpenDNS01(dataDir, certs.ParseNames(o.Names), o.ACMEEmail, o.ACMEDirectory, o.DNSHook, log)
+			var d *certs.DNS01
+			if d, err = certs.OpenDNS01(dataDir, certs.ParseNames(o.Names), o.ACMEEmail, o.ACMEDirectory, o.DNSHook, log); err == nil {
+				src = d
+			}
 		} else {
-			src, err = certs.OpenACME(dataDir, certs.ParseNames(o.Names), o.ACMEEmail, o.ACMEDirectory, log)
+			var a *certs.ACME
+			if a, err = certs.OpenACME(dataDir, certs.ParseNames(o.Names), o.ACMEEmail, o.ACMEDirectory, log); err == nil {
+				src = a
+			}
 		}
-	default: // off: CheckTLS refused every other mode
-		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("serve: %w", err)
 	}
 	return src, nil
+}
+
+// BoxAdded are the names MASSIMO_TLS_NAMES adds to the box's own
+// certificate under o, which the box CA's name limit permits. With acme
+// the variable holds the public certificate's names, which are none of
+// the box CA's to sign.
+func BoxAdded(o TLS) []string {
+	if TLSMode(o.Mode, o.Cert, o.Key) == "acme" {
+		return nil
+	}
+	return certs.ParseNames(o.Names)
+}
+
+// BoxNames are the names of the box's own certificate, listen the API's
+// address: the box's own, extra, and, where node is known, the host name
+// the announcement gives it, which the announced url= names without a
+// public URL (announce.HostName).
+func BoxNames(listen string, extra []string, node string) []string {
+	if node != "" {
+		extra = append(slices.Clone(extra), announce.HostName(node))
+	}
+	return certs.Names(ListenHost(listen), extra)
+}
+
+// boxSource is the source of the box's own certificate, which the
+// server's port presents in every mode: the box CA's, or, without a key
+// file (serve -addr), the self-signed pair of the data directory where o
+// asks for one, else one held in memory, which writes nothing.
+func boxSource(o TLS, listen, dataDir string, box boxIdentity, log *slog.Logger) (certs.Source, error) {
+	added := BoxAdded(o)
+	names := BoxNames(listen, added, box.node)
+	var src certs.Source
+	var err error
+	switch {
+	case box.key != nil:
+		src, err = certs.OpenBox(certs.BoxOptions{DataDir: dataDir, Key: box.key, NodeID: box.node, Names: names, Added: added,
+			NamesArePublic: TLSMode(o.Mode, o.Cert, o.Key) == "acme", Log: log})
+	case TLSMode(o.Mode, o.Cert, o.Key) == "self-signed":
+		src, err = certs.OpenSelfSigned(dataDir, names, log, nil)
+	default:
+		src, err = certs.NewMemory(names, time.Now())
+	}
+	if err != nil {
+		return nil, fmt.Errorf("serve: %w", err)
+	}
+	return src, nil
+}
+
+// tlsSource is the certificate source of the server's port: the box's own
+// certificate (boxSource) and, where public is not nil (publicSource),
+// that one for its names.
+func tlsSource(public certs.Named, o TLS, listen, dataDir string, box boxIdentity, log *slog.Logger) (*certs.ByName, error) {
+	own, err := boxSource(o, listen, dataDir, box, log)
+	if err != nil {
+		return nil, err
+	}
+	return certs.NewByName(own, public), nil
 }
 
 // ListenHost is the host of a listen address, "" for every interface.
@@ -184,12 +243,11 @@ func ListenHost(listen string) string {
 	return host
 }
 
-// serveHTTP serves hs on ln until ctx is done, over TLS when hs has a
-// TLSConfig (whose GetCertificate is the source, so no file is named),
-// then shuts down with a short grace. It returns once the requests still
-// being answered have finished, or the grace is over, so that their
-// audit rows are written before the store closes; Serve itself returns
-// as soon as the listener is closed.
+// serveHTTP serves hs on ln until ctx is done, ln saying which of its
+// connections are TLS (portListener), then shuts down with a short grace.
+// It returns once the requests still being answered have finished, or the
+// grace is over, so that their audit rows are written before the store
+// closes; Serve itself returns as soon as the listener is closed.
 func serveHTTP(ctx context.Context, hs *http.Server, ln net.Listener) error {
 	stopped := make(chan struct{})
 	go func() {
@@ -199,13 +257,7 @@ func serveHTTP(ctx context.Context, hs *http.Server, ln net.Listener) error {
 		defer cancel()
 		hs.Shutdown(shutdown)
 	}()
-	var err error
-	if hs.TLSConfig != nil {
-		err = hs.ServeTLS(ln, "", "")
-	} else {
-		err = hs.Serve(ln)
-	}
-	if err != nil && err != http.ErrServerClosed {
+	if err := hs.Serve(ln); err != nil && err != http.ErrServerClosed {
 		return err
 	}
 	<-stopped
@@ -233,7 +285,7 @@ func BackupTLSFiles(o TLS, dataDir string, keyInBackups bool) []serverbackup.TLS
 	case "files":
 		add(serverbackup.RoleTLSCert, o.Cert)
 		add(serverbackup.RoleTLSKey, o.Key)
-	case "self-signed":
+	case "off", "self-signed":
 		if !keyInBackups {
 			break
 		}
@@ -269,8 +321,9 @@ func BackupTLSFiles(o TLS, dataDir string, keyInBackups bool) []serverbackup.TLS
 // RestoreTLSPlace is where a restore of a server backup puts its TLS
 // files for o (AP ServerBackup, Block 5): files mode's certificate and
 // key, else the place of the server's own certificate in the data
-// directory, and the ACME directory, whichever the box serves; the paths of the box that
-// made the backup are not taken, since a new box's can differ.
+// directory, and the ACME directory, whichever the box serves; the paths
+// of the box that made the backup are not taken, since a new box's can
+// differ.
 func RestoreTLSPlace(o TLS, dataDir string) serverbackup.TLSPlace {
 	var p serverbackup.TLSPlace
 	p.ACMEDir, _ = certs.ACMEPaths(dataDir, "")

@@ -47,6 +47,7 @@ var (
 	codeServerOpenLocalOnly   = errorCode("server_open_local_only", openRefused)
 	codeServerOpenHostRefused = errorCode("server_open_host_refused", openHostRefused)
 	codeCrossOriginRefused    = errorCode("cross_origin_refused", "cross-origin request refused")
+	codePlainHTTPRefused      = errorCode("plain_http_refused", "plain HTTP is answered only from this computer and the trusted proxies; use https://, or name the caller in MASSIMO_PLAIN_HTTP or the proxy in MASSIMO_TRUSTED_PROXIES")
 	codeTokenWrong            = errorCode("token_wrong", "missing or wrong token")
 	codeAddressLockedOut      = errorCode("address_locked_out", "too many failed token checks from this address; try again later")
 	codeUserLockedOut         = errorCode("user_locked_out", "too many failed logins for this user; try again later")

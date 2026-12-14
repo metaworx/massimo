@@ -408,6 +408,7 @@ func TestReloadWarnsOfARefusedSetting(t *testing.T) {
 		{env.LogLevel, "a bad level", env.LogLevel + "=deubg\n", `-log-level or MASSIMO_LOG_LEVEL: unknown log level "deubg", want debug, info, warn or error`},
 		{env.HSTS, "a bad HSTS", env.HSTS + "=-1\n", `-hsts or MASSIMO_HSTS "-1": want a number of days, 0 or more`},
 		{env.TrustedProxies, "a bad proxy", env.TrustedProxies + "=10.0.0.300\n", `-trusted-proxies or MASSIMO_TRUSTED_PROXIES: "10.0.0.300" is neither an address nor a CIDR`},
+		{env.PlainHTTP, "a bad caller of plain HTTP", env.PlainHTTP + "=10.0.0.300\n", `-plain-http or MASSIMO_PLAIN_HTTP: "10.0.0.300" is neither an address, a CIDR nor all`},
 		{restartVar, "a bad restart", restartVar + "=always\n", `-restart or MASSIMO_RESTART "always": want auto, exit or off`},
 		{sighupVar, "a bad SIGHUP", sighupVar + "=ignore\n", `-sighup or MASSIMO_SIGHUP "ignore": want auto, reload or stop`},
 		{env.Announce, "a bad announcement", env.Announce + "=maybe\n", `MASSIMO_ANNOUNCE "maybe": want on or off`},

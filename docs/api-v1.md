@@ -1,9 +1,21 @@
 # Massimo HTTP API, version 1
 
-The API is served by `massimo serve` (default `127.0.0.1:8099`),
-plain HTTP, or TLS with `-tls` (README.md, "Server");
-with TLS every response carries `Strict-Transport-Security`,
+The API is served by `massimo serve` (default `127.0.0.1:8099`).
+The port speaks TLS, and plain HTTP beside it (README.md, "Server"):
+over TLS with the box's own certificate, signed by the server's own CA,
+and with a public certificate (`-tls files`, `-tls acme`) for that certificate's names;
+on a connection that showed the public certificate
+every response carries `Strict-Transport-Security`,
 a year by default (`-hsts <days>`, `0` clears it).
+Plain HTTP is answered to the server's own computer, to the trusted proxies
+(`MASSIMO_TRUSTED_PROXIES`) and to the callers of `MASSIMO_PLAIN_HTTP`.
+Only `all` means everyone there; `::/0` covers no IPv4 caller.
+From any other address a `GET` or `HEAD` is answered `302` to `https://`
+on the same port, and any other request `403` `plain_http_refused`,
+as is every request that carries a forwarding header
+(`X-Forwarded-For`, `X-Real-IP`, `Forwarded`,
+`X-Forwarded-Proto` or `X-Forwarded-Host`):
+it came through a reverse proxy that is not trusted.
 Every response is JSON unless stated otherwise.
 The machine-readable description is in [api-v1-openapi.yaml](api-v1-openapi.yaml).
 The web UI's types are generated from its schemas (`make api-types`,
@@ -1203,6 +1215,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `server_open_local_only` | 403 | – | the server is open and the client is beyond its local network |
 | `server_open_host_refused` | 403 | – | the server is open and the request's `Host` (behind a trusted proxy the forwarded host) is not one of its own names (see "Authentication", open) |
 | `cross_origin_refused` | 403 | – | another site's page sent the write |
+| `plain_http_refused` | 403 | – | the request came in plain HTTP from an address that is neither the server's own computer, a trusted proxy nor named in `MASSIMO_PLAIN_HTTP`, and is no `GET` or `HEAD`, which are redirected to `https://`; one that carries a forwarding header gets this for every method |
 | `token_wrong` | 401 | – | the token is missing, nobody's, or ended: revoked, logged out or expired; and the bearer key of `POST …/tokens` or `POST /api/v1/login/key` revoked or ended after the request was let in |
 | `address_locked_out` | 429 | – | too many failed token checks or sign-ins from the address; `Retry-After` says for how long |
 | `user_locked_out` | 429 | – | too many failed sign-ins for the name; `Retry-After` says for how long |
@@ -1431,6 +1444,7 @@ A refusal of another kind has no code:
 | `start_log_level_bad` | – | `variable`, `value` | `MASSIMO_LOG_LEVEL` is none of `debug`, `info`, `warn` and `error` |
 | `start_hsts_bad` | – | `variable`, `value` | `MASSIMO_HSTS` is no number of days, 0 or more |
 | `start_trusted_proxy_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_TRUSTED_PROXIES`, is neither an address nor a CIDR |
+| `start_plain_http_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_PLAIN_HTTP`, is neither an address, a CIDR nor `all` |
 | `start_restart_bad` | – | `variable`, `value` | `MASSIMO_RESTART` is none of `auto`, `exit` and `off` |
 | `start_sighup_bad` | – | `variable`, `value` | `MASSIMO_SIGHUP` is none of `auto`, `reload` and `stop` |
 | `start_switch_bad` | – | `variable`, `value` | the switch `MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE`, `MASSIMO_KEY_IN_BACKUPS` or `MASSIMO_COMMON_PASSWORDS` is neither on nor off |
@@ -1526,7 +1540,8 @@ is to be refused (see "Users"):
 `false` where `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
 turned that list off;
 the web UI's check follows it.
-`tls`, with TLS, describes the certificate served:
+`tls`, over TLS, describes the certificate the connection showed,
+and is absent over plain HTTP:
 `{"source": "files", "names": ["massimo.example.net"], "not_after": "2027-02-01T00:00:00Z", "fingerprint": "SHA256:…", "self_signed": false}`;
 `source` is `files` (the owner's files, re-read when they change),
 `self-signed` (the server's own certificate)
@@ -7417,7 +7432,8 @@ always present.
 It is what Go's runtime takes, which since Go 1.25 honours the CPU limit of
 a Linux container: the count the server really uses,
 not necessarily the machine's.
-`tls` is absent without TLS.
+`tls` is as `/healthz` has it: the certificate the connection showed,
+absent over plain HTTP.
 `common_passwords` is as `/healthz` has it:
 `false` where the list of common passwords is turned off,
 which System Info warns of.

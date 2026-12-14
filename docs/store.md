@@ -2483,8 +2483,9 @@ a backup without one is restored by the command or the API.
 
 ### The box's certificate authority
 
-With `serve -tls self-signed` the box's CA signs the certificate served
-(AP ServerTrust v1.1, Block 4; `internal/certs`).
+The box's CA signs the box's own certificate,
+which `serve` presents in every mode of `MASSIMO_TLS`
+(AP ServerTrust v1.1, Blocks 4 and 5; `internal/certs`).
 Its key is the CA key above and is written nowhere.
 The files are in the data directory's `tls/`, mode 0600:
 
@@ -2503,7 +2504,8 @@ so that no certificate for signing code or mail, or for a client,
 verifies under it.
 Its name constraints, marked critical, permit
 DNS names: the box's short name, `.local`, `home.arpa`, `localhost` and the
-names of `MASSIMO_TLS_NAMES` outside those;
+names of `MASSIMO_TLS_NAMES` outside those (none with `acme`,
+where the variable names the public certificate);
 addresses: 10/8, 172.16/12, 192.168/16, 169.254/16, 127/8, `::1/128`,
 `fc00::/7`, `fe80::/10` and the addresses of `MASSIMO_TLS_NAMES` outside those;
 and for e-mail addresses and URIs the one domain `invalid`, which is no one's.
@@ -3146,7 +3148,7 @@ so that a restore puts each back:
 | `identity-key` | `identity.key`, only in a backup made with `-key-in-backups` |
 | `opaque-key`, `node-key` | `opaque.key`, `node.key`, in a backup made before the key file (read, never written) |
 | `env` | `env`, the env file `serve` reads |
-| `tls-cert`, `tls-key` | `tls/<name>`, the files `MASSIMO_TLS_CERT` and `MASSIMO_TLS_KEY` name; with `self-signed`, `box.pem` and `box.key`, only in a backup made with `-key-in-backups` |
+| `tls-cert`, `tls-key` | `tls/<name>`, the files `MASSIMO_TLS_CERT` and `MASSIMO_TLS_KEY` name; with `off` and `self-signed`, `box.pem` and `box.key`, only in a backup made with `-key-in-backups` |
 | `acme-account`, `acme-cert`, `acme-key`, `acme-…` | `tls/<name>`, the files of `tls/acme/` |
 | `handover` | `tls/handover.json`, the hand-over statements, in every backup of a box that has them; not counted among the TLS files |
 
@@ -3588,7 +3590,7 @@ the env file goes where this server reads its own,
 the TLS files where it keeps its own (files mode's,
 else the server certificate's, `tls/box.pem` and `tls/box.key`,
 and the ACME directory).
-A `self-signed` box restored from a backup without its certificate's key
+A box with no public certificate restored from a backup without its certificate's key
 issues a new certificate at its next start.
 Each file replaced stays beside as `<name>.before-restore`,
 but for `tls/box.key`:
