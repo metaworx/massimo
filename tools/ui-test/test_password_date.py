@@ -86,8 +86,11 @@ def test_the_badge_and_a_change_taken_or_refused(new_context, case, watch, guard
         assert line.is_hidden() and line.text_content() == "", "no line left"
         fields = [page.locator("#" + f).input_value() for f in ("me-current", "me-new", "me-again")]
         assert fields == ["", "", ""], f"the fields empty: {fields}"
-        said, when = page.evaluate(SAID, changed_at(name))
-        assert badge.inner_text() == said and badge.get_attribute("title") == when, f"the badge after the change: {badge.inner_text()!r}"
+        want = page.evaluate(SAID, changed_at(name))
+        # the page reads who is in after the toast is said, and draws the badge anew
+        came, got = settled(page, lambda: [badge.inner_text(), badge.get_attribute("title")], lambda got: got == want)
+        assert came, f"the badge after the change: {got}, not {want}"
+        said = want[0]
 
         page.evaluate("hideToast()")
         watch.expected += [("/api/v1/login", 401), ("/api/v1/login/finish", 401)]

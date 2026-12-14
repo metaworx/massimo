@@ -2190,7 +2190,7 @@ the line keeps it once the toast has gone:
   the form is open and the focus in its first field;
   the address then reads `#profile`.
   Its summary says when the password was last set,
-  in a badge beside the title, such as "changed 14.12.2026",
+  in a badge beside the title, such as "changed 12/14/2026" on an English page,
   the date in the page's language with its year, the date and time as its tooltip;
   there is none for a password set before the server kept the date,
   nor for a user with keys only (AP UiCleanup, D67-A).
