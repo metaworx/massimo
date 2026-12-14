@@ -917,7 +917,7 @@
 
   "help.profileTokens": "Elke browser die als jou is aangemeld is een sessie; een API-sleutel meldt een programma aan. Intrekken beëindigt er een meteen en meldt die browser of dat programma af. Nieuwe API-sleutel klapt een klein formulier open; Sleutel aanmaken daarin maakt een sleutel die maar één keer getoond wordt: kopieer hem dan. Waar de server ongebruikte sleutels laat vervallen, zegt de regel van een sleutel wanneer; Ook ongebruikt bewaren, aangeboden aan wie je gebruiker beheert, zondert een sleutel daarvan uit. Een sleutel kan een einddatum krijgen, bij het aanmaken of later met Wijzigen…; daarna wordt hij geweigerd. Nieuw geheim geeft een sleutel een nieuw geheim, één keer getoond; hij houdt zijn id en naam, en wat het oude had, wordt geweigerd, terwijl de sleutels die ermee zijn aangemaakt blijven; Intrekken beëindigt een sleutel en de sleutels die ermee zijn aangemaakt.",
 
-  "help.profileLinked": "Koppelen meldt je één keer aan bij de provider; het teruggekomen account wordt getoond, en Koppelen daar laat het je ook hier aanmelden. In het ⋯-menu van een account vervangt Opnieuw koppelen daar de koppeling en beëindigt Verwijderen een koppeling, maar niet je laatste manier om aan te melden.",
+  "help.profileLinked": "Gekoppelde accounts zijn je accounts bij aanmeldproviders; eenmaal gekoppeld kun je je hier ermee aanmelden. Druk om er een te koppelen op de knop Koppelen van de provider, meld je daar aan en bevestig het account dat terugkomt. In het ⋯-menu van een account vervangt Opnieuw koppelen de koppeling en beëindigt Verwijderen die, maar nooit je laatste manier om aan te melden.",
   "help.roomName": "De naam van de ruimte, opgeslagen in de Cube en zichtbaar in elk programma dat met de Cube praat.",
   "help.comfort": "De comforttemperatuur (zonsymbool), af fabriek 21,0 °C. De thermostaten schakelen ernaar om met hun comfort/verlaagd-toets.",
   "help.eco": "De verlaagde temperatuur (maansymbool), voor de nacht en tijdens afwezigheid, af fabriek 17,0 °C. De thermostaten schakelen ernaar om met hun comfort/verlaagd-toets.",
@@ -2573,6 +2573,10 @@
   "users.keyOnlyRemoveOption": "Alleen sleutel – verwijdert het wachtwoord",
   "users.keyOnlyRemoveHint": "Verwijdert het wachtwoord, de tweede factor en een openstaande eenmalige code van {name}; de sessies eindigen, de API-sleutels blijven.",
   "users.keyOnlyRemoveProvider": "Aanmelden via een provider blijft mogelijk.",
+  "users.keyOnlyConfirm": "Het wachtwoord van {name} verwijderen? De sessies eindigen, de API-sleutels blijven.",
+  "users.keyOnlyConfirmFactor": "Het wachtwoord en de tweede factor van {name} verwijderen? De sessies eindigen, de API-sleutels blijven.",
+  "users.keyOnlyConfirmCode": "Het wachtwoord en de openstaande eenmalige code van {name} verwijderen? De sessies eindigen, de API-sleutels blijven.",
+  "users.keyOnlyConfirmBoth": "Het wachtwoord, de tweede factor en de openstaande eenmalige code van {name} verwijderen? De sessies eindigen, de API-sleutels blijven.",
   "users.resetKeys": "Deze API-sleutels blijven werken:",
   "users.resetKeysToo": "Ook verwijderen",
   "users.secondResetKeysLeft": "De tweede factor van {name} is opnieuw ingesteld, maar niet elke API-sleutel kon worden verwijderd.",

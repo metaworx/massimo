@@ -929,7 +929,7 @@
 
   "help.profileTokens": "Każda przeglądarka zalogowana jako ty to sesja; klucz API loguje program. Unieważnij kończy ją od razu, wylogowując tę przeglądarkę lub program. Nowy klucz API otwiera mały formularz, a przycisk Utwórz klucz w tym formularzu tworzy klucz, pokazany tylko raz: wtedy go skopiuj. Gdy serwer unieważnia nieużywane klucze, wiersz klucza mówi kiedy; Zachowaj mimo nieużywania, dostępne dla tego, kto zarządza twoim użytkownikiem, wyłącza z tego klucz. Klucz może mieć datę końca, przy tworzeniu lub później przez Zmień…; od tej chwili jest odrzucany. Nowy sekret daje kluczowi nowy sekret, pokazany raz; klucz zachowuje swój identyfikator i nazwę, a to, co miało stary, zostaje odrzucone, podczas gdy klucze nim utworzone zostają; Unieważnij kończy klucz i klucze nim utworzone.",
 
-  "help.profileLinked": "Powiąż loguje cię raz u dostawcy; konto, które wróci, jest pokazane, a Powiąż tam sprawia, że loguje cię także tutaj. W menu ⋯ konta Powiąż ponownie zastępuje tam powiązanie, a Usuń kończy powiązanie, ale nie twój ostatni sposób logowania.",
+  "help.profileLinked": "Powiązane konta to twoje konta u dostawców logowania; po powiązaniu możesz się nimi tutaj logować. Aby któreś powiązać, naciśnij przycisk Powiąż dostawcy, zaloguj się tam i potwierdź konto, które wróci. W menu ⋯ konta Powiąż ponownie zastępuje powiązanie, a Usuń je kończy, ale nigdy nie kończy twojego ostatniego sposobu logowania.",
   "help.roomName": "Nazwa pomieszczenia, zapisana w Cube i widoczna w każdym programie, który się z nim komunikuje.",
   "help.comfort": "Temperatura komfortowa (symbol słońca), fabrycznie 21,0 °C. Termostaty przełączają się na nią przyciskiem temperatury komfortowej/obniżonej.",
   "help.eco": "Temperatura obniżona (symbol księżyca) na noc i czas nieobecności, fabrycznie 17,0 °C. Termostaty przełączają się na nią przyciskiem temperatury komfortowej/obniżonej.",
@@ -2637,6 +2637,10 @@
   "users.keyOnlyRemoveOption": "Tylko klucz – usuwa hasło",
   "users.keyOnlyRemoveHint": "Usuwa hasło, drugi składnik i oczekujący kod jednorazowy użytkownika {name}; sesje się zakończą, klucze API zostaną.",
   "users.keyOnlyRemoveProvider": "Logowanie przez dostawcę pozostaje możliwe.",
+  "users.keyOnlyConfirm": "Usunąć hasło użytkownika {name}? Sesje się zakończą, klucze API zostaną.",
+  "users.keyOnlyConfirmFactor": "Usunąć hasło i drugi składnik użytkownika {name}? Sesje się zakończą, klucze API zostaną.",
+  "users.keyOnlyConfirmCode": "Usunąć hasło i oczekujący kod jednorazowy użytkownika {name}? Sesje się zakończą, klucze API zostaną.",
+  "users.keyOnlyConfirmBoth": "Usunąć hasło, drugi składnik i oczekujący kod jednorazowy użytkownika {name}? Sesje się zakończą, klucze API zostaną.",
   "users.resetKeys": "Te klucze API nadal działają:",
   "users.resetKeysToo": "Usuń je także",
   "users.secondResetKeysLeft": "Drugi składnik użytkownika {name} zresetowano, ale nie udało się usunąć wszystkich kluczy API.",
