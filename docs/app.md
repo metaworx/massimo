@@ -382,7 +382,7 @@ button takes the box with it.
 The handle holds three entries more, which Back reads (AP AppPages v1.1,
 Block 3; "Back" above): `MassimoParts.open()`, the number of boxes open that
 are still in the page (a question's box, and a modal dialog of the shared
-parts, `Modal`), a stale entry whose box has gone not counted;
+parts, `Modal` and `PageModal`), a stale entry whose box has gone not counted;
 `MassimoParts.closeTop()`, which closes the box opened last as Escape does,
 the focus given back as Escape gives it, a held box staying open, and says
 whether there was one; and `MassimoParts.watch(fn)`, which calls `fn` whenever
@@ -407,7 +407,13 @@ Another entry, `askPassword`, is the password's dialog (AP AppPages v1.1,
 Block 5): `MassimoParts.askPassword(params, host)`, the shared dialog of a
 server's page (`shared/passwordask.tsx`) for a refusal `password_needed`'s
 `params`, which resolves to `{proof}` or `null`.
-The page's `<div id="password-ask">` holds it, drawn at the first ask.
+The page's `<div id="password-ask">` holds it, drawn at the first ask,
+outside `div#page-root`, which holds the rest of the page
+and is inert while the dialog shows:
+the dialog is modal but not in the browser's top layer
+(`PageModal`, `shared/dialog.tsx`),
+so that a password manager's icon and entries,
+nodes an extension adds to the body, are not hidden behind it.
 The `host` is the page's end of the dialog (`shared/host.ts`), made for the
 server and the address Store login uses: `prove` makes the OPAQUE proof, a
 pending step going to the dialog's code form (`second`); `send` takes the

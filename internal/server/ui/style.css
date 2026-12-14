@@ -2108,6 +2108,16 @@ dialog {
   width: min(92vw, 380px);
 }
 dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+/* A dialog that is modal without the browser's top layer (dialog.tsx
+   PageModal: the password asked again, whose form a password manager
+   fills with nodes its extension adds to the body, which the top layer
+   would lie over and block): the dim of a modal dialog's ::backdrop as an
+   element of its own, the whole window, and the dialog fixed in the
+   window's middle over it, kept inside it and scrolled inside where it is
+   taller. Both are over the page's own boxes (the toast 50, the sign-in's
+   card) and far under what an extension adds, which sits over 2147483000. */
+.page-backdrop { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, 0.45); }
+dialog.page-modal { position: fixed; inset: 0; margin: auto; z-index: 1001; max-height: calc(100% - 32px); overflow: auto; }
 /* The sign-in, open without a modal (login.js askLogin): a card in the
    signed-out page's flow, centred there, its title under the logo. */
 #login-dialog[open] { position: static; margin: 0 auto; }

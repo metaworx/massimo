@@ -171,6 +171,13 @@
   <symbol id="icon-tool" viewBox="0 0 24 24"><path d="M7 10h3v-3l-3.5 -3.5a6 6 0 0 1 8 8l6 6a2 2 0 0 1 -3 3l-6 -6a6 6 0 0 1 -8 -8l3.5 3.5"/></symbol>
   <symbol id="icon-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
 </svg>
+<!-- the page's own content in one element: all but the loading state and the
+     places the dialogs are drawn into, the sign-in's card part of it, over
+     which the first owner's second step is asked. The password's dialog makes
+     it inert while it shows (ui/src/shared/dialog.tsx PageModal), and the body
+     never, since the icon and the list that a password manager's extension
+     adds to the body must stay clickable -->
+<div id="page-root">
 <!-- partials: header -->
 
 <main>
@@ -301,12 +308,14 @@
 <dialog id="login-dialog"></dialog>
 
 <!-- partials: toast -->
+</div>
 
 <!-- leaving the page, or signing out, while a settings form has changes
      not saved: the dialog that lists them (ui/src/leaving/) -->
 <div id="leaving"></div>
 
-<!-- the password asked again before a change that gives access
+<!-- the password asked again before a change that gives access, a dialog that
+     is modal without the browser's top layer, outside #page-root
      (ui/src/shared/passwordask.tsx, AP KeyLife v1.3) -->
 <div id="password-ask"></div>
 <div id="unlock-ask"></div>

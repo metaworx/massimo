@@ -328,8 +328,10 @@ const BUBBLE_EDGE = 8;
 // reader. The bubble and the region are made at the first bubble, on the
 // page and the connect page alike, and kept; they sit in the page's body,
 // or, for a ctrl inside an open modal dialog (:modal, which the top layer
-// puts above the body; one opened with show() is not), in that dialog,
-// so that the bubble shows there.
+// puts above the body; one opened with show() is not, but for the one
+// that says it is modal, aria-modal, and lies over the body by its
+// z-index: PageModal, ui/src/shared/dialog.tsx), in that dialog, so that
+// the bubble shows there.
 function showBubble(text, ctrl, { ms = 1400 } = {}) {
   const b = bubbleState;
   if (!b.el) {
@@ -342,7 +344,7 @@ function showBubble(text, ctrl, { ms = 1400 } = {}) {
     b.live.setAttribute("aria-live", "polite");
     addEventListener("scroll", bubbleScrolled, { capture: true, passive: true });
   }
-  const host = (ctrl && ctrl.closest && ctrl.closest("dialog:modal")) || document.body;
+  const host = (ctrl && ctrl.closest && ctrl.closest("dialog:modal, dialog[aria-modal=true]")) || document.body;
   if (b.el.parentNode !== host) host.append(b.live, b.el);
   clearTimeout(b.timer);
   clearTimeout(b.say);

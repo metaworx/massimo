@@ -64,6 +64,10 @@
   <symbol id="icon-servers" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.5"/><path d="M8 7.25h.01M8 16.75h.01"/></symbol>
 </svg>
 
+<!-- the page's own content in one element, which the password's dialog makes
+     inert while it shows (ui/src/shared/dialog.tsx PageModal), as in
+     index.html: the dialogs and their places are outside it -->
+<div id="page-root">
 <header class="top connect-top">
   <div class="brand"><h1 class="brand-name" data-brand><span class="brand-word"><span class="brand-initial">M</span><span class="brand-rest">assimo</span></span></h1></div>
   <!-- the list's ☰ at the logo's right, where a server's page has its ☰:
@@ -143,6 +147,16 @@
   </section>
 </main>
 
+<!-- The page's toast (components.js showToast), the markup of
+     partials/toast.html, which only the page at / is assembled from:
+     what an action on the list or the add form came to (connect.js
+     say). -->
+<div id="toast" class="toast hidden" role="status" aria-live="polite">
+  <p class="toast-text"><strong id="toast-title" class="toast-title"></strong> <span id="toast-body"></span></p>
+  <button type="button" id="toast-close" class="icon-btn toast-close" aria-label="close" title="Close" data-i18n-attr="aria-label:action.close title:action.close">×</button>
+</div>
+</div>
+
 <!-- The fingerprint sheet: a self-signed certificate seen for the first
      time, or one that is not the one trusted before. -->
 <dialog id="fp-dialog" aria-labelledby="fp-title">
@@ -172,7 +186,8 @@
      factor for a user who has one; the one-time code of a user without a
      password; a sign-in through a provider, which the app cannot make, to
      sign out and in again; or who can give the user a password. Cancel,
-     Close, Escape and Back keep nothing (connect.js askPassword). -->
+     Close, Escape and Back keep nothing (connect.js askPassword). It is
+     modal without the browser's top layer, so outside #page-root. -->
 <div id="password-ask"></div>
 
 <!-- A saved server in the list: a tap opens it, the app asking for the
@@ -192,15 +207,6 @@
 <template id="tpl-found">
   <li class="found-server"><span class="found-name"></span><span class="found-where mono muted small"></span><button type="button" class="found-add" data-i18n="connect.addButton">Add</button></li>
 </template>
-
-<!-- The page's toast (components.js showToast), the markup of
-     partials/toast.html, which only the page at / is assembled from:
-     what an action on the list or the add form came to (connect.js
-     say). -->
-<div id="toast" class="toast hidden" role="status" aria-live="polite">
-  <p class="toast-text"><strong id="toast-title" class="toast-title"></strong> <span id="toast-body"></span></p>
-  <button type="button" id="toast-close" class="icon-btn toast-close" aria-label="close" title="Close" data-i18n-attr="aria-label:action.close title:action.close">×</button>
-</div>
 
 <script src="ui/i18n.js"></script>
 <script src="ui/components.js"></script>

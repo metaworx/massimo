@@ -30,6 +30,11 @@
  * that has no place of its own for it: the current password of one's own
  * change, and the first owner's where its role requires a factor to be set
  * up (Block 8). One dialog at a time: a second ask waits for the first.
+ * The dialog is modal but not in the browser's top layer (PageModal of
+ * dialog.tsx, AP Dropdowns, Block 20): a password manager's extension adds
+ * its icon and its list to the page's body, which the top layer would lie
+ * over and a modal dialog would block, so the page's own content is inert
+ * while it shows, and the extension's nodes are not.
  *
  * What it asks of its page (the sign-in, a step's request, the second
  * factor's flag, the clock) goes through a host (host.ts): the web page's,
@@ -40,7 +45,7 @@
 
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Modal } from "./dialog";
+import { PageModal } from "./dialog";
 import { FormFooter } from "./field";
 import { type AskHost, type AskProvider, type AskWay, offers, webHost } from "./host";
 import { useLang } from "./lang";
@@ -436,13 +441,17 @@ function WithNone({ a }: { a: Asking }) {
   );
 }
 
-/** PasswordAsk is the dialog, shown while an ask waits; its close is a Cancel. */
+/**
+ * PasswordAsk is the dialog, shown while an ask waits; its close is a Cancel.
+ * It is a PageModal, modal without the browser's top layer, which a password
+ * manager's icon and list would be hidden behind and blocked by.
+ */
 function PasswordAsk() {
   useLang();
   const a = asking.value;
   const first = a?.way === "first";
   return (
-    <Modal shown={!!a} title={a?.wait ? stepTitle(a.wait) || t("second.title") : t(first ? "passwordAsk.firstTitle" : "passwordAsk.title")} cls="password-ask"
+    <PageModal shown={!!a} title={a?.wait ? stepTitle(a.wait) || t("second.title") : t(first ? "passwordAsk.firstTitle" : "passwordAsk.title")} cls="password-ask"
       held={keeping.value || !!a?.wait?.sending.value || !!a?.wait?.shown.value} onClose={() => a?.done(null)}>
       {a && (a.wait ? <Code key={a.id} wait={a.wait} onCancel={() => a.done(null)} />
         : first ? <FirstPassword key={a.id} a={a} />
@@ -450,7 +459,7 @@ function PasswordAsk() {
         : a.way === "code" ? <WithOneTimeCode key={a.id} a={a} />
         : a.way === "none" ? <WithNone key={a.id} a={a} />
         : <WithPassword key={a.id} a={a} />)}
-    </Modal>
+    </PageModal>
   );
 }
 
