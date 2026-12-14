@@ -1111,6 +1111,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	k := kindFor(u)
 	asked := false
+	// upgrading says that the password set is the one the sign-in just
+	// checked, moved to version 2, so that the date it was set stays.
+	upgrading := false
 	if setsPassword && a.self {
 		// One's own password: the current one proves the caller is the
 		// user, not someone at an unlocked browser; a user that has one
@@ -1124,12 +1127,13 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		}
 		switch {
 		case proof != "":
-			at, ok := s.redeemOwn(r, proof, u.ID, s.askNow())
+			spent, ok := s.redeemOwn(r, proof, u.ID, s.askNow())
 			if !ok {
 				return refuse(http.StatusForbidden, codePasswordProofWrong)
 			}
-			s.provedOwn(r, at)
+			s.provedOwn(r, spent.entered())
 			asked = true
+			upgrading = spent.upgrade
 		case req.CurrentPassword != "" || !a.all && u.HasPassword:
 			// A guess of the current password counts as a failed sign-in
 			// does, for the address and the user, so that a bearer cannot
@@ -1235,7 +1239,11 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			if err != nil {
 				return err
 			}
-			err = st.SetOpaqueRecord(ctx, u.Name, rec, req.KSF, by)
+			set := st.SetOpaqueRecord
+			if upgrading {
+				set = st.UpgradeOpaqueRecord
+			}
+			err = set(ctx, u.Name, rec, req.KSF, by)
 			if err != nil {
 				return passwordFail(err)
 			}

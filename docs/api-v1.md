@@ -1673,6 +1673,7 @@ For a user still of `auth_version` 1, the answer then adds `upgrade`,
 a proof good once for five minutes,
 with which the client sets the user's own record (`PUT /api/v1/users/{name}`
 with `record`, `ksf` and `proof`) without the password.
+A record set with this proof leaves `password_changed_at` as it was.
 With `"purpose": "proof"`, with or without `login`,
 it answers `{"proof": "…", "expires_at": "…"}` in place of a session and makes none:
 a proof of the password, good once for five minutes,
@@ -2246,6 +2247,12 @@ and `integration`, with the integration's `uuid`.
 `has_provider` (absent where false) whether it has an account at a sign-in
 provider, which tells a user who signs in through one from a user of keys
 alone.
+`password_changed_at` is when the password was last set,
+one's own or another's;
+it is absent for a user without a password
+and for a password set before the server kept the date.
+The move of a password to `auth_version` 2 at a sign-in ("The sign-in by
+OPAQUE") leaves it, the password being the same.
 
 `POST /api/v1/users` creates one:
 

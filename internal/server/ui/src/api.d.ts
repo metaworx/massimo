@@ -823,6 +823,13 @@ export interface User {
    * never sees the password
    */
   auth_version: number;
+  /**
+   * When the password was last set, one's own or another's; absent for a user
+   * without one, and for a password set before the server kept the date. The
+   * move to version 2 at a sign-in does not change it
+   * @format date-time
+   */
+  password_changed_at?: string;
   /** The user has a second factor */
   second_factor: boolean;
   /** The user needs a second factor: their role holds a capability that does */

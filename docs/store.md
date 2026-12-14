@@ -409,7 +409,8 @@ CREATE TABLE users (
     updated_by    INTEGER REFERENCES users (id),
     last_login_at TEXT,
     provider_2fa  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 where a sign-in through a provider asks the second factor
-    factor_begun  INTEGER NOT NULL DEFAULT 0     -- migration 0202: 1 once a factor or a one-time code was made for the user
+    factor_begun  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 once a factor or a one-time code was made for the user
+    password_changed_at TEXT                     -- migration 0203: when the password was last set; NULL for none, or one set before 0203
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
@@ -1511,6 +1512,26 @@ unless their role requires a factor,
 and a user with a code in place of a password cannot sign in until a password
 is set;
 and who had the sign-in through a provider ask the second factor.
+`0203_password_changed_at.sql`, the fourth of 0.19's block,
+after 0202 (AP UiCleanup v1.0, Block 1, D67-A),
+adds `users.password_changed_at`, a time, `NULL` where not written,
+additively, keeping `min_reader` 202:
+when the user's password was last set.
+Every write of a password sets it and every removal empties it
+(`AddUser` and its kin, `SetPassword`, `SetOpaqueRecord`,
+a password chosen at a one-time code's sign-in, a rename, Key only and a
+one-time code in a password's place);
+neither the rehash of a hash at a sign-in nor the move of a user to
+`auth_version` 2 there changes it ("The sign-in by OPAQUE"),
+and a password set before this migration has no date until it is changed.
+A binary for 202 ignores the column and writes passwords without it,
+so after a rollback to one and back a password changed meanwhile shows the
+older date;
+one removed meanwhile leaves its date in the row,
+which the API does not give for a user without a password.
+Its down part, `0203_password_changed_at.down.sql`, drops the column,
+taking the file back to 202;
+it loses when each password was set, and only that.
 
 Rules:
 
@@ -2621,6 +2642,8 @@ so the attempt counts once.
 The answer adds a proof, good once,
 and the browser registers the same password and sets the record with it:
 the hash is gone, and the password crosses no more.
+The proof is marked, so that the server takes the record for the same
+password and leaves `password_changed_at` as it was.
 That is the one time an existing password crosses;
 the other is a mistyped password of a user of version 2,
 which the browser cannot tell from one of version 1 while the box takes the

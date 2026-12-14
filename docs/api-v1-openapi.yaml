@@ -7241,6 +7241,7 @@ components:
         expires_at: {type: string, format: date-time, description: "Guests: disabled from then on"}
         invited_by: {type: string, description: The user that created this one}
         auth_version: {type: integer, description: "1: the server hashes the password; 2: OPAQUE, the server keeps a record and never sees the password"}
+        password_changed_at: {type: string, format: date-time, description: "When the password was last set, one's own or another's; absent for a user without one, and for a password set before the server kept the date. The move to version 2 at a sign-in does not change it"}
         second_factor: {type: boolean, description: The user has a second factor}
         second_factor_required: {type: boolean, description: "The user needs a second factor: their role holds a capability that does"}
         provider_2fa: {type: boolean, description: "The user's sign-in through a provider asks the second factor too"}

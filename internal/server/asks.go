@@ -176,12 +176,12 @@ func (s *Server) asks(r *http.Request, k askKind) error {
 		return nil
 	}
 	if proof := r.Header.Get(ProofHeader); proof != "" {
-		at, ok := s.redeemOwn(r, proof, p.user.ID, now)
+		spent, ok := s.redeemOwn(r, proof, p.user.ID, now)
 		if !ok {
 			return refuse(http.StatusForbidden, codePasswordProofWrong)
 		}
 		if session {
-			s.marks.mark(p.token.ID, at)
+			s.marks.mark(p.token.ID, spent.entered())
 		}
 		return nil
 	}

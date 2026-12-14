@@ -1,0 +1,16 @@
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+-- Copyright (C) 2026 The Massimo Authors
+--
+-- min_reader: 202
+--
+-- When a user's password was last set (AP UiCleanup v1.0, Block 1, D67-A;
+-- docs/store.md section 6): users.password_changed_at, NULL for a user
+-- without a password, and for a password set before this release, which
+-- has no date until it is changed. Set wherever a password is set, emptied
+-- where one is removed. Neither the rehash of an old hash at a sign-in nor
+-- the move of a user from version 1 to 2 there changes it: the password is
+-- the same. The fourth number of 0.19's block. Additive, the column NULL
+-- where not written: a binary for 202 reads the file and writes passwords
+-- without it, so that after a rollback to one and back a password changed
+-- meanwhile shows the older date.
+ALTER TABLE users ADD COLUMN password_changed_at TEXT;

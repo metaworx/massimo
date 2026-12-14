@@ -43,10 +43,11 @@ func (s *Store) TypedPassword(ctx context.Context, password string) (NewPassword
 }
 
 // writePassword stores p as the user's password within tx, set by the user
-// by.
+// by now.
 func (s *Store) writePassword(ctx context.Context, tx *sql.Tx, userID int64, p NewPassword, by int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, opaque_record = ?, opaque_ksf = ?, auth_version = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1
-		WHERE id = ? AND deleted_at IS NULL`, p.c.hash, p.c.record, p.c.ksf, p.c.authVersion(), s.nowText(), nullID(by), s.nodeID, userID)
+	now := s.nowText()
+	_, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, opaque_record = ?, opaque_ksf = ?, auth_version = ?, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1
+		WHERE id = ? AND deleted_at IS NULL`, p.c.hash, p.c.record, p.c.ksf, p.c.authVersion(), p.c.changedAt(now), now, nullID(by), s.nodeID, userID)
 	return err
 }
 
@@ -115,7 +116,7 @@ func (s *Store) GivePasswordCode(ctx context.Context, userID, by int64) (string,
 	if err != nil {
 		return "", SetupCode{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = '', opaque_record = NULL, opaque_ksf = '', auth_version = 1, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = '', opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = NULL, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 		s.nowText(), nullID(by), s.nodeID, userID); err != nil {
 		return failed(err)
 	}

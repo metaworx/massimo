@@ -48,6 +48,9 @@ type userView struct {
 	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
 	InvitedBy   string     `json:"invited_by,omitempty"`
 	AuthVersion int        `json:"auth_version"`
+	// PasswordChangedAt is when the password was last set, absent for a
+	// user without one and for one set before the server kept the date.
+	PasswordChangedAt *time.Time `json:"password_changed_at,omitempty"`
 	// SecondFactor says that the user has a second factor,
 	// SecondFactorRequired that the user needs one: its role holds a
 	// capability that does.
@@ -262,9 +265,16 @@ func optTime(t time.Time) *time.Time {
 	return &t
 }
 
+// viewUser is u as the API shows it. The date of the password goes out
+// only with a password: a server for schema 202, run after a rollback,
+// removes one and leaves the date (docs/store.md, migration 0203).
 func viewUser(u store.User, invitedBy string, needsFactor bool) userView {
+	var changedAt *time.Time
+	if u.HasPassword {
+		changedAt = optTime(u.PasswordChangedAt)
+	}
 	return userView{Name: u.Name, DisplayName: u.DisplayName, Role: u.Role, Disabled: u.Disabled, HasPassword: u.HasPassword, ExpiresAt: optTime(u.ExpiresAt),
-		InvitedBy: invitedBy, AuthVersion: u.AuthVersion, SecondFactor: u.HasFactor, SecondFactorRequired: needsFactor, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, LastLoginAt: optTime(u.LastLoginAt)}
+		InvitedBy: invitedBy, AuthVersion: u.AuthVersion, PasswordChangedAt: changedAt, SecondFactor: u.HasFactor, SecondFactorRequired: needsFactor, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, LastLoginAt: optTime(u.LastLoginAt)}
 }
 
 // viewToken is t as the API shows it, its life as the store gave it
@@ -617,7 +627,7 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 			s.codeMarks.mark(tok.ID, s.askNow())
 		}
 		if in.upgrade && u.AuthVersion == 1 {
-			upgrade, _ = s.logins.issueProof(u.ID, s.askNow())
+			upgrade, _ = s.logins.issueUpgradeProof(u.ID, s.askNow())
 		}
 	}
 	if in.by == byPassword {
