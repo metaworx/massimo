@@ -3207,7 +3207,8 @@ settings forms and have none of it.
   what the user has and loses, the password, the second factor and a pending
   one-time code where it has them, and says that its sessions end and its API
   keys stay; its **Remove the password** sends an empty password, with no
-  password asked, and the server takes all three with it in one step, and
+  password asked, and the server takes all three with it in one step, writing
+  the `second_factor_reset` warning where it takes a factor (D64-A), and
   **Cancel** and **Escape** send nothing and give **Save** the focus back.
   When the box is opened again after
   Escape with the code or Key only chosen, the focus is in the choice, the

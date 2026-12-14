@@ -2325,8 +2325,11 @@ does a password removed.
 It asks nothing, as a password removed never does;
 the change line of the request, `user.update`, says what it took besides the
 password, `second_factor` and `setup_code` from `true` to `false`;
-no `second_factor_reset` warning is written, since Key only gives no one a way in;
-the user is told, as of a reset, when a factor was dropped.
+where it takes a second factor, it writes the `second_factor_reset` warning
+a reset writes ("One-time codes", below), with the signed-in user's name and
+address (AP Dropdowns v1.7, Block 21, D64-A),
+and the user is told, as of a reset;
+a password alone or a pending code alone writes none.
 Three removals are not Key only and take the password alone, as before: one's
 own, an integration's user's (its holders, `passwords` and `integrations`, keep
 their right to it, such a user having no factor and no code), and the command
@@ -2612,7 +2615,8 @@ the only owner included.
 A user's view in "Users" has `setup_code_expires_at` while the code is good,
 and `setup_code_at_sign_in` after a reset.
 
-Either writes a `second_factor_reset` warning into the log,
+A reset, `massimo user totp <name> off` and Key only where it takes a factor
+each write a `second_factor_reset` warning into the log,
 an open alert as a failed sign-in is ("GET /api/v1/log/alerts"):
 the user is told of it by `factor_resets` of `GET /api/v1/me`,
 and whoever may settle it sees it,
@@ -6772,7 +6776,7 @@ of the same Cube, or of the server for the server's own:
 | `disagree`, a room's thermostats differing or its state not sent again | a `disagree` of the same `room` whose `outcome` is `agree` |
 | `drift`, a thermostat off its week programme | a `drift` of the same device whose `outcome` is `follows` or `left_auto` |
 | `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below) |
-| `second_factor_reset`, a user's second factor reset | a person's settle, of who may settle it (below), or the user's setting a factor up |
+| `second_factor_reset`, a user's second factor reset (by a reset, the command line's `totp off`, or Key only where it takes a factor) | a person's settle, of who may settle it (below), or the user's setting a factor up |
 | `locked_out` | its end |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
@@ -7121,7 +7125,8 @@ and every write's warning by a person's settle (POST /api/v1/log/alerts/{id}/set
 The server's sign-ins, source `server`, only on the pages and streams of a
 user with `audit`: `login` (`user`, `remote`), `login_failed` at `warn`,
 and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`);
-and `second_factor_reset` at `warn`, a user's second factor reset
+and `second_factor_reset` at `warn`, a user's second factor reset,
+by a reset, the command line's `totp off`, or Key only where it takes a factor
 (`user`, and `by`, the name of who reset it, with `remote`,
 or `via`: `cli`).
 A `login_failed` has in `user` the name its sign-in gave,
