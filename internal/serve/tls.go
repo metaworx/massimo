@@ -5,8 +5,10 @@ package serve
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -18,6 +20,7 @@ import (
 	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/serverbackup"
+	"go.metaworx.ch/massimo/internal/store"
 )
 
 // certWatch is how often a source checks its certificate: a renewal 30
@@ -111,11 +114,36 @@ func CheckTLS(o TLS) error {
 	return fmt.Errorf("-tls or %s %q: %w", env.TLS, m, ErrTLSMode)
 }
 
+// boxIdentity is what the box's own certificate is made of: the CA key of
+// the key file, and the node id of the store, "" without one.
+type boxIdentity struct {
+	key  *ecdsa.PrivateKey
+	node string
+}
+
+// identityOf is the box identity of the store, or, without one
+// (Config.Addr), of the key file in the data directory, none where there
+// is no key file: such a server serves a self-signed pair.
+func identityOf(st *store.Store, dataDir string, log *slog.Logger) (boxIdentity, error) {
+	if st != nil {
+		return boxIdentity{key: st.CAKey(), node: st.NodeID()}, nil
+	}
+	key, err := store.ReadCAKey(dataDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return boxIdentity{}, nil
+	}
+	if err != nil {
+		return boxIdentity{}, fmt.Errorf("serve: -data or %s: %w", env.DataVar, err)
+	}
+	log.Debug("the box's CA key read from the key file, without the store")
+	return boxIdentity{key: key}, nil
+}
+
 // tlsSource is the certificate source o names, nil for off; listen is
-// the API's address, whose host a self-signed certificate holds, and
-// dataDir where the self-signed pair and the ACME cache live. What
-// CheckTLS refuses it refuses first.
-func tlsSource(o TLS, listen, dataDir string, log *slog.Logger) (certs.Source, error) {
+// the API's address, whose host the server's own certificate holds,
+// dataDir where that certificate and the ACME cache live, and box what
+// the box's CA signs it with. What CheckTLS refuses it refuses first.
+func tlsSource(o TLS, listen, dataDir string, box boxIdentity, log *slog.Logger) (certs.Source, error) {
 	if err := CheckTLS(o); err != nil {
 		return nil, fmt.Errorf("serve: %w", err)
 	}
@@ -125,7 +153,13 @@ func tlsSource(o TLS, listen, dataDir string, log *slog.Logger) (certs.Source, e
 	case "files":
 		src, err = certs.OpenFiles(o.Cert, o.Key, log)
 	case "self-signed":
-		src, err = certs.OpenSelfSigned(dataDir, certs.Names(ListenHost(listen), certs.ParseNames(o.Names)), log, nil)
+		given := certs.ParseNames(o.Names)
+		names := certs.Names(ListenHost(listen), given)
+		if box.key == nil {
+			src, err = certs.OpenSelfSigned(dataDir, names, log, nil)
+			break
+		}
+		src, err = certs.OpenBox(certs.BoxOptions{DataDir: dataDir, Key: box.key, NodeID: box.node, Names: names, Added: given, Log: log})
 	case "acme":
 		if o.DNSHook != "" {
 			src, err = certs.OpenDNS01(dataDir, certs.ParseNames(o.Names), o.ACMEEmail, o.ACMEDirectory, o.DNSHook, log)
@@ -180,12 +214,15 @@ func serveHTTP(ctx context.Context, hs *http.Server, ln net.Listener) error {
 
 // BackupTLSFiles are the TLS files a server backup carries for o, with
 // their roles (AP ServerBackup, Block 2): files mode's certificate and
-// key, the self-signed pair in the data directory, or the regular files
-// of the ACME directory, the account key, the keys (.key) and the
-// certificates (any other); none for off. A file not there yet, a
+// key, the server's own certificate and key, or the regular files of the
+// ACME directory, the account key, the keys (.key) and the certificates
+// (any other); none for off. The server's own certificate travels only
+// with keyInBackups (-key-in-backups; AP ServerTrust, D20-D): its key
+// alone would pose as the box to an app that pins the box's CA, and a
+// restore without it issues a new certificate. A file not there yet, a
 // certificate not ordered yet, is left out, so that the list is read at
 // each backup.
-func BackupTLSFiles(o TLS, dataDir string) []serverbackup.TLSFile {
+func BackupTLSFiles(o TLS, dataDir string, keyInBackups bool) []serverbackup.TLSFile {
 	var out []serverbackup.TLSFile
 	add := func(role serverbackup.Role, path string) {
 		if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
@@ -197,7 +234,14 @@ func BackupTLSFiles(o TLS, dataDir string) []serverbackup.TLSFile {
 		add(serverbackup.RoleTLSCert, o.Cert)
 		add(serverbackup.RoleTLSKey, o.Key)
 	case "self-signed":
-		cert, key := certs.SelfSignedPaths(dataDir)
+		if !keyInBackups {
+			break
+		}
+		cert, key := certs.BoxPaths(dataDir)
+		if _, err := os.Stat(key); errors.Is(err, fs.ErrNotExist) {
+			// The pair of the build before, which the next start replaces.
+			cert, key = certs.SelfSignedPaths(dataDir)
+		}
 		add(serverbackup.RoleTLSCert, cert)
 		add(serverbackup.RoleTLSKey, key)
 	case "acme":
@@ -224,8 +268,8 @@ func BackupTLSFiles(o TLS, dataDir string) []serverbackup.TLSFile {
 
 // RestoreTLSPlace is where a restore of a server backup puts its TLS
 // files for o (AP ServerBackup, Block 5): files mode's certificate and
-// key, else the self-signed pair's place in the data directory, and the
-// ACME directory, whichever the box serves; the paths of the box that
+// key, else the place of the server's own certificate in the data
+// directory, and the ACME directory, whichever the box serves; the paths of the box that
 // made the backup are not taken, since a new box's can differ.
 func RestoreTLSPlace(o TLS, dataDir string) serverbackup.TLSPlace {
 	var p serverbackup.TLSPlace
@@ -233,7 +277,8 @@ func RestoreTLSPlace(o TLS, dataDir string) serverbackup.TLSPlace {
 	if TLSMode(o.Mode, o.Cert, o.Key) == "files" {
 		p.Cert, p.Key = o.Cert, o.Key
 	} else {
-		p.Cert, p.Key = certs.SelfSignedPaths(dataDir)
+		p.Cert, p.Key = certs.BoxPaths(dataDir)
+		p.KeyIssued = true
 	}
 	return p
 }

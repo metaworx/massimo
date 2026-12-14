@@ -2,9 +2,9 @@
 // Copyright (C) 2026 The Massimo Authors
 
 // Package certs provides the certificate massimo serve presents. Every
-// source - the owner's certificate files, re-read when they change;
-// later a self-signed pair the server makes, and Let's Encrypt - ends in
-// one GetCertificate on one tls.Config, so that a renewed certificate is
+// source - the owner's certificate files, re-read when they change; a
+// server certificate that the box's own CA signs (box.go), and Let's
+// Encrypt - ends in one GetCertificate on one tls.Config, so that a renewed certificate is
 // served at the next handshake without a restart, and the server has one
 // TLS path to test.
 package certs
@@ -59,7 +59,8 @@ func Watch(ctx context.Context, src Source, every time.Duration) {
 // Status describes the certificate a source serves.
 type Status struct {
 	// Source is where the certificate comes from: "files",
-	// "self-signed" for the pair the server made, or "acme".
+	// "self-signed" for the server's own (the box's CA's, or the pair the
+	// server made), or "acme".
 	Source string `json:"source"`
 	// Names are the certificate's subject alternative names, DNS names
 	// and addresses, else its common name.
@@ -74,6 +75,10 @@ type Status struct {
 	// Warning is set while something needs the owner, such as a
 	// certificate about to expire.
 	Warning string `json:"warning,omitempty"`
+	// CAFingerprint is set where the box's own CA signed the certificate:
+	// the SHA-256 of the CA's public key (KeyFingerprint), which an app
+	// pins and which stays when the CA certificate is made again.
+	CAFingerprint string `json:"ca_fingerprint,omitempty"`
 }
 
 // Config is the server's one tls.Config: TLS 1.2 at least, HTTP/2 and

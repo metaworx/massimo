@@ -166,7 +166,7 @@ A relative `-acme-dns-hook` it refuses on every system,
 asking for the absolute path.
 It cannot check whether `_massimo` may read the key or run the DNS hook,
 the box's state at the start, such as a port already taken,
-or the self-signed pair only the start makes:
+or the server's own certificate, which only the start makes:
 those stay the start's refusals.
 On Windows, whose service manager picks the working directory,
 it leaves the TLS settings beside a relative path to the start, with a warning.
@@ -245,12 +245,16 @@ without verifying the certificate of a loopback address,
 nor of one of the box's own addresses (a specific `-listen`),
 which a connection to never leaves the box.
 `-tls self-signed [-tls-names <list>]` sets `MASSIMO_TLS=self-signed` instead:
-the server makes a certificate for the box's names at its first start into
+the server makes a certificate authority of its own at its first start,
+whose key derives from the key file,
+and a certificate for the box's names that it signs, into
 `/var/lib/massimo/tls/`, renews it 30 days before it expires,
 and logs its fingerprint,
 which `massimo tls show` prints too (as the user `_massimo`,
-which reads the service's settings and data directory from any directory);
-browsers warn once per device.
+which reads the service's settings and data directory from any directory),
+with the CA's fingerprints and the names it may sign;
+browsers warn once per device until the CA certificate
+(`sudo -u _massimo massimo tls ca > massimo-ca.crt`) is installed in them.
 After a move to another address,
 `sudo -u _massimo massimo tls self-signed` makes a new one,
 served at the next connection.

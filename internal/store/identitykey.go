@@ -301,7 +301,7 @@ func (k *KeySet) Fingerprints() (KeyFingerprints, error) {
 // so the keys derived from it. The warning of a new key file
 // (OccasionNewKey) does not carry it: its keys derive from the new file,
 // which no backup made before holds.
-const OlderBackupsNote = "any backup made before still holds the key file; the keys derived from it, the box's future CA included, " +
+const OlderBackupsNote = "any backup made before still holds the key file; the keys derived from it, the box's CA included, " +
 	"are known to whoever can open one; a new key, a later release's command, closes that"
 
 // FormerKey is a key the box had, which its record keeps, its public
@@ -537,6 +537,29 @@ func readNodeKeys(ctx context.Context, dir string) ([]ed25519.PublicKey, error) 
 		out = append(out, r.FormerSigningKeys()...)
 	}
 	return out, nil
+}
+
+// ReadCAKey derives the CA's private key from the key file of the data
+// directory dir, read without opening the store, for a command beside a
+// running server and a server without a store: identity.key, else the
+// opaque.key of the build before; fs.ErrNotExist where there is neither.
+func ReadCAKey(dir string) (*ecdsa.PrivateKey, error) {
+	for _, name := range []string{IdentityKeyFileName, OpaqueKeyFileName} {
+		p := filepath.Join(dir, name)
+		b, err := os.ReadFile(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("store: %w", err)
+		}
+		key, err := ParseIdentityKey(b)
+		if err != nil {
+			return nil, fmt.Errorf("store: %s: %w", p, err)
+		}
+		return DeriveCAKey(key)
+	}
+	return nil, fmt.Errorf("store: no key file in %s: %w", dir, fs.ErrNotExist)
 }
 
 // ReadKeyRecord returns the record of the keys of the store in dir,

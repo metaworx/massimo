@@ -54,6 +54,9 @@ type updateSettings struct {
 	token   string
 	listen  string
 	tls     serve.TLS
+	// keyInBackups is serve's option, whose backups hold the server's
+	// own certificate with its key.
+	keyInBackups string
 }
 
 // serviceEnvFile is the service's settings file on this host: on
@@ -73,7 +76,8 @@ func serviceEnvFile() string {
 // as the one a backup carries. A file that cannot be read adds nothing.
 func updateSettingsFor(dir string) updateSettings {
 	s := updateSettings{envFile: env.File(), token: os.Getenv(tokenVar), listen: os.Getenv(listenVar),
-		tls: serve.TLS{Mode: os.Getenv(env.TLS), Cert: os.Getenv(env.TLSCert), Key: os.Getenv(env.TLSKey)}}
+		tls:          serve.TLS{Mode: os.Getenv(env.TLS), Cert: os.Getenv(env.TLSCert), Key: os.Getenv(env.TLSKey)},
+		keyInBackups: os.Getenv(env.KeyInBackups)}
 	if dir != "" && implicitDataDir() && os.Getenv(env.FileVar) == "" {
 		if path := serviceEnvFile(); path != s.envFile {
 			if vars, _, err := env.ReadFileLenient(path); err == nil {
@@ -84,6 +88,7 @@ func updateSettingsFor(dir string) updateSettings {
 				s.tls.Mode = cmp.Or(s.tls.Mode, get(env.TLS))
 				s.tls.Cert = cmp.Or(s.tls.Cert, get(env.TLSCert))
 				s.tls.Key = cmp.Or(s.tls.Key, get(env.TLSKey))
+				s.keyInBackups = cmp.Or(s.keyInBackups, get(env.KeyInBackups))
 			}
 		}
 	}
@@ -103,7 +108,8 @@ func backupBeforeUpdate(ctx context.Context, out io.Writer, to string) error {
 	}
 	c := &backupCLI{dir: dir, out: out, envFile: set.envFile, log: log, lockWait: defaultLockWait}
 	if dir != "" {
-		c.tls = serve.BackupTLSFiles(set.tls, dir)
+		keyInBackups, _ := parseSwitch(env.KeyInBackups, set.keyInBackups)
+		c.tls = serve.BackupTLSFiles(set.tls, dir, keyInBackups)
 		api, other := findServe(ctx, dir, set.listen, serve.TLSMode(set.tls.Mode, set.tls.Cert, set.tls.Key) != "off", set.token)
 		if other != "" {
 			fmt.Fprintf(os.Stderr, "a server answers at %s, but not the serve of %s: it gets no key\n", other, dir)

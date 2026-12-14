@@ -21,7 +21,7 @@ func runInstall(args []string) error {
 	noRebootHelper := fs.Bool("no-reboot-helper", false, "take the reboot helper out again")
 	noStart := fs.Bool("no-start", false, "enable the service without starting it")
 	listen := fs.String("listen", "", "serve the API and web UI on this address, such as :80 (default :8099; kept by later installs)")
-	tlsMode := fs.String("tls", "", "serve over TLS: files for -tls-cert and -tls-key, self-signed for a certificate the server makes, or off; written into the settings and kept by later installs (default: what the settings say)")
+	tlsMode := fs.String("tls", "", "serve over TLS: files for -tls-cert and -tls-key, self-signed for a certificate the server's own CA signs, or off; written into the settings and kept by later installs (default: what the settings say)")
 	tlsCert := fs.String("tls-cert", "", "the certificate to install beside the settings for -tls files: PEM, the chain after the server's certificate")
 	tlsKey := fs.String("tls-key", "", "its private key, PEM")
 	tlsNames := fs.String("tls-names", "", "with -tls self-signed, names and addresses the certificate holds besides the box's own; with -tls acme, the DNS name the certificate is for; comma-separated")
@@ -45,9 +45,10 @@ run again (existing settings are kept). With -tls-cert and -tls-key the
 files are copied beside the settings, owned by the service user, and
 MASSIMO_TLS, MASSIMO_TLS_CERT and MASSIMO_TLS_KEY are set in the settings,
 so the service serves https:// (and the update helper checks it there);
--tls self-signed has the server make a certificate for the box's names
-at its start, which browsers warn about once per device (compare the
-fingerprint of the log, or of massimo tls show); -tls acme has it get
+-tls self-signed has the server make a certificate for the box's names,
+signed by its own CA, at its start, which browsers warn about once per
+device until the CA is installed (compare the fingerprint of the log, or
+of massimo tls show); -tls acme has it get
 one from Let's Encrypt for a DNS name that resolves to this box, with
 the router forwarding port 443 to the service (-tls-http :80 adds the
 HTTP-01 challenge on port 80; -acme-dns-hook <script> takes the DNS-01

@@ -251,7 +251,8 @@ func newBackupCLI(ctx context.Context, out io.Writer) *backupCLI {
 	if other != "" {
 		fmt.Fprintf(os.Stderr, "a server answers at %s, but not the serve of %s: it gets no key, and the command acts on the store\n", other, dir)
 	}
-	return &backupCLI{dir: dir, api: api, out: out, envFile: env.File(), tls: serve.BackupTLSFiles(o, dir), log: log, lockWait: defaultLockWait}
+	keyInBackups, _ := parseSwitch(env.KeyInBackups, os.Getenv(env.KeyInBackups))
+	return &backupCLI{dir: dir, api: api, out: out, envFile: env.File(), tls: serve.BackupTLSFiles(o, dir, keyInBackups), log: log, lockWait: defaultLockWait}
 }
 
 // lockJobs takes the jobs' lock for a job on the store, waiting lockWait
