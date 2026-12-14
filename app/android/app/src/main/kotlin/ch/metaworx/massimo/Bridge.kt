@@ -565,7 +565,7 @@ class Bridge(
     // is read as a tap reads it, and `sessions.owed` settles the note it
     // reads (it may write the store, `ServerStore.untrade`), idempotently, as
     // the tap does anyway; a tap's exceptions by the address it opens (plain
-    // HTTP outside the home network, a login to rebind) the page maps, the
+    // HTTP, the home network's included, a login to rebind) the page maps, the
     // address being its probe's.
     private fun json(s: Server): JSONObject {
         val kept = logins.get(s.id)

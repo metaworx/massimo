@@ -536,15 +536,15 @@ function serverRow(id) {
 // session held); an app before it gives none, and the item has no icon.
 // The app's tap then makes two exceptions by the address it opens, which
 // the app cannot know when it lists the servers (the probe chose it):
-// over plain HTTP outside the home network the key is not sent (D36-A), so
-// that a login opens the card with no prompt (no icon) and a trade opens
-// the page at once with the session held. A login kept before binding at a
+// over any plain HTTP, the home network's included, the key is not sent
+// (D36-A, AP ServerTrust D26-A), so that a login opens the card with no
+// prompt (no icon) and a trade opens the page at once with the session held. A login kept before binding at a
 // server that can bind (D155-C) also opens the card with no prompt; the
 // page cannot tell, and shows the fingerprint.
 function rowMenuState(s) {
   const user = s.session || s.login || "";
   const p = conn.probes[s.id] || {};
-  const plain = !!p.url && plainOutside(p.url);
+  const plain = !!p.url && plainHTTP(p.url);
   let rule = s.opening;
   if (rule === "trade" && plain) rule = "open";
   const how = !user || !rule || (rule === "login" && plain) ? "" : rule !== "open" ? "fingerprint" : s.login ? "key" : "person";

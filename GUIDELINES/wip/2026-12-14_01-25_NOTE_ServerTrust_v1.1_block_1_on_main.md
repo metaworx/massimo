@@ -32,6 +32,8 @@ The deviations the block already had on `maint/0.18` stay in the NOTE
   that `keep` would then refuse.
   `proofAt` (the password's proof) and the connect page's "not encrypted" badge keep
   `plainOutside`, as Block 1 decided.
+  The connect page's row menu follows `plainHTTP`, the page's twin of `keyAllowed`,
+  so that its Open icon matches what the tap does.
 
 ## Decisions not carried out in this run
 
@@ -47,11 +49,3 @@ The deviations the block already had on `maint/0.18` stay in the NOTE
   A phone clock over 30 seconds off, never seen at `https://`,
   then gets `clock_off` at a plain address, in words, with no self-correction.
   It is a follow-up block on `main`, not part of this merge.
-
-## Findings left open
-
-- **The connect page's row menu still draws the fingerprint icon for a
-  home-network `http://` server.**
-  `rowMenuState` in `connect.js` maps the opening rule with `plainOutside`,
-  but the app's tap now opens the card with no prompt at every `http://` address.
-  For the block that follows on the connect page.

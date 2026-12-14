@@ -833,11 +833,13 @@ def test_connect_login_by_fingerprint(new_context, case, watch, guard):
     sign-in card without the prompt (open with {signIn: true}; AP
     AppPages v1.2, Block 12, D21-A). Its settings name the
     user with Turn off, which forgets it at the address the probe chose;
-    Forget all stored credentials asks in place and forgets every one."""
+    Forget all stored credentials asks in place and forgets every one. Home
+    is at an https:// address, where the fingerprint is asked: at a plain
+    one the key goes nowhere and Open as shows no icon (AP ServerTrust, D26-A)."""
     config = {
-        "servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna"), server("s2", "Cabin", NODE2, lan=CABIN_LAN, login="bob"),
+        "servers": [server("s1", "Home", NODE1, lan=HOME_TLS, login="anna"), server("s2", "Cabin", NODE2, lan=CABIN_LAN, login="bob"),
                     server("s3", "Office", NODE3, remote=OFFICE_REMOTE)],
-        "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}},
+        "answers": {HOME_TLS: {"node": NODE1, "fingerprint": FP1}, CABIN_LAN: {"node": NODE2}},
     }
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
@@ -858,11 +860,11 @@ def test_connect_login_by_fingerprint(new_context, case, watch, guard):
 
     home.locator(".server-open").click()
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 3)
-    assert bridge_calls(page, "open") == [["open", "s1", HOME_LAN]], f"a tap leaves the asking to the app: {bridge_calls(page, 'open')}"
+    assert bridge_calls(page, "open") == [["open", "s1", HOME_TLS]], f"a tap leaves the asking to the app: {bridge_calls(page, 'open')}"
     assert wait_until(page, "!conn.opening", 3), "one opening at a time, the first answered"
     row_item(home, "signin").click()
     assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'open').length === 2", 3)
-    assert bridge_calls(page, "open")[-1] == ["open", "s1", HOME_LAN, {"signIn": True}], f"the sign-in card, no prompt: {bridge_calls(page, 'open')}"
+    assert bridge_calls(page, "open")[-1] == ["open", "s1", HOME_TLS, {"signIn": True}], f"the sign-in card, no prompt: {bridge_calls(page, 'open')}"
     # one opening at a time: a second tap while the app's prompt shows asks nothing
     assert wait_until(page, "!conn.opening", 3)
     page.evaluate("""() => { const b = window.massimo; const open = b.open; window.__open = open;
@@ -884,7 +886,7 @@ def test_connect_login_by_fingerprint(new_context, case, watch, guard):
     panel.locator(".server-login-off").click()
     ask_yes(page)
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'forget')", 3)
-    assert bridge_calls(page, "forget") == [["forget", "s1", HOME_LAN]]
+    assert bridge_calls(page, "forget") == [["forget", "s1", HOME_TLS]]
     wait_toast(page, LOGIN_OFF_DONE[case.lang])
     assert wait_until(page, "!document.querySelector(\".server-row[data-id='s1'] .server-login-kept\")", 3), "the settings drawn again without it"
     assert home.locator(".server-menu-forget").count() == 0 and row_item(home, "signin").inner_text().strip() == SIGN_IN_PLAIN[case.lang], \
@@ -4094,9 +4096,9 @@ def test_connect_row_menu_says_how_open_goes_by_the_app(new_context, case, watch
     that opens at once, the key; an app before version 10 gives none, and
     the item has a blank place of the icon's width (AP AppPages v1.2,
     Block 12)."""
-    servers = [server("s1", "Alpha", NODE1, lan=HOME_LAN, login="anna", session="anna"),
+    servers = [server("s1", "Alpha", NODE1, lan=HOME_TLS, login="anna", session="anna"),
                server("s2", "Bravo", NODE2, lan=CABIN_LAN, login="bob", session="bob")]
-    answers = {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}
+    answers = {HOME_TLS: {"node": NODE1, "fingerprint": FP1}, CABIN_LAN: {"node": NODE2}}
     page = open_connect(new_context, guard, watch, {"servers": servers, "answers": answers, "owed": {"s1": True}})
     wait_state(page, "Alpha", STATE[case.lang]["lan"])
     assert row_item(row(page, "Alpha"), "open").locator("use").get_attribute("href") == "#icon-fingerprint", "a trade owed asks first"
@@ -4242,16 +4244,22 @@ def test_connect_row_icon_is_decorative(new_context, case, watch, guard):
     assert_axe(page, "a server row with a decorative icon")
 
 
-def test_connect_row_menu_open_has_no_prompt_over_plain_http_outside(new_context, case, watch, guard):
-    """Over plain HTTP outside the home network a tap sends no key (D36-A):
-    a login opens the card with no prompt, so Open as has no icon; a trade
-    opens the page at once, so it shows the key (the page maps the app's
-    `opening` by the address its probe chose)."""
+def test_connect_row_menu_open_has_no_prompt_over_plain_http(new_context, case, watch, guard):
+    """Over plain HTTP, the home network's included, a tap sends no key
+    (D36-A, AP ServerTrust D26-A): a login opens the card with no prompt, so
+    Open as has no icon; a trade opens the page at once, so it shows the
+    key (the page maps the app's `opening` by the address its probe chose)."""
     one, two = "http://home.example.net/", "http://cabin.example.net/"
-    servers = [server("s1", "Alpha", NODE1, remote=one, login="anna"), server("s2", "Bravo", NODE2, remote=two, login="bob", session="bob")]
-    page = open_connect(new_context, guard, watch, {"servers": servers, "answers": {one: {"node": NODE1}, two: {"node": NODE2}}, "owed": {"s2": True}})
-    wait_state(page, "Alpha", STATE[case.lang]["remote"])
-    wait_state(page, "Bravo", STATE[case.lang]["remote"])
+    servers = [server("s1", "Alpha", NODE1, remote=one, login="anna"), server("s2", "Bravo", NODE2, remote=two, login="bob", session="bob"),
+               server("s3", "Charlie", NODE3, lan=HOME_LAN, login="carol"), server("s4", "Delta", NODE4, lan=CABIN_LAN, login="dora", session="dora")]
+    answers = {one: {"node": NODE1}, two: {"node": NODE2}, HOME_LAN: {"node": NODE3}, CABIN_LAN: {"node": NODE4}}
+    page = open_connect(new_context, guard, watch, {"servers": servers, "answers": answers, "owed": {"s2": True, "s4": True}})
+    for name, where in (("Alpha", "remote"), ("Bravo", "remote"), ("Charlie", "lan"), ("Delta", "lan")):
+        wait_state(page, name, STATE[case.lang][where])
     assert row_item(row(page, "Alpha"), "open").locator("svg").count() == 0, "no prompt comes: no fingerprint"
     page.keyboard.press("Escape")
     assert row_item(row(page, "Bravo"), "open").locator("use").get_attribute("href") == "#icon-key", "a trade owed opens at once there"
+    page.keyboard.press("Escape")
+    assert row_item(row(page, "Charlie"), "open").locator("svg").count() == 0, "the home network too: no prompt, no fingerprint"
+    page.keyboard.press("Escape")
+    assert row_item(row(page, "Delta"), "open").locator("use").get_attribute("href") == "#icon-key", "a trade owed opens at once in the home network too"
