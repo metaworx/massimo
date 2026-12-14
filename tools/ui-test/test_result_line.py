@@ -4,11 +4,13 @@
 (shared/result.tsx, AP UiCleanup v1.0, D68-E), on a room tile, under
 SET's field and on a settings row: a success goes by itself after its
 automatic time (10 s and 1 s for every 12 characters, at most 30 s), an
-error stays, each has a ×, a state or a field's hint neither; the pointer
-and the focus hold the time, a closed line stays closed when the page
-draws again, a new outcome of the same words is a new line, and × gives
-the focus back to the control that caused the line, else to the title of
-its card. The writes are stubbed: nothing is changed on the server."""
+error stays, each has a ×, a state or a field's hint neither; the time
+runs only while the line can be seen, and the pointer and the focus hold
+it; a closed line stays closed when the page draws again, a new outcome
+of the same words is a new line, said again, and × gives the focus back
+to the control that caused the line where that is in its card, else to
+the card's title. The writes are stubbed: nothing is changed on the
+server."""
 import json
 
 import pytest
@@ -114,6 +116,7 @@ def test_an_error_stays_until_closed_and_stays_closed(page, case, watch):
         show_view(page, "maint")
         show_view(page, "tiles")
         assert not drawn(page, line), "closed, it stays closed when the page draws again"
+        assert page.locator(line + " .result-x").count() == 1, "its outcome still there, closed"
         page.locator(sel + " .mode-auto").click()
         assert wait_held(page, held, n=2), "Auto sent again"
         released(page, held[1], **refusal)
@@ -187,6 +190,108 @@ def test_close_gives_the_focus_back(page, case):
         assert has_focus(page, sel + " .room-name-btn", 5), "the focus on the tile's title"
     finally:
         unhold(page, SETPOINT, held)
+
+
+@pytest.mark.clock
+def test_the_time_runs_only_while_the_line_is_seen(page, case):
+    """A success that comes while its page is not shown keeps its time: its
+    page shown, it goes after its automatic time from then; and the window
+    in the background holds it too."""
+    sel, line = a_tile(page)
+    held, sent = [], []
+    hold(page, SETPOINT, "PUT", held, sent)
+    try:
+        page.locator(sel + " .mode-auto").click()
+        assert wait_held(page, held), "Auto sent"
+        page.evaluate("() => { MassimoParts.pages.showView('maint'); }")
+        pause_clock(page)
+        released(page, held[0], status=200, content_type="application/json", body="{}")
+        assert has_class(page, line, "ok"), "taken while its page is not shown"
+        said = page.locator(line).text_content()
+        page.clock.run_for(40000)
+        page.evaluate("() => { MassimoParts.pages.showView('tiles'); }")
+        page.clock.run_for(stays(said) - 1000)
+        assert drawn(page, line), "its time from when its page is shown"
+        page.evaluate("() => { Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'hidden'}); }")
+        page.clock.run_for(40000)
+        assert drawn(page, line), "held while the window is in the background"
+        page.evaluate("() => { delete document.visibilityState; }")
+        page.clock.run_for(2000)
+        assert gone(page, line), "then the rest run out"
+    finally:
+        page.clock.resume()
+        unhold(page, SETPOINT, held)
+
+
+@pytest.mark.clock
+def test_a_folded_card_holds_the_time(page, case):
+    """A setting's "Saved" in a card folded meanwhile is still there when
+    the card is opened again, and goes after its time from then."""
+    msg = "#limit-window-warn-msg"
+    fold = "() => { document.querySelector('%s').closest('.section-card').querySelector('.section-fold').click(); }" % msg
+    empty = "document.querySelector(%s).textContent === ''" % json.dumps(msg)
+    held, sent = [], []
+    hold(page, SETTINGS, "PUT", held, sent)
+    try:
+        show_view(page, "maint")
+        assert wait_until(page, "!document.querySelector('#limit-window-warn').disabled", 5), "the list read"
+        page.locator("#limit-window-warn").select_option("180")
+        assert wait_held(page, held), "3 min sent"
+        pause_clock(page)
+        released(page, held[0], status=200, content_type="application/json", body="{}")
+        assert has_class(page, msg, "ok"), "saved"
+        said = page.locator(msg).text_content()
+        page.evaluate(fold)
+        assert not page.locator(msg).is_visible(), "the card folded"
+        page.clock.run_for(40000)
+        page.evaluate(fold)
+        page.clock.run_for(stays(said) - 1000)
+        assert page.locator(msg).text_content() == said, "its time from when the card is open"
+        page.clock.run_for(2000)
+        assert wait_until(page, empty, 5), "then it goes"
+    finally:
+        page.clock.resume()
+        unhold(page, SETTINGS, held)
+        show_view(page, "tiles")
+
+
+def test_close_leaves_what_was_used_elsewhere(page, case):
+    """× of a line no runner made, after the user went on to another card:
+    the focus goes to the title of the line's card, not to the control used
+    elsewhere meanwhile."""
+    sel, line = a_tile(page)
+    other = page.locator(".room:not(%s)" % sel[len(".room"):]).first
+    held, sent = [], []
+    hold(page, SETPOINT, "PUT", held, sent)
+    try:
+        page.locator(sel + " .mode-auto").click()
+        assert wait_held(page, held), "Auto sent"
+        other.locator(".tile-info").click()
+        released(page, held[0], status=200, content_type="application/json", body="{}")
+        assert has_class(page, line, "ok"), "taken"
+        page.locator(line + " .result-x").click()
+        assert gone(page, line), "closed"
+        assert has_focus(page, sel + " .room-name-btn", 5), "the focus on the title of the line's tile"
+    finally:
+        unhold(page, SETPOINT, held)
+
+
+def test_the_same_words_again_are_said_again(page, case):
+    """A new outcome of the words the line still shows puts its text anew
+    into the line's status, of which a screen reader is told what is added;
+    the page drawn again leaves the text as it is."""
+    sel, line = a_tile(page)
+    say = "(room) => { MassimoParts.rooms.result(room, 'auto: ok', true); }"
+    room = int(sel.split('"')[1])
+    node = "document.querySelector(%s)?.firstChild" % json.dumps(line + " > .result-text")
+    page.evaluate(say, room)
+    assert wait_until(page, "!!" + node, 5), "said"
+    page.evaluate("() => { window.__said = %s; }" % node)
+    page.evaluate("async () => { await loadRooms(); }")
+    assert page.evaluate("%s === window.__said" % node), "drawn again, the text stays"
+    page.evaluate(say, room)
+    assert wait_until(page, "!!%s && %s !== window.__said" % (node, node), 5), "the same words put in anew"
+    assert page.locator(line).inner_text() == "auto: ok", "the line reads as before"
 
 
 @pytest.mark.clock
