@@ -1541,7 +1541,7 @@ so `self_signed` is `false` and `ca_fingerprint` is set:
 `SHA256:` and unpadded base64 of the SHA-256 of the CA's public key
 (SubjectPublicKeyInfo), which an app pins
 and which stays when the CA certificate is made again
-([README, "TLS"](../README.md#tls)).
+([README, "Server"](../README.md#server)).
 `self_signed` is `true` for a certificate that signs itself,
 such as an owner's own in `files` mode.
 

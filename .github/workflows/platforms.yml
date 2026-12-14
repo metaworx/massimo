@@ -444,8 +444,8 @@ jobs:
           go build -o massimo ./cmd/massimo
           bash packaging/launchd/template-test.sh ./massimo
 
-      # The whole path as on a Mac: install against the fake Cube with a
-      # self-signed certificate (so the health check and the API go over
+      # The whole path as on a Mac: install against the fake Cube with
+      # -tls self-signed (so the health check and the API go over
       # https://, which the helper must accept on the loopback), the
       # update from the web UI's request through the root helper, a
       # rollback, and a removal that leaves nothing behind. Until a
@@ -473,9 +473,11 @@ jobs:
           sudo launchctl print system/ch.metaworx.massimo | grep -E 'state|pid' | sed -n 1,3p
           up
           curl -fsSk "$health" | grep 'v0.0.0-ci.1' >/dev/null
-          curl -fsSk "$health" | grep -E '"self_signed": ?true' >/dev/null
+          # The box's own CA signs the certificate: not self-signed, the CA's key named.
+          curl -fsSk "$health" | grep -E '"self_signed": ?false' >/dev/null
+          curl -fsSk "$health" | grep -E '"ca_fingerprint": ?"SHA256:' >/dev/null
           curl -fsSkI "$health" | grep -i 'strict-transport-security: max-age=31536000' >/dev/null
-          test "$(sudo stat -f %Su:%Lp /var/lib/massimo/tls/self-signed.key)" = _massimo:600
+          test "$(sudo stat -f %Su:%Lp /var/lib/massimo/tls/box.key)" = _massimo:600
           sudo grep -q 'MASSIMO_TLS=self-signed' /etc/massimo/env
           sudo grep -q '<string>https://127.0.0.1:18099/healthz</string>' /Library/LaunchDaemons/ch.metaworx.massimo-update.plist
           sudo -u _massimo ./massimo -data /var/lib/massimo -env /etc/massimo/env tls show | grep 'SHA256:' >/dev/null
