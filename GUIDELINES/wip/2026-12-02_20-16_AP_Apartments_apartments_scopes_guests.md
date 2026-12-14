@@ -1,9 +1,9 @@
-# AP Apartments v1.3: Apartments, scopes and guests
+# AP Apartments v1.4: Apartments, scopes and guests
 
 ## TL;DR
 
 Rooms from any Cube are gathered into apartments, whose users see and control those
-rooms alone; guests are invited by a link that opens the app.
+rooms alone; a guest is invited by a link and a one-time code, for the dates of a stay.
 
 - Devices: → `devices` with lives; log rows + room and life (Blocks 1–2, 2a done)
 - Replacement: predecessor's life ends; active one → room 0 or off the Cube;
@@ -12,9 +12,12 @@ rooms alone; guests are invited by a link that opens the app.
 - Names → labels per language
 - Apartments: key, routes, merged stream
 - Access: role → role ∩ scope, refused by default
+- Stays: dates on the membership; the scope follows the clock
 - Made users: bounded by their maker
 - Proxies: switches; alert while apartments have users
-- Guests: `guest` roles; invitations by link and QR code
+- Guests: `guest` roles, always scoped; invitation = guest user + one-time code,
+  link `#invite=<code>&user=<name>` and QR
+- Own account of a scoped user: `/me/profile/…`, `/me/stays`
 - Login names: e-mail addresses, a rule setting
 - Membership `501` until Block 12
 
@@ -26,27 +29,29 @@ Apartments ships in v0.20.
 1. Devices and their lives in the store; room and life on log rows (done)
 2. Device lives in the API: move, revival, replacement (done);
    2a: replacement and returning devices (done)
-3. Device lives in the page: the dialogues, the replacement's question, the return alert
-4. Apartments: tables, key, capability, management routes, the membership guard
+3. Device lives in the page: the questions, the ⋯ menu entries, the return alert
+4. Apartments: tables with stays, key, capability, routes, the membership guard
 5. Labels: four tables, the name resolver
 6. Label languages setting and the shared `NameField`
 7. The apartment view: routes, merged stream, picker
 8. Proxy switches and the shared-LAN alert
-9. The scope bound: principal, made users, integrations, `me`
-10. Route scope modes and the route table test
-11. Stream, push and commands for a scoped principal
-12. The scoped log window; the membership guard lifted
-13. Guest roles: the `guest` flag
+9. The scope bound: principal and clock, made users, integrations, `me`, `me/stays`
+10. Route scope modes, `/me/profile`, and the route table test
+11. Stream (with its timer), push and commands for a scoped principal
+12. The scoped log window by stays; the membership guard lifted
+13. Guest roles: the `guest` flag's rules and editor
 14. Login names: e-mail addresses and `auth.user_names`
-15. Invitations: server and page
+15. Invitations by one-time code: server and page
 16. The app host and joining from the app
 17. Documents, roadmap and follow-ups
+18. Provider choice at the first sign-in (D37-C)
 
 ## Discussion
 
 The owner's evaluation ran in five rounds (2026-11-28 to 2026-12-02), untracked.
 A review of v1.0 followed (2026-12-02), untracked too.
-What both settled is written out here, so this plan stands alone.
+Four more evaluations (2026-12-11 to 2026-12-14), untracked, settled D32 to D46.
+What all of them settled is written out here, so this plan stands alone.
 Every name below is a placeholder (`KEQ0000000`, `JEQ0000502`, `0a0101`, `anna`).
 
 ### Decisions taken by the owner
@@ -161,6 +166,51 @@ Also taken by the owner:
   `0201_second_factor`; both declare min_reader 201, since the loader refuses a
   min_reader below the previous migration's.
 
+### Decisions of 2026-12-11 to 2026-12-14
+
+The owner took these after four evaluations: Apartments against what Dropdowns and
+SecondFactor landed on main, the invitation as a one-time code, and a guest's stay as
+dates. Each letter is the option taken; the others are named where they matter.
+
+| # | Decision |
+|---|---|
+| D32-A | The replacement and the life restore are own entries in the device's ⋯ menu, drawn by the shared repair parts: the preview, the cost and the Run… question of `shared/repair.tsx` are extracted into a part both use, and the two routes keep their own gates (`structure`, `configure`), not `repair`. B (add both to the repair box's list, which needs `repair` on top) and C (a question of their own, which copies the preview) were not taken |
+| D33-A | The replacement's question is a warning for both choices: "out of its room" ends the predecessor's life and moves it to room 0, "off the Cube" removes it. B (normal for the first) was not taken |
+| D34-D | An invitation is a guest user, made by the maker, plus SecondFactor's one-time code with `replaces_password`. Apartments drops its own `invitations` table, its code hash and its redeem route, and adds no lookup route. A partly stood: a sign-in by a code opens a session that is not marked, which SecondFactor's own rule already handles; makers reset and give codes (D36); a maker that needs a factor is unlocked first, by SecondFactor's rule. B and C are void, since the role flag they rested on is gone (marked capabilities replace it). E (an own table built from the code's parts), F (as planned) and G (D without the parts that touch SecondFactor's code) were not taken |
+| D35-A | The plan is revised once, before Block 3: this revision. B (a NOTE per block) was not taken |
+| D36-A | A maker may give a one-time code to, and reset the second factor of, the users it made, and only those. On main `mayGivePasswordCode` is `maySetPassword`, which already admits a `guests` holder for a guest it reaches; `mayReset` still needs `users`. Block 9 widens the second and narrows "reaches" to "made". B (owner or `users` holder only) was not taken |
+| D37-C | The password step of the one-time-code sign-in lists the providers: the guest picks one, the browser goes to the provider, the account is confirmed and linked, and a failure brings the step back with Retry, another provider, a password or a new code. The pending step stays alive across the round trip, and the code is spent and the identity linked in one transaction, only on success. It is Block 18, built after Blocks 15 and 16. Until then D37-A applies: the guest links a provider in My profile after the first sign-in. B is void under D34-D; D (the maker pre-links the e-mail) was not taken |
+| D38-A | The link carries name and code in the fragment: `<server>/#invite=<code>&user=<name>`. The invitation card also offers **Link without the code** (`#invite&user=<name>`), with the code shown beside it. The page only fills the form, never submits, and `history.replaceState` clears the fragment. B (name only, always) was not taken |
+| D39-A | A guest that exists and needs a code asks its maker, by messenger. The maker's guests list has a **New one-time code** button that asks first and warns that it removes the password and ends the sessions. The sign-in card says "Ask the person who invited you for a new code". No request route. B (a request in the sign-in card) was not taken |
+| D40-A | A code has its own life: `Life` in `SetupCodeUse`, 1 hour to 30 days, default 7 days, cut at the account's end (`users.expires_at`), not at a stay's end. Apartments builds it in Block 15, with a NOTE on AP SecondFactor, whose rule for codes changes. B (7 days for all) and C (up to 60 days) were not taken, nor D (cut at the last stay's end) |
+| D41-A | A stay's dates live on the membership: `apartment_users.starts_at` and `ends_at`, nullable, half-open `[starts_at, ends_at)`. Both null = always; a start only = open end; an end only = from the row's creation until then. They go into Block 4's migration (Block 4 is not built; the number is `0302`). `users.expires_at` stays the account's end, a separate thing. It replaces D7-A's "from its grant" by the stay windows (Block 12). B (a start date on the user) and C (both) were not taken |
+| D42-A | A user whose role carries the guest flag is always scoped: the empty set where it has no membership. D3-B's "a user in none is unscoped" holds for the other roles. The `roles.guest` column moves from Block 13's migration into Block 9's; Block 13 keeps the rules and the editor. Guests that exist before Apartments see nothing after the upgrade until a maker puts them into an apartment; the upgrade notes say so. B (only the rule that any row scopes) was not taken |
+| D43-A | One row per stay; no unique (apartment, user). Stays of one user in one apartment may not overlap (`409`). Ending a current stay sets `ends_at` to now; a coming stay is deleted; past rows stay, and a holder of `apartments` may purge one. A stay has its own id: `POST …/{id}/users/{name}/stays` adds, `PUT` and `DELETE …/{id}/users/{name}/stays/{stay}` change or end one. These replace Block 4's `PUT` and `DELETE …/{id}/users/{name}`, and keep the Q5-A guard. B (one row per apartment and user, updated per stay) was not taken |
+| D44-A | Instants (UTC, RFC 3339) in the API and the store. The form takes date and time in the server's zone, with defaults 15:00 (start) and 11:00 (end), so a changeover day has two guests. B (whole days) was not taken |
+| D45-A | `GET /api/v1/me` carries only what the principal holds: the current `scope` (apartments with labels), `scope_until` (the next start or end after now), `has_stays` and `time_zone` (the server's; `/system` is `404` to a scoped user). `GET /api/v1/me/stays` lists the stays: one entry per stay, `{id, apartment: {key, label}, starts_at, ends_at, state}`, `state` being `current`, `coming` or `past`; a stay that is not current shows labels and dates only. It is the home screen of a guest with no current stay. A `stays` list inside `me` was not taken |
+| D46-A | `/api/v1/me/profile/…` twins the `/api/v1/users/{name}/…` routes a user may call on its own account: its record (`GET`, `PUT`), tokens, register, the second factor and its subroutes, identities and the link routes; not `DELETE` of the user. A wrapper sets the name from the principal (`r.SetPathValue`) and refuses where `selfOf` would (no user, or through an integration). Block 10 builds it. Block 10's `self` mode covers everything under `/api/v1/me`, `/me/profile/…` and `/me/stays` included, while `/users/{name}/…` stays `unscoped`. The page's `userPath` helper (`ui/src/shared/account.ts`), login.js's two calls and the app's two token calls use it. The prefix is `profile` because `/api/v1/me/second-factor` already exists and unlocks a session |
+
+Settled in the text, with no decision of their own:
+- The scope's existence rule, the clock rule for the bound, the Q1 copy, the stream's
+  timer and the page's reload (Design summary, Blocks 9 and 11).
+- The log window by the user's own stay windows (Block 12).
+- An index on `apartment_users(user_uuid)`, since every request reads it (Block 4).
+- A scoped maker gives stays only inside its own windows for that apartment (Block 9).
+- An invitation sets no `users.expires_at` unless the maker fills "account ends".
+- The first sign-in step's answer carries `invitation: {by, apartments}` after the
+  right code, and there is no lookup route, since it would be an oracle (Block 15).
+- Block 3 reads the components that landed on main: the floating `Question`, the ⋯
+  menus, the shared repair box, greyed controls with a tip, and `askRoutes` rows for
+  every write route under `guests`, `users` and `roles` (Blocks 3, 9, 10, 13, 15).
+
+Migrations: SecondFactor v1.19 is on main since 2026-12-12, with
+`0202_second_factor_marks` (min_reader 202).
+The loader refuses a migration whose min_reader is below the previous one's,
+so the next merge of main into this branch raises `0300` and `0301` to min_reader 202,
+as they went to 201 for `0201`: `store.sql` is regenerated and their migration tests
+run from 202.
+The next free number is `0302`.
+
 ### Decisions made in this plan
 
 - **P1:** a capability `apartments` manages apartments, their rooms and their users.
@@ -180,6 +230,8 @@ Also taken by the owner:
 ## Analysis
 
 ### What exists (2026-12-02, `main` at `330108ca`)
+
+Read at that date; what main has gained since is in the Discussion and the blocks.
 
 - **Rooms** have rows (`rooms`, uuid = `room_uid`).
   Devices have none; the log names them by `device` and `serial` (`store.sql`).
@@ -259,6 +311,7 @@ Also taken by the owner:
   `units.read`, not `units.control`; an owner may give a guest role `units.control`.
   `apartment_units` (an apartment's units, held by uuid as `apartment_rooms` holds
   rooms) is AP HeatSource's, in this plan's `apartments` restore scope.
+  An apartment's units count for a user only while its stay holds, as its rooms do.
 
 - **Device uuid (D13, Q4-A):** a UUIDv8 holding 60 bits of HMAC-SHA-256(`tenant.id`,
   device serial), 48 bits of HMAC-SHA-256(`tenant.id`, Cube serial) and a 14-bit life,
@@ -276,16 +329,46 @@ Also taken by the owner:
   Revival marks the provisional row `merged_into` the ended life,
   and never rewrites the log: reads resolve `device_id` through `merged_into`, one step.
 - **Scope:**
-  - `own(u)`: the rooms of `u`'s apartments, or **none** where `u` is in no apartment.
+  - `own(u)`:
+    - **applies** where `u` has any `apartment_users` row, of any date, or where `u`'s
+      role carries the guest flag (D42-A); it does not apply otherwise;
+    - **contains** the rooms of the apartments whose stay holds now;
+    - zero current rows give the empty set, which is still a scope.
+  - "Scoped" means the scope is not `nil`, never "not empty". A check written as
+    `len(scope) > 0` would make a guest whose stay ended unscoped, and it would see
+    all its role allows.
   - `bound(u)`, where `u.bound_by_maker` (P4):
     - the maker's effective scope, where the maker is scoped now;
     - else the copy in `user_bounds` (Q1);
     - else the empty set.
+  - A scoped maker whose stay ended has the empty scope, so the users it bounds have
+    none either. This fails closed and follows the clock with no write.
+  - The Q1 copy is written only by a write: the maker is removed, or its last row is
+    deleted. Never by time. A copy made in a gap between stays is the empty set.
   - A chain deeper than 8, or one that cannot be read, is the empty set with a Warn.
   - The effective scope is `own ∩ bound` where both apply, the one that applies
     otherwise. It is `nil`, unscoped, only where neither applies.
   - **An empty set grants no room.**
   - An integration's user takes its linked user's effective scope.
+- **Stays (D41 to D44):**
+  - A stay is a row of `apartment_users`: this user, this apartment, `starts_at`,
+    `ends_at`, nullable instants (UTC, RFC 3339), the interval half-open.
+  - Both null: always. A start only: open end. An end only: from the row's creation.
+    Both: `starts_at` before `ends_at`, else `400`.
+  - One row per stay. The stays of one user in one apartment do not overlap (`409`);
+    a changeover at one instant is no overlap.
+  - Ending a current stay sets `ends_at` to now; a coming stay is deleted; a past one
+    stays, and only a holder of `apartments` purges it.
+  - `users.expires_at` is the account's end and is separate: a guest may sign in
+    before and after its stay, and sees only its own settings and its stays.
+  - The form takes date and time in the server's zone (defaults 15:00 and 11:00).
+- **Time:** the scope changes by the clock, with no event.
+  - `principalFor` and `actingFor` compute it with their `now`; nothing is cached
+    across requests. The scope also holds `until`, the next start or end after now.
+  - The stream arms a timer for `until` and ends there; `sees` and the replay drop an
+    event at or after it; the keep-alive stays as the check for changes by writes.
+  - The page reloads `me`, the picker and the stream at `scope_until`, on a stream
+    end and on an apartment `404`. The app does the same (Block 16).
 - **Enforcement:**
   - The scope and the D4-A capability drop are computed where the principal is built
     (`principalFor`, `actingFor`), and kept wherever it is rebuilt.
@@ -293,6 +376,8 @@ Also taken by the owner:
     so a forgotten route refuses a scoped principal.
   - A scoped principal gets the same `404` for a target outside its scope as for an
     unknown one.
+  - A scoped user's own account is reached through `/api/v1/me`, `/me/profile/…` and
+    `/me/stays` (`self`), never through `/users/{name}/…` (D46-A).
 
 ## Implementation Plan
 
@@ -302,7 +387,7 @@ Every block follows the project contract:
 - its documents in the same commit: `docs/api-v1.md` and the OpenAPI file,
   `docs/store.md` for a migration (section 5) and a capability or scope (section 6),
   `docs/ui.md` for a part or a card, `docs/user-manual.md` for what a user sees;
-- a `CHANGELOG.d/` bullet: `Added` for Blocks 1–7 (2a among them) and 13–16,
+- a `CHANGELOG.d/` bullet: `Added` for Blocks 1–7 (2a among them), 13–16 and 18,
   `Added` and `Security` for Block 8, `Security` for Blocks 9–12.
 
 Each migration takes the next free number in the `03xx` block (`0302` now)
@@ -527,26 +612,56 @@ S4, S5 and S6 that Block 2 left. Nothing here is sent to a real Cube.
 
 ### Block 3: Device lives in the page
 
-1. The move dialogue's life choice, "keep" preselected.
-2. The pairing card's "This device was here before…" and "Does this device replace one?".
-3. The device card's **Replaces…** and its life history: every life of its
-   `device_key`, across Cubes.
-4. **The replacement (Block 2a):** for an active predecessor the dialogue asks
-   "out of its room" or "off the Cube", none preselected, then shows the preview
-   (steps, cost, the name and room the new device takes) and runs it on confirmation.
-5. **The return alert:** `device_returned` in the log and the alerts, with a way to the
-   device's move dialogue and the log's settle.
-6. **S2:** a way to start a new life after a `life_error`, without a second move:
+Main's page has no move dialogue. It has the Devices tab's form with a **Send**
+button, floating questions under the button that asked, a shared repair box, ⋯ menus
+(`shared/menu.tsx`) and greyed controls with a tip (`shared/tip.tsx`).
+This block is written for those (D32-A, D33-A).
+
+1. **The move form** gains the life choice, `keep` or `new`, `keep` preselected: a
+   `Select` or radio pair of `shared/field.tsx`. The move's floating `Question` names
+   the choice.
+2. **The pairing card:** "This device was here before…" and "Does this device
+   replace one?", with the shared parts.
+3. **The device's ⋯ menu**, in the device list's row and in the unlisted row, beside
+   Repair… and Wake up. No second button.
+   - **Replaces…**, **Restore settings** and the life history: every life of its
+     `device_key`, across Cubes.
+   - An item that needs something absent (no life to restore, no predecessor the
+     server offers) is shown greyed with the tip's reason (`useTipOn`), not hidden.
+4. **The shared repair parts (D32-A):** the preview, the cost and the Run… question
+   of `shared/repair.tsx` are extracted into a part that both the repair box and
+   these two entries use.
+   - The replacement and the life restore keep their gates, `structure` and
+     `configure`, so a role with `structure` and without `repair` sees them.
+   - A question never outlives its preview: a changed choice reads the preview again
+     and asks again.
+5. **The replacement (Block 2a):** for an active predecessor the entry asks "out of
+   its room" or "off the Cube", none preselected, then shows the preview (steps,
+   cost, the name and room the new device takes), then asks a **warning** question
+   for both choices (D33-A): amber, Enter on the default, **Cancel** white, and a
+   screen reader hears "Warning:".
+6. **The return alert:** `device_returned` in the log and the alerts, with its text in
+   `log/text.ts` and `log/Line.tsx`, and a way to the device's row with its move form
+   open: the box follows data, so it stays open while the log updates.
+   Settle is the log's existing button.
+7. **S2:** a way to start a new life after a `life_error`, without a second move:
    such as `POST …/life {"new": true}` allowed for an answered life whose room changed
    since it started (the server's part lands here, with its route test).
-7. Roadmap item 18 (create a room, move a device into a new room):
-   whichever lands first, the other adds to its move dialogue.
-8. `docs/user-manual.md`: device lives, replacement and the return alert.
+8. Roadmap item 18 (create a room, move a device into a new room):
+   whichever lands first, the other adds to its move form.
+9. **Words:** "question" for the floating box, "dialog" only for a modal over the
+   page, as `docs/ui.md` has it; the texts in the six languages are checked for
+   "dialogue".
+10. **Documents:** `docs/user-manual.md` (device lives, replacement, return alert);
+    `docs/ui.md`, one row per new part, and a paragraph on `err.<code>.<token>`: the
+    token texts that `refusalParams` and `refusalText` give every page.
 
 **Verification:**
 - `make ui-check`;
-- `make ui-test`, a test per dialogue at 1100 and 390 px, the replacement's question
-  and the return alert among them.
+- `make ui-test`, a case per question and menu at 1100 and 390 px: the move's life
+  choice, the replacement's two choices with the warning, the greyed items with
+  their tip, a role with `structure` and no `repair`, the return alert;
+- the i18n key parity test.
 
 ### Block 4: Apartments
 
@@ -555,34 +670,62 @@ S4, S5 and S6 that Block 2 left. Nothing here is sent to a real Cube.
    - `adminCapabilities` (`oidc.go`);
    - the capability table of `docs/api-v1.md` and the page's copy.
    It does not go into `integrationCeiling`.
-2. A migration adds:
+2. A migration (`0302`) adds:
    - `apartments`: id, uuid, `key` (unique among the live), `name`, the replication
      columns;
    - `apartment_rooms`: apartment, `room_uuid`, `created_at`;
-   - `apartment_users`: apartment, `user_uuid`, `created_at`, `created_by`.
+   - `apartment_users`, one row per stay (D41-A, D43-A): `id`, `uuid` (the stay's id
+     in the API), apartment, `user_uuid`, `starts_at`, `ends_at` (nullable instants,
+     UTC), `created_at`, `created_by`, the replication columns;
+     - no unique (apartment, user);
+     - `starts_at` before `ends_at` where both are set;
+     - an index on `user_uuid`, since every request reads it.
 
    The rooms and the users are held by uuid, not by a foreign key across restore
    scopes. The store checks them on write. A restore of `cubes` or `users` leaves the
    memberships, and one whose target is gone is ignored and shown as lost.
    All three tables go into a new restore scope, `apartments`, after `cubes` in
-   `RestoreScopes`.
-3. Routes, each needing `apartments` (`{id}` is the key or the uuid):
+   `RestoreScopes`; a restore of it carries the dates.
+3. **The range:** both null is always; a start only is an open end; an end only runs
+   from the row's creation until then; the interval is `starts_at <= t < ends_at`.
+   Stays of one user in one apartment may not overlap: `409 stay_overlap`, checked in
+   the writing transaction. One that begins where another ends does not overlap.
+4. Routes, each needing `apartments` (`{id}` is the key or the uuid):
    - `GET`/`POST /api/v1/apartments`;
-   - `GET`/`PUT`/`DELETE /api/v1/apartments/{id}`;
+   - `GET`/`PUT`/`DELETE /api/v1/apartments/{id}`; the `GET` lists the apartment's
+     stays, past ones too, each with its id, user, dates and state;
    - `PUT`/`DELETE …/{id}/rooms/{room_uid}`;
-   - `PUT`/`DELETE …/{id}/users/{name}`.
-4. **The guard (Q5-A):** `PUT …/users/{name}` answers
-   `501 scope_not_enforced` and writes nothing, until Block 12 removes the guard.
-   It also refuses an owner (`400 owner_unscoped`) and an integration's user (`400`,
+   - `POST …/{id}/users/{name}/stays`, body `{starts_at, ends_at}`, adds a stay;
+   - `PUT …/{id}/users/{name}/stays/{stay}` changes its dates (a past stay is
+     `409 stay_past`);
+   - `DELETE …/{id}/users/{name}/stays/{stay}` ends a stay: a current one gets
+     `ends_at` = now; a coming one is deleted; a past one is `409 stay_past`, unless
+     `purge=true` from a holder of `apartments`, which deletes it.
+
+   These replace the earlier `PUT`/`DELETE …/{id}/users/{name}`.
+   Instants are RFC 3339 with an offset and stored in UTC (D44-A).
+5. **The guard (Q5-A):** the three stay routes answer `501 scope_not_enforced` and
+   write nothing, until Block 12 removes the guard.
+   They also refuse an owner (`400 owner_unscoped`) and an integration's user (`400`,
    since it takes its linked user's scope).
-5. An apartment with a lost room says so on its card until the owner acts.
-6. System settings → Apartments: the list, a room picker across Cubes, and the users
-   (shown as not yet available while the guard stands).
-7. Audit lines for every change.
+6. An apartment with a lost room says so on its card until the owner acts.
+   A removed apartment's stays keep their dates; Block 9's list shows them as
+   "removed apartment".
+7. System settings → Apartments: the list, a room picker across Cubes, and the users
+   with their stays: date and time fields in the server's zone, with its name beside
+   them and the defaults 15:00 and 11:00; a list of each user's stays. All are shown
+   as not yet available while the guard stands.
+   - Deleting an apartment asks with a warning `Question` under its button.
+   - Row actions sit in a ⋯ menu read top down.
+8. Audit lines for every change.
 
 **Verification:**
 - route tests: capability, key rules, the guard, the owner refused;
-- restore tests: `cubes`, `users` and `apartments`, each alone;
+- the range: both null, a start only, an end only, both, `starts_at` not before
+  `ends_at` (`400`), overlap (`409`), a back-to-back pair;
+- ending: a current stay gets `ends_at`, a coming one goes, a past one stays and
+  needs `purge`;
+- restore tests: `cubes`, `users` and `apartments`, each alone, the dates kept;
 - `TestCapabilityTableCoversRoutes` and `TestPageCapabilitiesAreTheServers`;
 - `make ui-test`.
 
@@ -610,6 +753,8 @@ S4, S5 and S6 that Block 2 left. Nothing here is sent to a real Cube.
    - roles need `roles`.
 4. A soft-deleted target keeps its labels (D17), and no route shows them.
 5. The caller's language is its `ui` preference, else `Accept-Language`, else `''`.
+6. The page: deleting a label asks with a warning `Question` under its button; the
+   language picker is the `Picker` of `shared/menu.tsx`, not a new select.
 
 **Verification:**
 - store tests of the cascade;
@@ -627,6 +772,8 @@ S4, S5 and S6 that Block 2 left. Nothing here is sent to a real Cube.
    - one row per listed language, with its code;
    - the button hidden while the list is empty.
 3. The room, device, apartment and role name fields take it.
+4. It is built on `shared/field.tsx` (`TextField`, `Field`, `limit`, `useDraft`) and
+   `shared/forms.ts`, both read before the block.
 
 **Verification:**
 - `make ui-check`;
@@ -643,6 +790,10 @@ S4, S5 and S6 that Block 2 left. Nothing here is sent to a real Cube.
    Each resolves to the Cube route it stands for, so the queue, the budget and the
    confirmations are unchanged.
    Until Block 9 they need `apartments` beside the room's capability.
+   `GET …/{id}/rooms` drops hidden rooms, as the views do (a hidden room keeps its
+   row since #667), and a test covers it.
+   An apartment outside the scope, a past or a coming stay's, is `404`, the same code
+   and text as an unknown one (Block 9).
 2. The merged stream:
    - a ticket's target becomes `cube:<key>` or `apt:<uuid>`, and the redeem takes the
      target from the route pattern;
@@ -653,11 +804,17 @@ S4, S5 and S6 that Block 2 left. Nothing here is sent to a real Cube.
    - Cube events are dropped;
    - the cursor is P2's.
 3. The page: the Cube picker lists the apartments after the Cubes for a holder of
-   `apartments`. An apartment shows its room tiles as a Cube does.
+   `apartments`. An apartment shows its room tiles as a Cube does, with main's
+   `rooms/Tile.tsx` reused, not copied: its greyed rule, tip and ⋯ menu come with it.
+   The ⋯ menu shows items by the user's capabilities, so a guest with `setpoint` and
+   without `repair` gets no Repair… and no Wake up.
+   The stays home screen is Block 9's, since it needs `me/stays`.
+   The stream's end by the clock is Block 11's.
 
 **Verification:**
 - route tests with two fake Cubes;
 - the merged stream's order, filter, cursor and `resync` for one Cube;
+- a hidden room is not in `GET …/rooms`;
 - `make ui-test`.
 
 ### Block 8: Proxy switches and the shared-LAN alert (Q2)
@@ -694,39 +851,95 @@ S4, S5 and S6 that Block 2 left. Nothing here is sent to a real Cube.
 1. A migration:
    - adds `users.bound_by_maker`, set at creation where the maker's effective scope is
      not `nil` (P4);
-   - adds `user_bounds` (user, `room_uuid`, `created_at`) in restore scope `users`.
-2. The scope, as in the Analysis:
-   - it is computed in `principalFor` and in `actingFor`, from the linked user for an
-     integration's user;
+   - adds `user_bounds` (user, `room_uuid`, `created_at`) in restore scope `users`;
+   - adds `roles.guest` (D42-A, moved here from Block 13), the built-in `guest`
+     seeded with the flag and without `guests` (Q3); `owner` and `integration`
+     refuse the flag.
+2. The scope, as in the Design summary:
+   - it is computed in `principalFor` and in `actingFor` with their `now`, from the
+     linked user for an integration's user, and never cached across requests;
+   - `own` applies where the user has any membership row, of any date, or its role
+     carries the guest flag; it contains the rooms of the apartments whose stay holds
+     now; no current row is the empty set;
+   - "scoped" is "the scope is not `nil`"; no check reads `len(scope)`;
+   - the scope holds `until`, the next start or end after now (Block 11 arms the
+     timer);
    - it is kept by `admittedNow`, `stillActsFor` and `admitPush`;
    - the D4-A capability drop applies to `p.caps` in the same places;
    - the kept list names `units.read` and `units.control` where those exist, which is
      after AP HeatSource's Block 2; if this block runs first, AP HeatSource's Block 9
-     adds them.
-3. **The copy (Q1):** when a maker stops being scoped (removed, or out of its last
-   apartment), its effective scope at that moment is written into `user_bounds` for
-   every user it bounds, in the same transaction.
+     adds them;
+   - `accessOf` in `users_api.go` also serves SecondFactor's limited sessions; the
+     scope drop and the marked drop both act in `principalFor`, so expect a real
+     merge there.
+3. **The copy (Q1):** when a maker stops being scoped by a write (it is removed, or
+   its last row is deleted), its effective scope at that moment is written into
+   `user_bounds` for every user it bounds, in the same transaction.
+   A maker whose stay merely ends is still scoped, with the empty set; nothing is
+   written by time. A copy made in a gap is the empty set.
    Only an unscoped holder of `users` clears `bound_by_maker` and the copy.
-4. `meOf` uses `p.caps` where a scope applies. `GET /api/v1/me` lists `scope`: the
-   apartments, with labels.
+4. **`me` (D45-A):**
+   - `meOf` uses `p.caps` where a scope applies;
+   - `GET /api/v1/me` carries only what the principal holds: `scope` (the current
+     apartments, with labels), `scope_until` (null or an instant), `has_stays`, and
+     `time_zone` (the server's);
+   - `GET /api/v1/me/stays` lists one entry per stay of the user:
+     `{id, apartment: {key, label}, starts_at, ends_at, state}`, with `state` set by
+     the server's clock;
+   - a stay that is not current shows its label and dates and nothing else: no
+     rooms, no counts, no link to the apartment routes (those are `404` outside the
+     stay);
+   - the entry of a removed apartment has `apartment: null`; the page says "removed
+     apartment";
+   - both are `self` routes (Block 10), so they work with an empty scope.
 5. `users_api.go`:
    - a scoped holder of `guests` sees and manages only the users it made;
-   - it assigns only apartments inside its scope;
-   - it gives only roles the rank rule allows.
-6. A stream ends at its next keep-alive when its scope has changed.
-7. The Cube picker of a scoped user lists its apartments alone.
+   - it assigns only apartments inside its scope, and stays only inside its own
+     windows for that apartment (`400 stay_outside_yours`);
+   - it gives only roles the rank rule allows;
+   - **D36-A:** it may give a one-time code to, and reset the second factor of, a
+     user it made, and only those. `maySetPassword` already admits a `guests` holder
+     for a guest it reaches; "reaches" narrows to "made". `mayReset` admits the same
+     holder for the same users;
+   - each new or changed write route gets its row in `askRoutes` and in
+     `docs/api-v1.md`'s table (`TestAskTableCoversRoutes`): what asks for the
+     password and what never does;
+   - the users list says "needs a factor and has none" (`without_second_factor`) and
+     shows the one-time-code badge and its end, as SecondFactor's Users does.
+6. A stream ends at its next keep-alive when its scope has changed by a write.
+   The end by the clock is Block 11's.
+7. **The page:**
+   - the Cube picker of a scoped user lists its apartments alone;
+   - **the home screen:** with a current stay, the picker lists the apartments and
+     the stays list sits behind a link; with none current but `has_stays`, the stays
+     list is the home screen ("Apartment 1, from 12 July, 15:00" for a coming stay,
+     "Apartment 2, until 3 June, 11:00" for a past one); a guest with no stays is
+     told that it has no apartment yet, and an unscoped user sees no list;
+   - a guest may sign in before and after its stay and sees its own settings and
+     its stays;
+   - the page sets a timer for `scope_until` and then reloads `me`, the picker and
+     the stream; a stream end or an apartment `404` reloads them too;
+   - times show in `time_zone`.
 
 **Verification:**
 - a table test over roles × scoped or not × maker chains × integration links, with
   rows for:
   - an empty intersection, an apartment without rooms, and the depth cap;
-  - a removed maker, and a maker out of its last apartment (the copy);
+  - a removed maker, and a maker out of its last row (the copy);
   - a manager put into an apartment after making users (no bound);
-- `admittedNow`, `stillActsFor` and `admitPush` keep the scope;
-- `GET /me` of a scoped user;
-- `make ui-test`.
+  - the clock: a past stay only, a future stay only, a gap between two stays, an open
+    end, and a stay ending exactly now;
+  - a guest role with no row (the empty set, not unscoped), and a user with rows and
+    none current (scoped, empty);
+  - a maker whose stay ended (the users it made have none; no copy written);
+  - a limited and scoped session;
+- `admittedNow`, `stillActsFor` and `admitPush` keep the scope, at the call's `now`;
+- `GET /me` and `GET /me/stays` of a scoped user in each state, and of an unscoped one;
+- a maker's code and reset: only for users it made;
+- a maker's stay outside its own windows is `400`;
+- `make ui-test`: the home screen with and without a current stay.
 
-### Block 10: Route scope modes and the route table test
+### Block 10: Route scope modes, `/me/profile`, and the route table test
 
 1. **First, the review (D6):** an agent reviews this block's table against the plan and
    the code, and writes a NOTE beside the plan. What it changes goes into a revision
@@ -736,53 +949,91 @@ S4, S5 and S6 that Block 2 left. Nothing here is sent to a real Cube.
    - `room`: the wrapper resolves `{sn}` with `{id}` or `{rf}` to a room before the
      handler, and checks it;
    - `apartment`: the wrapper resolves `{id}` to an apartment in the scope;
-   - `self`: `me`, the preferences, push, `push/vapid` and logout.
+   - `self`: everything under `/api/v1/me` (`me`, `/me/profile/…`, `/me/stays`), the
+     preferences, push, `push/vapid` and logout.
 3. The modes, by surface:
 
    | Surface | Mode for a scoped principal |
    |---|---|
    | `/cubes`, `/cubes/{sn}`, `/system`, `/update`, the `GET`s of pairing and restore | `unscoped`: `404` |
    | Room and device routes under `/cubes/{sn}` | `room` |
-   | `capOwner` routes, settings, providers, integrations, users, roles, backups | `unscoped` |
+   | `capOwner` routes, settings, providers, integrations, roles, backups | `unscoped` |
+   | `/users/{name}/…`, the principal's own name too | `unscoped` |
+   | `/me`, `/me/stays`, `/me/profile/…` | `self` |
    | Apartment routes | `apartment` |
    | `GET /commands/{id}` | the caller's commands of rooms in scope, without `cube` |
    | Log, alerts, settle | filtered (Block 12) |
    | The unit routes (AP HeatSource) | `unscoped`: `404`, until AP HeatSource's Block 9 |
 
-4. A scoped answer carries `Cache-Control: no-store`.
-5. One table test runs every registered route as a scoped user, asserts its mode,
+4. **`/me/profile/…` (D46-A):** twins of the `/users/{name}/…` routes a user may call
+   on its own account. Without them a scoped guest could not change its password, set
+   up a second factor, link a provider or end a session, since `/users/{name}/…` is
+   `404` to it.
+   - **The routes:** its own record (`GET`, `PUT`); tokens; register (the OPAQUE
+     password change); the second factor and its subroutes (`recovery`, `code`,
+     `provider`); the identities and the link routes. Not `DELETE` of the user.
+   - **The wrapper** sets the name from the principal (`r.SetPathValue`) and calls
+     the twin's handler, so the handler's own narrowing still applies (a guest cannot
+     change its own role or end date). It refuses where `selfOf` would: a principal
+     with no user, or one through an integration.
+   - **The prefix is `profile`:** `/api/v1/me/second-factor` already exists and
+     unlocks a session.
+   - Each twin has its row in `askRoutes`, equal to its original's, and its row in
+     `docs/api-v1.md` and the OpenAPI file; `api.d.ts` is regenerated.
+   - **The callers:** the page's `userPath` helper (`ui/src/shared/account.ts`) uses
+     `/me/profile` for the user's own name, and login.js's two calls too; the app's
+     two token calls switch in Block 16.
+5. A scoped answer carries `Cache-Control: no-store`.
+6. One table test runs every registered route as a scoped user, asserts its mode,
    and fails on a route it does not know.
    The `404` of an existing target outside the scope and of an unknown one have the
    same code and text.
 
 **Verification:**
-- the route table test;
+- the route table test, with a row for each `/me/profile/…` route (`self`), one for
+  the principal's own name under `/users/…` (`404`) and one for another user's;
+- the twins: each behaves as its original for the principal's own account, refuses an
+  integration's call and a call with no user, and leaves the role and the end date;
 - the `404` parity;
-- `no-store` on scoped answers.
+- `no-store` on scoped answers;
+- `TestAskTableCoversRoutes` and `TestOpenAPICoversRoutes`.
 
 ### Block 11: Stream, push and commands for a scoped principal
 
 1. A scoped principal's `POST /cubes/{sn}/events/ticket` is `404`.
    The apartment stream is its stream, and its keep-alive checks the scope again.
-2. Push filters by the scope at send time.
-3. `GET /commands/{id}` as in Block 10's table.
+2. **The stream's timer (Block 9's `until`):**
+   - the stream arms one timer for the scope's `until` and ends there;
+   - `sees` and the replay also drop an event when its time is at or after `until`,
+     so nothing is sent in the gap before the timer runs;
+   - the keep-alive stays as the check for changes by writes.
+3. Push filters by the scope at send time, the call's own.
+4. `GET /commands/{id}` as in Block 10's table.
 
 **Verification:**
-- stream tests: the ticket refused, the scope narrowed mid-stream;
-- a push test;
+- stream tests: the ticket refused, the scope narrowed mid-stream, the stream ended by
+  the timer with a fake clock, no event sent at or after `until`, the replay dropping
+  the same;
+- a push test, with a stay that ends between two sends;
 - `make ui-test` as a scoped user: picker, tiles, no Cube cards.
 
 ### Block 12: The scoped log window; the membership guard lifted
 
-1. A scoped principal's rows are those with `room_id` in its scope and `time` at or
-   after its grant for that room:
-   - the earliest `apartment_users.created_at` among its apartments that hold the room;
-   - for a scope from a bound alone, its own creation.
+1. A scoped principal's rows are those with `room_id` in its scope and `time` inside
+   one of the user's own stay windows for an apartment that holds the room:
+   - a window is `[starts_at, ends_at)` of a row;
+   - a null `starts_at` counts as the row's `created_at`, a null `ends_at` runs to now;
+   - the windows for a room are the union over the user's rows for the apartments
+     holding it, so a guest never reads the previous or the next guest's log;
+   - during a current stay the guest reads the rows of its earlier stays in that
+     apartment; after the stay, none, since its scope is empty;
+   - for a scope from a bound alone: its own creation, cut by the maker's windows,
+     as the bound's scope already is.
 
    Rows with a `NULL` room are never shown to it.
 2. `GET …/log`, `/log`, `/log/alerts` and `POST /log/alerts/{id}/settle` apply it.
    `cube_serial`, and `serial` where `source` is `cube`, are left out.
-3. **The guard of Block 4 is removed in this commit.**
+3. **The guard of Block 4 is removed in this commit,** on the three stay routes.
    Membership then works, and the alert of Block 8 can fire in practice.
 4. **R4:** reads resolve `log.device_id` through `merged_into`, one step, as the
    Analysis says; Block 2 left it unbuilt.
@@ -791,30 +1042,42 @@ S4, S5 and S6 that Block 2 left. Nothing here is sent to a real Cube.
    `[started_at, ended_at)` window, not the row's `room_id` alone.
 
 **Verification:**
-- a log test with a device moved between apartments, a grant that starts mid-log, and a
-  room setpoint visible;
+- a log test with a device moved between apartments, and a room setpoint visible;
+- the windows:
+  - a membership made in advance: no log of the previous guest;
+  - two stays with a gap: no log from the gap;
+  - one room in two apartments;
+  - a null start, a null end;
 - settle refused outside the scope;
 - Block 4's guard test now expects success;
 - a revived device's rows found under its continued life (R4);
 - a row written during a move scoped by its life's window (S3);
-- `make ui-test`: the users of an apartment.
+- `make ui-test`: the users of an apartment, with their stays.
 
 ### Block 13: Guest roles
 
-1. A migration adds `roles.guest`.
-   The built-in `guest` is seeded with the flag and without `guests` (Q3).
-   `owner` and `integration` refuse the flag.
-2. `PUT /api/v1/roles/{key}` takes `guest`.
+1. **The column is Block 9's** (D42-A). This block holds the rules and the editor.
+   `PUT /api/v1/roles/{key}` takes `guest`, on the plain route.
    A flagged role may hold `guests`, but no other capability of `adminCapabilities`
    and not `apartments`; else it is `400`.
    `auto_role` is unchanged and still refuses `guests`.
+2. A flagged role may hold a marked capability (SecondFactor's): such a guest is
+   limited at sign-in until it enters the new code or sets up a factor. No refusal
+   rule is needed.
 3. `guestOf` and `may.roles` read the flag.
    A holder of `guests` gives only flagged roles it outranks.
    A guest with `guests` invites within its own bound (Block 9).
-4. The roles editor shows the flag, and the guest form offers the flagged roles.
+   A user whose role is flagged is always scoped (Block 9).
+4. The roles editor shows the flag beside the marked capabilities
+   (`admin/Roles.tsx`), with a notice that a flagged role is always scoped and sees
+   nothing until it is in an apartment. The guest form offers the flagged roles.
+5. `askRoutes`: turning the flag off asks, turning it on does not, as the rows of
+   `…/disabled` do.
 
 **Verification:**
 - the users matrix extended by a second guest role, and by a guest that invites;
+- a flagged role with `guests`, with a marked capability, and with `apartments` (`400`);
+- the flag's `askRoutes` rows;
 - `make ui-test`.
 
 ### Block 14: Login names
@@ -843,51 +1106,134 @@ S4, S5 and S6 that Block 2 left. Nothing here is sent to a real Cube.
 - the naming of a user a provider creates;
 - `make app-emulator-test`.
 
-### Block 15: Invitations
+### Block 15: Invitations by one-time code
 
-1. A migration adds `invitations` (restore scope `users`):
-   - id, uuid, `code_hash` (SHA-256 of 128 random bits), `user_id`, `created_by`,
-     `expires_at`, `used_at`;
-   - the replication columns.
-2. `POST /api/v1/invitations` makes or names a guest and answers the code once,
-   with `link` (the app host's, Block 16) and `direct` (`<server>/#invite=<code>`).
-   It needs `guests`, and a scoped maker's bound applies.
-3. `POST /api/v1/invitations/lookup` and `…/redeem` take the code in the body.
-   The redeem takes an OPAQUE record or a provider link.
-   - A code works once and until its end.
-   - Each failure counts toward the address's lockout.
-   - A redeem fails where the maker is no longer admitted, or no longer reaches the
-     guest's apartments.
-4. The page:
-   - the invitation card: link, QR code, Copy, `mailto:`, and a warning for a private
-     or plain-HTTP address;
-   - the "Accept invitation" card, read from the fragment.
-5. Audit lines.
+An invitation is a guest user made by the maker plus SecondFactor's one-time code with
+`replaces_password` (D34-D); SecondFactor v1.19 is on main.
+There is no `invitations` table, no migration, no lookup route and no redeem route.
+The sign-in is SecondFactor's: `POST /api/v1/login/code`, then a pending step that
+ends with the guest choosing a password or keeping codes.
+
+1. **The code's own life (D40-A):** `Life` in `SetupCodeUse`, zero meaning
+   `SetupCodeLife` (7 days).
+   - `makeSetupCode` sets `ExpiresAt = min(now + life, users.expires_at)`: cut at the
+     account's end, never at a stay's end, and not at all where the account has none;
+   - `POST /users` (`one_time_code`) and `POST …/second-factor/code` take an optional
+     `life` in seconds: at least 1 hour, at most 30 days (`SetupCodeMaxLife`),
+     default 7 days; any other value is `400`;
+   - a NOTE on AP SecondFactor says its rule for codes changed: one life per code.
+2. **`POST /api/v1/invitations`** needs `guests`; the maker's bound applies.
+   The body has a name, a role (a guest role the maker may give), `life`,
+   `apartments: [{key, starts_at, ends_at}]` and an optional `account_ends`
+   (`users.expires_at`), empty by default. By the user's state:
+   - **unknown name:** the guest is made, with a one-time code that replaces the
+     password, with the given life, and the stays, in one transaction;
+   - **made, never signed in** (no password, no provider, no factor, no first
+     sign-in): a new code replaces the old one, and the stays are added;
+   - **existing** (a password, a provider, a factor, or a first sign-in): the stays
+     only, no code, and the link without the code. An invitation never removes an
+     existing user's password or ends its sessions;
+   - **a user the maker cannot reach** (one it did not make): the taken-name
+     refusal, as `POST /users` gives for a name in use.
+
+   The answer carries `link` (the app host's, Block 16), `direct`
+   (`<server>/#invite=<code>&user=<name>`), `qr` (made by the server as
+   `second_api.go` makes its own; its form is read from `api.d.ts` before the
+   block) and the code, once. The state test is written here, with a table test of
+   the four states.
+3. **The first step's answer** (`passwordStep`) carries `invitation: {by, apartments}`
+   where the user was made by a maker: the maker's display name and the apartments'
+   labels, nothing else. Only the holder of the right code sees it.
+   There is no lookup route; it would be an oracle, a second route that takes a code.
+4. **Revoke:** of a never-used invitation, it is removing that user (which removes its
+   stays too) or giving a new code; no route deletes a code alone. For an existing
+   user it is ending its stays (Block 4).
+   A code does not depend on its maker once made; the guest's rooms follow the maker
+   through the bound (Block 9).
+5. **Previews never redeem.** The fragment is never sent to a server; the page fills
+   the form and submits nothing; a right code at step one spends nothing, since
+   SecondFactor spends it only in the last step.
+   A right code at step one counts one failure for the name and the address
+   (`holdSecond`), which the sign-in's success clears; `docs/api-v1.md` says so, where
+   it now says only that a wrong code counts.
+6. **The page:**
+   - **the invitation card** (it reuses `shared/setupcode.tsx`, `NewCode`): the link,
+     the QR, Copy, `mailto:`, **Link without the code** (`#invite&user=<name>`) with
+     the code shown beside it and its own Copy, the life picker (1 day / 7 days /
+     30 days, and "until the account ends" where an end is set) on the shared
+     dropdown, the optional "account ends" field, one row of dates per apartment
+     (date and time in the server's zone, defaults 15:00 and 11:00), and a warning for
+     a private or plain-HTTP address;
+   - **"Accept invitation":** the page reads `#invite=<code>&user=<name>` before its
+     own address, as it reads `#oidc=`: the name is percent-encoded, read with
+     `URLSearchParams`, and any other key is ignored. It opens the sign-in card on the
+     one-time-code tab with name and code filled, never submits, and calls
+     `history.replaceState(null, "", location.pathname + location.search)` at once.
+     `#invite&user=<name>` fills the name alone. After the right code the step shows
+     who invited the guest and to which apartments;
+   - **the guests list:** a one-time-code badge and its end; **New one-time code**
+     (D39-A), which asks first and warns that it removes the password and ends the
+     sessions, and never runs by itself; Revoke (remove the user) asks with a warning
+     `Question` in the ⋯ menu;
+   - **the sign-in card** says "Ask the person who invited you for a new code" where
+     it said "Ask your administrator". No request route.
+7. `askRoutes`: a row for `POST /invitations`, and the `life` field on the two routes
+   it joins; `docs/api-v1.md`'s table.
+8. Audit lines. The code is never in the log or the audit.
+9. **Documents:** `docs/api-v1.md` (the invitation, `life`, `invitation` in the first
+   step, the lockout count), the OpenAPI file, `api.d.ts`, `docs/ui.md`, the user
+   manual.
 
 **Verification:**
-- route tests: once, expired, wrong code and lockout, the maker's bound;
-- `make ui-test` for both cards;
+- route tests:
+  - the four states, each with its answer;
+  - the life: 1 hour, 30 days, 0 and 31 days (`400`), the cut at `users.expires_at`,
+    a code of 30 days that still works after 8;
+  - the maker's bound, and a role it may not give;
+  - the stays written with the guest, and rolled back with it;
+- the previews:
+  - a `GET` of `/` and of the link changes nothing;
+  - the right code without the last step: code good, no password, no `last_login_at`,
+    no session;
+  - a step that timed out leaves the code good, and a second attempt works;
+  - the right code counts one lockout failure and success clears it;
+  - two scanners and the guest in parallel: one code, one session;
+  - wrong, expired, none and an unknown name give one answer;
+- `askRoutes` rows;
+- `make ui-test`: both cards; with the link, the fields are filled, no request is made
+  until the button, and the address is clean;
 - `make app-emulator-test`.
 
 ### Block 16: The app host and joining from the app
 
 1. A repository for `app.massimo.metaworx.ch` on GitHub Pages.
    The owner creates the repository and the DNS record.
-   - `/join` and `/open` read the fragment and show the server's host, an "Open in the
-     browser" button, the QR code (a vendored MIT library) and the store links.
+   - `/join` and `/open` read the fragment, `#invite=<code>&user=<name>` among others,
+     and hand it on unchanged, so that GitHub Pages never sees it. They show the
+     server's host, an "Open in the browser" button, the QR code (a vendored MIT
+     library; the invitation's own QR is the server's) and the store links.
    - They accept `https`, or `http` to a private address only.
    - `/.well-known/assetlinks.json` holds the release key's and F-Droid's fingerprints.
    - It has a privacy page.
 2. The app:
    - an App Link intent filter with `autoVerify` for the host;
-   - **Scan QR code** (ZXing, Apache-2.0) and **Paste link** on the add-a-server card;
+   - **Scan QR code** (ZXing, Apache-2.0) and **Paste link** on the add-a-server card,
+     with its buttons and, for any confirmation, the shared `Question`, not a native
+     `confirm`;
    - it adds the server with the fingerprint's trust, then opens the page at the
      fragment;
+   - its two token calls use `/api/v1/me/profile/…` (Block 10);
+   - it reloads its state at `scope_until` and on a stream end, and shows no cached
+     room state for an apartment outside the current scope;
    - a bridge version for the new calls, in docs/app.md.
-3. A `tools/app-emulator` test that opens a join link.
+3. **The key after a join:** a session that a one-time code opened is not marked.
+   A guest whose role holds a marked capability unlocks first with the new code, or
+   sets up a factor, before the app makes its key (`err.2fa_needed_for_key`); other
+   guests make it at once. `docs/app.md` and the join text say so.
+4. A `tools/app-emulator` test that opens a join link.
 
 **Verification:**
-- `make app-emulator-test`;
+- `make app-emulator-test`, with the token calls on `/me/profile` and the reload;
 - the page in a browser without the app;
 - `assetlinks.json` checked by the owner with Google's statement list tester.
 
@@ -903,29 +1249,92 @@ S4, S5 and S6 that Block 2 left. Nothing here is sent to a real Cube.
 3. docs/homeassistant.md: a linked scoped user's calls are scoped.
 4. D27-C: the roadmap's cleanup of the long files stays for the end of v0.20, once
    Apartments and HeatSource have landed; this plan does not split them.
+5. **The upgrade note (D42-A):** guests that exist before Apartments see nothing after
+   the upgrade until a maker puts them into an apartment. It is a `CHANGELOG.d/`
+   bullet and a paragraph in `docs/api-v1.md`.
+6. `docs/api-v1.md`: the stays and their routes, the range and the clock rule, `me`
+   with `scope_until`, `has_stays` and `time_zone`, `me/stays`, `me/profile/…`.
 
 **Verification:**
 - `GUIDELINES/shared/tools/check` passes;
 - the documents name no real identifiers.
+
+### Block 18: Provider choice at the first sign-in (D37-C)
+
+The password step of the one-time-code sign-in lists the providers (D37-C).
+It is built after Blocks 15 and 16, so that the invitation does not wait for it; until
+then the guest links a provider in My profile after the first sign-in (D37-A).
+It touches SecondFactor's and Oidc's code, and carries its own documents and tests.
+
+1. **The step lists the providers:** `passwordStep` adds `providers: [{key, name}]`,
+   the enabled ones, as `GET /login/providers` lists them.
+2. **A start from a pending step:** `POST /login/second {pending, provider,
+   redirect}` answers `{url}`, as `oidcStartFlow` does; `oidcStarted` gains `step`.
+   The step's `expires` moves to now + 11 minutes once, when a provider is started,
+   and the step stays held to the address. A cap of 5 starts per step ends a retry
+   loop.
+3. **The callback** of a started flow with a `step`:
+   - does not look the user up and does not bind by e-mail;
+   - checks the group rule as now, and refuses an identity that belongs to another
+     user (`taken`, as `oidcLink` does);
+   - holds the account (subject and details) under the step, in memory;
+   - sends the page back with `#invite-back=<pending id>&confirm=<code>`, or
+     `…&error=<reason>` (`taken`, `group`, `denied`, `failed`), with
+     `Cache-Control: no-store`. The `confirm` code is a one-time handle of the held
+     account, as the code of `#oidc-link-confirm=<code>` is of a pending link:
+     `POST /login/second {pending, confirm}` answers the account to show (item 4),
+     and the same with `link: true` ends the step (item 5).
+
+   Nothing is stored and nothing counts against the address: a link is no sign-in.
+4. **The page confirms** the account ("Link anna@example.com at Cloud?", name and
+   e-mail) before anything is stored, as My profile does. One more click.
+5. **The end, in one transaction:** `CodeSignIn` gains `Identity *IdentityLink`;
+   `FinishCodeSignIn` accepts it as a third end beside `Password` and `KeepCodes` and,
+   in the same transaction, spends the code, links the identity (`LinkIdentity`, which
+   returns `ErrIdentityTaken`) and makes the session. A failure writes nothing.
+6. **The resume:** the step's id comes back in the fragment (`#invite-back=…`), is
+   read once and removed; nothing is kept in the browser. A step that is gone says
+   "start again with your code"; the code was not spent.
+7. **A guest with a marked capability** is led on to the factor setup step after the
+   provider, as `passPassword` leads a user who needs a factor; an unmarked guest gets
+   its session. A guest that signs in through a provider only, and needs a factor,
+   shows the red icon in Users, as intended.
+8. **The page:** the password step gets a row **Sign in with <provider>** per
+   provider beside **Use one-time codes instead**. On a failed return the step comes
+   back with the reason's text and **Retry**, the other providers, **Choose a
+   password** and **New code**. The texts are in all six languages.
+9. **The app:** how it returns from a provider (its `#oidc=` handling) is read first;
+   it must hand `#invite-back` on too.
+10. **Documents:** `docs/api-v1.md`, the OpenAPI file, `docs/ui.md` (the sign-in card),
+    the user manual, and a `CHANGELOG.d/Added/` fragment.
+
+**Verification:**
+- route tests for each branch: a provider started, the callback with each reason, the
+  cap of 5, the expiry moved once, a step that is gone with its code unspent;
+- the end: code spent, identity linked and session made together; a failure (taken)
+  writes nothing and leaves the code good;
+- a marked guest is led to the factor setup;
+- `make ui-test`: the retry loop, and the confirmation;
+- `make app-emulator-test` for the return.
 
 ## Proposed commit message
 
 For this revision, when it is committed:
 
 ```
-chore(aps): +Apartments v1.3
+chore(aps): +Apartments v1.4
 
-Folds in the plan's three NOTEs, marks Block 2a done and takes in the owner's decisions of 2026-12-09 and 2026-12-10.
+Takes in the owner's decisions D32 to D46 of 2026-12-11 to 2026-12-14. A stay becomes dates on the membership, and an invitation a guest user with a one-time code.
 
 Key changes:
-- The NOTEs' findings that still bind go into the Analysis, D4-A, Blocks 9 and 10; the NOTE files are removed
-- Block 2a is a level-4 part of Block 2, marked done with its two commits and the review's T5
-- The branch's migrations are 0300_devices and 0301_devices_replaced; the next free number is in the 03xx block
-- D27-C (T9 skipped, roadmap cleanup at the end of v0.20), D28 to D30, Apartments in v0.20, the order for T5
-- Block 17 keeps D27-C's cleanup item; the title and TL;DR read v1.3
-- AP HeatSource's plan and its review NOTE name the folded units NOTE by its title, a small fix (AGENTS.md §4)
+- D32 to D36: Block 3 on main's components; the invitation on SecondFactor's code
+- D37 to D40: Block 18 (provider choice); the link in the fragment; a code life
+- D41 to D44: stays on the membership; any row scopes; guests always scoped; instants
+- D45, D46: `me`, `me/stays`, `/me/profile/…`, all in Block 10's `self` mode
+- Blocks 9 to 12 follow the clock: `until`, the stream's timer, log windows by stay
+- Block 15 has no table and no redeem route; 0300 and 0301 rise to min_reader 202
 
-File-revision-v1: GUIDELINES/wip/2026-12-02_20-16_AP_Apartments_apartments_scopes_guests.md::v1.3::2026-12-10::TL;DR, Discussion, Analysis, Implementation Plan, Proposed commit message, Change History::D27-D30; Block 2a done; migrations 0300, 0301
+File-revision-v1: GUIDELINES/wip/2026-12-02_20-16_AP_Apartments_apartments_scopes_guests.md::v1.4::2026-12-14::TL;DR, Discussion, Analysis, Implementation Plan, Proposed commit message, Change History::D32-D46; stays; invitation by one-time code; Block 18
 Assisted-by: claude-code:claude-opus-5-5
 ```
 
@@ -988,3 +1397,28 @@ Each block then commits as one functional change, with its message at its own co
     the order for T5, where the revisions are committed;
   - Block 17 keeps D27-C's cleanup for the end of v0.20;
   - the proposed commit message's trailer reads claude-code.
+
+- v1.4 (2026-12-14): the owner's decisions D32 to D46, from four evaluations of
+  2026-12-11 to 2026-12-14 (no NOTE to fold: v1.3 had none and there are none now):
+  - D32 to D35: Block 3 rewritten for main's floating questions, ⋯ menus, shared
+    repair parts and greyed controls; the replacement a warning question; the
+    invitation rides on SecondFactor's one-time code (D34-D); this single revision;
+  - D36: makers give codes to, and reset, the users they made (Block 9);
+  - D37 to D40: Block 18 added for the provider choice (Blocks 16 and 17 keep their
+    numbers); the link `#invite=<code>&user=<name>`, **New one-time code**, an
+    individual code life with a NOTE on SecondFactor;
+  - D41 to D44: dates on `apartment_users` in Block 4's migration, one row per stay
+    with its own routes, instants in UTC; the scope applies where any row exists,
+    contains the stays that hold now, and "scoped" means not `nil`; guests always
+    scoped, `roles.guest` moved into Block 9's migration; the Q1 copy only by
+    writes; the log window by stays; the stream's timer, the page's reload;
+  - D45 and D46: `me` with `scope_until`, `has_stays` and `time_zone`, `me/stays`,
+    and `/me/profile/…` under Block 10's `self` mode; the page and the app use them;
+  - Block 15 rewritten: no `invitations` table, no lookup and no redeem route, the
+    four states of a user, previews that never redeem;
+  - Blocks 4, 7, 9 to 13 and 16 to 17 changed as above; an index on
+    `apartment_users(user_uuid)`;
+  - migrations: 0300 and 0301 rise to min_reader 202 at the next merge of main; the
+    next free number is `0302`;
+  - the Design summary and the Discussion rewritten to match; the title and TL;DR
+    read v1.4.
