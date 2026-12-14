@@ -1,0 +1,161 @@
+# NOTE ServerTrust v1.1: block 7 the app pins the CA
+
+Where block 7, "The app pins the CA",
+differs from the plan's text, what was chosen where the plan is silent,
+what it leaves open, and what the later blocks have to know.
+
+## Deviations
+
+- **A server reached only at public or proxied addresses pins no CA.**
+  The app reads the CA's public key from the chain of a certificate it trusts
+  at the first contact, or takes it by the hand-over.
+  Such an address shows neither,
+  and the signed answer carries the signing certificate, not the CA's key.
+  Such a server stays trusted by the system's authorities alone, as before,
+  until the app meets it once at an address with the box's own certificate.
+
+- **The WebView loads a page the phone's authorities trust by itself.**
+  It asks the app only about a certificate they do not trust,
+  so there the trust check is not the WebView's.
+  The app withholds the token and the key proof until the address has proved itself;
+  the page itself loads,
+  and what a user types into it goes where it was loaded from.
+
+- **The renewal of the emulator case is a stand-in.**
+  `ServerCaTest` changes the certificate the app keeps and does not renew the server's.
+
+## Chosen where the plan is silent
+
+- **The box's CA** is the certificate of the chain whose common name starts
+  with `Massimo box CA `, that is a CA and signed the leaf.
+  No other authority is ever pinned, a public one's or an owner's own.
+
+- **The app keeps the CA's key**, SubjectPublicKeyInfo in base64,
+  and the page is told its fingerprint alone, `ca_fingerprint`,
+  in the form of the "box CA key" line of `massimo tls show`.
+
+- **The signed answer and the statements** are asked over connections of their own,
+  which take any certificate, send nothing the app holds,
+  and check what comes back against the certificate seen.
+  A request with something held trusts no system authority for a server with a CA:
+  the handshake refuses, the answer is asked,
+  and the request is made once more for the certificate the answer proved.
+
+- **What was proved is kept while the app runs**, per CA, node and origin,
+  with the certificate.
+  A token is handed to a page only after the address is asked again;
+  a key proof, which a page asks with its requests, takes the run's proof.
+
+- **The kind of an answer** is kept with the server across starts (`cert_at`),
+  so that a `cert` address is not taken with `origin` after a restart either.
+
+- **A server with a CA gets no request over plain HTTP** from the app's own requests,
+  revoke codes included, which wait for another address.
+
+- **A new key** forgets the session held, keeps the kept login,
+  moves the codes of a removed server to the new CA,
+  and is told once, at the latest at the next start.
+
+- **Another certificate trusted for a server with a CA**,
+  one the box's CA did not sign, takes the CA's place after the trust sheet:
+  the CA is dropped,
+  the session forgotten and the kept login's key left to revoke.
+
+- **A redirect of a server without a CA** asks once per origin,
+  naming both addresses, on the same host too.
+  What the user trusts there is kept for that origin beside the pinned
+  certificate (`followed`), which stays for the address that redirects,
+  and no CA is pinned from a redirect's target.
+  At a first contact the target's address is saved only where it moved for good
+  (`301` over HTTPS from an address that passed) on the same host;
+  else the address typed is saved,
+  and unless it moved so, the page asks, naming both addresses:
+  on the sheet of the target's certificate,
+  or, where the phone trusts that one, about the redirect itself.
+
+- **A redirect that is not saved** is remembered while the app runs.
+
+- **A redirect of a server with a CA** to a target that fails the check is an
+  error on the row, not a question.
+
+- **Bounds:**
+  eight new keys in a row, 64 statements read,
+  and a probe has three times its four seconds for its several requests.
+
+- **The bridge** is version 11:
+  `probe(urls, fp, id)`, and a result carries `moved_to`, `ca`, `ca_names`,
+  `ca_excluded` and `ca_addresses`.
+
+- **A CA-signed certificate outside its dates** is an error on the row and in the WebView,
+  naming its dates and the phone's clock.
+  No question is asked, and no trust of the user's drops the CA for it.
+
+- **The hand-over asks a self-signed pinned certificate**,
+  and a CA with the public key of the certificate it signed is pinned never.
+  The old certificate's dates are not read, as the plan says.
+
+## Findings left open
+
+- **A stolen old self-signed key still hands a phone over once**,
+  where that phone has pinned the certificate and not yet been handed over:
+  to the attacker's CA, which then stays.
+  An expired certificate does it too.
+
+- **A server reached only at publicly trusted addresses pins no CA** (under "Deviations").
+  It goes to the owner.
+
+- **`cert`, then `origin`, at one origin stays refused**
+  until the server is added again:
+  two paths of one proxy, or `MASSIMO_PROXY_CERTS` taken away.
+  It goes to the owner.
+
+- **A stolen server or signing key proves an address until its end**,
+  which is block 12's subject.
+
+- **The plain-HTTP path of a server with a CA** is block 8's,
+  a page there that can sign the app out among it.
+
+## For block 8
+
+- The app's own requests already refuse plain HTTP and the system's authorities
+  alone for a server with a CA.
+  Its probe still reports a plain address as answering,
+  the WebView still opens one,
+  and the connect page's steps down and `maybeMoveLan` are as before,
+  but for an `https://` address.
+
+- `takeNode` does not drop the CA yet.
+
+- Whether the trust sheet may still replace a server's CA by a certificate that
+  CA did not sign, as it does now, belongs to "never asks less".
+
+## For block 10
+
+- The app follows a redirect in the probe alone (`Prober.one`);
+  a link's own requests need their rule there or beside it.
+
+- A link that names the CA by its fingerprint does not let the app follow a
+  `ca` statement from it:
+  the statement is verified with the key before,
+  which the app has only where it pinned it.
+
+- A CA is pinned by `ServerStore.trust` or `ServerStore.pinned(id, ca)`;
+  `Proven.candidate` hands a trust question the CA that a probe saw beside a certificate.
+
+## For block 12
+
+- The statement of the kind `ca` is written down in docs/api-v1.md,
+  "Key statements": the fourth line is the CA key before as
+  `massimo tls show` prints its "box CA key".
+  Serve it with the older ones,
+  over a connection with the server's certificate under the new CA.
+  A vector of the server's for it replaces the one the app's tests make themselves.
+
+## Not tried
+
+No emulator run: the cases are compiled only.
+No test drives the WebView's message for a certificate outside its dates.
+No phone, so Android's TLS stack and hostname verifier are not tried;
+the JVM tests run the rules on the desktop's.
+No reverse proxy: that the server's cross-origin protection lets the request
+pass is taken from the request carrying no `Origin` and no `Sec-Fetch-Site` header.
