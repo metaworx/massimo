@@ -1596,6 +1596,29 @@ verifies under the CA it names.
 From then on the old fingerprint counts for nothing.
 The day is for the reader; nothing is decided by it.
 
+A statement of the kind `ca` names a new key of the box's CA,
+in place of one that is no longer to be trusted.
+No build of the server makes one yet; the app follows this form.
+`text` has six lines as above:
+
+    massimo key statement v1
+    ca
+    <node id>
+    <the SHA-256 of the CA key before, "SHA256:" and unpadded base64>
+    <the new CA's public key, SubjectPublicKeyInfo, base64>
+    <the day, YYYY-MM-DD>
+
+The fourth line is over the key's SubjectPublicKeyInfo
+and is written as `massimo tls show` prints it on its line "box CA key",
+not as a certificate's fingerprint.
+`signature` is made as above with the CA key before,
+and the app reads no `certificate`.
+An app follows it where the node id is the saved server's,
+the fourth line names the CA key it pins and that key verifies the signature;
+through at most eight such statements, one after the other,
+and only where the certificate of the connection they came over verifies under
+the last CA named.
+
 A server's backups hold the statements, which are public,
 and a restore puts those of the box's node whose signature verifies
 on a box that has none,

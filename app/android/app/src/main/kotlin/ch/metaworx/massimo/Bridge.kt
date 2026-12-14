@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Bridge is the native side of `window.massimo` (docs/app.md, contract
- * version 9): it takes the messages of the page's script (res/raw/bridge.js),
+ * version 11): it takes the messages of the page's script (res/raw/bridge.js),
  * checks who sent each by its origin, and answers it. The connect page gets
  * the calls of the server list, the sessions the app holds, the app's
  * settings and version, Store login with the two messages of the password's
@@ -60,6 +60,7 @@ class Bridge(
     private val exited: AtomicBoolean,
     private val io: Executor,
     private val main: Handler,
+    private val proven: Proven = Proven(),
 ) {
     /** Host is what the bridge needs of the activity. */
     interface Host {
@@ -298,15 +299,20 @@ class Bridge(
                 // A search that fails as it starts ends the page's discover with the error.
                 discovery.search(ms.coerceIn(MIN_DISCOVER_MS, MAX_DISCOVER_MS), ::event) { e -> if (e == null) answer.ok(null) else answer.fail(e) }
             }
+            // the third argument (contract version 11) is the id of a saved server, whose pin is the app's own record's,
+            // never the page's: its CA, the hand-over to it, a new key and a redirect are followed for it (AP ServerTrust)
             "probe" -> {
                 val urls = strings(args.optJSONArray(0) ?: throw bad())
                 if (urls.size > MAX_URLS) throw bad()
-                val fp = (args.opt(1) as? String)?.ifEmpty { null }
+                val saved = (args.opt(2) as? String)?.takeIf { it.isNotEmpty() }?.let(servers::get)
+                val pin = saved?.pin ?: (args.opt(1) as? String)?.ifEmpty { null }?.let { Pin(fp = it) }
                 background(answer) {
                     JSONArray().apply {
-                        prober.probe(urls, fp).forEach {
-                            // what a probe over the pinned certificate found of key_proof is what the tap and the card ask next
-                            if (fp != null && it.ok) Origins.of(it.url)?.let { o -> bindCache[o] = System.currentTimeMillis() to it.keyProof }
+                        prober.probe(urls, pin).forEach {
+                            // what a probe over the pinned certificate or CA found of key_proof is what the tap and the card ask next
+                            if (pin != null && (pin.fp.isNotEmpty() || pin.ca.isNotEmpty()) && it.ok) {
+                                Origins.of(it.at)?.let { o -> bindCache[o] = System.currentTimeMillis() to it.keyProof }
+                            }
                             put(it.toJson())
                         }
                     }
@@ -326,16 +332,24 @@ class Bridge(
                     json(servers.get(taken.id) ?: taken)
                 }
             }
+            // the certificate the user trusted, and with it the box's CA that signed it, as the probe saw it, and the origin
+            // a redirect led to; the third argument says that the server is being added (contract version 11; AP ServerTrust)
             "trust" -> {
                 val id = string(args, 0)
                 val fp = string(args, 1)
+                val added = args.opt(2) == true
                 background(answer) {
                     val old = servers.get(id)
-                    servers.trust(id, fp)
+                    val seen = proven.candidate(fp)
+                    servers.trust(id, fp, seen?.ca.orEmpty(), seen?.follow.orEmpty(), added, seen?.leaf)
+                    // another CA, or none in the pinned one's place, is another server's key: the session held never goes there
+                    val new = servers.get(id)
+                    val other = old != null && old.ca.isNotEmpty() && new?.ca != old.ca
+                    if (other) sessions.forget(id)
                     // A login kept for the old certificate opens for nothing
                     // else; its key, the same server's, is left to revoke.
                     val kept = logins.get(id)
-                    if (old != null && !Fingerprint.same(old.fp, fp) && kept != null) {
+                    if (old != null && (other || !Fingerprint.same(old.fp, new?.fp)) && kept != null) {
                         forgetLeavingKey(old, kept)
                         keeper.move(id, false)
                     }
@@ -347,8 +361,13 @@ class Bridge(
             "forgetAll" -> forgetAll(answer)
             "token" -> {
                 val o = now ?: throw bad()
-                // withheld for this opening: its card shows (Opened.withheld)
-                if (o.withheld) answer.ok(null) else background(answer) { servers.get(o.id)?.let { sessions.held(it) } }
+                // withheld for this opening: its card shows (Opened.withheld); and from a page whose address does not show it is
+                // the server's, one with a CA (AP ServerTrust, "The signed answer")
+                if (o.withheld) {
+                    answer.ok(null)
+                } else {
+                    background(answer) { servers.get(o.id)?.let { if (api.proves(o.url, it.pin, again = true)) sessions.held(it) else null } }
+                }
             }
             "setToken" -> {
                 val o = now ?: throw bad()
@@ -406,12 +425,15 @@ class Bridge(
                     // so that the card does not offer the fingerprint for it but the keeping of a new, bound login
                     val rebind = kept != null && !kept.bound && Origins.keyAllowed(o.url) && bindable(s, o.url)
                     // key_id: the kept login's key, 0 for none or not known (contract version 5; AP MobileApp, D65-A); server:
-                    // the server the page was opened for, at the address it was opened at, its node and pinned fingerprint,
+                    // the server the page was opened for, at the address it was opened at, its node and pinned fingerprint or CA,
                     // which the sign-in card names in place of the address bar the app has not (D62-A)
                     JSONObject().put("can", can).put("user", if (rebind) "" else logins.user(s.id)).put("ask", s.ask).put("plain", !Origins.keyAllowed(o.url))
                         .put("bound", kept?.bound == true).put("rebind", rebind)
                         .put("key_id", logins.get(s.id)?.keyId?.coerceAtLeast(0) ?: 0)
-                        .put("server", JSONObject().put("name", s.name).put("url", o.url).put("node", s.node).put("fp", s.fp))
+                        // ca_fingerprint: that of the CA key pinned (version 11), which the card names in the certificate's place
+                        .put("server", JSONObject().put("name", s.name).put("url", o.url).put("node", s.node).put("fp", s.fp).apply {
+                            if (s.ca.isNotEmpty()) put("ca_fingerprint", CaTrust.fingerprintOf(s.ca))
+                        })
                 }
             }
             // the phone's signature of a bound login for this server's page (version 8; AP MobileApp v1.7, Block 22): the
@@ -507,7 +529,7 @@ class Bridge(
                 val ke1 = string(args, 3)
                 if (user.isEmpty() || user.length > MAX_TOKEN || ke1.isEmpty() || ke1.length > MAX_TOKEN) throw bad()
                 relay(answer) {
-                    val r = api.proofStart(url, s.fp, user, ke1)
+                    val r = api.proofStart(url, s.pin, user, ke1)
                     JSONObject().put("login", r.login).put("ke2", r.ke2).put("ksf", r.ksf).put("v1", r.v1)
                 }
             }
@@ -516,7 +538,7 @@ class Bridge(
                 val login = string(args, 2)
                 val ke3 = string(args, 3)
                 if (login.isEmpty() || login.length > MAX_TOKEN || ke3.isEmpty() || ke3.length > MAX_TOKEN) throw bad()
-                relay(answer) { proved(api.proofFinish(url, s.fp, login, ke3)) }
+                relay(answer) { proved(api.proofFinish(url, s.pin, login, ke3)) }
             }
             // the code of the second factor a proof's pending step asks for (AP AppPages v1.1, Block 5; within version 10): the
             // server's `login/second` at the address the probe found, answered as proofFinish is, with the proof or a further step
@@ -525,7 +547,7 @@ class Bridge(
                 val pending = string(args, 2)
                 val code = string(args, 3)
                 if (pending.isEmpty() || pending.length > MAX_TOKEN || code.isEmpty() || code.length > MAX_TOKEN) throw bad()
-                relay(answer) { proved(api.proofSecond(url, s.fp, pending, code)) }
+                relay(answer) { proved(api.proofSecond(url, s.pin, pending, code)) }
             }
             // whether the user of the session held at the server has a second factor (GET /api/v1/me, D15-B), which the dialog of
             // a user without a password asks the factor's code for; the session never goes to the page
@@ -533,7 +555,7 @@ class Bridge(
                 val (s, url) = proofAt(args)
                 relay(answer) {
                     val session = sessions.held(s) ?: throw BridgeException(R.string.err_no_session)
-                    api.whoami(url, s.fp, session).secondFactor
+                    api.whoami(url, s.pin, session).secondFactor
                 }
             }
             // the one-time code of a user without a password, with the factor's code where the user has one, for the proof of
@@ -546,7 +568,7 @@ class Bridge(
                 if (code.isEmpty() || code.length > MAX_TOKEN || factorCode.length > MAX_TOKEN) throw bad()
                 relay(answer) {
                     val session = sessions.held(s) ?: throw BridgeException(R.string.err_no_session)
-                    val r = api.oneTimeCode(url, s.fp, session, code, factorCode)
+                    val r = api.oneTimeCode(url, s.pin, session, code, factorCode)
                     JSONObject().put("setup_code", r.setupCode).apply {
                         if (r.proof.isNotEmpty()) put("proof", r.proof) // none at the server's limit of proofs: the code is still shown
                         if (r.setupCodeExpiresAt.isNotEmpty()) put("setup_code_expires_at", r.setupCodeExpiresAt)
@@ -764,7 +786,7 @@ class Bridge(
         appKey.open(texts.get(R.string.login_title, s.name), s.id, kept) { r ->
             when (r) {
                 is AppKey.Result.Opened -> try {
-                    val session = api.loginKey(url, s.fp, r.secret.key)
+                    val session = api.loginKey(url, s.pin, r.secret.key)
                     val keyId = r.secret.id.takeIf { it > 0 } ?: kept.keyId
                     sessions.login(s, session, url, keyId) // ends every other session held or noted there, before the check
                     main.post { then(session) }
@@ -820,6 +842,8 @@ class Bridge(
             throw BridgeException(R.string.err_server, reason(e), code = e.code, params = e.params)
         } catch (e: ServerApi.Failed) {
             throw BridgeException(R.string.err_server, reason(e), code = e.code, params = e.params)
+        } catch (e: Unproven) {
+            throw e
         } catch (e: IOException) {
             throw BridgeException(R.string.err_server, reason(e))
         }
@@ -859,18 +883,18 @@ class Bridge(
             // a server that can bind gets a key bound to the phone (D155-C); an older one keeps the login as before
             val bind = bindable(s, url)
             try {
-                user = api.me(url, s.fp, session)
+                user = api.me(url, s.pin, session)
                 key = if (bind) {
                     val spki = Base64.getUrlEncoder().withoutPadding().encodeToString(bindKeys.make(alias))
                     proofs.proof.forgetKey(alias)
                     try {
-                        api.createKey(url, s.fp, session, user, takeBytes(keyLabel, MAX_LABEL), spki, alias, proof)
+                        api.createKey(url, s.pin, session, user, takeBytes(keyLabel, MAX_LABEL), spki, alias, proof)
                     } catch (e: Exception) {
                         runCatching { bindKeys.delete(alias) } // the pair of a key never made
                         throw e
                     }
                 } else {
-                    api.createKey(url, s.fp, session, user, takeBytes(keyLabel, MAX_LABEL), proof = proof)
+                    api.createKey(url, s.pin, session, user, takeBytes(keyLabel, MAX_LABEL), proof = proof)
                 }
             } catch (e: ServerApi.Refused) {
                 answer.fail(BridgeException(R.string.err_no_session))
@@ -887,7 +911,7 @@ class Bridge(
             }
             val undo = {
                 if (bind) runCatching { bindKeys.delete(alias) }
-                left.undoKey(s.id, url, s.fp, session, user, key.id, key.token)
+                left.undoKey(s.id, url, s.pin, session, user, key.id, key.token)
             }
             if (exited.get()) {
                 // D134-A: the list's Exit came while the key was made: no prompt; the key is noted as left, for the next start
@@ -1092,7 +1116,7 @@ class Bridge(
     // user's. A code the server did not take (or none known) leaves the key noted with it, as a login forgotten does.
     private fun endOldKey(s: Server, url: String, old: KeptLogin, newId: Long) {
         if (old.keyId <= 0 || old.keyId == newId || old.node != s.node || old.user.isEmpty()) return
-        val taken = old.code.isNotEmpty() && !exited.get() && api.revokeCode(url, s.fp, old.code) == ServerApi.Taken.TAKEN
+        val taken = old.code.isNotEmpty() && !exited.get() && api.revokeCode(url, s.pin, old.code) == ServerApi.Taken.TAKEN
         if (!taken) runCatching { left.add(s.id, old.user, old.keyId, old.code) }
     }
 
@@ -1103,7 +1127,7 @@ class Bridge(
         val now = System.currentTimeMillis()
         bindCache[origin]?.let { (at, v) -> if (now - at < BIND_CACHE_MS) return v }
         return try {
-            api.canBind(url, s.fp).also { bindCache[origin] = now to it }
+            api.canBind(url, s.pin).also { bindCache[origin] = now to it }
         } catch (e: IOException) {
             false
         }
@@ -1114,12 +1138,12 @@ class Bridge(
     // resync learns the server's clock again with a GET /healthz of its own, whose Date is noted as every answer's of
     // ServerApi is, and at an http:// address not kept (KeyProof.note, D32-A); not more than once in 10 s per address, the
     // clock learnt then being the one to use
-    private fun resync(url: String, fp: String) {
+    private fun resync(url: String, pin: Pin) {
         val origin = Origins.of(url) ?: return
         val now = System.currentTimeMillis()
         val last = resynced[origin]
         if (last != null && now - last < RESYNC_MS) return
-        api.canBind(url, fp)
+        api.canBind(url, pin)
         resynced[origin] = now
     }
 
@@ -1134,8 +1158,10 @@ class Bridge(
         val s = servers.get(o.id) ?: return null
         val kept = logins.get(s.id) ?: return null
         if (bindGone(s, kept)) throw BridgeException(R.string.err_key_invalidated)
+        // no signature for a page whose address does not show it is the server's (AP ServerTrust)
+        if (!api.proves(o.url, s.pin)) throw Unproven("page")
         val bound = proofs.boundOfServer(s.id) ?: return null
-        if (resync) resync(o.url, s.fp)
+        if (resync) resync(o.url, s.pin)
         val page = try {
             proofs.proof.page(bound.alias, o.url, bound.keyId)
         } catch (e: KeyInvalidated) {
@@ -1148,6 +1174,7 @@ class Bridge(
     // why is a failure as the page is told it: a clock the server found off, in the app's words, else the reason.
     private fun why(e: Throwable): String = when (e) {
         is ClockOff -> if (e.ahead) texts.get(R.string.err_clock_ahead, e.offset) else texts.get(R.string.err_clock_behind, -e.offset)
+        is Unproven -> texts.get(R.string.err_unproven)
         else -> reason(e)
     }
 
@@ -1163,6 +1190,7 @@ class Bridge(
 
     private fun message(e: Throwable): String = when (e) {
         is BridgeException -> e.message(texts)
+        is Unproven -> texts.get(R.string.err_unproven)
         else -> texts.get(R.string.err_internal, e.message ?: e.javaClass.simpleName)
     }
 

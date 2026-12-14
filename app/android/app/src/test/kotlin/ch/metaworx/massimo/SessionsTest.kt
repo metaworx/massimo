@@ -119,7 +119,7 @@ class SessionsTest {
     fun stop() = server.stop(0)
 
     // probe answers as the server at base, node-a; any other address is refused.
-    private fun probe(urls: List<String>, fp: String?): List<ProbeResult> =
+    private fun probe(urls: List<String>, pin: Pin?): List<ProbeResult> =
         urls.map { u -> if (u == base) ProbeResult(u, ok = true, node = "node-a") else ProbeResult(u, ok = false, error = "refused") }
 
     private fun sessions() = Sessions(keeper, logins, api, ::probe, log = Logger { logged.add(it) }, contact = { true })
@@ -715,7 +715,7 @@ class SessionsTest {
         FakeServer().use { fake ->
             val servers = ServerStore(File(tmp.root, "servers.json"))
             val left = KeysLeft(servers, logins, api, logged::add)
-            val none = { urls: List<String>, _: String? -> urls.map { ProbeResult(it, ok = false) } }
+            val none = { urls: List<String>, _: Pin? -> urls.map { ProbeResult(it, ok = false) } }
             val s = servers.save(org.json.JSONObject().put("name", "Barn").put("node", "node-a").put("lan", fake.base).put("ask", Server.ASK_LOGOUT))
             val login = kept(56).copy(bound = true)
             logins.put(s.id, login)
@@ -764,7 +764,7 @@ class SessionsTest {
         FakeServer().use { fake ->
             val servers = ServerStore(File(tmp.root, "servers.json"))
             val left = KeysLeft(servers, logins, api, logged::add)
-            val none = { urls: List<String>, _: String? -> urls.map { ProbeResult(it, ok = false) } }
+            val none = { urls: List<String>, _: Pin? -> urls.map { ProbeResult(it, ok = false) } }
             val s = servers.save(org.json.JSONObject().put("name", "Barn").put("node", "node-a").put("lan", fake.base).put("ask", Server.ASK_LOGOUT))
             fun restart() = Sessions(SessionKeeper(TokenStore(File(tmp.root, "tokens.json"), plain)), logins, api, none, left, logged::add, Checks(), contact = { true })
             val earlier = restart()
@@ -812,7 +812,7 @@ class SessionsTest {
         val servers = ServerStore(File(tmp.root, "servers.json"))
         val checks = Checks()
         val left = KeysLeft(servers, logins, api, logged::add, checks.leaving)
-        val none = { urls: List<String>, _: String? -> urls.map { ProbeResult(it, ok = false) } }
+        val none = { urls: List<String>, _: Pin? -> urls.map { ProbeResult(it, ok = false) } }
         val codes = Codes(servers, GoneStore(File(tmp.root, "gone.json")), api, none, logged::add, leaving = checks.leaving, contact = { true })
         val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
         test(fake, servers, Sessions(keeper, logins, api, none, left, logged::add, checks, post = codes::post, contact = { true }), codes, s)
@@ -992,7 +992,7 @@ class SessionsTest {
         FakeServer().use { fake ->
             val servers = ServerStore(File(tmp.root, "servers.json"))
             val left = KeysLeft(servers, logins, api, logged::add)
-            val none = { urls: List<String>, _: String? -> urls.map { ProbeResult(it, ok = false) } }
+            val none = { urls: List<String>, _: Pin? -> urls.map { ProbeResult(it, ok = false) } }
             // asked after a logout: the session sealed, as without a kept login
             val s = servers.save(org.json.JSONObject().put("name", "Barn").put("node", "node-a").put("lan", fake.base).put("ask", Server.ASK_LOGOUT))
             logins.put(s.id, kept(42))
@@ -1331,7 +1331,7 @@ class SessionsTest {
         val checks = Checks()
         val left = KeysLeft(servers, logins, api, logged::add, checks.leaving)
         val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
-        val none = { urls: List<String>, _: String? -> urls.map { ProbeResult(it, ok = answering, node = "node-a") } }
+        val none = { urls: List<String>, _: Pin? -> urls.map { ProbeResult(it, ok = answering, node = "node-a") } }
         val st = Sessions(keeper, logins, api, none, left, logged::add, checks, contact = { true })
         val posted = java.util.Collections.synchronizedList(mutableListOf<String>())
         val codes = Codes(

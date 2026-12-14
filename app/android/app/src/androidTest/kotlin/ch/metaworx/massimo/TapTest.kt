@@ -176,8 +176,8 @@ class TapTest : EmulatorTest() {
         assertEquals(t.origin, page.text("#login-server-address"))
         page.click("#login-server-more")
         page.waitFor("!document.getElementById('login-server-facts').classList.contains('hidden')", "the server's ⓘ")
-        val fp = page.text("#login-server-fp")
-        assertTrue("the card shows $fp, the server's certificate is ${t.fp}", Fingerprint.same(fp, t.fp))
+        // the app pinned the server's CA with the certificate trusted, and the card names what it trusts
+        assertEquals(CaTrust.fingerprintOf(caOf(t)), page.text("#login-server-ca"))
         assertTrue("the card shows no instance id", page.text("#login-server-node").isNotBlank())
         signIn(t, A, keep = false)
         for (entry in listOf("#menu-server-settings", "#menu-app-settings")) {

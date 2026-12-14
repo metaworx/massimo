@@ -96,6 +96,9 @@ class KeysLeft(
     /** endedSession drops the session [sessionId] of [user]'s, made at [createdAt], from those left on the server [id]: it was ended after all, its code with it. */
     fun endedSession(id: String, user: String, sessionId: Long, createdAt: String = "") = servers.ended(id, listOf(SessionLeft(user, sessionId, createdAt)))
 
+    /** record is the server [s] as it is now, for a request after a probe that may have changed what the app trusts of it. */
+    fun record(s: Server): Server = servers.get(s.id) ?: s
+
     /** hold records [held] as the session the app holds at the server [id] (D102-A). */
     fun hold(id: String, held: HeldSession) = servers.hold(id, held)
 
@@ -106,8 +109,8 @@ class KeysLeft(
      * with its revoke code, so that the next check revokes it; one the server has no more (404), as
      * [revoke] treats it, is gone and noted nowhere ([noted] says which are noted).
      */
-    fun undoKey(id: String, url: String, fp: String, bearer: String, user: String, keyId: Long, key: String): Boolean = try {
-        api.revoke(url, fp, bearer, user, keyId)
+    fun undoKey(id: String, url: String, pin: Pin, bearer: String, user: String, keyId: Long, key: String): Boolean = try {
+        api.revoke(url, pin, bearer, user, keyId)
         true
     } catch (e: IOException) {
         if (noted(e)) runCatching { add(id, user, keyId, RevokeCode.of(key)) }
@@ -155,12 +158,14 @@ class KeysLeft(
     fun revoke(s: Server, url: String, session: String, me: ServerApi.Me): List<Long> {
         // the session that is asking, as a dismissal remembers it: its token's id, the secret itself where the server gave none
         val asker = if (me.tokenId > 0) "t${me.tokenId}" else "s$session"
+        // [s] may have been read before a probe that pinned the CA or moved the address: the record as it is now
         val now = servers.get(s.id) ?: return emptyList()
         val keys = now.unrevoked.filter { it.user == me.user }
         val sessions = now.unended.filter { it.user == me.user }
-        if (keys.isEmpty() && sessions.isEmpty() || !s.has(url)) return emptyList()
+        // an address of the record as read, or one it has learnt since, a redirect's
+        if (keys.isEmpty() && sessions.isEmpty() || !(s.has(url) || now.has(url))) return emptyList()
         val listed = try {
-            api.tokens(url, s.fp, session, me.user)
+            api.tokens(url, now.pin, session, me.user)
         } catch (e: ServerApi.Refused) {
             return emptyList()
         } catch (e: IOException) {
@@ -185,7 +190,7 @@ class KeysLeft(
                 return true
             }
             try {
-                api.revoke(url, s.fp, session, me.user, id)
+                api.revoke(url, now.pin, session, me.user, id)
                 gone()
                 revoked.add(id)
             } catch (e: ServerApi.Refused) {
@@ -216,7 +221,7 @@ class KeysLeft(
                         keysGone.add(k)
                     } else {
                         if (!k.refused) servers.refuse(s.id, listOf(k))
-                        question(s, url, session, asker, me.user, k, t)
+                        question(now, url, session, asker, me.user, k, t)
                     }
                     continue
                 }
@@ -257,7 +262,7 @@ class KeysLeft(
                 Choice.KEEP -> servers.revoked(s.id, listOf(k))
                 Choice.LATER -> synchronized(asking) { dismissed[key] = asker }
                 Choice.REVOKE -> try {
-                    api.revoke(url, s.fp, session, user, k.id)
+                    api.revoke(url, s.pin, session, user, k.id)
                     servers.revoked(s.id, listOf(k))
                 } catch (e: ServerApi.Failed) {
                     if (e.status == HttpURLConnection.HTTP_NOT_FOUND) servers.revoked(s.id, listOf(k)) else log.warn("keys left: the key ${k.id} of ${s.id} was not revoked at ${where(url)}: ${what(e)}")

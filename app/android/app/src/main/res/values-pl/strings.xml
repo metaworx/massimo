@@ -48,4 +48,11 @@
     <string name="ask_revoke_yes">Odwołaj</string>
     <string name="ask_revoke_no">Zachowaj</string>
     <string name="ask_revoke_later">Możesz też odwołać go później w Moim profilu.</string>
+    <string name="err_unproven">Ten adres nie wykazał, że jest serwerem, więc nic do niego nie wysłano.</string>
+    <string name="err_cert_dates">Certyfikat serwera jest ważny od %1$s do %2$s, a zegar tego telefonu wskazuje %3$s. Sprawdź datę i godzinę telefonu; jeśli są poprawne, trzeba odnowić certyfikat na serwerze.</string>
+    <string name="probe_redirect_plain">Ten adres przekierowuje na adres bez szyfrowania, za czym Massimo nie podąża.</string>
+    <string name="probe_redirect_loop">Ten adres przekierowuje więcej niż pięć razy z rzędu.</string>
+    <string name="probe_redirect_bad">Ten adres przekierowuje na coś, co nie jest serwerem Massimo.</string>
+    <string name="new_key_title">Nowy klucz serwera</string>
+    <string name="new_key_text">%1$s ma nowy klucz, potwierdzony przez stary. Może być konieczne ponowne zalogowanie. Przeglądarka z zainstalowanym starym certyfikatem CA potrzebuje nowego.</string>
 </resources>

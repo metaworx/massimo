@@ -134,7 +134,7 @@ class Sessions(
     private val keeper: SessionKeeper,
     private val logins: LoginStore,
     private val api: ServerApi,
-    private val probe: (List<String>, String?) -> List<ProbeResult>,
+    private val probe: (List<String>, Pin?) -> List<ProbeResult>,
     private val left: KeysLeft? = null,
     private val log: Logger,
     checks: Checks = Checks(),
@@ -323,7 +323,7 @@ class Sessions(
         owe(s, keyId)
         if (!s.has(url)) return null
         val session = try {
-            api.loginKey(url, s.fp, key)
+            api.loginKey(url, s.pin, key)
         } catch (e: Exception) {
             if (e is ServerApi.Refused || e is BindGone) waive(s, keyId)
             // D134-A: after the list's Exit nothing is logged as failed
@@ -463,7 +463,7 @@ class Sessions(
         if (!s.has(url)) return Look(user(s))
         if (stopped()) return Look(null)
         return try {
-            val me = api.whoami(url, s.fp, token)
+            val me = api.whoami(url, s.pin, token)
             synchronized(checked) { clock.remove(s.id) }
             // the list's Exit meanwhile (stopped): nothing written or revoked after it
             if (stopped()) return Look(null)
@@ -544,7 +544,7 @@ class Sessions(
         val token = held(s) ?: return 0
         if (!s.has(url)) return 0
         return try {
-            learnKeyId(s, api.whoami(url, s.fp, token), kept)
+            learnKeyId(s, api.whoami(url, s.pin, token), kept)
         } catch (e: ServerApi.Refused) {
             forgetIf(s, token)
             0
@@ -635,12 +635,16 @@ class Sessions(
                 p.submit(
                     Callable {
                         try {
-                            val url = Addresses.answering(s, probe(listOf(s.lan, s.remote).filter { it.isNotEmpty() }, s.fp.ifEmpty { null }))
+                            val url = Addresses.answering(s, probe(listOf(s.lan, s.remote).filter { it.isNotEmpty() }, s.pin))
+                            // the probe may have pinned the CA; a session made under an old key goes to no new one (D21-D)
+                            val now = left?.record(s) ?: s
                             val ended = if (url == null) {
                                 if (!stopped()) log.warn("sign out: ${s.id} did not answer; its session is not ended there")
                                 false
+                            } else if (s.ca.isNotEmpty() && now.ca != s.ca) {
+                                false
                             } else {
-                                end(s, url, token)
+                                end(now, url, token)
                             }
                             if (ended) unleave(s, was)
                             ended
@@ -672,7 +676,7 @@ class Sessions(
         val token = held(s) ?: return Revoke.BY_KEY
         if (kept.keyId <= 0 || !s.has(url)) return Revoke.BY_KEY
         try {
-            api.revoke(url, s.fp, token, kept.user, kept.keyId)
+            api.revoke(url, s.pin, token, kept.user, kept.keyId)
         } catch (e: ServerApi.Refused) {
             forgetIf(s, token)
             return Revoke.BY_KEY
@@ -737,11 +741,11 @@ class Sessions(
      */
     fun revokeWithKey(s: Server, url: String, user: String, secret: LoginSecret): KeyRevoke {
         return try {
-            api.revokeSelf(url, s.fp, secret.key, user, secret.id)
+            api.revokeSelf(url, s.pin, secret.key, user, secret.id)
             KeyRevoke.REVOKED
         } catch (e: ServerApi.Refused) {
             // D160-A: the key's revoke code at once too; the key stays noted as refused, whatever the code does
-            runCatching { api.revokeCode(url, s.fp, RevokeCode.of(secret.key)) }
+            runCatching { api.revokeCode(url, s.pin, RevokeCode.of(secret.key)) }
             KeyRevoke.REFUSED // the server takes the key no more: revoked already, or given a new secret (D137-A)
         } catch (e: BindGone) {
             byCode(s, url, secret) // D153-C
@@ -761,7 +765,7 @@ class Sessions(
     // matches a live key by its code alone). Only a 204 is revoked; after Exit the
     // request is not sent (D134-A), and the answer is a failure.
     private fun byCode(s: Server, url: String, secret: LoginSecret): KeyRevoke =
-        if (api.revokeCode(url, s.fp, RevokeCode.of(secret.key)) == ServerApi.Taken.TAKEN) {
+        if (api.revokeCode(url, s.pin, RevokeCode.of(secret.key)) == ServerApi.Taken.TAKEN) {
             KeyRevoke.REVOKED
         } else {
             log.warn("turn off: the key of ${s.id} was refused (403), and its revoke code was not taken at ${where(url)}")
@@ -774,7 +778,7 @@ class Sessions(
     // a logout does not end, and the log leaves it out.
     private fun end(s: Server, url: String, token: String, quietKey: Boolean = false): Boolean {
         return try {
-            api.logout(url, s.fp, token)
+            api.logout(url, s.pin, token)
             true
         } catch (e: ServerApi.Refused) {
             true

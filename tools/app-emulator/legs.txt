@@ -22,7 +22,8 @@
 #   TapTest 143, CodesTest 113                              = 256
 #   ListTest 111, SessionsTest 56, ForgetAllTest 29,
 #   KeepTest 26, ConnectPageTest 23                         = 245
+# ServerCaTest, not yet measured, is in the third.
 package ch.metaworx.massimo
 1: BoundTest HeldTest
 2: TapTest CodesTest
-3: ListTest SessionsTest ForgetAllTest KeepTest ConnectPageTest
+3: ListTest SessionsTest ForgetAllTest KeepTest ConnectPageTest ServerCaTest

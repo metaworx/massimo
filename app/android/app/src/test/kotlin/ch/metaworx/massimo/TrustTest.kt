@@ -1,0 +1,752 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package ch.metaworx.massimo
+
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
+import com.sun.net.httpserver.HttpsConfigurator
+import com.sun.net.httpserver.HttpsServer
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.io.IOException
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.security.KeyPair
+import java.security.KeyStore
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import java.util.Collections
+import java.util.concurrent.Executor
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+
+/**
+ * What the app asks of an address before it sends anything it holds there
+ * (AP ServerTrust, Block 7): the probe's and the requests' trust, the signed
+ * answer, the hand-over, a new key and a redirect, against fake servers on
+ * the loopback with certificates made here.
+ */
+class TrustTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val box = TestCerts.box()
+    private val other = TestCerts.box("deadbeef")
+    private val signer = TestCerts.proofCert(box)
+    private val texts = Texts { id, _ -> "$id" }
+    private val sites = mutableListOf<Site>()
+
+    // the certificates the phone's own authorities vouch for in a test
+    private val vouched = Collections.synchronizedSet(mutableSetOf<X509Certificate>())
+    private val system = Prober.SystemTrust { chain, _, _ -> if (chain[0] !in vouched) throw CertificateException("not trusted") }
+
+    private class Notes : Learnt {
+        val got: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+        override fun pinned(id: String, ca: String) {
+            got.add("pinned $id $ca")
+        }
+
+        override fun newKey(id: String, ca: String) {
+            got.add("newKey $id $ca")
+        }
+
+        override fun answeredCert(id: String, origin: String) {
+            got.add("cert $id $origin")
+        }
+
+        override fun moved(id: String, from: String, to: String, permanent: Boolean) {
+            got.add("moved $id $from $to $permanent")
+        }
+    }
+
+    private val notes = Notes()
+
+    private class Seen(val path: String, val headers: Map<String, String>)
+
+    // Site is a server on the loopback, over TLS with [leaf] and the CA after
+    // it in the chain, or over plain HTTP without one.
+    private inner class Site(val leaf: TestCerts.Made?, ca: TestCerts.Made? = box) {
+        val seen: MutableList<Seen> = Collections.synchronizedList(mutableListOf())
+        val routes = mutableMapOf<String, (HttpExchange) -> Unit>()
+        private val server: HttpServer
+        val base: String
+        val origin: String get() = base.removeSuffix("/")
+        val fp: String get() = Fingerprint.of(leaf!!.cert.encoded)
+
+        init {
+            val address = InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0)
+            server = if (leaf == null) {
+                HttpServer.create(address, 0)
+            } else {
+                val store = KeyStore.getInstance("PKCS12").apply { load(null, null) }
+                val chain = listOfNotNull(leaf.cert, ca?.cert).toTypedArray<java.security.cert.Certificate>()
+                store.setKeyEntry("server", leaf.key, PASSWORD, chain)
+                val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, PASSWORD) }
+                HttpsServer.create(address, 0).apply {
+                    httpsConfigurator = HttpsConfigurator(SSLContext.getInstance("TLS").apply { init(keys.keyManagers, null, null) })
+                }
+            }
+            server.createContext("/") { e ->
+                val path = e.requestURI.path
+                seen.add(Seen(path, e.requestHeaders.entries.associate { it.key.lowercase() to it.value.joinToString(",") }))
+                val route = routes[path]
+                if (route == null) send(e, 404, "{}") else route(e)
+            }
+            server.start()
+            base = "${if (leaf == null) "http" else "https"}://127.0.0.1:${server.address.port}/"
+            routes["/healthz"] = { send(it, 200, JSONObject().put("ok", true).put("node_id", NODE).toString()) }
+            sites.add(this)
+        }
+
+        fun send(e: HttpExchange, status: Int, body: String) {
+            val bytes = body.toByteArray()
+            e.responseHeaders.add("Connection", "close")
+            e.sendResponseHeaders(status, bytes.size.toLong())
+            e.responseBody.use { it.write(bytes) }
+        }
+
+        fun redirect(path: String, status: Int, to: String) {
+            routes[path] = { e ->
+                e.responseHeaders.add("Location", to)
+                send(e, status, "")
+            }
+        }
+
+        // answers gives the signed answer naming [kind]: the certificate shown, or the origin asked
+        fun answers(kind: String = "cert", node: String = NODE, by: TestCerts.Made = signer) {
+            routes["/api/v1/server-proof"] = { e ->
+                val asked = JSONObject(e.requestBody.readBytes().toString(Charsets.UTF_8))
+                val value = if (kind == "cert") fp else asked.getString("origin")
+                send(e, 200, TestCerts.answer(by, asked, node, kind, value).toString())
+            }
+        }
+
+        fun states(vararg statements: JSONObject) {
+            routes["/api/v1/key-statements"] = { send(it, 200, JSONObject().put("statements", JSONArray(statements.toList())).toString()) }
+        }
+
+        fun paths(): List<String> = synchronized(seen) { seen.map { it.path } }
+
+        fun sent(header: String): Boolean = synchronized(seen) { seen.any { header in it.headers } }
+
+        fun stop() = server.stop(0)
+    }
+
+    @After
+    fun stop() = sites.forEach { it.stop() }
+
+    private fun prober(proven: Proven = Proven()) = Prober("Massimo/test", texts, system, proven = proven, learnt = notes)
+
+    private fun api(proven: Proven = Proven()) = ServerApi("Massimo/test", system, proven = proven, learnt = notes)
+
+    private fun probe(site: Site, pin: Pin?, with: Prober = prober()) = with.probe(listOf(site.base), pin).single()
+
+    private fun caPin(ca: TestCerts.Made = box) = Pin(fp = "SHA256:" + "AB:".repeat(31) + "AB", ca = ca.ca, node = NODE, id = "s1")
+
+    @Test
+    fun aServerUnderItsCaIsReadAtOnce() {
+        val site = Site(TestCerts.leaf(box))
+        val r = probe(site, caPin())
+        assertTrue(r.error, r.ok)
+        assertEquals(box.ca, r.tls!!.caKey)
+        assertEquals(listOf("/healthz"), site.paths())
+    }
+
+    @Test
+    fun anotherCasServerIsReadNothingOf() {
+        val site = Site(TestCerts.leaf(other), other)
+        val r = probe(site, caPin())
+        assertFalse(r.ok)
+        assertFalse("the user may be asked", r.tls!!.trusted)
+        assertEquals(other.ca, r.tls!!.caKey)
+        assertFalse("healthz is not read", "/healthz" in site.paths())
+        assertFalse(site.sent("authorization"))
+    }
+
+    @Test
+    fun aProxiedAddressIsProvenByTheSignedAnswer() {
+        val site = Site(TestCerts.selfSigned("proxy"), null)
+        vouched.add(site.leaf!!.cert)
+        site.answers()
+        val p = prober()
+        val r = probe(site, caPin(), p)
+        assertTrue(r.error, r.ok)
+        val asked = site.seen.first { it.path == "/api/v1/server-proof" }
+        // the server's cross-origin protection refuses a request with these that a proxy passed on under another Host
+        assertFalse("origin" in asked.headers)
+        assertFalse("sec-fetch-site" in asked.headers)
+        assertFalse("authorization" in asked.headers)
+        assertEquals("Massimo/test", asked.headers["user-agent"])
+        assertTrue(notes.got.contains("cert s1 ${site.origin}"))
+        site.seen.clear()
+        assertTrue(probe(site, caPin(), p).ok)
+        assertEquals("the proof is kept while the app runs", listOf("/healthz"), site.paths())
+    }
+
+    @Test
+    fun aCertificateTheSystemTrustsDoesNotProveTheServer() {
+        val site = Site(TestCerts.selfSigned("proxy"), null)
+        vouched.add(site.leaf!!.cert)
+        for (answer in listOf<() -> Unit>({ }, { site.answers(node = "another") }, { site.answers(by = TestCerts.proofCert(other)) })) {
+            answer()
+            val r = probe(site, caPin())
+            assertFalse(r.ok)
+            assertEquals("", r.node)
+            assertEquals("${R.string.err_unproven}", r.error)
+            assertTrue("no trust question of a certificate the phone trusts", r.tls!!.trusted)
+        }
+    }
+
+    @Test
+    fun anOriginAnswerCountsWithTheSystemsAuthorityAloneAndNeverAfterACert() {
+        val site = Site(TestCerts.selfSigned("proxy"), null)
+        site.answers("origin")
+        assertFalse("a certificate no authority vouches for", probe(site, caPin()).ok)
+        vouched.add(site.leaf!!.cert)
+        assertTrue(probe(site, caPin()).ok)
+        // an address that named its certificate once, this run or before, never falls back to naming itself
+        val named = Proven()
+        site.answers("cert")
+        assertTrue(probe(site, caPin(), prober(named)).ok)
+        site.answers("origin")
+        assertFalse(probe(site, caPin().copy(certAt = setOf(site.origin))).ok)
+        assertThrows(Unproven::class.java) { Asker("Massimo/test", system, named, notes, 4000).answer(site.base, caPin()) }
+    }
+
+    @Test
+    fun theHandOverPinsTheCaWithoutAQuestion() {
+        val old = TestCerts.selfSigned()
+        val oldFp = Fingerprint.of(old.cert.encoded)
+        val site = Site(TestCerts.leaf(box))
+        site.states(TestCerts.statement("certificate", NODE, oldFp, box, old))
+        val pin = Pin(fp = oldFp, node = NODE, id = "s1")
+        val r = probe(site, pin)
+        assertTrue(r.error, r.ok)
+        assertEquals(listOf("pinned s1 ${box.ca}"), notes.got)
+        assertFalse(site.sent("authorization"))
+    }
+
+    @Test
+    fun aStatementThatDoesNotHoldAsksTheTrustQuestion() {
+        val old = TestCerts.selfSigned()
+        val oldFp = Fingerprint.of(old.cert.encoded)
+        val site = Site(TestCerts.leaf(box))
+        for (statement in listOf(
+            TestCerts.statement("certificate", "another", oldFp, box, old),
+            TestCerts.statement("certificate", NODE, oldFp, box, TestCerts.selfSigned()),
+            // the connection shows a certificate of another CA than the one named
+            TestCerts.statement("certificate", NODE, oldFp, other, old),
+        )) {
+            site.states(statement)
+            val r = probe(site, Pin(fp = oldFp, node = NODE, id = "s1"))
+            assertFalse(r.ok)
+            assertFalse(r.tls!!.trusted)
+        }
+        // and none is followed for a server that has a CA pinned
+        site.states(TestCerts.statement("certificate", NODE, oldFp, box, old))
+        assertFalse(probe(site, Pin(fp = oldFp, ca = other.ca, node = NODE, id = "s1")).ok)
+        assertEquals(emptyList<String>(), notes.got)
+    }
+
+    @Test
+    fun aCaSignedCertificatesKeyHandsNothingOver() {
+        // the key of a server certificate, long past its end, signs no hand-over to another CA
+        for (stolen in listOf(TestCerts.leaf(box, from = -60, until = -30), TestCerts.leaf(box))) {
+            val fp = Fingerprint.of(stolen.cert.encoded)
+            val site = Site(TestCerts.leaf(other), other)
+            site.states(TestCerts.statement("certificate", NODE, fp, other, stolen))
+            val r = probe(site, Pin(fp = fp, node = NODE, id = "s1"))
+            assertFalse(r.ok)
+            assertFalse(r.tls!!.trusted)
+            assertEquals(emptyList<String>(), notes.got)
+        }
+    }
+
+    @Test
+    fun aCaOfThePinnedCertificatesOwnKeyIsPinnedNever() {
+        val old = TestCerts.selfSigned("Massimo box CA 0badcafe")
+        val itsOwn = TestCerts.box(keys = KeyPair(old.cert.publicKey, old.key))
+        val site = Site(old, itsOwn)
+        assertTrue(probe(site, Pin(fp = site.fp, node = NODE, id = "s1")).ok)
+        assertEquals(emptyList<String>(), notes.got)
+    }
+
+    @Test
+    fun aCertificateOfTheCaOutsideItsDatesIsAnErrorWithTheDates() {
+        val expired = TestCerts.leaf(box, from = -30, until = -1)
+        val site = Site(expired)
+        site.answers()
+        val said = mutableListOf<List<Any>>()
+        val prober = Prober("Massimo/test", { id, args -> said.add(args.toList()); "$id" }, system, proven = Proven(), learnt = notes)
+        val r = probe(site, caPin(), prober)
+        assertFalse(r.ok)
+        assertTrue("no trust question: trusting cannot help", r.tls!!.trusted)
+        assertEquals("${R.string.err_cert_dates}", r.error)
+        assertEquals("from, to and the phone's clock", 3, said.single().size)
+        assertEquals("nothing asked of it", emptyList<String>(), site.paths())
+    }
+
+    @Test
+    fun aTrustTakesNoCasPlaceForACertificateThatCaSigned() {
+        val expired = TestCerts.leaf(box, from = -30, until = -1)
+        val site = Site(expired)
+        val proven = Proven()
+        assertFalse(probe(site, caPin(), prober(proven)).ok)
+        val store = ServerStore(File(tmp.root, "kept.json"))
+        val s = store.save(JSONObject().put("name", "Home").put("node", NODE).put("remote", site.base))
+        store.trust(s.id, Fingerprint.of(byteArrayOf(1)))
+        store.pinned(s.id, box.ca)
+        val before = store.get(s.id)!!
+        val seen = proven.candidate(site.fp)!!
+        store.trust(s.id, site.fp, seen.ca, seen.follow, leaf = seen.leaf)
+        assertEquals("nothing changes", before, store.get(s.id))
+        // one the CA did not sign takes its place, as the user says
+        store.trust(s.id, Fingerprint.of(TestCerts.selfSigned().cert.encoded), leaf = TestCerts.selfSigned().cert)
+        assertEquals("", store.get(s.id)!!.ca)
+    }
+
+    @Test
+    fun onlyARedirectThatMayBeSavedSaysSo() {
+        val target = Site(TestCerts.leaf(box))
+        val from = Site(TestCerts.leaf(box))
+        vouched.add(target.leaf!!.cert)
+        vouched.add(from.leaf!!.cert)
+        for ((status, forGood) in listOf(301 to true, 302 to false)) {
+            from.redirect("/healthz", status, "${target.base}healthz")
+            val r = probe(from, null)
+            assertTrue(r.error, r.ok)
+            assertEquals(forGood, r.movedForGood)
+            assertEquals(forGood, r.toJson().getBoolean("moved_for_good"))
+        }
+        val plain = Site(null)
+        plain.redirect("/healthz", 301, "${target.base}healthz")
+        assertFalse("over plain HTTP", probe(plain, null).movedForGood)
+    }
+
+    @Test
+    fun theOldCertificateIsRefusedAfterAHandOver() {
+        val old = TestCerts.selfSigned()
+        val before = Site(old, null)
+        val now = Site(TestCerts.leaf(box))
+        now.states(TestCerts.statement("certificate", NODE, before.fp, box, old))
+        now.signedIn()
+        val store = ServerStore(File(tmp.root, "handed.json"))
+        val saved = store.save(JSONObject().put("name", "Home").put("node", NODE).put("remote", now.base))
+        store.trust(saved.id, before.fp)
+        assertTrue(probe(before, store.get(saved.id)!!.pin).ok)
+
+        assertTrue(probe(now, store.get(saved.id)!!.pin, Prober("Massimo/test", texts, system, learnt = store)).ok)
+        before.seen.clear()
+        val r = probe(before, store.get(saved.id)!!.pin)
+        assertFalse("the pinned certificate counts for nothing", r.ok)
+        assertFalse(r.tls!!.trusted)
+        assertThrows(IOException::class.java) { api().me(before.base, store.get(saved.id)!!.pin, "session-1") }
+        assertFalse(before.sent("authorization"))
+    }
+
+    private val plain = object : Sealer {
+        override fun seal(plain: ByteArray, aad: ByteArray): ByteArray = plain.copyOf()
+
+        override fun open(sealed: ByteArray, aad: ByteArray): ByteArray = sealed.copyOf()
+    }
+
+    // Phone is what the app holds of one server whose pinned certificate the
+    // box's CA has taken the place of, hand-over statement and all: the first
+    // probe of a run pins the CA, and what was read before it is out of date.
+    private inner class Phone(name: String) {
+        private val old = TestCerts.selfSigned()
+        val site = Site(TestCerts.leaf(box))
+        val fp = Fingerprint.of(old.cert.encoded)
+        val store = ServerStore(File(tmp.root, "$name-servers.json"))
+        val gone = GoneStore(File(tmp.root, "$name-gone.json"))
+        private val logins = LoginStore(File(tmp.root, "$name-logins.json"))
+        private val learnt = object : Learnt by store {
+            override fun pinned(id: String, ca: String) {
+                store.pinned(id, ca)
+                gone.pinned(id, ca)
+            }
+        }
+        val api = ServerApi("Massimo/test", system, learnt = learnt)
+        val prober = Prober("Massimo/test", texts, system, learnt = learnt)
+        val left = KeysLeft(store, logins, api, {})
+        val sessions = Sessions(SessionKeeper(TokenStore(File(tmp.root, "$name-tokens.json"), plain)), logins, api, prober::probe, left, {})
+        val codes = Codes(store, gone, api, prober::probe, {})
+        val revoker = Revoker(store, logins, sessions, left, prober::probe, Executor { it.run() }, codes, gone) { logins.forget(it) }
+        val id: String
+
+        init {
+            site.states(TestCerts.statement("certificate", NODE, fp, box, old))
+            site.routes["/api/v1/logout"] = { site.send(it, 200, "{}") }
+            site.routes["/api/v1/users/anna/tokens"] = { site.send(it, 200, """[{"id":42,"kind":"api"}]""") }
+            site.routes["/api/v1/users/anna/tokens/42"] = { site.send(it, 200, "{}") }
+            site.routes["/api/v1/tokens/revoke"] = {
+                it.sendResponseHeaders(204, -1)
+                it.close()
+            }
+            site.signedIn()
+            id = store.save(JSONObject().put("name", "Home").put("node", NODE).put("remote", site.base)).id
+            store.trust(id, fp)
+        }
+
+        fun record(): Server = store.get(id)!!
+
+        fun keep() = logins.put(id, KeptLogin("anna", NODE, fp, byteArrayOf(1), byteArrayOf(2), 42))
+
+        fun learn() {
+            assertTrue(prober.probe(listOf(site.base), record().pin).single().ok)
+            assertEquals(box.ca, record().ca)
+        }
+
+        fun asked(path: String) = path in site.paths()
+    }
+
+    private val noKey = Revoker.ByKey { _, _, then -> then(null) }
+
+    @Test
+    fun theSignOutOfAllGoesByTheRecordAsItIsAfterItsProbe() {
+        val p = Phone("all")
+        val before = p.record()
+        p.sessions.put(before, "session-1")
+        assertEquals(1, p.sessions.signOutAll(listOf(before)))
+        assertTrue(p.asked("/api/v1/logout"))
+    }
+
+    @Test
+    fun turnOffAndForgetAllGoByTheRecordAsItIsAfterTheirProbe() {
+        for (all in listOf(false, true)) {
+            val p = Phone("off-$all")
+            p.keep()
+            p.sessions.put(p.record(), "session-1")
+            var went = ""
+            if (all) {
+                p.revoker.forgetAll(noKey) { went = it.revoked.joinToString() }
+                assertEquals(p.id, went)
+            } else {
+                p.revoker.turnOff(p.id, "", noKey) { went = it.outcome.name }
+                assertEquals("REVOKED", went)
+            }
+            assertTrue(p.asked("/api/v1/users/anna/tokens/42"))
+        }
+    }
+
+    @Test
+    fun removeSignsOutByTheRecordAsItIsAfterItsProbe() {
+        val p = Phone("remove")
+        p.sessions.put(p.record(), "session-1")
+        var done = false
+        p.revoker.remove(p.id, "", noKey) { done = it.isSuccess }
+        assertTrue(done)
+        assertTrue(p.asked("/api/v1/logout"))
+    }
+
+    @Test
+    fun theKeysLeftGoByTheRecordAsItIsNow() {
+        val p = Phone("left")
+        val before = p.record()
+        assertTrue(p.left.add(p.id, "anna", 42))
+        p.learn()
+        assertEquals(listOf(42L), p.left.revoke(before, p.site.base, "session-1", ServerApi.Me("anna", 0, 1)))
+        // and at an address the record has learnt since it was read, a redirect's
+        val to = p.site.base.replace("127.0.0.1", "localhost")
+        p.store.moved(p.id, p.site.base, to, false)
+        assertTrue(p.left.add(p.id, "anna", 42))
+        assertEquals(listOf(42L), p.left.revoke(before, to, "session-1", ServerApi.Me("anna", 0, 1)))
+    }
+
+    @Test
+    fun theRevokeCodesGoByTheRecordAsItIsAfterTheirProbe() {
+        // the removed server's own probe, and that of a server of the list with its node
+        for (listed in listOf(false, true)) {
+            val p = Phone("codes-$listed")
+            val code = RevokeCode.of("left there")
+            if (listed) {
+                p.gone.add(Server("gone", "Old", NODE, "", "https://127.0.0.1:1/", "", Server.ASK_START, false), listOf(GoneCode(code, false)))
+            } else {
+                p.gone.add(p.record(), listOf(GoneCode(code, false)))
+                p.store.remove(p.id)
+            }
+            p.codes.postGone()
+            assertTrue(p.asked("/api/v1/tokens/revoke"))
+            assertEquals(emptyList<GoneServer>(), p.gone.list())
+        }
+    }
+
+    @Test
+    fun codesArePostedAtAnAddressTheRecordLearntSince() {
+        val p = Phone("moved")
+        p.learn()
+        val before = p.record()
+        val to = p.site.base.replace("127.0.0.1", "localhost")
+        p.store.moved(p.id, p.site.base, to, false)
+        assertTrue(p.store.leave(p.id, "anna", 42, RevokeCode.of("left there")))
+        assertTrue(p.codes.post(before, to))
+        assertTrue(p.asked("/api/v1/tokens/revoke"))
+    }
+
+    @Test
+    fun thePinnedCertificateUnderTheBoxesCaPinsTheCa() {
+        val site = Site(TestCerts.leaf(box))
+        assertTrue(probe(site, Pin(fp = site.fp, node = NODE, id = "s1")).ok)
+        assertEquals(listOf("pinned s1 ${box.ca}"), notes.got)
+    }
+
+    @Test
+    fun aNewKeyIsFollowedByItsStatement() {
+        val next = TestCerts.box("00000002")
+        val site = Site(TestCerts.leaf(next), next)
+        site.states(TestCerts.statement("ca", NODE, CaTrust.fingerprintOf(box.ca), next, box))
+        val r = probe(site, caPin())
+        assertTrue(r.error, r.ok)
+        assertEquals(listOf("newKey s1 ${next.ca}"), notes.got)
+    }
+
+    @Test
+    fun aRedirectIsFollowedToATargetThatPasses() {
+        val target = Site(TestCerts.leaf(box))
+        val from = Site(TestCerts.leaf(box))
+        for ((status, permanent) in listOf(301 to true, 302 to false)) {
+            notes.got.clear()
+            from.redirect("/healthz", status, "${target.base}healthz")
+            val r = probe(from, caPin())
+            assertTrue(r.error, r.ok)
+            assertEquals(from.base, r.url)
+            assertEquals(target.base, r.movedTo)
+            assertEquals(listOf("moved s1 ${from.base} ${target.base} $permanent"), notes.got)
+        }
+        // another host: the CA's certificate is the server's whatever name it is reached by
+        notes.got.clear()
+        val elsewhere = target.base.replace("127.0.0.1", "localhost")
+        from.redirect("/healthz", 301, "${elsewhere}healthz")
+        val moved = probe(from, caPin())
+        assertTrue(moved.error, moved.ok)
+        assertEquals(elsewhere, moved.movedTo)
+        // another path of the same server
+        notes.got.clear()
+        from.redirect("/healthz", 301, "massimo/healthz")
+        from.routes["/massimo/healthz"] = { from.send(it, 200, """{"ok":true,"node_id":"$NODE"}""") }
+        assertEquals("${from.base}massimo/", probe(from, caPin()).movedTo)
+    }
+
+    @Test
+    fun aRedirectOverPlainHttpMovesNoSavedAddress() {
+        val target = Site(TestCerts.leaf(box))
+        val from = Site(null)
+        from.redirect("/healthz", 301, "${target.base}healthz")
+        val r = probe(from, caPin())
+        assertTrue(r.error, r.ok)
+        assertEquals(listOf("moved s1 ${from.base} ${target.base} false"), notes.got)
+    }
+
+    @Test
+    fun aRedirectNeverGoesToPlainHttpNorASixthTime() {
+        val plain = Site(null)
+        val from = Site(TestCerts.leaf(box))
+        from.redirect("/healthz", 301, "${plain.base}healthz")
+        assertEquals("${R.string.probe_redirect_plain}", probe(from, caPin()).error)
+        assertEquals("nothing asked over plain HTTP", emptyList<String>(), plain.paths())
+
+        from.redirect("/healthz", 302, "/1/healthz")
+        for (i in 1..5) from.redirect("/$i/healthz", 302, "/${i + 1}/healthz")
+        assertEquals("${R.string.probe_redirect_loop}", probe(from, caPin()).error)
+        assertFalse("/6/healthz" in from.paths())
+        from.routes["/5/healthz"] = { from.send(it, 200, """{"ok":true,"node_id":"$NODE"}""") }
+        assertTrue("five in a row", probe(from, caPin()).ok)
+        from.redirect("/healthz", 301, "/elsewhere")
+        assertEquals("${R.string.probe_redirect_bad}", probe(from, caPin()).error)
+    }
+
+    @Test
+    fun aRedirectsTargetThatDoesNotPassIsAFailureForAServerWithACa() {
+        val target = Site(TestCerts.leaf(other), other)
+        val from = Site(TestCerts.leaf(box))
+        from.redirect("/healthz", 301, "${target.base}healthz")
+        val r = probe(from, caPin())
+        assertFalse(r.ok)
+        assertTrue("no question: the CA stays", r.tls!!.trusted)
+        assertEquals("${R.string.err_unproven}", r.error)
+        assertFalse("/healthz" in target.paths())
+        assertEquals(emptyList<String>(), notes.got)
+    }
+
+    @Test
+    fun aRedirectOfAServerWithoutACaAsksOnce() {
+        val cert = TestCerts.selfSigned()
+        val target = Site(cert, null)
+        val from = Site(cert, null)
+        from.redirect("/healthz", 301, "${target.base}healthz")
+        val pin = Pin(fp = from.fp, node = NODE, id = "s1")
+        val proven = Proven()
+        val asked = probe(from, pin, prober(proven))
+        assertFalse(asked.ok)
+        assertEquals("", asked.node)
+        assertEquals(target.base, asked.movedTo)
+        assertFalse(asked.tls!!.trusted)
+        assertEquals("what the user's trust takes", target.origin, proven.candidate(target.fp)!!.follow)
+        assertEquals(emptyList<String>(), notes.got)
+
+        val followed = probe(from, pin.copy(followed = mapOf(target.origin to target.fp)), prober(proven))
+        assertTrue(followed.error, followed.ok)
+        assertEquals("the saved address stays", listOf("moved s1 ${from.base} ${target.base} false"), notes.got)
+        // a server not saved yet holds nothing to compare: any address's check
+        assertTrue(probe(from, Pin(fp = from.fp)).ok)
+    }
+
+    @Test
+    fun aRedirectsTargetPinsNoCaForTheAddressThatRedirects() {
+        val cert = TestCerts.selfSigned()
+        val target = Site(TestCerts.leaf(box))
+        val from = Site(cert, null)
+        from.redirect("/healthz", 301, "${target.base}healthz")
+        val r = probe(from, Pin(fp = from.fp, node = NODE, id = "s1", followed = mapOf(target.origin to target.fp)))
+        assertTrue(r.error, r.ok)
+        assertEquals("no CA pinned by it", listOf("moved s1 ${from.base} ${target.base} false"), notes.got)
+
+        val store = ServerStore(File(tmp.root, "followed.json"))
+        val s = store.save(JSONObject().put("name", "Home").put("node", NODE).put("remote", from.base))
+        store.trust(s.id, from.fp)
+        store.trust(s.id, target.fp, box.ca, target.origin)
+        assertEquals("", store.get(s.id)!!.ca)
+        assertEquals(from.fp, store.get(s.id)!!.fp)
+
+        // a server the system alone vouched for keeps it so
+        val public = store.save(JSONObject().put("name", "Public").put("node", NODE).put("remote", "https://old.example.invalid/"))
+        store.trust(public.id, target.fp, box.ca, target.origin)
+        assertEquals("", store.get(public.id)!!.fp)
+        assertEquals("", store.get(public.id)!!.ca)
+        assertEquals(mapOf(target.origin to target.fp), store.get(public.id)!!.followed)
+        // one added at the target is pinned as any other
+        val added = store.save(JSONObject().put("name", "Added").put("node", NODE).put("remote", target.base))
+        store.trust(added.id, target.fp, box.ca, target.origin, added = true)
+        assertEquals(target.fp, store.get(added.id)!!.fp)
+        assertEquals(box.ca, store.get(added.id)!!.ca)
+        // one added at the address typed, which redirects over plain HTTP, takes what was trusted at the target
+        val typed = store.save(JSONObject().put("name", "Typed").put("node", NODE).put("lan", "http://192.0.2.7/"))
+        store.trust(typed.id, target.fp, box.ca, target.origin, added = true)
+        assertEquals(box.ca, store.get(typed.id)!!.ca)
+        assertEquals(mapOf(target.origin to target.fp), store.get(typed.id)!!.followed)
+    }
+
+    @Test
+    fun aRequestWithABearerGoesToNoPlainAddressOfAServerWithACa() {
+        val site = Site(null)
+        assertThrows(Unproven::class.java) { api().me(site.base, caPin(), "session-1") }
+        assertEquals(emptyList<String>(), site.paths())
+        assertFalse(api().proves(site.base, caPin()))
+        assertTrue("without a CA as before", api().proves(site.base, Pin()))
+    }
+
+    private fun Site.signedIn() {
+        routes["/api/v1/me"] = { send(it, 200, """{"user":{"name":"anna"}}""") }
+    }
+
+    @Test
+    fun aRequestAsksTheSignedAnswerFirst() {
+        val site = Site(TestCerts.selfSigned("proxy"), null)
+        vouched.add(site.leaf!!.cert)
+        site.signedIn()
+        site.answers()
+        val api = api()
+        assertEquals("anna", api.me(site.base, caPin(), "session-1"))
+        assertEquals("the bearer goes after the proof", listOf("/api/v1/server-proof", "/api/v1/me"), site.paths())
+        assertTrue(api.proves(site.base, caPin()))
+    }
+
+    @Test
+    fun nothingHeldGoesWhereTheAnswerDoesNotHold() {
+        for (vouch in listOf(true, false)) {
+            val site = Site(TestCerts.selfSigned("proxy"), null)
+            if (vouch) vouched.add(site.leaf!!.cert)
+            site.signedIn()
+            site.answers(node = "another")
+            assertThrows(IOException::class.java) { api().me(site.base, caPin(), "session-1") }
+            assertThrows(IOException::class.java) { api().loginKey(site.base, caPin(), "key-secret") }
+            assertFalse(api().proves(site.base, caPin()))
+            assertFalse(site.sent("authorization"))
+            assertFalse("/api/v1/me" in site.paths())
+        }
+    }
+
+    @Test
+    fun aPageIsHandedNothingAfterTheCertificateChanged() {
+        val site = Site(TestCerts.selfSigned("proxy"), null)
+        site.signedIn()
+        site.answers()
+        val proven = Proven()
+        val api = api(proven)
+        // a proof of before, of a certificate the address no longer shows
+        proven.passed(caPin(), site.origin, Proven.Pass("SHA256:" + "CD:".repeat(31) + "CD", Vouched.CERT))
+        assertTrue("the run's proof stands", api.proves(site.base, caPin()))
+        assertEquals(emptyList<String>(), site.paths())
+        assertTrue("asked anew, the server answers for what it shows now", api.proves(site.base, caPin(), again = true))
+        assertEquals(listOf("/api/v1/server-proof", "/healthz"), site.paths())
+        site.answers(node = "another")
+        proven.passed(caPin(), site.origin, Proven.Pass("SHA256:" + "CD:".repeat(31) + "CD", Vouched.CERT))
+        assertFalse(api.proves(site.base, caPin(), again = true))
+    }
+
+    @Test
+    fun aRequestUnderTheCaAsksNoAnswer() {
+        val site = Site(TestCerts.leaf(box))
+        site.signedIn()
+        val proven = Proven()
+        assertEquals("anna", api(proven).me(site.base, caPin(), "session-1"))
+        assertEquals(listOf("/api/v1/me"), site.paths())
+        assertNotNull("a page there may be handed the session", proven.pass(caPin(), site.origin))
+    }
+
+    @Test
+    fun theStoreKeepsWhatWasLearnt() {
+        val file = File(tmp.root, "servers.json")
+        val store = ServerStore(file)
+        val s = store.save(JSONObject().put("name", "Home").put("node", NODE).put("remote", "https://old.example.invalid/"))
+        val fp = Fingerprint.of(byteArrayOf(1))
+        store.trust(s.id, fp)
+        store.pinned(s.id, box.ca)
+        store.pinned(s.id, other.ca) // a CA once pinned is not replaced by the hand-over
+        assertEquals(box.ca, ServerStore(file).get(s.id)!!.ca)
+        assertEquals(CaTrust.fingerprintOf(box.ca), ServerStore(file).get(s.id)!!.toJson().getString("ca_fingerprint"))
+        assertFalse("the key itself is not the page's", ServerStore(file).get(s.id)!!.toJson().has("ca"))
+
+        store.newKey(s.id, other.ca)
+        assertTrue(ServerStore(file).get(s.id)!!.newKey)
+        store.toldNewKey(s.id)
+        assertFalse(ServerStore(file).get(s.id)!!.newKey)
+
+        // a redirect for this run: beside the saved address, gone with the process
+        store.moved(s.id, "https://old.example.invalid/", "https://now.example.invalid/", false)
+        assertTrue(store.get(s.id)!!.has("https://now.example.invalid/"))
+        assertFalse(ServerStore(file).get(s.id)!!.has("https://now.example.invalid/"))
+        store.moved(s.id, "https://old.example.invalid/", "https://new.example.invalid/", true)
+        assertEquals("https://new.example.invalid/", ServerStore(file).get(s.id)!!.remote)
+        store.moved(s.id, "https://none.example.invalid/", "https://evil.example.invalid/", true)
+        assertFalse(store.get(s.id)!!.has("https://evil.example.invalid/"))
+
+        // another certificate trusted by the user takes the CA's place
+        store.trust(s.id, Fingerprint.of(byteArrayOf(2)))
+        assertEquals("", store.get(s.id)!!.ca)
+        assertFalse(store.get(s.id)!!.toJson().has("ca_fingerprint"))
+        // a redirect's target trusted is kept beside the pinned certificate
+        store.trust(s.id, Fingerprint.of(byteArrayOf(3)), follow = "https://moved.example.invalid")
+        assertEquals(Fingerprint.of(byteArrayOf(2)), store.get(s.id)!!.fp)
+        assertEquals(mapOf("https://moved.example.invalid" to Fingerprint.of(byteArrayOf(3))), ServerStore(file).get(s.id)!!.followed)
+        assertNull(ServerStore(file).get("none"))
+    }
+
+    private companion object {
+        const val NODE = "node-a"
+        val PASSWORD = "test".toCharArray()
+    }
+}

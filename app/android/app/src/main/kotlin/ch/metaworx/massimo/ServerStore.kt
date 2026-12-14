@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
+import java.security.cert.X509Certificate
 import java.io.IOException
 import java.net.URI
 import java.security.SecureRandom
@@ -124,6 +125,14 @@ data class HeldSession(val user: String, val id: Long, val createdAt: String = "
  * [untraded], the id of the key of a login kept bound that owes the session
  * held a trade for one of its own (AP MobileApp, D166-A, D168-A), its
  * negative where that key can make none in its place (waived), 0 for none.
+ * [ca] is the public key of the server's CA once the app pins it, a [Pin]'s
+ * form (AP ServerTrust, D1-A), "" for none: [fp] then stays what the app
+ * shows and a kept login is bound to, and counts for no connection.
+ * [followed] are the origins a redirect led to that the user trusted, each
+ * with the certificate's fingerprint trusted there,
+ * [certAt] those where a signed answer named a certificate, [newKey] a new CA
+ * key followed and not yet told, and [moved], kept while the process runs
+ * alone, the addresses a redirect of the server's led to (D25-C).
  */
 data class Server(
     val id: String,
@@ -140,7 +149,15 @@ data class Server(
     val unended: List<SessionLeft> = emptyList(),
     val held: HeldSession? = null,
     val untraded: Long = 0,
+    val ca: String = "",
+    val followed: Map<String, String> = emptyMap(),
+    val certAt: Set<String> = emptySet(),
+    val newKey: Boolean = false,
+    val moved: Set<String> = emptySet(),
 ) {
+    /** pin is what the app trusts of the server beside the system's authorities. */
+    val pin: Pin get() = Pin(fp, ca, node, id, followed, certAt)
+
     /**
      * toJson is the server as the connect page sees it, with the user whose
      * login is kept, [login], or "", the user of the session the app holds
@@ -169,7 +186,10 @@ data class Server(
         .put("trusted_at", trustedAt)
         .put("unrevoked", JSONArray().apply { unrevoked.filter { !it.taken }.forEach { put(it.toJson()) } })
         .put("unended", JSONArray().apply { unended.filter { !it.taken }.forEach { put(it.toJson()) } })
-        .apply { if (opening.isNotEmpty()) put("opening", opening) }
+        .apply {
+            if (opening.isNotEmpty()) put("opening", opening)
+            if (ca.isNotEmpty()) put("ca_fingerprint", CaTrust.fingerprintOf(ca))
+        }
 
     /**
      * fileJson is the server as the store keeps it: what the page sees, but
@@ -181,6 +201,11 @@ data class Server(
         remove("login_key")
         remove("login_bound")
         remove("session")
+        remove("ca_fingerprint")
+        if (ca.isNotEmpty()) put("ca", ca)
+        if (followed.isNotEmpty()) put("followed", JSONObject(followed as Map<*, *>))
+        if (certAt.isNotEmpty()) put("cert_at", JSONArray(certAt.toList()))
+        if (newKey) put("new_key", true)
         put("unrevoked", JSONArray().apply { unrevoked.forEach { put(it.fileJson()) } })
         put("unended", JSONArray().apply { unended.forEach { put(it.fileJson()) } })
         held?.let { put("held", it.fileJson()) }
@@ -190,12 +215,12 @@ data class Server(
     /** codes are the revoke codes that wait to be posted at the server: its keys' and sessions' left, not taken (D112-A). */
     fun codes(): List<String> = (unrevoked.filter { !it.taken }.map { it.code } + unended.filter { !it.taken }.map { it.code }).filter(RevokeCode::valid).distinct()
 
-    /** has reports whether [url] is one of the server's two addresses. */
-    fun has(url: String): Boolean = url.isNotEmpty() && (url == lan || url == remote)
+    /** has reports whether [url] is one of the server's addresses: its two, or one a redirect of theirs led to. */
+    fun has(url: String): Boolean = url.isNotEmpty() && (url == lan || url == remote || url in moved)
 
     /**
      * opening is the server's address that [url] is at, where `open` may
-     * load [url]: one of its two addresses, alone or with My profile's
+     * load [url]: one of its addresses ([has]), alone or with My profile's
      * fragment that marks a key, `#profile?key=<id>` (docs/ui.md, "My
      * profile"); null for any other URL.
      */
@@ -225,23 +250,28 @@ data class Server(
  * (D43-A), the first one added until the user chooses; [now] is the time a
  * fingerprint is trusted at.
  */
-class ServerStore(private val file: File, private val now: () -> String = { nowUtc() }) {
+class ServerStore(private val file: File, private val now: () -> String = { nowUtc() }) : Learnt {
     // The servers that had version 1's switch "Ask for my fingerprint or
     // PIN" on, found by load: their session is forgotten once (takeLegacy).
     private val legacy = mutableSetOf<String>()
     private val servers: MutableList<Server> = load()
 
+    // The addresses redirects led to, by server, while the process runs.
+    private val moves = mutableMapOf<String, Set<String>>()
+
     /** list is the servers, in their order. */
     @Synchronized
-    fun list(): List<Server> = servers.toList()
+    fun list(): List<Server> = servers.map(::withMoves)
 
     /** get is the server kept under [id], or null. */
     @Synchronized
-    fun get(id: String): Server? = servers.firstOrNull { it.id == id }
+    fun get(id: String): Server? = servers.firstOrNull { it.id == id }?.let(::withMoves)
 
     /** atStart is the server the app opens at its start, or null for the list. */
     @Synchronized
-    fun atStart(): Server? = servers.firstOrNull { it.start }
+    fun atStart(): Server? = servers.firstOrNull { it.start }?.let(::withMoves)
+
+    private fun withMoves(s: Server): Server = moves[s.id]?.let { s.copy(moved = it) } ?: s
 
     /**
      * secureOf is the `https://` address of the server that has the address [url] ([Server.has]), null where it has none,
@@ -249,7 +279,7 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
      * by the other's clock.
      */
     @Synchronized
-    fun secureOf(url: String): String? = servers.singleOrNull { it.has(url) }?.let { s -> listOf(s.lan, s.remote).firstOrNull { !Origins.plain(it) } }
+    fun secureOf(url: String): String? = list().singleOrNull { it.has(url) }?.let { s -> (listOf(s.lan, s.remote) + s.moved).firstOrNull { !Origins.plain(it) } }
 
     /**
      * save adds [input] where it has no `id`, giving it one, or replaces the
@@ -288,7 +318,13 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
             unended = if (old != null && old.node == node) old.unended else emptyList(),
             held = if (old != null && old.node == node) old.held else null,
             untraded = if (old != null && old.node == node) old.untraded else 0,
+            // the CA stays, as the pinned certificate does: it is trusted anew by its own step
+            ca = old?.ca ?: "",
+            followed = old?.followed ?: emptyMap(),
+            certAt = if (old != null && old.node == node) old.certAt else emptySet(),
+            newKey = old?.newKey ?: false,
         )
+        if (old != null && (old.lan != lan || old.remote != remote)) moves.remove(s.id)
         if (s.start) servers.replaceAll { if (it.start && it.id != s.id) it.copy(start = false) else it }
         val at = servers.indexOfFirst { it.id == s.id }
         if (at >= 0) servers[at] = s else servers.add(s)
@@ -299,16 +335,98 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
     /** remove forgets the server, with its pinned certificate; one not kept is no error. */
     @Synchronized
     fun remove(id: String) {
+        moves.remove(id)
         if (servers.removeAll { it.id == id }) write()
     }
 
-    /** trust pins [fp] for the server, in the server's form, and notes when (`trusted_at`). */
+    /**
+     * trust pins [fp] for the server, in the server's form, and notes when
+     * (`trusted_at`). [ca] is the CA to pin with it, where the certificate
+     * trusted is one the box's CA signed; "" keeps a CA pinned where the
+     * certificate is the one trusted already, and drops it for any other,
+     * which the user trusted in its place. [follow] is the origin a redirect
+     * led to, "" for none, which the user's trust takes (D25-C): for a server
+     * saved before it is kept beside what the app trusts of it, which the
+     * address that redirects still shows; with [added] the server is being
+     * added, and takes what was trusted at the target. [leaf] is the
+     * certificate trusted, where a probe saw it: one a server's pinned CA
+     * signed changes nothing, the CA being trusted for it in its dates and
+     * never outside them.
+     */
     @Synchronized
-    fun trust(id: String, fp: String) {
+    fun trust(id: String, fp: String, ca: String = "", follow: String = "", added: Boolean = false, leaf: X509Certificate? = null) {
         val canonical = Fingerprint.canonical(fp) ?: throw BridgeException(R.string.err_bad_fp)
         val at = servers.indexOfFirst { it.id == id }
         if (at < 0) throw BridgeException(R.string.err_no_server)
-        servers[at] = servers[at].copy(fp = canonical, trustedAt = now())
+        val old = servers[at]
+        if (leaf != null && CaTrust.publicKey(old.ca)?.let { CaTrust.signedBy(leaf, it) } == true) return
+        val followed = if (follow.isEmpty()) old.followed else old.followed + (follow to canonical)
+        // a CA of the target's is not pinned for a server saved before: the address that redirects shows the pinned
+        // certificate, or one the system trusts, which it did not sign
+        if (follow.isNotEmpty() && old.ca.isEmpty() && !added) {
+            servers[at] = old.copy(followed = followed)
+            write()
+            return
+        }
+        val pinned = ca.ifEmpty { if (old.fp == canonical) old.ca else "" }
+        servers[at] = old.copy(
+            fp = canonical,
+            trustedAt = now(),
+            ca = pinned,
+            followed = followed,
+            // another server's key, another server's ways of answering
+            certAt = if (pinned == old.ca) old.certAt else emptySet(),
+            newKey = old.newKey && pinned == old.ca,
+        )
+        write()
+    }
+
+    @Synchronized
+    override fun pinned(id: String, ca: String) {
+        change(id) { if (it.ca.isEmpty()) it.copy(ca = ca) else it }
+    }
+
+    @Synchronized
+    override fun newKey(id: String, ca: String) {
+        change(id) { if (it.ca == ca) it else it.copy(ca = ca, newKey = true) }
+    }
+
+    /** toldNewKey notes that the user was told of the server's new key. */
+    @Synchronized
+    fun toldNewKey(id: String) {
+        change(id) { it.copy(newKey = false) }
+    }
+
+    @Synchronized
+    override fun answeredCert(id: String, origin: String) {
+        change(id) { it.copy(certAt = it.certAt + origin) }
+    }
+
+    /**
+     * moved keeps the address [to] that a redirect of [from], one of the
+     * server's, led to: for this run beside the saved ones, and where
+     * [permanent] in [from]'s place (D25-C).
+     */
+    @Synchronized
+    override fun moved(id: String, from: String, to: String, permanent: Boolean) {
+        val s = servers.firstOrNull { it.id == id } ?: return
+        if (from != s.lan && from != s.remote) return
+        val target = try {
+            address(to)
+        } catch (e: BridgeException) {
+            return
+        }
+        moves[id] = (moves[id] ?: emptySet()) + target
+        if (permanent) change(id) { it.copy(lan = if (it.lan == from) target else it.lan, remote = if (it.remote == from) target else it.remote) }
+    }
+
+    // change writes the server [id] as [to] makes it, where it differs.
+    private fun change(id: String, to: (Server) -> Server) {
+        val at = servers.indexOfFirst { it.id == id }
+        if (at < 0) return
+        val next = to(servers[at])
+        if (next == servers[at]) return
+        servers[at] = next
         write()
     }
 
@@ -593,6 +711,10 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
                     unended = sessionsLeft(o.optJSONArray("unended")),
                     held = heldOf(o.optJSONObject("held")),
                     untraded = o.optLong("untraded"),
+                    ca = CaTrust.canonical(str(o, "ca")) ?: "",
+                    followed = pairs(o.optJSONObject("followed")),
+                    certAt = strings(o.optJSONArray("cert_at")),
+                    newKey = o.optBoolean("new_key"),
                 )
             }.filter { it.id.isNotEmpty() }.let(::oneAtStart).toMutableList()
         } catch (e: JSONException) {
@@ -618,6 +740,12 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
 
         /** nowUtc is the time now as `trusted_at` writes it: RFC 3339 in UTC, to the second. */
         fun nowUtc(): String = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()
+
+        private fun strings(a: JSONArray?): Set<String> =
+            if (a == null) emptySet() else (0 until a.length()).mapNotNull { (a.opt(it) as? String)?.takeIf(String::isNotEmpty) }.toSet()
+
+        private fun pairs(o: JSONObject?): Map<String, String> =
+            if (o == null) emptyMap() else o.keys().asSequence().mapNotNull { k -> Fingerprint.canonical(str(o, k))?.let { k to it } }.toMap()
 
         // keysLeft reads a server's keys left, each {user, id}, leaving out
         // what is not one.

@@ -9,7 +9,7 @@ package ch.metaworx.massimo
  * v1.7, D164-C, F50), once the user has typed its id on the connect page:
  * the saved server keeps its id, its name, its addresses and its choices,
  * and takes the new node. [probe] asks its addresses first, with its
- * pinned fingerprint, as the page's probe does: the node is taken only
+ * pin, as the page's probe does: the node is taken only
  * where an address answers with it now and none with the node saved, so
  * that the page's word alone changes nothing.
  *
@@ -27,7 +27,7 @@ package ch.metaworx.massimo
 class TakeOn(
     private val servers: ServerStore,
     private val sessions: Sessions,
-    private val probe: (List<String>, String?) -> List<ProbeResult>,
+    private val probe: (List<String>, Pin?) -> List<ProbeResult>,
     private val forgetLogin: (String) -> Unit,
 ) {
     /**
@@ -43,7 +43,7 @@ class TakeOn(
         if (want.isEmpty()) throw BridgeException(R.string.err_bad_call)
         if (want == s.node) return s
         val urls = listOf(s.lan, s.remote).filter { it.isNotEmpty() }
-        val results = runCatching { probe(urls, s.fp.ifEmpty { null }) }.getOrDefault(emptyList())
+        val results = runCatching { probe(urls, s.pin) }.getOrDefault(emptyList())
         if (Addresses.answering(s, results) != null) throw BridgeException(R.string.err_take_saved)
         if (results.none { it.ok && it.node == want }) throw BridgeException(R.string.err_take_gone)
         // the session first, so that no check sends it to the new server meanwhile

@@ -66,8 +66,8 @@ class TakeOnTest {
         logins = LoginStore(File(tmp.root, "logins.json"))
         keeper = SessionKeeper(TokenStore(File(tmp.root, "tokens.json"), plain))
         checks = Checks()
-        val probe = { urls: List<String>, fp: String? ->
-            probes.add(urls to fp)
+        val probe = { urls: List<String>, pin: Pin? ->
+            probes.add(urls to pin?.fp?.ifEmpty { null })
             urls.map { u -> answers[u]?.let { ProbeResult(u, ok = true, node = it) } ?: ProbeResult(u, ok = false, error = "refused") }
         }
         sessions = Sessions(keeper, logins, api, probe, null, logged::add, checks)

@@ -11,7 +11,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Addresses chooses the address a server is opened at as the connect page
  * does (docs/app.md, "Which address"): its LAN address where it answers with
- * the server's node, else its remote one. The app uses it where it opens a
+ * the server's node, else its remote one; the address a redirect of the one
+ * taken led to in its place (D25-C). The app uses it where it opens a
  * server without the page: the server marked to open at start (D43-A), and
  * the sign-out of every server. What it does by itself it does at an
  * `https://` address alone ([Origins.byItself]): where a server's `https://`
@@ -26,7 +27,7 @@ object Addresses {
     fun good(s: Server, r: ProbeResult?): Boolean = r != null && r.ok && (s.node.isEmpty() || r.node == s.node)
 
     /** answering is the first of [results], in the order probed, the LAN address first, that is [s] answering, or null. */
-    fun answering(s: Server, results: List<ProbeResult>): String? = results.firstOrNull { good(s, it) }?.url
+    fun answering(s: Server, results: List<ProbeResult>): String? = results.firstOrNull { good(s, it) }?.at
 
     /**
      * pick asks [s]'s two addresses at once with [probe] and takes the LAN
@@ -53,14 +54,12 @@ object Addresses {
             val remote = asked[s.remote]
             val first = done.take().get()
             took(first)
-            if (lan == null || remote == null) return first.url.takeIf { good(s, first) }
-            if (first.url == s.lan) {
-                if (good(s, first)) return s.lan
-                return s.remote.takeIf { good(s, remote.get()) }
-            }
-            if (!good(s, first)) return s.lan.takeIf { good(s, lan.get()) }
+            fun at(r: ProbeResult?): String? = r?.takeIf { good(s, it) }?.at
+            if (lan == null || remote == null) return at(first)
+            if (first.url == s.lan) return at(first) ?: at(remote.get())
+            if (!good(s, first)) return at(lan.get())
             val late = runCatching { lan.get(graceMs, TimeUnit.MILLISECONDS) }.getOrNull()
-            return if (good(s, late)) s.lan else s.remote
+            return at(late) ?: at(first)
         } finally {
             pool.shutdownNow()
         }

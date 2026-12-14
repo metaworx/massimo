@@ -122,7 +122,37 @@ The Login tab shows a dot while such a key or session is there.
   and since when the app trusts it:
   since you compared its fingerprint when you added the server,
   or because a certificate authority the phone knows signed it.
-  While the server does not answer, it shows the fingerprint the app trusts.
+  For a server with a certificate authority of its own box,
+  it shows the fingerprint of that authority's key,
+  the line "box CA key" of `massimo tls show`,
+  and what the authority may sign for.
+  While the server does not answer, it shows what the app trusts.
+
+### How the app knows a server
+
+A box signs its server's certificate with a certificate authority of its own.
+When you add such a server, the app asks you to compare the fingerprint of
+that authority's key with the line "box CA key" of `massimo tls show` on the
+box, once.
+From then on the app trusts whatever that authority signed, at every address:
+a renewed certificate or a new address asks nothing.
+A server you added before is taken over without a question.
+
+What follows holds only for a server the app has such an authority for.
+A server reached only through publicly trusted certificates,
+behind a reverse proxy for one, has none:
+the app trusts it as the phone's browser would, and cannot ask it for proof.
+
+Where the app reaches the server at an address with another certificate,
+behind a reverse proxy for one, it asks the server to prove that the address
+is its own before it sends anything there;
+where the address cannot, the list says so.
+An address that redirects to another is followed,
+never from `https://` to `http://`;
+a server without a certificate authority of its own asks you first,
+naming both addresses.
+If the box takes a new key, the app tells you once;
+you may need to sign in again.
 
 ### Another server answers here
 

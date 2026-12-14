@@ -8,6 +8,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
@@ -104,6 +105,13 @@ abstract class EmulatorTest {
         ) as String
         reloadList()
         return id
+    }
+
+    /** caOf is the fingerprint of the key of [t]'s CA, as its `/healthz` names it. */
+    protected fun caOf(t: Target): String {
+        val (code, body) = Host(t).get("healthz", Rig.auditKey)
+        assertEquals("GET /healthz at ${t.url}", 200, code)
+        return JSONObject(body).getJSONObject("tls").getString("ca_fingerprint")
     }
 
     /** servers are the servers as the app gives them to the list. */

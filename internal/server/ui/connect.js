@@ -240,6 +240,10 @@ function certOf(r) {
     names: Array.isArray(r.names) ? r.names.map(String) : [],
     not_before: String(r.not_before || ""),
     not_after: String(r.not_after || ""),
+    // the box's CA, where it signed the certificate (contract version 11)
+    ca: String(r.ca || ""),
+    ca_names: Array.isArray(r.ca_names) ? r.ca_names.concat(r.ca_addresses || []).map(String) : [],
+    ca_excluded: Array.isArray(r.ca_excluded) ? r.ca_excluded.map(String) : [],
   };
 }
 
@@ -254,11 +258,14 @@ function probeState(s, results) {
   for (const r of results) {
     // bind: the server can bind a login to the phone (healthz's feature key_proof; AP MobileApp v1.7, Block 22)
     if (r && r.ok && (!s.node || r.node === s.node)) {
-      return { state: r.url === s.lan ? "lan" : "remote", url: r.url, cert: certOf(r), bind: r.key_proof === true, version: String(r.version || "") };
+      // moved_to: the address a redirect led to, which answered and is opened
+      return { state: r.url === s.lan ? "lan" : "remote", url: r.moved_to || r.url, cert: certOf(r), bind: r.key_proof === true, version: String(r.version || "") };
     }
   }
   const cert = results.find((r) => r && r.trusted === false && r.fingerprint);
-  if (cert) return { state: "cert", url: cert.url, fingerprint: cert.fingerprint };
+  if (cert) {
+    return { state: "cert", url: cert.moved_to || cert.url, fingerprint: cert.fingerprint, ca: String(cert.ca || ""), from: cert.moved_to ? cert.url : "" };
+  }
   const other = results.find((r) => r && r.ok && typeof r.node === "string" && r.node);
   if (other) return { state: "other", url: other.url, node: other.node, version: String(other.version || "") };
   const failed = results.find((r) => r && r.error);
@@ -282,11 +289,16 @@ async function probeServer(s) {
   const urls = [s.lan, s.remote].filter(Boolean);
   let results = [];
   try {
-    results = urls.length ? (await conn.bridge.probe(urls, s.fp || "")) || [] : [];
+    results = urls.length ? (await conn.bridge.probe(urls, s.fp || "", s.id)) || [] : [];
   } catch (e) {
     results = [{ ok: false, error: e.message }];
   }
   if (conn.probeSeq[s.id] !== seq) return;
+  // the app may have pinned the server's CA or saved the address it moved to: the list read again
+  if (results.some((r) => r && (r.moved_to || (r.ok && r.ca && r.ca !== s.ca_fingerprint)))) {
+    await loadServers();
+    if (conn.probeSeq[s.id] !== seq) return;
+  }
   const p = probeState(s, results);
   conn.probes[s.id] = p;
   const answers = p.state === "lan" || p.state === "remote";
@@ -337,8 +349,8 @@ function probeAll() {
 // http itself (the owner's choice of 2026-12-11: plain at home beside a
 // TLS proxy outside; a pin covers only https), else only where it has no
 // pin and no https address; https with its pinned certificate where it
-// has one; and it answered with the server's node, under its pin with
-// that very certificate where it is https.
+// has one and no CA, the app's own check where it has one; and it
+// answered with the server's node, with no redirect on the way.
 async function moveableLan(s, url) {
   let u;
   try {
@@ -353,11 +365,11 @@ async function moveableLan(s, url) {
   const pin = https ? s.fp || "" : "";
   let r;
   try {
-    [r] = (await conn.bridge.probe([url], pin)) || [];
+    [r] = (await conn.bridge.probe([url], pin, s.id)) || [];
   } catch (e) {
     return false;
   }
-  return !!r && r.ok === true && r.node === s.node && (!pin || r.fingerprint === pin);
+  return !!r && r.ok === true && !r.moved_to && r.node === s.node && (!pin || !!s.ca_fingerprint || r.fingerprint === pin);
 }
 
 // maybeMoveLan takes the address discovery found a saved server at as
@@ -366,14 +378,14 @@ async function moveableLan(s, url) {
 // to the server as it is saved once that probe answered, and only while
 // its LAN address, pin and node are as they were and it still does not
 // answer there. A pinned server moves at once to an https address, its
-// certificate proving it; any other move waits for the user's tap
+// certificate or CA proving it; any other move waits for the user's tap
 // (askMove, H7-move: A), a pinned server's to http too, which its pin
 // does not cover.
 async function maybeMoveLan(s) {
   const url = s && s.node && conn.seen[s.node];
   const p = (s && conn.probes[s.id]) || {};
   if (!url || url === s.lan || (p.state !== "offline" && p.state !== "remote")) return;
-  const proven = !!s.fp && url.startsWith("https://");
+  const proven = !!(s.ca_fingerprint || s.fp) && url.startsWith("https://");
   if (!proven && (conn.moveAsking || conn.moveNo.has(s.id + " " + url))) return;
   if (!(await moveableLan(s, url))) return;
   const now = serverById(s.id);
@@ -665,7 +677,8 @@ async function openServer(id, opts, hash) {
     return;
   }
   if (p.state === "cert") {
-    if (!(await askTrust({ url: p.url, old: s.fp, fresh: p.fingerprint }))) return;
+    const old = p.ca ? s.ca_fingerprint || s.fp : s.fp;
+    if (!(await askTrust({ url: p.url, old, fresh: p.ca || p.fingerprint, ca: !!p.ca, from: p.from }))) return;
     try {
       await conn.bridge.trust(s.id, p.fingerprint);
     } catch (e) {
@@ -1491,15 +1504,16 @@ function fillCert(panel, s) {
   let kind = c ? "cert" : plain ? "plain" : s.fp ? "pinned" : "waiting";
   if (st === "probing" && kind !== "plain") kind = "waiting"; // plain HTTP alone, nothing pinned: none, whatever the probe finds
   if (st === "cert") kind = "changed";
-  const key = JSON.stringify([kind, c, answers ? p.url : "", s.fp || "", s.trusted_at || "", kind === "changed" ? p.fingerprint : ""]);
+  const key = JSON.stringify([kind, c, answers ? p.url : "", s.fp || "", s.ca_fingerprint || "", s.trusted_at || "", kind === "changed" ? p.ca || p.fingerprint : ""]);
   if (box.dataset.key === key) return;
   box.dataset.key = key;
   clear(box);
   if (kind === "changed") {
     // the server shows another certificate than the one trusted: both, the trusted one first
-    const row = (name, fp, cls) => ({ name, value: fp, fingerprint: { cls, name: t(cls === "cert-fp-old" ? "connect.fpCopyOld" : "connect.fpCopyNew") } });
+    const row = (name, fp, cls) => ({ name, value: fp, fingerprint: { cls: cls + (keyForm(fp) ? " ca-key" : ""), name: t(cls === "cert-fp-old" ? "connect.fpCopyOld" : "connect.fpCopyNew") } });
     box.appendChild(textEl("p", t("connect.fpChangedTitle"), "server-fact warn-text server-cert-changed"));
-    box.appendChild(infoFacts([...(s.fp ? [row(t("connect.fpOld"), s.fp, "cert-fp-old")] : []), row(t("connect.fpNew"), p.fingerprint || "", "cert-fp-new")]));
+    const old = p.ca ? s.ca_fingerprint || s.fp : s.fp;
+    box.appendChild(infoFacts([...(old ? [row(t("connect.fpOld"), old, "cert-fp-old")] : []), row(t(p.ca ? "connect.fpCA" : "connect.fpNew"), p.ca || p.fingerprint || "", "cert-fp-new")]));
     return;
   }
   if (kind === "plain") {
@@ -1512,14 +1526,21 @@ function fillCert(panel, s) {
   }
   const sinceTrusted = () => (s.trusted_at ? t("connect.cert.trustedSince", { when: fmtWhen(s.trusted_at) }) : t("connect.cert.trustedPinned"));
   const fingerprint = (fp) => ({ name: t("connect.cert.fingerprint"), value: fp, fingerprint: { cls: "cert-fp", name: t("copy.what", { what: t("connect.cert.fingerprint") }) } });
+  // the CA the app pins, else the one the probe saw
+  const ca = s.ca_fingerprint || (c && c.ca) || "";
+  const caRows = ca ? [{ name: t("connect.cert.ca"), value: ca, fingerprint: { cls: "cert-ca ca-key", name: t("connect.fpCopyCA") } }] : [];
   const facts = elem("div", "server-cert");
   if (kind === "pinned") {
     // the server does not answer: the fingerprint pinned, and since when
     facts.append(textEl("p", t("connect.certPinned"), "muted small server-cert-pinned"),
-      infoFacts([fingerprint(s.fp), { name: t("connect.cert.trusted"), value: sinceTrusted(), cls: "cert-trusted" }]));
+      infoFacts([...caRows, fingerprint(s.fp), { name: t("connect.cert.trusted"), value: sinceTrusted(), cls: "cert-trusted" }]));
   } else {
     const none = "—";
-    const pinned = s.fp && s.fp.toUpperCase() === c.fingerprint.toUpperCase();
+    const pinned = (s.fp && s.fp.toUpperCase() === c.fingerprint.toUpperCase()) || (!!s.ca_fingerprint && c.ca === s.ca_fingerprint);
+    if (c.ca && c.ca === ca) {
+      if (c.ca_names.length) caRows.push({ name: t("connect.cert.caNames"), value: c.ca_names.join(", "), mono: true, cls: "cert-ca-names" });
+      if (c.ca_excluded.length) caRows.push({ name: t("connect.cert.caExcluded"), value: c.ca_excluded.join(", "), mono: true, cls: "cert-ca-excluded" });
+    }
     facts.append(textEl("p", hostOf(p.url), "cert-address cert-of-probe muted small mono"), infoFacts([
       { name: t("connect.cert.subject"), value: c.subject || none, mono: true, cls: "cert-subject" },
       { name: t("connect.cert.issuer"), value: c.self_signed ? t("connect.cert.selfSigned") : c.issuer || none, mono: true, cls: "cert-issuer" },
@@ -1527,6 +1548,7 @@ function fillCert(panel, s) {
       { name: t("connect.cert.from"), value: c.not_before ? fmtWhen(c.not_before) : none, cls: "cert-from" },
       { name: t("connect.cert.until"), value: c.not_after ? fmtWhen(c.not_after) : none, cls: "cert-until" },
       fingerprint(c.fingerprint),
+      ...caRows,
       { name: t("connect.cert.trusted"), value: pinned ? sinceTrusted() : t("connect.cert.trustedSystem"), cls: "cert-trusted" },
     ]));
   }
@@ -1975,11 +1997,19 @@ function initBack() {
 
 // --- adding a server --------------------------------------------------
 
+// keyForm reports whether fp is a CA key's fingerprint, `SHA256:` and
+// base64, as `massimo tls show` writes it, and not a certificate's, hex
+// pairs between colons.
+function keyForm(fp) {
+  return !!fp && fp.split(":").length === 2;
+}
+
 // showFingerprint writes a fingerprint into an element so that a line
 // breaks only after one of its colons, never inside a pair of digits,
 // and a copy of it is the fingerprint as it is.
 function showFingerprint(el, fp) {
   clear(el);
+  el.classList.toggle("ca-key", keyForm(fp));
   const parts = (fp || "").split(":");
   parts.forEach((part, i) => {
     el.append(i < parts.length - 1 ? part + ":" : part);
@@ -2022,7 +2052,9 @@ function initFingerprintSheet() {
 // nameFingerprintSheet names the sheet's fingerprints and their icons in
 // the page's language of the time.
 function nameFingerprintSheet() {
-  for (const [id, key] of [["fp-old", "connect.fpCopyOld"], ["fp-new", "connect.fpCopyNew"]]) {
+  // the new one is the certificate's, or the CA key's, as its label says (askTrust)
+  const fresh = $("fp-new-label").dataset.i18n === "connect.fpCA" ? "connect.fpCopyCA" : "connect.fpCopyNew";
+  for (const [id, key] of [["fp-old", "connect.fpCopyOld"], ["fp-new", fresh]]) {
     fingerprintName($(id), t(key));
     copyLabel($(id).nextElementSibling, t(key));
   }
@@ -2031,15 +2063,24 @@ function nameFingerprintSheet() {
 // askTrust shows the fingerprint sheet for the server at url and
 // resolves true when the user trusts the certificate: fresh, the
 // server's, for the first time, or in place of old, the one trusted
-// until now, whose change it warns of. While it shows, Back closes it as
-// Cancel does (syncBack, closeTop).
-function askTrust({ url, old, fresh }) {
+// until now, whose change it warns of. With ca, fresh is the fingerprint
+// of the key of the box's CA that signed the certificate, which is what
+// the app then pins; from is the address a redirect led here from, which
+// the sheet names beside url; with trusted, a redirect's target whose
+// certificate the phone trusts, where the question is the address. While
+// it shows, Back closes it as Cancel does (syncBack, closeTop).
+function askTrust({ url, old, fresh, ca, from, trusted }) {
   const dlg = $("fp-dialog");
   const params = { address: hostOf(url) };
-  $("fp-title").textContent = old ? t("connect.fpChangedTitle") : t("connect.fpTitle");
-  $("fp-text").textContent = old ? t("connect.fpChangedText", params) : t("connect.fpText", params);
+  $("fp-title").textContent = old ? t("connect.fpChangedTitle") : trusted ? t("connect.movedTitle") : t("connect.fpTitle");
+  const text = trusted ? "connect.movedText" : old ? (ca ? "connect.fpCaChangedText" : "connect.fpChangedText") : ca ? "connect.fpCaText" : "connect.fpText";
+  const moved = from ? t("connect.fpMoved", { from, address: url }) + " " : "";
+  $("fp-text").textContent = moved + t(text, params);
+  const label = $("fp-new-label");
+  label.dataset.i18n = ca ? "connect.fpCA" : "connect.fpNew";
+  label.textContent = t(label.dataset.i18n);
   // the command on the box is code and copies itself, inside the sentence (AP MobileApp, D194-D)
-  $("fp-compare").replaceChildren(...tNodes("connect.fpCompare", { command: copyEl("massimo tls show", { icon: true, cls: "mono tls-command" }) }));
+  $("fp-compare").replaceChildren(...tNodes(ca ? "connect.fpCaCompare" : "connect.fpCompare", { command: copyEl("massimo tls show", { icon: true, cls: "mono tls-command" }) }));
   $("fp-old-row").classList.toggle("hidden", !old);
   showFingerprint($("fp-old"), old);
   showFingerprint($("fp-new"), fresh);
@@ -2072,6 +2113,14 @@ function askTrust({ url, old, fresh }) {
 // is not one the phone trusts; what happened goes to the toast. A server
 // already in the list by its node is left as it is (saveNew). It resolves
 // whether the server is in the list now.
+//
+// An address that redirects (D25-C) gives its target's address to the
+// server only where it moved for good on the same host, over TLS from an
+// address that passed, and the target passed its check. Else the address
+// typed is saved, and unless it moved so, the user is asked first, naming
+// both addresses: on the sheet of the target's certificate, or, where the
+// phone trusts that one, about the redirect itself, whose certificate the
+// server then trusts for that target (movedFp).
 async function addServer(urls, { name, node }) {
   let results;
   try {
@@ -2088,39 +2137,52 @@ async function addServer(urls, { name, node }) {
   }
   let answer = r;
   let fp = "";
+  let movedFp = "";
+  const takes = (x) => !!x.moved_to && x.moved_for_good === true && new URL(x.moved_to).hostname === new URL(x.url).hostname;
+  const sheet = (x, trusted) => ({ url: x.moved_to || x.url, old: "", fresh: x.ca || x.fingerprint, ca: !!x.ca, from: x.moved_to ? x.url : "", trusted });
+  const no = (key) => {
+    say(t(key), { bad: true });
+    return false;
+  };
   if (!r.ok) {
-    if (!(await askTrust({ url: r.url, old: "", fresh: r.fingerprint }))) {
-      say(t("connect.notTrusted"), { bad: true });
-      return false;
-    }
+    if (!(await askTrust(sheet(r, false)))) return no("connect.notTrusted");
     fp = r.fingerprint;
+    // the address typed is asked again with what was trusted, and has to lead where the sheet said
     try {
       [answer] = (await conn.bridge.probe([r.url], fp)) || [];
     } catch (e) {
       answer = { ok: false, error: e.message };
     }
-    if (!answer || !answer.ok) {
+    if (!answer || !answer.ok || (r.moved_to && answer.moved_to !== r.moved_to)) {
       say(t("connect.noAnswer", { address: hostOf(r.url) }) + (answer && answer.error ? " " + answer.error : ""), { bad: true });
       return false;
     }
   }
-  return saveNew({ name, url: answer.url || r.url, node: answer.node || node || "", fp });
+  // a target the first sheet did not name
+  if (answer.moved_to && !takes(answer) && !(fp && r.moved_to)) {
+    if (!(await askTrust(sheet(answer, true)))) return no("connect.movedNotAdded");
+    // a server with a CA passes its check at every target; one without trusts the target's certificate beside its own
+    if (!(fp && r.ca) && answer.fingerprint !== fp) movedFp = answer.fingerprint;
+  }
+  const url = takes(answer) ? answer.moved_to : answer.url || r.url;
+  return saveNew({ name, url, node: answer.node || node || "", fp, movedFp });
 }
 
 // fillsKnown reports whether Add may give a server already in the list
 // the address url: only into its empty slot where, an https address that
-// answers with the server's node and the very certificate pinned for it.
+// answers with the server's node and passes the check of its CA, or shows
+// the very certificate pinned for it where it has none.
 // Anything else (another certificate, http, an address in place of one it
 // has, a server with no pin) is changed in its settings by hand.
 async function fillsKnown(known, where, url) {
   if (!known.fp || known[where] || !url.startsWith("https://")) return false;
   let r;
   try {
-    [r] = (await conn.bridge.probe([url], known.fp)) || [];
+    [r] = (await conn.bridge.probe([url], known.fp, known.id)) || [];
   } catch (e) {
     return false;
   }
-  return !!r && r.ok === true && r.node === known.node && r.fingerprint === known.fp;
+  return !!r && r.ok === true && !r.moved_to && r.node === known.node && (!!known.ca_fingerprint || r.fingerprint === known.fp);
 }
 
 // saveNew keeps a server that answered: a new one named as discovery
@@ -2129,7 +2191,7 @@ async function fillsKnown(known, where, url) {
 // in the list by its node changes nothing of it (fillsKnown aside), and
 // says where its address and certificate are changed. The Add card
 // closes, and the server's row takes the focus.
-async function saveNew({ name, url, node, fp }) {
+async function saveNew({ name, url, node, fp, movedFp }) {
   const where = isPrivateHost(new URL(url).hostname) ? "lan" : "remote";
   const known = node ? conn.servers.find((s) => s.node === node) : null;
   const heard = node ? conn.heard[node] : "";
@@ -2143,7 +2205,8 @@ async function saveNew({ name, url, node, fp }) {
       saved = await conn.bridge.save(Object.assign({}, known, { [where]: url }));
     } else {
       saved = await conn.bridge.save({ name: name || heard || hostOf(url), node, lan: where === "lan" ? url : "", remote: where === "remote" ? url : "", fp: "", ask: "start", push: false, start: conn.servers.length === 0 });
-      if (fp) await conn.bridge.trust(saved.id, fp);
+      if (fp) await conn.bridge.trust(saved.id, fp, true);
+      if (movedFp) await conn.bridge.trust(saved.id, movedFp);
     }
   } catch (e) {
     say(t("connect.saveFailed", { error: e.message }), { bad: true });
