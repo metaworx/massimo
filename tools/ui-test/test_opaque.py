@@ -12,7 +12,7 @@ import time
 import pytest
 
 from conftest import TOKEN, URL, api_call, password_proof, token_user
-from helpers import choose_dots, fill_pair, open_add_user, OPERATOR_PASSWORD, OWNER_PASSWORD, PROOF_HEADER, show_view, wait_rooms, wait_until, sign_in, own_page, remove_user
+from helpers import choose_dots, fill_pair, open_add_user, OPERATOR_PASSWORD, OWNER_PASSWORD, PROOF_HEADER, show_view, wait_rooms, wait_until, sign_in, own_page, remove_user, toast_says
 
 REGISTER = """async ([name, password, token, method, proof, header]) => {
   const opaque = await opaqueModule();
@@ -153,7 +153,7 @@ def test_passwords_registered_in_the_browser(page, case, new_context, after_page
         own.locator("#me-new").fill("third-pass")
         own.locator("#me-again").fill("third-pass")
         own.locator("#me-password-form button[type=submit]").click()
-        assert wait_until(own, "document.getElementById('me-password-msg').classList.contains('ok')", 10), "one's own password is changed"
+        assert toast_says(own, "me.passwordChanged"), "one's own password is changed"
         assert any(u.endswith("/api/v1/login/start") and '"purpose":"proof"' in body for u, body in posts), "the current password is proven by a sign-in"
         assert sign_in_in(probe, name, "third-pass") and not sign_in_in(probe, name, "second-pass"), "the own change took"
         # The two old passwords tried on purpose fall back to the password

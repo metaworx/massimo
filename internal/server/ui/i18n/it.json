@@ -2279,6 +2279,7 @@
   "me.none": "Nessuna autenticazione.",
   "me.changePassword": "Cambia password",
   "me.passwordChanged": "Password cambiata.",
+  "me.passwordChangedOn": "modificata il {date}",
   "me.setPassword": "Imposta una password",
   "me.setPasswordHint": "Accedi solo con chiavi API. Con una password puoi accedere anche con il tuo nome da qualsiasi browser; viene registrata tramite OPAQUE e resta in questo browser.",
   "me.passwordSet": "Password impostata.",

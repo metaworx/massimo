@@ -9,7 +9,8 @@
  * it (a user's end), whose draft compares the minute the field holds.
  * Moved from users.js with System settings → Users (AP UiParts, Block
  * 10); apiUntil, the API's form of a holiday's end, is model/room.ts'. An API time as date and time, fmtWhen, moved from backup.js
- * with Backup and restore; the notifications' card reads it too.
+ * with Backup and restore; the notifications' card reads it too. An API
+ * time as a date alone, fmtDate.
  */
 
 /** localOf is an API time as a DateTime's value, "" for none (localDateTimeValue of app.js). */
@@ -29,6 +30,11 @@ export function isoOf(local: string): string | null {
 export function fmtWhen(iso: string): string {
   return new Intl.DateTimeFormat(i18n.lang, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })
     .format(new Date(iso));
+}
+
+/** fmtDate is an API time as a date with its year, no time, in the page's language. */
+export function fmtDate(iso: string): string {
+  return new Intl.DateTimeFormat(i18n.lang, { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
 }
 
 /** fmtShortTime is an instant (ms) as day, month and time, in the page's language, the hour of 24; the plain scripts reach it as MassimoParts.fmtShortTime. */

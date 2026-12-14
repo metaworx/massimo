@@ -38,7 +38,7 @@ import pytest
 from conftest import TOKEN, api_call, keys_only_page
 from helpers import (choose_dots, fill_pair, open_add_user, frames, LEAVING_DIALOG, mismatch_said_once, OPEN_SERVER, OPERATOR_PASSWORD, own_page, owner_card, page_text, PASSWORD_CASES,
                      REAL_REGISTER, remove_user, requests_noted, rule_line, safe_route, SAME_LINE, scroll_width, show_view, sign_in, sign_out,
-                     stub_creation, STUB_REGISTER, user_writes, wait_held, wait_until, WATCH_LINE)
+                     stub_creation, STUB_REGISTER, toast_says, user_writes, wait_held, wait_until, WATCH_LINE)
 
 
 SHORT = "mxtqvzl"  # seven letters, refused
@@ -296,8 +296,9 @@ def check_profile(page, name):
         submit_profile(page, FINE, "")
         assert wait_until(page, "document.getElementById('me-password-msg').textContent === t('setup.mismatch')", 3), "an empty repetition"
         assert page.evaluate("document.getElementById('me-again-problem').textContent") == "", "said once, on the form's line"
+        taken = "me.passwordChanged" if page.evaluate("state.me.user.has_password") else "me.passwordSet"
         submit_profile(page, FINE, FINE)
-        assert wait_until(page, "document.getElementById('me-password-msg').classList.contains('ok')", 10), "eight characters are saved"
+        assert toast_says(page, taken), "eight characters are saved"
         assert page.evaluate("window.__registered") == [FINE] and len(put) == 1 and put[0].get("record") == "r", f"registered and sent: {put}"
     finally:
         stop()
