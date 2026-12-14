@@ -8,6 +8,120 @@ the next minor, a fix counts the suffix up.
 
 ## [Unreleased]
 
+## [0.18.0-alpha.3] - 2026-12-14
+
+### Added
+
+- A database that stalls a sign-in is now logged: once at first, then
+  once every 30 seconds with the number of sign-ins told to try again.
+
+### Fixed
+
+- A room's week programme that could not be read is no longer shown
+  as a flat 17 °C week: it is not offered to Copy or sent, and the
+  read's error is shown.
+
+- The web UI no longer flashes the top bar's logo before the sign-in:
+  it shows the Massimo mark until the session is known, and an error
+  with Retry when the server does not answer.
+
+- A stalled database no longer holds every sign-in: a sign-in that
+  waits half a second for it is told to try again, so the others go on.
+
+- A Raspberry Pi 1 uses far less memory after repeated wrong
+  passwords: the server frees the memory of finished password
+  checks before it starts the next ones.
+
+- At 1100 px, in fonts with wider digits such as DejaVu Sans, a device
+  row's values stay inside the tile and a holiday's label wraps, so
+  the tile's tools stay level with AUTO.
+
+- A setting of a thermostat saved while the page was still reading the
+  device could afterwards be shown with its old value, such as the
+  offset in the device list.
+
+- A settings change made just before a session ended is no longer lost:
+  the same user's next sign-in sends it unless it was changed since or
+  is over 12 hours old, and a notice names what was not saved.
+
+- A Cube restore no longer overwrites a rename, move or removal of a
+  room or device made while it runs: it waits for one in progress, and
+  such a change waits for the restore.
+
+- A restore that moves a device to another room now sets the masters of
+  the rooms it changes: no room keeps a master that is not in it, and a
+  room with no radiator or wall thermostat gets none.
+
+- A restore of users and sign-in from a backup without opaque.key is now
+  refused before anything changes; it resealed every secret on the box
+  with a key that was then lost.
+
+- Android app: Store login asks for the password where the server asks
+  for it first, then keeps the login; Cancel keeps nothing and says so
+  in plain words, never the server's raw text.
+
+- The repair that lists a device in its room no longer keeps it as the
+  master of the room it leaves, and gives a room it enters without a
+  master one; the other rooms' masters stay.
+
+- A held connection to a Cube now lasts its whole hold: the read's
+  timeout no longer ends it about half a minute after the loss.
+
+- A room whose devices are all hidden keeps its `room_uid` and its
+  virtual wall thermostat's settings: hiding it, or a start without
+  `-show-hidden`, no longer gives it a new uid when it is shown again.
+
+- The help text of `massimo` and of `-sn` no longer tells users to set
+  MASSIMO_CUBE_KEY, _IV and <SN>_KEY, which are not read any more.
+
+- The check of the Cube against its room list now also looks at a room
+  with no radiator or wall thermostat: any master but none is warned
+  of there, and the room's master repair sets none.
+
+- CI: a failed GitHub listing in the rolling publish, the Homebrew
+  job and the site build now fails the step, not read as "nothing".
+
+### Security
+
+- A restore by scope no longer brings back an API key revoked or rotated
+  since the backup, nor a server backup key deleted since, and keeps the
+  backup keys added since.
+
+- A user keeps at most 16 push subscriptions: a new endpoint past that
+  is refused (409, `push_subscriptions_full`), so that dead endpoints
+  no longer hold the delivery slots.
+
+- The first owner is now also told of server-backup keys and targets
+  added while the server was open: later backups would be encrypted for,
+  and sent to, whoever added them.
+
+- `golang.org/x/net` v0.64.0 closes GO-2026-7051: excessive CPU use in
+  the processing of internationalized domain names.
+
+- A line without a newline, sent by a proxy client or by a host that
+  answers as a Cube, no longer grows the server's memory without
+  limit: lines over 64 KiB close the connection.
+
+- An open server answers only its own addresses and names, behind a
+  proxy too, so a web page cannot reach it by DNS rebinding; other
+  names go into the new `MASSIMO_ALLOWED_HOSTS`.
+
+- The sign-in and password-registration requests of the OPAQUE routes
+  are refused past 8 KiB without being read, so that a body of
+  gigabytes cannot exhaust the box's memory.
+
+- A server backup's copy is checked against the catalogue before it is
+  restored, downloaded, copied on, pulled or found by a scan, and an
+  upload of a known backup with other content is refused.
+
+- The Android app sends no session check or revoke code by itself over
+  `http://`, and makes and sends no key there: the fingerprint login and
+  Store login need an `https://` address, the home network too.
+
+- The app takes an address discovery found for a saved server only at a
+  tap, unless its pinned certificate proves it, never https to http;
+  Add changes no listed server's address or pinned certificate.
+
 ## [0.18.0-alpha.2] - 2026-12-09
 
 ### Fixed

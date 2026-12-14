@@ -144,6 +144,10 @@ func CheckDNS01(names []string, hook string) error {
 	return nil
 }
 
+// Covers reports whether name is one of the names the certificate is
+// ordered for, a wildcard among them.
+func (d *DNS01) Covers(name string) bool { return coversName(d.names, name) }
+
 // GetCertificate serves the certificate ordered, or fails the handshake
 // while there is none yet.
 func (d *DNS01) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {

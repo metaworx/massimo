@@ -1,11 +1,21 @@
 # Behind a reverse proxy
 
-`massimo serve` runs on plain HTTP on the box by default,
+`massimo serve` listens on the box by default,
 and a reverse proxy in front of it is the usual way to add TLS where one exists already:
 nginx or Caddy on the box or another one, Traefik,
 the reverse proxy of a Synology or QNAP NAS.
 The proxy terminates TLS with its own certificate and renews it with its own client,
 and sets HSTS itself; the server then needs `-tls` not at all.
+The server's port speaks TLS with the box's own certificate in any case,
+and plain HTTP to this computer, to the proxies it is told to trust
+and to the callers of `-plain-http` alone:
+**every request through a proxy that is neither on the box
+nor in `-trusted-proxies` is refused with 403 `plain_http_refused`**,
+logged as a warning that names the setting;
+a proxy that adds no forwarding header looks like any other caller,
+whose `GET` is redirected to `https://`.
+A proxy in a container reaches the server from the container network's address,
+not from the loopback, and is to be named too.
 What the server must learn from the proxy, and what the proxy must do,
 is below;
 the server's own TLS (`-tls files`, `-tls self-signed`,
@@ -46,8 +56,12 @@ massimo serve -listen 192.168.1.5:8099 -trusted-proxies 192.168.1.2   # a proxy 
 ```
 
 A proxy on another host gets the server's `-listen` on a LAN address,
+is named in `-trusted-proxies`,
 and the firewall limits that port to the proxy,
 since the token and the sessions travel in the clear between the two.
+A proxy may speak `https://` to the port instead;
+it then either trusts the box's CA (`massimo tls ca`)
+or does not verify the server's certificate.
 
 An API key held to a list of addresses (`allowed_from`, docs/api-v1.md,
 "Tokens") is checked against the client as the server reads it here.

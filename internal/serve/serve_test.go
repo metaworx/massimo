@@ -137,8 +137,8 @@ func TestOpenRunsAgainstFakeCube(t *testing.T) {
 		t.Fatalf("serve.api after the stop: %v", err)
 	}
 	logs.Has(t, 0, "the cube served", testkit.Msg("serving cube", "source", "system", "serial", "KEQ0000100"))
-	logs.Has(t, 0, "the API listening, open, without TLS", testkit.Msg("api listening", "source", "system", "addr", inst.Addr(),
-		"auth", "open", "restart", "none", "reboot", "none", "tls", "off", "data", data))
+	logs.Has(t, 0, "the API listening, open, with the box's own certificate alone", testkit.Msg("api listening", "source", "system", "addr", inst.Addr(),
+		"auth", "open", "restart", "none", "reboot", "none", "tls", "self-signed", "plain_http", "off", "data", data))
 	logs.Has(t, 0, "the store closed", testkit.Msg("store closed"))
 	if _, err := os.Stat(filepath.Join(data, store.FileName)); err != nil {
 		t.Fatal(err)
@@ -401,7 +401,7 @@ func TestRunAnnounces(t *testing.T) {
 	stop := runInstance(t, inst)
 	svc := <-got
 	_, port, _ := net.SplitHostPort(inst.Addr())
-	if svc.Instance != "box.example.lan" || fmt.Sprint(svc.Port) != port || svc.Node != inst.Store().NodeID() || svc.Version != "v0.12.0" || svc.Fingerprint != nil ||
+	if svc.Instance != "box.example.lan" || fmt.Sprint(svc.Port) != port || svc.Node != inst.Store().NodeID() || svc.Version != "v0.12.0" || svc.Fingerprint == nil || svc.Fingerprint() != inst.src.Box().Status().Fingerprint ||
 		svc.Location != "box.example.lan" || svc.URL == nil || svc.URL() != "" || svc.Registration == nil || !svc.Registration() {
 		t.Fatalf("service %+v", svc)
 	}

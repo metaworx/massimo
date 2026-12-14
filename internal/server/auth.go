@@ -474,13 +474,14 @@ func peerIP(remoteAddr string) string {
 	return host
 }
 
-// trustedProxy reports whether an address is one of the trusted proxies.
+// trustedProxy reports whether an address is one of the trusted proxies,
+// whatever zone it names: a link-local proxy's address comes with one.
 func (s *Server) trustedProxy(ip string) bool {
 	a, err := netip.ParseAddr(ip)
 	if err != nil {
 		return false
 	}
-	a = a.Unmap()
+	a = a.Unmap().WithZone("")
 	for _, p := range s.opts.TrustedProxies {
 		if p.Contains(a) {
 			return true
@@ -502,7 +503,7 @@ func ParseTrustedProxies(v string) ([]netip.Prefix, error) {
 			return nil, &StartCheckError{Check: StartTrustedProxy, Variable: "MASSIMO_TRUSTED_PROXIES", Value: f,
 				Err: fmt.Errorf("-trusted-proxies or MASSIMO_TRUSTED_PROXIES: %q is neither an address nor a CIDR", f)}
 		}
-		out = append(out, p)
+		out = append(out, unmapPrefix(p))
 	}
 	return out, nil
 }
@@ -523,6 +524,17 @@ func readPrefix(f string, zoned bool) (netip.Prefix, bool) {
 	}
 	a = a.WithZone("").Unmap()
 	return netip.PrefixFrom(a, a.BitLen()), true
+}
+
+// unmapPrefix is a range of IPv4 addresses written in IPv6 form
+// (::ffff:192.0.2.0/120) as the IPv4 range it names: a peer is compared
+// as IPv4, so that the range as written would hold nobody. A range that
+// is not wholly within that form stays as it is.
+func unmapPrefix(p netip.Prefix) netip.Prefix {
+	if p.Addr().Is4In6() && p.Bits() >= 96 {
+		return netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
+	}
+	return p
 }
 
 // maxAllowedFrom is how many entries a key's list of addresses holds at
@@ -893,7 +905,13 @@ func (s *Server) openHostAllowed(r *http.Request) bool {
 		return true
 	}
 	if s.opts.TLS != nil {
-		for _, n := range s.opts.TLS.Status().Names {
+		var names []string
+		if c, ok := s.opts.TLS.(interface{ Names() []string }); ok {
+			names = c.Names() // of the box's certificate and the public one
+		} else {
+			names = s.opts.TLS.Status().Names
+		}
+		for _, n := range names {
 			if strings.EqualFold(strings.TrimSuffix(n, "."), host) {
 				return true
 			}

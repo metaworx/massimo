@@ -122,7 +122,9 @@ and follows the <code>devel</code> builds.</p>
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_first-settings.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 <p>On the Cubes' LAN the server needs no settings to begin with:
 while there are no users,
-the web UI, <code>http://&lt;the box&gt;:8099/</code>,
+the web UI, <code>https://&lt;the box&gt;:8099/</code>
+(the browser warns once about the box's own certificate:
+compare its fingerprint with the one in the server's log),
 asks whoever opens it from the local network to create the first owner,
 in its sign-in card at each load:
 <strong>Skip for now</strong> shows the page without an owner until the next load,

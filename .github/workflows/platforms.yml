@@ -476,7 +476,8 @@ jobs:
           # The box's own CA signs the certificate: not self-signed, the CA's key named.
           curl -fsSk "$health" | grep -E '"self_signed": ?false' >/dev/null
           curl -fsSk "$health" | grep -E '"ca_fingerprint": ?"SHA256:' >/dev/null
-          curl -fsSkI "$health" | grep -i 'strict-transport-security: max-age=31536000' >/dev/null
+          # The box's own certificate never carries HSTS; a public one does.
+          if curl -fsSkI "$health" | grep -qi '^strict-transport-security:'; then echo "::error::HSTS with the box's certificate"; exit 1; fi
           test "$(sudo stat -f %Su:%Lp /var/lib/massimo/tls/box.key)" = _massimo:600
           sudo grep -q 'MASSIMO_TLS=self-signed' /etc/massimo/env
           sudo grep -q '<string>https://127.0.0.1:18099/healthz</string>' /Library/LaunchDaemons/ch.metaworx.massimo-update.plist

@@ -7,6 +7,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -144,16 +145,35 @@ func (s *SelfSigned) Check(now time.Time) {
 // directory's tls/ (SelfSignedPaths), and an error making it names the
 // data directory's setting (mkdirData).
 func Generate(certPath, keyPath string, names []string, now time.Time) (Status, error) {
+	certPEM, keyPEM, err := generatePair(names, now)
+	if err != nil {
+		return Status{}, err
+	}
+	if err := mkdirData(filepath.Dir(certPath)); err != nil {
+		return Status{}, err
+	}
+	if err := writeAtomic(keyPath, keyPEM); err != nil {
+		return Status{}, err
+	}
+	if err := writeAtomic(certPath, certPEM); err != nil {
+		return Status{}, err
+	}
+	_, st, err := Load("self-signed", certPath, keyPath)
+	return st, err
+}
+
+// generatePair is Generate's pair, as PEM.
+func generatePair(names []string, now time.Time) (certPEM, keyPEM []byte, err error) {
 	if len(names) == 0 {
-		return Status{}, fmt.Errorf("tls: a certificate needs at least one name")
+		return nil, nil, fmt.Errorf("tls: a certificate needs at least one name")
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return Status{}, err
+		return nil, nil, err
 	}
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
 	if err != nil {
-		return Status{}, err
+		return nil, nil, err
 	}
 	notBefore := now.Add(-time.Hour)
 	tmpl := &x509.Certificate{
@@ -178,24 +198,45 @@ func Generate(certPath, keyPath string, names []string, now time.Time) (Status, 
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
-		return Status{}, err
+		return nil, nil, err
 	}
 	keyDER, err := x509.MarshalECPrivateKey(key)
 	if err != nil {
-		return Status{}, err
+		return nil, nil, err
 	}
-	if err := mkdirData(filepath.Dir(certPath)); err != nil {
-		return Status{}, err
-	}
-	if err := writeAtomic(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})); err != nil {
-		return Status{}, err
-	}
-	if err := writeAtomic(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})); err != nil {
-		return Status{}, err
-	}
-	_, st, err := Load("self-signed", certPath, keyPath)
-	return st, err
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), nil
 }
+
+// Memory is a self-signed certificate for the names that is held in
+// memory alone, for a server that keeps none in the data directory (serve
+// -addr on a data directory without a key file).
+type Memory struct {
+	cert   *tls.Certificate
+	status Status
+}
+
+// NewMemory makes the certificate, valid as Generate's.
+func NewMemory(names []string, now time.Time) (*Memory, error) {
+	certPEM, keyPEM, err := generatePair(names, now)
+	if err != nil {
+		return nil, err
+	}
+	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		return nil, fmt.Errorf("tls: %w", err)
+	}
+	st, err := Describe("self-signed", &cert)
+	if err != nil {
+		return nil, err
+	}
+	return &Memory{cert: &cert, status: st}, nil
+}
+
+// GetCertificate serves the certificate.
+func (m *Memory) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) { return m.cert, nil }
+
+// Status describes it.
+func (m *Memory) Status() Status { return m.status }
 
 // mkdirData makes dir, mode 0700, a directory of the data directory's:
 // an error names the data directory's setting, as serve's start names

@@ -121,12 +121,16 @@ type Config struct {
 	// (PlainRow), for the tests, which answer without the network; nil
 	// is the system's resolver.
 	lookupHost HostLookup
-	// TLS is the certificate source of the listener; the zero value
-	// serves plain HTTP.
+	// TLS is the public certificate of the listener; the zero value has
+	// none, and the port presents the box's own.
 	TLS TLS
 	// HSTSDays is how long browsers are told to use https:// for the
-	// host, with TLS; 0 sends max-age=0, which clears it.
+	// host, on a connection that showed the public certificate; 0 sends
+	// max-age=0, which clears it.
 	HSTSDays int
+	// PlainHTTP names the callers answered in plain HTTP beside this
+	// computer itself and the trusted proxies (server.ParsePlainHTTP).
+	PlainHTTP server.PlainHTTP
 	// TrustedProxies are the reverse proxies whose headers name the
 	// client (server.ParseTrustedProxies).
 	TrustedProxies []netip.Prefix
@@ -270,7 +274,7 @@ type Instance struct {
 	cfg   Config
 	log   *slog.Logger // serve's own lines, source system
 	root  *slog.Logger // the logger the parts get, each with its source
-	src   certs.Source // nil without TLS
+	src   *certs.ByName
 	st    *store.Store // nil with Config.Addr
 	srv   *server.Server
 	ln    net.Listener
@@ -290,47 +294,40 @@ func Open(ctx context.Context, cfg Config) (*Instance, error) {
 	}
 	// Every line says whose it is (AP OneLog, Block 3): serve's own are
 	// the system's, and each part gets the logger with its source.
-	// The server's own certificate (self-signed) needs the store's keys and
-	// node, so it is made once the store is open; every other source is
-	// made before, and what the flags refuse is refused before either.
-	if err := CheckTLS(cfg.TLS); err != nil {
-		return nil, fmt.Errorf("serve: %w", err)
-	}
+	// The public certificate's source is made before the store opens, so
+	// that what the flags refuse is refused before either; the box's own
+	// needs the store's keys and node, so it is made once the store is
+	// open.
 	tlsLog := log.With("source", "tls")
-	own := TLSMode(cfg.TLS.Mode, cfg.TLS.Cert, cfg.TLS.Key) == "self-signed"
-	var src certs.Source
-	if !own {
-		var err error
-		if src, err = tlsSource(cfg.TLS, cfg.Listen, cfg.DataDir, boxIdentity{}, tlsLog); err != nil {
-			return nil, err
-		}
+	public, err := publicSource(cfg.TLS, cfg.DataDir, tlsLog)
+	if err != nil {
+		return nil, err
 	}
 	stLog := log.With("source", "store")
 	st, err := openStore(cfg, stLog)
 	if err != nil {
 		return nil, err
 	}
-	if own {
-		box, err := identityOf(st, cfg.DataDir, tlsLog)
-		if err == nil {
-			src, err = tlsSource(cfg.TLS, cfg.Listen, cfg.DataDir, box, tlsLog)
-		}
-		if err != nil {
-			if st != nil {
-				closeStore(st, stLog)
-			}
-			return nil, err
-		}
+	var src *certs.ByName
+	box, err := identityOf(st, cfg.DataDir, tlsLog)
+	if err == nil {
+		src, err = tlsSource(public, cfg.TLS, cfg.Listen, cfg.DataDir, box, tlsLog)
 	}
-	inst, err := open(ctx, cfg, log, src, st)
-	if err != nil && st != nil {
-		closeStore(st, stLog)
+	var inst *Instance
+	if err == nil {
+		inst, err = open(ctx, cfg, log, src, st)
 	}
-	return inst, err
+	if err != nil {
+		if st != nil {
+			closeStore(st, stLog)
+		}
+		return nil, err
+	}
+	return inst, nil
 }
 
 // open is Open once the store is open.
-func open(ctx context.Context, cfg Config, root *slog.Logger, src certs.Source, st *store.Store) (*Instance, error) {
+func open(ctx context.Context, cfg Config, root *slog.Logger, src *certs.ByName, st *store.Store) (*Instance, error) {
 	log := root.With("source", "system")
 	// The values given win for this run, and GET /api/v1/settings names
 	// their flags; otherwise the store's settings.
@@ -387,7 +384,7 @@ func open(ctx context.Context, cfg Config, root *slog.Logger, src certs.Source, 
 		find = findIntegrations
 	}
 	srv := server.New(server.Options{Cubes: su.cubes, Token: cfg.Token, PollInterval: poll, CubeHold: cfg.CubeHold, RefreshInterval: refresh, DiscoverInterval: discover, DiscoveryTargets: cfg.DiscoveryTargets, DiscoveryAddr: cfg.DiscoveryListen, DiscoveryWait: cfg.discoveryWait, Logger: root, Version: cfg.Version, Proxy: su.listeners, ShowHidden: cfg.ShowHidden,
-		Store: st, Queue: queue, FileCubes: su.fileCubes, SettingsFile: cfg.SettingsFile, SettingsNotes: cfg.SettingsNotes, StaleAfter: staleAfter, StaleAfterWall: staleAfterWall, SettingsFixedBy: fixedBy, ProxyFixed: len(cfg.Proxies) > 0, Update: cfg.Update, TLS: src, HSTSDays: cfg.HSTSDays, TrustedProxies: cfg.TrustedProxies, AllowedHosts: allowedHosts(cfg),
+		Store: st, Queue: queue, FileCubes: su.fileCubes, SettingsFile: cfg.SettingsFile, SettingsNotes: cfg.SettingsNotes, StaleAfter: staleAfter, StaleAfterWall: staleAfterWall, SettingsFixedBy: fixedBy, ProxyFixed: len(cfg.Proxies) > 0, Update: cfg.Update, TLS: src, HSTSDays: cfg.HSTSDays, PlainHTTP: cfg.PlainHTTP, TrustedProxies: cfg.TrustedProxies, AllowedHosts: allowedHosts(cfg),
 		Restart: cfg.Restart, Reboot: cfg.Reboot, Install: cfg.Install, KeyInBackups: cfg.KeyInBackups, Deliverers: cfg.Deliverers, FindIntegrations: find, BrowseServers: browseServers,
 		BackupTLSFiles:        func() []serverbackup.TLSFile { return BackupTLSFiles(cfg.TLS, cfg.DataDir, cfg.KeyInBackups) },
 		RestoreTLSPlace:       func() serverbackup.TLSPlace { return RestoreTLSPlace(cfg.TLS, cfg.DataDir) },
@@ -434,17 +431,17 @@ func (i *Instance) Run(ctx context.Context) error {
 		restart = "none"
 	}
 	attrs := append([]any{"addr", i.Addr(), "auth", auth, "restart", restart, "reboot", rebootAttr(i.cfg.Reboot)}, i.cfg.LogAttrs...)
-	hs := &http.Server{Handler: i.srv.Handler()}
-	if i.src != nil {
-		hs.TLSConfig = certs.Config(i.src)
-		cs := i.src.Status()
-		attrs = append(attrs, "tls", cs.Source, "names", strings.Join(cs.Names, ","), "expires", cs.NotAfter.Format(time.RFC3339), "fingerprint", cs.Fingerprint, "hsts_days", i.cfg.HSTSDays)
-		if cs.CAFingerprint != "" {
-			attrs = append(attrs, "ca", cs.CAFingerprint)
-		}
-	} else {
-		attrs = append(attrs, "tls", "off")
+	hs, port := portServer(i.ln, i.src, i.srv.Handler())
+	cs := i.src.Status()
+	attrs = append(attrs, "tls", cs.Source, "names", strings.Join(cs.Names, ","), "expires", cs.NotAfter.Format(time.RFC3339), "fingerprint", cs.Fingerprint)
+	own := i.src.Box().Status()
+	if i.src.Public() != nil {
+		attrs = append(attrs, "hsts_days", i.cfg.HSTSDays, "box_fingerprint", own.Fingerprint)
 	}
+	if own.CAFingerprint != "" {
+		attrs = append(attrs, "ca", own.CAFingerprint)
+	}
+	attrs = append(attrs, "plain_http", i.cfg.PlainHTTP.String())
 	if i.st != nil {
 		attrs = append(attrs, "data", i.st.Dir(), "node", i.st.NodeID())
 	} else {
@@ -455,7 +452,7 @@ func (i *Instance) Run(ctx context.Context) error {
 	if i.cfg.Announce.On {
 		defer i.announce(ctx)()
 	}
-	if a, ok := i.src.(*certs.ACME); ok && i.cfg.TLS.HTTP != "" {
+	if a, ok := i.src.Public().(*certs.ACME); ok && i.cfg.TLS.HTTP != "" {
 		// The plain helper: the HTTP-01 challenge and a redirect to
 		// https://; serving it is what lets the manager use HTTP-01.
 		hln, err := net.Listen("tcp", i.cfg.TLS.HTTP)
@@ -471,10 +468,8 @@ func (i *Instance) Run(ctx context.Context) error {
 	}
 	runDone := make(chan struct{})
 	go func() { i.srv.Run(ctx); close(runDone) }()
-	if i.src != nil {
-		go certs.Watch(ctx, i.src, certWatch)
-	}
-	err := serveHTTP(ctx, hs, i.ln)
+	go certs.Watch(ctx, i.src, certWatch)
+	err := serveHTTP(ctx, hs, port)
 	// The store is closed when this returns; the server's run writes the
 	// log's pending events first.
 	cancel()
@@ -513,8 +508,10 @@ func (i *Instance) announce(ctx context.Context) (wait func()) {
 	svc := announce.Service{Instance: name, Port: uint16(port), Node: st.NodeID(), Version: i.cfg.Announce.Version, Location: location,
 		URL:          func() string { return cmp.Or(i.cfg.Announce.PublicURL, i.srv.ProxiedURL()) },
 		Registration: func() bool { return st.IntegrationRequests(context.Background()) }}
+	// A client that found the server connects to an address, which the
+	// box's own certificate answers.
 	if src := i.src; src != nil {
-		svc.Fingerprint = func() string { return src.Status().Fingerprint }
+		svc.Fingerprint = func() string { return src.Box().Status().Fingerprint }
 	}
 	stop, err := startAnnounce(ctx, svc, i.root.With("source", "announce"))
 	if err != nil {

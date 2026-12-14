@@ -5,6 +5,7 @@ package certs
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -163,6 +164,22 @@ func (f *Files) Reload() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reloadLocked()
+}
+
+// Covers reports whether the certificate served is for name, as its
+// subject alternative names say.
+func (f *Files) Covers(name string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reloadLocked()
+	leaf := f.cert.Leaf
+	if leaf == nil {
+		var err error
+		if leaf, err = x509.ParseCertificate(f.cert.Certificate[0]); err != nil {
+			return false
+		}
+	}
+	return leaf.VerifyHostname(name) == nil
 }
 
 // Status describes the pair served.

@@ -316,6 +316,19 @@ type statementSource struct {
 
 func (s statementSource) Statements() []certs.Statement { return s.list }
 
+// showing serves s as a connection that showed a certificate would, the
+// public one or the box's own, described as st (certs.ShownFrom).
+func showing(t *testing.T, s *Server, public bool, st certs.Status) *httptest.Server {
+	t.Helper()
+	rec := &certs.Record{}
+	rec.Set(certs.Shown{Public: public, Status: st})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.Handler().ServeHTTP(w, r.WithContext(certs.WithRecord(r.Context(), rec)))
+	}))
+	t.Cleanup(ts.Close)
+	return ts
+}
+
 // The key statements are served without a sign-in, none where the source
 // has none, and /healthz names the box CA's key.
 func TestKeyStatements(t *testing.T) {
@@ -344,8 +357,16 @@ func TestKeyStatements(t *testing.T) {
 	if first, _ := list[0].(map[string]any); first["text"] != "massimo key statement v1" || first["signature"] != "c2ln" || first["certificate"] != "Y2VydA==" {
 		t.Fatalf("statement %v", list[0])
 	}
-	if tlsInfo, _ := get(t, o, "/healthz")["tls"].(map[string]any); tlsInfo["ca_fingerprint"] != "SHA256:abc" {
-		t.Errorf("healthz tls %v", tlsInfo)
+	resp, err := http.Get(showing(t, startServer(t, withOptions(o)).s, false, box.Status()).URL + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var health struct {
+		TLS map[string]any `json:"tls"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&health); err != nil || health.TLS["ca_fingerprint"] != "SHA256:abc" {
+		t.Errorf("healthz tls %v %v", health.TLS, err)
 	}
 	for name, o := range map[string]Options{"owner's files": {Token: "secret", TLS: fakeSource{certs.Status{Source: "files"}}}, "no TLS": {Token: "secret"}} {
 		if list, ok := get(t, o, "/api/v1/key-statements")["statements"].([]any); !ok || len(list) != 0 {
@@ -373,7 +394,7 @@ func TestHSTSAndHealthzTLS(t *testing.T) {
 		return resp.Header.Get("Strict-Transport-Security"), body
 	}
 	t.Run("a year", func(t *testing.T) {
-		ts := startServer(t, withOptions(Options{Token: "secret", TLS: fakeSource{st}, HSTSDays: 365})).ts
+		ts := showing(t, startServer(t, withOptions(Options{Token: "secret", TLS: fakeSource{st}, HSTSDays: 365})).s, true, st)
 		h, body := header(ts, "", "/healthz")
 		if h != "max-age=31536000" {
 			t.Fatalf("HSTS %q", h)
@@ -387,9 +408,27 @@ func TestHSTSAndHealthzTLS(t *testing.T) {
 		}
 	})
 	t.Run("cleared", func(t *testing.T) {
-		ts := startServer(t, withOptions(Options{TLS: fakeSource{st}, HSTSDays: 0})).ts
+		ts := showing(t, startServer(t, withOptions(Options{TLS: fakeSource{st}, HSTSDays: 0})).s, true, st)
 		if h, _ := header(ts, "", "/healthz"); h != "max-age=0" {
 			t.Fatalf("HSTS %q", h)
+		}
+	})
+	t.Run("the box's own certificate", func(t *testing.T) {
+		box := certs.Status{Source: "self-signed", Fingerprint: "SHA256:22:33"}
+		s := startServer(t, withOptions(Options{TLS: fakeSource{st}, HSTSDays: 365})).s
+		h, body := header(showing(t, s, false, box), "", "/healthz")
+		if h != "" {
+			t.Fatalf("HSTS with the box's certificate %q", h)
+		}
+		if tlsInfo, _ := body["tls"].(map[string]any); tlsInfo["fingerprint"] != "SHA256:22:33" {
+			t.Fatalf("healthz tls %v", body["tls"])
+		}
+	})
+	t.Run("plain to a server with TLS", func(t *testing.T) {
+		ts := startServer(t, withOptions(Options{TLS: fakeSource{st}, HSTSDays: 365})).ts
+		h, body := header(ts, "", "/healthz")
+		if _, ok := body["tls"]; ok || h != "" {
+			t.Fatalf("a plain connection speaks of TLS: %q %v", h, body["tls"])
 		}
 	})
 	t.Run("plain", func(t *testing.T) {
