@@ -343,6 +343,62 @@ func TestProxyCertsForget(t *testing.T) {
 	is("which stays", twoPrint)
 }
 
+// A file written in place may be read between its truncation and its
+// writing: the certificate that then reads is logged as a change, naming
+// the one before and what is left of its week; the same one back is not.
+func TestProxyCertsChangeAfterUnread(t *testing.T) {
+	t.Parallel()
+	pair := func() (cert []byte, print string) {
+		certPath, _, der := testkit.CertPair(t, t.TempDir())
+		cert, err := os.ReadFile(certPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cert, Fingerprint(der)
+	}
+	one, onePrint := pair()
+	two, twoPrint := pair()
+	a := filepath.Join(t.TempDir(), "a.pem")
+	clock := time.Now().Add(-time.Hour)
+	write := func(content []byte) {
+		t.Helper()
+		if err := os.WriteFile(a, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		clock = clock.Add(time.Minute)
+		if err := os.Chtimes(a, clock, clock); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(one)
+	logger, logs := testkit.FailureLog(t, slog.LevelInfo)
+	is, wait := proxyCertsOf(t, logger, a)
+	const message = "tls: the proxy's certificate changed; the one before stays vouched for"
+	changed := testkit.Msg(message)
+
+	write(nil)
+	is("truncated", onePrint)
+	write(one)
+	is("the same back", onePrint)
+	logs.HasNot(t, 0, "a change of the same certificate", changed)
+
+	write(two[:len(two)/2])
+	is("half written", onePrint)
+	wait(24 * time.Hour)
+	write(two)
+	is("written", twoPrint, onePrint)
+	logs.Has(t, 0, "the change", testkit.Msg(message, "fingerprint", twoPrint, "before", onePrint, "for", "144h0m0s"))
+
+	// What is kept no longer is not named.
+	from := logs.Mark()
+	write(nil)
+	is("truncated again", twoPrint)
+	wait(proxyCertKept)
+	write(one)
+	is("another after a week", onePrint)
+	logs.HasNot(t, from, "a change from a certificate forgotten", changed)
+}
+
 // A chain's file, which begins with an authority's certificate, is
 // refused and said; a proxy's self-signed certificate is taken, also
 // where it says it is an authority's.

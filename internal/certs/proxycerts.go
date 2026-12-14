@@ -11,7 +11,9 @@ package certs
 // A proxy changes its certificate at a renewal, not at one moment with its
 // file, so each file's certificate before the last change is kept beside
 // the one it holds, for proxyCertKept and in memory: a restart forgets it.
-// A file that is gone, or gives no certificate, is such a change.
+// A file that is gone, or gives no certificate, is such a change. One that
+// then gives another certificate is logged as renewed, since a file written
+// in place may be read half written.
 
 import (
 	"bytes"
@@ -97,10 +99,12 @@ func (p *ProxyCerts) Fingerprints() []string {
 	var out []string
 	now := p.now()
 	for _, f := range p.files {
-		p.reload(f, now)
+		// Before the file is read, so that no change is logged as
+		// naming a certificate that is kept no longer.
 		if f.previous != "" && now.Sub(f.replaced) >= proxyCertKept {
 			f.previous = ""
 		}
+		p.reload(f, now)
 		for _, print := range []string{f.current, f.previous} {
 			if print != "" && !slices.Contains(out, print) {
 				out = append(out, print)
@@ -151,11 +155,20 @@ func (p *ProxyCerts) reload(f *proxyFile, now time.Time) {
 		return
 	case f.current != "":
 		f.previous, f.replaced = f.current, now
-		p.log.Info("tls: the proxy's certificate changed; the one before stays vouched for", "cert", f.path, "fingerprint", print, "before", f.previous, "for", proxyCertKept)
+		p.changed(f, print, now)
 	case print == f.previous:
 		f.previous = "" // back again
+	case f.previous != "": // the file did not read in between
+		p.changed(f, print, now)
 	}
 	f.current = print
+}
+
+// changed logs that f gives the certificate print in place of the one
+// before, which is named for what is left of proxyCertKept.
+func (p *ProxyCerts) changed(f *proxyFile, print string, now time.Time) {
+	left := proxyCertKept - now.Sub(f.replaced)
+	p.log.Info("tls: the proxy's certificate changed; the one before stays vouched for", "cert", f.path, "fingerprint", print, "before", f.previous, "for", left.Round(time.Second))
 }
 
 // lost is a file that gives no certificate: the one it held is the one
