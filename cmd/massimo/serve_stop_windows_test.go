@@ -41,7 +41,7 @@ func TestServiceStopClosesTheStore(t *testing.T) {
 
 	fc, cubeAddr := cubewatch.Start(t)
 	t.Setenv(env.Address, cubeAddr)
-	addr := freeAddr(t)
+	addr := testkit.FreeAddr(t)
 	served := make(chan error, 1)
 	go func() {
 		served <- runServe([]string{"-listen", addr, "-discover-interval", "0", "-proxy", "off", "-token", "test-token"})
