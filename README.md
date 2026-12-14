@@ -194,7 +194,9 @@ directory it is started from (see [Cube variables](#cube-variables)).
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_first-settings.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 On the Cubes' LAN the server needs no settings to begin with:
 while there are no users,
-the web UI, `http://<the box>:8099/`,
+the web UI, `https://<the box>:8099/`
+(the browser warns once about the box's own certificate:
+compare its fingerprint with the one in the server's log),
 asks whoever opens it from the local network to create the first owner,
 in its sign-in card at each load:
 **Skip for now** shows the page without an owner until the next load,
@@ -654,22 +656,68 @@ Dutch and Polish (from the browser, or chosen in the settings),
 from the translation files in `internal/server/ui/i18n/`, one per language.
 [docs/ui.md](docs/ui.md) describes how to use it.
 It is meant for the LAN.
-The listener defaults to localhost and plain HTTP.
+The listener defaults to localhost.
+Its port always speaks TLS, and plain HTTP beside it:
+the first byte of a connection tells which.
+Over TLS it presents the box's own certificate (below),
+and, where a public certificate is set, that one for its names.
+Plain HTTP is answered to this computer itself
+(its loopback, or the address the connection reached),
+to the trusted proxies (`-trusted-proxies`),
+and to the callers `-plain-http` names (`MASSIMO_PLAIN_HTTP`,
+`massimo install -plain-http`): addresses and CIDRs, or `all`.
+Only `all` means everyone:
+`0.0.0.0/0` covers every IPv4 caller and no other,
+`::/0` no IPv4 caller.
+From anyone else a `GET` or `HEAD` is redirected to `https://` on the same port,
+and any other request is refused with 403 `plain_http_refused`;
+the log names the setting that would allow the caller,
+once a minute for an address.
+A request that came through a reverse proxy which is not trusted
+(it carries `X-Forwarded-For` or another forwarding header)
+gets the 403 whatever its method, and is not redirected.
+
+**Upgrading** from a release that answered plain HTTP to everyone:
+a reverse proxy on another host, or in a container network,
+must be named in `MASSIMO_TRUSTED_PROXIES`,
+or the requests through it are refused;
+a program that calls over plain HTTP from another host,
+such as an integration, a script or a monitoring check,
+needs `https://` or a place in `MASSIMO_PLAIN_HTTP`;
+an app that saved an `http://` address of the server needs `https://`;
+with `files` or `acme`,
+a connection by address now gets the box's own certificate,
+also where the public one names that address,
+so an app that pinned the public one there asks again;
+after a rollback to an older release,
+an app that saved the server with `https://` and the box's certificate
+cannot reach one set to `off`;
+and a browser on the LAN that opens `http://<the box>:8099/`
+is redirected to `https://`,
+where it warns about the box's certificate once per device
+and asks to sign in again.
+
 `-tls files -tls-cert <pem> -tls-key <pem>` (or `MASSIMO_TLS_CERT`
-and `MASSIMO_TLS_KEY` in the settings) serves the API and the UI over TLS from
-any certificate,
+and `MASSIMO_TLS_KEY` in the settings) adds a public certificate,
+any certificate you have, presented for the names it is for;
 the chain after the server's certificate as every ACME client writes it;
 the files are re-read when they change,
 so a renewal by certbot or acme.sh needs no restart,
 only a deploy hook that copies the files where the service user can read them
 (`massimo install -tls-cert … -tls-key …` does that once,
 see [packaging/README.md](packaging/README.md)).
-`-tls self-signed` needs no certificate:
+The box's own certificate needs no setup, and is served in every mode:
 the server has a certificate authority (CA) of its own,
 whose key derives from the box's key file,
-and the CA signs the certificate the server serves.
+and the CA signs the certificate the server serves
+to every name and address that no public certificate is for,
+and to a client that names no host.
+`-tls off` (the default) and `-tls self-signed` both serve it alone;
+with `self-signed` the update helper and the `massimo` commands on the box
+call the server over `https://`, with `off` over `http://`.
 The certificate is for the box's names
 (its hostname, `<hostname>.local`, `localhost`, its addresses,
+the name it announces on the LAN, `massimo-<id>.local`,
 and `-tls-names` for a name you gave it),
 is kept in the data directory's `tls/`,
 is valid 825 days and is renewed 30 days before the end.
@@ -689,6 +737,8 @@ is left out of the certificate and named in the log:
 add it to `-tls-names` and the next start makes the CA certificate again
 with it, with the same key;
 `massimo tls self-signed` then puts it into the server's certificate.
+With `-tls acme`, `-tls-names` names the public certificate,
+so no name can be added to what the box's CA signs.
 Every browser warns once per device:
 compare the fingerprint in its certificate details with the one in the log,
 in `massimo config` or in `massimo tls show` on the box,
@@ -717,7 +767,10 @@ that leads an app which has not moved yet to a CA of their own.
 Delete those backups, or encrypt them again for keys only you hold.
 A rollback to the release before makes itself a new self-signed pair,
 which browsers and apps ask about once more.
-A server given its own certificate files, and `-tls acme`, are as before.
+A server given its own certificate files, or `-tls acme`,
+now presents that certificate for its names alone:
+an address, another name and a client that names no host
+get the box's own certificate.
 
 `-tls acme -tls-names <name>` gets a certificate from Let's Encrypt for a
 DNS name that resolves to the box, and renews it by itself:
@@ -731,7 +784,7 @@ the port the router forwards, whatever `-listen` says.
 the account key and the certificates live in the data directory's `tls/acme/`.
 A client that names no host, as one does for an address (`https://127.0.0.1`,
 the update helper's health check among them),
-gets the certificate of the first name.
+gets the box's own certificate.
 Let's Encrypt allows five failed orders an hour per name,
 so experiments use its staging directory
 (`-acme-directory https://acme-staging-v02.api.letsencrypt.org/directory`,
@@ -748,10 +801,13 @@ such as acme.sh, lego or certbot, writes the files of `-tls files` instead
 (see [packaging/README.md](packaging/README.md)).
 A certificate that ends within two weeks, or an order that has not succeeded,
 is a warning in the log, in `/healthz` and under the page's header.
-With TLS the server tells browsers to use `https://` for its host for a year
-(`-hsts <days>`);
-a browser that saw that refuses `http://` until the days are up,
-so before switching TLS off, run the server once with `-hsts 0` over TLS,
+Over a connection that showed a public certificate
+the server tells browsers to use `https://` for that host for a year
+(`-hsts <days>`), never with the box's own certificate;
+a browser that saw that refuses `http://`,
+and any certificate it does not trust, until the days are up,
+so before dropping the public certificate or going back to plain HTTP,
+run the server once with `-hsts 0` over it,
 which clears it.
 A reverse proxy with TLS in front works as before and sets its own HSTS;
 the UI needs the same token as the API either way.
@@ -946,8 +1002,9 @@ such as `avahi-browse -r _massimo._tcp` or `dns-sd -B _massimo._tcp`:
 the instance is the box's host name,
 the SRV record its API's port on the host `massimo-<node>.local`,
 and the TXT record its node (`node`), version (`v`),
-whether it serves TLS (`tls`) and the certificate's SHA-256 (`fp`),
-which an app compares before it trusts a certificate of the server's own;
+that it serves TLS (`tls`) and the SHA-256 (`fp`) of the box's own
+certificate, which a connection to its address gets,
+and which an app compares before it trusts it;
 for the integrations, where the API is reached (`url`: `MASSIMO_PUBLIC_URL`,
 else the address a trusted reverse proxy serves the server at,
 as the last signed-in request through it said, else the server's own),

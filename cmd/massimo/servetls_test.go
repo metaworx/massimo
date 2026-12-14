@@ -29,7 +29,7 @@ func TestHSTSDays(t *testing.T) {
 
 func TestServeTLSVariablesAreKnown(t *testing.T) {
 	t.Parallel()
-	for _, k := range []string{tlsVar, tlsCertVar, tlsKeyVar, tlsNamesVar, hstsVar, acmeEmailVar, acmeDirectoryVar, tlsHTTPVar, acmeDNSHookVar, trustedProxiesVar} {
+	for _, k := range []string{tlsVar, tlsCertVar, tlsKeyVar, tlsNamesVar, hstsVar, acmeEmailVar, acmeDirectoryVar, tlsHTTPVar, acmeDNSHookVar, trustedProxiesVar, env.PlainHTTP} {
 		if !env.Known(k) {
 			t.Errorf("%s unknown to massimo config", k)
 		}
@@ -42,17 +42,23 @@ func TestConfigPrintsTLS(t *testing.T) {
 	t.Setenv(tlsCertVar, "")
 	t.Setenv(tlsKeyVar, "")
 	t.Setenv(hstsVar, "")
+	t.Setenv(env.PlainHTTP, "")
+	t.Setenv(env.DataVar, t.TempDir())
 	var out strings.Builder
 	printTLS(&out)
-	if out.String() != "tls:           off (serve has no TLS)\n" {
-		t.Fatalf("off: %q", out.String())
+	for _, want := range []string{"tls:           off (no public certificate; ", "no certificate in ", "plain http:    this computer and the trusted proxies (MASSIMO_TRUSTED_PROXIES)\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("off: missing %q in:\n%s", want, out.String())
+		}
 	}
+	t.Setenv(env.PlainHTTP, "192.0.2.0/24")
 	t.Setenv(tlsCertVar, certPath)
 	t.Setenv(tlsKeyVar, keyPath)
 	t.Setenv(hstsVar, "0")
 	out.Reset()
 	printTLS(&out)
-	for _, want := range []string{"tls:           files (cert " + certPath, "hsts 0 days", "names localhost; expires ", certs.Fingerprint(der), "self-signed"} {
+	for _, want := range []string{"tls:           files (cert " + certPath, "hsts 0 days", "names localhost; expires ", certs.Fingerprint(der), "self-signed",
+		"box cert:      for every other name and address (", ", and 192.0.2.0/24 (MASSIMO_PLAIN_HTTP)"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in:\n%s", want, out.String())
 		}

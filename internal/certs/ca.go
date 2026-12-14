@@ -162,8 +162,9 @@ func (a boxCA) ours(c *x509.Certificate) bool {
 // another key or near its end, or where its limit is not the one the box
 // has now. A certificate of this box's CA keeps the short name it
 // permits, whatever the host name is now: a new short name enters through
-// MASSIMO_TLS_NAMES alone, since the host name may be the network's to
-// set, and a CA certificate made again for it would have every browser
+// MASSIMO_TLS_NAMES alone (with acme, which gives that variable to the
+// public certificate, not at all), since the host name may be the
+// network's to set, and a CA certificate made again for it would have every browser
 // that installed the old one refuse the next server certificate. With
 // exact, at the server's start, the limit is made as namelimit.go writes
 // it, narrower where a name was taken away; without, at a check while the

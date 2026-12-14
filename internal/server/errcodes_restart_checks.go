@@ -33,8 +33,8 @@ var (
 	codeSettingsFileLineTooLong = errorCode("settings_file_line_too_long", "%s:%d: the line is too long to read", "path", "line")
 )
 
-// The settings of the log, HSTS, the trusted proxies, the restart,
-// SIGHUP, the switches and the Cubes' hidden devices: a value the
+// The settings of the log, HSTS, the trusted proxies, the callers of
+// plain HTTP, the restart, SIGHUP, the switches and the Cubes' hidden devices: a value the
 // start's parser does not take.
 var (
 	codeStartLogFormatBad        = errorCode("start_log_format_bad", "%s %q: want json or plain", "variable", "value")
@@ -44,6 +44,7 @@ var (
 	codeStartLogLevelBad         = errorCode("start_log_level_bad", "%s %q: want debug, info, warn or error", "variable", "value")
 	codeStartHSTSBad             = errorCode("start_hsts_bad", "%s %q: want a number of days, 0 or more", "variable", "value")
 	codeStartTrustedProxyBad     = errorCode("start_trusted_proxy_bad", "%s: %q is neither an address nor a CIDR", "variable", "value")
+	codeStartPlainHTTPBad        = errorCode("start_plain_http_bad", "%s: %q is neither an address, a CIDR nor all", "variable", "value")
 	codeStartRestartBad          = errorCode("start_restart_bad", "%s %q: want auto, exit or off", "variable", "value")
 	codeStartSighupBad           = errorCode("start_sighup_bad", "%s %q: want auto, reload or stop", "variable", "value")
 	codeStartSwitchBad           = errorCode("start_switch_bad", "%s %q: want on or off", "variable", "value")
@@ -94,6 +95,9 @@ const (
 	// StartTrustedProxy is an entry of the trusted proxies, the value,
 	// that is neither an address nor a CIDR.
 	StartTrustedProxy
+	// StartPlainHTTP is an entry of the callers of plain HTTP, the value,
+	// that is neither an address, a CIDR nor all.
+	StartPlainHTTP
 	// StartRestart is a restart setting other than auto, exit and off.
 	StartRestart
 	// StartSighup is a SIGHUP setting other than auto, reload and stop.
@@ -145,6 +149,7 @@ var startCheckCodes = map[StartCheck]*errCode{
 	StartLogLevel:             codeStartLogLevelBad,
 	StartHSTS:                 codeStartHSTSBad,
 	StartTrustedProxy:         codeStartTrustedProxyBad,
+	StartPlainHTTP:            codeStartPlainHTTPBad,
 	StartRestart:              codeStartRestartBad,
 	StartSighup:               codeStartSighupBad,
 	StartSwitch:               codeStartSwitchBad,

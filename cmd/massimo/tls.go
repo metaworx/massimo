@@ -32,13 +32,15 @@ func tlsCommand(args []string, w io.Writer) error {
 	usage := func() {
 		fmt.Fprint(os.Stderr, `usage: massimo [-data <dir>] tls show | self-signed [-names <name,...>] | ca [<file>]
 
-  show         the certificate serve presents: its source (MASSIMO_TLS), names, expiry and fingerprint;
-               with self-signed, the box's CA too, its fingerprints and the names it may sign;
-               for acme, the certificate cached for each name of MASSIMO_TLS_NAMES
+  show         the certificates serve presents: the public one of MASSIMO_TLS (files, or for acme the one
+               cached for each name of MASSIMO_TLS_NAMES) and the box's own, their names, expiry and
+               fingerprint, the box's CA, its fingerprints and the names it may sign, and whom serve answers
+               in plain HTTP
   self-signed  make a new server certificate for the box's names, signed by the box's CA, in <data>/tls/;
-               a running serve -tls self-signed takes it up at the next connection, and a browser without
+               a running serve takes it up at the next connection, and a browser without
                the CA installed asks once more; the CA signs the local names and addresses and those of
-               MASSIMO_TLS_NAMES; a host name the service listens on (MASSIMO_LISTEN, set by its unit)
+               MASSIMO_TLS_NAMES (none with acme, where that variable names the public
+               certificate); a host name the service listens on (MASSIMO_LISTEN, set by its unit)
                goes in -names
   ca           write the box's CA certificate (PEM) to <file>, or print it, to install it in a browser
 
@@ -60,7 +62,7 @@ func tlsCommand(args []string, w io.Writer) error {
 		}
 		ca, err := certs.ReadCA(dataDir())
 		if errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("tls: no CA certificate in %s yet: serve makes it at its start with -tls self-signed, or make it now with: massimo tls self-signed", filepath.Dir(certs.CAPath(dataDir())))
+			return fmt.Errorf("tls: no CA certificate in %s yet: serve makes it at its start, or make it now with: massimo tls self-signed", filepath.Dir(certs.CAPath(dataDir())))
 		}
 		if err != nil {
 			return err
@@ -85,7 +87,7 @@ func tlsCommand(args []string, w io.Writer) error {
 // under the box's CA, whose key derives from the key file.
 func tlsSelfSigned(args []string, w io.Writer, usage func()) error {
 	fs2 := flag.NewFlagSet("tls self-signed", flag.ContinueOnError)
-	names := fs2.String("names", os.Getenv(tlsNamesVar), "names and addresses the certificate holds besides the box's own, comma-separated (default "+tlsNamesVar+"); what the box's CA may not sign goes into "+tlsNamesVar+" first")
+	names := fs2.String("names", os.Getenv(tlsNamesVar), "names and addresses the certificate holds besides the box's own, comma-separated (default "+tlsNamesVar+"); what the box's CA may not sign goes into "+tlsNamesVar+" first, which with acme names the public certificate instead")
 	fs2.Usage = usage
 	if err := fs2.Parse(args); err != nil {
 		return err
@@ -106,8 +108,23 @@ func tlsSelfSigned(args []string, w io.Writer, usage func()) error {
 		return fmt.Errorf("tls: %w", err)
 	}
 	listen := os.Getenv("MASSIMO_LISTEN")
-	st, left, err := certs.IssueBox(certs.BoxOptions{DataDir: dataDir(), Key: key, Added: certs.ParseNames(os.Getenv(tlsNamesVar)),
-		Names: certs.Names(serve.ListenHost(listen), certs.ParseNames(*names))}, required)
+	// With acme MASSIMO_TLS_NAMES holds the public certificate's names,
+	// which the box's CA does not sign (serve.BoxAdded).
+	mode := serve.TLS{Mode: os.Getenv(tlsVar), Cert: os.Getenv(tlsCertVar), Key: os.Getenv(tlsKeyVar), Names: os.Getenv(tlsNamesVar)}
+	acme := serve.TLSMode(mode.Mode, mode.Cert, mode.Key) == "acme"
+	if required == nil && acme {
+		*names = "" // the flag's default, the variable
+	}
+	// The node id, from which the name serve announces comes.
+	node := ""
+	if st, err := openStoreToRead(); err == nil {
+		node = st.NodeID()
+		st.Close()
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		fmt.Fprintf(w, "note:          the announced name massimo-<id>.local is not in the certificate, the store is not read: %v\n", err)
+	}
+	st, left, err := certs.IssueBox(certs.BoxOptions{DataDir: dataDir(), Key: key, Added: serve.BoxAdded(mode), NamesArePublic: acme,
+		Names: serve.BoxNames(listen, certs.ParseNames(*names), node)}, required)
 	if err != nil {
 		return err
 	}
@@ -115,10 +132,14 @@ func tlsSelfSigned(args []string, w io.Writer, usage func()) error {
 	fmt.Fprintf(w, "wrote %s and %s\n", certPath, keyPath)
 	fmt.Fprintf(w, "names:         %s\n", strings.Join(st.Names, ", "))
 	if len(left) > 0 {
-		fmt.Fprintf(w, "left out:      %s (outside the names the box's CA may sign; add them to %s)\n", strings.Join(left, ", "), tlsNamesVar)
+		add := "add them to " + tlsNamesVar
+		if acme {
+			add = "with acme " + tlsNamesVar + " names the public certificate, so none can be added"
+		}
+		fmt.Fprintf(w, "left out:      %s (outside the names the box's CA may sign; %s)\n", strings.Join(left, ", "), add)
 	}
 	fmt.Fprintf(w, "expires:       %s\n", st.NotAfter.Format("2006-01-02"))
 	fmt.Fprintf(w, "fingerprint:   %s\n", st.Fingerprint)
-	fmt.Fprintln(w, "a running serve -tls self-signed presents it from the next connection; a browser without the box's CA installed asks once more")
+	fmt.Fprintln(w, "a running serve presents it from the next connection; a browser without the box's CA installed asks once more")
 	return nil
 }

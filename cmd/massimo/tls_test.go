@@ -7,12 +7,14 @@ import (
 	"bytes"
 	"crypto/x509"
 	"encoding/pem"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/announce"
 	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/store"
@@ -27,7 +29,7 @@ func TestTLSCommand(t *testing.T) {
 	t.Setenv(tlsNamesVar, "")
 	t.Setenv("MASSIMO_LISTEN", "")
 	var out strings.Builder
-	if err := tlsCommand([]string{"show"}, &out); err != nil || !strings.Contains(out.String(), "tls:           off (serve has no TLS)") {
+	if err := tlsCommand([]string{"show"}, &out); err != nil || !strings.Contains(out.String(), "tls:           off (no public certificate; "+filepath.Join(data, "tls")) {
 		t.Fatalf("show off: %v %q", err, out.String())
 	}
 	t.Setenv(tlsVar, "self-signed")
@@ -154,8 +156,31 @@ func TestTLSCommand(t *testing.T) {
 	}
 }
 
-// tls show prints what massimo config prints of the TLS: the HSTS days
-// and the names given among it.
+// The certificate made by hand holds the name serve announces, as the
+// one serve makes.
+func TestTLSSelfSignedAnnouncedName(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv(env.DataVar, data)
+	for _, v := range []string{tlsVar, tlsCertVar, tlsKeyVar, tlsNamesVar, acmeDNSHookVar, "MASSIMO_LISTEN"} {
+		t.Setenv(v, "")
+	}
+	st, err := store.Open(data, store.Options{Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := announce.HostName(st.NodeID())
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := tlsCommand([]string{"self-signed"}, &out); err != nil || !strings.Contains(out.String(), want) || strings.Contains(out.String(), "note:") {
+		t.Fatalf("self-signed: %v %q, want %s", err, out.String(), want)
+	}
+}
+
+// tls show prints what massimo config prints of the TLS: the names given
+// and whom plain HTTP is for among it, and no HSTS days, which the box's
+// own certificate never sends.
 func TestTLSShowIsConfigsView(t *testing.T) {
 	data := t.TempDir()
 	t.Setenv(env.DataVar, data)
@@ -174,7 +199,7 @@ func TestTLSShowIsConfigsView(t *testing.T) {
 		t.Fatal(err)
 	}
 	printTLS(&config)
-	if show.String() != config.String() || !strings.Contains(show.String(), "hsts 30 days") || !strings.Contains(show.String(), "names given: nas.lan") {
+	if show.String() != config.String() || strings.Contains(show.String(), "hsts") || !strings.Contains(show.String(), "plain http:") || !strings.Contains(show.String(), "names given: nas.lan") {
 		t.Fatalf("tls show:\n%s\nconfig:\n%s", show.String(), config.String())
 	}
 }
