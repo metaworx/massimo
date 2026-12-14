@@ -44,7 +44,7 @@ func boxNames() []string {
 func boxOptions(dir string, key *ecdsa.PrivateKey, added ...string) BoxOptions {
 	return BoxOptions{
 		DataDir: dir, Key: key, NodeID: testNode, Hostname: "sample-box",
-		Names: append(boxNames(), added...), Added: added,
+		Names: append(boxNames(), added...), Local: added,
 		Log: slog.New(slog.DiscardHandler),
 	}
 }
@@ -96,6 +96,20 @@ func entries(c *x509.Certificate) []string {
 	return out
 }
 
+// writtenIn reports whether c carries the limit l as write puts it: the
+// same entries and the same mark, and nothing else.
+func writtenIn(l NameLimit, c *x509.Certificate) bool {
+	have := LimitOf(c)
+	dns, ips := l.Strings()
+	hdns, hips := have.Strings()
+	x, hx := slices.Clone(l.Excluded), have.Excluded
+	for _, s := range [][]string{dns, hdns, ips, hips, x, hx} {
+		slices.Sort(s)
+	}
+	return closed(c) && c.PermittedDNSDomainsCritical == limitCritical && slices.Equal(dns, hdns) && slices.Equal(ips, hips) &&
+		slices.Equal(x, hx) && len(c.ExcludedIPRanges) == 0
+}
+
 // onlyInside fails the test where the certificate lists anything the
 // CA's name limit does not permit.
 func onlyInside(t *testing.T, leaf, ca *x509.Certificate) {
@@ -127,7 +141,7 @@ func TestOpenBox(t *testing.T) {
 		t.Errorf("CA validity %v", ca.NotAfter.Sub(ca.NotBefore))
 	}
 	want := LocalLimit("sample-box", nil)
-	if !want.writtenIn(ca) || ca.PermittedDNSDomains[0] != "sample-box" {
+	if !writtenIn(want, ca) || ca.PermittedDNSDomains[0] != "sample-box" {
 		t.Fatalf("limit %v %v", ca.PermittedDNSDomains, ca.PermittedIPRanges)
 	}
 	if leaf.IsCA || !slices.Equal(leaf.ExtKeyUsage, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}) || leaf.NotAfter.Sub(leaf.NotBefore) != SelfSignedValidity {
@@ -262,39 +276,32 @@ func TestBoxNameLimit(t *testing.T) {
 		t.Error("a certificate that lists an entry outside the limit verified for a name inside it")
 	}
 
-	// The names taken away again: a start narrows the limit.
-	leaf3, ca3 := served(t, openBox(t, boxOptions(dir, key)))
-	if !LocalLimit("sample-box", nil).writtenIn(ca3) {
-		t.Errorf("limit %v", ca3.PermittedDNSDomains)
+	// The names taken away again: a start keeps what the CA permits and
+	// logs what no setting names.
+	o = boxOptions(dir, key)
+	log, logged = testkit.LogWatch(nil)
+	o.Log = log
+	leaf3, ca3 := served(t, openBox(t, o))
+	if !bytes.Equal(ca3.Raw, ca2.Raw) {
+		t.Errorf("the CA certificate was made again: %v", ca3.PermittedDNSDomains)
 	}
+	logged.Has(t, 0, "what no setting names", testkit.Contains("may still sign what no setting names", "box.example.invalid", "203.0.113.5/32"))
 	onlyInside(t, leaf3, ca3)
 }
 
-// With acme MASSIMO_TLS_NAMES names the public certificate, so neither
-// notice says to add a name there.
-func TestBoxNoticesUnderACME(t *testing.T) {
+// A name the box's CA may not sign goes into MASSIMO_LOCAL_NAMES, as the
+// start and the command say, in every mode.
+func TestBoxNoticesLocalNames(t *testing.T) {
 	t.Parallel()
-	for _, public := range []bool{false, true} {
-		o := boxOptions(t.TempDir(), newKey(t))
-		o.NamesArePublic = public
-		o.Names = append(o.Names, "box.example.invalid")
-		log, logged := testkit.LogWatch(nil)
-		o.Log = log
-		openBox(t, o)
-		_, _, err := IssueBox(o, []string{"box.example.invalid"})
-		if err == nil {
-			t.Fatal("a name outside the limit signed")
-		}
-		said := "with acme MASSIMO_TLS_NAMES names the public certificate"
-		if got := strings.Contains(err.Error(), said); got != public {
-			t.Errorf("acme %v: the command says %v", public, err)
-		}
-		if got := logged.Count(0, testkit.Contains("left out of the certificate", said)) == 1; got != public {
-			t.Errorf("acme %v: the start's notice", public)
-		}
-		if got := logged.Count(0, testkit.Contains("left out of the certificate", "add them to MASSIMO_TLS_NAMES")) == 1; got == public {
-			t.Errorf("acme %v: the start's notice", public)
-		}
+	o := boxOptions(t.TempDir(), newKey(t))
+	o.Names = append(o.Names, "box.example.invalid")
+	log, logged := testkit.LogWatch(nil)
+	o.Log = log
+	openBox(t, o)
+	logged.Has(t, 0, "the start's notice", testkit.Contains("left out of the certificate", "add them to MASSIMO_LOCAL_NAMES"))
+	_, _, err := IssueBox(o, []string{"box.example.invalid"})
+	if err == nil || !strings.Contains(err.Error(), "add what it is to sign to MASSIMO_LOCAL_NAMES") {
+		t.Errorf("the command: %v", err)
 	}
 }
 
@@ -420,7 +427,7 @@ func TestBoxHostnameChange(t *testing.T) {
 		t.Errorf("names %v", entries(leaf))
 	}
 	// Named by the admin, it is permitted, and the CA made again.
-	o.Added = []string{"other-box"}
+	o.Local = []string{"other-box"}
 	if err := os.Remove(certPath); err != nil {
 		t.Fatal(err)
 	}
@@ -441,15 +448,13 @@ func TestBoxRenewal(t *testing.T) {
 	leaf, ca := served(t, b)
 
 	// A name added by hand, within the limit, stays.
-	byHand := o
-	byHand.Names = append(slices.Clone(o.Names), "by-hand.local")
-	if _, _, err := IssueBox(byHand, []string{"by-hand.local"}); err != nil {
+	if _, _, err := IssueBox(o, []string{"by-hand.local"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := IssueBox(o, []string{"other.example.invalid"}); err == nil || !strings.Contains(err.Error(), "may not sign other.example.invalid") {
 		t.Fatalf("a name outside the limit: %v", err)
 	}
-	if _, _, err := IssueBox(byHand, nil); err != nil {
+	if _, _, err := IssueBox(o, nil); err != nil {
 		t.Fatal(err)
 	}
 

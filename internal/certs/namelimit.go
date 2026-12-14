@@ -4,7 +4,8 @@
 package certs
 
 // The limit of the box's CA (AP ServerTrust v1.1, D17-A): server
-// certificates alone, for the local scope and the names the admin adds.
+// certificates alone, for the local scope and the names the admin adds
+// (MASSIMO_LOCAL_NAMES; MASSIMO_TLS_NAMES where those are the box's).
 // This file is the one place that says what the limit permits and how it
 // is written into the CA certificate (critical or not), so that what
 // browsers and phones are found to honour is changed here alone. The CA
@@ -63,7 +64,7 @@ type NameLimit struct {
 
 // LocalLimit is the limit of a box whose short name is short ("" for
 // none) and whose admin added the names and addresses of added
-// (MASSIMO_TLS_NAMES): an added name the local scope holds already adds
+// (MASSIMO_LOCAL_NAMES and the box's MASSIMO_TLS_NAMES): an added name the local scope holds already adds
 // nothing, an added address outside the ranges is permitted alone, and a
 // wildcard permits its domain. A short or added name that is a public
 // suffix (box, com, co.uk) is permitted exactly, not the names below it,
@@ -175,6 +176,34 @@ func publicSuffix(n string) bool {
 	return false
 }
 
+// routerDomains are the domains home routers give their own networks,
+// which no one registers a name in, whether the public suffix list holds
+// their ending or not (box does).
+var routerDomains = []string{"fritz.box", "attlocal.net", "easy.box", "o2.box", "kabel.box"}
+
+// publicName reports whether n is a name someone on the Internet holds or
+// could hold, so that a public CA can certify it: its ending is on the
+// public suffix list, as publicSuffix reads it, and it is neither of the
+// local scope nor of a router's domain. A single label, an address and a
+// public suffix itself (co.uk), which no one gets a certificate for, never
+// are.
+func publicName(n string) bool {
+	n, ok := dnsName(n)
+	n = strings.TrimPrefix(n, "*.")
+	if !ok || net.ParseIP(n) != nil || !strings.Contains(n, ".") || publicSuffix(n) {
+		return false
+	}
+	for _, d := range slices.Concat(localDNS, routerDomains) {
+		d = strings.TrimPrefix(d, ".")
+		if n == d || strings.HasSuffix(n, "."+d) {
+			return false
+		}
+	}
+	// Where no rule matches, the list answers the last label.
+	s, icann := publicsuffix.PublicSuffix(n)
+	return icann || strings.Contains(s, ".")
+}
+
 // ShortName is the box's short name as the limit permits it: the first
 // label of its host name, "" where that is localhost or no DNS label.
 func ShortName(hostname string) string {
@@ -273,20 +302,6 @@ func LimitOf(c *x509.Certificate) NameLimit {
 	return NameLimit{DNS: slices.Clone(c.PermittedDNSDomains), Excluded: slices.Clone(c.ExcludedDNSDomains), IPs: slices.Clone(c.PermittedIPRanges)}
 }
 
-// writtenIn reports whether c carries the limit as write puts it: the
-// same entries and the same mark.
-func (l NameLimit) writtenIn(c *x509.Certificate) bool {
-	have := LimitOf(c)
-	dns, ips := l.Strings()
-	hdns, hips := have.Strings()
-	x, hx := slices.Clone(l.Excluded), have.Excluded
-	for _, s := range [][]string{dns, hdns, ips, hips, x, hx} {
-		slices.Sort(s)
-	}
-	return closed(c) && c.PermittedDNSDomainsCritical == limitCritical && slices.Equal(dns, hdns) && slices.Equal(ips, hips) &&
-		slices.Equal(x, hx) && len(c.ExcludedIPRanges) == 0
-}
-
 // covers reports whether everything o permits l permits too.
 func (l NameLimit) covers(o NameLimit) bool {
 	for _, d := range o.DNS {
@@ -304,6 +319,21 @@ func (l NameLimit) covers(o NameLimit) bool {
 		}
 	}
 	return true
+}
+
+// beyond are the DNS names and address ranges l permits and o does not.
+func (l NameLimit) beyond(o NameLimit) (dns, ips []string) {
+	for _, d := range l.DNS {
+		if !o.covers(NameLimit{DNS: []string{d}}) {
+			dns = append(dns, d)
+		}
+	}
+	for _, n := range l.IPs {
+		if !o.covers(NameLimit{IPs: []*net.IPNet{n}}) {
+			ips = append(ips, n.String())
+		}
+	}
+	return dns, ips
 }
 
 // union is l with what o permits and l does not, a public suffix below

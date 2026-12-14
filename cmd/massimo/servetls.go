@@ -21,7 +21,9 @@ const (
 	tlsCertVar  = env.TLSCert
 	tlsKeyVar   = env.TLSKey
 	tlsNamesVar = env.TLSNames
-	hstsVar     = env.HSTS
+	// -local-names: names of the box's own certificate, in every mode.
+	localNamesVar = env.LocalNames
+	hstsVar       = env.HSTS
 	// -tls acme: the account's contact address, the directory (Let's
 	// Encrypt's unless set; its staging one for experiments) and the
 	// plain helper listener for HTTP-01 and the redirect.

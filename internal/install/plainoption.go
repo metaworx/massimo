@@ -10,36 +10,49 @@ import (
 	"go.metaworx.ch/massimo/internal/env"
 )
 
-// The callers served in plain HTTP beside the box itself and the trusted
-// proxies (AP ServerTrust v1.1, Block 5, D8-B): -plain-http sets
-// MASSIMO_PLAIN_HTTP in the settings file, as -tls sets MASSIMO_TLS, and
-// later installs keep it; -plain-http off removes the line.
+// The settings that are lists an install option sets and "off" removes:
+// -plain-http, the callers served in plain HTTP beside the box itself and
+// the trusted proxies (AP ServerTrust v1.1, Block 5, D8-B), and
+// -local-names, the names of the box's own certificate (D35-E). Each is
+// written into the settings file, as -tls sets MASSIMO_TLS, and later
+// installs keep it.
 
-// plainOption installs Options.PlainHTTP in the settings file envPath (a
-// system path), owned by the service user where chown is set; "" keeps
-// what the file says.
+// plainOption installs Options.PlainHTTP (listOption).
 func (in *installer) plainOption(envPath string, chown bool) error {
-	v := strings.Join(strings.FieldsFunc(in.PlainHTTP, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\t' }), ",")
+	return in.listOption(env.PlainHTTP, in.PlainHTTP, envPath, chown)
+}
+
+// localNamesOption installs Options.LocalNames (listOption).
+func (in *installer) localNamesOption(envPath string, chown bool) error {
+	return in.listOption(env.LocalNames, in.LocalNames, envPath, chown)
+}
+
+// listOption sets the variable name to the list value, separated by
+// commas, in the settings file envPath (a system path), owned by the
+// service user where chown is set; "off" removes the line, and "" keeps
+// what the file says.
+func (in *installer) listOption(name, value, envPath string, chown bool) error {
+	v := strings.Join(strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\t' }), ",")
 	switch {
 	case v == "":
 		return nil
 	case strings.EqualFold(v, "off"):
-		in.say("remove %s from %s", env.PlainHTTP, envPath)
+		in.say("remove %s from %s", name, envPath)
 		if in.DryRun {
 			return nil
 		}
 		if _, err := os.Stat(in.path(envPath)); err != nil {
 			return nil // no settings, so no line
 		}
-		if err := setEnvLines(in.path(envPath), nil, []string{env.PlainHTTP}); err != nil {
+		if err := setEnvLines(in.path(envPath), nil, []string{name}); err != nil {
 			return err
 		}
 	default:
-		in.say("set %s=%s in %s", env.PlainHTTP, v, envPath)
+		in.say("set %s=%s in %s", name, v, envPath)
 		if in.DryRun {
 			return nil
 		}
-		if err := setEnvLines(in.path(envPath), [][2]string{{env.PlainHTTP, v}}, nil); err != nil {
+		if err := setEnvLines(in.path(envPath), [][2]string{{name, v}}, nil); err != nil {
 			return err
 		}
 	}

@@ -258,6 +258,40 @@ func TestHandOverRemovesCopies(t *testing.T) {
 	}
 }
 
+// The removal of a key leaves its directory closed, whether it found one
+// to delete or none, as at every start: Windows does not remove a
+// directory that is open.
+func TestRemoveKeyClosesTheDirectory(t *testing.T) {
+	t.Parallel()
+	if _, err := os.Stat("/proc/self/fd"); err != nil {
+		t.Skip("no /proc/self/fd")
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(dir, "self-signed.key")
+	for _, there := range []bool{false, true} {
+		if there {
+			if err := os.WriteFile(key, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := removeKey(key); err != nil {
+			t.Fatal(err)
+		}
+		fds, err := os.ReadDir("/proc/self/fd")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, fd := range fds {
+			if at, err := os.Readlink(filepath.Join("/proc/self/fd", fd.Name())); err == nil && at == dir {
+				t.Errorf("a key there %v: %s is left open", there, dir)
+			}
+		}
+	}
+}
+
 // What a backup's statements file gives a box: the statements of its
 // node that hold, none of another's and none that was changed.
 func TestStatementsOfNode(t *testing.T) {

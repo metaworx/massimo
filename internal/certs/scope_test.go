@@ -227,7 +227,7 @@ func TestBoxPublicSuffixName(t *testing.T) {
 		t.Error("the CA certificate was made again")
 	}
 
-	o.Added = []string{"heating.fritz.box"}
+	o.Local = []string{"heating.fritz.box"}
 	o.Names = append(o.Names, "heating.fritz.box")
 	log, logged := testkit.LogWatch(nil)
 	o.Log = log
@@ -247,7 +247,7 @@ func TestBoxPublicSuffixName(t *testing.T) {
 	if _, again := served(t, openBox(t, o)); !bytes.Equal(again.Raw, ca.Raw) {
 		t.Error("the CA certificate was made again at a restart")
 	}
-	o.Added = append(o.Added, "*.com")
+	o.Local = append(o.Local, "*.com")
 	openBox(t, o)
 	if logged.Count(0, testkit.Contains("wildcard of a public suffix", "*.com")) == 0 {
 		t.Error("the refused wildcard is not logged")

@@ -7,10 +7,16 @@ package certs
 // tls/box.pem, the certificate with the CA certificate after it, and
 // tls/box.key in the data directory, a new key at each issue, renewed
 // RenewBefore its end. It holds the box's names that the CA's name limit
-// permits and no other. It takes the place of the self-signed pair
-// (selfsigned.go), whose key signs the hand-over statement first
-// (handover.go). A server without a key file (serve -addr on a data
-// directory that has none) serves the self-signed pair as before.
+// permits and no other, and no DNS name the public certificate loaded
+// covers: it is issued again where such an overlap appears or goes, and
+// tls/box.withheld keeps the names left out for it. Its names come from
+// the box, the settings of now and those added by hand (tls/box.byhand),
+// never from the certificate before: a name the settings gave up
+// (tls/box.settings says which came from them) leaves at the next start.
+// It takes the place of the self-signed pair (selfsigned.go), whose key
+// signs the hand-over statement first (handover.go). A server without a
+// key file (serve -addr on a data directory that has none) serves the
+// self-signed pair as before.
 
 import (
 	"bytes"
@@ -43,6 +49,15 @@ const (
 	// the server's start and checks and "massimo tls self-signed" beside
 	// it. Without it a key and a certificate of two issues can meet.
 	boxLockFile = ".box.lock"
+	// boxWithheldFile keeps the box's names that the server certificate
+	// leaves to the public certificate, one a line, so that they are taken
+	// again once it gives them up, also across a restart.
+	boxWithheldFile = "box.withheld"
+	// boxByHandFile keeps the names of "massimo tls self-signed -names",
+	// boxSettingsFile those of the server certificate's names that the
+	// settings gave it, one a line each.
+	boxByHandFile   = "box.byhand"
+	boxSettingsFile = "box.settings"
 	// boxLockWait is how long one waits for another's issue.
 	boxLockWait = 30 * time.Second
 )
@@ -78,13 +93,25 @@ type BoxOptions struct {
 	// NodeID is the box's node id, which the hand-over statement names;
 	// "" signs none (a server without a store).
 	NodeID string
-	// Names are the names and addresses of the box (Names), Added those
-	// the admin added (MASSIMO_TLS_NAMES), which the name limit permits.
-	Names, Added []string
-	// NamesArePublic says that MASSIMO_TLS_NAMES names the public
-	// certificate (acme), so that no name can be added to what the CA
-	// signs, and the notices do not say to add one there.
-	NamesArePublic bool
+	// Names are the names and addresses of the box (Names), those of the
+	// settings among them.
+	Names []string
+	// Current, where set, gives Names anew at a check of a running server,
+	// so that what it issues then holds the host name and the addresses of
+	// then, not of its start.
+	Current func() []string
+	// Local are the names and addresses of MASSIMO_LOCAL_NAMES, TLSNames
+	// those of MASSIMO_TLS_NAMES where they are the box's (off,
+	// self-signed): the name limit permits both.
+	Local, TLSNames []string
+	// Supplied is the public certificate, nil where there is none; Files
+	// says that it is the admin's certificate files, which the warning of a
+	// public name names.
+	Supplied Supplied
+	Files    bool
+	// Warn takes the warning of a public name the CA newly may sign; nil
+	// logs it.
+	Warn func(string)
 	// Hostname is the box's host name; "" takes os.Hostname.
 	Hostname string
 	// Log takes the notices; nil is slog.Default().
@@ -107,16 +134,16 @@ func (o BoxOptions) withDefaults() BoxOptions {
 }
 
 func (o BoxOptions) ca() boxCA {
-	return boxCA{dataDir: o.DataDir, key: o.Key, short: ShortName(o.Hostname), added: o.Added}
+	return boxCA{dataDir: o.DataDir, key: o.Key, short: ShortName(o.Hostname), local: o.Local, tlsNames: o.TLSNames, supplied: o.Supplied, files: o.Files,
+		warn: o.Warn}
 }
 
 // addName is what to do about a name the CA may not sign.
-func (o BoxOptions) addName(what string) string {
-	if o.NamesArePublic {
-		return "with acme MASSIMO_TLS_NAMES names the public certificate, so no name can be added to what the box's CA signs"
-	}
-	return "add " + what + " to MASSIMO_TLS_NAMES"
-}
+func addName(what string) string { return "add " + what + " to MASSIMO_LOCAL_NAMES" }
+
+// own are the box's names the server certificate is to list: all but
+// those the public certificate covers.
+func (o BoxOptions) own() []string { return Uncovered(o.Supplied, o.Names) }
 
 // Box serves the box certificate and renews it (Check).
 type Box struct {
@@ -130,8 +157,9 @@ type Box struct {
 // hand-over statement with the key of a self-signed pair that is still
 // there, and deletes that key (HandOver); then it makes the CA
 // certificate where needed, and the server certificate where it is
-// missing, unreadable, near its end, not signed by this CA or lists a
-// name the CA may not sign. A name of the box that an existing
+// missing, unreadable, near its end, not signed by this CA, lists a name
+// the CA may not sign, or lists one the public certificate covers or
+// lacks one it gave up. A name of the box that an existing
 // certificate lacks is logged, as with the self-signed pair.
 func OpenBox(o BoxOptions) (*Box, error) {
 	o = o.withDefaults()
@@ -152,11 +180,11 @@ func OpenBox(o BoxOptions) (*Box, error) {
 			return nil, err
 		}
 	}
-	ca, err := o.ca().ensure(true, o.Log, o.Now())
+	ca, err := o.ca().ensure(o.Log, o.Now())
 	if err != nil {
 		return nil, err
 	}
-	issued, err := ensureLeaf(o, ca)
+	issued, err := ensureLeaf(o, ca, true)
 	if err != nil {
 		return nil, err
 	}
@@ -170,12 +198,13 @@ func OpenBox(o BoxOptions) (*Box, error) {
 		o.Log.Error("tls: the hand-over statements are not served", "error", err)
 	}
 	o.ca().notTaken(ca, o.Log)
+	o.ca().logBeyond(ca, o.Log)
 	limit := LimitOf(ca)
-	if left := outside(limit, o.Names); len(left) > 0 {
-		o.Log.Warn("tls: left out of the certificate, outside the names the box's CA may sign; "+o.addName("them"), "names", left)
+	if left := outside(limit, o.own()); len(left) > 0 {
+		o.Log.Warn("tls: left out of the certificate, outside the names the box's CA may sign; "+addName("them"), "names", left)
 	}
 	if !issued {
-		if missing := Missing(f.Status().Names, inside(limit, o.Names)); len(missing) > 0 {
+		if missing := Missing(f.Status().Names, inside(limit, o.own())); len(missing) > 0 {
 			o.Log.Warn("tls: not in the server certificate; a new one asks every browser again, or the box's new CA certificate where it may sign more, so make it yourself with: "+RegenerateCommand, "missing", missing)
 		}
 	}
@@ -196,24 +225,28 @@ func (b *Box) Status() Status {
 func (b *Box) Statements() []Statement { return slices.Clone(b.statements) }
 
 // Check makes the CA certificate and the server certificate again where
-// they need it, and serves them from the next handshake.
+// they need it, what the public certificate covers by now among the
+// reasons, and serves them from the next handshake.
 func (b *Box) Check(now time.Time) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	o := b.o
 	o.Now = func() time.Time { return now }
+	if o.Current != nil {
+		o.Names = o.Current()
+	}
 	unlock, err := lockBox(o.DataDir)
 	if err != nil {
 		o.Log.Error("tls: the server certificate not checked", "error", err)
 		return
 	}
 	defer unlock()
-	ca, err := o.ca().ensure(false, o.Log, now)
+	ca, err := o.ca().ensure(o.Log, now)
 	if err != nil {
 		o.Log.Error("tls: the box's CA certificate not renewed", "error", err)
 		return
 	}
-	if _, err := ensureLeaf(o, ca); err != nil {
+	if _, err := ensureLeaf(o, ca, false); err != nil {
 		o.Log.Error("tls: the server certificate not renewed", "error", err)
 		return
 	}
@@ -223,8 +256,11 @@ func (b *Box) Check(now time.Time) {
 // IssueBox makes a new server certificate under the box's CA, as
 // "massimo tls self-signed" does, the CA certificate first made where it
 // is missing or lacks a name. required are names asked for by hand, each
-// of which the CA must be able to sign; left are the box's names that
-// stay out because it cannot.
+// of which the CA must be able to sign and the public certificate must
+// not cover; they take the place of those added by hand before and are
+// kept for later issues, an empty list taking those out, nil leaving
+// them. left are the box's names that stay out because the CA cannot sign
+// them.
 func IssueBox(o BoxOptions, required []string) (st Status, left []string, err error) {
 	o = o.withDefaults()
 	if o.Key == nil {
@@ -235,16 +271,44 @@ func IssueBox(o BoxOptions, required []string) (st Status, left []string, err er
 		return Status{}, nil, err
 	}
 	defer unlock()
-	ca, err := o.ca().ensure(false, o.Log, o.Now())
+	if held := Missing(Uncovered(o.Supplied, required), required); len(held) > 0 {
+		return Status{}, nil, fmt.Errorf("tls: the public certificate is for %s, which the box's certificate never lists", strings.Join(held, ", "))
+	}
+	ca, err := o.ca().ensure(o.Log, o.Now())
 	if err != nil {
 		return Status{}, nil, err
 	}
 	limit := LimitOf(ca)
 	if out := outside(limit, required); len(out) > 0 {
-		return Status{}, nil, fmt.Errorf("tls: the box's CA may not sign %s; %s", strings.Join(out, ", "), o.addName("what it is to sign"))
+		return Status{}, nil, fmt.Errorf("tls: the box's CA may not sign %s; %s", strings.Join(out, ", "), addName("what it is to sign"))
 	}
-	st, err = issueLeaf(o, ca, o.Names)
-	return st, outside(limit, o.Names), err
+	if required != nil {
+		keepNames(o, boxByHandFile, normalNames(required))
+	}
+	st, err = issueLeaf(o, ca, o.leafNames(listed(o.DataDir)))
+	return st, outside(limit, o.own()), err
+}
+
+// RenewCA makes the box's CA certificate again from the settings of o
+// alone, as "massimo tls ca -renew" does, narrowed to them, and the
+// server certificate again where it lists what the new one may not sign.
+// had says that there was a certificate of this CA before, which devices
+// may have installed.
+func RenewCA(o BoxOptions) (ca *x509.Certificate, had bool, err error) {
+	o = o.withDefaults()
+	if o.Key == nil {
+		return nil, false, errors.New("tls: no CA key")
+	}
+	unlock, err := lockBox(o.DataDir)
+	if err != nil {
+		return nil, false, err
+	}
+	defer unlock()
+	if ca, had, err = o.ca().renew(o.Log, o.Now()); err != nil {
+		return nil, had, err
+	}
+	_, err = ensureLeaf(o, ca, false)
+	return ca, had, err
 }
 
 // inside are the names the limit permits, outside the others, each once
@@ -277,15 +341,181 @@ func signedBy(c, ca *x509.Certificate) error {
 	return err
 }
 
+// Uncovered are the names of names that the public certificate s does not
+// cover, addresses among them, which are the box's alone to certify; all
+// of them where s is nil.
+func Uncovered(s Supplied, names []string) []string {
+	var out []string
+	for _, n := range names {
+		if !covered(s, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// covered reports whether n is a DNS name the public certificate s covers.
+func covered(s Supplied, n string) bool {
+	if s == nil || net.ParseIP(n) != nil {
+		return false
+	}
+	d, ok := dnsName(n)
+	return ok && s.Covers(d)
+}
+
+// readNames are the names a record of the box's names holds.
+func readNames(dataDir, file string) []string {
+	b, err := os.ReadFile(filepath.Join(dataDir, SelfSignedDir, file))
+	if err != nil {
+		return nil
+	}
+	return strings.Fields(string(b))
+}
+
+// keepNames writes names to the record file where it holds others, and
+// removes it for none.
+func keepNames(o BoxOptions, file string, names []string) {
+	slices.Sort(names)
+	names = slices.Compact(names)
+	if slices.Equal(names, readNames(o.DataDir, file)) {
+		return
+	}
+	p := filepath.Join(o.DataDir, SelfSignedDir, file)
+	var err error
+	if len(names) == 0 {
+		err = os.Remove(p)
+	} else {
+		if err = mkdirData(filepath.Dir(p)); err == nil {
+			err = writeAtomic(p, []byte(strings.Join(names, "\n")+"\n"))
+		}
+	}
+	if err != nil {
+		o.Log.Warn("tls: a record of the server certificate's names is not kept", "file", p, "names", names, "error", err)
+	}
+}
+
+// normalNames are names as a certificate lists them, those that are
+// neither a DNS name nor an address dropped.
+func normalNames(names []string) []string {
+	out := []string{}
+	for _, n := range names {
+		if ip := net.ParseIP(n); ip != nil {
+			out = append(out, ip.String())
+		} else if d, ok := dnsName(n); ok {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// listed are the names of the server certificate there is.
+func listed(dataDir string) []string {
+	certPath, keyPath := BoxPaths(dataDir)
+	_, st, err := Load("self-signed", certPath, keyPath)
+	if err != nil {
+		return nil
+	}
+	return st.Names
+}
+
+// moving are the names of the server certificate that the settings gave
+// it and the public certificate is for by now: the box's certificate
+// keeps them, and answers for them, until that one is loaded.
+func (o BoxOptions) moving(listed []string) []string {
+	var out []string
+	for _, n := range readNames(o.DataDir, boxSettingsFile) {
+		if o.Supplied != nil && net.ParseIP(n) == nil && slices.Contains(listed, n) && o.Supplied.Has(n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// leafNames are the names the server certificate is issued for, before
+// the limit and the public certificate take theirs out: the box's and the
+// settings', those added by hand, and those moving to the public
+// certificate from the one there is, which lists listed.
+func (o BoxOptions) leafNames(listed []string) []string {
+	names := slices.Clone(o.Names)
+	names = append(names, Missing(names, readNames(o.DataDir, boxByHandFile))...)
+	return append(names, Missing(names, o.moving(listed))...)
+}
+
+// keepRecords keeps what a server certificate that lists listed, made
+// for names, leaves to the public certificate, and which of its names the
+// settings gave it. A name of those that the box has of itself by now is
+// the settings' no more, so that a later change of the host name or the
+// address alone issues nothing.
+func (o BoxOptions) keepRecords(listed, names []string) {
+	held, _ := o.split(names)
+	keepNames(o, boxWithheldFile, held)
+	settings := normalNames(slices.Concat(o.Local, o.TLSNames))
+	own := normalNames(o.Names)
+	before := readNames(o.DataDir, boxSettingsFile)
+	var from []string
+	for _, n := range listed {
+		if slices.Contains(settings, n) || slices.Contains(before, n) && !slices.Contains(own, n) {
+			from = append(from, n)
+		}
+	}
+	keepNames(o, boxSettingsFile, from)
+}
+
+// split are the DNS names of names in two: held, those the public
+// certificate covers, and free, the others.
+func (o BoxOptions) split(names []string) (held, free []string) {
+	for _, n := range names {
+		d, ok := dnsName(n)
+		switch {
+		case !ok || net.ParseIP(n) != nil:
+		case covered(o.Supplied, d):
+			held = append(held, d)
+		default:
+			free = append(free, d)
+		}
+	}
+	return held, free
+}
+
+// Held are the box's DNS names its certificate leaves to the public one.
+func (b *Box) Held() []string {
+	held, _ := b.o.split(b.o.leafNames(nil))
+	return held
+}
+
 // ensureLeaf makes the server certificate where it is missing or needs
-// it, and writes the current CA certificate behind one that stays. It
-// reports whether it issued one.
-func ensureLeaf(o BoxOptions, ca *x509.Certificate) (bool, error) {
+// it, and writes the current CA certificate behind one that stays. At a
+// start, atStart, a name the settings gave it and give it no more is such
+// a need; while the server runs it is not, since its settings are those of
+// its start and a command may have issued with later ones. It reports
+// whether it issued one.
+func ensureLeaf(o BoxOptions, ca *x509.Certificate, atStart bool) (bool, error) {
 	certPath, keyPath := BoxPaths(o.DataDir)
 	cert, st, err := Load("self-signed", certPath, keyPath)
 	var leaf *x509.Certificate
 	if err == nil {
 		leaf, err = x509.ParseCertificate(cert.Certificate[0])
+	}
+	names := o.leafNames(st.Names)
+	// back are the names left to the public certificate before, which it
+	// covers no more and the server certificate lacks; gone those the
+	// settings gave the server certificate and give it no more.
+	_, free := o.split(names)
+	var back, gone []string
+	if leaf != nil && err == nil {
+		limit := LimitOf(ca)
+		for _, n := range readNames(o.DataDir, boxWithheldFile) {
+			if slices.Contains(free, n) && !slices.Contains(leaf.DNSNames, n) && limit.Allows(n) {
+				back = append(back, n)
+			}
+		}
+		if atStart {
+			for _, n := range readNames(o.DataDir, boxSettingsFile) {
+				if slices.Contains(st.Names, n) && !slices.Contains(normalNames(names), n) {
+					gone = append(gone, n)
+				}
+			}
+		}
 	}
 	reason := ""
 	switch {
@@ -298,9 +528,16 @@ func ensureLeaf(o BoxOptions, ca *x509.Certificate) (bool, error) {
 	default:
 		if verr := signedBy(leaf, ca); verr != nil {
 			reason = verr.Error()
+		} else if i := slices.IndexFunc(leaf.DNSNames, func(n string) bool { return covered(o.Supplied, n) }); i >= 0 {
+			reason = "the public certificate covers " + leaf.DNSNames[i]
+		} else if len(gone) > 0 {
+			reason = gone[0] + " is in the settings no more"
+		} else if len(back) > 0 {
+			reason = "the public certificate covers " + back[0] + " no more"
 		}
 	}
 	if reason == "" {
+		o.keepRecords(st.Names, names)
 		if len(cert.Certificate) == 2 && bytes.Equal(cert.Certificate[1], ca.Raw) {
 			return false, nil
 		}
@@ -308,11 +545,6 @@ func ensureLeaf(o BoxOptions, ca *x509.Certificate) (bool, error) {
 			return false, fmt.Errorf("tls: %w", err)
 		}
 		return false, nil
-	}
-	names := slices.Clone(o.Names)
-	if st.Names != nil {
-		// A name added by hand with "massimo tls self-signed -names" stays.
-		names = append(names, Missing(o.Names, st.Names)...)
 	}
 	st, err = issueLeaf(o, ca, names)
 	if err != nil {
@@ -332,7 +564,8 @@ func chainPEM(ders ...[]byte) []byte {
 }
 
 // issueLeaf writes a new ECDSA P-256 server certificate and key, signed
-// by the CA, for those of names it may sign, valid from an hour before
+// by the CA, for those of names it may sign and the public certificate
+// does not cover, valid from an hour before
 // now for SelfSignedValidity in all and never past the CA certificate.
 func issueLeaf(o BoxOptions, ca *x509.Certificate, names []string) (Status, error) {
 	limit := LimitOf(ca)
@@ -358,7 +591,7 @@ func issueLeaf(o BoxOptions, ca *x509.Certificate, names []string) (Status, erro
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
 	}
-	for _, n := range inside(limit, names) {
+	for _, n := range inside(limit, Uncovered(o.Supplied, names)) {
 		if ip := net.ParseIP(n); ip != nil {
 			if !slices.ContainsFunc(tmpl.IPAddresses, ip.Equal) {
 				tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
@@ -394,6 +627,7 @@ func issueLeaf(o BoxOptions, ca *x509.Certificate, names []string) (Status, erro
 	if err := mkdirData(filepath.Dir(certPath)); err != nil {
 		return Status{}, err
 	}
+	before := listed(o.DataDir)
 	if err := writeAtomic(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})); err != nil {
 		return Status{}, fmt.Errorf("tls: %w", err)
 	}
@@ -401,5 +635,12 @@ func issueLeaf(o BoxOptions, ca *x509.Certificate, names []string) (Status, erro
 		return Status{}, fmt.Errorf("tls: %w", err)
 	}
 	_, st, err := Load("self-signed", certPath, keyPath)
-	return st, err
+	if err != nil {
+		return st, err
+	}
+	o.keepRecords(st.Names, names)
+	if dropped := Missing(st.Names, before); len(dropped) > 0 {
+		o.Log.Info("tls: the server certificate no longer lists", "names", dropped)
+	}
+	return st, nil
 }

@@ -19,6 +19,8 @@ type publicNamed struct {
 }
 
 func (p publicNamed) Covers(name string) bool { return coversName(p.names, name) }
+func (p publicNamed) Has(name string) bool    { return p.Covers(name) }
+func (p publicNamed) OnChange(func())         {}
 
 // The names of the public certificate get that one, a wildcard covering
 // one label; every other name, an address, even one the public source
