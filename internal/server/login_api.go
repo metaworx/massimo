@@ -265,9 +265,16 @@ func optTime(t time.Time) *time.Time {
 	return &t
 }
 
+// viewUser is u as the API shows it. The date of the password goes out
+// only with a password: a server for schema 202, run after a rollback,
+// removes one and leaves the date (docs/store.md, migration 0203).
 func viewUser(u store.User, invitedBy string, needsFactor bool) userView {
+	var changedAt *time.Time
+	if u.HasPassword {
+		changedAt = optTime(u.PasswordChangedAt)
+	}
 	return userView{Name: u.Name, DisplayName: u.DisplayName, Role: u.Role, Disabled: u.Disabled, HasPassword: u.HasPassword, ExpiresAt: optTime(u.ExpiresAt),
-		InvitedBy: invitedBy, AuthVersion: u.AuthVersion, PasswordChangedAt: optTime(u.PasswordChangedAt), SecondFactor: u.HasFactor, SecondFactorRequired: needsFactor, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, LastLoginAt: optTime(u.LastLoginAt)}
+		InvitedBy: invitedBy, AuthVersion: u.AuthVersion, PasswordChangedAt: changedAt, SecondFactor: u.HasFactor, SecondFactorRequired: needsFactor, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, LastLoginAt: optTime(u.LastLoginAt)}
 }
 
 // viewToken is t as the API shows it, its life as the store gave it
