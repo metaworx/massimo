@@ -1,4 +1,4 @@
-# Testing the web UI (v1.71.0)
+# Testing the web UI (v1.75.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -71,6 +71,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   waits until the page has not scrolled for ten animation frames.
 - `scrolled_to`:
   scrolls to a position at once and waits until the page rests there.
+- `animations_done`:
+  waits until the transitions and animations under an element have ended,
+  before a test reads the style a change leads to.
+  ("A style read after a change")
 - `ApiReads`:
   the page's requests to the server that have no answer yet.
 - `api_reads`:
@@ -162,6 +166,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `safe_route`:
   `page.route` with a handler that lets a request go on its failure.
   ("One safe route")
+- `stub_for_life`:
+  a pattern answered for the page's whole life, its route never removed.
+  ("A stub for the page's whole life")
 - `route_matches`:
   whether a route's pattern matches a URL.
 - `configured_only`:
@@ -204,7 +211,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the page's origin may read and write the clipboard.
   ("A copy checked")
 - `copies`:
-  the shared Copy with its icon, checked.
+  the shared Copy with its icon, checked;
+  with `keeps_text` a text that keeps its own text as its accessible name
+  (the connect page's fingerprints, named by their tooltip).
   ("A copy checked")
 - `icon_after_last_line`:
   whether the copy icon follows the text's last line.
@@ -214,9 +223,15 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `choose_cube`:
   the Cube choice opened and an entry chosen, as a user does.
 - `dots_button`:
-  the button ⋯ of a row, or of what else has one such menu.
+  the button ⋯ of a row, or of what else has one such menu;
+  with `own`, of the menu of the element itself, in its head or directly in it,
+  where it holds others (a panel's head and its rows').
 - `choose_dots`:
-  opens a ⋯ menu and chooses an item of it.
+  opens a ⋯ menu and chooses an item of it; with `own`, as `dots_button`'s.
+- `card_dots`:
+  the button ⋯ in the head of a section card, by the card's id;
+  with an item's selector, the menu opened first and the item chosen
+  (Add a user…, Add a role…, Add a provider…, Look again).
 - `open_main_menu`:
   the main menu opened, as a user does.
 - `press_watched`:
@@ -279,9 +294,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `bubble`:
   the page's bubble while it shows.
 - `bubble_at`:
-  where the bubble saying a text shows against an element.
+  where the bubble saying a text shows against an element
+  (`under a modal dialog, outside it` where the top layer hides it,
+  or the password's dialog, which is modal without it, lies over it).
 - `wait_bubble_at`:
-  waits until the bubble says a text above or below an element.
+  waits until the bubble says a text above or below an element,
+  and, while a modal dialog is open, inside it.
 - `wait_bubble_foot`:
   waits until the bubble says a text at its foot.
 
@@ -304,6 +322,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   ("A fold opened")
 - `open_details`:
   a `<details>` of a locator opened by its summary.
+- `open_system_panel`:
+  System settings shown and a panel of its lists open, a user's, a role's,
+  a provider's or an integration's.
 
 **helpers.py, the page's start**
 
@@ -360,6 +381,29 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   six digits the server does not take now.
 - `factor_user`:
   a user made anew with a second factor, its secret and recovery codes.
+- `opaque_factor_user`:
+  `factor_user`, its password then of version 2 (the app's proof needs it),
+  the factor's current code spent.
+- `enrol_factor`:
+  a user's second factor turned on through its session, with the step retry.
+- `code_user`:
+  a user made anew with a one-time code in place of a password, and the code.
+- `code_factor_user`:
+  `code_user` with a second factor on too (AP AppPages, Block 13 (D25-A)): its
+  secret, its recovery codes, the session it holds and its current one-time code.
+- `one_time_code_for`:
+  a one-time code the owner makes for a user (Prepare 2FA…, by the API: a
+  signed-in person's to make, not a key's), the user's password and sessions
+  kept; with `reset`, the user's second factor reset and the code the reset gives.
+- `new_code_shown`:
+  the next one-time code a page shows once, read and marked kept.
+- `open_add_user`:
+  Add a user… chosen in the Users card's ⋯, and **Password** chosen in "Signs
+  in with" (the select starts at One-time code where the page is signed in
+  with a session).
+- `fill_pair`:
+  a new password's pair filled with one value, the field and, where it is
+  shown, its repetition (`<id>-again`).
 
 **helpers.py, the password asked again**
 
@@ -493,6 +537,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `INTEGRATION_USERS`:
   the users an integration has, as the Users list gives them.
   ("The helpers the test files shared")
+- `stub_integration_users`:
+  the sessions, keys and identities of those users answered with none,
+  for the page's whole life.
+  ("A stub for the page's whole life")
 
 **helpers.py, a setting saved, a list's rows**
 
@@ -875,11 +923,16 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `days_ahead`:
   a day so many days from the page's today at a time, as a date and time field holds it.
 - `has_focus`:
-  whether the element of a selector has the focus.
+  whether the element of a selector has the focus, at one look,
+  or with `seconds` once it has come within them (`settled`):
+  the focus a part gives in the drawing that follows a press or a key,
+  such as the one Escape or Cancel gives back to the button that asked.
 - `open_house`:
   the House panel opened with AUTO.
 - `toast_gone`:
   waits until the page's toast is hidden.
+- `toast_says`:
+  waits until the page's toast shows the text of a key in the page's language.
 
 **conftest.py, the integrations the pages show**
 
@@ -934,6 +987,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `backup_key_made`:
   a classic key made and confirmed through the API.
   ("The helpers the test files shared")
+- `sftp_target`:
+  an SFTP target added through the API, its host a port where nothing listens.
+  ("The helpers the test files shared")
 
 **helpers.py, the constants**
 
@@ -974,8 +1030,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `VIEWER`, `VIEW_BUTTON`, `VIEW_MENU`, `VIEW_CARD`, `VIEW_SECTION`,
   `CUBE_PANEL`: the viewer's `/me` answer and the selectors of the views.
 - `FIELD_CHANGES`, `BUBBLE`, `BUBBLE_STATUS`, `BUBBLE_AT`, `BUBBLE_FOOT`,
-  `BOXES`, `FOLD_TOGGLE`: the page scripts of `commit_field`, the bubble,
-  `boxes` and the folds.
+  `BOXES`, `FOLD_TOGGLE`, `ANIMATIONS_DONE`: the page scripts of `commit_field`,
+  the bubble, `boxes`, the folds and `animations_done`.
 - `PROOF_HEADER`, `ASK_OPEN`:
   the header of a password's proof and the selector of the dialog that asks.
 - `REPAIR_BUDGET`:
@@ -1025,6 +1081,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   ("The helpers the test files shared")
 - `Device.open`:
   the device's tile with its device list open.
+  ("The helpers the test files shared")
+- `Device.press`:
+  New batteries chosen in the row's menu ⋯.
   ("The helpers the test files shared")
 - `Device.shows`:
   waits until the row offers New batteries or not.
@@ -1165,7 +1224,7 @@ Block 7):
   and an open window's warning and alert times,
   at which every problem list that names the window is drawn again,
   the tiles', the header's and a Cube's,
-  since each reads the window's state (`windowNow` of `shared/data.ts`).
+  since each reads the window's state (`windowNow` of `shared/clock.ts`).
   The fake Cube's window contact is open from the set's start,
   so its times come 5 and 10 minutes after it, into whichever test runs then:
   `test_unsaved.py`'s virtual thermostat drew its disk three times
@@ -1421,6 +1480,23 @@ Block 7):
   and the part's drawing after it, before the test acts inside the fold;
   a click that toggles nothing fails within seconds (`FOLD_TOGGLE`),
   not at the test's end.
+- **A style read after a change** (`animations_done` of `helpers.py`,
+  AP Dropdowns v1.3, Block 8):
+  a style that a CSS transition leads to, read the moment after the change,
+  is the transition's first frame, the value from before:
+  a click that was waited for (`toggle_fold`) has not waited for it.
+  A chevron's turn (`.foldable > summary::before`, 0.15 s) read after the click
+  was the one it had closed on a loaded runner,
+  and `test_group_title.py` failed on it once on CI, passing on the retry.
+  `animations_done` waits, within the page, for the finite animations
+  under the element, its pseudo-elements' and its descendants' among them,
+  to end (`getAnimations({subtree: true})`, which first brings the style up to date,
+  so that the transition the change has just started is among them),
+  and returns whether they had, for an `assert`;
+  endless ones, the blink and the busy spinner, are not waited for.
+  A test reads a computed style that a change leads to after it,
+  never straight after the click;
+  a style that no transition leads to is read at once.
 - **A value typed and committed once** (`commit_field(field, value, keep_focus=False)`
   of `helpers.py`, AP SteadyTests v1.4, Block 23):
   a field the page saves or pushes at its `change`, as a person leaves it,
@@ -1527,6 +1603,82 @@ the server's and the test's, in order,
   the function handed to it was never routed itself,
   and a removal by it removes nothing and leaves the route on the page;
   `test_settings.py` fails on such a removal anywhere in the suite.
+  A `stub_for_life` route, a stub of what the server does not have,
+  is not removed at all ("A stub for the page's whole life");
+  the three `test_integrations.py` stubs of `GET integrations/{GUARD_IG}`
+  still remove theirs, and wait with `taken`.
+- **A stub for the page's whole life** (`stub_for_life`,
+  `stub_integration_users` of `helpers.py`):
+  a stub of what the server does not have,
+  an integration's user and its keys,
+  is a `safe_route` that the test never removes.
+  The page and its context are the test's own, one each and closed after it,
+  once its guard has looked (`page` and `new_context` of `conftest.py`
+  are function scoped), and the route goes with them.
+  `stub_for_life(page, pattern, answer="[]", status=200, handler=None)`
+  answers a pattern with a JSON text or a value, or by a handler of the test's;
+  `stub_integration_users(page, handler=None)` is it for the sessions,
+  keys and identities of the users `INTEGRATION_USERS` lists
+  (`/api/v1/users/{INTEGRATION_UUID}…/`), the stub of `test_folds.py`,
+  `test_group_title.py` and `test_users.py`'s tests of those users.
+  A route removed in the test's `finally` is removed while the page may
+  still ask for what it answers,
+  and the server, which has no such user, answers that with a 404,
+  which the browser writes to the console and the guard fails.
+  A user's panel that is open reads its keys and identities as it opens,
+  a frame after the click, and again at every read of the users
+  (`reads` of `admin/store.ts`): System settings shown again, which
+  `open_system_panel` does for each panel it opens, or a change made in
+  My profile or in Integrations.
+  The panel stays drawn, hidden, when the test moves on to Rooms,
+  until a read of the users lacks its user,
+  and no wait of the test ends those reads:
+  `open_system_panel` returns at the click, and the panel's box is there
+  before its read is sent.
+  A wait that ends the reads before the removal does not cover it either:
+  `answered` waits for the reads that start within its quiet time,
+  not for one the page starts later.
+  `test_new_api_key_is_a_closed_fold_at_the_top` removed its stub 10 ms
+  (1100-de) and 48 ms (390-de) after the panel's own read was sent,
+  as the timeline of 2026-12-12 shows, and failed on CI in 390-de and 390-en
+  with one console line, a 404, and nothing else;
+  with the server's answer to `GET /api/v1/login/providers`,
+  the last read of `loadUsers`, after which the open panels read again,
+  0.9 s late, it failed the same way in both of its runs
+  and named the phone user's `…/tokens`,
+  and the same test with the stub kept passed.
+  The sweep took the seven tests that stub those users:
+  `test_folds.py`'s, `test_group_title.py`'s and five of `test_users.py`,
+  those that close their panels before they end among them,
+  so that all seven are alike.
+  The three tests of `test_integrations.py` that stub
+  `GET /api/v1/integrations/{GUARD_IG}` and remove the route in their `finally`
+  are the same class:
+  the integration's panel reads its details as it opens and at each showing of
+  System settings.
+  They wait for their last read with `taken` before they end,
+  which keeps the margin, and stay as they are.
+  A test that wants the server's own answer back takes a route of its own,
+  closes the panel that reads it, calls `answered(page)`,
+  and only then removes the route by what `safe_route` returned:
+  a panel left open reads again at every `reads.value++`,
+  and `answered` does not cover a read the page starts later.
+- **The guard's console line** (`conftest.py`'s page fixture):
+  a console error the guard fails on names the URL the browser reports
+  for the line (for a failed load, the resource),
+  `console: <text> (<path and query>)`, Chromium's own location of the line
+  and no host or port:
+  a refused request of the page's says which one it was,
+  where the text alone, "Failed to load resource: the server responded with a
+  status of 404", did not.
+  For a `console.error` of the page's own code the location is the script
+  that logged it (`/app.js`), not a resource.
+  The path and query only, and the five filters of `test_admin_updates.py`
+  drop the problems that hold `"status of 500"` or `"status of 403"`,
+  the text of the failed load, so that an id, a time or a ticket in the
+  path or query cannot hide another error.
+  `test_connect.py` keeps its own console handlers, which add the text
+  without the location.
 - **The host's console lines** (`HOST_NOISE` of `conftest.py`,
   AP SteadyTests, Block 18):
   the guard does not count a console error of the host's as the page's.
@@ -1556,12 +1708,39 @@ the server's and the test's, in order,
   and fails the test on anything else, naming what it could not undo;
   `cleanup(*steps)` runs every step of a cleanup, one that fails among them,
   and raises the first error once all have run.
+- **A second ask on the same page** (`reboot_says` of `test_error_texts.py`):
+  a helper that answers a route,
+  shows the view and reads what the page drew names what it waits for,
+  the text of that answer, in a parameter with no default;
+  a second ask on one page waits for what its own answer says,
+  never for what any answer says.
+  A wait that the first answer already meets (the reboot's last failure,
+  `includes('exit status 1')`, a list's `length > 0`, a view's visibility,
+  which `show_view` waits for alone) returns before the page draws the second answer,
+  and the read that follows it has the first's text:
+  `test_kept_errors_in_the_page_language[1100-de]` failed so on CI, 2026-12-12,
+  its second answer's text expected and the first's read.
+  With the second answer drawn 1.5 s late,
+  the old helper failed the test in 1100-en and 1100-de,
+  and with `want` given for both asks it passed in both.
+  The sweep of `tools/ui-test` for the shape found that one: `restart_says`,
+  `software_says`, `wait_state`, `msg_is`, `keys_msg_is`,
+  `values_are` and `rows` name their text or count,
+  `refused_line` waits for a text other than the one before its ask,
+  `press` for a value other than the old one,
+  `wait_toast` for the text of its own,
+  `close_toast` between two asks of the same text,
+  a copy empties the clipboard before each (`test_copy.py`, `test_connect.py`),
+  and `wait_held` on one list is asked again after `answer_all`
+  or `release_settings` emptied it.
+  A new helper of this shape takes its text as a required parameter.
 - **The scale** (`scaled(seconds)`, `UI_TEST_SCALE`, AP SteadyTests, Block 3):
   each wait of the suite lasts its seconds times `UI_TEST_SCALE`,
   a positive number,
   as `MASSIMO_TEST_SCALE` does for the Go tests:
   the kit's `wait_until`, `settled`, `wait_held`, `scroll_settled`,
-  `Stream.wait`, `ApiReads.answered`, `wait_log_live`, the folds' helpers and
+  `animations_done`, `Stream.wait`, `ApiReads.answered`, `wait_log_live`,
+  the folds' helpers and
   the page fixture's waits for the tiles and the stream,
   and every Playwright call and request of a test's own (AP SteadyTests v1.9,
   Block 46, D41-A):
@@ -1813,6 +1992,69 @@ the server's and the test's, in order,
   and fails naming the reads still open;
   the 200 ms are not scaled, its ceiling is.
   `ApiReads.answered` is the same wait, for a test that makes its own.
+
+  A read that the page's document had open when the main frame got a new document,
+  by `page.goto` (one that loads from the network, not `about:blank`),
+  `page.reload()` or a link, is forgotten, not waited for.
+  Playwright says neither `requestfinished` nor `requestfailed`
+  of a request that the unload cut off (Playwright 1.64, Chromium 156):
+  of a PUT the server took 0.3 s or 2 s to answer, in 20 runs of 20,
+  and of one a route holds as well,
+  where it says `requestfinished` of one the server answered at once,
+  in 20 of 20.
+  `ApiReads` kept such a read open for good, and `answered` gave up on it:
+  the page's debounced PUT of the user's settings (`schedulePreferences` of `login.js`,
+  a second after a change) was unanswered when
+  `test_a_closed_panel_reads_no_identities` went to the page again,
+  and failed "still open PUT …/me/preferences/ui" (1100-en on CI, 2026-12-12).
+  The page's pagehide request, which `flushPreferences` sends with `keepalive`,
+  gives no Playwright event at all and is not involved.
+  - `ApiReads` forgets what is open at the main frame's `framenavigated` that
+    follows a request for a document of that frame,
+    and it counts the new document's reads from then on:
+    the first of them comes after that event (400 navigations in a row,
+    an init script's the earliest possible, and a route on the page).
+    A hash change and `history.pushState` are `framenavigated` as well,
+    ask for no document, and forget nothing:
+    a read of the same document is in flight still.
+    A request for a document that brings none ends without a commit:
+    its response says so (a 204 or 205, a `Content-Disposition: attachment`),
+    or it fails with `net::ERR_ABORTED` (a type the browser downloads, a zip),
+    and its mark is dropped then,
+    so that a hash change after it forgets nothing either.
+    It is not dropped at the end of the request:
+    the order measured is the response, the commit, then the end,
+    which nothing guarantees for a small document,
+    and a mark dropped at an early end would leave the reads of the left document open.
+    A request that fails with the error page in its place (a refused address)
+    keeps its mark, and the page's reads are forgotten with the error page;
+    a redirect's next request, or another goto, takes the mark's place.
+    A navigation request whose frame Playwright does not have yet
+    is no request of the main frame:
+    `request.frame` raises for a popup's first.
+    A `goto` to `about:blank` or a `data:` URL sends no request:
+    its reads wait for the next navigation that loads from the network,
+    whose commit forgets them.
+  - A test needs nothing of its own for it:
+    `answered(page)` after `page.goto` or a reload is right as it was,
+    and no test waits for the push, holds it (`held_timers(page, "push")`)
+    or filters the reads still open to get past one that a navigation left.
+    A test that checks what such a request did at the server asks the server (`api_call`),
+    not the page's reads.
+  - `test_api_reads.py` is the kit's own test of it,
+    on a page of its own at a host that does not exist,
+    whose PUT is held (`hold`): for a goto to another address,
+    to the same one and a reload,
+    the held PUT of the left document is gone from the reads,
+    and the new document's first read is open until it is answered;
+    a hash and `history.pushState` keep a read open,
+    and so does a hash change after a request for a 204, a 205,
+    a download or a zip.
+    A route cannot make a document end before it commits,
+    so that order is replayed to the listeners with stand-ins,
+    as is a request whose frame is not available.
+    On `ApiReads` as it was,
+    the six navigation cases failed with the line of CI.
 - **The request itself** (`wait_held`, `sent_requests`, AP SteadyTests,
   Block 13): a check of what a request carried,
   or that a write was not sent again, waits for the request,

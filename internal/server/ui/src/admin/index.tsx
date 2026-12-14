@@ -75,5 +75,5 @@ onView("system", () => {
   said.providers = null;
   if (!can("auth")) return;
   mountProviders();
-  loadProviders().catch((e: Error) => providersMsg(t("providers.failed", { name: "", error: e.message }), false));
+  loadProviders().catch((e: Error) => providersMsg(t("providers.failed", { name: "", error: e.message }), false, true));
 });

@@ -17,11 +17,8 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/pem"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -29,9 +26,12 @@ import (
 	"github.com/bytemare/opaque"
 )
 
-// OpaqueKeyFileName is the server's OPAQUE keys in the data directory:
-// the OPRF seed and the AKE key pair. Lost, every record of version 2
-// is useless and its user needs a password set again.
+// OpaqueKeyFileName is the file the server's OPAQUE keys were in before
+// identity.key (identitykey.go): the OPRF seed and the AKE key pair.
+// The bytes are the key file's still; the file stays, unused, for one
+// release, so that a build before this finds its keys (a rollback).
+// Lost with the key file, every record of version 2 is useless and its
+// user needs a password set again.
 const OpaqueKeyFileName = "opaque.key"
 
 // opaquePEM is the PEM block type of the key file; its bytes are the
@@ -65,54 +65,6 @@ func OpaqueKeyPath(dir string) string { return filepath.Join(dir, OpaqueKeyFileN
 // change, so that a name meets the same key whether it has a record,
 // a version 1 hash or no user at all.
 func credentialID(name string) []byte { return []byte(NormalName(name)) }
-
-// loadOpaque reads the server's OPAQUE keys, creating the key file
-// (mode 0600) when there is none, as loadIdentity does node.key; a store
-// opened read-only only reads it, and goes without where it cannot.
-func (s *Store) loadOpaque() error {
-	srv, err := opaqueConf.Server()
-	if err != nil {
-		return fmt.Errorf("store: opaque: %w", err)
-	}
-	p := OpaqueKeyPath(s.dir)
-	b, err := os.ReadFile(p)
-	switch {
-	case err == nil:
-		blk, _ := pem.Decode(b)
-		if blk == nil || blk.Type != opaquePEM {
-			return fmt.Errorf("store: %s: not a PEM %s", p, opaquePEM)
-		}
-		if err := setOpaqueKey(srv, blk.Bytes); err != nil {
-			return fmt.Errorf("store: %s: %w", p, err)
-		}
-		s.opq = srv
-		return s.setSealKey(blk.Bytes)
-	case !errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("store: %w", err)
-	case s.readOnly:
-		return nil
-	}
-	sk, _ := opaqueConf.KeyGen()
-	key := append(sk.Encode(), opaqueConf.GenerateOPRFSeed()...)
-	if err := setOpaqueKey(srv, key); err != nil {
-		return fmt.Errorf("store: opaque key: %w", err)
-	}
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return fmt.Errorf("store: %w", err)
-	}
-	if err := pem.Encode(f, &pem.Block{Type: opaquePEM, Bytes: key}); err != nil {
-		f.Close()
-		os.Remove(p)
-		return fmt.Errorf("store: %s: %w", p, err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("store: %s: %w", p, err)
-	}
-	s.opq = srv
-	s.log.Info("OPAQUE key created", "path", p)
-	return s.setSealKey(key)
-}
 
 // setSealKey derives the key of the sealed secrets (secret.go) from the
 // bytes of opaque.key (AP SealedSecrets v1.0, D32-A).
@@ -218,10 +170,26 @@ func (s *Store) checkRecord(record []byte, ksf string) error {
 }
 
 // SetOpaqueRecord sets a user's password of version 2: the record and
-// its key stretching written, the hash of version 1 emptied. Its
-// sessions are the caller's to revoke (RevokeSessions), as with
-// SetPassword. An integration's user gets none (ErrIntegrationUser).
+// its key stretching written, the hash of version 1 emptied, the date
+// the password was set (password_changed_at) now. Its sessions are the
+// caller's to revoke (RevokeSessions), as with SetPassword; a one-time
+// code that stood in the password's place goes (passwordSet). An
+// integration's user gets none (ErrIntegrationUser).
 func (s *Store) SetOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, by int64) error {
+	return s.setOpaqueRecord(ctx, name, record, ksf, by, false)
+}
+
+// UpgradeOpaqueRecord is SetOpaqueRecord for the record a sign-in has
+// made of the password it just checked, to move a user of version 1 to
+// version 2 (the page's upgradePassword): the password is the same, so
+// the date it was set stays.
+func (s *Store) UpgradeOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, by int64) error {
+	return s.setOpaqueRecord(ctx, name, record, ksf, by, true)
+}
+
+// setOpaqueRecord writes a record as SetOpaqueRecord, keeping the date the
+// password was set where kept.
+func (s *Store) setOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, by int64, kept bool) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
@@ -231,15 +199,13 @@ func (s *Store) SetOpaqueRecord(ctx context.Context, name string, record []byte,
 	if err := s.checkRecord(record, ksf); err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE users SET password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = 2, updated_at = ?, updated_by = ?, origin = ?, version = version + 1
-		WHERE name = ? AND deleted_at IS NULL`, record, ksf, s.nowText(), nullID(by), s.nodeID, NormalName(name))
-	if err != nil {
-		return fmt.Errorf("store: user %s: %w", name, err)
+	now := s.nowText()
+	var changed any = now
+	if kept {
+		changed = nil // COALESCE leaves the column as it is
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
-	}
-	return nil
+	return s.setCredential(ctx, name, true, `UPDATE users SET password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = 2, password_changed_at = coalesce(?, password_changed_at), updated_at = ?, updated_by = ?, origin = ?, version = version + 1
+		WHERE name = ? AND deleted_at IS NULL`, record, ksf, changed, now, nullID(by), s.nodeID, NormalName(name))
 }
 
 // opaqueRecordFor runs both halves of a registration in this process, in

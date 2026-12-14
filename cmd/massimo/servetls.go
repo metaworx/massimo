@@ -10,8 +10,9 @@ import (
 	"go.metaworx.ch/massimo/internal/env"
 )
 
-// The TLS of serve: -tls names the certificate source (internal/serve's
-// TLS, made by internal/certs), and the plain listener stays the default.
+// The TLS of serve: the port always speaks TLS with the box's own
+// certificate, and -tls names the public certificate beside it
+// (internal/serve's TLS, made by internal/certs).
 // The variables are those of the settings file, where install writes
 // them (docs/store.md section 4: needed before the store opens).
 const (
@@ -20,7 +21,9 @@ const (
 	tlsCertVar  = env.TLSCert
 	tlsKeyVar   = env.TLSKey
 	tlsNamesVar = env.TLSNames
-	hstsVar     = env.HSTS
+	// -local-names: names of the box's own certificate, in every mode.
+	localNamesVar = env.LocalNames
+	hstsVar       = env.HSTS
 	// -tls acme: the account's contact address, the directory (Let's
 	// Encrypt's unless set; its staging one for experiments) and the
 	// plain helper listener for HTTP-01 and the redirect.

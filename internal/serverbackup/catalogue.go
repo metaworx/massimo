@@ -81,6 +81,9 @@ type Catalogue struct {
 	EnvFile  string
 	TLSFiles []TLSFile
 	Version  string
+	// KeyInBackups puts the key file into every backup (Inputs): the
+	// server's start option, never a setting of the store (D20-D).
+	KeyInBackups bool
 	// Now is the clock, nil time.Now; Location the box's time zone,
 	// whose days, weeks and months the targets take and keep by, nil
 	// time.Local.
@@ -166,6 +169,11 @@ type MakeRequest struct {
 	Local  bool
 	// PinFor pins it for that long; 0 not.
 	PinFor time.Duration
+	// KeyInBackups puts the key file into this backup whether the box's
+	// option says so or not: the backup taken before a restore that
+	// changes the box's key, which holds the key the restore replaces
+	// (it stays on the box, in the local targets alone).
+	KeyInBackups bool
 	// UUID is a failed backup's, retried: the same row made again.
 	UUID string
 }
@@ -372,7 +380,7 @@ func (c *Catalogue) Make(ctx context.Context, req MakeRequest) (store.ServerBack
 	}
 	defer os.RemoveAll(tmp)
 	out := filepath.Join(tmp, "backup.zip")
-	m, err := Write(ctx, Inputs{Store: c.Store, EnvFile: c.EnvFile, TLSFiles: c.TLSFiles, Trigger: req.Trigger, Label: req.Label,
+	m, err := Write(ctx, Inputs{Store: c.Store, KeyInBackups: c.KeyInBackups || req.KeyInBackups, EnvFile: c.EnvFile, TLSFiles: c.TLSFiles, Trigger: req.Trigger, Label: req.Label,
 		Version: c.Version, Time: now, UUID: req.UUID}, rs, out)
 	if err != nil {
 		return fail(err)
@@ -789,6 +797,9 @@ func (c *Catalogue) copyTo(ctx context.Context, uuid, target string, pulled bool
 	}
 	if !ok || b.State != store.ServerBackupMade {
 		return store.ServerBackup{}, Outcome{}, fmt.Errorf("%w: %s", store.ErrNoServerBackup, uuid)
+	}
+	if t.Kind != KindLocal && !c.KeyInBackups && holdsKeyFile(b) {
+		return b, Outcome{}, ErrKeyStaysLocal
 	}
 	o := c.copyFrom(ctx, b, t, pulled, false)
 	b, _, _ = c.Store.ServerBackup(ctx, uuid)

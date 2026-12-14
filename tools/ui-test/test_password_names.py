@@ -17,7 +17,7 @@ import json
 import pytest
 
 from conftest import URL, api_call
-from helpers import (OPERATOR_PASSWORD, frames, show_view, wait_until, sign_in, own_page, remove_user, stub_creation, OPEN_SERVER, PASSWORD_CASES,
+from helpers import (choose_dots, fill_pair, open_add_user, OPERATOR_PASSWORD, frames, show_view, wait_until, sign_in, own_page, remove_user, stub_creation, OPEN_SERVER, PASSWORD_CASES,
                      owner_card, rule_line, user_writes, page_text)
 
 # The suite's server at a host name whose first label is a word:
@@ -171,9 +171,9 @@ def test_adding_a_user_follows_its_names(page, case, after_pages):
     out, stop = user_writes(page)
     field = "user-new-password"
     try:
-        page.locator("#user-add").click()
+        open_add_user(page)
         page.locator("#" + field).wait_for(state="visible")
-        page.locator("#" + field).fill("x-river-2026")
+        fill_pair(page, field, "x-river-2026")
         frames(page)
         said(page, field, FINE)
         page.locator("#user-new input[name=name]").fill("river")
@@ -203,40 +203,43 @@ def test_adding_a_user_follows_its_names(page, case, after_pages):
     show_view(page, "tiles")
 
 
-def test_a_users_panel_follows_its_names(page, case, after_pages):
-    """A user's panel: the user's login name in the password is refused;
-    a password without it is fine until the display name typed holds one
-    of its words; Save then sends nothing. Fails on the page before: the
-    names refused nothing."""
+@pytest.mark.fresh_session
+def test_a_users_reset_password_follows_its_names(page, case, after_pages):
+    """A user's Reset password… (AP Dropdowns v1.4, Block 17): the user's
+    login name in the password is refused; so is a word of the display name
+    the server holds, a password without either is fine; while the rule
+    refuses it the box's Save is off and nothing is sent. Fails on the page
+    before: the names refused nothing."""
     name = f"lake-{case.width}-{case.lang}"
     remove_user(name)
-    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "fixed-pw-01"})
+    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "display_name": "River Stone", "password": "fixed-pw-01"})
     field = f"user-{name}-password"
     out, stop = user_writes(page)
     try:
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='%s']" % name)
         panel.wait_for()
-        panel.locator("summary").click()
+        choose_dots(panel, ".reset-password", own=True)
         page.locator("#" + field).wait_for(state="visible")
-        page.locator("#" + field).fill("x-LAKE-2026")
+        save = panel.locator("form.reset-password button[type=submit]")
+        fill_pair(page, field, "x-LAKE-2026")
         frames(page)
         said(page, field, CONTEXT)
-        page.locator("#" + field).fill("x-river-2026")
+        assert save.is_disabled(), "the login name: Save is off"
+        fill_pair(page, field, "x-river-2026")
+        frames(page)
+        said(page, field, CONTEXT)
+        assert save.is_disabled(), "a word of the display name: Save is off"
+        fill_pair(page, field, "x-pond-2026")
         frames(page)
         said(page, field, FINE)
-        panel.locator("input[name=display_name]").fill("River Stone")
-        frames(page)
-        said(page, field, CONTEXT)
-        panel.locator("form button[type=submit]").click()
-        frames(page)
-        said(page, field, REFUSED, "true")
+        assert save.is_enabled(), "a password without either: Save is on"
         assert not [x for x in out if x[0] == "PUT" or x[1].endswith("/register")], f"nothing sent: {out}"
+        panel.locator("form.reset-password .form-cancel").click()
     finally:
         stop()
         after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
-
 
 
 def owner_line(page, pw):
@@ -286,10 +289,13 @@ def test_the_apps_name_that_is_an_address_gives_no_word(new_context, case, watch
     said(page, "setup-password", FINE)
 
 
-def test_a_users_panel_takes_the_stored_display_name(page, case, after_pages):
-    """A user's panel: the display name the server holds is a name beside
-    the one typed in its place, as the server's PUT checks both. Fails
-    without the stored display name among the panel's names."""
+@pytest.mark.fresh_session
+def test_a_users_reset_password_takes_the_stored_display_name(page, case, after_pages):
+    """A user's Reset password…: the display name the server holds is a
+    name for it, as the server's PUT checks both (the page's form of the
+    user, which has its display name typed beside it, no longer holds the
+    password: D41-D). Fails without the stored display name among the
+    box's names."""
     name = f"pnl-{case.width}-{case.lang}"
     remove_user(name)
     api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "display_name": "Lake View", "password": "fixed-pw-01"})
@@ -298,13 +304,12 @@ def test_a_users_panel_takes_the_stored_display_name(page, case, after_pages):
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='%s']" % name)
         panel.wait_for()
-        panel.locator("summary").click()
+        choose_dots(panel, ".reset-password", own=True)
         page.locator("#" + field).wait_for(state="visible")
-        panel.locator("input[name=display_name]").fill("River Stone")
-        page.locator("#" + field).fill("x-VIEW-2026")
+        fill_pair(page, field, "x-VIEW-2026")
         frames(page)
         said(page, field, CONTEXT)
-        panel.locator("form .form-reset").click()
+        panel.locator("form.reset-password .form-cancel").click()
     finally:
         after_pages(lambda: remove_user(name))
     show_view(page, "tiles")

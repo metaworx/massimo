@@ -13,6 +13,7 @@ import (
 	"github.com/bytemare/opaque"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // opaqueOptions is the key stretching of the browser's library
@@ -387,6 +388,11 @@ func must[T any](v T, err error) T {
 // with which the user's own record replaces the hash. The password is
 // one of two characters, set before the rule of internal/password: the
 // sign-in and the upgrade take it as it is (AP PasswordRules, D7-A).
+//
+// The record is of the same password, so the upgrade leaves the date it
+// was set, here none, as of a password set before the store kept one;
+// the user's own change after it, with a proof of a sign-in, sets the
+// date, which GET /api/v1/me carries (AP UiCleanup v1.0, Block 1).
 func TestOpaqueUpgrade(t *testing.T) {
 	t.Parallel()
 	opts := storeOptions(t, t.TempDir(), "secret")
@@ -395,6 +401,22 @@ func TestOpaqueUpgrade(t *testing.T) {
 	ts := r.ts
 	if _, err := r.s.opts.Store.AddUser(t.Context(), store.User{Name: "anna", Role: store.RoleOperator}, "pw", 0); err != nil {
 		t.Fatalf("add: %v", err)
+	}
+	// As a password set before the store kept the date of it.
+	if _, err := storekit.Raw(t, r.s.opts.Store).ExecContext(t.Context(), `UPDATE users SET password_changed_at = NULL WHERE name = 'anna'`); err != nil {
+		t.Fatal(err)
+	}
+	// changedOnMe is the date GET /api/v1/me shows of the signed-in user.
+	changedOnMe := func(token string) *time.Time {
+		t.Helper()
+		code, body := callAPI(t, ts, "GET", "/api/v1/me", token, "")
+		var me struct {
+			User userView `json:"user"`
+		}
+		if json.Unmarshal([]byte(body), &me); code != 200 {
+			t.Fatalf("me: %d %s", code, body)
+		}
+		return me.User.PasswordChangedAt
 	}
 	start := func(password string) string {
 		t.Helper()
@@ -442,11 +464,33 @@ func TestOpaqueUpgrade(t *testing.T) {
 	if code != 200 || u.AuthVersion != 2 {
 		t.Fatalf("the upgrade: %d %s", code, body)
 	}
+	if u.PasswordChangedAt != nil || changedOnMe(sess.Token) != nil || strings.Contains(body, "password_changed_at") {
+		t.Errorf("the upgrade dated the password: %v %s", u.PasswordChangedAt, body)
+	}
 	if code, _ := callAPI(t, ts, "PUT", "/api/v1/users/anna", sess.Token, put); code != 403 {
 		t.Errorf("the proof used twice: %d", code)
 	}
 	if _, code, _ := opaqueSignIn(t, ts, "anna", "pw", ""); code != 200 {
 		t.Errorf("after the upgrade, by OPAQUE: %d", code)
+	}
+	// The user's own change: a proof of the current password from a
+	// sign-in, which is not the upgrade's, and a new record.
+	_, code, body = opaqueSignIn(t, ts, "anna", "pw", "proof")
+	var proven struct {
+		Proof string `json:"proof"`
+	}
+	if json.Unmarshal([]byte(body), &proven); code != 200 || proven.Proof == "" {
+		t.Fatalf("a proof: %d %s", code, body)
+	}
+	before := time.Now().Add(-time.Second)
+	change := `{"record":"` + opaqueRecord(t, ts, sess.Token, "anna", "pw-new-0001") + `","ksf":"` + store.OpaqueKSF + `","proof":"` + proven.Proof + `"}`
+	code, body = callAPI(t, ts, "PUT", "/api/v1/users/anna", sess.Token, change)
+	var changed userView
+	if json.Unmarshal([]byte(body), &changed); code != 200 || changed.PasswordChangedAt == nil || changed.PasswordChangedAt.Before(before) {
+		t.Fatalf("one's own change: %d %s", code, body)
+	}
+	if on := changedOnMe(sess.Token); on == nil || !on.Equal(*changed.PasswordChangedAt) {
+		t.Errorf("me shows %v, the change %v", on, changed.PasswordChangedAt)
 	}
 	if code, body := callAPI(t, ts, "POST", "/api/v1/login", "", `{"user":"anna","password":"pw"}`); code != 401 {
 		t.Errorf("after the upgrade, by the password: %d %s", code, body)

@@ -86,16 +86,26 @@ function shown(v: unknown): string {
 }
 
 /**
+ * The words of a field's "changed meanwhile" notice where the stored value
+ * is not the server's: the text key (with {value}) and the key of the
+ * button that takes it. The web page's own are the default.
+ */
+export interface MeanwhileWords {
+  text: string;
+  take: string;
+}
+
+/**
  * Meanwhile says under a field that the stored value changed while it
  * was being edited, naming the new value, with Take theirs; nothing while
  * the draft has not met a change. show is how the value is named.
  */
-export function Meanwhile<T>({ draft, show }: { draft: Draft<T>; show?: (v: T) => string }) {
+export function Meanwhile<T>({ draft, show, words }: { draft: Draft<T>; show?: (v: T) => string; words?: MeanwhileWords }) {
   if (!draft.meanwhile) return null;
   return (
     <div class="field-meanwhile">
-      <Notice text={t("field.changedMeanwhile", { value: (show || shown)(draft.stored) })} />
-      <button type="button" class="take-theirs" onClick={draft.take}>{t("field.takeTheirs")}</button>
+      <Notice text={t(words?.text || "field.changedMeanwhile", { value: (show || shown)(draft.stored) })} />
+      <button type="button" class="take-theirs" onClick={draft.take}>{t(words?.take || "field.takeTheirs")}</button>
     </div>
   );
 }
@@ -174,7 +184,7 @@ interface Row {
  * box. With a draft the row is followed by its "changed meanwhile"
  * notice (show names the value).
  */
-export function Field<T>({ label, id, wide, unit, hint, hintId, help, cls, labelCls, limit, draft, show, children }: Row & { draft?: Draft<T>; show?: (v: T) => string; children: ComponentChildren }) {
+export function Field<T>({ label, id, wide, unit, hint, hintId, help, cls, labelCls, limit, draft, show, words, children }: Row & { draft?: Draft<T>; show?: (v: T) => string; words?: MeanwhileWords; children: ComponentChildren }) {
   const h = useHelp(help || "", label);
   const line = limit && <LimitLine id={id} limit={limit} />;
   return (
@@ -192,7 +202,7 @@ export function Field<T>({ label, id, wide, unit, hint, hintId, help, cls, label
         {help && h.text}
         {hint && <p id={hintId} class="muted small field-hint">{hint}</p>}
       </div>
-      {draft && <Meanwhile draft={draft} show={show} />}
+      {draft && <Meanwhile draft={draft} show={show} words={words} />}
     </>
   );
 }
@@ -216,7 +226,8 @@ type TextValue = Value<string> | { draft?: undefined; value?: undefined; set?: u
  * draft, or a free text by value and set: name, placeholder, maxLength
  * and pattern (what a valid value looks like), type (text by default; a
  * password is no stored text), required and disabled (off) are the
- * input's, inputRef gives it the focus; limit marks a value refused (a
+ * input's, inputMode and autocapitalize too (an address's), inputRef gives
+ * it the focus; limit marks a value refused (a
  * name too long), and the row is wide unless wide is false. A password
  * (type password, autocomplete new-password or current-password) is no
  * stored text: it is a free field by value and set, or a field not
@@ -229,7 +240,7 @@ type TextValue = Value<string> | { draft?: undefined; value?: undefined; set?: u
  * draft, a value and a set it is not controlled: no drawing writes what
  * it holds, and its caller reads it through inputRef.
  */
-export function TextField({ label, id, wide = true, unit, hint, help, cls, limit, describedBy, name, placeholder, type, autocomplete, inputCls, maxLength, pattern, required, disabled, draft, value, set, show, inputRef, row = true, aria }: Omit<Row, "label"> & TextValue & {
+export function TextField({ label, id, wide = true, unit, hint, help, cls, limit, describedBy, name, placeholder, type, autocomplete, inputMode, autocapitalize, inputCls, maxLength, pattern, required, disabled, draft, value, set, show, words, inputRef, row = true, aria }: Omit<Row, "label"> & TextValue & {
   label?: string;
   row?: boolean;
   aria?: string;
@@ -238,22 +249,27 @@ export function TextField({ label, id, wide = true, unit, hint, help, cls, limit
   placeholder?: string;
   type?: "text" | "email" | "url" | "search" | "password";
   autocomplete?: string;
+  /** The keyboard a phone offers (url, for an address). */
+  inputMode?: "url" | "email" | "numeric" | "decimal";
+  /** The input's autocapitalize, "none" for an address. */
+  autocapitalize?: "none" | "off" | "sentences" | "words" | "characters";
   inputCls?: string;
   maxLength?: number;
   pattern?: string;
   required?: boolean;
   show?: (v: string) => string;
+  words?: MeanwhileWords;
   inputRef?: Ref<HTMLInputElement>;
 }) {
   const input = (
     <input ref={inputRef} id={id} type={(type || "text") as "text"} name={name} class={[unit || !row ? "" : "field-control", inputCls || ""].filter(Boolean).join(" ") || undefined}
-      autocomplete={row ? autocomplete || "off" : autocomplete} spellcheck={row ? false : undefined} aria-label={aria}
+      autocomplete={row ? autocomplete || "off" : autocomplete} spellcheck={row ? false : undefined} aria-label={aria} inputMode={inputMode} autocapitalize={autocapitalize}
       placeholder={placeholder} maxLength={maxLength} pattern={pattern} required={required} disabled={disabled} value={draft ? draft.value : value}
       {...describedAria(id, limit, describedBy)} onInput={(ev) => (draft ? draft.set(ev.currentTarget.value) : set?.(ev.currentTarget.value))} />
   );
   if (!row) return input;
   return (
-    <Field label={label || ""} id={id} wide={wide} unit={unit} hint={hint} help={help} cls={cls} limit={limit} draft={draft} show={show}>
+    <Field label={label || ""} id={id} wide={wide} unit={unit} hint={hint} help={help} cls={cls} limit={limit} draft={draft} show={show} words={words}>
       {input}
     </Field>
   );
@@ -327,7 +343,7 @@ export type SelectOption = [value: string, label: string, disabled?: boolean] | 
  * choices): aria is then its name for a screen reader, selectCls its own
  * class (hidden, for a choice left out).
  */
-export function Select({ label, id, wide, unit, hint, hintId, help, cls, labelCls, describedBy, name, options, value, onChange, disabled, draft, show, row = true, inputRef, before, after, aria, selectCls }: Partial<Row> & {
+export function Select({ label, id, wide, unit, hint, hintId, help, cls, labelCls, describedBy, name, options, value, onChange, disabled, draft, show, words, row = true, inputRef, before, after, aria, selectCls }: Partial<Row> & {
   aria?: string;
   selectCls?: string;
   before?: ComponentChildren;
@@ -339,6 +355,7 @@ export function Select({ label, id, wide, unit, hint, hintId, help, cls, labelCl
   onChange?: (v: string) => void;
   draft?: Draft<string>;
   show?: (v: string) => string;
+  words?: MeanwhileWords;
   row?: boolean;
   inputRef?: Ref<HTMLSelectElement>;
 }) {
@@ -355,7 +372,7 @@ export function Select({ label, id, wide, unit, hint, hintId, help, cls, labelCl
   );
   if (!row || label === undefined || id === undefined) return select;
   return (
-    <Field label={label} id={id} wide={wide} unit={unit} hint={hint} hintId={hintId} help={help} cls={cls} labelCls={labelCls} draft={draft} show={show}>
+    <Field label={label} id={id} wide={wide} unit={unit} hint={hint} hintId={hintId} help={help} cls={cls} labelCls={labelCls} draft={draft} show={show} words={words}>
       {before}
       {select}
       {after}
@@ -407,13 +424,14 @@ export function DateTime({ value, set, id, cls, step, max, required, disabled, i
  * attributes; badge is drawn inside the switch after its label (a
  * capability's state), children follow the switch.
  */
-export function Switch({ name, label, checked, onChange, draft, show, row = true, help, rowCls, cls, id, disabled, describedBy, title, aria, data, badge, children }: {
+export function Switch({ name, label, checked, onChange, draft, show, words, row = true, help, rowCls, cls, id, disabled, describedBy, title, aria, data, badge, children }: {
   name?: string;
   label: string;
   checked?: boolean;
   onChange?: (on: boolean) => void;
   draft?: Draft<boolean>;
   show?: (v: boolean) => string;
+  words?: MeanwhileWords;
   row?: boolean;
   help?: string;
   rowCls?: string;
@@ -451,7 +469,7 @@ export function Switch({ name, label, checked, onChange, draft, show, row = true
         {children}
         {help && h.text}
       </div>
-      {draft && <Meanwhile draft={draft} show={show} />}
+      {draft && <Meanwhile draft={draft} show={show} words={words} />}
     </>
   );
 }
@@ -502,7 +520,8 @@ export function SaveButton({ label, look, busy, off, type, onClick, buttonRef }:
 }
 
 /**
- * FormFooter is a form's row of actions (formFooter of components.js):
+ * FormFooter is a form's row of actions (the plain pages' formFooter of
+ * components.js is gone, its last user the connect page's Connection form):
  * extra at its left end (resets, Remove), then at its right Reset, where
  * reset is given (off while the form is clean), Cancel, where cancel is
  * given (cancelLabel in place of "Cancel"; its class form-cancel, as the
@@ -516,12 +535,15 @@ export function SaveButton({ label, look, busy, off, type, onClick, buttonRef }:
  * (My profile's ⓘ behind a group's last button). held keeps Reset, Cancel
  * and the submit button off while what a question of the form asked is being
  * sent (useAsk's sending); extra's buttons are the caller's to keep off.
- * submitRef holds the submit button, for a question that floats from it.
+ * submitRef holds the submit button, for a question that floats from it;
+ * cancelOff keeps Cancel off, as off does the submit button, while the form
+ * holds what is kept (the connect page's Connection).
  */
-export function FormFooter({ submit, busy, off, held, cancel, cancelLabel, reset, look, extra, after, submitRef }: {
+export function FormFooter({ submit, busy, off, held, cancel, cancelOff, cancelLabel, reset, look, extra, after, submitRef }: {
   submit?: string;
   busy?: boolean;
   off?: boolean;
+  cancelOff?: boolean;
   held?: boolean;
   submitRef?: Ref<HTMLButtonElement>;
   cancel?: () => void;
@@ -538,7 +560,7 @@ export function FormFooter({ submit, busy, off, held, cancel, cancelLabel, reset
       {extra && <span class="actions-left">{extra}</span>}
       <span class="actions-right">
         {reset && <button type="button" class="form-reset" disabled={clean || turning || held} onClick={reset}>{t("action.reset")}</button>}
-        {cancel && <button type="button" class="form-cancel" disabled={held} onClick={cancel}>{cancelLabel || t("action.cancel")}</button>}
+        {cancel && <button type="button" class="form-cancel" disabled={held || cancelOff} onClick={cancel}>{cancelLabel || t("action.cancel")}</button>}
         {submit && <SaveButton label={submit} look={look} busy={busy} off={off || held} buttonRef={submitRef} />}
         {after}
       </span>

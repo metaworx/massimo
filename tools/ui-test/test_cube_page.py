@@ -9,7 +9,7 @@ sees the pairing."""
 import json
 
 from conftest import api_call
-from helpers import VIEWER, boxes, choose_cube, safe_route, scroll_width, show_view, wait_until
+from helpers import VIEWER, boxes, choose_cube, dots_button, safe_route, scroll_width, show_view, wait_until
 
 PAGE_PANEL = "#cube-page .cube-panel"
 SECOND = "KEQ0000200"
@@ -17,7 +17,7 @@ SECOND = "KEQ0000200"
 
 def test_cube_page_shows_the_chosen_cube(page, case):
     """The page's title row, kept under the header as the page scrolls;
-    the chosen Cube's facts, settings and actions, its panel open; a
+    the chosen Cube's facts, settings and its menu ⋯ of actions, its panel open; a
     click on its head folds nothing, and the head scrolls with the panel;
     System settings' list without it meanwhile, with it again once System
     settings is shown."""
@@ -26,8 +26,9 @@ def test_cube_page_shows_the_chosen_cube(page, case):
     assert wait_until(page, "!!document.querySelector('#cube-page .cube-panel')", 5), "the Cube's panel on the page"
     assert panel.count() == 1 and panel.get_attribute("data-serial") == page.evaluate("state.serial"), "the chosen Cube's, alone"
     assert panel.get_attribute("open") is not None, "open"
-    for part in (".cube-info", ".cube-form", ".cube-actions"):
+    for part in (".cube-info", ".cube-form", ":scope > summary > details.dots"):
         assert panel.locator(part).is_visible(), f"{part} shown"
+    assert panel.locator(".cube-actions").count() == 0, "no row of actions, they are in ⋯"
     assert page.locator("#cubes-list .cube-panel").count() == 0, "not drawn in System settings meanwhile"
     panel.locator(":scope > summary .cube-head-who").click()
     assert panel.get_attribute("open") is not None, "a click on its head folds nothing"
@@ -127,7 +128,9 @@ def test_cube_page_pairing_alone_with_pair(page, case):
         show_view(page, "cube")
         panel = page.locator(PAGE_PANEL)
         panel.wait_for(state="visible")
-        assert panel.locator(".pair-open").is_visible(), "Pair a device"
+        dots_button(panel, own=True).click()
+        assert panel.locator(".pair-open").is_visible(), "Pair a device, in ⋯"
+        assert panel.locator(".menu-items > button").count() == 1, "alone there"
         assert panel.locator(".cube-form").is_hidden(), "not the Cube's settings"
     finally:
         page.unroute("**/api/v1/me")

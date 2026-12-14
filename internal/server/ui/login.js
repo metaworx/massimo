@@ -196,8 +196,40 @@ async function loadMe(asks = true) {
   takeMe(me);
   if (asks && MassimoParts.signIn.asksOwner()) askLogin("owner"); // ui/src/signin/store.ts: open, with a store, kept open by nobody, not skipped in this load
   if (!$("login-dialog").open) document.body.classList.remove("signed-out");
+  endLoading(); // in the turn the next state is set: the card is open, or the page shows
   return state.me;
 }
+
+// loadingNow reports whether the page is still in its loading state
+// (index.html, style.css): the mark alone, until who is in is known.
+function loadingNow() {
+  return document.body.classList.contains("loading");
+}
+
+// endLoading ends the loading state, where the page has the next state to
+// show: the sign-in's card (askLogin) or the page (loadMe). Idempotent,
+// and a late answer after the error showed ends it as well, the error
+// going with the state.
+function endLoading() {
+  document.body.classList.remove("loading");
+}
+
+// retryLoading is the error's Retry, which boot.js shows when the server has
+// not answered in 15 s: the read of who is in again, under the mark, not
+// twice at once; one that hangs again shows the error again after 15 s.
+let loadingRetry = false;
+async function retryLoading() {
+  if (loadingRetry || !loadingNow()) return;
+  loadingRetry = true;
+  bootError(false); // boot.js
+  try {
+    await loadMe();
+  } finally {
+    loadingRetry = false;
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => $("boot-retry").addEventListener("click", retryLoading));
 
 // takeMe applies who is in, /me's answer or null for not known, as loadMe
 // read it or a sign-in before its card closed (finishSignIn): the token it
@@ -258,9 +290,16 @@ let oidcError = null;
 // or {error}; null for none.
 let oidcLinked = null;
 
+// oidcStep is the step a provider's sign-in came back with in place of a
+// session, for the sign-in card to ask (ui/src/signin/); null for none.
+let oidcStep = null;
+
 // oidcReturn reads the fragment a provider's sign-in comes back with,
 // before the page reads its own (MassimoParts.pages.showAddress): #oidc=<code>,
-// traded for the session, or #oidc-error=<reason>; a link's,
+// traded for the session, or #oidc-error=<reason>; a user who has the
+// provider's sign-in ask the second factor gets a pending step in place of
+// a session (AP SecondFactor, Block 18): the page then holds no token, so
+// that the card shows and asks it (oidcStep); a link's,
 // #oidc-link-confirm=<code> or #oidc-link-error=<reason>, opens My
 // profile, which shows the link to confirm or says why there is none.
 // The fragment goes from the address either way.
@@ -278,8 +317,14 @@ async function oidcReturn() {
     return;
   }
   try {
-    const session = await apiRequest("POST", "api/v1/login/oidc/finish", { code: m[2] }, { auth: false });
-    setToken(session.token);
+    const session = await apiRequest("POST", "api/v1/login/oidc/finish", { code: m[2], label: appLabel() }, { auth: false });
+    if (!session.second) {
+      setToken(session.token);
+      return;
+    }
+    oidcStep = session;
+    endSession(state.token); // the sign-in replaces the session held, which the card would otherwise not show over
+    setToken(null);
   } catch (e) {
     oidcError = "failed";
   }
@@ -544,6 +589,10 @@ function askLogin(on) {
     made = ask;
     MassimoParts.signIn.open(way, said, ask); // the fields emptied, the way chosen, the lines cleared, the switch off
     if (!owner) renderLoginProviders();
+    if (!owner && oidcStep) {
+      MassimoParts.signIn.providerStep(oidcStep);
+      oidcStep = null;
+    }
     MassimoParts.signIn.readApp(); // the app's login by fingerprint, as login.status() answers, not awaited (ui/src/shared/app.ts)
     // the close event comes a frame after the close: heard with the dialog open, it is the card's before, closed
     // and opened anew meanwhile, and dismisses nothing (lateClose, ui/src/shared/dialog.tsx)
@@ -551,6 +600,7 @@ function askLogin(on) {
       if (!dlg.open) dismiss();
     };
     document.body.classList.add("signed-out");
+    endLoading(); // the card is the next state, shown in this turn
     // Not modal: the page behind is empty, and a modal dialog makes the
     // rest of the document inert, where a password manager draws its
     // choices, which then take no click. The card gives the focus to the
@@ -639,7 +689,7 @@ async function signIn(user, password, purpose, second) {
     password,
     keyStretching: keyStretching(started.ksf),
   });
-  if (done) return secondStep(await apiRequest("POST", "api/v1/login/finish", { login: started.login, ke3: done.finishLoginRequest }, { auth: false }), second);
+  if (done) return secondStep(await apiRequest("POST", "api/v1/login/finish", { login: started.login, ke3: done.finishLoginRequest, label: appLabel() }, { auth: false }), second);
   if (!started.v1) {
     // With the password sign-in off, a password of version 1 is no longer
     // checked: the refusal says so (passwordOff), for the password's ask
@@ -653,14 +703,52 @@ async function signIn(user, password, purpose, second) {
   }
   // The password sign-in takes the start over, so that the attempt counts
   // once; a user still of version 1 is upgraded at once, but for a proof.
-  if (purpose) return secondStep(await apiRequest("POST", "api/v1/login", { user, password, login: started.login, purpose }, { auth: false }), second);
-  const session = await secondStep(await apiRequest("POST", "api/v1/login", { user, password, login: started.login }, { auth: false }), second);
+  if (purpose) return secondStep(await apiRequest("POST", "api/v1/login", { user, password, login: started.login, purpose, label: appLabel() }, { auth: false }), second);
+  const session = await secondStep(await apiRequest("POST", "api/v1/login", { user, password, login: started.login, label: appLabel() }, { auth: false }), second);
   if (session.upgrade) await upgradePassword(session, password);
   return session;
 }
 
-// secondStep is a password's answer, or where it is a pending step what the
-// code gave: second asks for it. A step the user left throws an error that
+// appLabel is the label the app's short agent gives a session its
+// password or code made, the same as the label of its logins by fingerprint
+// (MainActivity.agent: "Massimo/<version> (Android <release>; <model>)"):
+// the part of the User-Agent before the WebView's own, which the server
+// would cut mid-word at 64 bytes. Undefined in a browser, whose sessions
+// take the server's cut of the User-Agent (AP MobileApp v1.7, D190-B).
+function appLabel() {
+  if (!appBridge()) return undefined;
+  const ua = navigator.userAgent;
+  if (!ua.startsWith("Massimo/")) return undefined;
+  const at = ua.indexOf(" Mozilla/");
+  return at > 0 ? ua.slice(0, at) : undefined;
+}
+
+// signInWithCode signs in with a one-time code in place of a password
+// (docs/api-v1.md, "Signing in with a one-time code"): the server answers
+// the first of the steps, which second asks as signIn's.
+async function signInWithCode(user, code, second) {
+  return secondStep(await apiRequest("POST", "api/v1/login/code", { user, code, label: appLabel() }, { auth: false }), second);
+}
+
+// passwordAtStep sets the password a pending step asks for, kept in the
+// browser as registerPassword keeps it, and answers what follows: the next
+// step, or the session.
+async function passwordAtStep(pending, password) {
+  const opaque = await opaqueModule();
+  const reg = opaque.client.startRegistration({ password });
+  const send = (body) => apiRequest("POST", "api/v1/login/second", { pending, ...body }, { auth: false });
+  const answer = await send({ request: reg.registrationRequest });
+  const done = opaque.client.finishRegistration({
+    clientRegistrationState: reg.clientRegistrationState,
+    registrationResponse: answer.response,
+    password,
+    keyStretching: keyStretching(answer.ksf),
+  });
+  return send({ record: done.registrationRecord, ksf: answer.ksf });
+}
+
+// secondStep is a sign-in's answer, or where it is a pending step what its
+// steps gave: second asks them. A step the user left throws an error that
 // says so, its cancelled true.
 async function secondStep(answer, second) {
   if (!answer || !answer.second) return answer;

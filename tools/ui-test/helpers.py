@@ -46,7 +46,8 @@ wait_bubble_foot at one shown at the window's foot. page_defaults gives
 every page of a context the suite's default timeout and counts its
 reads; wait_rooms waits for the room tiles after a load, a reload or a
 sign-in of the test's own; open_details opens a list within a look of
-settled's.
+settled's. animations_done waits until the transitions under an element
+have ended, before a test reads the style a change leads to.
 
 Every wait of this kit, and every page's of the suite, lasts its seconds
 times UI_TEST_SCALE (scaled), a positive number, 1 where it is not set: a
@@ -325,6 +326,40 @@ def scrolled_to(page, y):
     return page.evaluate("window.scrollY")
 
 
+# ANIMATIONS_DONE waits in the page for the finite animations under an
+# element, transitions among them, its pseudo-elements' too, to finish.
+# getAnimations flushes the style first, so that a transition a change just
+# made has started and is among them; one that starts as another ends is
+# looked for again. An endless one (the blink, the busy spinner) is not
+# waited for.
+ANIMATIONS_DONE = """async ([sel, ms]) => {
+  const end = performance.now() + ms;
+  const el = document.querySelector(sel);
+  if (!el) return false;
+  const running = () => el.getAnimations({ subtree: true })
+    .filter((a) => a.playState !== 'finished' && a.effect.getComputedTiming().endTime !== Infinity);
+  for (;;) {
+    const now = running();
+    if (!now.length) return true;
+    const left = end - performance.now();
+    if (left <= 0) return false;
+    await Promise.race([Promise.allSettled(now.map((a) => a.finished)), new Promise((done) => setTimeout(done, left))]);
+  }
+}"""
+
+
+def animations_done(page, sel, seconds=3):
+    """Waits until the finite CSS transitions and animations of the element
+    sel, of what is under it and of their pseudo-elements have ended, for
+    seconds (scaled) at most; returns whether they had. A style read the
+    moment after a change is the first frame of the transition it starts,
+    which still has the value from before: a chevron's turn read then is
+    the one it had closed (test_group_title.py, AP Dropdowns v1.3, Block
+    8), and a click that is waited for has not waited for it. A test reads
+    a style a change leads to after this."""
+    return page.evaluate(ANIMATIONS_DONE, [sel, int(scaled_ms(seconds))])
+
+
 # The ApiReads of each page, the first made for it (api_reads).
 _API_READS = weakref.WeakKeyDictionary()
 
@@ -340,15 +375,33 @@ class ApiReads:
     stays open, is left out. The first made for a page is its own
     (api_reads): the one every page of the suite's contexts gets as it is
     made, before its start (page_defaults). It holds its page weakly, so
-    that the page's entry goes with the page."""
+    that the page's entry goes with the page.
+
+    A read that is still open when the main frame gets a new document, by
+    page.goto (one that loads from the network, not about:blank or a data:
+    URL, which send no request: the reads wait for the next navigation that
+    does), a reload or a link, is forgotten (_navigated): it belongs to the
+    document that was left, and neither requestfinished nor requestfailed
+    ever comes for it (Playwright 1.64, Chromium 156; the debounced PUT of
+    the user's settings, login.js, schedulePreferences, unanswered at a
+    goto failed test_a_closed_panel_reads_no_identities on CI so: "still
+    open PUT .../me/preferences/ui"). The reads of the new document are
+    counted as before, and a navigation within the document (a hash,
+    history.pushState) leaves them all open, as does a request for a
+    document that brings none (a 204 or 205, a download): its response or
+    its failure says so (_responded, _failed), not the end of the request,
+    since a small document may end before it commits."""
 
     def __init__(self, page):
         self._page = weakref.ref(page)
         self.open = set()
         self.changes = 0  # the reads started and ended so far, for answered's quiet time
+        self._loading = None  # the request for a new document of the main frame that no commit has followed yet
         page.on("request", self._sent)
+        page.on("response", self._responded)
         page.on("requestfinished", self._done)
-        page.on("requestfailed", self._done)
+        page.on("requestfailed", self._failed)
+        page.on("framenavigated", self._navigated)
         _API_READS.setdefault(page, self)
 
     @property
@@ -361,7 +414,20 @@ class ApiReads:
         path = urlparse(request.url).path
         return ("/api/v1/" in path and not re.search(r"/events$", path)) or path.endswith("/healthz")  # not the stream (app.js connectEvents)
 
+    @staticmethod
+    def _main_document(request):
+        """Whether the request is for a document of the main frame. For a
+        navigation request that is issued before its frame belongs to a page
+        (a popup's first, a new frame's) Playwright raises on request.frame:
+        that is no request of this page's main frame, whose frame exists."""
+        try:
+            return request.is_navigation_request() and request.frame.parent_frame is None
+        except Error:
+            return False
+
     def _sent(self, request):
+        if self._main_document(request):
+            self._loading = request  # a redirect's next request, or another goto, takes the place of the one before
         if self._api(request):
             self.open.add(request)
             self.changes += 1
@@ -369,6 +435,45 @@ class ApiReads:
     def _done(self, request):
         if request in self.open:
             self.open.discard(request)
+            self.changes += 1
+
+    def _responded(self, response):
+        """The response to the request for a new document says by itself
+        that it brings none: a 204 or 205, or a file to download
+        (Content-Disposition: attachment). Not the end of the request: the
+        order measured is the response, the commit, then the end, which
+        nothing guarantees for a small document, and a mark dropped at an
+        early end would leave the left document's reads open."""
+        if response.request is not self._loading:
+            return
+        if response.status in (204, 205) or response.headers.get("content-disposition", "").lstrip().lower().startswith("attachment"):
+            self._loading = None
+
+    def _failed(self, request):
+        """A file the browser downloads or cannot show (no header says so,
+        a zip) fails with net::ERR_ABORTED and brings no document; any
+        other failure of a document's request brings the error page, which
+        commits after it."""
+        if request is self._loading and request.failure == "net::ERR_ABORTED":
+            self._loading = None
+        self._done(request)
+
+    def _navigated(self, frame):
+        """The main frame has navigated. After a request for a new document
+        of that frame, the reads still open are the left document's and
+        are forgotten. Playwright says framenavigated for a navigation
+        within the document too (a hash, history.pushState), which sends
+        no request for a document and keeps every read of the page open;
+        a child frame's navigation is no concern of the reads. The new
+        document's first read comes after this event (400 navigations in
+        a row, with its first request sent by an init script as the
+        earliest possible, and with a route on the page), so none of its
+        reads is forgotten with the left document's."""
+        if frame.parent_frame is not None or self._loading is None:
+            return
+        self._loading = None
+        if self.open:
+            self.open.clear()
             self.changes += 1
 
     def pending(self):
@@ -393,7 +498,10 @@ class ApiReads:
         nothing to come. Measured from here, by Playwright's own timer, so
         that a page under a paused clock is waited for as well. False after
         so many seconds (scaled); a look at the page's height that throws, its
-        document loaded anew, is not quiet (looked)."""
+        document loaded anew, is not quiet (looked). A read of a document
+        that has since been left (a page.goto that loads from the network,
+        not about:blank, a reload) is not waited for: it is no longer open
+        (the class)."""
         page = self.page
         end = time.monotonic() + scaled(seconds)
         err = None
@@ -447,7 +555,11 @@ def answered(page, held=(), seconds=5):
     reads now", before a count of what an action read or a check of what
     the answers drew: it follows a read that starts only after another
     has answered, where a request of the test's own that overtakes the
-    page's does not (docs/ui-testing.md, section 1)."""
+    page's does not (docs/ui-testing.md, section 1). A read the page's
+    document left open when the test navigated (a page.goto that loads
+    from the network, not about:blank, a reload) is not waited for: it
+    belongs to the document that was left, and no event will end it
+    (ApiReads)."""
     reads = api_reads(page)
     assert reads.answered(seconds, held=held), \
         f"the page's reads answered within {scaled(seconds):g} s: still open {', '.join(reads.pending()) or 'none'}"
@@ -834,7 +946,7 @@ def held_poll(page):
 #   minute after the last from the page's load on, which the ages and the
 #   log's time range follow, and an open window's next warning or alert
 #   time, at which every problem list that names the window, the tiles',
-#   the header's and a Cube's, is drawn again (shared/data.ts minuteNow,
+#   the header's and a Cube's, is drawn again (shared/clock.ts minuteNow,
 #   windowNow, clockTick; the server's window times come 5 and 10 minutes
 #   after the set's start, docs/ui-testing.md, section 1).
 TIMED = ("copied", "toast", "push", "minute", "window")
@@ -1183,6 +1295,30 @@ def safe_route(page, pattern, handler):
 
     page.route(pattern, routed)
     return routed
+
+
+def stub_for_life(page, pattern, answer="[]", status=200, handler=None):
+    """pattern answered, by safe_route, for the page's whole life: answer, a
+    JSON text or a value sent as JSON, with status, or a route handler of the
+    test's in place of both. The route is never removed: the page and its
+    context are the test's own (conftest.py's page and new_context, function
+    scoped), closed once its guard has looked, which takes the route off.
+    For a stub of what the server does not have, a user or an integration
+    that only the test knows. Removed at the test's end, it would
+    let through a read of the page's that is still on its way, and that read
+    meets the server's 404, which the browser writes to the console and the
+    guard fails: a panel the test leaves open reads its data as it opens, a
+    frame after the click, and again at each read of its list, at moments no
+    wait of the test ends (docs/ui-testing.md, "A stub for the page's whole
+    life"). A test that needs the server's own answer again takes a route of
+    its own, closes the panel that reads it, calls answered, and only then
+    removes the route: a panel left open reads again at every read of the
+    users, which answered does not cover. The route as safe_route returns
+    it, for a test that answers a request of its own beside it."""
+    def serve(route):
+        route.fulfill(status=status, content_type="application/json", body=answer if isinstance(answer, str) else json.dumps(answer))
+
+    return safe_route(page, pattern, handler or serve)
 
 
 CUBES = "**/api/v1/cubes"
@@ -1668,19 +1804,27 @@ def grant_clipboard(page):
     page.evaluate("navigator.clipboard.writeText('')")
 
 
-def copies(page, sel, value, name):
+def copies(page, sel, value, name, keeps_text=False):
     """The shared Copy with its icon whose text is the element sel
     (src/shared/copy.tsx; the icon the button right after it in its
     copy-pair), the clipboard granted (grant_clipboard): a button to the
     keyboard, it and its icon named name for a screen reader and as the
     tooltip, value in neither; a click on it, Enter and Space on it, and
     a click on its icon each put value into the clipboard, emptied before
-    each."""
+    each. With keeps_text (the connect page's fingerprints, connect.js
+    fingerprintCopy and connect.tsx Fingerprint), the text has no aria-label: its own text, value
+    without its breaks, is its accessible name (a button of that name is
+    there, which a screen reader reads), name its tooltip only."""
     assert value, f"{sel}: something to copy"
     text, icon = page.locator(sel), page.locator(sel + " + .copy-icon")
     assert text.get_attribute("role") == "button" and text.get_attribute("tabindex") == "0", f"{sel}: a button to the keyboard"
     named = [text.get_attribute("aria-label"), text.get_attribute("title"), icon.get_attribute("aria-label")]
-    assert named == [name] * 3, f"{sel}: it and its icon named {name!r}: {named}"
+    if keeps_text:
+        assert named == [None, name, name], f"{sel}: its tooltip and its icon named {name!r}, no label on it: {named}"
+        assert page.get_by_role("button", name=value, exact=True).count() == 1, f"{sel}: its text is its accessible name"
+        named = named[1:]
+    else:
+        assert named == [name] * 3, f"{sel}: it and its icon named {name!r}: {named}"
     assert not any(value in (n or "") for n in named), f"{sel}: its name and tooltip do not tell what it copies"
     for what, act in (("a click on it", text.click), ("Enter on it", lambda: (text.focus(), page.keyboard.press("Enter"))),
                       ("Space on it", lambda: (text.focus(), page.keyboard.press("Space"))), ("a click on its icon", icon.click)):
@@ -1740,19 +1884,42 @@ def choose_cube(page, value):
     cube_item(page, value).click()
 
 
-def dots_button(at):
+def _dots_menu(at, own=False):
+    """The details of the menu ⋯ (shared/dots.tsx) of at: the one such menu
+    that at holds, anywhere in it; with own, the menu of at itself, in its
+    head (a panel's summary, FoldHead's menu) or directly in it, which is
+    needed where at holds others (a user's panel holds its head's ⋯ and its
+    token rows')."""
+    return at.locator(":scope > summary > details.dots, :scope > details.dots" if own else "details.dots")
+
+
+def dots_button(at, own=False):
     """The button ⋯ (shared/dots.tsx) of at, a locator of what has one such
     menu: a row of a user's sessions and keys, a Cube backup's row, a room's
-    tile."""
-    return at.locator("details.dots > summary")
+    tile; with own, of the menu of at itself where it holds others (_dots_menu).
+    """
+    return _dots_menu(at, own).locator(":scope > summary")
 
 
-def choose_dots(at, item):
+def choose_dots(at, item, own=False):
     """The menu ⋯ of at opened and the item of the selector item chosen, as a
-    user does."""
-    if at.locator("details.dots").get_attribute("open") is None:
-        dots_button(at).click()
-    at.locator("details.dots " + item).click()
+    user does; with own, the menu of at itself (_dots_menu)."""
+    menu = _dots_menu(at, own)
+    if menu.get_attribute("open") is None:
+        dots_button(at, own).click()
+    menu.locator(item).click()
+
+
+def card_dots(page, card, item=None):
+    """The button ⋯ in the head of a section card (ui/src/chrome/Cards.tsx,
+    shared/card.ts cardMenu; AP Dropdowns v1.4, Block 18), card its id
+    (sys-users), a locator; with item, a selector, the menu opened first
+    and that item chosen, as a user does (choose_dots): Add a user, Add a
+    role, Add a provider, Look again."""
+    menu = page.locator(f"#{card} > .section-head > .section-menu")
+    if item:
+        choose_dots(menu, item)
+    return dots_button(menu)
 
 
 def open_main_menu(page):
@@ -2213,12 +2380,16 @@ BUBBLE_STATUS = "(document.getElementById('bubble-status') || {textContent: ''})
 # Where the bubble saying text shows against the element of sel: "above"
 # or "below" it, at most 8 px from it, centred on it or, where the window
 # has no room for that, at the window's edge on its side, and inside the
-# window; else what is wrong.
+# window, and, while a modal dialog is open, inside it (the top layer
+# hides what is in the body, and a dialog outside it that says it is modal,
+# aria-modal, lies over it by its z-index); else what is wrong.
 BUBBLE_AT = """([sel, text]) => {
   const b = document.getElementById('bubble');
   const el = document.querySelector(sel);
   if (!el) return 'no element ' + sel;
   if (!b || !b.getClientRects().length) return 'no bubble';
+  const modal = 'dialog:modal, dialog[open][aria-modal=true]';
+  if (document.querySelector(modal) && !b.closest(modal)) return 'under a modal dialog, outside it';
   if (b.textContent !== text) return 'it says ' + JSON.stringify(b.textContent);
   const r = b.getBoundingClientRect(), c = el.getBoundingClientRect();
   const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;
@@ -2390,6 +2561,17 @@ def open_details(details):
     toggle event a part takes is opened with open_fold."""
     if not details.evaluate("(d) => d.open", timeout=look_ms()):
         details.locator(":scope > summary").click(timeout=look_ms())
+
+
+def open_system_panel(page, sel):
+    """System settings shown and the panel of sel (a user's, a role's, a
+    provider's, an integration's) open by its own summary; the panel."""
+    show_view(page, "system")
+    panel = page.locator(sel)
+    panel.wait_for()
+    if not panel.evaluate("(d) => d.open"):
+        panel.locator("> summary").click()
+    return panel
 
 
 # --- the page's start -----------------------------------------------------
@@ -2572,26 +2754,130 @@ def wrong_totp(secret):
     return next(c for c in ("000000", "111111", "222222", "333333", "444444", "555555") if c not in right)
 
 
+def enrol_factor(name, token, password=None, proof=None):
+    """The second factor of user name turned on through its session token,
+    as the user itself does it, by the API: the secret asked for (the
+    change takes password, or proof, a proof of it, in its header), its
+    first code the step before now's, so that the test has now's and the
+    next left (totp_code, offsets 0 and 1), retried once where a step passed
+    meanwhile; (its secret, its recovery codes)."""
+    from conftest import api_call  # conftest imports this file
+    path = f"api/v1/users/{name}/second-factor"
+    secret = api_call("POST", path, token=token, password=password, proof=proof)["secret"]
+    try:
+        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=token)
+    except urllib.error.HTTPError as e:
+        if e.code != 403:
+            raise
+        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=token)  # a step passed meanwhile
+    return secret, done["recovery_codes"]
+
+
 def factor_user(name, password=FACTOR_PASSWORD, role="operator"):
-    """A user made anew with a password and a second factor turned on,
-    as the user itself does it, by the API; (its secret, its recovery
-    codes). The factor's first code is the step before now's, so that the
-    test has now's and the next left (totp_code, offsets 0 and 1). The
-    test removes the user (remove_user)."""
+    """A user made anew with a password and a second factor turned on
+    (enrol_factor); (its secret, its recovery codes). The test removes the
+    user (remove_user)."""
     from conftest import api_call  # conftest imports this file
     remove_user(name)
     api_call("POST", "api/v1/users", {"name": name, "role": role, "password": password})
     session = api_call("POST", "api/v1/login", {"user": name, "password": password, "label": "ui-test-enrol"})["token"]
-    path = f"api/v1/users/{name}/second-factor"
-    secret = api_call("POST", path, token=session, password=password)["secret"]
-    try:
-        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=session)
-    except urllib.error.HTTPError as e:
-        if e.code != 403:
-            raise
-        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=session)  # a step passed meanwhile
+    got = enrol_factor(name, session, password=password)
     api_call("POST", "api/v1/logout", token=session)
-    return secret, done["recovery_codes"]
+    return got
+
+
+def new_code_shown(page):
+    """The new one-time code the page shows once, kept."""
+    shown = page.locator(".new-code-value")
+    shown.wait_for()
+    code = shown.inner_text()
+    assert len(code) == 11 and code[5] == "-", f"a one-time code: {code!r}"
+    page.locator(".new-code-kept").click()
+    return code
+
+
+def open_add_user(page):
+    """Add a user chosen in the Users card's ⋯ and Password chosen in "Signs
+    in with" (which starts at One-time code where the page is signed in with a
+    session, and at Password else), as the tests of the password's pair want
+    it (AP Dropdowns v1.4, Block 17)."""
+    card_dots(page, "sys-users", "#user-add")
+    page.locator("#user-new-name").wait_for()
+    page.locator("#user-new-how").select_option("password")
+
+
+def fill_pair(page, field, value):
+    """A new password's pair filled with value (shared/password.tsx,
+    NewPassword): the field of the id field and, where it is shown, its
+    repetition, whose id is field + "-again" (the eye hides it while it
+    shows the password, and it then holds the first's value)."""
+    page.locator("#" + field).fill(value)
+    again = page.locator("#" + field + "-again")
+    if again.is_visible():
+        again.fill(value)
+
+
+def opaque_factor_user(new_context, guard, watch, name):
+    """factor_user, its password then of version 2, which the app's proof
+    needs (a user of version 1 is upgraded at its first password sign-in on
+    a server's page, which this makes, in a page of its own, with the
+    factor's current code: the password sign-in of login.js and the second
+    step's answer, no card); (its secret, its recovery codes). The current
+    code is spent, so the test takes the next (totp_code, offset 1)."""
+    secret, recovery = factor_user(name)
+    page = own_page(new_context, guard, watch, ready="card")
+    page.evaluate("""([name, password, code]) => signIn(name, password, undefined, (step) =>
+        apiRequest("POST", "api/v1/login/second", { pending: step.pending, code }, { auth: false }))""", [name, FACTOR_PASSWORD, totp_code(secret)])
+    page.close()
+    return secret, recovery
+
+
+def code_factor_user(name, role="operator"):
+    """A user without a password who signs in with one-time codes and has a
+    second factor on too (AP AppPages, Block 13 (D25-A)); (its secret, its
+    recovery codes, the session the user holds, the current one-time
+    code). The session signs in with the first code, the factor is
+    turned on (enrol_factor) with the second code as the proof of the
+    change (POST api/v1/me/second-factor, in place of the password), so that the
+    current code is the third; the factor's first code is the step before
+    now's (as factor_user), leaving now's for the test (totp_code,
+    offset 0). The test removes the user (remove_user)."""
+    from conftest import api_call  # conftest imports this file
+    first = api_call("POST", "api/v1/login/code", {"user": name, "code": code_user(name, role)})
+    held = api_call("POST", "api/v1/login/second", {"pending": first["pending"], "new_code": True})
+    token = held["token"]
+    proof = api_call("POST", "api/v1/me/second-factor", {"code": held["setup_code"], "proof": True}, token=token)
+    secret, recovery = enrol_factor(name, token, proof=proof["proof"])
+    return secret, recovery, token, proof["setup_code"]
+
+
+def one_time_code_for(name, reset=False):
+    """A one-time code the owner makes for name: a signed-in person's, not
+    a key's, and made while no capability is marked, which would limit the
+    owner's session. With reset, name's second factor is reset and the code
+    is the one the reset gives; else the code is made by Prepare 2FA…, the
+    user's password, factor and sessions kept."""
+    from conftest import api_call  # conftest imports this file
+    owner = api_call("POST", "api/v1/login", {"user": "owner", "password": OWNER_PASSWORD, "label": "ui-test-code"})["token"]
+    path, method = f"api/v1/users/{name}/second-factor", "DELETE" if reset else "POST"
+    code = api_call(method, path if reset else path + "/code", token=owner, password=OWNER_PASSWORD)["setup_code"]
+    api_call("POST", "api/v1/logout", token=owner)
+    return code
+
+
+def code_user(name, role="operator"):
+    """A user made anew with a one-time code in place of a password, and
+    the code. The owner makes it, signed in, since a key makes no code: so
+    before a test marks a capability, which would limit the owner's
+    session. The test removes the user (remove_user)."""
+    from conftest import api_call  # conftest imports this file
+    remove_user(name)
+    owner = api_call("POST", "api/v1/login", {"user": "owner", "password": OWNER_PASSWORD, "label": "ui-test-code"})["token"]
+    try:
+        return api_call("POST", "api/v1/users", {"name": name, "role": role, "one_time_code": True}, token=owner,
+                        password=OWNER_PASSWORD)["setup_code"]
+    finally:
+        api_call("POST", "api/v1/logout", token=owner)
 
 
 # --- the password asked again ---------------------------------------------
@@ -3058,9 +3344,13 @@ def days_ahead(page, days, hhmm):
     }""", [days, hhmm])
 
 
-def has_focus(page, sel):
-    """Whether the element of selector has the focus."""
-    return page.evaluate("(s) => document.activeElement === document.querySelector(s)", sel)
+def has_focus(page, sel, seconds=0):
+    """Whether the element of selector has the focus: at one look, or with
+    seconds (scaled) once it has come within them, for a focus a part gives
+    in the drawing that follows a press or a key, such as the one Escape,
+    Cancel or an answer gives back to the button that asked (settled)."""
+    ok, _ = settled(page, lambda: page.evaluate("(s) => document.activeElement === document.querySelector(s)", sel), bool, seconds)
+    return ok
 
 
 def open_house(page):
@@ -3072,6 +3362,13 @@ def open_house(page):
 def toast_gone(page):
     """Waits until the page's toast is hidden."""
     return wait_until(page, "document.getElementById('toast').classList.contains('hidden')", 5)
+
+
+def toast_says(page, key, seconds=10):
+    """Waits until the page's toast is shown with the text of key in the
+    page's language."""
+    return wait_until(page, "!document.getElementById('toast').classList.contains('hidden')"
+                      f" && document.getElementById('toast-body').textContent === t({json.dumps(key)})", seconds)
 
 
 # --- the first owner's card ------------------------------------------------------
@@ -3240,6 +3537,18 @@ INTEGRATION_USERS = [
 ]
 
 
+def stub_integration_users(page, handler=None):
+    """The sessions, keys and identities of the users INTEGRATION_USERS
+    lists (every request under /api/v1/users/{INTEGRATION_UUID}…/) answered
+    with none, or by handler, for the page's whole life (stub_for_life). The
+    server has no such user, and a user's panel that is open reads them as it
+    opens and again at every read of the users, so a test never removes this
+    route at its end, however it ends: a read still on its way then meets the
+    server's 404 (docs/ui-testing.md, "A stub for the page's whole life").
+    The route as stub_for_life returns it."""
+    return stub_for_life(page, f"**/api/v1/users/{INTEGRATION_UUID}*/**", "[]", handler=handler)
+
+
 # --- a setting saved, a list's rows ----------------------------------------------
 
 def saved_line(page, value):
@@ -3285,7 +3594,8 @@ ROOMS_ANY = "**/rooms?devices=all"
 class Device:
     """A reported thermostat of the rooms, its level and flag as the
     test tells them to the page's reads of the rooms, kept through the
-    server's own events of it; its row in its tile's device list."""
+    server's own events of it; its row in its tile's device list, whose
+    menu ⋯ holds its New batteries (AP Dropdowns v1.3, Block 13)."""
 
     def __init__(self, page, reads):
         self.page, self.reads = page, reads
@@ -3333,11 +3643,15 @@ class Device:
             self.tile.locator(".room-name-btn").click()
         self.row.wait_for(state="visible")
 
+    def press(self):
+        """New batteries chosen in the row's menu ⋯, as a user does."""
+        choose_dots(self.row, ".device-batteries")
+
     def shows(self, button, what, badge=None, first=False):
-        """Waits until the row offers New batteries (visible) or not
-        (absent), and, where badge says, shows the battery's badge or not,
-        and where first, the button first of its actions; all in one look
-        at each try. The told level and flag do not stay drawn between
+        """Waits until the row offers New batteries (in its menu, drawn
+        while the role has configure) or not (absent), and, where badge
+        says, shows the battery's badge or not, and where first, the item
+        first of the menu's; all in one look at each try. The told level and flag do not stay drawn between
         two looks: a state or config event of the device that the server
         sends by itself draws the server's battery, and keep's read of the
         rooms brings the told ones back only once its answer has come
@@ -3347,9 +3661,9 @@ class Device:
           if (!row) return false;
           const b = row.querySelector('.device-batteries');
           const i = !!row.querySelector(".device-badges .problems-sum use[href='#icon-battery']");
-          if (button ? !(b && b.checkVisibility()) : !!b) return false;
+          if (button ? !b : !!b) return false;
           if (badge !== null && i !== badge) return false;
-          return !first || row.querySelector('.device-actions > button') === b;
+          return !first || row.querySelector('.device-menu .menu-items > button') === b;
         })(%s)""" % json.dumps([self.selector, button, badge, first])
         assert wait_until(self.page, js, 5), what
 
@@ -3511,18 +3825,23 @@ class FakeProvider:
 
 # A password field and its eye as they stand: the field's type, value,
 # caret and autocomplete, whether it has the focus, and the eye's state,
-# name and icon, and whether it sits inside the field's box at its end.
+# name and icon, whether it sits inside the field's box, which is the
+# frame (AP Dropdowns v1.4, D51-A), at its end, and whether the input's
+# right edge is left of the eye's left edge, the eye beside the input
+# and none over it.
 EYE_STATE = """(id) => {
   const f = document.getElementById(id);
-  const eye = f.parentElement.querySelector(':scope > .pw-eye');
+  const box = f.parentElement;
+  const eye = box.querySelector(':scope > .pw-eye');
   const out = {type: f.type, value: f.value, focused: document.activeElement === f, caret: [f.selectionStart, f.selectionEnd],
                autocomplete: f.getAttribute('autocomplete'), eye: !!eye,
                keyboard: [f.getAttribute('autocorrect'), f.getAttribute('autocapitalize'), f.getAttribute('spellcheck')]};
   if (!eye) return out;
-  const fr = f.getBoundingClientRect(), er = eye.getBoundingClientRect();
+  const fr = f.getBoundingClientRect(), er = eye.getBoundingClientRect(), br = box.getBoundingClientRect();
   return Object.assign(out, {pressed: eye.getAttribute('aria-pressed'), label: eye.getAttribute('aria-label'), title: eye.title,
     icon: eye.querySelector('use').getAttribute('href'), controls: eye.getAttribute('aria-controls'),
-    inside: er.left >= fr.left && er.right <= fr.right + 0.5 && er.top >= fr.top - 0.5 && er.bottom <= fr.bottom + 0.5 && fr.right - er.right < 8});
+    inside: er.left >= br.left && er.right <= br.right + 0.5 && er.top >= br.top - 0.5 && er.bottom <= br.bottom + 0.5 && br.right - er.right < 8,
+    beside: fr.right <= er.left + 0.5});
 }"""
 
 

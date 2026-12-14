@@ -1004,6 +1004,42 @@ func TestCIGatesHoldTheWindowsTests(t *testing.T) {
 	}
 }
 
+// TestCIGatesHoldTheKit: the Windows and macOS jobs run the kit's own
+// tests, ./internal/testkit/ alone, since each system holds and refuses
+// the kit's refused address in its own way (RefusedAddr), so that a change
+// to a file of the package runs the job of each system that builds it: the
+// unix file the macOS job alone, the windows file the Windows job alone,
+// the files of both the two; the kit's subpackages, which the jobs do not
+// test, run neither. platforms.yml's two steps name the package.
+func TestCIGatesHoldTheKit(t *testing.T) {
+	both := []string{"internal/testkit/refused.go", "internal/testkit/refused_other.go", "internal/testkit/refused_test.go", "internal/testkit/testkit.go"}
+	macOnly := []string{"internal/testkit/refused_unix.go"}
+	winOnly := []string{"internal/testkit/refused_windows.go"}
+	neither := []string{"internal/testkit/storekit/storekit.go", "internal/testkit/cubewatch/cubewatch_test.go"}
+	all := slices.Concat(both, macOnly, winOnly, neither)
+	mac, win, _, _ := ciPlatformGates(t, all)
+	for _, p := range all {
+		wantMac := slices.Contains(both, p) || slices.Contains(macOnly, p)
+		wantWin := slices.Contains(both, p) || slices.Contains(winOnly, p)
+		if mac[p] != wantMac || win[p] != wantWin {
+			t.Errorf("%s: the macOS job %v, the Windows job %v; want %v and %v", p, mac[p], win[p], wantMac, wantWin)
+		}
+	}
+	platforms := readWorkflow(t, "platforms.yml")
+	steps := 0
+	for _, line := range strings.Split(platforms, "\n") {
+		if strings.Contains(line, "go test -count=1 ./internal/update/...") {
+			steps++
+			if !strings.Contains(line, " ./internal/testkit/") {
+				t.Errorf("platforms.yml: a platform's unit tests, %q, leave out ./internal/testkit/", strings.TrimSpace(line))
+			}
+		}
+	}
+	if steps != 2 {
+		t.Errorf("platforms.yml has %d unit-test lines of the platform jobs, want 2 (Windows and macOS)", steps)
+	}
+}
+
 // ciUILines open the lines of ci.yml's What to test that answer ui on a
 // pull request: the paths the UI tests read, and the answer.
 var ciUILines = []string{"uifiles=", `[ -n "$uifiles" ] || ui=false`}

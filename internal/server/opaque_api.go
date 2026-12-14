@@ -74,7 +74,17 @@ func (s *Server) cleared(ctx context.Context, p *pendingLogin) {
 type passwordProof struct {
 	user    int64
 	expires time.Time
+	// factor says that the code of the user's second factor came with the
+	// password.
+	factor bool
+	// upgrade marks the proof a sign-in gives to move a user of version 1
+	// to version 2 (issueUpgradeProof): the record a PUT redeeming it
+	// writes is of the same password, and leaves the date it was set.
+	upgrade bool
 }
+
+// entered is when the proof's password was entered, when it was issued.
+func (p passwordProof) entered() time.Time { return p.expires.Add(-proofTTL) }
 
 // opaqueLogins are the sign-ins started, those waiting for their second
 // factor and the proofs given, in memory, at most maxTracked of each: a
@@ -175,6 +185,17 @@ func (o *opaqueLogins) take(id string, now time.Time) (*pendingLogin, bool) {
 // issueProof gives a proof of a user's password; empty when maxTracked
 // stand.
 func (o *opaqueLogins) issueProof(user int64, now time.Time) (string, time.Time) {
+	return o.issue(passwordProof{user: user, expires: now.Add(proofTTL)}, now)
+}
+
+// issueUpgradeProof is issueProof for the proof a sign-in gives to move a
+// user of version 1 to version 2.
+func (o *opaqueLogins) issueUpgradeProof(user int64, now time.Time) (string, time.Time) {
+	return o.issue(passwordProof{user: user, expires: now.Add(proofTTL), upgrade: true}, now)
+}
+
+// issue keeps a proof under a new identifier; empty when maxTracked stand.
+func (o *opaqueLogins) issue(p passwordProof, now time.Time) (string, time.Time) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	for k, p := range o.proofs {
@@ -188,9 +209,9 @@ func (o *opaqueLogins) issueProof(user int64, now time.Time) (string, time.Time)
 	if o.proofs == nil {
 		o.proofs = map[string]passwordProof{}
 	}
-	id, end := randomID(), now.Add(proofTTL)
-	o.proofs[id] = passwordProof{user: user, expires: end}
-	return id, end
+	id := randomID()
+	o.proofs[id] = p
+	return id, p.expires
 }
 
 // dropProofs ends every proof of the user's password: an enrolment of a
@@ -216,14 +237,37 @@ func (o *opaqueLogins) redeemProof(id string, user int64, now time.Time) bool {
 // issued, which is when its password was entered: a session it marks is
 // marked from then, not from its use (AP KeyLife v1.3, D29-A).
 func (o *opaqueLogins) redeemProofAt(id string, user int64, now time.Time) (time.Time, bool) {
+	p, ok := o.redeem(id, user, now)
+	if !ok {
+		return time.Time{}, false
+	}
+	return p.entered(), true
+}
+
+// redeem spends a proof and returns it, where it stood and was the user's.
+func (o *opaqueLogins) redeem(id string, user int64, now time.Time) (passwordProof, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	p, ok := o.proofs[id]
 	delete(o.proofs, id)
 	if !ok || p.user != user || !now.Before(p.expires) {
-		return time.Time{}, false
+		return passwordProof{}, false
 	}
-	return p.expires.Add(-proofTTL), true
+	return p, true
+}
+
+// redeemOwn spends a proof of the password of the request's own user and
+// returns it (entered says when the password was entered). One given with
+// the code of the second factor marks the session (provedWithFactor).
+func (s *Server) redeemOwn(r *http.Request, id string, user int64, now time.Time) (passwordProof, bool) {
+	p, ok := s.logins.redeem(id, user, now)
+	if !ok {
+		return passwordProof{}, false
+	}
+	if p.factor {
+		s.provedWithFactor(r, p.entered())
+	}
+	return p, true
 }
 
 // loginStartRequest is the body of POST /api/v1/login/start.
@@ -367,7 +411,10 @@ func (s *Server) givePasswordProof(w http.ResponseWriter, r *http.Request, u sto
 	}
 	var proof string
 	var end time.Time
-	give := func() { proof, end = s.logins.issueProof(u.ID, s.askNow()) }
+	give := func() {
+		now := s.askNow()
+		proof, end = s.logins.issue(passwordProof{user: u.ID, expires: now.Add(proofTTL), factor: in.factorCode}, now)
+	}
 	if in.by == byPassword {
 		has, err := s.unlessFactor(r.Context(), u.ID, give)
 		switch {

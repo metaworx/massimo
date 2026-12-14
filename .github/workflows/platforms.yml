@@ -78,13 +78,15 @@ jobs:
       # case. ./cmd/... holds the start's guard, which runs the built
       # massimo.exe once per refused setting. internal/cause's too, as
       # Windows answers a socket and a file with errnos of its own.
+      # And the kit's own, ./internal/testkit/ alone: its refused address
+      # is held by a socket that each system refuses in its own way.
       # -count=1: setup-go's cache, which main's run of this job saved,
       # holds that run's results, and go test would take a package's pass
       # from it where it sees no change (AP TestSpeed, D10-A).
       - name: Unit tests
         shell: bash
         run: |
-          go test -count=1 ./internal/update/... ./internal/install/... ./cmd/... ./internal/cubelan/... ./internal/safefile/... ./internal/env/... ./internal/cause/...
+          go test -count=1 ./internal/update/... ./internal/install/... ./cmd/... ./internal/cubelan/... ./internal/safefile/... ./internal/env/... ./internal/cause/... ./internal/testkit/
           go test -count=1 -run 'Update|Discovery|Search|FailedRun|FoundCube|RemovedCubeIsListedAsFound|FollowsItsAddress' ./internal/server/
 
       # The service against the fake Cube, with the update from the web
@@ -424,9 +426,11 @@ jobs:
 
       - uses: ./.github/actions/ui-bundle
 
-      # -count=1, as in the Windows job.
+      # -count=1, as in the Windows job; and the kit's own tests, as there:
+      # macOS drops a SYN at a port that a socket only binds, so that the
+      # kit's refused address is held by a connected one.
       - name: Unit tests
-        run: go test -count=1 ./internal/update/... ./internal/install/... ./cmd/... ./internal/safefile/... ./internal/cause/...
+        run: go test -count=1 ./internal/update/... ./internal/install/... ./cmd/... ./internal/safefile/... ./internal/cause/... ./internal/testkit/
 
       # install on the template's settings, as a new Mac gets it
       # (packaging/launchd/template-test.sh): left for its owner with the
@@ -440,8 +444,8 @@ jobs:
           go build -o massimo ./cmd/massimo
           bash packaging/launchd/template-test.sh ./massimo
 
-      # The whole path as on a Mac: install against the fake Cube with a
-      # self-signed certificate (so the health check and the API go over
+      # The whole path as on a Mac: install against the fake Cube with
+      # -tls self-signed (so the health check and the API go over
       # https://, which the helper must accept on the loopback), the
       # update from the web UI's request through the root helper, a
       # rollback, and a removal that leaves nothing behind. Until a
@@ -469,9 +473,12 @@ jobs:
           sudo launchctl print system/ch.metaworx.massimo | grep -E 'state|pid' | sed -n 1,3p
           up
           curl -fsSk "$health" | grep 'v0.0.0-ci.1' >/dev/null
-          curl -fsSk "$health" | grep -E '"self_signed": ?true' >/dev/null
-          curl -fsSkI "$health" | grep -i 'strict-transport-security: max-age=31536000' >/dev/null
-          test "$(sudo stat -f %Su:%Lp /var/lib/massimo/tls/self-signed.key)" = _massimo:600
+          # The box's own CA signs the certificate: not self-signed, the CA's key named.
+          curl -fsSk "$health" | grep -E '"self_signed": ?false' >/dev/null
+          curl -fsSk "$health" | grep -E '"ca_fingerprint": ?"SHA256:' >/dev/null
+          # The box's own certificate never carries HSTS; a public one does.
+          if curl -fsSkI "$health" | grep -qi '^strict-transport-security:'; then echo "::error::HSTS with the box's certificate"; exit 1; fi
+          test "$(sudo stat -f %Su:%Lp /var/lib/massimo/tls/box.key)" = _massimo:600
           sudo grep -q 'MASSIMO_TLS=self-signed' /etc/massimo/env
           sudo grep -q '<string>https://127.0.0.1:18099/healthz</string>' /Library/LaunchDaemons/ch.metaworx.massimo-update.plist
           sudo -u _massimo ./massimo -data /var/lib/massimo -env /etc/massimo/env tls show | grep 'SHA256:' >/dev/null

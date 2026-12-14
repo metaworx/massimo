@@ -8,7 +8,8 @@
 // ports and the holder of both locks (slots.sh), against a fake adb and a
 // fake ss; the enrollment's judging (judge.sh), with the tally built from
 // tally/ and a stand-in for Gradle's run; sdk.sh's check and fetch; and
-// the pins. The suite itself is the Android app's instrumented tests
+// the pins; and the guard that holds every test class of the suite in
+// exactly one leg of CI's job (legs.txt, legs_test.go). The suite itself is the Android app's instrumented tests
 // (app/android/app/src/androidTest/), which run on an emulator by
 // run.sh. It has no code of its own.
 package appemulator

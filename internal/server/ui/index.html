@@ -15,10 +15,33 @@
 <link rel="apple-touch-icon" href="ui/brand/apple-touch-180.png">
 <meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#151514" media="(prefers-color-scheme: dark)">
+<!-- the stored Light or Dark choice on the root element before the first paint, and
+     the loading state's error after 15 s (boot.js); a file of its own, since
+     the page's Content-Security-Policy refuses an inline script -->
+<script src="ui/boot.js"></script>
 </head>
 <!-- signed out until the server has said who is in (login.js loadMe): no button
-     shows before the sign-in -->
-<body class="signed-out">
+     shows before the sign-in; loading until then, which shows #boot, the mark
+     alone, in place of the page (style.css) -->
+<body class="signed-out loading">
+<!-- the loading state (boot.js, login.js endLoading): Massimo's mark in the
+     middle of the window, drawn from the sprite as components.js brandMarks
+     draws it, so that no script is needed for the first paint; the error
+     shows in its place when the server cannot be reached -->
+<div id="boot">
+  <svg class="brand-mark" aria-hidden="true" focusable="false">
+    <use href="ui/brand/brand.svg#mark-cover" class="brand-cover"/>
+    <use href="ui/brand/brand.svg#mark-back" class="brand-back"/>
+    <use href="ui/brand/brand.svg#mark-m" class="brand-m"/>
+    <use href="ui/brand/brand.svg#mark-hour" class="brand-hands"/>
+    <use href="ui/brand/brand.svg#mark-minute" class="brand-hands"/>
+  </svg>
+  <div id="boot-error" role="alert">
+    <p class="boot-title" data-i18n="boot.error">Massimo can't reach the server</p>
+    <p class="boot-hint" data-i18n="boot.hint">Reload the page or try again later.</p>
+    <button type="button" id="boot-retry" data-i18n="boot.retry">Retry</button>
+  </div>
+</div>
 <svg xmlns="http://www.w3.org/2000/svg" class="icon-defs" aria-hidden="true" focusable="false">
   <!-- The pair in use: icon-is (a thermometer) for the measured
        temperature, icon-set (a gauge) for the setpoint. Swap by editing
@@ -128,6 +151,19 @@
   <symbol id="icon-tower-small" viewBox="0 0 24 24"><g transform="translate(-2.6 0)"><circle cx="12" cy="9" r="1.2"/><path d="M9.53 6.53a3.5 3.5 0 0 0 0 4.94M14.47 6.53a3.5 3.5 0 0 1 0 4.94"/><path d="M7.4 4.4a6.5 6.5 0 0 0 0 9.2M16.6 4.4a6.5 6.5 0 0 1 0 9.2"/><path d="M12 11.5L9.5 21H14.5Z"/></g></symbol>
   <symbol id="mark-tower-warn" viewBox="0 0 24 24"><path d="M19.3 13.4L23 21.2H15.6Z"/><path d="M19.3 16.4v1.8"/><path d="M19.3 19.7h.01"/></symbol>
   <symbol id="mark-tower-x" viewBox="0 0 24 24"><path d="M15.8 14.2l6.6 6.6M22.4 14.2l-6.6 6.6"/></symbol>
+  <!-- a second factor not set up (the header's pill, AP SecondFactor): the
+       person's choice of three (components.js ICON_CHOICES), each whole,
+       its still part, and the part that blinks, its mark: two keys, the
+       second; a shield, its keyhole; a phone with a key, the key -->
+  <symbol id="icon-factor-keys" viewBox="0 0 24 24"><circle cx="5" cy="12" r="3"/><path d="M7.1 9.9L14 3M14 3l2.2 2.2M11.5 5.5l1.9 1.9"/><circle cx="11.8" cy="18.8" r="3"/><path d="M13.9 16.7l6.9-6.9M20.8 9.8L23 12M18.3 12.3l1.9 1.9"/></symbol>
+  <symbol id="icon-factor-keys-base" viewBox="0 0 24 24"><circle cx="5" cy="12" r="3"/><path d="M7.1 9.9L14 3M14 3l2.2 2.2M11.5 5.5l1.9 1.9"/></symbol>
+  <symbol id="mark-factor-keys" viewBox="0 0 24 24"><circle cx="11.8" cy="18.8" r="3"/><path d="M13.9 16.7l6.9-6.9M20.8 9.8L23 12M18.3 12.3l1.9 1.9"/></symbol>
+  <symbol id="icon-factor-shield" viewBox="0 0 24 24"><path d="M12 2.8l7.5 2.8v5.6c0 4.8-3.2 8.4-7.5 10-4.3-1.6-7.5-5.2-7.5-10V5.6z"/><circle cx="12" cy="10" r="2.3" fill="currentColor"/><path d="M12 11v4.5" stroke-width="2.6"/></symbol>
+  <symbol id="icon-factor-shield-base" viewBox="0 0 24 24"><path d="M12 2.8l7.5 2.8v5.6c0 4.8-3.2 8.4-7.5 10-4.3-1.6-7.5-5.2-7.5-10V5.6z"/></symbol>
+  <symbol id="mark-factor-shield" viewBox="0 0 24 24"><circle cx="12" cy="10" r="2.3" fill="currentColor"/><path d="M12 11v4.5" stroke-width="2.6"/></symbol>
+  <symbol id="icon-factor-phone" viewBox="0 0 24 24"><rect x="3" y="3" width="10" height="18" rx="2"/><path d="M7 18h2"/><circle cx="18.5" cy="8" r="3"/><path d="M18.5 11v9M18.5 16.5h2.8M18.5 20h2.5"/></symbol>
+  <symbol id="icon-factor-phone-base" viewBox="0 0 24 24"><rect x="3" y="3" width="10" height="18" rx="2"/><path d="M7 18h2"/></symbol>
+  <symbol id="mark-factor-phone" viewBox="0 0 24 24"><circle cx="18.5" cy="8" r="3"/><path d="M18.5 11v9M18.5 16.5h2.8M18.5 20h2.5"/></symbol>
   <symbol id="icon-up" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></symbol>
   <!-- a page's sections menu: a bulleted list, apart from the header's ☰ -->
   <symbol id="icon-list" viewBox="0 0 24 24"><path d="M9.5 6h10.5M9.5 12h10.5M9.5 18h10.5"/><circle cx="4.75" cy="6" r="1.4" fill="currentColor"/><circle cx="4.75" cy="12" r="1.4" fill="currentColor"/><circle cx="4.75" cy="18" r="1.4" fill="currentColor"/></symbol>
@@ -135,11 +171,20 @@
   <symbol id="icon-tool" viewBox="0 0 24 24"><path d="M7 10h3v-3l-3.5 -3.5a6 6 0 0 1 8 8l6 6a2 2 0 0 1 -3 3l-6 -6a6 6 0 0 1 -8 -8l3.5 3.5"/></symbol>
   <symbol id="icon-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
 </svg>
+<!-- the page's own content in one element: all but the loading state and the
+     places the dialogs are drawn into, the sign-in's card part of it, over
+     which the first owner's second step is asked. The password's dialog makes
+     it inert while it shows (ui/src/shared/dialog.tsx PageModal), and the body
+     never, since the icon and the list that a password manager's extension
+     adds to the body must stay clickable -->
+<div id="page-root">
 <!-- partials: header -->
 
 <main>
   <!-- the failed sign-ins on the person's own name that nobody has settled or the person hidden (ui/src/signin/FailedSignIns.tsx) -->
+  <div id="factor-reset-slot" class="part-slot"></div>
   <div id="failed-sign-ins-slot" class="part-slot"></div>
+  <div id="factor-missing-slot" class="part-slot"></div>
   <!-- the changes from before a sign-in that it did not save, superseded or too old (ui/src/signin/KeptChanges.tsx) -->
   <div id="kept-changes-slot" class="part-slot"></div>
   <!-- the open server's warning, while the server asks for no key (ui/src/signin/Banner.tsx) -->
@@ -165,6 +210,7 @@
         <header class="tile-head section-head">
           <h3 id="profile-title"><button type="button" class="section-fold" aria-expanded="true" aria-controls="profile-sec"><svg class="fold-i" aria-hidden="true"><use href="#icon-chevron"/></svg><svg class="ni section-icon" aria-hidden="true"><use href="#icon-id"/></svg><span class="section-title" data-i18n="nav.profile">My profile</span></button></h3>
           <span class="section-pill part-slot" data-forms="profile" data-title="nav.profile"></span>
+          <span class="section-menu"></span>
         </header>
         <div id="profile-sec" class="section-body settings-body"></div>
       </section>
@@ -176,6 +222,7 @@
         <header class="tile-head section-head">
           <h3 id="prefs-title"><button type="button" class="section-fold" aria-expanded="true" aria-controls="prefs-sec"><svg class="fold-i" aria-hidden="true"><use href="#icon-chevron"/></svg><svg class="ni section-icon" aria-hidden="true"><use href="#icon-sliders"/></svg><span class="section-title" data-i18n="nav.prefs">My settings</span></button></h3>
           <span class="section-pill part-slot" data-forms="scheme" data-title="nav.prefs"></span>
+          <span class="section-menu"></span>
         </header>
         <div id="prefs-sec" class="section-body settings-body">
           <!-- My settings' rows: the poll, expert mode, the Cube clock and the language, each with its switch for this device alone, a part (ui/src/prefs/) drawn into #prefs-rows. -->
@@ -190,6 +237,7 @@
       <section id="notify" class="tile section-card half notify-page" data-icon="icon-bell" aria-labelledby="notify-title">
         <header class="tile-head section-head">
           <h3 id="notify-title"><button type="button" class="section-fold" aria-expanded="true" aria-controls="notify-sec"><svg class="fold-i" aria-hidden="true"><use href="#icon-chevron"/></svg><svg class="ni section-icon" aria-hidden="true"><use href="#icon-bell"/></svg><span class="section-title" data-i18n="nav.notify">Notifications</span></button></h3>
+          <span class="section-menu"></span>
         </header>
         <div id="notify-sec" class="section-body settings-body"></div>
       </section>
@@ -260,14 +308,17 @@
 <dialog id="login-dialog"></dialog>
 
 <!-- partials: toast -->
+</div>
 
 <!-- leaving the page, or signing out, while a settings form has changes
      not saved: the dialog that lists them (ui/src/leaving/) -->
 <div id="leaving"></div>
 
-<!-- the password asked again before a change that gives access
+<!-- the password asked again before a change that gives access, a dialog that
+     is modal without the browser's top layer, outside #page-root
      (ui/src/shared/passwordask.tsx, AP KeyLife v1.3) -->
 <div id="password-ask"></div>
+<div id="unlock-ask"></div>
 
 <script src="ui/i18n.js"></script>
 <script src="ui/components.js"></script>

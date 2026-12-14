@@ -8,6 +8,7 @@ package store
 // can change them and verify the old hashes meanwhile.
 
 import (
+	"container/list"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -19,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -53,24 +55,145 @@ const (
 	hashQueue    = 8
 )
 
-// ErrBusy is the error of a password check or hash that found every
-// slot taken and the queue full; the caller asks to try again shortly.
+// freezeFactor times the slots is how many holds a gate lets begin
+// between two collections of the memory of the finished hashes, and so
+// how many states a box holds for passwords beyond the running ones,
+// whatever arrives (hashGate).
+const freezeFactor = 1
+
+// ErrBusy is the error of a password check or hash that found the gate
+// full: as many callers running and waiting as there are slots and queue
+// places (hashGate); or of a check whose read of the user waited longer
+// than userReadWait for the database (CheckPassword); the caller asks to
+// try again shortly.
 var ErrBusy = errors.New("store: too many password checks at once")
 
 // argonKey computes an argon2id key; the tests replace it to count and
 // slow the calls.
 var argonKey = argon2.IDKey
 
-// hashGate bounds the argon2id computations running at once, and the
-// callers waiting for one.
+// hashGate bounds the argon2id computations running at once and the
+// callers waiting for one, which it serves in the order they came, and
+// keeps the memory of the finished computations from piling up.
+//
+// The state of a hash, argonMemory, is garbage once the hash has
+// finished. On a 32-bit ARM the collector keeps it all the same where a
+// collection meets a goroutine that asynchronous preemption stopped in
+// the middle of a hash: it scans that goroutine's stack conservatively,
+// and a random word of the state looks like a pointer to a dead one. A
+// collection that runs while no hash does meets no such goroutine and
+// frees them. A flooded gate with several slots never drains, though, so
+// a gate does not wait for that: after freezeAt holds have begun since
+// the last collection it freezes, begins none, lets the running ones
+// finish, collects with none running and opens again; and it collects
+// whenever it drains. The memory a box holds for passwords is then its
+// base plus about freezeAt states, whatever the load. A hold is one
+// hash's, but a CheckPassword that rehashes runs two argon2 calls in its
+// one hold, so started counts holds and the worst case is twice that.
+// A slot that frees up while the gate is frozen stays free until the
+// collection has run, and one slot makes a collection after every hash,
+// which is meant: a hash takes seconds on a Raspberry Pi 1, a collection
+// about 50 ms.
+//
+// A hold is the time from enter to its leave, and takes in what its caller
+// does under it: CheckPassword's SELECT of the user, and the UPDATE of a
+// rehash, run inside its hold, so that a slow database keeps a frozen gate
+// shut until they end. The user's read has its own deadline, userReadWait,
+// after which the hold ends and the caller gets ErrBusy, so that a stalled
+// database holds the gate for that long at most; the rehash's write has
+// none. The state is under mu:
+//   - running is the holds now, at most slots;
+//   - started is the holds begun since the last collection;
+//   - phase says whether a hold may begin: gateOpen yes; gateFrozen no,
+//     freezeAt have begun and the running ones are to finish;
+//     gateCollecting no, none runs and the collection does;
+//   - waiters are the callers that wait to begin a hold, oldest first.
+//
+// A hold begins at once only where the gate is open, a slot is free and
+// no one waits; otherwise its caller waits at the end of the queue. Each
+// time a hold may begin, after one has ended with others still running
+// and after the gate has opened, the queue's head is given it, then the
+// next, while the gate is open and a slot is free: a newcomer never
+// passes a caller that waits, which a legitimate sign-in behind a flood
+// would otherwise lose again and again. A caller whose context ends
+// leaves the queue, or gives back the hold it was just given; none is
+// lost either way.
+//
+// The last hold to end shuts the gate and hands the collection to a
+// goroutine of the gate's own, the only one it starts, so that the request
+// that ended the hold is answered at once. The gate stays shut, with none
+// running, until the collection has ended, and then opens, however it
+// ended, a runtime.Goexit included. runtime.GC does not panic, and a panic
+// on that goroutine would end the process all the same. The callers that
+// arrive meanwhile wait for the collection, as they do for a freeze. A hold
+// never calls enter again: it would wait for the gate its own hash keeps
+// frozen. The collection is a field, collectGarbage unless a test replaces
+// it.
+//
+// ErrBusy is where running plus waiting is slots plus queue or more as a
+// caller arrives, frozen or not. So up to slots plus queue minus running
+// callers wait while the gate is frozen or collecting, a caller can be
+// refused while a slot is free, and the gate never holds more callers
+// than that.
 type hashGate struct {
-	slots   chan struct{}
-	queue   int32
+	slots    int // the holds at once, at least 1
+	queue    int // the callers beyond the slots that may wait
+	freezeAt int // the gate freezes once this many holds have begun since a collection; at least slots
+
+	// collect frees the memory of the finished hashes, with none running
+	// and none able to begin; the tests replace it.
+	collect func()
+
+	// waiting is len(waiters), written under mu only; the tests read it
+	// without.
 	waiting atomic.Int32
+
+	mu      sync.Mutex
+	running int
+	started int
+	phase   gatePhase
+	waiters list.List // of *hashWaiter, oldest first
+}
+
+// A gatePhase says whether a hold of the gate may begin.
+type gatePhase int
+
+const (
+	gateOpen gatePhase = iota
+	gateFrozen
+	gateCollecting
+)
+
+// A hashWaiter is a caller of enter that waits for its hold: ready is
+// closed when it has been given one, and elem is its place in the queue,
+// nil once it is not in it.
+type hashWaiter struct {
+	elem  *list.Element
+	ready chan struct{}
+}
+
+// freezeAfter is how many holds begin between two collections of a gate
+// of slots slots: factor times the slots, never fewer than the slots.
+func freezeAfter(slots, factor int) int { return max(factor*slots, slots) }
+
+// collectGarbage is the collection of a gate that no test has replaced: a
+// full runtime.GC, and nothing in a test binary. The server's tests open
+// stores that check passwords by the hundred, and each drained gate would
+// collect the whole heap of the process, which costs more under the race
+// detector and in the emulated armv6 job than the checks do; the tests of
+// the gate itself put a collection of their own in the field, so its phases
+// and its order stay tested. testing.Testing is the standard library's
+// question for this, and the import registers no flag: the testing
+// package's flags are made by a test binary's own main.
+func collectGarbage() {
+	if testing.Testing() {
+		return
+	}
+	runtime.GC()
 }
 
 func newHashGate(slots, queue int) *hashGate {
-	return &hashGate{slots: make(chan struct{}, slots), queue: int32(queue)}
+	return &hashGate{slots: slots, queue: queue, freezeAt: freezeAfter(slots, freezeFactor), collect: collectGarbage}
 }
 
 // defaultHashGate is the gate of a store: a slot a core, at most
@@ -79,29 +202,130 @@ func defaultHashGate() *hashGate {
 	return newHashGate(min(runtime.GOMAXPROCS(0), maxHashSlots), hashQueue)
 }
 
-// enter takes a slot, waiting for one while the queue has room, and
-// returns the function that gives it back: ErrBusy when the queue is
-// full, the context's error when it ends first.
+// PasswordGate tells how many password checks the store's gate runs at
+// once, slots, and how many callers beyond them it lets wait, queue: a
+// caller that finds slots plus queue running and waiting is refused
+// (ErrBusy). System info shows both.
+func (s *Store) PasswordGate() (slots, queue int) { return s.hashes.slots, s.hashes.queue }
+
+// enter takes a hold of the gate, waiting for it behind those who came
+// first, and returns the function that gives it back, which acts once
+// however often it is called: ErrBusy when the gate is full, the
+// context's error when it ends first.
 func (g *hashGate) enter(ctx context.Context) (func(), error) {
-	select {
-	case g.slots <- struct{}{}:
-		return g.leave, nil
-	default:
+	g.mu.Lock()
+	if g.waiters.Len() == 0 && g.mayBegin() {
+		g.begin()
+		g.mu.Unlock()
+		return g.leaveOnce(), nil
 	}
-	if g.waiting.Add(1) > g.queue {
-		g.waiting.Add(-1)
+	if g.running+g.waiters.Len() >= g.slots+g.queue {
+		g.mu.Unlock()
 		return nil, ErrBusy
 	}
-	defer g.waiting.Add(-1)
+	w := &hashWaiter{ready: make(chan struct{})}
+	w.elem = g.waiters.PushBack(w)
+	g.waiting.Add(1)
+	g.mu.Unlock()
 	select {
-	case g.slots <- struct{}{}:
-		return g.leave, nil
+	case <-w.ready:
 	case <-ctx.Done():
-		return nil, fmt.Errorf("store: password check: %w", ctx.Err())
+		g.mu.Lock()
+		if w.elem != nil {
+			g.waiters.Remove(w.elem)
+			w.elem = nil
+			g.waiting.Add(-1)
+			g.mu.Unlock()
+			return nil, fmt.Errorf("store: password check: %w", ctx.Err())
+		}
+		// Given the hold in the meantime.
+		g.mu.Unlock()
+	}
+	leave := g.leaveOnce()
+	if err := ctx.Err(); err != nil {
+		// A hash for a caller that is gone is work wasted: the hold ends
+		// before a hash began in it, whichever of the two the select saw.
+		leave()
+		return nil, fmt.Errorf("store: password check: %w", err)
+	}
+	return leave, nil
+}
+
+// mayBegin reports whether a hold may begin now, if no one waits before
+// it; g.mu is held.
+func (g *hashGate) mayBegin() bool { return g.phase == gateOpen && g.running < g.slots }
+
+// begin counts a hold; the freezeAt-th since the last collection shuts
+// the gate behind it. g.mu is held.
+func (g *hashGate) begin() {
+	g.running++
+	g.started++
+	if g.started >= g.freezeAt {
+		g.phase = gateFrozen
 	}
 }
 
-func (g *hashGate) leave() { <-g.slots }
+// give begins a hold for each caller at the head of the queue, in order,
+// while one may; g.mu is held.
+func (g *hashGate) give() {
+	for g.mayBegin() {
+		e := g.waiters.Front()
+		if e == nil {
+			return
+		}
+		w := g.waiters.Remove(e).(*hashWaiter)
+		w.elem = nil
+		g.waiting.Add(-1)
+		g.begin()
+		close(w.ready)
+	}
+}
+
+// leaveOnce returns the function that ends one hold, once: a second call
+// of it does nothing, so it can neither take running below none nor start
+// a collection beside a hash that runs.
+func (g *hashGate) leaveOnce() func() {
+	var left atomic.Bool
+	return func() {
+		if left.CompareAndSwap(false, true) {
+			g.leave()
+		}
+	}
+}
+
+// leave ends a hold. With others still running, the queue's head may
+// have a hold now; the last to end shuts the gate and has the collection
+// run.
+func (g *hashGate) leave() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.running--
+	if g.running > 0 {
+		g.give()
+		return
+	}
+	g.phase = gateCollecting
+	go g.collectAndOpen()
+}
+
+// collectAndOpen runs the collection and then opens the gate, which it
+// does however the collection ends: a deferred call runs where the
+// collection returns, calls runtime.Goexit or panics, though a panic that
+// nothing recovers ends the process after it.
+func (g *hashGate) collectAndOpen() {
+	defer g.open()
+	g.collect()
+}
+
+// open ends a collection: the count begins again and the queue's callers
+// go on.
+func (g *hashGate) open() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.started = 0
+	g.phase = gateOpen
+	g.give()
+}
 
 // hashPassword hashes a password in a slot of the store's gate.
 func (s *Store) hashPassword(ctx context.Context, password string) (string, error) {

@@ -3,7 +3,7 @@
 """Refresh now (AP RefreshBatteries, Block 2, D10-B): Maintenance's row
 under Refresh the Cubes every reads every Cube the server serves again,
 one after the other, each Cube's outcome under the row; a Cube's panel
-has Refresh beside its Reboot, its outcome in the Cubes' message line.
+has Refresh in its menu ⋯, its outcome in the Cubes' message line.
 Both need restart: a role without it sees neither, a manager without
 settings sees the row without the interval. POST …/refresh is held and
 answered by the test, so that the fake Cube is left alone; the route
@@ -12,7 +12,8 @@ import json
 import re
 
 from conftest import api_call
-from helpers import assert_busy, busy_state, css_hidden, named_buttons, safe_route, scroll_width, show_view, stub_me, unhold, wait_held, wait_until
+from helpers import (assert_busy, busy_state, choose_dots, css_hidden, dots_button, named_buttons, safe_route, scroll_width, show_view, stub_me, unhold,
+                     wait_held, wait_until)
 
 REFRESH = "**/api/v1/cubes/*/refresh"
 SECOND = "KEQ0000300"
@@ -102,10 +103,10 @@ def test_refresh_now_reads_every_cube(page, case, watch, after_pages):
     show_view(page, "tiles")
 
 
-def test_cube_refresh_beside_reboot(page, case, watch):
-    """A Cube's panel on Cube settings: Refresh the Cube beside Reboot,
-    which asks nothing and turns until its answer; the Cubes' message
-    line says the Cube was read again, or the error."""
+def test_cube_refresh_in_the_menu(page, case, watch):
+    """A Cube's panel on Cube settings: Refresh the Cube in ⋯, before
+    Repair…, which asks nothing and turns until its answer, ⋯ with it; the
+    Cubes' message line says the Cube was read again, or the error."""
     watch.expected.append(("/cubes/KEQ0000100/refresh", 502))
     held = Held(page)
     try:
@@ -113,19 +114,24 @@ def test_cube_refresh_beside_reboot(page, case, watch):
         panel = page.locator(PAGE_PANEL)
         panel.wait_for(state="visible")
         btn = panel.locator(".cube-refresh-btn")
+        dots = PAGE_PANEL + " > summary > details.dots > summary"
+        dots_button(panel, own=True).click()
         assert btn.is_visible() and btn.inner_text() == page.evaluate("t('cubes.refresh')"), "Refresh the Cube"
-        assert panel.locator(".cube-refresh").evaluate("(e) => e.nextElementSibling.classList.contains('cube-reboot')"), "beside Reboot"
-        btn.click()
+        assert btn.evaluate("(e) => e.nextElementSibling.classList.contains('repair-open')"), "before Repair…"
+        page.keyboard.press("Escape")
+        choose_dots(panel, ".cube-refresh-btn", own=True)
         assert held.wait(1), "the refresh sent"
         assert panel.locator(".confirm-box").count() == 0, "no question"
         assert_busy(page, PAGE_PANEL + " .cube-refresh-btn", "Refresh the Cube")
+        assert busy_state(page, dots)[1:] == [True, "true"], "⋯ turns with it"
         assert held.serials == ["KEQ0000100"] and held.bodies == [{}], f"the Cube's refresh: {held.serials}"
         held.answer(0)
         want = page.evaluate("t('cubes.refreshed', {serial: 'KEQ0000100'})")
         assert wait_until(page, "document.getElementById('cube-page-msg').textContent === %s" % json.dumps(want), 5), "read again"
         assert "ok" in (page.locator("#cube-page-msg").get_attribute("class") or ""), "in green"
         assert wait_until(page, "!document.querySelector(%s).disabled" % json.dumps(PAGE_PANEL + " .cube-refresh-btn"), 5), "back"
-        btn.click()
+        assert busy_state(page, dots)[1:] == [False, None], "⋯ no longer turns"
+        choose_dots(panel, ".cube-refresh-btn", own=True)
         assert held.wait(2), "sent again"
         held.answer(1, 502, NOT_REACHED % "KEQ0000100")
         want = page.evaluate("t('cubes.failed', {serial: 'KEQ0000100', error: %s})" % json.dumps(NOT_REACHED % "KEQ0000100"))
@@ -151,7 +157,7 @@ def test_refresh_needs_restart(page, case):
         assert css_hidden(page, ".action-row.refresh-now"), "no Refresh now without restart"
         show_view(page, "cube")
         page.locator(PAGE_PANEL).wait_for(state="visible")
-        assert css_hidden(page, PAGE_PANEL + " .cube-refresh"), "no Refresh on the Cube's panel"
+        assert page.locator(PAGE_PANEL + " .cube-refresh-btn").count() == 0, "no Refresh on the Cube's panel"
         page.unroute("**/api/v1/me")
         stub_me(page, ["read", "preferences", "restart", "pair"])
         assert wait_until(page, "document.body.classList.contains('no-settings') && !document.body.classList.contains('no-restart')", 5), \
@@ -161,6 +167,7 @@ def test_refresh_needs_restart(page, case):
         assert css_hidden(page, ".interval-row:has(#interval-refresh)"), "without the interval"
         show_view(page, "cube")
         page.locator(PAGE_PANEL).wait_for(state="visible")
+        dots_button(page.locator(PAGE_PANEL), own=True).click()
         assert page.locator(PAGE_PANEL + " .cube-refresh-btn").is_visible(), "Refresh on the Cube's panel"
     finally:
         page.unroute("**/api/v1/me")

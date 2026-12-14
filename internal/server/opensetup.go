@@ -36,6 +36,9 @@ type openSetupView struct {
 	CapabilitiesOff []string          `json:"capabilities_off,omitempty"`
 	BackupKeys      openBackupKeys    `json:"backup_keys,omitempty"`
 	BackupTargets   openBackupTargets `json:"backup_targets,omitempty"`
+	// CapabilitiesSecondFactor are the capabilities that need a second
+	// factor.
+	CapabilitiesSecondFactor []string `json:"capabilities_second_factor,omitempty"`
 }
 
 // openBackupKey is a server-backup recipient key an open server left:
@@ -145,7 +148,7 @@ func (l openRoles) LogValue() slog.Value {
 
 // openSetupOf is set as the API and the log say it.
 func openSetupOf(set store.OpenSetup) *openSetupView {
-	v := &openSetupView{CapabilitiesOff: set.CapabilitiesOff}
+	v := &openSetupView{CapabilitiesOff: set.CapabilitiesOff, CapabilitiesSecondFactor: set.CapabilitiesSecondFactor}
 	for _, r := range set.Roles {
 		v.Roles = append(v.Roles, openRole{Key: r.Key, Name: r.Name})
 	}
@@ -183,6 +186,9 @@ func OpenSetupSummary(user, role string, set store.OpenSetup, via string) map[st
 	}
 	if len(v.CapabilitiesOff) > 0 {
 		summary["capabilities_off"] = v.CapabilitiesOff
+	}
+	if len(v.CapabilitiesSecondFactor) > 0 {
+		summary["capabilities_second_factor"] = v.CapabilitiesSecondFactor
 	}
 	if len(v.BackupKeys) > 0 {
 		summary["backup_keys"] = v.BackupKeys

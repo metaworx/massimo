@@ -16,9 +16,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/netip"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -49,6 +51,9 @@ type userRequest struct {
 	// Proof is a proof of the current password from a sign-in by OPAQUE,
 	// for one's own change, in place of current_password.
 	Proof string `json:"proof,omitempty"`
+	// OneTimeCode gives a new user a one-time code in place of a password
+	// (POST only).
+	OneTimeCode bool `json:"one_time_code,omitempty"`
 	// ExpiresAt is a guest's end date; null clears it. Decoded apart,
 	// since a null must be told from an absent field.
 	ExpiresAt json.RawMessage `json:"expires_at"`
@@ -276,6 +281,12 @@ type access struct {
 	// capability of the role named; nil where no rank applies (an open
 	// server, the one token of a server without a store).
 	outranks func(role string) bool
+	// p is the principal, for the refusals (refuseCapability).
+	p *principal
+	// lifts is, for a limited session, the capability for want of which it
+	// does not outrank a role that its own would with the second factor;
+	// "" where it would not either way. nil for any other principal.
+	lifts func(role string) string
 }
 
 // accessOf is what principal p may do with the user name ("" for none
@@ -285,7 +296,7 @@ type access struct {
 // of its own. A role the store cannot read is outranked by owner alone.
 func (s *Server) accessOf(ctx context.Context, p *principal, name string) access {
 	a := access{all: p.has("users"), guests: p.has("guests"), passwords: p.has("passwords"), integrations: p.has("integrations"),
-		self: selfOf(p, name)}
+		self: selfOf(p, name), p: p}
 	if !p.named() || s.opts.Store == nil {
 		return a
 	}
@@ -295,6 +306,25 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 		a.integration = p.user.IntegrationID
 	}
 	st, own := s.opts.Store, p.user.Role
+	// A limited session's side of the rank rule is its role's set, every
+	// capability for the owner, less those that need its second factor: the
+	// owner's name outranks nothing (AP SecondFactor v1.12, Block 13).
+	var limitedTo map[string]bool
+	if p.limited {
+		limitedTo = map[string]bool{}
+		mine := capabilities
+		if own != store.RoleOwner {
+			mine = nil
+			if r, ok, err := st.Role(ctx, own); err == nil && ok {
+				mine = r.Capabilities
+			}
+		}
+		for _, c := range mine {
+			if !p.marked[c] {
+				limitedTo[c] = true
+			}
+		}
+	}
 	sets := map[string]map[string]bool{}
 	set := func(key string) map[string]bool {
 		if m, ok := sets[key]; ok {
@@ -312,12 +342,15 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 	}
 	a.outranks = func(role string) bool {
 		switch {
-		case own == store.RoleOwner:
+		case own == store.RoleOwner && limitedTo == nil:
 			return true
 		case role == store.RoleOwner:
 			return false
 		}
-		mine, theirs := set(own), set(role)
+		mine, theirs := limitedTo, set(role)
+		if mine == nil {
+			mine = set(own)
+		}
 		if mine == nil || theirs == nil {
 			return false
 		}
@@ -327,6 +360,29 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 			}
 		}
 		return true
+	}
+	if limitedTo != nil {
+		a.lifts = func(role string) string {
+			mine, theirs := set(own), set(role)
+			if own != store.RoleOwner && (role == store.RoleOwner || mine == nil || theirs == nil || !allIn(slices.Collect(maps.Keys(theirs)), mine)) {
+				return ""
+			}
+			// The owner's role holds every capability, stored or not.
+			held := func(c string) bool { return role == store.RoleOwner || theirs[c] }
+			first := ""
+			for _, c := range capabilities {
+				if !held(c) || !p.marked[c] {
+					continue
+				}
+				if p.withheld[c] {
+					return c
+				}
+				if first == "" {
+					first = c
+				}
+			}
+			return first
+		}
 	}
 	return a
 }
@@ -472,14 +528,39 @@ func allIn(caps []string, set map[string]bool) bool {
 
 // rankFail is the refusal of a user or role the principal does not
 // outrank, or the capability it lacks.
-func (a access) rankFail(role, capability string) error {
+// A refusal that the second factor would lift says so (refuseCapability);
+// instead are the capabilities that would serve in capability's place.
+func (a access) rankFail(role, capability string, instead ...string) error {
 	switch {
 	case !a.ranks(role) && role == store.RoleOwner:
-		return refuse(http.StatusForbidden, codeUserOwnerOnly)
+		return a.rankRefusal(role, refuse(http.StatusForbidden, codeUserOwnerOnly))
 	case !a.ranks(role):
-		return refuse(http.StatusForbidden, codeRoleBeyondYours, role)
+		return a.rankRefusal(role, refuse(http.StatusForbidden, codeRoleBeyondYours, role))
 	}
-	return refuse(http.StatusForbidden, codeCapabilityRequired, capability)
+	return refuseCapability(a.p, capability, refuse(http.StatusForbidden, codeCapabilityRequired, capability), instead...)
+}
+
+// rankRefusal is the refusal of a role the principal does not outrank:
+// otherwise, unless the session would outrank it with its second factor.
+func (a access) rankRefusal(role string, otherwise error) error {
+	if a.lifts != nil {
+		if c := a.lifts(role); c != "" {
+			return needsSecondRefusal(c)
+		}
+	}
+	return otherwise
+}
+
+// reaching are the capabilities besides users that reach user u.
+func reaching(u store.User) []string {
+	var out []string
+	if u.Role == store.RoleGuest {
+		out = append(out, "guests")
+	}
+	if u.IntegrationID != 0 {
+		out = append(out, "integrations")
+	}
+	return out
 }
 
 // throughIntegration is the refusal of a regular user, or another
@@ -502,7 +583,7 @@ func (a access) manageFail(u store.User, capability string) error {
 	case a.guests && !a.all && u.Role == store.RoleGuest && u.IntegrationID != a.integration:
 		return refuse(http.StatusForbidden, codeUserIntegrationGuest, u.Name)
 	}
-	return a.rankFail(u.Role, capability)
+	return a.rankFail(u.Role, capability, reaching(u)...)
 }
 
 // assignFail is the refusal of the role r the principal may not give
@@ -512,13 +593,17 @@ func (a access) assignFail(r store.Role, u store.User) error {
 	case r.Key == store.RoleIntegration && u.IntegrationID == 0:
 		return refuse(http.StatusForbidden, codeRoleIntegrationOnly)
 	case !a.ranks(r.Key) && r.Key == store.RoleOwner:
-		return refuse(http.StatusForbidden, codeRoleOwnerOnly)
+		return a.rankRefusal(r.Key, refuse(http.StatusForbidden, codeRoleOwnerOnly))
 	case !a.ranks(r.Key):
-		return refuse(http.StatusForbidden, codeRoleBeyondYours, r.Key)
+		return a.rankRefusal(r.Key, refuse(http.StatusForbidden, codeRoleBeyondYours, r.Key))
 	case a.integrationsOf(u):
-		return refuse(http.StatusForbidden, codeRoleBeyondIntegration, r.Key)
+		return refuseCapability(a.p, "users", refuse(http.StatusForbidden, codeRoleBeyondIntegration, r.Key))
 	}
-	return refuse(http.StatusForbidden, codeCapabilityRequiredToGive, "users", r.Key)
+	var instead []string
+	if r.Key == store.RoleGuest {
+		instead = []string{"guests"}
+	}
+	return refuseCapability(a.p, "users", refuse(http.StatusForbidden, codeCapabilityRequiredToGive, "users", r.Key), instead...)
 }
 
 // userMay is what the caller may do with a user (userView.May): change
@@ -578,7 +663,26 @@ func (s *Server) viewUserOf(r *http.Request, st *store.Store, n *store.Namer, u 
 			invitedBy = by.Name
 		}
 	}
-	v := viewUser(u, invitedBy)
+	needs, err := s.userNeedsFactor(r.Context(), u)
+	if err != nil {
+		s.log.Warn("api: whether a user needs a second factor not read", "user", u.Name, "error", err)
+	}
+	v := viewUser(u, invitedBy, needs)
+	if v.Provider2FA, err = st.ProviderFactor(r.Context(), u.ID); err != nil {
+		s.log.Warn("api: a user's choice for the provider sign-in not read", "user", u.Name, "error", err)
+	}
+	if v.HasProvider, err = st.HasIdentity(r.Context(), u.ID); err != nil {
+		s.log.Warn("api: whether a user has an account at a provider not read", "user", u.Name, "error", err)
+	}
+	if c, ok, err := st.SetupCodeOf(r.Context(), u.ID); err != nil {
+		s.log.Warn("api: a user's one-time code not read", "user", u.Name, "error", err)
+	} else if ok {
+		if c.Good(time.Now()) {
+			end := c.ExpiresAt.UTC().Truncate(time.Second)
+			v.SetupCodeExpiresAt = &end
+		}
+		v.SetupCodeAtSignIn = c.AtSignIn
+	}
 	v.Display, v.Integration = userDisplay(r.Context(), n, u)
 	return v
 }
@@ -696,7 +800,17 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 			case !a.ranks(u.Role) || u.Role == store.RoleIntegration:
 				return a.assignFail(r, u)
 			}
-			return refuse(http.StatusForbidden, codeCapabilityRequiredToCreate, "users", u.Role)
+			return refuseCapability(p, "users", refuse(http.StatusForbidden, codeCapabilityRequiredToCreate, "users", u.Role), reaching(u)...)
+		}
+	}
+	if req.OneTimeCode {
+		// A code in place of the password is a way in that its maker reads:
+		// a signed-in session's to make (AP SecondFactor v1.12, Block 23).
+		if password != "" || req.Record != nil {
+			return fail(http.StatusBadRequest, "a password or a one-time code, not both")
+		}
+		if err := signedInOnly(p); err != nil {
+			return err
 		}
 	}
 	auditTarget(r, "user:"+store.NormalName(u.Name))
@@ -718,16 +832,22 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	// v1.3, Block 10, D21-A, D22-A). The open server is never asked. A key
 	// switched to manage users adds one with a password unasked (askManage,
 	// Block 12, D26-A).
-	wayIn := password != "" || req.Record != nil
-	if wayIn {
+	wayIn := password != "" || req.Record != nil || req.OneTimeCode
+	switch {
+	case req.OneTimeCode:
+		err = s.asks(r, askGive)
+	case wayIn:
 		err = s.asksWayIn(r, askManage)
-	} else {
+	default:
 		err = s.asks(r, askMake)
 	}
 	if err != nil {
 		return err
 	}
+	var code string
 	switch {
+	case req.OneTimeCode:
+		created, code, _, err = st.AddCodeUser(ctx, u, by)
 	case p.mode == modeOpen && req.Record != nil:
 		// The first owner once (AP FirstOwner, D15): the mode was read
 		// when the request came, so the store counts the users again as
@@ -754,6 +874,10 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	auditSubject(r, userSubject(created))
 	out := userCreated{userView: s.viewUserOf(r, st, nil, created)}
+	if code != "" {
+		out.SetupCode = code
+		s.log.Info("one-time code made", "user", created.Name, "by", p.user.Name, "replaces_password", true, "remote", s.clientIP(r))
+	}
 	if p.mode == modeOpen {
 		s.log.Info("first owner created", "user", created.Name, "remote", s.clientIP(r))
 		// the owner is written: a client gone now leaves the line to be said all the same
@@ -772,6 +896,9 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 type userCreated struct {
 	userView
 	OpenSetup *openSetupView `json:"open_setup,omitempty"`
+	// SetupCode is the one-time code given in place of a password, shown
+	// this once; setup_code_expires_at of the user's view is its end.
+	SetupCode string `json:"setup_code,omitempty"`
 }
 
 // What a route needs of the user of its path (targetUser).
@@ -800,7 +927,8 @@ func (s *Server) targetUser(r *http.Request, st *store.Store, selfOK bool, need 
 	ok = map[int]bool{needView: a.mayView(u), needManage: a.mayManage(u), needPassword: a.mayManage(u) || a.maySetPassword(u)}[n]
 	if !ok && !(selfOK && a.self) {
 		if n == needView {
-			return store.User{}, access{}, refuse(http.StatusForbidden, codeCapabilityRequired, "users")
+			instead := append([]string{"passwords"}, reaching(u)...)
+			return store.User{}, access{}, refuseCapability(a.p, "users", refuse(http.StatusForbidden, codeCapabilityRequired, "users"), instead...)
 		}
 		return store.User{}, access{}, a.manageFail(u, "users")
 	}
@@ -834,6 +962,10 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request) error {
 // unasked. Another's password, a role beyond the user's, the user
 // enabled again and a later end ask too (Block 10); what takes access
 // away does not. A password set notes the server's first way in.
+// Another regular user's password removed is Key only (setKeyOnly): users
+// alone, with the rank rule, and it takes the user's second factor and a
+// pending one-time code with it, in one transaction (AP Dropdowns v1.6,
+// Block 17, D56-D).
 func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -849,6 +981,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	if req.Name != "" {
 		return fail(http.StatusBadRequest, "the name is the path's")
+	}
+	if req.OneTimeCode {
+		return fail(http.StatusBadRequest, "one_time_code is for a new user: POST /api/v1/users/{name}/second-factor/code gives one in place of a password")
 	}
 	ctx := r.Context()
 	p := principalOf(r)
@@ -885,6 +1020,25 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	if setsPassword && !a.self && !a.maySetPassword(u) {
 		return a.manageFail(u, "passwords")
 	}
+	// Another regular user's password removed makes it a user with keys only,
+	// which takes the second factor and a pending one-time code too (AP
+	// Dropdowns v1.6, Block 17, D56-D): that is users', with the rank rule,
+	// which neither passwords nor guests give; refused before anything is
+	// written, a display name of the same request included, and asked again
+	// inside the transactions that write (keyOnlyOn). One's own removal and an
+	// integration's user's keep their rule and take nothing else.
+	keyOnly := req.Password != nil && *req.Password == "" && req.Record == nil && !a.self && u.IntegrationID == 0
+	var keyOnlyCheck func(store.User) error
+	if keyOnly {
+		if err := s.mayKeyOnly(r, u, a); err != nil {
+			return err
+		}
+		// read now, outside any transaction (keyOnlyOn)
+		keyOnlyCheck = s.keyOnlyOn(r, u, a)
+		if h := s.opts.keyOnlyChecked; h != nil {
+			h(u.Name)
+		}
+	}
 	if req.Password != nil && *req.Password != "" {
 		// Before the current password is checked or a proof used up.
 		names := []string{u.Name, u.DisplayName}
@@ -899,6 +1053,44 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// What gives a user back what it had: enabled again, its end later or
+	// removed.
+	more := func(u store.User) bool {
+		return req.Disabled != nil && !*req.Disabled && u.Disabled ||
+			setEnd && laterEnd(u.ExpiresAt, end)
+	}
+	// An integration's user switched on again gives what the caller has
+	// (D118).
+	mayEnable := func(u store.User) error {
+		if u.IntegrationID == 0 || !more(u) {
+			return nil
+		}
+		role := u.Role
+		if req.Role != nil {
+			role = *req.Role
+		}
+		return mayEnableUser(p, roleOf(roles, role), maxCaps)
+	}
+	if err := mayEnable(u); err != nil {
+		return err
+	}
+	// A role given may make the user need a second factor.
+	target := u.ID
+	own, err := s.confirmAffected(r, needChange{user: func(c *store.User) {
+		if c.ID != target || req.Role == nil {
+			return
+		}
+		c.Role = strings.ToLower(strings.TrimSpace(*req.Role))
+		if req.Disabled != nil {
+			c.Disabled = *req.Disabled
+		}
+		if setEnd {
+			c.ExpiresAt = end
+		}
+	}})
+	if err != nil {
+		return err
+	}
 	// What gives access asks (AP KeyLife v1.3, Blocks 9 and 10, D22-A): a
 	// role beyond the user's, the user enabled again, its end later or
 	// removed; and a password, one's own or another's, the server's first
@@ -907,10 +1099,6 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	// request asks once, a proof being good once. Another user's password
 	// or record and a role beyond its own are the switch's (askManage,
 	// Block 12, D26-A, D45-A), unless the request gives more as well.
-	more := func(u store.User) bool {
-		return req.Disabled != nil && !*req.Disabled && u.Disabled ||
-			setEnd && laterEnd(u.ExpiresAt, end)
-	}
 	givesTo := func(u store.User) bool {
 		return req.Role != nil && roleBeyond(roles, *req.Role, u.Role) || more(u)
 	}
@@ -923,6 +1111,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	k := kindFor(u)
 	asked := false
+	// upgrading says that the password set is the one the sign-in just
+	// checked, moved to version 2, so that the date it was set stays.
+	upgrading := false
 	if setsPassword && a.self {
 		// One's own password: the current one proves the caller is the
 		// user, not someone at an unlocked browser; a user that has one
@@ -936,12 +1127,13 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		}
 		switch {
 		case proof != "":
-			at, ok := s.logins.redeemProofAt(proof, u.ID, s.askNow())
+			spent, ok := s.redeemOwn(r, proof, u.ID, s.askNow())
 			if !ok {
 				return refuse(http.StatusForbidden, codePasswordProofWrong)
 			}
-			s.provedOwn(r, at)
+			s.provedOwn(r, spent.entered())
 			asked = true
+			upgrading = spent.upgrade
 		case req.CurrentPassword != "" || !a.all && u.HasPassword:
 			// A guess of the current password counts as a failed sign-in
 			// does, for the address and the user, so that a bearer cannot
@@ -991,11 +1183,22 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	if req.DisplayName != nil || req.Role != nil || req.Disabled != nil || setEnd {
 		u, err = st.UpdateUser(ctx, u.Name, func(c *store.User) error {
+			// Key only's rule on the user as the write reads it, before the
+			// name, role or state is written: a refusal leaves them as they
+			// were (a factor set up since the check above, say).
+			if keyOnlyCheck != nil {
+				if err := keyOnlyCheck(*c); err != nil {
+					return err
+				}
+			}
 			// Asked again of the user as the write reads it: another change
 			// since the check above, an owner's making it an owner, say,
 			// leaves what the caller may change of it smaller.
 			if (req.Role != nil || req.Disabled != nil || setEnd || req.DisplayName != nil && !a.self) && !a.mayManage(*c) {
 				return a.manageFail(*c, "users")
+			}
+			if err := mayEnable(*c); err != nil {
+				return err
 			}
 			// What gives access judged again on the row written: a user
 			// disabled or demoted since the read is not undone unasked.
@@ -1018,13 +1221,17 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 				c.ExpiresAt = end
 			}
 			return nil
-		}, by)
+		}, by, own)
 		if errors.Is(err, store.ErrNoRole) {
 			return refuseSaying(http.StatusBadRequest, err.Error(), codeRoleNotFound)
 		}
 		if err != nil {
 			return userFail(err)
 		}
+		s.tookOwnCode(r, own)
+		// A role given may need a second factor: the user's running streams
+		// look again at once.
+		s.streamNudge.nudge()
 	}
 	if setsPassword {
 		if req.Record != nil {
@@ -1032,14 +1239,35 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			if err != nil {
 				return err
 			}
-			err = st.SetOpaqueRecord(ctx, u.Name, rec, req.KSF, by)
+			set := st.SetOpaqueRecord
+			if upgrading {
+				set = st.UpgradeOpaqueRecord
+			}
+			err = set(ctx, u.Name, rec, req.KSF, by)
 			if err != nil {
 				return passwordFail(err)
 			}
+		} else if keyOnly {
+			// the rule asked again of the user as the write reads it: a role
+			// changed, or a second factor set up, since the check above
+			// leaves what the caller may remove smaller, as UpdateUser's
+			// closure has it; u is the user as the write of the name, role or
+			// state above left it, whose role the roles are read for now
+			took, err := s.setKeyOnly(r, st, u, by, s.keyOnlyOn(r, u, a))
+			if err != nil {
+				return err
+			}
+			if took.Factor {
+				auditChange(r, "second_factor", true, false)
+			}
+			if took.Code {
+				auditChange(r, "setup_code", true, false)
+			}
+			s.log.Info("password removed, keys only", "user", u.Name, "second_factor", took.Factor, "setup_code", took.Code, "remote", s.clientIP(r))
 		} else if err := st.SetPassword(ctx, u.Name, *req.Password, by); err != nil {
 			return passwordFail(err)
 		}
-		if !a.self {
+		if !a.self && !keyOnly {
 			if err := st.RevokeSessions(ctx, u.ID); err != nil {
 				return userFail(err)
 			}
@@ -1047,7 +1275,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		if req.Record != nil || *req.Password != "" {
 			s.noteWayIn(ctx) // the server's first way in, closed for good (D36-A)
 		}
-		s.log.Info("password set", "user", u.Name, "by_self", a.self, "remote", s.clientIP(r))
+		if !keyOnly {
+			s.log.Info("password set", "user", u.Name, "by_self", a.self, "remote", s.clientIP(r))
+		}
 		if u, _, err = st.User(ctx, u.Name); err != nil {
 			return userFail(err)
 		}
@@ -1056,8 +1286,105 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	auditSubject(r, userSubject(u))
 	v := s.viewUserOf(r, st, nil, u)
 	v.May = a.mayOf(u, a.self, roles, maxCaps)
-	writeJSON(w, http.StatusOK, v)
+	writeJSON(w, http.StatusOK, withOwnCode(v, own))
 	return nil
+}
+
+// mayKeyOnly is who may remove the password of another regular user, Key
+// only, of the user c as it is now: a holder of users who outranks it (rankFail
+// says why not); and where the user has a second factor, which Key only takes
+// away, only whoever may reset it, by the very rule of a reset (mayReset,
+// D79-A of AP SecondFactor): a signed-in session that is not limited, never an
+// API key used directly, a key switched to manage users, the settings file's
+// key or a call through an integration, which could otherwise strip the factor
+// and set a password of its own next (AP Dropdowns v1.6, Block 17). A user
+// without a factor is the rank rule's and users' alone.
+func (s *Server) mayKeyOnly(r *http.Request, c store.User, a access) error {
+	if c.HasFactor {
+		return s.mayReset(r, c, a)
+	}
+	if !a.all || !a.ranks(c.Role) {
+		return a.rankFail(c.Role, "users")
+	}
+	return nil
+}
+
+// keyOnlyOn is mayKeyOnly for a closure that a store transaction runs on the
+// user it reads, UpdateUser's change and SetKeyOnly's check, was being the
+// user as the caller read it. Such a closure runs inside the transaction that
+// holds the store's one connection, and so may read nothing from the store: a
+// read of its own would wait for the connection for ever, with factorMu held
+// and every other request of the store behind it. The rank rule reads the roles
+// from the store, the first time it is asked of one; the roles it is asked of
+// here are read before the closure exists (ranks, lifts), outside any
+// transaction, and a user whose role is no longer was's is refused without
+// asking it, as a rank that no longer holds is, since a role the rule has not
+// read would be read in the transaction. Nothing else mayKeyOnly does reads
+// the store (mayReset, signedInOnly and refuseCapability read the principal
+// alone).
+func (s *Server) keyOnlyOn(r *http.Request, was store.User, a access) func(store.User) error {
+	a.ranks(was.Role)
+	if a.lifts != nil {
+		a.lifts(was.Role)
+	}
+	return func(c store.User) error {
+		if c.Role != was.Role {
+			return roleMoved(c.Role)
+		}
+		return s.mayKeyOnly(r, c, a)
+	}
+}
+
+// roleMoved is the refusal of a user whose role is no longer the one the rank
+// rule was asked of: the answers of rankFail for a role the caller does not
+// outrank, given without asking the rule, which would read the role from the
+// store. The caller may ask again: the rule then reads the role it is now.
+func roleMoved(role string) error {
+	if role == store.RoleOwner {
+		return refuse(http.StatusForbidden, codeUserOwnerOnly)
+	}
+	return refuse(http.StatusForbidden, codeRoleBeyondYours, role)
+}
+
+// setKeyOnly removes the password of the user u, another's, and with it the
+// second factor, its recovery codes and a pending one-time code, and ends its
+// sessions, in one store transaction (SetKeyOnly); API keys stay. It does what
+// a reset of the second factor does for what it took (resetSecondFactor): the
+// sessions' push subscriptions are read before they end and told after it
+// where a factor was dropped, an enrolment under way ends, the proofs of the
+// password that went too, the user's streams look again, and where a factor
+// was dropped the second_factor_reset finding is written (logFactorReset; AP
+// Dropdowns v1.7, Block 21, D64-A: whoever removed it could else set a
+// password of its own next, sign in as the user and set a factor up, with
+// nothing to say that the old one went) and the user is told that its factor
+// was reset, by name; none where no factor was taken. may is the caller's rule
+// on the user as the store's transaction reads it (SetKeyOnly's check). A
+// factor is dropped only by a signed-in user (mayKeyOnly), so the finding and
+// the notice name who did it.
+func (s *Server) setKeyOnly(r *http.Request, st *store.Store, u store.User, by int64, may func(store.User) error) (store.Pruned, error) {
+	ctx := r.Context()
+	values := map[string]any{}
+	if p := principalOf(r); p.named() {
+		values["by"] = p.user.Name
+	}
+	s.factorMu.Lock()
+	defer s.factorMu.Unlock()
+	// read before the removal ends the sessions, and their subscriptions with
+	// them (D88-A)
+	tellSessions := s.partingPush(ctx, u.ID, factorReset, values)
+	took, err := st.SetKeyOnly(ctx, u.Name, by, may)
+	if err != nil {
+		return store.Pruned{}, passwordFail(err)
+	}
+	delete(s.enrolments, u.ID)
+	s.logins.dropProofs(u.ID) // of the password that went
+	s.streamNudge.nudge()
+	if took.Factor {
+		s.logFactorReset(u.Name, principalOf(r).user, s.clientIP(r))
+		tellSessions()
+		s.tellFactor(u.ID, factorReset, values)
+	}
+	return took, nil
 }
 
 // integrationOwn reports whether u is an integration's own user, <uuid>:,
@@ -1411,7 +1738,7 @@ func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return userFail(err)
 	}
-	s.marks.forget(id) // a session's mark goes with it (asks.go)
+	s.forgetMarks(id) // a session's mark goes with it (asks.go)
 	s.revoked(w, r, tok, u, heirs, "user", s.logUserName(r.Context(), u), "token", id, "kind", tok.Kind, "remote", s.clientIP(r))
 	return nil
 }

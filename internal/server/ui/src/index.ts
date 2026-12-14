@@ -13,8 +13,9 @@
  * plain/, a file per script.
  */
 
-import { holdClock, minuteTick, releaseClock } from "./shared/data"; // first: the page's data are signals before any part draws from them
-import type { ClockKind } from "./shared/data";
+import "./shared/data"; // first: the page's data are signals before any part draws from them
+import { holdClock, minuteTick, releaseClock } from "./shared/clock";
+import type { ClockKind } from "./shared/clock";
 import { signedOut as adminSignedOut } from "./admin";
 import type { UsersPart } from "./admin";
 import { signedOut as backupsSignedOut } from "./backups";
@@ -46,6 +47,7 @@ import type { ServerEvent } from "./model/event";
 import type { SoftwarePart } from "./software";
 import { sharedReader } from "./shared/burst";
 import { forgetForms } from "./shared/forms";
+import { helpHost } from "./shared/help";
 import { apiDurationLabel } from "./shared/duration";
 import { languageChanged } from "./shared/lang";
 import { pagesPart } from "./shared/pages";
@@ -55,9 +57,15 @@ import { parts, register } from "./shared/region";
 import { forgetRepairs } from "./shared/repair";
 import { commonPasswords, hostWord, passwordProblem } from "./shared/password";
 import { sha1Hex } from "./shared/sha1";
+import { loadIdentities, userPath } from "./shared/account";
+import { setWebHost } from "./shared/host";
+import { me } from "./shared/me";
 import { askCode, askPassword, closeAsk } from "./shared/passwordask";
+import type { Passed, Step } from "./shared/second";
+import { askUnlock, closeUnlock } from "./signin/Unlock";
 import { suggestPassword } from "./shared/suggest";
 import { newSession, session, stillSession } from "./shared/session";
+import { fmtShortTime } from "./shared/time";
 
 /** The parts the plain code calls, by region. */
 export interface MassimoParts {
@@ -65,11 +73,11 @@ export interface MassimoParts {
   language(): void;
   /** The icons chosen for the window and the radio changed (theme.js redrawSigns): every sign draws them again. */
   icons(): void;
-  /** The page's minute, at once (shared/data.ts minuteNow): the ages and the log's time range follow it; the UI tests' handle of the clock. */
+  /** The page's minute, at once (shared/clock.ts minuteNow): the ages and the log's time range follow it; the UI tests' handle of the clock. */
   minute(): void;
   /**
    * The page's clock signals held while a UI test counts what the page
-   * draws by itself (shared/data.ts holdClock, tools/ui-test held_timers):
+   * draws by itself (shared/clock.ts holdClock, tools/ui-test held_timers):
    * hold notes the minute's tick and an open window's next time, of the
    * kinds given, without raising them; release raises each that came due
    * meanwhile, once. Each says false where it did nothing.
@@ -129,8 +137,12 @@ export interface MassimoParts {
   askPassword: typeof askPassword;
   /** The code of a second factor asked in the same dialog (shared/passwordask.tsx): what the code of a pending step gave, null for Cancel (login.js signIn). */
   askCode: typeof askCode;
+  /** The dialog that unlocks the session or sets a second factor up: true once done (signin/Unlock.tsx). */
+  askUnlock: typeof askUnlock;
   /** A duration as the API writes it ("2m") named as the page's lists name it ("2 min", shared/duration.ts): a refusal's durations (app.js refusalText). */
   apiDuration: typeof apiDurationLabel;
+  /** An instant (ms) as day, month and time, in the page's language (shared/time.ts fmtShortTime): app.js' linkText. */
+  fmtShortTime: typeof fmtShortTime;
   /** The pages of the main area: which is shown, its address, who may open it (shared/pages.ts; app.js, home.js, login.js and header.js call it). */
   pages: typeof pagesPart;
   /** The Cubes' backups: Cube settings' box and Maintenance's fold per Cube in Cube backups (backups/). */
@@ -164,6 +176,31 @@ declare global {
   }
 }
 
+helpHost(helpOpen); // the page keeps the explanations shown (app.js); the parts and the plain buttons share its set
+// The password's dialog and the second step's forms ask the page's scripts through this host (shared/host.ts);
+// the apps' connect page passes its own with each ask.
+setWebHost({
+  prove: (user, password, second) => signIn(user, password, "proof", second),
+  send: (body) => apiRequest<Passed | Step>("POST", "api/v1/login/second", body, { auth: false }),
+  oneTimeCode: (code, factorCode) => apiRequest("POST", "api/v1/me/second-factor", { code, proof: true, factor_code: factorCode }),
+  factor: () => !!me.peek()?.user?.second_factor,
+  skew: () => serverSkew,
+  signedOut: () => !me.peek(),
+  inApp: () => !!appBridge(),
+  endSession: (token) => endSession(token),
+  passwordAt: (pending, password) => passwordAtStep<Passed | Step>(pending, password),
+  loadMe: () => {
+    loadMe();
+  },
+  setFirstPassword: async (user, password) => {
+    await apiRequest("PUT", userPath(user), await registerPassword(user, password));
+  },
+  providers: async (user) => {
+    const [ids, enabled] = await Promise.all([loadIdentities(user), loadLoginProviders()]);
+    return enabled.filter((p) => ids.some((i) => i.provider === p.key));
+  },
+  startProvider: (key) => startProvider(key),
+});
 register("language", languageChanged);
 register("icons", iconsChanged);
 register("minute", minuteTick);
@@ -175,8 +212,10 @@ register("sha1Hex", sha1Hex);
 register("hostWord", hostWord);
 register("suggestPassword", suggestPassword);
 register("apiDuration", apiDurationLabel);
+register("fmtShortTime", fmtShortTime);
 register("askPassword", askPassword);
 register("askCode", askCode);
+register("askUnlock", askUnlock);
 register("serverEvent", (ev: ServerEvent) => {
   logEvent(ev);
   softwareEvent(ev);
@@ -191,6 +230,7 @@ register("signedOut", () => {
   newSession(); // first: an answer still on its way for the user who was is dropped
   closePopups();
   closeAsk();
+  closeUnlock();
   forgetForms("");
   forgetRepairs();
   cubesSignedOut();

@@ -17,7 +17,7 @@
 
 import type { Device, FailedRadiogram, Mismatch, State } from "../api";
 import { untracked } from "@preact/signals";
-import { windowNow } from "../shared/data";
+import { windowNow } from "../shared/clock";
 import { durationLabel } from "../shared/duration";
 import type { Entry, Item } from "../shared/problems";
 

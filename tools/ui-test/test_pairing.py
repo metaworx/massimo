@@ -19,7 +19,7 @@ import urllib.request
 import pytest
 
 from conftest import api_open
-from helpers import boxes, named_buttons, scaled_ms, scroll_width, settled, show_view, wait_rooms, wait_until
+from helpers import boxes, choose_dots, dots_button, has_focus, named_buttons, scaled_ms, scroll_width, settled, show_view, stub_me, wait_rooms, wait_until
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/").rstrip("/")
 TOKEN = os.environ.get("UI_TEST_TOKEN", "")
@@ -144,9 +144,9 @@ def test_pair_put_into_a_room_and_remove(page, case, clean):
     before = serve_log()
     show_view(page, "system")
     panel = page.locator(PANEL)
-    panel.locator(":scope > summary").click()
+    panel.locator(":scope > summary .cube-head-who").click()
     pairing = panel.locator(".cube-pairing")
-    pairing.locator(".pair-open").click()
+    choose_dots(panel, ".pair-open", own=True)
     pairing.locator("input[name=seconds]").fill("5")
     pairing.locator(".pairing-form button[type=submit]").click()
     countdown = "(document.querySelector(\"%s .pairing-countdown\") || {}).textContent || ''" % PANEL
@@ -195,7 +195,10 @@ def test_pair_put_into_a_room_and_remove(page, case, clean):
     assert said[0] in outcome and said[1] in outcome, f"the outcome names the state and the days: {outcome!r}, want {said}{reconnected(len(before))}"
     assert wait_until(page, "(document.querySelector(\"%s .pairing-msg\") || {}).textContent === %s" % (PANEL, json.dumps(ENDED[case.lang])), 15), \
         "the end of pairing said"
-    assert pairing.locator(".pairing-running").is_hidden() and pairing.locator(".pair-open").is_visible(), "Pair a device again"
+    assert pairing.locator(".pairing-running").is_hidden(), "the run is over"
+    dots_button(panel, own=True).click()
+    assert panel.locator(".pair-open").is_enabled(), "Pair a device again, in ⋯"
+    page.keyboard.press("Escape")
     if SERVE_LOG:
         new = serve_log()[len(before):]
         assert "device paired" in new and "settings copied" in new and "device=0abcde" in new, "the server paired, put and copied" + reconnected(len(before))
@@ -205,7 +208,7 @@ def test_pair_put_into_a_room_and_remove(page, case, clean):
     tile.locator(".tile-cog").click()
     tile.locator(".config-tabs [data-tab=devices]").click()
     dev = tile.locator(".cfg-device", has_text="Pair test")
-    dev.locator(".remove-device").click()
+    choose_dots(dev, ".remove-device")
     dev.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, GONE, 15), "the device is gone" + reconnected(len(before))
     assert page.evaluate("state.rooms.find((r) => r.id === %d).devices.length" % room["id"]) == room["n"], \
@@ -226,11 +229,12 @@ def test_put_into_a_room_from_devices_without_a_room(page, case, clean):
     row = page.locator("#unlisted .device[data-rf='%s']" % DEV)
     assert row.is_visible(), "the device among the devices without a room"
     named_buttons(page, "the devices without a room")
-    row.locator(".remove-device").click()
-    assert row.locator(".confirm-box").is_visible() and row.locator(".remove-device").is_visible(), "Remove asks, its button staying"
+    choose_dots(row, ".remove-device")
+    assert row.locator(".confirm-box").is_visible(), "Remove asks, under ⋯"
     row.locator(".confirm-box .confirm-no").click()
-    assert row.locator(".confirm-box").count() == 0 and row.locator(".put-open").is_visible(), "Cancel takes the question back"
-    row.locator(".put-open").click()
+    assert row.locator(".confirm-box").count() == 0 and has_focus(page, "#unlisted .device[data-rf='%s'] details.dots > summary" % DEV, 3), \
+        "Cancel takes the question back, the focus on ⋯"
+    choose_dots(row, ".put-open")
     form = row.locator("form.pair-device-form")
     form.locator("select[name=room]").select_option(str(room["id"]))
     name = form.locator("input[name=name]")
@@ -289,7 +293,7 @@ def test_remove_from_devices_without_a_room(page, case, clean):
     page.reload()
     wait_rooms(page)
     row = page.locator("#unlisted .device[data-rf='%s']" % DEV)
-    row.locator(".remove-device").click()
+    choose_dots(row, ".remove-device")
     row.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, GONE, 15), "the device is gone"
     assert api("GET", CUBE + "/devices/" + DEV)[0] == 404, "the server forgot it"
@@ -300,17 +304,24 @@ def test_pairing_without_the_capability_cubes(page, case):
     """A role with pair but without cubes, the default manager's, as
     login.js marks it on the body: the Cube's panel holds the pairing
     alone; without pair either, System settings → Cubes is gone."""
-    page.evaluate("document.body.classList.add('no-cubes')")
-    show_view(page, "system")
-    panel = page.locator(PANEL)
-    assert panel.is_visible(), "the Cube's panel with pair alone"
-    panel.locator(":scope > summary").click()
-    assert panel.locator(".pair-open").is_visible(), "Pair a device"
-    assert panel.locator("form.cube-form").is_hidden(), "not the Cube's settings"
-    assert page.locator(".cube-found-list").count() == 0 or page.locator(".cube-found-list").is_hidden(), "not the found Cubes"
-    page.evaluate("document.body.classList.add('no-pair')")
-    assert page.locator("#system .cubes-settings").is_hidden(), "no System settings → Cubes without either"
-    page.evaluate("document.body.classList.remove('no-cubes', 'no-pair')")
+    stub_me(page, ["read", "preferences", "pair"])
+    try:
+        assert wait_until(page, "document.body.classList.contains('no-cubes') && !document.body.classList.contains('no-pair')", 5), "pair without cubes"
+        show_view(page, "system")
+        panel = page.locator(PANEL)
+        assert panel.is_visible(), "the Cube's panel with pair alone"
+        panel.locator(":scope > summary .cube-head-who").click()
+        dots_button(panel, own=True).click()
+        assert panel.locator(".pair-open").is_visible(), "Pair a device, in ⋯"
+        assert panel.locator(".menu-items > button").count() == 1, "alone there"
+        page.keyboard.press("Escape")
+        assert panel.locator("form.cube-form").is_hidden(), "not the Cube's settings"
+        assert page.locator(".cube-found-list").count() == 0 or page.locator(".cube-found-list").is_hidden(), "not the found Cubes"
+        page.evaluate("document.body.classList.add('no-pair')")
+        assert page.locator("#system .cubes-settings").is_hidden(), "no System settings → Cubes without either"
+    finally:
+        page.unroute("**/api/v1/me")
+        page.evaluate("loadMe()")
     show_view(page, "tiles")
 
 
@@ -334,9 +345,9 @@ def test_pairing_time_at_most_255(page, case, clean):
     clears both."""
     show_view(page, "system")
     panel = page.locator(PANEL)
-    panel.locator(":scope > summary").click()
+    panel.locator(":scope > summary .cube-head-who").click()
     pairing = panel.locator(".cube-pairing")
-    pairing.locator(".pair-open").click()
+    choose_dots(panel, ".pair-open", own=True)
     secs = pairing.locator("input[name=seconds]")
     hint = pairing.locator(".pairing-range")
     assert secs.get_attribute("max") == "255", "the field's limit"

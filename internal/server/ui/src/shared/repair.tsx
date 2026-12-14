@@ -126,6 +126,15 @@ export interface RepairOpts {
   names?: (room: number) => string[];
 }
 
+/**
+ * repairOpen says whether the box of scope is open: read in a part's drawing,
+ * it follows the box (AP Dropdowns v1.3, Block 12: a Cube's ⋯ marks its
+ * Repair… while the box is open).
+ */
+export function repairOpen(scope: string): boolean {
+  return !!boxes.value[scope];
+}
+
 /** toggleRepair opens a box, reading every preview, or closes it where it is open. */
 export function toggleRepair(scope: string, kind: RepairKind, path: string, { skip, names }: RepairOpts = {}): void {
   const all = { ...boxes.value };
@@ -315,22 +324,6 @@ async function runDirect(box: Box, r: Repair, item: Item): Promise<void> {
   item.state = "ready";
   const now = boxes.peek()[box.scope];
   if (now && now !== box) (now.items[r.key] || (now.items[r.key] = newItem())).result = item.result;
-}
-
-/**
- * RepairButton is the button that opens and closes the box of scope, for
- * a thing of kind at path; label names what it repairs, for its
- * accessible name, and skip and names are the box's (RepairOpts).
- */
-export function RepairButton({ scope, kind, path, label, skip, names }: { scope: string; kind: RepairKind; path: string; label?: string } & RepairOpts) {
-  useLang(); // its texts follow the page's language
-  const open = !!boxes.value[scope];
-  return (
-    <button type="button" class="repair-open needs-repair" aria-label={label ? t("repair.openLabel", { what: label }) : undefined}
-      aria-expanded={open ? "true" : "false"} onClick={() => toggleRepair(scope, kind, path, { skip, names })}>
-      {t("repair.open")}
-    </button>
-  );
 }
 
 /** RepairBox is the box of scope's repairs while it is open, under what it repairs; nothing while it is closed. */

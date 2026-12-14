@@ -83,6 +83,12 @@ class Bridge(
          * the recent apps.
          */
         fun exit()
+
+        /**
+         * backOpen is told by the list's page whether anything on it is open that Back closes (contract version 10): while
+         * the list is shown the back callback is on exactly while it is.
+         */
+        fun backOpen(open: Boolean)
     }
 
     /** Reply posts a message back to the frame that sent one. */
@@ -381,7 +387,7 @@ class Bridge(
                         if (s != null) sessions.replace(s, token, o.url)
                         // after replace: a reload meanwhile gets the card, which is harmless
                         if (token != null) release(o)
-                        if (token == null || s == null) null else runCatching { sessions.look(s, o.url).revoked }.getOrDefault(emptyList())
+                        if (token == null || s == null) null else runCatching { sessions.look(s, o.url, tapped = true).revoked }.getOrDefault(emptyList())
                     } catch (e: Exception) {
                         answer.fail(e)
                         return@execute
@@ -398,11 +404,11 @@ class Bridge(
                     val kept = logins.get(s.id)
                     // rebind (version 8, D155-C): a login kept before binding at a server that can bind asks for the password once,
                     // so that the card does not offer the fingerprint for it but the keeping of a new, bound login
-                    val rebind = kept != null && !kept.bound && !Origins.plainOutside(o.url) && bindable(s, o.url)
+                    val rebind = kept != null && !kept.bound && Origins.keyAllowed(o.url) && bindable(s, o.url)
                     // key_id: the kept login's key, 0 for none or not known (contract version 5; AP MobileApp, D65-A); server:
                     // the server the page was opened for, at the address it was opened at, its node and pinned fingerprint,
                     // which the sign-in card names in place of the address bar the app has not (D62-A)
-                    JSONObject().put("can", can).put("user", if (rebind) "" else logins.user(s.id)).put("ask", s.ask).put("plain", Origins.plainOutside(o.url))
+                    JSONObject().put("can", can).put("user", if (rebind) "" else logins.user(s.id)).put("ask", s.ask).put("plain", !Origins.keyAllowed(o.url))
                         .put("bound", kept?.bound == true).put("rebind", rebind)
                         .put("key_id", logins.get(s.id)?.keyId?.coerceAtLeast(0) ?: 0)
                         .put("server", JSONObject().put("name", s.name).put("url", o.url).put("node", s.node).put("fp", s.fp))
@@ -410,8 +416,8 @@ class Bridge(
             }
             // the phone's signature of a bound login for this server's page (version 8; AP MobileApp v1.7, Block 22): the
             // window, its signature and the server's clock less the phone's in ms, from which the page makes each request's
-            // header; the argument true is the page's clock_off: the app learns the server's clock again itself, over the
-            // pinned connection, and never from the page, which could name any time (D161-C); null for a login not bound
+            // header; the argument true is the page's clock_off: the app learns the server's clock again itself, from its
+            // own request, and never from the page, which could name any time (D161-C); null for a login not bound
             "proof" -> {
                 val o = now ?: throw bad()
                 val resync = args.opt(0) == true
@@ -434,7 +440,7 @@ class Bridge(
                 background(answer) {
                     val s = servers.get(o.id) ?: throw BridgeException(R.string.err_no_server)
                     val kept = logins.get(s.id)
-                    if (kept == null || kept.bound || Origins.plainOutside(o.url) || sessions.held(s) == null || !bindable(s, o.url)) throw bad()
+                    if (kept == null || kept.bound || !Origins.keyAllowed(o.url) || sessions.held(s) == null || !bindable(s, o.url)) throw bad()
                     endOldKey(s, o.url, kept, 0)
                     forgetLogin(s.id)
                     keeper.move(s.id, false)
@@ -463,6 +469,11 @@ class Bridge(
             "openAppSettings" -> {
                 answer.ok(null)
                 host.connectPage(Origins.APP_SETTINGS)
+            }
+            // whether the list's page has anything open (contract version 10; AP AppPages v1.1, Block 3): the back callback follows
+            "backOpen" -> {
+                host.backOpen(args.opt(0) == true)
+                answer.ok(null)
             }
             // the list's ☰ (contract version 7; AP MobileApp, Block 19): the build's version, whether the phone has a strong
             // biometric enrolled, which Store login needs, and Exit: from then on nothing of this activity's goes to a server, not
@@ -505,7 +516,42 @@ class Bridge(
                 val login = string(args, 2)
                 val ke3 = string(args, 3)
                 if (login.isEmpty() || login.length > MAX_TOKEN || ke3.isEmpty() || ke3.length > MAX_TOKEN) throw bad()
-                relay(answer) { api.proofFinish(url, s.fp, login, ke3) }
+                relay(answer) { proved(api.proofFinish(url, s.fp, login, ke3)) }
+            }
+            // the code of the second factor a proof's pending step asks for (AP AppPages v1.1, Block 5; within version 10): the
+            // server's `login/second` at the address the probe found, answered as proofFinish is, with the proof or a further step
+            "proofSecond" -> {
+                val (s, url) = proofAt(args)
+                val pending = string(args, 2)
+                val code = string(args, 3)
+                if (pending.isEmpty() || pending.length > MAX_TOKEN || code.isEmpty() || code.length > MAX_TOKEN) throw bad()
+                relay(answer) { proved(api.proofSecond(url, s.fp, pending, code)) }
+            }
+            // whether the user of the session held at the server has a second factor (GET /api/v1/me, D15-B), which the dialog of
+            // a user without a password asks the factor's code for; the session never goes to the page
+            "secondFactor" -> {
+                val (s, url) = proofAt(args)
+                relay(answer) {
+                    val session = sessions.held(s) ?: throw BridgeException(R.string.err_no_session)
+                    api.whoami(url, s.fp, session).secondFactor
+                }
+            }
+            // the one-time code of a user without a password, with the factor's code where the user has one, for the proof of
+            // a change (POST /api/v1/me/second-factor, D15-B): the session held is the bearer; the answer is the proof and the
+            // next code
+            "oneTimeCode" -> {
+                val (s, url) = proofAt(args)
+                val code = string(args, 2)
+                val factorCode = args.opt(3) as? String ?: ""
+                if (code.isEmpty() || code.length > MAX_TOKEN || factorCode.length > MAX_TOKEN) throw bad()
+                relay(answer) {
+                    val session = sessions.held(s) ?: throw BridgeException(R.string.err_no_session)
+                    val r = api.oneTimeCode(url, s.fp, session, code, factorCode)
+                    JSONObject().put("setup_code", r.setupCode).apply {
+                        if (r.proof.isNotEmpty()) put("proof", r.proof) // none at the server's limit of proofs: the code is still shown
+                        if (r.setupCodeExpiresAt.isNotEmpty()) put("setup_code_expires_at", r.setupCodeExpiresAt)
+                    }
+                }
             }
             else -> throw bad()
         }
@@ -513,12 +559,22 @@ class Bridge(
 
     // json is a server as the connect page sees it: with the user whose
     // login is kept, the user of the session held, as last checked, and the
-    // id of the kept login's key.
-    private fun json(s: Server): JSONObject =
-        s.toJson(logins.user(s.id), sessions.user(s), logins.get(s.id)?.keyId ?: 0, logins.get(s.id)?.bound == true).apply {
+    // id of the kept login's key, and how a tap would open it (Opening.of,
+    // the field `opening`: open, ask, login or trade; AP AppPages v1.2,
+    // Block 12), which the page cannot work out from what it sees. The rule
+    // is read as a tap reads it, and `sessions.owed` settles the note it
+    // reads (it may write the store, `ServerStore.untrade`), idempotently, as
+    // the tap does anyway; a tap's exceptions by the address it opens (plain
+    // HTTP, the home network's included, a login to rebind) the page maps, the
+    // address being its probe's.
+    private fun json(s: Server): JSONObject {
+        val kept = logins.get(s.id)
+        val opening = Opening.of(s.ask, kept != null, sessions.where(s), owed(s, kept)).field
+        return s.toJson(logins.user(s.id), sessions.user(s), kept?.keyId ?: 0, kept?.bound == true, opening).apply {
             // the phone's time for the server found off by it (D161-C), in seconds with the sign of its offset; absent for none
             sessions.clockOff(s).takeIf { it != 0L }?.let { put("clock_off", it) }
         }
+    }
 
     // save keeps a server; its session moves where its new choice of when
     // the fingerprint is asked keeps it, and a node that changed forgets
@@ -562,8 +618,8 @@ class Bridge(
             answer.ok(true)
             opened = Opened(s.id, origin, base, withheld)
             host.open(url)
-            // the revoke codes at the address opened, in the background (D112-A)
-            onIo { if (!exited.get()) runCatching { codes.post(s, base) } }
+            // the revoke codes at the address opened, in the background (D112-A); the user's tap opened it, plain or not
+            onIo { if (!exited.get()) runCatching { codes.post(s, base, tapped = true) } }
         }
         when {
             opts?.opt("signIn") == true -> go(true)
@@ -578,7 +634,7 @@ class Bridge(
                     val now = logins.get(s.id)
                     rule = Opening.of(s.ask, now != null, sessions.where(s), owed(s, now))
                     // D155-C: a login kept before binding, at a server that can bind, opens the card at its first use
-                    rebind = rule == Opening.LOGIN && !Origins.plainOutside(base) &&
+                    rebind = rule == Opening.LOGIN && Origins.keyAllowed(base) &&
                         logins.get(s.id)?.let { !it.bound } == true && bindable(s, base)
                 } catch (e: Exception) {
                     answer.fail(e)
@@ -591,16 +647,16 @@ class Bridge(
 
     // tap opens [s] at [base] as [rule] says, on the main thread, where the
     // prompt shows; [go] opens the page, the session withheld or not. Over
-    // plain HTTP outside the home network the key is not sent (D36-A): the
+    // plain HTTP, in the home network too, the key is not sent (D36-A, D26-A): the
     // card opens, and says why.
     private fun tap(s: Server, base: String, rule: Opening, rebind: Boolean, answer: Answer, go: (Boolean) -> Unit) {
         try {
             when {
                 rule == Opening.OPEN -> go(false)
                 rule == Opening.ASK -> biometric.unlock(texts.get(R.string.login_title, s.name)) { passed -> go(!passed) }
-                // D166-A: no key over plain HTTP outside the home network (D36-A): the page opens with the session, still owed
-                rule == Opening.TRADE -> if (Origins.plainOutside(base)) go(false) else retrade(s, base, go)
-                Origins.plainOutside(base) -> go(true)
+                // D166-A: no key over any plain HTTP (AP ServerTrust, D26-A): the page opens with the session, still owed
+                rule == Opening.TRADE -> if (!Origins.keyAllowed(base)) go(false) else retrade(s, base, go)
+                !Origins.keyAllowed(base) -> go(true)
                 rebind -> go(true) // the card asks for the password once, then keeps a bound login (D155-C)
                 else -> fingerprint(s, base, answer) { session -> go(session == null) }
             }
@@ -622,7 +678,7 @@ class Bridge(
      */
     fun owes(s: Server, url: String): Boolean {
         val kept = logins.get(s.id)
-        return !Origins.plainOutside(url) && Opening.of(s.ask, kept != null, sessions.where(s), owed(s, kept)) == Opening.TRADE
+        return Origins.keyAllowed(url) && Opening.of(s.ask, kept != null, sessions.where(s), owed(s, kept)) == Opening.TRADE
     }
 
     /**
@@ -676,7 +732,7 @@ class Bridge(
     // null where the prompt was dismissed. A key the server refuses, or
     // that opens no more, is forgotten and fails the answer.
     private fun fingerprint(s: Server, url: String, answer: Answer, then: (String?) -> Unit) {
-        if (Origins.plainOutside(url)) throw BridgeException(R.string.err_plain)
+        if (!Origins.keyAllowed(url)) throw BridgeException(R.string.err_plain_login)
         val kept = logins.get(s.id) ?: throw BridgeException(R.string.err_no_login)
         if (!Revoker.matches(s, kept)) {
             forgetLeavingKey(s, kept)
@@ -737,13 +793,20 @@ class Bridge(
 
     // proofAt is the server and the address of a proof's message (proofStart,
     // proofFinish; D162-A): the server's own address, the one the probe
-    // found, never one of plain HTTP outside the private ranges.
+    // found, never one of plain HTTP outside the private ranges (the proof is
+    // the password's, not the key: it is left as it was).
     private fun proofAt(args: JSONArray): Pair<Server, String> {
         val s = servers.get(string(args, 0)) ?: throw BridgeException(R.string.err_no_server)
         val url = string(args, 1)
         if (s.opening(url) != url) throw BridgeException(R.string.err_open_url)
         if (Origins.plainOutside(url)) throw BridgeException(R.string.err_plain)
         return s to url
+    }
+
+    // proved is the end of a proof as the page gets it: the proof, a string, or the pending step, an object (AP AppPages v1.1, Block 5).
+    private fun proved(p: ServerApi.Proved): Any = when (p) {
+        is ServerApi.Proved.Proof -> p.proof
+        is ServerApi.Proved.Step -> p.step
     }
 
     // relay sends a proof's message in the background (D162-A): a refusal of
@@ -754,7 +817,7 @@ class Bridge(
         try {
             work()
         } catch (e: ServerApi.Refused) {
-            throw BridgeException(R.string.err_server, reason(e), code = e.code)
+            throw BridgeException(R.string.err_server, reason(e), code = e.code, params = e.params)
         } catch (e: ServerApi.Failed) {
             throw BridgeException(R.string.err_server, reason(e), code = e.code, params = e.params)
         } catch (e: IOException) {
@@ -781,7 +844,8 @@ class Bridge(
     // as owed the trade, which the next opening makes (D166-A), as it is for
     // a page that takes none.
     private fun keep(s: Server, url: String, answer: Answer, trade: Trade, proof: String = "") {
-        if (Origins.plainOutside(url)) throw BridgeException(R.string.err_plain)
+        // no key is made over plain HTTP, in the home network too (AP ServerTrust, D27-A): it would arrive in the clear
+        if (!Origins.keyAllowed(url)) throw BridgeException(R.string.err_plain_login)
         if (!biometric.canStrong()) throw BridgeException(R.string.err_no_biometric)
         val session = sessions.held(s) ?: throw BridgeException(R.string.err_no_session)
         // a bound login is renewed by Turn off and Store login: a new pair made in its place would sign the old key's
@@ -1047,8 +1111,9 @@ class Bridge(
 
     private val bindCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Boolean>>()
 
-    // resync learns the server's clock again with a plain GET /healthz, whose Date every answer of ServerApi teaches; not
-    // more than once in 10 s per address, the clock learnt then being the one to use
+    // resync learns the server's clock again with a GET /healthz of its own, whose Date is noted as every answer's of
+    // ServerApi is, and at an http:// address not kept (KeyProof.note, D32-A); not more than once in 10 s per address, the
+    // clock learnt then being the one to use
     private fun resync(url: String, fp: String) {
         val origin = Origins.of(url) ?: return
         val now = System.currentTimeMillis()
@@ -1061,7 +1126,7 @@ class Bridge(
     private val resynced = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     // proofOf is the signature of the bound login of the page [o] is for, null for none. With [resync] the phone first learns
-    // the server's clock again from its own request over the pinned connection (D161-C): never from the page. A signing key
+    // the server's clock again from its own request (D161-C): never from the page. A signing key
     // gone for good turns the login off (D153-C); any other failure of the Keystore is a failure of this call alone, and the
     // login stays (a locked phone fails to sign).
     private fun proofOf(o: Opened, resync: Boolean): JSONObject? {

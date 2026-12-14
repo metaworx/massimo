@@ -13,7 +13,9 @@
 //            connect, openServerSettings and openAppSettings
 //   servers  the servers the app keeps, as {id, name, node, lan, …,
 //            login, login_key, ask, start, session, trusted_at, unrevoked,
-//            unended}
+//            unended, and opening, how a tap opens it: open, ask, login or
+//            trade, worked out as Opening.of does where the test gives
+//            none, absent in a bridge before contract version 10}
 //   answers  by URL, how /healthz answers there: {node, version,
 //            fingerprint, self_signed, subject, issuer, names,
 //            not_before, not_after}; a self-signed certificate is
@@ -32,6 +34,9 @@
 //            window.__fakeBridge.answerSettings()
 //   found    the services a search finds, sent as found events
 //   core     the server on the phone's status, for a bridge with core
+//   fails    {signOut, forget, remove}: the message the call rejects with, read at each call (a row's ⋯ says it in the toast)
+//   owed     by server id, true for a session held there that is owed a trade
+//            for the kept login's key (Opening's trade), for `opening`
 //   push     true for a bridge with push
 //   token    the token the app keeps, for kind "server"
 //   appEntries for kind "server", false for an app before contract
@@ -92,9 +97,9 @@
 //            waits, forgetAll names those servers, and session(id, url)
 //            takes the server's pending entries first, as a server that
 //            takes codes does, its entries gone from the list
-//   contract for kind "connect", the contract's version, 9 by default; 6
+//   contract for kind "connect", the contract's version, 10 by default; 6
 //            leaves out version 7's about, exit and keep, 8 version 9's
-//            takeNode
+//            takeNode, 9 version 10's backOpen
 //   appVersion the app's version about() gives, "0.18.0-test" by default
 //   canStrong false for a phone without a strong biometric enrolled, as
 //            about()'s can says (true by default)
@@ -110,7 +115,17 @@
 //            the proof the page makes by OPAQUE, go to the page's own
 //            server (api/v1/login/start and /finish), whatever
 //            the server and the address, as the app's bridge carries them,
-//            a refusal rejecting with its code and params
+//            a refusal rejecting with its code and params. A user with a
+//            second factor gets the pending step from proofFinish in place
+//            of the proof, an object with second, pending, expires_at and
+//            recovery_left, which proofSecond(id, url, pending, code)
+//            answers with the proof or a further step (AP AppPages v1.1,
+//            Block 5), each with skew, the server's clock less the phone's
+//            in ms the app noted (config skew {<server id>: ms}, 0 by
+//            default; Block 13). held {<server id>: token} is the session the app
+//            holds at a server, which secondFactor(id, url) (GET api/v1/me)
+//            and oneTimeCode(id, url, code, factorCode) (POST
+//            api/v1/me/second-factor) use as their bearer
 //
 // The connect page's bridge is version 7: save keeps start at one server
 // at most and turns it on for the first one added, as the adapters do,
@@ -139,9 +154,16 @@
 // fingerprint); else the server answered with the node taken, its login,
 // its key, its session and the keys and sessions left there forgotten,
 // its certificate kept.
+// backOpen (version 10; AP AppPages v1.1, Block 3) keeps what the page says is
+// open in window.__fakeBridge.backOpen, as the app's back callback is on
+// exactly while it is true; window.__fakeBridge.back() presses the phone's
+// Back as the app does: the event "back" sent to the page where the state
+// says open, and where it does not, the app left, counted in
+// window.__fakeBridge.left. It returns whether the event was sent.
 // Every call is recorded in window.__fakeBridge.calls as [name, args…]
 // (keep's proof only where one is given, proofStart's without its ke1,
-// proofFinish's without its login and ke3),
+// proofFinish's without its login and ke3, proofSecond's without its code,
+// oneTimeCode's without its codes),
 // and the servers, the settings and the token as they stand in
 // window.__fakeBridge.
 (() => {
@@ -152,6 +174,16 @@
     servers: copy(cfg.servers || []),
     settings: copy(cfg.settings || { appearance: "system" }),
     token: cfg.token === undefined ? null : cfg.token,
+    backOpen: false, // what the page last said is open (version 10)
+    left: 0, // the times a Back found nothing open: the app left
+    back() {
+      if (!rec.backOpen) {
+        rec.left += 1;
+        return false;
+      }
+      window.dispatchEvent(new CustomEvent("massimo", { detail: { type: "back" } }));
+      return true;
+    },
   };
   window.__fakeBridge = rec;
   const call = (name, ...args) => rec.calls.push([name, ...copy(args)]);
@@ -171,12 +203,20 @@
   // <base> is the server's root), as the app's bridge carries a proof's
   // message, and resolves what pick takes of the answer, or rejects with
   // the refusal's words, code and params.
-  const relay = async (path, body, pick) => {
-    const resp = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  // relay posts body to the page's own server, with the bearer token where one is given, and picks the answer
+  const relay = async (path, body, pick, token) => {
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = "Bearer " + token;
+    const resp = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
     const o = await resp.json().catch(() => ({}));
     if (!resp.ok) return refused(o.error || "status " + resp.status, o.code || "", o.params, 0);
     return pick(o);
   };
+  // proved is a proof's end as the app's bridge answers it (Bridge.kt proved): the proof, a string, or the pending step, its four fields and skew
+  // the step also carries skew, the server's clock less the phone's the app noted, config skew {<server id>: ms} (AP AppPages, Block 13 (D25-A))
+  const proved = (id) => (o) => (o.second ? { second: o.second, pending: o.pending, expires_at: o.expires_at || "", recovery_left: o.recovery_left || 0, skew: (cfg.skew || {})[id] || 0 } : o.proof);
+  // held is the session the app holds at server id, config held: never given to the page
+  const held = (id) => (cfg.held || {})[id] || "";
   // answerOf resolves an answer, or rejects one of "error:<message>".
   const answerOf = (v, ms) => (typeof v === "string" && v.startsWith("error:") ? new Promise((_, reject) => setTimeout(() => reject(new Error(v.slice(6))), ms || 0)) : later(v, ms));
   // hold keeps the token t as the server's page's, returning the one it replaces.
@@ -298,6 +338,17 @@
     return Object.assign(r, { ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true });
   };
   const server = (id) => rec.servers.find((x) => x.id === id);
+  // shown is a server as the bridge answers it: with how a tap would open it, `opening` (within contract version 10; AP
+  // AppPages v1.2, Block 12), as Opening.of works it out: a login kept and none held logs in, a session held and owed a trade
+  // (cfg.owed, by server id) trades, one asked at each return asks, else the page opens; a test's own `opening` stands,
+  // and a bridge before version 10 gives none
+  const shown = (s) => {
+    if (s.opening !== undefined || (cfg.contract || 10) < 10) return s;
+    const kept = !!s.login;
+    const held = !!s.session;
+    const how = !kept ? "open" : !held ? "login" : (cfg.owed || {})[s.id] ? "trade" : s.ask === "return" ? "ask" : "open";
+    return { ...s, opening: how };
+  };
   // signedOut forgets the session the app holds for s, left by its id in
   // the server's unended, once, where the server was not reached.
   const signedOut = (s, reached) => {
@@ -349,10 +400,10 @@
   let seq = 0;
   const stores = copy(cfg.storeLogin || [true]);
   window.massimo = {
-    version: cfg.contract || 9,
+    version: cfg.contract || 10,
     servers() {
       call("servers");
-      return later(rec.servers);
+      return later(rec.servers.map(shown));
     },
     save(input) {
       call("save", input);
@@ -369,7 +420,7 @@
         s.unrevoked = old.unrevoked || [];
         s.unended = old.unended || [];
         Object.assign(old, s);
-        return later(old);
+        return later(shown(old));
       }
       s.id = "new" + ++seq;
       s.fp = "";
@@ -380,10 +431,11 @@
       s.unrevoked = [];
       s.unended = [];
       rec.servers.push(s);
-      return later(s);
+      return later(shown(s));
     },
     remove(id, url) {
       call("remove", id, url);
+      if ((cfg.fails || {}).remove) return answerOf("error:" + cfg.fails.remove, 20);
       const s = server(id);
       let went = "";
       if (s && s.login) went = turnOff(s, reached(s, url));
@@ -427,6 +479,7 @@
     },
     forget(id, url) {
       call("forget", id, url);
+      if ((cfg.fails || {}).forget) return answerOf("error:" + cfg.fails.forget, 20);
       const s = server(id);
       const went = s && s.login ? turnOff(s, reached(s, url)) : "local"; // Turn off signs out too
       return later({ revoked: went === "revoked", left: went === "left", refused: went === "refused", pending: went !== "revoked" && went !== "refused" && pending(s) }, 30);
@@ -459,6 +512,7 @@
     },
     signOut(id, url) {
       call("signOut", id, url);
+      if ((cfg.fails || {}).signOut) return answerOf("error:" + cfg.fails.signOut, 20);
       const s = server(id);
       if (s) signedOut(s, !!url);
       return later({ ended: !!url, pending: !url && pending(s) }, 30);
@@ -517,7 +571,27 @@
       },
       proofFinish(id, url, login, ke3) {
         call("proofFinish", id, url);
-        return relay("api/v1/login/finish", { login, ke3 }, (o) => o.proof);
+        return relay("api/v1/login/finish", { login, ke3 }, proved(id));
+      },
+      // the code of the second factor a proof's pending step asks for (AP AppPages v1.1, Block 5): the proof, or a further step
+      proofSecond(id, url, pending, code) {
+        call("proofSecond", id, url, pending);
+        return relay("api/v1/login/second", { pending, code }, proved(id));
+      },
+      // whether the user of the session the app holds at the server has a second factor (GET api/v1/me with it)
+      async secondFactor(id, url) {
+        call("secondFactor", id, url);
+        const resp = await fetch("api/v1/me", { headers: { Authorization: "Bearer " + held(id) } });
+        const o = await resp.json().catch(() => ({}));
+        if (!resp.ok) return refused(o.error || "status " + resp.status, o.code || "", o.params, 0);
+        return !!(o.user && o.user.second_factor);
+      },
+      // the one-time code of a user without a password, with the factor's code where the user has one: the proof and the next code
+      oneTimeCode(id, url, code, factorCode) {
+        call("oneTimeCode", id, url);
+        const body = { code, proof: true };
+        if (factorCode) body.factor_code = factorCode;
+        return relay("api/v1/me/second-factor", body, (o) => o, held(id));
       },
     });
   }
@@ -529,7 +603,7 @@
       if (!s) return answerOf("error:There is no such server in the app.", 20);
       const want = String(node || "").trim();
       if (!want) return answerOf("error:The page asked the app for something it does not know.", 20);
-      if (want === s.node) return later(s, 20);
+      if (want === s.node) return later(shown(s), 20);
       const results = [s.lan, s.remote].filter(Boolean).map((u) => answer(u, s.fp));
       if (results.some((r) => r.ok && r.node === s.node)) {
         return answerOf("error:The server saved answers at one of its addresses again: there is nothing to take on.", 30);
@@ -538,7 +612,15 @@
         return answerOf("error:No server answers at the server's addresses with that id now. Check again, then try again.", 30);
       }
       Object.assign(s, { node: want, login: "", login_key: 0, session: null, unrevoked: [], unended: [] });
-      return later(s, 30);
+      return later(shown(s), 30);
+    };
+  }
+  if (!(cfg.contract < 10)) {
+    // version 10: whether anything is open on the page, which the app's Back follows
+    window.massimo.backOpen = (open) => {
+      call("backOpen", open);
+      rec.backOpen = open === true;
+      return later(null);
     };
   }
   if (cfg.push) window.massimo.push = {};

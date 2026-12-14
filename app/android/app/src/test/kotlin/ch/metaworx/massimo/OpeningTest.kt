@@ -49,4 +49,12 @@ class OpeningTest {
             assertEquals(ask, Opening.OPEN, Opening.of(ask, false, Held.SEALED, owed = true))
         }
     }
+
+    @Test
+    fun theListReadsTheRuleAsAWord() {
+        // AP AppPages v1.2, Block 12: the server's `opening`, which the ⋯'s "Open as" draws its icon from
+        assertEquals(listOf("open", "ask", "login", "trade"), Opening.values().map { it.field })
+        assertEquals("login", Opening.of(Server.ASK_START, true, Held.NONE).field)
+        assertEquals("open", Opening.of(Server.ASK_START, false, Held.MEMORY).field)
+    }
 }

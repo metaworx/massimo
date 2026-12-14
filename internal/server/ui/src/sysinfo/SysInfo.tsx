@@ -7,7 +7,8 @@
  * System info as a part, built once and updated in place: the table of
  * the server's facts (its version, copyable, what it was built with, its
  * start and uptime, its clock, ticking, the certificate the browser sees,
- * how it was installed, the computer, its full name, the interfaces it
+ * how it was installed, the computer, the processors it uses, the password
+ * checks it runs at once and lets wait, its full name, the interfaces it
  * listens on, the Cube proxies' listeners, copyable, the address it sees
  * this browser at), then the store and the settings in effect in folds of
  * their own, for a holder of settings, and the credits and licences of
@@ -29,6 +30,7 @@ import { Link } from "../shared/link";
 import { data, folds, tick } from "./store";
 import { CreditsFold } from "./Credits";
 import { cardBadges } from "../shared/card";
+import { splitVersion } from "../shared/server";
 import { useLook } from "../shared/look";
 
 /** OS_NAMES are the operating systems as Go names them, where the server has no distribution's name. */
@@ -186,9 +188,9 @@ function Address({ url }: { url: string }) {
  * page's language (refusalText), "being read…" while it reads it, "could
  * not be read" once the readings gave up), with the address the proxy
  * serves, the page's own where the proxy names no scheme, and the header
- * it does not send; the page's own HTTPS while the server serves none,
- * which only a proxy does, with the setting that would tell more; else
- * the server's own.
+ * it does not send; the page's own HTTPS while the server's connection
+ * showed no certificate, which only a proxy does, with the setting that
+ * would tell more; else the one the server showed.
  */
 function Certificate({ v }: { v: SystemInfo }) {
   const p = v.proxy;
@@ -264,6 +266,10 @@ function Facts() {
         {row("budget.certificate", v ? <Certificate v={v} /> : dash("info-tls"))}
         {row("sysinfo.install", <td id="info-install">{install}</td>)}
         {row("sysinfo.system", <td id="info-system">{(v && [os, v.arch].filter(Boolean).join(" · ")) || "–"}</td>)}
+        {/* the processors Go uses, and the password gate's slots and places, which follow them; none without a store */}
+        {row("sysinfo.cpus", <td id="info-cpus">{(v && v.cpus) || "–"}</td>)}
+        {row("sysinfo.passwordChecks", <td id="info-passwords">{v && v.password_slots
+          ? t("sysinfo.passwordChecksValue", { slots: v.password_slots, queue: v.password_queue }) : "–"}</td>)}
         {row("sysinfo.host", v ? <Host v={v} /> : dash("info-host", "mono"))}
         {row("sysinfo.addresses", v ? <Addresses v={v} /> : dash("info-addrs"))}
         {row("sysinfo.proxies", v ? <Proxies v={v} /> : dash("info-proxies"))}

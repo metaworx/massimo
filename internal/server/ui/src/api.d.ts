@@ -221,6 +221,12 @@ export interface UserCreate {
    * @format date-time
    */
   expires_at?: string;
+  /**
+   * In place of password and record: the user gets a one-time code, answered in
+   * setup_code, signs in with it (POST /api/v1/login/code) and then chooses a
+   * password
+   */
+  one_time_code?: boolean;
 }
 
 export interface UserChange {
@@ -270,9 +276,12 @@ export interface Role {
   capabilities?: string[];
   /** Users with this role */
   users: number;
-  /** The role requires a second factor at a password sign-in */
+  /** The role holds a capability that needs a second factor */
   second_factor: boolean;
-  /** Its users who sign in by a password and have no second factor */
+  /**
+   * Its users who sign in by a password or through a provider and have no
+   * second factor
+   */
   without_second_factor: number;
   /** @format date-time */
   created_at: string;
@@ -295,8 +304,8 @@ export interface RoleChange {
   capabilities?: string[];
 }
 
-export interface RoleSecondFactor {
-  /** The role requires a second factor */
+export interface CapabilitySecondFactor {
+  /** The capability needs a second factor */
   required: boolean;
 }
 
@@ -304,6 +313,8 @@ export interface Capability {
   key: string;
   /** Denied to every role but owner */
   disabled: boolean;
+  /** Needs a second factor, of every role's users */
+  second_factor: boolean;
 }
 
 export interface Disabled {
@@ -367,8 +378,11 @@ export interface LoginFinish {
  * code.
  */
 export interface SecondStep {
-  /** The factor's kind */
-  second: "totp";
+  /**
+   * The factor's kind, totp; code where the step follows a one-time code in
+   * place of the password
+   */
+  second: "totp" | "code";
   /** The pending step, for POST /api/v1/login/second alone; no token */
   pending: string;
   /**
@@ -381,8 +395,48 @@ export interface SecondStep {
 }
 
 /**
- * A password that matched, of a user without a second factor whose role
- * requires one, waiting for the first code of a new one.
+ * A password that matched, of a user whose second factor was reset, waiting for
+ * the one-time code.
+ */
+export interface SecondCodeStep {
+  /** The one-time code is asked */
+  second: "setup_code";
+  /** The pending step, for POST /api/v1/login/second alone; no token */
+  pending: string;
+  /**
+   * Five minutes from now
+   * @format date-time
+   */
+  expires_at: string;
+}
+
+/**
+ * A sign-in by a one-time code in place of a password, waiting for a new
+ * password or new_code.
+ */
+export interface SecondPasswordStep {
+  /** A password is to be chosen */
+  second: "password";
+  /** The pending step, for POST /api/v1/login/second alone; no token */
+  pending: string;
+  /**
+   * Five minutes after the code
+   * @format date-time
+   */
+  expires_at: string;
+}
+
+/** The answer to a registration request of a pending step; nothing is kept. */
+export interface PasswordRegistered {
+  /** The OPAQUE registration response, base64url */
+  response: string;
+  /** The key stretching to run */
+  ksf: string;
+}
+
+/**
+ * A factor is to be set up, waiting for the first code of a new one or for
+ * skip; after a one-time code, or at a first sign-in that needs a factor.
  */
 export interface SecondSetupStep {
   /** A factor is to be set up */
@@ -400,15 +454,48 @@ export interface SecondSetupStep {
   uri: string;
   /** The link's QR code, a data:image/svg+xml URL */
   qr: string;
+  /**
+   * After a one-time code: the newest reset of the factor that is still open;
+   * absent for none
+   */
+  reset?: {
+    /** @format date-time */
+    time: string;
+    /** Who reset it; absent for the server's command line */
+    by?: string;
+  };
 }
 
-/** The pending step and either code or recovery. */
+/**
+ * The pending step and one answer: code, skip, or after a code in place of the
+ * password new_code, request, record or password.
+ */
 export interface LoginSecond {
   pending: string;
-  /** The six digits of the authenticator app */
+  /**
+   * What the step asks: the six digits of the authenticator app or a recovery
+   * code, the one-time code, or the first code of a new secret
+   */
   code?: string;
-  /** One of the recovery codes */
-  recovery?: string;
+  /**
+   * At a step that sets a factor up: not now, and a new one-time code for later
+   */
+  skip?: boolean;
+  /**
+   * At the step of a new password: none, and a new one-time code in its place
+   */
+  new_code?: boolean;
+  /** At that step: an OPAQUE registration request, base64url */
+  request?: string;
+  /** At that step: the registration record, base64url, with ksf */
+  record?: string;
+  /** The record's key stretching */
+  ksf?: string;
+  /**
+   * At that step: the password itself; 403 login_password_off where the
+   * password sign-in is off
+   */
+  password?: string;
   /**
    * With the first code of a setup step: end the user's other sessions and API
    * keys
@@ -447,6 +534,14 @@ export interface SecondFactorSecret {
   expires_at: string;
 }
 
+export interface SecondFactorAgain {
+  /**
+   * The app's code or a recovery code; left out within 5 minutes of one entered
+   * on the session
+   */
+  code?: string;
+}
+
 export interface SecondFactorFirstCode {
   /** The six digits the app shows for the new secret */
   code: string;
@@ -461,19 +556,6 @@ export interface SecondFactorOn {
   ended?: number[];
   /** The factor is on, but the others could not be ended */
   end_failed?: boolean;
-}
-
-/** Either code or recovery. */
-export interface SecondFactorProof {
-  /** The six digits of the authenticator app */
-  code?: string;
-  /** One of the recovery codes */
-  recovery?: string;
-}
-
-export interface SecondFactorCode {
-  /** The six digits of the authenticator app */
-  code: string;
 }
 
 export interface RecoveryCodes {
@@ -670,8 +752,20 @@ export interface Session {
   ended?: number[];
   /** The factor is set up, but the others could not be ended */
   end_failed?: boolean;
+  /**
+   * After a sign-in that put the factor off with skip: the new one-time code,
+   * shown once
+   */
+  setup_code?: string;
+  /**
+   * When that code ends
+   * @format date-time
+   */
+  setup_code_expires_at?: string;
   /** As GET /api/v1/me lists them; absent where there are none */
   failed_sign_ins?: FailedSignIn[];
+  /** As GET /api/v1/me lists them; absent where there are none */
+  factor_resets?: FactorResetNotice[];
 }
 
 /**
@@ -729,10 +823,32 @@ export interface User {
    * never sees the password
    */
   auth_version: number;
+  /**
+   * When the password was last set, one's own or another's; absent for a user
+   * without one, and for a password set before the server kept the date. The
+   * move to version 2 at a sign-in does not change it
+   * @format date-time
+   */
+  password_changed_at?: string;
   /** The user has a second factor */
   second_factor: boolean;
-  /** The user's role requires a second factor */
+  /** The user needs a second factor: their role holds a capability that does */
   second_factor_required: boolean;
+  /** The user's sign-in through a provider asks the second factor too */
+  provider_2fa: boolean;
+  /**
+   * In the users routes' answers: the user has an account at a sign-in
+   * provider; absent where false
+   */
+  has_provider?: boolean;
+  /**
+   * When the user's one-time code ends; absent where it has none that is still
+   * good
+   * @format date-time
+   */
+  setup_code_expires_at?: string;
+  /** The password signs in only with a one-time code, as after a reset */
+  setup_code_at_sign_in?: boolean;
   /** @format date-time */
   created_at: string;
   /** @format date-time */
@@ -790,6 +906,10 @@ export interface User {
 
 export interface UserCreated extends User {
   open_setup?: OpenSetup;
+  /**
+   * With one_time_code: the code, shown once; setup_code_expires_at is its end
+   */
+  setup_code?: string;
 }
 
 /**
@@ -828,6 +948,8 @@ export interface OpenSetup {
   }[];
   /** The capabilities turned off for every role but owner */
   capabilities_off?: string[];
+  /** The capabilities that need a second factor */
+  capabilities_second_factor?: string[];
   /**
    * The server-backup recipient keys confirmed; every backup made from now on
    * is encrypted for them. Never the key
@@ -855,7 +977,7 @@ export interface RoleRef {
   /** The display name; empty shows the key's translated default */
   name?: string;
   disabled?: boolean;
-  /** The role requires a second factor */
+  /** The role holds a capability that needs a second factor */
   second_factor?: boolean;
 }
 
@@ -1020,16 +1142,37 @@ export interface FailedSignIn {
   remote: string;
 }
 
+/** A reset of the user's own second factor that nobody has settled yet */
+export interface FactorResetNotice {
+  /**
+   * Its line's id in the log, which POST /api/v1/log/alerts/{id}/settle settles
+   */
+  id: number;
+  /** @format date-time */
+  time: string;
+  /**
+   * The name of the user who reset it; absent for a reset on the server's
+   * command line
+   */
+  by?: string;
+}
+
 export interface Me {
   /** How the server authenticates */
   mode?: "users" | "open" | "token" | "none";
   user?: User | null;
   role?: RoleRef | null;
   /**
-   * What the caller may do, restart beside update or reboot, which include it;
-   * every capability outside users mode
+   * What the caller may do, restart beside update or reboot, which include it,
+   * less what a limited session lacks (withheld); every capability outside
+   * users mode
    */
   capabilities?: string[];
+  /**
+   * The capabilities the caller's second factor would add, for a session that
+   * has given none; absent where there are none
+   */
+  withheld?: string[];
   /** The first owner can be created from here */
   setup?: boolean;
   /**
@@ -1050,10 +1193,21 @@ export interface Me {
    */
   password_until?: string;
   /**
+   * Until when the caller's session turns its second factor off, or takes new
+   * recovery codes, without another code; absent for none and for a key
+   * @format date-time
+   */
+  code_until?: string;
+  /**
    * The server has never had a password or an account at a sign-in provider:
    * one's own first password is set unasked
    */
   first_password?: boolean;
+  /**
+   * The user signs in only through a provider, was never given a one-time code,
+   * and may set a second factor up without one; absent where false
+   */
+  setup_without_code?: boolean;
   token?: Token;
   /**
    * The failed sign-ins on a regular user's own name since the account was made
@@ -1061,6 +1215,11 @@ export interface Me {
    * through an integration, for an integration's user and outside users mode
    */
   failed_sign_ins?: FailedSignIn[];
+  /**
+   * The resets of the user's second factor that nobody has settled yet, newest
+   * first; absent as failed_sign_ins is
+   */
+  factor_resets?: FactorResetNotice[];
   /**
    * The registered integration whose key it is; null for any other key, and on
    * an open server, which does not look at the key (mode open)
@@ -1476,6 +1635,18 @@ export interface SystemInfo {
    */
   common_passwords: boolean;
   /**
+   * How many password checks the server runs at once: one for each processor it
+   * uses (cpus), four at the most. 0 on a server without a store, which checks
+   * no password.
+   */
+  password_slots: number;
+  /**
+   * How many callers beyond password_slots may wait for a password check; the
+   * next is refused with the code password_busy (503). 0 on a server without a
+   * store.
+   */
+  password_queue: number;
+  /**
    * true where the server runs in Go's strict FIPS 140-3 mode
    * (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1
    * is used all the same, for the codes of authenticator apps and to look new
@@ -1500,6 +1671,13 @@ export interface SystemInfo {
   os_name?: string;
   /** The processor, as Go names it: amd64, arm64, arm. */
   arch: string;
+  /**
+   * The processors the server uses: what Go's runtime takes,
+   * runtime.GOMAXPROCS(0), which honours a Linux container's CPU limit (since
+   * Go 1.25) and is not necessarily the machine's count. The password slots
+   * follow it.
+   */
+  cpus: number;
   hostname?: string;
   /** The caller's address as the server sees it. */
   client_ip: string;
@@ -1947,6 +2125,24 @@ export interface Error {
   no_state?: string[];
 }
 
+export interface Affects extends Error {
+  /**
+   * With 2fa_affects: the users affected, besides the caller, whom the caller
+   * may see
+   */
+  affected?: {
+    name: string;
+    display: string;
+    never_signed_in: boolean;
+    /** A good one-time code stands for the user */
+    has_code: boolean;
+  }[];
+  /**
+   * With 2fa_affects: how many more are affected, whom the caller may not see
+   */
+  others?: number;
+}
+
 /** What the Cube last reported about its radio limits */
 export interface Budget {
   /** Share of the hourly radio budget already used */
@@ -2065,11 +2261,14 @@ export interface Discovery {
 }
 
 /**
- * The certificate the server serves, as /healthz and GET /api/v1/system give it
- * as tls; absent without TLS
+ * The certificate the connection showed, as /healthz and GET /api/v1/system
+ * give it as tls; absent over plain HTTP
  */
 export interface CertStatus {
-  /** Where the certificate comes from: files, self-signed, or acme. */
+  /**
+   * Where the certificate comes from: files, self-signed (the server's own,
+   * which the box's CA signs), or acme.
+   */
   source?: string;
   /** The certificate's names and addresses. */
   names?: string[];
@@ -2080,6 +2279,33 @@ export interface CertStatus {
   self_signed: boolean;
   /** Set while something needs the owner. */
   warning?: string;
+  /**
+   * Set where the box's own CA signed the certificate: the SHA-256 of the CA's
+   * public key (SubjectPublicKeyInfo) as SHA256: and unpadded base64, which
+   * stays when the CA certificate is made again.
+   */
+  ca_fingerprint?: string;
+}
+
+/** One signed key statement (docs/api-v1.md, "Key statements"). */
+export interface KeyStatement {
+  /**
+   * What is signed, six lines joined by newlines: massimo key statement v1, the
+   * kind (certificate), the node id, the SHA-256 the app has pinned (of that
+   * certificate, as SHA256: and colon-separated hex), the CA's public key
+   * (SubjectPublicKeyInfo) in base64, the day.
+   */
+  text: string;
+  /**
+   * ECDSA over the SHA-256 of text, ASN.1 DER, base64.
+   * @format byte
+   */
+  signature: string;
+  /**
+   * For the kind certificate, the certificate whose key signed, DER in base64.
+   * @format byte
+   */
+  certificate?: string;
 }
 
 export interface Cube {
@@ -3030,6 +3256,28 @@ export interface ServerBackupList {
   targets?: ServerBackupTargetState[];
   /** The keys set, not the pending ones; 0 makes no backup */
   keys?: number;
+  /**
+   * Whether the backups hold the key file, identity.key, and the state of the
+   * warning that they do not
+   */
+  key_file?: {
+    /**
+     * This server was started with the option that puts the key file into its
+     * backups (serve -key-in-backups, MASSIMO_KEY_IN_BACKUPS=on)
+     */
+    in_backups?: boolean;
+    /** The warning that the key file is not in the backups is open */
+    warning?: boolean;
+    /** What raised the warning */
+    occasion?: "first_start" | "first_config" | "option_gone" | "new_key";
+    /**
+     * While the warning is open, but for a new_key: any backup made before
+     * still holds the key file; the keys derived from it, the box's CA
+     * included, are known to whoever can open one; a new key, a later release's
+     * command, closes that
+     */
+    note?: string;
+  };
   /** The daily time, HH:MM in the box's time (setting serverbackup.time) */
   time?: string;
   /** @format date-time */
@@ -3231,14 +3479,27 @@ export interface ServerRestoreRequest {
    */
   key_file: string;
   /**
+   * The text of identity.key (or the opaque.key of a build before it) of the
+   * box the backup is of, for a backup that holds no key file; held in memory
+   * for the request, kept by no audit row. Checked against the backup's record
+   * of its keys (422 server_restore_key_wrong)
+   */
+  identity_key?: string;
+  /**
    * settings, users, integrations, cubes (every Cube of the backup),
    * cube:<serial>, history, or all; each item may list several, separated by
    * commas
    */
   scopes?: string[];
-  /** Take the backup's node.key and node id; this box keeps its own without */
+  /**
+   * Take the backup's node id and tenant id; this box keeps its own without.
+   * The key file comes with users and sign-in
+   */
   take_identity?: boolean;
-  /** Put the backup's env file where this server reads its own */
+  /**
+   * Put the backup's env file where this server reads its own; this box's line
+   * of MASSIMO_KEY_IN_BACKUPS stays
+   */
   env?: boolean;
   /** Put the backup's TLS files where this server keeps its own */
   tls?: boolean;
@@ -3304,6 +3565,19 @@ export interface ServerRestoreFile {
   before?: string;
 }
 
+/**
+ * The fingerprints (SHA256: and unpadded base64 of a SHA-256) of a box's keys'
+ * public parts
+ */
+export interface KeyFingerprints {
+  /** Of the CA key's SubjectPublicKeyInfo */
+  ca?: string;
+  /** Of the signing key's 32 bytes */
+  signing?: string;
+  /** Of the OPAQUE server's public key */
+  opaque?: string;
+}
+
 export interface ServerRestorePlan {
   backup?: {
     uuid?: string;
@@ -3358,6 +3632,31 @@ export interface ServerRestorePlan {
   /** The params of tls_refused_code, by name */
   tls_refused_params?: Record<string, unknown>;
   files?: ServerRestoreFile[];
+  /** What the box's keys are afterwards (docs/store.md, "The key file") */
+  keys?: {
+    /** The restore takes a key file (users and sign-in) */
+    taken?: boolean;
+    /**
+     * Where the key file comes from: the backup's identity.key, the opaque.key
+     * of a backup made before it, this box's own, or the file named by
+     * identity_key; absent where none is found
+     */
+    source?: "backup" | "backup-opaque" | "box" | "file";
+    before?: KeyFingerprints;
+    after?: KeyFingerprints;
+    /** The box's keys differ afterwards */
+    changes?: boolean;
+    /** The key is another box's, by its fingerprints: that box keeps it too */
+    shared?: boolean;
+    /**
+     * How many former keys of the backup's box the restore adds to this box's
+     * record of former keys (only where the backup proves its record; never an
+     * entry the record has already); absent where none
+     */
+    former_added?: number;
+    /** What changes and what stops working, in words */
+    effects?: string[];
+  };
   restart?: {
     /** This server can restart itself */
     available?: boolean;
@@ -3485,7 +3784,12 @@ export interface NewBoxRestoreRequest {
    * a passphrase
    */
   key_file: string;
-  /** Take the backup's node.key and node id; this box keeps its own without */
+  /**
+   * The text of identity.key of the box the backup is of, for a backup that
+   * holds none, as ServerRestoreRequest says
+   */
+  identity_key?: string;
+  /** Take the backup's node id and tenant id; this box keeps its own without */
   take_identity?: boolean;
   /** Put the backup's env file where this server reads its own */
   env?: boolean;

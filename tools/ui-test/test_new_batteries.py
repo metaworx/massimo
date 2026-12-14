@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
 """New batteries in a device's row (AP RefreshBatteries v1.0, Block 4,
-D8-A): offered while the device's battery level is weak or low and its
+D8-A), an item of the row's menu ⋯ since AP Dropdowns v1.3, Block 13: offered while the device's battery level is weak or low and its
 flag is off, for a role with configure; it sends {"replaced": true} to
 POST …/devices/{rf}/battery and says the answer in the row, and the
 badge goes with the level's battery event or the next device list, not
@@ -11,7 +11,7 @@ POST is held and answered by the test, and the route has its Go tests.
 The log says new batteries in the level's line and the change line."""
 import json
 
-from helpers import (css_hidden, isolate_log, named_buttons, safe_route, scroll_width, show_view, stub_me, unhold, wait_held, wait_log_live,
+from helpers import (dots_button, isolate_log, named_buttons, safe_route, scroll_width, show_view, stub_me, unhold, wait_held, wait_log_live,
                      wait_until, Device)
 
 BATTERY = "**/api/v1/cubes/*/devices/*/battery"
@@ -53,20 +53,21 @@ class Held:
 
 
 def test_new_batteries_offered(page, case, reads):
-    """The row offers New batteries, first of its actions and named with
+    """The row's menu ⋯ offers New batteries, its first item and named with
     the device, while its level is weak or low and its flag off; not
     while the flag is on, at ok, nor for a device of a server without
     levels; and only for a role with configure."""
     dev = Device(page, reads)
     dev.told("weak", False)
     dev.open()
-    dev.shows(True, "weak, its flag off: New batteries, first of the row's actions, beside the battery's badge", badge=True, first=True)
-    assert dev.button.inner_text() == page.evaluate("t('device.newBatteries')"), "its text"
+    dev.shows(True, "weak, its flag off: New batteries, first item of the row's menu, beside the battery's badge", badge=True, first=True)
+    assert dev.button.text_content() == page.evaluate("t('device.newBatteries')"), "its text"
     assert dev.button.get_attribute("aria-label") == page.evaluate("t('device.newBatteriesLabel', {device: %s})" % json.dumps(dev.name)), \
         "named with the device"
     assert dev.button.get_attribute("title") == page.evaluate("t('device.newBatteriesTitle')"), "its tooltip"
     named_buttons(page, "a device row with New batteries")
-    assert scroll_width(page) <= case.width, "no horizontal scroll with the button"
+    assert dots_button(dev.row).is_visible(), "the row's ⋯ is there"
+    assert scroll_width(page) <= case.width, "no horizontal scroll with the menu"
     dev.told("weak", True)
     dev.shows(False, "not while the flag is on: the device has not reported its new batteries")
     dev.told("low", True)
@@ -81,7 +82,7 @@ def test_new_batteries_offered(page, case, reads):
     try:
         stub_me(page, NO_CONFIGURE)
         assert wait_until(page, "document.body.classList.contains('no-configure')", 5), "no configure"
-        assert css_hidden(page, dev.selector + " .device-batteries"), "not for a role without configure"
+        dev.shows(False, "not for a role without configure")
         page.unroute("**/api/v1/me")
         stub_me(page, OPERATOR)
         assert wait_until(page, "!document.body.classList.contains('no-configure')", 5), "configure"
@@ -94,7 +95,7 @@ def test_new_batteries_offered(page, case, reads):
 def test_new_batteries_sent(page, case, reads, watch):
     """New batteries sends {"replaced": true} to the device's route by
     its serial and turns until the answer, which its line in the row
-    says; the badge and the button stay until the level's battery event
+    says; the badge and the item stay until the level's battery event
     takes them; a 409 says the server's error in the row, in red."""
     dev = Device(page, reads)
     watch.expected.append(("/devices/%s/battery" % (dev.serial or dev.rf), 409))
@@ -102,32 +103,33 @@ def test_new_batteries_sent(page, case, reads, watch):
     try:
         dev.told("weak", False)
         dev.open()
-        dev.button.click()
+        dev.press()
         assert held.wait(1), "the mark sent"
         assert held.paths == ["cubes/KEQ0000100/devices/%s/battery" % (dev.serial or dev.rf)], f"the device's route: {held.paths}"
         assert held.bodies == [{"replaced": True}], f"its body: {held.bodies}"
         assert wait_until(page, BUSY % json.dumps(dev.selector + " .device-batteries"), 5), \
             "New batteries is off with its spinner while the request runs"
+        assert "busy" in (dots_button(dev.row).get_attribute("class") or ""), "and so is ⋯, which turns"
         held.answer(0, 200, {"battery": "ok", "from": "weak", "changed": True})
         done = page.evaluate("t('device.newBatteriesDone')")
         assert wait_until(page, RESULT % json.dumps([dev.selector + " .battery-result", done, "ok"]), 5), "the row says it, in green"
-        dev.shows(True, "the badge and the button stay until the level's event", badge=True)
+        dev.shows(True, "the badge and the item stay until the level's event", badge=True)
         # The level's battery event on the stream, as the server sends it.
         dev.want = {"level": "ok", "flag": False}
         page.evaluate("""(rf) => state.events.dispatchEvent(new MessageEvent("battery", { data: JSON.stringify({
           kind: "battery", device: rf, source: "device", level: "info", time: new Date().toISOString(),
           summary: { level: "ok", from: "weak", cause: "replaced" } }) }))""", dev.rf)
-        dev.shows(False, "the button and the badge go with it", badge=False)
+        dev.shows(False, "the item and the badge go with it", badge=False)
 
         dev.told("weak", False)
         dev.shows(True, "offered again")
-        dev.button.click()
+        dev.press()
         assert held.wait(2), "sent again"
         held.answer(1, 409, {"error": STILL_LOW % dev.rf})
         failed = page.evaluate("t('device.newBatteriesFailed', {error: %s})" % json.dumps(STILL_LOW % dev.rf))
         assert wait_until(page, RESULT % json.dumps([dev.selector + " .battery-result", failed, "bad"]), 5), "the 409's error in the row, in red"
         assert wait_until(page, "(() => { const b = document.querySelector(%s); return !!b && !b.disabled; })()"
-                          % json.dumps(dev.selector + " .device-batteries"), 5), "the button back"
+                          % json.dumps(dev.selector + " .device-batteries"), 5), "the item back"
         dev.shows(True, "the badge as it was", badge=True)
         assert scroll_width(page) <= case.width, "no horizontal scroll with the line"
     finally:

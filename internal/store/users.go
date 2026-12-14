@@ -72,21 +72,22 @@ type User struct {
 	HasFactor bool
 	RoleID    int64
 	Role      string // the role's key
-	// RoleRequiresFactor says that the user's role requires a second factor
-	// (Role.SecondFactor), whether the user has one or not.
-	RoleRequiresFactor bool
-	Disabled           bool
-	ExpiresAt          time.Time // guests: disabled from then on; zero for none
-	InvitedBy          int64     // the user that created this one; 0 for none
+	Disabled  bool
+	ExpiresAt time.Time // guests: disabled from then on; zero for none
+	InvitedBy int64     // the user that created this one; 0 for none
 	// IntegrationID is the integration whose user this is, 0 for none
 	// (integrations.go).
 	IntegrationID int64
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	LastLoginAt   time.Time
-	AuthVersion   int // 1: the server hashes the password; 2: OPAQUE (opaque.go)
-	Version       int64
-	Origin        string
+	// PasswordChangedAt is when the password was last set; zero for a user
+	// without one, and for a password set before the store kept the date
+	// (migration 0203).
+	PasswordChangedAt time.Time
+	AuthVersion       int // 1: the server hashes the password; 2: OPAQUE (opaque.go)
+	Version           int64
+	Origin            string
 }
 
 // Expired reports whether the user's end date has passed at now.
@@ -94,19 +95,20 @@ func (u User) Expired(now time.Time) bool { return !u.ExpiresAt.IsZero() && !now
 
 const userColumns = `u.id, u.uuid, u.name, u.display_name, (u.password_hash <> '' OR u.opaque_record IS NOT NULL), u.role_id, r.key, u.disabled, u.expires_at, u.invited_by,
 	coalesce(u.integration_id, 0), u.created_at, u.updated_at, u.last_login_at, u.auth_version, u.version, u.origin,
-	EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id), r.second_factor`
+	EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id), u.password_changed_at`
 
 const userFrom = ` FROM users u JOIN roles r ON r.id = u.role_id `
 
 func scanUser(row scanner) (User, error) {
 	var u User
-	var expires, created, updated, last sql.NullString
+	var expires, created, updated, last, changed sql.NullString
 	var invited sql.NullInt64
 	if err := row.Scan(&u.ID, &u.UUID, &u.Name, &u.DisplayName, &u.HasPassword, &u.RoleID, &u.Role, &u.Disabled, &expires, &invited,
-		&u.IntegrationID, &created, &updated, &last, &u.AuthVersion, &u.Version, &u.Origin, &u.HasFactor, &u.RoleRequiresFactor); err != nil {
+		&u.IntegrationID, &created, &updated, &last, &u.AuthVersion, &u.Version, &u.Origin, &u.HasFactor, &changed); err != nil {
 		return User{}, err
 	}
 	u.ExpiresAt, u.CreatedAt, u.UpdatedAt, u.LastLoginAt = parseTime(expires), parseTime(created), parseTime(updated), parseTime(last)
+	u.PasswordChangedAt = parseTime(changed)
 	u.InvitedBy = invited.Int64
 	return u, nil
 }
@@ -235,6 +237,15 @@ type credential struct {
 	hash   string
 	record []byte
 	ksf    string
+}
+
+// changedAt is the password_changed_at of a credential written at now:
+// NULL for none, keys only.
+func (c credential) changedAt(now string) any {
+	if c.hash == "" && c.record == nil {
+		return nil
+	}
+	return now
 }
 
 // authVersion is the auth_version of a credential.
@@ -414,13 +425,19 @@ func (s *Store) AddCommandUser(ctx context.Context, u User, password string, by 
 	if commandStep != nil {
 		commandStep()
 	}
+	return s.addCommandUser(ctx, u, c, by)
+}
+
+// addCommandUser writes a user of the command line's, with what then does
+// in the same transaction, and reports whether it is the first regular one.
+func (s *Store) addCommandUser(ctx context.Context, u User, c credential, by int64, then ...func(tx *sql.Tx, id int64) error) (User, bool, error) {
 	first := false
 	counted := func(tx *sql.Tx, _ int64) error {
 		n, err := countUsers(ctx, tx)
 		first = n == 1
 		return err
 	}
-	created, err := s.addUser(ctx, u, c, by, false, counted)
+	created, err := s.addUser(ctx, u, c, by, false, append([]func(*sql.Tx, int64) error{counted}, then...)...)
 	if err != nil {
 		return User{}, false, err
 	}
@@ -489,9 +506,9 @@ func (s *Store) addUser(ctx context.Context, u User, c credential, by int64, fir
 		return User{}, err
 	}
 	now := s.nowText()
-	res, err := tx.ExecContext(ctx, `INSERT INTO users (uuid, name, display_name, password_hash, opaque_record, opaque_ksf, auth_version, role_id, disabled, expires_at, invited_by, created_at, updated_at, updated_by, origin)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		newUUID(), u.Name, u.DisplayName, c.hash, c.record, c.ksf, c.authVersion(), role, u.Disabled, nullTime(u.ExpiresAt), nullID(by), now, now, nullID(by), s.nodeID)
+	res, err := tx.ExecContext(ctx, `INSERT INTO users (uuid, name, display_name, password_hash, opaque_record, opaque_ksf, auth_version, password_changed_at, role_id, disabled, expires_at, invited_by, created_at, updated_at, updated_by, origin)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		newUUID(), u.Name, u.DisplayName, c.hash, c.record, c.ksf, c.authVersion(), c.changedAt(now), role, u.Disabled, nullTime(u.ExpiresAt), nullID(by), now, now, nullID(by), s.nodeID)
 	if err != nil {
 		return User{}, fmt.Errorf("store: add user %s: %w", u.Name, err)
 	}
@@ -536,7 +553,7 @@ func (s *Store) ownersLeft(ctx context.Context, q queryer, id int64) (int, error
 // UpdateUser changes a user with change, in one transaction, and
 // writes back DisplayName, Role, Disabled and ExpiresAt. A change that
 // would leave no owner without an end date is ErrLastOwner.
-func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) error, by int64) (User, error) {
+func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) error, by int64, own ...*OwnCode) (User, error) {
 	if err := s.writable(); err != nil {
 		return User{}, err
 	}
@@ -571,6 +588,9 @@ func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) 
 		u.DisplayName, role, u.Disabled, nullTime(u.ExpiresAt), s.nowText(), nullID(by), s.nodeID, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
+	if err := s.giveOwnCode(ctx, tx, own); err != nil {
+		return User{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return User{}, fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
@@ -579,9 +599,11 @@ func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) 
 }
 
 // SetPassword sets a user's password of version 1, or removes it when
-// empty, a record of version 2 with it. Its sessions are the caller's to
-// revoke (RevokeSessions). An integration's user gets none
-// (ErrIntegrationUser); one it holds may be removed.
+// empty, a record of version 2 with it. The date it was set
+// (password_changed_at) is now, or none where removed. A password set takes
+// away a one-time code that stood in its place (passwordSet). Its sessions
+// are the caller's to revoke (RevokeSessions). An integration's user gets
+// none (ErrIntegrationUser); one it holds may be removed.
 func (s *Store) SetPassword(ctx context.Context, name, password string, by int64) error {
 	if err := s.writable(); err != nil {
 		return err
@@ -604,21 +626,99 @@ func (s *Store) SetPassword(ctx context.Context, name, password string, by int64
 			return err
 		}
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE users SET password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
-		hash, s.nowText(), nullID(by), s.nodeID, NormalName(name))
-	if err != nil {
-		return fmt.Errorf("store: user %s: %w", name, err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
-	}
-	return nil
+	now := s.nowText()
+	return s.setCredential(ctx, name, password != "",
+		`UPDATE users SET password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
+		hash, credential{hash: hash}.changedAt(now), now, nullID(by), s.nodeID, NormalName(name))
 }
+
+// Pruned says what SetKeyOnly took besides the password: the second factor
+// with its recovery codes, and a pending one-time code.
+type Pruned struct {
+	Factor bool
+	Code   bool
+}
+
+// SetKeyOnly makes the user one with keys only (AP Dropdowns v1.6, Block 17):
+// the password is removed, as SetPassword removes it with an empty one, and
+// the second factor with its recovery codes, whatever asks it at a provider's
+// sign-in (provider_2fa) and a pending one-time code, the sessions end, and
+// all of it in one transaction, so that a failure of any step leaves the user
+// as it was; API keys stay, as GivePasswordCode's do. It reports what was
+// taken beside the password. ErrNoUser for no user. check, where not nil, is
+// asked of the user as the transaction reads it, as UpdateUser's change is,
+// before anything is written: the caller's rule, judged again on the row
+// written, since a role changed after the caller looked would leave it a
+// user the caller may not remove; its error ends the call with nothing taken.
+// check runs inside the transaction, which holds the store's one connection:
+// it must read nothing from the store, a read would wait for it for ever.
+// It does not look at who the user is otherwise: an integration's user has
+// no factor and no code to take, and the caller, the server's PUT of a user,
+// lets another's removal through only to a holder of users.
+func (s *Store) SetKeyOnly(ctx context.Context, name string, by int64, check func(User) error) (Pruned, error) {
+	if err := s.writable(); err != nil {
+		return Pruned{}, err
+	}
+	failed := func(err error) (Pruned, error) { return Pruned{}, fmt.Errorf("store: user %s: %w", name, err) }
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return failed(err)
+	}
+	defer tx.Rollback()
+	u, ok, err := s.user(ctx, tx, name)
+	if err != nil {
+		return Pruned{}, err
+	}
+	if !ok {
+		return Pruned{}, fmt.Errorf("%w: %s", ErrNoUser, NormalName(name))
+	}
+	if check != nil {
+		if err := check(u); err != nil {
+			return Pruned{}, err
+		}
+	}
+	id := u.ID
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = '', opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = NULL, provider_2fa = 0, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
+		s.nowText(), nullID(by), s.nodeID, id); err != nil {
+		return failed(err)
+	}
+	var took Pruned
+	if took.Factor, err = dropFactor(ctx, tx, id); err != nil {
+		return failed(err)
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM setup_codes WHERE user_id = ?`, id)
+	if err != nil {
+		return failed(err)
+	}
+	n, _ := res.RowsAffected()
+	took.Code = n > 0
+	if err := s.revokeSessions(ctx, tx, id); err != nil {
+		return Pruned{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return failed(err)
+	}
+	return took, nil
+}
+
+// userReadWait is how long CheckPassword's read of the user may wait,
+// for the store's one connection (a backup, a burst of writes, the event
+// writer) or for the file, inside its hold of the gate. Past it the read
+// ends, the hold is given back and the caller has ErrBusy: a stalled
+// database would otherwise keep every hold, and with the holds every
+// sign-in, for as long as the busy timeout, five seconds. The hold comes
+// first, so that a caller the gate refuses costs no SQL and the row is read
+// after the wait for its turn, not before it. The rehash's write has no
+// such deadline: it is rare, one write for each user and each change of
+// the parameters. A read that ends this way is logged, rate-limited
+// (readStallLog), since the 503 it answers leaves no trace of its own.
+const userReadWait = 500 * time.Millisecond
 
 // CheckPassword verifies a user's password; ErrBadPassword when it is
 // wrong or the user has none. The check costs the same time either way,
-// in a slot of the store's gate (ErrBusy when there is none). A match
-// against a stale hash rehashes the password (rehash).
+// in a slot of the store's gate (ErrBusy when there is none, or when the
+// read of the user waited longer than userReadWait, the store's readWait).
+// A match against a stale hash rehashes the password (rehash).
 func (s *Store) CheckPassword(ctx context.Context, name, password string) error {
 	leave, err := s.hashes.enter(ctx)
 	if err != nil {
@@ -627,7 +727,15 @@ func (s *Store) CheckPassword(ctx context.Context, name, password string) error 
 	defer leave()
 	var id int64
 	var hash string
-	err = s.db.QueryRowContext(ctx, `SELECT id, password_hash FROM users WHERE name = ? AND deleted_at IS NULL`, NormalName(name)).Scan(&id, &hash)
+	readCtx, endRead := context.WithTimeout(ctx, s.readWait)
+	err = s.db.QueryRowContext(readCtx, `SELECT id, password_hash FROM users WHERE name = ? AND deleted_at IS NULL`, NormalName(name)).Scan(&id, &hash)
+	endRead()
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		// The read's own deadline ended it. Where the caller's context ended
+		// first, the error stays the one that context gives.
+		s.stall.note(s.readWait)
+		return ErrBusy
+	}
 	if errors.Is(err, sql.ErrNoRows) || err == nil && hash == "" {
 		DummyVerify(password)
 		return ErrBadPassword
@@ -643,11 +751,12 @@ func (s *Store) CheckPassword(ctx context.Context, name, password string) error 
 }
 
 // rehash replaces a stale hash, whose password has just matched, by one
-// of the current parameters, in the caller's slot. Only the hash is
-// written, as the last login is: the password is the same, so the row
-// keeps its version and update time. A hash changed meanwhile is left
-// alone, and so is the hash of a read-only store; a failure is logged,
-// since the old hash still verifies.
+// of the current parameters, in the caller's slot, where its write has no
+// deadline: it is rare, one for each user and each change of the
+// parameters. Only the hash is written, as the last login is: the password
+// is the same, so the row keeps its version and update time. A hash
+// changed meanwhile is left alone, and so is the hash of a read-only
+// store; a failure is logged, since the old hash still verifies.
 func (s *Store) rehash(ctx context.Context, id int64, old, password string) {
 	if !stale(old) || s.writable() != nil {
 		return
@@ -728,6 +837,10 @@ func (s *Store) DeleteUser(ctx context.Context, name string, by int64) error {
 	if _, err := dropFactor(ctx, tx, u.ID); err != nil {
 		return fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
+	// The user's row stays, so nothing cascades.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM setup_codes WHERE user_id = ?`, u.ID); err != nil {
+		return fmt.Errorf("store: user %s: %w", u.Name, err)
+	}
 	if err := s.removePreferences(ctx, tx, u.ID, now); err != nil {
 		return fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
@@ -757,7 +870,10 @@ func (s *Store) DeleteUser(ctx context.Context, name string, by int64) error {
 }
 
 // RenameUser gives a user the login name to, with the password password
-// under it, or none when empty. The password goes with the name: a
+// under it, or none when empty; the date the password was set
+// (password_changed_at) is now, or none, since the password is typed again
+// and the store cannot know that it is the old one. The password goes with
+// the name: a
 // record of version 2 holds the name it was registered under (the
 // credential identifier, credentialID), so it is registered here again,
 // both halves, as AddUserOpaque does. Sessions are the caller's to
@@ -803,8 +919,9 @@ func (s *Store) RenameUser(ctx context.Context, from, to, password string, by in
 	if err := s.nameFree(ctx, tx, to); err != nil {
 		return User{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET name = ?, password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
-		to, c.record, c.ksf, c.authVersion(), s.nowText(), nullID(by), s.nodeID, u.ID); err != nil {
+	now := s.nowText()
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET name = ?, password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = ?, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
+		to, c.record, c.ksf, c.authVersion(), c.changedAt(now), now, nullID(by), s.nodeID, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
 	}
 	if err := tx.Commit(); err != nil {

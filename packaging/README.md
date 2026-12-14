@@ -166,7 +166,7 @@ A relative `-acme-dns-hook` it refuses on every system,
 asking for the absolute path.
 It cannot check whether `_massimo` may read the key or run the DNS hook,
 the box's state at the start, such as a port already taken,
-or the self-signed pair only the start makes:
+or the server's own certificate, which only the start makes:
 those stay the start's refusals.
 On Windows, whose service manager picks the working directory,
 it leaves the TLS settings beside a relative path to the start, with a warning.
@@ -230,7 +230,34 @@ where the update helper checks the restarted server.
 Deleting both files (and `systemctl daemon-reload`,
 `systemctl restart massimo`) goes back to `:8099`.
 
-`-tls-cert <pem> -tls-key <pem>` makes the service serve `https://`:
+The server's port always speaks TLS,
+with a certificate for the box's names that the server's own CA signs
+(below, and README.md, "Server"),
+and plain HTTP to the box itself and to the proxies of `MASSIMO_TRUSTED_PROXIES`.
+`-plain-http <addresses or CIDRs>` names further callers of plain HTTP
+(`all` for every one; `::/0` covers no IPv4 caller),
+writing `MASSIMO_PLAIN_HTTP` into `/etc/massimo/env`,
+which later installs keep; `-plain-http off` takes it out.
+**Upgrading** from a release that answered plain HTTP to everyone:
+name a reverse proxy on another host, or in a container network,
+in `MASSIMO_TRUSTED_PROXIES`;
+a program that calls over plain HTTP from another host
+needs `https://` or a place in `MASSIMO_PLAIN_HTTP`;
+an app that saved an `http://` address needs `https://`;
+and the package's and the installer's health checks on the box,
+which ask over the loopback, are unchanged.
+
+`-local-names <list>` names further names and addresses
+of the box's own certificate, in every mode of `-tls`,
+a public domain among them,
+writing `MASSIMO_LOCAL_NAMES` into `/etc/massimo/env`,
+which later installs keep; `-local-names off` takes it out.
+The CA may sign what the list names from the next start on;
+a name taken out of it stays in the CA certificate until
+`sudo -u _massimo massimo tls ca -renew` (README.md, "Server").
+
+`-tls-cert <pem> -tls-key <pem>` adds a public certificate,
+presented for the names it is for:
 the files are copied to `/etc/massimo/cert.pem` and `key.pem`,
 owned by `_massimo` and mode 0600, and `MASSIMO_TLS=files`,
 `MASSIMO_TLS_CERT` and `MASSIMO_TLS_KEY` are set in `/etc/massimo/env`,
@@ -244,13 +271,20 @@ The update helper then checks `https://127.0.0.1:8099/healthz`
 without verifying the certificate of a loopback address,
 nor of one of the box's own addresses (a specific `-listen`),
 which a connection to never leaves the box.
-`-tls self-signed [-tls-names <list>]` sets `MASSIMO_TLS=self-signed` instead:
-the server makes a certificate for the box's names at its first start into
+`-tls self-signed [-tls-names <list>]` sets `MASSIMO_TLS=self-signed` instead,
+which has the box's own certificate alone, as without `-tls`,
+and the update helper check it over `https://`;
+`-tls-names` adds names to that certificate, as `-local-names` does.
+The server makes a certificate authority of its own at its first start,
+whose key derives from the key file,
+and a certificate for the box's names that it signs, into
 `/var/lib/massimo/tls/`, renews it 30 days before it expires,
 and logs its fingerprint,
 which `massimo tls show` prints too (as the user `_massimo`,
-which reads the service's settings and data directory from any directory);
-browsers warn once per device.
+which reads the service's settings and data directory from any directory),
+with the CA's fingerprints and the names it may sign;
+browsers warn once per device until the CA certificate
+(`sudo -u _massimo massimo tls ca > massimo-ca.crt`) is installed in them.
 After a move to another address,
 `sudo -u _massimo massimo tls self-signed` makes a new one,
 served at the next connection.
@@ -355,14 +389,21 @@ so the token goes into the credentials file or the unit's `Environment=`.
 `INFOMANIAK_ACCESS_TOKEN` is the other way,
 with a newer lego than Debian 13's 4.9.1, which fails with Infomaniak
 (docs/reverse-proxy.md, step 3).
+`MASSIMO_LOCAL_NAMES` belongs to no mode and stays through them all.
 An install with another `-tls` mode removes the variables of the one before
 (`MASSIMO_TLS_CERT`, `MASSIMO_TLS_KEY`, `MASSIMO_TLS_NAMES`,
 `MASSIMO_ACME_EMAIL`, `MASSIMO_ACME_DIRECTORY`, `MASSIMO_TLS_HTTP`,
 `MASSIMO_ACME_DNS_HOOK`) and sets those the new one is given;
 an install without `-tls` keeps them all.
-`-tls off` switches it off again;
-run the service once with `-hsts 0` over TLS first,
-since a browser that saw the server's HSTS header refuses `http://` to it
+`MASSIMO_TLS_NAMES` stays with `-tls off` and `-tls self-signed`,
+which read it as names of the box's certificate.
+A switch from one of these to `-tls files` or `acme` moves the names
+that the new `MASSIMO_TLS_NAMES` does not hold
+into `MASSIMO_LOCAL_NAMES`, and the install says so.
+`-tls off` drops the public certificate again;
+run the service once with `-hsts 0` over it first,
+since a browser that saw the server's HSTS header refuses `http://`,
+and the box's own certificate under that name,
 for a year otherwise.
 
 `massimo install -remove` stops and removes the service,
@@ -379,6 +420,16 @@ A package built between releases,
 such as a rolling build's or one of `make packages`,
 carries what `git describe` adds behind a `+` (`0.7.0~alpha.1+3.gabc1234`),
 so that dpkg sorts it after the release it follows and before the next one.
+The tag is the nearest one of the branch's own release line where it has one,
+so that a release of an older line merged upward,
+which `git describe` would find nearer,
+does not take the name below the branch's own;
+where the line has no tag yet, it is the nearest tag there is.
+A build of a line that has no tag yet, which `main` builds once it has moved on
+(`packaging/line`, [README.md](../README.md#the-release-line)),
+is named for that line, `v0.19.0-0.dev-4242-g1a2b3c4`,
+and its package is `0.19.0~0.dev+4242.g1a2b3c4`:
+below the line's first alpha, above every release of the lines before it.
 The file name writes the `~` and the `+` as dots (`massimo_0.7.0.alpha.1_arm64.deb`),
 as GitHub names the asset.
 The armhf one holds the armv6 binary and runs on every 32-bit Raspberry Pi OS,
@@ -860,14 +911,16 @@ sudo systemctl enable --now massimo
 journalctl -u massimo -f
 ```
 
-From another machine:
+From another machine, with the box's CA certificate
+(`massimo tls ca massimo-ca.crt` on the box, then copy the file):
 
 ```bash
-curl -H "Authorization: Bearer <token>" http://<box>:8099/api/v1/cubes
+curl --cacert massimo-ca.crt -H "Authorization: Bearer <token>" https://<box>.local:8099/api/v1/cubes
 massimo status -addr <proxy address>
 ```
 
-and the web UI is at `http://<box>:8099/`.
+and the web UI is at `https://<box>:8099/`;
+the browser warns about the certificate once until the CA is installed.
 
 ## The store
 
@@ -884,10 +937,17 @@ installer passes with `-data`:
 | Terminal run | the current directory, or `-data <dir>` / `MASSIMO_DATA` | you |
 
 Next to `massimo.db` (mode 0600) live `massimo.db-wal` and `massimo.db-shm`
-while the server runs, `node.key` (0600), the box's Ed25519 key,
-and `opaque.key` (0600), the server's OPAQUE keys,
+while the server runs, `identity.key` (0600), the box's one key file
+(the server's OPAQUE keys; the box's CA key and signing key follow from it),
 without which no password of `auth_version` 2 signs in
-and no secret sealed in the store opens;
+and no secret sealed in the store opens,
+and `opaque.key`, its copy for a rollback;
+the server's backups hold it, but for the one taken before a restore that
+changes the key, only if the server runs with `-key-in-backups`
+(`sudo massimo install -key-in-backups` sets `MASSIMO_KEY_IN_BACKUPS=on`
+in the settings file, `-no-key-in-backups` takes it out),
+and an install without it prints a warning that says so:
+keep a copy of `identity.key` elsewhere then;
 a copy of the database belongs with all of them,
 or is made with `massimo store backup <file>`,
 which is consistent while the server runs.
@@ -1018,7 +1078,9 @@ so that a box on `beta` stays on `beta` after a stable release;
 `massimo update` by hand cannot write the server's store, and says so instead.
 A build of anything but a release tag is of the flavour `devel`.
 A release is installed only when it is newer than the running version,
-so switching the channel never goes back in version;
+so switching the channel never goes back in version,
+and a box on a build of the line `main` builds before it has a tag
+(`0.19.0-0.dev-4242-g1a2b3c4`) is not offered the alphas of the lines before it;
 `-version <tag>` installs a given release (`release/devel` the devel build),
 older ones too.
 A check fetches the signed manifests of the releases its channel takes alone,
@@ -1382,8 +1444,11 @@ The rolling channels have a tap of their own, `metaworx/massimo-rolling`,
 with `massimo-devel` and `massimo-nightly`
 (`brew install metaworx/massimo-rolling/massimo-devel`):
 each rolling build's run renders its formula from the build's commit,
-versioned as `git describe` names it (`0.14.0-alpha.1-94-g38cfa28`),
+versioned as `packaging/version.sh` names it, `git describe`'s name
+off the nearest tag of the branch's own line (`0.14.0-alpha.1-94-g38cfa28`),
 which brew sorts after the tag it follows,
+or, for the line `main` builds before it has a tag,
+the line's own (`0.19.0-0.dev-4242-g1a2b3c4`; `render.sh` takes both),
 or from the newest numbered release where that is newer,
 and pushes it with a deploy key that only `main`'s runs reach
 (`HOMEBREW_ROLLING_TAP_DEPLOY_KEY`, the `signing-rolling` environment),
@@ -1500,6 +1565,12 @@ the web UI and two proxy listeners:
 - The whole system uses about 110 MB (`free -m`), leaving over 300 MB available;
   the root filesystem needs 2.1 GB.
 - The web UI's page loads in about 0.25 s over the 100 Mbit Ethernet.
+- Wrong passwords, ten in a row (measured on 2026-12-12): each check hashes
+  19 MiB for a few seconds, one at a time on this board,
+  and the server collects the garbage after every hash, about 50 ms,
+  so `massimo` peaks at 66 MB (`VmHWM`) where it reached 175 to 214 MB
+  while the 32-bit collector kept the dead states;
+  `docs/store.md`, "The lockout", says why.
 
 ## Learnings
 

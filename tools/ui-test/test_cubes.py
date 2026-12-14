@@ -9,8 +9,9 @@ the mouse and by the keys. Each test puts the server's store back as it was, sin
 case uses the same server; nothing is sent to the fake Cube."""
 import json
 
-from helpers import (CUBES, assert_busy, boxes, busy_state, choose_cube, click_aside, configured_only, cube_item, hold, named_buttons, open_by_key,
-                     open_cube_panel, open_found, press_prevented, released, safe_route, scroll_width, show_view, unhold, wait_held, wait_until)
+from helpers import (CUBES, assert_busy, boxes, busy_state, choose_cube, choose_dots, click_aside, configured_only, cube_item, dots_button, has_focus, hold,
+                     named_buttons, open_by_key, open_cube_panel, open_found, press_prevented, released, safe_route, scroll_width, show_view, unhold,
+                     wait_held, wait_until)
 
 PANEL = ".cube-panel[data-serial='KEQ0000100']"
 
@@ -84,13 +85,13 @@ def test_found_cube_added_and_removed(page):
     assert wait_until(page, "state.cubes.some((c) => c.serial === 'KEQ0000000')", 5), "Add or Restore serves the found Cube"
     assert page.evaluate("state.serial") == "KEQ0000100", "the selected Cube stays"
     other = page.locator(".cube-panel[data-serial='KEQ0000000']")
-    other.locator(":scope > summary").click()
-    other.locator(".remove-cube").click()
+    choose_dots(other, ".remove-cube", own=True)
     confirm = other.locator(".confirm-box")
-    assert confirm.is_visible() and other.locator(".remove-cube").is_visible(), "Remove asks, its button staying"
+    assert confirm.is_visible() and dots_button(other, own=True).is_visible(), "Remove asks, its ⋯ staying"
     confirm.locator(".confirm-no").click()
-    assert other.locator(".confirm-box").count() == 0 and other.locator(".remove-cube").is_visible(), "Cancel takes the question back"
-    other.locator(".remove-cube").click()
+    assert other.locator(".confirm-box").count() == 0 and has_focus(page, ".cube-panel[data-serial='KEQ0000000'] > summary > details.dots > summary"), \
+        "Cancel takes the question back, the focus on ⋯"
+    choose_dots(other, ".remove-cube", own=True)
     other.locator(".confirm-box .confirm-yes").click()
     assert wait_until(page, "!state.cubes.some((c) => c.serial === 'KEQ0000000') && state.found.some((c) => c.serial === 'KEQ0000000')", 5), \
         "Remove lists it as found again"
@@ -112,7 +113,7 @@ def test_redraw_of_an_open_panel_loads_nothing(page, case):
     safe_route(page, "**/api/v1/cubes/KEQ0000100/pairing", lambda route: held.append(route))
     try:
         page.evaluate("MassimoParts.cubes.render()")
-        panel.locator(".pair-open").click()
+        choose_dots(panel, ".pair-open", own=True)
         seconds = "pair-seconds-KEQ0000100"
         assert wait_until(page, "document.activeElement && document.activeElement.id === %r" % seconds, 5), "the time has the focus"
         page.keyboard.press("End")
@@ -412,7 +413,7 @@ SLOTS_BADGE = {"warn": {"en": "few memory slots free", "de": "wenige Speicherpl�
 SLOTS_TEXT = {"warn": {"en": "Few of the Cube's memory slots are free (4)", "de": "Nur wenige Speicherplätze des Cubes sind frei (4)"},
               "error": {"en": "memory slots stay full (1 free)", "de": "Speicherplätze des Cubes bleiben voll (1 frei)"}}
 SLOTS_TONE = {"warn": "warn", "error": "bad"}
-SLOTS_REBOOT = {"en": "Reboot the Cube, below", "de": "Ein Neustart des Cubes, unten"}
+SLOTS_REBOOT = {"en": "Reboot the Cube, in the menu ⋯ above", "de": "Ein Neustart des Cubes, im Menü ⋯ oben"}
 
 
 def test_cube_slots_low(page, case, reads):
@@ -420,7 +421,7 @@ def test_cube_slots_low(page, case, reads):
     fewer than 5 free a warning, with fewer than 2 an error (D192-A): a
     badge on the panel's top line, amber and red, and a notice above its
     facts with the free slots and since when that points to the Reboot
-    below; both go once the slots are free, the panel open."""
+    in ⋯ above; both go once the slots are free, the panel open."""
     try:
         show_view(page, "system")
         for lv in ("warn", "error"):
@@ -440,7 +441,7 @@ def test_cube_slots_low(page, case, reads):
             assert notice.count() == 1, "the notice above the facts"
             assert SLOTS_REBOOT[case.lang] in notice.inner_text(), "the Reboot: %r" % notice.inner_text()
             assert notice.locator(".notice-since").count() == 1, "since when"
-            assert panel.locator(".cube-reboot-btn").count() == 1, "the Reboot it points to"
+            assert panel.locator(".cube-reboot-btn").count() == 1, "the Reboot, in ⋯, it points to"
             assert scroll_width(page) <= case.width, "no horizontal scroll with the notice"
     finally:
         reads.clear(CUBES)
@@ -518,8 +519,8 @@ REBOOTED = {"en": "Cube KEQ0000100 is rebooting", "de": "Cube KEQ0000100 startet
 
 def test_cube_reboot(page, case, reads):
     """Reboot the Cube (the request stubbed, so that the fake Cube is left
-    alone): it asks in place of the button, naming the serial and the
-    radiograms pending as the Cube last said; No puts the button back and
+    alone), from ⋯: it asks under it, naming the serial and the
+    radiograms pending as the Cube last said; No gives ⋯ the focus and
     sends nothing, Yes sends the reboot with the count it showed."""
     def pending(cubes):
         for c in cubes:
@@ -538,16 +539,17 @@ def test_cube_reboot(page, case, reads):
         show_view(page, "system")
         page.evaluate("loadCubes()")
         panel, _ = open_cube_panel(page)
-        btn = panel.locator(".cube-reboot-btn")
-        assert btn.is_visible(), "the Reboot at the bottom of the panel"
-        btn.click()
+        dots_button(panel, own=True).click()
+        assert panel.locator(".cube-reboot-btn").is_visible(), "the Reboot in ⋯"
+        page.keyboard.press("Escape")
+        choose_dots(panel, ".cube-reboot-btn", own=True)
         box = panel.locator(".confirm-box")
         text = box.locator(".confirm-text").inner_text()
         assert "KEQ0000100" in text and REBOOT_PENDING[case.lang] in text, f"the question names the serial and the pending radiograms ({text!r})"
         assert scroll_width(page) <= case.width, "no horizontal scroll with the question"
         box.locator(".confirm-no").click()
-        assert panel.locator(".cube-reboot-btn").is_visible() and not sent, "No puts the button back and sends nothing"
-        panel.locator(".cube-reboot-btn").click()
+        assert has_focus(page, PANEL + " > summary > details.dots > summary") and not sent, "No gives ⋯ the focus and sends nothing"
+        choose_dots(panel, ".cube-reboot-btn", own=True)
         panel.locator(".confirm-box .confirm-yes").click()
         assert wait_until(page, "document.getElementById('cubes-msg').textContent.includes(%s)" % json.dumps(REBOOTED[case.lang]), 5), \
             "the message says it reboots"
@@ -559,11 +561,13 @@ def test_cube_reboot(page, case, reads):
     show_view(page, "tiles")
 
 
-def test_cube_head_pill_top_right(page, case, reads):
+def test_cube_head_pill_ends_the_names_box(page, case, reads):
     """A Cube's head with a long name: the cube, its name, serial and radio
-    budget wrap at the left, its pill stays top-right on the first line,
-    led by the green sign where nothing is wrong, and the source badge
-    takes a line of its own under them."""
+    budget wrap at the left, its pill is the last item of the same box, at
+    its right end (on a line of its own where it does not fit beside the
+    rest, AP Dropdowns v1.4, Block 15), led by the green sign where nothing
+    is wrong, the box left of the menu ⋯, and the source badge takes a line
+    of its own under them."""
     reads.cube("KEQ0000100", name="A Cube with a name long enough to wrap its head on a phone", problems=[])
     try:
         show_view(page, "system")
@@ -573,10 +577,12 @@ def test_cube_head_pill_top_right(page, case, reads):
         b = page.evaluate("""(sel) => {
           const s = document.querySelector(sel + " > summary");
           const r = (q) => s.querySelector(q).getBoundingClientRect().toJSON();
-          return { who: r(".cube-head-who"), pill: r(".cube-pill"), badges: r(".panel-badges"), name: r(".panel-name") };
+          return { who: r(".cube-head-who"), pill: r(".cube-head-who > .cube-pill:last-child"), badges: r(".panel-badges"), dots: r(":scope > details.dots") };
         }""", PANEL)
-        assert b["pill"]["left"] >= b["who"]["right"] - 1, f"the pill right of the Cube's name and facts: {b}"
-        assert b["pill"]["top"] <= b["name"]["top"] + 6, f"on the first line: {b}"
+        assert b["pill"]["top"] >= b["who"]["top"] - 1 and b["pill"]["bottom"] <= b["who"]["bottom"] + 1 and b["pill"]["left"] >= b["who"]["left"] - 1, \
+            f"the pill in the name's box: {b}"
+        assert abs(b["pill"]["right"] - b["who"]["right"]) <= 1, f"at the box's right end: {b}"
+        assert b["who"]["right"] <= b["dots"]["left"] + 1, f"the box, and the pill with it, left of ⋯: {b}"
         assert b["badges"]["top"] >= b["who"]["bottom"] - 1, f"the source badge a line of its own under them: {b}"
         assert scroll_width(page) <= case.width, "no horizontal scroll"
     finally:

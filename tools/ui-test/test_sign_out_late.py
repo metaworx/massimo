@@ -31,7 +31,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from helpers import (choose_cube, frames, hold, reads_of, released, safe_route, show_view, wait_held, sign_off, config_tab, first_thermostat_room,
+from helpers import (choose_cube, choose_dots, frames, hold, reads_of, released, safe_route, show_view, wait_held, sign_off, config_tab, first_thermostat_room,
                      in_tile, nothing_busy, unlisted_row, own_page)
 
 SERIAL = "KEQ0000100"
@@ -153,7 +153,7 @@ def test_the_pairing_started(new_context, case, watch, guard, way):
     page = own_page(new_context, guard, watch, token=True, ready="started")
     show_view(page, "cube")
     pairing = page.locator("#cube-page-body .cube-pairing")
-    pairing.locator(".pair-open").click()
+    choose_dots(page.locator("#cube-page .cube-panel"), ".pair-open", own=True)
     pairing.locator("input[name=seconds]").fill("60")
     held, sent = [], []
     hold(page, "**/api/v1/cubes/%s/pairing" % SERIAL, "POST", held, sent)
@@ -204,7 +204,7 @@ def test_the_device_removed(new_context, case, watch, guard, way):
     held, sent = [], []
     hold(page, "**/api/v1/cubes/*/devices/0a0f01", "DELETE", held, sent)
     hold(page, "**/api/v1/cubes/*/devices/MEQ0000901", "DELETE", held, sent)
-    row.locator(".remove-device").click()
+    choose_dots(row, ".remove-device")
     row.locator(".confirm-yes").click()
     assert wait_held(page, held), "the removal is on its way"
     sign_off(page, way)
@@ -223,7 +223,7 @@ def test_the_device_put_into_a_room(new_context, case, watch, guard, way):
     before: it read the rooms again and said the device was put."""
     page = own_page(new_context, guard, watch, token=True, ready="started")
     row = unlisted_row(page)
-    row.locator(".put-open").click()
+    choose_dots(row, ".put-open")
     form = row.locator("form.pair-device-form")
     form.wait_for(state="visible")
     form.locator("select").first.select_option(index=1)
@@ -269,7 +269,7 @@ def test_the_device_put_during_its_reload(new_context, case, watch, guard, way):
     the page before: it said the device was put once the read had come."""
     page = own_page(new_context, guard, watch, token=True, ready="started")
     row = unlisted_row(page)
-    row.locator(".put-open").click()
+    choose_dots(row, ".put-open")
     form = row.locator("form.pair-device-form")
     form.wait_for(state="visible")
     form.locator("select").first.select_option(index=1)

@@ -7,7 +7,9 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
@@ -58,7 +60,10 @@ class JvmBindKeys : BindSource {
 /** KeyProofTest: the phone's signature of AP MobileApp v1.7, Block 22: the shared vector of the server's test, the window's edges, the clock. */
 class KeyProofTest {
     private val b64 = Base64.getUrlDecoder()
-    private val base = "http://192.0.2.10:8099/"
+    private val base = "https://192.0.2.10:8099/"
+
+    @get:Rule
+    val tmp = TemporaryFolder()
 
     // The server's own vector, read by its path from the module's directory (the unit tests' working directory).
     private val vector = JSONObject(File("../../../internal/server/testdata/keyproof_vector.json").readText())
@@ -187,9 +192,9 @@ class KeyProofTest {
         assertEquals(1_797_000_010L, proof.t(base))
         now += 5_000
         assertEquals("the difference is kept, and time goes on", 1_797_000_015L, proof.t(base))
-        assertEquals("another server's clock is not this one's", 1_797_000_105L, proof.t("http://192.0.2.11:8099/"))
+        assertEquals("another server's clock is not this one's", 1_797_000_105L, proof.t("https://192.0.2.11:8099/"))
         // the same server at another address of its own path shares the origin's difference
-        assertEquals(1_797_000_015L, proof.t("http://192.0.2.10:8099/massimo/"))
+        assertEquals(1_797_000_015L, proof.t("https://192.0.2.10:8099/massimo/"))
         // the phone clock ahead by 95 s reads in d with its sign: the phone's clock less the server's
         val keys = JvmBindKeys()
         val alias = BindKey.alias("0123456789abcdef01234567")
@@ -197,5 +202,63 @@ class KeyProofTest {
         val p2 = KeyProof(keys) { now }
         p2.note(base, 1_797_000_010_000L)
         assertTrue(p2.header(alias, base, 1).startsWith("t=1797000010, d=95, "))
+    }
+
+    @Test
+    fun aPlainAnswersDateIsNotLearnt() {
+        val keys = JvmBindKeys()
+        val alias = BindKey.alias("0123456789abcdef01234567")
+        keys.make(alias)
+        val proof = KeyProof(keys) { 1_797_000_100_000L }
+        val plain = "http://192.0.2.10:8099/"
+        proof.note(plain, 1_797_000_400_000L)
+        assertEquals("the phone's own clock", 1_797_000_100L, proof.t(plain))
+        assertEquals(0L, proof.offsetMs(plain))
+        assertTrue(proof.header(alias, plain, 1).startsWith("t=1797000100, d=0, "))
+        assertEquals(0L, proof.page(alias, plain, 1).offsetMs)
+        assertEquals("nor for the same host's https address", 0L, proof.offsetMs(base))
+    }
+
+    @Test
+    fun aPlainAddressTakesTheClockLearntAtTheSameServersHttpsAddress() {
+        val keys = JvmBindKeys()
+        val alias = BindKey.alias("0123456789abcdef01234567")
+        keys.make(alias)
+        val servers = ServerStore(File(tmp.root, "servers.json"))
+        val lan = "http://192.0.2.10:8099/"
+        val remote = "https://massimo.example.invalid/"
+        val other = "http://192.0.2.11:8099/"
+        servers.save(JSONObject().put("name", "Home").put("lan", lan).put("remote", remote))
+        servers.save(JSONObject().put("name", "Cabin").put("lan", other).put("remote", "http://cabin.example.invalid/"))
+        val proof = KeyProof(keys, servers::secureOf) { 1_797_000_100_000L }
+        assertEquals("nothing learnt yet", 1_797_000_100L, proof.t(lan))
+        proof.note(remote, 1_797_000_010_000L)
+        // a forged Date at the plain address moves neither
+        proof.note(lan, 1_797_000_400_000L)
+        assertEquals(-90_000L, proof.offsetMs(remote))
+        assertEquals(-90_000L, proof.offsetMs(lan))
+        assertTrue(proof.header(alias, lan, 1).startsWith("t=1797000010, d=90, "))
+        assertEquals(-90_000L, proof.page(alias, lan, 1).offsetMs)
+        assertEquals("another server, with no https address", 0L, proof.offsetMs(other))
+        assertEquals("an address of no server", 0L, proof.offsetMs("http://192.0.2.12:8099/"))
+    }
+
+    @Test
+    fun aPlainAddressOfTwoServersTakesNeithersClock() {
+        val servers = ServerStore(File(tmp.root, "servers.json"))
+        // two sites with the same home address: the first without an https address, then both with one of their own
+        val lan = "http://192.0.2.10:8099/"
+        val remote = "https://massimo.example.invalid/"
+        val cabin = "https://cabin.example.invalid/"
+        val home = servers.save(JSONObject().put("name", "Home").put("lan", lan))
+        servers.save(JSONObject().put("name", "Cabin").put("lan", lan).put("remote", cabin))
+        val proof = KeyProof(JvmBindKeys(), servers::secureOf) { 1_797_000_100_000L }
+        proof.note(cabin, 1_797_000_010_000L)
+        assertEquals("not the other server's", 0L, proof.offsetMs(lan))
+        servers.save(JSONObject().put("id", home.id).put("name", "Home").put("lan", lan).put("remote", remote))
+        proof.note(remote, 1_797_000_040_000L)
+        assertEquals("nor either's where each has one", 0L, proof.offsetMs(lan))
+        assertEquals(-90_000L, proof.offsetMs(cabin))
+        assertEquals(-60_000L, proof.offsetMs(remote))
     }
 }

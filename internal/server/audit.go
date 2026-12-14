@@ -53,6 +53,7 @@ var actions = map[string]string{
 	"POST /api/v1/login/start":                                   "login.start",
 	"POST /api/v1/login/finish":                                  "login",
 	"POST /api/v1/login/second":                                  "login",
+	"POST /api/v1/login/code":                                    "login",
 	"POST /api/v1/login/oidc/{key}":                              "login.start",
 	"POST /api/v1/login/oidc/finish":                             "login",
 	"POST /api/v1/login/key":                                     "login.key",
@@ -116,6 +117,9 @@ var actions = map[string]string{
 	"PUT /api/v1/users/{name}/second-factor":                     "second_factor.on",
 	"DELETE /api/v1/users/{name}/second-factor":                  "second_factor.off",
 	"POST /api/v1/users/{name}/second-factor/recovery":           "second_factor.renew",
+	"POST /api/v1/users/{name}/second-factor/code":               "second_factor.code",
+	"POST /api/v1/me/second-factor":                              "second_factor.session",
+	"PUT /api/v1/users/{name}/second-factor/provider":            "second_factor.provider",
 	"PUT /api/v1/users/{name}/tokens/{id}":                       "token.update",
 	"POST /api/v1/users/{name}/tokens/{id}/rekey":                "token.rekey",
 	"DELETE /api/v1/users/{name}/tokens/{id}":                    "token.revoke",
@@ -139,8 +143,8 @@ var actions = map[string]string{
 	"PUT /api/v1/roles/{key}":                                    "role.update",
 	"DELETE /api/v1/roles/{key}":                                 "role.remove",
 	"PUT /api/v1/roles/{key}/disabled":                           "role.disable",
-	"PUT /api/v1/roles/{key}/second-factor":                      "role.second_factor",
 	"PUT /api/v1/capabilities/{key}":                             "capability.disable",
+	"PUT /api/v1/capabilities/{key}/second-factor":               "capability.second_factor",
 	"PUT /api/v1/me/preferences/{key}":                           "preference.set",
 	"DELETE /api/v1/me/preferences/{key}":                        "preference.delete",
 	"PUT /api/v1/me/preferences/notify":                          "preference.set",
@@ -150,6 +154,7 @@ var actions = map[string]string{
 	"POST /api/v1/log/alerts/{id}/settle":                        "log.settle",
 	"POST /api/v1/server-backups":                                "serverbackup.make",
 	"POST /api/v1/server-backups/upload":                         "serverbackup.upload",
+	"POST /api/v1/server-backups/key-file/settle":                "serverbackup.key_file_settle",
 	"PUT /api/v1/server-backups/{id}/pin":                        "serverbackup.pin",
 	"POST /api/v1/server-backups/{id}/check":                     "serverbackup.check",
 	"POST /api/v1/server-backups/{id}/retry":                     "serverbackup.retry",
@@ -209,13 +214,13 @@ var changeLines = map[string]string{
 	"identity.add": "change", "identity.update": "change", "identity.link": "change", "identity.remove": "change", "provider.add": "change", "provider.update": "change", "provider.remove": "change",
 	"integration.request": "change", "integration.approve": "change", "integration.refuse": "change", "integration.accept_instance": "change",
 	"integration.update": "change", "integration.revoke": "change", "integration.link": "change",
-	"role.add": "change", "role.update": "change", "role.remove": "change", "role.disable": "change", "role.second_factor": "change", "capability.disable": "change",
+	"role.add": "change", "role.update": "change", "role.remove": "change", "role.disable": "change", "capability.disable": "change", "capability.second_factor": "change",
 	// a secret asked for changes nothing until its first code
-	"second_factor.start": "", "second_factor.on": "change", "second_factor.off": "change", "second_factor.renew": "change", actionFactorReset: "change",
+	"second_factor.start": "", "second_factor.on": "change", "second_factor.off": "change", "second_factor.renew": "change", actionFactorReset: "change", "second_factor.code": "change", "second_factor.session": "change", "second_factor.provider": "change",
 	// the server's backups: a job writes its own server_backup lines
 	// (serverbackups.go), a test of a target none
 	"serverbackup.make": "system", "serverbackup.upload": "system", "serverbackup.check": "system", "serverbackup.retry": "system",
-	"serverbackup.push": "system", "serverbackup.pull": "system", "serverbackup.target_test": "",
+	"serverbackup.push": "system", "serverbackup.pull": "system", "serverbackup.target_test": "", "serverbackup.key_file_settle": "",
 	"serverbackup.pin": "change", "serverbackup.copy_delete": "change", "serverbackup.delete": "change", "serverbackup.target_add": "change", "serverbackup.target_update": "change",
 	"serverbackup.target_remove": "change", "serverbackup.key_add": "change", "serverbackup.key_confirm": "change", "serverbackup.key_remove": "change",
 	"serverbackup.key_update": "change",
@@ -242,20 +247,21 @@ var noCommand = map[string]bool{"login": true, "login.start": true, "login.key":
 	// a new box's: its restore as a restore, the rest send nothing
 	"serverbackup.newbox_upload": true, "serverbackup.newbox_list": true, "serverbackup.newbox_fetch": true, "serverbackup.newbox_plan": true,
 	"serverbackup.newbox_restore": true,
-	// a second factor's answers hold its secret and its recovery codes,
-	// shown once: no command row keeps them
-	"second_factor.start": true, "second_factor.on": true, "second_factor.off": true, "second_factor.renew": true}
+	// a second factor's answers hold its secret, its recovery codes or a
+	// one-time code, shown once: no command row keeps them
+	"second_factor.start": true, "second_factor.on": true, "second_factor.off": true, "second_factor.renew": true, "second_factor.code": true, "second_factor.session": true, "second_factor.provider": true}
 
 // secretFields are the body fields an audit row never keeps, and the
 // answer's a command row never keeps: a server backup target's secret, a
 // key made, shown once, and its last six characters typed back; a
-// recipient pasted, which may be a secret key pasted by mistake.
+// recipient pasted, which may be a secret key pasted by mistake; the
+// key file of a restore, identity_key.
 var secretFields = []string{"password", "current_password", "token", "record", "proof", "login", "ke1", "ke3", "client_secret", "code",
-	"secret", "identity", "key_file", "last_six", "recipient", "recovery"}
+	"secret", "identity", "key_file", "identity_key", "last_six", "recipient", "recovery", "setup_code"}
 
 // routeSecrets are the body fields that are secret on one route alone,
 // beside secretFields: pending is elsewhere a list or a count.
-var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending"}}
+var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending", "request"}}
 
 // auditInfo is one audited request on its way through the wrapper.
 type auditInfo struct {
@@ -281,6 +287,17 @@ type auditInfo struct {
 	sn      string
 	changes map[string]view.Change
 	subject map[string]any
+	// affected counts the users the change made need a second factor
+	// (auditAffected).
+	affected int
+}
+
+// auditAffected tells the request's change line how many users the change
+// makes need a second factor.
+func auditAffected(r *http.Request, n int) {
+	if a := auditOf(r); a != nil {
+		a.affected = n
+	}
 }
 
 // auditChange tells the request's change line a value that changed, from
@@ -654,6 +671,9 @@ func (s *Server) logChange(a *auditInfo) {
 	}
 	if a.subject != nil {
 		summary["subject"] = a.subject
+	}
+	if a.affected > 0 {
+		summary["affected"] = a.affected
 	}
 	ev := event{Kind: "change", Source: "config", Time: a.started, Summary: summary, Command: a.commandID}
 	if a.p.named() {

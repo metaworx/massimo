@@ -87,8 +87,7 @@ func TestSealedSecrets(t *testing.T) {
 	// another opaque.key: the secrets lost, kept by a change that does
 	// not write them, and opened again with the key found again
 	s.Close()
-	opq, _ := os.ReadFile(OpaqueKeyPath(dir))
-	os.Remove(OpaqueKeyPath(dir))
+	opq := anotherKey(t, dir)
 	s = open(t, dir)
 	p, _, _ := s.Provider(ctx, "cloud")
 	if !p.SecretLost || p.ClientSecret != "" {
@@ -98,7 +97,8 @@ func TestSealedSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
-	os.WriteFile(OpaqueKeyPath(dir), opq, 0o600)
+	setKey(t, dir, opq)
+	dropRecord(t, dir) // the record names the other key
 	s = open(t, dir)
 	if p, _, _ := s.Provider(ctx, "cloud"); p.ClientSecret != "s3cret" || p.Name != "Cloud" {
 		t.Fatalf("the key found again: %+v", p)

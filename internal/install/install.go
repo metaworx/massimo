@@ -112,6 +112,20 @@ type Options struct {
 	RebootHelper, NoRebootHelper bool
 	// NoStart enables the service without (re)starting it.
 	NoStart bool
+	// KeyInBackups sets MASSIMO_KEY_IN_BACKUPS=on in the settings file, so
+	// that the server's backups hold the key file; NoKeyInBackups removes
+	// the line. Neither keeps what the file says (keyoption.go).
+	KeyInBackups, NoKeyInBackups bool
+	// PlainHTTP, when set, is MASSIMO_PLAIN_HTTP in the settings file,
+	// the callers served in plain HTTP beside the box itself and the
+	// trusted proxies: addresses and CIDRs, or all; "off" removes the
+	// line, "" keeps what the file says (plainoption.go).
+	PlainHTTP string
+	// LocalNames, when set, is MASSIMO_LOCAL_NAMES in the settings file,
+	// the names and addresses of the box's own certificate, separated by
+	// commas; "off" removes the line, "" keeps what the file says
+	// (plainoption.go).
+	LocalNames string
 	// Listen, when set, is the API and web UI address (host:port), kept
 	// in drop-ins that later installs leave alone; "" keeps what is there.
 	Listen string
@@ -119,7 +133,7 @@ type Options struct {
 	// it off there, "files" (implied by TLSCert) installs TLSCert and
 	// TLSKey beside the settings and names them in the settings file,
 	// "self-signed" has the server make a certificate for the box's
-	// names and TLSNames (tls.go).
+	// names and TLSNames, which "off" takes too (tls.go).
 	TLS             string
 	TLSCert, TLSKey string
 	TLSNames        string
@@ -275,6 +289,15 @@ func Install(o Options) error {
 	if err := in.tlsFiles(EnvDir+"/"+certName, EnvDir+"/"+keyName, EnvPath, true); err != nil {
 		return err
 	}
+	if err := in.keyOption(EnvPath, true); err != nil {
+		return err
+	}
+	if err := in.plainOption(EnvPath, true); err != nil {
+		return err
+	}
+	if err := in.localNamesOption(EnvPath, true); err != nil {
+		return err
+	}
 	if startable {
 		in.checkSettings()
 	}
@@ -363,6 +386,15 @@ func configure(o Options, m Manager) error {
 		return err
 	}
 	if err := in.tlsFiles(EnvDir+"/"+certName, EnvDir+"/"+keyName, EnvPath, true); err != nil {
+		return err
+	}
+	if err := in.keyOption(EnvPath, true); err != nil {
+		return err
+	}
+	if err := in.plainOption(EnvPath, true); err != nil {
+		return err
+	}
+	if err := in.localNamesOption(EnvPath, true); err != nil {
 		return err
 	}
 	if startable {

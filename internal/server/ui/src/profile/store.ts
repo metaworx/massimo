@@ -10,7 +10,7 @@
  * sign-in providers for its Link buttons, the counter at which its
  * sessions, keys and identities are read again, a link come back from a
  * provider shown before it is stored, Change password open, the second
- * factor's fold open, the key
+ * factor's fold open and its setup asked for, New API key's fold open, the key
  * the page's address marks, and the outcomes its two message lines show.
  * A password typed, a key just made, a second factor's secret and its
  * recovery codes are never here: they are a part's own state alone.
@@ -32,7 +32,8 @@ export interface Confirm {
  * was shown; the enabled providers; reads, counted at every read of it,
  * at which the sessions, keys and identities are read again; the link
  * shown to confirm; Change password open; the second factor's fold open;
- * the id of the API key whose
+ * New API key's fold open (AP Dropdowns v1.3, Block 9); its setup asked for
+ * by the page's address (askFactor); the id of the API key whose
  * row is marked, null for none (markKey).
  */
 export const profile = live({
@@ -42,6 +43,8 @@ export const profile = live({
   confirm: null as Confirm | null,
   passwordOpen: false,
   factorOpen: false,
+  keyOpen: false,
+  factorAsked: false,
   marked: null as number | null,
 });
 
@@ -65,6 +68,8 @@ export function forgetProfile(): void {
   profile.confirm = null;
   profile.passwordOpen = false;
   profile.factorOpen = false;
+  profile.keyOpen = false;
+  profile.factorAsked = false;
   said.profile = said.password = null;
 }
 
@@ -72,6 +77,12 @@ export function forgetProfile(): void {
 export function askPassword(): void {
   profile.passwordOpen = true;
   focusForm(PASSWORD_FORM);
+}
+
+/** askFactor opens the second factor's fold and asks it to start turning the factor on once it has read that it is off, as the address #profile?factor asks (index.tsx; Factor.tsx). */
+export function askFactor(): void {
+  profile.factorOpen = true;
+  profile.factorAsked = true;
 }
 
 /** Whether My profile's keys were drawn since the mark was set (markKey): its row was brought into view then, and the next page shown takes the mark away. */

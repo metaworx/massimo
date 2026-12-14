@@ -13,7 +13,8 @@
  * settings form kept by the integration (shared/forms.ts) with Reset,
  * Save by its state and the disk in the section's pill, Enabled, saved at
  * once, its users each with who it acts as and Link, and Revoke, which
- * asks first; the installations seen on the LAN, with Register, or why
+ * asks first, in the menu ⋯ of the panel's head (AP Dropdowns v1.3, Block
+ * 10, D24-A); the installations seen on the LAN, with Register, or why
  * the server does not look, nothing of either before the LAN's answer;
  * Look again.
  */
@@ -27,18 +28,21 @@ import { type Choice, Choices } from "../shared/choices";
 import { hid } from "../shared/cls";
 import { Copy, CopyPair } from "../shared/copy";
 import { Field, FormFooter, Meanwhile, Select, Switch, TextField, useDraft } from "../shared/field";
+import { Dots, keepFold } from "../shared/dots";
 import { Fold, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { type Fact, KvList } from "../shared/kv";
 import { Link } from "../shared/link";
-import { BusyButton, Question, useAsk, useSetAtOnce, useSetOnceRead } from "../shared/question";
+import { MenuItem } from "../shared/menu";
+import { type Asked, BusyButton, Question, useAsk, useBusy, useSetAtOnce, useSetOnceRead } from "../shared/question";
 import {
   type FoundIntegration, INTEGRATION_CEILING, data, formKey, integrationPath, keyState, loadDetails, loadIntegrations, loadSeen, panelUI, msgIn, requestUI, requestsOn, run, said, setRequests, shown, watchApproval,
 } from "./store";
-import { type BadgeSpec, cardBadges, showCard } from "../shared/card";
+import { type BadgeSpec, cardBadges, cardMenu, showCard } from "../shared/card";
 import { isShown, mayShow, showView } from "../shared/pages";
 import { can } from "../shared/me";
 import { useLook } from "../shared/look";
+import { fmtShortTime } from "../shared/time";
 
 /**
  * capOptions are the capabilities of the ceiling as a choice of switches,
@@ -101,7 +105,7 @@ function Register({ url, address, name, id }: { url?: string; address: string; n
             }} />
             <button type="button" class="register-open" onClick={go}>{t("integrations.registerOpen")}</button>
           </span>
-          <ResultLine cls="small cubes-msg" role="status" res={bad ? { text: t("integrations.registerBad"), ok: false } : null} />
+          <ResultLine cls="small cubes-msg" role="status" res={bad ? { text: t("integrations.registerBad"), ok: false, state: true } : null} />
         </Field>
       )}
     </div>
@@ -128,7 +132,8 @@ function RequestPanel({ r }: { r: Integration }) {
   // an integration of the same kind registered before, the same installation first: approved as it, it keeps its users, links and maximum
   const earlier = data.list.filter((i) => i.kind === r.kind && i.state !== "pending" && (i.state as string) !== "refused")
     .sort((a, b) => Number(b.instance_id === r.instance_id) - Number(a.instance_id === r.instance_id));
-  const maxOf = (uuid: string) => earlier.find((i) => i.uuid === uuid)?.max_caps ?? INTEGRATION_CEILING;
+  // preselected is only what whoever approves has: more than that, they cannot give (AP SecondFactor, D108-C)
+  const maxOf = (uuid: string) => (earlier.find((i) => i.uuid === uuid)?.max_caps ?? INTEGRATION_CEILING).filter((c) => can(c));
   const [attach, setAttach] = useState(earlier.length && earlier[0].instance_id === r.instance_id ? earlier[0].uuid : "");
   const max = useDraft(maxOf(attach), asSet);
   // its key held to the address the request came from, off by default (AP KeyLife v1.3, D25-A)
@@ -292,16 +297,46 @@ function UserRow({ i, u }: { i: Integration; u: IntegrationUser }) {
 }
 
 /**
+ * IntegrationMenu is an integration's ⋯ in its head (AP Dropdowns v1.3,
+ * Block 10, D24-A, the pattern of a server backup's): Revoke, which asks
+ * first, the panel opened first, since its question's text sits in the
+ * panel's body, and its users read as a click on its head reads them (show,
+ * which a fold opened from code does not run). ⋯ turns while the request is
+ * sent.
+ */
+function IntegrationMenu({ i, ask, show }: { i: Integration; ask: Asked; show: (open: boolean) => void }) {
+  useLook();
+  const ui = panelUI.of(i.uuid);
+  return (
+    <Dots cls="integration-menu" summaryCls="integration-menu-sum" summaryRef={ask.ref} busy={ask.sending.busy} onClick={keepFold}
+      label={t("integrations.menuLabel", { name: i.name })}>
+      <MenuItem cls="revoke-integration" label={t("integrations.revoke")} disabled={ask.sending.busy} onClick={() => {
+        if (!ui.open) show(true);
+        ask.ask();
+      }} />
+    </Dots>
+  );
+}
+
+/**
  * IntegrationPanel is an integration: what it is, its name, a new
  * installation to accept, Enabled, its maximum, its users, read when the
- * panel opens, and Revoke.
+ * panel opens, and its menu ⋯ in the head, Revoke, which asks first, in
+ * the panel's body (AP Dropdowns v1.3, Block 10).
  */
 function IntegrationPanel({ i }: { i: Integration }) {
   useLook();
   const ui = panelUI.of(i.uuid);
   const key = keyState(i);
   const enabled = useSetAtOnce(i.state === "active");
-  const ask = useAsk<HTMLButtonElement>();
+  const ask = useAsk<HTMLElement>();
+  // the panel's opening, which a click on its head and Revoke in ⋯ both make: its users are read as it opens
+  const show = (o: boolean) => {
+    ui.open = o;
+    if (!o) return;
+    const n = session();
+    loadDetails(i.uuid).catch((e: Error) => msgIn(n, t("integrations.failed", { name: i.name, error: e.message }), false));
+  };
   const badges = [];
   if (i.state === "disabled") badges.push(<Badge key="off" kind="bad" text={t("integrations.disabled")} />);
   if (i.pending_instance) badges.push(<Badge key="instance" kind="warn" text={t("integrations.pendingInstance")} />);
@@ -309,12 +344,8 @@ function IntegrationPanel({ i }: { i: Integration }) {
   const issued = Date.parse(i.key_issued_at || "");
   const users = data.details[i.uuid]?.users;
   return (
-    <Fold cls="panel integration-panel" open={ui.open} data={{ uuid: i.uuid }} summary={<FoldHead name={i.name} badges={badges} />} onToggle={(o) => {
-      ui.open = o;
-      if (!o) return;
-      const n = session();
-      loadDetails(i.uuid).catch((e: Error) => msgIn(n, t("integrations.failed", { name: i.name, error: e.message }), false));
-    }}>
+    <Fold cls="panel integration-panel" open={ui.open} data={{ uuid: i.uuid }} onToggle={show} leaveTo={() => [document.querySelector<HTMLElement>("#sys-integrations-h .section-fold")]}
+      summary={<FoldHead name={i.name} badges={badges} menu={<IntegrationMenu i={i} ask={ask} show={show} />} />}>
       <div class="integration-body">
         {key === "waiting" && (
           <p class="notice small integration-key-waiting">{t("integrations.keyWaiting", { time: fmtShortTime(Date.parse(i.request_expires || "")) })}</p>
@@ -354,15 +385,12 @@ function IntegrationPanel({ i }: { i: Integration }) {
           {users && !users.length && <li class="muted small">{t("integrations.usersNone")}</li>}
           {(users || []).map((u) => <UserRow key={u.id} i={i} u={u} />)}
         </ul>
-        <div class="actions">
-          <span class="actions-left"><button ref={ask.ref} type="button" class="revoke-integration" onClick={ask.ask}>{t("integrations.revoke")}</button></span>
-          {ask.asking && (
-            <Question ask={ask} kind="warning" text={t("integrations.revokeConfirm", { name: i.name })} yes={t("integrations.revoke")} onYes={async () => {
-              await run(i.name, () => api("DELETE", integrationPath(i.uuid)), t("integrations.revoked", { name: i.name }));
-              ask.done(); // revoked, the integration stays listed, disabled
-            }} />
-          )}
-        </div>
+        {ask.asking && (
+          <Question ask={ask} kind="warning" text={t("integrations.revokeConfirm", { name: i.name })} yes={t("integrations.revoke")} onYes={async () => {
+            await run(i.name, () => api("DELETE", integrationPath(i.uuid)), t("integrations.revoked", { name: i.name }));
+            ask.done(); // revoked, the integration stays listed, disabled
+          }} />
+        )}
       </div>
     </Fold>
   );
@@ -415,7 +443,11 @@ function Seen({ f, n }: { f: FoundIntegration; n: number }) {
   );
 }
 
-/** IntegrationsCard is the section's body; its switch whether integrations may ask is disabled until the setting is read. */
+/**
+ * IntegrationsCard is the section's body; its switch whether integrations may ask is disabled until the setting is read.
+ * The card's menu ⋯ holds Look again (AP Dropdowns v1.4, Block 18) where the server looks at the LAN: the look asks the
+ * LAN again at once, ⋯ turns while it runs, and its line stays under the found installations.
+ */
 export function IntegrationsCard() {
   useLook();
   const list = data.list;
@@ -432,6 +464,28 @@ export function IntegrationsCard() {
     if (badges?.[1]) out.push({ text: badges[1], kind: "mode" });
     cardBadges("sys-integrations", out);
   }, [counts]);
+  const look = useBusy();
+  const again = t("integrations.lookAgain");
+  // Look again reads the installations on the LAN and the integrations again, and says how it went under the found ones
+  const lookAgain = () => look.run(async () => {
+    const n = session();
+    try {
+      await loadSeen(true);
+      await loadIntegrations();
+      msgIn(n, tn("integrations.lookDone", data.found.length), true);
+    } catch (e) {
+      msgIn(n, t("integrations.failed", { name: "", error: (e as Error).message }), false);
+    }
+  });
+  // lookAgain is a new function at every drawing, and the menu's effect below runs only when what the menu shows changes, so the item
+  // calls the newest through a ref and not the closure of the drawing that last changed the menu
+  const lookNow = useRef(lookAgain);
+  lookNow.current = lookAgain;
+  // the card's menu ⋯ holds Look again where the server looks, turning while it runs, in the page's language
+  // biome-ignore lint/correctness/useExhaustiveDependencies: data is the module's live state, redrawn by useLook, so data.looks is a dependency of the menu although biome counts it outside the component.
+  useLayoutEffect(() => {
+    cardMenu("sys-integrations", data.looks ? [{ id: "integrations-look", label: again, run: () => void lookNow.current() }] : [], look.busy);
+  }, [data.looks, again, look.busy]);
   return (
     <>
       <p class="muted small">{t("integrations.text")}</p>
@@ -452,20 +506,6 @@ export function IntegrationsCard() {
         {data.looks && data.found.length > 0 && (
           <ul class="integrations-found-list">{data.found.map((f, n) => <Seen key={f.instance_id + "|" + f.address} f={f} n={n} />)}</ul>
         )}
-      </div>
-      <div class="actions">
-        <span class="actions-left">
-          <BusyButton id="integrations-look" cls={hid(!data.looks).trim()} label={t("integrations.lookAgain")} run={async () => {
-            const n = session();
-            try {
-              await loadSeen(true);
-              await loadIntegrations();
-              msgIn(n, tn("integrations.lookDone", data.found.length), true);
-            } catch (e) {
-              msgIn(n, t("integrations.failed", { name: "", error: (e as Error).message }), false);
-            }
-          }} />
-        </span>
       </div>
       <ResultLine id="integrations-msg" cls="small cubes-msg" role="status" res={said.value} />
     </>

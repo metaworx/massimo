@@ -23,6 +23,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/announce"
 	"go.metaworx.ch/massimo/internal/backup"
+	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/server"
 	"go.metaworx.ch/massimo/internal/store"
@@ -137,8 +138,8 @@ func TestOpenRunsAgainstFakeCube(t *testing.T) {
 		t.Fatalf("serve.api after the stop: %v", err)
 	}
 	logs.Has(t, 0, "the cube served", testkit.Msg("serving cube", "source", "system", "serial", "KEQ0000100"))
-	logs.Has(t, 0, "the API listening, open, without TLS", testkit.Msg("api listening", "source", "system", "addr", inst.Addr(),
-		"auth", "open", "restart", "none", "reboot", "none", "tls", "off", "data", data))
+	logs.Has(t, 0, "the API listening, open, with the box's own certificate alone", testkit.Msg("api listening", "source", "system", "addr", inst.Addr(),
+		"auth", "open", "restart", "none", "reboot", "none", "tls", "self-signed", "plain_http", "off", "data", data))
 	logs.Has(t, 0, "the store closed", testkit.Msg("store closed"))
 	if _, err := os.Stat(filepath.Join(data, store.FileName)); err != nil {
 		t.Fatal(err)
@@ -242,8 +243,11 @@ func TestOpenErrorsNameTheSetting(t *testing.T) {
 		{"the data directory", Config{Listen: "127.0.0.1:0", DataDir: notDir},
 			"serve: -data or MASSIMO_DATA: store: mkdir " + notDir + ": "},
 		{"a store refused", Config{Listen: "127.0.0.1:0", DataDir: stranger}, "serve: store: "},
+		// The server's own certificate is made once the store is open.
 		{"the data directory, self-signed", Config{Listen: "127.0.0.1:0", DataDir: notDir, TLS: TLS{Mode: "self-signed"}},
-			"serve: -data or MASSIMO_DATA: mkdir " + notDir + ": "},
+			"serve: -data or MASSIMO_DATA: store: mkdir " + notDir + ": "},
+		{"the data directory, self-signed without a store", Config{Listen: "127.0.0.1:0", Addr: "127.0.0.1:1", DataDir: notDir, TLS: TLS{Mode: "self-signed"}},
+			"serve: -data or MASSIMO_DATA: store: "},
 		{"the data directory, DNS-01", Config{Listen: "127.0.0.1:0", DataDir: notDir,
 			TLS: TLS{Mode: "acme", Names: "massimo.example.net", DNSHook: hook, ACMEDirectory: "http://127.0.0.1:1/directory"}},
 			"serve: -data or MASSIMO_DATA: mkdir " + notDir + ": "},
@@ -398,7 +402,7 @@ func TestRunAnnounces(t *testing.T) {
 	stop := runInstance(t, inst)
 	svc := <-got
 	_, port, _ := net.SplitHostPort(inst.Addr())
-	if svc.Instance != "box.example.lan" || fmt.Sprint(svc.Port) != port || svc.Node != inst.Store().NodeID() || svc.Version != "v0.12.0" || svc.Fingerprint != nil ||
+	if svc.Instance != "box.example.lan" || fmt.Sprint(svc.Port) != port || svc.Node != inst.Store().NodeID() || svc.Version != "v0.12.0" || svc.Fingerprint == nil || svc.Fingerprint() != inst.src.Box().Status().Fingerprint ||
 		svc.Location != "box.example.lan" || svc.URL == nil || svc.URL() != "" || svc.Registration == nil || !svc.Registration() {
 		t.Fatalf("service %+v", svc)
 	}
@@ -730,5 +734,53 @@ func TestOpenServerAnswersTheMachineName(t *testing.T) {
 		if rec.Code != want {
 			t.Errorf("%s: %d %s, want %d", host, rec.Code, rec.Body.String(), want)
 		}
+	}
+}
+
+// heldBox is the box's certificate, whose check waits at the gate.
+type heldBox struct {
+	certs.Source
+	gate *testkit.Gate
+}
+
+func (h heldBox) Check(time.Time) { h.gate.Pass() }
+
+// Run returns only once a check of the box's certificate under way has
+// ended: the check writes into the data directory, which the caller may
+// remove once Run has returned.
+func TestRunWaitsForTheCertificateCheck(t *testing.T) {
+	t.Parallel()
+	noCubeEnv(t)
+	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", DataDir: t.TempDir(), Proxies: []string{"off"}, DiscoverInterval: &never, Logger: serverLog(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gate testkit.Gate
+	release := gate.Hold()
+	inst.src = certs.NewByName(heldBox{inst.src.Box(), &gate}, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- inst.Run(ctx) }()
+	t.Cleanup(func() {
+		release()
+		cancel()
+	})
+	gate.Held(t, "the first check of the box's certificate")
+	cancel()
+	// Nothing says that Run goes on to wait; what must not come is its
+	// return.
+	select {
+	case err := <-done:
+		t.Fatalf("Run returned (%v) with the check of the box's certificate under way", err)
+	case <-time.After(testkit.Scale(time.Second)):
+	}
+	release()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(testkit.Scale(20 * time.Second)):
+		t.Fatal("Run did not return")
 	}
 }

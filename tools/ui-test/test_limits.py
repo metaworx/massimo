@@ -14,7 +14,8 @@ another, reads the rooms again, so that the tiles' signs follow at once
 -stale-after fixes is read-only; a shorter log asks first (D7-A). Every
 row is the shared list of steps (AP ServerLimits v1.1, Block 4): its
 times read by one rule (D13-A), its line says "Saved:" with the value
-and goes after five seconds, a failure staying (D11-C, D12-B). The
+and goes by itself, a failure staying (D11-C, D12-B; AP UiCleanup v1.0,
+D68-E). The
 days the audit and the finished commands are kept are rows too (Block 6,
 D10-A), the audit's for a holder of audit, each asking before a shorter
 time, each row's question its own. The window contact of the fake Cube's
@@ -127,7 +128,7 @@ def kept_empty(page, sel):
     the accessibility tree, so that a screen reader is told of the next
     one (D11-C)."""
     return page.evaluate("""(s) => { const p = document.querySelector(s);
-      return !!p && p.textContent === '' && p.getAttribute('role') === 'status' && !p.classList.contains('hidden')
+      return !!p && p.textContent === '' && !!p.querySelector('[role=status]') && !p.classList.contains('hidden')
         && getComputedStyle(p).display !== 'none'; }""", sel)
 
 
@@ -723,11 +724,12 @@ def test_the_lists_read_by_one_rule(page, case):
 def test_a_saved_line_names_its_value_and_fades(page, case, watch):
     """The warning's line, empty, is there as a status, in the
     accessibility tree. 3 min chosen, the clock paused before its answer:
-    the line says "Saved: 3 min." in green, still 4.9 s later, and is
-    empty 5 s after it, there all the same (D11-C, D12-B). 5 min chosen
-    then says so anew. A save the server fails (503) says why and stays,
-    the clock run on past 5 s, until the next try, 2 min, says it saved
-    that. The alert's row below never moves: the line keeps its place
+    the line says "Saved: 3 min." in green, still just under its automatic
+    time later (10 s and 1 s for every 12 characters, AP UiCleanup v1.0,
+    D68-E), and is empty once it has passed, there all the same (D11-C,
+    D12-B). 5 min chosen then says so anew. A save the server fails (503)
+    says why and stays, the clock run on past the longest automatic time,
+    until the next try, 2 min, says it saved that. The alert's row below never moves: the line keeps its place
     while it is empty, before the save, while it runs and after its fade;
     shown, it stands 4 px below the hint, apart from it.
     Fails on the page before, whose line said "Saved: the rooms follow at
@@ -756,10 +758,11 @@ def test_a_saved_line_names_its_value_and_fades(page, case, watch):
         gap = page.evaluate("""(s) => { const p = document.querySelector(s + '-msg');
           return p.getBoundingClientRect().top + parseFloat(getComputedStyle(p).paddingTop) - document.querySelector(s + '-text').getBoundingClientRect().bottom; }""", WARN)
         assert gap >= 4, f"the line set apart from the hint above it: {gap} px"
-        page.clock.run_for(4900)
-        assert line.inner_text() == said, "still there 4.9 s on"
+        stays = 10000 + 1000 * (len(said) // 12)
+        page.clock.run_for(stays - 100)
+        assert line.inner_text() == said, f"still there just under {stays} ms on"
         page.clock.run_for(200)
-        assert wait_until(page, has % "''", 5), f"gone 5 s on: {line.inner_text()!r}"
+        assert wait_until(page, has % "''", 5), f"gone {stays} ms on: {line.inner_text()!r}"
         assert kept_empty(page, msg), "the empty line still there, a status"
         assert row_top(page, ALERT) == below, f"the alert's row still after the fade: {row_top(page, ALERT)} after {below}"
         page.locator(WARN).select_option("300")
@@ -774,7 +777,7 @@ def test_a_saved_line_names_its_value_and_fades(page, case, watch):
         page.locator(WARN).select_option("600")
         failed = page.evaluate("(e) => t('limits.failed', e)", down)
         assert wait_until(page, has % json.dumps(failed), 5), f"the failure said: {line.inner_text()!r}"
-        page.clock.run_for(6000)
+        page.clock.run_for(31000)
         assert line.inner_text() == failed and "bad" in (line.get_attribute("class") or ""), "the failure stays, in red"
         page.unroute(SETTINGS)
         page.locator(WARN).select_option("120")

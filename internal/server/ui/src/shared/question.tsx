@@ -15,15 +15,16 @@
  * first word of the box's name.
  * A setting saved at once, and the row it stands in (useSetRow, AP
  * ServerLimits v1.1, D18-A): the control, the line saying how its last
- * change went, which names the value saved and fades, and the question a
- * choice asks first.
+ * change went, which names the value saved, and the question a choice asks
+ * first.
  */
 
 import type { ComponentChildren, RefObject } from "preact";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { fader, type Outcome } from "./action";
+import type { Outcome } from "./action";
 import { Float } from "./float";
 import { Icon } from "./icon";
+import { lastUsed } from "./result";
 import { session, stillSession } from "./session";
 
 /**
@@ -232,9 +233,12 @@ function elsewhere(button: Element | null, box: Element | null, from: Element | 
  * drawn and not read as content (hidden, which a name taken by id from it
  * still reads), so that it is said first and once, and the text's own element
  * holds the text alone; it stands after the text, where it moves nothing, the
- * children following it. A normal one has the text alone.
+ * children following it. A normal one has the text alone. With focusNo the
+ * escape button has the focus as the box opens, in the default button's
+ * place, for a question whose Yes is the one to be pressed with care (AP
+ * AppPages, D14-A).
  */
-export function ConfirmBox({ button, boxRef, from, align, kind = "normal", text, textCls, cls, answers, held, stay, step = "", children }: {
+export function ConfirmBox({ button, boxRef, from, align, kind = "normal", text, textCls, cls, answers, held, stay, focusNo, step = "", children }: {
   button: RefObject<HTMLElement | null>;
   boxRef?: RefObject<HTMLDivElement | null>;
   from?: Element | null;
@@ -246,6 +250,7 @@ export function ConfirmBox({ button, boxRef, from, align, kind = "normal", text,
   answers: [Answer & { type: "escape" }, ...Answer[]];
   held?: boolean;
   stay?: boolean;
+  focusNo?: boolean;
   step?: string;
   children?: ComponentChildren;
 }) {
@@ -257,7 +262,8 @@ export function ConfirmBox({ button, boxRef, from, align, kind = "normal", text,
   const box = boxRef || own;
   const first = useRef<HTMLButtonElement>(null);
   const focused = useRef<string | null>(null);
-  const main = answers.find((a) => a.type === "default");
+  // the button that has the focus as the box opens: the default one, or with focusNo the escape one
+  const main = focusNo ? answers[0] : answers.find((a) => a.type === "default");
   // in the drawing's own turn, once Float has placed the box (its effects run before its parent's); a next step waits until the button is on
   useLayoutEffect(() => {
     if (stay || held || main?.off || focused.current === step) return;
@@ -307,14 +313,18 @@ export function ConfirmBox({ button, boxRef, from, align, kind = "normal", text,
  * opening. From Yes's click until its request has answered (ask.sending)
  * Cancel and Yes are off and a sign-out alone closes the box. stay, step and
  * cls are ConfirmBox's. off keeps Yes off while something it waits for runs
- * (the row's own save still under way).
+ * (the row's own save still under way). no labels the button that
+ * takes the question back, Cancel where not given (D4-A: "Stay"); focusNo
+ * gives that button the focus as the box opens, in Yes's place (D14-A).
  */
-export function Question({ ask, kind, align, text, yes, onYes, stay, off, step, cls, children }: {
+export function Question({ ask, kind, align, text, yes, no, focusNo, onYes, stay, off, step, cls, children }: {
   ask: Asked;
   kind?: Kind;
   align?: "left" | "right";
   text: string;
   yes: string;
+  no?: string;
+  focusNo?: boolean;
   onYes: () => Promise<unknown>;
   stay?: boolean;
   off?: boolean;
@@ -324,8 +334,8 @@ export function Question({ ask, kind, align, text, yes, onYes, stay, off, step, 
 }) {
   const busy = ask.sending.busy;
   return (
-    <ConfirmBox button={ask.ref} boxRef={ask.box} from={ask.from.current} align={align} kind={kind} text={text} cls={cls} held={busy} stay={stay} step={step} answers={[
-      { type: "escape", cls: "confirm-no", label: t("action.cancel"), off: busy, press: (clicked) => ask.done(clicked) },
+    <ConfirmBox button={ask.ref} boxRef={ask.box} from={ask.from.current} align={align} kind={kind} text={text} cls={cls} held={busy} stay={stay} focusNo={focusNo} step={step} answers={[
+      { type: "escape", cls: "confirm-no", label: no || t("action.cancel"), off: busy, press: (clicked) => ask.done(clicked) },
       { type: "default", cls: "confirm-yes", label: yes, off: busy || off, busy, press: () => ask.sending.run(onYes) },
     ]}>
       {children}
@@ -422,6 +432,34 @@ export function useAsk<E extends HTMLElement>(held?: { asking: boolean }) {
 export type Asked = ReturnType<typeof useAsk<HTMLElement>>;
 
 /**
+ * useAskWhat is the state of a menu ⋯ whose items ask more than one question
+ * (AP Dropdowns v1.3, Block 13: a role's, a Cube's, a user's): one useAsk,
+ * whose ref is ⋯'s button, which every question floats from and the focus
+ * goes back to, and which question it is, what, in state: the part is drawn
+ * again where one chosen while another shows replaces it, which a ref would
+ * not do. asks(which) sets it and asks; first is what it is before any is
+ * asked. The part draws one Question at a time, by what, and a Yes acts on
+ * what its question named, a value the part holds in state or the question's
+ * own, never on a toggle read as Yes is pressed (a role that is disabled
+ * meanwhile is not enabled by a Yes that asked about disabling it).
+ */
+export function useAskWhat<W extends string>(first: W) {
+  const ask = useAsk<HTMLElement>();
+  const [what, setWhat] = useState<W>(first);
+  return {
+    ask,
+    what,
+    asks: (which: W) => {
+      setWhat(which);
+      ask.ask();
+    },
+  };
+}
+
+/** A ⋯'s questions' state, as useAskWhat gives it. */
+export type AskWhat<W extends string> = ReturnType<typeof useAskWhat<W>>;
+
+/**
  * A row's line, how its last change went (useSetRow), kept by the row's
  * store beyond the part: get reads it in the drawing, as a signal, set
  * writes it, null for none. The store says there too that a read of
@@ -456,11 +494,11 @@ type QuestionProps = Parameters<typeof Question>[0];
  * gives each of the row's places what it draws: the control its value,
  * change and ref (useSetAtOnce: on while it saves, so that the focus
  * stays on it); the row its ref; the line, line's
- * value, "Saved: {value}." with the choice as named names it, taken back
- * after RESULT_FADE_MS (fader), or failed's text of the error, which
- * stays until the next try; each try starts with the line empty, so that
- * a screen reader is told of its outcome even where its text is the
- * last one's. A request that answers after a sign-out says nothing.
+ * value, "Saved: {value}." with the choice as named names it, or failed's
+ * text of the error, each closed by its line (result.tsx) as any result;
+ * each try starts with the line empty, so that a screen reader is told of
+ * its outcome even where its text is the last one's. A request that answers
+ * after a sign-out says nothing.
  * With ask, a choice it names asks first, under the control: it shows
  * the choice and keeps the focus, so that the arrow keys move on through
  * the choices, the question following them; a choice that needs no
@@ -484,28 +522,18 @@ export function useSetRow<T, E extends HTMLElement = HTMLSelectElement>(stored: 
   const asking = useAsk<E>(ask?.held);
   const at = useRef(line);
   at.current = line;
-  // a success taken back where the line still holds it: the store may have said something else there meanwhile, or taken it back
-  const [say] = useState(() => {
-    let mine: Outcome | null = null;
-    return fader((res) => {
-      if (res) at.current.set((mine = res));
-      else if (mine && at.current.get() === mine) {
-        mine = null;
-        at.current.set(null);
-      }
-    }, RESULT_FADE_MS);
-  });
   const send = (v: T) => {
     const said = named(v); // the choice as the control names it as it is chosen
+    const from = lastUsed();
     choice.set(v, async (x) => {
       const n = session();
       at.current.set(null);
       try {
         await save(x);
         // a unit that ends in a full stop ("2 Std.") ends the sentence too
-        if (stillSession(n)) say({ text: t("action.saved", { value: said }).replace(/\.\.$/, "."), ok: true });
+        if (stillSession(n)) at.current.set({ text: t("action.saved", { value: said }).replace(/\.\.$/, "."), ok: true, from });
       } catch (e) {
-        if (stillSession(n)) say({ text: failed((e as Error).message), ok: false });
+        if (stillSession(n)) at.current.set({ text: failed((e as Error).message), ok: false, from });
       }
     });
   };

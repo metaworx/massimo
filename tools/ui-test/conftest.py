@@ -138,7 +138,7 @@ if _WORKER.startswith("gw"):
 pytest.register_assert_rewrite("helpers")
 
 from helpers import (safe_route, OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, Stream, alerts_after, cleanup, page_defaults, reads_of, report_to,
-                     scaled, scroll_width, undo, used_ticket_first, wait_rooms, wait_until, BACKUPS_API, BACKUP_KEYS_API, BACKUP_TARGETS_API,
+                     scaled, scroll_width, undo, used_ticket_first, wait_rooms, wait_until, BACKUPS_API, BACKUPS_KEEP, BACKUP_KEYS_API, BACKUP_TARGETS_API,
                      FakeProvider, remove_user, settled, own_page)
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/")
@@ -511,15 +511,18 @@ def _asked_user(err):
     return (answer.get("params") or {}).get("user"), again
 
 
-def api_call(method, path, body=None, token=None, seconds=API_SECONDS, password=None):
+def api_call(method, path, body=None, token=None, seconds=API_SECONDS, password=None, proof=None):
     """A request to the server's API from the test itself, with the test
     token unless another is given, answered within seconds, scaled
     (api_open); the answer's JSON, None for none. A change the server asks the password
     for (403 password_needed, AP KeyLife v1.3, Block 9) is sent once more
     with a proof of it: password, or the owner's, OWNER_PASSWORD, for the
     test token; a token of another's without password, or password "",
-    is answered by the refusal, as a page without the password is."""
+    is answered by the refusal, as a page without the password is. A proof
+    (of a one-time code, say) goes along at once, in its header."""
     headers = {"Authorization": "Bearer " + (token or TOKEN)}
+    if proof:
+        headers[PROOF_HEADER] = proof
     if password is None and not token:
         password = OWNER_PASSWORD
     try:
@@ -780,12 +783,12 @@ def address_failures():
 
 
 def settle_failed_sign_ins():
-    """Settles, with the token, every failed sign-in the set's server
-    holds open, the ones marked seen too (POST
-    /api/v1/log/alerts/{id}/settle, undo)."""
+    """Settles, with the token, every failed sign-in and every reset of a
+    second factor the set's server holds open, the ones marked seen too
+    (POST /api/v1/log/alerts/{id}/settle, undo)."""
     alerts = (api_call("GET", "api/v1/log/alerts?seen=true") or {}).get("alerts") or []
-    cleanup(*[lambda line=a["id"]: undo(f"the failed sign-in of line {line}", lambda: api_call("POST", f"api/v1/log/alerts/{line}/settle"))
-              for a in alerts if a.get("kind") == "login_failed"])
+    cleanup(*[lambda line=a["id"]: undo(f"the alert of line {line}", lambda: api_call("POST", f"api/v1/log/alerts/{line}/settle"))
+              for a in alerts if a.get("kind") in ("login_failed", "second_factor_reset")])
 
 
 @pytest.fixture(autouse=True)
@@ -892,7 +895,7 @@ def clear_preferences():
 # SETTINGS_DEFAULTS are the page's settings in a browser that keeps none
 # (storedSettings() of app.js), the preference ui as the page sends it.
 SETTINGS_DEFAULTS = {"poll": 10, "expert": False, "clock": "browser", "lang": "auto", "theme": "system", "scheme": "massimo",
-                     "blink": "system", "iconWindow": "sash", "iconRadio": "wifi"}
+                     "blink": "system", "iconWindow": "sash", "iconRadio": "wifi", "iconFactor": "keys"}
 
 
 def server_holds_settings(holds, token=None, schemes=(), **values):
@@ -999,7 +1002,10 @@ def page(context, case, watch, request):
         if m.type == "error" and any(n in m.text for n in HOST_NOISE):
             watch.host.append(f"console: {m.text}")
         elif m.type == "error" and not expected:
-            watch.problems.append(f"console: {m.text}")
+            # the resource's path (Chromium's own location of the line), so that a refused request names itself
+            where = urllib.parse.urlsplit(src)
+            at = f" ({where.path}{'?' + where.query if where.query else ''})" if where.path else ""
+            watch.problems.append(f"console: {m.text}{at}")
 
     page.on("request", lambda r: watch.streams.append(r.url) if "/events?" in r.url else None)
     page.on("console", on_console)
@@ -1214,3 +1220,11 @@ def backup_key_made():
     """A classic key made and confirmed through the API, as the owner."""
     made = api_call("POST", BACKUP_KEYS_API, {"label": "test", "make": "classic"})
     api_call("POST", f"{BACKUP_KEYS_API}/{made['key']['uuid']}/confirm", {"last_six": made["identity"][-6:]})
+
+
+def sftp_target(name):
+    """An SFTP target added through the API, its host a loopback port
+    where nothing listens, so that the add's read fails at once; the
+    server makes its key. The target, with its public_key."""
+    config = {"host": "127.0.0.1", "port": "1", "user": "backup", "path": "massimo"}
+    return api_call("POST", BACKUP_TARGETS_API, {"name": name, "kind": "sftp", "config": config, "retention": BACKUPS_KEEP})["target"]

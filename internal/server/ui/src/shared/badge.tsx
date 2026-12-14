@@ -4,32 +4,60 @@
 /**
  * @file internal/server/ui/src/shared/badge.tsx
  *
- * A badge, a notice, a value's age and an action's result line as parts:
- * badgeEl and showResult of components.js and app.js, where the plain
- * code still has them. An age shows how old its value is by the page's
- * minute (minuteNow of shared/data.ts), which it reads as a signal.
+ * A badge, a notice, a value's age and an action's result line as parts;
+ * the plain code still has its own result line, showResult of
+ * components.js, which app.js and connect.js call. An age shows how old
+ * its value is by the page's minute (minuteNow of shared/clock.ts), which
+ * it reads as a signal.
  */
 
 import type { ComponentChildren } from "preact";
 import type { Outcome } from "./action";
-import { minuteNow } from "./data";
-import { Mark } from "./icon";
+import { minuteNow } from "./clock";
+import { Mark, Sign } from "./icon";
+import { Result } from "./result";
+import { fmtShortTime } from "./time";
 
 /**
  * Badge is a small label (.flag) of a kind (ok, warn, bad, mode, fill-…):
  * a warning or a failure led by its mark, so that it reads without its
  * colour; blink names the mark across the page, by default its kind and
- * text; title is its tooltip, children follow the text (an icon, an age).
+ * text; title is its tooltip, null or absent for none; children follow
+ * the text (an icon, an age). sign is a badge that is a drawing alone, no
+ * text and no mark of its own: the tooltip is then its accessible name
+ * too, since nothing else says what it stands for. A badge shows a state
+ * and is no control.
  */
-export function Badge({ kind, text, blink, title, children }: { kind: string; text?: string; blink?: string; title?: string; children?: ComponentChildren }) {
+export function Badge({ kind, text, blink, title, sign, children }: {
+  kind: string;
+  text?: string;
+  blink?: string;
+  title?: string | null;
+  sign?: ComponentChildren;
+  children?: ComponentChildren;
+}) {
   const state = badgeState(kind);
+  if (sign) {
+    return (
+      <span class={"flag flag-sign " + kind} title={title || undefined} role="img" aria-label={title || undefined}>{sign}</span>
+    );
+  }
   return (
-    <span class={"flag " + kind} title={title}>
+    <span class={"flag " + kind} title={title || undefined}>
       {state && <Mark state={state} blink={blink || (text ? kind + ":" + text : undefined)} />}
       {text}
       {children}
     </span>
   );
+}
+
+/**
+ * FactorBadge is the second factor's sign as a badge, in the drawing
+ * chosen under Appearance: that a role or a capability needs a factor, or,
+ * of kind bad, that a user needs one and has none. title says which.
+ */
+export function FactorBadge({ kind = "mode", title }: { kind?: string; title: string }) {
+  return <Badge kind={kind} title={title} sign={<Sign kind="factor" state="" />} />;
 }
 
 /**
@@ -65,19 +93,21 @@ export function Notice({ text, since, next, cls, id, role, hidden, children }: {
 
 /**
  * ResultLine is the line that says how an action went (showResult of
- * components.js), as an actionRunner's set gives it: the text, green where
- * it went well, red where not; hidden, in its place, while there is none.
- * cls is its class (tile-result, the small result line under a tile's or
- * a form's actions); role status has a screen reader told of each, alert
- * at once (the sign-in's lines); id is
- * its element's, for a field it describes (aria-describedby) or a
- * section's message line the page names. With kept it stays in its
- * place while there is none, empty, so that its status element stays in
- * the accessibility tree and a screen reader is told of the next one (a
- * row that saves at once, useSetRow).
+ * components.js), as an actionRunner's set gives it: a Result (result.tsx)
+ * whose × and time come from the outcome (AP UiCleanup v1.0, D68-E): a
+ * success has a × and the automatic time, an error a × and no end, a state
+ * or a hint (state) neither. cls is its class (tile-result, the small
+ * result line under a tile's or a form's actions); role status has a screen
+ * reader told of each, alert at once (the sign-in's lines); id is its
+ * element's, for a field it describes (aria-describedby) or a section's
+ * message line the page names. With kept it stays in its place while there
+ * is none, empty, so that its status element stays in the accessibility
+ * tree and a screen reader is told of the next one (a row that saves at
+ * once, useSetRow).
  */
 export function ResultLine({ res, cls, role, id, kept }: { res: Outcome | null | undefined; cls: string; role?: "status" | "alert"; id?: string; kept?: boolean }) {
-  return <p id={id} class={cls + (res ? (res.ok ? " ok" : " bad") : kept ? "" : " hidden")} role={role}>{res?.text}</p>;
+  const result = !!res && !res.state;
+  return <Result res={res} x={result} timeout={result && res?.ok ? -1 : 0} cls={cls} role={role} id={id} kept={kept} />;
 }
 
 /**

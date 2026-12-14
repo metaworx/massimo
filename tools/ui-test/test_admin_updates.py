@@ -8,7 +8,8 @@ not saved shows as the disk in the section's pill, which opens it, and on
 ☰ and its System settings, the worse of it and the log's (AP UnsavedMarks,
 Block 5); a user gone from the server forgets its form. At a sign-out,
 and for another user signed in after an expired session, nothing typed,
-no list and no key shown once is left. The users the tests make are
+no list and no key shown once is left. A Cube restore's Send asks a
+warning first (AP Dropdowns v1.3, Block 14). The users the tests make are
 removed again, and nothing typed is saved."""
 import json
 import re
@@ -16,23 +17,13 @@ import re
 import pytest
 
 from conftest import URL, api_call, case_ended, raw_call
-from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route, scaled_ms,
-                     sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked,
-                     choose_dots,
+from helpers import (fill_pair, open_add_user, OPERATOR_PASSWORD, focus_in_turn, frames, has_focus, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route,
+                     scaled_ms, sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked,
+                     choose_dots, click_aside, dots_button, open_fold, open_system_panel, scroll_width,
                      sign_off, remove_user, revoke_keys, IG_STUB, LEAVING_DIALOG, OIDC_CLIENT_ID, OIDC_SECRET, REQ_STUB, alerts_route, menu_mark,
-                     stub_integrations, own_page, request_taken, remove_role, answered)
+                     stub_integrations, own_page, request_taken, remove_role, answered, card_dots)
 
 OP = ".user-panel[data-name='operator']"
-
-
-def open_panel(page, sel):
-    """System settings shown and the panel of sel open; the panel."""
-    show_view(page, "system")
-    panel = page.locator(sel)
-    panel.wait_for()
-    if not panel.evaluate("(d) => d.open"):
-        panel.locator("> summary").click()
-    return panel
 
 
 def make_user(name):
@@ -48,8 +39,8 @@ def reload_users(page):
 
 
 def leave(page):
-    """The focus out of the form, onto the section's Add a user: the form is left."""
-    page.locator("#user-add").focus()
+    """The focus out of the form, onto the section's ⋯, which holds Add a user: the form is left."""
+    card_dots(page, "sys-users").focus()
     frames(page)
 
 
@@ -62,12 +53,12 @@ def test_a_users_draft_stays_through_another_panel_and_a_reload(page, case, afte
     other = f"adm-{case.width}-{case.lang}"
     make_user(other)
     try:
-        panel = open_panel(page, OP)
+        panel = open_system_panel(page, OP)
         name = panel.locator("input[name=display_name]")
         typed = f"typed {case.width}"
         name.fill(typed)
         panel.locator("select[name=role]").select_option("guest")
-        page.locator("#user-add").click()
+        open_add_user(page)
         page.locator("#user-new input[name=name]").fill("not-sent")
         sels = [OP + " input[name=display_name]", OP + " select[name=role]", OP + " button[type=submit]", "#user-new input[name=name]"]
         mark(page, sels)
@@ -76,7 +67,7 @@ def test_a_users_draft_stays_through_another_panel_and_a_reload(page, case, afte
         assert replaced(page, sels) == [], f"the same elements after a reload: {replaced(page, sels)}"
         assert page.evaluate("document.activeElement.name") == "display_name", "the focus where it was"
         assert name.input_value() == typed and panel.locator("select[name=role]").input_value() == "guest", "what is typed kept"
-        mine = open_panel(page, f".user-panel[data-name='{other}']")
+        mine = open_system_panel(page, f".user-panel[data-name='{other}']")
         mine.locator("input[name=display_name]").fill("Saved here")
         mine.locator("button[type=submit]").click()
         assert wait_until(page, "document.getElementById('users-msg').classList.contains('ok')", 5), "the other user saved"
@@ -103,7 +94,7 @@ def test_a_users_pill_and_the_menu_say_unsaved(page, case, watch):
     alerts = []
     alerts_route(page, alerts)
     page.evaluate("MassimoParts.log.loadAlerts()")
-    panel = open_panel(page, OP)
+    panel = open_system_panel(page, OP)
     name = panel.locator("input[name=display_name]")
     name.fill("Unsaved name")
     leave(page)
@@ -140,7 +131,7 @@ def test_a_users_pill_and_the_menu_say_unsaved(page, case, watch):
         assert "tone-bad" in (page.locator(menu).get_attribute("class") or ""), "the worse of the two: red"
     finally:
         page.unroute("**/api/v1/users/operator")
-    watch.problems[:] = [p for p in watch.problems if "500" not in p]
+    watch.problems[:] = [p for p in watch.problems if "status of 500" not in p]
     panel.locator(".form-reset").click()
     assert wait_until(page, "!document.querySelector('#sys-users .section-pill .problems')", 5), "Reset: no pill"
     assert page.locator(item).count() == 0, "no disk on System settings"
@@ -157,7 +148,7 @@ def test_a_user_gone_forgets_its_form(page, case, after_pages):
     other = f"gone-{case.width}-{case.lang}"
     make_user(other)
     try:
-        panel = open_panel(page, f".user-panel[data-name='{other}']")
+        panel = open_system_panel(page, f".user-panel[data-name='{other}']")
         panel.locator("input[name=display_name]").fill("Typed and gone")
         leave(page)
         assert wait_until(page, "!!document.querySelector('#sys-users .section-pill .problems')", 5), "its disk"
@@ -173,19 +164,21 @@ def test_a_user_gone_forgets_its_form(page, case, after_pages):
 
 
 def type_everything(page, label):
-    """In the operator's panel a display name and a new password typed, a
-    key made, which the page shows once, and the new user's form with a
-    name; the key's text."""
-    panel = open_panel(page, OP)
+    """In the operator's panel a display name typed and a key made, which
+    the page shows once, and the new user's form with a name and a new
+    password typed twice (the page holds a key, which has no Reset
+    password…); the key's text."""
+    panel = open_system_panel(page, OP)
     panel.locator("input[name=display_name]").fill("Typed by the first")
-    panel.locator("input[name=password]").fill("secret-of-the-first")
+    open_fold(page, OP + " .key-new")
     panel.locator("input[name=label]").fill(label)
     panel.locator(".create-key").click()
     assert wait_until(page, "!document.querySelector(%r).classList.contains('hidden')" % (OP + " .user-key-box"), 5), "the key shown"
     key = panel.locator(".user-key").inner_text().strip()
     assert key, "a key"
-    page.locator("#user-add").click()
+    open_add_user(page)
     page.locator("#user-new input[name=name]").fill("typed-new-user")
+    fill_pair(page, "user-new-password", "secret-of-the-first")
     return key
 
 
@@ -250,16 +243,17 @@ def test_a_roles_draft_stays_through_another_panel_and_a_reload(page, case):
     other = f"adm{case.width}{case.lang}"
     make_role(other)
     try:
-        panel = open_panel(page, ROLE_OP)
+        panel = open_system_panel(page, ROLE_OP)
         panel.locator("input[name=name]").fill("Typed role")
+        open_fold(page, ROLE_OP + " .role-caps-fold")
         switch = panel.locator(".cap-grid .switch").last
         was = switch.locator("input").is_checked()
         switch.click()
-        page.locator("#role-add").click()
+        card_dots(page, "sys-roles", "#role-add")
         page.locator("#role-new input[name=key]").fill("notsent")
         sels = [ROLE_OP + " input[name=name]", ROLE_OP + " .cap-grid .switch:last-child input", ROLE_OP + " button[type=submit]", "#role-new input[name=key]"]
         mark(page, sels)
-        mine = open_panel(page, f".role-panel[data-key='{other}']")
+        mine = open_system_panel(page, f".role-panel[data-key='{other}']")
         mine.locator("input[name=name]").fill("Saved role")
         mine.locator("button[type=submit]").click()
         assert wait_until(page, "document.getElementById('roles-msg').classList.contains('ok')", 5), "the other role saved"
@@ -289,7 +283,7 @@ def test_a_capability_refused_shows_it_as_stored(page, case, watch):
     safe_route(page, "**/api/v1/capabilities/*", lambda r: (sent.append(r), held.append(r)))
     try:
         show_view(page, "system")
-        switch = page.locator("#caps-list .switch").first
+        switch = page.locator("#caps-list .cap-on").first
         switch.wait_for()
         was = switch.locator("input").is_checked()
         switch.click()
@@ -300,7 +294,7 @@ def test_a_capability_refused_shows_it_as_stored(page, case, watch):
         assert switch.locator("input").is_enabled() and switch.locator("input").is_checked() == was, "shown as stored"
     finally:
         unhold(page, "**/api/v1/capabilities/*", held)
-    watch.problems[:] = [p for p in watch.problems if "403" not in p]
+    watch.problems[:] = [p for p in watch.problems if "status of 403" not in p]
     show_view(page, "tiles")
 
 
@@ -314,12 +308,12 @@ def test_a_providers_draft_stays_and_its_secret_is_kept_nowhere(page, case):
     api_call("POST", "api/v1/providers", {"key": key, "name": "Admin test", "issuer": "https://issuer.example.org", "client_id": "x", "enabled": False})
     sel = f".provider-panel[data-key='{key}']"
     try:
-        panel = open_panel(page, sel)
+        panel = open_system_panel(page, sel)
         panel.locator("input[name=name]").fill("Typed provider")
         panel.locator("input[name=client_secret]").fill("secret-typed-here")
         sels = [sel + " input[name=name]", sel + " input[name=client_secret]", sel + " button[type=submit]"]
         mark(page, sels)
-        page.locator("#provider-add").focus()
+        card_dots(page, "sys-providers").focus()
         show_view(page, "tiles")
         show_view(page, "system")
         assert wait_until(page, "!!document.querySelector('#sys-providers .section-pill .problems')", 5), "the providers' pill shows its disk"
@@ -334,25 +328,26 @@ def test_a_providers_draft_stays_and_its_secret_is_kept_nowhere(page, case):
     show_view(page, "tiles")
 
 
-# Each list's Add: its button, its form's place, the form's first field and a later one.
-ADDERS = {"user": ("#user-add", "#user-new", "name", "password"), "role": ("#role-add", "#role-new", "key", "name"),
-          "provider": ("#provider-add", "#provider-new", "key", "issuer")}
+# Each list's Add: its card, its item in the card's ⋯, its form's place, the form's first field and a later one.
+ADDERS = {"user": ("sys-users", "#user-add", "#user-new", "name", "password"), "role": ("sys-roles", "#role-add", "#role-new", "key", "name"),
+          "provider": ("sys-providers", "#provider-add", "#provider-new", "key", "issuer")}
 
 
 @pytest.mark.clock
 @pytest.mark.parametrize("what", list(ADDERS))
 def test_a_new_items_form_keeps_the_focus_where_it_is_typed_in(page, case, what):
-    """Add a user, a role or a provider: the form takes the focus in its
-    first field as it is drawn, not a frame later; what is typed in a later
+    """Add a user, a role or a provider, chosen in the card's ⋯: the form
+    takes the focus in its first field as it is drawn, not a frame later; what is typed in a later
     field at once, before the page's next frame, stays there, and so do the
     focus and what is typed next. Under the paused clock, the page's next
     frame comes when the test runs it, after the typing: a slow page's late
     frame took the focus back to the first field, and the rest of what was
     typed went there (a provider's issuer into its key, a new user's
     password into its name; CI, 2026-11-21)."""
-    add, box, first, later = ADDERS[what]
+    card, add, box, first, later = ADDERS[what]
     show_view(page, "system")
-    page.locator(add).wait_for()
+    card_dots(page, card).click()  # the menu open before the clock stops, its item chosen under the stopped clock
+    page.locator(add).wait_for(state="visible")
     pause_clock(page)
     try:
         page.locator(add).click()
@@ -368,7 +363,8 @@ def test_a_new_items_form_keeps_the_focus_where_it_is_typed_in(page, case, what)
     finally:
         page.clock.resume()
         page.locator(box + " .form-cancel").click()
-    assert wait_until(page, f"document.activeElement === document.querySelector({json.dumps(add)})", 5), "Cancel gives the focus back to Add"
+    assert wait_until(page, f"document.activeElement === document.querySelector('#{card} .section-menu > details.dots > summary')", 5), \
+        "Cancel gives the focus back to the card's ⋯"
     show_view(page, "tiles")
 
 
@@ -388,7 +384,7 @@ def test_an_integrations_drafts_stay_and_a_request_keeps_its_choice(page, case):
         show_view(page, "system")
         sel = f".integration-panel[data-uuid='{made[0]}']"
         req = f".integration-request[data-uuid='{made[1]}']"
-        panel = open_panel(page, sel)
+        panel = open_system_panel(page, sel)
         panel.locator(f"#integration-name-{made[0]}").fill("Typed integration")
         cap = panel.locator(".integration-max .switch").last
         was = cap.locator("input").is_checked()
@@ -398,8 +394,8 @@ def test_an_integrations_drafts_stay_and_a_request_keeps_its_choice(page, case):
         sels = [f"#integration-name-{made[0]}", sel + " .integration-max .switch:last-child input", sel + " .integration-max button[type=submit]",
                 req + " .switch:first-child input", req + " .approve-integration"]
         mark(page, sels)
-        page.locator("#integrations-look").click()
-        assert wait_until(page, "!document.getElementById('integrations-look').classList.contains('busy')", 10), "looked again"
+        card_dots(page, "sys-integrations", "#integrations-look")
+        assert wait_until(page, "!document.querySelector('#sys-integrations .section-menu > details.dots > summary').classList.contains('busy')", 10), "looked again"
         show_view(page, "tiles")
         show_view(page, "system")
         assert wait_until(page, "!!document.querySelector('#sys-integrations .section-pill .problems')", 5), "the section's pill shows the disks"
@@ -463,7 +459,7 @@ def test_an_integrations_maximum_holds_restart_with_update_or_reboot(page, case,
         sent = approved[0]["max_caps"]
         assert "update" in sent and "read" in sent and "restart" not in sent and "reboot" not in sent, f"the approval's maximum as switched: {sent}"
 
-        panel = open_panel(page, f".integration-panel[data-uuid='{made[0]}']")
+        panel = open_system_panel(page, f".integration-panel[data-uuid='{made[0]}']")
         form = panel.locator("form.integration-max")
         sw = cap_switch(form, restart)
         box = sw.locator("input")
@@ -597,7 +593,7 @@ def test_the_pill_opens_a_folded_card(page, case):
     """A1: the operator's display name typed and left, the card folded,
     Rooms and System settings shown again: the pill's item unfolds the
     card and opens the panel with the focus in its form."""
-    panel = open_panel(page, OP)
+    panel = open_system_panel(page, OP)
     name = panel.locator("input[name=display_name]")
     name.fill("Typed and folded")
     leave(page)
@@ -615,11 +611,22 @@ def test_the_pill_opens_a_folded_card(page, case):
     show_view(page, "tiles")
 
 
-def remove_question(page, panel, remove_sel, other_save, reload):
+def press_remove(panel, remove_sel, menu):
+    """The panel's Remove pressed: the button in its form's footer, or, with
+    menu, its item in the menu ⋯ of its head (a role's, a provider's; AP
+    Dropdowns v1.3, Block 10)."""
+    if menu:
+        choose_dots(panel, remove_sel, own=True)
+    else:
+        panel.locator(remove_sel).click()
+
+
+def remove_question(page, panel, remove_sel, other_save, reload, menu=False):
     """An item's Remove asking: it stays through a save in another panel and
     the list read again; System settings left, it is taken back (AP
-    Dropdowns v1.0); asked again, its Yes is there."""
-    panel.locator(remove_sel).click()
+    Dropdowns v1.0); asked again, its Yes is there. With menu its Remove is
+    an item of the menu ⋯ of the panel's head."""
+    press_remove(panel, remove_sel, menu)
     panel.locator(".confirm-box").wait_for()
     mark(page, [".confirm-box .confirm-yes"])
     other_save()
@@ -631,7 +638,7 @@ def remove_question(page, panel, remove_sel, other_save, reload):
     show_view(page, "system")
     frames(page)
     assert panel.locator(".confirm-box").count() == 0, "a change of page takes it back"
-    panel.locator(remove_sel).click()
+    press_remove(panel, remove_sel, menu)
     panel.locator(".confirm-box").wait_for()
 
 
@@ -654,15 +661,15 @@ def test_a_users_remove_question_stays_and_removes_that_user(page, case, after_p
     make_user(other)
     sent = []
     try:
-        panel = open_panel(page, f".user-panel[data-name='{victim}']")
-        mine = open_panel(page, f".user-panel[data-name='{other}']")
+        panel = open_system_panel(page, f".user-panel[data-name='{victim}']")
+        mine = open_system_panel(page, f".user-panel[data-name='{other}']")
 
         def save_other():
             mine.locator("input[name=display_name]").fill("Saved meanwhile")
             submit_quietly(mine.locator("input[name=display_name]"))
             assert wait_until(page, "document.getElementById('users-msg').classList.contains('ok')", 5), "the other saved"
 
-        remove_question(page, panel, ".remove-user", save_other, lambda: reload_users(page))
+        remove_question(page, panel, ".remove-user", save_other, lambda: reload_users(page), menu=True)
         deletes_of(page, sent)
         panel.locator(".confirm-yes").click()
         assert wait_until(page, f"!document.querySelector(\".user-panel[data-name='{victim}']\")", 5), "the user removed"
@@ -679,15 +686,15 @@ def test_a_roles_remove_question_stays_and_removes_that_role(page, case):
     make_role(other)
     sent = []
     try:
-        panel = open_panel(page, f".role-panel[data-key='{victim}']")
-        mine = open_panel(page, f".role-panel[data-key='{other}']")
+        panel = open_system_panel(page, f".role-panel[data-key='{victim}']")
+        mine = open_system_panel(page, f".role-panel[data-key='{other}']")
 
         def save_other():
             mine.locator("input[name=name]").fill("Saved meanwhile")
             submit_quietly(mine.locator("input[name=name]"))
             assert wait_until(page, "document.getElementById('roles-msg').classList.contains('ok')", 5), "the other saved"
 
-        remove_question(page, panel, ".remove-role", save_other, lambda: None)
+        remove_question(page, panel, ".remove-role", save_other, lambda: None, menu=True)
         deletes_of(page, sent)
         with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/roles")):  # the list read after the DELETE
             panel.locator(".confirm-yes").click()
@@ -711,15 +718,15 @@ def test_a_providers_remove_question_stays_and_removes_that_provider(page, case)
         api_call("POST", "api/v1/providers", {"key": k, "name": k, "issuer": "https://issuer.example.org", "client_id": "x", "enabled": False})
     sent = []
     try:
-        panel = open_panel(page, f".provider-panel[data-key='{victim}']")
-        mine = open_panel(page, f".provider-panel[data-key='{other}']")
+        panel = open_system_panel(page, f".provider-panel[data-key='{victim}']")
+        mine = open_system_panel(page, f".provider-panel[data-key='{other}']")
 
         def save_other():
             mine.locator("input[name=name]").fill("Saved meanwhile")
             submit_quietly(mine.locator("input[name=name]"))
             assert wait_until(page, "document.getElementById('providers-msg').classList.contains('ok')", 5), "the other saved"
 
-        remove_question(page, panel, ".remove-provider", save_other, lambda: None)
+        remove_question(page, panel, ".remove-provider", save_other, lambda: None, menu=True)
         deletes_of(page, sent)
         with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/providers")):  # the list read after the DELETE
             panel.locator(".confirm-yes").click()
@@ -737,8 +744,8 @@ def test_a_remove_question_goes_with_its_user(page, case, after_pages):
     victim = f"rmg-{case.width}-{case.lang}"
     make_user(victim)
     try:
-        panel = open_panel(page, f".user-panel[data-name='{victim}']")
-        panel.locator(".remove-user").click()
+        panel = open_system_panel(page, f".user-panel[data-name='{victim}']")
+        choose_dots(panel, ".remove-user", own=True)
         panel.locator(".confirm-box").wait_for()
         answered(page)  # the open panel's reads over before its user goes
         remove_user(victim)
@@ -756,7 +763,8 @@ def test_a_key_made_is_gone_at_the_next_read(page, case):
     label = f"ui-test-once-{case.width}-{case.lang}"
     revoke_keys(label, exact=True)
     try:
-        panel = open_panel(page, OP)
+        panel = open_system_panel(page, OP)
+        open_fold(page, OP + " .key-new")
         panel.locator("input[name=label]").fill(label)
         panel.locator(".create-key").click()
         box = OP + " .user-key-box"
@@ -802,10 +810,10 @@ def test_a_capability_switch_keeps_the_focus(page, case, watch):
     while it runs, the focus kept, the stored one after it. Nothing is
     stored."""
     show_view(page, "system")
-    cap = page.locator("#caps-list .switch").first
+    cap = page.locator("#caps-list .cap-on").first
     cap.wait_for()
     switch_saved_at_once(page, cap, "**/api/v1/capabilities/*")
-    watch.problems[:] = [p for p in watch.problems if "403" not in p]
+    watch.problems[:] = [p for p in watch.problems if "status of 403" not in p]
     show_view(page, "tiles")
 
 
@@ -817,7 +825,7 @@ def test_two_capabilities_switched_while_one_saves(page, case, watch):
     hold(page, "**/api/v1/capabilities/*", "PUT", held, sent)
     try:
         show_view(page, "system")
-        first, second = page.locator("#caps-list .switch").nth(0), page.locator("#caps-list .switch").nth(1)
+        first, second = page.locator("#caps-list .cap-on").nth(0), page.locator("#caps-list .cap-on").nth(1)
         first.wait_for()
         was = [first.locator("input").is_checked(), second.locator("input").is_checked()]
         first.click()
@@ -829,11 +837,11 @@ def test_two_capabilities_switched_while_one_saves(page, case, watch):
         assert [first.locator("input").is_checked(), second.locator("input").is_checked()] == [not was[0], not was[1]], "both positions hold"
         for r in held:
             r.fulfill(status=403, content_type="application/json", body='{"error":"refused here"}')
-        assert wait_until(page, "(() => { const s = document.querySelectorAll('#caps-list .switch input'); return s[0].checked === %s && s[1].checked === %s; })()"
+        assert wait_until(page, "(() => { const s = document.querySelectorAll('#caps-list .cap-on input'); return s[0].checked === %s && s[1].checked === %s; })()"
                           % (str(was[0]).lower(), str(was[1]).lower()), 5), "refused: both as stored"
     finally:
         unhold(page, "**/api/v1/capabilities/*", held)
-    watch.problems[:] = [p for p in watch.problems if "403" not in p]
+    watch.problems[:] = [p for p in watch.problems if "status of 403" not in p]
     show_view(page, "tiles")
 
 
@@ -848,15 +856,15 @@ def test_an_identity_form_goes_with_its_provider(page, case, provider, after_pag
     try:
         page.goto(URL)  # the enabled providers read again
         wait_rooms(page)
-        panel = open_panel(page, f".user-panel[data-name='{user}']")
+        panel = open_system_panel(page, f".user-panel[data-name='{user}']")
         row = panel.locator(".user-identities li[data-id]")
         row.wait_for()
-        row.locator(".change-identity").click()
+        choose_dots(row, ".change-identity")
         row.locator(".identity-change input[name=account]").fill("draft@example.org")
         leave(page)
         assert wait_until(page, "!!document.querySelector('#sys-users .section-pill .problems')", 5), "the pill names it"
-        prov = open_panel(page, f".provider-panel[data-key='{key}']")
-        prov.locator(".remove-provider").click()
+        prov = open_system_panel(page, f".provider-panel[data-key='{key}']")
+        choose_dots(prov, ".remove-provider", own=True)
         prov.locator(".confirm-yes").click()
         assert wait_until(page, f"!document.querySelector(\".provider-panel[data-key='{key}']\")", 5), "the provider removed"
         assert wait_until(page, "!document.querySelector('#sys-users .section-pill .problems')", 5), "no pill"
@@ -881,11 +889,11 @@ def test_a_closed_panel_reads_no_identities(page, case, provider, after_pages):
     try:
         page.goto(URL)  # the enabled providers read again
         wait_rooms(page)
-        panel = open_panel(page, f".user-panel[data-name='{user}']")
+        panel = open_system_panel(page, f".user-panel[data-name='{user}']")
         panel.locator(".user-identities li[data-id]").wait_for()
         panel.locator("> summary").click()
         page.on("request", lambda r: gets.append(r.url) if r.method == "GET" and r.url.endswith(f"/users/{user}/identities") else None)
-        mine = open_panel(page, f".user-panel[data-name='{other}']")
+        mine = open_system_panel(page, f".user-panel[data-name='{other}']")
         mine.locator("input[name=display_name]").fill("Saved elsewhere")
         answered(page)  # the reads of the panel as it opened, which are not the change's
         with request_taken(page, f"/users/{other}/identities"):  # the change's reads
@@ -904,7 +912,7 @@ def test_integrations_may_ask_keeps_the_focus(page, case, watch):
     asks = page.locator("#sys-integrations-body .switch").first
     asks.wait_for()
     switch_saved_at_once(page, asks, "**/api/v1/settings")
-    watch.problems[:] = [p for p in watch.problems if "403" not in p]
+    watch.problems[:] = [p for p in watch.problems if "status of 403" not in p]
     show_view(page, "tiles")
 
 
@@ -1004,10 +1012,10 @@ def test_an_identitys_change(page, case, provider, after_pages):
     try:
         page.goto(URL)  # the enabled providers read again
         wait_rooms(page)
-        panel = open_panel(page, f".user-panel[data-name='{user}']")
+        panel = open_system_panel(page, f".user-panel[data-name='{user}']")
         row = panel.locator(".user-identities li[data-id]")
         row.wait_for()
-        row.locator(".change-identity").click()
+        choose_dots(row, ".change-identity")
         field = row.locator(".identity-change input[name=account]")
         field.fill(f"second-{case.width}{case.lang}@example.org")
         held, sent = [], []
@@ -1016,33 +1024,36 @@ def test_an_identitys_change(page, case, provider, after_pages):
         try:
             row.locator(".identity-change button[type=submit]").click()
             assert wait_held(page, held), "Save sends"
+            assert dots_button(row).get_attribute("aria-busy") == "true", "⋯ turns while the change is sent"
+            dots_button(row).click()
             row.locator(".change-identity").click()
             frames(page)
-            assert row.locator(".identity-change").is_visible(), "while it saves, Change leaves the box open"
+            assert row.locator(".identity-change").is_visible(), "while it saves, Change… leaves the box open"
             assert row.locator(".remove-identity").is_disabled(), "and Remove is off, no second box beside it"
             held[0].continue_()
             row.locator(".identity-change").wait_for(state="hidden")  # saved, the box closes
         finally:
             unhold(page, url, held)
         assert row.locator(".remove-identity").is_enabled(), "Remove on again"
-        row.locator(".change-identity").click()
+        choose_dots(row, ".change-identity")
         sel = f".user-panel[data-name='{user}'] .user-identities li[data-id]"
         # the clock paused: the page's next frame comes only when the test runs it, so that
         # a focus given a frame late, in an effect, is not there yet when Enter is pressed
         pause_clock(page)
         try:
-            back = focus_in_turn(page, sel + " .identity-change .form-cancel", sel + " .change-identity")
-            page.keyboard.press("Enter")  # at once, before the next frame: Change, where the focus is, opens again
-            opened = page.evaluate("(s) => !!document.querySelector(s)?.getClientRects().length", sel + " .identity-change")
+            back = focus_in_turn(page, sel + " .identity-change .form-cancel", sel + " .identity-menu > summary")
+            page.keyboard.press("Enter")  # at once, before the next frame: ⋯, where the focus is, opens its menu
+            opened = page.evaluate("(s) => document.querySelector(s)?.open === true", sel + " .identity-menu")
             page.clock.run_for(200)
         finally:
             page.clock.resume()
-        assert back, "Cancel gives the focus back to Change in the drawing that shows it"
-        assert opened, "Enter at once opens Change again: the focus was on it before the next frame"
+        assert back, "Cancel gives the focus back to ⋯ in the drawing that shows it"
+        assert opened, "Enter at once opens ⋯'s menu: the focus was on it before the next frame"
+        row.locator(".change-identity").click()
         row.locator(".identity-change input[name=account]").fill("third@example.org")
         leave(page)
         assert wait_until(page, "!!document.querySelector('#sys-users .section-pill .problems')", 5), "the pill names it"
-        row.locator(".remove-identity").click()
+        choose_dots(row, ".remove-identity")
         asked = page.evaluate("([e, p]) => t('users.identityRemoveAsk', { email: e, provider: p })", ["second-%d%s@example.org" % (case.width, case.lang), "Ident"])
         assert row.locator(".confirm-box .confirm-text").inner_text() == asked, "Remove asks, naming the account"
         row.locator(".confirm-box .confirm-yes").click()
@@ -1112,7 +1123,7 @@ def integrations_typed(page, case):
     panel open with its users; the uuids."""
     made = stub_integrations(page)
     show_view(page, "system")
-    panel = open_panel(page, f".integration-panel[data-uuid='{made[0]}']")
+    panel = open_system_panel(page, f".integration-panel[data-uuid='{made[0]}']")
     panel.locator(f"#integration-name-{made[0]}").fill("Typed by the first")
     page.locator(f".integration-request[data-uuid='{made[1]}'] .switch").first.click()
 
@@ -1226,6 +1237,7 @@ def test_a_running_restore_stays_in_sight(page, case):
         show_view(page, "cube")
         choose_dots(first_row(page, CUBE_BOX), ".backup-row-restore")
         page.locator(CUBE_BOX + " .restore-plan .restore-actions button.primary").click()
+        page.locator(CUBE_BOX + " .restore-plan .confirm-yes").click()  # Send asks first (AP Dropdowns v1.3, Block 14)
         assert wait_held(page, restores), "the restore sent to its stub, before the test goes on and its route goes"
         page.evaluate("(s) => MassimoParts.backups.restoreEvent({kind: 'restore_step', cube: s, restore: {id: 'rw-run', step: 1, ok: true}})", SERIAL)
         frames(page)
@@ -1263,6 +1275,7 @@ def test_a_restore_unseen_at_a_resync(page, case):
         show_view(page, "cube")
         choose_dots(first_row(page, CUBE_BOX), ".backup-row-restore")
         page.locator(CUBE_BOX + " .restore-plan .restore-actions button.primary").click()
+        page.locator(CUBE_BOX + " .restore-plan .confirm-yes").click()  # Send asks first (AP Dropdowns v1.3, Block 14)
         assert wait_held(page, restores), "the restore sent to its stub, before the test goes on and its route goes"
         page.evaluate("(s) => MassimoParts.backups.restoreEvent({kind: 'restore_step', cube: s, restore: {id: 'rw-lost', step: 1, ok: true}})", SERIAL)
         assert wait_until(page, f"document.querySelector('{CUBE_BOX} .restore-file').disabled", 5), "running: Restore from file… off"
@@ -1271,11 +1284,256 @@ def test_a_restore_unseen_at_a_resync(page, case):
         assert wait_until(page, f"document.querySelector('{CUBE_BOX} .restore-result')?.textContent === {json.dumps(want)}", 5), "its end not seen, said"
         assert page.locator(CUBE_BOX + " .restore-file").is_enabled(), "Restore from file… back"
         assert first_row(page, CUBE_BOX).locator(".backup-row-restore").is_enabled(), "Restore… back"
+        # the run's end is one outcome: closed by its ×, it stays closed where Cube backups draws the plan
+        page.locator(CUBE_BOX + " .restore-result .result-x").click()
+        assert wait_until(page, f"document.querySelector('{CUBE_BOX} .restore-result').classList.contains('hidden')", 5), "closed"
+        show_view(page, "maint")
+        fold = page.locator(FOLD)
+        if not fold.evaluate("(d) => d.open"):
+            fold.locator("> summary").click()
+        assert fold.locator(".restore-result").count() == 1 and not fold.locator(".restore-result").is_visible(), "closed there too"
+        show_view(page, "cube")
         page.locator(CUBE_BOX + " .restore-actions button").first.click()
     finally:
         page.unroute("**/restore/plan*")
         page.unroute(f"**/cubes/{SERIAL}/restore?*")
         drop_backup(bid)
+    show_view(page, "tiles")
+
+
+RESTORE = f"**/cubes/{SERIAL}/restore?*"
+FOLD = f"#backups-cubes > .backup-fold[data-serial='{SERIAL}']"
+# A plan's Send, the question it asks and its Yes, under the plan's selector.
+SEND = " .restore-actions > button.primary"
+ASKED = " .restore-actions .float.confirm-box"
+YES = ASKED + " .confirm-yes"
+
+
+def stub_plan(page, plan=PLAN):
+    """The plan asked for answered with plan: nothing is planned."""
+    safe_route(page, "**/restore/plan*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(plan)))
+
+
+def open_plan(page, where):
+    """A stored backup's plan shown in the box of where, "cube" (Cube
+    settings) or "maint" (Maintenance's fold of the Cube); the plan's selector."""
+    if where == "cube":
+        show_view(page, "cube")
+        box = CUBE_BOX
+    else:
+        show_view(page, "maint")
+        open_fold(page, FOLD)
+        box = FOLD + " .backup-box"
+    choose_dots(first_row(page, box), ".backup-row-restore")
+    page.locator(box + " .restore-plan").wait_for(timeout=scaled_ms(10))
+    return box + " .restore-plan"
+
+
+def end_restore(page, plan, rid):
+    """The restore of id rid ends, as the stream says, and its plan is closed."""
+    page.evaluate("(a) => MassimoParts.backups.restoreEvent({kind: 'restore_done', cube: a[0], restore: {id: a[1], ok: true, state: 'done', sent: 1}})",
+                  [SERIAL, rid])
+    page.locator(plan + " .restore-actions button").first.click()
+    assert wait_until(page, "!document.querySelector('.restore-plan')", 5), "the plan closed"
+
+
+@pytest.mark.parametrize("where", ["cube", "maint"])
+def test_send_asks_before_a_restore_goes(page, case, where):
+    """B14 (AP Dropdowns v1.3, D35-A): a stored backup's plan on Cube
+    settings and in Maintenance's fold alike: Send asks a warning under it,
+    named as Send is, saying what the commands change, and sends nothing;
+    Escape and Cancel give Send the focus, and a click outside sends
+    nothing; an Enter held down that opened it presses nothing; Yes, which
+    Enter presses, sends the restore once, Send staying in the page, off,
+    while it is sent; once it is taken the question and Send go, the plan
+    stays and its title has the focus. The plan and the restore are stubbed:
+    nothing is restored."""
+    bid = take_backup()
+    held, sent = [], []
+    stub_plan(page)
+    hold(page, RESTORE, "POST", held, sent)
+    try:
+        plan = open_plan(page, where)
+        send, box = page.locator(plan + SEND), page.locator(plan + ASKED)
+        label = page.evaluate("(n) => tn('restore.send', n)", 1)
+        assert send.inner_text() == label and sent == [], "Send names its commands and has sent none"
+        send.click()
+        box.wait_for(state="visible")
+        assert has_focus(page, plan + YES, 5), "the focus on Yes"
+        assert box.locator(".confirm-yes").inner_text() == label, "Yes is named as Send is"
+        assert box.evaluate("(b) => b.classList.contains('confirm-warning')"), "a warning"
+        want = page.evaluate("(n) => tn('restore.askStored', n) + ' ' + t('restore.askKept')", 1)
+        assert box.locator(".confirm-text").inner_text() == want, "it says what the commands change and that the Cube's backup is kept first"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        page.keyboard.press("Escape")
+        box.wait_for(state="detached")
+        assert has_focus(page, plan + SEND, 5), "Escape gives Send the focus"
+        send.click()
+        box.locator(".confirm-no").click()
+        box.wait_for(state="detached")
+        assert has_focus(page, plan + SEND, 5), "Cancel gives Send the focus"
+        send.click()
+        box.wait_for(state="visible")
+        click_aside(page)
+        box.wait_for(state="detached")
+        frames(page)
+        assert sent == [] and page.locator(plan).count() == 1, f"a click outside sends nothing, the plan stays: {sent}"
+        send.focus()
+        page.keyboard.down("Enter")
+        box.wait_for(state="visible")
+        assert has_focus(page, plan + YES, 5), "the focus on Yes again"
+        for _ in range(3):
+            page.keyboard.down("Enter")  # held: the key repeats
+        page.keyboard.up("Enter")
+        frames(page)
+        assert sent == [] and box.is_visible(), f"the held Enter presses nothing: {sent}"
+        page.keyboard.press("Enter")
+        assert wait_held(page, held), "Enter presses Yes"
+        page.keyboard.press("Enter")
+        frames(page)
+        assert len(sent) == 1, f"once: {sent}"
+        assert send.count() == 1 and send.is_disabled() and box.is_visible(), "Send stays, off, and the question with it, while it is sent"
+        released(page, held[0], status=202, content_type="application/json", body='{"id":"rw-ask"}')
+        box.wait_for(state="detached")
+        assert send.count() == 0 and page.locator(plan + " .restore-steps li").count() == 1, "Send goes, the plan stays"
+        assert has_focus(page, plan + " .restore-title", 5), "the plan's title has the focus"
+        end_restore(page, plan, "rw-ask")
+    finally:
+        unhold(page, RESTORE, held)
+        page.unroute("**/restore/plan*")
+        drop_backup(bid)
+    show_view(page, "tiles")
+
+
+def test_a_refused_restore_leaves_its_plan(page, case, watch):
+    """B14: a restore the server refuses (its plan changed): the question
+    goes, the plan stays with its steps, the box says it was not sent, and
+    Send is back with the focus and asks again. The plan and the restore
+    are stubbed: nothing is restored."""
+    bid = take_backup()
+    sent = []
+
+    def refuse(route):
+        sent.append(route.request.url)
+        route.fulfill(status=409, content_type="application/json", body=json.dumps({"error": "plan changed", "code": "restore_plan_changed"}))
+    stub_plan(page)
+    safe_route(page, RESTORE, refuse)
+    watch.expected.append((f"/restore?plan=rw-plan&backup={bid}", 409))  # the refusal is the test's
+    try:
+        plan = open_plan(page, "cube")
+        send, box = page.locator(plan + SEND), page.locator(plan + ASKED)
+        send.click()
+        box.locator(".confirm-yes").click()
+        assert wait_held(page, sent), "the restore sent to its stub"
+        box.wait_for(state="detached")
+        want = page.evaluate("t('restore.refused', { error: t('err.restore_plan_changed') })")
+        assert wait_until(page, f"document.querySelector('{CUBE_BOX} .backup-msg')?.textContent === {json.dumps(want)}", 5), "it says it was not sent"
+        assert page.locator(plan + " .restore-steps li").count() == 1 and send.is_enabled(), "the plan stays, with Send"
+        assert has_focus(page, plan + SEND, 5), "Send has the focus"
+        send.click()
+        box.wait_for(state="visible")
+        page.keyboard.press("Escape")
+        box.wait_for(state="detached")
+        assert len(sent) == 1, f"nothing more sent: {sent}"
+        page.locator(plan + " .restore-actions button").first.click()
+    finally:
+        page.unroute("**/restore/plan*")
+        page.unroute(RESTORE)
+        drop_backup(bid)
+    show_view(page, "tiles")
+
+
+def test_a_files_restore_asks_too(page, case):
+    """B14: Restore from file…, its plan of two steps: Send asks, in the
+    words of a file, and Yes sends the file's own body once. The plan and
+    the restore are stubbed: nothing is restored."""
+    held, sent = [], []
+    stub_plan(page, {**PLAN, "steps": [{"what": "set the name", "radio": False}, {"what": "set a week programme", "radio": False}]})
+    hold(page, RESTORE, "POST", held, sent)
+    try:
+        show_view(page, "cube")
+        page.locator(CUBE_BOX + " input[type=file]").set_input_files(files=[{"name": "backup.json", "mimeType": "application/json", "buffer": b"{}"}])
+        plan = CUBE_BOX + " .restore-plan"
+        page.locator(plan).wait_for(timeout=scaled_ms(10))
+        send, box = page.locator(plan + SEND), page.locator(plan + ASKED)
+        label = page.evaluate("(n) => tn('restore.send', n)", 2)
+        assert send.inner_text() == label and sent == [], "Send names its two commands and has sent none"
+        send.click()
+        box.wait_for(state="visible")
+        want = page.evaluate("(n) => tn('restore.askFile', n) + ' ' + t('restore.askKept')", 2)
+        assert box.locator(".confirm-text").inner_text() == want, "it speaks of the file, and of the Cube's backup kept first"
+        box.locator(".confirm-yes").click()
+        assert wait_held(page, held), "Yes sends"
+        assert sent == [{}], f"the file's body, once: {sent}"
+        released(page, held[0], status=202, content_type="application/json", body='{"id":"rw-file"}')
+        box.wait_for(state="detached")
+        end_restore(page, plan, "rw-file")
+    finally:
+        unhold(page, RESTORE, held)
+        page.unroute("**/restore/plan*")
+    show_view(page, "tiles")
+
+
+def test_no_backup_is_promised_where_the_server_keeps_none(page, case, watch):
+    """B14: a Cube the server keeps no backups of (its list answers 503, as
+    a Cube without a row in the store's does): Restore from file… plans and
+    its Send asks, but the question says nothing of the Cube's settings
+    kept first as a backup, as none is. The list and the plan are stubbed:
+    nothing is restored."""
+    pattern = f"**/cubes/{SERIAL}/backups"
+
+    def no_list(route):
+        if route.request.method == "GET":
+            route.fulfill(status=503, content_type="application/json", body=json.dumps({"error": "no row in the store"}))
+        else:
+            route.continue_()
+    watch.expected.append((f"/cubes/{SERIAL}/backups", 503))  # the refusal is the test's
+    safe_route(page, pattern, no_list)
+    stub_plan(page)
+    try:
+        show_view(page, "cube")
+        page.evaluate("MassimoParts.backups.cubeChanged()")  # the list read again, whatever the page read before
+        assert wait_until(page, f"document.querySelector('{CUBE_BOX} .backups-list')?.textContent.includes(t('backup.noHistory'))", 10), "the Cube has no history"
+        page.locator(CUBE_BOX + " input[type=file]").set_input_files(files=[{"name": "backup.json", "mimeType": "application/json", "buffer": b"{}"}])
+        plan = CUBE_BOX + " .restore-plan"
+        page.locator(plan).wait_for(timeout=scaled_ms(10))
+        box = page.locator(plan + ASKED)
+        page.locator(plan + SEND).click()
+        box.wait_for(state="visible")
+        want = page.evaluate("(n) => tn('restore.askFile', n)", 1)
+        assert box.locator(".confirm-text").inner_text() == want, "the question says what the commands change and no backup kept first"
+        page.keyboard.press("Escape")
+        box.wait_for(state="detached")
+        page.locator(plan + " .restore-actions button").first.click()
+    finally:
+        page.unroute(pattern)
+        page.unroute("**/restore/plan*")
+    show_view(page, "tiles")
+
+
+def test_a_plan_that_goes_takes_its_question(page, case):
+    """B14: a plan asking whose backup is deleted elsewhere: the list read
+    again closes the plan and its question with it, and the next plan
+    comes up without one. The plan is stubbed: nothing is restored."""
+    first, newest = take_backup(), take_backup()
+    stub_plan(page)
+    try:
+        plan = open_plan(page, "cube")
+        page.locator(plan + SEND).click()
+        page.locator(plan + ASKED).wait_for(state="visible")
+        api_call("DELETE", f"api/v1/cubes/{SERIAL}/backups/{newest}")
+        page.evaluate("MassimoParts.backups.cubeChanged()")
+        assert wait_until(page, "!document.querySelector('.restore-plan')", 10), "the plan closed"
+        assert page.locator(".float.confirm-box").count() == 0, "and its question"
+        answered(page)
+        plan = open_plan(page, "cube")
+        frames(page)
+        assert page.locator(plan + ASKED).count() == 0 and page.locator(plan + SEND).is_enabled(), "the next plan has Send and no question"
+        page.locator(plan + " .restore-actions button").first.click()
+    finally:
+        page.unroute("**/restore/plan*")
+        drop_backup(newest)
+        drop_backup(first)
     show_view(page, "tiles")
 
 
@@ -1312,7 +1570,7 @@ def test_own_panel_says_this_device_and_revoke_signs_out(new_context, case, watc
         token = key if how == "key" else api_call("POST", "api/v1/login/key", {"label": "ui-test"}, token=key)["token"]
         page = own_page(new_context, guard, watch, token=token, ready="started")
         mine = page.evaluate("state.me.token")
-        panel = open_panel(page, f".user-panel[data-name='{name}']")
+        panel = open_system_panel(page, f".user-panel[data-name='{name}']")
         row = panel.locator(".user-tokens li.token-current")
         row.wait_for()
         assert row.get_attribute("data-id") == str(mine["id"]), "this device is the token in use"
@@ -1351,7 +1609,7 @@ def test_the_new_users_role_follows_who_is_in(page, case):
     once as the form opened: the choice showed nothing and Create sent the
     viewer's."""
     show_view(page, "system")
-    page.locator("#user-add").click()
+    open_add_user(page)
     role = page.locator("#user-new select[name=role]")
     role.wait_for()
     assert role.input_value() == "viewer", "the viewer at first"

@@ -93,12 +93,7 @@ func TestReadProxyCert(t *testing.T) {
 	if got := readProxyCert(context.Background(), addr, "127.0.0.1", roots); !got.Trusted {
 		t.Fatalf("for the address it carries: %+v", got)
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	closed := ln.Addr().String()
-	ln.Close()
+	closed := testkit.RefusedAddr(t)
 	if got := readProxyCert(context.Background(), closed, "example.com", nil); got.Error == "" || got.CheckedAt.IsZero() || got.Trusted ||
 		got.ErrorCode != "connection_refused" || got.ErrorParams["address"] != closed || got.ErrorParams["detail"] != got.Error {
 		t.Fatalf("a closed port: %+v", got)

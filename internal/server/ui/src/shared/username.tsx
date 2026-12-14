@@ -116,7 +116,7 @@ export function UserNameField({ label, id, msgId, value, set, nc, name, autocomp
         }}
         onChange={typed ? (ev) => typed(ev.currentTarget.value) : undefined}
         onBlur={(ev) => nc.check(ev.currentTarget.value)} />
-      <ResultLine id={msgId} cls="small cubes-msg field-hint" role="status" res={nc.problem ? { text: nc.problem, ok: false } : null} />
+      <ResultLine id={msgId} cls="small cubes-msg field-hint" role="status" res={nc.problem ? { text: nc.problem, ok: false, state: true } : null} />
     </Field>
   );
 }

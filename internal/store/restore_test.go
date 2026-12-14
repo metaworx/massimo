@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -101,7 +102,7 @@ func backupDir(t *testing.T, s *Store) string {
 	if err := s.Backup(context.Background(), Path(dir)); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{OpaqueKeyFileName, KeyFileName} {
+	for _, name := range []string{IdentityKeyFileName, OpaqueKeyFileName} {
 		b, err := os.ReadFile(filepath.Join(s.Dir(), name))
 		if err != nil {
 			t.Fatal(err)
@@ -119,12 +120,14 @@ func reopen(t *testing.T, s *Store, from string) *Store {
 	t.Helper()
 	s.Close()
 	if from != "" {
-		b, err := os.ReadFile(OpaqueKeyPath(from))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(OpaqueKeyPath(s.Dir()), b, 0o600); err != nil {
-			t.Fatal(err)
+		for _, name := range []string{IdentityKeyFileName, OpaqueKeyFileName} {
+			b, err := os.ReadFile(filepath.Join(from, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(s.Dir(), name), b, 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	return openFresh(t, s.Dir())
@@ -219,14 +222,14 @@ func TestRestoreEveryScope(t *testing.T) {
 	a := newRestoreBox(t)
 	from := backupDir(t, a.s)
 	s := open(t, t.TempDir())
-	plan, err := s.Restore(ctx, RestoreSelection{Scopes: RestoreScopes, Source: from, OpaqueKey: true, DryRun: true})
+	plan, err := s.Restore(ctx, RestoreSelection{Scopes: RestoreScopes, Source: from, TakeKey: true, DryRun: true})
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
 	if rows(t, s, "cubes") != 0 || rows(t, s, "users") != 0 {
 		t.Fatal("the plan changed the store")
 	}
-	rep, err := s.Restore(ctx, RestoreSelection{Scopes: RestoreScopes, Source: from, OpaqueKey: true})
+	rep, err := s.Restore(ctx, RestoreSelection{Scopes: RestoreScopes, Source: from, TakeKey: true})
 	if err != nil {
 		t.Fatalf("restore: %v %+v", err, rep)
 	}
@@ -314,7 +317,7 @@ func TestRestoreMissingRefused(t *testing.T) {
 	if _, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeCubes}, Serials: []string{"KEQ0000009"}, Source: from}); err == nil || !strings.Contains(err.Error(), "KEQ0000009") {
 		t.Fatalf("a Cube the backup lacks: %v", err)
 	}
-	rep, err = s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers, ScopeCubes}, Serials: []string{"KEQ0000000"}, Source: from, OpaqueKey: true})
+	rep, err = s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers, ScopeCubes}, Serials: []string{"KEQ0000000"}, Source: from, TakeKey: true})
 	if err != nil {
 		t.Fatalf("with the users: %v %+v", err, rep.Missing)
 	}
@@ -376,7 +379,7 @@ func TestRestoreSameBox(t *testing.T) {
 	if _, err := s.UpdateCube(ctx, "KEQ0000000", func(c *Cube) error { c.Name = "renamed"; return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
-	rep, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers, ScopeCubes}, Serials: []string{"KEQ0000000"}, Source: from, OpaqueKey: true})
+	rep, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers, ScopeCubes}, Serials: []string{"KEQ0000000"}, Source: from, TakeKey: true})
 	if err != nil {
 		t.Fatalf("%v %+v", err, rep)
 	}
@@ -417,7 +420,7 @@ func TestRestoreKeepsAnOwner(t *testing.T) {
 	empty := open(t, t.TempDir())
 	from := backupDir(t, empty)
 	a := newRestoreBox(t)
-	if _, err := a.s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: from, OpaqueKey: true}); !errors.Is(err, ErrRestoreNoOwner) {
+	if _, err := a.s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: from, TakeKey: true}); !errors.Is(err, ErrRestoreNoOwner) {
 		t.Fatalf("no owner: %v", err)
 	}
 	if _, ok, _ := a.s.User(ctx, "anna"); !ok {
@@ -679,7 +682,7 @@ func TestRestoreSearchesNoPairs(t *testing.T) {
 	from := backupDir(t, a.s)
 	pairs := regexp.MustCompile(`\(\w+=\? AND rowid=\?\)`)
 	seen := 0
-	sel := RestoreSelection{Scopes: RestoreScopes, Source: from, OpaqueKey: true, DryRun: true}
+	sel := RestoreSelection{Scopes: RestoreScopes, Source: from, TakeKey: true, DryRun: true}
 	sel.statement = func(tx *sql.Tx, query string, args []any) {
 		seen++
 		if plan := planOf(t, tx, query, args...); pairs.MatchString(plan) {
@@ -711,7 +714,16 @@ func TestRestoreFactor(t *testing.T) {
 			if ok, _ := useRecovery(t, from, anna.ID, codes[0]); !ok {
 				t.Fatal("a code before the backup")
 			}
-			if err := from.SetRoleSecondFactor(ctx, RoleOperator, true, 0); err != nil {
+			if err := from.SetCapabilitySecondFactor(ctx, "setpoint", true, 0); err != nil {
+				t.Fatal(err)
+			}
+			// a setup code's row, its key sealed as the factor's secret is
+			sealed, err := from.sealSecret("0d0a0101-0000-4000-8000-000000000001", string(testSecret))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := from.db.ExecContext(ctx, `INSERT INTO setup_codes (user_id, uuid, key, mac, expires_at, created_at)
+				VALUES (?, '0d0a0101-0000-4000-8000-000000000001', ?, 'abc', '2099-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`, anna.ID, sealed); err != nil {
 				t.Fatal(err)
 			}
 			_, key, err := from.AddKey(ctx, anna.ID, KeyOptions{Label: "anna's", Factor: true})
@@ -726,7 +738,7 @@ func TestRestoreFactor(t *testing.T) {
 			if _, err := to.AddUser(ctx, User{Name: "here", Role: RoleOwner}, "", 0); err != nil {
 				t.Fatal(err)
 			}
-			rep, err := to.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: dir, OpaqueKey: takeKey})
+			rep, err := to.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: dir, TakeKey: takeKey})
 			if err != nil || rep.Lost != 0 {
 				t.Fatalf("%v %+v", err, rep)
 			}
@@ -755,8 +767,20 @@ func TestRestoreFactor(t *testing.T) {
 			if n, m := rows(t, to, "user_factors"), rows(t, to, "recovery_codes"); n != 1 || m != 10 {
 				t.Errorf("%d factors, %d codes", n, m)
 			}
-			if r, _, _ := to.Role(ctx, RoleOperator); !r.SecondFactor {
-				t.Error("the role's flag")
+			if marked, err := to.SecondFactorCapabilities(ctx); err != nil || fmt.Sprint(marked) != "[setpoint]" {
+				t.Errorf("the capability's mark: %v %v", marked, err)
+			}
+			var uuid, box string
+			if err := to.db.QueryRowContext(ctx, `SELECT uuid, key FROM setup_codes WHERE user_id = ?`, u.ID).Scan(&uuid, &box); err != nil {
+				t.Fatalf("the setup code: %v", err)
+			}
+			if plain, ok := to.openFactorBox(uuid, box); !ok || string(plain) != string(testSecret) {
+				t.Error("the setup code's key does not open under this store's opaque.key")
+			}
+			// and it comes back expired: one spent since the backup must not
+			// work again
+			if c, ok, err := to.SetupCodeOf(ctx, u.ID); err != nil || !ok || c.Good(time.Now()) {
+				t.Errorf("the restored code: %+v %v %v, want expired", c, ok, err)
 			}
 			if tok, ok, _ := to.TokenByHash(ctx, HashToken(key)); !ok || !tok.Factor {
 				t.Errorf("the key's mark %+v %v", tok, ok)
@@ -787,7 +811,7 @@ func TestRestoreKeepsRevocations(t *testing.T) {
 	if err := s.DeleteServerBackupKey(ctx, k.UUID); err != nil {
 		t.Fatal(err)
 	}
-	if rep, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers, ScopeSettings}, Source: from, OpaqueKey: true}); err != nil {
+	if rep, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers, ScopeSettings}, Source: from, TakeKey: true}); err != nil {
 		t.Fatalf("%v %+v", err, rep)
 	}
 	if tok, ok, _ := s.TokenByHash(ctx, HashToken(a.bobKey)); ok && tok.DeletedAt.IsZero() {

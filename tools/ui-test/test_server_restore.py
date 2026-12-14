@@ -20,7 +20,7 @@ so each test starts from nothing and takes away what it made
 import json
 
 from conftest import api_call, backups_cleaned
-from helpers import (OWNER_PASSWORD, PROOF_HEADER, answer_ask, named_buttons, safe_route, scaled_ms, show_view, start_pushed, unhold, wait_held,
+from helpers import (ASK_OPEN, OWNER_PASSWORD, PROOF_HEADER, answer_ask, named_buttons, safe_route, scaled_ms, show_view, start_pushed, unhold, wait_held,
                      wait_until, BACKUPS_API, BACKUPS_CARD, BACKUP_KEYS_API, BACKUP_TARGETS_API, data_path, page_text)
 
 DIALOG = "dialog.sb-restore-dialog"
@@ -532,7 +532,11 @@ def test_restore_asks_for_the_password(page, case, watch):
     shows (AP KeyLife v1.3, Block 10). The plan and the restore are
     stubbed, the refusal in the server's own body, so that the test
     server is never restored: the proof is the server's, from the
-    dialog's sign-in, and is never spent."""
+    dialog's sign-in, and is never spent. The restore's dialog is a modal
+    dialog in the top layer, which a dialog outside the top layer would
+    lie under: the password dialog opens as a modal dialog of the top
+    layer then (AP Dropdowns, Block 20), over it, the restore's dialog
+    not inert, the page's content not made inert."""
     watch.expected.append(("/restore", 403))  # the ask is the test's
     uuid, _ = made_backup(case)
     sent, posts = [], []
@@ -552,6 +556,12 @@ def test_restore_asks_for_the_password(page, case, watch):
     try:
         to_confirmation(page, uuid, "sb-restore-scope-settings")
         page.locator("#sb-restore-run").click()
+        assert wait_until(page, ASK_OPEN, 5), "the password asked"
+        assert page.evaluate("""() => ({ask: document.querySelector('dialog.password-ask').matches(':modal'),
+                                         restore: document.querySelector('dialog.sb-restore-dialog').matches(':modal'),
+                                         inert: document.getElementById('page-root').inert || document.querySelector('dialog.sb-restore-dialog').inert,
+                                         backdrop: !!document.querySelector('.page-backdrop')})""") \
+            == {"ask": True, "restore": True, "inert": False, "backdrop": False}, "over the restore's dialog, in the top layer as it is, nothing made inert"
         answer_ask(page, "owner", OWNER_PASSWORD)
         done = page.locator(".sb-restore-done")
         done.wait_for(timeout=scaled_ms(10))

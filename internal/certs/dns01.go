@@ -21,6 +21,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -76,9 +77,11 @@ type DNS01 struct {
 	dnsEvery   time.Duration
 	httpClient *http.Client
 
-	mu     sync.Mutex
-	files  *Files // nil until the first certificate
-	status Status
+	mu      sync.Mutex
+	files   *Files // nil until the first certificate
+	status  Status
+	changed func()           // called after an order's certificate is served (OnChange)
+	now     func() time.Time // the clock of Covers; time.Now, a test's
 }
 
 // OpenDNS01 prepares DNS-01 orders for the names (DNS names, wildcards
@@ -101,7 +104,7 @@ func OpenDNS01(dataDir string, names []string, email, directory, hook string, lo
 		return nil, err
 	}
 	d := &DNS01{dataDir: dataDir, names: names, email: email, directory: directory, hook: hook, log: log,
-		dnsWait: dnsWait, dnsEvery: dnsEvery, httpClient: &http.Client{Timeout: 30 * time.Second},
+		dnsWait: dnsWait, dnsEvery: dnsEvery, httpClient: &http.Client{Timeout: 30 * time.Second}, now: time.Now,
 		status: Status{Source: "acme", Names: names, Warning: "no certificate yet: ordered at the start by DNS-01"}}
 	d.lookupTXT = func(ctx context.Context, name string) ([]string, error) {
 		return net.DefaultResolver.LookupTXT(ctx, name)
@@ -144,12 +147,44 @@ func CheckDNS01(names []string, hook string) error {
 	return nil
 }
 
+// Has reports whether name is one of the names the certificate is
+// ordered for, a wildcard among them.
+func (d *DNS01) Has(name string) bool { return coversName(d.names, name) }
+
+// Covers reports whether name is one of those names and the certificate
+// served is for it and not past its end. It reads no file: a handshake
+// asks, and GetCertificate and Check read them.
+func (d *DNS01) Covers(name string) bool {
+	f := d.served()
+	return f != nil && d.Has(name) && f.holds(name, d.now())
+}
+
+// OnChange has fn called after the certificate of an order is served; fn
+// must neither block nor call d.
+func (d *DNS01) OnChange(fn func()) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.changed = fn
+}
+
+// served is the source of the certificate, nil until there is one.
+func (d *DNS01) served() *Files {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.files
+}
+
+// lacks reports whether the certificate of f is not for every name the
+// orders are for, as after a name was added.
+func (d *DNS01) lacks(f *Files) bool {
+	have := f.Status().Names
+	return slices.ContainsFunc(d.names, func(n string) bool { return !coversName(have, n) })
+}
+
 // GetCertificate serves the certificate ordered, or fails the handshake
 // while there is none yet.
 func (d *DNS01) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-	d.mu.Lock()
-	f := d.files
-	d.mu.Unlock()
+	f := d.served()
 	if f == nil {
 		return nil, errors.New("tls: no certificate yet; the DNS-01 order has not succeeded")
 	}
@@ -169,13 +204,12 @@ func (d *DNS01) Status() Status {
 	return d.status
 }
 
-// Check orders the certificate when there is none or it ends within
-// RenewBefore, and serves the new one from the next handshake; a failed
+// Check orders the certificate when there is none, it lacks one of the
+// names or it ends within RenewBefore, and serves the new one from the next handshake; a failed
 // order is logged, the certificate served stays, and the next check
 // tries again.
 func (d *DNS01) Check(now time.Time) {
-	st := d.Status()
-	if d.files != nil && now.Add(RenewBefore).Before(st.NotAfter) {
+	if f := d.served(); f != nil && now.Add(RenewBefore).Before(f.Status().NotAfter) && !d.lacks(f) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), orderTimeout)
@@ -188,7 +222,7 @@ func (d *DNS01) Check(now time.Time) {
 		d.mu.Unlock()
 		return
 	}
-	st = d.Status()
+	st := d.Status()
 	d.log.Info("tls: certificate issued by DNS-01", "names", st.Names, "expires", st.NotAfter, "fingerprint", st.Fingerprint)
 }
 
@@ -254,19 +288,29 @@ func (d *DNS01) order(ctx context.Context, now time.Time) error {
 	if err := writeAtomic(certPath, chain); err != nil {
 		return err
 	}
+	changed, err := d.take(certPath, keyPath)
+	if err == nil && changed != nil {
+		changed()
+	}
+	return err
+}
+
+// take serves the pair an order wrote, and returns what is to be called
+// for it (OnChange).
+func (d *DNS01) take(certPath, keyPath string) (changed func(), err error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.files == nil {
 		f, err := openFiles("acme", certPath, keyPath, d.log)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		d.files = f
 	} else {
 		d.files.Reload()
 	}
 	d.status.Warning = ""
-	return nil
+	return d.changed, nil
 }
 
 // authorize fulfils one authorization: the TXT record through the hook,

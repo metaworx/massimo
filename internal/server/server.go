@@ -54,6 +54,7 @@
 //	POST /api/v1/login                               a session for a name and a password (login_api.go)
 //	POST /api/v1/login/start, /login/finish          a session by OPAQUE, no password sent (opaque_api.go)
 //	POST /api/v1/login/second                        the second factor's code after a password (second_api.go)
+//	POST /api/v1/login/code                          a one-time code in place of a password (setupcode_password.go)
 //	POST /api/v1/login/key                           a session from the API key that calls, the apps' login by fingerprint
 //	POST /api/v1/logout                              end the session
 //	DELETE /api/v1/me/token                          revoke the token that calls, a session or a key with its sessions
@@ -62,9 +63,9 @@
 //	GET|POST /api/v1/users, /users/{name}, /users/{name}/tokens    the users and their tokens (users_api.go)
 //	POST /api/v1/users/{name}/tokens/{id}/rekey      a new secret for an API key, shown once, its id and label kept
 //	POST /api/v1/users/{name}/register               a registration by OPAQUE, its first step (opaque_api.go)
-//	GET|POST|PUT|DELETE /api/v1/users/{name}/second-factor, POST …/recovery    the second factor (second_api.go)
-//	GET|POST /api/v1/roles, /roles/{key}, /roles/{key}/disabled, /roles/{key}/second-factor   the roles and their sets (roles_api.go)
-//	GET|PUT /api/v1/capabilities, /capabilities/{key}              the capabilities, disabled or not
+//	GET|POST|PUT|DELETE /api/v1/users/{name}/second-factor, POST …/recovery, …/code    the second factor (second_api.go)
+//	GET|POST /api/v1/roles, /roles/{key}, /roles/{key}/disabled    the roles and their sets (roles_api.go)
+//	GET|PUT /api/v1/capabilities, /capabilities/{key}, /capabilities/{key}/second-factor    the capabilities, disabled or not, and needing a second factor
 //	GET  /api/v1/audit                               every request that changed something (audit.go)
 //	GET  /api/v1/commands/{id}                       a write request with its steps on the queue (commands.go)
 //
@@ -92,6 +93,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -334,6 +336,11 @@ type Options struct {
 	cubeClock     func() time.Time
 	noClockCheck  bool
 	clockReadBack time.Duration
+	// keyOnlyChecked, for the tests, is called with the user's name once
+	// Key only's rule has passed on the user as the request read it and
+	// before anything is written (users_api.go): what it changes is what
+	// another request changed meanwhile; nil for none.
+	keyOnlyChecked func(name string)
 	// Deliverers take a user's notifications beside Web Push: an app
 	// embedding the server shows them itself (push.Local).
 	Deliverers []push.Deliverer
@@ -374,14 +381,19 @@ type Options struct {
 	// for defaultRebootStuck (reboot_api.go).
 	rebootStuck time.Duration
 	// TLS, when set, is the certificate source of a server that
-	// terminates TLS itself (internal/serve wraps the listener with
-	// certs.Config): /healthz then reports the certificate as "tls", and
-	// every response carries Strict-Transport-Security for HSTSDays
-	// days, max-age=0 with zero, which clears what a browser remembered.
-	// nil is plain HTTP, with no HSTS header: behind a reverse proxy the
-	// proxy terminates TLS and sets it.
+	// terminates TLS itself (internal/serve, its listener). Its port
+	// answers plain HTTP to this computer, the trusted proxies and the
+	// callers PlainHTTP names (plain.go). On a connection that showed the
+	// public certificate (certs.ShownFrom) every response carries
+	// Strict-Transport-Security for HSTSDays days, max-age=0 with zero,
+	// which clears what a browser remembered; behind a reverse proxy the
+	// proxy terminates TLS and sets it. /healthz and GET /api/v1/system
+	// report the certificate their connection showed as "tls".
 	TLS      certs.Source
 	HSTSDays int
+	// PlainHTTP names the callers answered in plain HTTP beside this
+	// computer and the trusted proxies (ParsePlainHTTP).
+	PlainHTTP PlainHTTP
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For and
 	// X-Real-IP name the client (clientIP); empty, the headers are
 	// ignored.
@@ -390,6 +402,11 @@ type Options struct {
 	// to besides its own (openHostAllowed): MASSIMO_ALLOWED_HOSTS
 	// (ParseAllowedHosts) and the host of MASSIMO_PUBLIC_URL.
 	AllowedHosts []string
+	// KeyInBackups is whether this start puts the key file, identity.key,
+	// into the server's backups (serve -key-in-backups,
+	// MASSIMO_KEY_IN_BACKUPS; keyfile.go): the option of the start, never
+	// a setting of the store.
+	KeyInBackups bool
 	// BackupTLSFiles are the TLS files a server backup carries beside
 	// the store and the settings file (SettingsFile), with their roles,
 	// read at each backup: what serve was started with (internal/serve,
@@ -478,14 +495,20 @@ type Server struct {
 	// user; under factorMu.
 	enrolments map[int64]pendingEnrolment
 	marks      passwordMarks // when a password was last entered on each session (asks.go)
-	oidc       oidcFlows     // the sign-ins through a provider started, and their codes (oidc.go)
-	tickets    *ticketStore
-	refusals   *refusalAudit // nil without a store
+	// codeMarks are when a code of the second factor was last entered on a
+	// session, kept as marks keeps the password's (second_fresh.go).
+	codeMarks passwordMarks
+	oidc      oidcFlows // the sign-ins through a provider started, and their codes (oidc.go)
+	tickets   *ticketStore
+	refusals  *refusalAudit // nil without a store
 	// keyProofs and keyRefusals are the phone's signatures checked per
 	// key and the throttle of the refusals written to a key's row
 	// (keyproof.go).
 	keyProofs   keyProofs
 	keyRefusals keyRefusals
+	// plainRefusals keeps when a refused plain request was last logged
+	// (plain.go).
+	plainRefusals plainRefusals
 	// codeRefusals are the revokes by code that matched no token, or were
 	// refused: one row per address and minute of their own, apart from
 	// the other refused requests (quietAudit); nil without a store.
@@ -1637,8 +1660,8 @@ func (s *Server) routes() {
 			// the web UI's sign-in learns it here, before anyone signs in (store.PasswordRevealKey)
 			h["password_reveal"] = s.opts.Store.PasswordReveal(r.Context())
 		}
-		if s.opts.TLS != nil {
-			h["tls"] = s.opts.TLS.Status()
+		if st, ok := s.shownTLS(r); ok {
+			h["tls"] = st
 		}
 		writeJSON(w, http.StatusOK, h)
 	})
@@ -1703,10 +1726,12 @@ func (s *Server) routes() {
 		})
 	}
 	api("GET /api/v1/cubes", "read", s.listCubes)
+	api("GET /api/v1/key-statements", "none", s.keyStatements)
 	api("POST /api/v1/login", "none", s.login)
 	api("POST /api/v1/login/start", "none", s.loginStart)
 	api("POST /api/v1/login/finish", "none", s.loginFinish)
 	api("POST /api/v1/login/second", "none", s.loginSecond)
+	api("POST /api/v1/login/code", "none", s.loginCode)
 	api("GET /api/v1/login/providers", "none", s.loginProviders)
 	api("POST /api/v1/login/oidc/finish", "none", s.oidcFinish)
 	api("GET /api/v1/login/oidc/callback", "none", s.oidcCallback)
@@ -1717,6 +1742,7 @@ func (s *Server) routes() {
 	api("DELETE /api/v1/me/password-mark", "any", s.forgetPasswordMark)
 	api("POST /api/v1/tokens/revoke", "none", s.revokeByCode)
 	api("GET /api/v1/me", "any", s.me)
+	api("POST /api/v1/me/second-factor", "any", s.unlockSession)
 	api("GET /api/v1/audit", "audit", s.getAudit)
 	api("GET /api/v1/commands/{id}", "read", s.getCommand)
 	api("GET /api/v1/me/preferences", "any", s.getPreferences)
@@ -1750,6 +1776,8 @@ func (s *Server) routes() {
 	api("PUT /api/v1/users/{name}/second-factor", "users", s.confirmSecondFactor)
 	api("DELETE /api/v1/users/{name}/second-factor", "users", s.deleteSecondFactor)
 	api("POST /api/v1/users/{name}/second-factor/recovery", "users", s.renewRecovery)
+	api("POST /api/v1/users/{name}/second-factor/code", "users", s.postFactorCode)
+	api("PUT /api/v1/users/{name}/second-factor/provider", "users", s.putProviderFactor)
 	api("GET /api/v1/users/{name}/identities", "users", s.listIdentities)
 	api("POST /api/v1/users/{name}/identities", "users", s.postIdentity)
 	api("PUT /api/v1/users/{name}/identities/{id}", "users", s.putIdentity)
@@ -1778,9 +1806,9 @@ func (s *Server) routes() {
 	api("PUT /api/v1/roles/{key}", "roles", s.putRole)
 	api("DELETE /api/v1/roles/{key}", "roles", s.deleteRole)
 	api("PUT /api/v1/roles/{key}/disabled", "roles.disable", s.putRoleDisabled)
-	api("PUT /api/v1/roles/{key}/second-factor", "roles", s.putRoleSecondFactor)
 	api("GET /api/v1/capabilities", "capabilities", s.listCapabilities)
 	api("PUT /api/v1/capabilities/{key}", "capabilities", s.putCapability)
+	api("PUT /api/v1/capabilities/{key}/second-factor", "capabilities", s.putCapabilitySecondFactor)
 	api("POST /api/v1/cubes", "cubes", s.postCube)
 	api("PUT /api/v1/cubes/{sn}", "cubes", s.putCube)
 	api("DELETE /api/v1/cubes/{sn}", "cubes", s.deleteCube)
@@ -1851,16 +1879,63 @@ func (s *Server) routes() {
 	inner := cop.Handler(mux)
 	s.handler = inner
 	if s.opts.TLS != nil {
-		// HSTS on every response, the API's included: a browser that saw
-		// it refuses http:// to this host for that long, so it goes out
-		// only from a server that terminates TLS itself, and max-age=0
-		// (-hsts 0) is how a box going back to plain HTTP clears it.
-		hsts := "max-age=" + strconv.Itoa(max(s.opts.HSTSDays, 0)*24*60*60)
-		s.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Strict-Transport-Security", hsts)
-			inner.ServeHTTP(w, r)
-		})
+		s.handler = s.atPort(inner)
 	}
+}
+
+// atPort is the handler of a server that terminates TLS itself: plain
+// HTTP only from the callers it is for (plain.go), and HSTS on a
+// connection that showed the public certificate. A browser that saw HSTS
+// refuses http:// to this host for that long, and a way past a
+// certificate it does not trust, so the box's own certificate never
+// carries it; max-age=0 (-hsts 0) is how a box going back to plain HTTP
+// clears it.
+func (s *Server) atPort(inner http.Handler) http.Handler {
+	hsts := "max-age=" + strconv.Itoa(max(s.opts.HSTSDays, 0)*24*60*60)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil && !s.plainAllowed(r) {
+			s.refusePlain(w, r)
+			return
+		}
+		if shown, ok := certs.ShownFrom(r.Context()); ok && shown.Public {
+			w.Header().Set("Strict-Transport-Security", hsts)
+		}
+		inner.ServeHTTP(w, r)
+	})
+}
+
+// shownTLS is the certificate r's connection showed, as its source
+// describes it now; false for a plain connection, and on a server without
+// TLS.
+func (s *Server) shownTLS(r *http.Request) (certs.Status, bool) {
+	shown, ok := certs.ShownFrom(r.Context())
+	if !ok {
+		return certs.Status{}, false
+	}
+	if l, ok := s.opts.TLS.(interface {
+		Live(certs.Shown) certs.Status
+	}); ok {
+		return l.Live(shown), true
+	}
+	return shown.Status, true
+}
+
+// keyStatements handles GET /api/v1/key-statements, without a sign-in:
+// the signed statements by which an app that pins an earlier certificate
+// or CA comes to pin the server's CA (certs.Statement), none where the
+// server's certificate source keeps none.
+func (s *Server) keyStatements(w http.ResponseWriter, _ *http.Request) error {
+	out := []certs.Statement{}
+	if src, ok := s.opts.TLS.(interface{ Statements() []certs.Statement }); ok {
+		out = append(out, src.Statements()...)
+	}
+	writeJSON(w, http.StatusOK, keyStatementsView{Statements: out})
+	return nil
+}
+
+// keyStatementsView is the answer of GET /api/v1/key-statements.
+type keyStatementsView struct {
+	Statements []certs.Statement `json:"statements"`
 }
 
 // crossOriginRefused answers a write another site's page sent, with 403;
@@ -1891,6 +1966,9 @@ type httpError struct {
 	retryAfter int
 	// etag is the current tag of what a 412 refused a write to.
 	etag string
+	// extra are further fields of the answer: whom a change affects
+	// (second_affected.go).
+	extra map[string]any
 }
 
 func (e *httpError) Error() string { return e.msg }
@@ -1911,6 +1989,7 @@ func (e *httpError) body() map[string]any {
 	if e.etag != "" {
 		b["etag"] = e.etag
 	}
+	maps.Copy(b, e.extra)
 	return b
 }
 
@@ -2507,7 +2586,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	}
 	ch := make(chan event, 64)
 	p := principalOf(r)
-	sub := &subscriber{user: p.userID(), audit: p.has("audit"), bound: p.throughIntegration(), holds: heldNeeds(p), kind: kind, gone: make(chan struct{})}
+	sub := &subscriber{user: p.userID(), audit: p.has("audit"), bound: p.throughIntegration(), holds: heldNeeds(p), withheld: p.withheld, kind: kind, gone: make(chan struct{})}
 	// The last id the client read: the browser's own retry sends the
 	// header, a client that opens a new stream (the web UI, with a fresh
 	// ticket) the parameter; the header is the newer of the two.
@@ -2579,15 +2658,14 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 			s.log.Info("event stream ended: its caller is not let in any more", "cube", rt.cubeSerial(), "remote", s.clientIP(r))
 			return false
 		}
-		if sub.bound {
-			// What the chain holds now: a maximum narrowed while the
-			// stream runs holds back what it no longer reads, as at
-			// the subscriptions (admitPush).
-			holds := heldNeeds(q)
-			rt.subsMu.Lock()
-			sub.holds = holds
-			rt.subsMu.Unlock()
-		}
+		// What the caller holds now: a maximum narrowed, or a capability
+		// marked as needing a second factor, while the stream runs holds
+		// back what it no longer reads, as at the subscriptions
+		// (admitPush), and a session marked since gets it.
+		audit, holds := q.has("audit"), heldNeeds(q)
+		rt.subsMu.Lock()
+		sub.audit, sub.holds, sub.withheld = audit, holds, q.withheld
+		rt.subsMu.Unlock()
 		fmt.Fprint(w, ": keep-alive\n\n")
 		fl.Flush()
 		return true

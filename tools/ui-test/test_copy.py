@@ -299,3 +299,38 @@ def test_bubble_said_once(page, case):
         assert page.evaluate(BUBBLE_STATUS) == "Second", "the region holds it alone"
     finally:
         page.evaluate("() => { hideBubble(); if (window.__sayWatch) window.__sayWatch.disconnect(); }")
+
+
+# A modal dialog of the test with a copy icon in it, which copies "KEQ0000100".
+MODAL = """() => {
+  const dlg = document.createElement('dialog');
+  dlg.id = 'test-modal';
+  dlg.append(copyIcon(() => 'KEQ0000100', 'Copy the serial'));
+  document.body.appendChild(dlg);
+  dlg.showModal();
+}"""
+
+
+def test_bubble_in_a_modal(page, case):
+    """A copy in a modal dialog shows "Copied" inside the dialog, at its
+    control, and says it in the live region, which the modal leaves
+    reachable; once the dialog has closed, the next bubble is in the
+    body again. Fails on the page before: the bubble was in the body, under
+    the dialog's top layer."""
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=page.evaluate("location.origin"))
+    page.evaluate(MODAL)
+    try:
+        page.evaluate("navigator.clipboard.writeText('')")
+        with held_timers(page, "copied"):
+            page.locator("#test-modal .copy-icon").click()
+            assert wait_until(page, "navigator.clipboard.readText().then((t) => t === 'KEQ0000100')", 3), "the icon copies"
+            where = wait_bubble_at(page, "#test-modal .copy-icon", DONE[case.lang])
+            assert where in ("above", "below"), f"Copied shows at the icon: {where}"
+            assert page.evaluate("!!document.querySelector('#test-modal > #bubble') && !!document.querySelector('#test-modal > #bubble-status')"), \
+                "the bubble and its live region inside the dialog"
+            assert wait_until(page, BUBBLE_STATUS + " === %r" % DONE[case.lang], 3), "and it is said"
+        page.evaluate("document.getElementById('test-modal').close()")
+        page.evaluate("showBubble('After', null, { ms: 60000 })")
+        assert page.evaluate("document.getElementById('bubble').parentNode === document.body"), "the next bubble back in the body"
+    finally:
+        page.evaluate("() => { hideBubble(); document.getElementById('test-modal')?.remove(); }")

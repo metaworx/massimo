@@ -38,9 +38,10 @@ var quiet = slog.New(slog.DiscardHandler)
 
 // Open opens the store of dir, of a new temporary directory where dir is
 // "", and closes it at the test's end. Where dir has no massimo.db, its
-// file is first a copy of the template. Open makes node.key and
-// opaque.key in dir as for a fresh store; node.id and tenant.id, which
-// the file holds, are the template's in every copy.
+// file is first a copy of the template. Open makes identity.key and
+// opaque.key in dir, and the record of the keys, as for a fresh store;
+// node.id and tenant.id, which the file holds, are the template's in
+// every copy.
 func Open(t testing.TB, dir string) *store.Store {
 	t.Helper()
 	return OpenAt(t, dir, nil)
@@ -111,7 +112,9 @@ var template = testkit.FileTemplate(store.FileName, build, check)
 // build makes the template: a store the migrations make, closed, which
 // brings the WAL into the file.
 func build(dir string) error {
-	st, err := store.Open(dir, store.Options{Version: version, Logger: quiet})
+	// Without keys: a copy makes its own, and a record of the keys that
+	// the template held would name keys no copy has.
+	st, err := store.Open(dir, store.Options{Version: version, Logger: quiet, NoKeys: true})
 	if err != nil {
 		return err
 	}

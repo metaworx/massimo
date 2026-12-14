@@ -35,7 +35,7 @@ declare global {
    * on a choice's current item, else the first; open, the arrow keys move the focus between them, a list, a field or a
    * radio button in the menu keeping its own.
    */
-  function menuArrows(details: HTMLDetailsElement, selector: string, choice?: boolean, place?: (details: HTMLDetailsElement) => void): void;
+  function menuArrows(details: HTMLDetailsElement, selector: string, choice: boolean, place: (details: HTMLDetailsElement) => void): void;
   /** Puts text on the clipboard; whether it did. */
   function copyText(text: string): Promise<boolean>;
   /** Says in a bubble above el, or with el null at the window's foot, and to a screen reader, that something was copied, or that it could not be. */

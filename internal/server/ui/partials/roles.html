@@ -1,10 +1,11 @@
-<!-- System settings → Roles, a section card: the roles with their sets, a part (ui/src/admin/Roles.tsx) drawn into its body; its pill says where a role's settings are unsaved (ui/src/chrome/); Capabilities for every role is a card of its own (capabilities.html). -->
+<!-- System settings → Roles, a section card: the roles with their sets, a part (ui/src/admin/Roles.tsx) drawn into its body; its pill says where a role's settings are unsaved and its menu ⋯ holds Add a role (ui/src/chrome/); Capabilities for every role is a card of its own (capabilities.html). -->
 <section id="sys-roles" class="tile section-card roles-settings needs-roles" aria-labelledby="sys-roles-h">
   <header class="tile-head section-head">
     <h3 id="sys-roles-h"><button type="button" class="section-fold" aria-expanded="true" aria-controls="sys-roles-body"><svg class="fold-i" aria-hidden="true"><use href="#icon-chevron"/></svg><span class="section-title" data-i18n="roles.title">Roles</span></button></h3>
     <span class="section-badges"></span>
     <span class="section-pill part-slot" data-forms="roles" data-title="roles.title"></span>
     <span data-help="roles" data-help-label="roles.title"></span>
+    <span class="section-menu"></span>
   </header>
   <div id="sys-roles-body" class="section-body" aria-live="polite"></div>
 </section>

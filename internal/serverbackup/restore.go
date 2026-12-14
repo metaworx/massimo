@@ -8,10 +8,13 @@ package serverbackup
 // with the owner's key, held in memory alone, into a temporary directory
 // in the data directory; its store migrated there where older, refused
 // where newer; a pinned local backup taken first; each scope replaced
-// whole in one transaction (internal/store, Restore); opaque.key with
-// users and sign-in, node.key with the identity, the env file and the
-// TLS files where asked for, each file replaced kept beside as
-// <name>.before-restore. Plan answers what a restore would do, and
+// whole in one transaction (internal/store, Restore); the key file
+// (identity.key, and opaque.key beside it) with users and sign-in
+// (identitykey.go), the env file and the TLS files where asked for, each
+// file replaced kept beside as <name>.before-restore, but for the key of
+// the server's own certificate; the hand-over statements of the box's
+// node where it has none. The identity takes node.id and tenant.id and no
+// key. Plan answers what a restore would do, and
 // CheckKey opens a backup and checks its store, changing nothing. Who
 // may restore is the caller's to decide: the owner's routes, or a new
 // box's first-owner window (Block 11).
@@ -23,13 +26,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/safefile"
 	"go.metaworx.ch/massimo/internal/store"
 )
@@ -37,12 +41,6 @@ import (
 // ErrNewerSchema is a backup whose store is of a newer schema than this
 // server's: it is restored once this server is updated (D6-A).
 var ErrNewerSchema = errors.New("serverbackup: the backup's store is newer than this server's; update first")
-
-// ErrNoOpaqueKey is a backup that holds no opaque.key, asked for users
-// and sign-in: the store would reseal every live secret with a key made
-// for the occasion and then lost. It is an ErrNotABackup, whose code the
-// API gives it.
-var ErrNoOpaqueKey = fmt.Errorf("%w: the backup holds no opaque.key, which users and sign-in need", ErrNotABackup)
 
 // BeforeRestoreSuffix is added to the name of a file a restore replaced,
 // which stays beside.
@@ -58,6 +56,11 @@ const maxRestoredFile = 1 << 20
 type TLSPlace struct {
 	Cert, Key string
 	ACMEDir   string
+	// KeyIssued is a Key that is the key of the server's own certificate,
+	// which it issues anew at will and which is none of the box's key
+	// files: a restore keeps no copy of the one it replaces, a key the
+	// box's CA vouches for.
+	KeyIssued bool
 }
 
 // RestoreOptions ask for a restore, its plan or a check with the key.
@@ -73,9 +76,16 @@ type RestoreOptions struct {
 	// Scopes are the scopes (ParseScopes); a plan with none plans
 	// every one.
 	Scopes []string
-	// Identity takes the backup's node.key and node id; without, this
-	// box keeps its own (D7-A).
+	// Identity takes the backup's node id and tenant id; without, this
+	// box keeps its own (D7-A). It takes no key: the key file travels
+	// with users and sign-in alone.
 	Identity bool
+	// IdentityKey is the text of a key file, identity.key or opaque.key,
+	// named for a backup that holds none: held in memory for this call
+	// alone, checked against the backup's record of the keys, and placed
+	// with users and sign-in. Where the backup holds a key file, that is
+	// the one taken.
+	IdentityKey []byte
 	// Env puts the backup's env file at the catalogue's EnvFile, and
 	// TLS its TLS files at TLSPlace, each on its own, since a new box's
 	// paths can differ.
@@ -110,6 +120,13 @@ type PlannedFile struct {
 	Name   string `json:"name"`
 	To     string `json:"to"`
 	Before string `json:"before,omitempty"`
+
+	// data is what the file holds where it is made, not read from the
+	// payload: a key file chosen among the places (identitykey.go), the
+	// hand-over statements of this node.
+	data []byte
+	// noCopy keeps no copy of the file replaced (TLSPlace.KeyIssued).
+	noCopy bool
 }
 
 // PlanCube is a Cube the backup holds, and whether this store holds it.
@@ -132,10 +149,12 @@ type RestorePlan struct {
 	// Cubes are every Cube the backup holds.
 	Cubes []PlanCube `json:"cubes"`
 	// Env is a backup that holds an env file, Files the files the
-	// options would put in place.
+	// options would put in place, Keys what the box's keys are
+	// afterwards.
 	Env   bool          `json:"env"`
 	TLS   int           `json:"tls"`
 	Files []PlannedFile `json:"files"`
+	Keys  PlanKeys      `json:"keys"`
 	// EnvRefused and TLSRefused say why the env file or the TLS files
 	// the backup holds could not be put in place on this box, whether
 	// the options ask for them or not; "" where they could, or where the
@@ -190,6 +209,14 @@ type openedBackup struct {
 	m     Manifest
 	sig   Signature
 	files []InnerFile
+	// key is the backup's key file's 96 bytes where one is found
+	// (chooseKey), keySource where from, rec and hasRec the backup's
+	// record of the keys (none for a backup of the layout before the key
+	// file).
+	key       []byte
+	keySource KeySource
+	rec       store.KeyRecord
+	hasRec    bool
 	// migrated, nodeID and cubes are the store's, once opened.
 	migrated bool
 	nodeID   string
@@ -268,12 +295,17 @@ func (c *Catalogue) openBackup(ctx context.Context, o RestoreOptions, migrate bo
 		return ob, nil
 	}
 	// The backup's store, opened where it was opened: its migrations
-	// run on this copy alone, and its own opaque.key and node.key are
-	// read.
-	st, err := store.Open(ob.dir, store.Options{Version: c.Version, Logger: slog.New(slog.DiscardHandler)})
+	// run on this copy alone, and its own key file is read, or the one
+	// chosen for it (chooseKey).
+	sopts, err := c.chooseKey(ob, o)
 	if err != nil {
 		ob.close()
-		return nil, fmt.Errorf("serverbackup: the backup's store: %w", err)
+		return nil, err
+	}
+	st, err := store.Open(ob.dir, sopts)
+	if err != nil {
+		ob.close()
+		return nil, asKeyMismatch(fmt.Errorf("serverbackup: the backup's store: %w", err))
 	}
 	v, _ := st.SchemaVersion()
 	ob.migrated = v > m.Schema.Version
@@ -293,37 +325,35 @@ func (c *Catalogue) openBackup(ctx context.Context, o RestoreOptions, migrate bo
 }
 
 // storeSelection is what the store replaces for the options: the scopes,
-// the identity's with Identity, and opaque.key with users and sign-in.
-func storeSelection(sel Selection, o RestoreOptions, dir string, dry bool) store.RestoreSelection {
+// the identity's with Identity, and the key file with users and sign-in,
+// from the place chosen for it (chooseKey).
+func storeSelection(sel Selection, o RestoreOptions, ob *openedBackup, dry bool) store.RestoreSelection {
 	scopes := slices.Clone(sel.Scopes)
 	if o.Identity {
 		scopes = append(scopes, ScopeIdentity)
 	}
-	return store.RestoreSelection{Scopes: scopes, Serials: sel.Serials, Source: dir, OpaqueKey: sel.Has(ScopeUsers), DryRun: dry, NoUsers: o.NoUsers,
-		NoData: o.NoData}
+	take := sel.Has(ScopeUsers)
+	return store.RestoreSelection{Scopes: scopes, Serials: sel.Serials, Source: ob.dir, SourceKey: ob.key, TakeKey: take, DryRun: dry, NoUsers: o.NoUsers,
+		NoData: o.NoData, MergeFormer: take && ob.proves()}
 }
 
 // placeFiles are the files of the backup the options put in place, and
-// where: opaque.key with users and sign-in, node.key with the identity,
-// the env file and the TLS files where asked for. A backup without
-// opaque.key is refused users and sign-in (ErrNoOpaqueKey). A file asked for that
-// the backup lacks, or that has no place on this box, is an error.
+// where: the key file with users and sign-in, as identity.key and, beside
+// it, opaque.key, so that a build before this one finds its own; the env
+// file and the TLS files where asked for. Users and sign-in without a
+// key file found (chooseKey) are refused (ErrNoIdentityKey). A file
+// asked for that the backup lacks, or that has no place on this box, is
+// an error.
 func (c *Catalogue) placeFiles(ob *openedBackup, sel Selection, o RestoreOptions) ([]PlannedFile, error) {
 	var out []PlannedFile
 	dataDir := c.Store.Dir()
 	if sel.Has(ScopeUsers) {
-		f, ok := ob.file(RoleOpaqueKey)
-		if !ok {
-			return nil, ErrNoOpaqueKey
+		if ob.key == nil {
+			return nil, ErrNoIdentityKey
 		}
-		out = append(out, PlannedFile{Role: f.Role, Name: f.Name, To: store.OpaqueKeyPath(dataDir)})
-	}
-	if o.Identity {
-		f, ok := ob.file(RoleNodeKey)
-		if !ok {
-			return nil, ErrNoNodeKey
-		}
-		out = append(out, PlannedFile{Role: f.Role, Name: f.Name, To: store.KeyPath(dataDir)})
+		out = append(out,
+			PlannedFile{Role: RoleIdentityKey, Name: store.IdentityKeyFileName, To: store.IdentityKeyPath(dataDir), data: store.EncodeIdentityKey(ob.key)},
+			PlannedFile{Role: RoleOpaqueKey, Name: store.OpaqueKeyFileName, To: store.OpaqueKeyPath(dataDir), data: store.EncodeOpaqueKey(ob.key)})
 	}
 	if o.Env {
 		f, ok := ob.file(RoleEnv)
@@ -343,11 +373,12 @@ func (c *Catalogue) placeFiles(ob *openedBackup, sel Selection, o RestoreOptions
 			}
 			n++
 			var to string
+			noCopy := false
 			switch {
 			case f.Role == RoleTLSCert:
 				to = o.TLSPlace.Cert
 			case f.Role == RoleTLSKey:
-				to = o.TLSPlace.Key
+				to, noCopy = o.TLSPlace.Key, o.TLSPlace.KeyIssued
 			case o.TLSPlace.ACMEDir != "":
 				to = filepath.Join(o.TLSPlace.ACMEDir, acmeName(f))
 			}
@@ -355,7 +386,7 @@ func (c *Catalogue) placeFiles(ob *openedBackup, sel Selection, o RestoreOptions
 				return nil, fault(ErrNoTLSPlace, map[string]any{"file": f.Name, "role": string(f.Role)},
 					"serverbackup: this server has no place for the TLS file %s (%s)", f.Name, f.Role)
 			}
-			out = append(out, PlannedFile{Role: f.Role, Name: f.Name, To: to})
+			out = append(out, PlannedFile{Role: f.Role, Name: f.Name, To: to, noCopy: noCopy})
 		}
 		if n == 0 {
 			return nil, ErrNoTLSFiles
@@ -369,6 +400,40 @@ func (c *Catalogue) placeFiles(ob *openedBackup, sel Selection, o RestoreOptions
 		}
 	}
 	return out, nil
+}
+
+// handover is the backup's hand-over statements where this box takes
+// them: those that name the node it has after the restore, into a box
+// that has none of its own, whatever else the restore takes, so that a
+// box set up on a new disk with its kept key still leads apps over.
+// Where the place cannot be written they are left, and logged.
+func (c *Catalogue) handover(ob *openedBackup, o RestoreOptions) []PlannedFile {
+	f, ok := ob.file(RoleHandover)
+	if !ok {
+		return nil
+	}
+	to := certs.HandoverPath(c.Store.Dir())
+	if _, err := os.Lstat(to); !errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	node := c.Store.NodeID()
+	if o.Identity {
+		node = ob.nodeID
+	}
+	b, err := readInner(ob.dir, f.Name)
+	if err != nil {
+		c.log().Warn("the backup's hand-over statements are left", "error", err)
+		return nil
+	}
+	data, ok := certs.StatementsOfNode(b, node)
+	if !ok {
+		return nil
+	}
+	if err := writable(filepath.Dir(to)); err != nil {
+		c.log().Warn("the backup's hand-over statements are left: this server cannot write their place", "path", to, "error", err)
+		return nil
+	}
+	return []PlannedFile{{Role: f.Role, Name: f.Name, To: to, data: data}}
 }
 
 // writable reports whether this process may make a file in dir, a
@@ -442,8 +507,9 @@ func (c *Catalogue) Plan(ctx context.Context, o RestoreOptions) (RestorePlan, er
 		return RestorePlan{}, err
 	}
 	defer ob.close()
-	p := RestorePlan{Manifest: ob.m, ThisBox: ob.sig.Verdict(c.Store.NodePublicKey()) == ThisBox, NodeID: ob.nodeID, Migrated: ob.migrated,
+	p := RestorePlan{Manifest: ob.m, ThisBox: ob.sig.Verdict(c.Store.NodeKeys()...) == ThisBox, NodeID: ob.nodeID, Migrated: ob.migrated,
 		Selection: sel, Env: ob.m.Files.Env, TLS: ob.m.Files.TLS}
+	p.Keys = c.planKeys(ctx, ob, sel)
 	live := map[string]bool{}
 	if cs, err := c.Store.Cubes(ctx); err == nil {
 		for _, cb := range cs {
@@ -467,14 +533,24 @@ func (c *Catalogue) Plan(ctx context.Context, o RestoreOptions) (RestorePlan, er
 		p.Refused, p.RefusedBy = err.Error(), err
 		return p, nil
 	}
-	p.Report, err = c.Store.Restore(ctx, storeSelection(sel, o, ob.dir, true))
+	p.Files = append(p.Files, c.handover(ob, o)...)
+	p.Report, err = c.Store.Restore(ctx, storeSelection(sel, o, ob, true))
 	switch {
-	case errors.Is(err, store.ErrRestoreMissing), errors.Is(err, store.ErrRestoreNoOwner):
+	case errors.Is(err, store.ErrRestoreNoSourceKey):
+		err = noKeyFor(err)
+		p.Refused, p.RefusedBy = err.Error(), err
+	case errors.Is(err, store.ErrRestoreMissing), errors.Is(err, store.ErrRestoreNoOwner), errors.Is(err, store.ErrKeyReplaced):
 		p.Refused, p.RefusedBy = err.Error(), err
 	case err != nil:
 		return p, fmt.Errorf("serverbackup: %w", err)
 	}
 	return p, nil
+}
+
+// noKeyFor is the store's refusal of sealed rows without a key file, as
+// ErrNoIdentityKey, whose words and code the answer has.
+func noKeyFor(err error) error {
+	return fmt.Errorf("%w (%v)", ErrNoIdentityKey, err)
 }
 
 // Restore restores the options' scopes and files from a backup (see the
@@ -501,31 +577,49 @@ func (c *Catalogue) Restore(ctx context.Context, o RestoreOptions) (Restored, er
 	if err != nil {
 		return res, err
 	}
+	files = append(files, c.handover(ob, o)...)
 	data := make([][]byte, len(files))
 	for i, f := range files {
-		if data[i], err = readInner(ob.dir, f.Name); err != nil {
+		if f.data != nil {
+			data[i] = f.data
+		} else if data[i], err = readInner(ob.dir, f.Name); err != nil {
 			return res, err
 		}
+		if f.Role == RoleEnv {
+			// The option that includes the key file is the box's own.
+			box, _ := os.ReadFile(c.EnvFile)
+			data[i] = keepKeyOption(data[i], box)
+		}
 	}
-	ss := storeSelection(sel, o, ob.dir, true)
+	ss := storeSelection(sel, o, ob, true)
 	if len(ss.Scopes) > 0 {
 		if res.Report, err = c.Store.Restore(ctx, ss); err != nil {
+			if errors.Is(err, store.ErrRestoreNoSourceKey) {
+				err = noKeyFor(err)
+			}
 			return res, err
 		}
 	}
 	// Every file is written beside its place before anything changes,
 	// so that nothing but a rename is left once the store is restored.
-	staged, err := stageFiles(files, data)
+	staged, err := stageFiles(files, data, c.now())
 	if err != nil {
 		return res, err
 	}
 	defer func() {
 		for _, st := range staged {
-			st.discard()
+			// A key file staged and not placed after the commit is the
+			// only copy of the key the store now names: it stays.
+			st.discard(res.Committed)
 		}
 	}()
 	if !o.NoBackupFirst {
-		b, outs, err := c.Make(ctx, MakeRequest{Trigger: TriggerBeforeRestore, UserID: o.UserID, Local: true, PinFor: PinBefore})
+		// A restore that changes the box's key takes a backup that holds
+		// the key it replaces, whatever the box's option says, so that
+		// the old key is never the one thing lost.
+		keys := c.planKeys(ctx, ob, sel)
+		b, outs, err := c.Make(ctx, MakeRequest{Trigger: TriggerBeforeRestore, UserID: o.UserID, Local: true, PinFor: PinBefore,
+			KeyInBackups: keys.Taken && keys.Changes})
 		res.Before, res.Steps = b, outs
 		if err != nil {
 			return res, fmt.Errorf("serverbackup: the backup before the restore: %w", err)
@@ -546,6 +640,9 @@ func (c *Catalogue) Restore(ctx context.Context, o RestoreOptions) (Restored, er
 	for i := range staged {
 		f, err := staged[i].commit(rename)
 		if err != nil {
+			if kept := staged[i].keptKey(); kept != "" {
+				err = fmt.Errorf("%w (the key file stays staged as %s: with the server stopped, rename it to %s before the next start)", err, kept, f.To)
+			}
 			failed = append(failed, fmt.Errorf("%s: %w", f.To, err))
 			continue
 		}
@@ -587,21 +684,22 @@ type stagedFile struct {
 	f         PlannedFile
 	tmp       string // the new file; "" where the place holds it already
 	tmpBefore string // the copy of the file replaced; "" for none
+	now       time.Time
 }
 
 // stageFiles writes each file beside its place, mode the replaced
 // file's or 0600, with a copy of the replaced one, fsynced; where one
 // fails, those written are removed and nothing else has changed.
-func stageFiles(files []PlannedFile, data [][]byte) ([]stagedFile, error) {
+func stageFiles(files []PlannedFile, data [][]byte, now time.Time) ([]stagedFile, error) {
 	var out []stagedFile
 	fail := func(err error) ([]stagedFile, error) {
 		for _, st := range out {
-			st.discard()
+			st.discard(false)
 		}
 		return nil, fmt.Errorf("serverbackup: %w", err)
 	}
 	for i, f := range files {
-		st := stagedFile{f: f}
+		st := stagedFile{f: f, now: now}
 		old, err := os.ReadFile(f.To)
 		mode := os.FileMode(0o600)
 		switch {
@@ -609,10 +707,14 @@ func stageFiles(files []PlannedFile, data [][]byte) ([]stagedFile, error) {
 			out = append(out, st)
 			continue
 		case err == nil:
-			if fi, err := os.Stat(f.To); err == nil {
+			// A key file is 0600 whatever mode the one replaced had.
+			if fi, err := os.Stat(f.To); err == nil && !f.Role.keyFile() {
 				mode = fi.Mode().Perm()
 			}
-			if st.tmpBefore, err = writeBeside(f.To, old, 0o600); err != nil {
+			if f.noCopy {
+				break
+			}
+			if st.tmpBefore, err = writeBeside(f.To, old, 0o600, "restore-before-"); err != nil {
 				return fail(err)
 			}
 		case !errors.Is(err, fs.ErrNotExist):
@@ -622,8 +724,8 @@ func stageFiles(files []PlannedFile, data [][]byte) ([]stagedFile, error) {
 				return fail(err)
 			}
 		}
-		if st.tmp, err = writeBeside(f.To, data[i], mode); err != nil {
-			st.discard()
+		if st.tmp, err = writeBeside(f.To, data[i], mode, "restore-"); err != nil {
+			st.discard(false)
 			return fail(err)
 		}
 		out = append(out, st)
@@ -631,10 +733,13 @@ func stageFiles(files []PlannedFile, data [][]byte) ([]stagedFile, error) {
 	return out, nil
 }
 
-// writeBeside writes b to a new hidden file beside path, fsynced, and
-// returns its name.
-func writeBeside(path string, b []byte, mode os.FileMode) (string, error) {
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".restore-*")
+// writeBeside writes b to a new hidden file beside path, named for the
+// file and kind ("restore-" for the new file, "restore-before-" for the
+// copy of the one replaced; internal/store looks for the first among the
+// key files at a start that finds them wrong), fsynced, and returns its
+// name.
+func writeBeside(path string, b []byte, mode os.FileMode, kind string) (string, error) {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"."+kind+"*")
 	if err != nil {
 		return "", err
 	}
@@ -661,6 +766,9 @@ func (st *stagedFile) commit(rename func(from, to string, wait time.Duration) er
 	f := st.f
 	if st.tmpBefore != "" {
 		before := f.To + BeforeRestoreSuffix
+		if f.Role.keyFile() {
+			before = freeBeforeName(before, st.now)
+		}
 		if err := rename(st.tmpBefore, before, 0); err != nil {
 			return f, err
 		}
@@ -675,8 +783,46 @@ func (st *stagedFile) commit(rename func(from, to string, wait time.Duration) er
 	return f, nil
 }
 
-// discard removes what is still staged.
-func (st stagedFile) discard() {
+// freeBeforeName is the name the copy of a replaced key file takes: the
+// plain <name>.before-restore where none is there, else with the day
+// and, on a day's second, a number after it, so that the key a restore
+// replaced is never overwritten by the next restore's.
+func freeBeforeName(name string, now time.Time) string {
+	free := func(p string) bool {
+		_, err := os.Lstat(p)
+		return errors.Is(err, fs.ErrNotExist)
+	}
+	if free(name) {
+		return name
+	}
+	dated := name + "." + now.UTC().Format("2006-01-02")
+	if free(dated) {
+		return dated
+	}
+	for n := 2; ; n++ {
+		if p := dated + "." + strconv.Itoa(n); free(p) {
+			return p
+		}
+	}
+}
+
+// keptKey is the staged new key file that a failed placing leaves
+// behind, "" for a file that is no key file or is placed.
+func (st stagedFile) keptKey() string {
+	if st.f.Role.keyFile() {
+		return st.tmp
+	}
+	return ""
+}
+
+// discard removes what is still staged; with keepKeys a staged key file
+// stays, the new one and the copy of the one it replaces, which a
+// failed rename after the store's commit has left as the only places
+// the keys are.
+func (st stagedFile) discard(keepKeys bool) {
+	if keepKeys && st.f.Role.keyFile() {
+		return
+	}
 	for _, p := range []string{st.tmp, st.tmpBefore} {
 		if p != "" {
 			os.Remove(p)
@@ -698,6 +844,6 @@ func (c *Catalogue) CheckKey(ctx context.Context, o RestoreOptions) (KeyCheck, e
 	if err != nil {
 		return KeyCheck{}, err
 	}
-	return KeyCheck{Manifest: ob.m, ThisBox: ob.sig.Verdict(c.Store.NodePublicKey()) == ThisBox, Files: ob.files, Integrity: lines,
+	return KeyCheck{Manifest: ob.m, ThisBox: ob.sig.Verdict(c.Store.NodeKeys()...) == ThisBox, Files: ob.files, Integrity: lines,
 		OK: len(lines) == 1 && lines[0] == "ok"}, nil
 }

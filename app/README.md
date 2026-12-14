@@ -126,7 +126,16 @@ so every build of a version counts on from its first tag:
 | the nightly build 227 commits on | `0.16.0-alpha.1-227-g<commit>` | 16000227 |
 | `v0.16.0` cut two commits later | `0.16.0` | 16000229 |
 | `v0.17.0-alpha.1` | `0.17.0-alpha.1` | 17000000 |
+| the nightly build on `main`, which builds for 0.18 before it has a tag (`packaging/line`), after `v0.17.0-alpha.1` | `0.18.0-0.dev-<n>-g<commit>` | 17000227 for the 227th commit after the tag, still counted from it |
 
+A build between tags is named by `packaging/version.sh`:
+`git describe`'s name, or the line's own, `0.dev`, as in the last row,
+where `<n>` counts every commit the build holds.
+Its versionCode counts from the base tag the script names with `base-tag`:
+the nearest tag of the branch's own release line (`packaging/line`) where it has one,
+so that an older line's release merged upward,
+which `git describe` would find nearer, cannot bring the code down,
+and Android refuses a lower one; else the nearest tag there is.
 The nightly build gives its version to Gradle as `-Pmassimo.version` and
 `-Pmassimo.versionCode`; a debug build's versionName ends in `-dev`.
 `packaging/app-version.sh check` says whether the file is its tag's,
@@ -289,28 +298,12 @@ adb connect 192.168.1.30:41000
 
 The two ports are the ones the phone shows, the first with the pairing code.
 A server for the phone to try is a `serve` against the fake Cube in WSL,
-as `tools/ui-test/run.sh` starts one (never with the checkout's `.env`),
-reached through `adb reverse` as `http://127.0.0.1:8099/` on the phone:
-
-```bash
-adb reverse tcp:8099 tcp:8099
-```
-
-The phone test of 2026-11-17 ran such a `serve` with `-tls self-signed`
-and `-listen 127.0.0.1:9443`, in an empty directory of its own,
-so that adding it shows the fingerprint sheet;
-on the phone it is then `https://127.0.0.1:9443/`:
-
-```bash
-adb reverse tcp:9443 tcp:9443
-```
-
-`adb reverse` can stall on one port:
-on that test the phone's connections to port 8443 never reached WSL,
-while 9443 to the same server worked.
-A port that stalls is left for another, on both sides.
-Type the whole URL, with `https://`, which the page probes over one connection;
-`host:port` probes two, by HTTPS and by HTTP (`docs/app.md`).
+reached through `adb reverse`.
+`tools/app-phone/rig.sh` builds, starts and watches such servers
+([tools/app-phone/README.md](../tools/app-phone/README.md)):
+the stores that stay between runs, the audit, the ports,
+and what the phone checks learned,
+the port that stalls and the whole URL to type.
 
 A debug build lets Chrome's DevTools inspect the WebView.
 Its socket is `webview_devtools_remote_<pid>`, forwarded to a port in WSL:

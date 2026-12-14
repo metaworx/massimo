@@ -63,7 +63,7 @@ import { showCard } from "../shared/card";
 import { ResultLine } from "../shared/badge";
 import { Copy } from "../shared/copy";
 import { hid } from "../shared/cls";
-import { useLang } from "../shared/lang";
+import { tParts, useLang } from "../shared/lang";
 import { NewPassword, newPasswordProblem, useListWait } from "../shared/password";
 import { busyProps, useBusy } from "../shared/question";
 import { UserNameField, useNameCheck, wordNameError } from "../shared/username";
@@ -71,6 +71,7 @@ import { me } from "../shared/me";
 import { keptOpen } from "../shared/owner";
 import { showView } from "../shared/pages";
 import { session, stillSession } from "../shared/session";
+import { TlsCommand } from "../shared/tlscommand";
 import { keepOnce, offer } from "./app";
 import { FromBackup } from "./FromBackup";
 import { KeepOpen } from "./KeepOpen";
@@ -259,7 +260,7 @@ export function Owner() {
             <p class="muted">{t("setup.text")}</p>
             {/* the command on a line of its own, never wrapped, copied by a tap or by its icon (AP MobileApp, Block 20) */}
             <p id="setup-command" class="setup-command" translate={false}><Copy text={OWNER_COMMAND} icon cls="mono setup-command-text" /></p>
-            <p id="setup-tls" class={"notice small" + hid(!card.selfSigned)} role="note">{t("header.selfSigned")}</p>
+            <p id="setup-tls" class={"notice small" + hid(!card.selfSigned)} role="note">{tParts("header.selfSigned", {}, { command: <TlsCommand /> })}</p>
             <UserNameField label={t("users.name")} id="setup-user" msgId="setup-name-msg" nc={nc} autocomplete="username" inputRef={nameRef} typed={setTypedName} />
             <NewPassword ids={["setup-password", "setup-again"]} label={t("login.password")} inputRefs={[passRef, againRef]} required reset={opened + succeeded}
               context={() => [typedName]} refused={refused} suggest />

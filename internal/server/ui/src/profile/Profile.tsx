@@ -11,26 +11,28 @@
  * for a user with keys only, its fields the form's own state alone, never
  * a draft; the second factor (Factor.tsx), above it a notice where the role requires one and there is none; the own sessions and keys (shared/tokens.tsx), the API key the
  * page's address names marked and brought into view; and the own linked
- * accounts (shared/identities.tsx) with Link per enabled provider
- * and a link come back shown before it is stored. Behind the last button
- * of each group an ⓘ explains its buttons. Another user signed in draws
- * all of it from nothing.
+ * accounts (shared/identities.tsx), each with its menu ⋯, and Link per
+ * enabled provider that has no account yet under them, a link come back
+ * shown before it is stored. An ⓘ explains each group's buttons, at the
+ * right end of its title's row. Change password and the
+ * second factor are folds of one kind (Foldable, shared/fold.tsx).
+ * Another user signed in draws all of it from nothing.
  */
 
-import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { User } from "../api";
-import { Notice, ResultLine } from "../shared/badge";
+import { Badge, Notice, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { FormFooter, TextField, useDraft } from "../shared/field";
-import { Fold } from "../shared/fold";
+import { Foldable } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { useHelp } from "../shared/help";
 import { Identities } from "../shared/identities";
 import { useLang } from "../shared/lang";
 import { NewPassword, newPasswordProblem, PasswordField, useListWait } from "../shared/password";
-import { can, me, needsCurrent, profileOf } from "../shared/me";
+import { can, factorMissing, me, needsCurrent, profileOf } from "../shared/me";
 import { BusyButton } from "../shared/question";
+import { fmtDate, fmtWhen } from "../shared/time";
 import { Tokens } from "../shared/tokens";
 import { Factor } from "./Factor";
 import { cancelLink, changePassword, confirmLink, passwordMsg, profileMsg, run, saveName, startLink } from "./send";
@@ -89,6 +91,18 @@ function NameForm({ u }: { u: User }) {
 }
 
 /**
+ * closePassword closes Change password once the change is taken and puts
+ * the focus on its title, unless the user went to something else while it
+ * was under way.
+ */
+function closePassword(): void {
+  profile.passwordOpen = false;
+  const title = document.getElementById("me-password-title");
+  const at = document.activeElement;
+  if (title && (!at || at === document.body || title.closest("details")?.contains(at))) title.focus();
+}
+
+/**
  * PasswordForm is Change password, for a user with a password, with the
  * current one, or Set a password for a user with keys only, without it
  * and with a line saying what a password adds; the new one twice. What is
@@ -102,7 +116,11 @@ function NameForm({ u }: { u: User }) {
  * so under the repetition alone and puts the focus in it (AP MobileApp,
  * D118-A); a repetition left empty, which no line under it says, the
  * form's line says, as it says a current password left empty where it is
- * needed (needsCurrent), the focus in that field.
+ * needed (needsCurrent), the focus in that field. The summary says when the
+ * password was last set, a badge with the date and, as its tooltip, the
+ * time, none where the server holds no date (AP UiCleanup, Block 2). A
+ * change taken closes the section, its fields empty, with the focus on its
+ * title and a toast (send.ts; D67-A).
  */
 function PasswordForm({ who }: { who: User }) {
   useLang();
@@ -126,6 +144,10 @@ function PasswordForm({ who }: { who: User }) {
     form.place("password").changed();
   };
   const help = useHelp("profilePassword", t("me.changePassword"));
+  const changedAt = who.password_changed_at;
+  const summary = changedAt
+    ? <>{t(title)}<Badge kind="mode" text={t("me.passwordChangedOn", { date: fmtDate(changedAt) })} title={fmtWhen(changedAt)} /></>
+    : t(title);
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (form.look === "saving") return;
@@ -152,10 +174,13 @@ function PasswordForm({ who }: { who: User }) {
       return true;
     };
     if (listWait.stops(ev, () => newRef.current?.value || "", refuses)) return;
-    form.save(() => changePassword(who, current, password));
+    form.save(() => changePassword(who, current, password).then((ok) => {
+      if (ok) closePassword();
+      return ok;
+    }));
   };
   return (
-    <Fold id="me-password" cls="" open={profile.passwordOpen} onToggle={(o) => { profile.passwordOpen = o; }} summary={t(title)} summaryProps={{ id: "me-password-title" }}>
+    <Foldable id="me-password" open={profile.passwordOpen} onToggle={(o) => { profile.passwordOpen = o; }} summary={summary} summaryProps={{ id: "me-password-title" }}>
       <p id="me-password-hint" class={"muted small" + hid(hasPw)}>{t("me.setPasswordHint")}</p>
       <form {...form.props} id="me-password-form" onSubmit={submit}>
         <PasswordField label={t("users.currentPassword")} id="me-current" name="current_password" autocomplete="current-password"
@@ -168,7 +193,7 @@ function PasswordForm({ who }: { who: User }) {
         <ResultLine id="me-password-msg" cls="small cubes-msg" role="status" res={said.password} />
         {help.text}
       </form>
-    </Fold>
+    </Foldable>
   );
 }
 
@@ -208,16 +233,19 @@ function LinkConfirm({ u, c }: { u: User; c: Confirm }) {
   );
 }
 
-/** LinkButtons are Link per enabled provider, Link again where the account there is linked, and the group's ⓘ after the last. */
-function LinkButtons({ u, list, help }: { u: User; list: { provider: string; bound: boolean }[]; help: ComponentChildren }) {
-  const providers = appBridge() ? [] : profile.providers; // the app's WebView the providers refuse
+/**
+ * LinkButtons are Link {name} per enabled provider that has no linked
+ * account yet, under the list (AP Dropdowns v1.3, Block 11); Link {name}
+ * again, for one that has, is in the account's ⋯ (shared/identities.tsx),
+ * and the group's ⓘ is in the title's row. Nothing where every provider
+ * is linked, and in the app, whose WebView the providers refuse.
+ */
+function LinkButtons({ u, list }: { u: User; list: { provider: string; bound: boolean }[] }) {
+  const providers = appBridge() ? [] : profile.providers.filter((p) => !list.some((i) => i.provider === p.key && i.bound));
+  if (!providers.length) return null;
   return (
     <div class="profile-link-buttons">
-      {providers.map((p) => {
-        const linked = list.some((i) => i.provider === p.key && i.bound);
-        return <BusyButton key={p.key} label={t(linked ? "profile.linkAgain" : "profile.link", { name: p.name })} data={{ provider: p.key }} run={() => startLink(u.name, p.key)} />;
-      })}
-      {help}
+      {providers.map((p) => <BusyButton key={p.key} label={t("profile.link", { name: p.name })} data={{ provider: p.key }} run={() => startLink(u.name, p.key)} />)}
     </div>
   );
 }
@@ -245,32 +273,26 @@ function Mine({ who }: { who: User }) {
   useLang();
   const u = profile.user && profile.user.name === who.name ? profile.user : null;
   const c = profile.confirm;
-  const linked = useHelp("profileLinked", t("profile.linked"));
   const ofIntegration = !!who.integration;
   return (
     <>
       <div id="profile-name">{u && <NameForm u={u} />}</div>
       {ofIntegration ? <p id="me-no-sign-in" class="muted small user-no-sign-in">{t("users.integrationNoSignIn")}</p> : <PasswordForm who={who} />}
-      {u && !ofIntegration && u.second_factor_required && !u.second_factor && u.has_password && (
+      {u && !ofIntegration && factorMissing(u) && (
         <Notice id="me-factor-required" cls="small" role="note" text={t("factor.required")} />
       )}
-      {u && !ofIntegration && (u.has_password || u.second_factor) && <Factor u={u} />}
+      {u && !ofIntegration && (u.has_password || u.second_factor || u.second_factor_required || me.value?.setup_without_code) && <Factor u={u} />}
       <div id="profile-tokens">
-        {u && <Tokens u={u} off={false} open reads={profile.reads} run={run} say={profileMsg} labelId={"profile-key-label-" + u.name} forms={keyForms} help="profileTokens"
+        {u && <Tokens u={u} off={false} open reads={profile.reads} run={run} say={profileMsg} labelId={"profile-key-label-" + u.name} forms={keyForms} keyOpen={profile.keyOpen} onKeyOpen={(o) => { profile.keyOpen = o; }} help="profileTokens"
           marked={profile.marked} drawn={keysDrawn} listOnly={ofIntegration} keeps={!ofIntegration && keepsOwn(u)} ends={!ofIntegration} />}
       </div>
       <div id="profile-identities">
         {u && c && !ofIntegration && <LinkConfirm key={c.code} u={u} c={c} />}
         {u && (
           <Identities u={u} off={false} open reads={profile.reads} providers={profile.providers} run={run} say={profileMsg} title={t("profile.linked")}
-            none={t("profile.linkedNone")} cls="profile-identities" quiet offer={!ofIntegration && !appBridge() && profile.providers.length > 0} after={(list) => (
-              ofIntegration ? null : (
-                <>
-                  <LinkButtons u={u} list={list} help={linked.button} />
-                  {linked.text}
-                </>
-              )
-            )} />
+            none={t("profile.linkedNone")} cls="profile-identities" help={ofIntegration ? undefined : "profileLinked"} quiet
+            offer={!ofIntegration && !appBridge() && profile.providers.length > 0} link={ofIntegration || appBridge() ? undefined : (key) => startLink(u.name, key)}
+            after={(list) => (ofIntegration ? null : <LinkButtons u={u} list={list} />)} />
         )}
       </div>
     </>

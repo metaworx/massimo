@@ -28,9 +28,12 @@ const browseOtherBox = 2 * time.Second
 
 // restoreRequest is the body of the restore's routes: the key file's
 // text, the scopes (serverbackup.ParseScopes), and whether to take the
-// backup's identity, its env file and its TLS files.
+// backup's identity, its env file and its TLS files; identity_key is the
+// text of a key file for a backup that holds none, held in memory for the
+// request alone (AP ServerTrust v1.1, Block 2).
 type restoreRequest struct {
 	KeyFile      string   `json:"key_file"`
+	IdentityKey  string   `json:"identity_key"`
 	Scopes       []string `json:"scopes"`
 	TakeIdentity bool     `json:"take_identity"`
 	Env          bool     `json:"env"`
@@ -53,12 +56,28 @@ func (s *Server) restoreOptions(r *http.Request) (serverbackup.RestoreOptions, e
 	if _, err := serverbackup.ParseScopes(req.Scopes); err != nil {
 		return serverbackup.RestoreOptions{}, fail(http.StatusBadRequest, "%v", err)
 	}
+	idKey, err := identityKeyOf(req.IdentityKey)
+	if err != nil {
+		return serverbackup.RestoreOptions{}, err
+	}
 	o := serverbackup.RestoreOptions{Backup: r.PathValue("id"), Key: []byte(req.KeyFile), Scopes: req.Scopes, Identity: req.TakeIdentity,
-		Env: req.Env, TLS: req.TLS, UserID: principalOf(r).userID()}
+		IdentityKey: idKey, Env: req.Env, TLS: req.TLS, UserID: principalOf(r).userID()}
 	if s.opts.RestoreTLSPlace != nil {
 		o.TLSPlace = s.opts.RestoreTLSPlace()
 	}
 	return o, nil
+}
+
+// identityKeyOf reads the text of a key file a restore names: nil for
+// none, 400 for one that is not a key file.
+func identityKeyOf(text string) ([]byte, error) {
+	if text == "" {
+		return nil, nil
+	}
+	if _, err := store.ParseIdentityKey([]byte(text)); err != nil {
+		return nil, refuseSaying(http.StatusBadRequest, err.Error(), codeServerIdentityKeyBad)
+	}
+	return []byte(text), nil
 }
 
 // restoreFail maps an error of a restore to the refusal a page meets,
@@ -71,6 +90,12 @@ func restoreFail(err error) error {
 		return refuseSaying(http.StatusUnprocessableEntity, err.Error(), codeServerBackupKeyWrong)
 	case errors.Is(err, serverbackup.ErrNewerSchema):
 		return refuseSaying(http.StatusUnprocessableEntity, err.Error(), codeServerBackupNewerSchema)
+	case errors.Is(err, serverbackup.ErrNoIdentityKey):
+		return refuseSaying(http.StatusUnprocessableEntity, err.Error(), codeServerRestoreNoIdentityKey)
+	case errors.Is(err, store.ErrKeyReplaced):
+		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreKeyReplaced)
+	case errors.Is(err, store.ErrKeyMismatch):
+		return refuseSaying(http.StatusUnprocessableEntity, err.Error(), codeServerRestoreKeyWrong)
 	}
 	if c, params := sbOwnCode(err, sbPlaces); c != nil {
 		he := c.refusal(http.StatusBadGateway)
@@ -143,7 +168,7 @@ func (s *Server) planServerRestore(w http.ResponseWriter, r *http.Request) error
 		"backup": map[string]any{"uuid": p.Manifest.UUID, "time": p.Manifest.Created, "trigger": p.Manifest.Trigger, "label": p.Manifest.Label,
 			"version": p.Manifest.Version, "schema": p.Manifest.Schema.Version},
 		"identity": id, "migrated": p.Migrated, "scopes": p.Selection.Scopes, "serials": p.Selection.Serials, "cubes": orEmpty(p.Cubes),
-		"env": p.Env, "tls": p.TLS, "env_refused": p.EnvRefused, "tls_refused": p.TLSRefused, "files": orEmpty(p.Files), "report": p.Report,
+		"env": p.Env, "tls": p.TLS, "env_refused": p.EnvRefused, "tls_refused": p.TLSRefused, "files": orEmpty(p.Files), "keys": p.Keys, "report": p.Report,
 		"refused": p.Refused,
 		"restart": planRestart(v),
 	}
@@ -292,8 +317,8 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 }
 
 // restartNeeded is why a restore cannot go without the restart v
-// allows: users and sign-in take the backup's opaque.key, the identity
-// its node.key, and the server holds both in memory; "" where it can.
+// allows: users and sign-in take the backup's key file, the identity its
+// node id, and the server holds both in memory; "" where it can.
 func restartNeeded(o serverbackup.RestoreOptions, v restartView) string {
 	sel, _ := serverbackup.ParseScopes(o.Scopes)
 	if v.Available || !sel.Has(serverbackup.ScopeUsers) && !o.Identity {

@@ -181,6 +181,7 @@ func TestPushIdentityMigrationRemovesTheRowsOfBefore(t *testing.T) {
 			t.Fatalf("the release's rows: %v", got)
 		}
 		db.Close()
+		putKey(t, dir)
 		s := openFresh(t, dir)
 		if got := pushRows(t, s.db); !slices.Equal(got, want) {
 			t.Fatalf("after the migrations: %v, want %v", got, want)
@@ -576,7 +577,7 @@ func TestRestoreCarriesThePushIdentity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if rep, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers, ScopeIntegrations}, Source: from, OpaqueKey: true}); err != nil {
+	if rep, err := s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers, ScopeIntegrations}, Source: from, TakeKey: true}); err != nil {
 		t.Fatalf("restore: %v %+v", err, rep.Missing)
 	}
 	var id int64

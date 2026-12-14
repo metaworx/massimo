@@ -6,12 +6,13 @@
  *
  * The server's version as a signal, as /healthz gave it when the page
  * loaded (header.js checkVersion hands it to MassimoParts.chrome.version),
- * and the first row of a ☰ that shows it: Massimo's mark and the short
- * version, ☰'s copying itself, with its copy icon, the sign-in card's as
- * text; the sign-in card's foot reads it too. ☰'s copy closes ☰, the
- * focus back on its summary, and says so at the window's foot, as the
- * app's list says its own version's copy (AP MobileApp, D115-D; a bubble
- * above the row would go with ☰).
+ * and the first row of a ☰ that shows a version: Massimo's mark and the
+ * short version, copying itself, with its copy icon, in every ☰ (the web
+ * page's, the sign-in card's, the app list's; AP AppPages v1.1, Block 6);
+ * the sign-in card's foot reads it too. A copy closes ☰, the focus back on
+ * its summary, and says so at the window's foot (AP MobileApp, D115-D; a
+ * bubble above the row would go with ☰). splitVersion is the short
+ * version's.
  */
 
 import { signal } from "@preact/signals";
@@ -30,16 +31,28 @@ function closeMenu(el: HTMLElement): void {
   menu.querySelector<HTMLElement>(":scope > summary")?.focus();
 }
 
-/** VersionRow is a ☰'s first row: Massimo's mark and the short version in the element of id, with copy a text that copies the whole version, its copy icon after it, which closes ☰, plain text without. */
-export function VersionRow({ id, copy }: { id: string; copy?: boolean }) {
+/** splitVersion separates "massimo v0.1.0-alpha.4-3-gfb15396 (go1.26.8, linux/amd64)" into the short version and the rest. */
+export function splitVersion(v: string): { short: string; rest: string } {
+  const m = /^(?:massimo\s+)?(\S+)\s*(.*)$/.exec(v || "");
+  if (!m) return { short: v || "", rest: "" };
+  return { short: m[1], rest: m[2].replace(/^\((.*)\)$/, "$1") };
+}
+
+/**
+ * VersionRow is a ☰'s first row: Massimo's mark and the short version in the element of id, which copies the whole
+ * version, its copy icon after it; a copy closes ☰. It shows the server's version (the signal), its copy named
+ * "server version"; with value another version, the app's on the connect page's list, and then named gives the name
+ * of its copy, which the row completes ("Copy …"). With no version it shows no text and copies nothing.
+ */
+export function VersionRow({ id, value, named }: { id: string; value?: string; named?: (v: string) => string }) {
   useLang();
-  const v = version.value;
+  const v = value === undefined ? version.value : value;
   const short = v ? splitVersion(v).short : "";
+  const name = named ? t("copy.what", { what: named(v) }) : t("header.versionTitle", { version: v }) + " · " + t("copy.hint");
   return (
     <p class="menu-version">
       <span class="menu-brand" data-brand aria-hidden="true"><Brand /></span>
-      {copy && v ? <Copy id={id} cls="mono small" text={short} value={v} name={t("header.versionTitle", { version: v }) + " · " + t("copy.hint")} icon foot
-        after={closeMenu} />
+      {v ? <Copy id={id} cls="mono small" text={short} value={v} name={name} icon foot after={closeMenu} />
         : <span id={id} class="mono small">{short}</span>}
     </p>
   );

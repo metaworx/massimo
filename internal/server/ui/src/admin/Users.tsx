@@ -12,31 +12,46 @@
  * typed outlives an action in another panel, a reload of the list and
  * the panel's closing, with Reset, Save by its state and the disk in the
  * section's pill where it is unsaved; its sessions and keys; its
- * identities at the providers; for a user with a second factor its badge
- * and, for who may and is signed in by a session, Reset second factor,
- * which asks first. A new password, one's current one and a
- * key just made are a part's own state alone, never in the forms' store.
+ * identities at the providers; badges for what a user has of a second
+ * factor (AP SecondFactor v1.14, Block 19); and in the menu ⋯ of its head
+ * (AP Dropdowns v1.3, Block 13) what can be done with the user as a whole:
+ * Remove, Reset 2FA…, Prepare 2FA…, Reset password… and, for an
+ * integration's user, Remove the password, each where the signed-in user
+ * may, and each but the code that asks nothing asking first. Reset
+ * password… opens the choice of a password, typed twice, a one-time code in
+ * its place or, for a holder of users, Key only, which removes the password
+ * and takes the user's second factor and a pending one-time code with it,
+ * asking first (v1.7, D63-B), in a box under ⋯ (AP Dropdowns v1.4, Block 17;
+ * v1.6, D56-D); the settings form has no password. A new password and a key just made are a part's own state
+ * alone, never in the forms' store.
  */
 
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { User } from "../api";
-import { Adder } from "../shared/adder";
-import { Badge, ResultLine } from "../shared/badge";
+import type { Ref, RefObject } from "preact";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { Token, User } from "../api";
+import { Adder, showAdder } from "../shared/adder";
+import { Badge, FactorBadge, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { DateTime, Field, FormFooter, NumberField, numberNorm, Select, Switch, TextField, useDraft } from "../shared/field";
+import { Dots, keepFold } from "../shared/dots";
+import { Float } from "../shared/float";
 import { Fold, FoldHead } from "../shared/fold";
-import { focusForm, useForm } from "../shared/forms";
-import { Question, busyProps, useAsk, useBusy, useSetAtOnce, useSetOnceRead } from "../shared/question";
-import { isoOf, localOf } from "../shared/time";
+import { focusForm, isSaving, useForm } from "../shared/forms";
+import { MenuItem } from "../shared/menu";
+import { type Asked, Question, busyProps, useAsk, useAskWhat, useBusy, useSetAtOnce, useSetOnceRead } from "../shared/question";
+import { fmtShortTime, isoOf, localOf } from "../shared/time";
 import { type Changes, Identities } from "../shared/identities";
 import { Tokens } from "../shared/tokens";
+import { useAffected } from "../shared/affected";
+import { loadTokens } from "../shared/account";
 import { UserNameField, useNameCheck } from "../shared/username";
-import { PasswordField, passwordRefusal, useListWait } from "../shared/password";
-import { can, firstOwnerOf, isMe, me, needsCurrent, own as ownToken } from "../shared/me";
+import { useListWait } from "../shared/password";
+import { CreatePassword, useCreatePassword } from "../shared/createpassword";
+import { can, firstOwnerOf, isMe, me, own as ownToken } from "../shared/me";
 import { askOwner, keptOpen } from "../shared/owner";
-import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordLogin, passwordReveal, reads, said, userFormKey, userUI, users } from "./store";
-import { createUser, keepOpenOff, mayManage, mayPassword, removeUser, resetSecondFactor, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, usersAdmin, usersMsg } from "./sendUsers";
-import { cardBadges, showCard } from "../shared/card";
+import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordFormKey, passwordLogin, passwordReveal, reads, said, userFormKey, userUI, users } from "./store";
+import { createUser, keepOpenOff, makeCode, mayManage, mayPassword, removeUser, resetSecondFactor, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, usersAdmin, usersMsg } from "./sendUsers";
+import { cardBadges, cardMenu, cardMenuButton, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 import { useLook } from "../shared/look";
 
@@ -76,7 +91,29 @@ function changesOf(name: string): Changes {
   };
 }
 
-/** Badges are a user's badges in its panel's head: you first, the role, the state, keys only, and an integration's. */
+/**
+ * factorBadges are what a user has of a second factor: 2FA with a factor,
+ * OTP with a one-time code that is still good, and the factor's sign in
+ * red where it has neither and needs one, or its sign-in asks for a code.
+ * An integration's user, and one with keys alone, has none of them.
+ */
+function factorBadges(u: User) {
+  if (u.integration) return [];
+  const out = [];
+  const until = Date.parse(u.setup_code_expires_at || "");
+  const code = until > Date.now();
+  if (u.second_factor) out.push(<Badge key="second" kind="ok" text="2FA" title={t("users.has2fa")} />);
+  if (code) out.push(<Badge key="code" kind="warn" text="OTP" title={t("users.hasCode", { time: fmtShortTime(until) })} />);
+  if (!u.second_factor && !code && ((u.second_factor_required && (u.has_password || u.has_provider)) || u.setup_code_at_sign_in)) {
+    out.push(<FactorBadge key="second-missing" kind="bad" title={t("users.needs2fa")} />);
+  }
+  return out;
+}
+
+/**
+ * badges are a user's badges in its panel's head: you first, the role, the
+ * state, keys only, what it has of a second factor, and an integration's.
+ */
 function badges(u: User) {
   const out = [];
   if (isMe(u.name)) out.push(<Badge key="you" kind="ok" text={t("users.you")} />);
@@ -84,9 +121,9 @@ function badges(u: User) {
   if (u.disabled) out.push(<Badge key="state" kind="bad" text={t("users.state.disabled")} />);
   else if (u.expires_at && Date.parse(u.expires_at) <= Date.now()) out.push(<Badge key="state" kind="bad" text={t("users.state.expired")} />);
   else if (u.expires_at) out.push(<Badge key="state" kind="warn" text={t("users.state.until", { date: fmtShortTime(Date.parse(u.expires_at)) })} />);
-  if (!u.has_password) out.push(<Badge key="keys" kind="mode" text={t("users.keysOnly")} />);
-  if (u.second_factor) out.push(<Badge key="second" kind="ok" text={t("users.secondFactor")} />);
-  else if (u.second_factor_required && u.has_password) out.push(<Badge key="second-missing" kind="warn" text={t("users.secondFactorMissing")} />);
+  // not one who signs in with a one-time code in place of a password
+  if (!u.has_password && !u.has_provider && !(Date.parse(u.setup_code_expires_at || "") > Date.now())) out.push(<Badge key="keys" kind="mode" text={t("users.keysOnly")} />);
+  out.push(...factorBadges(u));
   // an integration's user, and the integrations' users that act as this one
   const ig = u.integration;
   if (ig) out.push(<Badge key="ig" kind="mode" text={t(ig.id ? "users.integrationUser" : "users.integrationOwn")} />);
@@ -98,29 +135,62 @@ function badges(u: User) {
 const trim = (v: string) => v.trim();
 
 /**
+ * ResetKeys is what a reset's question says of the user's API keys: they go
+ * on working, each named, with the switch that removes them too, off at
+ * first (AP SecondFactor v1.14, D99-A). Nothing where there is none, or
+ * they cannot be read.
+ */
+function ResetKeys({ name, remove, set }: { name: string; remove: boolean; set: (v: boolean) => void }) {
+  const [keys, setKeys] = useState<Token[]>([]);
+  useEffect(() => {
+    let left = false;
+    loadTokens(name).then(
+      (list) => {
+        if (!left) setKeys(list.filter((k) => k.kind === "api" && !k.from_settings));
+      },
+      () => {},
+    );
+    return () => {
+      left = true;
+    };
+  }, [name]);
+  if (!keys.length) return null;
+  return (
+    <div class="reset-keys">
+      <p>{t("users.resetKeys")}</p>
+      <ul>{keys.map((k) => <li key={k.id}>{k.label || "#" + k.id}</li>)}</ul>
+      <Switch row={false} cls="reset-keys-too" label={t("users.resetKeysToo")} checked={remove} onChange={set} />
+    </div>
+  );
+}
+
+/**
  * UserForm is a user's settings: its display name, and for its manager its
  * role, of those the server says it may give (an integration's user those
  * within its integration's maximum, AP AccessEnds, D3; a stored role or
  * one chosen beyond it kept, with a line under it, D4), whether it is
- * disabled and a guest's end; a new password and, for one's own without
- * managing it, the current one; Remove, which asks first, Reset and Save;
- * Reset second factor and Remove the password ask first too (Question), the
- * form's buttons off while what was asked is sent. The fields that show what is stored keep their
+ * disabled and a guest's end; Reset and Save. It has no password (AP
+ * Dropdowns v1.4, Block 17, D41-D): a user's is reset in the menu ⋯ of its
+ * head, one's own is changed in My profile. What can be done with the user as
+ * a whole is the menu ⋯ of its panel's head (UserMenu), whose questions the
+ * panel keeps, as its Save's question, that of those it affects (affected,
+ * floating from Save, which submitRef holds, or from ⋯: sent says which); the
+ * form's buttons are off (held) while what was asked is sent. The fields that show what is stored keep their
  * drafts by the user's name; Save sends those that differ from the user as
- * the list last gave it. open is the panel's: a password shown is hidden
- * again as the panel closes or opens. An integration's user gets no
- * password, a line in its place: it acts through its integration alone
- * (AP LooseEnds, D1); one it holds from before, whoever may set its
+ * the list last gave it. An integration's user gets a line in place of
+ * anything to sign in with: it acts through its integration alone (AP
+ * LooseEnds, D1); a password it holds from before, whoever may set its
  * password removes with Remove the password, which a holder of
- * integrations, who manages it, may not (AP AccessEnds, D46-A). A new
- * password is typed once (AP PasswordRules, D51-A) and held to the rule,
- * its line under it; a Save the rule refuses sends nothing and puts the
- * focus in it; one's own new password without the current one, where that
- * is needed (needsCurrent), sends nothing either, the list's line saying
- * so, the focus in the current one; left empty, the password stays as it
- * is and is not checked. The dice beside it suggests one (Block 4).
+ * integrations, who manages it, may not (AP AccessEnds, D46-A).
  */
-function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
+function UserForm({ u, off, affected, sent, submitRef, held }: {
+  u: User;
+  off: boolean;
+  affected: ReturnType<typeof useAffected>;
+  sent: { current: Sender };
+  submitRef: Ref<HTMLButtonElement>;
+  held: boolean;
+}) {
   useLook();
   const manage = mayManage(u);
   const self = isMe(u.name);
@@ -129,18 +199,6 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
   const role = useDraft(u.role, undefined, form.place("role"));
   const disabled = useDraft(!!u.disabled, undefined, form.place("disabled"));
   const expires = useDraft(localOf(u.expires_at), undefined, form.place("expires"));
-  // shown once and never kept: the part's own state, not the forms' store
-  const [password, setPassword] = useState("");
-  const [current, setCurrent] = useState("");
-  const passRef = useRef<HTMLInputElement>(null);
-  const currentRef = useRef<HTMLInputElement>(null);
-  const [refused, setRefused] = useState(0);
-  const listWait = useListWait();
-  const ask = useAsk<HTMLButtonElement>();
-  const reset = useAsk<HTMLButtonElement>();
-  const unset = useAsk<HTMLButtonElement>();
-  // while what one of the form's questions asked is being sent, the form's buttons are off
-  const asked = ask.sending.busy || reset.sending.busy || unset.sending.busy;
   const body: Record<string, unknown> = {};
   if ((manage || self) && display.changed) body.display_name = display.value.trim();
   if (manage) {
@@ -148,44 +206,25 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
     if (disabled.changed) body.disabled = disabled.value;
     if (expires.changed) body.expires_at = isoOf(expires.value);
   }
-  const changed = Object.keys(body).length > 0 || password !== "";
-  const forget = { take: () => { setPassword(""); setCurrent(""); } };
-  form.track(changed, [display, role, disabled, expires, forget]);
+  const changed = Object.keys(body).length > 0;
+  form.track(changed, [display, role, disabled, expires]);
   const submit = (ev: Event) => {
     ev.preventDefault();
-    if (form.look === "saving") return; // a second submit while the save runs, before the rule is asked
+    if (form.look === "saving") return; // a second submit while the save runs
     if (!changed) {
       usersMsg(t("users.unchanged"), true);
       return;
     }
-    // a new password the rule refuses: nothing sent, its line saying so, the focus in it, in the submit's handler, before
-    // the form waits for the list of common passwords; then one's own without the current one, where it is needed; empty
-    // is unchanged and not checked
-    const refuses = () => {
-      said.users = null; // the line, of an earlier attempt, cleared, so that it does not contradict what comes now
-      if (!password) return false;
-      if (passwordRefusal(password, words())) {
-        setRefused((r) => r + 1);
-        passRef.current?.focus();
-        return true;
-      }
-      if (!self || manage || !needsCurrent(u) || current) return false;
-      usersMsg(t("users.currentPasswordNeeded"), false);
-      currentRef.current?.focus();
-      return true;
-    };
-    if (listWait.stops(ev, () => passRef.current?.value || "", refuses)) return;
-    form.save(() => saveUser(u, { ...body }, password, self && !manage ? current : null));
+    said.users = null; // the line, of an earlier attempt, cleared, so that it does not contradict what comes now
+    sent.current = "save";
+    form.save(() => saveUser(u, { ...body }, "", null, affected.send));
   };
   const id = (field: string) => "user-" + u.name + "-" + field;
-  const words = () => [u.name, u.display_name || "", display.value.trim()];
   const admin = "admin-only" + hid(!manage);
   const ofIntegration = !!u.integration;
   // a role beyond the maximum of the user's integration, offered all the same (AP AccessEnds, D4): the stored one as the server says (may.beyond), since
   // may.roles leaves out a role within it the caller does not outrank too (D47-A); one chosen and not saved where the list read again offers it no more
   const beyond = ofIntegration && !!u.may && (role.value === u.role ? !!u.may.beyond : !(u.may.roles || []).includes(role.value));
-  // the integration's own user, holding its key, and its system user stay: the integration's own removal keeps them
-  const own = ofIntegration && (!u.integration?.id || u.integration.id === "system");
   return (
     <form {...form.props} class={"user-form" + hid(off)} onSubmit={submit}>
       <TextField label={t("users.displayName")} id={id("display_name")} name="display_name" maxLength={64} draft={display} cls={hid(!manage && !self).trim() || undefined} />
@@ -196,64 +235,234 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
         show={(v) => (v ? fmtShortTime(Date.parse(v)) : t("users.noEnd"))}>
         <DateTime id={id("expires")} cls="field-control" step={60} value={expires.value} set={expires.set} />
       </Field>
-      {ofIntegration ? (
-        <>
-          <p class="muted small user-no-sign-in">{t("users.integrationNoSignIn")}</p>
-          {mayPassword(u) && u.has_password && (
-            <div class="actions">
-              <button ref={unset.ref} type="button" class="remove-password" disabled={asked} onClick={unset.ask}>{t("users.removePassword")}</button>
-              {unset.asking && (
-                <Question ask={unset} kind="warning" text={t("users.removePasswordConfirm", { name: userName(u) })} yes={t("users.removePassword")} onYes={async () => {
-                  await saveUser(u, { password: "" }, "", null);
-                  unset.done(); // taken, the button is gone with the password
-                }} />
-              )}
-            </div>
-          )}
-        </>
-      ) : (
-        <>
-          <PasswordField label={t("users.password")} id={id("password")} name="password" autocomplete="new-password" placeholder={t("users.passwordHint")}
-            reset={open} value={password} inputRef={passRef} rule={words} refused={refused} suggest set={(v) => {
-              setPassword(v);
-              form.place("password").changed();
-            }} />
-          <PasswordField label={t("users.currentPassword")} id={id("current_password")} name="current_password" autocomplete="current-password"
-            cls={"field-current" + hid(manage || !self)} reset={open} value={current} set={setCurrent} inputRef={currentRef} />
-        </>
-      )}
-      {listWait.question}
-      {u.second_factor && manage && !self && can("users") && ownToken.value?.kind === "session" && (
-        <div class="actions">
-          <button ref={reset.ref} type="button" class="reset-second" disabled={asked} onClick={reset.ask}>{t("users.resetSecond")}</button>
-          {reset.asking && (
-            <Question ask={reset} kind="warning" text={t("users.resetSecondConfirm", { name: u.name })} yes={t("users.resetSecond")} onYes={async () => {
-              const taken = await resetSecondFactor(u);
-              reset.done(!taken); // taken, the button is gone with the factor
-            }} />
-          )}
-        </div>
-      )}
-      <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed} held={asked}
-        extra={<button ref={ask.ref} type="button" class={"remove-user" + hid(!manage || own)} disabled={asked} onClick={ask.ask}>{t("users.remove")}</button>} />
-      {ask.asking && (
-        <Question ask={ask} kind="warning" text={t("users.removeConfirm", { name: u.name })} yes={t("users.remove")} onYes={async () => {
-          if (!(await removeUser(u))) ask.done();
-        }} />
-      )}
+      {ofIntegration && <p class="muted small user-no-sign-in">{t("users.integrationNoSignIn")}</p>}
+      <FormFooter submit={t("action.save")} submitRef={submitRef} look={form.look} reset={form.reset} off={!changed} held={held} />
     </form>
+  );
+}
+
+/**
+ * Which question a user's menu ⋯ asks, and what sent the change that asks
+ * about those it affects (useAffected): the form's Save, or what ⋯ sent
+ * (Remove the password, a password reset in its box), which the question
+ * floats from.
+ */
+type Which = "remove" | "reset" | "code" | "unset";
+type Sender = "save" | "menu";
+
+/**
+ * actionsOf are the items of a user's menu ⋯ the signed-in user may use on
+ * it, each by the condition its button had in the form (AP Dropdowns v1.3,
+ * Block 13): Remove, unless the user is an integration's own or its system
+ * user, which the integration's own removal keeps, or is not to be managed;
+ * Reset 2FA…, for a user with a factor, whom a session that manages it may
+ * reset, never one's own; Prepare 2FA…, the one-time code that sets a factor
+ * up, for another user, who has a password, a good code, a sign-in that asks
+ * for one or the need of a factor, and no factor yet; Reset password… (AP
+ * Dropdowns v1.4, Block 17), for another user whose password the signed-in
+ * user may set, from a session, never one's own (My profile has that) nor an
+ * integration's; keyOnly, whether its box offers Key only (D56-D): the user
+ * has a password, the signed-in user holds users and manages the user (the
+ * rank rule, which the server checks too); Remove the password, for an
+ * integration's user that holds one. A code is for another user and a
+ * signed-in person's to make, no key's.
+ */
+function actionsOf(u: User) {
+  const manage = mayManage(u);
+  const self = isMe(u.name);
+  const ofIntegration = !!u.integration;
+  const session = ownToken.value?.kind === "session";
+  const others = !self && !ofIntegration && session;
+  const goodCode = Date.parse(u.setup_code_expires_at || "") > Date.now();
+  const own = ofIntegration && (!u.integration?.id || u.integration.id === "system");
+  return {
+    goodCode,
+    remove: manage && !own,
+    reset: !!u.second_factor && manage && !self && can("users") && session,
+    code: others && manage && can("users") && !u.second_factor && (!!u.has_password || goodCode || !!u.setup_code_at_sign_in || !!u.second_factor_required),
+    password: others && mayPassword(u),
+    keyOnly: others && manage && can("users") && !!u.has_password,
+    unset: ofIntegration && mayPassword(u) && !!u.has_password,
+  };
+}
+
+/**
+ * UserMenu is a user's ⋯ in its head (AP Dropdowns v1.3, Block 13, the
+ * pattern of a role's): the items actionsOf says, each asking where its
+ * button did, the panel opened first since the question's text sits in its
+ * body; where there is none, no ⋯. Reset password… asks nothing: it opens
+ * the box of ResetPassword (resets), which is the question (AP Dropdowns
+ * v1.4, Block 17). Prepare 2FA… asks only where a good one-time code exists,
+ * which the new one replaces; else it is sent at once and turns ⋯ (turn).
+ * Every item is off while a question's Yes, a code or a reset is sent.
+ */
+function UserMenu({ u, ask, asks, turn, resets, busy }: {
+  u: User;
+  ask: Asked;
+  asks: (which: Which) => void;
+  turn: () => void;
+  resets: () => void;
+  busy: boolean;
+}) {
+  useLook();
+  const ui = userUI.of(u.name);
+  const a = actionsOf(u);
+  const asking = (which: Which) => () => {
+    ui.open = true;
+    asks(which);
+  };
+  return (
+    <Dots cls="user-menu" summaryCls="user-menu-sum" summaryRef={ask.ref} busy={busy} onClick={keepFold} label={t("users.userMenuLabel", { name: userName(u) })}>
+      {a.password && <MenuItem cls="reset-password" label={t("users.resetPasswordItem")} disabled={busy} onClick={resets} />}
+      {a.code && <MenuItem cls="make-code" label={t("users.makeCodeItem")} disabled={busy} onClick={a.goodCode ? asking("code") : turn} />}
+      {a.reset && <MenuItem cls="reset-second" label={t("users.resetSecondItem")} disabled={busy} onClick={asking("reset")} />}
+      {a.unset && <MenuItem cls="remove-password" label={t("users.removePassword")} disabled={busy} onClick={asking("unset")} />}
+      {a.remove && <MenuItem cls="remove-user" label={t("users.remove")} disabled={busy} onClick={asking("remove")} />}
+    </Dots>
+  );
+}
+
+/**
+ * keyOnlyText is Key only's question (AP Dropdowns v1.7, D63-B): what the
+ * user has and loses, the password, the second factor and a one-time code
+ * still good where there is one, and that the sessions end and the API keys
+ * stay. The server decides what is taken.
+ */
+function keyOnlyText(u: User): string {
+  const who = { name: userName(u) };
+  const code = Date.parse(u.setup_code_expires_at || "") > Date.now();
+  if (u.second_factor) return code ? t("users.keyOnlyConfirmBoth", who) : t("users.keyOnlyConfirmFactor", who);
+  return code ? t("users.keyOnlyConfirmCode", who) : t("users.keyOnlyConfirm", who);
+}
+
+/**
+ * ResetPassword is Reset password… of a user (AP Dropdowns v1.4, Block 17,
+ * D44-A): the choice of how the user signs in from now on, a password typed
+ * twice, a one-time code in its place or, for a holder of users of a user who
+ * has a password (actionsOf keyOnly), Key only (CreatePassword, D52-C, D56-D),
+ * in a box that floats from the user's ⋯ (button; open while it shows), with
+ * Cancel and Save, a settings form of its own (forms.ts, passwordFormKey) as a
+ * key's Change… is: the focus in the first field that shows as it opens, the
+ * password's or the choice's (a choice kept with Escape hides the password),
+ * Cancel and a Save taken close it and give the focus back to ⋯ (done), and
+ * what else closes it (onClose: a tap outside, Escape, a change of page) keeps
+ * what was typed (D7-C), in this part's own state alone, never in the forms'
+ * store, until Cancel, a save or a sign-out. It starts at the password, whose
+ * Save is off until the pair is acceptable (the rule, and the two alike); the
+ * one-time code is Save's to send at once, the box being the question (D53-A):
+ * the password stops working, the user's sessions end, and the code is shown
+ * once. Key only removes the password, which the server takes with the user's
+ * second factor and a pending one-time code in one step (PUT …/users/{name}
+ * with an empty password), as an integration's user's Remove the password
+ * sends it, the user's sessions ended and its API keys kept, and so Save asks
+ * first (AP Dropdowns v1.7, D63-B): a warning that floats from Save and names
+ * what the user has and loses (keyOnlyText), whose Yes alone sends it, always
+ * as Key only, and which goes where the choice or the box does. A password is
+ * registered by OPAQUE in the browser and sent by PUT …/users/{name}, which
+ * asks the signed-in user's own password in the page's dialog where the server
+ * says so (it holds for 5 minutes once entered), and a removal never. While a
+ * save is sent nothing but a sign-out closes the box.
+ */
+function ResetPassword({ u, button, open, onClose, done, affected, sent }: {
+  u: User;
+  button: RefObject<HTMLElement | null>;
+  open: boolean;
+  onClose: () => void;
+  done: () => void;
+  affected: ReturnType<typeof useAffected>;
+  sent: { current: Sender };
+}) {
+  useLook();
+  const key = passwordFormKey(u.name);
+  const form = useForm({
+    key,
+    name: { key: "users.passwordFormName", args: { name: userName(u) } },
+    open: () => {
+      showUser(u.name);
+      userUI.of(u.name).resetting = true;
+      focusForm(key);
+    },
+  });
+  const pw = useCreatePassword({ code: true, keys: actionsOf(u).keyOnly, first: "password" });
+  const listWait = useListWait();
+  const words = () => [u.name, u.display_name || ""];
+  form.track(pw.changed, [{ take: pw.clear }]);
+  const saving = form.look === "saving";
+  const id = "user-" + u.name;
+  // the focus goes in as the box opens, once it is placed (Float): to the first field that shows, the password
+  // where Password is chosen, else the choice, never to the password hidden by a choice kept with Escape
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as it opens, not again where the choice changes
+  useLayoutEffect(() => {
+    if (open) (pw.how === "password" ? pw.passRef.current : document.getElementById(id + "-how"))?.focus();
+  }, [open]);
+  // the code and Key only take no typing; a password only once the pair is acceptable
+  const ready = !pw.problem(words());
+  // Key only's question (D63-B), from Save; taken back where the box is closed or another choice is made
+  const keys = useAsk<HTMLButtonElement>();
+  useLayoutEffect(() => {
+    if (keys.asking && (!open || !pw.keysOnly)) keys.done(false);
+  });
+  // what Save or the question's Yes sends, through the form's save, the box closed where it is taken; resolved once it is
+  // answered, and at once where the form, saving already, sends nothing
+  const send = (request: () => Promise<boolean>) => new Promise<void>((answered) => {
+    let asked = false;
+    form.save(() => {
+      asked = true;
+      sent.current = "menu";
+      return request().then((ok) => {
+        if (ok) done();
+        return ok;
+      }).finally(answered);
+    });
+    if (!asked) answered();
+  });
+  const submit = (ev: Event) => {
+    ev.preventDefault();
+    if (saving || !ready) return;
+    if (listWait.stops(ev, () => (pw.how === "password" ? pw.passRef.current?.value || "" : ""), () => pw.refuses(words(), (text) => usersMsg(text, false)))) return;
+    if (pw.keysOnly) keys.ask();
+    // the code at once; a password registered by OPAQUE
+    else void send(() => (pw.oneTime ? makeCode(u, true) : saveUser(u, {}, pw.typed, null, affected.send)));
+  };
+  return (
+    <Float button={button} open={open} onClose={onClose} held={saving} keep cls="reset-password-box" labelledBy={id + "-reset-title"}>
+      <form {...form.props} class="reset-password" noValidate onSubmit={submit}>
+        <p id={id + "-reset-title"} class="reset-password-title">{t("users.resetPasswordTitle", { name: userName(u) })}</p>
+        <CreatePassword state={pw} id={id} variant="reset" name={userName(u)} hasPassword={!!u.has_password} provider={!!u.has_provider} context={words} reset={open} />
+        {listWait.question}
+        <FormFooter submit={t("action.save")} submitRef={keys.ref} look={form.look} off={!ready} held={saving} cancel={() => {
+          form.reset();
+          done();
+        }} />
+        {keys.asking && pw.keysOnly && (
+          // its Yes sends an empty password, as an integration's user's Remove the password does; no password is asked
+          <Question ask={keys} kind="warning" cls="key-only-ask" text={keyOnlyText(u)} yes={t("users.removePassword")} onYes={async () => {
+            await send(() => saveUser(u, { password: "" }, "", null, affected.send));
+            keys.done();
+          }} />
+        )}
+      </form>
+    </Float>
   );
 }
 
 /**
  * UserPanel is a user's panel: its head with the name it is shown by, the
  * login name apart (none for an integration's user, which never signs
- * in) and the badges; the integrations' users that act as it; its form,
- * or for a user that outranks the signed-in one why it cannot be changed;
- * its sessions and keys, the manager's and the user's own; its identities,
- * the manager's, where a provider is enabled. An integration's user is
- * offered no new key and no identity to assign or change: what it holds
- * is listed, to be revoked or removed.
+ * in), the badges and its menu ⋯ (UserMenu); the integrations' users that
+ * act as it; its form, or for a user that outranks the signed-in one why it
+ * cannot be changed; its sessions and keys, the manager's and the user's own;
+ * its identities, the manager's, where a provider is enabled. An integration's
+ * user is offered no new key and no identity to assign or change: what it holds
+ * is listed, to be revoked or removed. What the menu asks, the panel keeps, one
+ * question at a time (useAskWhat), and what is chosen while one is shown
+ * replaces it: a question's Yes acts on the user it named, and Reset 2FA…'s
+ * switch of the user's API keys is the panel's state, which its item sets back
+ * as it asks. Reset password… is the box of ResetPassword, in the panel's body
+ * as the questions are, under ⋯; the panel opens as it is chosen. A user that Yes
+ * removes leaves the focus on the next panel's ⋯, else the one before's, else on
+ * the card's ⋯, which holds Add a user, or on the card's title where the card
+ * has none (Fold, leaveTo).
  */
 function UserPanel({ u }: { u: User }) {
   useLook();
@@ -264,13 +473,77 @@ function UserPanel({ u }: { u: User }) {
   // the same functions for the panel's life, so that the identities' box reads by its own dependencies alone
   const changes = useMemo(() => changesOf(u.name), [u.name]);
   const links = (u.links || []).map((l) => l.display || l.name || (l.id || "").slice(0, 8)).join(", ");
+  const { ask, what, asks } = useAskWhat<Which>("remove");
+  const [removeKeys, setRemoveKeys] = useState(false);
+  // a one-time code that asks nothing: its request, which turns ⋯
+  const sending = useBusy();
+  const save = useRef<HTMLButtonElement>(null);
+  const sent = useRef<Sender>("save");
+  const affected = useAffected(() => (sent.current === "save" ? save.current : ask.ref.current));
+  // while what the menu asked is being sent, or the password's box, the form's buttons and the menu's items are off
+  const resetting = isSaving(passwordFormKey(u.name));
+  const asked = ask.sending.busy || sending.busy || resetting;
+  // a code that stands for the password is replaced by one that does too
+  const newCode = () => makeCode(u, !u.has_password && actionsOf(u).goodCode);
+  // Reset password…'s box closed by Cancel or a save: the focus back on ⋯
+  const back = useRef(false);
+  useLayoutEffect(() => {
+    if (!ui.resetting && back.current) {
+      back.current = false;
+      ask.ref.current?.focus();
+    }
+  }, [ui.resetting, ask.ref]);
   return (
-    <Fold cls="panel user-panel" open={ui.open} onToggle={(o) => { ui.open = o; }} data={{ name: u.name }}
-      summary={<FoldHead name={userName(u)} mono={u.integration ? "" : u.name} badges={badges(u)} />}>
+    <Fold cls="panel user-panel" open={ui.open} onToggle={(o) => {
+      ui.open = o;
+      if (!o) ui.resetting = false; // the box, which keeps what was typed, is for a panel that is open
+    }} data={{ name: u.name }}
+      leaveTo={() => [cardMenuButton("sys-users"), document.querySelector<HTMLElement>("#sys-users-h .section-fold")]}
+      summary={<FoldHead name={userName(u)} mono={u.integration ? "" : u.name} badges={badges(u)}
+        menu={<UserMenu u={u} ask={ask} busy={asked} turn={() => void sending.run(newCode)} resets={() => {
+          ui.open = true;
+          ui.resetting = true;
+        }} asks={(which) => {
+          if (which === "reset") setRemoveKeys(false);
+          asks(which);
+        }} />} />}>
       {links && <p class="muted small user-integration-links">{t("users.linksList", { users: links })}</p>}
-      <UserForm u={u} off={locked} open={ui.open} />
+      <UserForm u={u} off={!manage && !self} affected={affected} sent={sent} submitRef={save} held={asked} />
+      {actionsOf(u).password && (
+        <ResetPassword u={u} button={ask.ref} open={ui.resetting} onClose={() => { ui.resetting = false; }} done={() => {
+          back.current = true;
+          ui.resetting = false;
+        }} affected={affected} sent={sent} />
+      )}
+      {affected.question}
+      {ask.asking && what === "remove" && (
+        <Question ask={ask} kind="warning" text={t("users.removeConfirm", { name: u.name })} yes={t("users.remove")} onYes={async () => {
+          if (!(await removeUser(u))) ask.done();
+        }} />
+      )}
+      {ask.asking && what === "reset" && (
+        <Question ask={ask} kind="warning" text={t("users.resetSecondConfirm", { name: u.name })} yes={t("users.resetSecond")} onYes={async () => {
+          const taken = await resetSecondFactor(u, removeKeys);
+          ask.done(!taken); // taken, the item is gone with the factor
+        }}>
+          <ResetKeys name={u.name} remove={removeKeys} set={setRemoveKeys} />
+        </Question>
+      )}
+      {ask.asking && what === "code" && (
+        <Question ask={ask} kind="warning" text={t("users.replaceCodeConfirm", { name: u.name })} yes={t("users.makeCode")} onYes={async () => {
+          await newCode();
+          ask.done();
+        }} />
+      )}
+      {ask.asking && what === "unset" && (
+        <Question ask={ask} kind="warning" text={t("users.removePasswordConfirm", { name: userName(u) })} yes={t("users.removePassword")} onYes={async () => {
+          sent.current = "menu";
+          await saveUser(u, { password: "" }, "", null, affected.send);
+          ask.done(); // taken, the item is gone with the password
+        }} />
+      )}
       <Tokens u={u} off={!manage && !self} open={ui.open} reads={reads.value} run={run} say={usersMsg} labelId={"user-key-label-" + u.name}
-        forms={{ under: userFormKey(u.name) + ":key", show: () => showUser(u.name) }} listOnly={!!u.integration} keeps={manage && !u.integration} ends={manage || (self && !u.integration)} manages={manage} />
+        forms={{ under: userFormKey(u.name) + ":key", show: () => showUser(u.name) }} keyOpen={ui.keyOpen} onKeyOpen={(o) => { ui.keyOpen = o; }} listOnly={!!u.integration} keeps={manage && !u.integration} ends={manage || (self && !u.integration)} manages={manage} />
       <Identities u={u} off={!manage || !enabled.value.length} open={ui.open} reads={reads.value} providers={enabled.value} run={run} say={usersMsg}
         title={t("users.identities")} none={t("users.identitiesNone")} changes={u.integration ? undefined : changes} assign={!u.integration} />
       {locked && <p class="muted small">{t(u.role === "owner" ? "users.ownerOnly" : "users.outranked")}</p>}
@@ -281,13 +554,16 @@ function UserPanel({ u }: { u: User }) {
 /**
  * NewUser is the form that adds a user: its name, checked NAME_CHECK_MS
  * after the last keystroke and when the field is left, and Create sends
- * nothing while it is wrong, spaces alone being wrong too; its display name, role, password and end.
+ * nothing while it is wrong, spaces alone being wrong too; its display name, role, how it signs in and end.
  * What is typed is the form's own, until it is cancelled or the user is
- * added; the password never leaves it but registered by OPAQUE. The
- * password is typed once (AP PasswordRules, D51-A) and held to the rule,
- * its line under it; Create sends nothing while the rule refuses it and
- * puts the focus in it; left empty, the user has keys only, not checked.
- * The dice beside it suggests one (Block 4).
+ * added; the password never leaves it but registered by OPAQUE. How the user
+ * signs in is the part shared with Reset password… (CreatePassword; AP
+ * Dropdowns v1.4, Block 17): a one-time code, chosen at first, or a password
+ * typed twice, held to the rule, its line under it, the dice beside it
+ * suggesting one (Block 4); Create sends nothing while the rule refuses the
+ * password, the two differ or both are empty, and puts the focus in the field
+ * to change. A user with keys only is chosen, not made by leaving the pair
+ * empty (Key only, D52-C): its request is that of a user with no password.
  */
 function NewUser() {
   useLook();
@@ -298,11 +574,10 @@ function NewUser() {
   const offered = roleOptions().map(([k]) => k);
   const fallback = usersAdmin() === "guests" ? "guest" : "viewer";
   const role = offered.includes(chosen) ? chosen : offered.includes(fallback) ? fallback : offered[0] || fallback;
-  const [password, setPassword] = useState("");
+  // a one-time code in place of a password is a signed-in person's to give, and chosen at first (D111-B)
+  const pw = useCreatePassword({ code: ownToken.value?.kind === "session", keys: true, first: "code" });
   const [expires, setExpires] = useState("");
   const nameRef = useRef<HTMLInputElement>(null);
-  const passRef = useRef<HTMLInputElement>(null);
-  const [refused, setRefused] = useState(0);
   const listWait = useListWait();
   const create = useBusy();
   const nc = useNameCheck(() => users.list.map((u) => u.name), true);
@@ -316,18 +591,15 @@ function NewUser() {
         nameRef.current?.focus();
         return true;
       }
-      // a password the rule refuses: nothing sent, its line saying so, the focus in it; empty is a user with keys only
-      if (!password || !passwordRefusal(password, words())) return false;
-      setRefused((r) => r + 1);
-      passRef.current?.focus();
-      return true;
+      // a password the rule refuses, or two that differ, or none: nothing sent, its line saying so, the focus in the field to change
+      return pw.refuses(words(), (text) => usersMsg(text, false));
     };
-    if (listWait.stops(ev, () => passRef.current?.value || "", refuses)) return;
+    if (listWait.stops(ev, () => (pw.how === "password" ? pw.passRef.current?.value || "" : ""), refuses)) return;
     const body: Record<string, unknown> & { name: string } = { name: name.trim(), role };
     if (display.trim()) body.display_name = display.trim();
     const end = isoOf(expires);
     if (end) body.expires_at = end;
-    create.run(() => createUser(body, password, nc.say)).then((ok) => {
+    create.run(() => createUser(body, pw.typed, pw.oneTime, nc.say)).then((ok) => {
       if (ok) adding.user = false;
     });
   };
@@ -337,8 +609,7 @@ function NewUser() {
         placeholder={t("users.nameHint")} inputRef={nameRef} />
       <TextField label={t("users.displayName")} id="user-new-display_name" name="display_name" maxLength={64} value={display} set={setDisplay} />
       <Select label={t("users.role")} id="user-new-role" name="role" wide options={roleOptions()} value={role} onChange={setRole} />
-      <PasswordField label={t("login.password")} id="user-new-password" name="password" autocomplete="new-password" placeholder={t("users.noPasswordHint")}
-        value={password} set={setPassword} inputRef={passRef} rule={words} refused={refused} suggest />
+      <CreatePassword state={pw} id="user-new" variant="new" context={words} />
       <Field label={t("users.expires")} id="user-new-expires" wide>
         <DateTime id="user-new-expires" cls="field-control" step={60} value={expires} set={setExpires} />
       </Field>
@@ -497,7 +768,8 @@ function OpenServer() {
  * AccessEnds, D46-A), and the message line; on a server without users
  * its own section instead of the three (OpenServer), and the line. The
  * card's head counts the users, and on a server without users says that
- * it has no owner yet, whatever the users (D8).
+ * it has no owner yet, whatever the users (D8); its menu ⋯ holds Add a user
+ * for who may add one (AP Dropdowns v1.4, Block 18), which shows the form.
  */
 export function UsersCard() {
   useLook();
@@ -508,6 +780,12 @@ export function UsersCard() {
   useLayoutEffect(() => {
     cardBadges("sys-users", head ? [{ text: head, kind: open ? "warn" : "mode" }] : []);
   }, [head, open]);
+  const mayAdd = !open && usersAdmin() !== "self";
+  const add = t("users.add");
+  // the card's menu ⋯ holds Add a user where the form is drawn, in the page's language
+  useLayoutEffect(() => {
+    cardMenu("sys-users", mayAdd ? [{ id: "user-add", label: add, run: () => showAdder("sys-users", "user-new", adding.user, (v) => { adding.user = v; }) }] : []);
+  }, [mayAdd, add]);
   if (open) {
     return (
       <>
@@ -523,8 +801,8 @@ export function UsersCard() {
         {users.loaded && !list.length && <p class="muted small">{t("users.none")}</p>}
         {list.map((u) => <UserPanel key={u.name} u={u} />)}
       </div>
-      {usersAdmin() !== "self" && (
-        <Adder id="user-add" formId="user-new" label={t("users.add")} shown={adding.user} set={(v) => { adding.user = v; }}>
+      {mayAdd && (
+        <Adder card="sys-users" formId="user-new" shown={adding.user} set={(v) => { adding.user = v; }}>
           <NewUser />
         </Adder>
       )}

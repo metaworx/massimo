@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The Massimo Authors
 
 // The Massimo app's bridge, window.massimo (docs/app.md, contract
-// version 9). The Android shell injects this script at the document's
+// version 10). The Android shell injects this script at the document's
 // start into the connect page and into the page of the server it opened,
 // and calls it with the page's kind, "connect" or "server". The calls go as messages over the
 // channel the shell adds, window.massimoChannel, which answers each one;
@@ -74,7 +74,7 @@
     });
   }
 
-  const api = { version: 9 };
+  const api = { version: 10 };
   if (kind === "connect") {
     api.servers = () => call("servers");
     api.save = (server) => call("save", server);
@@ -99,8 +99,16 @@
     api.keep = (id, url, proof) => call("keep", id, url, proof || "");
     api.proofStart = (id, url, user, ke1) => call("proofStart", id, url, user, ke1);
     api.proofFinish = (id, url, login, ke3) => call("proofFinish", id, url, login, ke3);
+    // the code of the second factor a proof's pending step asks for, whether the held session's user has a factor, and the one-time
+    // code of a user without a password: the dialog's calls (AP AppPages v1.1, Block 5), within version 10
+    api.proofSecond = (id, url, pending, code) => call("proofSecond", id, url, pending, code);
+    api.secondFactor = (id, url) => call("secondFactor", id, url);
+    api.oneTimeCode = (id, url, code, factorCode) => call("oneTimeCode", id, url, code, factorCode || "");
     // the take-on of the server that answers at the server's addresses with another node, the server as saved (version 9)
     api.takeNode = (id, node) => call("takeNode", id, node);
+    // whether anything on the page is open that Back closes: the app's back callback is on while it is, and sends the event
+    // back (version 10)
+    api.backOpen = (open) => call("backOpen", open === true);
   } else {
     api.token = () => call("token");
     api.setToken = (t) => call("setToken", t === undefined ? null : t);

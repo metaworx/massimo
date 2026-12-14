@@ -1,9 +1,17 @@
 # Builds the massimo binary with the version taken from the nearest git tag
 # (semantic versioning: tag releases as vMAJOR.MINOR.PATCH) and the
 # flavour it is released as (see internal/update). Only the version tags
-# count: the rolling builds' tags (release/devel) are no version.
+# count: the rolling builds' tags (release/devel) are no version. A build
+# between tags is git describe's name for it, v0.18.0-alpha.2-3-gabc1234,
+# of the nearest tag of the release line of packaging/line where it has one
+# (a merge upward may bring in an older line's nearer tag), else of the
+# nearest tag, except where the line is above that tag's: then it is named
+# for the line, v0.19.0-0.dev-4242-gabc1234 (packaging/version.sh, which the
+# Makefile is asked from where it is, so that a make of another directory's
+# repository reads that repository's line).
 
-VERSION ?= $(shell git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --always --dirty 2>/dev/null || echo v0.0.0-dev)
+VERSION_SH := $(dir $(lastword $(MAKEFILE_LIST)))packaging/version.sh
+VERSION ?= $(shell '$(VERSION_SH)' 2>/dev/null || echo v0.0.0-dev)
 # The flavour of a release tag's commit is the tag's pre-release label
 # (alpha of v0.12.0-alpha.1), stable for a tag without one; any other
 # build is devel, the flavour of the builds of main. release.yml passes
@@ -29,11 +37,14 @@ BINARIES = massimo-linux-amd64 massimo-linux-arm64 massimo-linux-armv7 massimo-l
 # the binaries above with nfpm at a pinned version through `go run`;
 # NFPM=nfpm uses an installed one. Their version is the tag without its
 # v and with ~ for -, so that 0.7.0~alpha.1 sorts before 0.7.0 as dpkg
-# compares versions. A build between tags carries what git describe adds
-# behind a +, its - as . (0.7.0~alpha.1+3.gabc1234, with .dirty for a
+# compares versions. A build between tags carries what its name adds to the
+# tag behind a +, its - as . (0.7.0~alpha.1+3.gabc1234, with .dirty for a
 # changed tree), which sorts after the tag it follows and before the
 # next; with a ~ it would sort before its own tag, and apt would take a
-# box on it back to that release. nfpm is given that version, not the
+# box on it back to that release. A build named for a line that has no
+# tag yet (0.19.0-0.dev-4242-gabc1234) is 0.19.0~0.dev+4242.gabc1234, the
+# same rules at work: below the line's first alpha, above every release of
+# the lines before it. nfpm is given that version, not the
 # tag; debTag (cmd/massimo/update_apt.go) reads it back, and
 # TestDebVersion checks both through `make debver`. The file name writes
 # the ~ and the + as dots (DEBFILE, massimo_0.7.0.alpha.1_amd64.deb), the
@@ -201,17 +212,25 @@ release-alpha release-beta release-rc release-stable:
 	$(MAKE) --no-print-directory release FLAVOUR=$$f
 
 # make freeze <x.y>, or make freeze FREEZE=<x.y>, is the feature freeze of
-# the line x.y (AP MaintBranch, D2-A): it cuts the maintenance branch
-# maint/<x.y> at origin/main and pushes it. Completions and fixes for x.y
-# then target maint/<x.y>, every x.y release is cut there (make release),
-# and it is merged upward into main, which opens for the next line. The
-# line is two numbers, as 0.17; it fetches main and the version tags as
-# make release does, and refuses where origin has maint/<x.y> already and
-# where a version tag of a later line exists. It then prints where main's
-# next store migration starts: the next multiple of 100 above the last
-# migration origin/main holds (internal/store/migrations/NNNN_<name>.sql;
-# docs/store.md, "Migrations"), so that the line's fixes keep the numbers
-# below it. DRY=1 prints the push instead of making it.
+# the line x.y (AP MaintBranch, D2-A): the guidelines' changelog.sh freeze
+# cuts the maintenance branch maint/<x.y> at main and moves main on to the
+# next line, x.(y+1) (packaging/line), in one atomic push, the branch and a
+# signed commit of the file on main, made without a checkout (COMMIT.md 5.6).
+# Completions and fixes for x.y then target maint/<x.y>, every x.y release
+# is cut there (make release), and it is merged upward into main. The line
+# is two numbers, as 0.17. It is run on main, checked out and equal to
+# origin/main, which the tool checks; it refuses a branch origin has
+# already, a version tag of a later line, a bullet waiting in [Unreleased],
+# a line file that says another line, and a base that is a frozen line's
+# own branch. What it does not look at, this recipe does: that the branch
+# is main, and the migration number it prints, the next multiple of 100
+# above the last migration the frozen commit holds
+# (internal/store/migrations/NNNN_<name>.sql; docs/store.md,
+# "Migrations"), so that the line's fixes keep the numbers below it. No
+# local ref moves: git pull --ff-only brings main along. DRY=1 runs it as a
+# dry run, which reads origin and pushes nothing; ASSISTED_BY=agent:model
+# gives the commit an agent's Assisted-by trailer (COMMIT.md 3.3), as for
+# make release.
 ifeq ($(firstword $(MAKECMDGOALS)),freeze)
 FREEZE_WORDS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
 # make freeze 0.17: the word is a goal of its own, which does nothing;
@@ -231,34 +250,21 @@ freeze:
 	if [ -n "$$word" ] && [ -n "$$flag" ] && [ "$$word" != "$$flag" ]; then \
 		echo "freeze: $$word or FREEZE=$$flag, not both" >&2; exit 2; fi; \
 	line=$${word:-$$flag}; \
-	if [ -z "$$line" ]; then echo "freeze: make freeze <x.y> cuts maint/<x.y> at origin/main" >&2; exit 2; fi; \
+	if [ -z "$$line" ]; then echo "freeze: make freeze <x.y> cuts maint/<x.y> at main" >&2; exit 2; fi; \
 	printf '%s\n' "$$line" | grep -Eqx '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' || { \
 		echo "freeze: $$line is no line: two numbers, x.y, as 0.17" >&2; exit 2; }; \
-	branch=maint/$$line; \
-	git fetch --quiet origin '+refs/heads/main:refs/remotes/origin/main' 'refs/tags/v*:refs/tags/v*' || { \
-		echo "freeze: git fetch origin main 'refs/tags/v*:refs/tags/v*' failed; run it to see why" >&2; exit 1; }; \
-	sha=$$(git rev-parse refs/remotes/origin/main) || exit 1; \
-	git ls-remote --exit-code --heads origin "refs/heads/$$branch" >/dev/null; rc=$$?; \
-	case $$rc in \
-		0) echo "freeze: origin has $$branch already; a line is frozen once" >&2; exit 1 ;; \
-		2) ;; \
-		*) echo "freeze: git ls-remote origin failed; run it to see why" >&2; exit 1 ;; \
-	esac; \
-	later=$$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | awk -F. -v x="$${line%.*}" -v y="$${line#*.}" \
-		'/^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z][a-z0-9]*\.[0-9]+)?$$/ { a = substr($$1, 2) + 0; if (a > x || (a == x && $$2 + 0 > y)) print }' | head -n 1); \
-	if [ -n "$$later" ]; then \
-		echo "freeze: $$later is out, of a line after $$line; a line is frozen before the next one is released" >&2; exit 1; fi; \
-	last=$$(git ls-tree --name-only "$$sha" internal/store/migrations/ | sed -nE 's|^internal/store/migrations/([0-9]+)_[^/]*\.sql$$|\1|p' | sort -n | tail -n 1); \
+	[ -x '$(CHANGELOG_SH)' ] || { \
+		echo "freeze: $(CHANGELOG_SH) is missing; git submodule update --init GUIDELINES/shared" >&2; exit 1; }; \
+	branch=$$(git symbolic-ref --quiet --short HEAD) || branch=""; \
+	if [ "$$branch" != main ]; then \
+		echo "freeze: a line is cut at main, checked out and equal to origin/main; this is $${branch:-a detached HEAD}" >&2; exit 1; fi; \
+	$(CHANGELOG_SH) freeze CHANGELOG.md "$$line"$(if $(ASSISTED_BY), --assisted-by $(ASSISTED_BY))$(if $(DRY),, --force) || { rc=$$?; \
+		echo "freeze: changelog.sh stopped (exit $$rc), its message above; nothing was pushed" >&2; exit 1; }; \
+	next=$${line%.*}.$$(( $${line#*.} + 1 )); \
+	last=$$(git ls-tree --name-only HEAD internal/store/migrations/ | sed -nE 's|^internal/store/migrations/([0-9]+)_[^/]*\.sql$$|\1|p' | sort -n | tail -n 1); \
 	n=$$(printf '%s\n' "$${last:-0}" | sed -E 's/^0+([0-9])/\1/'); \
 	first=$$(printf '%04d' $$(( (n / 100 + 1) * 100 ))); \
-	if [ -n "$(DRY)" ]; then \
-		echo "freeze: would run: git push origin $$sha:refs/heads/$$branch"; \
-	else \
-		git push --quiet origin "$$sha:refs/heads/$$branch" || { \
-			echo "freeze: the push of $$branch failed; nothing frozen" >&2; exit 1; }; \
-		echo "freeze: $$branch is origin/main ($$sha)"; \
-	fi; \
-	echo "freeze: completions and fixes for $$line target $$branch, and every $$line release is cut there (make release); merge it upward into main after each"; \
+	echo "freeze: completions and fixes for $$line target maint/$$line, and every $$line release is cut there (make release); merge it upward into main after each; main $(if $(DRY),would build,builds) $$next from here on"; \
 	echo "freeze: main's next store migration is $$first, the last being $${last:-none} (docs/store.md, \"Migrations\")"
 
 all: test build
@@ -394,8 +400,16 @@ race: ui
 # internal/server in 59 s against 397 under QEMU on a PC, its waits at the
 # scale the caller's environment gives (CI's 1, else the host's load), and
 # with the 64-bit core's instructions, so test-armv6-qemu runs beside it.
+#
+# GODEBUG=asyncpreemptoff=1: the GC scans the frame of a goroutine that async
+# preemption stopped conservatively, and on a 32-bit heap the random block
+# words of argon2 look like pointers, so dead 19 MiB states are pinned and the
+# next goal, twice the live heap, grows past the 4 GB a process has. Without
+# async preemption stop-the-world only waits longer on a tight loop. It
+# replaces a GODEBUG of the caller's here (CI.md, section 2; AP SteadyTests,
+# D137-A).
 QEMU_ARM ?= qemu-arm -cpu arm1176
-ARMV6_TEST = GOOS=linux GOARCH=arm GOARM=6 CGO_ENABLED=0 MASSIMO_ENV_FILE=/dev/null $(NICE) go test -short -count=1 -timeout 30m $(TESTFLAGS)
+ARMV6_TEST = GOOS=linux GOARCH=arm GOARM=6 CGO_ENABLED=0 GODEBUG=asyncpreemptoff=1 MASSIMO_ENV_FILE=/dev/null $(NICE) go test -short -count=1 -timeout 30m $(TESTFLAGS)
 
 test-armv6: ui
 	$(if $(QEMU_ARM),MASSIMO_TEST_SCALE=4) $(ARMV6_TEST) $(if $(QEMU_ARM),-exec '$(QEMU_ARM)') ./...

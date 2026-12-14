@@ -24,9 +24,11 @@ package store
 //     (deleted_at), it stays, marked removed; what the schema removes
 //     with it (ON DELETE CASCADE) goes, and what it clears is cleared;
 //   - the sealed secrets of the rows taken are opened with the backup's
-//     opaque.key and sealed with this store's, or, where this store takes
-//     the backup's opaque.key (D7-A), every sealed secret is sealed with
-//     that one.
+//     key file and sealed with this store's, or, where this store takes
+//     the backup's key (D7-A), every sealed secret is sealed with that
+//     one; the store's record of the keys (identitykey.go) is then
+//     written for the key taken, in the same transaction, the keys it
+//     replaced among the former ones.
 //
 // The references are read from the schema (PRAGMA foreign_key_list), so
 // that a later table's are followed without new code; a dry run answers
@@ -35,15 +37,18 @@ package store
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // The scopes a restore replaces, each whole (D6-A).
@@ -55,7 +60,8 @@ const (
 	// integration's, their second factors and recovery codes, the roles
 	// and their capabilities, the sign-in
 	// providers and their identities, the users' API keys, preferences
-	// and push subscriptions; opaque.key travels with it (D7-A).
+	// and push subscriptions; the key file travels with it (D7-A), and
+	// with it alone: the identity scope takes no key.
 	ScopeUsers = "users"
 	// ScopeIntegrations is the integrations with their users, their
 	// identities and their keys.
@@ -65,8 +71,9 @@ const (
 	ScopeCubes = "cubes"
 	// ScopeHistory is the audit, the log and the commands of no Cube.
 	ScopeHistory = "history"
-	// ScopeIdentity is the box's identifiers, node.id and tenant.id;
-	// node.key travels with it.
+	// ScopeIdentity is the box's identifiers, node.id and tenant.id, and
+	// nothing of the keys: another box's key file placed with them alone
+	// would break every OPAQUE record and sealed secret that is live.
 	ScopeIdentity = "identity"
 )
 
@@ -82,6 +89,13 @@ var (
 	// leave a store with an owner without one, or a new box's
 	// (RestoreSelection.NoUsers) without an enabled one.
 	ErrRestoreNoOwner = errors.New("store: the backup holds no owner; restoring users and sign-in would leave this server without one")
+	// ErrRestoreNoSourceKey is a restore whose rows taken hold a sealed
+	// value, from a backup whose key file is not known (RestoreSelection
+	// has no SourceKey and Source no key file): the value cannot be
+	// opened, and the restore would count it lost and replace a live one
+	// with it. Narrowest: only a sealed value in a row taken refuses;
+	// a backup with none restores as it did.
+	ErrRestoreNoSourceKey = errors.New("store: the backup's key file is not known, and the rows taken hold sealed secrets")
 	// ErrRestoreHasData is a new box's restore (RestoreSelection.NoData)
 	// on a store that holds what a restore without a backup first would
 	// lose: a Cube, a room, an integration.
@@ -187,16 +201,18 @@ const pinnedCopyTargets = `id IN (SELECT c.target_id FROM main.server_backup_cop
 // or among the rows never restored. A table added later is placed here
 // (TestEveryTableInAScope), or a restore would leave it out.
 var scopeTables = []scopeTable{
-	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `')`},
+	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `')`},
 	{table: "server_backup_targets", scope: ScopeSettings, match: []string{"name"}, keep: pinnedCopyTargets},
 	{table: "server_backup_keys", scope: ScopeSettings, match: []string{"fingerprint"}, where: `fingerprint IN (SELECT fingerprint FROM temp.restore_live_keys)`, keep: `1`},
 
 	{table: "roles", scope: ScopeUsers, match: []string{"key"}},
 	{table: "role_capabilities", scope: ScopeUsers},
 	{table: "capabilities_disabled", scope: ScopeUsers},
+	{table: "capabilities_second_factor", scope: ScopeUsers},
 	{table: "users", scope: ScopeUsers, where: `integration_id IS NULL`},
 	{table: "user_factors", scope: ScopeUsers},
 	{table: "recovery_codes", scope: ScopeUsers},
+	{table: "setup_codes", scope: ScopeUsers},
 	{table: "auth_providers", scope: ScopeUsers, match: []string{"key"}},
 	{table: "user_identities", scope: ScopeUsers, where: `provider_id IS NOT NULL`},
 	{table: "tokens", scope: ScopeUsers, where: `kind = 'api' AND user_id IN (` + regularIDs + `)`, null: []string{"parent_id"}},
@@ -227,6 +243,9 @@ var scopeTables = []scopeTable{
 	// own rows, the sign-in's lockouts, the Cube backups' pending
 	// changes, and the live catalogue of the server's backups.
 	{table: "tokens", where: `kind = 'session'`},
+	// the box's own record of its keys and the state of the warning about
+	// the key file (identitykey.go, keywarning.go)
+	{table: "settings", where: `key IN ('` + KeyRecordKey + `', '` + KeyWarningKey + `')`},
 	{table: "push_subscriptions", where: `token_id NOT IN (` + apiTokenIDs + `)`},
 	{table: "schema_version"},
 	{table: "auth_failures"},
@@ -247,12 +266,14 @@ type sealedColumn struct {
 
 // sealedColumns are the sealed secrets of the store: a provider's client
 // secret, a target's secret, a second factor's secret and the key of its
-// recovery codes, and the settings of sealedSettings.
+// recovery codes, the key of a setup code, and the settings of
+// sealedSettings.
 var sealedColumns = []sealedColumn{
 	{table: "auth_providers", column: "client_secret", aad: "uuid"},
 	{table: "server_backup_targets", column: "secret", aad: "uuid"},
 	{table: "user_factors", column: "secret", aad: "uuid"},
 	{table: "user_factors", column: "recovery_key", aad: "uuid"},
+	{table: "setup_codes", column: "key", aad: "uuid"},
 	{table: "settings", column: "value", aad: "key", where: `key IN (` + quotedList(sealedSettings) + `)`, json: true},
 }
 
@@ -273,14 +294,28 @@ type RestoreSelection struct {
 	// holds.
 	Serials []string
 	// Source is the backup's data directory: its massimo.db, at this
-	// store's schema version, and its opaque.key, which opens the
-	// backup's sealed secrets.
+	// store's schema version, and its key file, identity.key or
+	// opaque.key, which opens the backup's sealed secrets.
 	Source string
-	// OpaqueKey says that this store takes the backup's opaque.key
-	// (D7-A, with ScopeUsers): every sealed secret, the live ones too, is
-	// then sealed with it. The caller puts the file in place once
-	// Restore has returned.
-	OpaqueKey bool
+	// SourceKey, 96 bytes, is the key file's bytes that open the
+	// backup's sealed secrets where Source holds no key file: the key
+	// the backup's record names, from this box or from a file the admin
+	// named (internal/serverbackup). nil reads Source's.
+	SourceKey []byte
+	// TakeKey says that this store takes the backup's key (D7-A, with
+	// ScopeUsers): every sealed secret, the live ones too, is then
+	// sealed with it, and the store's record of the keys written for it
+	// in the restore's transaction. The caller puts the files in place
+	// once Restore has returned. A key that the store's record lists as
+	// replaced on purpose is refused (ErrKeyReplaced).
+	TakeKey bool
+	// MergeFormer says that the former keys of the backup's own record of
+	// the keys join this box's, with TakeKey: the caller proved the
+	// record, by the backup's signature under the signing key derived
+	// from the key file taken. A backup whose record is not proved, one
+	// of the layout before the key file, one restored with this box's own
+	// key, brings no former key (internal/serverbackup).
+	MergeFormer bool
 	// DryRun answers what the restore would do and changes nothing.
 	DryRun bool
 	// NoUsers refuses the restore with ErrHasUsers where this store has
@@ -381,15 +416,21 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 	if _, err := os.Stat(src); err != nil {
 		return RestoreReport{}, fmt.Errorf("store: restore: %w", err)
 	}
-	bkKey, err := readSealKey(sel.Source)
+	srcKey, err := sourceKey(sel)
 	if err != nil {
 		return RestoreReport{}, err
 	}
-	r := &restorer{s: s, sel: sel, scopes: scopes, liveKey: s.sealKey(), bkKey: bkKey}
+	var bkKey []byte
+	if srcKey != nil {
+		if bkKey, err = deriveSealKey(srcKey); err != nil {
+			return RestoreReport{}, err
+		}
+	}
+	r := &restorer{s: s, sel: sel, scopes: scopes, liveKey: s.sealKey(), bkKey: bkKey, srcKey: srcKey}
 	r.newKey = r.liveKey
-	if sel.OpaqueKey {
+	if sel.TakeKey {
 		if bkKey == nil {
-			return RestoreReport{}, errors.New("store: restore: the backup holds no opaque.key to take")
+			return RestoreReport{}, errors.New("store: restore: there is no key file to take")
 		}
 		r.newKey = bkKey
 	}
@@ -446,21 +487,31 @@ func checkScopes(list []string) (map[string]bool, error) {
 	return out, nil
 }
 
-// readSealKey derives the sealing key of the opaque.key in dir; nil where
-// there is none.
-func readSealKey(dir string) ([]byte, error) {
-	b, err := os.ReadFile(OpaqueKeyPath(dir))
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil, nil
-	case err != nil:
-		return nil, fmt.Errorf("store: restore: %w", err)
+// sourceKey is the backup's key file's 96 bytes: the selection's
+// SourceKey, else the identity.key or opaque.key of its directory; nil
+// where there is none.
+func sourceKey(sel RestoreSelection) ([]byte, error) {
+	if sel.SourceKey != nil {
+		if len(sel.SourceKey) != IdentityKeyLen {
+			return nil, fmt.Errorf("store: restore: the key given has %d bytes, want %d", len(sel.SourceKey), IdentityKeyLen)
+		}
+		return sel.SourceKey, nil
 	}
-	blk, _ := pem.Decode(b)
-	if blk == nil || blk.Type != opaquePEM {
-		return nil, fmt.Errorf("store: restore: the backup's %s is not a PEM %s", OpaqueKeyFileName, opaquePEM)
+	for _, name := range []string{IdentityKeyFileName, OpaqueKeyFileName} {
+		b, err := os.ReadFile(filepath.Join(sel.Source, name))
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			continue
+		case err != nil:
+			return nil, fmt.Errorf("store: restore: %w", err)
+		}
+		key, err := ParseIdentityKey(b)
+		if err != nil {
+			return nil, fmt.Errorf("store: restore: the backup's %s: %w", name, err)
+		}
+		return key, nil
 	}
-	return deriveSealKey(blk.Bytes)
+	return nil, nil
 }
 
 // column is a column of a table, as PRAGMA table_info gives it.
@@ -532,6 +583,7 @@ type restorer struct {
 	rep    RestoreReport
 
 	liveKey, bkKey, newKey []byte
+	srcKey                 []byte // the backup's key file's bytes
 
 	info     map[string]tableInfo
 	order    []string            // the tables restored, in scopeTables' order
@@ -733,6 +785,12 @@ func (r *restorer) run(ctx context.Context) error {
 		return err
 	}
 	if err := r.reseal(ctx); err != nil {
+		return err
+	}
+	if err := r.takeKey(ctx); err != nil {
+		return err
+	}
+	if err := r.expireCodes(ctx); err != nil {
 		return err
 	}
 	if err := r.repair(ctx, baseline); err != nil {
@@ -1247,6 +1305,17 @@ func (r *restorer) fromBackup(t string) string {
 	return "0"
 }
 
+// expireCodes ends every one-time code the restore brought back, so that
+// one spent or replaced since the backup does not work again; what the
+// sign-in asks of it stays, until a new one is made.
+func (r *restorer) expireCodes(ctx context.Context) error {
+	if _, ok := r.info["setup_codes"]; !ok {
+		return nil
+	}
+	_, err := r.exec(ctx, `UPDATE main.setup_codes SET expires_at = ? WHERE `+r.fromBackup("setup_codes"), r.s.nowText())
+	return err
+}
+
 // reseal opens the sealed secrets of the rows taken with the backup's
 // key, and, where the store takes the backup's opaque.key, the live ones
 // with the live key, and seals them with the key the store keeps after.
@@ -1290,6 +1359,9 @@ func (r *restorer) reseal(ctx context.Context) error {
 			if bytes.Equal(key, r.newKey) {
 				continue
 			}
+			if k.fromTaken && key == nil && sealedWith(sc, k.val) {
+				return fmt.Errorf("%w: a row of %s is sealed", ErrRestoreNoSourceKey, sc.table)
+			}
 			val, ok, err := r.resealOne(sc, key, k.aad, k.val)
 			if err != nil {
 				return err
@@ -1304,6 +1376,19 @@ func (r *restorer) reseal(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// sealedWith reports whether a stored value is sealed with a key file's
+// key (the v2 form), as resealOne reads it.
+func sealedWith(sc sealedColumn, kept string) bool {
+	text := kept
+	if sc.json {
+		var s string
+		if json.Unmarshal([]byte(kept), &s) == nil {
+			text = s
+		}
+	}
+	return strings.HasPrefix(text, sealedPrefix)
 }
 
 // resealOne opens a kept secret with key and seals it with the new key;
@@ -1555,4 +1640,174 @@ func IntegrityCheck(ctx context.Context, path string) ([]string, error) {
 		out = append(out, line)
 	}
 	return out, rows.Err()
+}
+
+// takeKey writes the store's record of the keys in the restore's
+// transaction, for the key a restore takes: the fingerprints of the keys
+// derived from it, the keys it replaces among the former ones (reason
+// FormerRestore), and, where the caller proved the backup's record
+// (MergeFormer), the former keys that record lists. A key that the record
+// lists as replaced on purpose is refused, and the restore with it. The
+// record only grows: nothing a backup brings removes a former key or makes
+// the reason of one weaker; the keys the box replaces itself are always
+// written, and a record too full for them refuses the restore
+// (ErrFormerFull).
+func (r *restorer) takeKey(ctx context.Context) error {
+	if !r.sel.TakeKey {
+		return nil
+	}
+	var rec KeyRecord
+	var raw sql.NullString
+	err := r.tx.QueryRowContext(ctx, `SELECT value FROM main.settings WHERE key = ? AND deleted_at IS NULL`, KeyRecordKey).Scan(&raw)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return fmt.Errorf("store: restore: %w", err)
+	default:
+		if err := json.Unmarshal([]byte(raw.String), &rec); err != nil {
+			return fmt.Errorf("store: restore: %s: %w", KeyRecordKey, err)
+		}
+	}
+	ks, err := DeriveKeys(r.srcKey)
+	if err != nil {
+		return err
+	}
+	fp, err := ks.Fingerprints()
+	if err != nil {
+		return err
+	}
+	if rec.replaced(fp) {
+		return fmt.Errorf("%w: the CA key %s and the signing key %s are on this box's list of replaced keys", ErrKeyReplaced, fp.CA, fp.Signing)
+	}
+	today := day(r.s.now())
+	add := func(f FormerKey) error {
+		if rec.has(f.Kind, f.Fingerprint) {
+			return nil
+		}
+		if len(rec.Former) >= maxFormerKeys+ownFormerKeys {
+			return fmt.Errorf("%w: it lists %d", ErrFormerFull, len(rec.Former))
+		}
+		rec.Former = append(rec.Former, f)
+		return nil
+	}
+	if live := r.s.keys; live != nil {
+		if cur, err := live.Fingerprints(); err == nil && cur.Signing != fp.Signing {
+			if err := add(formerSigning(live.SigningPublic(), today, FormerRestore)); err != nil {
+				return err
+			}
+		}
+		if der, err := live.CAPublicDER(); err == nil && Fingerprint(der) != fp.CA {
+			if err := add(formerCA(der, today, FormerRestore)); err != nil {
+				return err
+			}
+		}
+	}
+	if r.sel.MergeFormer {
+		if err := r.mergeFormer(ctx, &rec, fp, today); err != nil {
+			return err
+		}
+	}
+	rec.KeyFingerprints, rec.Version = fp, keyRecordVersion
+	b, err := json.Marshal(rec)
+	if err != nil {
+		return fmt.Errorf("store: restore: %w", err)
+	}
+	_, err = r.exec(ctx, `INSERT INTO main.settings (key, value, updated_at, origin) VALUES (?, ?, ?, ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, origin = excluded.origin, version = settings.version + 1, deleted_at = NULL`,
+		KeyRecordKey, string(b), r.s.nowText(), r.s.nodeID)
+	return err
+}
+
+// The bounds of the record's list of former keys: a backup may add
+// at most maxFromBackup entries at a restore, and none
+// once the list holds maxFormerKeys; the keys the box replaces itself
+// are written up to ownFormerKeys more, beyond which a restore is
+// refused rather than a key forgotten.
+const (
+	maxFromBackup = 50
+	maxFormerKeys = 1000
+	ownFormerKeys = 100
+)
+
+// ErrFormerFull is a record of keys with no room for a key the box
+// replaces: the restore is refused, never the key dropped.
+var ErrFormerFull = errors.New("store: the record of the box's former keys is full")
+
+// FormerToAdd is what a restore that proved a backup's record adds to the
+// box's record of former keys: the entries of the backup's list that are
+// new to the box, and only those. An entry the box's record has already
+// is never touched, upgraded or given another reason (a backup of another
+// box may name this box's own keys, which are public); a key that the box
+// holds now (current), that the restore takes (taken) or that the restore
+// has added (box already lists it) is skipped; the entry of a key of the
+// box taken is no former key. The backup's record counts only where it
+// names the key taken. Entries are read by their public keys, so that no
+// stated fingerprint, kind or day is believed. At most maxFromBackup are
+// added, and none beyond maxFormerKeys in all. The restore and its plan
+// (serverbackup) both ask it, so that the plan counts what is added.
+func FormerToAdd(box, backup KeyRecord, current *KeyFingerprints, taken KeyFingerprints, today string) []FormerKey {
+	if backup.KeyFingerprints != taken {
+		return nil
+	}
+	held := map[string]bool{}
+	for _, fp := range []KeyFingerprints{taken, {}} {
+		held[fp.CA], held[fp.Signing], held[fp.Opaque] = true, true, true
+	}
+	if current != nil {
+		held[current.CA], held[current.Signing], held[current.Opaque] = true, true, true
+	}
+	delete(held, "")
+	var out []FormerKey
+	for i, f := range backup.Former {
+		if i >= 4*maxFromBackup || len(out) >= maxFromBackup || len(box.Former)+len(out) >= maxFormerKeys {
+			break
+		}
+		pub := f.public()
+		switch {
+		case f.Kind == KindSigning && len(pub) == ed25519.PublicKeySize:
+		case f.Kind == KindCA && len(pub) > 0 && len(pub) <= 256:
+		default:
+			continue
+		}
+		fpr := Fingerprint(pub)
+		if held[fpr] || box.has(f.Kind, fpr) || slices.ContainsFunc(out, func(e FormerKey) bool { return e.Kind == f.Kind && e.Fingerprint == fpr }) {
+			continue
+		}
+		reason := f.Reason
+		if reason != FormerNodeKey && reason != FormerRestore && reason != FormerNewKey {
+			reason = FormerRestore
+		}
+		d := f.Day
+		if _, err := time.Parse("2006-01-02", d); err != nil {
+			d = today
+		}
+		out = append(out, FormerKey{Kind: f.Kind, PublicKey: base64.StdEncoding.EncodeToString(pub), Fingerprint: fpr, Day: d, Reason: reason})
+	}
+	return out
+}
+
+// mergeFormer appends to rec what FormerToAdd says of the backup's own
+// record. It is asked for only where the caller proved the backup's
+// record (RestoreSelection.MergeFormer).
+func (r *restorer) mergeFormer(ctx context.Context, rec *KeyRecord, taken KeyFingerprints, today string) error {
+	var raw sql.NullString
+	err := r.tx.QueryRowContext(ctx, `SELECT value FROM bk.settings WHERE key = ? AND deleted_at IS NULL`, KeyRecordKey).Scan(&raw)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return fmt.Errorf("store: restore: the backup's %s: %w", KeyRecordKey, err)
+	}
+	var bk KeyRecord
+	if err := json.Unmarshal([]byte(raw.String), &bk); err != nil {
+		return nil
+	}
+	var cur *KeyFingerprints
+	if live := r.s.keys; live != nil {
+		if fp, err := live.Fingerprints(); err == nil {
+			cur = &fp
+		}
+	}
+	rec.Former = append(rec.Former, FormerToAdd(*rec, bk, cur, taken, today)...)
+	return nil
 }

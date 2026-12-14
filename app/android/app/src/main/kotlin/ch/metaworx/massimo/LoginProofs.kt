@@ -28,7 +28,7 @@ class ClockOff(val offset: Long) : IOException("clock_off: $offset") {
 /**
  * Proofs gives [ServerApi] the phone's signature for a request to the server
  * at [base], and takes the `Date` of every answer to learn that server's
- * clock (D161-C).
+ * clock (D161-C), of which an `https://` one's alone is kept ([KeyProof.note]).
  */
 interface Proofs {
     /** header is the value of `X-Massimo-Key-Proof` for a request now, or null where the login kept for that server is not bound; [BindGone] where it is and its key is not given. */
@@ -39,6 +39,9 @@ interface Proofs {
 
     /** note takes the `Date` of an answer of the server at [base], in ms. */
     fun note(base: String, dateMs: Long)
+
+    /** offsetMs is the server's clock less the phone's at [base] in ms, as the last answers' `Date` said; 0 where none is known. */
+    fun offsetMs(base: String): Long = 0L
 
     companion object {
         /** NONE signs nothing and learns nothing: the tests' of what is not bound. */
@@ -73,6 +76,8 @@ class LoginProofs(private val servers: ServerStore, private val logins: LoginSto
     override fun make(alias: String, base: String): String = proof.make(alias, base)
 
     override fun note(base: String, dateMs: Long) = proof.note(base, dateMs)
+
+    override fun offsetMs(base: String): Long = proof.offsetMs(base)
 
     /** Bound is the signing key of a bound login: the server's id, its alias and the key's id at the server. */
     data class Bound(val serverId: String, val alias: String, val keyId: Long)

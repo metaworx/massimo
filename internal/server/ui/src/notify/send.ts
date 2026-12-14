@@ -107,7 +107,7 @@ export async function loadNotify(): Promise<void> {
     notify.ver++;
     say("load", "", true);
   } catch (e) {
-    if (stillSession(n)) say("load", t("notify.loadFailed", { error: (e as Error).message }), false);
+    if (stillSession(n)) say("load", t("notify.loadFailed", { error: (e as Error).message }), false, true);
   }
 }
 

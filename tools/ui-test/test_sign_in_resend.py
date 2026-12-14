@@ -199,7 +199,7 @@ def test_role_save_says_not_sent(page, case, watch):
     show_view(page, "system")
     assert wait_until(page, "document.querySelectorAll('.role-panel').length >= 6", 5), "the roles are listed"
     panel = page.locator(".role-panel[data-key='operator']")
-    panel.locator("summary").click()
+    panel.locator("> summary").click()
     panel.locator("input[name=name]").fill("Operator resend")
     panel.locator("form button[type=submit]").click()
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens"

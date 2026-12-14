@@ -80,7 +80,7 @@ What Massimo provides for it, and for every other integration:
   the key is then refused from any other address,
   so a Home Assistant whose address DHCP may change keeps the switch off,
   or gets a fixed address first ([api-v1.md](api-v1.md), "Tokens").
-  A key made by hand takes such a list too (**Only from** under Create key).
+  A key made by hand takes such a list too (**Only from** under New API key).
 - **The event stream with ids** (api-v1.md, "GET …/events"):
   pushed changes, and after a reconnection the events since the last one read,
   or `resync` where the server no longer holds them.

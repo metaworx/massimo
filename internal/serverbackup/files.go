@@ -28,7 +28,13 @@ type Role string
 
 // The roles.
 const (
-	RoleStore     Role = "store"      // massimo.db
+	RoleStore Role = "store" // massimo.db
+	// RoleIdentityKey is identity.key, which a backup holds only where the
+	// server was started with the option that includes it (D20-D).
+	RoleIdentityKey Role = "identity-key" // identity.key
+	// RoleOpaqueKey and RoleNodeKey are the key files of the builds
+	// before identity.key; a backup of such a build holds them, and a
+	// backup of this one never does.
 	RoleOpaqueKey Role = "opaque-key" // opaque.key
 	RoleNodeKey   Role = "node-key"   // node.key
 	RoleEnv       Role = "env"        // the env file serve reads
@@ -40,7 +46,20 @@ const (
 	RoleACMEAccount Role = "acme-account"
 	RoleACMECert    Role = "acme-cert"
 	RoleACMEKey     Role = "acme-key"
+	// RoleHandover is tls/handover.json, the signed statements that lead
+	// apps from an old certificate to the box's CA (internal/certs):
+	// public, in every backup of a box that has it, and restored to a box
+	// of the same node that has none.
+	RoleHandover Role = "handover"
 )
+
+// handoverName is the statements file's name in the payload.
+const handoverName = TLSDir + "/handover.json"
+
+// keyFile reports whether r is the role of a key file of the box
+// (identity.key, opaque.key): written 0600, and kept where a restore
+// replaced or could not place it.
+func (r Role) keyFile() bool { return r == RoleIdentityKey || r == RoleOpaqueKey }
 
 // TLS reports whether r is the role of a file under tls/.
 func (r Role) TLS() bool {
@@ -59,8 +78,9 @@ type TLSFile struct {
 
 // InnerFile is a file of the payload as files.json names it.
 type InnerFile struct {
-	// Name is its name in the payload: massimo.db, opaque.key,
-	// node.key, env, or tls/ and a name of its own.
+	// Name is its name in the payload: massimo.db, identity.key (or
+	// opaque.key and node.key, in a backup of an older build), env, or
+	// tls/ and a name of its own.
 	Name string `json:"name"`
 	Role Role   `json:"role"`
 	// Source is where it was on the box that made the backup, as that
@@ -82,6 +102,8 @@ func roleOfName(name string) Role {
 	switch name {
 	case store.FileName:
 		return RoleStore
+	case store.IdentityKeyFileName:
+		return RoleIdentityKey
 	case store.OpaqueKeyFileName:
 		return RoleOpaqueKey
 	case store.KeyFileName:
@@ -106,7 +128,7 @@ func checkFiles(list filesList, inZip map[string]bool) error {
 			return fmt.Errorf("%w: files.json names %q twice", ErrNotABackup, f.Name)
 		case !inZip[f.Name]:
 			return fmt.Errorf("%w: files.json names %q, which the payload lacks", ErrNotABackup, f.Name)
-		case want != "" && f.Role != want, want == "" && !f.Role.TLS():
+		case want != "" && f.Role != want, want == "" && !f.Role.TLS() && (f.Name != handoverName || f.Role != RoleHandover):
 			return fmt.Errorf("%w: files.json gives %q the role %q", ErrNotABackup, f.Name, f.Role)
 		case !plainText(f.Source, maxSource):
 			return fmt.Errorf("%w: files.json's source of %q", ErrNotABackup, f.Name)
@@ -130,7 +152,7 @@ func parseFiles(b []byte) (filesList, error) {
 	if err := json.Unmarshal(b, &list); err != nil {
 		return list, fmt.Errorf("%w: %s: %w", ErrNotABackup, FilesName, err)
 	}
-	if len(list.Files) > maxTLSFiles+4 {
+	if len(list.Files) > maxTLSFiles+5 {
 		return list, fmt.Errorf("%w: %s names %d files", ErrNotABackup, FilesName, len(list.Files))
 	}
 	return list, nil
@@ -144,8 +166,8 @@ func plainText(s string, max int) bool {
 }
 
 // validInnerName reports whether name is one a payload may hold:
-// files.json, massimo.db, opaque.key, node.key, env, or tls/ and a name
-// validTLSName takes.
+// files.json, massimo.db, identity.key, opaque.key, node.key, env, or
+// tls/ and a name validTLSName takes.
 func validInnerName(name string) bool {
 	if name == FilesName || roleOfName(name) != "" {
 		return true

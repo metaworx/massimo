@@ -16,7 +16,13 @@ name: CI
 # build and its flows on an emulator, only when it changes the app, the
 # web UI's files it bundles, its scripts or the release's workflows, and
 # the server backup's targets against Samba and MinIO only when it
-# changes the targets, their test, the Go module or this file; a
+# changes the targets, their test, the Go module or this file, and the
+# Debian package jobs and Race only when it changes a file they build, test
+# or read (the job reach, packaging/ci-reach.sh). A markdown document is no path for the
+# filters of the UI, LAN, platform, Android and backup targets jobs (but in
+# the web UI's own directory), and reaches the Debian package jobs and Race
+# only through the directories they read or a Go file of their packages
+# that names it. A
 # push to main, to a maintenance branch or of a tag runs all of it, but for
 # a push of a release commit to main or a maintenance branch, which its
 # tag's run tests (What to test).
@@ -143,11 +149,17 @@ jobs:
   # touches internal/serverbackup/, tools/target-test/, the Go module or
   # this file (AP ServerBackup, Block 8). The record has no room for a
   # word of its own: the job is skipped where tested is true, as Vet and
-  # test is. macos and windows, for
+  # test is. What the path filters of the jobs above do not see is a
+  # markdown document (changed, below), but for the web UI's directory,
+  # whose documents the app's bundle may take. The Debian package jobs and
+  # Race are no answer of this job: the job reach (below) asks
+  # packaging/ci-reach.sh for them on a pull request. macos and windows, for
   # the macOS LaunchDaemon and Windows service jobs, are true for a push
   # and a tag; for a pull request when it touches the announcement (one
   # list, which lan reads too: AP TestSpeed, D3-A) or the job's own paths:
   # the installer, the update, internal/safefile, internal/cause, the
+  # kit's own files (internal/testkit/*.go, its refused address being held
+  # by a socket each system refuses in its own way), the
   # command line's install, update, service, restart and reboot files and
   # its files for the platform, the server's update route,
   # packaging/embed.go and the settings template, the Go module, this file
@@ -175,7 +187,8 @@ jobs:
   # app (android), macos, windows and target (targets) answer false for
   # them, and left, the words comma-padded (",go,race,"), is what
   # the jobs without an answer of their own read: Vet and test, Race,
-  # armv6, govulncheck, the Debian package, actionlint, UI types and Site.
+  # armv6, govulncheck, the Debian package, actionlint, UI types and Site
+  # (Race and the Debian package jobs read it beside the answers of reach).
   # An unknown word, or both inputs set, makes this job fail after it has
   # written suite=false (and every other answer false) to its outputs, so
   # that no other job runs, All tests passed included, and the run is red.
@@ -233,7 +246,8 @@ jobs:
           # The words a manual run leaves out, comma-padded (",go,race,": a
           # blank at either end of an output might not survive), for the jobs whose answer is no answer of their own: Vet and
           # test, Race, armv6, govulncheck, the Debian package, actionlint,
-          # UI types and Site.
+          # UI types and Site (Race and the Debian package jobs read it
+          # beside the answers of reach).
           left="" leftwords=""
           # Each reason the answers have, for the log and the summary.
           why=()
@@ -369,7 +383,22 @@ jobs:
             fi
           fi
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            changed="$(git diff --name-only HEAD^1 HEAD)"
+            # Every file the change touches, a renamed one by both its names
+            # (--no-renames), which reach reads in its own job as well.
+            listed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
+            # The paths the filters below see: no markdown document (AP
+            # SteadyTests, D138-A). None of the six jobs they decide (UI,
+            # LAN, macOS, Windows, Android, Backup targets) runs, reads or
+            # ships a document: an embed pattern names none, and what the
+            # jobs run is Python, Kotlin, shell and Go tests that open none
+            # (the Go tests that read one run in Vet and test, which no
+            # filter limits). A document the web UI's directory holds
+            # stays, though, as the app's bundle takes what that directory
+            # has but for the leaves BundleUi names. This is no copy of
+            # config.ini's [ci] untested and site, which say what is no code
+            # at all (code=false, fingerprint.sh): these are the documents of
+            # tested code, among its files.
+            changed="$(awk '!/\.md$/ || /^internal\/server\/ui\//' <<<"$listed")"
             # The announcement, which the LAN, macOS and Windows jobs each
             # test beside another mDNS (AP TestSpeed, D3-A): the announcer,
             # the shared port, serve's setup and flags, and the Go module,
@@ -390,9 +419,9 @@ jobs:
             # built there and does not count (notmac, notwin): _unix by its
             # build tag, not by Go's file names, which that test checks too.
             notmac='_(windows|linux)[^/]*\.go$' notwin='_(darwin|linux|unix)[^/]*\.go$'
-            macfiles="$(grep -vE "$notmac" <<<"$changed" | grep -E "^(${announce}|internal/(install|update|safefile|cause)/|internal/server/update_api[^/]*\.go$|cmd/massimo/(install|update|service|serve_brew|serve_packaged|restart|reboot)[^/]*\.go$|(cmd|internal)/.*_(darwin|other)[^/]*\.go$|packaging/(launchd|homebrew)/|packaging/(embed\.go|env\.template)$|\.github/workflows/(ci|platforms)\.yml$|\.github/actions/|tools/uibundle/)" || true)"
+            macfiles="$(grep -vE "$notmac" <<<"$changed" | grep -E "^(${announce}|internal/(install|update|safefile|cause)/|internal/testkit/[^/]+\.go$|internal/server/update_api[^/]*\.go$|cmd/massimo/(install|update|service|serve_brew|serve_packaged|restart|reboot)[^/]*\.go$|(cmd|internal)/.*_(darwin|other)[^/]*\.go$|packaging/(launchd|homebrew)/|packaging/(embed\.go|env\.template)$|\.github/workflows/(ci|platforms)\.yml$|\.github/actions/|tools/uibundle/)" || true)"
             [ -n "$macfiles" ] || macos=false
-            winfiles="$(grep -vE "$notwin" <<<"$changed" | grep -E "^(${announce}|internal/(install|update|safefile|cubelan|env|cause)/|internal/server/(discovery|hostnets|runtimes|update_api|update_history)[^/]*\.go$|internal/proxy/proxy\.go$|cmd/massimo/(install|update|service|restart|reboot|discover|startchecks|notes|reload)[^/]*\.go$|cmd/massimo/serve_stop_test\.go$|(cmd|internal)/.*_(windows|other)[^/]*\.go$|packaging/(embed\.go|env\.template)$|\.github/workflows/(ci|platforms)\.yml$|\.github/actions/|tools/uibundle/)" || true)"
+            winfiles="$(grep -vE "$notwin" <<<"$changed" | grep -E "^(${announce}|internal/(install|update|safefile|cubelan|env|cause)/|internal/testkit/[^/]+\.go$|internal/server/(discovery|hostnets|runtimes|update_api|update_history)[^/]*\.go$|internal/proxy/proxy\.go$|cmd/massimo/(install|update|service|restart|reboot|discover|startchecks|notes|reload)[^/]*\.go$|cmd/massimo/serve_stop_test\.go$|(cmd|internal)/.*_(windows|other)[^/]*\.go$|packaging/(embed\.go|env\.template)$|\.github/workflows/(ci|platforms)\.yml$|\.github/actions/|tools/uibundle/)" || true)"
             [ -n "$winfiles" ] || windows=false
             appfiles="$(grep -E '^(app/|packaging/app-[a-z-]+\.sh$|tools/app-emulator/|tools/workdir/|internal/server/ui/src/(shared/|connect\.tsx$)|tools/uibundle/|third_party/preact/|\.github/actions/ui-bundle/|\.github/workflows/(ci|build|release)\.yml$)' <<<"$changed" || true)"
             bundled="$(grep -E '^internal/server/ui/' <<<"$changed" | grep -vE '^internal/server/ui/(index\.html$|partials/|src/|parts\.js$|vendor/)' || true)"
@@ -473,6 +502,93 @@ jobs:
             echo "macos_done=${macos_done}"
             echo "windows_done=${windows_done}"
           } >> "$GITHUB_OUTPUT"
+
+  # Whether a pull request's change reaches the Debian package jobs and Race
+  # (packaging/ci-reach.sh; AP SteadyTests, D138-A;
+  # GUIDELINES/project/CI.md, section 2): a job of its own, so that the Go
+  # it sets up and the modules go list downloads (about 25 to 30 s, no cache
+  # kept: cache: false, as in the jobs that keep their own) delay those two
+  # jobs alone, and What to test and every other job not at all. It runs for
+  # a pull request that tests code and whose code no Tested status holds;
+  # on a push, a tag and a manual run it is skipped, and so are its outputs,
+  # which leaves both jobs running. Only an answer of false skips a job: a
+  # reach that failed or was skipped has none, setup-go may fail (the script
+  # answers true without Go), and the script itself fails safe. The jobs
+  # that read it name their status function, as every job does. As target
+  # is, the two have no word in the Tested record (it is full at 140
+  # characters): where tested is true they are skipped, and a pull request
+  # that the rule kept them out of counts them as passed with the rest.
+  # A reach that fails is a failed job of the run, which All tests passed
+  # reports and does not take for a pass; a skipped one it does.
+  reach:
+    name: Debian and Race reach
+    needs: changes
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      deb: ${{ steps.reach.outputs.deb }}
+      race: ${{ steps.reach.outputs.race }}
+    steps:
+      # The pull request's merge commit and its parents: the list is the
+      # diff against the first, as What to test takes it. No submodule is
+      # read.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      # go list for the script: the runner's own Go may be older than
+      # go.mod's, and a newer one would be fetched by the first go command.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        continue-on-error: true
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache: false
+
+      - name: Reach of the change
+        id: reach
+        run: |
+          deb=true race=true
+          why=()
+          say() { echo "$1"; why+=("$1"); }
+          # Every file the change touches, a renamed one by both its names,
+          # documents among them: a diff that fails leaves the list empty,
+          # which the script answers true for.
+          listed="$(git diff --no-renames --name-only HEAD^1 HEAD)" || listed=""
+          # An answer that is not exactly deb=false or race=false, the
+          # script failing or missing among them, leaves the job to run.
+          reach="$(packaging/ci-reach.sh <<<"$listed" 2>"${RUNNER_TEMP:-/tmp}/ci-reach.err")" || reach=""
+          while IFS= read -r line; do
+            say "${line#ci-reach: }"
+          done <"${RUNNER_TEMP:-/tmp}/ci-reach.err"
+          while IFS= read -r line; do
+            case "$line" in
+            deb=false) deb=false ;;
+            race=false) race=false ;;
+            esac
+          done <<<"$reach"
+          echo "deb=${deb} race=${race}"
+          {
+            echo "### Debian package jobs and Race"
+            echo
+            if [ "${#why[@]}" -gt 0 ]; then
+              printf -- '- %s\n' "${why[@]}"
+              echo
+            fi
+            echo "| Answer | Value | So |"
+            echo "|--------|-------|----|"
+            row() { # <answer> <value> <job>
+              if [ "$2" = true ]; then so="${3} runs"; else so="${3} is not needed for this change: skipped"; fi
+              echo "| $1 | \`$2\` | ${so} |"
+            }
+            row deb "$deb" "Debian package"
+            row race "$race" "Race"
+          } >>"$GITHUB_STEP_SUMMARY"
+          {
+            echo "deb=${deb}"
+            echo "race=${race}"
+          } >>"$GITHUB_OUTPUT"
 
   # Each job's time limit (timeout-minutes) is about three times its
   # longest run among the 57 runs before 2026-11-18, ten minutes at least,
@@ -635,8 +751,8 @@ jobs:
   # summary of the skipped and the slowest tests, as in Vet and test.
   race:
     name: Race
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' && !contains(needs.changes.outputs.left, ',race,') }}
+    needs: [ changes, reach ]
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' && needs.reach.outputs.race != 'false' && !contains(needs.changes.outputs.left, ',race,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -1107,7 +1223,7 @@ jobs:
   # the runner's signal at that limit reaches it and its cleanup keeps the
   # results; the run's results (the emulator's log with the kernel's, the
   # device's, the servers', the screens of failed tests and Gradle's report
-  # and JUnit results) are the artifact app-emulator-results, on a failure
+  # and JUnit results) are the artifact app-emulator-results-<leg>, on a failure
   # or a cancellation and, kept seven days, on a pass, so that a passing
   # run can be read too; run.sh is strict here (CI=true): a test skipped,
   # or fewer run than the sources declare, fails it, which Gradle would
@@ -1121,10 +1237,28 @@ jobs:
   # to 14; its 63 of 2026-11-28 to 2026-12-04, on the Google APIs image
   # before it, took 7 to 18, run.sh's run 6 to 17
   # (tools/app-emulator/README.md): the limits are about twice the longest.
+  # Three legs, each on a runner of its own, run the suite's test classes in
+  # parallel (AP MobileApp, D197-B; tools/app-emulator/legs.txt lists them,
+  # legs.sh gives a leg's to run.sh as APP_EMU_CLASS, and
+  # tools/app-emulator/legs_test.go holds that every test class is in
+  # exactly one and that the matrix is the file's): every leg builds, boots,
+  # enrolls the finger with EnrollTest and runs its own classes, so that
+  # it should take about 8 to 9 minutes where the one job took about 16
+  # (estimates, not yet measured). The legs keep the id emulator, which All tests
+  # passed needs and reads as one, passed where all three passed, skipped
+  # where this job is, as the UI test jobs do. The limits below stay those
+  # of the one job, until two weeks of the legs' times say how far they may
+  # come down (tools/app-emulator/README.md, "In CI").
   emulator:
-    name: Android emulator
+    name: Android emulator (${{ matrix.leg }}/3)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.app != 'false' && needs.changes.outputs.app_done != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The legs of tools/app-emulator/legs.txt, which legs_test.go holds
+        # to this list and to the count in the name.
+        leg: [ 1, 2, 3 ]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -1171,19 +1305,23 @@ jobs:
           tools/app-emulator/sdk.sh fetch
           echo "APP_EMU_SDK=${APP_EMU_SDK}" >> "$GITHUB_ENV"
 
-      # make app-emulator-test's two steps, run.sh in the shell's place
+      # make app-emulator-test's two steps, run.sh in the shell's place, on
+      # the classes of the job's leg
       - name: The app's flows on the emulator
         timeout-minutes: 32
         env:
           APP_EMU_BOOT_TIMEOUT: 420
+          APP_EMU_LEG: ${{ matrix.leg }}
         run: |
           make ui
+          APP_EMU_CLASS="$(tools/app-emulator/legs.sh "$APP_EMU_LEG")"
+          export APP_EMU_CLASS
           exec tools/app-emulator/run.sh
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() || cancelled()
         with:
-          name: app-emulator-results
+          name: app-emulator-results-${{ matrix.leg }}
           path: tools/app-emulator/results/
           if-no-files-found: ignore
 
@@ -1191,12 +1329,14 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success()
         with:
-          name: app-emulator-results
+          name: app-emulator-results-${{ matrix.leg }}
           path: tools/app-emulator/results/
           if-no-files-found: warn
           retention-days: 7
 
-      # Once every step passed, as in Android app.
+      # Once every step passed, as in Android app; all three legs try, and the
+      # two that lose the race find the key reserved, which the cache action
+      # reports as a warning.
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.gradlecache.outputs.save == 'true' && steps.gradlecache-restore.outputs.cache-hit != 'true'
         with:
@@ -1240,11 +1380,17 @@ jobs:
   # container has no systemd; the cases that need one run each in a
   # container of its own with systemd as its first process
   # (packaging/deb/systemd-test.sh): the first start, the restart, and the
-  # upgrade from v0.12.0-alpha.1 with the service running.
+  # upgrade from v0.12.0-alpha.1 with the service running. The job's own
+  # Go cache, as Vet and test's (AP SteadyTests, D141-D): in a full run
+  # `make packages` downloaded about 80 modules, its own and nfpm's, on
+  # each of the two entries, and a download the proxy cut failed the job
+  # twice in 400 runs. Both entries build the same files on the same
+  # runner image (the image only matters in the container tests), so they
+  # share one key, and the trixie entry alone saves it.
   deb:
     name: Debian package (${{ matrix.image }})
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' && !contains(needs.changes.outputs.left, ',deb,') }}
+    needs: [ changes, reach ]
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' && needs.reach.outputs.deb != 'false' && !contains(needs.changes.outputs.left, ',deb,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -1256,15 +1402,44 @@ jobs:
         with:
           fetch-depth: 0 # git describe names the version
 
+      # setup-go's own cache off, as in Vet and test: the key of its cache
+      # is go.sum alone, and its entry was filled by a light job first, so
+      # both entries of this job downloaded every module again. The key
+      # (packaging/go-cache.sh key deb) carries the nfpm version of the
+      # Makefile too, which go run builds from modules go.sum does not hold.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           check-latest: true
+          cache: false
+
+      - name: The Go cache's key
+        id: gocache
+        run: packaging/go-cache.sh key deb
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gocache-restore
+        with:
+          path: ${{ steps.gocache.outputs.path }}
+          key: ${{ steps.gocache.outputs.key }}
+          restore-keys: ${{ steps.gocache.outputs.restore-keys }}
+
+      - name: Keep the restored cache from Go's trim
+        if: steps.gocache.outputs.save != 'true' || steps.gocache-restore.outputs.cache-hit == 'true'
+        run: packaging/go-cache.sh hold
 
       - uses: ./.github/actions/ui-bundle
 
+      # The one step of the job that goes through packaging/net-retry.sh
+      # (AP SteadyTests, D141-E): it downloads the modules of massimo and
+      # of nfpm, and a download the proxy or the checksum database cut
+      # failed the job twice in 400 runs. The helper runs it again, twice
+      # at most, only where its output names a network fault, and says so
+      # in the log and the summary; a build that fails is not run again.
+      # The tests below in their containers are not wrapped: a failure of
+      # theirs is the point.
       - name: Build the packages
-        run: make packages
+        run: packaging/net-retry.sh -- make packages
 
       - name: Install, check and purge in a container
         run: make deb-test DEB_IMAGE=${{ matrix.image }}
@@ -1290,6 +1465,15 @@ jobs:
           name: packages
           path: dist/*.deb
           if-no-files-found: error
+
+      # Once every step passed, from the trixie entry alone as the artifact
+      # is: the two entries would reserve one key, and the later finds it
+      # taken (the step then ends green, and uploads nothing).
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.gocache.outputs.save == 'true' && steps.gocache-restore.outputs.cache-hit != 'true' && matrix.image == 'debian:trixie-slim'
+        with:
+          path: ${{ steps.gocache.outputs.path }}
+          key: ${{ steps.gocache.outputs.key }}
 
   # The Windows service and the macOS LaunchDaemon for real, on their
   # runners (platforms.yml, which nightly.yml calls too: AP TestSpeed,
@@ -1317,8 +1501,9 @@ jobs:
   # Gates"): the generated documents are current, the declared languages
   # match the tree, every document version has its revision record, the
   # heading numbers, the line breaks, CHANGELOG.md's form and its released
-  # sections against their tags, and, on a pull request, the commit
-  # messages of the pull request's commits.
+  # sections against their tags, the release line file against its branch,
+  # and, on a pull request, the commit messages of the pull request's
+  # commits.
   guidelines:
     name: ${{ github.event_name == 'workflow_dispatch' && 'Guidelines (manual run)' || 'Guidelines' }}
     needs: changes
@@ -1334,6 +1519,15 @@ jobs:
           fetch-depth: 0
       - name: Tags
         run: git fetch --quiet --force --tags origin
+      # The release line file (packaging/line) fits its branch: X.Y on
+      # maint/X.Y, above every frozen line on main (packaging/version.sh
+      # check; GUIDELINES/project/CI.md, section 4). The branch is the base
+      # of a pull request, else the pushed ref; a tag is no branch, and its
+      # file need only be valid.
+      - name: Release line
+        env:
+          BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: packaging/version.sh check "$BRANCH"
       # The check for serials, MACs and radio addresses (tools/identifiers)
       # reads the project's documents and changelog too, which a change to
       # documents alone does not run Vet and test for (What to test).
@@ -1469,7 +1663,7 @@ jobs:
   # a read-only token, and the step's failure fails nothing.
   tests:
     name: ${{ github.event_name == 'workflow_dispatch' && 'All tests passed (manual run)' || 'All tests passed' }}
-    needs: [ changes, test, actionlint, ui-types, race, armv6, fuzz, screenshots, lan, targets, android, emulator, govulncheck, deb, platforms, guidelines, site, code-result ]
+    needs: [ changes, reach, test, actionlint, ui-types, race, armv6, fuzz, screenshots, lan, targets, android, emulator, govulncheck, deb, platforms, guidelines, site, code-result ]
     if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

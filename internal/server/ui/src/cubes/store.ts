@@ -65,6 +65,18 @@ export function loadDevices(serial: string): Promise<void> {
 }
 
 /**
+ * openPanel opens a Cube's panel in System settings' list for what an item
+ * of its ⋯ shows in its body, loading what it shows as a click on its head
+ * does (panelLoads); one that is open stays as it is.
+ */
+export function openPanel(serial: string): void {
+  const ui = cubeUI.of(serial);
+  if (ui.open) return;
+  ui.open = true;
+  panelLoads(serial);
+}
+
+/**
  * panelLoads are what a panel loads when it is opened or shown: its
  * devices where not yet loaded, a read of them under way taken, its
  * pairing, and the rooms its pairing offers (flow.ts).

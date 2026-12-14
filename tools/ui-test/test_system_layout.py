@@ -143,33 +143,29 @@ def test_back_to_top(page, case):
 
 
 def test_cube_panel_columns(page, case):
-    """A Cube's panel in three groups: its facts (Info), its settings and
-    its actions; Info and the settings side by side at 1100 px, one after
-    the other at 390; the actions in one row under both, Pair a device,
-    Set the clocks (AP ClockWakeup v1.1, Block 3), Refresh the Cube,
-    Reboot the Cube and Remove, the settings form without Remove
-    (D97-A)."""
+    """A Cube's panel in two groups under its head: its facts (Info) and
+    its settings, side by side at 1100 px, one after the other at 390; its
+    actions, Pair a device, Set the clocks (AP ClockWakeup v1.1, Block 3),
+    Refresh the Cube, Repair…, Reboot the Cube and Remove, are in the
+    head's menu ⋯ (AP Dropdowns v1.3, Block 12), not in a row under both;
+    the settings form is without Remove (D97-A)."""
     show_view(page, "system")
     panel = page.locator(".cube-panel[data-serial='KEQ0000100']")
-    panel.locator(":scope > summary").click()
+    panel.locator(":scope > summary .cube-head-who").click()
     panel.locator(".cube-form").wait_for(state="visible")
-    info, form, acts = page.evaluate("""() => ['.cube-info', '.cube-form', '.cube-actions'].map((s) =>
+    info, form = page.evaluate("""() => ['.cube-info', '.cube-form'].map((s) =>
       document.querySelector(".cube-panel[data-serial='KEQ0000100'] " + s).getBoundingClientRect().toJSON())""")
     if case.width >= 900:
         assert form["left"] > info["right"], f"the settings beside Info ({form}, {info})"
     else:
         assert form["top"] >= info["bottom"] - 1, f"the settings under Info ({form}, {info})"
-    assert acts["top"] >= max(info["bottom"], form["bottom"]) - 1, f"the actions last ({acts})"
-    row = panel.locator(".cube-actions")
-    for sel in (".pair-open", ".cube-clock-btn", ".cube-refresh-btn", ".cube-reboot-btn", ".remove-cube"):
-        assert row.locator(sel).count() == 1, f"{sel} in the actions' row"
-    # in one go: the page may still be scrolling to the opened panel
-    tops = page.evaluate("""() => ['.pair-open', '.cube-clock-btn', '.cube-refresh-btn', '.cube-reboot-btn', '.remove-cube'].map((s) =>
-      document.querySelector(".cube-panel[data-serial='KEQ0000100'] .cube-actions " + s).getBoundingClientRect().top)""")
-    if case.width >= 900:
-        assert max(tops) - min(tops) <= 2, f"on one row ({tops})"
+    assert panel.locator(".cube-actions").count() == 0, "no row of actions under them"
+    menu = panel.locator(":scope > summary > details.dots .menu-items")
+    for sel in (".pair-open", ".cube-clock-btn", ".cube-refresh-btn", ".repair-open", ".cube-reboot-btn", ".remove-cube"):
+        assert menu.locator(sel).count() == 1, f"{sel} in the head's menu"
+    assert panel.locator(".cube-work").is_hidden(), "no row under the groups while neither the pairing nor the repairs show"
     assert panel.locator(".cube-form .remove-cube").count() == 0, "Remove no longer in the settings"
-    panel.locator(":scope > summary").click()
+    panel.locator(":scope > summary .cube-head-who").click()
     show_view(page, "tiles")
 
 def test_header_and_page_bar_stay(page, case):

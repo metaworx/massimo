@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
 """The menus' arrow keys (components.js menuArrows; AP ServerLimits,
-Block 3) on a menu the test builds and hands to dropdown and menuArrows,
-as the connect page does its ☰: the arrow keys pass over an item hidden
+Block 3) on a menu the test builds and hands to menuArrows, as a part's
+menu (Dropdown) does: the arrow keys pass over an item hidden
 by visibility and one without a box, so that neither holds the focus
 back nor takes it unseen; a list and a field in the menu keep their own
 arrow keys; a menu with no item on opens at ArrowDown, the focus staying
@@ -52,8 +52,9 @@ BUILD = """(off) => {
     button("keys-d"), choice, field);
   d.append(s, list);
   document.querySelector("main").prepend(d);
-  dropdown(d);
-  menuArrows(d, ".menu-items > button:not(:disabled)");
+  // what Dropdown's floating box does for a part's menu: it closes at Escape
+  d.addEventListener("keydown", (ev) => { if (ev.key === "Escape") d.open = false; });
+  menuArrows(d, ".menu-items > button:not(:disabled)", false, () => {});
 }"""
 
 # The built menu taken out again.
@@ -79,8 +80,7 @@ def test_items_unseen_are_passed_over(page, case):
             page.keyboard.press(key)
             order.append(page.evaluate(FOCUSED))
         assert order == ["keys-d", "keys-a", "keys-d", "keys-a"], f"between A and D alone, round at the ends: {order}"
-        page.keyboard.press("Escape")
-        assert page.locator(MENU).get_attribute("open") is None, "Escape closes it"
+        page.keyboard.press("Escape")  # the built menu's own handler closes it (BUILD)
     finally:
         page.evaluate(GONE)
 

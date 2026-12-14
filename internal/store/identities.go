@@ -114,6 +114,17 @@ func (s *Store) Identities(ctx context.Context, userID int64) ([]Identity, error
 	return out, rows.Err()
 }
 
+// HasIdentity says whether a user has an identity at a provider, one that is
+// still there.
+func (s *Store) HasIdentity(ctx context.Context, userID int64) (bool, error) {
+	var has bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1`+identityFrom+`WHERE i.effective_user_id = ? AND i.deleted_at IS NULL AND p.deleted_at IS NULL)`, userID).Scan(&has)
+	if err != nil {
+		return false, fmt.Errorf("store: identities: %w", err)
+	}
+	return has, nil
+}
+
 // AddIdentity assigns an e-mail at a provider to a user, a pre-link that
 // the first sign-in with it binds. An e-mail waiting at the provider for
 // another user, or for this one, is ErrIdentityExists; an integration's

@@ -4,11 +4,15 @@
 ui/src/shared/suggest.ts, ui/src/shared/password.tsx): a dice beside the
 eye in the first new password of each of the page's five forms, the first
 owner's, My profile's Set a password and Change password, and in System
-settings → Users the adding of a user and a user's panel. A press fills
+settings → Users the adding of a user and a user's Reset password…. A press fills
 the form, both fields where it has two, with five words of EFF's long list
 joined by "-" or twenty characters of an alphabet of 56, which the rule
-takes and the form saves, and shows it as text, eye or none, until it is
-edited. The presses give five words and twenty characters by turns, five
+takes and the form saves, and shows the pair as the eye does, eye or none
+(AP Dropdowns v1.7, Block 21, D62-A): the repetition hidden and holding
+the same, a key keeping the pair shown; where there is no eye, one change
+that replaces the whole password, or leaves a character or none of it,
+hides it again (AP Dropdowns, D74-D). The presses give five words and
+twenty characters by turns, five
 words first and again at each new start, a key leaving the turn, and the
 dice's label says what the next gives (AP AccessEnds, D44-A, D50-A,
 D51-A). While the field holds the suggestion, a line right under the
@@ -35,9 +39,9 @@ import os
 import pytest
 
 from conftest import URL, api_call, keys_only_page
-from helpers import (BUBBLE_STATUS, OPERATOR_PASSWORD, boxes, bubble, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width,
-                     show_view, toggle_fold, wait_bubble_at, wait_held, wait_rooms, wait_until, sign_in, own_page, remove_user, stub_creation,
-                     EYE_STATE, OPEN_SERVER, REAL_REGISTER, SAME_LINE, STUB_REGISTER, WATCH_LINE, eye_of, mismatch_said_once, owner_card, reopen,
+from helpers import (choose_dots, close_fold, open_add_user, BUBBLE_STATUS, OPERATOR_PASSWORD, boxes, bubble, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width,
+                     show_view, toast_says, toggle_fold, wait_bubble_at, wait_held, wait_rooms, wait_until, sign_in, own_page, remove_user, stub_creation,
+                     EYE_STATE, OPEN_SERVER, REAL_REGISTER, SAME_LINE, STUB_REGISTER, WATCH_LINE, eye_of, owner_card, reopen,
                      rule_line, say_reveal, page_text)
 
 LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "internal", "server", "ui", "words-en.txt")
@@ -367,6 +371,7 @@ def check_suggest(page, case, field, again, console):
     if again:
         assert value(page, again) == v, f"{again}: filled alike"
         assert page.locator(f"#{again}-shown").count() == 0, f"{again}: no line under the second field"
+        pair_shown(page, field, again, "after a press")
     s = page.evaluate(EYE_STATE, field)
     assert s["type"] == "text", f"{field}: the suggestion shown: {s}"
     assert rule_line(page, field)["text"] == page_text(page, SUGGESTED), f"{field}: the rule's line says it was suggested: {rule_line(page, field)}"
@@ -397,17 +402,26 @@ def check_suggest(page, case, field, again, console):
     return w
 
 
-def edited(page, field):
-    """A key typed into the field: a password's field again, the eye as it
-    was (hidden), the rule's line saying what the rule finds, no copy in
-    the shown line, which is empty, its place kept, and the dice still
-    labelled for what its next press gives (a key leaves the turn, AP
-    AccessEnds, D50-A)."""
+def pair_shown(page, field, again, what):
+    """The pair shown, as after the eye's press (AP Dropdowns v1.7, Block
+    21, D62-A): field as text, the eye pressed where there is one, and the
+    repetition again hidden and holding the same."""
+    s = page.evaluate(EYE_STATE, field)
+    repetition = page.locator("#" + again)
+    assert s["type"] == "text" and s.get("pressed", "true") == "true", f"{field}: {what}: shown: {s}"
+    assert repetition.is_hidden() and repetition.input_value() == s["value"], f"{again}: {what}: hidden, holding the same"
+
+
+def edited(page, field, again):
+    """A key typed into the field: the pair stays shown (pair_shown), the
+    rule's line saying what the rule finds, no copy in the shown line,
+    which is empty, its place kept, and the dice still labelled for what
+    its next press gives (a key leaves the turn, AP AccessEnds, D50-A)."""
     label = dice_of(page, field).get_attribute("aria-label")
     page.locator("#" + field).press("End")
     page.locator("#" + field).press_sequentially("x")
     frames(page)
-    assert page.evaluate(EYE_STATE, field)["type"] == "password", f"{field}: edited, a password's field again"
+    pair_shown(page, field, again, "edited")
     assert rule_line(page, field)["text"] == page_text(page, "password.fine"), f"{field}: the rule's line"
     assert copy_of(page, field).count() == 0 and icon_of(page, field).count() == 0, f"{field}: edited, no copy in the shown line"
     shown = shown_state(page, field)
@@ -437,23 +451,25 @@ def reset_ends(page, field, reset):
 def test_the_first_owners_form(new_context, case, watch, guard):
     """The first owner's form, its fields not controlled: the dice beside
     Password fills both, five words and twenty characters by turns, the
-    shown line coming with the first press; a submit the form refuses,
-    Again changed, keeps the suggestion in
-    the field, a password's field again, and empties the shown line, its
-    place kept; a suggestion creates the owner."""
+    shown line coming with the first press; a submit the form refuses (the
+    name then made of the suggestion's start, which the rule refuses) keeps
+    the suggestion in both fields, a password's fields again, and empties
+    the shown line, its place kept; a suggestion creates the owner."""
     page = own_page(new_context, guard, watch, OPEN_SERVER)
     console = watch_console(page)
     owner_card(page)
     page.locator("#setup-user").fill("owner")
     check_suggest(page, case, "setup-password", "setup-again", console)
     kept = press(page, "setup-password")
-    page.locator("#setup-again").fill(kept + "x")
+    page.locator("#setup-user").fill(kept[:8].lower())
     page.locator("#setup-form button[type=submit]").click()
-    mismatch_said_once(page, "setup-again", "#setup-msg", "the passwords differ")
+    assert wait_until(page, "document.activeElement === document.getElementById('setup-password')", 5), "refused for the name in it: the focus to change it"
     assert value(page, "setup-password") == kept and page.evaluate(EYE_STATE, "setup-password")["type"] == "password", \
         "refused: the suggestion kept in the field, a password's field again"
+    assert page.locator("#setup-again").is_visible() and value(page, "setup-again") == kept, "and the repetition back, holding it"
     shown = shown_state(page, "setup-password")
     assert shown is not None and shown["text"] == "", f"refused: the shown line empty, its place kept: {shown}"
+    page.locator("#setup-user").fill("owner")
     v = press(page, "setup-password")
     made = []
     stub_creation(page, made)
@@ -502,7 +518,7 @@ def test_my_profiles_set_a_password(new_context, case, watch, guard, after_pages
         open_fold(page, "#me-password")
         page.locator("#me-new").wait_for(state="visible")
         check_suggest(page, case, "me-new", "me-again", console)
-        edited(page, "me-new")
+        edited(page, "me-new", "me-again")
         v = press(page, "me-new")
         if dice_of(page, "me-new").get_attribute("aria-label") != page_text(page, NEXT["chars"]):
             v = press(page, "me-new", v)  # so that, but for the save, the next press would give twenty characters
@@ -518,7 +534,7 @@ def test_my_profiles_set_a_password(new_context, case, watch, guard, after_pages
         page.evaluate(STUB_REGISTER)
         try:
             page.locator("#me-password-form button[type=submit]").click()
-            assert wait_until(page, "document.getElementById('me-password-msg').classList.contains('ok')", 10), "the suggestion is saved"
+            assert toast_says(page, "me.passwordSet"), "the suggestion is saved"
             assert page.evaluate("window.__registered") == [v] and len(put) == 1, f"registered as suggested: {put}"
             assert page.evaluate(EYE_STATE, "me-new")["type"] == "password", "hidden at the submit"
             assert page.locator("#me-new-shown").count() == 0, "saved: no shown line"
@@ -548,8 +564,9 @@ def test_my_profiles_change_password(new_context, case, watch, guard):
 @pytest.mark.fresh_session
 def test_the_users_forms(page, case, after_pages):
     """System settings → Users: adding a user, whose suggestion creates it
-    with that password, and a user's panel, its one field filled; the
-    panel closed and opened is a new start, the next press five words.
+    with that password, and a user's Reset password… (AP Dropdowns v1.4,
+    Block 17), its pair filled; the box closed and opened is a new start,
+    the next press five words.
     The page holds a session of the owner's, its password just entered
     (fresh_session), so that nothing is asked (AP KeyLife v1.3, Block 10)."""
     console = watch_console(page)
@@ -557,30 +574,32 @@ def test_the_users_forms(page, case, after_pages):
     remove_user(name)
     show_view(page, "system")
     try:
-        page.locator("#user-add").click()
+        open_add_user(page)
         page.locator("#user-new-password").wait_for(state="visible")
         page.locator("#user-new input[name=name]").fill(name)
-        check_suggest(page, case, "user-new-password", None, console)
+        check_suggest(page, case, "user-new-password", "user-new-password-again", console)
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/api/v1/users")):
             page.locator("#user-new button[type=submit]").click()
         assert wait_until(page, "!document.querySelector('#user-new form')", 10), "the suggestion creates the user"
         assert api_call("GET", f"api/v1/users/{name}")["auth_version"] == 2, "with the password, registered by OPAQUE"
         panel = page.locator(".user-panel[data-name='%s']" % name)
         panel.wait_for()
-        toggle_fold(page, ".user-panel[data-name='%s']" % name)
         field = f"user-{name}-password"
+        choose_dots(panel, ".reset-password", own=True)
         page.locator("#" + field).wait_for(state="visible")
-        check_suggest(page, case, field, None, console)
-        reset_ends(page, field, ".user-panel[data-name='%s'] form .form-reset" % name)
+        check_suggest(page, case, field, field + "-again", console)
+        reset_ends(page, field, ".user-panel[data-name='%s'] form.reset-password .form-cancel" % name)
+        choose_dots(panel, ".reset-password", own=True)
+        page.locator("#" + field).wait_for(state="visible")
         press(page, field)
-        says_next(page, field, "chars", "a press after Reset")
-        toggle_fold(page, ".user-panel[data-name='%s']" % name)
-        assert wait_until(page, f"!document.querySelector(\".user-panel[data-name='{name}']\").open", 3)
-        toggle_fold(page, ".user-panel[data-name='%s']" % name)
+        says_next(page, field, "chars", "a press after Cancel")
+        page.keyboard.press("Escape")
+        page.locator("#" + field).wait_for(state="hidden")
+        choose_dots(panel, ".reset-password", own=True)
         page.locator("#" + field).wait_for(state="visible")
-        assert page.locator(f"#{field}-shown").count() == 0, "the panel closed and opened: the shown line gone with the new start"
+        assert page.locator(f"#{field}-shown").count() == 0, "the box closed and opened: the shown line gone with the new start"
         assert page.evaluate(EYE_STATE, field)["type"] == "password", "and the suggestion hidden"
-        says_next(page, field, "words", "the panel closed and opened, a new start")
+        says_next(page, field, "words", "the box closed and opened, a new start")
     finally:
         after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
@@ -588,11 +607,13 @@ def test_the_users_forms(page, case, after_pages):
 
 def test_shown_with_the_eye_off(new_context, case, watch, guard):
     """With auth.password_reveal off there is no eye, and the suggestion
-    still shows, until it is edited; the press after the key gives the
+    still shows, a key leaving it shown; the press after the key gives the
     kind the dice named before it, twenty characters after five words (a
-    key leaves the turn, AP AccessEnds, D50-A). With the eye on, a
-    password shown by it stays shown after an edit of a suggestion, and
-    the eye pressed on a suggestion hides it."""
+    key leaves the turn, AP AccessEnds, D50-A). With the eye on, a pair the
+    dice showed stays shown after whatever replaces the password (AP
+    Dropdowns, D74-D is for the eye off alone), as does one the eye showed
+    after an edit of a suggestion, and the eye pressed on a suggestion hides
+    it."""
     page = own_page(new_context, guard, watch, OPEN_SERVER)
     say_reveal(page, False)
     page.reload()
@@ -603,11 +624,26 @@ def test_shown_with_the_eye_off(new_context, case, watch, guard):
     shown = press(page, "setup-password")
     assert page.evaluate(EYE_STATE, "setup-password")["type"] == "text", "the suggestion shown, without the eye"
     shown_line(page, "setup-password", shown)
-    edited(page, "setup-password")
+    pair_shown(page, "setup-password", "setup-again", "without the eye")
+    edited(page, "setup-password", "setup-again")
     after = press(page, "setup-password")
     assert is_chars(after), f"the press after a key gives the kind the dice named, twenty characters: {after!r}"
     on = own_page(new_context, guard, watch, OPEN_SERVER)
     owner_card(on)
+    press(on, "setup-password")
+    pair_shown(on, "setup-password", "setup-again", "with the eye on, the dice")
+    allow_clipboard(on)
+    select(on, "setup-password")
+    paste(on, "another-passphrase-0001")
+    pair_shown(on, "setup-password", "setup-again", "with the eye on, everything pasted over")
+    on.evaluate(FILL, ["setup-password", "another-passphrase-0002", "input"])
+    frames(on)
+    pair_shown(on, "setup-password", "setup-again", "with the eye on, a fill")
+    select(on, "setup-password", 1)
+    on.keyboard.press("Backspace")
+    frames(on)
+    pair_shown(on, "setup-password", "setup-again", "with the eye on, a character left")
+    eye_of(on, "setup-password").click()
     eye_of(on, "setup-password").click()
     press(on, "setup-password")
     edited_on = on.evaluate(EYE_STATE, "setup-password")
@@ -625,6 +661,131 @@ def test_shown_with_the_eye_off(new_context, case, watch, guard):
     assert shown_state(on, "setup-password")["text"] == "", "and the shown line with it"
 
 
+# A password manager's or the browser's fill: the value set and one event
+# fired, with no beforeinput.
+FILL = """([field, value, event]) => {
+  const el = document.getElementById(field);
+  el.value = value;
+  el.dispatchEvent(new Event(event, { bubbles: true }));
+}"""
+
+
+def allow_clipboard(page):
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=page.evaluate("location.origin"))
+
+
+def paste(page, text):
+    """text pasted by the keyboard over what is selected in the focused field."""
+    page.evaluate("(text) => navigator.clipboard.writeText(text)", text)
+    page.keyboard.press("ControlOrMeta+v")
+    frames(page)
+
+
+def select(page, field, start=0, end=None):
+    """field focused, its characters from start to end selected, to its end
+    where end is None."""
+    page.locator("#" + field).focus()
+    page.evaluate("([field, start, end]) => { const el = document.getElementById(field); el.setSelectionRange(start, end ?? el.value.length); }",
+                  [field, start, end])
+
+
+def pair_hidden(page, field, again, holds, what):
+    """The pair hidden as at the eye's press: field a password's input, what
+    it holds left in it, the repetition shown again and empty."""
+    frames(page)
+    s = page.evaluate(EYE_STATE, field)
+    assert s["type"] == "password" and s["value"] == holds, f"{field}: {what}: hidden, holding {holds!r}: {s}"
+    repetition = page.locator("#" + again)
+    assert repetition.is_visible() and repetition.input_value() == "" and repetition.get_attribute("type") == "password", \
+        f"{again}: {what}: shown, hidden and empty: {repetition.input_value()!r}"
+
+
+def replaced_hides(page, field, again):
+    """The dice's pair without the eye: an edit that keeps a part of the
+    password leaves it shown, the repetition following; a character or none
+    left, a paste over all of it and a fill that says nothing before it hide
+    it, the repetition emptied (AP Dropdowns, D74-D). Returns what field
+    then holds."""
+    press(page, field)
+    edited(page, field, again)
+    select(page, field, 0, 3)
+    page.keyboard.press("Q")
+    frames(page)
+    pair_shown(page, field, again, "its first characters replaced")
+    page.locator("#" + field).press("End")
+    paste(page, "-pasted")
+    pair_shown(page, field, again, "pasted at the end")
+    select(page, field, 1)
+    paste(page, "kept-first-character")
+    pair_shown(page, field, again, "all but the first character pasted over")
+    select(page, field, 2)
+    page.keyboard.press("Backspace")
+    frames(page)
+    pair_shown(page, field, again, "two characters left")
+    left = value(page, field)[:1]
+    page.keyboard.press("Backspace")
+    pair_hidden(page, field, again, left, "a character left")
+    page.keyboard.type("yz")
+    pair_hidden(page, field, again, left + "yz", "typed on")
+
+    press(page, field)
+    pair_shown(page, field, again, "the dice after the hiding")
+    select(page, field)
+    page.keyboard.press("Delete")
+    pair_hidden(page, field, again, "", "none left")
+
+    press(page, field)
+    select(page, field)
+    paste(page, "another-passphrase-0003")
+    pair_hidden(page, field, again, "another-passphrase-0003", "everything pasted over")
+    page.keyboard.type("!")
+    pair_hidden(page, field, again, "another-passphrase-0003!", "typed after the paste, the caret where it was")
+
+    press(page, field)
+    select(page, field)
+    page.keyboard.insert_text("keyboard-replacement-0004")
+    pair_hidden(page, field, again, "keyboard-replacement-0004", "everything selected and replaced")
+
+    for event in ("input", "change"):
+        press(page, field)
+        filled = f"filled-passphrase-{event}"
+        page.evaluate(FILL, [field, filled, event])
+        pair_hidden(page, field, again, filled, f"a fill with {event} alone")
+    return filled
+
+
+def test_without_the_eye_a_replaced_password_hides_the_pair(new_context, case, watch, guard):
+    """AP Dropdowns, D74-D, where auth.password_reveal is off: a pair the
+    dice showed stays shown while it is edited, and is hidden again, both
+    fields, when the whole password is replaced: a character or none left,
+    or one change that replaces all of it, as a paste over everything or a
+    password manager's fill does; what the first field holds stays, the
+    repetition comes back empty. In the first owner's form, its fields not
+    controlled, and in My profile's Change password, controlled. Fails on
+    the page before: the pair stayed shown, the repetition following."""
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
+    say_reveal(page, False)
+    page.reload()
+    owner_card(page)
+    assert wait_until(page, "state.version !== null", 5), "/healthz answered, its eye taken (checkVersion)"
+    frames(page)
+    assert page.locator(".pw-eye").count() == 0, "no eye"
+    allow_clipboard(page)
+    replaced_hides(page, "setup-password", "setup-again")
+
+    mine = own_page(new_context, guard, watch, ready="card")
+    say_reveal(mine, False)
+    mine.reload()
+    sign_in(mine, "operator", OPERATOR_PASSWORD)
+    assert wait_until(mine, "state.version !== null", 5), "/healthz answered"
+    show_view(mine, "profile")
+    open_fold(mine, "#me-password")
+    assert mine.locator("#me-password .pw-eye").count() == 0, "no eye"
+    allow_clipboard(mine)
+    holds = replaced_hides(mine, "me-new", "me-again")
+    assert value(mine, "me-new") == holds, "the form keeps what was filled"
+
+
 FOCUSED = "(sel) => document.activeElement === document.querySelector(sel)"
 
 
@@ -632,7 +793,8 @@ def test_the_dice_alternates_and_the_keyboard_reaches_it(page, case):
     """The keyboard: Tab from the field reaches the dice, Enter and Space
     press it, five words then twenty characters, the focus staying there;
     Tab from the eye then reaches the shown line's copy and its icon,
-    after it the next field. After a load the first press gives five
+    after it the form's buttons, the repetition being hidden while the pair
+    shows. After a load the first press gives five
     words, whatever a browser kept under massimo.suggest, where the page
     kept the kind chosen before (AP AccessEnds, D44-A). Fails on the page
     before: Space gave five words again, and a kept "chars" gave
@@ -659,7 +821,7 @@ def test_the_dice_alternates_and_the_keyboard_reaches_it(page, case):
     page.keyboard.press("Tab")
     assert page.evaluate(FOCUSED, "#me-new-shown .copy-icon"), "then its icon"
     page.keyboard.press("Tab")
-    assert page.evaluate("document.activeElement === document.getElementById('me-again')"), "then the next field"
+    assert page.evaluate(FOCUSED, "#me-password-form .form-reset"), "then, the repetition hidden, the form's buttons, Reset first"
     page.evaluate("localStorage.setItem('massimo.suggest', 'chars')")
     try:
         page.reload()
@@ -754,7 +916,7 @@ def test_the_rule_line_is_one_line_in_every_language(new_context, case, watch, g
         wait_rooms(page)
         assert wait_until(page, f"i18n.lang === {lang!r}", 5), f"the page in {lang}"
         show_view(page, "system")
-        page.locator("#user-add").click()
+        open_add_user(page)
         page.locator("#user-new-password").wait_for(state="visible")
         dice_of(page, "user-new-password").click()
         assert wait_until(page, "document.getElementById('user-new-password-rule').textContent === t('password.noList')", 5), \
@@ -902,7 +1064,7 @@ def test_a_name_that_is_a_word_is_drawn_again(page, case):
     console = watch_console(page)
     name = f"{WORD_LIST[0]}-{case.width}-{case.lang}"  # abacus-…
     show_view(page, "system")
-    page.locator("#user-add").click()
+    open_add_user(page)
     page.locator("#user-new-password").wait_for(state="visible")
     page.locator("#user-new input[name=name]").fill(name)
     page.evaluate(STUB_RANDOM, [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9], None])
@@ -1073,7 +1235,7 @@ def test_a_late_suggestion_does_not_fill_after_a_save(page, case):
         dice_of(page, "me-new").click()
         assert wait_held(page, held)
         page.locator("#me-password-form button[type=submit]").click()
-        assert wait_until(page, "document.getElementById('me-password-msg').classList.contains('ok')", 10), "saved"
+        assert toast_says(page, "me.passwordChanged"), "saved"
         assert page.evaluate("window.__registered") == ["saved-by-hand"], "the typed password saved"
         let_list_go(page, held)
         left = [value(page, "me-new"), value(page, "me-again")]
@@ -1082,7 +1244,7 @@ def test_a_late_suggestion_does_not_fill_after_a_save(page, case):
     finally:
         page.evaluate(REAL_REGISTER)
         page.unroute("**/api/v1/users/owner")
-    toggle_fold(page, "#me-password")
+    close_fold(page, "#me-password")
     show_view(page, "tiles")
 
 
@@ -1136,8 +1298,9 @@ def test_a_late_suggestion_does_not_fill_after_my_profiles_reset(page, case):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
 def test_a_late_suggestion_does_not_fill_after_a_panels_reset(page, case, after_pages):
-    """A user's panel: Reset after a press while the list loads."""
+    """A user's Reset password…: Cancel after a press while the list loads."""
     name = f"late-reset-{case.width}-{case.lang}"
     remove_user(name)
     api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "fixed-pw-01"})
@@ -1145,10 +1308,10 @@ def test_a_late_suggestion_does_not_fill_after_a_panels_reset(page, case, after_
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='%s']" % name)
         panel.wait_for()
-        toggle_fold(page, ".user-panel[data-name='%s']" % name)
         field = f"user-{name}-password"
+        choose_dots(panel, ".reset-password", own=True)
         page.locator("#" + field).wait_for(state="visible")
-        reset_after_a_press(page, field, None, ".user-panel[data-name='%s'] form .form-reset" % name)
+        reset_after_a_press(page, field, field + "-again", ".user-panel[data-name='%s'] form.reset-password .form-cancel" % name)
     finally:
         after_pages(lambda: remove_user(name))
     show_view(page, "tiles")
@@ -1171,7 +1334,8 @@ def test_a_late_suggestion_does_not_overwrite_again(new_context, case, watch, gu
 # the rule's line's top, and the field's and the next field's tops.
 PLACES = """(field) => {
   const shown = document.getElementById(field + '-shown');
-  const row = document.getElementById(field).closest('.field').nextElementSibling;
+  let row = document.getElementById(field).closest('.field').nextElementSibling;
+  while (row && !row.getClientRects().length) row = row.nextElementSibling;  // the repetition, hidden while the pair shows
   return {rule: Math.round(document.getElementById(field + '-rule').getBoundingClientRect().top), next: Math.round(row.getBoundingClientRect().top),
           own: Math.round(document.getElementById(field).getBoundingClientRect().top),
           shown: shown ? [Math.round(shown.getBoundingClientRect().top), Math.round(shown.getBoundingClientRect().height)] : null};
@@ -1219,11 +1383,12 @@ WORDS_LINES = """([words, width]) => {
 }"""
 
 
+@pytest.mark.fresh_session
 @pytest.mark.cases("390-en", "390-de")
 def test_the_widest_suggestion_in_a_users_panel(page, case, after_pages):
     """The widest suggestion of five words there can be, the list's widest
     word five times, the page's random numbers handed its place in the
-    list, in a user's panel at 390 px: the line under the field shows it
+    list, in a user's Reset password… box at 390 px: the line under the field shows it
     whole inside the field's row, its copy icon after it, broken after a
     "-" alone, on as many lines as the words' widths give at the width
     the icon leaves them (WORDS_LINES): three with the test machine's
@@ -1237,7 +1402,7 @@ def test_the_widest_suggestion_in_a_users_panel(page, case, after_pages):
     try:
         show_view(page, "system")
         page.locator(panel).wait_for()
-        toggle_fold(page, panel)
+        choose_dots(page.locator(panel), ".reset-password", own=True)
         field = f"user-{name}-password"
         page.locator("#" + field).wait_for(state="visible")
         widest = page.evaluate(WIDEST, [WORD_LIST, ALPHABET])[0]
@@ -1251,8 +1416,7 @@ def test_the_widest_suggestion_in_a_users_panel(page, case, after_pages):
         given = page.evaluate(WORDS_LINES, [[widest] * 5, s["room"]])
         assert s["lines"] == given >= 2, f"on the lines the widths give, {given}: {s}"
         assert scroll_width(page) <= case.width, f"no horizontal scroll: {scroll_width(page)}"
-        page.locator(panel + " form .form-reset").click()
-        toggle_fold(page, panel)
+        page.locator(panel + " form.reset-password .form-cancel").click()
     finally:
         after_pages(lambda: remove_user(name))
     show_view(page, "tiles")

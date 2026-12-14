@@ -5,7 +5,8 @@
  * @file internal/server/ui/src/shared/password.tsx
  *
  * The password fields, every one of the page's (AP MobileApp, D84-A): a
- * field with its eye, the button at its right end inside its row that
+ * field with its eye, the button at its right end, beside its input in
+ * the one frame the box draws (AP Dropdowns v1.4, D51-A), that
  * shows the password in clear text and hides it again (PasswordInput),
  * its row (PasswordField), and a new password typed twice, for the forms
  * that set one: My profile's Change password and the first owner's form
@@ -35,8 +36,9 @@
  * (D6-A). The first new password of each form that sets one has a dice
  * beside its eye that suggests one (D14-A to D19-A; shared/suggest.ts),
  * five words and twenty characters by turns (AP AccessEnds, D44-A),
- * fills the form with it and shows it, in the field and whole in a line
- * under it (D58-A), where a tap copies it. The sign-in, and the upgrade
+ * fills the form with it and shows the pair as the eye does (AP Dropdowns
+ * v1.7, Block 21, D62-A), in the field and whole in a line under it
+ * (D58-A), where a tap copies it. The sign-in, and the upgrade
  * of a version-1 user at its sign-in (login.js upgradePassword), hold no
  * rule: they take the password a user has.
  */
@@ -646,15 +648,18 @@ type One = { value: string; set: (v: string) => void; inputRef?: Ref<HTMLInputEl
 
 /**
  * PasswordInput is a password's input with its eye: a button at the
- * field's right end, inside its box, a closed eye while the password is
- * hidden and an open one while it shows, labelled Show password and Hide
- * password and pressed while it shows; keyboard operable as a button, and
- * a click that keeps the focus in the field, so that a phone's keyboard
- * neither opens nor closes. It turns the input's type between password
- * and text, keeping its value, its caret where the field has the focus,
- * and its autocomplete; the password hidden again at each change of reset
- * (the sign-in card's openings and successes) and at the form's submit, before the
- * form's own handler, so that a password manager reads a password field.
+ * field's right end, beside the input in its box, which is the field's
+ * frame, so that a password manager's icon at the input's right edge sits
+ * left of the eye and the dice (AP Dropdowns v1.4, D51-A), a closed eye
+ * while the password is hidden and an open one while it shows, labelled
+ * Show password and Hide password and pressed while it shows; keyboard
+ * operable as a button, and a click that keeps the focus in the field, so
+ * that a phone's keyboard neither opens nor closes. It turns the input's
+ * type between password and text, keeping its value, its caret where the
+ * field has the focus, and its autocomplete; the password hidden again at
+ * each change of reset (the sign-in card's openings and successes) and at
+ * the form's submit, before the form's own handler, so that a password
+ * manager reads a password field.
  * Shown as text, the keyboard is asked for no capitals, correction or
  * spelling. Without the server's word, or with the setting off, there is
  * no eye and the field stays a password's. id, name, autocomplete,
@@ -677,16 +682,18 @@ type One = { value: string; set: (v: string) => void; inputRef?: Ref<HTMLInputEl
  * the fold opens, so it is turned as the fold opens, before it is painted.
  * suggest, given, draws the dice before the eye, which calls its press,
  * labelled by what that press gives, its next: Suggest five words or
- * Suggest twenty characters (AP AccessEnds, D44-A); while its shown is
- * true the password shows as text, eye or none (a suggestion, D19-A), and
- * the eye, pressed then, hides it (its hide) and the eye's own state is
- * as it was. shown, given, is the state whether the password shows,
- * held by the caller in place of the field's own, so that two fields
+ * Suggest twenty characters (AP AccessEnds, D44-A); the eye, pressed to
+ * hide, also ends what the dice showed of its suggestion (its hide).
+ * shown, given, is the state whether the password shows, set by the eye
+ * and by a suggestion's fill alike (NewPassword), which shows it with no
+ * eye too, held by the caller in place of the field's own, so that two fields
  * show and hide together (a new password and its repetition, NewPassword:
  * AP MobileApp, Block 20); with eye false the field draws no eye of its
  * own and shows as shown says, hidden as every field is at the submit,
  * at a fold's closing and with the setting off; controls are the ids of
- * the other fields the eye shows and hides.
+ * the other fields the eye shows and hides; onEye, given, is told of
+ * each press of the eye, with what it turns the password to (true shows
+ * it), in the press's own event (NewPassword's copy and its emptying).
  */
 export function PasswordInput(props: One & {
   id: string;
@@ -701,10 +708,11 @@ export function PasswordInput(props: One & {
   describedBy?: string;
   invalid?: boolean;
   typed?: (v: string) => void;
-  suggest?: { shown: boolean; press: () => void; hide: () => void; next: SuggestKind };
+  suggest?: { press: () => void; hide: () => void; next: SuggestKind };
   shown?: [boolean, (v: boolean) => void];
   eye?: boolean;
   controls?: string;
+  onEye?: (to: boolean) => void;
 }) {
   useLang();
   const { id, name, autocomplete, required, disabled, placeholder, inputCls, cls, reset, inputRef, describedBy, invalid, typed, suggest, controls } = props;
@@ -785,8 +793,9 @@ export function PasswordInput(props: One & {
     form.addEventListener("submit", hide, true);
     return () => form.removeEventListener("submit", hide, true);
   }, [setShown]);
-  const forced = !!suggest?.shown;
-  const visible = forced || (reveals && shown);
+  // shown is set by the eye and by a suggestion's fill, which shows it with no eye too; switched off, it is hidden
+  // (above)
+  const visible = shown;
   // the type as it is while the field is in a closed fold, turned as it opens (the folds' observer)
   const held = own.current?.closest("details:not([open])") ? own.current.type : "";
   const type = held === "text" || held === "password" ? held : visible ? "text" : "password";
@@ -795,8 +804,9 @@ export function PasswordInput(props: One & {
     if (el && document.activeElement === el && el.selectionStart !== null && el.selectionEnd !== null) {
       caret.current = [el.selectionStart, el.selectionEnd, el.selectionDirection || "none"];
     }
-    if (forced) suggest?.hide();
+    if (visible) suggest?.hide();
     setShown(!visible);
+    props.onEye?.(!visible);
   };
   const label = t(visible ? "password.hide" : "password.show");
   const dice = t(suggest?.next === "chars" ? "password.suggestChars" : "password.suggestWords");
@@ -827,6 +837,20 @@ export function PasswordInput(props: One & {
 }
 
 /**
+ * replacesAll says whether the change of a password's field from before to v
+ * replaced the whole password at once, or left a character or none of it
+ * (AP Dropdowns, D74-D). announced is what the field's beforeinput said of
+ * the change, and null is a fill, a password manager's or the browser's,
+ * which sets the value and says nothing before it; all says that everything
+ * was selected as the change began, as at a paste, a drop or a key over all
+ * of it. A change is whole too where neither the first nor the last
+ * character stayed, as no change of one part leaves them.
+ */
+function replacesAll(announced: { all: boolean } | null, before: string, v: string): boolean {
+  return [...v].length <= 1 || !announced || announced.all || (v[0] !== before[0] && v[v.length - 1] !== before[before.length - 1]);
+}
+
+/**
  * PasswordField is a row (.field, wide) with a password's input and its
  * eye: label and id the row's and the input's, hint a grey line under
  * it, cls the row's classes; the rest as PasswordInput's (reset, a fold's
@@ -845,7 +869,14 @@ export function PasswordInput(props: One & {
  * marked invalid; the form's own message line says nothing of it, so
  * that nothing contradicts the line once the password can be set.
  *
- * suggest, given with rule, offers the dice (PasswordInput's suggest): a
+ * suggest, given with rule, offers the dice (PasswordInput's suggest), and
+ * only the first field of a pair has it (NewPassword, which gives it): get
+ * reads the repetition, fill fills it with the suggestion and shows the
+ * pair as the eye's press does (D62-A), end hides a pair the dice showed
+ * once its suggestion is gone otherwise than by a key, and replaced is told
+ * of a change that replaced the whole password, or brought it down to a
+ * character or none (replacesAll), at which a pair the dice showed hides
+ * where there is no eye (D74-D). A
  * press draws a suggestion of the kind the field gives next
  * (shared/suggest.ts), five words at the first press and at each new
  * start, then twenty characters and five words by turns: each press
@@ -854,13 +885,14 @@ export function PasswordInput(props: One & {
  * AccessEnds, D44-A, D50-A, D51-A). A suggestion is drawn
  * again where the rule refuses it, fills the field with it, a controlled
  * one by its set, one not controlled by its element and an input event,
- * so that the line and the caller's state follow, fills also (the form's
- * other field, which also.get reads), and shows it as text, eye or none,
- * while the field holds it: edited, emptied or changed by its form
- * (Reset, a save), or submitted, or the dialog it is in closed (the
- * sign-in card's dismissal, which keeps the fields' values), or at a new
- * start (reset), it is a password's field again. The rule's line says
- * that a password was
+ * so that the line and the caller's state follow, and fills the pair
+ * (suggest.fill), which shows it as text, eye or none. A key leaves the
+ * pair shown, as under the eye, which hides it again, and where there is no
+ * eye until the whole password is replaced (suggest.replaced); emptied or
+ * changed by its form (Reset, a save), or the dialog it is in closed (the sign-in
+ * card's dismissal, which keeps the fields' values), a pair the dice
+ * showed is a password's fields again, as at a submit and at a new start
+ * (reset). The rule's line says that a password was
  * suggested, never which, written anew at each fill. While the field
  * holds the suggestion, a line right under it shows the suggestion
  * whole (AP PasswordRules, D58-A), which the field, narrower, shows a
@@ -908,15 +940,19 @@ export function PasswordField(props: One & {
   reset?: unknown;
   rule?: () => readonly string[];
   refused?: number;
-  suggest?: boolean;
-  also?: { set: (v: string) => void; get: () => string };
+  suggest?: { get: () => string; fill: (v: string) => void; end: () => void; replaced: (v: string) => void };
   problem?: string;
   room?: string;
   shown?: [boolean, (v: boolean) => void];
   eye?: boolean;
   controls?: string;
+  onEye?: (to: boolean) => void;
 }) {
-  const { label, id, hint, cls, rule, refused = 0, suggest, also, problem, room, ...input } = props;
+  const { label, id, hint, cls, rule, refused = 0, suggest, problem, room, ...input } = props;
+  // the pair as it is now, for the watches below, set up once
+  const pairNow = useRef(suggest);
+  pairNow.current = suggest;
+  const offers = !!suggest;
   const [typed, setTyped] = useState("");
   // the suggestion: the shown line's place offered from the first press, the value filled (a suggestion while the field
   // still holds it), what the line says of one, and the count of the line's fills. turn rises at every press, every
@@ -942,6 +978,24 @@ export function PasswordField(props: One & {
     el.current = v;
     setRef(callerRef, v);
   }, [callerRef]);
+  // what the browser said of a change the user makes in the field, before it: whether all of it was selected. A fill
+  // says nothing, or announces itself as a replacement of text, which the field, no spelling checked, has no other of.
+  // Read at the change's own input event, in the same task, and gone after it
+  const announced = useRef<{ all: boolean } | null>(null);
+  useEffect(() => {
+    const field = el.current;
+    if (!field || !offers) return;
+    const announce = (ev: InputEvent) => {
+      // not a script's event, as of one that fills, nor a fill's own
+      if (!ev.isTrusted || ev.inputType === "insertReplacementText") return;
+      announced.current = { all: field.selectionStart === 0 && field.selectionEnd === field.value.length };
+      setTimeout(() => {
+        announced.current = null;
+      });
+    };
+    field.addEventListener("beforeinput", announce);
+    return () => field.removeEventListener("beforeinput", announce);
+  }, [offers]);
   // a new start: a field not controlled starts again empty, where its caller empties it, and no refusal is said
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset is the caller's mark of a new start (the card's openings and successes, or a fold's open state), read for nothing else; the effect is for each change, so it is listed.
   useLayoutEffect(() => {
@@ -959,27 +1013,28 @@ export function PasswordField(props: One & {
   // and one still drawn fills nothing after it
   useEffect(() => {
     const form = el.current?.form;
-    if (!form || !suggest) return;
+    if (!form || !offers) return;
     const hide = () => {
       turn.current++;
       setFilled("");
     };
     form.addEventListener("submit", hide, true);
     return () => form.removeEventListener("submit", hide, true);
-  }, [suggest]);
+  }, [offers]);
   // a suggestion shown ends as the dialog the field is in closes (the sign-in card's dismissal, which keeps what the
   // fields hold), so that no line holds the password in a card nobody sees; one still drawn fills nothing after it
   useEffect(() => {
     const dialog = el.current?.closest("dialog");
-    if (!dialog || !suggest) return;
+    if (!dialog || !offers) return;
     const watch = new MutationObserver(() => {
       if (dialog.open) return;
       turn.current++;
       setFilled("");
+      pairNow.current?.end();
     });
     watch.observe(dialog, { attributes: true, attributeFilter: ["open"] });
     return () => watch.disconnect();
-  }, [suggest]);
+  }, [offers]);
   // at each submit a field not controlled is read as it is, in the capture before the form's own handler, so that the
   // line says what the submit reads, also of a fill that sent no event
   const controlled = !!props.set;
@@ -995,7 +1050,8 @@ export function PasswordField(props: One & {
   const own = rule && !props.set;
   const value = props.set ? props.value : typed;
   // a suggestion while the field holds what was filled: emptied or changed, by a key or by its form (Reset, a save's
-  // success), it is a password's field again, the eye as it was, and the shown line is empty
+  // success), the shown line is empty; a key leaves the pair shown, as under the eye, and its form's change hides one the
+  // dice showed (below)
   const suggested = filled !== "" && value === filled;
   // refused only while the value shown is still one the rule refuses: a field emptied or changed by its form (Reset, a
   // draft taken away, a save's success) is no longer
@@ -1011,10 +1067,14 @@ export function PasswordField(props: One & {
     setNote("");
     nextKind.current = "words";
     setNext("words");
+    pairNow.current?.end();
   }, [value]);
   const key = (v: string) => {
     // the list of common passwords asked for at the first key; one not had is asked for again at the next
     if (commonOn.peek()) commonPasswords().catch(() => {});
+    const before = known.current;
+    const change = announced.current;
+    announced.current = null;
     known.current = v;
     if (own) setTyped(v);
     setKeyed(refused);
@@ -1022,9 +1082,11 @@ export function PasswordField(props: One & {
     turn.current++; // a key: a suggestion still drawn does not replace what is typed
     setFilled("");
     setNote("");
+    // a change event after an input event brings no new value, and is no change
+    if (v !== before && replacesAll(change, before ?? "", v)) pairNow.current?.replaced(v);
   };
-  // the field filled with a suggestion, and the form's other field (also); the line and the caller's state follow, and
-  // the line is written anew, so that a screen reader hears that another password was suggested
+  // the field filled with a suggestion, and the repetition, the pair shown (suggest.fill); the line and the caller's state
+  // follow, and the line is written anew, so that a screen reader hears that another password was suggested
   const fill = (v: string) => {
     known.current = v;
     filling.current = true;
@@ -1037,7 +1099,7 @@ export function PasswordField(props: One & {
     } finally {
       filling.current = false;
     }
-    also?.set(v);
+    pairNow.current?.fill(v);
     setFilled(v);
     setNote("");
     setFills((f) => f + 1);
@@ -1051,7 +1113,7 @@ export function PasswordField(props: One & {
     const n = session();
     const mine = ++turn.current;
     // what the two fields hold at the press: a suggestion that comes after either changed fills nothing
-    const held = [el.current?.value ?? "", also?.get() ?? ""];
+    const held = [el.current?.value ?? "", suggest?.get() ?? ""];
     setOffered(true);
     let v: string | null;
     try {
@@ -1060,11 +1122,11 @@ export function PasswordField(props: One & {
       if (stillSession(n) && mine === turn.current) setNote(e instanceof ListError ? "nolist" : "none");
       return;
     }
-    if (!stillSession(n) || mine !== turn.current || (el.current?.value ?? "") !== held[0] || (also?.get() ?? "") !== held[1]) return;
+    if (!stillSession(n) || mine !== turn.current || (el.current?.value ?? "") !== held[0] || (suggest?.get() ?? "") !== held[1]) return;
     if (v === null) setNote("none");
     else fill(v);
   };
-  const dice = suggest && rule ? { shown: suggested, press, hide: () => setFilled(""), next } : undefined;
+  const dice = suggest && rule ? { press, hide: () => setFilled(""), next } : undefined;
   return (
     <Field label={label} id={id} wide hint={hint} cls={cls}>
       <PasswordInput {...input} inputRef={bind} id={id} cls="field-control" describedBy={rule ? id + "-rule" : problem ? id + "-problem" : undefined}
@@ -1111,10 +1173,26 @@ type Pair =
  * submits the rule refused; suggest gives the first field its dice
  * (PasswordField's suggest), whose suggestion fills the second too: by
  * setAgain, or the field not controlled, by its element and an input
- * event; it shows whole under the first alone. One eye, the first
- * field's, shows and hides both, the second drawing none (AP MobileApp,
- * Block 20), and the setting auth.password_reveal turns it off as every
- * other. The second is outlined in red while it is not empty and differs
+ * event, and shows the pair as the eye's press does (AP Dropdowns v1.7,
+ * Block 21, D62-A); it shows whole under the first alone. One eye, the
+ * first field's, shows and hides both, the second drawing none (AP
+ * MobileApp, Block 20). While the pair shows, by the eye or the dice, the
+ * second is hidden and not required where required is given, and holds
+ * the first's value, copied in the event that changes it (a key, a fill,
+ * the eye's press), through setAgain or the field's element, so that the
+ * caller's own check passes unchanged even at a submit a frame later; the
+ * focus the repetition holds as the pair shows moves to the first field.
+ * The eye hiding the password again empties it, and it is required again
+ * where required is given; a hiding by the submit, a fold's closing, a
+ * new start, or the form's change or the dialog's close after the dice,
+ * leaves what it holds (AP AppPages, Block 10, MobileApp.D191-A). The
+ * setting auth.password_reveal turns the eye off as every other. With no
+ * eye, a pair the dice showed stays shown while the password is edited,
+ * and is hidden again, both fields, as at the eye's press, the second
+ * empty, where one change replaces the whole password, as a paste over all
+ * of it or a password manager's fill does, or leaves a character or none
+ * of it (AP Dropdowns, D74-D). cls is the classes of both rows (hidden, for a pair whose form chose something
+ * else: CreatePassword, AP Dropdowns v1.4, Block 17). The second is outlined in red while it is not empty and differs
  * from the first, "The two passwords differ." under it (setup.mismatch,
  * D98-A), both gone as they match, the line's place kept, so that nothing
  * under the pair moves as it comes and goes: of the caller's values, or, the
@@ -1134,8 +1212,9 @@ export function NewPassword(props: Pair & {
   context: () => readonly string[];
   refused: number;
   suggest?: boolean;
+  cls?: string;
 }) {
-  const { ids, names, label, required, reset, context, refused, suggest } = props;
+  const { ids, names, label, required, reset, context, refused, suggest, cls } = props;
   // the second field's element, for a suggestion where it is not controlled; the caller's ref told too
   const againEl = useRef<HTMLInputElement | null>(null);
   const againRef = props.inputRefs?.[1] ?? props.againRef;
@@ -1150,11 +1229,18 @@ export function NewPassword(props: Pair & {
     firstEl.current = v;
     setRef(firstRef, v);
   }, [firstRef]);
-  const [first, second]: [One, One] = props.inputRefs
-    ? [{ inputRef: bindFirst }, { inputRef: bindAgain }]
-    : [{ value: props.value, set: props.set, inputRef: props.inputRef }, { value: props.again, set: props.setAgain, inputRef: bindAgain }];
   // one eye for both: the state whether the two show, the first field's eye its button
   const pair = useState(false);
+  // while the password shows the repetition is hidden and holds it: copied where the value changes, in the very event, so that
+  // a submit a frame later (or, a controlled caller's, its closure's state) reads them equal
+  const shownNow = useRef(false);
+  shownNow.current = pair[0];
+  const [first, second]: [One, One] = props.inputRefs
+    ? [{ inputRef: bindFirst }, { inputRef: bindAgain }]
+    : [
+      { value: props.value, set: (v: string) => { props.set(v); if (shownNow.current) props.setAgain?.(v); }, inputRef: props.inputRef },
+      { value: props.again, set: props.setAgain, inputRef: bindAgain },
+    ];
   // the two values where the fields are not controlled, as their keystrokes, fills and change events leave them
   const controlled = !props.inputRefs;
   const [typed, setTyped] = useState<[string, string]>(["", ""]);
@@ -1162,7 +1248,14 @@ export function NewPassword(props: Pair & {
     const a = firstEl.current;
     const b = againEl.current;
     if (controlled || !a || !b) return;
+    const mirror = () => {
+      if (!shownNow.current || b.value === a.value) return;
+      b.value = a.value;
+      b.dispatchEvent(new Event("input", { bubbles: true }));
+    };
     const read = () => setTyped([a.value, b.value]);
+    a.addEventListener("input", mirror);
+    a.addEventListener("change", mirror);
     for (const el of [a, b]) {
       el.addEventListener("input", read);
       el.addEventListener("change", read);
@@ -1174,6 +1267,8 @@ export function NewPassword(props: Pair & {
         el.removeEventListener("input", read);
         el.removeEventListener("change", read);
       }
+      a.removeEventListener("input", mirror);
+      a.removeEventListener("change", mirror);
       form?.removeEventListener("submit", read, true);
     };
   }, [controlled]);
@@ -1184,23 +1279,61 @@ export function NewPassword(props: Pair & {
   }, [reset]);
   const [p1, p2] = controlled ? [props.value ?? "", props.again ?? ""] : typed;
   const differ = p2 !== "" && p2 !== p1;
-  const setAgain = props.setAgain;
-  const also = {
-    set: (v: string) => {
-      if (setAgain) setAgain(v);
-      else if (againEl.current) {
-        againEl.current.value = v;
-        againEl.current.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-    },
-    get: () => againEl.current?.value ?? "",
+  const hidden = pair[0];
+  // the repetition's value set by the pair, not typed: the caller's setter, or the field's element
+  const put = (v: string) => {
+    if (props.setAgain) props.setAgain(v);
+    else if (againEl.current) {
+      againEl.current.value = v;
+      againEl.current.dispatchEvent(new Event("input", { bubbles: true }));
+    }
   };
+  // the repetition about to hide, holding v: its focus goes to the first field
+  const cover = (v: string) => {
+    const hadFocus = document.activeElement === againEl.current;
+    put(v);
+    if (hadFocus) document.getElementById(ids[0])?.focus();
+  };
+  // whether the dice showed a pair that was hidden, with no press of the eye since
+  const diced = useRef(false);
+  // the eye's press, in its own click: shown, the repetition takes the password; hidden again, it comes back empty (a hiding
+  // by the submit, a fold's closing or a new start is not the eye's: the repetition keeps what it holds)
+  const onEye = (to: boolean) => {
+    diced.current = false;
+    if (to) cover(controlled ? props.value ?? "" : firstEl.current?.value ?? "");
+    else if (shownNow.current) put("");
+  };
+  // what the dice needs of the pair (PasswordField's suggest): what the repetition holds; a suggestion filled into it, which
+  // shows the pair as the eye's press does; the hiding of a pair the dice showed, its suggestion gone without a key; and,
+  // with no eye, its hiding as the password is replaced
+  const dice = suggest ? {
+    get: () => againEl.current?.value ?? "",
+    fill: (v: string) => {
+      if (!shownNow.current) diced.current = true;
+      pair[1](true);
+      cover(v);
+    },
+    end: () => {
+      if (!diced.current) return;
+      diced.current = false;
+      pair[1](false);
+    },
+    // as at the eye's press, the first field keeping v
+    replaced: (v: string) => {
+      if (reveal.value === true || !diced.current || !shownNow.current) return;
+      diced.current = false;
+      shownNow.current = false; // the value is copied to the repetition no more
+      pair[1](false);
+      if (!props.inputRefs) props.set(v); // a fill that fired a change event alone reached no setter
+      put("");
+    },
+  } : undefined;
   return (
     <>
-      <PasswordField label={label} id={ids[0]} name={names?.[0]} autocomplete="new-password" required={required} reset={reset} rule={context} refused={refused}
-        suggest={suggest} also={also} shown={pair} controls={ids[1]} {...first} />
-      <PasswordField label={t("setup.again")} id={ids[1]} name={names?.[1]} autocomplete="new-password" required={required} reset={reset} shown={pair} eye={false}
-        problem={differ ? t("setup.mismatch") : ""} room={t("setup.mismatch")} {...second} />
+      <PasswordField label={label} id={ids[0]} name={names?.[0]} autocomplete="new-password" required={required} cls={cls} reset={reset} rule={context}
+        refused={refused} suggest={dice} shown={pair} controls={ids[1]} onEye={onEye} {...first} />
+      <PasswordField label={t("setup.again")} id={ids[1]} name={names?.[1]} autocomplete="new-password" required={required && !hidden} reset={reset} shown={pair} eye={false}
+        cls={[cls, hidden ? "hidden" : ""].filter(Boolean).join(" ") || undefined} problem={differ ? t("setup.mismatch") : ""} room={t("setup.mismatch")} {...second} />
     </>
   );
 }

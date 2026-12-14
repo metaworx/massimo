@@ -39,13 +39,16 @@ import (
 
 // fakeCA is an ACME directory for the tests: RFC 8555's shape, no
 // signature check, the dns-01 challenge validated against what the hook
-// set (records), the certificate signed by its own CA.
+// set (records), or with alpn set the tls-alpn-01 one by it, the
+// certificate signed by its own CA.
 type fakeCA struct {
 	t       *testing.T
 	srv     *httptest.Server
 	caKey   *ecdsa.PrivateKey
 	caCert  *x509.Certificate
 	records func() map[string][]string // the "DNS": name → TXT values
+	// alpn, where set, validates a tls-alpn-01 challenge of name.
+	alpn func(name string) error
 
 	mu         sync.Mutex
 	seq        int
@@ -163,13 +166,26 @@ func (ca *fakeCA) serve(w http.ResponseWriter, r *http.Request) {
 		ca.reply(w, 201, ca.orderJSON(id, &o), "Location", ca.url("/order/"+id))
 	case strings.HasPrefix(p, "/authz/"):
 		a := ca.authz[strings.TrimPrefix(p, "/authz/")]
+		kind := "dns-01"
+		if ca.alpn != nil {
+			kind = "tls-alpn-01"
+		}
 		ca.reply(w, 200, map[string]any{"status": a.status, "identifier": map[string]string{"type": "dns", "value": a.name}, "wildcard": a.wildcard,
-			"challenges": []map[string]any{{"type": "dns-01", "url": ca.url("/chal/" + strings.TrimPrefix(p, "/authz/")), "token": a.token, "status": a.status}}})
+			"challenges": []map[string]any{{"type": kind, "url": ca.url("/chal/" + strings.TrimPrefix(p, "/authz/")), "token": a.token, "status": a.status}}})
 	case strings.HasPrefix(p, "/chal/"):
 		// The validation: the record the hook set must be the key
 		// authorization's digest.
 		aid := strings.TrimPrefix(p, "/chal/")
 		a := ca.authz[aid]
+		if ca.alpn != nil {
+			a.status = "valid"
+			if err := ca.alpn(a.name); err != nil {
+				ca.t.Error(err)
+				a.status = "invalid"
+			}
+			ca.reply(w, 200, map[string]any{"type": "tls-alpn-01", "url": ca.url(p), "token": a.token, "status": a.status})
+			return
+		}
 		sum := sha256.Sum256([]byte(a.token + "." + ca.thumbprint))
 		want := base64.RawURLEncoding.EncodeToString(sum[:])
 		fail := ca.failNext

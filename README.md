@@ -194,7 +194,9 @@ directory it is started from (see [Cube variables](#cube-variables)).
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_first-settings.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 On the Cubes' LAN the server needs no settings to begin with:
 while there are no users,
-the web UI, `http://<the box>:8099/`,
+the web UI, `https://<the box>:8099/`
+(the browser warns once about the box's own certificate:
+compare its fingerprint with the one in the server's log),
 asks whoever opens it from the local network to create the first owner,
 in its sign-in card at each load:
 **Skip for now** shows the page without an owner until the next load,
@@ -654,28 +656,157 @@ Dutch and Polish (from the browser, or chosen in the settings),
 from the translation files in `internal/server/ui/i18n/`, one per language.
 [docs/ui.md](docs/ui.md) describes how to use it.
 It is meant for the LAN.
-The listener defaults to localhost and plain HTTP.
+The listener defaults to localhost.
+Its port always speaks TLS, and plain HTTP beside it:
+the first byte of a connection tells which.
+Over TLS it presents the box's own certificate (below),
+and, where a public certificate is set, that one for its names.
+Plain HTTP is answered to this computer itself
+(its loopback, or the address the connection reached),
+to the trusted proxies (`-trusted-proxies`),
+and to the callers `-plain-http` names (`MASSIMO_PLAIN_HTTP`,
+`massimo install -plain-http`): addresses and CIDRs, or `all`.
+Only `all` means everyone:
+`0.0.0.0/0` covers every IPv4 caller and no other,
+`::/0` no IPv4 caller.
+From anyone else a `GET` or `HEAD` is redirected to `https://` on the same port,
+and any other request is refused with 403 `plain_http_refused`;
+the log names the setting that would allow the caller,
+once a minute for an address.
+A request that came through a reverse proxy which is not trusted
+(it carries `X-Forwarded-For` or another forwarding header)
+gets the 403 whatever its method, and is not redirected.
+
+**Upgrading** from a release that answered plain HTTP to everyone:
+a reverse proxy on another host, or in a container network,
+must be named in `MASSIMO_TRUSTED_PROXIES`,
+or the requests through it are refused;
+a program that calls over plain HTTP from another host,
+such as an integration, a script or a monitoring check,
+needs `https://` or a place in `MASSIMO_PLAIN_HTTP`;
+an app that saved an `http://` address of the server needs `https://`;
+with `files` or `acme`,
+a connection by address now gets the box's own certificate,
+also where the public one names that address,
+so an app that pinned the public one there asks again;
+after a rollback to an older release,
+an app that saved the server with `https://` and the box's certificate
+cannot reach one set to `off`;
+and a browser on the LAN that opens `http://<the box>:8099/`
+is redirected to `https://`,
+where it warns about the box's certificate once per device
+and asks to sign in again.
+
 `-tls files -tls-cert <pem> -tls-key <pem>` (or `MASSIMO_TLS_CERT`
-and `MASSIMO_TLS_KEY` in the settings) serves the API and the UI over TLS from
-any certificate,
+and `MASSIMO_TLS_KEY` in the settings) adds a public certificate,
+any certificate you have, presented for the names it is for;
 the chain after the server's certificate as every ACME client writes it;
 the files are re-read when they change,
 so a renewal by certbot or acme.sh needs no restart,
 only a deploy hook that copies the files where the service user can read them
 (`massimo install -tls-cert … -tls-key …` does that once,
 see [packaging/README.md](packaging/README.md)).
-`-tls self-signed` needs no certificate:
-the server makes one at its first start for the box's names (its hostname,
-`<hostname>.local`, `localhost`, its addresses,
-and `-tls-names` for a name you gave it) into the data directory's `tls/`,
-valid 825 days and renewed 30 days before the end with the names it has;
-every browser warns once per device:
+The box's own certificate needs no setup, and is served in every mode:
+the server has a certificate authority (CA) of its own,
+whose key derives from the box's key file,
+and the CA signs the certificate the server serves
+to every name and address that no public certificate is for,
+and to a client that names no host.
+`-tls off` (the default) and `-tls self-signed` both serve it alone;
+with `self-signed` the update helper and the `massimo` commands on the box
+call the server over `https://`, with `off` over `http://`.
+The certificate is for the box's names
+(its hostname, `<hostname>.local`, `localhost`, its addresses,
+the name it announces on the LAN, `massimo-<id>.local`,
+and the names you add),
+is kept in the data directory's `tls/`,
+is valid 825 days and is renewed 30 days before the end.
+`-local-names <list>` (`MASSIMO_LOCAL_NAMES` in the settings,
+which `massimo install -local-names` writes and `off` takes out)
+names further names and addresses of the box's own certificate,
+in every mode of `-tls`, a public domain among them;
+with `off` and `self-signed`, `-tls-names` (`MASSIMO_TLS_NAMES`) does the same;
+with `acme` it names the public certificate instead,
+and with `files` it is ignored, since the file has its names.
+A name is served by one certificate only:
+the public one for its names once it is loaded,
+the box's for everything else.
+A Let's Encrypt certificate past its end counts as not loaded;
+your own certificate files keep their names when expired.
+So the box's certificate lists no DNS name that the loaded public certificate covers,
+wildcards included,
+and is issued again when that overlap appears or goes away.
+A name moves from the box's certificate to Let's Encrypt
+with `-tls acme -tls-names <name>`:
+the box's certificate answers for it, where it lists it,
+until Let's Encrypt's is there,
+and the CA certificate stays, so no device installs it again;
+then take it out of `-local-names`.
+The CA may sign server certificates alone,
+and for the local scope and your names alone:
+names below `.local` and `home.arpa`, `localhost`, the box's short name,
+the private, link-local and loopback addresses,
+and the names and addresses of `-local-names`
+(and of `-tls-names` with `off` and `self-signed`).
+A short or added name that is a public suffix, under which anyone registers
+(`box`, `casa`, `co.uk`, `ck`),
+is permitted itself and nothing below it (`https://box/`, not `x.box`);
+a wildcard of one (`*.com`) is refused.
+The short name is the one the CA was first made with, also after `-renew`:
+a box renamed since adds its new name to `-local-names`.
+A name or an address outside, such as a public address
+or the box's name in a router's own domain,
+is left out of the certificate and named in the log:
+add it to `-local-names` and the next start makes the CA certificate again
+with it, with the same key;
+`massimo tls self-signed` then puts it into the server's certificate.
+A name taken out of the settings leaves the server certificate
+at the next start,
+but a CA certificate made again keeps what the one before permitted,
+so the name stays in the CA's,
+and a start logs what it may still sign that no setting names.
+`massimo tls ca -renew` makes it again from the current settings alone;
+devices that installed the old one keep the wider limit
+until they install the new one.
+A public name that the CA newly may sign is warned of once,
+in the log or by the command that made it:
+get such a name a certificate from a public CA.
+Every browser warns once per device:
 compare the fingerprint in its certificate details with the one in the log,
 in `massimo config` or in `massimo tls show` on the box,
 before signing in, as the page asks (`/healthz` carries it too,
 but over the connection in question).
-A box whose address changed gets a new one with `massimo tls self-signed`,
-which a running server takes up at once.
+A browser that has the CA installed warns no more,
+also after a renewal or a new address:
+`massimo tls ca massimo-ca.crt` writes the CA certificate
+(`massimo tls show` prints its fingerprint and the names it may sign);
+import that file as a trusted authority for websites.
+A CA certificate made again, for a new name or by `-renew`, is installed again.
+A box whose address changed gets a new certificate with
+`massimo tls self-signed`, which a running server takes up at once.
+`massimo tls self-signed -names <list>` adds names by hand,
+which later certificates keep until `-names` is given again
+(`-names ""` takes them out).
+
+**Upgrading** a box that already served `-tls self-signed`:
+its first start with the CA replaces the certificate,
+so every browser warns once more,
+and an app that trusted the old certificate asks once more
+until a later release of the app follows the box's statement by itself
+([docs/api-v1.md](docs/api-v1.md), "Key statements").
+The old certificate's key signs that statement and is then deleted.
+**Server backups made before the upgrade still hold that key**
+(`tls/self-signed.key`):
+whoever can open one can sign a statement
+that leads an app which has not moved yet to a CA of their own.
+Delete those backups, or encrypt them again for keys only you hold.
+A rollback to the release before makes itself a new self-signed pair,
+which browsers and apps ask about once more.
+A server given its own certificate files, or `-tls acme`,
+now presents that certificate for its names alone:
+an address, another name and a client that names no host
+get the box's own certificate.
+
 `-tls acme -tls-names <name>` gets a certificate from Let's Encrypt for a
 DNS name that resolves to the box, and renews it by itself:
 the validation reaches the box on port 443 (a router forwards its public
@@ -688,7 +819,7 @@ the port the router forwards, whatever `-listen` says.
 the account key and the certificates live in the data directory's `tls/acme/`.
 A client that names no host, as one does for an address (`https://127.0.0.1`,
 the update helper's health check among them),
-gets the certificate of the first name.
+gets the box's own certificate.
 Let's Encrypt allows five failed orders an hour per name,
 so experiments use its staging directory
 (`-acme-directory https://acme-staging-v02.api.letsencrypt.org/directory`,
@@ -705,10 +836,13 @@ such as acme.sh, lego or certbot, writes the files of `-tls files` instead
 (see [packaging/README.md](packaging/README.md)).
 A certificate that ends within two weeks, or an order that has not succeeded,
 is a warning in the log, in `/healthz` and under the page's header.
-With TLS the server tells browsers to use `https://` for its host for a year
-(`-hsts <days>`);
-a browser that saw that refuses `http://` until the days are up,
-so before switching TLS off, run the server once with `-hsts 0` over TLS,
+Over a connection that showed a public certificate
+the server tells browsers to use `https://` for that host for a year
+(`-hsts <days>`), never with the box's own certificate;
+a browser that saw that refuses `http://`,
+and any certificate it does not trust, until the days are up,
+so before dropping the public certificate or going back to plain HTTP,
+run the server once with `-hsts 0` over it,
 which clears it.
 A reverse proxy with TLS in front works as before and sets its own HSTS;
 the UI needs the same token as the API either way.
@@ -814,6 +948,7 @@ the warning names the path of `MASSIMO_TLS_KEY` by its variable.
 The reload checks the log's level, formats and rotation,
 `MASSIMO_HSTS`, `MASSIMO_TRUSTED_PROXIES`, `MASSIMO_RESTART`, `MASSIMO_SIGHUP`,
 `MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE`, `MASSIMO_COMMON_PASSWORDS`,
+`MASSIMO_KEY_IN_BACKUPS`,
 the TLS settings, the files they name,
 and a Cube's `_IGNORE`;
 a check runs where one of its settings changed since the start,
@@ -902,8 +1037,9 @@ such as `avahi-browse -r _massimo._tcp` or `dns-sd -B _massimo._tcp`:
 the instance is the box's host name,
 the SRV record its API's port on the host `massimo-<node>.local`,
 and the TXT record its node (`node`), version (`v`),
-whether it serves TLS (`tls`) and the certificate's SHA-256 (`fp`),
-which an app compares before it trusts a self-signed certificate;
+that it serves TLS (`tls`) and the SHA-256 (`fp`) of the box's own
+certificate, which a connection to its address gets,
+and which an app compares before it trusts it;
 for the integrations, where the API is reached (`url`: `MASSIMO_PUBLIC_URL`,
 else the address a trusted reverse proxy serves the server at,
 as the last signed-in request through it said, else the server's own),
@@ -937,6 +1073,23 @@ where multicast is missing, as in a container without it,
 `-common-passwords=off`, or `MASSIMO_COMMON_PASSWORDS=off`,
 turns that off, for a test server, say;
 the switch takes the same values as `MASSIMO_REBOOT`.
+
+The key file, `identity.key` in the data directory, is the one file that opens
+the users' passwords and the sealed secrets of the store,
+and the box's CA key derives from it.
+The server's backups hold it only with `-key-in-backups` (or
+`MASSIMO_KEY_IN_BACKUPS=on` in the settings file;
+`massimo install -key-in-backups` sets it), the same kind of switch.
+With it they hold the key of the server's own certificate too
+(`-tls self-signed`);
+without it a restore issues a new certificate.
+One backup holds it without the switch: the one taken before a restore that
+changes the key, which stays on the box.
+Without the switch a backup restores users and sign-in only where the key file is named
+again (`massimo store restore -identity-key <file>`), and the server warns,
+as a log line and an alert that a holder of `backup.server` settles,
+until a copy is kept elsewhere or the option is on (`docs/store.md`,
+"The key file").
 The log then warns at each start,
 and System info says that common passwords are accepted.
 The list is checked under `GODEBUG=fips140=only` too
@@ -1275,7 +1428,7 @@ whether the service user may read a file or run the DNS hook;
 on Windows, whose service manager picks the service's working directory,
 the TLS settings beside a relative path, with a warning;
 and the box's state at the start, such as a port already taken,
-or the self-signed pair only the start makes.
+or the server's own certificate, which only the start makes.
 On Linux and macOS the service user, the owner of `/etc/massimo/env`,
 reads that file alone and keeps its data in `/var/lib/massimo`,
 from any directory, as `sudo sshd` reads sshd's own configuration;
@@ -1324,8 +1477,8 @@ node and row counts (also in the web UI, System settings → Maintenance → Sto
 as `massimo config`'s settings are under Settings in effect,
 secrets and the values of unknown names left out).
 The copy holds the database alone:
-`opaque.key` and `node.key` beside it are kept with it,
-since without `opaque.key` no password of `auth_version` 2 signs in
+`identity.key` beside it is kept with it,
+since without it no password of `auth_version` 2 signs in
 and no sign-in provider's client secret opens (packaging/README.md,
 "The store").
 Run as the service user they act on the service's store from any directory,
@@ -1366,9 +1519,14 @@ fetches a target's copy to the local target, where it stays until it is deleted.
 scopes named (`settings`, `users`, `integrations`, `cubes` or `cube:<serial>`,
 `history`, `all`), each replaced whole,
 a pinned backup of the store taken first;
-`-identity` takes the backup's `node.key`,
+`-identity` takes the backup's `node.id` and `tenant.id`,
+`-identity-key <file>` names the key file of a backup that holds none
+(the server's backups hold it only with `-key-in-backups`,
+`MASSIMO_KEY_IN_BACKUPS=on`,
+and the one taken before such a restore; docs/store.md, "The key file"),
 `-env` its env file and `-tls` its TLS files,
-each file replaced kept beside as `<name>.before-restore`;
+each file replaced kept beside as `<name>.before-restore`
+(but for the key of the server's own certificate);
 `-plan` prints what it would do and changes nothing.
 The key is read into memory and written nowhere.
 A new box, without a regular user or a key, takes no backup of itself first
@@ -1391,16 +1549,24 @@ and the API's in docs/api-v1.md, "Server backups".
 `user add <name> -role operator` asks for the password twice (`-no-password` for
 a user with keys only,
 `-password-stdin` to read it from standard input for scripts,
-`-expires <RFC 3339>` for a guest's end), `user list`,
+`-expires <RFC 3339>` for a guest's end,
+`-code` to print a one-time code, good once for 7 days,
+with which the user signs in and chooses a password), `user list`,
 which shows each user as the page does (SHOWN AS:
 an integration's user by the chain "<the integration's name> › <its display name>",
-with ", as <login name>" where it is linked), `user passwd <name>`,
+with ", as <login name>" where it is linked), `user passwd <name>`
+(with `-code` the password is removed and such a code printed),
 `user rename <name> <new name>`,
 which asks for the password again since it goes with the name (`-no-password` to
 leave the user with its keys), `user disable <name>` and `user enable <name>`,
 `user totp <name> off` takes the user's second factor away and ends its
-sessions, for a user who lost the phone and the recovery codes
-(`user list` shows who has one),
+sessions, for a user who lost the phone and the recovery codes;
+it prints a one-time code, good once for 7 days,
+which the next sign-in asks beside the password, and lists the user's API
+keys, which keep working unless `-revoke-keys` removes them
+(`user list` shows who has a factor or a code;
+the web UI tells the user of the reset),
+`user totp <name> code` makes a new one-time code for a user without a factor,
 `user token <name> -label Loxone` prints a new API key once,
 `user tokens <name>` lists the user's sessions and keys with their ids,
 and `user revoke <name> [<token id>]` revokes one token or every one,
@@ -1634,11 +1800,17 @@ and does none of it;
 `ASSISTED_BY=agent:model` gives an agent's release commit its `Assisted-by` trailer.
 
 At a line's feature freeze, `make freeze <x.y>`
-(also `make freeze FREEZE=<x.y>`)
-cuts the maintenance branch `maint/<x.y>` at `origin/main` and pushes it;
+(also `make freeze FREEZE=<x.y>`) cuts the maintenance branch `maint/<x.y>`.
+`main` moves on to the next line, `x.(y+1)`.
+It runs on `main`, checked out and equal to `origin/main`,
+and the guidelines' `changelog.sh freeze` pushes the branch
+and a signed commit that changes `packaging/line` alone, or nothing
+(see "The release line", below);
 it refuses where that branch exists, where the name is not two numbers (`0.17`),
-and where a release of a later line is out,
-and `DRY=1` shows the push instead.
+where a release of a later line is out, where the line file says another line,
+and where `[Unreleased]` holds a bullet,
+and `DRY=1` shows what it would do and pushes nothing.
+No local branch moves: `git pull --ff-only` brings `main` along.
 From then on `main` takes the next line's features,
 and `maint/<x.y>` the line's completions and fixes:
 a pull request for x.y alone targets `maint/<x.y>`,
@@ -1685,8 +1857,50 @@ The documentation of each channel's newest build is on the site,
 (see [packaging/README.md](packaging/README.md#the-site)).
 Boxes get each release from `massimo update` or the web UI
 (see [packaging/README.md](packaging/README.md#updating)).
-`make` builds carry the version from `git describe`, `go run` builds
-report the commit only with `go run -buildvcs=true`.
+`make` builds carry the version of `packaging/version.sh` (see "The release line", below),
+`go run` builds report the commit only with `go run -buildvcs=true`.
+
+### The release line
+
+`packaging/line` names the release line the branch builds for, `X.Y`,
+in its first line that is not blank or a comment
+(the rule of the guidelines' `changelog.sh release-line`).
+On `maint/X.Y` it says `X.Y`;
+on `main` it says the line after the newest one frozen,
+and `make freeze` moves it.
+The changelog's fragments are kept per line,
+`CHANGELOG.d/<line>/<Heading>/<slug>.md`,
+so that a frozen line's fragments and `main`'s never mix.
+CI's job Guidelines holds the file to its branch (`packaging/version.sh check`):
+on a pull request the branch is the one it targets.
+
+A build's version is the base tag's, as `git describe` names it:
+`v0.18.0-alpha.2` for the tag itself,
+`v0.18.0-alpha.2-3-g1a2b3c4` for a build three commits after it.
+The base is the nearest tag of the build's own line where one is reachable,
+though a tag of an older line is nearer,
+which a release merged upward is:
+`main` on 0.19, with `v0.19.0-alpha.1` behind it,
+would otherwise take its name, its Debian version and its Android versionCode
+from the merged `v0.18.0`, and they would fall below the branch's own.
+Where the line has no tag yet, the base is the nearest tag there is.
+Once `main` has moved on to a line that has no tag yet,
+that name would be the previous line's,
+and a box on the devel channel would be offered its next alpha as a newer version.
+A build of a commit whose line is above the base tag's
+is named for the line it is built for instead:
+`v0.19.0-0.dev-4242-g1a2b3c4`,
+where 4242 counts every commit the build holds.
+`0.dev` sorts below the line's first alpha,
+above every release and build of the lines before it,
+and a later build above an earlier one;
+its Debian package is `0.19.0~0.dev+4242.g1a2b3c4`,
+its Android versionName `0.19.0-0.dev-4242-g1a2b3c4`
+(its versionCode is still counted from the base tag, as for every build),
+and the Homebrew formula of a rolling channel takes the name as it is.
+The line is read from the commit that is built, not from the working tree,
+and a branch without the file, or a shallow clone,
+whose commits cannot be counted, keeps `git describe`'s name.
 
 ## Legal
 

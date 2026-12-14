@@ -251,7 +251,8 @@ func newBackupCLI(ctx context.Context, out io.Writer) *backupCLI {
 	if other != "" {
 		fmt.Fprintf(os.Stderr, "a server answers at %s, but not the serve of %s: it gets no key, and the command acts on the store\n", other, dir)
 	}
-	return &backupCLI{dir: dir, api: api, out: out, envFile: env.File(), tls: serve.BackupTLSFiles(o, dir), log: log, lockWait: defaultLockWait}
+	keyInBackups, _ := parseSwitch(env.KeyInBackups, os.Getenv(env.KeyInBackups))
+	return &backupCLI{dir: dir, api: api, out: out, envFile: env.File(), tls: serve.BackupTLSFiles(o, dir, keyInBackups), log: log, lockWait: defaultLockWait}
 }
 
 // lockJobs takes the jobs' lock for a job on the store, waiting lockWait
@@ -290,9 +291,13 @@ func (c *backupCLI) open(write bool) (*store.Store, error) {
 	return st, nil
 }
 
-// catalogue is the catalogue's jobs over st.
+// catalogue is the catalogue's jobs over st. A backup holds the key file
+// where the settings file, read into the environment, has
+// MASSIMO_KEY_IN_BACKUPS on, as serve's start does.
 func (c *backupCLI) catalogue(st *store.Store) *serverbackup.Catalogue {
-	return &serverbackup.Catalogue{Store: st, EnvFile: c.envFile, TLSFiles: c.tls, Version: versionString(), Log: c.log, Failure: server.ServerBackupFailure}
+	inBackups, _ := parseSwitch(env.KeyInBackups, os.Getenv(env.KeyInBackups))
+	return &serverbackup.Catalogue{Store: st, EnvFile: c.envFile, TLSFiles: c.tls, Version: versionString(), Log: c.log, Failure: server.ServerBackupFailure,
+		KeyInBackups: inBackups}
 }
 
 // where says which way a command went.

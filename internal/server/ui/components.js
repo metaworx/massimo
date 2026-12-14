@@ -62,15 +62,6 @@ function button(label, opts, onClick) {
   return b;
 }
 
-// submitButton is a form's primary submit button.
-function submitButton(label) {
-  const b = document.createElement("button");
-  b.type = "submit";
-  b.className = "primary";
-  b.textContent = label;
-  return b;
-}
-
 // busyWas keeps, per button made busy, whether it was off before.
 const busyWas = new WeakMap();
 
@@ -121,20 +112,6 @@ async function whileBusy(btn, fn) {
   }
 }
 
-// badgeEl is a small outlined or filled label (.flag) of a kind: ok,
-// warn, bad, mode, fill-ok, fill-warn (the Manual mode), fill-bad,
-// fill-info. A warning or a failure (warn, bad, fill-bad) is set in bold
-// and led by its mark, a triangle or a cross, so that it reads without
-// its colour (markEl); the others are states, in the regular weight.
-// key names the badge across redraws (keepBlink): by default its kind
-// and text.
-function badgeEl(text, kind, key) {
-  const b = textEl("span", text, "flag " + kind);
-  const state = badgeState(kind);
-  if (state) b.prepend(markEl(state, key || (text && kind + ":" + text)));
-  return b;
-}
-
 // BADGE_STATE is the state a badge's kind stands for, where it is one a
 // mark shows: amber a warning, red a failure.
 const BADGE_STATE = { warn: "warn", bad: "bad", "fill-bad": "bad" };
@@ -178,7 +155,10 @@ const SIGNS = {
 // a window contact's (closed). The opening sash carries its mark inside
 // its frame, at its size; the paned window of the original MAX! software
 // and the Wi-Fi fan at the bottom right, drawn smaller; the tower of the
-// thermostats' display moves aside for it.
+// thermostats' display moves aside for it. A second factor not set up
+// (factor, AP SecondFactor) is two keys, a shield or a phone with a key,
+// the mark a part of the drawing itself: the second key, the keyhole, the
+// key.
 const ICON_CHOICES = {
   window: {
     sash: { type: "icon-window-sash", sign: { icon: "icon-window-sash-open", base: "icon-window-sash-open", warn: "mark-sash-warn", bad: "mark-sash-x" } },
@@ -188,11 +168,16 @@ const ICON_CHOICES = {
     wifi: { sign: { icon: "icon-radio", base: "icon-radio-small", warn: "mark-corner-warn", bad: "mark-corner-x" } },
     tower: { sign: { icon: "icon-tower", base: "icon-tower-small", warn: "mark-tower-warn", bad: "mark-tower-x" } },
   },
+  factor: {
+    keys: { sign: { icon: "icon-factor-keys", base: "icon-factor-keys-base", warn: "mark-factor-keys", bad: "mark-factor-keys" } },
+    shield: { sign: { icon: "icon-factor-shield", base: "icon-factor-shield-base", warn: "mark-factor-shield", bad: "mark-factor-shield" } },
+    phone: { sign: { icon: "icon-factor-phone", base: "icon-factor-phone-base", warn: "mark-factor-phone", bad: "mark-factor-phone" } },
+  },
 };
 
 // ICON_SETTINGS name the person's setting of each kind of ICON_CHOICES
 // (app.js state.settings).
-const ICON_SETTINGS = { window: "iconWindow", radio: "iconRadio" };
+const ICON_SETTINGS = { window: "iconWindow", radio: "iconRadio", factor: "iconFactor" };
 
 // iconChoice is the drawing of a kind of ICON_CHOICES that the person's
 // setting chooses, the default where it chooses none of them; the
@@ -203,46 +188,10 @@ function iconChoice(kind) {
   return set[settings[ICON_SETTINGS[kind]]] || Object.values(set)[0];
 }
 
-// signOf is a kind's sign: the person's choice for the window and the
-// radio, SIGNS' for the others.
+// signOf is a kind's sign: the person's choice for the window, the radio
+// and the second factor, SIGNS' for the others.
 function signOf(kind) {
   return ICON_CHOICES[kind] ? iconChoice(kind).sign : SIGNS[kind];
-}
-
-// signEl is the icon of a kind of SIGNS in a state, as the parts' Sign
-// (ui/src/shared/icon.tsx) draws it, for a plain script (the connect
-// page's "changed here" mark, AP MobileApp, Block 19): "" or "ok" plain,
-// "warn" with a triangle, "bad" with a cross, coloured by the state
-// (tone-…); the mark a part of its own (use.mark), which is what blinks.
-// cls adds classes, key names the mark across redraws (keepBlink), and
-// label, where given, names the sign for a screen reader, which is else
-// hidden from one.
-function signEl(kind, state, { cls, key, label } = {}) {
-  const s = signOf(kind);
-  const mark = s[state];
-  const svg = iconEl(mark ? s.base : s.icon, "ni sign" + (state ? " tone-" + state : "") + (cls ? " " + cls : ""));
-  if (label) {
-    svg.removeAttribute("aria-hidden");
-    svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", label);
-  }
-  if (mark) {
-    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-    use.setAttribute("href", "#" + mark);
-    use.setAttribute("class", state === "bad" ? "mark x" : "mark");
-    svg.appendChild(use);
-    keepBlink(use, key);
-  }
-  return svg;
-}
-
-// markEl is a mark alone, the triangle of a warning or the cross of a
-// failure, for a badge or a list; key as for keepBlink.
-function markEl(state, key) {
-  const svg = iconEl(state === "bad" ? "mark-x" : "mark-warn", "ni mark-sign tone-" + state);
-  svg.firstChild.setAttribute("class", state === "bad" ? "mark x" : "mark");
-  keepBlink(svg.firstChild, key);
-  return svg;
 }
 
 // toastState is the page's toast's: its timer and the action of its
@@ -377,7 +326,12 @@ const BUBBLE_EDGE = 8;
 // or is hidden; a newer bubble takes its place. Its text is said once in
 // the page's polite live region, the bubble itself hidden from a screen
 // reader. The bubble and the region are made at the first bubble, on the
-// page and the connect page alike, and kept.
+// page and the connect page alike, and kept; they sit in the page's body,
+// or, for a ctrl inside an open modal dialog (:modal, which the top layer
+// puts above the body; one opened with show() is not, but for the one
+// that says it is modal, aria-modal, and lies over the body by its
+// z-index: PageModal, ui/src/shared/dialog.tsx), in that dialog, so that
+// the bubble shows there.
 function showBubble(text, ctrl, { ms = 1400 } = {}) {
   const b = bubbleState;
   if (!b.el) {
@@ -390,7 +344,8 @@ function showBubble(text, ctrl, { ms = 1400 } = {}) {
     b.live.setAttribute("aria-live", "polite");
     addEventListener("scroll", bubbleScrolled, { capture: true, passive: true });
   }
-  if (!b.el.isConnected) document.body.append(b.live, b.el);
+  const host = (ctrl && ctrl.closest && ctrl.closest("dialog:modal, dialog[aria-modal=true]")) || document.body;
+  if (b.el.parentNode !== host) host.append(b.live, b.el);
   clearTimeout(b.timer);
   clearTimeout(b.say);
   cancelAnimationFrame(b.frame);
@@ -552,40 +507,6 @@ function switchEl(label, checked, onChange, name) {
   return sw;
 }
 
-// formEl is a form that calls onSubmit instead of leaving the page.
-function formEl(onSubmit, cls) {
-  const form = document.createElement("form");
-  if (cls) form.className = cls;
-  form.addEventListener("submit", (ev) => {
-    ev.preventDefault();
-    onSubmit(ev);
-  });
-  return form;
-}
-
-// formFooter is a form's row of actions: the extra buttons (resets,
-// Remove) at its left end, Cancel and the submit button at its right;
-// submit is the submit button's label, cancel the handler of Cancel,
-// whose label cancelLabel replaces (Close), a button of the class
-// form-cancel, as a part's footer's (ui/src/shared/field.tsx FormFooter).
-// Each part is optional.
-function formFooter({ submit, cancel, cancelLabel, extra } = {}) {
-  const actions = document.createElement("div");
-  actions.className = "actions";
-  if (extra && extra.length) {
-    const left = document.createElement("span");
-    left.className = "actions-left";
-    left.append(...extra);
-    actions.appendChild(left);
-  }
-  const right = document.createElement("span");
-  right.className = "actions-right";
-  if (cancel) right.appendChild(button(cancelLabel || t("action.cancel"), "form-cancel", cancel));
-  if (submit) right.appendChild(submitButton(submit));
-  actions.appendChild(right);
-  return actions;
-}
-
 // fieldRow is a row of a label and its control (.field): the label at
 // the left, the control at the right on the same line, wrapping under
 // the label where there is no room; wide puts the control on a line of
@@ -656,59 +577,6 @@ function showResult(el, text, ok) {
 // the page can take back what it told a user who is gone (forgetNotSent,
 // app.js).
 const failedLines = new Set();
-
-// confirmBox asks in the page whether to go on, for the app's page (the
-// parts ask in a floating box, Question of ui/src/shared/question.tsx): the
-// question, No and Yes (yes and no their labels, Yes the primary), Escape for No. The
-// caller puts it where the action was asked for, and may focus it. Yes
-// is busy (setBusy) and No off from Yes's click until the promise onYes
-// returns has settled, so that a double click sends one request.
-function confirmBox(text, { yes, no }, onYes, onNo) {
-  const box = document.createElement("div");
-  box.className = "panel confirm-box";
-  box.setAttribute("role", "group");
-  const q = textEl("span", text, "confirm-text");
-  q.id = "confirm-" + ++fieldSeq;
-  box.setAttribute("aria-labelledby", q.id);
-  const noBtn = button(no || t("action.cancel"), "confirm-no", onNo);
-  const yesBtn = button(yes, "confirm-yes primary", () => {
-    if (isBusy(yesBtn)) return;
-    const noWas = noBtn.disabled;
-    noBtn.disabled = true;
-    whileBusy(yesBtn, () => onYes && onYes()).finally(() => {
-      noBtn.disabled = noWas;
-    });
-  });
-  const actions = document.createElement("div");
-  actions.className = "actions";
-  actions.append(noBtn, yesBtn);
-  box.append(q, actions);
-  box.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Escape") return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    if (onNo) onNo();
-  });
-  box.focusFirst = () => noBtn.focus();
-  return box;
-}
-
-// confirmInPlace asks in place of a row of actions, as the Remove of the
-// app's page does: the question takes the row's place, Yes runs onYes (which
-// returns the removal's promise, see confirmBox), and No and Escape put
-// the row back with the focus on the element of focusSelector in it,
-// then tell onNo, where given.
-function confirmInPlace(actions, text, labels, onYes, focusSelector, onNo) {
-  const box = confirmBox(text, labels, onYes, () => {
-    box.replaceWith(actions);
-    const el = focusSelector && actions.querySelector(focusSelector);
-    if (el) el.focus();
-    if (onNo) onNo();
-  });
-  actions.replaceWith(box);
-  box.focusFirst();
-  return box;
-}
 
 // fromTemplate clones the first element of a <template> of the page.
 // The template's data-i18n texts are those of the language of the last
@@ -829,77 +697,18 @@ document.addEventListener("DOMContentLoaded", () => brandMarks());
 
 // --- menus ---------------------------------------------------------------
 //
-// The connect page's menus, its ☰. The web UI's menus are the parts'
-// (Dropdown of ui/src/shared/menu.tsx), which their floating box places and
-// closes (ui/src/shared/popup.ts); nothing here acts on them.
+// Every menu is a part's (Dropdown of ui/src/shared/menu.tsx), which its
+// floating box places and closes (ui/src/shared/popup.ts); what stays here
+// is the arrow keys they call.
 
-// plainMenus are the menus dropdown has made, which the listeners below
-// place and close.
-const plainMenus = new Set();
-
-// dropdown makes a <details class="menu"> a menu that drops down: one
-// open at a time, kept in the window (placeMenu), closed by a choice of
-// one of its items (but one marked data-keep-open, whose result shows in
-// the list), by Escape (the focus back on its summary) and by a
-// click outside it. Its list is placed as it opens, before it is first
-// drawn: the toggle event comes a task later, after a frame may have
-// drawn the list where the style sheet puts it, out of the window; and
-// again after the toggle listeners, which may fill it.
-function dropdown(details) {
-  plainMenus.add(details);
-  new MutationObserver(() => placeMenu(details)).observe(details, { attributes: true, attributeFilter: ["open"] });
-  details.addEventListener("toggle", () => {
-    if (!details.open) return;
-    for (const other of plainMenus) {
-      if (other !== details) other.open = false;
-    }
-    // after the other toggle listeners, which may fill the list
-    requestAnimationFrame(() => placeMenu(details));
-  });
-  details.addEventListener("click", (ev) => {
-    const b = ev.target.closest(".menu-items button");
-    if (b && !b.hasAttribute("data-keep-open")) details.open = false;
-  });
-  return details;
-}
-
-// placeMenu keeps an open menu's list in the window: where it runs out
-// of the window as the style sheet places it, aligned to its summary's
-// other edge where it fits there, else moved just inside the window,
-// 16 px from its edges; its height capped to the room below it, with a
-// scroll of its own that the page does not take over (style.css
-// .menu-items). Placed again, the cap stays while it is measured, so
-// that a list scrolled in itself keeps its scroll.
-function placeMenu(details) {
-  const list = details.querySelector(":scope > .menu-items");
-  if (!list || !details.open) return;
-  const gap = 16;
-  const vw = document.documentElement.clientWidth;
-  Object.assign(list.style, { left: "", right: "" });
-  const box = details.getBoundingClientRect();
-  const r = list.getBoundingClientRect();
-  const fits = (x) => x >= gap - 0.5 && x + r.width <= vw - gap + 0.5;
-  if (!fits(r.left)) {
-    const other = Math.abs(r.right - box.right) < 1 ? box.left : box.right - r.width;
-    const x = fits(other) ? other : Math.max(gap, Math.min(r.left, vw - gap - r.width));
-    Object.assign(list.style, { left: x - box.left + "px", right: "auto" });
-  }
-  const top = list.getBoundingClientRect().top;
-  list.style.maxHeight = Math.max(160, window.innerHeight - top - gap) + "px";
-}
-
-addEventListener("resize", () => {
-  for (const m of plainMenus) placeMenu(m);
-});
-
-// menuArrows gives a dropdown the arrow keys of a menu button, its items
+// menuArrows gives a menu (Dropdown) the arrow keys of a menu button, its items
 // the elements matching selector that are shown, with a box and not
 // hidden by visibility (a role's needs-* class hides some of ☰'s).
 // Closed, ArrowDown and Alt+ArrowDown on its summary open it, and with
 // choice (the choice of one item, the Picker of ui/src/shared/menu.tsx)
 // Alt+ArrowUp and F4 too, as a select opens its list: the key's default,
-// a scroll of the page, prevented, the list placed (by place, placeMenu
-// where none is given: the parts' menus place theirs themselves), and the
+// a scroll of the page, prevented, the list placed (by place, which the menu
+// gives: a part's menu places its own box), and the
 // focus on a choice's item marked current, else on the first item; with
 // none on, the focus stays on the summary. A summary greyed with
 // aria-disabled (a menu that cannot be used now) is not opened by them,
@@ -908,7 +717,7 @@ addEventListener("resize", () => {
 // to the last; on the summary of a menu with none on they scroll nothing.
 // An element of the menu that takes the arrow keys itself (a list, a
 // field, a radio button) keeps them.
-function menuArrows(details, selector, choice = false, place = placeMenu) {
+function menuArrows(details, selector, choice, place) {
   const visible = (el) => {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) return false;
@@ -949,22 +758,3 @@ function menuArrows(details, selector, choice = false, place = placeMenu) {
     items[next].focus();
   });
 }
-
-document.addEventListener("click", (ev) => {
-  for (const m of plainMenus) {
-    if (m.open && !m.contains(ev.target)) m.open = false;
-  }
-});
-// Escape closes every open menu, and where it closed one it marks the
-// event (preventDefault), so that a listener after this one that leaves a
-// place by Escape leaves it at the next Escape only: the menu first, as
-// everywhere.
-document.addEventListener("keydown", (ev) => {
-  if (ev.key !== "Escape") return;
-  for (const m of plainMenus) {
-    if (!m.open) continue;
-    m.open = false;
-    ev.preventDefault();
-    if (m.contains(document.activeElement)) m.querySelector("summary").focus();
-  }
-});

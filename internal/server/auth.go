@@ -207,6 +207,12 @@ type principal struct {
 	// one of them.
 	caps map[string]bool
 	off  map[string]bool
+	// limited marks a session that has given no second factor where its
+	// user needs one (limit, second_marks.go): withheld are the
+	// capabilities it lacks for that, and marked those that need a factor.
+	limited  bool
+	withheld map[string]bool
+	marked   map[string]bool
 	// legacyToken is the one token a server without a store had when it
 	// let the principal in, "" for none (stillAdmitted).
 	legacyToken string
@@ -280,10 +286,23 @@ func withPrincipal(r *http.Request, p *principal) *http.Request {
 // require is a handler's check of a capability the route's registration
 // does not cover: PUT …/devices/{rf} needs structure for room_id.
 func (s *Server) require(r *http.Request, capability string) error {
-	if !principalOf(r).has(capability) {
-		return refuse(http.StatusForbidden, codeCapabilityRequired, capability)
+	if p := principalOf(r); !p.has(capability) {
+		return refuseCapability(p, capability, refuse(http.StatusForbidden, codeCapabilityRequired, capability))
 	}
 	return nil
+}
+
+// logFailed logs a store failure met on a request's path. Where the
+// request's own context is over and the failure is its cancellation (the
+// client gave up, as a phone does after its server was frozen and thawed),
+// the line is at debug: nothing failed in the store, and a burst of
+// error lines for requests nobody waits for is noise. Any other failure
+// keeps its level (AP MobileApp, D189-A).
+func logFailed(ctx context.Context, log *slog.Logger, level slog.Level, msg string, err error, attrs ...any) {
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		level = slog.LevelDebug
+	}
+	log.Log(ctx, level, msg, append(attrs, "error", err)...)
 }
 
 // authMode says how the server authenticates now: the store's count of
@@ -297,7 +316,7 @@ func (s *Server) authMode(ctx context.Context) authMode {
 	}
 	n, err := s.opts.Store.CountUsers(ctx)
 	if err != nil {
-		s.log.Error("api: users not counted", "error", err)
+		logFailed(ctx, s.log, slog.LevelError, "api: users not counted", err)
 		return modeUsers
 	}
 	if n == 0 {
@@ -455,13 +474,14 @@ func peerIP(remoteAddr string) string {
 	return host
 }
 
-// trustedProxy reports whether an address is one of the trusted proxies.
+// trustedProxy reports whether an address is one of the trusted proxies,
+// whatever zone it names: a link-local proxy's address comes with one.
 func (s *Server) trustedProxy(ip string) bool {
 	a, err := netip.ParseAddr(ip)
 	if err != nil {
 		return false
 	}
-	a = a.Unmap()
+	a = a.Unmap().WithZone("")
 	for _, p := range s.opts.TrustedProxies {
 		if p.Contains(a) {
 			return true
@@ -483,7 +503,7 @@ func ParseTrustedProxies(v string) ([]netip.Prefix, error) {
 			return nil, &StartCheckError{Check: StartTrustedProxy, Variable: "MASSIMO_TRUSTED_PROXIES", Value: f,
 				Err: fmt.Errorf("-trusted-proxies or MASSIMO_TRUSTED_PROXIES: %q is neither an address nor a CIDR", f)}
 		}
-		out = append(out, p)
+		out = append(out, unmapPrefix(p))
 	}
 	return out, nil
 }
@@ -504,6 +524,17 @@ func readPrefix(f string, zoned bool) (netip.Prefix, bool) {
 	}
 	a = a.WithZone("").Unmap()
 	return netip.PrefixFrom(a, a.BitLen()), true
+}
+
+// unmapPrefix is a range of IPv4 addresses written in IPv6 form
+// (::ffff:192.0.2.0/120) as the IPv4 range it names: a peer is compared
+// as IPv4, so that the range as written would hold nobody. A range that
+// is not wholly within that form stays as it is.
+func unmapPrefix(p netip.Prefix) netip.Prefix {
+	if p.Addr().Is4In6() && p.Bits() >= 96 {
+		return netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
+	}
+	return p
 }
 
 // maxAllowedFrom is how many entries a key's list of addresses holds at
@@ -874,7 +905,13 @@ func (s *Server) openHostAllowed(r *http.Request) bool {
 		return true
 	}
 	if s.opts.TLS != nil {
-		for _, n := range s.opts.TLS.Status().Names {
+		var names []string
+		if c, ok := s.opts.TLS.(interface{ Names() []string }); ok {
+			names = c.Names() // of the box's certificate and the public one
+		} else {
+			names = s.opts.TLS.Status().Names
+		}
+		for _, n := range names {
 			if strings.EqualFold(strings.TrimSuffix(n, "."), host) {
 				return true
 			}
@@ -1031,7 +1068,7 @@ type storeLimiter struct {
 func (l *storeLimiter) lockedFor(ctx context.Context, key string) time.Duration {
 	d, err := l.l.LockedFor(ctx, key)
 	if err != nil {
-		l.log.Error("api: lockout not read", "error", err)
+		logFailed(ctx, l.log, slog.LevelError, "api: lockout not read", err)
 	}
 	return d
 }
@@ -1039,7 +1076,7 @@ func (l *storeLimiter) lockedFor(ctx context.Context, key string) time.Duration 
 func (l *storeLimiter) fail(ctx context.Context, key string) bool {
 	locked, err := l.l.Fail(ctx, key)
 	if err != nil {
-		l.log.Error("api: failure not counted", "error", err)
+		logFailed(ctx, l.log, slog.LevelError, "api: failure not counted", err)
 	}
 	l.mu.Lock()
 	if l.failed == nil {
@@ -1060,7 +1097,7 @@ func (l *storeLimiter) succeed(ctx context.Context, key string) {
 		return
 	}
 	if err := l.l.Succeed(ctx, key); err != nil {
-		l.log.Error("api: failures not forgotten", "error", err)
+		logFailed(ctx, l.log, slog.LevelError, "api: failures not forgotten", err)
 		return
 	}
 	l.mu.Lock()
@@ -1070,7 +1107,7 @@ func (l *storeLimiter) succeed(ctx context.Context, key string) {
 
 func (l *storeLimiter) forgive(ctx context.Context, key string) {
 	if err := l.l.Forgive(ctx, key); err != nil {
-		l.log.Error("api: lockout not lifted", "error", err)
+		logFailed(ctx, l.log, slog.LevelError, "api: lockout not lifted", err)
 		return
 	}
 	l.mu.Lock()
@@ -1269,7 +1306,7 @@ func (s *Server) resolve(ctx context.Context, mode authMode, secret string, from
 func (s *Server) unknownToken(ctx context.Context, hash string, now time.Time) error {
 	ended, err := s.opts.Store.TokenEnded(ctx, hash, now)
 	if err != nil {
-		s.log.Error("api: ended tokens not read", "error", err)
+		logFailed(ctx, s.log, slog.LevelError, "api: ended tokens not read", err)
 		return errBadToken
 	}
 	if ended {
@@ -1282,7 +1319,8 @@ func (s *Server) unknownToken(ctx context.Context, hash string, now time.Time) e
 // enabled and not past its end, and the capabilities of the user's
 // role, which must be enabled; an integration's user's only while its
 // integration is active, and within the role integration and its
-// maximum. What the set includes is not added here but at the check
+// maximum; a limited session lacks the capabilities that need a second
+// factor (limit). What the set includes is not added here but at the check
 // (has), after these bounds and those of onbehalf.go.
 func (s *Server) principalFor(ctx context.Context, tok store.Token, now time.Time) (*principal, error) {
 	st := s.opts.Store
@@ -1320,6 +1358,9 @@ func (s *Server) principalFor(ctx context.Context, tok store.Token, now time.Tim
 			return nil, forbidden(refuseSaying(http.StatusForbidden, fmt.Sprintf("the integration of user %s is disabled", u.Name), codeIntegrationDisabled))
 		}
 		p.caps = withinIntegration(p.caps, integ)
+	}
+	if err := s.limit(ctx, p); err != nil {
+		return nil, err
 	}
 	return p, nil
 }
@@ -1406,12 +1447,12 @@ func (s *Server) touch(ctx context.Context, tok store.Token, secret, ip string, 
 		end = now.Add(SessionLifetime)
 	}
 	if err := s.opts.Store.TouchToken(ctx, tok.ID, ip, end, revoke); err != nil {
-		s.log.Error("api: token use not recorded", "token", tok.ID, "error", err)
+		logFailed(ctx, s.log, slog.LevelError, "api: token use not recorded", err, "token", tok.ID)
 	}
 	if tok.ParentID != 0 {
 		// The key's use, not its code: the secret presented is the session's.
 		if err := s.opts.Store.TouchToken(ctx, tok.ParentID, ip, time.Time{}, ""); err != nil {
-			s.log.Error("api: key use not recorded", "token", tok.ParentID, "session", tok.ID, "error", err)
+			logFailed(ctx, s.log, slog.LevelError, "api: key use not recorded", err, "token", tok.ParentID, "session", tok.ID)
 		}
 	}
 }
@@ -1424,7 +1465,9 @@ func (s *Server) touch(ctx context.Context, tok store.Token, secret, ip string, 
 // do (users_api.go, access).
 func (s *Server) allowed(p *principal, capability string, r *http.Request) bool {
 	if capability == capOwner {
-		return p.mode != modeUsers || p.user.Role == store.RoleOwner && p.user.IntegrationID == 0 && p.integration == nil
+		// A limited session is no owner's: the role's name alone gives
+		// nothing (AP SecondFactor v1.12, Block 13).
+		return p.mode != modeUsers || p.user.Role == store.RoleOwner && p.user.IntegrationID == 0 && p.integration == nil && !p.limited
 	}
 	if capability == capAny || p.has(capability) {
 		return true
@@ -1536,7 +1579,12 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 			} else if err := s.keyFromRefused(ctx, np.token, from); err != nil {
 				why = err
 			} else {
-				p = tp
+				// The ticket's caller, holding what it holds now: a
+				// capability marked since the ticket was issued is off.
+				cp := *tp
+				cp.token, cp.caps, cp.off = np.token, np.caps, np.off
+				cp.limited, cp.withheld, cp.marked = np.limited, np.withheld, np.marked
+				p = &cp
 			}
 		} else {
 			guess = guess || ticket != ""
@@ -1561,7 +1609,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 			}
 			writeRefusal(w, fe.he)
 		case why != nil && !errors.Is(why, errBadToken):
-			s.log.Error("api: token not resolved", "error", why)
+			logFailed(ctx, s.log, slog.LevelError, "api: token not resolved", why)
 			writeError(w, http.StatusInternalServerError, "authentication failed; see the log")
 		default:
 			if guess && s.limiter.fail(ctx, key) {
@@ -1584,6 +1632,10 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 	p = q
 	if !s.allowed(p, capability, r) {
 		if capability == capOwner {
+			if p.limited && p.user.Role == store.RoleOwner {
+				writeRefusal(w, refuse(http.StatusForbidden, code2FAFullSession))
+				return p, false
+			}
 			writeRefusal(w, refuse(http.StatusForbidden, codeCapabilityOwnerOnly))
 			return p, false
 		}
@@ -1591,7 +1643,14 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": capabilityRequired(capability), "code": codeForbidden.name})
 			return p, false
 		}
-		writeRefusal(w, refuse(http.StatusForbidden, codeCapabilityRequired, capability))
+		var instead []string // the others that admit to the route (allowed)
+		switch {
+		case capability == "users":
+			instead = []string{"guests", "passwords", "integrations"}
+		case capability == "rename" && r.Pattern == "PUT /api/v1/cubes/{sn}/devices/{rf}":
+			instead = []string{"structure"}
+		}
+		writeRefusal(w, refuseCapability(p, capability, refuse(http.StatusForbidden, codeCapabilityRequired, capability), instead...))
 		return p, false // the audit names who was refused
 	}
 	return p, true

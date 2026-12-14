@@ -148,9 +148,11 @@ data class Server(
      * valid there (version 4), and the sessions, and the id of the kept
      * login's key, [loginKey], 0 for none or not known (version 5); no entry
      * the server took, no code and no `held`, an entry whose code waits
-     * `pending: true` (version 6).
+     * `pending: true` (version 6); [opening] is how a tap on the server
+     * would open it (`Opening.of`, the `opening` field within version 10),
+     * "" for the file's, which has none.
      */
-    fun toJson(login: String = "", session: String? = null, loginKey: Long = 0, loginBound: Boolean = false): JSONObject = JSONObject()
+    fun toJson(login: String = "", session: String? = null, loginKey: Long = 0, loginBound: Boolean = false, opening: String = ""): JSONObject = JSONObject()
         .put("id", id)
         .put("name", name)
         .put("node", node)
@@ -167,6 +169,7 @@ data class Server(
         .put("trusted_at", trustedAt)
         .put("unrevoked", JSONArray().apply { unrevoked.filter { !it.taken }.forEach { put(it.toJson()) } })
         .put("unended", JSONArray().apply { unended.filter { !it.taken }.forEach { put(it.toJson()) } })
+        .apply { if (opening.isNotEmpty()) put("opening", opening) }
 
     /**
      * fileJson is the server as the store keeps it: what the page sees, but
@@ -239,6 +242,14 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
     /** atStart is the server the app opens at its start, or null for the list. */
     @Synchronized
     fun atStart(): Server? = servers.firstOrNull { it.start }
+
+    /**
+     * secureOf is the `https://` address of the server that has the address [url] ([Server.has]), null where it has none,
+     * and where more than one server has [url]: two sites' home addresses can be the same, and the one's must not be read
+     * by the other's clock.
+     */
+    @Synchronized
+    fun secureOf(url: String): String? = servers.singleOrNull { it.has(url) }?.let { s -> listOf(s.lan, s.remote).firstOrNull { !Origins.plain(it) } }
 
     /**
      * save adds [input] where it has no `id`, giving it one, or replaces the

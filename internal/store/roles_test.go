@@ -126,48 +126,47 @@ func TestEffective(t *testing.T) {
 	}
 }
 
-// A role may require a second factor (AP SecondFactor, D69-A): the
-// owner's, fixed otherwise, among them, the integration's refused, its
-// users signing in by no password.
-func TestRoleSecondFactor(t *testing.T) {
+// A capability is marked as needing a second factor, once, and the mark
+// taken away again.
+func TestSecondFactorCapabilities(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := open(t, t.TempDir())
-	for _, key := range []string{RoleOwner, RoleViewer} {
-		was, _, _ := s.Role(ctx, key)
-		if was.SecondFactor {
-			t.Errorf("%s requires one from the start", key)
-		}
-		if err := s.SetRoleSecondFactor(ctx, key, true, 0); err != nil {
-			t.Fatalf("%s: %v", key, err)
-		}
-		if r, _, _ := s.Role(ctx, key); !r.SecondFactor || r.Version != was.Version+1 {
-			t.Errorf("%s: %+v", key, r)
-		}
-		if err := s.SetRoleSecondFactor(ctx, key, false, 0); err != nil {
+	marked := func() string {
+		t.Helper()
+		list, err := s.SecondFactorCapabilities(ctx)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if r, _, _ := s.Role(ctx, key); r.SecondFactor {
-			t.Errorf("%s still requires one", key)
+		return strings.Join(list, " ")
+	}
+	if got := marked(); got != "" {
+		t.Errorf("marked from the start: %q", got)
+	}
+	for _, c := range []struct {
+		capability string
+		required   bool
+		want       string
+	}{
+		{"users", true, "users"},
+		{"backup", true, "backup users"},
+		{"users", true, "backup users"},
+		{"users", false, "backup"},
+		{"users", false, "backup"},
+	} {
+		if err := s.SetCapabilitySecondFactor(ctx, c.capability, c.required, 0); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if err := s.SetRoleSecondFactor(ctx, RoleIntegration, true, 0); !errors.Is(err, ErrImmutable) {
-		t.Errorf("integration: %v", err)
-	}
-	if err := s.SetRoleSecondFactor(ctx, "nope", true, 0); !errors.Is(err, ErrNoRole) {
-		t.Errorf("unknown: %v", err)
-	}
-	// A change of the role's name and set keeps the flag.
-	s.SetRoleSecondFactor(ctx, RoleViewer, true, 0)
-	if r, err := s.UpdateRole(ctx, RoleViewer, func(r *Role) error { r.Name = "Look"; return nil }, 0); err != nil || !r.SecondFactor {
-		t.Errorf("after a change: %+v %v", r, err)
+		if got := marked(); got != c.want {
+			t.Errorf("%s %v: %q, want %q", c.capability, c.required, got, c.want)
+		}
 	}
 }
 
-// A role counts its users who sign in by a password and have no second
-// factor, neither one without a password nor a removed one among them, and
-// a user says whether its role requires one.
-func TestRoleWithoutFactor(t *testing.T) {
+// The users without a second factor are counted by role: those who sign in
+// by a password, neither one without a way in of a person's nor a removed
+// one among them.
+func TestWithoutFactor(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := open(t, t.TempDir())
@@ -180,15 +179,7 @@ func TestRoleWithoutFactor(t *testing.T) {
 	if err := s.DeleteUser(ctx, "cleo", 0); err != nil {
 		t.Fatal(err)
 	}
-	if r, _, err := s.Role(ctx, RoleOperator); err != nil || r.WithoutFactor != 1 {
-		t.Errorf("without one: %d %v", r.WithoutFactor, err)
-	}
-	for _, required := range []bool{false, true} {
-		if err := s.SetRoleSecondFactor(ctx, RoleOperator, required, 0); err != nil {
-			t.Fatal(err)
-		}
-		if u, _, err := s.User(ctx, "ben"); err != nil || u.RoleRequiresFactor != required {
-			t.Errorf("required %v: the user says %v %v", required, u.RoleRequiresFactor, err)
-		}
+	if got, err := s.WithoutFactor(ctx); err != nil || got[RoleOperator] != 1 {
+		t.Errorf("without one: %v %v", got, err)
 	}
 }

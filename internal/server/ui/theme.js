@@ -431,17 +431,17 @@ function chooseBlink(mode) {
 // from the user's settings arriving or changing elsewhere.
 let iconsDrawn = null;
 
-// applyIcons draws again what shows the window and the radio where the
-// choice changed since the page was drawn: the rooms, the Cubes and the
-// header's problems. The Appearance card draws its choices and their
+// applyIcons draws again what shows the window, the radio and the second
+// factor where the choice changed since the page was drawn: the rooms, the
+// Cubes and the header's problems. The Appearance card draws its choices and their
 // previews itself (ui/src/prefs/).
 function applyIcons() {
-  const now = state.settings.iconWindow + "/" + state.settings.iconRadio;
+  const now = [state.settings.iconWindow, state.settings.iconRadio, state.settings.iconFactor].join("/");
   if (iconsDrawn !== null && iconsDrawn !== now) redrawSigns();
   iconsDrawn = now;
 }
 
-// redrawSigns draws again what shows the window and the radio: the
+// redrawSigns draws again what shows a chosen drawing: the
 // header's row folded anew, the parts through the icons' signal, which their
 // signs read (ui/src/shared/look.ts).
 function redrawSigns() {
@@ -451,7 +451,8 @@ function redrawSigns() {
 
 // chooseIcon is a drawing's choice, kept as the other settings are.
 function chooseIcon(key, value) {
-  setSetting(key, validSetting(key, value) || (key === "iconWindow" ? "sash" : "wifi")); // app.js
+  const first = { iconWindow: "sash", iconRadio: "wifi", iconFactor: "keys" }[key];
+  setSetting(key, validSetting(key, value) || first); // app.js
   applyIcons();
 }
 

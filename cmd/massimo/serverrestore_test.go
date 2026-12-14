@@ -214,7 +214,7 @@ func TestStoreRestoreNewBox(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := filepath.Join(t.TempDir(), "old-box.zip")
-	if _, err := serverbackup.Write(ctx, serverbackup.Inputs{Store: old, Trigger: serverbackup.TriggerManual, Version: "test"}, []serverbackup.Recipient{k.Recipient}, file); err != nil {
+	if _, err := serverbackup.Write(ctx, serverbackup.Inputs{Store: old, Trigger: serverbackup.TriggerManual, Version: "test", KeyInBackups: true}, []serverbackup.Recipient{k.Recipient}, file); err != nil {
 		t.Fatal(err)
 	}
 	keyFile := filepath.Join(t.TempDir(), "key.txt")

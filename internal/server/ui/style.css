@@ -209,6 +209,43 @@ body.signed-out:has(#login-dialog[open]) {
   padding-top: 16px;
   padding-bottom: 16px;
 }
+/* Loading (login.js endLoading, boot.js): until the page knows who is in,
+   Massimo's mark alone in the middle of the window on the page's
+   background, in place of everything else, so that neither the header's
+   logo row nor the sign-in's card shows before the page is known. The
+   mark is the shell's own (index.html #boot), no script draws it; the
+   swap to the card or the header is one step, the class leaving the body
+   in the turn the next state is set. An error (boot.js, login.js) shows
+   under the mark, which stays where it is. */
+body.loading > :not(#boot) { display: none !important; }
+body:not(.loading) #boot { display: none; }
+#boot {
+  --brand-cover: var(--bg);
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  color: var(--fg);
+}
+#boot .brand-mark { grid-area: 1 / 1; display: block; height: 72px; width: calc(72px * var(--brand-mark-ratio, 1.09)); }
+#boot-error {
+  grid-area: 1 / 1;
+  display: none;
+  align-self: start;
+  justify-items: center;
+  gap: 8px;
+  width: min(100% - 32px, 26rem);
+  margin-top: calc(50vh + 56px); /* under the mark, which keeps the middle */
+  margin-top: calc(50dvh + 56px);
+  text-align: center;
+}
+#boot-error p { margin: 0; }
+#boot-error .boot-title { font-weight: 600; }
+#boot-error .boot-hint { color: var(--muted); }
+#boot.boot-error #boot-error { display: grid; }
+
 /* A part's place inside plain markup (AP UiParts): the element a part is
    drawn into where it stands among plain siblings, out of the layout, so
    that the part's own element is laid out as if it stood there itself. */
@@ -547,7 +584,7 @@ body.scrolled #pending { display: none !important; }
 .message.ok { border-color: var(--ok); }
 .message.bad { border-color: var(--bad); }
 
-/* inline panels: settings, house, vacation, a confirmation (confirmBox) */
+/* inline panels: settings, house, vacation */
 .panel {
   width: 100%;
   background: var(--card);
@@ -674,6 +711,12 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
   .page-switch .page-link:not(.current) { flex: none; width: 40px; padding: 0; justify-content: center; }
   .page-switch .page-link:not(.current) > .page-link-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
+/* the list's page links (ui/src/connect.tsx) in the Servers card's head, the
+   head alone where another page than Servers is shown */
+.page-links { flex: 1 1 auto; min-width: 0; }
+.page-links-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.page-links > .page-switch { max-width: 100%; }
+#servers:has(> #servers-body.hidden) > .tile-head { border-bottom-color: transparent; border-radius: 11px; }
 .menu.sec-menu > summary {
   display: inline-flex;
   align-items: center;
@@ -730,7 +773,36 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
 .section-head { flex-wrap: wrap; gap: 4px 8px; padding: 8px 10px 8px 12px; }
 .section-head h3 { flex: 1 1 11em; min-width: 0; margin: 0; font-size: 1.08rem; }
 .section-head .help-text { flex-basis: 100%; }
+/* A section's title inside a card (shared/grouptitle.tsx; AP Dropdowns
+   v1.3, Block 8): Sessions and keys, Linked accounts, Notifications'
+   groups, Appearance, the server backups' groups. One h3, muted, a line
+   above it, its ⓘ or ⋯ at the right end of its row; none above the first
+   of Notifications' groups, and none in a column's group row (.col-group),
+   which draws its own. */
+.group-title { display: flex; align-items: center; justify-content: space-between; gap: 4px 10px; margin: 0; padding: 12px 0 2px; border-top: 1px solid var(--line); color: var(--muted); font-size: 1rem; font-weight: 600; }
+.group-title-text { min-width: 0; overflow-wrap: anywhere; }
+.group-title-end { display: flex; flex: none; align-items: center; gap: 6px; margin-left: auto; font-weight: 400; }
+.group-title-end .menu > summary { color: var(--fg); } /* a ⋯ in the title's row is drawn as the ⋯ of a row, not in the title's muted colour */
 .section-badges { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
+/* A card's menu ⋯ (ui/src/chrome/Cards.tsx, shared/card.ts cardMenu; AP
+   Dropdowns v1.4, Block 18): the head's right-most item, the help's ? left
+   of it, in the place of the head's markup after the ?; nothing where the
+   card has no item (an empty place). A head with a ⋯ keeps it at the top
+   right of the head whatever wraps: where the window is narrow the head is a
+   grid, the title, the pill, the ? and the ⋯ in its first row and the badges
+   in a row of their own under the title, as a Cube's head (.cube-panel). */
+.section-menu { display: inline-flex; flex: none; align-items: center; }
+.section-menu:empty { display: none; }
+@media (max-width: 480px) {
+  .section-head:has(> .section-menu > .dots) { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: start; gap: 0; }
+  .section-head:has(> .section-menu > .dots) > h3 { grid-column: 1; grid-row: 1; }
+  .section-head:has(> .section-menu > .dots) > .section-pill > .problems { grid-column: 2; grid-row: 1; margin-left: 8px; }
+  .section-head:has(> .section-menu > .dots) > [data-help] { grid-column: 3; grid-row: 1; margin: 3px 0 0 8px; }
+  .section-head:has(> .section-menu > .dots) > .section-menu { grid-column: 4; grid-row: 1; margin-left: 4px; }
+  .section-head:has(> .section-menu > .dots) > .section-badges { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; margin: 4px 0 0 26px; } /* under the title's text, after its chevron */
+  .section-head:has(> .section-menu > .dots) > .section-badges:empty { display: none; }
+  .section-head:has(> .section-menu > .dots) > .help-text { grid-column: 1 / -1; margin-top: 6px; }
+}
 .section-fold {
   display: inline-flex;
   align-items: center;
@@ -781,26 +853,37 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 
 /* System settings → Cubes (ui/src/cubes/): a Cube's panel in three groups, its
    facts (Info), its settings (the form, Hidden devices last, then Save)
-   and its actions in one row last; Info and the settings side by side
-   where there is room, one after the other on a phone. The pairing lends
-   its parts to the actions' row (display: contents): Pair a device beside
-   Reboot and Remove, its form, countdown and joined devices under it. */
+   and, last, what the actions of its menu ⋯ show (the pairing's form, run
+   and joined devices, the repairs' box), which has its place only while
+   there is something to show; Info and the settings side by side where
+   there is room, one after the other on a phone. */
 .cube-panel { margin-bottom: 8px; padding: 8px 12px; }
 .cube-cols { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "info" "settings" "actions"; gap: 4px 28px; }
 .cube-cols > .cube-info { grid-area: info; margin-bottom: 10px; align-self: start; }
 /* a Cube's radio budget in its head, between its serial and its badges */
 .cube-head-stats { font-variant-numeric: tabular-nums; }
 /* a Cube's panel's head (ui/src/cubes/Panel.tsx Head): the cube, its
-   name, serial and radio budget at the left, wrapping; its problems in
-   one pill top-right, whatever wraps, led by its sign, which stands for
-   the green check where nothing else is wrong; the neutral source badge a
-   line of its own under them; its own badges the top line of the open
-   panel */
+   name, serial and radio budget at the left and its problems in one pill
+   at the right end of the same wrapping box (.cube-head-who), the pill on a
+   line of its own under them, right-aligned, where it does not fit beside
+   them, as a device row's badges are (.device-badges; AP Dropdowns v1.4,
+   Block 15, D39-E); its menu ⋯ (the Cube's actions) in a cell of its own,
+   the right-most item of the head, as a room tile's is (AP Dropdowns v1.3,
+   D28-B), top-right whatever wraps, the pill led by its sign, which stands
+   for the green check where nothing else is wrong; the neutral source badge
+   a line of its own under them; its own badges the top line of the open
+   panel. A role without an action has no ⋯ and no cell for it: the box is
+   the last column then. A question of the menu (.cube-asks) takes no cell:
+   it floats. */
 .panel.cube-panel > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+.panel.cube-panel > summary:not(:has(> details.dots)) { grid-template-columns: auto minmax(0, 1fr); }
 .panel.cube-panel > summary::before { grid-column: 1; grid-row: 1; }
 .cube-head-who { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
 .cube-head-who > .cube-icon { flex: none; }
-.cube-pill { grid-column: 3; grid-row: 1; align-self: start; display: inline-flex; }
+.cube-dots { grid-column: -2; grid-row: 1; align-self: start; }
+.cube-dots > summary { line-height: 1.2; }
+.cube-asks { display: contents; }
+.cube-pill { display: inline-flex; margin-left: auto; }
 .cube-pill:empty { display: none; }
 .cube-pill .problems-list { right: 0; left: auto; }
 .panel.cube-panel > summary > .panel-badges { grid-column: 2 / -1; grid-row: 2; justify-content: flex-start; margin-left: 0; }
@@ -822,6 +905,7 @@ body.scrolled .nav .top-btn { display: inline-flex; }
   cursor: default;
   font-size: 1.1rem;
 }
+.cube-page .panel.cube-panel > summary:not(:has(> details.dots)) { grid-template-columns: minmax(0, 1fr); }
 .cube-page .panel.cube-panel > summary::before { display: none; }
 /* its Backup and restore under the panel (backup.js renderCubeBackup) */
 .cube-page > .section-card { margin-top: 16px; }
@@ -831,14 +915,13 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .backup-fold > summary > .conn-sign, .backup-fold > summary > .cube-icon { width: 18px; height: 18px; flex: none; }
 .backup-fold > summary > .panel-badges { margin-left: auto; }
 .cube-page .cube-head-who { grid-column: 1; }
-.cube-page .cube-pill { grid-column: 2; }
+.cube-page .cube-dots { grid-column: -2; }
 .cube-page .panel.cube-panel > summary > .panel-badges { grid-column: 1 / -1; }
 .cube-cols > p.needs-cubes { grid-area: settings; }
-.cube-cols > .cube-actions { grid-area: actions; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--line); }
-.cube-cols > .cube-actions > .cube-pairing, .cube-cols > .cube-actions > .cube-refresh, .cube-cols > .cube-actions > .cube-reboot,
-.cube-cols > .cube-actions > .cube-repair-area, .cube-cols .cube-repair-area > .cube-repair { display: contents; } /* over .panel .actions */
-.cube-actions > .cube-pairing > :not(.pair-open) { flex-basis: 100%; order: 3; }
-.cube-actions > .cube-repair-area > .repair-box { flex-basis: 100%; order: 4; } /* under the whole row, which stays as it is */
+/* what the menu ⋯ shows in the body (ui/src/cubes/Actions.tsx Work): the
+   pairing's form, run and devices, then the repairs' box, under the facts
+   and the form; it is drawn only while one of them has something to show */
+.cube-cols > .cube-work { grid-area: actions; padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--line); }
 .cube-cols > .cube-differs { grid-column: 1 / -1; }
 @media (min-width: 760px) {
   .cube-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "info settings" "actions actions"; align-items: start; }
@@ -864,34 +947,31 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .backup-diff p { margin: 4px 0 0; }
 /* Maintenance → Server backups (ui/src/serverbackups/): its top with
    Back up now, then the backups, the targets and the keys, each under a
-   grey heading; a fold per backup and per target, a row per copy and per
+   section title (.group-title); a fold per backup and per target, a row per copy and per
    key, a long key wrapped anywhere */
 .sb-status { padding-top: 0; border-top: none; }
 .sb-status .notice { margin: 0; }
-.sb-group-title { margin: 0; padding: 12px 0 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: 1rem; font-weight: 600; }
 .sb-group > p { margin: 0 0 8px; overflow-wrap: anywhere; }
 .sb-backup-list, .sb-target-list { display: grid; gap: 8px; margin-bottom: 8px; }
 .sb-backup, .sb-target { padding: 8px 12px; }
-.sb-backup > summary > .sb-size, .sb-target > summary > .muted { white-space: nowrap; }
+.sb-target > summary > .muted { white-space: nowrap; }
 .sb-fact, .sb-backup-error, .sb-target-facts { margin: 0 0 6px; overflow-wrap: anywhere; }
 .sb-backup-error, .sb-copy-error { color: var(--bad); }
 .sb-copies, .sb-key-list, .sb-target-states { list-style: none; margin: 0 0 6px; padding: 0; }
 .sb-copy, .sb-key, .sb-target-state { border-top: 1px solid var(--line); padding: 6px 0; overflow-wrap: anywhere; }
-.sb-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .settings .sb-row-head > .actions { margin: 0 0 0 auto; gap: 6px; }
+/* a key's first line and a target's state (AP Dropdowns v1.3, Block 13; the head is the list row's, "A list row's head" below, AP Dropdowns v1.5, Block 19): the head's and the who's gap, a key's label centred on its ⋯ by its padding */
+.sb-key > .sb-row-head, .sb-target-state > .sb-row-head { gap: 4px 10px; }
+.sb-row-head > .sb-key-what, .sb-row-head > .sb-target-what { gap: 4px 10px; }
+.sb-key-what { padding-top: 3px; }
 .sb-copy-error, .sb-key-fp, .sb-key-pending { margin: 2px 0 0; overflow-wrap: anywhere; }
 .settings .sb-backup-actions, .settings .sb-key-actions { justify-content: flex-start; gap: 6px; margin: 6px 0 0; flex-wrap: wrap; }
-/* a backup's rows (AP ServerBackup, Block 13): its head wrapping, its
-   SHA-256 after its size, and its menu ⋯ top right whatever wraps, as a
-   Cube's pill; a menu button per target in a row that wraps, its copy's
+/* a backup's rows (AP ServerBackup, Block 13): its head wrapping (a panel's
+   head with its menu ⋯, "A panel's head with its menu" below), its SHA-256
+   after its size; a menu button per target in a row that wraps, its copy's
    state in its colour, an icon and a word, its list the copy's file and
    SHA-256, then what can be done with it */
-.panel.sb-backup > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
-.panel.sb-backup > summary::before { grid-column: 1; grid-row: 1; align-self: start; margin-top: 0.55em; }
-.sb-backup-head { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
-.sb-backup-head > .sb-size, .sb-backup-head > .sb-sha { white-space: nowrap; }
-.sb-backup > summary > .sb-backup-menu { grid-column: 3; grid-row: 1; align-self: start; }
-.sb-backup-menu > summary.sb-backup-menu-sum { line-height: 1.2; }
+.sb-backup .panel-head > .sb-size, .sb-backup .panel-head > .sb-sha { white-space: nowrap; }
 .sb-copies { display: flex; flex-wrap: wrap; gap: 6px; }
 .sb-copies > .sb-copy { border-top: none; padding: 0; max-width: 100%; }
 .menu.sb-copy-menu { max-width: 100%; }
@@ -952,21 +1032,36 @@ dialog.sb-restore-dialog { width: min(92vw, 560px); }
    which keeps no place while empty */
 .password-ask h3 { margin: 0 0 8px; }
 .password-ask p { margin: 0 0 8px; overflow-wrap: anywhere; }
+/* the one line that leads the bodies of the password, the provider and none
+   (AP Dropdowns v1.4, D50-A): what the change needs, before how to give it */
+.password-ask .password-ask-lead { font-weight: 600; }
 .password-ask .password-ask-error:empty { display: none; }
 .password-ask .password-ask-providers { display: flex; flex-wrap: wrap; gap: 8px; }
-/* the second step's form (shared/second.tsx), in the sign-in card's one
-   place and in the password's dialog: the way to the other kind of code a
-   link in the text's flow */
+/* the steps of a sign-in (shared/second.tsx), in the sign-in card's one
+   place and in the password's dialog: the way past a step a link in the
+   text's flow */
 .second-form p { margin: 0 0 10px; overflow-wrap: anywhere; }
 .second-form .second-error:empty { display: none; }
-button.second-switch { padding: 4px 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-align: left; }
+.second-other { margin: 0 0 10px; }
+.second-other button { padding: 4px 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-align: left; }
+.second-setup .second-reset { margin: 0 0 10px; }
+/* a one-time code shown once (shared/setupcode.tsx): large, taken whole
+   by a tap */
+.new-code p { overflow-wrap: anywhere; }
+.new-code-value { font-size: 1.4rem; text-align: center; letter-spacing: 0.05em; user-select: all; }
+/* the dialog that unlocks a session (signin/Unlock.tsx), and the fields of
+   a one-time code there and in the password's dialog */
+dialog.unlock-ask { width: min(92vw, 440px); }
+.unlock-ask h3 { margin: 0 0 8px; }
+.unlock-ask p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.unlock-ask .unlock-error:empty { display: none; }
+.unlock-form > label, form.password-ask-form > label:not(.switch) { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.unlock-ask .actions { flex-wrap: wrap; }
+.factor-provider { margin-top: 12px; }
 /* the setup of a second factor inside a sign-in (shared/second.tsx): its
    words, and the field, as the code's form has them */
 .second-setup p, .factor-codes p { overflow-wrap: anywhere; }
 .second-setup .second-form > label:not(.switch) { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
-/* a role's requirement of a second factor (admin/Roles.tsx), above the role's form */
-.role-factor { margin-bottom: 10px; }
-.role-factor p { margin: 4px 0 0; }
 /* My profile's second factor: the QR code on white in either theme, so that a camera reads it; the recovery codes in columns */
 .factor-qr { display: block; width: 220px; max-width: 100%; height: auto; margin: 0 auto 10px; background: #fff; border-radius: 6px; }
 .factor-secret { overflow-wrap: anywhere; }
@@ -1001,8 +1096,6 @@ button.second-switch { padding: 4px 0; border: 0; background: none; color: var(-
 /* A Cube proxy that does not listen (noticeEl): under the proxy address,
    and in System Info's line of the listener. */
 .cube-proxy-state .notice { margin: -6px 0 12px; overflow-wrap: anywhere; }
-/* A Cube's Reboot, alone at the bottom of its panel (ui/src/cubes/Actions.tsx Reboot). */
-.cube-reboot { margin-top: 12px; }
 /* Why a Cube is not connected, where the server knows (ui/src/cubes/Panel.tsx
    LinkState): above its facts. */
 .cube-link-state .notice { margin: 4px 0 12px; overflow-wrap: anywhere; }
@@ -1023,14 +1116,20 @@ button.second-switch { padding: 4px 0; border: 0; background: none; color: var(-
 .cube-found-list .found-adds { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 6px; }
 /* A found Cube outside this machine's networks: why, on a line of its own (cubes.js foundRow). */
 .cube-found-list .other-network { margin: 2px 0 6px; overflow-wrap: anywhere; }
+/* A result line with its × (ui/src/shared/result.tsx, AP UiCleanup v1.0,
+   D68-E): the × follows the text, so that it takes room on the last line
+   alone; 24 px to press, centred on the line, and counted as less than a
+   line high (the bottom margin), so that it makes no line taller, not by
+   a rounded layout unit either */
+.result-closable > button.result-x { display: inline-block; vertical-align: top; width: 24px; height: 24px; margin: calc((1.45em - 24px) / 2) 0 -6px 4px; margin: calc((1lh - 24px) / 2) 0 -6px 4px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); font: inherit; line-height: inherit; }
+.result-closable > button.result-x::before { content: "×"; font-size: 1.3em; line-height: 1; }
+.result-closable > button.result-x:hover, .result-closable > button.result-x:focus-visible { color: var(--accent); }
 .cubes-msg { margin: 4px 0 0; overflow-wrap: anywhere; }
 .cubes-msg.ok { color: var(--ok); }
 .cubes-msg.bad { color: var(--bad); }
 /* pairing in a Cube's panel (ui/src/cubes/Pairing.tsx), and the form that
    puts a device into a room (ui/src/shared/put.tsx), there and under
    Devices without a room (ui/src/rooms/Unlisted.tsx) */
-.cube-pairing { margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
-.no-cubes .cube-pairing { border-bottom: none; padding-bottom: 0; }
 .pairing-form, .pairing-running { margin-top: 2px; }
 .pairing-how { margin: 0 0 4px; }
 .pairing-countdown { margin: 0; font-weight: 600; }
@@ -1047,7 +1146,6 @@ button.second-switch { padding: 4px 0; border: 0; background: none; color: var(-
 .unlisted-msg { margin: 0; padding: 0 14px 12px; }
 
 /* appearance: mode and colour scheme (appearance.js), the scheme editor */
-.scheme-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
 .scheme-msg { margin: 0 0 10px; }
 .scheme-msg.ok { color: var(--ok); }
 .scheme-msg.bad { color: var(--bad); }
@@ -1088,7 +1186,7 @@ button.second-switch { padding: 4px 0; border: 0; background: none; color: var(-
 /* A details panel's head (components.js detailsPanel: the Cubes, the
    users, the roles): a chevron, the name, the key or serial apart from
    it in grey, the badges at the right edge, wrapping under on a phone. */
-.panel > summary, .sys-sub > summary {
+.panel > summary, .sys-sub > summary, .foldable > summary {
   list-style: none;
   cursor: pointer;
   display: flex;
@@ -1097,8 +1195,8 @@ button.second-switch { padding: 4px 0; border: 0; background: none; color: var(-
   gap: 4px 10px;
   overflow-wrap: anywhere;
 }
-.panel > summary::-webkit-details-marker, .sys-sub > summary::-webkit-details-marker { display: none; }
-.panel > summary::before, .sys-sub > summary::before {
+.panel > summary::-webkit-details-marker, .sys-sub > summary::-webkit-details-marker, .foldable > summary::-webkit-details-marker { display: none; }
+.panel > summary::before, .sys-sub > summary::before, .foldable > summary::before {
   content: "";
   flex: none;
   width: 0.42em;
@@ -1109,14 +1207,23 @@ button.second-switch { padding: 4px 0; border: 0; background: none; color: var(-
   transform: rotate(-45deg);
   transition: transform 0.15s;
 }
-.panel[open] > summary::before, .sys-sub[open] > summary::before { transform: rotate(45deg); }
+.panel[open] > summary::before, .sys-sub[open] > summary::before, .foldable[open] > summary::before { transform: rotate(45deg); }
 .panel[open] > summary { margin-bottom: 10px; }
-.panel > summary > .mono, .cube-head-who > .mono { color: var(--muted); }
+.panel > summary > .mono, .panel-head > .mono, .cube-head-who > .mono { color: var(--muted); }
+/* A panel's head with its menu ⋯ (FoldHead's menu, shared/fold.tsx; AP
+   Dropdowns v1.3, Block 10: a server backup's, a provider's, a role's and an
+   integration's): the chevron, the head, which wraps, and ⋯ top right
+   whatever wraps, as a Cube's ⋯ */
+.panel > summary:has(> .panel-head) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+.panel > summary:has(> .panel-head)::before { grid-column: 1; grid-row: 1; align-self: start; margin-top: 0.55em; }
+.panel-head { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.panel-head + details.dots { grid-column: 3; grid-row: 1; align-self: start; }
+.panel-head + details.dots > summary { line-height: 1.2; }
 .panel-name { font-weight: 600; }
 .panel-badges { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
 .user-panel, .role-panel { margin-bottom: 8px; padding: 8px 12px; }
 @media (prefers-reduced-motion: reduce) {
-  .panel > summary::before { transition: none; }
+  .panel > summary::before, .foldable > summary::before { transition: none; }
 }
 .panel-row {
   display: flex;
@@ -1151,9 +1258,6 @@ input[type="datetime-local"] { max-width: 100%; }
 button.subtle { color: var(--muted); }
 .house .panel { margin: 0 14px 14px; width: auto; }
 .room .panel { margin: 8px 14px 6px; width: auto; }
-/* a question the app's page asks in the page (confirmBox of components.js) */
-.panel.confirm-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.panel.confirm-box .actions { margin: 0; }
 
 /* tiles */
 .tiles {
@@ -1209,11 +1313,20 @@ button.subtle { color: var(--muted); }
 }
 .menu summary::-webkit-details-marker { display: none; }
 .menu summary:hover, .menu[open] summary { border-color: var(--line); background: var(--card); }
+/* The menu ⋯ (shared/dots.tsx; AP Dropdowns v1.3, Block 7): filled with the
+   grey of the section heads and outlined by the line, so that it reads as a
+   button on a row, a card and a head alike. It weighs what the rule above
+   does, (0,2,1), and goes after it. Hovered or open, it takes a step toward
+   the text colour, in the light set and in the dark: --card, the rule
+   above's fill, steps away from it in both, so that a ⋯ on a card would lose
+   its fill there. The hover and open rule below weighs (0,3,1) and wins
+   wherever both match; the border stays the line. */
+.menu.dots > summary { background: var(--card-head); border-color: var(--line); }
+.menu.dots > summary:hover, .menu.dots[open] > summary { background: color-mix(in srgb, var(--card-head) 85%, var(--fg)); }
 /* A menu's list: under its summary, right-aligned to it, as wide as its
    items up to the window less its margins, kept in the window by the
-   floating box it is (shared/popup.ts; the connect page's by
-   components.js placeMenu), which caps its height too: it then scrolls in
-   itself, and the page does not take the scroll over. */
+   floating box it is (shared/popup.ts), which caps its height too: it then
+   scrolls in itself, and the page does not take the scroll over. */
 .menu-items {
   position: absolute;
   right: 0;
@@ -1333,6 +1446,11 @@ button.subtle { color: var(--muted); }
 .float.token-change-box .float-body, .float.identity-change-box .float-body { margin: -3px; padding: 3px; scroll-padding-bottom: 3.5rem; }
 /* the key's form grows by what is typed in it, after the box was placed: Cancel and Save stay in view where it scrolls */
 .float.token-change-box .token-change > .actions { position: sticky; bottom: -3px; z-index: 1; width: 100%; margin: 0; padding: 4px 0 3px; background: var(--card); }
+/* Reset password… of a user (admin/Users.tsx, AP Dropdowns v1.4, Block 17): the choice of how the user signs in, its title above it, in the same room and with the same foot as the key's form */
+.float.reset-password-box { width: min(380px, calc(100vw - 32px)); }
+.float.reset-password-box .float-body { margin: -3px; padding: 3px; scroll-padding-bottom: 3.5rem; }
+.reset-password-title { margin: 0 0 6px; font-weight: 600; overflow-wrap: anywhere; }
+.float.reset-password-box .reset-password > .actions { position: sticky; bottom: -3px; z-index: 1; width: 100%; margin: 0; padding: 4px 0 3px; background: var(--card); }
 
 .tile .notice { margin: 10px 14px 0; width: auto; font-size: 0.9rem; }
 /* Rooms without a connected Cube (home.js renderHomeNotice) */
@@ -1580,8 +1698,8 @@ button.subtle { color: var(--muted); }
 .tone-warn { color: var(--warn-mark); }
 .tone-ok { color: var(--ok); }
 .tone-open { color: var(--accent); } /* a window open, not yet for long */
-/* A sign's mark (components.js signEl, markEl), a part of its own: a
-   cross drawn heavier than the icon, so that it reads at a glance. */
+/* A sign's mark (`Sign` and `Mark`), a part of its own: a cross drawn
+   heavier than the icon, so that it reads at a glance. */
 .ni use.mark.x { stroke-width: 2.4; }
 /* What needs attention blinks, as each person chooses ("Blinking signs",
    theme.js applyBlink): an amber triangle and a red cross, the mark
@@ -1592,6 +1710,12 @@ html.blink-on .tone-warn use.mark, html.blink-on .tone-bad use.mark { animation:
 html.blink-first .tone-warn use.mark, html.blink-first .tone-bad use.mark { animation: markblink 1s ease-in-out 5; }
 html.blink-on .server-icon.state-new use.mark, html.blink-on .server-icon.state-down { animation: markblink 1.1s ease-in-out infinite; }
 html.blink-first .server-icon.state-new use.mark, html.blink-first .server-icon.state-down { animation: markblink 1s ease-in-out 5; }
+/* A second factor's sign has a part of itself for its mark
+   (components.js ICON_CHOICES), which stays still where the device asks
+   for reduced motion, whatever "Blinking signs" says. */
+@media (prefers-reduced-motion: reduce) {
+  html[class] .tone-warn use.mark[href^="#mark-factor-"] { animation: none; }
+}
 .tone-info { color: var(--fill-info); }
 .menu-items.problems-list { min-width: 240px; padding: 2px 0; gap: 0; } /* as wide as the window allows, less 32 px (.menu-items) */
 /* One entry of a problem list, the same at every level (components.js
@@ -1861,7 +1985,16 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
   border-top: 1px solid var(--line);
 }
 .device:first-child { border-top: none; }
-.device-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+/* A list row's head (shared/listrow.tsx, AP Dropdowns v1.5, Block 19; the first lines of AP Dropdowns v1.3, Block 13): its icon, its who (the title, then the badges), which wrap in a column of their own, and its menu ⋯, always the right-most item of the head, top right whatever wraps; or, with main "button", one button that holds the icon, the who and the sub-line, with ⋯ beside it, never inside. A text given as the title or the sub-line (the plain code's) is a span of its own (.list-row-title, .list-row-sub) that breaks anywhere, an address among it. A row's own classes (.device-head, .device-main, .sb-row-head, .notify-device-head) add what is theirs alone, and the root takes no rule here. */
+.list-row-head { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 4px 8px; }
+.list-row-icon { display: inline-flex; flex: none; }
+.list-row-who { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.list-row-head > details.dots { flex: none; order: 1; }
+.list-row-open { display: flex; flex: 1 1 auto; align-items: flex-start; gap: 4px 8px; min-width: 0; text-align: start; }
+.list-row-text { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.list-row-title, .list-row-sub { overflow-wrap: anywhere; }
+/* a device's first line: its icon placed on the name's first line */
+.device-head > .device-type-icon { margin-top: 0.15em; }
 .device-name { font-weight: 600; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .device-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
 .device-sub { font-size: 0.85rem; display: flex; flex-wrap: wrap; gap: 0 6px; }
@@ -1903,8 +2036,8 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
   stroke-linejoin: round;
   align-self: center;
 }
-.device-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 6px; }
-.device-main { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.device-main { gap: 4px 10px; }
+.device-main > .device-who { gap: 4px 10px; align-items: baseline; }
 .flag {
   font-size: 0.8rem;
   padding: 0 8px;
@@ -1912,6 +2045,7 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
   border: 1px solid var(--line);
 }
 .flag.mode { color: var(--fg); border-color: var(--muted); }
+.flag-sign .sign { width: 1.25em; height: 1.25em; vertical-align: -0.25em; }
 .flag.warn { color: var(--warn); border-color: var(--warn); }
 .flag.bad { color: var(--bad); border-color: var(--bad); }
 .flag.ok { color: var(--ok); border-color: var(--ok); }
@@ -1982,6 +2116,16 @@ dialog {
   width: min(92vw, 380px);
 }
 dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+/* A dialog that is modal without the browser's top layer (dialog.tsx
+   PageModal: the password asked again, whose form a password manager
+   fills with nodes its extension adds to the body, which the top layer
+   would lie over and block): the dim of a modal dialog's ::backdrop as an
+   element of its own, the whole window, and the dialog fixed in the
+   window's middle over it, kept inside it and scrolled inside where it is
+   taller. Both are over the page's own boxes (the toast 50, the sign-in's
+   card) and far under what an extension adds, which sits over 2147483000. */
+.page-backdrop { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, 0.45); }
+dialog.page-modal { position: fixed; inset: 0; margin: auto; z-index: 1001; max-height: calc(100% - 32px); overflow: auto; }
 /* The sign-in, open without a modal (login.js askLogin): a card in the
    signed-out page's flow, centred there, its title under the logo. */
 #login-dialog[open] { position: static; margin: 0 auto; }
@@ -2006,6 +2150,7 @@ button.login-server-more .ni { width: 18px; height: 18px; }
    monospace, never wrapped, its copy icon after it */
 .setup-command { margin: -4px 0 12px; }
 .setup-command-text { white-space: nowrap; }
+.tls-command { white-space: nowrap; }
 /* its ☰, the language and the mode: drawn as the header's, at the end of
    the row of the ways to sign in, dropping down from the card's right
    edge */
@@ -2017,29 +2162,34 @@ dialog label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 1
    its eye), its label before it, as a label wrapping its input stands */
 dialog .login-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
 dialog .login-field > label { margin: 0; }
-/* a password field with its eye (ui/src/shared/password.tsx; AP MobileApp,
-   D84-A): the button inside the field's box at its right end, the text
-   kept clear of it */
-.pw-box { position: relative; display: flex; align-items: center; min-width: 0; }
-.pw-box > input { flex: 1 1 auto; width: 100%; min-width: 0; }
-.pw-box.has-eye > input { padding-right: 42px; }
+/* a password field with its eye and dice (ui/src/shared/password.tsx; AP
+   MobileApp, D84-A; AP Dropdowns v1.4, D51-A): the box is the field's frame,
+   its border, its fill and, where the input has the focus, its ring, and
+   the input in it has none of its own; the dice and the eye are the input's
+   neighbours in the flow, at its right, none laid over it, so that a
+   password manager's icon, which the browser's extension draws at the
+   input's right edge, sits left of them and does not hide them; the
+   input is square where it meets them, so that the tint a browser's
+   autofill gives the input alone, which no one rule gives the frame in
+   every browser, ends square at the buttons */
+.pw-box { display: flex; align-items: center; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.pw-box > input { flex: 1 1 auto; width: 100%; min-width: 0; border: 0; border-radius: 7px; background: none; outline: none; }
+.pw-box > input:has(~ button) { border-radius: 7px 0 0 7px; }
+.pw-box:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* the browser's own eye and clear button (Edge's) hidden on every field of
    the page, the setting on or off: a password field has ours at most, and
    no field shows a password the setting switched off */
 input::-ms-reveal, input::-ms-clear { display: none; }
-button.pw-eye { position: absolute; top: 2px; right: 2px; bottom: 2px; display: inline-flex; align-items: center; justify-content: center; width: 38px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
+button.pw-eye { flex: none; align-self: stretch; display: inline-flex; align-items: center; justify-content: center; width: 38px; margin: 1px 1px 1px 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
 button.pw-eye:hover, button.pw-eye:focus-visible { color: var(--accent); }
 button.pw-eye:focus-visible { outline-offset: -2px; }
 button.pw-eye .ni { width: 20px; height: 20px; }
 /* a new password's dice (AP PasswordRules, D19-A): beside the eye, before
-   it, or at the field's end where there is no eye; the text kept clear of
-   both, two buttons at 390 px leaving the field room for its words; the
-   line right under the field that shows the suggestion whole and copies
+   it, or at the field's end where there is no eye, the input leaving them
+   its width, two buttons at 390 px leaving the field room for its words;
+   the line right under the field that shows the suggestion whole and copies
    it (D58-A; AP AccessEnds, D44-A), coming with the first press */
-.pw-box.has-dice > input { padding-right: 42px; }
-.pw-box.has-dice.has-eye > input { padding-right: 80px; }
-button.pw-dice { position: absolute; top: 2px; right: 2px; bottom: 2px; display: inline-flex; align-items: center; justify-content: center; width: 38px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
-.pw-box.has-eye > button.pw-dice { right: 40px; }
+button.pw-dice { flex: none; align-self: stretch; display: inline-flex; align-items: center; justify-content: center; width: 38px; margin: 1px 1px 1px 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
 button.pw-dice:hover, button.pw-dice:focus-visible { color: var(--accent); }
 button.pw-dice:focus-visible { outline-offset: -2px; }
 button.pw-dice .ni { width: 20px; height: 20px; }
@@ -2072,8 +2222,9 @@ button.pw-dice .ni { width: 20px; height: 20px; }
 .pw-rule-sign { position: absolute; left: 0; top: 0.1em; width: 1.1em; height: 1.1em; }
 .pw-rule-line.bad .pw-rule-sign { color: var(--warn-mark); }
 /* a new password a submit refused, until the next key: its box outlined
-   as a refused value's, and its line, sign and words, in the same red */
-.pw-box > input[aria-invalid="true"] { border-color: var(--bad); outline-color: var(--bad); }
+   as a refused value's, the frame's border and ring, and its line, sign
+   and words, in the same red */
+.pw-box:has(> input[aria-invalid="true"]) { border-color: var(--bad); outline-color: var(--bad); }
 .pw-rule-line.refused, .pw-rule-line.refused .pw-rule-sign { color: var(--bad); }
 /* a new password's repetition that differs from it (NewPassword; AP
    MobileApp, D98-A): its box outlined as above, and the line under it in
@@ -2391,7 +2542,7 @@ massimo-week-program { display: contents; }
 .no-rename .needs-rename, .no-structure .needs-structure, .no-pair .needs-pair, .no-discover .needs-discover,
 .no-backup .needs-backup, .no-backup-server .needs-backup-server, .no-backup-retry .needs-backup-retry,
 .no-restore .needs-restore, .no-repair .needs-repair, .no-users-admin .needs-users-admin, .no-roles .needs-roles,
-.no-roles-disable .needs-roles-disable, .no-capabilities .needs-capabilities, .no-cubes .needs-cubes, .no-cubes-reboot .needs-cubes-reboot,
+.no-capabilities .needs-capabilities, .no-cubes .needs-cubes, .no-cubes-reboot .needs-cubes-reboot,
 .no-settings .needs-settings, .no-auth .needs-auth, .no-integrations .needs-integrations, .no-update .needs-update, .no-restart .needs-restart, .no-reboot .needs-reboot, .no-sync .needs-sync,
 .no-system .needs-system, .no-maint .needs-maint,
 .no-cubes.no-pair .needs-cubes-or-pair, .no-restart.no-settings.no-reboot .needs-maintenance { display: none !important; }
@@ -2436,14 +2587,18 @@ massimo-week-program { display: contents; }
   min-height: 4.5em;
 }
 #me-line { margin: 8px 0 4px; }
-#me-password { margin-bottom: 8px; }
-#me-password summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
+/* a plain fold in a card's flow (shared/fold.tsx Foldable: My profile's
+   Change password and Second factor (2FA)): a muted summary of 0.9 rem
+   with the chevron of a panel's head, shared above */
+.foldable { margin-bottom: 8px; }
+.foldable > summary { color: var(--muted); font-size: 0.9rem; }
 #me-password form { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
-#me-factor { margin-bottom: 8px; }
-#me-factor summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
 .factor-form > label:not(.switch) { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .user-form, .user-new, .role-form, .role-new { display: flex; flex-direction: column; gap: 6px; }
-.user-tokens-box { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.user-tokens-box { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+/* New API key (shared/tokens.tsx): a fold under the title, its fields one under the other, as the group's gap spaces it */
+.key-new { margin-bottom: 0; }
+.key-new-fields { display: flex; flex-direction: column; gap: 6px; }
 /* a user's sessions and keys (shared/tokens.tsx), each a row read top
    down: its kind, id and tag with its menu ⋯ at the right end of that
    line, whatever wraps; its name; what else it says; when it was last
@@ -2453,12 +2608,16 @@ massimo-week-program { display: contents; }
 .user-tokens li[data-id] { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .token-head { display: flex; align-items: flex-start; gap: 6px; }
 .token-what { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; padding-top: 3px; }
-/* a user's identities at the sign-in providers, as its sessions and keys */
-.user-identities-box { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
-.user-identities { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
-.user-identities li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
-.user-identities li .identity-buttons { margin-left: auto; display: flex; gap: 6px; }
-.user-identities li .identity-details { flex-basis: 100%; }
+/* a user's identities at the sign-in providers, as its sessions and keys: a
+   row's first line holds its provider, account and state, its menu ⋯ at
+   the right end of it, whatever wraps; what the provider said under it */
+.user-identities-box { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.user-identities { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.user-identities li { overflow-wrap: anywhere; }
+.identity-head { display: flex; align-items: flex-start; gap: 6px; }
+.identity-what { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; padding-top: 3px; }
+.user-identities li .identity-buttons { display: flex; flex: none; gap: 6px; }
+.user-identities li .identity-details { display: block; margin-top: 2px; }
 .user-identities li .identity-change { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
 .user-identities li .identity-change input { flex: 1 1 12em; min-width: 0; }
 .profile-link-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -2534,6 +2693,13 @@ massimo-week-program { display: contents; }
    (AP MobileApp, Block 14: F25) */
 .login-way-fp.busy > .ni { display: none; }
 .login-way-fp.busy::after { width: 18px; height: 18px; margin: 0; }
+/* the row of the card has three ways and the ☰, and in the app four: closer
+   together, and in the app in smaller letters too, so that it stays one line
+   in every language; at any window's width, as the card is never wider than
+   380px (AP SecondFactor v1.19, Block 27) */
+.login-row, .login-ways { gap: 4px; }
+.login-way:not(.login-way-fp) { padding: 0 8px; }
+.login-row:has(.login-way-fp:not(.hidden)) .login-way:not(.login-way-fp) { padding: 0 6px; font-size: 0.82rem; }
 #login-fp-plain { margin: 0 0 12px; }
 .login-keep { margin: 4px 0 8px; }
 /* the version at the card's foot, as ☰ holds it while signed in */
@@ -2579,20 +2745,36 @@ massimo-week-program { display: contents; }
 .cap-grid .switch { align-items: center; }
 .cap-grid .flag { margin-left: 4px; }
 
-/* My settings: a row per setting, the switch that keeps it only on this
-   device in a column of its own at the right, a band headed "only on this
-   device", each row's line running through it; no column where the
-   settings do not follow the user (no-sync). */
-.dev-head, .dev-row, .dev-group { display: grid; grid-template-columns: minmax(0, 1fr) 76px; column-gap: 12px; }
-.no-sync .dev-row, .no-sync .dev-group { grid-template-columns: minmax(0, 1fr); }
-.dev-row, .dev-group { border-top: 1px solid var(--line); }
-.dev-cell { display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--accent) 7%, var(--card)); }
-.dev-colhead { padding: 6px 4px; border-radius: 8px 8px 0 0; font-size: 0.75rem; line-height: 1.2; text-align: center; color: var(--muted); cursor: help; }
-.dev-last > .dev-cell { border-radius: 0 0 8px 8px; }
+/* A column of its own at the right of rows (shared/column.tsx): a tinted
+   band with a heading, each row's line running through it. My settings'
+   "only on this device" and Capabilities for every role's "needs 2FA". */
+.col-head, .col-row, .col-group { display: grid; grid-template-columns: minmax(0, 1fr) 76px; column-gap: 12px; }
+.col-row, .col-group { border-top: 1px solid var(--line); }
+/* a long word of a row's label breaks rather than run into the column */
+.col-row > :first-child, .col-row .switch-label { min-width: 0; overflow-wrap: anywhere; hyphens: auto; }
+.col-cell { display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--accent) 7%, var(--card)); }
+.col-colhead { padding: 6px 4px; border-radius: 8px 8px 0 0; font-size: 0.75rem; line-height: 1.2; text-align: center; color: var(--muted); cursor: help; }
+.col-last > .col-cell { border-radius: 0 0 8px 8px; }
+.col-group > .group-title { min-width: 0; border-top: 0; }
+/* a group's title row: the column's cell holds the group's ⋯ (shared/column.tsx), centred in it at the
+   title's text line (the title's own padding), the tint half as strong as the rows' cells */
+.col-group > .col-cell { padding: 12px 0 2px; background: color-mix(in srgb, var(--accent) 3.5%, var(--card)); }
+.col-last { margin-bottom: 10px; }
+/* Capabilities for every role: a capability a row, its mark in the column */
+#caps-list .col-row > .switch { padding: 6px 0; align-items: center; }
+#caps-list .col-cell > .switch { padding: 4px 0; }
+#caps-list .flag { margin-left: 4px; }
+/* whom a change makes need a second factor, and the keys a reset leaves */
+.affected-list, .reset-keys ul { margin: 6px 0; padding-left: 18px; }
+.affected-name { margin-right: 8px; }
+.reset-keys p { margin: 8px 0 0; }
+.user-codes { flex-wrap: wrap; gap: 8px; }
+/* My settings' rows: no column where the settings do not follow the user; the title's row keeps its cell
+   for the ⋯, flush right in the row and without the tint */
+.no-sync .dev-row { grid-template-columns: minmax(0, 1fr); }
+.no-sync .dev-group { grid-template-columns: minmax(0, 1fr) auto; }
+.no-sync .dev-group > .col-cell { background: none; }
 .settings .dev-row > .field { margin: 0; padding: 10px 0; }
-.dev-row > .scheme-actions { margin: 0; padding: 10px 0; }
-.dev-group > span:first-child { padding: 12px 0 2px; color: var(--muted); font-weight: 600; }
-.dev-last { margin-bottom: 10px; }
 
 /* The apps' connect page (connect.html, connect.js, docs/app.md): the
    list's ☰ in the header at the logo's right, where a server's page has
@@ -2603,7 +2785,7 @@ massimo-week-program { display: contents; }
    MobileApp, D92-A), phone first. */
 .connect-top > .brand { flex: 0 1 auto; margin-right: auto; }
 .connect-main { display: grid; gap: 16px; max-width: 1100px; }
-/* the ☰'s first row, the app's version (connect.js initVersion), with its
+/* the ☰'s first row, the app's version (ui/src/listmenu.tsx), with its
    copy icon at the row's end */
 .servers-menu .menu-version { margin: 2px 4px 0 10px; }
 .servers-menu .menu-version #menu-version { min-width: 0; overflow-wrap: anywhere; }
@@ -2611,30 +2793,23 @@ massimo-week-program { display: contents; }
 .notice a { color: inherit; font-weight: 600; }
 .connect-sub { font-size: 0.95rem; font-weight: 600; margin: 0 0 6px; }
 .server-list, .found-servers { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+/* a server's row: its head (ui/src/serverhead.tsx, the shared list row's head, AP AppPages, Block 14) and the settings panel full width under it */
 .server-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
-.server-open {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 10px;
-  padding: 10px 12px;
-  text-align: left;
-}
-.server-name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-.server-where { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
-.server-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
-.icon-btn.server-cog, .icon-btn.server-signin { flex: none; height: auto; min-height: 36px; }
+.server-head { flex: 1 1 100%; min-width: 0; }
+/* the head as tall as the row: its button fills it, the ⋯ right-most, as tall as the row, its button centred in it */
+.server-head > .list-row-head { align-items: stretch; gap: 6px; }
+.server-open { align-items: center; padding: 10px 12px; }
+.server-name { font-weight: 600; }
+.server-head > .list-row-head > details.dots { display: flex; }
+.server-head > .list-row-head > details.dots > summary { display: flex; align-items: center; min-width: 36px; justify-content: center; }
 /* a server's lines in its settings: the login kept, the session, the
    certificate, each with its button */
 .server-login-kept, .server-fact { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; overflow-wrap: anywhere; }
 /* the list's ☰ in the header, its items dropping down from it */
 .menu.nav-menu.servers-menu { position: relative; flex: none; }
-.servers-ask:not(:empty) { margin-top: 10px; }
 .cert-value { overflow-wrap: anywhere; }
 .server-row > .server-panel { flex-basis: 100%; }
-/* a server's settings in three sections (connect.js settingsPanel, AP
+/* a server's settings in three sections (ui/src/connection.tsx, AP
    MobileApp D111-A): the head, the server's name and ✕; the row of tabs
    as System settings' page row looks (.page-link), never folded to icons,
    their names alone, the one shown filled, the three on one line at a
@@ -2655,19 +2830,21 @@ massimo-week-program { display: contents; }
 .server-tab-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn-mark); box-shadow: 0 0 0 2px var(--card); }
 .server-cert .cert-address { margin: 0 0 10px; }
 /* Info's two parts, Server and Certificate, each under its heading
-   (connect.js settingsPanel, AP MobileApp v1.7, D163-A) */
+   (connect.js settingsPanel, ui/src/connection.tsx, AP MobileApp v1.7, D163-A) */
 .server-info-head { margin: 0 0 8px; }
+/* one name column for Server's list and Certificate's, so that their values start alike */
+@media (min-width: 481px) {
+  .server-info .kv { grid-template-columns: 11em minmax(0, 1fr); }
+}
 .server-node-facts + .server-info-head { margin-top: 16px; }
 /* the take-on of another server answering at the addresses, above
    Connection's form, as the sign-in card's Keep it open (.keep-open) and
-   apart from the form by a rule (connect.js takeOnBox, D164-C) */
+   apart from the form by a rule (connect.js fillTakeOn, D164-C; drawn by
+   the shared TypedConfirm, AP AppPages v1.1, Block 7) */
+.server-take-on-host { display: contents; }
 .server-take-on { margin: 0 0 16px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .server-take-on-warning { font-weight: 600; }
 .server-panel .server-take-on .field { margin-bottom: 0; }
-/* Remove server on a line of its own under Cancel and Save, after a rule,
-   with what it does above it (connect.js settingsPanel, AP MobileApp F34) */
-.server-remove-box { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
-.server-remove-hint { margin: 0 0 8px; }
 .server-panel .field { margin-bottom: 12px; }
 .found-server { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .found-name { font-weight: 600; overflow-wrap: anywhere; }
@@ -2680,19 +2857,25 @@ massimo-week-program { display: contents; }
 .connect-main .actions { display: flex; justify-content: flex-end; gap: 8px; }
 .warn-text { color: var(--warn); }
 .fp-row { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; }
-.fp-row .tls-fp { word-break: normal; }
+.fp-row .tls-fp, .server-info .kv .tls-fp { word-break: normal; }
+/* A fingerprint with its copy icon (connect.js fingerprintCopy; Info's, a
+   fact of the list, connect.tsx Fingerprint): the icon beside the
+   fingerprint, which breaks after its colons only. */
+.fp-row .copy-pair, .server-info .kv .copy-pair { display: flex; align-items: flex-start; }
+.fp-row .copy-pair > .tls-fp, .server-info .kv .copy-pair > .tls-fp { overflow-wrap: normal; }
 #fp-dialog.fp-changed #fp-title { color: var(--bad); }
 
-/* 👤 → Notifications (notify.js): its groups as My settings' (.dev-group),
+/* 👤 → Notifications (notify.js): its groups as My settings' (.col-group),
    a row per kind, and a row per device of the user */
-.notify-group { margin: 0; padding: 12px 0 2px; border-top: 1px solid var(--line); color: var(--muted); font-size: 1rem; font-weight: 600; }
-.notify-group:first-child { border-top: 0; padding-top: 0; }
+.notify > .group-title:first-child { border-top: 0; padding-top: 0; }
 .notify-state { margin: 6px 0 10px; }
 .notify-row { border-top: 1px solid var(--line); padding: 10px 0 2px; }
 .settings .notify-row > .field { margin-bottom: 8px; }
-.notify-device { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; border-top: 1px solid var(--line); padding: 10px 0; }
-.notify-device-name { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
-.notify-device > p { flex: 1 1 100%; margin: 0; }
+.notify-device { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--line); padding: 10px 0; }
+/* a device's head (the list row's): its name, which wraps as text with its badge, and its ⋯ on one line, centred on each other; its facts under it */
+.notify-device-head { align-items: center; gap: 4px 10px; }
+.notify-device-name { display: block; overflow-wrap: anywhere; }
+.notify-device > p { margin: 0; }
 
 /* The page's toast at its foot (components.js showToast): a notification
    while the page is open, the Cube search's outcome, the first owner
@@ -2757,7 +2940,9 @@ massimo-week-program { display: contents; }
    (ui/src/signin/FailedSignIns.tsx): a notice edged as the open server's
    warning is, a line per attempt with That was me after it, in a column
    where there is room; on a phone the address goes under the time, the
-   button staying beside both. Hide and Change password below. */
+   button staying beside both. Hide and Change password below. The notice
+   of a second factor's reset (FactorReset.tsx) is the same, with Dismiss
+   on its lines and a sentence below. */
 .notice.failed-sign-ins { border: 1px solid var(--warn); border-left-width: 4px; margin: 12px 0; overflow-wrap: anywhere; }
 .failed-sign-ins-list { list-style: none; margin: 6px 0; padding: 0; }
 .failed-sign-ins-list li {
@@ -2771,6 +2956,11 @@ massimo-week-program { display: contents; }
 .failed-sign-in-what { display: flex; flex-wrap: wrap; flex: 1 1 11em; max-width: 24em; gap: 0 10px; min-width: 0; font-variant-numeric: tabular-nums; }
 .failed-sign-ins-list button { white-space: nowrap; }
 .failed-sign-ins-older { margin: 0 0 8px; }
+.factor-reset-hint { margin: 0; }
+/* The notice of a second factor still to set up (FactorMissing.tsx): its
+   sentence, its button beside it or below. */
+.notice.factor-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.factor-missing p { margin: 0; }
 .failed-sign-ins-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 /* The changes from before a sign-in that it did not save, at the top of
    every page (ui/src/signin/KeptChanges.tsx): edged as the failed

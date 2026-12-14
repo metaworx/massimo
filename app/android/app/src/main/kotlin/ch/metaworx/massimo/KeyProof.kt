@@ -13,12 +13,18 @@ import java.util.Base64
  * no time in it, ES256 in DER, base64url; the window is
  * `floor((t - 30) / 30)` of [t], the server's time in seconds as the phone
  * estimates it. The phone signs by the server's clock: [note] keeps, per
- * server, the difference between the `Date` of its answers and the phone's
- * own clock ([clock], a seam for the tests), and [t] adds it. One signature
+ * server, the difference between the `Date` of its `https://` answers and the
+ * phone's own clock ([clock], a seam for the tests), and [t] adds it. A plain
+ * address takes what was learnt at the same server's `https://` address,
+ * which [secureOf] names (AP ServerTrust v1.1, Block 1; D32-A). One signature
  * is kept per key and window, reused by every request in it; [header] adds
  * the time and the correction fresh to each.
  */
-class KeyProof(private val keys: BindSource, private val clock: () -> Long = System::currentTimeMillis) {
+class KeyProof(
+    private val keys: BindSource,
+    private val secureOf: (String) -> String? = { null },
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
     // By the origin of a server's address: the server's clock less the phone's, in ms.
     private val offsets = HashMap<String, Long>()
 
@@ -37,16 +43,27 @@ class KeyProof(private val keys: BindSource, private val clock: () -> Long = Sys
     /** Page is what a server's page needs to make the header itself: the window, its signature, and the offset of the server's clock from the phone's in ms. */
     data class Page(val window: Long, val signature: String, val offsetMs: Long)
 
-    /** note keeps the difference between [dateMs], the `Date` of an answer of the server at [base] in ms (second by second), and the phone's clock now. */
+    /**
+     * note keeps the difference between [dateMs], the `Date` of an answer of the server at [base] in ms (second by second),
+     * and the phone's clock now. An `http://` answer's is not kept: whoever is in between can write it, and the phone would
+     * then sign windows to come (D32-A).
+     */
     @Synchronized
     fun note(base: String, dateMs: Long) {
+        if (Origins.plain(base)) return
         val origin = Origins.of(base) ?: return
         offsets[origin] = dateMs - phone()
     }
 
-    /** offsetMs is the server's clock less the phone's in ms, as the last answer of the server at [base] said; 0 before any. */
+    /**
+     * offsetMs is the server's clock less the phone's in ms, as the last answer of the server at [base] said; for an
+     * `http://` [base], as the last one at the same server's `https://` address said ([secureOf]); 0 before any.
+     */
     @Synchronized
-    fun offsetMs(base: String): Long = offsets[Origins.of(base) ?: ""] ?: 0L
+    fun offsetMs(base: String): Long {
+        val from = if (Origins.plain(base)) secureOf(base) ?: return 0L else base
+        return offsets[Origins.of(from) ?: ""] ?: 0L
+    }
 
     /** forget drops what was learnt of the server at [base]'s clock. */
     @Synchronized

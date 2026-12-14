@@ -185,7 +185,7 @@ class BoundTest : EmulatorTest() {
         val mark = h.mark()
         keystore().deleteEntry(BindKey.alias(id)) // as the phone takes it back with its screen lock
         reloadList()
-        page.waitFor("!!conn.servers.find((s) => s.id === ${q(id)}) && !conn.servers.find((s) => s.id === ${q(id)}).login", "the login turned off")
+        page.waitFor("!!conn.servers.find((s) => s.id === ${q(id)}) && !conn.servers.find((s) => s.id === ${q(id)}).login", "the login forgotten")
         Prompt.none(NO_MORE_MS)
         // reached again, the server takes the key's revoke code
         reloadList()
@@ -268,7 +268,7 @@ class BoundTest : EmulatorTest() {
         signedIn(t) // no prompt: nothing is kept
         Prompt.none(NO_MORE_MS)
         toList()
-        page.waitFor("!conn.servers.find((s) => s.id === ${q(id)}).login", "the old login turned off")
+        page.waitFor("!conn.servers.find((s) => s.id === ${q(id)}).login", "the old login forgotten")
         h.revokedByCode(mark, old)
     }
 }

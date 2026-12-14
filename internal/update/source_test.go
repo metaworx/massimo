@@ -24,6 +24,9 @@ func TestDebTag(t *testing.T) {
 		"0.13.0~alpha.2+3.gabc1234.dirty": "v0.13.0-alpha.2-3-gabc1234-dirty",
 		"0.13.0~alpha.2+dirty":            "v0.13.0-alpha.2-dirty",
 		"1.0.0+3.gabc1234":                "v1.0.0-3-gabc1234",
+		// A build named for a line that has no tag yet (packaging/version.sh).
+		"0.19.0~0.dev+4242.g1a2b3c4d":       "v0.19.0-0.dev-4242-g1a2b3c4d",
+		"0.19.0~0.dev+4242.g1a2b3c4d.dirty": "v0.19.0-0.dev-4242-g1a2b3c4d-dirty",
 		// The older form of a build between tags, still installed on a box.
 		"0.13.0~alpha.2~3~gabc1234": "v0.13.0-alpha.2-3-gabc1234",
 	} {

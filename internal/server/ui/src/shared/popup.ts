@@ -23,6 +23,19 @@
  * alone, and takes an Escape pressed in it without doing anything. A box
  * whose button is gone from the page is closed as it would be placed.
  *
+ * The app's Back (AP AppPages v1.1, Block 3): openPopups counts the boxes
+ * that are shown, closeTopPopup closes the one opened last as Escape does
+ * (a held one stays), and watchPopups tells a page whenever one opens or
+ * goes, so that the page can tell the app whether Back has something to
+ * close. A modal dialog of dialog.tsx (Modal, and PageModal, which is
+ * modal without the browser's top layer) joins the stack for those
+ * three (joinDialog) and for them alone: no click, focus or page change
+ * closes it. A dialog that joined counts as modal for the rest of the
+ * file too, as one in the top layer (:modal) does: the boxes opened in it
+ * are placed in the window, a click in it is not outside the boxes that
+ * are not in it, and it keeps its Escape from them; a click on the backdrop
+ * that such a dialog draws for itself (joinDialog's backdrop) is one on it.
+ *
  * Its place (D11-A): under its button, as wide as its content, kept EDGE
  * inside the window's sides; one placed by script (under) lines up with its
  * button's left edge, or with align "right" its right one, and is moved from
@@ -101,6 +114,10 @@ export interface Floated {
  */
 interface Open {
   f: Floating;
+  /** A modal dialog (joinDialog): it counts and Back closes it, and nothing else of the file's closes or places it; the file counts it as modal (modals). */
+  dialog?: boolean;
+  /** A joined dialog's backdrop of its own, where it draws one: a click on it is one on the dialog. */
+  backdrop?: () => Element | null | undefined;
   top: number;
   fitted?: boolean;
   foot?: HTMLElement;
@@ -109,6 +126,19 @@ interface Open {
 
 /** The open boxes, the one opened last at the end. */
 const stack: Open[] = [];
+
+/** The open boxes that float, as the file's closing and placing reach them: not the dialogs that joined for Back. */
+function floats(): Open[] {
+  return stack.filter((o) => !o.dialog);
+}
+
+/** What watchPopups was given. */
+const watchers = new Set<() => void>();
+
+/** changed tells the watchers that a box opened or went. */
+function changed(): void {
+  for (const w of [...watchers]) w();
+}
 
 /** Counts the sign-outs, so that what a closed box keeps is dropped at one (float.tsx). */
 export const signOuts = signal(0);
@@ -120,11 +150,11 @@ export const signOuts = signal(0);
  */
 export function float(f: Floating): Floated {
   const button = f.button();
-  for (const o of [...stack]) {
+  for (const o of floats()) {
     if (!(button && o.f.box()?.contains(button))) dismiss(o);
   }
   const o: Open = { f, top: 0 };
-  if (!stack.length) listen(true);
+  if (!floats().length) listen(true);
   stack.push(o);
   place(o, true);
   // a box placed by script follows its button where the page above it grows or shrinks, or the dialog it is in
@@ -134,6 +164,7 @@ export function float(f: Floating): Floated {
     const dialog = modalOf(button);
     if (dialog) o.watch.observe(dialog);
   }
+  changed();
   return {
     place: (page) => {
       if (stack.includes(o)) place(o, !!page);
@@ -149,7 +180,8 @@ function drop(o: Open): void {
   stack.splice(i, 1);
   o.watch?.disconnect();
   o.foot?.remove();
-  if (!stack.length) listen(false);
+  if (!o.dialog && !floats().length) listen(false);
+  changed();
 }
 
 /** shut closes a box. */
@@ -165,18 +197,18 @@ function dismiss(o: Open): void {
 
 /** dismissPopups closes every open box that is not held: at a change of page (pages.ts). */
 export function dismissPopups(): void {
-  for (const o of [...stack]) dismiss(o);
+  for (const o of floats()) dismiss(o);
 }
 
 /** closePopups closes every open box, a held one too: at a sign-out (MassimoParts.signedOut), so that nothing of one stays for the next user. */
 export function closePopups(): void {
-  for (const o of [...stack]) shut(o);
+  for (const o of floats()) shut(o);
   signOuts.value++;
 }
 
 /** placePopups places again, without scrolling the page, the open boxes whose button is in root: where the header's row has changed (header/fold.ts). */
 export function placePopups(root: Node): void {
-  for (const o of [...stack]) {
+  for (const o of floats()) {
     const b = o.f.button();
     if (b && root.contains(b)) place(o, false);
   }
@@ -192,13 +224,16 @@ function inside(o: Open, path: EventTarget[]): boolean {
 /** The boxes open as a click started: those it may close, not one it opens. */
 const before = new WeakMap<Event, Open[]>();
 
-// A modal dialog lies over the boxes that are not in it, and a click in it is
-// not outside them: the password prompt that a held box's send opens, whose
-// Cancel leaves the box with what it holds. Asked as the click starts, as the
-// dialog may be closed by the time it ends.
+// A modal dialog lies over the boxes that are not in it, and a click in it, or
+// on the backdrop it draws for itself, is not outside them: the password
+// prompt that a held box's send opens, whose Cancel leaves the box with what
+// it holds. Asked as the click starts, as the dialog may be closed by the time
+// it ends.
 function clickStarts(ev: Event): void {
-  const over = ev.composedPath().find((n): n is HTMLDialogElement => n instanceof HTMLDialogElement && n.matches(":modal"));
-  before.set(ev, stack.filter((o) => !over || over.contains(o.f.box() || null)));
+  const path = ev.composedPath();
+  const behind = stack.find((o) => o.backdrop && path.includes(o.backdrop() as EventTarget));
+  const over = behind ? behind.f.box() : path.find((n): n is HTMLDialogElement => n instanceof HTMLDialogElement && modals().includes(n));
+  before.set(ev, floats().filter((o) => !over || over.contains(o.f.box() || null)));
 }
 
 // Seen after the page's own handlers, so that a button that has just taken a
@@ -212,7 +247,7 @@ function clicked(ev: Event): void {
 
 function focused(ev: Event): void {
   const path = ev.composedPath();
-  for (const o of [...stack]) {
+  for (const o of floats()) {
     if (o.f.leave && !inside(o, path)) dismiss(o);
   }
 }
@@ -224,39 +259,90 @@ function focused(ev: Event): void {
 function pressed(ev: Event): void {
   if ((ev as KeyboardEvent).key !== "Escape") return;
   // the one opened last that is seen: one left on a page not shown, a held one, is not
-  const o = [...stack].reverse().find((x) => x.f.box()?.getClientRects().length);
+  const o = floats().reverse().find((x) => x.f.box()?.getClientRects().length);
   const box = o?.f.box();
-  if (!o || !box || [...document.querySelectorAll("dialog:modal")].some((d) => !d.contains(box))) return;
+  if (!o || !box || modals().some((d) => !d.contains(box))) return;
   const held = !!o.f.held?.();
   if (held && !box.contains(ev.target as Node)) return;
   ev.preventDefault();
   ev.stopPropagation();
   if (held) return;
+  closeOne(o);
+}
+
+/** closeOne closes a box that is not held as Escape does, the focus going to its button where it was in the box or on the button. */
+function closeOne(o: Open): void {
+  const box = o.f.box();
   const button = o.f.button();
-  const had = box.contains(document.activeElement) || !!button?.contains(document.activeElement);
+  const had = !!box?.contains(document.activeElement) || !!button?.contains(document.activeElement);
   shut(o);
   if (had) button?.focus({ preventScroll: true });
 }
 
-// A menu that is not on the base, the connect page's ☰ (dropdown of
-// components.js), closes the boxes as it opens too. A details' toggle does
-// not bubble: it is seen on its way down.
-function toggled(ev: Event): void {
-  const d = ev.target;
-  if (!(d instanceof HTMLDetailsElement) || !d.open || !d.matches("details.menu")) return;
-  for (const o of [...stack]) {
-    const button = o.f.button();
-    if (!(button && d.contains(button)) && !o.f.box()?.contains(d)) dismiss(o);
-  }
+/** seen says whether an open box counts for Back: a box still in the page and shown, a dialog that is open. */
+function seen(o: Open): boolean {
+  const box = o.f.box();
+  if (!box?.isConnected) return false;
+  return o.dialog ? (box as HTMLDialogElement).open : box.getClientRects().length > 0;
+}
+
+/** openPopups counts the open boxes that are still in the page and shown, and the open dialogs that joined (joinDialog): what Back may close. A stale entry, whose box has left the page, does not count. */
+export function openPopups(): number {
+  return stack.filter(seen).length;
+}
+
+/**
+ * closeTopPopup closes the box opened last that is counted (openPopups) as
+ * Escape does, the focus given back to its button where it was in the box,
+ * and says whether there was one. A held box stays open (and counts as the
+ * one Back found): it is closed by a sign-out alone, a held dialog by its
+ * own end.
+ */
+export function closeTopPopup(): boolean {
+  const o = [...stack].reverse().find(seen);
+  if (!o) return false;
+  if (o.f.held?.()) return true;
+  if (o.dialog) o.f.close();
+  else closeOne(o);
+  return true;
+}
+
+/** onTopPopup says whether a box is the one opened last that is counted (openPopups): the one Escape and Back are for. */
+export function onTopPopup(box: HTMLElement): boolean {
+  return [...stack].reverse().find(seen)?.f.box() === box;
+}
+
+/** watchPopups calls fn whenever a box opens or goes, and returns the function that stops it. */
+export function watchPopups(fn: () => void): () => void {
+  watchers.add(fn);
+  return () => {
+    watchers.delete(fn);
+  };
+}
+
+/**
+ * joinDialog has a modal dialog join the stack for Back (openPopups,
+ * closeTopPopup) while it is open: box is the dialog, close what Back does
+ * to it (as its Cancel does; without it, the dialog's own close, which a
+ * dialog that is shown or hidden by its caller's state has run by that
+ * state, as PageModal does), held that Back leaves it open, and backdrop the
+ * element of its own that dims the page behind it, where it draws one. It
+ * returns the function that takes it off the stack.
+ */
+export function joinDialog(f: { box: () => HTMLDialogElement | null | undefined; backdrop?: () => Element | null | undefined; close?: () => void; held?: () => boolean }): () => void {
+  const o: Open = { f: { button: () => null, box: f.box, close: f.close ?? (() => f.box()?.close()), held: f.held }, backdrop: f.backdrop, top: 0, dialog: true };
+  stack.push(o);
+  changed();
+  return () => drop(o);
 }
 
 function resized(): void {
-  for (const o of [...stack]) place(o, false);
+  for (const o of floats()) place(o, false);
 }
 
 // A box fixed in the window over a modal dialog follows its button as the dialog is scrolled.
 function dialogScrolled(ev: Event): void {
-  for (const o of [...stack]) {
+  for (const o of floats()) {
     if (o.f.under && ev.target === modalOf(o.f.button())) place(o, false);
   }
 }
@@ -268,7 +354,6 @@ function listen(on: boolean): void {
   document[how]("click", clicked);
   document[how]("keydown", pressed, true);
   document[how]("focusin", focused, true);
-  document[how]("toggle", toggled, true);
   document[how]("scroll", dialogScrolled, true);
   window[how]("resize", resized);
 }
@@ -357,9 +442,23 @@ function across(box: HTMLElement, button: HTMLElement, under?: boolean, align?: 
   if (Math.abs(x - r.left) > 0.5) Object.assign(box.style, { left: parseFloat(getComputedStyle(box).left) + x - r.left + "px", right: "auto" });
 }
 
-/** modalOf is the modal dialog an element is in, null for none. */
+/**
+ * modals are the modal dialogs that are open: those in the browser's top
+ * layer (:modal), and those that joined (joinDialog), which may be modal
+ * without it (PageModal).
+ */
+function modals(): HTMLDialogElement[] {
+  const all = new Set(document.querySelectorAll<HTMLDialogElement>("dialog:modal"));
+  for (const o of stack) {
+    const box = o.f.box() as HTMLDialogElement | null | undefined;
+    if (o.dialog && box?.open) all.add(box);
+  }
+  return [...all];
+}
+
+/** modalOf is the modal dialog (modals) an element is in, null for none. */
 function modalOf(el: Element | null | undefined): Element | null {
-  return el?.closest("dialog:modal") || null;
+  return (el && modals().find((d) => d.contains(el))) || null;
 }
 
 /**

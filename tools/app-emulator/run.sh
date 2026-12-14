@@ -96,6 +96,14 @@
 # where APP_EMU_BOOT_TIMEOUT gives none, grows with the host's load, and
 # a run that misses it says how often SystemUI was started and the load.
 #
+# The seconds of the run's parts (AP SteadyTests, D151-F; Q4 of the
+# analysis of the emulator job's runtime): took logs how long each part took,
+# "app-emulator: <part> took <n> s", and where GITHUB_STEP_SUMMARY is set
+# writes the same as one row of a table in the job's summary: the Go build,
+# the servers' start, Gradle's build, the build phase, the wait for the boot
+# past the builds' end and the enrollment. The builds run one after the
+# other; the seconds are run.sh's own clock.
+#
 # The AVD, the servers' stores and the binaries are in the run's work
 # directory, massimo-app-emulator.XXXXXX under TMPDIR (default /tmp),
 # made, swept and kept by tools/workdir/workdir.sh, which the UI suite
@@ -479,6 +487,27 @@ step() {
 	return "$rc"
 }
 
+# took what seconds [note] says how long a part of the run took, in the
+# log and, where GITHUB_STEP_SUMMARY is set, as a row of the table of
+# seconds in the job's summary, whose heading the first row that is written
+# opens (AP SteadyTests, D151-F). A summary that cannot be written fails
+# nothing.
+took_rows=0
+took() {
+	local what=${1//|/\\|} note=${3:-}
+	note=${note//|/\\|}
+	echo "app-emulator: $1 took $2 s${3:+ ($3)}"
+	[ -n "${GITHUB_STEP_SUMMARY:-}" ] || return 0
+	{
+		if [ "$took_rows" -eq 0 ]; then
+			printf '%s\n\n%s\n\n' "### Android emulator run: seconds" "The seconds of the run's parts, one row each, as run.sh's own clock measured them (AP SteadyTests, D151-F)."
+			printf '| What | Seconds | Note |\n|------|--------:|------|\n'
+		fi
+		printf '| %s | %s | %s |\n' "$what" "$2" "$note"
+	} 2>/dev/null >>"$GITHUB_STEP_SUMMARY" || return 0
+	took_rows=$((took_rows + 1))
+}
+
 # devlog prints the device's log from the moment adb sees the emulator,
 # its boot included, the radio's buffer with logcat's own three (main,
 # system, crash), so that how the modem and the SIM came up is there in
@@ -553,19 +582,26 @@ devlog >"$out/logcat.txt" 2>&1 &
 pids+=("$!")
 
 echo "app-emulator: the servers and the app, while it boots"
+go_from=$SECONDS
 servers_build
 go -C "$root" build -o "$work/tally" ./tools/app-emulator/tally
+took "the Go build" $((SECONDS - go_from)) "the web UI's bundle, massimo and tally"
+start_from=$SECONDS
 servers_start a
 servers_start b
 fp_a=$(servers_ready a) || exit 1
 fp_b=$(servers_ready b) || exit 1
+took "the servers' start" $((SECONDS - start_from)) "both servers and their fake Cubes, started and ready"
+gradle_from=$SECONDS
 step env -C "$root/app/android" ./gradlew --no-daemon --console=plain -q :app:assembleFossDebug :app:assembleFossDebugAndroidTest
+took "the Gradle build" $((SECONDS - gradle_from)) "assembleFossDebug and assembleFossDebugAndroidTest"
 
 # the boot's time counted from here, so that a slow first build, which
 # fetches Gradle's libraries, takes none of it
 built=$SECONDS
 budget
 echo "app-emulator: built $((built - started)) s after the emulator's start; its boot and its first setup may take $boot_s s more ($(budget_said))"
+took "the build phase" $((built - started)) "from the emulator's start to the end of the builds"
 until [ "$(booted)" = 1 ]; do
 	kill -0 "$emu_pid" 2>/dev/null || die "the emulator stopped as it booted; its log: $out/emulator.log, the device's: $out/logcat.txt"
 	budget
@@ -579,6 +615,7 @@ until [ -n "$(timeout 10 "$adb" -s "$serial" shell pm path android </dev/null 2>
 done
 echo "app-emulator: booted $((SECONDS - started)) s after its start"
 booted_at=$SECONDS
+took "the wait for the boot past the builds' end" $((booted_at - built)) "from the builds' end; a few seconds where the emulator had booted by then"
 
 # no "isn't responding" dialog, and first, since SystemUI's ANR at its
 # start came about half a minute after the boot: the system kills the
@@ -691,7 +728,9 @@ echo "app-emulator: the finger, enrolled by EnrollTest alone"
 unlocked pin || die "the emulator's lock screen stays before the enrollment; the device's log: $out/logcat.txt"
 guard >"$out/keyguard.log" 2>&1 &
 pids+=("$!")
+enroll_from=$SECONDS
 enrollment
+took "the enrollment" $((SECONDS - enroll_from)) "EnrollTest alone, Gradle's start included"
 
 echo "app-emulator: the suite"
 unlocked pin || die "the emulator's lock screen stays before the suite; the device's log: $out/logcat.txt"

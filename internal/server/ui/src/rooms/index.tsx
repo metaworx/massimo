@@ -20,7 +20,6 @@
  */
 
 import { roomFormKey } from "../model/cube";
-import { fader, type Outcome } from "../shared/action";
 import { forgetForms } from "../shared/forms";
 import { mounter, register } from "../shared/region";
 import { closeHouse, House } from "./House";
@@ -36,22 +35,6 @@ function Rooms() {
 }
 
 const mounts = [mounter("house-slot", () => <House />), mounter("rooms", () => <Rooms />), mounter("unlisted-devices", () => <Unlisted />)];
-
-/** Per room, how its tile's result line is set, a success fading as an action runner's does (fader). */
-const results = new Map<number, (res: Outcome | null) => void>();
-
-/** resultOf sets the result line of the room's tile, as the page has the room when it is set. */
-function resultOf(id: number): (res: Outcome | null) => void {
-  let set = results.get(id);
-  if (!set) {
-    set = fader((res) => {
-      const room = roomOf(id);
-      if (room) roomUI(room).result = res;
-    }, RESULT_FADE_MS);
-    results.set(id, set);
-  }
-  return set;
-}
 
 /** What a load of a Cube's rooms gave of a room: whether it had its virtual wall thermostat, and its devices by their radio addresses. */
 interface Loaded {
@@ -109,13 +92,15 @@ const rooms = register("rooms", {
     takeOpening();
   },
   /**
-   * result shows how an action went on the room's tile (showTileResult), a
-   * success fading after a while; false where the room has no tile, which
+   * result shows how an action went on the room's tile (showTileResult),
+   * state marking what is under way and not a result yet ("waiting"), whose
+   * line has no × and no time; false where the room has no tile, which
    * the page's message line then says.
    */
-  result(id: number, text: string, ok?: boolean): boolean {
-    if (!roomOf(id) || !document.querySelector('.room[data-id="' + id + '"]')) return false;
-    resultOf(id)(text ? { text, ok: !!ok } : null);
+  result(id: number, text: string, ok?: boolean, state?: boolean): boolean {
+    const room = roomOf(id);
+    if (!room || !document.querySelector('.room[data-id="' + id + '"]')) return false;
+    roomUI(room).result = text ? { text, ok: !!ok, state } : null;
     return true;
   },
   /** ui makes what a room's tile keeps, live (roomUI). */

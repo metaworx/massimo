@@ -306,7 +306,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	}
 	for _, k := range slices.Sorted(maps.Keys(settingCaps)) {
 		if _, given := req[k]; given && !principalOf(r).has(settingCaps[k]) {
-			return refuse(http.StatusForbidden, codeCapabilityRequiredToSet, settingCaps[k], k)
+			return refuseCapability(principalOf(r), settingCaps[k], refuse(http.StatusForbidden, codeCapabilityRequiredToSet, settingCaps[k], k))
 		}
 	}
 	type write struct {

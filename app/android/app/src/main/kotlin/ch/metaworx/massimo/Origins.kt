@@ -56,10 +56,13 @@ object Origins {
 
     // about, exit and keep (contract version 7): the app's version, Exit, and Store login in a server's settings (AP MobileApp, Block 19);
     // proofStart and proofFinish, within version 7 on 0.18 and 9 on 0.19, the two messages of the password's proof Store login asks for
-    // (D162-A); takeNode (version 9): the take-on of another server at a server's addresses (AP MobileApp, D164-C)
+    // (D162-A); takeNode (version 9): the take-on of another server at a server's addresses (AP MobileApp, D164-C); backOpen
+    // (version 10): whether the list's page has anything open, which its Back closes (AP AppPages v1.1, Block 3); proofSecond, secondFactor and
+    // oneTimeCode, within version 10: the code of the second factor of a proof's step and the calls of the one-time code's way (Block 5)
     private val connectCalls = setOf(
         "hello", "servers", "save", "remove", "discover", "probe", "trust", "open", "forget", "forgetAll",
-        "session", "signOut", "signOutAll", "settings", "saveSettings", "about", "exit", "keep", "proofStart", "proofFinish", "takeNode",
+        "session", "signOut", "signOutAll", "settings", "saveSettings", "about", "exit", "keep", "proofStart", "proofFinish", "takeNode", "backOpen",
+        "proofSecond", "secondFactor", "oneTimeCode",
     )
     // openServerSettings and openAppSettings (contract version 5) hand over to the connect page, as connect does: the server's
     // page passes no id and reads nothing of them (AP MobileApp, D73-A)
@@ -123,9 +126,37 @@ object Origins {
     }
 
     /**
+     * plain reports whether [url] is an address of plain HTTP, whatever its
+     * host: the one rule of what the app sends to a server by itself, that is
+     * without the user's own act (a tap on the server, docs/app.md, "Over
+     * plain HTTP"). An address it cannot read counts as plain.
+     */
+    fun plain(url: String): Boolean = of(url)?.startsWith("http://") ?: true
+
+    /**
+     * byItself reports whether the app may contact the server at [url]
+     * without the user's act: an `https://` address alone, never a plain
+     * one, in the home network or out of it.
+     */
+    fun byItself(url: String): Boolean = !plain(url)
+
+    /**
+     * keyAllowed reports whether the app may send the kept key (the long-lived
+     * one, not a session) to [url]: an `https://` address alone, never a plain
+     * one, in the home network or out of it, whether the user's tap or the
+     * page starts the login (AP ServerTrust, D26-A; docs/app.md, "The login
+     * by fingerprint"). The same for making a key (AP ServerTrust, D27-A: it
+     * would arrive in the clear): the one rule of every making and send of
+     * the key ([ServerApi.createKey], [ServerApi.loginKey],
+     * [ServerApi.revokeSelf]) and of the sign-in card's notice.
+     */
+    fun keyAllowed(url: String): Boolean = !plain(url)
+
+    /**
      * plainOutside reports a plain-HTTP [url] outside the home network,
-     * where the app sends no kept key (docs/app.md, "The login by
-     * fingerprint"); an address it cannot read counts as one.
+     * where the app relays the password's proof (proofStart, proofFinish);
+     * an address it cannot read counts as one. It says nothing of the key:
+     * that is [keyAllowed].
      */
     fun plainOutside(url: String): Boolean {
         val u = try {

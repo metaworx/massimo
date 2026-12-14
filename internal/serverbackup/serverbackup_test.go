@@ -156,7 +156,8 @@ func noTemporaries(t *testing.T, st *store.Store, out string) {
 }
 
 // A backup made for each kind of recipient reads without the key, opens
-// with it, and gives back the store, its key files and the files beside.
+// with it, and gives back the store and the files beside; it holds no key
+// file (D20-D).
 func TestRoundTrip(t *testing.T) {
 	for _, kind := range []KeyKind{KindPostQuantum, KindX25519, KindSSH} {
 		t.Run(string(kind), func(t *testing.T) {
@@ -179,7 +180,7 @@ func TestRoundTrip(t *testing.T) {
 				t.Fatalf("manifest %+v", got)
 			}
 			v, mr := st.SchemaVersion()
-			if got.Schema != (Schema{v, mr}) || got.Files != (Files{Env: true, TLS: 2}) {
+			if got.Schema != (Schema{v, mr}) || got.Files != (Files{Layout: filesLayout, Env: true, TLS: 2}) {
 				t.Fatalf("schema %+v, files %+v", got.Schema, got.Files)
 			}
 			if c := got.Counts; c.Users != 1 || c.Cubes != 1 || c.Rooms != 2 || c.Integrations != 0 {
@@ -192,8 +193,11 @@ func TestRoundTrip(t *testing.T) {
 				t.Fatalf("node %+v, signature %+v", got.Node, sig)
 			}
 			other, _, _ := ed25519.GenerateKey(rand.Reader)
-			if sig.Verdict(st.NodePublicKey()) != ThisBox || sig.Verdict(other) != OtherBox || sig.Verdict(nil) != OtherBox {
+			if sig.Verdict(st.NodePublicKey()) != ThisBox || sig.Verdict(other) != OtherBox || sig.Verdict(nil) != OtherBox || sig.Verdict() != OtherBox {
 				t.Fatalf("verdicts %v %v %v", sig.Verdict(st.NodePublicKey()), sig.Verdict(other), sig.Verdict(nil))
+			}
+			if sig.Verdict(other, st.NodePublicKey()) != ThisBox {
+				t.Error("a backup signed by one of the box's keys is not this box's")
 			}
 			b, _ := os.ReadFile(out)
 			for _, name := range []string{"anna", "KEQ0000000", "MASSIMO_LISTEN", "certificate"} {
@@ -211,12 +215,10 @@ func TestRoundTrip(t *testing.T) {
 			}
 			abs := func(p string) string { a, _ := filepath.Abs(p); return a }
 			want := map[string]InnerFile{
-				store.FileName:          {store.FileName, RoleStore, abs(store.Path(st.Dir()))},
-				store.OpaqueKeyFileName: {store.OpaqueKeyFileName, RoleOpaqueKey, abs(store.OpaqueKeyPath(st.Dir()))},
-				store.KeyFileName:       {store.KeyFileName, RoleNodeKey, abs(store.KeyPath(st.Dir()))},
-				EnvName:                 {EnvName, RoleEnv, abs(envFile)},
-				"tls/cert.pem":          {"tls/cert.pem", RoleTLSCert, abs(tls[0].Path)},
-				"tls/key.pem":           {"tls/key.pem", RoleTLSKey, abs(tls[1].Path)},
+				store.FileName: {store.FileName, RoleStore, abs(store.Path(st.Dir()))},
+				EnvName:        {EnvName, RoleEnv, abs(envFile)},
+				"tls/cert.pem": {"tls/cert.pem", RoleTLSCert, abs(tls[0].Path)},
+				"tls/key.pem":  {"tls/key.pem", RoleTLSKey, abs(tls[1].Path)},
 			}
 			if len(opened.Files) != len(want) {
 				t.Fatalf("files.json: %+v", opened.Files)
@@ -241,7 +243,7 @@ func TestRoundTrip(t *testing.T) {
 				t.Errorf("left in the directory: %v", left)
 			}
 			if runtime.GOOS != "windows" {
-				for _, name := range []string{store.FileName, store.KeyFileName, "tls/key.pem"} {
+				for _, name := range []string{store.FileName, "tls/key.pem"} {
 					if fi, err := os.Stat(filepath.Join(dir, name)); err != nil || fi.Mode().Perm() != 0o600 {
 						t.Errorf("%s: %v %v", name, fi, err)
 					}
@@ -305,7 +307,7 @@ func TestAgeOpensThePayload(t *testing.T) {
 			t.Errorf("%s is not deflated", f.Name)
 		}
 	}
-	if strings.Join(names, ",") != "files.json,massimo.db,opaque.key,node.key" {
+	if strings.Join(names, ",") != "files.json,massimo.db" {
 		t.Fatalf("the payload's files: %v", names)
 	}
 }

@@ -32,6 +32,14 @@ enum class Opening {
     TRADE,
     ;
 
+    /**
+     * field is how the connect page's list reads the rule, as the server's
+     * `opening` (docs/app.md, within bridge version 10; AP AppPages v1.2,
+     * Block 12): open, ask, login or trade, which the ⋯'s "Open as" shows
+     * with the icon of how it goes.
+     */
+    val field: String get() = name.lowercase()
+
     companion object {
         /**
          * of is what a tap does for a server asked at [ask] (one of

@@ -59,11 +59,12 @@ class HeldTest : EmulatorTest() {
         Prompt.pass(Prompt.login(A))
         signedIn(t)
         toList()
-        // Turn off with a session made from the key: revoked with it, which ends that session too
+        // Forget login with a session made from the key: revoked with it, which ends that session too
         openSettings(id)
         section(id, "login")
         page.click(row(id) + " .server-login-off")
-        page.waitFor("!!conn.servers.find((s) => s.id === ${q(id)}) && !conn.servers.find((s) => s.id === ${q(id)}).login", "the login turned off")
+        confirm()
+        page.waitFor("!!conn.servers.find((s) => s.id === ${q(id)}) && !conn.servers.find((s) => s.id === ${q(id)}).login && !document.querySelector('.float.confirm-box')", "the login forgotten, its question gone")
         val rows = h.since(mark)
         assertTrue("the key $key not revoked: $rows", rows.any { it.action == "token.revoke" && it.target == "token:$key" && it.result == "ok" })
         assertTrue("a session the server ended was logged out: $rows", rows.none { it.action == "logout" })

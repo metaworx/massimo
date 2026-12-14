@@ -35,7 +35,20 @@ class ServerApi(
     private val systemTrust: Prober.SystemTrust = AndroidTrust(),
     private val stopped: () -> Boolean = { false },
     private val proofs: Proofs = Proofs.NONE,
+    private val keyOver: (url: String) -> Boolean = Origins::keyAllowed,
 ) {
+    /**
+     * KeyOverPlain is the refusal to make a key at, or send the kept key to, a
+     * plain `http://` address ([Origins.keyAllowed], AP ServerTrust, D26-A,
+     * D27-A): nothing is sent.
+     * The Bridge refuses first, with its words; this is the last guard of
+     * every way to the key.
+     */
+    class KeyOverPlain : IOException("no key is made or sent over plain HTTP")
+
+    /** keyAllowed says whether the kept key may be sent to [url] ([Origins.keyAllowed]). */
+    fun keyAllowed(url: String): Boolean = keyOver(url)
+
     /**
      * StoppedIO is the refusal to send after the list's Exit (D134-A): a
      * plain broken connection to its callers, never [Refused] or [Failed],
@@ -46,10 +59,13 @@ class ServerApi(
 
     /**
      * Refused is an answer 401: the server takes the bearer no more, or,
-     * for a proof's end, the password was wrong; [code] is the refusal's
-     * code where the server gives one (`login_wrong`), else "".
+     * for a proof's end, the password was wrong, or, for the code of a
+     * second factor, the code; [code] is the refusal's code where the server
+     * gives one (`login_wrong`, `2fa_wrong`), else "", and [params] its
+     * params where it gives them (a wrong code's `tries` left, AP AppPages
+     * v1.1, Block 5), else null.
      */
-    class Refused(message: String, val code: String = "") : IOException(message)
+    class Refused(message: String, val code: String = "", val params: JSONObject? = null) : IOException(message)
 
     /**
      * Failed is any other answer than the one asked for, with the server's
@@ -68,6 +84,37 @@ class ServerApi(
      */
     data class ProofStarted(val login: String, val ke2: String, val ksf: String, val v1: Boolean)
 
+    /**
+     * Proved is what the end of a proof of the password, or a code of its
+     * second factor, answers (AP AppPages v1.1, Block 5): the [Proof] itself,
+     * or a [Step] still pending, which a user with a second factor gets in
+     * place of it (`second`, `pending`, `expires_at`, `recovery_left`, and `skew`; the
+     * server's `login/finish` and `login/second` answer it), for the page to
+     * ask the code of.
+     */
+    sealed class Proved {
+        /** Proof is a proof of the password, good once for its user; never in a log. */
+        data class Proof(val proof: String) : Proved() {
+            override fun toString(): String = "Proof" // never the proof
+        }
+
+        /** Step is the pending step as the server answered it, its four fields and `skew` alone. */
+        data class Step(val step: JSONObject) : Proved() {
+            override fun toString(): String = "Step(${step.optString("second")})"
+        }
+    }
+
+    /**
+     * OneTimeCode is what the server answers the code of a user without a
+     * password (`POST /api/v1/me/second-factor`, with `proof`): the [proof]
+     * of the change asked and the next one-time code, [setupCode], with the
+     * time it ends at, [setupCodeExpiresAt] as the server writes it, "" for
+     * none; never in a log.
+     */
+    data class OneTimeCode(val proof: String, val setupCode: String, val setupCodeExpiresAt: String) {
+        override fun toString(): String = "OneTimeCode" // never a code
+    }
+
     /** Key is an API key just made: shown once, and its row. */
     data class Key(val token: String, val id: Long) {
         override fun toString(): String = "Key(id=$id)" // never the key
@@ -78,9 +125,16 @@ class ServerApi(
      * made from (`token.key_id`, `POST /api/v1/login/key`), 0 for none, the
      * session's own row (`token.id`), its kind (`token.kind`, `session`
      * or `api` for a key the page holds) and when it was made
-     * (`token.created_at`, as the server writes it).
+     * (`token.created_at`, as the server writes it), and whether the user has a second factor (`user.second_factor`).
      */
-    data class Me(val user: String, val keyId: Long, val tokenId: Long = 0, val kind: String = "", val createdAt: String = "")
+    data class Me(
+        val user: String,
+        val keyId: Long,
+        val tokenId: Long = 0,
+        val kind: String = "",
+        val createdAt: String = "",
+        val secondFactor: Boolean = false,
+    )
 
     /**
      * Token is a row of a user's sessions and keys: its id, its kind, `session` or `api`, and when it was made, as the server writes it;
@@ -127,6 +181,7 @@ class ServerApi(
             token?.optLong("id") ?: 0,
             token?.let { ServerStore.str(it, "kind") } ?: "",
             token?.let { ServerStore.str(it, "created_at") } ?: "",
+            o.optJSONObject("user")?.optBoolean("second_factor") ?: false,
         )
     }
 
@@ -160,8 +215,10 @@ class ServerApi(
      * `password_needed`, where none was entered on the session in the last 5 minutes. The server judges `bind_proof`
      * before it takes the password's proof (AP KeyLife, D32-A), so a `clock_off` spends none, and the request sent
      * once more carries the same.
+     * [KeyOverPlain] at a plain address, nothing sent: the key would arrive in the clear.
      */
     fun createKey(base: String, fp: String, session: String, user: String, label: String, bindKey: String = "", bindAlias: String = "", proof: String = ""): Key {
+        if (!keyOver(base)) throw KeyOverPlain()
         val text = send(
             "POST", base, "api/v1/users/${segment(user)}/tokens", fp, session,
             {
@@ -207,18 +264,68 @@ class ServerApi(
     /**
      * proofFinish ends the proof [proofStart] began (`POST
      * /api/v1/login/finish`, without `Authorization`) with [ke3], the
-     * page's, and answers the proof, good once for its user; [Refused]
+     * page's, and answers the proof, good once for its user, or, for a user
+     * with a second factor, the pending step in its place, which [proofSecond]
+     * answers with its code (AP AppPages v1.1, Block 5); [Refused]
      * `login_wrong` for a wrong password.
      */
-    fun proofFinish(base: String, fp: String, login: String, ke3: String): String {
-        val o = request("POST", base, "api/v1/login/finish", fp, null, JSONObject().put("login", login).put("ke3", ke3), HttpURLConnection.HTTP_OK)
+    fun proofFinish(base: String, fp: String, login: String, ke3: String): Proved =
+        proved(base, request("POST", base, "api/v1/login/finish", fp, null, JSONObject().put("login", login).put("ke3", ke3), HttpURLConnection.HTTP_OK))
+
+    /**
+     * proofSecond answers the pending step [pending] of a proof with [code],
+     * the code of the user's second factor or a recovery code (`POST
+     * /api/v1/login/second`, without `Authorization`, at the address the
+     * probe found, over the connection that trusts the pinned fingerprint):
+     * the proof, or a further step. A wrong code is [Refused] `2fa_wrong`
+     * with its `tries` left in [Refused.params], a step too old `2fa_not_started`.
+     */
+    fun proofSecond(base: String, fp: String, pending: String, code: String): Proved =
+        proved(base, request("POST", base, "api/v1/login/second", fp, null, JSONObject().put("pending", pending).put("code", code), HttpURLConnection.HTTP_OK))
+
+    /**
+     * oneTimeCode gives the one-time code [code] of a user who has no
+     * password, with the code of the user's second factor, [factorCode],
+     * where the user has one, for the proof of the change the server asked
+     * the password for (`POST /api/v1/me/second-factor`, with `proof`, AP
+     * AppPages v1.1, Block 5, D15-B): the bearer is the [session] the app
+     * holds, which this marks as unlocked. The answer holds the next code.
+     */
+    fun oneTimeCode(base: String, fp: String, session: String, code: String, factorCode: String): OneTimeCode {
+        val body = JSONObject().put("code", code).put("proof", true).apply { if (factorCode.isNotEmpty()) put("factor_code", factorCode) }
+        val o = request("POST", base, "api/v1/me/second-factor", fp, session, body, HttpURLConnection.HTTP_OK)
+        // at the server's limit of proofs it answers the next code without a proof: the code is spent and shown once, so it is
+        // handed on with an empty [OneTimeCode.proof], which the page takes for no proof
         val proof = ServerStore.str(o, "proof")
-        if (proof.isEmpty()) throw Failed(HttpURLConnection.HTTP_OK, "no proof in the answer")
-        return proof
+        val next = ServerStore.str(o, "setup_code")
+        if (proof.isEmpty() && next.isEmpty()) throw Failed(HttpURLConnection.HTTP_OK, "no proof in the answer")
+        return OneTimeCode(proof, next, ServerStore.str(o, "setup_code_expires_at"))
     }
 
-    /** loginKey makes a session from [key] (`POST /api/v1/login/key`); [Refused] where the server takes the key no more. */
+    // [Proofs.offsetMs] is Date - (clock + skewMs), so a test phone's simulated wrong clock still shows the note; the bridge's `off` adds skewMs back only because its page counts by the real Date.now().
+    // proved is an answer of the proof's end: the pending step it holds, else the proof. The step carries `skew`, the server's
+    // clock less the phone's at [base] in ms as the answers' Date noted it (AP AppPages, Block 13 (D25-A)): the step's note of a
+    // clock that differs, as the server's page shows it.
+    private fun proved(base: String, o: JSONObject): Proved {
+        val second = ServerStore.str(o, "second")
+        val pending = ServerStore.str(o, "pending")
+        if (second.isNotEmpty() && pending.isNotEmpty()) {
+            val step = JSONObject().put("second", second).put("pending", pending)
+            step.put("expires_at", ServerStore.str(o, "expires_at")).put("recovery_left", o.optInt("recovery_left"))
+            step.put("skew", proofs.offsetMs(base))
+            return Proved.Step(step)
+        }
+        val proof = ServerStore.str(o, "proof")
+        if (proof.isEmpty()) throw Failed(HttpURLConnection.HTTP_OK, "no proof in the answer")
+        return Proved.Proof(proof)
+    }
+
+    /**
+     * loginKey makes a session from [key] (`POST /api/v1/login/key`); [Refused] where the server takes the key no more;
+     * [KeyOverPlain] at a plain address, nothing sent.
+     */
     fun loginKey(base: String, fp: String, key: String): String {
+        if (!keyOver(base)) throw KeyOverPlain()
         val o = request("POST", base, "api/v1/login/key", fp, key, JSONObject(), HttpURLConnection.HTTP_OK)
         val token = ServerStore.str(o, "token")
         if (token.isEmpty()) throw Failed(HttpURLConnection.HTTP_OK, "no session in the answer")
@@ -264,9 +371,11 @@ class ServerApi(
      * key itself as the bearer: `DELETE /api/v1/me/token` (AP MobileApp,
      * D80-B), which needs neither the name nor the id, and at a server older
      * than that route, which answers 404 or 405, [revoke] by the user's name
-     * and the key's id. [Refused] where the server takes the key no more.
+     * and the key's id. [Refused] where the server takes the key no more;
+     * [KeyOverPlain] at a plain address, nothing sent.
      */
     fun revokeSelf(base: String, fp: String, key: String, user: String, id: Long) {
+        if (!keyOver(base)) throw KeyOverPlain()
         try {
             request("DELETE", base, "api/v1/me/token", fp, key, null, HttpURLConnection.HTTP_OK)
         } catch (e: Failed) {
@@ -326,7 +435,7 @@ class ServerApi(
                 throw ClockOff(o.optJSONObject("params")?.optLong("offset") ?: 0L)
             }
             val said = ServerStore.str(o, "error").ifEmpty { "status ${a.code}" }
-            if (a.code == HttpURLConnection.HTTP_UNAUTHORIZED) throw Refused(said, refusal)
+            if (a.code == HttpURLConnection.HTTP_UNAUTHORIZED) throw Refused(said, refusal, o.optJSONObject("params"))
             throw Failed(a.code, said, refusal, o.optJSONObject("params"))
         }
     }
@@ -370,7 +479,7 @@ class ServerApi(
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             }
             val code = conn.responseCode
-            // every answer teaches the phone the server's clock
+            // the server's clock, which [KeyProof.note] keeps from an https answer alone
             conn.getHeaderFieldDate("Date", -1L).takeIf { it >= 0 }?.let { proofs.note(base, it) }
             val text = (if (code < 400) conn.inputStream else conn.errorStream)?.use { readAtMost(it) } ?: ""
             return Answer(code, text, proof != null || signed)

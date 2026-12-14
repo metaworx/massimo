@@ -30,6 +30,7 @@ import { Icon } from "../shared/icon";
 import { useLang } from "../shared/lang";
 import { me, whoOf } from "../shared/me";
 import { Dropdown, MENU_BUTTONS, MenuItem } from "../shared/menu";
+import { PageLinks } from "../shared/pagelinks";
 import { isShown, mayShow, page, showView } from "../shared/pages";
 import { Question, useAsk } from "../shared/question";
 import { CardBadges } from "./Cards";
@@ -78,41 +79,12 @@ function cardsOf(section: HTMLElement): Card[] {
 }
 
 /**
- * Switch is a settings page's buttons, view the page it is on: as wide on
- * every page below 900 px for the one shown, the longest name among the
- * pages the role may open (--tab-name), measured while its page is shown,
- * as its own width, to the fraction, also of a name hidden on a phone.
+ * Switch is a settings page's buttons, view the page it is on (the shared
+ * row of shared/pagelinks.tsx), measured again as who is in changes the
+ * buttons shown (their needs classes) and single.
  */
 function Switch({ view, single, shown }: { view: string; single: boolean; shown: boolean }) {
-  const lang = useLang();
-  const ref = useRef<HTMLElement>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: measured again when the page is shown, the language changes or who is in, which changes the buttons shown (its needs classes) and single; the names are read from the drawing itself.
-  useLayoutEffect(() => {
-    const nav = ref.current;
-    if (!nav || !shown || !nav.offsetParent) return;
-    const range = document.createRange();
-    const widths = [...nav.querySelectorAll<HTMLElement>(".page-link")].filter((b) => b.offsetParent).map((b) => {
-      const label = b.querySelector(".page-link-label");
-      if (!label) return 0;
-      range.selectNodeContents(label);
-      return range.getBoundingClientRect().width;
-    });
-    if (widths.length) nav.style.setProperty("--tab-name", Math.ceil(Math.max(...widths)) + "px");
-  }, [shown, lang, single, me.value]);
-  return (
-    <nav ref={ref} class="page-switch" aria-label={t("page.switch")}>
-      {SETTINGS_PAGES.map((p) => {
-        const here = p.view === view;
-        return (
-          <button key={p.view} type="button" class={"page-link " + p.needs + (here ? " current" : "")} data-view={p.view} aria-current={here ? "page" : undefined}
-            title={t(p.key)} onClick={() => here || showView(p.view)}>
-            <Icon symbol={p.icon} cls="ni" />
-            <span class="page-link-label">{t(p.key)}</span>
-          </button>
-        );
-      })}
-    </nav>
-  );
+  return <PageLinks pages={SETTINGS_PAGES} current={view} onPick={showView} shown={shown} watch={[single, me.value]} />;
 }
 
 /**

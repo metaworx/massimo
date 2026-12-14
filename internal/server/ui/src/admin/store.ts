@@ -44,12 +44,12 @@ export const keyIdleDays = signal<number | null>(null);
 /** Keeping the server open turned off in this showing of System settings, whose row stays in sight, off, until it is shown again (AP FirstOwner, D32). */
 export const keptOff = live({ showing: false });
 
-/** Per user's login name, its panel open. */
-export const userUI = liveMap(() => ({ open: false }));
+/** Per user's login name, its panel open, its fold New API key open (AP Dropdowns v1.3, Block 9) and its box Reset password… (v1.4, Block 17). */
+export const userUI = liveMap(() => ({ open: false, keyOpen: false, resetting: false }));
 /** Per identity's form key (identityFormKey), its form that changes the e-mail or the user id shown. */
 export const identityUI = liveMap(() => ({ changing: false }));
-/** Per role's key, its panel open. */
-export const roleUI = liveMap(() => ({ open: false }));
+/** Per role's key, its panel open, and its fold Capabilities open (AP Dropdowns v1.3, Block 9). */
+export const roleUI = liveMap(() => ({ open: false, capsOpen: false }));
 /** Per provider's key, its panel open. */
 export const providerUI = liveMap(() => ({ open: false }));
 
@@ -65,6 +65,11 @@ export const reads = signal(0);
 /** userFormKey is the key of a user's settings form (shared/forms.ts), its identities' under it. */
 export function userFormKey(name: string): string {
   return "users:" + name;
+}
+
+/** passwordFormKey is the key of the form that resets a user's password, under the user's. */
+export function passwordFormKey(name: string): string {
+  return userFormKey(name) + ":password";
 }
 
 /** identityFormKey is the key of the form that changes a user's identity, under the user's. */

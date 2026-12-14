@@ -34,8 +34,8 @@ is kept as the document writes it, which the sign-in compares exactly.
 ## Adding it in Massimo
 
 As the owner (the capability `auth`),
-System settings → Sign-in providers → **Add a provider**: a key (`nextcloud`),
-the name on the button (`Nextcloud`), the issuer,
+System settings → Sign-in providers → the card's menu ⋯ → **Add a provider…**:
+a key (`nextcloud`), the name on the button (`Nextcloud`), the issuer,
 the client ID and the client secret.
 The secret is written only; the page never shows it again.
 Massimo keeps it sealed with a key derived from `opaque.key` beside the store,
@@ -72,7 +72,9 @@ in this order:
      a second address never matches.
    - **Linked by the user**:
      a signed-in user links its own account in My profile → **Linked accounts**,
-     **Link Nextcloud**, by signing in there once.
+     **Link Nextcloud**, by signing in there once
+     (where the user has an account there already, it is the account's **⋯** →
+     **Link Nextcloud again**).
      My profile then shows the account that came back,
      so that one signed in at Nextcloud with another account sees it,
      and **Link** binds it, replacing the user's other link at that provider.

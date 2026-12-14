@@ -71,8 +71,6 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     the budget reconnects; `serve -log` writing twice under a supervisor that
     keeps stderr; `detailsPanel` and `stepper` in components.js, written and
     without a caller; a UI test for each new panel in tools/ui-test/;
-    `api: token not resolved` logged at ERROR for a request cancelled
-    during the auth check;
     the update's own command marked dropped at the next start;
     a note in README.md and docs/update-windows.md
     that a Windows service created before v0.7.0 needs `install` again
@@ -134,3 +132,18 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     a relay of the question through the server's remote address
     (the signature would have to cover the server's own addresses);
     traffic over http stays readable on that network either way.
+22. **The app's page in TSX** (no plan yet; the owner, 2026-12-13):
+    the rest of the app's connect page (`internal/server/ui/connect.js`,
+    a plain script of about 2,400 lines) moves into parts in TSX,
+    as the server's page is built,
+    so that it shares the server page's code instead of keeping its own.
+    What has a twin on the server's page is shared already;
+    the rest is left, the Login section among it.
+    Open points for its plan:
+    the trust of a plain-HTTP LAN address (the whole-code review of 2026-12-11,
+    findings H6 and H10, a design decision still open),
+    which changes the probe and the session check this move rewrites:
+    decided first, or with it;
+    the Android tests' selectors
+    (`ListTest`, `TapTest`, `EmulatorTest` and the rest),
+    kept or moved with it.

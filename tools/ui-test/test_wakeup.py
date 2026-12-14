@@ -8,7 +8,7 @@ fake Cube; the routes have their Go tests
 import json
 import re
 
-from helpers import (REPAIR_BUDGET, RepairStub, AUTO_TILE, answer_all, assert_busy, hold, named_buttons, scroll_width, sent_requests, stub_me, unhold,
+from helpers import (REPAIR_BUDGET, RepairStub, AUTO_TILE, answer_all, assert_busy, choose_dots, hold, named_buttons, scroll_width, sent_requests, stub_me, unhold,
                      wait_held, wait_until)
 
 
@@ -67,7 +67,7 @@ def test_wake_up_a_device(page, case):
         tile.locator(".room-name-btn").click()
         device = tile.locator(".device").first
         device.wait_for(state="visible")
-        device.locator(".repair-open").click()
+        choose_dots(device, ".repair-open")
         box = page.locator(".device .repair-box:not(.hidden)").first
         box.wait_for(state="visible")
         wakeup = box.locator(".repair-item[data-repair=wakeup]")

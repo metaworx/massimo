@@ -12,6 +12,10 @@ import (
 // Version is a parsed version string as `git describe --tags --dirty`
 // prints it: a semantic version tag, optionally followed by the number of
 // commits since that tag and the commit hash (-3-g1a2b3c4) and by -dirty.
+// A build of a release line that has no tag yet is named for the line by
+// packaging/version.sh, v0.19.0-0.dev-4242-g1a2b3c4: the pre-release 0.dev
+// sorts below every other label of its version and above the lines before
+// it, and its count orders the builds among themselves.
 type Version struct {
 	Major, Minor, Patch int
 	Pre                 []string // pre-release identifiers: "alpha", "9"

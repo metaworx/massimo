@@ -22,7 +22,7 @@ import urllib.error
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import api_call
-from helpers import (commit_field, held_timers, own_id, safe_route, scaled_ms, settled, show_view, stub_me, wait_until, FAKE_PUSH, reload_with,
+from helpers import (choose_dots, commit_field, held_timers, own_id, safe_route, scaled_ms, settled, show_view, stub_me, wait_until, FAKE_PUSH, reload_with,
                      page_text)
 
 
@@ -201,7 +201,7 @@ def test_this_browser_on_and_off(page, case):
 
 def test_another_device_removed(page, case):
     """A device of the user's other than this browser is listed with its
-    name and removed by its Remove."""
+    name and removed by Remove in its ⋯ menu."""
     try:
         reload_with(page, FAKE_PUSH)
         made = page.evaluate("""async () => {
@@ -217,7 +217,7 @@ def test_another_device_removed(page, case):
         device.wait_for(state="visible")
         assert device.locator(".flag").count() == 0, "not this browser"
         assert page_text(page, "notify.added", **{"when": ""}).strip() in device.inner_text()
-        device.locator("button").click()
+        choose_dots(device, ".remove-device")
         device.wait_for(state="detached")
         assert not [s for s in api_call("GET", "api/v1/me/push") if s["label"] == label]
     finally:

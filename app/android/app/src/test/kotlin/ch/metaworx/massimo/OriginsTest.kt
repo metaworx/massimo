@@ -21,6 +21,24 @@ class OriginsTest {
     }
 
     @Test
+    fun plainHttpIsNeverContactedByItself() {
+        // AP ServerTrust, Block 1: the one rule of what the app sends without the user's act
+        for (u in listOf("http://massimo.example.net/", "http://192.168.1.20:8099/", "http://10.0.0.5/massimo/", "http://[fd00::20]:8099/", "HTTP://Massimo.Example.net/", "http://massimo.local/")) {
+            assertTrue(u, Origins.plain(u))
+            assertFalse(u, Origins.byItself(u))
+        }
+        for (u in listOf("https://massimo.example.net/", "https://192.168.1.20:8099/", "https://[fd00::20]:8443/", "HTTPS://Massimo.Example.net/")) {
+            assertFalse(u, Origins.plain(u))
+            assertTrue(u, Origins.byItself(u))
+        }
+        // an address that cannot be read counts as plain, as for plainOutside
+        for (u in listOf("", "massimo.example.net", "ftp://massimo.example.net/", "http://", "https://[bad")) {
+            assertTrue(u, Origins.plain(u))
+            assertFalse(u, Origins.byItself(u))
+        }
+    }
+
+    @Test
     fun noOriginButOfHttp() {
         assertNull(Origins.of("ftp://massimo.example.net/"))
         assertNull(Origins.of("file:///data/local/tmp/x.html"))
@@ -53,7 +71,11 @@ class OriginsTest {
         val v7 = listOf("about", "exit", "keep", "proofStart", "proofFinish")
         // contract version 9: the take-on of another server at a server's addresses (AP MobileApp, D164-C)
         val v9 = listOf("takeNode")
-        for (call in connect + v3 + v7 + v9) {
+        // contract version 10: whether the list's page has anything open, which the app's Back follows (AP AppPages v1.1, Block 3)
+        val v10 = listOf("backOpen")
+        // within version 10: the code of the second factor of a proof's step, and the one-time code's way (AP AppPages v1.1, Block 5)
+        val second = listOf("proofSecond", "secondFactor", "oneTimeCode")
+        for (call in connect + v3 + v7 + v9 + v10 + second) {
             assertTrue(call, Origins.allowed(Caller.CONNECT, call))
             assertFalse(call, Origins.allowed(Caller.SERVER, call))
         }
@@ -102,7 +124,19 @@ class OriginsTest {
     }
 
     @Test
-    fun noKeyOverPlainHttpOutside() {
+    fun theKeyGoesOverHttpsAlone() {
+        // AP ServerTrust, D26-A: the home network's private ranges are no exception
+        for (u in listOf("http://massimo.example.net/", "http://8.8.8.8:8099/", "http://192.168.1.20:8099/", "http://10.0.0.5/massimo/",
+            "http://[fd00::20]:8099/", "http://127.0.0.1:8099/", "http://massimo.local/", "http://box/", "", "http://bad host/")) {
+            assertFalse(u, Origins.keyAllowed(u))
+        }
+        for (u in listOf("https://massimo.example.net/", "https://192.168.1.20:8099/", "https://[fd00::20]:8443/", "HTTPS://Massimo.Example.net/")) {
+            assertTrue(u, Origins.keyAllowed(u))
+        }
+    }
+
+    @Test
+    fun theProofsRuleIsPlainHttpOutsideTheHomeNetwork() {
         assertTrue(Origins.plainOutside("http://massimo.example.net/"))
         assertTrue(Origins.plainOutside("http://8.8.8.8:8099/"))
         assertFalse(Origins.plainOutside("http://192.168.1.20:8099/"))

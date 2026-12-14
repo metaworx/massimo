@@ -26,6 +26,7 @@ const CHOICES: Record<string, Record<string, string>> = {
   blink: { system: "appearance.blinkSystem", on: "appearance.blinkOn", first: "appearance.blinkFirst", off: "appearance.blinkOff" },
   iconWindow: { sash: "appearance.iconWindowSash", paned: "appearance.iconWindowPaned" },
   iconRadio: { wifi: "appearance.iconRadioWifi", tower: "appearance.iconRadioTower" },
+  iconFactor: { keys: "appearance.iconFactorKeys", shield: "appearance.iconFactorShield", phone: "appearance.iconFactorPhone" },
 };
 
 /** settingText is a setting's value as My settings shows it. */

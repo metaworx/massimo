@@ -99,7 +99,7 @@ func TestSnapshotWhileAWriterWrites(t *testing.T) {
 }
 
 // A node's signature verifies with its public key, this box's as read
-// from node.key, and with no other key or message.
+// from identity.key, and with no other key or message.
 func TestVerifyNode(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -109,10 +109,11 @@ func TestVerifyNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub, err := ReadNodePublicKey(dir)
-	if err != nil || !pub.Equal(s.NodePublicKey()) {
-		t.Fatalf("read %x, the store's %x: %v", pub, s.NodePublicKey(), err)
+	keys, err := ReadNodeKeys(context.Background(), dir)
+	if err != nil || len(keys) == 0 || !keys[0].Equal(s.NodePublicKey()) {
+		t.Fatalf("read %x, the store's %x: %v", keys, s.NodePublicKey(), err)
 	}
+	pub := keys[0]
 	if !VerifyNode(msg, sig, pub) {
 		t.Fatal("the node's own signature")
 	}
@@ -131,7 +132,7 @@ func TestVerifyNode(t *testing.T) {
 			t.Errorf("%s verified", name)
 		}
 	}
-	if _, err := ReadNodePublicKey(t.TempDir()); err == nil {
-		t.Fatal("a directory without node.key")
+	if _, err := ReadNodeKeys(context.Background(), t.TempDir()); err == nil {
+		t.Fatal("a directory without a key file")
 	}
 }

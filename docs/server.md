@@ -88,8 +88,15 @@ The Cube's own memory and the radio are eQ-3's and out of reach.
   wrapped bytes).
   The server stores the user's OPAQUE record,
   no hash of anything the client sends;
-  guessing against a copy of the store needs the server's `opaque.key` as well,
+  guessing against a copy of the store needs the server's key file
+  (`identity.key`) as well,
   and then costs an argon2id per guess, at the record's parameters.
+  A backup made before may still hold it (as `opaque.key` in one from before
+  the key file, as `identity.key` in one made with `-key-in-backups` since):
+  the keys derived from it, the box's CA included,
+  are known to whoever can open one,
+  and a new key, a later release's command, closes that;
+  the server's warning about the key file says so.
   A new password is a new registration and a new export key,
   so the client wraps the data key again in the same step.
 - **Sharing** is wrapping the data key for another user.
@@ -138,7 +145,7 @@ and the passphrase-encrypted export that design.md section 7 already asks for
 (argon2id and AES-GCM).
 This plan was replaced, and no `internal/seal` exists:
 `internal/store/secret.go` seals the secrets in the database
-(AES-GCM under a key derived from `opaque.key`),
+(AES-GCM under a key derived from `identity.key`),
 and `internal/serverbackup` encrypts the server backups with age.
 Column encryption has not come.
 
