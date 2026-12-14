@@ -2940,6 +2940,10 @@ The phone signs by the server's clock, not its own (D161-C), which may be any
 amount off: every answer of the server carries its `Date` header, the errors
 and `clock_off` included, and the app keeps the difference between that and
 its own clock, correcting its estimate of the server's time with each answer.
+The app takes the `Date` of `https://` answers alone, since a plain one can be
+forged: an `http://` address is read by what was learnt at the same server's
+`https://` address, else by the phone's own clock, and no `clock_off` there is
+corrected from its `Date` (docs/app.md, "The server's clock").
 `t` is the Unix time in seconds of the server's clock as the phone estimates
 it, and `d` the correction it applied, its own clock less the server's in
 signed seconds (optional; the server only logs it, in the warning of a

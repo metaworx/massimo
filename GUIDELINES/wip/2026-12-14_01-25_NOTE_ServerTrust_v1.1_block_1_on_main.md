@@ -35,17 +35,24 @@ The deviations the block already had on `maint/0.18` stay in the NOTE
   The connect page's row menu follows `plainHTTP`, the page's twin of `keyAllowed`,
   so that its Open icon matches what the tap does.
 
-## Decisions not carried out in this run
+- **D32-A (the owner's):
+  the clock of a plain answer's `Date` is not learnt.**
+  Block 1's bullet on `KeyProof.note`,
+  carried out as a follow-up on `main`, after the merge:
+  `note` ignores an `http://` address,
+  and `offsetMs` of one takes what was learnt
+  at the same server's `https://` address, else 0.
+  "The same server" is the app's entry with its `lan` and `remote`;
+  where more than one entry has the `http://` address, none is taken.
 
-- **D32-A: the clock learnt from a plain answer's `Date` is dropped for `http://`.**
-  `KeyProof.note` takes the server's clock from every answer's `Date`.
-  A forged `Date` at a plain address makes the phone sign a window of the
-  attacker's choosing, and `t` and `d` are unsigned,
-  so he can collect the signature of a window to come and replay it later with a
-  token he saw.
-  The decision: `note` ignores a plain origin,
-  and `offsetMs` for a plain origin takes the offset of the same server's
-  `https://` address, else 0.
-  A phone clock over 30 seconds off, never seen at `https://`,
-  then gets `clock_off` at a plain address, in words, with no self-correction.
-  It is a follow-up block on `main`, not part of this merge.
+## Findings left open
+
+- **A clock over 30 seconds off is not corrected at a plain address
+  where nothing was learnt at `https://`.**
+  What was learnt is in memory alone, and only `ServerApi`'s answers teach it,
+  not the probe's `GET /healthz`,
+  so after a start of the app a home `http://` `lan` address
+  may be read by the phone's own clock although the server has an `https://` one.
+  The texts of `clock_off` still say "Try again",
+  and the page's `proof(true)` asks `GET /healthz` there for nothing.
+  docs/app.md, "The server's clock", says what the user sees.

@@ -57,7 +57,7 @@ class MassimoApp : Application() {
         logins = LoginStore(File(filesDir, "logins.json"))
         gone = GoneStore(File(filesDir, "gone.json"))
         bindKeys = BindKey(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE))
-        keyProof = KeyProof(bindKeys)
+        keyProof = KeyProof(bindKeys, servers::secureOf)
         runCatching { keeper.leaveForgotten(servers, logins) }
     }
 
