@@ -4,7 +4,9 @@
 
 On the Cubes' LAN the server needs no settings to begin with:
 while there are no users,
-the web UI, `http://<the box>:8099/`,
+the web UI, `https://<the box>:8099/`
+(the browser warns once about the box's own certificate:
+compare its fingerprint with the one in the server's log),
 asks whoever opens it from the local network to create the first owner,
 in its sign-in card at each load:
 **Skip for now** shows the page without an owner until the next load,

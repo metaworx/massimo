@@ -35,11 +35,11 @@ func TestBoxBackupRoundTrip(t *testing.T) {
 	if _, err := certs.Generate(oldCert, oldKey, []string{"localhost"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	src, err := tlsSource(o, listen, oldDir, boxIdentity{key: old.CAKey(), node: old.NodeID()}, quietLog())
+	src, err := sourceFor(o, listen, oldDir, boxIdentity{key: old.CAKey(), node: old.NodeID()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	statements := src.(*certs.Box).Statements()
+	statements := src.Box().(*certs.Box).Statements()
 	if len(statements) != 1 {
 		t.Fatalf("statements %+v", statements)
 	}
@@ -125,11 +125,11 @@ func TestBoxBackupRoundTrip(t *testing.T) {
 	if err != nil || !ca.Equal(old.CAKey()) {
 		t.Fatalf("the restored key: %v", err)
 	}
-	src, err = tlsSource(o, listen, dir, boxIdentity{key: ca, node: old.NodeID()}, quietLog())
+	src, err = sourceFor(o, listen, dir, boxIdentity{key: ca, node: old.NodeID()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	box := src.(*certs.Box)
+	box := src.Box().(*certs.Box)
 	newCert, newKey := certs.BoxPaths(dir)
 	if b, err := os.ReadFile(newKey); err != nil || bytes.Equal(b, key) {
 		t.Errorf("the restored box's certificate key: %v", err)

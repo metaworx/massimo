@@ -270,6 +270,34 @@ func TestBoxNameLimit(t *testing.T) {
 	onlyInside(t, leaf3, ca3)
 }
 
+// With acme MASSIMO_TLS_NAMES names the public certificate, so neither
+// notice says to add a name there.
+func TestBoxNoticesUnderACME(t *testing.T) {
+	t.Parallel()
+	for _, public := range []bool{false, true} {
+		o := boxOptions(t.TempDir(), newKey(t))
+		o.NamesArePublic = public
+		o.Names = append(o.Names, "box.example.invalid")
+		log, logged := testkit.LogWatch(nil)
+		o.Log = log
+		openBox(t, o)
+		_, _, err := IssueBox(o, []string{"box.example.invalid"})
+		if err == nil {
+			t.Fatal("a name outside the limit signed")
+		}
+		said := "with acme MASSIMO_TLS_NAMES names the public certificate"
+		if got := strings.Contains(err.Error(), said); got != public {
+			t.Errorf("acme %v: the command says %v", public, err)
+		}
+		if got := logged.Count(0, testkit.Contains("left out of the certificate", said)) == 1; got != public {
+			t.Errorf("acme %v: the start's notice", public)
+		}
+		if got := logged.Count(0, testkit.Contains("left out of the certificate", "add them to MASSIMO_TLS_NAMES")) == 1; got == public {
+			t.Errorf("acme %v: the start's notice", public)
+		}
+	}
+}
+
 // The negative control of onlyInside: one entry outside the limit makes
 // the whole certificate fail, also for a name inside it.
 func TestOneEntryOutsideFails(t *testing.T) {

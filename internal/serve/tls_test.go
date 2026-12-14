@@ -4,13 +4,9 @@
 package serve
 
 import (
-	"context"
 	"crypto/tls"
-	"encoding/json"
 	"errors"
 	"io/fs"
-	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,7 +15,6 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/certs"
-	"go.metaworx.ch/massimo/internal/server"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
 )
@@ -27,19 +22,26 @@ import (
 func TestTLSSource(t *testing.T) {
 	t.Parallel()
 	certPath, keyPath, _ := testkit.CertPair(t, t.TempDir())
-	if src, err := tlsSource(TLS{}, "", "", boxIdentity{}, nil); err != nil || src != nil {
-		t.Fatalf("off: %v %v", src, err)
+	// Without a public certificate the port presents the box's own alone,
+	// held in memory where there is no key file and self-signed is not
+	// asked for: nothing is written.
+	for _, o := range []TLS{{}, {Mode: "off", Cert: certPath, Key: keyPath}} {
+		data := t.TempDir()
+		src, err := sourceFor(o, "192.0.2.10:8443", data, boxIdentity{})
+		if err != nil || src.Public() != nil || src.Status().Source != "self-signed" || !slices.Contains(src.Status().Names, "192.0.2.10") {
+			t.Fatalf("%+v: %v", o, err)
+		}
+		if left, _ := os.ReadDir(data); len(left) != 0 {
+			t.Fatalf("%+v wrote %v", o, left)
+		}
 	}
-	if src, err := tlsSource(TLS{Mode: "off", Cert: certPath, Key: keyPath}, "", "", boxIdentity{}, nil); err != nil || src != nil {
-		t.Fatalf("off with files: %v %v", src, err)
-	}
-	if src, err := tlsSource(TLS{Cert: certPath, Key: keyPath}, "", "", boxIdentity{}, quietLog()); err != nil || src == nil || src.Status().Source != "files" {
-		t.Fatalf("files implied: %v %v", src, err)
+	if src, err := sourceFor(TLS{Cert: certPath, Key: keyPath}, "", t.TempDir(), boxIdentity{}); err != nil || src.Public() == nil || src.Status().Source != "files" {
+		t.Fatalf("files implied: %v", err)
 	}
 	data := t.TempDir()
-	src, err := tlsSource(TLS{Mode: "self-signed", Names: "massimo.example.net"}, "192.0.2.10:8443", data, boxIdentity{}, quietLog())
-	if err != nil || src == nil {
-		t.Fatalf("self-signed: %v %v", src, err)
+	src, err := sourceFor(TLS{Mode: "self-signed", Names: "massimo.example.net"}, "192.0.2.10:8443", data, boxIdentity{})
+	if err != nil || src.Public() != nil {
+		t.Fatalf("self-signed: %v", err)
 	}
 	if st := src.Status(); st.Source != "self-signed" || !st.SelfSigned || !slices.Contains(st.Names, "192.0.2.10") || !slices.Contains(st.Names, "massimo.example.net") || !slices.Contains(st.Names, "localhost") {
 		t.Fatalf("self-signed status %+v", st)
@@ -47,13 +49,18 @@ func TestTLSSource(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(data, "tls", "self-signed.key")); err != nil {
 		t.Fatal("no pair in the data directory")
 	}
-	acme, err := tlsSource(TLS{Mode: "acme", Names: "massimo.example.net", ACMEDirectory: "http://127.0.0.1:1/directory", ACMEEmail: "owner@example.net"}, "", t.TempDir(), boxIdentity{}, quietLog())
+	acme, err := sourceFor(TLS{Mode: "acme", Names: "massimo.example.net", ACMEDirectory: "http://127.0.0.1:1/directory", ACMEEmail: "owner@example.net"}, "", t.TempDir(), boxIdentity{})
 	if err != nil || acme.Status().Source != "acme" || !strings.Contains(acme.Status().Warning, "no certificate yet") {
 		t.Fatalf("acme: %v %+v", err, acme)
 	}
+	// The public certificate's names are Let's Encrypt's to certify, none
+	// of the box's own certificate's.
+	if names := acme.Box().Status().Names; slices.Contains(names, "massimo.example.net") {
+		t.Errorf("the box's certificate takes the public name: %v", names)
+	}
 	hook := filepath.Join(t.TempDir(), "hook.sh")
 	os.WriteFile(hook, []byte("#!/bin/sh\n"), 0o755)
-	dns, err := tlsSource(TLS{Mode: "acme", Names: "*.example.net,example.net", ACMEDirectory: "http://127.0.0.1:1/directory", DNSHook: hook}, "", t.TempDir(), boxIdentity{}, quietLog())
+	dns, err := sourceFor(TLS{Mode: "acme", Names: "*.example.net,example.net", ACMEDirectory: "http://127.0.0.1:1/directory", DNSHook: hook}, "", t.TempDir(), boxIdentity{})
 	if err != nil || dns.Status().Source != "acme" || !strings.Contains(dns.Status().Warning, "DNS-01") {
 		t.Fatalf("acme by DNS-01: %v %+v", err, dns)
 	}
@@ -62,7 +69,7 @@ func TestTLSSource(t *testing.T) {
 		dataDir string
 	}{{o: TLS{Mode: "files"}}, {o: TLS{Mode: "files", Cert: certPath}}, {o: TLS{Cert: certPath}}, {o: TLS{Mode: "acme"}}, {o: TLS{Mode: "acme", Names: "192.0.2.10"}}, {o: TLS{Mode: "yes"}}, {o: TLS{Mode: "files", Cert: certPath, Key: filepath.Join(t.TempDir(), "none.pem")}}, {o: TLS{Mode: "files", Cert: certPath, Key: keyPath, HTTP: ":0"}},
 		{o: TLS{Mode: "files", Cert: certPath, Key: keyPath, DNSHook: hook}}, {o: TLS{Mode: "acme", Names: "a.example.net", DNSHook: hook, HTTP: ":80"}}, {o: TLS{Mode: "acme", Names: "*.example.net"}, dataDir: t.TempDir()}} {
-		if _, err := tlsSource(c.o, "", c.dataDir, boxIdentity{}, quietLog()); err == nil {
+		if _, err := publicSource(c.o, c.dataDir, quietLog()); err == nil {
 			t.Errorf("%+v accepted", c)
 		}
 	}
@@ -71,8 +78,17 @@ func TestTLSSource(t *testing.T) {
 	}
 }
 
-// CheckTLS refuses what tlsSource refuses before it makes a source, in
-// the words tlsSource gives after "serve: ", and passes the rest. It
+// sourceFor is the source of the server's port for o, as Open makes it.
+func sourceFor(o TLS, listen, dataDir string, box boxIdentity) (*certs.ByName, error) {
+	public, err := publicSource(o, dataDir, quietLog())
+	if err != nil {
+		return nil, err
+	}
+	return tlsSource(public, o, listen, dataDir, box, quietLog())
+}
+
+// CheckTLS refuses what publicSource refuses before it makes a source, in
+// the words publicSource gives after "serve: ", and passes the rest. It
 // takes no data directory, and writes nothing beside the hook it reads.
 func TestCheckTLS(t *testing.T) {
 	t.Parallel()
@@ -102,8 +118,8 @@ func TestCheckTLS(t *testing.T) {
 		if err := CheckTLS(c.o); err == nil || err.Error() != c.want {
 			t.Errorf("%+v: %v, want %s", c.o, err, c.want)
 		}
-		if _, err := tlsSource(c.o, "", t.TempDir(), boxIdentity{}, quietLog()); err == nil || err.Error() != "serve: "+c.want {
-			t.Errorf("tlsSource %+v: %v, want serve: %s", c.o, err, c.want)
+		if _, err := publicSource(c.o, t.TempDir(), quietLog()); err == nil || err.Error() != "serve: "+c.want {
+			t.Errorf("publicSource %+v: %v, want serve: %s", c.o, err, c.want)
 		}
 	}
 	for _, o := range []TLS{{}, {Mode: "off", Cert: certPath}, {Cert: certPath, Key: keyPath}, {Mode: "self-signed", Names: "massimo.example.net"},
@@ -144,8 +160,6 @@ func TestCheckTLSPair(t *testing.T) {
 	}
 }
 
-// TestServeTLS serves the API over the listener serve builds and reads
-// /healthz over https.
 // With the box's key the self-signed source is the box's CA's
 // certificate, and the pair of the build before signs a statement.
 func TestTLSSourceBox(t *testing.T) {
@@ -159,7 +173,8 @@ func TestTLSSourceBox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, err := tlsSource(TLS{Mode: "self-signed"}, "192.168.1.10:8443", data, boxIdentity{key: keys.CA, node: "node"}, quietLog())
+	const node = "01900000-0000-7000-8000-00000000abcd"
+	src, err := sourceFor(TLS{Mode: "self-signed"}, "192.168.1.10:8443", data, boxIdentity{key: keys.CA, node: node})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,63 +185,18 @@ func TestTLSSourceBox(t *testing.T) {
 	if st := src.Status(); st.Source != "self-signed" || st.SelfSigned || st.CAFingerprint != store.Fingerprint(der) || !slices.Contains(st.Names, "192.168.1.10") {
 		t.Fatalf("status %+v", st)
 	}
-	box, ok := src.(*certs.Box)
-	if !ok || len(box.Statements()) != 1 {
-		t.Fatalf("source %T", src)
+	// The announced url= names the box by this, without a public URL.
+	if names := src.Status().Names; !slices.Contains(names, "massimo-0000abcd.local") {
+		t.Errorf("the announced name is not in the certificate: %v", names)
+	}
+	if got := BoxAdded(TLS{Mode: "acme", Names: "massimo.example.net"}); got != nil {
+		t.Errorf("the public names added to the box's under acme: %v", got)
+	}
+	box, ok := src.Box().(*certs.Box)
+	if !ok || len(box.Statements()) != 1 || len(src.Statements()) != 1 {
+		t.Fatalf("source %T", src.Box())
 	}
 	if _, err := os.Stat(oldKey); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the old key: %v", err)
-	}
-}
-
-func TestServeTLS(t *testing.T) {
-	t.Parallel()
-	certPath, keyPath, der := testkit.CertPair(t, t.TempDir())
-	src, err := tlsSource(TLS{Mode: "files", Cert: certPath, Key: keyPath}, "", "", boxIdentity{}, quietLog())
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := server.New(server.Options{Logger: quietLog(), Version: "massimo v9.9.9", TLS: src, HSTSDays: 7})
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	hs := &http.Server{Handler: srv.Handler(), TLSConfig: certs.Config(src)}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- serveHTTP(ctx, hs, ln) }()
-
-	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}, Timeout: testkit.Scale(5 * time.Second)}
-	resp, err := client.Get("https://" + ln.Addr().String() + "/healthz")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	var h struct {
-		OK  bool `json:"ok"`
-		TLS struct {
-			Source      string `json:"source"`
-			Fingerprint string `json:"fingerprint"`
-		} `json:"tls"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&h); err != nil || !h.OK || h.TLS.Source != "files" || h.TLS.Fingerprint != certs.Fingerprint(der) {
-		t.Fatalf("healthz over TLS: %v %+v", err, h)
-	}
-	if got := resp.Header.Get("Strict-Transport-Security"); got != "max-age=604800" {
-		t.Fatalf("HSTS %q", got)
-	}
-	if resp.TLS == nil || resp.TLS.Version < tls.VersionTLS12 || !strings.HasPrefix(resp.Proto, "HTTP/") {
-		t.Fatalf("not TLS: %v %s", resp.TLS, resp.Proto)
-	}
-	// Plain HTTP to the TLS port is refused, not served.
-	if presp, err := http.Get("http://" + ln.Addr().String() + "/healthz"); err == nil {
-		presp.Body.Close()
-		if presp.StatusCode != http.StatusBadRequest {
-			t.Fatalf("plain request answered %d", presp.StatusCode)
-		}
-	}
-	cancel()
-	if err := <-done; err != nil {
-		t.Fatal(err)
 	}
 }

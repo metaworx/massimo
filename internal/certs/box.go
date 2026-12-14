@@ -81,6 +81,10 @@ type BoxOptions struct {
 	// Names are the names and addresses of the box (Names), Added those
 	// the admin added (MASSIMO_TLS_NAMES), which the name limit permits.
 	Names, Added []string
+	// NamesArePublic says that MASSIMO_TLS_NAMES names the public
+	// certificate (acme), so that no name can be added to what the CA
+	// signs, and the notices do not say to add one there.
+	NamesArePublic bool
 	// Hostname is the box's host name; "" takes os.Hostname.
 	Hostname string
 	// Log takes the notices; nil is slog.Default().
@@ -104,6 +108,14 @@ func (o BoxOptions) withDefaults() BoxOptions {
 
 func (o BoxOptions) ca() boxCA {
 	return boxCA{dataDir: o.DataDir, key: o.Key, short: ShortName(o.Hostname), added: o.Added}
+}
+
+// addName is what to do about a name the CA may not sign.
+func (o BoxOptions) addName(what string) string {
+	if o.NamesArePublic {
+		return "with acme MASSIMO_TLS_NAMES names the public certificate, so no name can be added to what the box's CA signs"
+	}
+	return "add " + what + " to MASSIMO_TLS_NAMES"
 }
 
 // Box serves the box certificate and renews it (Check).
@@ -160,7 +172,7 @@ func OpenBox(o BoxOptions) (*Box, error) {
 	o.ca().notTaken(ca, o.Log)
 	limit := LimitOf(ca)
 	if left := outside(limit, o.Names); len(left) > 0 {
-		o.Log.Warn("tls: left out of the certificate, outside the names the box's CA may sign; add them to MASSIMO_TLS_NAMES", "names", left)
+		o.Log.Warn("tls: left out of the certificate, outside the names the box's CA may sign; "+o.addName("them"), "names", left)
 	}
 	if !issued {
 		if missing := Missing(f.Status().Names, inside(limit, o.Names)); len(missing) > 0 {
@@ -229,7 +241,7 @@ func IssueBox(o BoxOptions, required []string) (st Status, left []string, err er
 	}
 	limit := LimitOf(ca)
 	if out := outside(limit, required); len(out) > 0 {
-		return Status{}, nil, fmt.Errorf("tls: the box's CA may not sign %s; add to MASSIMO_TLS_NAMES what it is to sign", strings.Join(out, ", "))
+		return Status{}, nil, fmt.Errorf("tls: the box's CA may not sign %s; %s", strings.Join(out, ", "), o.addName("what it is to sign"))
 	}
 	st, err = issueLeaf(o, ca, o.Names)
 	return st, outside(limit, o.Names), err
