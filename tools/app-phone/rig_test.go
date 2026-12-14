@@ -232,18 +232,24 @@ func TestOnFreezesAtTheRow(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(store), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	sql := func(q string) {
+	// The store is in WAL mode, as a server's is, so that on's polls, which
+	// read it while the rows below go in, do not refuse the write; the
+	// busy timeout waits out what is left, as a server waits it out.
+	sql := func(q string) string {
 		t.Helper()
-		if out, err := exec.Command(sqlite, store, q).CombinedOutput(); err != nil {
+		out, err := exec.Command(sqlite, "-cmd", ".timeout 10000", store, q).CombinedOutput()
+		if err != nil {
 			t.Fatalf("sqlite3 %q: %v\n%s", q, err, out)
 		}
+		return strings.TrimSpace(string(out))
 	}
-	sql(`create table audit (id integer primary key, time text, remote text, action text, target text, detail text, result text);
+	sql(`pragma journal_mode=wal;
+create table audit (id integer primary key, time text, remote text, action text, target text, detail text, result text);
 create table auth_failures (id integer primary key);
 insert into auth_failures values (1);
 insert into audit (time, remote, action, target, detail, result) values ('t0', 'x', 'login', '', '{}', 'ok');`)
 	r.mustRun("start", "a")
-	if n, _ := exec.Command(sqlite, store, "select count(*) from auth_failures").Output(); strings.TrimSpace(string(n)) != "0" {
+	if n := sql("select count(*) from auth_failures"); n != "0" {
 		t.Errorf("the start left the address lockout: %q", n)
 	}
 	cmd := exec.Command("bash", "rig.sh", "-dir", r.dir, "on", "a", "login", "0", "freeze")
@@ -268,16 +274,13 @@ insert into audit (time, remote, action, target, detail, result) values ('t0', '
 	// row, and the ok login last. A wrong match fires on the first, so on's
 	// own line names the row it fired at, which must be the last (t3's).
 	sql(`insert into audit (time, remote, action, target, detail, result) values ('t1', 'x', 'login', '', '{}', 'refused'), ('t2', 'x', 'token.add', '', '{}', 'ok'), ('t3', 'x', 'login', '', '{}', 'ok');`)
-	id, err := exec.Command(sqlite, store, "select id from audit where time = 't3'").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := sql("select id from audit where time = 't3'")
 	testkit.Eventually(t, "the server to be frozen", func() bool { return strings.Contains(r.mustRun("status"), "(frozen)") },
 		testkit.For(20*time.Second))
 	if err := <-done; err != nil {
 		t.Errorf("on: %v\n%s", err, read())
 	}
-	if want := "login seen on a, audit id " + strings.TrimSpace(string(id)) + "\n"; !strings.Contains(read(), want) {
+	if want := "login seen on a, audit id " + id + "\n"; !strings.Contains(read(), want) {
 		t.Errorf("on printed %q, want a line with %q", read(), want)
 	}
 	out := r.mustRun("audit", "a", "1")
