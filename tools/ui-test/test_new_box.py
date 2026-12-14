@@ -262,3 +262,78 @@ def test_refusals_and_back(new_context, case, watch, guard):
     assert wait_until(page, "!document.getElementById('setup-step').classList.contains('hidden') && " + "!(" + SHOWN + ")", 5), "the form again"
     assert wait_until(page, "document.activeElement && document.activeElement.id === 'setup-from-backup'", 3), "the focus on the button that asked"
     assert page.evaluate("document.getElementById('new-box-key') === null || document.getElementById('new-box-key').value === ''"), "the key emptied"
+
+
+IDKEY = "# sample identity.key text, fixed bytes, not a key\nMASSIMO IDENTITY KEY SAMPLE\n"
+KEYS_NOT_FOUND = {"taken": True, "changes": False, "shared": False}
+KEYS_GIVEN = {"taken": True, "source": "file", "before": {"ca": "SHA256:caNow", "signing": "SHA256:signNow", "opaque": "SHA256:opqNow"},
+              "after": {"ca": "SHA256:caNew", "signing": "SHA256:signNew", "opaque": "SHA256:opqNew"}, "changes": True, "shared": True,
+              "former_added": 2, "effects": ["this box takes the key file of the backup", "backups this box made before are still its own",
+                                             "the backup brings 2 former key(s) of its box"]}
+
+
+def test_the_key_file_of_a_backup_without_one(new_context, case, watch, guard):
+    """A backup that holds no key file: the plan's refusal
+    (server_restore_no_identity_key) is said in the page's language and
+    the field for the key file of the backup's box appears, hidden before;
+    the text read from a file into it and the plan asked again sends it as
+    identity_key, with the plan's keys said as text (where the key file
+    comes from, the fingerprints now and after, that they change, that
+    another box has them, how many former keys are added; none of the
+    server's English effects shown), the field taking the focus when it
+    first appears; the restore carries it too, a refusal leaves it, and Back
+    empties it. The key is in no storage of the browser. Fails on the page
+    before: no field for the key file of the backup's box."""
+    page = own_page(new_context, guard, watch, NEW_BOX)
+    owner_card(page)
+    bodies = {}
+    answers = {"upload": {"backup": HELD}, "restore": (409, {"error": "an update is running"}),
+               "plan": dict(PLAN, refused="the backup holds no key file", refused_code="server_restore_no_identity_key", keys=KEYS_NOT_FOUND)}
+    setup_routes(page, answers, bodies)
+    backup_step(page)
+    hand_file(page)
+    assert page.locator("#new-box-idkey-box").is_hidden(), "no field for the key file before a plan asks for it"
+    page.locator("#new-box-key").fill(KEY)
+    page.locator("#new-box-open").click()
+    assert wait_until(page, "document.getElementById('new-box-refused')?.textContent === t('err.server_restore_no_identity_key')", 5), \
+        "the refusal in the page's language, by its code"
+    assert "identity_key" not in bodies["plan"][-1], f"no key file sent before one is given: {bodies['plan'][-1]}"
+    assert page.locator("#new-box-idkey-box").is_visible(), "the field for the key file of the backup's box asked for"
+    assert wait_until(page, "document.activeElement && document.activeElement.id === 'new-box-idkey'", 3), "the focus on the field as it appears"
+    assert page.locator("#new-box-keys-source").count() == 0, "no key file found, none said"
+    assert page.locator("#new-box-start").is_disabled(), "no Start while the plan refuses"
+    assert_login_card_placed(page, "the start from a backup asking for the key file")
+
+    # read from a file into the field; the plan asked again carries it
+    answers["plan"] = dict(PLAN, keys=KEYS_GIVEN)
+    page.locator("#new-box-idkey-file-input").set_input_files(files=[{"name": "identity.key", "mimeType": "text/plain", "buffer": IDKEY.encode()}])
+    assert wait_until(page, "document.getElementById('new-box-idkey').value.startsWith('# sample identity.key')", 5), "the file read into the field"
+    page.locator("#new-box-open").click()
+    page.locator("#new-box-keys").wait_for(state="visible")
+    assert bodies["plan"][-1] == {"backup": HELD["uuid"], "key_file": KEY.strip(), "take_identity": False, "env": False, "tls": False,
+                                  "identity_key": IDKEY.strip()}, f"the plan's body: {bodies['plan'][-1]}"
+    for ident, expect in {
+        "new-box-keys-source": "t('newBox.keysSource', {source: t('newBox.keysFrom.file')})",
+        "new-box-keys-after": "t('newBox.keysAfter', {ca: 'SHA256:caNew', signing: 'SHA256:signNew'})",
+        "new-box-keys-before": "t('newBox.keysBefore', {ca: 'SHA256:caNow', signing: 'SHA256:signNow'})",
+        "new-box-keys-changes": "t('newBox.keysChanges')",
+        "new-box-keys-shared": "t('newBox.keysShared')",
+        "new-box-keys-former": "t('newBox.keysFormer', {n: '2'})",
+    }.items():
+        assert page.evaluate(f"document.getElementById('{ident}').textContent === {expect}"), f"{ident} says its text"
+    shown = page.locator("#new-box").text_content()
+    for effect in KEYS_GIVEN["effects"]:
+        assert effect not in shown, f"the server's untranslated effect shown: {effect}"
+    assert page.locator("#new-box-keys-shared").get_attribute("role") == "note", "another box's keys noted"
+    assert wait_until(page, "!document.getElementById('new-box-start').disabled", 5), "Start on once planned"
+
+    page.locator("#new-box-start").click()
+    page.locator(".confirm-box .confirm-yes").click()
+    assert wait_until(page, "document.getElementById('new-box-msg').textContent.includes('an update is running')", 5), "the restore's refusal said"
+    assert bodies["restore"][-1] == {"backup": HELD["uuid"], "key_file": KEY.strip(), "take_identity": False, "env": False, "tls": False,
+                                     "identity_key": IDKEY.strip()}, f"the restore's body: {bodies['restore'][-1]}"
+    stored = page.evaluate("JSON.stringify(Object.assign({}, localStorage)) + JSON.stringify(Object.assign({}, sessionStorage)) + document.cookie")
+    assert "SAMPLE" not in stored, "the key file in no storage of the browser"
+    page.locator("#new-box-back").click()
+    assert wait_until(page, "document.getElementById('new-box-idkey') === null || document.getElementById('new-box-idkey').value === ''", 5), \
+        "the key file emptied at Back"
