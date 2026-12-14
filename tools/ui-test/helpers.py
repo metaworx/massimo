@@ -2381,13 +2381,15 @@ BUBBLE_STATUS = "(document.getElementById('bubble-status') || {textContent: ''})
 # or "below" it, at most 8 px from it, centred on it or, where the window
 # has no room for that, at the window's edge on its side, and inside the
 # window, and, while a modal dialog is open, inside it (the top layer
-# hides what is in the body); else what is wrong.
+# hides what is in the body, and a dialog outside it that says it is modal,
+# aria-modal, lies over it by its z-index); else what is wrong.
 BUBBLE_AT = """([sel, text]) => {
   const b = document.getElementById('bubble');
   const el = document.querySelector(sel);
   if (!el) return 'no element ' + sel;
   if (!b || !b.getClientRects().length) return 'no bubble';
-  if (document.querySelector('dialog:modal') && !b.closest('dialog:modal')) return 'under a modal dialog, outside it';
+  const modal = 'dialog:modal, dialog[open][aria-modal=true]';
+  if (document.querySelector(modal) && !b.closest(modal)) return 'under a modal dialog, outside it';
   if (b.textContent !== text) return 'it says ' + JSON.stringify(b.textContent);
   const r = b.getBoundingClientRect(), c = el.getBoundingClientRect();
   const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;

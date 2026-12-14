@@ -16,13 +16,15 @@
  * longer shown, its close event says what follows: what the button does,
  * else a Stay; one heard after the dialog opened again says nothing
  * (lateClose). Beside it, a modal <dialog> whose content is its caller's
- * (Modal): a server backup's restore and its check with the key.
+ * (Modal): a server backup's restore and its check with the key; and the
+ * same for a form that a password manager fills, which is modal without
+ * the browser's top layer (PageModal): the password asked again.
  */
 
 import type { ComponentChildren, RefObject } from "preact";
-import { useId, useLayoutEffect, useRef } from "preact/hooks";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Sign } from "./icon";
-import { joinDialog } from "./popup";
+import { joinDialog, onTopPopup } from "./popup";
 import type { Item } from "./problems";
 
 /**
@@ -109,6 +111,17 @@ export function FormsDialog({ shown, title, text, forms, stay, onStay, go }: {
   );
 }
 
+/** What a Modal and a PageModal are given. */
+export interface ModalProps {
+  shown: boolean;
+  title: string;
+  cls?: string;
+  held?: boolean;
+  focusRef?: RefObject<HTMLElement>;
+  onClose: () => void;
+  children?: ComponentChildren;
+}
+
 /**
  * Modal is a modal <dialog> of the page, its content the caller's, open
  * while shown: opened in the drawing that shows it, the focus on
@@ -121,15 +134,7 @@ export function FormsDialog({ shown, title, text, forms, stay, onStay, go }: {
  * it open, and a close the browser makes all the same (a second Escape)
  * opens it again. title is its heading, which names it; cls its class.
  */
-export function Modal({ shown, title, cls, held, focusRef, onClose, children }: {
-  shown: boolean;
-  title: string;
-  cls?: string;
-  held?: boolean;
-  focusRef?: RefObject<HTMLElement>;
-  onClose: () => void;
-  children?: ComponentChildren;
-}) {
+export function Modal({ shown, title, cls, held, focusRef, onClose, children }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const keep = useRef(held);
@@ -163,5 +168,105 @@ export function Modal({ shown, title, cls, held, focusRef, onClose, children }: 
       <h3 id={titleId}>{title}</h3>
       {children}
     </dialog>
+  );
+}
+
+/** The id of the element that holds all of a page's own content (index.html, connect.html), which a PageModal makes inert while it is shown. */
+export const PAGE_ROOT = "page-root";
+
+/**
+ * PageModal is Modal's twin for a form a password manager fills (the
+ * password asked again, passwordask.tsx): modal in its look and in what it
+ * does, but not in the browser's top layer. A password manager's icon and
+ * the list it opens are nodes its extension adds to the body; the top layer
+ * lies over them and a modal dialog blocks the nodes outside it, so that
+ * the icon does nothing and a click on an entry fills nothing. So it is
+ * opened with show(), a <dialog> fixed in the window and centred (style.css
+ * .page-modal), with a backdrop element under it, a window-sized dim that a
+ * click leaves alone, as a modal dialog's does, and the page's own content
+ * (the element PAGE_ROOT, never the body, which holds the extension's
+ * nodes too) is inert while it is shown, so that no click and no Tab reaches
+ * it. It is role dialog and aria-modal, for a screen reader.
+ *
+ * What Modal does it does: open while shown, the focus on focusRef's
+ * element where given, given back to where it was when it closes; on
+ * popup.ts's stack for the app's Back, which closes it as Escape does;
+ * Escape, which a dialog opened with show() gets no cancel event for, is
+ * heard here, and for the box shown topmost alone (a box opened in it takes
+ * its own first, and a modal dialog of the top layer opened over it keeps its
+ * own); while held, Escape and Back leave it open; its close, by
+ * onClose, is its caller's, and a close event heard after it opened again
+ * says nothing (lateClose). The boxes that float in it are placed as in a
+ * modal dialog (popup.ts, which counts it as one).
+ *
+ * Where the page's content cannot be made inert, because a modal dialog is
+ * in the top layer already (a server backup's restore, whose request asks
+ * for the password), which blocks the page as it lies over it and over this
+ * dialog too, or the page has no PAGE_ROOT or the browser no inert, it is
+ * opened as a Modal is, in the top layer.
+ */
+export function PageModal({ shown, title, cls, held, focusRef, onClose, children }: ModalProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const keep = useRef(held);
+  keep.current = held;
+  const close = useRef(onClose);
+  close.current = onClose;
+  // whether it is shown without the top layer: the backdrop's element is drawn then
+  const [page, setPage] = useState(false);
+  const own = useRef(false);
+  // opened in the drawing that shows it, and closed as shown says: the page inert and given back, the focus too
+  // biome-ignore lint/correctness/useExhaustiveDependencies: focusRef is a ref, read as the dialog opens
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !shown) return;
+    const root = document.getElementById(PAGE_ROOT);
+    const opener = document.activeElement;
+    own.current = !!root && "inert" in root && !document.querySelector("dialog:modal");
+    if (own.current && root) {
+      root.inert = true;
+      el.show();
+    } else {
+      el.showModal();
+    }
+    setPage(own.current);
+    focusRef?.current?.focus();
+    const leave = joinDialog({ box: () => el, held: () => !!keep.current, close: own.current ? () => close.current() : undefined });
+    // Escape of the page's own: a dialog that show() opened is sent no cancel event; it is heard wherever the focus is, as a modal dialog's is
+    const escape = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape" || ev.defaultPrevented || ev.isComposing || !own.current || !onTopPopup(el)) return;
+      // a modal dialog of the top layer opened since lies over this one, one that is not on popup.ts's stack too (the forms with changes)
+      if (document.querySelector("dialog:modal")) return;
+      ev.preventDefault();
+      if (!keep.current) close.current();
+    };
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("keydown", escape);
+      leave();
+      if (el.open) el.close();
+      if (root) root.inert = false;
+      setPage(false);
+      // a dialog of the top layer gives the focus back itself; this one does, where it is in the dialog or nowhere
+      const at = document.activeElement;
+      if (opener instanceof HTMLElement && opener.isConnected && (!at || at === document.body || el.contains(at))) opener.focus();
+    };
+  }, [shown]);
+  return (
+    <>
+      {page && <div class="page-backdrop" aria-hidden="true" onMouseDown={(ev) => ev.preventDefault()} />}
+      <dialog ref={ref} class={"page-modal" + (cls ? " " + cls : "")} role="dialog" aria-modal="true" aria-labelledby={titleId} onCancel={(ev) => {
+        if (held) ev.preventDefault();
+      }} onClose={(ev) => {
+        // a close of its own, shown no longer, says nothing, nor does a late one; held, it is opened again as it was
+        if (!shown || lateClose(ev)) return;
+        if (!held) onClose();
+        else if (own.current) ev.currentTarget.show();
+        else ev.currentTarget.showModal();
+      }}>
+        <h3 id={titleId}>{title}</h3>
+        {children}
+      </dialog>
+    </>
   );
 }

@@ -295,7 +295,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the page's bubble while it shows.
 - `bubble_at`:
   where the bubble saying a text shows against an element
-  (`under a modal dialog, outside it` where the top layer hides it).
+  (`under a modal dialog, outside it` where the top layer hides it,
+  or the password's dialog, which is modal without it, lies over it).
 - `wait_bubble_at`:
   waits until the bubble says a text above or below an element,
   and, while a modal dialog is open, inside it.

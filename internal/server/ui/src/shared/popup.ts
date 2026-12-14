@@ -27,9 +27,13 @@
  * that are shown, closeTopPopup closes the one opened last as Escape does
  * (a held one stays), and watchPopups tells a page whenever one opens or
  * goes, so that the page can tell the app whether Back has something to
- * close. A modal dialog of dialog.tsx (Modal) joins the stack for those
+ * close. A modal dialog of dialog.tsx (Modal, and PageModal, which is
+ * modal without the browser's top layer) joins the stack for those
  * three (joinDialog) and for them alone: no click, focus or page change
- * closes it.
+ * closes it. A dialog that joined counts as modal for the rest of the
+ * file too, as one in the top layer (:modal) does: the boxes opened in it
+ * are placed in the window, a click in it is not outside the boxes that
+ * are not in it, and it keeps its Escape from them.
  *
  * Its place (D11-A): under its button, as wide as its content, kept EDGE
  * inside the window's sides; one placed by script (under) lines up with its
@@ -109,7 +113,7 @@ export interface Floated {
  */
 interface Open {
   f: Floating;
-  /** A modal dialog (joinDialog): it counts and Back closes it, and nothing else of the file's closes or places it. */
+  /** A modal dialog (joinDialog): it counts and Back closes it, and nothing else of the file's closes or places it; the file counts it as modal (modals). */
   dialog?: boolean;
   top: number;
   fitted?: boolean;
@@ -222,7 +226,7 @@ const before = new WeakMap<Event, Open[]>();
 // Cancel leaves the box with what it holds. Asked as the click starts, as the
 // dialog may be closed by the time it ends.
 function clickStarts(ev: Event): void {
-  const over = ev.composedPath().find((n): n is HTMLDialogElement => n instanceof HTMLDialogElement && n.matches(":modal"));
+  const over = ev.composedPath().find((n): n is HTMLDialogElement => n instanceof HTMLDialogElement && modals().includes(n));
   before.set(ev, floats().filter((o) => !over || over.contains(o.f.box() || null)));
 }
 
@@ -251,7 +255,7 @@ function pressed(ev: Event): void {
   // the one opened last that is seen: one left on a page not shown, a held one, is not
   const o = floats().reverse().find((x) => x.f.box()?.getClientRects().length);
   const box = o?.f.box();
-  if (!o || !box || [...document.querySelectorAll("dialog:modal")].some((d) => !d.contains(box))) return;
+  if (!o || !box || modals().some((d) => !d.contains(box))) return;
   const held = !!o.f.held?.();
   if (held && !box.contains(ev.target as Node)) return;
   ev.preventDefault();
@@ -292,9 +296,14 @@ export function closeTopPopup(): boolean {
   const o = [...stack].reverse().find(seen);
   if (!o) return false;
   if (o.f.held?.()) return true;
-  if (o.dialog) (o.f.box() as HTMLDialogElement).close();
+  if (o.dialog) o.f.close();
   else closeOne(o);
   return true;
+}
+
+/** onTopPopup says whether a box is the one opened last that is counted (openPopups): the one Escape and Back are for. */
+export function onTopPopup(box: HTMLElement): boolean {
+  return [...stack].reverse().find(seen)?.f.box() === box;
 }
 
 /** watchPopups calls fn whenever a box opens or goes, and returns the function that stops it. */
@@ -308,11 +317,13 @@ export function watchPopups(fn: () => void): () => void {
 /**
  * joinDialog has a modal dialog join the stack for Back (openPopups,
  * closeTopPopup) while it is open: box is the dialog, close what Back does
- * to it (as its Cancel does), held that Back leaves it open. It returns the
+ * to it (as its Cancel does; without it, the dialog's own close, which a
+ * dialog that is shown or hidden by its caller's state has run by that
+ * state, as PageModal does), held that Back leaves it open. It returns the
  * function that takes it off the stack.
  */
-export function joinDialog(f: { box: () => HTMLDialogElement | null | undefined; held?: () => boolean }): () => void {
-  const o: Open = { f: { button: () => null, box: f.box, close: () => f.box()?.close(), held: f.held }, top: 0, dialog: true };
+export function joinDialog(f: { box: () => HTMLDialogElement | null | undefined; close?: () => void; held?: () => boolean }): () => void {
+  const o: Open = { f: { button: () => null, box: f.box, close: f.close ?? (() => f.box()?.close()), held: f.held }, top: 0, dialog: true };
   stack.push(o);
   changed();
   return () => drop(o);
@@ -424,9 +435,23 @@ function across(box: HTMLElement, button: HTMLElement, under?: boolean, align?: 
   if (Math.abs(x - r.left) > 0.5) Object.assign(box.style, { left: parseFloat(getComputedStyle(box).left) + x - r.left + "px", right: "auto" });
 }
 
-/** modalOf is the modal dialog an element is in, null for none. */
+/**
+ * modals are the modal dialogs that are open: those in the browser's top
+ * layer (:modal), and those that joined (joinDialog), which may be modal
+ * without it (PageModal).
+ */
+function modals(): HTMLDialogElement[] {
+  const all = new Set(document.querySelectorAll<HTMLDialogElement>("dialog:modal"));
+  for (const o of stack) {
+    const box = o.f.box() as HTMLDialogElement | null | undefined;
+    if (o.dialog && box?.open) all.add(box);
+  }
+  return [...all];
+}
+
+/** modalOf is the modal dialog (modals) an element is in, null for none. */
 function modalOf(el: Element | null | undefined): Element | null {
-  return el?.closest("dialog:modal") || null;
+  return (el && modals().find((d) => d.contains(el))) || null;
 }
 
 /**

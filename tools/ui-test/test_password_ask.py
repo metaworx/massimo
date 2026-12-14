@@ -12,15 +12,18 @@ give it a password. The box's bodies of the password, the provider and
 none lead with one line of their own, "This change requires your
 authorization." (AP Dropdowns v1.4, Block 16, D50-A), above the text
 that says the one thing each asks; the first password's, the code's and
-the second step's have none."""
+the second step's have none. The dialog is modal without the browser's
+top layer (AP Dropdowns, Block 20): the page's content behind it is
+inert, and what a password manager's extension adds to the body is not,
+nor hidden behind the dialog."""
 import json
 import urllib.error
 
 import pytest
 
 from conftest import URL, address_failures, api_call, fresh_session, password_proof, keys_only_page
-from helpers import (ASK_OPEN, OWNER_PASSWORD, answer_ask, choose_dots, frames, named_buttons, page_text, proofs_of, safe_route, scroll_width, show_view,
-                     wait_rooms, wait_until, remove_user, revoke_keys, own_page)
+from helpers import (ASK_OPEN, OPEN_SERVER, OWNER_PASSWORD, answer_ask, choose_dots, frames, hold, named_buttons, owner_card, page_text, proofs_of, safe_route,
+                     scroll_width, show_view, unhold, wait_held, wait_rooms, wait_until, remove_user, revoke_keys, own_page)
 
 KEY_TOKENS = "/users/operator/tokens/"
 
@@ -379,3 +382,275 @@ def test_the_box_leads_with_one_line(page, case):
         assert scroll_width(page) <= case.width, f"{lang}: no horizontal scroll with the first password's body"
         box_closed(page, ".form-cancel", lang)
     page.evaluate("async (l) => { await changeLanguage(l); applyLanguage(); }", case.lang)
+
+
+# A control of the page's, in the page's own content and in a corner of the
+# window, with the focus, as the control that asks for the password has it,
+# and a count of the clicks it gets; the ask, not awaited, its answer kept
+# in window.__answer.
+ASKED_FROM = """(user) => {
+  const b = document.createElement('button');
+  b.id = 'ask-opener';
+  b.textContent = 'opener';
+  Object.assign(b.style, { position: 'fixed', left: '0', top: '0', width: '12px', height: '12px', padding: '0' });
+  window.__opened = 0;
+  b.addEventListener('click', () => { window.__opened++; });
+  document.querySelector('main').append(b);
+  b.focus();
+  window.__answer = 'waiting';
+  MassimoParts.askPassword({ user, way: 'password' }).then((a) => { window.__answer = a; });
+}"""
+
+# What the dialog is, and what is inert, read in the page.
+DIALOG_STATE = """() => {
+  const d = document.querySelector('dialog.password-ask');
+  const root = document.getElementById('page-root');
+  const back = document.querySelector('.page-backdrop');
+  const rule = [...document.styleSheets].flatMap((s) => [...s.cssRules]).find((r) => r.selectorText === 'dialog::backdrop');
+  return {open: d.open, modal: d.matches(':modal'), role: d.getAttribute('role'), aria: d.getAttribute('aria-modal'),
+          named: d.getAttribute('aria-labelledby') === d.querySelector('h3').id, position: getComputedStyle(d).position,
+          rootInert: root.inert, bodyInert: document.body.inert, htmlInert: document.documentElement.inert,
+          outside: !root.contains(d) && !root.contains(back),
+          inertChildren: [...document.body.children].filter((c) => c.inert).map((c) => c.id),
+          backdrop: back ? {rect: back.getBoundingClientRect().toJSON(), dim: getComputedStyle(back).backgroundColor, z: +getComputedStyle(back).zIndex} : null,
+          dialogZ: +getComputedStyle(d).zIndex, dimOfModal: rule.style.backgroundColor, window: [innerWidth, innerHeight]};
+}"""
+
+# Where the focus is: in the dialog, in the page's own content, or on the document.
+FOCUS_AT = """() => {
+  const a = document.activeElement;
+  if (!a || a === document.body || a === document.documentElement) return 'document';
+  return a.closest('dialog.password-ask') ? 'dialog' : a.closest('#page-root') ? 'page' : 'other:' + (a.id || a.tagName);
+}"""
+
+
+def test_the_dialog_is_modal_but_not_in_the_top_layer(page, case):
+    """The password dialog is modal in look and behaviour, not in the
+    browser's top layer, which a password manager's icon and list, nodes
+    its extension adds to the body, would be hidden behind and blocked by
+    (AP Dropdowns, Block 20): a dialog opened with show(), fixed in the
+    window, aria-modal, with a backdrop element as large as the window,
+    under it, which a click leaves alone; the page's own content, one
+    element (#page-root), is inert, the body and the root never, and
+    the dialog and its mount are not in it; Tab does not reach the page
+    behind; a node of the body with a z-index of an extension's, over the
+    dialog and over the page, shows and is clicked; Escape closes the
+    dialog, the focus back where it was, and the page is not inert any
+    more. Fails on the page before: its dialog is :modal, over the top
+    layer, and the page has no #page-root."""
+    page.evaluate(ASKED_FROM, "ask-top-layer")
+    assert wait_until(page, ASK_OPEN, 5), "the dialog open"
+    page.locator("#password-ask-input").wait_for(state="visible")
+    assert wait_until(page, "!!document.querySelector('.page-backdrop')", 5), "its backdrop drawn"
+    got = page.evaluate(DIALOG_STATE)
+    assert got["open"] and not got["modal"], f"open, but not modal as the browser says it (top layer): {got}"
+    assert got["role"] == "dialog" and got["aria"] == "true" and got["named"], f"a modal dialog for a screen reader, named by its title: {got}"
+    assert got["position"] == "fixed", f"fixed in the window: {got}"
+    assert got["rootInert"] and not got["bodyInert"] and not got["htmlInert"], f"the page's content inert, the body and the root not: {got}"
+    assert got["inertChildren"] == ["page-root"], f"nothing else of the body inert: {got}"
+    assert got["outside"], f"the dialog and its backdrop outside the inert content: {got}"
+    # the backdrop covers the window, dimmed as a modal dialog's is, under the dialog, over the page
+    back = got["backdrop"]
+    assert [back["rect"]["x"], back["rect"]["y"], back["rect"]["width"], back["rect"]["height"]] == [0, 0, *got["window"]], f"it covers the window: {back}"
+    assert back["dim"] == got["dimOfModal"], f"the dim of a modal dialog's backdrop: {back['dim']} against {got['dimOfModal']}"
+    assert 50 < back["z"] < got["dialogZ"] < 2147483000, f"over the page's boxes, under the dialog, far under an extension's: {back['z']}, {got['dialogZ']}"
+    box = page.locator("dialog.password-ask").bounding_box()
+    assert box["x"] >= 0 and box["y"] >= 0 and box["x"] + box["width"] <= case.width, f"the dialog inside the window: {box}"
+    centre = box["x"] + box["width"] / 2
+    assert abs(centre - case.width / 2) < 2, f"in the middle: {box}"
+    assert scroll_width(page) <= case.width, "no horizontal scroll"
+
+    # the page behind takes no click: the backdrop is what is hit, and clicking it neither presses the page nor closes the dialog
+    assert page.evaluate("document.elementFromPoint(5, 5).className") == "page-backdrop", "the backdrop is what a point of the window outside the dialog hits"
+    page.mouse.click(5, 5)
+    frames(page)
+    assert page.evaluate("window.__opened") == 0, "the page's own control under the backdrop is not pressed"
+    assert page.evaluate(ASK_OPEN) and page.evaluate("window.__answer") == "waiting", "a click on the backdrop closes nothing"
+    assert page.evaluate(FOCUS_AT) == "dialog", "and takes no focus from the dialog"
+
+    # Tab and Shift+Tab stay in the dialog, or leave to the document, never into the page
+    page.locator("#password-ask-input").focus()
+    seen = []
+    for key in ["Tab"] * 12 + ["Shift+Tab"] * 12:
+        page.keyboard.press(key)
+        seen.append(page.evaluate(FOCUS_AT))
+    assert "page" not in seen and "dialog" in seen, f"Tab reaches the dialog's controls and not the page's: {seen}"
+
+    # what an extension adds to the body: over the dialog, over the page, above everything the page has
+    page.evaluate("""() => {
+      window.__ext = 0;
+      const field = document.getElementById('password-ask-input').getBoundingClientRect();
+      const spot = [['ext-icon', field.right - 36, field.top + 4], ['ext-away', 20, 40]];
+      for (const [id, x, y] of spot) {
+        const b = document.createElement('button');
+        b.id = id;
+        b.textContent = 'x';
+        Object.assign(b.style, { position: 'fixed', left: x + 'px', top: y + 'px', width: '30px', height: '24px', padding: '0', zIndex: '2147483646' });
+        b.addEventListener('click', () => { window.__ext++; });
+        document.body.append(b);
+      }
+    }""")
+    try:
+        for ext in ("ext-icon", "ext-away"):
+            at = page.locator("#" + ext).bounding_box()
+            hit = page.evaluate("([x, y]) => document.elementFromPoint(x, y).id", [at["x"] + 5, at["y"] + 5])
+            assert hit == ext, f"{ext}: shown over the dialog and the page, not behind the top layer: {hit}"
+            before = page.evaluate("window.__ext")
+            page.locator("#" + ext).click()
+            assert page.evaluate("window.__ext") == before + 1, f"{ext}: clicked"
+        assert page.evaluate(ASK_OPEN), "the clicks on them leave the dialog open"
+        # a bubble for a control in it
+        page.evaluate("() => showBubble('copied', document.querySelector('dialog.password-ask .form-cancel'))")
+        assert page.evaluate("""() => {
+          const b = document.getElementById('bubble');
+          return b.closest('dialog') === document.querySelector('dialog.password-ask') && !b.classList.contains('hidden');
+        }"""), "a bubble for a control in the dialog shows in it, where the body's own z-index would put it behind"
+    finally:
+        page.evaluate("() => { for (const id of ['ext-icon', 'ext-away']) document.getElementById(id)?.remove(); }")
+
+    # Escape, wherever the focus is: the dialog closes, the page is its own again, the focus is back where it was
+    page.locator("dialog.password-ask h3").click()  # the focus leaves the field, to the document
+    page.keyboard.press("Escape")
+    assert wait_until(page, "!" + ASK_OPEN + " && window.__answer === null", 5), "Escape closes the dialog and answers none"
+    assert wait_until(page, "!document.getElementById('page-root').inert && !document.querySelector('.page-backdrop')", 5), "the page is its own again"
+    assert wait_until(page, "document.activeElement && document.activeElement.id === 'ask-opener'", 3), "the focus back on the control that had it"
+    page.mouse.click(5, 5)
+    assert page.evaluate("window.__opened") == 1, "and the page takes the click again"
+    page.evaluate("document.getElementById('ask-opener').remove()")
+
+
+def test_a_held_dialog_stays_open_at_escape(page, case):
+    """While the dialog holds something that must not be left (a request
+    for the code that may show codes once is on its way), Escape leaves it
+    open as it leaves a modal dialog open, with the page still inert;
+    once nothing is held, Escape closes it (AP Dropdowns, Block 20)."""
+    second = "**/api/v1/login/second"
+    held, sent = [], []
+    hold(page, second, "POST", held, sent)
+    try:
+        page.evaluate("""() => {
+          window.__answer = 'waiting';
+          MassimoParts.askCode({ second: 'password', pending: 'ui-test-pending', expires_at: new Date(Date.now() + 300000).toISOString() })
+            .then((a) => { window.__answer = a; });
+        }""")
+        page.locator("dialog.password-ask .second-codes").click()
+        assert wait_held(page, held), "the request on its way"
+        page.keyboard.press("Escape")
+        frames(page)
+        assert page.evaluate(ASK_OPEN) and page.evaluate("window.__answer") == "waiting", "Escape leaves the held dialog open"
+        assert page.evaluate("document.getElementById('page-root').inert"), "the page still inert"
+    finally:
+        unhold(page, second, held)
+    assert wait_until(page, "!!document.querySelector('dialog.password-ask .second-error')?.textContent", 5), "the request failed, its line said"
+    page.keyboard.press("Escape")
+    assert wait_until(page, "!" + ASK_OPEN + " && window.__answer === null", 5), "nothing held: Escape closes it"
+    assert wait_until(page, "!document.getElementById('page-root').inert", 5), "the page is its own again"
+
+
+# A modal dialog of the top layer opened by script, with a button, as the
+# restore's dialog is, and the focus on it.
+NATIVE_UNDER = """() => {
+  const d = document.createElement('dialog');
+  d.id = 'ask-under';
+  const b = document.createElement('button');
+  b.id = 'ask-under-button';
+  b.textContent = 'under';
+  window.__under = 0;
+  b.addEventListener('click', () => { window.__under++; });
+  d.append(b);
+  document.body.append(d);
+  d.showModal();
+  b.focus();
+  window.__answer = 'waiting';
+  MassimoParts.askPassword({ user: 'owner', way: 'password' }).then((a) => { window.__answer = a; });
+}"""
+
+
+def test_the_dialog_over_a_modal_dialog_of_the_top_layer_is_one_too(page, case):
+    """A modal dialog in the top layer lies over a dialog that is not, and
+    blocks it: where one is open as the password is asked (a server
+    backup's restore, whose request is refused for the password), the
+    password dialog opens as a modal dialog of the top layer too, over it
+    (AP Dropdowns, Block 20). It takes the owner's password and answers
+    the proof, the dialog under it, which was not made inert, then taking
+    its clicks again, and the page's content is never made inert."""
+    page.evaluate(NATIVE_UNDER)
+    try:
+        assert wait_until(page, ASK_OPEN, 5), "the dialog open over it"
+        got = page.evaluate("""() => ({ask: document.querySelector('dialog.password-ask').matches(':modal'), under: document.getElementById('ask-under').matches(':modal'),
+                                       inert: document.getElementById('page-root').inert || document.getElementById('ask-under').inert,
+                                       backdrop: !!document.querySelector('.page-backdrop')})""")
+        assert got == {"ask": True, "under": True, "inert": False, "backdrop": False}, f"both in the top layer, nothing made inert, no backdrop of its own: {got}"
+        answer_ask(page, "owner", OWNER_PASSWORD)
+        assert wait_until(page, "window.__answer && typeof window.__answer.proof === 'string'", 5), f"the proof answered: {page.evaluate('window.__answer')}"
+        assert page.evaluate("document.getElementById('ask-under').matches(':modal')"), "the dialog under it is open still"
+        page.locator("#ask-under-button").click()
+        assert page.evaluate("window.__under") == 1, "and takes its clicks"
+    finally:
+        page.evaluate("() => document.getElementById('ask-under')?.remove()")
+    assert not page.evaluate("document.getElementById('page-root').inert"), "the page's content never inert"
+
+
+def test_the_sign_in_card_behind_the_dialog_is_inert_too(new_context, case, watch, guard):
+    """The first owner's card signs the new owner in with no place of its
+    own for a second step, so where the owner's role requires a factor the
+    password dialog opens over the card (AP SecondFactor v1.4, Block 8):
+    the card is part of the page's content (#page-root), so it is inert
+    behind the dialog as it is behind a modal one, Tab never reaching it
+    (AP Dropdowns, Block 20)."""
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
+    owner_card(page)
+    page.evaluate("""() => {
+      window.__answer = 'waiting';
+      MassimoParts.askCode({ second: 'totp', pending: 'ui-test-pending', recovery_left: 0, expires_at: new Date(Date.now() + 300000).toISOString() })
+        .then((a) => { window.__answer = a; });
+    }""")
+    page.locator("#password-ask-code").wait_for(state="visible")
+    assert page.evaluate("document.getElementById('login-dialog').open && !!document.getElementById('login-dialog').closest('[inert]')"), \
+        "the card is open behind the dialog, and inert"
+    page.locator("#password-ask-code").focus()
+    seen = []
+    for key in ["Tab"] * 12 + ["Shift+Tab"] * 12:
+        page.keyboard.press(key)
+        seen.append(page.evaluate(FOCUS_AT))
+    assert set(seen) <= {"dialog", "document"} and "dialog" in seen, f"Tab stays in the dialog or leaves to the document: {seen}"
+    page.keyboard.press("Escape")
+    assert wait_until(page, "!" + ASK_OPEN + " && window.__answer === null", 5), "Escape closes the dialog"
+    assert wait_until(page, "!document.getElementById('page-root').inert", 5), "the card is usable again"
+    page.locator("#setup-user").click()
+    assert page.evaluate("document.activeElement.id") == "setup-user", "and takes the focus"
+
+
+# A modal dialog of the top layer opened over the password dialog after it,
+# the focus on its button, as the list of the forms with changes not saved
+# opens on the browser's Back.
+NATIVE_OVER = """() => {
+  const d = document.createElement('dialog');
+  d.id = 'ask-over';
+  const b = document.createElement('button');
+  b.textContent = 'over';
+  d.append(b);
+  document.body.append(d);
+  d.showModal();
+  b.focus();
+}"""
+
+
+def test_escape_over_a_later_modal_dialog_closes_that_one_first(page, case):
+    """A modal dialog of the top layer opened after the password dialog
+    lies over it, so Escape is that dialog's, as it is over any modal
+    dialog, and the password dialog takes the next one (AP Dropdowns,
+    Block 20)."""
+    page.evaluate(ASKED_FROM, "ask-top-layer")
+    assert wait_until(page, ASK_OPEN, 5), "the dialog open"
+    page.locator("#password-ask-input").wait_for(state="visible")
+    try:
+        page.evaluate(NATIVE_OVER)
+        page.keyboard.press("Escape")
+        assert wait_until(page, "!document.getElementById('ask-over').open", 5), "Escape closes the dialog on top"
+        frames(page)
+        assert page.evaluate(ASK_OPEN) and page.evaluate("window.__answer") == "waiting", "and leaves the password dialog, which lies under it"
+        page.keyboard.press("Escape")
+        assert wait_until(page, "!" + ASK_OPEN + " && window.__answer === null", 5), "the next Escape is the password dialog's"
+    finally:
+        page.evaluate("() => { document.getElementById('ask-over')?.remove(); document.getElementById('ask-opener')?.remove(); }")

@@ -1040,7 +1040,15 @@ hence `failed_checks_forgotten`.
   "This change requires your authorization." (`passwordAsk.lead`), a `p` of its
   own above the one text and outside it, and the first password's, the code's
   and the second step's draw none, the texts that came with it in the six
-  languages (AP Dropdowns v1.4, Block 16).
+  languages (AP Dropdowns v1.4, Block 16);
+  the dialog is modal without the browser's top layer (AP Dropdowns, Block 20):
+  opened with `show()`, not `:modal`, `aria-modal`, a backdrop element as large
+  as the window that a click leaves alone, the page's content (`#page-root`)
+  inert and the body never, Tab staying out of the page, a body node with
+  an extension's z-index shown over it and clicked, Escape closing it
+  wherever the focus is, not while held, the focus given back; over a modal
+  dialog of the top layer it is one too, one opened over it after keeps its
+  Escape, and the sign-in card it opens over is inert.
 - `test_second_factor.py`, the second factor (AP SecondFactor v1.4),
   its codes computed by the test from the user's secret:
   after the password the sign-in card asks for the code in the form's place,
