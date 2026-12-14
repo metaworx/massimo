@@ -1459,7 +1459,13 @@ or that holds the file's lock while the store works.
   fails each test that asks for the template.
 - **A copy** is the template's bytes, mode 0600.
   `store.Open` finds nothing to migrate,
-  and makes `node.key` and `opaque.key` as it does for a fresh store.
+  and, the template being made without keys,
+  makes `identity.key` and `opaque.key` as it does for a fresh store.
+  A test of the keys' own start (`internal/store/identitykey_*_test.go`) opens a
+  store without the template;
+  the known-answer file `internal/store/testdata/identity_key_vector.json` is
+  written again by
+  `MASSIMO_WRITE_IDENTITY_VECTOR=1 go test -run TestIdentityKeyVector ./internal/store`.
   What the file holds is the template's in every copy of the binary:
   `node.id` and `tenant.id`, the seeded rows and their times;
   and `Created()` reports false.

@@ -95,6 +95,11 @@ func runServe(args []string) error {
 	commonOn, _ := newSwitchFlag("common-passwords", env.CommonPasswords, os.Getenv(env.CommonPasswords))
 	commonOn.on = commonOn.on || !commonOn.set
 	fs.Var(commonOn, "common-passwords", "refuse a new password that is one of the commonest, by Have I Been Pwned's Pwned Passwords; off takes them, for a test server, and System info then says so (default "+env.CommonPasswords+", "+switchHelp("common-passwords")+"; else on)")
+	// Off unless the flag or the variable says on: the key file, identity.key,
+	// goes into the server's backups only where this start asks for it, the
+	// option being the settings file's and no setting of the store.
+	keyInBackups, _ := newSwitchFlag("key-in-backups", env.KeyInBackups, os.Getenv(env.KeyInBackups))
+	fs.Var(keyInBackups, "key-in-backups", "put the key file, identity.key, into the server's backups, so that a restore on a new box needs no other copy of it; without it a backup holds none, the key file is kept elsewhere, and a log warning says so once (default "+env.KeyInBackups+", "+switchHelp("key-in-backups")+"; else off)")
 	hstsFlag := fs.String("hsts", os.Getenv(hstsVar), "with TLS, tell browsers to use https:// for this host for this many days (Strict-Transport-Security; default "+hstsVar+", else 365); 0 sends max-age=0, which clears it, and is the way before switching TLS off")
 	snFlag(fs)
 	fs.Usage = func() {
@@ -264,7 +269,8 @@ func runServe(args []string) error {
 		Proxies: proxies, ProxySerial: *proxySerial, ShowHidden: showAll || showHidden, Token: *token, DiscoveryTargets: discoverTargets, DiscoveryListen: *discoverListen, NoBackupCatchUp: !*backupCatchUp,
 		TLS: tlsCfg, HSTSDays: hsts, TrustedProxies: trusted, AllowedHosts: os.Getenv(env.AllowedHosts), Update: upd, Reboot: reboot, Install: installKind(pkg, packaged, currentProcess()),
 		Restart: server.RestartOptions{By: restartFor, Blocked: restartBlocked, Restart: rs.restart}, LogAttrs: []any{"sighup", hup}, Logger: root,
-		Announce: serve.Announce{On: announceOn.on, Auto: !announceOn.set, FixedBy: announceBy, Version: buildVersion(), PublicURL: os.Getenv(env.PublicURL)}, CubeHold: *cubeHold}
+		Announce: serve.Announce{On: announceOn.on, Auto: !announceOn.set, FixedBy: announceBy, Version: buildVersion(), PublicURL: os.Getenv(env.PublicURL)}, CubeHold: *cubeHold,
+		KeyInBackups: keyInBackups.on}
 	if *cubeHold <= 0 {
 		cfg.CubeHold = -1 // none
 	}

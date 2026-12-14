@@ -114,6 +114,9 @@ func InstallWindows(o Options) error {
 	if err := in.tlsFiles(winJoin(p.DataDir, certName), winJoin(p.DataDir, keyName), p.Env, false); err != nil {
 		return err
 	}
+	if err := in.keyOption(p.Env, false); err != nil {
+		return err
+	}
 
 	args := ServiceArgs(p, listen, in.NoUpdateHelper)
 	cfg := mgr.Config{

@@ -63,7 +63,7 @@ func TestOpenMigratesAnEmptyFile(t *testing.T) {
 	if by != "v9.9.9" {
 		t.Fatalf("applied_by %q", by)
 	}
-	for _, want := range []string{"store created", "schema migrated", "node key created"} {
+	for _, want := range []string{"store created", "schema migrated", "key file created"} {
 		if logged.Count(0, testkit.Msg(want)) == 0 {
 			t.Errorf("log lacks %q: %v", want, logged.Since(0, nil))
 		}
@@ -226,15 +226,20 @@ func TestNodeIdentity(t *testing.T) {
 		t.Fatalf("signature %v", err)
 	}
 	if runtime.GOOS != "windows" {
-		if fi, err := os.Stat(KeyPath(dir)); err != nil || fi.Mode().Perm() != 0o600 {
-			t.Fatalf("key file %v %v", fi, err)
+		for _, p := range []string{IdentityKeyPath(dir), OpaqueKeyPath(dir)} {
+			if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != 0o600 {
+				t.Fatalf("key file %v %v", fi, err)
+			}
 		}
 	}
-	key1, _ := os.ReadFile(KeyPath(dir))
+	if _, err := os.Stat(KeyPath(dir)); err == nil {
+		t.Fatal("node.key was made: the signing key derives from identity.key")
+	}
+	key1, _ := os.ReadFile(IdentityKeyPath(dir))
 	s.Close()
 
 	s2 := openFresh(t, dir)
-	key2, _ := os.ReadFile(KeyPath(dir))
+	key2, _ := os.ReadFile(IdentityKeyPath(dir))
 	if s2.NodeID() != id || !bytes.Equal(s2.NodePublicKey(), pub) || !bytes.Equal(key1, key2) {
 		t.Fatal("identity changed on the second open")
 	}
@@ -319,7 +324,7 @@ func TestMinReader(t *testing.T) {
 		t.Fatalf("no copy before 0003: %v", err)
 	}
 	os.WriteFile(Path(copyDir), b, 0o600)
-	os.WriteFile(KeyPath(copyDir), mustRead(t, KeyPath(dir)), 0o600)
+	os.WriteFile(IdentityKeyPath(copyDir), mustRead(t, IdentityKeyPath(dir)), 0o600)
 	cp, err := Open(copyDir, Options{Logger: quiet(), migrations: testMigrations(t, nil), readerVersion: 2})
 	if err != nil {
 		t.Fatalf("the copy: %v", err)
@@ -404,7 +409,7 @@ func TestSettings(t *testing.T) {
 	for _, st := range all {
 		keys = append(keys, st.Key)
 	}
-	if strings.Join(keys, ",") != NodeIDKey+","+TenantIDKey {
+	if strings.Join(keys, ",") != KeyRecordKey+","+NodeIDKey+","+TenantIDKey {
 		t.Fatalf("settings %v", keys)
 	}
 }

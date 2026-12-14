@@ -10,9 +10,12 @@
 //   - payload.age, an age file (filippo.io/age) for the owner's
 //     recipients, of a deflated zip with files.json, which names the
 //     other files' roles and where they were (files.go), a snapshot of
-//     the store (massimo.db), opaque.key, node.key, the env file serve
-//     reads (env) and the TLS files (tls/<name>);
-//   - manifest.sig, manifest.json signed by node.key, in base64.
+//     the store (massimo.db), identity.key where the server was started
+//     with the option that includes it (Inputs.KeyInBackups; AP
+//     ServerTrust, D20-D), the env file serve reads (env) and the TLS
+//     files (tls/<name>);
+//   - manifest.sig, manifest.json signed by the box's signing key, which
+//     derives from identity.key, in base64.
 //
 // The manifest is read, its text checked, and the payload's size and
 // hash checked, without the key (ReadManifest, Verify), so a target
@@ -123,11 +126,17 @@ type Node struct {
 	Fingerprint string `json:"fingerprint"`
 }
 
-// Files says what the payload holds beside the store and its two key
-// files: whether the env file, and how many TLS files.
+// Files says what the payload holds beside the store: whether the key
+// file (identity.key), whether the env file, and how many TLS files.
+// Layout is the payload's layout: absent in a backup of the build before
+// the key file, whose payload always holds opaque.key and node.key; 2
+// since identity.key, which a payload holds only with Key and which
+// holds neither of the others (Open checks it against the payload).
 type Files struct {
-	Env bool `json:"env"`
-	TLS int  `json:"tls"`
+	Layout int  `json:"layout,omitempty"`
+	Key    bool `json:"key,omitempty"`
+	Env    bool `json:"env"`
+	TLS    int  `json:"tls"`
 }
 
 // RecipientInfo is a recipient as the manifest names it.
@@ -146,10 +155,13 @@ type Payload struct {
 
 // Inputs is what Write backs up.
 type Inputs struct {
-	// Store is the store, opened with store.Open, whose node key signs;
-	// its directory, the data directory, holds opaque.key, node.key and
-	// the temporary files.
+	// Store is the store, opened with store.Open, whose signing key signs;
+	// its directory, the data directory, holds the temporary files.
 	Store *store.Store
+	// KeyInBackups puts the key file, identity.key, into the backup: the
+	// start option of D20-D (-key-in-backups). Without it a backup holds
+	// no key file, and its key is the admin's to keep.
+	KeyInBackups bool
 	// EnvFile is the env file serve reads; "", a path that does not
 	// exist and one that is not a regular file (/dev/null) are none.
 	EnvFile string
@@ -172,6 +184,10 @@ type Inputs struct {
 
 // MaxLabel is the longest label, in characters.
 const MaxLabel = 100
+
+// filesLayout is the layout of the payloads this package writes
+// (Files.Layout).
+const filesLayout = 2
 
 // maxTLSFiles bounds the TLS files of a payload.
 const maxTLSFiles = 256
@@ -223,7 +239,7 @@ func Write(ctx context.Context, in Inputs, recipients []Recipient, out string) (
 	}
 	pub := in.Store.NodePublicKey()
 	if len(pub) == 0 {
-		return Manifest{}, errors.New("serverbackup: the store has no node key; open it with store.Open")
+		return Manifest{}, errors.New("serverbackup: the store has no signing key; open it with store.Open")
 	}
 	dir := in.Store.Dir()
 	removeStale(dir, time.Now())
@@ -401,11 +417,11 @@ func bytesText(n int64) string {
 }
 
 // writePayload writes payload.age at path: the inner zip, deflated, with
-// files.json first, then the snapshot, the key files, the env file and
-// the TLS files, encrypted for the recipients and hashed as it is
-// written.
+// files.json first, then the snapshot, the key file where the input says
+// so, the env file and the TLS files, encrypted for the recipients and
+// hashed as it is written.
 func writePayload(ctx context.Context, path, snapPath string, in Inputs, recipients []Recipient, created time.Time) (Files, Payload, error) {
-	var files Files
+	files := Files{Layout: filesLayout}
 	type entry struct {
 		InnerFile
 		path string // what is read: the snapshot for the store
@@ -413,8 +429,10 @@ func writePayload(ctx context.Context, path, snapPath string, in Inputs, recipie
 	dir := in.Store.Dir()
 	entries := []entry{
 		{InnerFile{store.FileName, RoleStore, absPath(store.Path(dir))}, snapPath},
-		{InnerFile{store.OpaqueKeyFileName, RoleOpaqueKey, absPath(store.OpaqueKeyPath(dir))}, store.OpaqueKeyPath(dir)},
-		{InnerFile{store.KeyFileName, RoleNodeKey, absPath(store.KeyPath(dir))}, store.KeyPath(dir)},
+	}
+	if in.KeyInBackups {
+		entries = append(entries, entry{InnerFile{store.IdentityKeyFileName, RoleIdentityKey, absPath(store.IdentityKeyPath(dir))}, store.IdentityKeyPath(dir)})
+		files.Key = true
 	}
 	if in.EnvFile != "" {
 		fi, err := os.Stat(in.EnvFile)

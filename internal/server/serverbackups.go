@@ -105,7 +105,7 @@ func (s *Server) catalogue() *serverbackup.Catalogue {
 		tls = s.opts.BackupTLSFiles()
 	}
 	version := cmp.Or(s.opts.Update.Version, s.opts.Version)
-	return &serverbackup.Catalogue{Store: s.opts.Store, EnvFile: s.opts.SettingsFile, TLSFiles: tls, Version: version,
+	return &serverbackup.Catalogue{Store: s.opts.Store, EnvFile: s.opts.SettingsFile, TLSFiles: tls, Version: version, KeyInBackups: s.opts.KeyInBackups,
 		Now: s.sbClock().Now, Location: s.sbLocation(), Log: s.partLog("serverbackup", nil), Failure: ServerBackupFailure}
 }
 
@@ -385,6 +385,7 @@ func (s *Server) serverBackupRoutes(api func(pattern, capability string, h func(
 	api("GET /api/v1/server-backups", "backup.retry", s.listServerBackups)
 	api("POST /api/v1/server-backups", "backup.server", s.makeServerBackup)
 	api("POST /api/v1/server-backups/upload", "backup.server", s.uploadServerBackup)
+	api("POST /api/v1/server-backups/key-file/settle", "backup.server", s.settleKeyFileRoute)
 	api("PUT /api/v1/server-backups/{id}/pin", "backup.server", s.pinServerBackup)
 	api("POST /api/v1/server-backups/{id}/check", "backup.server", s.checkServerBackup)
 	api("GET /api/v1/server-backups/{id}/file", "backup.server", s.serverBackupFile)
@@ -516,7 +517,7 @@ func (s *Server) viewServerBackup(ctx context.Context, b store.ServerBackup, at 
 	if len(b.Manifest) > 0 {
 		if m, sig, err := serverbackup.ParseManifest(serverbackup.Raw{Manifest: b.Manifest, Signature: []byte(b.Signature)}); err == nil {
 			v.Label, v.Version, v.Node = m.Label, m.Version, m.Node.Fingerprint
-			v.ThisBox = sig.Verdict(s.opts.Store.NodePublicKey()) == serverbackup.ThisBox
+			v.ThisBox = sig.Verdict(s.opts.Store.NodeKeys()...) == serverbackup.ThisBox
 		}
 	}
 	if !at.full {
@@ -646,7 +647,7 @@ func (s *Server) listServerBackups(w http.ResponseWriter, r *http.Request) error
 	now := s.sbClock().Now()
 	h, m := s.scheduleTime(ctx)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"backups": out, "targets": s.targetStates(ts, bs, now), "keys": confirmed,
+		"backups": out, "targets": s.targetStates(ts, bs, now), "keys": confirmed, "key_file": s.keyFileState(ctx),
 		"time": fmt.Sprintf("%02d:%02d", h, m), "next_run": slotAfter(now, h, m, s.sbLocation()).UTC(),
 	})
 	return nil
@@ -1270,6 +1271,7 @@ func (s *Server) addServerBackupTarget(w http.ResponseWriter, r *http.Request) e
 		return sbFail(err)
 	}
 	auditTarget(r, "serverbackup-target:"+t.UUID)
+	s.keyFileConfigured(r.Context())
 	extra := map[string]any{}
 	s.sbJob(r.Context(), func() error {
 		added, skipped, err := s.catalogue().ScanTarget(r.Context(), t)
@@ -1522,6 +1524,7 @@ func (s *Server) addServerBackupKey(w http.ResponseWriter, r *http.Request) erro
 		return sbFail(err)
 	}
 	auditTarget(r, "serverbackup-key:"+k.UUID)
+	s.keyFileConfigured(r.Context())
 	out := map[string]any{"key": viewKey(k)}
 	if made != nil {
 		// shown once: secretFields keeps both out of the command's row

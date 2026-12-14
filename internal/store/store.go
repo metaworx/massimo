@@ -17,6 +17,7 @@ package store
 
 import (
 	"context"
+	"crypto/ed25519"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -57,6 +58,17 @@ type Options struct {
 	// Now is the clock; nil is time.Now. For tests.
 	Now func() time.Time
 
+	// NoKeys opens the store without the key file: no OPAQUE keys, no
+	// sealing key, no signing key, and no key file read, made or
+	// checked. For a store whose rows are read alone, as the test kit's
+	// template and a backup's copy that is opened to learn what it holds.
+	NoKeys bool
+	// IdentityKey, 96 bytes, is the key file's bytes where the store's
+	// directory holds none: a backup that lacks the key file, opened
+	// with the file the admin named. No key file is read, made or
+	// written, and the store's record of the keys is checked against it.
+	IdentityKey []byte
+
 	// migrations replaces the embedded migrations, for tests.
 	migrations fs.FS
 	// readerVersion replaces the schema version this binary is built for,
@@ -92,6 +104,15 @@ type Store struct {
 	nodeID string
 	key    nodeKey
 	opq    *opaque.Server // the OPAQUE keys (opaque.go); nil when read-only
+	// keys is what derives from the key file (identitykey.go), nil where
+	// the store holds none; former are the signing keys the box's record
+	// lists besides the current.
+	keys   *KeySet
+	former []ed25519.PublicKey
+	// keyMu holds the read and the write of keys.record and keys.warning
+	// together (keywarning.go, NoteKeyInBackups), so that two callers
+	// raise one warning.
+	keyMu sync.Mutex
 
 	// secret is the key of the sealed secrets (secret.go), derived from
 	// opaque.key when it is read; nil where it could not be. legacy is
@@ -174,7 +195,7 @@ func (s *Store) start(o Options) error {
 	if err := s.loadIdentity(); err != nil {
 		return err
 	}
-	if err := s.loadOpaque(); err != nil {
+	if err := s.loadKeys(context.Background(), o); err != nil {
 		return err
 	}
 	return s.sealPlainSecrets(context.Background())
@@ -223,8 +244,8 @@ func OpenReadOnly(dir string, o Options) (*Store, error) {
 		return nil, err
 	}
 	s.nodeID, _ = s.SettingString(context.Background(), NodeIDKey)
-	if err := s.loadOpaque(); err != nil {
-		s.log.Warn("store: OPAQUE keys not read", "error", err)
+	if err := s.loadKeys(context.Background(), o); err != nil {
+		s.log.Warn("store: the keys are not read", "error", err)
 	}
 	return s, nil
 }

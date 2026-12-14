@@ -814,6 +814,7 @@ the warning names the path of `MASSIMO_TLS_KEY` by its variable.
 The reload checks the log's level, formats and rotation,
 `MASSIMO_HSTS`, `MASSIMO_TRUSTED_PROXIES`, `MASSIMO_RESTART`, `MASSIMO_SIGHUP`,
 `MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE`, `MASSIMO_COMMON_PASSWORDS`,
+`MASSIMO_KEY_IN_BACKUPS`,
 the TLS settings, the files they name,
 and a Cube's `_IGNORE`;
 a check runs where one of its settings changed since the start,
@@ -937,6 +938,19 @@ where multicast is missing, as in a container without it,
 `-common-passwords=off`, or `MASSIMO_COMMON_PASSWORDS=off`,
 turns that off, for a test server, say;
 the switch takes the same values as `MASSIMO_REBOOT`.
+
+The key file, `identity.key` in the data directory, is the one file that opens
+the users' passwords and the sealed secrets of the store.
+The server's backups hold it only with `-key-in-backups` (or
+`MASSIMO_KEY_IN_BACKUPS=on` in the settings file;
+`massimo install -key-in-backups` sets it), the same kind of switch.
+One backup holds it without the switch: the one taken before a restore that
+changes the key, which stays on the box.
+Without the switch a backup restores users and sign-in only where the key file is named
+again (`massimo store restore -identity-key <file>`), and the server warns,
+as a log line and an alert that a holder of `backup.server` settles,
+until a copy is kept elsewhere or the option is on (`docs/store.md`,
+"The key file").
 The log then warns at each start,
 and System info says that common passwords are accepted.
 The list is checked under `GODEBUG=fips140=only` too
@@ -1324,8 +1338,8 @@ node and row counts (also in the web UI, System settings → Maintenance → Sto
 as `massimo config`'s settings are under Settings in effect,
 secrets and the values of unknown names left out).
 The copy holds the database alone:
-`opaque.key` and `node.key` beside it are kept with it,
-since without `opaque.key` no password of `auth_version` 2 signs in
+`identity.key` beside it is kept with it,
+since without it no password of `auth_version` 2 signs in
 and no sign-in provider's client secret opens (packaging/README.md,
 "The store").
 Run as the service user they act on the service's store from any directory,
@@ -1366,7 +1380,11 @@ fetches a target's copy to the local target, where it stays until it is deleted.
 scopes named (`settings`, `users`, `integrations`, `cubes` or `cube:<serial>`,
 `history`, `all`), each replaced whole,
 a pinned backup of the store taken first;
-`-identity` takes the backup's `node.key`,
+`-identity` takes the backup's `node.id` and `tenant.id`,
+`-identity-key <file>` names the key file of a backup that holds none
+(the server's backups hold it only with `-key-in-backups`,
+`MASSIMO_KEY_IN_BACKUPS=on`,
+and the one taken before such a restore; docs/store.md, "The key file"),
 `-env` its env file and `-tls` its TLS files,
 each file replaced kept beside as `<name>.before-restore`;
 `-plan` prints what it would do and changes nothing.

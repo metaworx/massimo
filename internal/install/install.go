@@ -112,6 +112,10 @@ type Options struct {
 	RebootHelper, NoRebootHelper bool
 	// NoStart enables the service without (re)starting it.
 	NoStart bool
+	// KeyInBackups sets MASSIMO_KEY_IN_BACKUPS=on in the settings file, so
+	// that the server's backups hold the key file; NoKeyInBackups removes
+	// the line. Neither keeps what the file says (keyoption.go).
+	KeyInBackups, NoKeyInBackups bool
 	// Listen, when set, is the API and web UI address (host:port), kept
 	// in drop-ins that later installs leave alone; "" keeps what is there.
 	Listen string
@@ -275,6 +279,9 @@ func Install(o Options) error {
 	if err := in.tlsFiles(EnvDir+"/"+certName, EnvDir+"/"+keyName, EnvPath, true); err != nil {
 		return err
 	}
+	if err := in.keyOption(EnvPath, true); err != nil {
+		return err
+	}
 	if startable {
 		in.checkSettings()
 	}
@@ -363,6 +370,9 @@ func configure(o Options, m Manager) error {
 		return err
 	}
 	if err := in.tlsFiles(EnvDir+"/"+certName, EnvDir+"/"+keyName, EnvPath, true); err != nil {
+		return err
+	}
+	if err := in.keyOption(EnvPath, true); err != nil {
 		return err
 	}
 	if startable {

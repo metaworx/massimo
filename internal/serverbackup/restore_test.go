@@ -64,7 +64,7 @@ func oldBox(t *testing.T) (*store.Store, string, []byte) {
 	}
 	k.Recipient.Label = "safe"
 	envFile, tls := sideFiles(t)
-	path, _ := write(t, st, Inputs{EnvFile: envFile, TLSFiles: tls}, k.Recipient)
+	path, _ := write(t, st, Inputs{EnvFile: envFile, TLSFiles: tls, KeyInBackups: true}, k.Recipient)
 	return st, path, k.File(time.Now())
 }
 
@@ -89,7 +89,8 @@ func noKeyWritten(t *testing.T, dir string, key []byte) {
 // backup taken first; opaque.key comes with the users, node.key stays
 // this box's, the files replaced stay beside, the key is written
 // nowhere; after the restart the provider's secret opens and the owner
-// signs in with the old password. With the identity, node.key too.
+// signs in with the old password. With the identity, the node id too,
+// and no key file.
 func TestRestoreFromAnotherBox(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -97,7 +98,6 @@ func TestRestoreFromAnotherBox(t *testing.T) {
 	side := newRestoreSide(t)
 	c := side.c
 	dir := c.Store.Dir()
-	nodeKey, _ := os.ReadFile(store.KeyPath(dir))
 	o := RestoreOptions{File: path, Key: key, TLSPlace: side.place, UserID: 0}
 
 	p, err := c.Plan(ctx, o)
@@ -123,15 +123,17 @@ func TestRestoreFromAnotherBox(t *testing.T) {
 	if res.Before.Trigger != string(TriggerBeforeRestore) || res.Before.PinnedUntil.IsZero() {
 		t.Errorf("the backup first %+v", res.Before)
 	}
-	if b, _ := os.ReadFile(store.KeyPath(dir)); !bytes.Equal(b, nodeKey) {
-		t.Error("node.key changed without the identity")
+	if _, err := os.Stat(store.KeyPath(dir)); err == nil {
+		t.Error("a node.key was made: the signing key derives from identity.key")
 	}
-	oldOpaque, _ := os.ReadFile(store.OpaqueKeyPath(old.Dir()))
-	if b, _ := os.ReadFile(store.OpaqueKeyPath(dir)); !bytes.Equal(b, oldOpaque) {
-		t.Error("opaque.key did not come with the users")
-	}
-	if _, err := os.Stat(store.OpaqueKeyPath(dir) + BeforeRestoreSuffix); err != nil {
-		t.Errorf("the replaced opaque.key: %v", err)
+	for _, name := range []string{store.IdentityKeyFileName, store.OpaqueKeyFileName} {
+		want, _ := os.ReadFile(filepath.Join(old.Dir(), name))
+		if b, _ := os.ReadFile(filepath.Join(dir, name)); !bytes.Equal(b, want) {
+			t.Errorf("%s did not come with the users", name)
+		}
+		if _, err := os.Stat(filepath.Join(dir, name+BeforeRestoreSuffix)); err != nil {
+			t.Errorf("the replaced %s: %v", name, err)
+		}
 	}
 	if b, _ := os.ReadFile(side.env); string(b) != "MASSIMO_LISTEN=:8080\n" {
 		t.Errorf("env %q", b)
@@ -145,7 +147,7 @@ func TestRestoreFromAnotherBox(t *testing.T) {
 	if b, _ := os.ReadFile(side.place.Key); string(b) != "a key\n" {
 		t.Errorf("key %q", b)
 	}
-	if len(res.Files) != 4 || len(res.Report.Cubes) != 1 {
+	if len(res.Files) != 5 || len(res.Report.Cubes) != 1 {
 		t.Errorf("files %+v, cubes %+v", res.Files, res.Report.Cubes)
 	}
 	noKeyWritten(t, dir, key)
@@ -181,12 +183,15 @@ func TestRestoreFromAnotherBox(t *testing.T) {
 	if _, err := st.AddServerBackupKey(ctx, store.ServerBackupKey{Label: nk.Label, Recipient: nk.Line, Fingerprint: nk.Fingerprint, Kind: string(nk.Kind)}, "", 0); err != nil {
 		t.Fatal(err)
 	}
+	idBefore, _ := os.ReadFile(store.IdentityKeyPath(dir))
 	if _, err := c.Restore(ctx, RestoreOptions{File: path, Key: key, Identity: true}); err != nil {
 		t.Fatal(err)
 	}
-	oldNode, _ := os.ReadFile(store.KeyPath(old.Dir()))
-	if b, _ := os.ReadFile(store.KeyPath(dir)); !bytes.Equal(b, oldNode) {
-		t.Error("node.key not taken with the identity")
+	if id, _ := st.SettingString(ctx, store.NodeIDKey); id != old.NodeID() {
+		t.Errorf("the node id %q, the backup's %q", id, old.NodeID())
+	}
+	if b, _ := os.ReadFile(store.IdentityKeyPath(dir)); !bytes.Equal(b, idBefore) {
+		t.Error("the identity took a key file: only users and sign-in do")
 	}
 }
 
@@ -265,7 +270,7 @@ func TestRestoreNewBoxRules(t *testing.T) {
 	}
 	k, _ := GenerateKey(KindX25519)
 	for name, st := range map[string]*store.Store{"no users": empty, "a disabled owner": disabled} {
-		file, _ := write(t, st, Inputs{}, k.Recipient)
+		file, _ := write(t, st, Inputs{KeyInBackups: true}, k.Recipient)
 		side := newRestoreSide(t).c
 		bo := RestoreOptions{File: file, Key: k.File(time.Now()), Scopes: []string{ScopeAll}, NoUsers: true, NoData: true, NoBackupFirst: true}
 		if p, err := side.Plan(ctx, bo); err != nil || !strings.Contains(p.Refused, "enabled owner") {
@@ -407,7 +412,8 @@ func TestRestoreSchemas(t *testing.T) {
 	}
 }
 
-// A backup without opaque.key is refused users and sign-in, in the plan
+// A backup without a key file, whose record names a key this box lacks, is
+// refused users and sign-in, in the plan
 // and in the restore, before anything is written: the live secrets stay
 // sealed with this box's key. Its other scopes are restored.
 func TestRestoreNoOpaqueKey(t *testing.T) {
@@ -439,18 +445,18 @@ func TestRestoreNoOpaqueKey(t *testing.T) {
 		ClientSecret: "live secret", Enabled: true}, 0); err != nil {
 		t.Fatal(err)
 	}
-	opq := store.OpaqueKeyPath(c.Store.Dir())
+	opq := store.IdentityKeyPath(c.Store.Dir())
 	before, err := os.ReadFile(opq)
 	if err != nil {
 		t.Fatal(err)
 	}
 	o := RestoreOptions{File: path, Key: keyFile, Scopes: []string{ScopeUsers}}
 	p, err := c.Plan(ctx, o)
-	if err != nil || !errors.Is(p.RefusedBy, ErrNoOpaqueKey) || !errors.Is(p.RefusedBy, ErrNotABackup) || !strings.Contains(p.Refused, "no opaque.key") {
+	if err != nil || !errors.Is(p.RefusedBy, ErrNoIdentityKey) || !errors.Is(p.RefusedBy, ErrNotABackup) || !strings.Contains(p.Refused, "no key file") {
 		t.Fatalf("plan: %q %v", p.Refused, err)
 	}
 	res, err := c.Restore(ctx, o)
-	if !errors.Is(err, ErrNoOpaqueKey) || res.Committed {
+	if !errors.Is(err, ErrNoIdentityKey) || res.Committed {
 		t.Fatalf("restore: %+v %v", res, err)
 	}
 	if bs, _ := c.Store.ServerBackups(ctx); len(bs) != 0 {
@@ -460,7 +466,7 @@ func TestRestoreNoOpaqueKey(t *testing.T) {
 		t.Error("a refused restore changed the store")
 	}
 	if after, _ := os.ReadFile(opq); !bytes.Equal(after, before) {
-		t.Error("a refused restore changed opaque.key")
+		t.Error("a refused restore changed identity.key")
 	}
 	if pr, ok, err := c.Store.Provider(ctx, "cloud"); err != nil || !ok || pr.SecretLost || pr.ClientSecret != "live secret" {
 		t.Errorf("the live secret: lost %v, ok %v, %v", pr.SecretLost, ok, err)
@@ -490,7 +496,7 @@ func TestCheckKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	kc, err := c.CheckKey(ctx, RestoreOptions{Backup: b.UUID, Key: k.File(time.Now())})
-	if err != nil || !kc.OK || !kc.ThisBox || len(kc.Files) < 3 || kc.Manifest.UUID != b.UUID {
+	if err != nil || !kc.OK || !kc.ThisBox || len(kc.Files) < 1 || kc.Manifest.UUID != b.UUID {
 		t.Fatalf("check %+v %v", kc, err)
 	}
 	other, _ := GenerateKey(KindX25519)

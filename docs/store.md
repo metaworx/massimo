@@ -1042,7 +1042,7 @@ Notes on the tables:
   "Sign-in through OpenID Connect"; AP SealedSecrets v1.0):
   its value is the JSON string of the box,
   the setting's key its additional data,
-  so a `store backup` carries it but opens it only beside its `opaque.key`;
+  so a `store backup` carries it but opens it only beside its key file (`identity.key`);
   a plain one, from before, is sealed at the next open.
   One that no longer opens is made anew, and the browsers subscribe again
   for the new key at their next visit.
@@ -2266,6 +2266,220 @@ removed ones included, or an identity at a provider, writes it too,
 as the start does once for a store from before it;
 nothing clears it.
 
+### The key file
+
+A box has one key file, `identity.key` in the data directory (mode 0600):
+one PEM block of type `MASSIMO IDENTITY KEY`, 96 bytes,
+the private scalar of the OPAQUE key exchange (32 bytes) and the OPRF seed (64 bytes).
+Everything the box keeps secret follows from it (AP ServerTrust v1.1, Block 2;
+`internal/store/identitykey.go`):
+
+| Key | Made by | Used for |
+|-----|---------|----------|
+| the OPAQUE keys | the 96 bytes as they are | the sign-in (section "The sign-in by OPAQUE") |
+| the sealing key | HKDF-SHA256, label `massimo sealed secrets v2`, as before | the sealed secrets (the client secrets of sign-in providers, the targets' secrets, the VAPID key) |
+| the CA key, P-256 | HKDF-SHA256 over all 96 bytes, label `massimo identity ca v1` | later blocks of the plan: the box's own certificate authority |
+| the signing key, Ed25519 | HKDF-SHA256 over all 96 bytes, label `massimo identity signing v1`, 32 bytes as the seed | the manifests of the server's backups |
+
+The 32 bytes of the CA key are read as a P-256 scalar with
+`ecdsa.ParseRawPrivateKey`;
+the rare value out of range is met by the label with a number after it,
+`massimo identity ca v1 1`, then `… 2`,
+up to 64 tries (the form of the number is this build's choice).
+A fingerprint is `SHA256:` and the unpadded base64 of a SHA-256:
+of the DER of the CA key's public key,
+of the 32 bytes of the signing key's public key,
+of the 32 bytes of the OPAQUE public key.
+`internal/store/testdata/identity_key_vector.json` holds one fixed key file
+and the public values that follow from it (and a signature),
+read by the Go tests and later by the app's;
+it is made of bytes that say they are a sample,
+and
+`MASSIMO_WRITE_IDENTITY_VECTOR=1 go test -run TestIdentityKeyVector ./internal/store` writes it again.
+
+**The start.**
+A store that can be written makes `identity.key` where it is missing:
+from `opaque.key` where that is there, with the same bytes, else new,
+and syncs it.
+`opaque.key` (in its old PEM form) stays and nothing reads it but a start where
+`identity.key` is missing:
+a build of before can still start on the same directory, a rollback.
+A fresh store writes both, equal.
+`node.key` is no longer made; where one is there,
+its public key is joined to the box's former signing keys (below).
+Two key files that are both there and differ refuse the start,
+and the message says which of them the store's rows (the OPAQUE records,
+the sealed secrets) are sealed with:
+the one whose keys the store's record names, or, without a record,
+the `opaque.key` of the build before.
+The other is a leftover:
+move it out of the data directory and keep it until the store is sound;
+neither is to be deleted blind.
+The key file is made only where it is not there (written beside and linked,
+which fails where the name exists),
+so that two opens of one fresh directory end with one key.
+A start run as root right after an upgrade gives the new `identity.key` the
+owner of `opaque.key` (of the database where there is none) where it can;
+a fresh data directory run as root is root's whole:
+run the commands as the service user (`sudo -u _massimo massimo …`),
+or the service cannot read the file.
+
+**The record of keys.**
+`keys.record` (a setting,
+never a restore's) holds the fingerprints of the CA key,
+the signing key and the OPAQUE key, a list `former` of keys the box had (kind,
+public key, fingerprint, day, reason: `node.key`, `restore` or `new-key`),
+and whether the last start had `-key-in-backups`.
+At each start the keys derived from the file are compared with the record;
+a mismatch refuses the start, naming the file's fingerprint and the record's.
+A store with a record, or a user of `auth_version` 2, or a sealed secret,
+and no key file refuses to start too (a key file is made only for a store that
+has none of these); the message says what to put back.
+
+**The key file and the backups.**
+A server backup holds no key file,
+unless the server runs with `-key-in-backups` (`MASSIMO_KEY_IN_BACKUPS=on` in
+the settings file; the switch is read by `serve`,
+`massimo install -key-in-backups` sets it as it sets `-tls`,
+`-no-key-in-backups` takes it out; it is no setting of the store,
+so that no restore and no page changes it).
+One backup holds it all the same: the one taken before a restore that changes
+the box's key (below), which stays on the box.
+The key file would otherwise sit with the data it opens,
+in a file the owner's backup keys open:
+a backup that holds it opens the sealed secrets and the passwords' records for
+whoever has its key.
+The signature of the manifest is by the signing key derived from the key file in
+either case, and a box knows its former keys (`keys.record`,
+the `node.key` of before, the keys a restore replaced):
+a backup is still "this box's" by any of them.
+The first backup made without the option is the change an upgrade brings:
+older backups hold `opaque.key` and `node.key`, newer ones neither.
+A backup's manifest says which layout its payload has (`files.layout`:
+absent for the build before,
+2 since the key file) and whether it holds `identity.key` (`files.key`);
+opening a backup checks both against the payload,
+and `store inspect` prints the real files from them.
+A build that is rolled back to cannot open a backup made with `-key-in-backups`:
+it does not know the file name `identity.key` and rejects the payload
+(`store decrypt` and a restore of it, with this build or a later one, work;
+the box's own files are unchanged).
+
+**The warning.**
+Without the option a box lost with its key file loses its users' passwords
+and its secrets, whatever its backups hold.
+The server says so, as a log line at warn, kind `key_file` (summary `occasion`:
+`first_start`, `first_config`, `option_gone`,
+`new_key`) and an audit row `serverbackup.key_file_warning`, on four occasions:
+
+| Occasion | When |
+|----------|------|
+| `first_start` | the first start without the option on a store that has a backup (a row of the catalogue), a backup target or a key of the backups |
+| `first_config` | the first backup configuration (a target or a key) on a box started without the option |
+| `option_gone` | a start without the option after one that had it |
+| `new_key` | a new key file was made by a command that runs with the server stopped (a later block of the plan; nothing in this build makes one), noted in the store and written to the log at the next start; it is raised again even while a warning is open |
+
+The warning, in its log line, its audit row (`note`),
+`massimo install`'s print and the `key_file` object of the API,
+says one more thing, but for a new key file (`new_key`):
+any backup made before still holds the key file (`opaque.key` in one from
+before the key file, `identity.key` in one that holds it since);
+the keys derived from it, the box's future CA included,
+are known to whoever can open one,
+and a new key, a later release's command, closes that.
+Each occasion is raised once.
+The warning is open until a holder of `backup.server` settles it,
+by `POST /api/v1/server-backups/key-file/settle` (a line `key_file_ok`,
+`how: hand`), or a start with the option does (`how: option`).
+`POST /api/v1/log/alerts/<id>/settle` alone does not (409,
+`alert_settled_otherwise`):
+what the key file's absence means is not over once a person has seen the alert.
+The warning's state, `keys.warning`, is the box's own, like the record:
+no restore replaces it, and one of the history scope,
+which replaces the log's lines,
+leaves the state without its alert line (not repaired).
+`GET /api/v1/server-backups` carries `key_file` (`in_backups`, `warning`,
+`occasion`, `note`),
+and `massimo install` without the option prints the warning.
+
+**The restore.**
+With users and sign-in a restore takes a key file,
+from the first of these that exists:
+
+1. the backup's `identity.key` (a backup made with the option);
+2. the backup's `opaque.key` (a backup made before this block);
+   its `node.key` and its own record of keys, if it has one, are ignored:
+   a backup of that layout predates records;
+3. this box's own key file,
+   where its fingerprints are those the backup's record names;
+4. the file named by `-identity-key` (`massimo store restore`;
+   the request's `identity_key`, a PEM text),
+   which must be the one the backup's record names.
+
+Without any the restore is refused (`server_restore_no_identity_key`) before
+anything changes,
+and a key named that is not the record's is refused
+(`server_restore_key_wrong`).
+The plan says what the box's keys will be afterwards (`keys` in the answer:
+the source, the fingerprints before and after,
+whether the keys change and whether another box has them,
+and what that means for the CA and signing keys).
+A key the box's record lists as replaced on purpose (`new-key`) is refused
+(`server_restore_key_replaced`, 409): it was taken out of use.
+The keys the box had and the restore replaces become former keys with the reason
+`restore`;
+the former keys of the backup's own record join them (a restore of the key of a
+box that was upgraded brings that box's `node.key` along,
+so that its backups of before still show as this box's),
+but only where the backup proves its record:
+its manifest is signed by the signing key that the key file taken from the
+backup derives, so that its maker held that key file.
+A backup without a key file, one restored with this box's own key,
+one of the layout before the key file,
+and one signed by another key bring no former key;
+a backup's `node.key` never becomes one.
+What a backup brings is only appended:
+an entry the box's record has already is never touched,
+upgraded or given another reason, and a key the box holds now,
+takes or has just replaced is skipped; entries are read by their public keys,
+at most 50 in one restore, and none where the record already holds 1000.
+The plan says how many the backup brings (`former_added`,
+and a line in `effects`; the command prints it).
+The keys the box replaces itself are always written (up to 100 beyond that);
+a record with no room for one refuses the restore
+(`store: the record of the box's former keys is full`) rather than forget a key.
+A restore that changes the box's key takes its pinned backup first with the key
+file in it, whatever the option says (the backup stays in the local targets),
+and keeps each key file it replaces as `<name>.before-restore`,
+`<name>.before-restore.<day>`, then a number after it:
+a second restore never overwrites the copy of the first,
+so the original key stays recoverable.
+A restore writes key files 0600 whatever mode the files it replaces had.
+The replaced keys pile up in the data directory as
+`identity.key.before-restore[...]` and `opaque.key.before-restore[...]`,
+and as `.restore-before-*` where a restore stopped half way;
+all are 0600 and hold the old key.
+They open the older backups:
+an administrator deletes them once the old key is no longer needed.
+The backup taken before such a restore holds the key file and stays on the box:
+a push by hand of it to a target that is not local is refused
+(`server_backup_key_stays_local`, 409) unless the server runs with `-key-in-backups`.
+A temporary file of a key creation that a crash left
+(`.identity.key.new-*`, 0600) older than a minute is removed at the next start.
+A rename that fails after the store's commit leaves the new key file staged
+beside its place (`.identity.key.restore-…`) and names it in the error;
+the next start is refused and says to stop the server and rename it.
+A restore of settings or integrations from a backup that holds no key file,
+on a box whose own key is not the one the backup's record names,
+is refused (`server_restore_no_identity_key`) where the rows taken hold a sealed
+value: the key file is named by `-identity-key`.
+A restore that takes the backup's settings file keeps this box's line
+`MASSIMO_KEY_IN_BACKUPS`, the backup's own is dropped.
+The key file travels with the users scope only;
+the identity scope takes `node.id` and `tenant.id`.
+The web page of a new box that restores from a backup has no field for the key file yet:
+a backup without one is restored by the command or the API.
+
 ### The sign-in by OPAQUE
 
 A user of `auth_version` 2 signs in by OPAQUE (RFC 9807),
@@ -2278,11 +2492,12 @@ the client's public key, a masking key and an envelope) with its argon2id
 parameters in `users.opaque_ksf`, and `password_hash` empty;
 nothing it keeps is a hash of anything the client sends.
 A guess against a copy of the store needs the server's keys too,
-`opaque.key` in the data directory (mode 0600,
-made at the first open as `node.key` is: the AKE private key and the OPRF seed),
+`identity.key` in the data directory (mode 0600, section "The key file"):
+the AKE private key and the OPRF seed,
 and then costs an argon2id a guess, as a hash does.
-Lost, `opaque.key` makes every record useless and its user needs a password set again,
-so the box's backup keeps the data directory, not the file alone.
+Lost, the key file makes every record useless and its user needs a password set again,
+so the box's backup keeps the data directory, not the file alone,
+or a copy of the key file is kept elsewhere (section "The key file and the backups").
 The OPRF key of a user follows from the seed and the login name,
 which does not change, so a name meets the same key with a record,
 with a hash of version 1 or with no user at all;
@@ -2342,10 +2557,10 @@ migration 0201).
 - **Sealed.**
   `secret`, the secret of the codes, and `recovery_key`,
   32 random bytes of the factor's own,
-  are sealed under `opaque.key` with the row's uuid as additional data,
+  are sealed under the key file with the row's uuid as additional data,
   as the other secrets of the store are (section 6,
   "Sign-in through OpenID Connect").
-  With `opaque.key` lost neither opens:
+  With the key file lost neither opens:
   no code and no recovery code can be judged,
   and the factor is to be reset.
 - **A code passes once.**
@@ -2376,7 +2591,7 @@ migration 0201).
   a plain hash of 50 bits could be searched in a copy of `massimo.db`.
   New codes replace all the old ones.
   Because the key is the factor's own,
-  a restore that seals it again under another `opaque.key`
+  a restore that seals it again under another key file
   keeps the codes good.
 - **30 wrong codes in a row** (`failures`),
   a wrong recovery code counting as one,
@@ -2429,7 +2644,7 @@ migration 0201).
   ten characters of base32, good once for 7 days, void after 30 wrong ones in
   a row.
   The row keeps the code's HMAC-SHA-256 under 32 random bytes of its own,
-  sealed under `opaque.key` with the row's `uuid` as additional data, so that
+  sealed under the key file with the row's `uuid` as additional data, so that
   a copy of the file cannot be searched.
   The `uuid` names that one code: it is spent by deleting the row of that
   `uuid`, so that a code replaced meanwhile is not taken for it.
@@ -2628,7 +2843,7 @@ an account in none of them neither signs in nor links.
 An identity no sign-in has used may be changed;
 a used one is removed and assigned again.
 The client secret is sealed (AP Oidc v1.1, Block 9; AP SealedSecrets v1.0):
-AES-256-GCM with a key derived from `opaque.key` (HKDF-SHA256, its own label),
+AES-256-GCM with a key derived from `identity.key` (HKDF-SHA256, its own label),
 so no key file of its own;
 the column keeps `v2:` and the base64 of the nonce and the box,
 the provider's uuid its additional data,
@@ -2639,7 +2854,7 @@ is sealed at the next open of a writable store;
 so is one a build of main sealed as `v1:` with a key file of its own,
 `secret.key`,
 which is then renamed `secret.key.retired` for the owner to delete.
-Lost, or another store's, `opaque.key` leaves each secret unopened,
+Lost, or another store's, `identity.key` leaves each secret unopened,
 as each password: the provider answers `secret_lost`,
 and the owner enters the secret again;
 a change that does not write it keeps the box, which the key found again opens.
@@ -2785,8 +3000,8 @@ It is one zip, stored without compression, of three files in this order:
 | File | What it is |
 |------|------------|
 | `manifest.json` | plain: what the backup is, without a name of a Cube, a room or a user |
-| `payload.age` | an [age](https://age-encryption.org/v1) file for the owner's recipients (`filippo.io/age`), of a deflated zip: `files.json`, `massimo.db`, `opaque.key`, `node.key`, `env` (the env file `serve` reads, where it has one) and `tls/<name>` (the TLS files) |
-| `manifest.sig` | the Ed25519 signature of `manifest.json`'s bytes by `node.key`, in base64 |
+| `payload.age` | an [age](https://age-encryption.org/v1) file for the owner's recipients (`filippo.io/age`), of a deflated zip: `files.json`, `massimo.db`, `identity.key` (only with the start option `-key-in-backups`), `env` (the env file `serve` reads, where it has one) and `tls/<name>` (the TLS files) |
+| `manifest.sig` | the Ed25519 signature of `manifest.json`'s bytes by the box's signing key (derived from `identity.key`), in base64 |
 
 The manifest is found through the zip's central directory,
 so a target lists its backups by ranged reads, without fetching a whole file,
@@ -2841,7 +3056,8 @@ so that a restore puts each back:
 | Role | File |
 |------|------|
 | `store` | `massimo.db`, the snapshot |
-| `opaque-key`, `node-key` | `opaque.key`, `node.key` |
+| `identity-key` | `identity.key`, only in a backup made with `-key-in-backups` |
+| `opaque-key`, `node-key` | `opaque.key`, `node.key`, in a backup made before the key file (read, never written) |
 | `env` | `env`, the env file `serve` reads |
 | `tls-cert`, `tls-key` | `tls/<name>`, the files `MASSIMO_TLS_CERT` and `MASSIMO_TLS_KEY` name |
 | `acme-account`, `acme-cert`, `acme-key`, `acme-…` | `tls/<name>`, the files of `tls/acme/` |
@@ -2891,7 +3107,8 @@ On the command line:
   the public key, the line the server takes, is printed.
   The file is as `age-keygen` writes it.
 - `massimo store inspect <file>` prints the manifest,
-  who signed it (this box being the one whose `node.key` is in the data directory),
+  who signed it (this box being the one whose signing key,
+  or one of its former keys, signed it),
   and whether the payload is the one the manifest names; it needs no key.
   Of a manifest whose signature does not verify it prints nothing.
 - `massimo store decrypt <file> -key <file> -out <dir>` checks the signature and the hash,
@@ -3260,11 +3477,11 @@ a table added later is placed there, or a restore would leave it out.
 | Scope | Rows | File |
 |-------|------|------|
 | `settings` | the settings but `node.id` and `tenant.id`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
-| `users` | the users that are not an integration's, `user_factors`, `recovery_codes`, `setup_codes`, `roles`, `role_capabilities`, `capabilities_disabled`, `capabilities_second_factor`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `opaque.key` |
+| `users` | the users that are not an integration's, `user_factors`, `recovery_codes`, `setup_codes`, `roles`, `role_capabilities`, `capabilities_disabled`, `capabilities_second_factor`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `identity.key` (and `opaque.key`), see "The key file" |
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms, Cube backups and their files, and its commands | – |
 | `history` | `audit`, `log`, the commands of no Cube | – |
-| the identity, ticked | `node.id`, `tenant.id` | `node.key` |
+| the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
 | never | the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue | – |
 
 A restore undoes no revocation:
@@ -3342,19 +3559,22 @@ A restore, in this order:
    - Users and sign-in that would leave no owner, where there was one,
      is refused.
    - The sealed secrets of the rows taken are opened with the backup's
-     `opaque.key` and sealed with this store's.
-     With users and sign-in, `opaque.key` travels too, since a password of
+     key file and sealed with this store's.
+     With users and sign-in, the key file travels too, since a password of
      version 2 opens with it alone: every sealed secret, the live ones too,
      is then sealed with the backup's (D7-A).
-6. The files are renamed into place: `opaque.key` with users and sign-in,
-   `node.key` with the identity, the env file and the TLS files where ticked.
+     Where it comes from is the next section.
+6. The files are renamed into place: `identity.key` (and `opaque.key`, its
+   copy for a rollback) with users and sign-in,
+   the env file and the TLS files where ticked.
 7. The server restarts, as `POST /api/v1/restart` does:
-   it keeps `opaque.key` and its node in memory.
+   it keeps its keys and its node in memory.
    It restarts also where a file failed after the store's commit,
    which the answer then names.
 
-This box keeps its `node.key` unless "take the backup's identity" is ticked;
-the plan says whether the box that made the backup still answers on the network,
+"Take the backup's identity" takes `node.id` and `tenant.id` only;
+the box's keys change with users and sign-in alone.
+The plan says whether the box that made the backup still answers on the network,
 since two boxes of one identity clash.
 A Cube restored is the store's rows alone:
 writing its configuration onto the Cube stays the Cube restore

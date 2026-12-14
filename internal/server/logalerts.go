@@ -134,6 +134,11 @@ var settleRules = map[string]settleRule{
 	// what an open server left to its first regular user, said once
 	// (opensetup.go): until a person settles it
 	"open_setup": {},
+	// the key file not in the server's backups (keyfile.go): the line
+	// that says the warning settled, by a start with the option or by a
+	// holder of backup.server; a person's settle of the alert alone does
+	// not settle it
+	"key_file": {by: []string{"key_file_ok"}},
 	// a room's members that disagree, or a re-send of its state that
 	// failed: its members agreeing again; a member that does not follow
 	// its week programme: the member following it again, or out of auto

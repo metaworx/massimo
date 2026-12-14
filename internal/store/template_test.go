@@ -66,7 +66,9 @@ func copyTemplate(t testing.TB, dir string) {
 // checked to be at this binary's schema version, which every copy's
 // open would migrate otherwise.
 var template = testkit.FileTemplate(FileName, func(dir string) error {
-	s, err := Open(dir, Options{Version: "test", Logger: quiet()})
+	// Without keys: a copy makes its own, and a record of the keys that
+	// the template held would name keys no copy has.
+	s, err := Open(dir, Options{Version: "test", Logger: quiet(), NoKeys: true})
 	if err != nil {
 		return err
 	}

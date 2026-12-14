@@ -37,6 +37,7 @@ var (
 	codeServerBackupKeyKinds        = errorCode("server_backup_key_mixed_kinds", "post-quantum and classic recipients do not go into one file; keep the recipients of one kind")
 	codeServerBackupNotRetried      = errorCode("server_backup_not_retried", "a backup made by hand that failed is made again by hand, not retried")
 	codeServerBackupHasCopies       = errorCode("server_backup_has_copies", "a target holds a copy of this backup; delete its copies")
+	codeServerBackupKeyStaysLocal   = errorCode("server_backup_key_stays_local", "this backup holds the box's key file and stays on the box: it is not copied to a target that is not local")
 	codeServerBackupJobRunning      = errorCode("server_backup_job_running", "another job of the server's backups runs on this data directory (serve's schedule, or a command)")
 	codeBackupTargetKeepsFile       = errorCode("backup_target_keeps_file", "the target keeps the file")
 	codeBackupTargetExists          = errorCode("backup_target_exists", "a server backup target of that name exists")
@@ -70,6 +71,7 @@ var sbCodes = []struct {
 	{serverbackup.ErrMixedKinds, http.StatusConflict, codeServerBackupKeyKinds},
 	{serverbackup.ErrNotRetried, http.StatusConflict, codeServerBackupNotRetried},
 	{serverbackup.ErrHasCopies, http.StatusConflict, codeServerBackupHasCopies},
+	{serverbackup.ErrKeyStaysLocal, http.StatusConflict, codeServerBackupKeyStaysLocal},
 	{serverbackup.ErrJobRunning, http.StatusConflict, codeServerBackupJobRunning},
 	{serverbackup.ErrRetained, http.StatusConflict, codeBackupTargetKeepsFile},
 	{store.ErrServerBackupTargetExists, http.StatusConflict, codeBackupTargetExists},
@@ -79,6 +81,7 @@ var sbCodes = []struct {
 	{serverbackup.ErrCopySize, http.StatusUnprocessableEntity, codeBackupCopyWrongSize},
 	{serverbackup.ErrCopyOther, http.StatusUnprocessableEntity, codeBackupCopyOtherBackup},
 	{serverbackup.ErrCopyChanged, http.StatusUnprocessableEntity, codeBackupCopyChanged},
+	{serverbackup.ErrNoIdentityKey, http.StatusUnprocessableEntity, codeServerRestoreNoIdentityKey},
 	{serverbackup.ErrNotABackup, http.StatusBadRequest, codeServerBackupNotABackup},
 	{serverbackup.ErrNewerFormat, http.StatusUnprocessableEntity, codeServerBackupNewerFormat},
 	{serverbackup.ErrBadSignature, http.StatusUnprocessableEntity, codeServerBackupBadSignature},

@@ -88,6 +88,7 @@ func (s *Server) logStarted(ctx context.Context) {
 		s.LogSettingsRead(ctx, "start", nil, nil, nil, s.opts.SettingsNotes)
 	}
 	s.logUpdateResult(ctx)
+	s.checkKeyFile(ctx)
 }
 
 // logUpdateResult writes the helper's last outcome, once: a final state

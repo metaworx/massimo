@@ -309,7 +309,7 @@ func TestServerBackupRoutesRights(t *testing.T) {
 			}
 		}
 	}
-	if n != 25 {
+	if n != 26 {
 		t.Fatalf("%d routes", n)
 	}
 }

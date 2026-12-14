@@ -347,6 +347,7 @@ var askRoutes = []askRoute{
 	{"PUT /api/v1/settings", "auth.key_idle_days changed; auth.password_login turned on", "every other key"},
 	{"POST /api/v1/server-backups", "–", "always"},
 	{"POST /api/v1/server-backups/upload", "always", "–"},
+	{"POST /api/v1/server-backups/key-file/settle", "–", "always"},
 	{"PUT /api/v1/server-backups/{id}/pin", "–", "always"},
 	{"POST /api/v1/server-backups/{id}/check", "–", "always"},
 	{"DELETE /api/v1/server-backups/{id}", "–", "always"},

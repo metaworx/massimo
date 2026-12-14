@@ -60,7 +60,8 @@ type Verdict int
 const (
 	// Bad is a signature that does not verify.
 	Bad Verdict = iota
-	// ThisBox is a backup signed by this box's node key.
+	// ThisBox is a backup signed by this box's signing key, or by one of
+	// the former keys of its record.
 	ThisBox
 	// OtherBox is a backup signed by another box's, whose fingerprint
 	// the signature names.
@@ -89,14 +90,18 @@ type Signature struct {
 	publicKey ed25519.PublicKey
 }
 
-// Verdict says who made the backup: this box where its node key's
-// public part is local (nil where unknown), another box, or Bad.
-func (s Signature) Verdict(local ed25519.PublicKey) Verdict {
-	switch {
-	case !s.Valid:
+// Verdict says who made the backup: this box where its signing key's
+// public part is one of local, the current key and the former ones of
+// the box's record (store.NodeKeys; none where unknown), another box,
+// or Bad.
+func (s Signature) Verdict(local ...ed25519.PublicKey) Verdict {
+	if !s.Valid {
 		return Bad
-	case local != nil && s.publicKey.Equal(local):
-		return ThisBox
+	}
+	for _, k := range local {
+		if k != nil && s.publicKey.Equal(k) {
+			return ThisBox
+		}
 	}
 	return OtherBox
 }
@@ -280,6 +285,8 @@ func checkManifest(m Manifest) error {
 		return errors.New("a count is below 0")
 	case m.Files.TLS < 0 || m.Files.TLS > maxTLSFiles:
 		return errors.New("its count of TLS files is not one")
+	case m.Files.Layout < 0:
+		return errors.New("its payload's layout is not one")
 	case len(m.Recipients) == 0 || len(m.Recipients) > maxRecipients:
 		return fmt.Errorf("it names %d recipients", len(m.Recipients))
 	case m.Payload.Size < 0 || len(m.Payload.SHA256) != 64 || strings.Trim(m.Payload.SHA256, "0123456789abcdef") != "":
@@ -417,6 +424,9 @@ func Open(r io.ReaderAt, size int64, identities []age.Identity, dir string) (o O
 	if err != nil {
 		return Opened{}, err
 	}
+	if err := checkKeyFiles(a.m.Files, list); err != nil {
+		return Opened{}, err
+	}
 	if err := extract(zr, dir, &written); err != nil {
 		return Opened{}, err
 	}
@@ -468,7 +478,7 @@ func copyPayload(a archive, dir string) (*os.File, error) {
 // checkPayload checks the inner zip's names, each once and one a
 // payload may hold, and its files.json against them, and returns it.
 func checkPayload(zr *zip.Reader) (filesList, error) {
-	if len(zr.File) > maxTLSFiles+5 {
+	if len(zr.File) > maxTLSFiles+6 {
 		return filesList{}, fmt.Errorf("%w: the payload holds %d files", ErrNotABackup, len(zr.File))
 	}
 	inZip := map[string]bool{}
@@ -494,6 +504,26 @@ func checkPayload(zr *zip.Reader) (filesList, error) {
 		return filesList{}, err
 	}
 	return list, checkFiles(list, inZip)
+}
+
+// checkKeyFiles checks what the manifest says of the key file against
+// the payload's files, so that what store inspect prints from the
+// manifest alone is what the payload holds: a payload of the layout
+// before identity.key holds no identity.key; one of the layout since
+// holds identity.key exactly where the manifest says so, and neither
+// opaque.key nor node.key.
+func checkKeyFiles(f Files, list filesList) error {
+	has := map[Role]bool{}
+	for _, e := range list.Files {
+		has[e.Role] = true
+	}
+	switch {
+	case f.Layout == 0 && (f.Key || has[RoleIdentityKey]):
+		return fmt.Errorf("%w: the manifest and the payload disagree on the key file: a backup of the layout before identity.key holds none", ErrNotABackup)
+	case f.Layout > 0 && (f.Key != has[RoleIdentityKey] || has[RoleOpaqueKey] || has[RoleNodeKey]):
+		return fmt.Errorf("%w: the manifest and the payload disagree on the key file (the manifest says %v)", ErrNotABackup, f.Key)
+	}
+	return nil
 }
 
 // recipientsText names the recipients for an error.

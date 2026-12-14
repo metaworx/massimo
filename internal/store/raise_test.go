@@ -563,6 +563,9 @@ func TestRaiseOfAFilledStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws.Close()
+	// This build's record of the keys is the box's own and stays in a
+	// file an older build reads, which ignores it.
+	dropRecord(t, dir)
 	sameFile(t, filled, dir, losses0024)
 	var updated string
 	if err := rawDB(t, dir).QueryRow(`SELECT updated_at FROM cube_options`).Scan(&updated); err != nil || updated == "2026-11-10T09:00:12.000Z" {

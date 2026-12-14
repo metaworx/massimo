@@ -6,21 +6,20 @@ package store
 // The node identity (docs/server.md, "What version 1 prepares", item 3):
 // a UUID in settings as node.id, written by the first migration together
 // with tenant.id, and an Ed25519 key pair in node.key next to the
-// database, created at the first start. The node's id is the origin of
-// every row this node changes; the key will sign what the node sends
-// once sync exists.
+// database, which the build before Block 2 of AP ServerTrust made at its
+// first start and which the signing key of identity.key took the place
+// of. The node's id is the origin of every row this node changes; the
+// key signs what the node sends.
 
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/x509"
 	"database/sql"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -31,7 +30,8 @@ const (
 	TenantIDKey = "tenant.id"
 )
 
-// KeyFileName is the node's private key in the data directory.
+// KeyFileName is the node's private key of the builds before identity.key,
+// in the data directory, kept beside and unused for one release.
 const KeyFileName = "node.key"
 
 // nodeKey is the node's key pair.
@@ -58,8 +58,10 @@ func seedIdentifiers(ctx context.Context, s *Store, tx *sql.Tx) error {
 // KeyPath returns the node key's file in the data directory dir.
 func KeyPath(dir string) string { return filepath.Join(dir, KeyFileName) }
 
-// loadIdentity reads node.id and the key pair, creating the key file
-// (mode 0600) when there is none.
+// loadIdentity reads node.id. The node's key pair is the signing key
+// derived from the key file (identitykey.go); node.key, which held it
+// before, stays beside, unused, and its public half goes into the
+// record of the keys.
 func (s *Store) loadIdentity() error {
 	id, err := s.SettingString(context.Background(), NodeIDKey)
 	if err != nil {
@@ -69,41 +71,6 @@ func (s *Store) loadIdentity() error {
 		return fmt.Errorf("store: %s has no node.id", s.path)
 	}
 	s.nodeID = id
-	p := KeyPath(s.dir)
-	b, err := os.ReadFile(p)
-	switch {
-	case err == nil:
-		k, err := parseKey(b)
-		if err != nil {
-			return fmt.Errorf("store: %s: %w", p, err)
-		}
-		s.key = k
-		return nil
-	case !errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("store: %w", err)
-	}
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return fmt.Errorf("store: node key: %w", err)
-	}
-	der, err := x509.MarshalPKCS8PrivateKey(priv)
-	if err != nil {
-		return fmt.Errorf("store: node key: %w", err)
-	}
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return fmt.Errorf("store: %w", err)
-	}
-	if err := pem.Encode(f, &pem.Block{Type: "PRIVATE KEY", Bytes: der}); err != nil {
-		f.Close()
-		os.Remove(p)
-		return fmt.Errorf("store: %s: %w", p, err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("store: %s: %w", p, err)
-	}
-	s.key = nodeKey{private: priv, public: pub}
-	s.log.Info("node key created", "path", p, "node", id)
 	return nil
 }
 

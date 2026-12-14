@@ -5280,6 +5280,33 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/server-backups/key-file/settle:
+    post:
+      parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
+      summary: Settle the warning that the key file is not in the server's backups
+      x-capability: backup.server
+      description: |
+        The warning (the log's key_file line at warn, and its audit row) is
+        raised on the first start without the option MASSIMO_KEY_IN_BACKUPS
+        (serve -key-in-backups) of a store that has a backup, a target or a
+        key, on the first backup configuration of such a box, on a start
+        without the option after one that had it, and on a new key file. A
+        holder of backup.server settles it here once the file is kept
+        elsewhere, a start with the option settles it too; the standard
+        settle of a log alert (POST /api/v1/log/alerts/{id}/settle) does
+        not. Each writes the log's key_file_ok line. The answer says whether
+        a warning was open.
+      responses:
+        "200":
+          description: Whether a warning was open and is settled now
+          content:
+            application/json:
+              schema: {type: object, properties: {settled: {type: boolean}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/server-backups/{id}:
     delete:
       summary: Remove a server backup of which no target holds a copy
@@ -5402,7 +5429,11 @@ paths:
       description: |
         The backup opened with key_file, held in memory for the request
         alone and never written, its store migrated beside where older;
-        then the restore run and rolled back: the rows per scope and
+        keys says where the key file of a restore of users and sign-in
+        comes from (the backup's, this box's where it is the one the
+        backup's record names, or identity_key), the fingerprints of the
+        box's keys before and after, and what changes; then the restore
+        run and rolled back: the rows per scope and
         table, what is missing, the references cleared, the Cubes the
         backup holds. Without scopes, every scope. A restore the store
         would refuse is answered in refused, with the report's list. A
@@ -8610,6 +8641,14 @@ components:
         backups: {type: array, items: {$ref: "#/components/schemas/ServerBackup"}}
         targets: {type: array, items: {$ref: "#/components/schemas/ServerBackupTargetState"}}
         keys: {type: integer, description: 'The keys set, not the pending ones; 0 makes no backup'}
+        key_file:
+          type: object
+          description: Whether the backups hold the key file, identity.key, and the state of the warning that they do not
+          properties:
+            in_backups: {type: boolean, description: 'This server was started with the option that puts the key file into its backups (serve -key-in-backups, MASSIMO_KEY_IN_BACKUPS=on)'}
+            warning: {type: boolean, description: The warning that the key file is not in the backups is open}
+            occasion: {type: string, enum: [first_start, first_config, option_gone, new_key], description: What raised the warning}
+            note: {type: string, description: 'While the warning is open, but for a new_key: any backup made before still holds the key file; the keys derived from it, the box''s future CA included, are known to whoever can open one; a new key, a later release''s command, closes that'}
         time: {type: string, description: "The daily time, HH:MM in the box's time (setting serverbackup.time)"}
         next_run: {type: string, format: date-time}
     ServerBackupResult:
@@ -8730,12 +8769,13 @@ components:
       required: [key_file]
       properties:
         key_file: {type: string, description: 'The key file''s text: an age identity, or an OpenSSH ssh-ed25519 key without a passphrase'}
+        identity_key: {type: string, description: 'The text of identity.key (or the opaque.key of a build before it) of the box the backup is of, for a backup that holds no key file; held in memory for the request, kept by no audit row. Checked against the backup''s record of its keys (422 server_restore_key_wrong)'}
         scopes:
           type: array
           items: {type: string}
           description: settings, users, integrations, cubes (every Cube of the backup), cube:<serial>, history, or all; each item may list several, separated by commas
-        take_identity: {type: boolean, description: Take the backup's node.key and node id; this box keeps its own without}
-        env: {type: boolean, description: Put the backup's env file where this server reads its own}
+        take_identity: {type: boolean, description: Take the backup's node id and tenant id; this box keeps its own without. The key file comes with users and sign-in}
+        env: {type: boolean, description: Put the backup's env file where this server reads its own; this box's line of MASSIMO_KEY_IN_BACKUPS stays}
         tls: {type: boolean, description: Put the backup's TLS files where this server keeps its own}
     ServerRestoreReport:
       type: object
@@ -8792,6 +8832,13 @@ components:
         name: {type: string, description: Its name in the backup}
         to: {type: string, description: Where it goes on this box}
         before: {type: string, description: Where the file it replaced stays}
+    KeyFingerprints:
+      type: object
+      description: 'The fingerprints (SHA256: and unpadded base64 of a SHA-256) of a box''s keys'' public parts'
+      properties:
+        ca: {type: string, description: "Of the CA key's SubjectPublicKeyInfo"}
+        signing: {type: string, description: Of the signing key's 32 bytes}
+        opaque: {type: string, description: Of the OPAQUE server's public key}
     ServerRestorePlan:
       type: object
       properties:
@@ -8831,6 +8878,18 @@ components:
         tls_refused_code: {type: string, description: "The code of tls_refused, where it has one (docs/api-v1.md, \"Error codes\")"}
         tls_refused_params: {type: object, additionalProperties: true, description: "The params of tls_refused_code, by name"}
         files: {type: array, items: {$ref: "#/components/schemas/ServerRestoreFile"}}
+        keys:
+          type: object
+          description: What the box's keys are afterwards (docs/store.md, "The key file")
+          properties:
+            taken: {type: boolean, description: The restore takes a key file (users and sign-in)}
+            source: {type: string, enum: [backup, backup-opaque, box, file], description: 'Where the key file comes from: the backup''s identity.key, the opaque.key of a backup made before it, this box''s own, or the file named by identity_key; absent where none is found'}
+            before: {$ref: "#/components/schemas/KeyFingerprints"}
+            after: {$ref: "#/components/schemas/KeyFingerprints"}
+            changes: {type: boolean, description: The box's keys differ afterwards}
+            shared: {type: boolean, description: 'The key is another box''s, by its fingerprints: that box keeps it too'}
+            former_added: {type: integer, description: 'How many former keys of the backup''s box the restore adds to this box''s record of former keys (only where the backup proves its record; never an entry the record has already); absent where none'}
+            effects: {type: array, items: {type: string}, description: 'What changes and what stops working, in words'}
         restart:
           type: object
           properties:
@@ -8916,7 +8975,8 @@ components:
       properties:
         backup: {type: string, description: 'The uuid of the backup handed, as POST /api/v1/setup/backup or …/fetch answered it; another handed since is 409'}
         key_file: {type: string, description: 'The key file''s text: an age identity, or an OpenSSH ssh-ed25519 key without a passphrase'}
-        take_identity: {type: boolean, description: Take the backup's node.key and node id; this box keeps its own without}
+        identity_key: {type: string, description: 'The text of identity.key of the box the backup is of, for a backup that holds none, as ServerRestoreRequest says'}
+        take_identity: {type: boolean, description: Take the backup's node id and tenant id; this box keeps its own without}
         env: {type: boolean, description: Put the backup's env file where this server reads its own}
         tls: {type: boolean, description: Put the backup's TLS files where this server keeps its own}
     ServerBackupKey:

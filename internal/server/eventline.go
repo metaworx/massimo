@@ -56,6 +56,8 @@ var (
 		"update_postponed":     "automatic update postponed: held back until the window closed",
 		"open_setup":           openSetupMessage,
 		"settled":              "alert settled by a person",
+		"key_file":             keyFileMessage,
+		"key_file_ok":          keyFileOKMessage,
 		"clock_set":            "the cube accepted the server's time, which it sends on to its devices by radio",
 	}
 	failedMessages = map[string]string{
@@ -72,6 +74,10 @@ var (
 // kind's words.
 func eventMessage(ev event) string {
 	switch ev.Kind {
+	case "key_file":
+		if ev.Summary["occasion"] == store.OccasionNewKey {
+			return keyFileNewKeyMessage
+		}
 	case "command":
 		if state, ok := ev.Summary["state"].(string); ok {
 			return "command " + state

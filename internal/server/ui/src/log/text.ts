@@ -376,6 +376,11 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
       return t("log.sum.restoreStarted", { steps: num(s.steps) });
     case "open_setup":
       return logOpenSetupText(s);
+    case "key_file":
+      // the warning of a new key file says nothing of older backups: its keys derive from the new file
+      return t(s.occasion === "new_key" ? "log.sum.keyFileNewKey" : "log.sum.keyFile", { occasion: logWord("log.keyFileOccasion.", s.occasion) });
+    case "key_file_ok":
+      return t("log.sum.keyFileOk", { how: logWord("log.keyFileHow.", s.how) });
     case "settled":
       // an alert settled by a person (AP OpenAlerts, D10-B): the line and its kind; who, as every line by someone says it
       return t("log.sum.settled", { line: num(s.line), kind: s.kind ? logKind(s.kind) : "–" });
