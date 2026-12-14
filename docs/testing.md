@@ -315,6 +315,7 @@ a port another program takes, the tests running beside it.
 | Suite | Helper | When a test takes it | In full |
 |-------|--------|----------------------|---------|
 | Go | `testkit.Listen(t)`, `testkit.ListenPacket(t)`; `testkit.Ports` with `Hold`, `Taken`, `Keep`, its `Listen` handed to a product's listen hook (`server.Options.ProxyListen`) | a port the test uses, held from its first listen to its end; a port a product listens on, held until the product's listen, or `Keep`'s across a stop and a new start | "Ports" |
+| Go | `testkit.FreeAddr(t)` | an address a product takes as an address alone, with no listener and no listen hook to hand it: the built binary's `-proxy`, the Windows service's `-listen` | "Ports" |
 | Go | `testkit.BindOrSkip(t, err)` | a listen that failed: a skip only where the platform lacks the address | "Ports" |
 | Go | `testkit.RefusedAddr(t)` | an address where a dial is to be refused, for a Cube, a proxy or a server that is not there: held by a socket until the test ends (on unix bound and connected to a second socket, on Windows bound alone), never a listener closed, whose freed port another package's test, running beside this one, can take and answer (a 404 where the test expected a refusal) | "Ports" |
 | Go | the host's load per core, the scale where `MASSIMO_TEST_SCALE` is not set; `testkit.TimedOut` in a failure of the test's own words | a local run beside other runs, on a loaded host: no test sets it, and a wait's failure names the scale it used | "The scale" |
@@ -422,6 +423,7 @@ or a row names one that is gone):
 | `testkit.HeldRequest`, `testkit.HeldRequest.Held()`, `testkit.HeldRequest.Finish(what)`, `testkit.HeldRequest.Mark(what)`, `testkit.HeldRequest.MarkAt(what, at)` | what `HoldRequest` returns and its calls, as described in its row |
 | `testkit.Moments`, `testkit.Moments.Mark(what)`, `testkit.Moments.MarkAt(what, at)` | the times of a test's steps and the calls that mark one |
 | `testkit.Listen(t)`, `testkit.ListenPacket(t)`, `testkit.BindOrSkip(t, err)` | a loopback listener or UDP socket at a port the system chose, open until the test ends, to hand to a fake Cube or a product's listen hook; the skip of a platform that lacks the address, a failure on any other error |
+| `testkit.FreeAddr(t)` | an address of the loopback that was free a moment ago, for a product that takes an address alone: its port lies below those the system gives to a listener at port 0 or an outgoing connection ("Ports") |
 | `testkit.RefusedAddr(t)` | an address of the loopback where a dial is refused until the test ends, for a Cube, a proxy or a server that is not there: its port is held by a TCP socket, bound and connected to a second socket on unix and bound alone on Windows, so that the system gives it to no other socket that asks for any port, as it can give the port of a listener closed (a bind at the exact address fails on Linux and Windows, and can succeed on macOS and the BSDs) ("Ports") |
 | `testkit.Ports`, `testkit.Ports.Hold(t)`, `testkit.Ports.Taken(t)`, `testkit.Ports.Keep(t)`, `testkit.Ports.Listens(addr)`, `testkit.Ports.Listen(addr)` | a product's listen hook for ports the test holds: one handed once (`Hold`), one that the test gives (`Taken`), one kept through stops and starts (`Keep`); the count of listens and the hook itself ("Ports") |
 | `testkit.Swapping(t)`, `testkit.SwapVar` | marks a test that swaps a package variable, so that a swap in a parallel test fails at once ("Parallel tests") |
@@ -1485,6 +1487,16 @@ such as another package's tests under `make race`.
   Race and armv6 (ARM runner) name every test that skipped, with its reason,
   in the run's summary (`GUIDELINES/project/CI.md`, section 3);
   the Windows and macOS jobs do not report their skips.
+- **`testkit.FreeAddr(t)`** is for the one case where nothing can be handed on:
+  a product that takes an address alone,
+  as the built binary's `-proxy` and the Windows service's `-listen`.
+  It closes a listener to learn the port,
+  so it chooses the port itself, from 20000 to 29999,
+  below those the system gives to a listener at port 0 or an outgoing connection
+  (from 32768 on Linux, 49152 on macOS and Windows).
+  A port the system chose went to `serve`'s own API listener,
+  at `-listen 127.0.0.1:0`,
+  before its proxy listened on it.
 - **The server's proxies** listen through `testkit.Ports`,
   whose `Listen` the test hands to the hook `server.Options.ProxyListen`:
   the `server` package's start with `listenOn(ports)`,

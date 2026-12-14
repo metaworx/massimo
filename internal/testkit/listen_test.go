@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -66,6 +67,25 @@ func TestListenPacket(t *testing.T) {
 	if _, _, err := pc.ReadFrom(make([]byte, 8)); !errors.Is(err, net.ErrClosed) {
 		t.Fatalf("ReadFrom after the test's end: %v, want the socket closed", err)
 	}
+}
+
+// FreeAddr's address is free to listen on, its port one the system gives
+// to nobody who asks for any port.
+func TestFreeAddr(t *testing.T) {
+	t.Parallel()
+	addr := FreeAddr(t)
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := strconv.Atoi(port); err != nil || host != "127.0.0.1" || n < freeAddrFirst || n >= freeAddrFirst+freeAddrPorts {
+		t.Fatalf("FreeAddr gave %s", addr)
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.Close()
 }
 
 // bindRecorder is a failRecorder that records a skip too: its Skipf ends the
