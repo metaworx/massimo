@@ -314,14 +314,20 @@ func printStore(w io.Writer) {
 	}
 }
 
-// printTLS says how serve serves: plain, or over TLS from which files,
-// with the certificate's names, expiry and fingerprint when the files
-// can be read here (they belong to the service user).
+// printTLS says which certificates the server's port presents, the
+// public one of MASSIMO_TLS and the box's own, each with its names,
+// expiry and fingerprint when the files can be read here (they belong to
+// the service user), and whom it answers in plain HTTP.
 func printTLS(w io.Writer) {
+	defer printPlainHTTP(w)
 	certPath, keyPath := os.Getenv(tlsCertVar), os.Getenv(tlsKeyVar)
 	mode := serve.TLSMode(os.Getenv(tlsVar), certPath, keyPath)
-	if mode == "off" {
-		fmt.Fprintf(w, "tls:           off (serve has no TLS)\n")
+	switch mode {
+	case "off":
+		printBoxTLS(w, "tls:           off (no public certificate")
+		return
+	case "self-signed":
+		printBoxTLS(w, "tls:           self-signed (")
 		return
 	}
 	days, err := hstsDays(os.Getenv(hstsVar))
@@ -329,29 +335,79 @@ func printTLS(w io.Writer) {
 	if err != nil {
 		hsts = "invalid: " + os.Getenv(hstsVar)
 	}
-	if mode == "acme" {
+	switch mode {
+	case "acme":
 		fmt.Fprintf(w, "tls:           acme (hsts %s)\n", hsts)
 		printACME(w)
+	case "files":
+		fmt.Fprintf(w, "tls:           %s (cert %s, key %s; hsts %s)\n", mode, orNone(certPath), orNone(keyPath), hsts)
+		if certPath != "" && keyPath != "" {
+			printCertificate(w, mode, certPath, keyPath)
+		}
+	default:
+		fmt.Fprintf(w, "tls:           %s (no such mode; serve's start refuses it)\n", mode)
 		return
 	}
-	if mode == "self-signed" {
-		certPath, keyPath = certs.SelfSignedPaths(dataDir())
-		fmt.Fprintf(w, "tls:           self-signed (%s; hsts %s)\n", filepath.Dir(certPath), hsts)
-		if names := os.Getenv(tlsNamesVar); names != "" {
-			fmt.Fprintf(w, "               names given: %s\n", names)
-		}
-		if _, err := os.Stat(certPath); err != nil {
-			fmt.Fprintf(w, "               no certificate in %s yet: serve makes one at its start, or make it now with: massimo tls self-signed\n", filepath.Dir(certPath))
+	printBoxTLS(w, "box cert:      for every other name and address (")
+}
+
+// printPlainHTTP says whom the port answers in plain HTTP.
+func printPlainHTTP(w io.Writer) {
+	line := "this computer and the trusted proxies (" + env.TrustedProxies + ")"
+	p, err := server.ParsePlainHTTP(os.Getenv(env.PlainHTTP))
+	switch {
+	case err != nil:
+		line += "; " + env.PlainHTTP + " invalid: " + os.Getenv(env.PlainHTTP)
+	case p.All:
+		line = "everyone (" + env.PlainHTTP + "=all)"
+	case len(p.From) > 0:
+		line += ", and " + p.String() + " (" + env.PlainHTTP + ")"
+	}
+	fmt.Fprintf(w, "plain http:    %s\n", line)
+}
+
+// printBoxTLS prints, for config and tls show, the server's own
+// certificate and the box's CA that signed it, its fingerprints and what
+// it may sign; before the first start with the CA, the self-signed pair
+// the next start replaces. head opens its first line, up to the
+// directory.
+func printBoxTLS(w io.Writer, head string) {
+	certPath, keyPath := certs.BoxPaths(dataDir())
+	sep := ""
+	if !strings.HasSuffix(head, "(") {
+		sep = "; "
+	}
+	fmt.Fprintf(w, "%s%s%s)\n", head, sep, filepath.Dir(certPath))
+	// With acme the names given are the public certificate's.
+	if names := os.Getenv(tlsNamesVar); names != "" && serve.TLSMode(os.Getenv(tlsVar), os.Getenv(tlsCertVar), os.Getenv(tlsKeyVar)) != "acme" {
+		fmt.Fprintf(w, "               names given: %s\n", names)
+	}
+	if _, err := os.Stat(certPath); errors.Is(err, fs.ErrNotExist) {
+		old, oldKey := certs.SelfSignedPaths(dataDir())
+		if _, err := os.Stat(oldKey); err == nil {
+			printCertificate(w, "self-signed", old, oldKey)
+			fmt.Fprintf(w, "               serve replaces it at its next start with a certificate that the box's CA signs\n")
 			return
 		}
-		printCertificate(w, mode, certPath, keyPath)
+		fmt.Fprintf(w, "               no certificate in %s yet: serve makes one at its start\n", filepath.Dir(certPath))
 		return
 	}
-	fmt.Fprintf(w, "tls:           %s (cert %s, key %s; hsts %s)\n", mode, orNone(certPath), orNone(keyPath), hsts)
-	if mode != "files" || certPath == "" || keyPath == "" {
+	printCertificate(w, "self-signed", certPath, keyPath)
+	ca, err := certs.ReadCA(dataDir())
+	if err != nil {
+		fmt.Fprintf(w, "               cannot read the box's CA certificate here: %v\n", err)
 		return
 	}
-	printCertificate(w, mode, certPath, keyPath)
+	limit := certs.LimitOf(ca)
+	dns, ips := limit.Strings()
+	fmt.Fprintf(w, "               signed by the box's CA: a browser warns once per device until the CA is installed (massimo tls ca)\n")
+	fmt.Fprintf(w, "box CA key:    %s (what an app pins)\n", certs.KeyFingerprint(ca.RawSubjectPublicKeyInfo))
+	fmt.Fprintf(w, "box CA:        %s; expires %s\n", certs.Fingerprint(ca.Raw), ca.NotAfter.Format("2006-01-02"))
+	fmt.Fprintf(w, "               may sign server certificates for the names %s\n", strings.Join(dns, ", "))
+	if len(limit.Excluded) > 0 {
+		fmt.Fprintf(w, "               but none below %s\n", strings.Join(limit.Excluded, ", "))
+	}
+	fmt.Fprintf(w, "               and the addresses %s\n", strings.Join(ips, ", "))
 }
 
 // printACME prints, for config and tls show, the certificate autocert

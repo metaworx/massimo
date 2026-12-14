@@ -381,14 +381,19 @@ type Options struct {
 	// for defaultRebootStuck (reboot_api.go).
 	rebootStuck time.Duration
 	// TLS, when set, is the certificate source of a server that
-	// terminates TLS itself (internal/serve wraps the listener with
-	// certs.Config): /healthz then reports the certificate as "tls", and
-	// every response carries Strict-Transport-Security for HSTSDays
-	// days, max-age=0 with zero, which clears what a browser remembered.
-	// nil is plain HTTP, with no HSTS header: behind a reverse proxy the
-	// proxy terminates TLS and sets it.
+	// terminates TLS itself (internal/serve, its listener). Its port
+	// answers plain HTTP to this computer, the trusted proxies and the
+	// callers PlainHTTP names (plain.go). On a connection that showed the
+	// public certificate (certs.ShownFrom) every response carries
+	// Strict-Transport-Security for HSTSDays days, max-age=0 with zero,
+	// which clears what a browser remembered; behind a reverse proxy the
+	// proxy terminates TLS and sets it. /healthz and GET /api/v1/system
+	// report the certificate their connection showed as "tls".
 	TLS      certs.Source
 	HSTSDays int
+	// PlainHTTP names the callers answered in plain HTTP beside this
+	// computer and the trusted proxies (ParsePlainHTTP).
+	PlainHTTP PlainHTTP
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For and
 	// X-Real-IP name the client (clientIP); empty, the headers are
 	// ignored.
@@ -501,6 +506,9 @@ type Server struct {
 	// (keyproof.go).
 	keyProofs   keyProofs
 	keyRefusals keyRefusals
+	// plainRefusals keeps when a refused plain request was last logged
+	// (plain.go).
+	plainRefusals plainRefusals
 	// codeRefusals are the revokes by code that matched no token, or were
 	// refused: one row per address and minute of their own, apart from
 	// the other refused requests (quietAudit); nil without a store.
@@ -1610,8 +1618,8 @@ func (s *Server) routes() {
 			// the web UI's sign-in learns it here, before anyone signs in (store.PasswordRevealKey)
 			h["password_reveal"] = s.opts.Store.PasswordReveal(r.Context())
 		}
-		if s.opts.TLS != nil {
-			h["tls"] = s.opts.TLS.Status()
+		if st, ok := s.shownTLS(r); ok {
+			h["tls"] = st
 		}
 		writeJSON(w, http.StatusOK, h)
 	})
@@ -1676,6 +1684,7 @@ func (s *Server) routes() {
 		})
 	}
 	api("GET /api/v1/cubes", "read", s.listCubes)
+	api("GET /api/v1/key-statements", "none", s.keyStatements)
 	api("POST /api/v1/login", "none", s.login)
 	api("POST /api/v1/login/start", "none", s.loginStart)
 	api("POST /api/v1/login/finish", "none", s.loginFinish)
@@ -1823,16 +1832,63 @@ func (s *Server) routes() {
 	inner := cop.Handler(mux)
 	s.handler = inner
 	if s.opts.TLS != nil {
-		// HSTS on every response, the API's included: a browser that saw
-		// it refuses http:// to this host for that long, so it goes out
-		// only from a server that terminates TLS itself, and max-age=0
-		// (-hsts 0) is how a box going back to plain HTTP clears it.
-		hsts := "max-age=" + strconv.Itoa(max(s.opts.HSTSDays, 0)*24*60*60)
-		s.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Strict-Transport-Security", hsts)
-			inner.ServeHTTP(w, r)
-		})
+		s.handler = s.atPort(inner)
 	}
+}
+
+// atPort is the handler of a server that terminates TLS itself: plain
+// HTTP only from the callers it is for (plain.go), and HSTS on a
+// connection that showed the public certificate. A browser that saw HSTS
+// refuses http:// to this host for that long, and a way past a
+// certificate it does not trust, so the box's own certificate never
+// carries it; max-age=0 (-hsts 0) is how a box going back to plain HTTP
+// clears it.
+func (s *Server) atPort(inner http.Handler) http.Handler {
+	hsts := "max-age=" + strconv.Itoa(max(s.opts.HSTSDays, 0)*24*60*60)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil && !s.plainAllowed(r) {
+			s.refusePlain(w, r)
+			return
+		}
+		if shown, ok := certs.ShownFrom(r.Context()); ok && shown.Public {
+			w.Header().Set("Strict-Transport-Security", hsts)
+		}
+		inner.ServeHTTP(w, r)
+	})
+}
+
+// shownTLS is the certificate r's connection showed, as its source
+// describes it now; false for a plain connection, and on a server without
+// TLS.
+func (s *Server) shownTLS(r *http.Request) (certs.Status, bool) {
+	shown, ok := certs.ShownFrom(r.Context())
+	if !ok {
+		return certs.Status{}, false
+	}
+	if l, ok := s.opts.TLS.(interface {
+		Live(certs.Shown) certs.Status
+	}); ok {
+		return l.Live(shown), true
+	}
+	return shown.Status, true
+}
+
+// keyStatements handles GET /api/v1/key-statements, without a sign-in:
+// the signed statements by which an app that pins an earlier certificate
+// or CA comes to pin the server's CA (certs.Statement), none where the
+// server's certificate source keeps none.
+func (s *Server) keyStatements(w http.ResponseWriter, _ *http.Request) error {
+	out := []certs.Statement{}
+	if src, ok := s.opts.TLS.(interface{ Statements() []certs.Statement }); ok {
+		out = append(out, src.Statements()...)
+	}
+	writeJSON(w, http.StatusOK, keyStatementsView{Statements: out})
+	return nil
+}
+
+// keyStatementsView is the answer of GET /api/v1/key-statements.
+type keyStatementsView struct {
+	Statements []certs.Statement `json:"statements"`
 }
 
 // crossOriginRefused answers a write another site's page sent, with 403;

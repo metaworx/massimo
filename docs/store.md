@@ -238,7 +238,7 @@ Stays in `.env`, because it is needed before the store is open, or is a secret:
 | Variable | Why it stays |
 |---|---|
 | `MASSIMO_LISTEN`, `-listen` | the API's address, needed to start; changing it is a restart anyway |
-| `MASSIMO_TLS`, `MASSIMO_TLS_CERT`, `MASSIMO_TLS_KEY`, `MASSIMO_TLS_NAMES`, `MASSIMO_HSTS`, `MASSIMO_ACME_EMAIL`, `MASSIMO_ACME_DIRECTORY`, `MASSIMO_TLS_HTTP`, `MASSIMO_ACME_DNS_HOOK`, `-tls`, `-tls-cert`, `-tls-key`, `-tls-names`, `-hsts`, `-acme-email`, `-acme-directory`, `-tls-http`, `-acme-dns-hook` | the listener's TLS, needed to start; `massimo install -tls …` writes them; the owner's files live beside this one, the self-signed pair and the ACME account and certificates in the data directory's `tls/` |
+| `MASSIMO_TLS`, `MASSIMO_TLS_CERT`, `MASSIMO_TLS_KEY`, `MASSIMO_TLS_NAMES`, `MASSIMO_HSTS`, `MASSIMO_ACME_EMAIL`, `MASSIMO_ACME_DIRECTORY`, `MASSIMO_TLS_HTTP`, `MASSIMO_ACME_DNS_HOOK`, `-tls`, `-tls-cert`, `-tls-key`, `-tls-names`, `-hsts`, `-acme-email`, `-acme-directory`, `-tls-http`, `-acme-dns-hook` | the listener's TLS, needed to start; `massimo install -tls …` writes them; the owner's files live beside this one, the box's CA and server certificate and the ACME account and certificates in the data directory's `tls/` |
 | `MASSIMO_LOG`, `-log` | opened before anything else, and the place errors of the store itself go |
 | `MASSIMO_LOG_LEVEL`, `-log-level` | the level of that log, set before the store opens, whose own lines are logged at it |
 | `MASSIMO_API_TOKEN`, `-token` | a secret; becomes the owner's API key (section 6) and keeps working as today |
@@ -2278,7 +2278,7 @@ Everything the box keeps secret follows from it (AP ServerTrust v1.1, Block 2;
 |-----|---------|----------|
 | the OPAQUE keys | the 96 bytes as they are | the sign-in (section "The sign-in by OPAQUE") |
 | the sealing key | HKDF-SHA256, label `massimo sealed secrets v2`, as before | the sealed secrets (the client secrets of sign-in providers, the targets' secrets, the VAPID key) |
-| the CA key, P-256 | HKDF-SHA256 over all 96 bytes, label `massimo identity ca v1` | later blocks of the plan: the box's own certificate authority |
+| the CA key, P-256 | HKDF-SHA256 over all 96 bytes, label `massimo identity ca v1` | the box's own certificate authority ("The box's certificate authority") |
 | the signing key, Ed25519 | HKDF-SHA256 over all 96 bytes, label `massimo identity signing v1`, 32 bytes as the seed | the manifests of the server's backups |
 
 The 32 bytes of the CA key are read as a P-256 scalar with
@@ -2292,6 +2292,7 @@ of the 32 bytes of the signing key's public key,
 of the 32 bytes of the OPAQUE public key.
 `internal/store/testdata/identity_key_vector.json` holds one fixed key file
 and the public values that follow from it (and a signature),
+the CA's subject and name limit, and one hand-over statement,
 read by the Go tests and later by the app's;
 it is made of bytes that say they are a sample,
 and
@@ -2384,7 +2385,7 @@ The warning, in its log line, its audit row (`note`),
 says one more thing, but for a new key file (`new_key`):
 any backup made before still holds the key file (`opaque.key` in one from
 before the key file, `identity.key` in one that holds it since);
-the keys derived from it, the box's future CA included,
+the keys derived from it, the box's CA included,
 are known to whoever can open one,
 and a new key, a later release's command, closes that.
 Each occasion is raised once.
@@ -2479,6 +2480,94 @@ The key file travels with the users scope only;
 the identity scope takes `node.id` and `tenant.id`.
 The web page of a new box that restores from a backup has no field for the key file yet:
 a backup without one is restored by the command or the API.
+
+### The box's certificate authority
+
+The box's CA signs the box's own certificate,
+which `serve` presents in every mode of `MASSIMO_TLS`
+(AP ServerTrust v1.1, Blocks 4 and 5; `internal/certs`).
+Its key is the CA key above and is written nowhere.
+The files are in the data directory's `tls/`, mode 0600:
+
+| File | What it holds |
+|------|---------------|
+| `ca.pem` | the CA certificate: subject `Massimo box CA` and 8 hex digits of the public key's SHA-256, subject key identifier the first 160 bits of that SHA-256 over the key's point, no path beyond itself (path length 0), the limit below, ten years |
+| `box.pem` | the server certificate, a new P-256 key at each issue, 825 days, and behind it the CA certificate, as the server sends both |
+| `box.key` | its key; in a server backup only with `-key-in-backups` |
+| `handover.json` | the signed statements served at `GET /api/v1/key-statements`; in every server backup |
+| `.box.lock` | empty; the lock that orders the server's issues and `massimo tls self-signed` |
+| `self-signed.pem` | the certificate of before the CA, kept; its key `self-signed.key` is deleted once its statement is kept |
+
+**The limit** (`internal/certs/namelimit.go`).
+The CA's extended key usage is server authentication alone,
+so that no certificate for signing code or mail, or for a client,
+verifies under it.
+Its name constraints, marked critical, permit
+DNS names: the box's short name, `.local`, `home.arpa`, `localhost` and the
+names of `MASSIMO_TLS_NAMES` outside those (none with `acme`,
+where the variable names the public certificate);
+addresses: 10/8, 172.16/12, 192.168/16, 169.254/16, 127/8, `::1/128`,
+`fc00::/7`, `fe80::/10` and the addresses of `MASSIMO_TLS_NAMES` outside those;
+and for e-mail addresses and URIs the one domain `invalid`, which is no one's.
+A permitted name permits every name below it,
+but a public suffix (the public suffix list; `box`, `com`, `co.uk`),
+or a name right below which one of the list's wildcard rules makes suffixes
+(`ck`, `kawasaki.jp`):
+that is permitted exactly, the names below it excluded (`.box`).
+Where a permitted name lies below such a suffix,
+as `heating.fritz.box` beside a box named `box`,
+the suffix is left out of the limit and of the certificate, and logged,
+since an exclusion wins over a permission.
+A wildcard of a public suffix is refused and logged.
+The server certificate lists only what the limit permits:
+browsers refuse a certificate that lists even one entry outside it.
+
+**The CA certificate is written once.**
+A start makes it again, with the same key, subject and key identifier, where
+`MASSIMO_TLS_NAMES` changes the limit, where less than 825 days of it are left,
+where it is not of the form this build writes,
+or where it is not of this box's CA key (another key file, after a restore).
+One of this box's CA keeps the short name it permits:
+a box renamed, by its admin or its network, adds nothing,
+and the new short name is left out of the server certificate until
+`MASSIMO_TLS_NAMES` holds it.
+While the server runs, and at `massimo tls self-signed`,
+a CA certificate is made again only to permit more or before its end.
+
+**The hand-over.**
+At a start with a `self-signed.key` there, its key signs a statement that names
+the node id and the CA key (docs/api-v1.md, "Key statements"),
+the statement and the certificate are written to `handover.json`,
+and only then is the key deleted,
+with its copies (`self-signed.key.before-restore*`, `self-signed.key.tmp`
+and a write's leftovers).
+A crash leaves the key, and the next start signs,
+or the statement, and the next start deletes the key.
+A pair that does not load signs nothing and stays.
+A `handover.json` that does not parse is moved aside as
+`handover.json.damaged` and logged;
+the start signs anew where the old key is still there,
+and goes on without a statement where it is not.
+A restore of an older backup with its TLS files puts such a pair where
+`box.pem` and `box.key` are: the next start signs with it too.
+A server without a store (`serve -addr`) signs nothing.
+
+A server backup holds `handover.json`, which is public,
+and a restore puts the statements that name the node the box has then,
+and whose certificate is the one they pin and signed them,
+on a box that has none of its own, whatever the restore takes besides:
+a box set up on a new disk with its kept key and node id
+(`-identity`, `-identity-key`) still leads apps over.
+A build before this one cannot decrypt a backup that holds the file.
+**Backups made before the CA hold `self-signed.key`.**
+Its holder can sign a statement
+that leads an app which has not moved yet to a CA of their own:
+delete those backups, or encrypt them again for keys only you hold.
+
+**A rollback** to a build before the CA finds `self-signed.pem` without its key
+and makes a new self-signed pair;
+browsers and apps ask once more,
+and the next start of this build signs a statement for that pair.
 
 ### The sign-in by OPAQUE
 
@@ -3059,8 +3148,9 @@ so that a restore puts each back:
 | `identity-key` | `identity.key`, only in a backup made with `-key-in-backups` |
 | `opaque-key`, `node-key` | `opaque.key`, `node.key`, in a backup made before the key file (read, never written) |
 | `env` | `env`, the env file `serve` reads |
-| `tls-cert`, `tls-key` | `tls/<name>`, the files `MASSIMO_TLS_CERT` and `MASSIMO_TLS_KEY` name |
+| `tls-cert`, `tls-key` | `tls/<name>`, the files `MASSIMO_TLS_CERT` and `MASSIMO_TLS_KEY` name; with `off` and `self-signed`, `box.pem` and `box.key`, only in a backup made with `-key-in-backups` |
 | `acme-account`, `acme-cert`, `acme-key`, `acme-…` | `tls/<name>`, the files of `tls/acme/` |
+| `handover` | `tls/handover.json`, the hand-over statements, in every backup of a box that has them; not counted among the TLS files |
 
 Two TLS files of one name are `tls/<name>` and `tls/2-<name>`.
 A name the payload holds is one of these,
@@ -3498,8 +3588,16 @@ The env file and the TLS files are restored only where ticked, each on its own,
 since a new box's paths can differ:
 the env file goes where this server reads its own,
 the TLS files where it keeps its own (files mode's,
-else the self-signed pair's place, and the ACME directory).
-Each file replaced stays beside as `<name>.before-restore`.
+else the server certificate's, `tls/box.pem` and `tls/box.key`,
+and the ACME directory).
+A box with no public certificate restored from a backup without its certificate's key
+issues a new certificate at its next start.
+Each file replaced stays beside as `<name>.before-restore`,
+but for `tls/box.key`:
+the server certificate's key is none of the box's key files,
+and a copy would be a key the box's CA vouches for.
+The hand-over statements come without a tick
+("The box's certificate authority").
 A place this server cannot write refuses the restore, and the plan says so,
 of the env file and of the TLS files whether they are asked for or not:
 under the systemd unit's protection (`ProtectSystem=strict`) only the data

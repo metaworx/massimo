@@ -51,6 +51,9 @@ type identityVector struct {
 		PublicHex string `json:"public_hex"`
 		Print     string `json:"fingerprint"`
 	} `json:"opaque"`
+	// Certificates are what the CA key makes, internal/certs' to check
+	// (TestServerTrustVector); kept as they are, and last in the file.
+	Certificates json.RawMessage `json:"certificates,omitempty"`
 }
 
 // vectorText is the text the vector's signature is of.
@@ -118,7 +121,15 @@ func TestIdentityKeyVector(t *testing.T) {
 	t.Parallel()
 	key := fakeKeyBytes()
 	if os.Getenv("MASSIMO_WRITE_IDENTITY_VECTOR") == "1" {
-		b, err := json.MarshalIndent(vectorOf(t, key), "", "  ")
+		v := vectorOf(t, key)
+		var old identityVector
+		if b, err := os.ReadFile(identityVectorFile); err == nil {
+			if err := json.Unmarshal(b, &old); err != nil {
+				t.Fatal(err)
+			}
+		}
+		v.Certificates = old.Certificates
+		b, err := json.MarshalIndent(v, "", "  ")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -135,6 +146,7 @@ func TestIdentityKeyVector(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := vectorOf(t, key)
+	got.Certificates = want.Certificates
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("the derivations changed: got\n%+v\nvector\n%+v", got, want)
 	}

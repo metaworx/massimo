@@ -27,27 +27,46 @@ func TestBackupTLSFiles(t *testing.T) {
 		return p
 	}
 	cert, key := write(filepath.Join(data, "own", "cert.pem")), write(filepath.Join(data, "own", "key.pem"))
-	if got := BackupTLSFiles(TLS{Cert: cert, Key: key}, data); !slices.Equal(got, []serverbackup.TLSFile{{Role: serverbackup.RoleTLSCert, Path: cert}, {Role: serverbackup.RoleTLSKey, Path: key}}) {
-		t.Fatalf("files %v", got)
+	// The owner's files travel whether the option is set or not.
+	for _, keys := range []bool{false, true} {
+		if got := BackupTLSFiles(TLS{Cert: cert, Key: key}, data, keys); !slices.Equal(got, []serverbackup.TLSFile{{Role: serverbackup.RoleTLSCert, Path: cert}, {Role: serverbackup.RoleTLSKey, Path: key}}) {
+			t.Fatalf("files %v", got)
+		}
 	}
-	if got := BackupTLSFiles(TLS{Mode: "self-signed"}, data); len(got) != 0 {
+	if got := BackupTLSFiles(TLS{Mode: "self-signed"}, data, true); len(got) != 0 {
 		t.Fatalf("self-signed before its pair: %v", got)
 	}
+	// The server's own certificate and key travel with the option alone
+	// (AP ServerTrust, D20-D): the pair of the build before until the box
+	// certificate is there.
 	sc, sk := certs.SelfSignedPaths(data)
 	write(sc)
 	write(sk)
-	if got := BackupTLSFiles(TLS{Mode: "self-signed"}, data); len(got) != 2 || got[0].Path != sc || got[1].Role != serverbackup.RoleTLSKey {
+	if got := BackupTLSFiles(TLS{Mode: "self-signed"}, data, true); len(got) != 2 || got[0].Path != sc || got[1].Role != serverbackup.RoleTLSKey {
 		t.Fatalf("self-signed %v", got)
+	}
+	bc, bk := certs.BoxPaths(data)
+	write(bc)
+	write(bk)
+	write(certs.CAPath(data))
+	if got := BackupTLSFiles(TLS{Mode: "self-signed"}, data, true); !slices.Equal(got, []serverbackup.TLSFile{{Role: serverbackup.RoleTLSCert, Path: bc}, {Role: serverbackup.RoleTLSKey, Path: bk}}) {
+		t.Fatalf("box certificate %v", got)
+	}
+	if got := BackupTLSFiles(TLS{Mode: "self-signed"}, data, false); len(got) != 0 {
+		t.Fatalf("without the option %v", got)
+	}
+	if got := RestoreTLSPlace(TLS{Mode: "self-signed"}, data); got.Cert != bc || got.Key != bk {
+		t.Fatalf("restore place %+v", got)
 	}
 	dir, _ := certs.ACMEPaths(data, "")
 	acct, crt, k := write(filepath.Join(dir, certs.AccountKeyFile)), write(filepath.Join(dir, "box.example.pem")), write(filepath.Join(dir, "box.example.key"))
 	write(filepath.Join(dir, ".tmp-123"))
-	got := BackupTLSFiles(TLS{Mode: "acme"}, data)
+	got := BackupTLSFiles(TLS{Mode: "acme"}, data, false)
 	want := []serverbackup.TLSFile{{Role: serverbackup.RoleACMEAccount, Path: acct}, {Role: serverbackup.RoleACMEKey, Path: k}, {Role: serverbackup.RoleACMECert, Path: crt}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("acme %v, want %v", got, want)
 	}
-	if got := BackupTLSFiles(TLS{}, data); got != nil {
+	if got := BackupTLSFiles(TLS{}, data, false); got != nil {
 		t.Fatalf("off %v", got)
 	}
 }

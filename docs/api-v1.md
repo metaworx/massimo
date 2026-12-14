@@ -1,9 +1,21 @@
 # Massimo HTTP API, version 1
 
-The API is served by `massimo serve` (default `127.0.0.1:8099`),
-plain HTTP, or TLS with `-tls` (README.md, "Server");
-with TLS every response carries `Strict-Transport-Security`,
+The API is served by `massimo serve` (default `127.0.0.1:8099`).
+The port speaks TLS, and plain HTTP beside it (README.md, "Server"):
+over TLS with the box's own certificate, signed by the server's own CA,
+and with a public certificate (`-tls files`, `-tls acme`) for that certificate's names;
+on a connection that showed the public certificate
+every response carries `Strict-Transport-Security`,
 a year by default (`-hsts <days>`, `0` clears it).
+Plain HTTP is answered to the server's own computer, to the trusted proxies
+(`MASSIMO_TRUSTED_PROXIES`) and to the callers of `MASSIMO_PLAIN_HTTP`.
+Only `all` means everyone there; `::/0` covers no IPv4 caller.
+From any other address a `GET` or `HEAD` is answered `302` to `https://`
+on the same port, and any other request `403` `plain_http_refused`,
+as is every request that carries a forwarding header
+(`X-Forwarded-For`, `X-Real-IP`, `Forwarded`,
+`X-Forwarded-Proto` or `X-Forwarded-Host`):
+it came through a reverse proxy that is not trusted.
 Every response is JSON unless stated otherwise.
 The machine-readable description is in [api-v1-openapi.yaml](api-v1-openapi.yaml).
 The web UI's types are generated from its schemas (`make api-types`,
@@ -1203,6 +1215,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `server_open_local_only` | 403 | – | the server is open and the client is beyond its local network |
 | `server_open_host_refused` | 403 | – | the server is open and the request's `Host` (behind a trusted proxy the forwarded host) is not one of its own names (see "Authentication", open) |
 | `cross_origin_refused` | 403 | – | another site's page sent the write |
+| `plain_http_refused` | 403 | – | the request came in plain HTTP from an address that is neither the server's own computer, a trusted proxy nor named in `MASSIMO_PLAIN_HTTP`, and is no `GET` or `HEAD`, which are redirected to `https://`; one that carries a forwarding header gets this for every method |
 | `token_wrong` | 401 | – | the token is missing, nobody's, or ended: revoked, logged out or expired; and the bearer key of `POST …/tokens` or `POST /api/v1/login/key` revoked or ended after the request was let in |
 | `address_locked_out` | 429 | – | too many failed token checks or sign-ins from the address; `Retry-After` says for how long |
 | `user_locked_out` | 429 | – | too many failed sign-ins for the name; `Retry-After` says for how long |
@@ -1431,6 +1444,7 @@ A refusal of another kind has no code:
 | `start_log_level_bad` | – | `variable`, `value` | `MASSIMO_LOG_LEVEL` is none of `debug`, `info`, `warn` and `error` |
 | `start_hsts_bad` | – | `variable`, `value` | `MASSIMO_HSTS` is no number of days, 0 or more |
 | `start_trusted_proxy_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_TRUSTED_PROXIES`, is neither an address nor a CIDR |
+| `start_plain_http_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_PLAIN_HTTP`, is neither an address, a CIDR nor `all` |
 | `start_restart_bad` | – | `variable`, `value` | `MASSIMO_RESTART` is none of `auto`, `exit` and `off` |
 | `start_sighup_bad` | – | `variable`, `value` | `MASSIMO_SIGHUP` is none of `auto`, `reload` and `stop` |
 | `start_switch_bad` | – | `variable`, `value` | the switch `MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE`, `MASSIMO_KEY_IN_BACKUPS` or `MASSIMO_COMMON_PASSWORDS` is neither on nor off |
@@ -1526,15 +1540,70 @@ is to be refused (see "Users"):
 `false` where `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
 turned that list off;
 the web UI's check follows it.
-`tls`, with TLS, describes the certificate served:
+`tls`, over TLS, describes the certificate the connection showed,
+and is absent over plain HTTP:
 `{"source": "files", "names": ["massimo.example.net"], "not_after": "2027-02-01T00:00:00Z", "fingerprint": "SHA256:…", "self_signed": false}`;
 `source` is `files` (the owner's files, re-read when they change),
-`self-signed` (the certificate the server made, `self_signed` true)
+`self-signed` (the server's own certificate)
 or `acme` (Let's Encrypt),
 the fingerprint is the SHA-256 of the certificate as browsers show it,
 and `warning` is set while something needs the owner:
 a certificate within two weeks of its end,
 or an order from Let's Encrypt that has not succeeded yet.
+
+With `self-signed` the box's own CA signs the certificate,
+so `self_signed` is `false` and `ca_fingerprint` is set:
+`SHA256:` and unpadded base64 of the SHA-256 of the CA's public key
+(SubjectPublicKeyInfo), which an app pins
+and which stays when the CA certificate is made again
+([README, "Server"](../README.md#server)).
+`self_signed` is `true` for a certificate that signs itself,
+such as an owner's own in `files` mode.
+
+### Key statements: GET /api/v1/key-statements
+
+Without a sign-in, and nothing of the asker's is read.
+`{"statements": [{"text": "…", "signature": "…", "certificate": "…"}]}`,
+empty where there is none.
+
+A server that served a self-signed certificate before it had a CA of its own
+signs one statement at its first start with the CA,
+with that certificate's key, and then deletes the key.
+`text` is six lines joined by newlines, the last without one:
+
+    massimo key statement v1
+    certificate
+    <node id>
+    <the certificate's SHA-256, "SHA256:" and colon-separated upper-case hex>
+    <the CA's public key, SubjectPublicKeyInfo, base64>
+    <the day, YYYY-MM-DD>
+
+`signature` is the ECDSA signature of the SHA-256 of `text`,
+ASN.1 DER in base64,
+and `certificate` the certificate whose key signed it, DER in base64.
+
+An app that pins that certificate follows the statement only
+while it has no CA pinned for the server,
+where the node id is the saved server's,
+the certificate's SHA-256 is its pin and the certificate's key verifies the
+signature,
+and the certificate of the connection the statement came over
+verifies under the CA it names.
+From then on the old fingerprint counts for nothing.
+The day is for the reader; nothing is decided by it.
+
+A server's backups hold the statements, which are public,
+and a restore puts those of the box's node whose signature verifies
+on a box that has none,
+so that a box set up on a new disk with its kept key still leads apps over.
+A backup made before the CA holds the old certificate's key,
+with which its holder can sign such a statement
+for an app that has not moved yet (docs/store.md,
+"The box's certificate authority").
+
+The list is oldest first:
+a box rolled back to a build before the CA makes a new self-signed pair,
+and the next start with the CA adds a statement for it.
 
 ### POST /api/v1/login, POST /api/v1/logout, DELETE /api/v1/me/token, GET /api/v1/me, DELETE /api/v1/me/password-mark
 
@@ -7363,7 +7432,8 @@ always present.
 It is what Go's runtime takes, which since Go 1.25 honours the CPU limit of
 a Linux container: the count the server really uses,
 not necessarily the machine's.
-`tls` is absent without TLS.
+`tls` is as `/healthz` has it: the certificate the connection showed,
+absent over plain HTTP.
 `common_passwords` is as `/healthz` has it:
 `false` where the list of common passwords is turned off,
 which System Info warns of.
@@ -8075,7 +8145,7 @@ The other routes of a backup, `backup.server`'s:
   started with the option (`in_backups`) and whether the warning is open
   (`warning`, with its `occasion` and, as `note`,
   that any backup made before still holds the key file:
-  the keys derived from it, the box's future CA included,
+  the keys derived from it, the box's CA included,
   are known to whoever can open one,
   and a new key, a later release's command, closes that;
   no `note` for a `new_key`).
@@ -8234,7 +8304,8 @@ how many former keys of the backup's box the restore adds to this box's record
 none that the record has already), and what that means (`effects`);
 `env` the backup's env file where this server reads its own,
 `tls` its TLS files where this server keeps its own,
-each file replaced kept beside as `<name>.before-restore`.
+each file replaced kept beside as `<name>.before-restore`,
+but for the key of the server's own certificate, which is issued anew.
 A key that does not open the backup is `422`,
 and so is a backup whose store is newer than this server's: update first.
 

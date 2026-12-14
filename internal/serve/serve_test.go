@@ -137,8 +137,8 @@ func TestOpenRunsAgainstFakeCube(t *testing.T) {
 		t.Fatalf("serve.api after the stop: %v", err)
 	}
 	logs.Has(t, 0, "the cube served", testkit.Msg("serving cube", "source", "system", "serial", "KEQ0000100"))
-	logs.Has(t, 0, "the API listening, open, without TLS", testkit.Msg("api listening", "source", "system", "addr", inst.Addr(),
-		"auth", "open", "restart", "none", "reboot", "none", "tls", "off", "data", data))
+	logs.Has(t, 0, "the API listening, open, with the box's own certificate alone", testkit.Msg("api listening", "source", "system", "addr", inst.Addr(),
+		"auth", "open", "restart", "none", "reboot", "none", "tls", "self-signed", "plain_http", "off", "data", data))
 	logs.Has(t, 0, "the store closed", testkit.Msg("store closed"))
 	if _, err := os.Stat(filepath.Join(data, store.FileName)); err != nil {
 		t.Fatal(err)
@@ -242,8 +242,11 @@ func TestOpenErrorsNameTheSetting(t *testing.T) {
 		{"the data directory", Config{Listen: "127.0.0.1:0", DataDir: notDir},
 			"serve: -data or MASSIMO_DATA: store: mkdir " + notDir + ": "},
 		{"a store refused", Config{Listen: "127.0.0.1:0", DataDir: stranger}, "serve: store: "},
+		// The server's own certificate is made once the store is open.
 		{"the data directory, self-signed", Config{Listen: "127.0.0.1:0", DataDir: notDir, TLS: TLS{Mode: "self-signed"}},
-			"serve: -data or MASSIMO_DATA: mkdir " + notDir + ": "},
+			"serve: -data or MASSIMO_DATA: store: mkdir " + notDir + ": "},
+		{"the data directory, self-signed without a store", Config{Listen: "127.0.0.1:0", Addr: "127.0.0.1:1", DataDir: notDir, TLS: TLS{Mode: "self-signed"}},
+			"serve: -data or MASSIMO_DATA: store: "},
 		{"the data directory, DNS-01", Config{Listen: "127.0.0.1:0", DataDir: notDir,
 			TLS: TLS{Mode: "acme", Names: "massimo.example.net", DNSHook: hook, ACMEDirectory: "http://127.0.0.1:1/directory"}},
 			"serve: -data or MASSIMO_DATA: mkdir " + notDir + ": "},
@@ -398,7 +401,7 @@ func TestRunAnnounces(t *testing.T) {
 	stop := runInstance(t, inst)
 	svc := <-got
 	_, port, _ := net.SplitHostPort(inst.Addr())
-	if svc.Instance != "box.example.lan" || fmt.Sprint(svc.Port) != port || svc.Node != inst.Store().NodeID() || svc.Version != "v0.12.0" || svc.Fingerprint != nil ||
+	if svc.Instance != "box.example.lan" || fmt.Sprint(svc.Port) != port || svc.Node != inst.Store().NodeID() || svc.Version != "v0.12.0" || svc.Fingerprint == nil || svc.Fingerprint() != inst.src.Box().Status().Fingerprint ||
 		svc.Location != "box.example.lan" || svc.URL == nil || svc.URL() != "" || svc.Registration == nil || !svc.Registration() {
 		t.Fatalf("service %+v", svc)
 	}

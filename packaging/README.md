@@ -166,7 +166,7 @@ A relative `-acme-dns-hook` it refuses on every system,
 asking for the absolute path.
 It cannot check whether `_massimo` may read the key or run the DNS hook,
 the box's state at the start, such as a port already taken,
-or the self-signed pair only the start makes:
+or the server's own certificate, which only the start makes:
 those stay the start's refusals.
 On Windows, whose service manager picks the working directory,
 it leaves the TLS settings beside a relative path to the start, with a warning.
@@ -230,7 +230,25 @@ where the update helper checks the restarted server.
 Deleting both files (and `systemctl daemon-reload`,
 `systemctl restart massimo`) goes back to `:8099`.
 
-`-tls-cert <pem> -tls-key <pem>` makes the service serve `https://`:
+The server's port always speaks TLS,
+with a certificate for the box's names that the server's own CA signs
+(below, and README.md, "Server"),
+and plain HTTP to the box itself and to the proxies of `MASSIMO_TRUSTED_PROXIES`.
+`-plain-http <addresses or CIDRs>` names further callers of plain HTTP
+(`all` for every one; `::/0` covers no IPv4 caller),
+writing `MASSIMO_PLAIN_HTTP` into `/etc/massimo/env`,
+which later installs keep; `-plain-http off` takes it out.
+**Upgrading** from a release that answered plain HTTP to everyone:
+name a reverse proxy on another host, or in a container network,
+in `MASSIMO_TRUSTED_PROXIES`;
+a program that calls over plain HTTP from another host
+needs `https://` or a place in `MASSIMO_PLAIN_HTTP`;
+an app that saved an `http://` address needs `https://`;
+and the package's and the installer's health checks on the box,
+which ask over the loopback, are unchanged.
+
+`-tls-cert <pem> -tls-key <pem>` adds a public certificate,
+presented for the names it is for:
 the files are copied to `/etc/massimo/cert.pem` and `key.pem`,
 owned by `_massimo` and mode 0600, and `MASSIMO_TLS=files`,
 `MASSIMO_TLS_CERT` and `MASSIMO_TLS_KEY` are set in `/etc/massimo/env`,
@@ -244,13 +262,19 @@ The update helper then checks `https://127.0.0.1:8099/healthz`
 without verifying the certificate of a loopback address,
 nor of one of the box's own addresses (a specific `-listen`),
 which a connection to never leaves the box.
-`-tls self-signed [-tls-names <list>]` sets `MASSIMO_TLS=self-signed` instead:
-the server makes a certificate for the box's names at its first start into
+`-tls self-signed [-tls-names <list>]` sets `MASSIMO_TLS=self-signed` instead,
+which has the box's own certificate alone, as without `-tls`,
+and the update helper check it over `https://`.
+The server makes a certificate authority of its own at its first start,
+whose key derives from the key file,
+and a certificate for the box's names that it signs, into
 `/var/lib/massimo/tls/`, renews it 30 days before it expires,
 and logs its fingerprint,
 which `massimo tls show` prints too (as the user `_massimo`,
-which reads the service's settings and data directory from any directory);
-browsers warn once per device.
+which reads the service's settings and data directory from any directory),
+with the CA's fingerprints and the names it may sign;
+browsers warn once per device until the CA certificate
+(`sudo -u _massimo massimo tls ca > massimo-ca.crt`) is installed in them.
 After a move to another address,
 `sudo -u _massimo massimo tls self-signed` makes a new one,
 served at the next connection.
@@ -360,9 +384,10 @@ An install with another `-tls` mode removes the variables of the one before
 `MASSIMO_ACME_EMAIL`, `MASSIMO_ACME_DIRECTORY`, `MASSIMO_TLS_HTTP`,
 `MASSIMO_ACME_DNS_HOOK`) and sets those the new one is given;
 an install without `-tls` keeps them all.
-`-tls off` switches it off again;
-run the service once with `-hsts 0` over TLS first,
-since a browser that saw the server's HSTS header refuses `http://` to it
+`-tls off` drops the public certificate again;
+run the service once with `-hsts 0` over it first,
+since a browser that saw the server's HSTS header refuses `http://`,
+and the box's own certificate under that name,
 for a year otherwise.
 
 `massimo install -remove` stops and removes the service,
@@ -870,14 +895,16 @@ sudo systemctl enable --now massimo
 journalctl -u massimo -f
 ```
 
-From another machine:
+From another machine, with the box's CA certificate
+(`massimo tls ca massimo-ca.crt` on the box, then copy the file):
 
 ```bash
-curl -H "Authorization: Bearer <token>" http://<box>:8099/api/v1/cubes
+curl --cacert massimo-ca.crt -H "Authorization: Bearer <token>" https://<box>.local:8099/api/v1/cubes
 massimo status -addr <proxy address>
 ```
 
-and the web UI is at `http://<box>:8099/`.
+and the web UI is at `https://<box>:8099/`;
+the browser warns about the certificate once until the CA is installed.
 
 ## The store
 

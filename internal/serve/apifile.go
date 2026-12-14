@@ -30,7 +30,8 @@ const APIFileName = "serve.api"
 // APIFile is what serve.api holds.
 type APIFile struct {
 	// URL is the API's base, http(s)://host:port, its host this box's
-	// loopback where serve listens on every interface.
+	// loopback where serve listens on every interface; http:// where the
+	// server has no public certificate, which it answers from this box.
 	URL string `json:"url"`
 	// Node is the store's node.id, which GET /healthz says too.
 	Node string `json:"node"`
@@ -61,7 +62,9 @@ func (i *Instance) publishAPI() func() {
 	if i.st == nil {
 		return func() {}
 	}
-	health, err := install.HealthURL(i.Addr(), i.src != nil)
+	// The scheme of the update helper's health check (install.HealthURL),
+	// by the mode: the port answers both from this box.
+	health, err := install.HealthURL(i.Addr(), TLSMode(i.cfg.TLS.Mode, i.cfg.TLS.Cert, i.cfg.TLS.Key) != "off")
 	if err != nil {
 		i.log.Warn("the API's address not published for the commands", "error", err)
 		return func() {}

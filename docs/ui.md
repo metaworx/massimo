@@ -1055,7 +1055,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   and the commands queued while there are any.
   The server's facts are in ☰ → **System info**,
   the Cube's in its panel under System settings → **Cubes**.
-- With a self-signed certificate (`massimo serve -tls self-signed`)
+- With a certificate of the server's own, signed by the box's CA
+  (`massimo serve -tls self-signed`) or by itself,
   the browser warned once, and a line under the header,
   and in the sign-in dialog, asks to compare the SHA-256 fingerprint in
   the browser's certificate details with the one `massimo tls show` prints on the box,
@@ -2754,7 +2755,7 @@ since when, and the next try when the pointer rests on it,
 counted in a badge in the page's row while it fails (docs/proxy.md),
 and the address the server sees this browser at (`docs/api-v1.md`,
 "GET /api/v1/system").
-The certificate is the server's own (its source, names and expiry;
+The certificate is the one the server showed this page (its source, names and expiry;
 none on plain HTTP), or, where a trusted proxy serves the page, the proxy's,
 "(proxied)": its names, expiry and issuer as the server read it,
 "not trusted" where it is not valid,
@@ -2769,7 +2770,7 @@ and says "could not be read" when 30 s have not brought it;
 where the proxy names no scheme (no `X-Forwarded-Proto`),
 the page's own scheme and address,
 and that with that header the server reads the proxy's certificate;
-a page on HTTPS from a server without TLS says "(proxied)" too,
+a page on HTTPS whose requests reach the server in plain HTTP says "(proxied)" too,
 and that `-trusted-proxies` would show more.
 The server's version copies on a click, or by its copy icon, whole,
 with what it was built with (☰'s does too, closing ☰,
