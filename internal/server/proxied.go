@@ -19,12 +19,14 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/certs"
+	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/store"
 )
 
@@ -236,6 +238,11 @@ func (s *Server) checkProxy(addr, host string) {
 	} else {
 		s.log.Info("proxy certificate read", "proxy", addr, "host", host, "names", strings.Join(res.Names, ","),
 			"expires", res.NotAfter.Format(time.RFC3339), "trusted", res.Trusted)
+		// The signed answer names the certificates of the files, so one
+		// the proxy shows beside them is one no app can match.
+		if s.proxyCerts != nil && !slices.Contains(s.proxyCerts.Fingerprints(), res.Fingerprint) {
+			s.log.Warn("the proxy's certificate is none of the files'", "setting", env.ProxyCerts, "proxy", addr, "host", host, "fingerprint", res.Fingerprint)
+		}
 	}
 	c := &s.proxyCheck
 	c.mu.Lock()

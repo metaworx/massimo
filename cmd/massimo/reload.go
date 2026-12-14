@@ -56,7 +56,7 @@ var flagVars = map[string]string{
 	"log-format": env.LogFormat, "log-file-format": env.LogFileFormat, "log-process-format": env.LogProcessFormat,
 	"log-rotate-size": env.LogRotateSize, "log-keep": env.LogKeep, "log-keep-min": env.LogKeepMin, "update-request": "MASSIMO_UPDATE_REQUEST",
 	"tls": env.TLS, "tls-cert": env.TLSCert, "tls-key": env.TLSKey, "tls-names": env.TLSNames, "local-names": env.LocalNames, "acme-email": env.ACMEEmail,
-	"acme-directory": env.ACMEDirectory, "tls-http": env.TLSHTTP, "trusted-proxies": env.TrustedProxies, "plain-http": env.PlainHTTP,
+	"acme-directory": env.ACMEDirectory, "tls-http": env.TLSHTTP, "trusted-proxies": env.TrustedProxies, "plain-http": env.PlainHTTP, "proxy-certs": env.ProxyCerts,
 	"acme-dns-hook": env.ACMEDNSHook, "hsts": env.HSTS, "restart": restartVar, "sighup": sighupVar, "allow-reboot": rebootVar,
 	"announce": env.Announce, "common-passwords": env.CommonPasswords, "key-in-backups": env.KeyInBackups,
 }

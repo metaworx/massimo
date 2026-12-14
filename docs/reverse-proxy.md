@@ -143,6 +143,58 @@ A client's own `Forwarded` header passes nginx as it is,
 and the server reads it before `X-Forwarded-Proto`,
 so the samples drop it with `proxy_set_header Forwarded ""`.
 
+## The app behind the proxy
+
+The Android app of a later release pins the box's CA,
+not the proxy's certificate, which that CA did not sign.
+At the proxy's address it therefore asks the server to vouch for the address
+(docs/api-v1.md, "The signed answer"), and the server can only through a proxy
+in `-trusted-proxies` that sends a header such as `X-Forwarded-For`.
+Name the proxy's own address there, not a range around it:
+a neighbour inside the range can get an answer that names only the host name,
+where one that names the proxy's certificate was due.
+Send `X-Forwarded-For`, else all the proxy's clients share one rate limit.
+
+- with `-proxy-certs <files>` (`MASSIMO_PROXY_CERTS`) it names the proxy's
+  certificate, which the app compares with the one it saw;
+- without, it names the origin the app used, and only where its host name is
+  the server's own:
+  that of `MASSIMO_PUBLIC_URL`,
+  or one of a certificate of the server's own
+  (`-tls files`, `-tls acme`).
+  Set `MASSIMO_PUBLIC_URL=https://massimo.example.net` at least.
+  An address by number is never named:
+  a proxy reached by one needs the first way.
+
+The first is the stronger one:
+with the name alone, whoever gets a certificate for that name can stand in
+between.
+Give the files the proxy serves, separated by commas,
+by their absolute paths, readable by the server's user:
+
+```bash
+massimo serve -trusted-proxies 127.0.0.1 \
+  -proxy-certs /etc/massimo/proxy/fullchain.pem
+```
+
+The server takes the first certificate of each file and nothing else.
+Give it the certificate file, never the proxy's private key.
+With a proxy on another host, or certbot's files that only root reads,
+copy the certificate file over at each renewal;
+the server reads a changed file by itself
+and keeps vouching for the certificate before for seven days,
+or until the next change or a restart,
+so that the proxy may take the new one up a little earlier or later.
+A file that is removed is such a change too.
+A chain's file, which begins with the certificate authority's, is refused:
+give `cert.pem` or `fullchain.pem`, not `chain.pem`.
+Every trusted proxy an app comes through needs its certificate in the list,
+and a proxy that serves an RSA and an ECDSA certificate needs both files.
+A certificate the proxy shows that is in none of the files is logged
+at the server's check of the proxy's certificate:
+the check starts when System Info is opened through the proxy
+and repeats at most once a day.
+
 ## nginx
 
 ```nginx

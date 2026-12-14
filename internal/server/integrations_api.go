@@ -24,11 +24,15 @@ import (
 // collect take no key; they are bounded per address and by the number of
 // requests waiting.
 
-// requestLimit bounds the registration requests of one address: at most
-// requestBurst within requestWindow.
+// requestLimit bounds the requests of one address that are taken without a
+// sign-in: at most burst within window, zero for the registration's
+// requestBurst and requestWindow. It keeps at most maxTracked addresses:
+// beyond that the ones whose requests are past are dropped, then any one.
 type requestLimit struct {
-	mu   sync.Mutex
-	seen map[string][]time.Time
+	burst  int
+	window time.Duration
+	mu     sync.Mutex
+	seen   map[string][]time.Time
 }
 
 const (
@@ -40,21 +44,44 @@ const (
 func (l *requestLimit) allow(addr string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	burst, window := l.burst, l.window
+	if burst == 0 {
+		burst, window = requestBurst, requestWindow
+	}
 	if l.seen == nil {
 		l.seen = map[string][]time.Time{}
 	}
+	if _, known := l.seen[addr]; !known && len(l.seen) >= maxTracked {
+		l.drop(now, window)
+	}
 	var kept []time.Time
 	for _, t := range l.seen[addr] {
-		if now.Sub(t) < requestWindow {
+		if now.Sub(t) < window {
 			kept = append(kept, t)
 		}
 	}
-	if len(kept) >= requestBurst {
+	if len(kept) >= burst {
 		l.seen[addr] = kept
 		return false
 	}
 	l.seen[addr] = append(kept, now)
 	return true
+}
+
+// drop makes room for one more address: every address whose last request
+// is past the window goes, and where none is, any one of them.
+func (l *requestLimit) drop(now time.Time, window time.Duration) {
+	for a, list := range l.seen {
+		if len(list) == 0 || now.Sub(list[len(list)-1]) >= window {
+			delete(l.seen, a)
+		}
+	}
+	for a := range l.seen {
+		if len(l.seen) < maxTracked {
+			return
+		}
+		delete(l.seen, a)
+	}
 }
 
 // codeAlphabet makes the short codes: no 0/O, 1/I/L to confuse.

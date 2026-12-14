@@ -30,6 +30,9 @@ var (
 	macOK         = regexp.MustCompile(`(?i)^(?:[0-9a-f]{2}[:-]){3}0[0-9a-f][:-]0[0-9a-f][:-]0[0-9a-f]$`)
 	rfOK          = regexp.MustCompile(`(?i)^0a[0-9a-f]{4}$`)
 	allowedLineRE = regexp.MustCompile(`^(\S+)\s+(\S.*)$`)
+	// printRE is a certificate's fingerprint as the server writes it, the
+	// whole of a SHA-256 (certs.Fingerprint): its pairs are no MAC.
+	printRE = regexp.MustCompile(`SHA256:(?:[0-9A-F]{2}:){31}[0-9A-F]{2}\b`)
 )
 
 // rfContexts are where six hex digits are a radio address: alone they are
@@ -129,7 +132,7 @@ func scanText(path string, text string) []finding {
 				out = append(out, finding{where, "serial", s})
 			}
 		}
-		for _, m := range macRE.FindAllString(line, -1) {
+		for _, m := range macRE.FindAllString(printRE.ReplaceAllString(line, ""), -1) {
 			if !macOK.MatchString(m) && strings.Trim(m, "0:-") != "" {
 				out = append(out, finding{where, "MAC", m})
 			}
@@ -306,12 +309,14 @@ func TestScanText(t *testing.T) {
 		`d.RFAddress != 0x0aed69 && d.RFAddress != 0x0bed69`,
 		`device=0a0102 device=fedcba /devices/0a0103 /devices/abcdef`,
 		`color: #1514b6; sha 1514b6aa`,
+		// A whole fingerprint passes; what is cut from one does not.
+		"SHA256:" + strings.Repeat("9A:", 31) + "9A and SHA256:00:1A:22:65:43:21",
 	}, "\n")
 	var got []string
 	for _, f := range scanText("x", text) {
 		got = append(got, f.kind+" "+f.value)
 	}
-	want := []string{"serial KEQ0123456", "MAC 00:1A:22:12:34:56", "RF address 1234ab", "RF address 12cd34", "RF address a1b2c3", "RF address 0bed69", "RF address fedcba", "RF address abcdef"}
+	want := []string{"serial KEQ0123456", "MAC 00:1A:22:12:34:56", "RF address 1234ab", "RF address 12cd34", "RF address a1b2c3", "RF address 0bed69", "RF address fedcba", "RF address abcdef", "MAC 00:1A:22:65:43:21"}
 	if !slices.Equal(got, want) {
 		t.Errorf("found %q, want %q", got, want)
 	}
