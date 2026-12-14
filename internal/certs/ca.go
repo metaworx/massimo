@@ -8,10 +8,11 @@ package certs
 // DeriveCAKey) and is never written anywhere else. Its certificate,
 // tls/ca.pem in the data directory, carries the limit of namelimit.go,
 // server certificates for local names alone, and is written once: it is
-// made again, with the same key, subject and key identifier, where
-// MASSIMO_TLS_NAMES changes the limit or it nears its end, so that what
-// was signed under it stays valid. The app pins the key, not the
-// certificate.
+// made again, with the same key, subject and key identifier, where the
+// server certificate needs a name it may not sign or it nears its end, so
+// that what was signed under it stays valid. Such a remake keeps what the
+// certificate before permitted; "massimo tls ca -renew" alone narrows it.
+// The app pins the key, not the certificate.
 
 import (
 	"bytes"
@@ -30,6 +31,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -141,9 +143,19 @@ func makeCA(key *ecdsa.PrivateKey, limit NameLimit, now time.Time) ([]byte, erro
 type boxCA struct {
 	dataDir string
 	key     *ecdsa.PrivateKey
-	// short is the box's short name now, added the names the admin added.
-	short string
-	added []string
+	// short is the box's short name now; local are the names of
+	// MASSIMO_LOCAL_NAMES, tlsNames those of MASSIMO_TLS_NAMES where they
+	// are the box's (off, self-signed).
+	short           string
+	local, tlsNames []string
+	// supplied is the public certificate, nil where there is none; what it
+	// covers is not the box's to certify.
+	supplied Supplied
+	// files says that the public certificate is the admin's files.
+	files bool
+	// warn takes the warning of a public name the CA newly may sign; nil
+	// logs it.
+	warn func(string)
 }
 
 // ours reports whether c is a CA certificate of this key, as makeCA
@@ -158,19 +170,21 @@ func (a boxCA) ours(c *x509.Certificate) bool {
 		c.CheckSignatureFrom(c) == nil
 }
 
+// added are the names of the settings that the box's certificate is to
+// list: all but those the public certificate covers.
+func (a boxCA) added() []string {
+	return Uncovered(a.supplied, slices.Concat(a.local, a.tlsNames))
+}
+
 // ensure returns the box's CA certificate, made where it is missing, of
-// another key or near its end, or where its limit is not the one the box
-// has now. A certificate of this box's CA keeps the short name it
-// permits, whatever the host name is now: a new short name enters through
-// MASSIMO_TLS_NAMES alone (with acme, which gives that variable to the
-// public certificate, not at all), since the host name may be the
-// network's to set, and a CA certificate made again for it would have every browser
-// that installed the old one refuse the next server certificate. With
-// exact, at the server's start, the limit is made as namelimit.go writes
-// it, narrower where a name was taken away; without, at a check while the
-// server runs and at the command, a certificate that permits everything
-// needed is kept, and one made again keeps what it permitted.
-func (a boxCA) ensure(exact bool, log *slog.Logger, now time.Time) (*x509.Certificate, error) {
+// another key or near its end, or where it may not sign a name the
+// server certificate needs. It is never narrowed here: one of this box's
+// CA made again keeps what it permitted, and keeps the short name,
+// whatever the host name is now: a new short name enters through
+// MASSIMO_LOCAL_NAMES alone, since the host name may be the network's to
+// set, and a CA certificate made again for it would have every browser
+// that installed the old one refuse the next server certificate.
+func (a boxCA) ensure(log *slog.Logger, now time.Time) (*x509.Certificate, error) {
 	old, err := ReadCA(a.dataDir)
 	reason := ""
 	short, keep := a.short, NameLimit{}
@@ -183,7 +197,6 @@ func (a boxCA) ensure(exact bool, log *slog.Logger, now time.Time) (*x509.Certif
 		reason = "not a certificate of the CA of this box's key file"
 	default:
 		short, keep = shortOf(old), LimitOf(old)
-		want := LocalLimit(short, a.added)
 		ski, err := subjectKeyID(&a.key.PublicKey)
 		if err != nil {
 			return nil, err
@@ -191,19 +204,44 @@ func (a boxCA) ensure(exact bool, log *slog.Logger, now time.Time) (*x509.Certif
 		switch {
 		case now.Add(SelfSignedValidity).After(old.NotAfter):
 			reason = "expires " + old.NotAfter.Format("2006-01-02")
-		case !closed(old), !bytes.Equal(old.SubjectKeyId, ski):
+		case !closed(old), !bytes.Equal(old.SubjectKeyId, ski),
+			old.PermittedDNSDomainsCritical != limitCritical, len(old.ExcludedIPRanges) > 0:
 			reason = "not of the form this version writes"
-		case exact && !want.writtenIn(old), !exact && !keep.covers(want):
-			reason = "the names it may sign changed"
 		}
 	}
+	// The union, not the settings' limit alone, is what would be written:
+	// a public suffix left out of it for a name below must not count as
+	// lacking.
+	limit := LocalLimit(short, a.added()).union(keep)
 	if reason == "" {
-		return old, nil
+		if keep.covers(limit) {
+			return old, nil
+		}
+		reason = "the names it may sign changed"
 	}
-	limit := LocalLimit(short, a.added)
-	if !exact {
-		limit = limit.union(keep)
+	return a.write(old, limit, reason, log, now)
+}
+
+// renew makes the CA certificate again from the current settings alone,
+// so that what no setting asks for any more goes out of it. It keeps the
+// short name, as ensure does, since the host name may be the network's to
+// set. had says that there was one of this CA
+// before, which devices may have installed.
+func (a boxCA) renew(log *slog.Logger, now time.Time) (c *x509.Certificate, had bool, err error) {
+	old, err := ReadCA(a.dataDir)
+	had = err == nil && a.ours(old)
+	short := a.short
+	if had {
+		short = shortOf(old)
 	}
+	c, err = a.write(old, LocalLimit(short, a.added()), "made again on request", log, now)
+	return c, had, err
+}
+
+// write makes a CA certificate with limit in the place of old, nil where
+// there was none that reads, and warns of the public names it newly
+// permits.
+func (a boxCA) write(old *x509.Certificate, limit NameLimit, reason string, log *slog.Logger, now time.Time) (*x509.Certificate, error) {
 	der, err := makeCA(a.key, limit, now)
 	if err != nil {
 		return nil, err
@@ -222,7 +260,62 @@ func (a boxCA) ensure(exact bool, log *slog.Logger, now time.Time) (*x509.Certif
 	dns, ips := limit.Strings()
 	log.Info("tls: the box's CA certificate made", "reason", reason, "cert", p, "names", dns, "not_below", limit.Excluded, "addresses", ips,
 		"expires", c.NotAfter, "fingerprint", Fingerprint(der), "key", KeyFingerprint(c.RawSubjectPublicKeyInfo))
+	a.warnPublic(old, limit, log)
 	return c, nil
+}
+
+// The warnings of a public name in what the box's CA may sign, by the
+// setting that named it.
+// With certificate files, Let's Encrypt would take their place, so the
+// advice names both.
+const (
+	publicLocalName      = "%s is a public name: get it a Let's Encrypt certificate (MASSIMO_TLS=acme, the name in MASSIMO_TLS_NAMES), then remove it from MASSIMO_LOCAL_NAMES."
+	publicLocalNameFiles = "%s is a public name: get it a certificate of a public CA, in your certificate files or with MASSIMO_TLS=acme, then remove it from MASSIMO_LOCAL_NAMES."
+	publicTLSName        = "%s is a public name: get it a Let's Encrypt certificate (MASSIMO_TLS=acme)."
+)
+
+// warnPublic warns of each public name of the settings that limit permits
+// and old, the CA certificate before, did not: once, since the next
+// certificate is compared with this one. A name the public certificate is
+// for is none to warn of.
+func (a boxCA) warnPublic(old *x509.Certificate, limit NameLimit, log *slog.Logger) {
+	var before NameLimit
+	if old != nil {
+		before = LimitOf(old)
+	}
+	var said []string
+	localAdvice := publicLocalName
+	if a.files {
+		localAdvice = publicLocalNameFiles
+	}
+	for _, s := range []struct {
+		names  []string
+		advice string
+	}{{a.local, localAdvice}, {a.tlsNames, publicTLSName}} {
+		for _, name := range s.names {
+			n, ok := dnsName(name)
+			if !ok || slices.Contains(said, n) || !publicName(n) || before.Allows(n) || !limit.Allows(n) ||
+				a.supplied != nil && a.supplied.Has(n) {
+				continue
+			}
+			said = append(said, n)
+			if msg := fmt.Sprintf(s.advice, n); a.warn != nil {
+				a.warn(msg)
+			} else {
+				log.Warn("tls: "+msg, "name", n)
+			}
+		}
+	}
+}
+
+// logBeyond logs what the CA certificate c may still sign that no setting
+// names: a name or an address taken out of the settings stays in it.
+func (a boxCA) logBeyond(c *x509.Certificate, log *slog.Logger) {
+	// The short name is the certificate's, which stays through -renew.
+	dns, ips := LimitOf(c).beyond(LocalLimit(shortOf(c), slices.Concat(a.local, a.tlsNames)))
+	if len(dns)+len(ips) > 0 {
+		log.Info("tls: the box's CA may still sign what no setting names; to narrow it: massimo tls ca -renew", "names", dns, "addresses", ips)
+	}
 }
 
 // notTaken logs what the limit of the CA certificate c leaves out of the
@@ -232,7 +325,7 @@ func (a boxCA) notTaken(c *x509.Certificate, log *slog.Logger) {
 	if short == "" {
 		short = a.short
 	}
-	l := LocalLimit(short, a.added)
+	l := LocalLimit(short, a.added())
 	if len(l.Refused) > 0 {
 		log.Warn("tls: refused, a wildcard of a public suffix would permit names anyone can register", "names", l.Refused)
 	}

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/x509"
 	"encoding/pem"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 func TestTLSCommand(t *testing.T) {
@@ -27,6 +29,7 @@ func TestTLSCommand(t *testing.T) {
 	t.Setenv(tlsCertVar, "")
 	t.Setenv(tlsKeyVar, "")
 	t.Setenv(tlsNamesVar, "")
+	t.Setenv(localNamesVar, "")
 	t.Setenv("MASSIMO_LISTEN", "")
 	var out strings.Builder
 	if err := tlsCommand([]string{"show"}, &out); err != nil || !strings.Contains(out.String(), "tls:           off (no public certificate; "+filepath.Join(data, "tls")) {
@@ -178,6 +181,101 @@ func TestTLSSelfSignedAnnouncedName(t *testing.T) {
 	}
 }
 
+// The public names of MASSIMO_LOCAL_NAMES: tls self-signed warns of one
+// when it makes the CA certificate for it, a name taken out stays in the
+// CA certificate, and tls ca -renew takes it out; a name the files cover
+// is left to them.
+func TestTLSLocalNamesCommands(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv(env.DataVar, data)
+	for _, v := range []string{tlsVar, tlsCertVar, tlsKeyVar, tlsNamesVar, "MASSIMO_LISTEN"} {
+		t.Setenv(v, "")
+	}
+	t.Setenv(localNamesVar, "box.example.com,nas.lan")
+	if err := os.WriteFile(store.IdentityKeyPath(data), store.EncodeIdentityKey(store.NewIdentityKey()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		var out strings.Builder
+		if err := tlsCommand(args, &out); err != nil {
+			t.Fatalf("%q: %v\n%s", args, err, out.String())
+		}
+		return out.String()
+	}
+	ca := func() *x509.Certificate {
+		t.Helper()
+		c, err := certs.ReadCA(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	const warning = "warning:       box.example.com is a public name: get it a Let's Encrypt certificate (MASSIMO_TLS=acme, the name in MASSIMO_TLS_NAMES), then remove it from MASSIMO_LOCAL_NAMES."
+	if out := run("self-signed"); !strings.Contains(out, warning) {
+		t.Fatalf("the first: %q", out)
+	}
+	if out := run("self-signed"); strings.Contains(out, "warning:") {
+		t.Fatalf("warned again: %q", out)
+	}
+	wide := ca()
+
+	t.Setenv(localNamesVar, "nas.lan")
+	if out := run("self-signed"); strings.Contains(out, "box.example.com") || !bytes.Equal(ca().Raw, wide.Raw) {
+		t.Fatalf("a name taken out: %q, the CA the same %v", out, bytes.Equal(ca().Raw, wide.Raw))
+	}
+	file := filepath.Join(t.TempDir(), "ca.pem")
+	out := run("ca", "-renew", file)
+	for _, want := range []string{"made the box's CA certificate again", "devices that installed the old one keep the wider limit until they install the new one", "wrote " + file} {
+		if !strings.Contains(out, want) {
+			t.Errorf("ca -renew: no %q in %q", want, out)
+		}
+	}
+	narrow := ca()
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if blk, _ := pem.Decode(b); blk == nil || !bytes.Equal(blk.Bytes, narrow.Raw) || certs.LimitOf(narrow).Allows("box.example.com") || !certs.LimitOf(narrow).Allows("nas.lan") {
+		t.Errorf("the certificate written permits %v", narrow.PermittedDNSDomains)
+	}
+	if out := run("ca", "-renew"); strings.Contains(out, "BEGIN CERTIFICATE") || !strings.Contains(out, "massimo tls ca <file>") {
+		t.Errorf("-renew alone: %q", out)
+	}
+	if err := tlsCommand([]string{"ca", "a", "b"}, io.Discard); err == nil {
+		t.Error("two files taken")
+	}
+	after := filepath.Join(t.TempDir(), "after.pem")
+	if out := run("ca", after, "-renew"); !strings.Contains(out, "made the box's CA certificate again") || !strings.Contains(out, "wrote "+after) {
+		t.Errorf("the file before -renew: %q", out)
+	}
+
+	// A name given by hand stays, until -names is given again.
+	if out := run("self-signed", "-names", "hand.local"); !strings.Contains(out, "hand.local") {
+		t.Errorf("-names: %q", out)
+	}
+	if out := run("self-signed"); !strings.Contains(out, "hand.local") {
+		t.Errorf("without -names: %q", out)
+	}
+	if out := run("self-signed", "-names", ""); strings.Contains(out, "hand.local") {
+		t.Errorf("-names \"\": %q", out)
+	}
+
+	certPath, keyPath, _ := testkit.CertPair(t, t.TempDir())
+	t.Setenv(tlsCertVar, certPath)
+	t.Setenv(tlsKeyVar, keyPath)
+	if out := run("self-signed"); !strings.Contains(out, "(the public certificate is for them)") || !strings.Contains(out, "localhost") {
+		t.Errorf("a name the files cover: %q", out)
+	}
+	if err := tlsCommand([]string{"self-signed", "-names", "localhost"}, io.Discard); err == nil || !strings.Contains(err.Error(), "the public certificate is for localhost") {
+		t.Errorf("a covered name asked for: %v", err)
+	}
+	t.Setenv(localNamesVar, "nas.lan,other.example.com")
+	if out := run("self-signed"); !strings.Contains(out, "other.example.com is a public name: get it a certificate of a public CA, in your certificate files or with MASSIMO_TLS=acme") {
+		t.Errorf("the warning with files: %q", out)
+	}
+}
+
 // tls show prints what massimo config prints of the TLS: the names given
 // and whom plain HTTP is for among it, and no HSTS days, which the box's
 // own certificate never sends.
@@ -188,6 +286,7 @@ func TestTLSShowIsConfigsView(t *testing.T) {
 	t.Setenv(tlsCertVar, "")
 	t.Setenv(tlsKeyVar, "")
 	t.Setenv(tlsNamesVar, "nas.lan")
+	t.Setenv(localNamesVar, "cube.lan")
 	t.Setenv(hstsVar, "30")
 	t.Setenv("MASSIMO_LISTEN", "")
 	certPath, keyPath := certs.SelfSignedPaths(data)
@@ -199,7 +298,7 @@ func TestTLSShowIsConfigsView(t *testing.T) {
 		t.Fatal(err)
 	}
 	printTLS(&config)
-	if show.String() != config.String() || strings.Contains(show.String(), "hsts") || !strings.Contains(show.String(), "plain http:") || !strings.Contains(show.String(), "names given: nas.lan") {
+	if show.String() != config.String() || strings.Contains(show.String(), "hsts") || !strings.Contains(show.String(), "plain http:") || !strings.Contains(show.String(), "names given: cube.lan, nas.lan") {
 		t.Fatalf("tls show:\n%s\nconfig:\n%s", show.String(), config.String())
 	}
 }

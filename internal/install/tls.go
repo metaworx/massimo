@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/env"
 )
 
@@ -30,6 +31,7 @@ const (
 	tlsCertVar    = env.TLSCert
 	tlsKeyVar     = env.TLSKey
 	tlsNamesVar   = env.TLSNames
+	localNamesVar = env.LocalNames
 	acmeEmail     = env.ACMEEmail
 	acmeDirectory = env.ACMEDirectory
 	tlsHTTPVar    = env.TLSHTTP
@@ -128,7 +130,9 @@ func unixAbs(p string) bool { return strings.HasPrefix(p, "/") }
 
 // modeVars are the TLS variables an install's -tls sets; it removes the
 // others, so that a variable of the mode before (-tls-http, a DNS hook,
-// which serve refuses outside acme) does not outlive a switch.
+// which serve refuses outside acme) does not outlive a switch. One stays
+// where the new mode reads it without being given: MASSIMO_TLS_NAMES,
+// which with off and self-signed names the box's certificate.
 var modeVars = []string{tlsVar, tlsCertVar, tlsKeyVar, tlsNamesVar, acmeEmail, acmeDirectory, tlsHTTPVar, acmeDNSHook}
 
 // tlsSettings are the TLS variables the -tls options set in the
@@ -136,12 +140,10 @@ var modeVars = []string{tlsVar, tlsCertVar, tlsKeyVar, tlsNamesVar, acmeEmail, a
 // what the file says. The others of modeVars go from the file.
 func (o Options) tlsSettings(cert, key string) [][2]string {
 	switch o.tlsMode() {
-	case "off":
-		return [][2]string{{tlsVar, "off"}}
-	case "self-signed":
-		// The server makes the pair at its start, as the service user,
-		// into the data directory, which it may write.
-		vars := [][2]string{{tlsVar, "self-signed"}}
+	case "off", "self-signed":
+		// The server makes its certificate at its start, as the service
+		// user, into the data directory, which it may write.
+		vars := [][2]string{{tlsVar, o.tlsMode()}}
 		if o.TLSNames != "" {
 			vars = append(vars, [2]string{tlsNamesVar, o.TLSNames})
 		}
@@ -180,7 +182,7 @@ func (in *installer) tlsFiles(certDst, keyDst, env string, chown bool) error {
 		return nil
 	case "files": // the files first, below
 	default:
-		return in.setSettings(env, chown, in.tlsSettings(certDst, keyDst))
+		return in.setSettings(env, chown, append(in.tlsSettings(certDst, keyDst), in.movedNames(env)...))
 	}
 	for _, f := range [][2]string{{in.TLSCert, certDst}, {in.TLSKey, keyDst}} {
 		in.say("copy %s to %s", f[0], f[1])
@@ -199,7 +201,51 @@ func (in *installer) tlsFiles(certDst, keyDst, env string, chown bool) error {
 			}
 		}
 	}
-	return in.setSettings(env, chown, in.tlsSettings(certDst, keyDst))
+	return in.setSettings(env, chown, append(in.tlsSettings(certDst, keyDst), in.movedNames(env)...))
+}
+
+// movedNames are the lines that keep the box's certificate its names where
+// -tls files or acme takes MASSIMO_TLS_NAMES from it: those the line held
+// with off or self-signed, and the new one does not, go into
+// MASSIMO_LOCAL_NAMES, which it says. env is the settings file, a system
+// path. Options.LocalNames, where given, takes them in too, and with "off"
+// none are kept.
+func (in *installer) movedNames(env string) [][2]string {
+	mode := in.tlsMode()
+	if mode != "files" && mode != "acme" {
+		return nil
+	}
+	vars, unread := in.settingsVars(in.path(env))
+	before := vars[tlsVar]
+	if before == "" && vars[tlsCertVar] == "" && vars[tlsKeyVar] == "" {
+		before = "off"
+	}
+	if unread || before != "off" && before != "self-signed" {
+		return nil
+	}
+	var public []string
+	if mode == "acme" {
+		public = certs.ParseNames(in.TLSNames)
+	}
+	moved := certs.Missing(public, certs.ParseNames(vars[tlsNamesVar]))
+	if len(moved) == 0 {
+		return nil
+	}
+	if strings.EqualFold(strings.TrimSpace(in.LocalNames), "off") {
+		in.say("the box's certificate loses %s, the names of %s: -local-names off", strings.Join(moved, ", "), tlsNamesVar)
+		return nil
+	}
+	local := certs.ParseNames(vars[localNamesVar])
+	if in.LocalNames != "" {
+		local = certs.ParseNames(in.LocalNames)
+	}
+	list := strings.Join(append(local, certs.Missing(local, moved)...), ",")
+	in.say("move %s from %s to %s: they named the box's own certificate, which %s does not with -tls %s",
+		strings.Join(moved, ", "), tlsNamesVar, localNamesVar, tlsNamesVar, mode)
+	if in.LocalNames != "" {
+		in.LocalNames = list // localNamesOption writes it
+	}
+	return [][2]string{{localNamesVar, list}}
 }
 
 // setSettings sets the TLS variables of a mode in the settings file env
@@ -213,8 +259,9 @@ func (in *installer) setSettings(env string, chown bool, vars [][2]string) error
 		set[v[0]] = true
 	}
 	var drop []string
+	boxNames := in.tlsMode() == "off" || in.tlsMode() == "self-signed"
 	for _, k := range modeVars {
-		if !set[k] {
+		if !set[k] && !(boxNames && k == tlsNamesVar) {
 			drop = append(drop, k)
 		}
 	}

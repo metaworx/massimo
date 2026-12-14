@@ -30,7 +30,8 @@ type Files struct {
 	cert              *tls.Certificate
 	status            Status
 	certInfo, keyInfo fileInfo
-	warned            bool // the files changed and do not load, or cannot be read; said once
+	warned            bool   // the files changed and do not load, or cannot be read; said once
+	changed           func() // called after a changed pair is loaded (OnChange)
 }
 
 // fileInfo is what a change of a file shows in a stat.
@@ -166,20 +167,47 @@ func (f *Files) Reload() {
 	f.reloadLocked()
 }
 
+// holds reports whether the certificate loaded is for name and not past
+// its end, without looking at the files.
+func (f *Files) holds(name string, now time.Time) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	leaf := f.leafLocked()
+	return leaf != nil && now.Before(leaf.NotAfter) && leaf.VerifyHostname(name) == nil
+}
+
+// leafLocked is the leaf of the certificate loaded, nil where it does not
+// read.
+func (f *Files) leafLocked() *x509.Certificate {
+	if f.cert.Leaf != nil {
+		return f.cert.Leaf
+	}
+	leaf, err := x509.ParseCertificate(f.cert.Certificate[0])
+	if err != nil {
+		return nil
+	}
+	return leaf
+}
+
+// Has is Covers: the pair's names are those of the certificate loaded.
+func (f *Files) Has(name string) bool { return f.Covers(name) }
+
+// OnChange has fn called after a changed pair is loaded; fn must neither
+// block nor call f.
+func (f *Files) OnChange(fn func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.changed = fn
+}
+
 // Covers reports whether the certificate served is for name, as its
 // subject alternative names say.
 func (f *Files) Covers(name string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reloadLocked()
-	leaf := f.cert.Leaf
-	if leaf == nil {
-		var err error
-		if leaf, err = x509.ParseCertificate(f.cert.Certificate[0]); err != nil {
-			return false
-		}
-	}
-	return leaf.VerifyHostname(name) == nil
+	leaf := f.leafLocked()
+	return leaf != nil && leaf.VerifyHostname(name) == nil
 }
 
 // Status describes the pair served.
@@ -211,6 +239,9 @@ func (f *Files) reloadLocked() {
 	st.Warning = f.status.Warning
 	f.cert, f.status = cert, st
 	f.log.Info("tls: certificate reloaded", "names", st.Names, "expires", st.NotAfter, "fingerprint", st.Fingerprint)
+	if f.changed != nil {
+		f.changed()
+	}
 }
 
 func (f *Files) warnOnce(msg string, err error) {

@@ -351,6 +351,12 @@ func printTLS(w io.Writer) {
 	printBoxTLS(w, "box cert:      for every other name and address (")
 }
 
+// tlsSettings are the settings of TLS in effect.
+func tlsSettings() serve.TLS {
+	return serve.TLS{Mode: os.Getenv(tlsVar), Cert: os.Getenv(tlsCertVar), Key: os.Getenv(tlsKeyVar), Names: os.Getenv(tlsNamesVar),
+		LocalNames: os.Getenv(localNamesVar), ACMEDirectory: os.Getenv(acmeDirectoryVar), DNSHook: os.Getenv(acmeDNSHookVar)}
+}
+
 // printPlainHTTP says whom the port answers in plain HTTP.
 func printPlainHTTP(w io.Writer) {
 	line := "this computer and the trusted proxies (" + env.TrustedProxies + ")"
@@ -378,9 +384,14 @@ func printBoxTLS(w io.Writer, head string) {
 		sep = "; "
 	}
 	fmt.Fprintf(w, "%s%s%s)\n", head, sep, filepath.Dir(certPath))
-	// With acme the names given are the public certificate's.
-	if names := os.Getenv(tlsNamesVar); names != "" && serve.TLSMode(os.Getenv(tlsVar), os.Getenv(tlsCertVar), os.Getenv(tlsKeyVar)) != "acme" {
-		fmt.Fprintf(w, "               names given: %s\n", names)
+	// The names the settings add; with acme MASSIMO_TLS_NAMES holds the
+	// public certificate's.
+	mode := tlsSettings()
+	if names := serve.BoxAdded(mode); len(names) > 0 {
+		fmt.Fprintf(w, "               names given: %s\n", strings.Join(names, ", "))
+	}
+	if serve.TLSMode(mode.Mode, mode.Cert, mode.Key) == "files" && mode.Names != "" {
+		fmt.Fprintf(w, "               %s is ignored with files; %s names the box's own\n", tlsNamesVar, localNamesVar)
 	}
 	if _, err := os.Stat(certPath); errors.Is(err, fs.ErrNotExist) {
 		old, oldKey := certs.SelfSignedPaths(dataDir())

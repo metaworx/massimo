@@ -718,27 +718,59 @@ call the server over `https://`, with `off` over `http://`.
 The certificate is for the box's names
 (its hostname, `<hostname>.local`, `localhost`, its addresses,
 the name it announces on the LAN, `massimo-<id>.local`,
-and `-tls-names` for a name you gave it),
+and the names you add),
 is kept in the data directory's `tls/`,
 is valid 825 days and is renewed 30 days before the end.
-The CA may sign server certificates alone, and for the local scope alone:
+`-local-names <list>` (`MASSIMO_LOCAL_NAMES` in the settings,
+which `massimo install -local-names` writes and `off` takes out)
+names further names and addresses of the box's own certificate,
+in every mode of `-tls`, a public domain among them;
+with `off` and `self-signed`, `-tls-names` (`MASSIMO_TLS_NAMES`) does the same;
+with `acme` it names the public certificate instead,
+and with `files` it is ignored, since the file has its names.
+A name is served by one certificate only:
+the public one for its names once it is loaded,
+the box's for everything else.
+A Let's Encrypt certificate past its end counts as not loaded;
+your own certificate files keep their names when expired.
+So the box's certificate lists no DNS name that the loaded public certificate covers,
+wildcards included,
+and is issued again when that overlap appears or goes away.
+A name moves from the box's certificate to Let's Encrypt
+with `-tls acme -tls-names <name>`:
+the box's certificate answers for it, where it lists it,
+until Let's Encrypt's is there,
+and the CA certificate stays, so no device installs it again;
+then take it out of `-local-names`.
+The CA may sign server certificates alone,
+and for the local scope and your names alone:
 names below `.local` and `home.arpa`, `localhost`, the box's short name,
 the private, link-local and loopback addresses,
-and the names and addresses of `-tls-names` (`MASSIMO_TLS_NAMES`).
+and the names and addresses of `-local-names`
+(and of `-tls-names` with `off` and `self-signed`).
 A short or added name that is a public suffix, under which anyone registers
 (`box`, `casa`, `co.uk`, `ck`),
 is permitted itself and nothing below it (`https://box/`, not `x.box`);
 a wildcard of one (`*.com`) is refused.
-The short name is the one the CA was first made with:
-a box renamed since adds its new name to `-tls-names`.
+The short name is the one the CA was first made with, also after `-renew`:
+a box renamed since adds its new name to `-local-names`.
 A name or an address outside, such as a public address
 or the box's name in a router's own domain,
 is left out of the certificate and named in the log:
-add it to `-tls-names` and the next start makes the CA certificate again
+add it to `-local-names` and the next start makes the CA certificate again
 with it, with the same key;
 `massimo tls self-signed` then puts it into the server's certificate.
-With `-tls acme`, `-tls-names` names the public certificate,
-so no name can be added to what the box's CA signs.
+A name taken out of the settings leaves the server certificate
+at the next start,
+but a CA certificate made again keeps what the one before permitted,
+so the name stays in the CA's,
+and a start logs what it may still sign that no setting names.
+`massimo tls ca -renew` makes it again from the current settings alone;
+devices that installed the old one keep the wider limit
+until they install the new one.
+A public name that the CA newly may sign is warned of once,
+in the log or by the command that made it:
+get such a name a certificate from a public CA.
 Every browser warns once per device:
 compare the fingerprint in its certificate details with the one in the log,
 in `massimo config` or in `massimo tls show` on the box,
@@ -749,9 +781,12 @@ also after a renewal or a new address:
 `massimo tls ca massimo-ca.crt` writes the CA certificate
 (`massimo tls show` prints its fingerprint and the names it may sign);
 import that file as a trusted authority for websites.
-A CA certificate made again, for a new name, is installed again.
+A CA certificate made again, for a new name or by `-renew`, is installed again.
 A box whose address changed gets a new certificate with
 `massimo tls self-signed`, which a running server takes up at once.
+`massimo tls self-signed -names <list>` adds names by hand,
+which later certificates keep until `-names` is given again
+(`-names ""` takes them out).
 
 **Upgrading** a box that already served `-tls self-signed`:
 its first start with the CA replaces the certificate,

@@ -39,10 +39,14 @@ type TLS struct {
 	// Cert and Key are the PEM files of files mode, re-read when they
 	// change.
 	Cert, Key string
-	// Names, comma-separated: with self-signed, the names and addresses
-	// the certificate holds besides the box's own; with acme, the DNS
-	// names to get a certificate for.
+	// Names, comma-separated: with off and self-signed, names and
+	// addresses of the box's certificate, as LocalNames'; with acme, the
+	// DNS names to get a certificate for; with files none, the
+	// certificate has its own.
 	Names string
+	// LocalNames, comma-separated, are the names and addresses the box's
+	// own certificate holds besides the box's own, in every mode.
+	LocalNames string
 	// ACMEEmail is the account's contact address, ACMEDirectory the
 	// directory URL (Let's Encrypt's when empty).
 	ACMEEmail, ACMEDirectory string
@@ -177,15 +181,36 @@ func publicSource(o TLS, dataDir string, log *slog.Logger) (certs.Named, error) 
 	return src, nil
 }
 
-// BoxAdded are the names MASSIMO_TLS_NAMES adds to the box's own
-// certificate under o, which the box CA's name limit permits. With acme
-// the variable holds the public certificate's names, which are none of
-// the box CA's to sign.
-func BoxAdded(o TLS) []string {
-	if TLSMode(o.Mode, o.Cert, o.Key) == "acme" {
-		return nil
+// BoxSettings are the names the settings add to the box's own
+// certificate under o, which the box CA's name limit permits: local those
+// of MASSIMO_LOCAL_NAMES, in every mode ("off" among them names nobody),
+// and names those of MASSIMO_TLS_NAMES with off and self-signed. With acme
+// that variable holds the public certificate's names, and with files the
+// certificate has its own.
+func BoxSettings(o TLS) (local, names []string) {
+	local = slices.DeleteFunc(certs.ParseNames(o.LocalNames), func(n string) bool { return strings.EqualFold(n, "off") })
+	switch TLSMode(o.Mode, o.Cert, o.Key) {
+	case "off", "self-signed":
+		names = certs.ParseNames(o.Names)
 	}
-	return certs.ParseNames(o.Names)
+	return local, names
+}
+
+// BoxAdded are all the names of BoxSettings.
+func BoxAdded(o TLS) []string {
+	local, names := BoxSettings(o)
+	return slices.Concat(local, names)
+}
+
+// Supplied is the public certificate of o as it can be read now, for a
+// command beside the server, which makes no certificate of its own for a
+// name that one covers; nil where o names none.
+func Supplied(o TLS, dataDir string) (certs.Supplied, error) {
+	src, err := publicSource(o, dataDir, slog.New(slog.DiscardHandler))
+	if err != nil || src == nil {
+		return nil, err
+	}
+	return src, nil
 }
 
 // BoxNames are the names of the box's own certificate, listen the API's
@@ -202,20 +227,29 @@ func BoxNames(listen string, extra []string, node string) []string {
 // boxSource is the source of the box's own certificate, which the
 // server's port presents in every mode: the box CA's, or, without a key
 // file (serve -addr), the self-signed pair of the data directory where o
-// asks for one, else one held in memory, which writes nothing.
-func boxSource(o TLS, listen, dataDir string, box boxIdentity, log *slog.Logger) (certs.Source, error) {
-	added := BoxAdded(o)
-	names := BoxNames(listen, added, box.node)
+// asks for one, else one held in memory, which writes nothing. It lists
+// no name that public, nil for none, covers.
+func boxSource(public certs.Named, o TLS, listen, dataDir string, box boxIdentity, log *slog.Logger) (certs.Source, error) {
+	local, tlsNames := BoxSettings(o)
+	names := BoxNames(listen, BoxAdded(o), box.node)
+	var supplied certs.Supplied
+	if public != nil {
+		supplied = public
+	}
+	if TLSMode(o.Mode, o.Cert, o.Key) == "files" && len(certs.ParseNames(o.Names)) > 0 {
+		log.Info("tls: "+env.TLSNames+" is ignored with files, the certificate file has its names; "+env.LocalNames+" names the box's own", "names", o.Names)
+	}
 	var src certs.Source
 	var err error
 	switch {
 	case box.key != nil:
-		src, err = certs.OpenBox(certs.BoxOptions{DataDir: dataDir, Key: box.key, NodeID: box.node, Names: names, Added: added,
-			NamesArePublic: TLSMode(o.Mode, o.Cert, o.Key) == "acme", Log: log})
+		src, err = certs.OpenBox(certs.BoxOptions{DataDir: dataDir, Key: box.key, NodeID: box.node, Names: names,
+			Current: func() []string { return BoxNames(listen, BoxAdded(o), box.node) },
+			Local:   local, TLSNames: tlsNames, Supplied: supplied, Files: TLSMode(o.Mode, o.Cert, o.Key) == "files", Log: log})
 	case TLSMode(o.Mode, o.Cert, o.Key) == "self-signed":
 		src, err = certs.OpenSelfSigned(dataDir, names, log, nil)
 	default:
-		src, err = certs.NewMemory(names, time.Now())
+		src, err = certs.NewMemory(certs.Uncovered(supplied, names), time.Now())
 	}
 	if err != nil {
 		return nil, fmt.Errorf("serve: %w", err)
@@ -227,7 +261,7 @@ func boxSource(o TLS, listen, dataDir string, box boxIdentity, log *slog.Logger)
 // certificate (boxSource) and, where public is not nil (publicSource),
 // that one for its names.
 func tlsSource(public certs.Named, o TLS, listen, dataDir string, box boxIdentity, log *slog.Logger) (*certs.ByName, error) {
-	own, err := boxSource(o, listen, dataDir, box, log)
+	own, err := boxSource(public, o, listen, dataDir, box, log)
 	if err != nil {
 		return nil, err
 	}

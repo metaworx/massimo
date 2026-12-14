@@ -189,14 +189,69 @@ func TestTLSSourceBox(t *testing.T) {
 	if names := src.Status().Names; !slices.Contains(names, "massimo-0000abcd.local") {
 		t.Errorf("the announced name is not in the certificate: %v", names)
 	}
-	if got := BoxAdded(TLS{Mode: "acme", Names: "massimo.example.net"}); got != nil {
-		t.Errorf("the public names added to the box's under acme: %v", got)
-	}
 	box, ok := src.Box().(*certs.Box)
 	if !ok || len(box.Statements()) != 1 || len(src.Statements()) != 1 {
 		t.Fatalf("source %T", src.Box())
 	}
 	if _, err := os.Stat(oldKey); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the old key: %v", err)
+	}
+}
+
+// MASSIMO_LOCAL_NAMES names the box's certificate in every mode, "off"
+// naming nobody; MASSIMO_TLS_NAMES does with off and self-signed alone,
+// as a box of 0.18 has it, is the public certificate's with acme and
+// ignored with files.
+func TestBoxSettings(t *testing.T) {
+	t.Parallel()
+	for what, c := range map[string]struct {
+		o            TLS
+		local, names []string
+	}{
+		"off":            {o: TLS{Mode: "off", Names: "nas.lan", LocalNames: "box.example.com"}, local: []string{"box.example.com"}, names: []string{"nas.lan"}},
+		"self-signed":    {o: TLS{Mode: "self-signed", Names: "nas.lan"}, names: []string{"nas.lan"}},
+		"unset":          {o: TLS{Names: "nas.lan"}, names: []string{"nas.lan"}},
+		"acme":           {o: TLS{Mode: "acme", Names: "massimo.example.net", LocalNames: "nas.lan"}, local: []string{"nas.lan"}},
+		"files":          {o: TLS{Mode: "files", Cert: "c", Key: "k", Names: "nas.lan", LocalNames: "box.lan, 192.0.2.7"}, local: []string{"box.lan", "192.0.2.7"}},
+		"files implied":  {o: TLS{Cert: "c", Key: "k", Names: "nas.lan"}},
+		"taken out, off": {o: TLS{Mode: "acme", LocalNames: "Off"}},
+	} {
+		local, names := BoxSettings(c.o)
+		if !slices.Equal(local, c.local) || !slices.Equal(names, c.names) {
+			t.Errorf("%s: local %v names %v", what, local, names)
+		}
+	}
+}
+
+// The box's certificate has the local names beside the files' certificate
+// and none that the files cover, with or without a key file; a
+// MASSIMO_TLS_NAMES beside them is logged as ignored.
+func TestTLSSourceLocalNames(t *testing.T) {
+	t.Parallel()
+	certPath, keyPath, _ := testkit.CertPair(t, t.TempDir())
+	o := TLS{Cert: certPath, Key: keyPath, Names: "ignored.lan", LocalNames: "nas.lan,box.example.com"}
+	keys, err := store.DeriveKeys(store.NewIdentityKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, box := range map[string]boxIdentity{"without a key file": {}, "with one": {key: keys.CA}} {
+		data := t.TempDir()
+		log, logged := testkit.LogWatch(nil)
+		public, err := publicSource(o, data, log)
+		if err != nil {
+			t.Fatal(what, err)
+		}
+		src, err := tlsSource(public, o, "192.0.2.10:8443", data, box, log)
+		if err != nil {
+			t.Fatal(what, err)
+		}
+		names := src.Box().Status().Names
+		if !slices.Contains(names, "nas.lan") || slices.Contains(names, "localhost") || slices.Contains(names, "ignored.lan") {
+			t.Errorf("%s: the box's certificate %v", what, names)
+		}
+		logged.Has(t, 0, what, testkit.Contains("MASSIMO_TLS_NAMES is ignored with files", "ignored.lan"))
+		if box.key != nil {
+			logged.Has(t, 0, what+": the warning with files", testkit.Contains("in your certificate files or with MASSIMO_TLS=acme"))
+		}
 	}
 }

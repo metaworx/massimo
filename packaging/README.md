@@ -247,6 +247,15 @@ an app that saved an `http://` address needs `https://`;
 and the package's and the installer's health checks on the box,
 which ask over the loopback, are unchanged.
 
+`-local-names <list>` names further names and addresses
+of the box's own certificate, in every mode of `-tls`,
+a public domain among them,
+writing `MASSIMO_LOCAL_NAMES` into `/etc/massimo/env`,
+which later installs keep; `-local-names off` takes it out.
+The CA may sign what the list names from the next start on;
+a name taken out of it stays in the CA certificate until
+`sudo -u _massimo massimo tls ca -renew` (README.md, "Server").
+
 `-tls-cert <pem> -tls-key <pem>` adds a public certificate,
 presented for the names it is for:
 the files are copied to `/etc/massimo/cert.pem` and `key.pem`,
@@ -264,7 +273,8 @@ nor of one of the box's own addresses (a specific `-listen`),
 which a connection to never leaves the box.
 `-tls self-signed [-tls-names <list>]` sets `MASSIMO_TLS=self-signed` instead,
 which has the box's own certificate alone, as without `-tls`,
-and the update helper check it over `https://`.
+and the update helper check it over `https://`;
+`-tls-names` adds names to that certificate, as `-local-names` does.
 The server makes a certificate authority of its own at its first start,
 whose key derives from the key file,
 and a certificate for the box's names that it signs, into
@@ -379,11 +389,17 @@ so the token goes into the credentials file or the unit's `Environment=`.
 `INFOMANIAK_ACCESS_TOKEN` is the other way,
 with a newer lego than Debian 13's 4.9.1, which fails with Infomaniak
 (docs/reverse-proxy.md, step 3).
+`MASSIMO_LOCAL_NAMES` belongs to no mode and stays through them all.
 An install with another `-tls` mode removes the variables of the one before
 (`MASSIMO_TLS_CERT`, `MASSIMO_TLS_KEY`, `MASSIMO_TLS_NAMES`,
 `MASSIMO_ACME_EMAIL`, `MASSIMO_ACME_DIRECTORY`, `MASSIMO_TLS_HTTP`,
 `MASSIMO_ACME_DNS_HOOK`) and sets those the new one is given;
 an install without `-tls` keeps them all.
+`MASSIMO_TLS_NAMES` stays with `-tls off` and `-tls self-signed`,
+which read it as names of the box's certificate.
+A switch from one of these to `-tls files` or `acme` moves the names
+that the new `MASSIMO_TLS_NAMES` does not hold
+into `MASSIMO_LOCAL_NAMES`, and the install says so.
 `-tls off` drops the public certificate again;
 run the service once with `-hsts 0` over it first,
 since a browser that saw the server's HSTS header refuses `http://`,

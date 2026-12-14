@@ -26,7 +26,8 @@ func runInstall(args []string) error {
 	tlsMode := fs.String("tls", "", "the public certificate beside the box's own: files for -tls-cert and -tls-key, acme, or off for none; self-signed has the box's own alone and the update helper check it over https://; written into the settings and kept by later installs (default: what the settings say)")
 	tlsCert := fs.String("tls-cert", "", "the certificate to install beside the settings for -tls files: PEM, the chain after the server's certificate")
 	tlsKey := fs.String("tls-key", "", "its private key, PEM")
-	tlsNames := fs.String("tls-names", "", "names and addresses the box's own certificate holds besides the box's own; with -tls acme, the DNS name the public certificate is for; comma-separated")
+	tlsNames := fs.String("tls-names", "", "with -tls acme, the DNS name the public certificate is for; with -tls off and self-signed, names and addresses of the box's own certificate, as -local-names, which a later install keeps and moves into "+env.LocalNames+" with -tls files or acme; comma-separated")
+	localNames := fs.String("local-names", "", "names and addresses the box's own certificate holds besides the box's own, in every mode of -tls, comma-separated: sets "+env.LocalNames+" in the settings, kept by later installs; off takes it out")
 	acmeEmail := fs.String("acme-email", "", "with -tls acme, the account's contact address")
 	acmeDirectory := fs.String("acme-directory", "", "with -tls acme, the CA's directory URL, such as Let's Encrypt's staging one, https://acme-staging-v02.api.letsencrypt.org/directory, for a first try (default: Let's Encrypt's)")
 	tlsHTTP := fs.String("tls-http", "", "with -tls acme, also listen on this plain address, such as :80, for the HTTP-01 challenge and the redirect to https://<name>:443/, the port a router forwards")
@@ -40,7 +41,7 @@ func runInstall(args []string) error {
 	root := fs.String("root", "", "Linux and macOS: install below this directory instead of / and run no commands (for images and tests)")
 	fs.Usage = func() {
 		win := install.WindowsPaths("", "")
-		fmt.Fprintf(os.Stderr, `usage: massimo install [-settings <.env>] [-listen <addr>] [-tls-cert <pem> -tls-key <pem> | -tls self-signed [-tls-names <list>] | -tls acme -tls-names <name> [-acme-email <addr>] [-acme-directory <url>] [-tls-http :80 | -acme-dns-hook <script>]] [-no-update-helper] [-reboot-helper | -no-reboot-helper] [-key-in-backups | -no-key-in-backups] [-plain-http <list>|all|off] [-no-start] [-dry-run]
+		fmt.Fprintf(os.Stderr, `usage: massimo install [-settings <.env>] [-listen <addr>] [-tls-cert <pem> -tls-key <pem> | -tls self-signed [-tls-names <list>] | -tls acme -tls-names <name> [-acme-email <addr>] [-acme-directory <url>] [-tls-http :80 | -acme-dns-hook <script>]] [-local-names <list>|off] [-no-update-helper] [-reboot-helper | -no-reboot-helper] [-key-in-backups | -no-key-in-backups] [-plain-http <list>|all|off] [-no-start] [-dry-run]
        massimo install -remove [-purge]
 
 Install this binary and massimo serve as a service, or update both when
@@ -59,6 +60,9 @@ challenge on port 80; -acme-dns-hook <script> takes the DNS-01 challenge
 instead, with no port and wildcards); -tls off drops the public
 certificate again. Run the service once with -hsts 0 first, or browsers
 refuse http://, and a certificate they do not trust, for a year.
+
+-local-names names further names and addresses of the box's own
+certificate, whatever -tls says.
 
 Plain HTTP on the same port is answered to this computer and to the
 proxies of MASSIMO_TRUSTED_PROXIES alone; -plain-http names others.
@@ -102,7 +106,7 @@ See packaging/README.md.
 	if _, err := server.ParsePlainHTTP(*plainHTTP); err != nil {
 		return fmt.Errorf("%w; nothing was written", err)
 	}
-	o := install.Options{Root: *root, Settings: *settings, NoUpdateHelper: *noHelper, RebootHelper: *rebootHelper, NoRebootHelper: *noRebootHelper, KeyInBackups: *keyInBackups, NoKeyInBackups: *noKeyInBackups, PlainHTTP: *plainHTTP, NoStart: *noStart, DryRun: *dryRun, Listen: *listen, TLS: *tlsMode, TLSCert: *tlsCert, TLSKey: *tlsKey, TLSNames: *tlsNames, ACMEEmail: *acmeEmail, ACMEDirectory: *acmeDirectory, TLSHTTP: *tlsHTTP, ACMEDNSHook: *acmeDNSHook, StartChecks: installChecks}
+	o := install.Options{Root: *root, Settings: *settings, NoUpdateHelper: *noHelper, RebootHelper: *rebootHelper, NoRebootHelper: *noRebootHelper, KeyInBackups: *keyInBackups, NoKeyInBackups: *noKeyInBackups, PlainHTTP: *plainHTTP, LocalNames: *localNames, NoStart: *noStart, DryRun: *dryRun, Listen: *listen, TLS: *tlsMode, TLSCert: *tlsCert, TLSKey: *tlsKey, TLSNames: *tlsNames, ACMEEmail: *acmeEmail, ACMEDirectory: *acmeDirectory, TLSHTTP: *tlsHTTP, ACMEDNSHook: *acmeDNSHook, StartChecks: installChecks}
 	switch runtime.GOOS {
 	case "linux":
 		if *remove {

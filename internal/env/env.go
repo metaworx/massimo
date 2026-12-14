@@ -74,10 +74,13 @@ const (
 // the common passwords' switch: the settings serve reads, named here
 // once for both and for Known.
 const (
-	TLS           = "MASSIMO_TLS"
-	TLSCert       = "MASSIMO_TLS_CERT"
-	TLSKey        = "MASSIMO_TLS_KEY"
-	TLSNames      = "MASSIMO_TLS_NAMES"
+	TLS      = "MASSIMO_TLS"
+	TLSCert  = "MASSIMO_TLS_CERT"
+	TLSKey   = "MASSIMO_TLS_KEY"
+	TLSNames = "MASSIMO_TLS_NAMES"
+	// LocalNames are names and addresses of the box's own certificate,
+	// in every mode of TLS.
+	LocalNames    = "MASSIMO_LOCAL_NAMES"
 	HSTS          = "MASSIMO_HSTS"
 	ACMEEmail     = "MASSIMO_ACME_EMAIL"
 	ACMEDirectory = "MASSIMO_ACME_DIRECTORY"
@@ -266,7 +269,7 @@ func Known(k string) bool {
 		LogFormat, LogFileFormat, LogProcessFormat, LogRotateSize, LogKeep, LogKeepMin,
 		"MASSIMO_API_TOKEN", "MASSIMO_LOG", "MASSIMO_LISTEN", "MASSIMO_UPDATE_REQUEST", "MASSIMO_REBOOT",
 		"MASSIMO_RESTART", "MASSIMO_SIGHUP",
-		TLS, TLSCert, TLSKey, TLSNames, HSTS, ACMEEmail, ACMEDirectory, TLSHTTP, ACMEDNSHook, TrustedProxies, PlainHTTP, Announce, KeyInBackups, PublicURL, CommonPasswords, AllowedHosts,
+		TLS, TLSCert, TLSKey, TLSNames, LocalNames, HSTS, ACMEEmail, ACMEDirectory, TLSHTTP, ACMEDNSHook, TrustedProxies, PlainHTTP, Announce, KeyInBackups, PublicURL, CommonPasswords, AllowedHosts,
 		// massimo update: the release channel, the API (update.APIVar)
 		// and update.TokenVar.
 		"MASSIMO_UPDATE_CHANNEL", "MASSIMO_UPDATE_API", "MASSIMO_GITHUB_TOKEN":

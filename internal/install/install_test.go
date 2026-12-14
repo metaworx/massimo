@@ -849,7 +849,8 @@ func TestInstallSwitchesTLSMode(t *testing.T) {
 		o          Options
 		want, gone []string
 	}{
-		{Options{TLS: "off"}, []string{"MASSIMO_TLS=off"}, []string{"MASSIMO_TLS_HTTP", "MASSIMO_TLS_NAMES", "MASSIMO_ACME_EMAIL", "MASSIMO_ACME_DIRECTORY"}},
+		// The names stay, and name the box's certificate with off.
+		{Options{TLS: "off"}, []string{"MASSIMO_TLS=off", "MASSIMO_TLS_NAMES=massimo.example.net"}, []string{"MASSIMO_TLS_HTTP", "MASSIMO_ACME_EMAIL", "MASSIMO_ACME_DIRECTORY"}},
 		{Options{TLS: "acme", TLSNames: "massimo.example.net", ACMEDirectory: "https://acme.example.net/directory", ACMEDNSHook: hook}, []string{"MASSIMO_TLS=acme", "MASSIMO_ACME_DIRECTORY=https://acme.example.net/directory", "MASSIMO_ACME_DNS_HOOK=" + hook}, []string{"MASSIMO_TLS_HTTP"}},
 		{Options{TLS: "acme", TLSNames: "massimo.example.net", TLSHTTP: ":80"}, []string{"MASSIMO_TLS_HTTP=:80"}, []string{"MASSIMO_ACME_DNS_HOOK"}},
 		{Options{TLSCert: cert, TLSKey: key}, []string{"MASSIMO_TLS=files", "MASSIMO_TLS_CERT=/etc/massimo/cert.pem"}, []string{"MASSIMO_TLS_HTTP", "MASSIMO_TLS_NAMES"}},
@@ -871,6 +872,74 @@ func TestInstallSwitchesTLSMode(t *testing.T) {
 		if vars["MASSIMO_API_TOKEN"] != "kept" {
 			t.Fatalf("-tls %q: the owner's line went", c.o.tlsMode())
 		}
+	}
+}
+
+// MASSIMO_TLS_NAMES names the box's certificate with off and self-signed,
+// so those modes keep the line and write -tls-names; a switch to files or
+// acme takes it, and moves the box's names into MASSIMO_LOCAL_NAMES.
+func TestInstallKeepsTheBoxNames(t *testing.T) {
+	cert, key := filepath.Join(t.TempDir(), "c.pem"), filepath.Join(t.TempDir(), "k.pem")
+	os.WriteFile(cert, []byte("CERT"), 0o644)
+	os.WriteFile(key, []byte("KEY"), 0o600)
+	files := Options{TLSCert: cert, TLSKey: key}
+	acme := Options{TLS: "acme", TLSNames: "massimo.example.net"}
+	with := func(o Options, local string) Options { o.LocalNames = local; return o }
+	for _, c := range []struct {
+		what         string
+		first, then  Options
+		names, local string
+		said         string
+	}{
+		{what: "self-signed again", first: Options{TLS: "self-signed", TLSNames: "nas.lan"}, then: Options{TLS: "self-signed"}, names: "nas.lan"},
+		{what: "off keeps them", first: Options{TLS: "self-signed", TLSNames: "nas.lan"}, then: Options{TLS: "off"}, names: "nas.lan"},
+		{what: "off writes them", first: Options{}, then: Options{TLS: "off", TLSNames: "nas.lan"}, names: "nas.lan"},
+		{what: "to files", first: Options{TLS: "self-signed", TLSNames: "nas.lan,box.lan"}, then: files, local: "nas.lan,box.lan",
+			said: "move nas.lan, box.lan from MASSIMO_TLS_NAMES to MASSIMO_LOCAL_NAMES"},
+		{what: "to acme, one name public now", first: with(Options{TLS: "off", TLSNames: "Massimo.example.net,nas.lan"}, "cube.lan"), then: acme,
+			names: "massimo.example.net", local: "cube.lan,nas.lan", said: "move nas.lan from MASSIMO_TLS_NAMES to MASSIMO_LOCAL_NAMES"},
+		{what: "with -local-names", first: Options{TLS: "self-signed", TLSNames: "nas.lan"}, then: with(files, "cube.lan"), local: "cube.lan,nas.lan", said: "move nas.lan"},
+		{what: "with -local-names off", first: Options{TLS: "self-signed", TLSNames: "nas.lan"}, then: with(files, "off"), said: "-local-names off"},
+		{what: "from acme to files", first: acme, then: files},
+		{what: "from files to acme", first: files, then: acme, names: "massimo.example.net"},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			root, bin := setup(t)
+			run := func(o Options) string {
+				t.Helper()
+				var out bytes.Buffer
+				o.Root, o.Binary, o.Out, o.Run = root, bin, &out, (&recorder{}).run
+				if err := Install(o); err != nil {
+					t.Fatalf("%v\n%s", err, out.String())
+				}
+				return out.String()
+			}
+			read := func() (string, string) {
+				t.Helper()
+				vars, err := readEnv(filepath.Join(root, EnvPath))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return vars[tlsNamesVar], vars[localNamesVar]
+			}
+			run(c.first)
+			before, localBefore := read()
+			dry := c.then
+			dry.DryRun = true
+			if out := run(dry); c.said != "" && !strings.Contains(out, c.said) {
+				t.Errorf("a dry run says nothing of it: %s", out)
+			}
+			if names, local := read(); names != before || local != localBefore {
+				t.Errorf("a dry run wrote: %q %q", names, local)
+			}
+			out := run(c.then)
+			if c.said != "" && !strings.Contains(out, c.said) || c.said == "" && strings.Contains(out, "move ") {
+				t.Errorf("said %s", out)
+			}
+			if names, local := read(); !strings.EqualFold(names, c.names) || local != c.local {
+				t.Errorf("names %q local %q, want %q %q", names, local, c.names, c.local)
+			}
+		})
 	}
 }
 
