@@ -9,6 +9,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/store"
@@ -28,9 +29,9 @@ func resetsOf(t *testing.T, body string) []factorResetNotice {
 }
 
 // myResets are the resets GET /api/v1/me lists to token.
-func myResets(t *testing.T, r secondRig, token string) []factorResetNotice {
+func myResets(t *testing.T, ts *httptest.Server, token string) []factorResetNotice {
 	t.Helper()
-	status, body := callAPI(t, r.ts, "GET", "/api/v1/me", token, "")
+	status, body := callAPI(t, ts, "GET", "/api/v1/me", token, "")
 	if status != 200 {
 		t.Fatalf("me: %d %s", status, body)
 	}
@@ -39,9 +40,9 @@ func myResets(t *testing.T, r secondRig, token string) []factorResetNotice {
 
 // resetAlerts are the open alerts of resets that token's user has, by
 // their lines' ids: whether each has settle.
-func resetAlerts(t *testing.T, r secondRig, token string) map[int64]bool {
+func resetAlerts(t *testing.T, ts *httptest.Server, token string) map[int64]bool {
 	t.Helper()
-	alerts, _ := alertsOf(t, r.ts, token, "")
+	alerts, _ := alertsOf(t, ts, token, "")
 	out := map[int64]bool{}
 	for _, a := range alerts {
 		if a.Kind == kindFactorReset {
@@ -72,18 +73,18 @@ func TestResetSecondFactorIsAnAlert(t *testing.T) {
 		lines[0].Summary["user"] != "anna" || lines[0].Summary["by"] != "mona" || lines[0].Summary["remote"] != "127.0.0.1" {
 		t.Errorf("the reset's line: %d %+v", code, lines)
 	}
-	if got := myResets(t, r, signIn.Token); len(got) != 1 || got[0].ID != id {
+	if got := myResets(t, r.ts, signIn.Token); len(got) != 1 || got[0].ID != id {
 		t.Errorf("me: %+v, want the reset of line %d", got, id)
 	}
 	for who, token := range map[string]string{"a holder of users": manager, "the owner's key": "secret"} {
-		if got := resetAlerts(t, r, token); len(got) != 1 || !got[id] {
+		if got := resetAlerts(t, r.ts, token); len(got) != 1 || !got[id] {
 			t.Errorf("the alerts of %s: %v, want line %d to settle", who, got, id)
 		}
 	}
-	if got := resetAlerts(t, r, other); len(got) != 0 {
+	if got := resetAlerts(t, r.ts, other); len(got) != 0 {
 		t.Errorf("the alerts of another user: %v", got)
 	}
-	if got := myResets(t, r, other); len(got) != 0 {
+	if got := myResets(t, r.ts, other); len(got) != 0 {
 		t.Errorf("another user is told: %+v", got)
 	}
 	if status, code := settleAlert(t, r.ts, other, id); status != 404 || code != "alert_unknown" {
@@ -92,10 +93,10 @@ func TestResetSecondFactorIsAnAlert(t *testing.T) {
 	if status, code := settleAlert(t, r.ts, signIn.Token, id); status != 200 {
 		t.Fatalf("the user's own settle: %d %q", status, code)
 	}
-	if got := myResets(t, r, signIn.Token); len(got) != 0 {
+	if got := myResets(t, r.ts, signIn.Token); len(got) != 0 {
 		t.Errorf("me after the settle: %+v", got)
 	}
-	if got := resetAlerts(t, r, manager); len(got) != 0 {
+	if got := resetAlerts(t, r.ts, manager); len(got) != 0 {
 		t.Errorf("the manager's alerts after the user's settle: %v", got)
 	}
 }
@@ -119,10 +120,10 @@ func TestNewSecondFactorSettlesReset(t *testing.T) {
 	sess := r.signInPastReset(t, "anna", annas).Token
 	start := factorCall(t, r, "POST", factorPath("anna"), sess, "", "")
 	factorCall(t, r, "PUT", factorPath("anna"), sess, `{"code":"`+r.codeFrom(t, start.Secret, 0)+`"}`, "").want(t, "a new factor", 200, "")
-	if got := myResets(t, r, sess); len(got) != 0 {
+	if got := myResets(t, r.ts, sess); len(got) != 0 {
 		t.Errorf("anna with a new factor: %+v", got)
 	}
-	if got := resetAlerts(t, r, manager); len(got) != 1 {
+	if got := resetAlerts(t, r.ts, manager); len(got) != 1 {
 		t.Errorf("the manager's alerts: %v, want bert's alone", got)
 	}
 
@@ -137,7 +138,7 @@ func TestNewSecondFactorSettlesReset(t *testing.T) {
 	if done.status != 200 || len(resetsOf(t, done.text)) != 0 {
 		t.Fatalf("the sign-in that set it up: %d %s", done.status, done.text)
 	}
-	if got := resetAlerts(t, r, manager); len(got) != 1 {
+	if got := resetAlerts(t, r.ts, manager); len(got) != 1 {
 		t.Errorf("the manager's alerts: %v, want bert's alone", got)
 	}
 }
@@ -156,12 +157,12 @@ func TestResetSecondFactorOfAGuest(t *testing.T) {
 	for _, name := range []string{"gina", "vera"} {
 		codes[name] = r.resetBy(t, manager, name)
 	}
-	guest := myResets(t, r, r.signInPastReset(t, "gina", codes["gina"]).Token)
-	regular := myResets(t, r, r.signInPastReset(t, "vera", codes["vera"]).Token)
+	guest := myResets(t, r.ts, r.signInPastReset(t, "gina", codes["gina"]).Token)
+	regular := myResets(t, r.ts, r.signInPastReset(t, "vera", codes["vera"]).Token)
 	if len(guest) != 1 || len(regular) != 1 {
 		t.Fatalf("each told of its own: %+v %+v", guest, regular)
 	}
-	if got := resetAlerts(t, r, host); len(got) != 1 || !got[guest[0].ID] {
+	if got := resetAlerts(t, r.ts, host); len(got) != 1 || !got[guest[0].ID] {
 		t.Errorf("the alerts of a holder of guests: %v, want the guest's line %d alone, to settle", got, guest[0].ID)
 	}
 	if status, code := settleAlert(t, r.ts, host, regular[0].ID); status != 404 || code != "alert_unknown" {
@@ -170,7 +171,7 @@ func TestResetSecondFactorOfAGuest(t *testing.T) {
 	if status, code := settleAlert(t, r.ts, host, guest[0].ID); status != 200 {
 		t.Errorf("it settles the guest's: %d %q", status, code)
 	}
-	if got := resetAlerts(t, r, manager); len(got) != 1 || !got[regular[0].ID] {
+	if got := resetAlerts(t, r.ts, manager); len(got) != 1 || !got[regular[0].ID] {
 		t.Errorf("what is open after: %v, want the regular user's line %d", got, regular[0].ID)
 	}
 }
@@ -183,7 +184,7 @@ func TestResetSecondFactorNotInherited(t *testing.T) {
 	r.withKeeper(t, "mona")
 	r.withSecond(t, "anna", store.RoleViewer)
 	manager := signedInSession(t, r, "mona")
-	old := myResets(t, r, r.signInPastReset(t, "anna", r.resetBy(t, manager, "anna")).Token)
+	old := myResets(t, r.ts, r.signInPastReset(t, "anna", r.resetBy(t, manager, "anna")).Token)
 	if len(old) != 1 {
 		t.Fatalf("the user is told: %+v", old)
 	}
@@ -195,7 +196,7 @@ func TestResetSecondFactorNotInherited(t *testing.T) {
 	if signIn.status != 200 || len(resetsOf(t, signIn.text)) != 0 {
 		t.Fatalf("the sign-in of the new user: %d %s", signIn.status, signIn.text)
 	}
-	if got := myResets(t, r, signIn.Token); len(got) != 0 {
+	if got := myResets(t, r.ts, signIn.Token); len(got) != 0 {
 		t.Errorf("the new user is told: %+v", got)
 	}
 	if status, code := settleAlert(t, r.ts, signIn.Token, old[0].ID); status != 404 || code != "alert_unknown" {

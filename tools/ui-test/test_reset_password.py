@@ -11,8 +11,11 @@ is offered for another user, from a session: never for oneself, never for
 an integration's user, never on a page signed in with a key. The box
 starts at Password, whose Save is off until the pair is acceptable; with
 the one-time code or Key only chosen, the select's hint says what
-happens, the user's password stops working and its sessions end, and Save
-sends at once (D53-A, D52-C). Key only is offered to a holder of users for
+happens, the user's password stops working and its sessions end; Save
+sends the code at once (D53-A, D52-C), and with Key only it asks first, in
+a warning that names what the user has and loses (AP Dropdowns v1.7, Block
+21, D63-B). A press of the pair's dice shows the pair as the eye does
+(D62-A). Key only is offered to a holder of users for
 a user who has a password, and takes the user's second factor and a
 pending one-time code with the password (AP Dropdowns v1.6, D56-D); the
 focus goes to the choice where the box is opened again with the code or
@@ -28,8 +31,8 @@ import pytest
 
 from conftest import URL, api_call, status_with
 from helpers import (ASK_OPEN, EYE_STATE, FACTOR_PASSWORD, INTEGRATION_USERS, INTEGRATION_UUID, OWNER_PASSWORD, PHONE_USER, answer_ask, card_dots, choose_dots,
-                     enrol_factor, eye_of, fill_pair, frames, has_focus, named_buttons, new_code_shown, one_time_code_for, own_page, page_text, proofs_of, remove_user,
-                     scroll_width, show_view, sign_in, sign_out, wait_until)
+                     enrol_factor, eye_of, fill_pair, frames, has_focus, named_buttons, new_code_shown, one_time_code_for, open_fold, own_page, page_text, proofs_of,
+                     remove_user, scroll_width, show_view, sign_in, sign_out, toggle_fold, wait_until)
 
 FINE = "mxtqvzlp"
 OTHER = "qzvtrwkp-41"
@@ -57,6 +60,13 @@ def open_box(page, name):
     choose_dots(panel, ".reset-password", own=True)
     page.locator(f"#user-{name}-password").wait_for(state="visible")
     return panel, page.locator(f"{panel_of(name)} .float.reset-password-box")
+
+
+def key_only_question(page):
+    """The question Save asks with Key only chosen, waited for."""
+    ask = page.locator(".confirm-box.key-only-ask")
+    ask.wait_for()
+    return ask
 
 
 def dots_of(name):
@@ -256,9 +266,10 @@ def test_key_only_removes_the_password_and_the_second_factor(page, case, after_p
     """Key only is offered to a holder of users for a user who has a
     password, named so, its hint saying that the password, the second factor
     and a pending one-time code are removed, the sessions end and the API
-    keys stay; Save sends an empty password, asked of nothing (a removal is
-    not), and the user keeps its key and loses its password, its second
-    factor and its session (AP Dropdowns v1.6, D56-D). The box opened again
+    keys stay; Save asks first, and its Yes sends an empty password, no
+    password asked of the signed-in user (a removal is not), and the user
+    keeps its key and loses its password, its second factor and its session
+    (AP Dropdowns v1.6, D56-D; v1.7, D63-B). The box opened again
     after Escape with Key only chosen puts the focus in the choice, the
     password being hidden. It is not offered for a user without a password."""
     name, bare = f"rp-keys-{case.width}-{case.lang}", f"rp-bare-{case.width}-{case.lang}"
@@ -288,6 +299,7 @@ def test_key_only_removes_the_password_and_the_second_factor(page, case, after_p
     assert has_focus(page, f"#user-{name}-how", 3), "the focus in the choice as the box opens again, the password hidden"
     assert how.input_value() == "keys", "the choice is kept"
     save.click()
+    key_only_question(page).locator(".confirm-yes").click()
     box_closed(page, name)
     user = api_call("GET", f"api/v1/users/{name}")
     assert not user["has_password"], f"the password removed: {user}"
@@ -316,10 +328,123 @@ def test_key_only_takes_a_pending_one_time_code_too(page, case, after_pages):
     panel, box = open_box(page, name)
     page.locator(f"#user-{name}-how").select_option("keys")
     panel.locator("form.reset-password button[type=submit]").click()
+    key_only_question(page).locator(".confirm-yes").click()
     box_closed(page, name)
     user = api_call("GET", f"api/v1/users/{name}")
     assert not user["has_password"], f"the password removed: {user}"
     assert not user.get("setup_code_expires_at"), f"the pending code removed with it: {user}"
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_key_only_asks_first_naming_what_goes(page, case, reads, after_pages):
+    """Save with Key only chosen asks first (AP Dropdowns v1.7, Block 21,
+    D63-B): a warning that floats from Save, inside the window at 390 px
+    too, whose text names what the user has and loses, the password alone,
+    or with it the second factor, a pending one-time code or both (the
+    last read from a stubbed list), and says that the sessions end and the
+    API keys stay, and whose Yes names the act; Cancel and Escape send
+    nothing and give Save the focus back, the box still open; Yes sends an
+    empty password once. Fails on the page before, whose Save sent at once."""
+    texts = {"pw": "users.keyOnlyConfirm", "fa": "users.keyOnlyConfirmFactor", "code": "users.keyOnlyConfirmCode", "both": "users.keyOnlyConfirmBoth"}
+    names = {kind: f"rp-ask{kind}-{case.width}-{case.lang}" for kind in texts}
+    for name in names.values():
+        made(name)
+    after_pages(*[lambda name=name: remove_user(name) for name in names.values()])
+    session = api_call("POST", "api/v1/login", {"user": names["fa"], "password": FACTOR_PASSWORD})["token"]
+    enrol_factor(names["fa"], session, password=FACTOR_PASSWORD)
+    one_time_code_for(names["code"])
+    reads.change("**/api/v1/users", lambda body: [dict(u, second_factor=True, setup_code_expires_at="2099-01-01T00:00:00Z")
+                                                  if u.get("name") == names["both"] else u for u in body])
+    try:
+        for kind, name in names.items():
+            puts = proofs_of(page, f"/users/{name}")
+            panel, box = open_box(page, name)
+            page.locator(f"#user-{name}-how").select_option("keys")
+            save = panel.locator("form.reset-password button[type=submit]")
+            save_is = f"{panel_of(name)} form.reset-password button[type=submit]"
+            save.click()
+            ask = key_only_question(page)
+            assert ask.locator(".confirm-text").inner_text().strip() == page.evaluate("([key, name]) => t(key, { name })", [texts[kind], name]), \
+                f"{kind}: what goes is named"
+            assert ask.locator(".confirm-yes").inner_text() == page_text(page, "users.removePassword"), "the Yes names the act"
+            assert "confirm-warning" in ask.get_attribute("class"), "a warning"
+            b = ask.bounding_box()
+            assert b["x"] >= -0.5 and b["x"] + b["width"] <= case.width + 0.5, f"{kind}: inside the window: {b}"
+            assert scroll_width(page) <= case.width, f"{kind}: no horizontal scroll"
+            ask.locator(".confirm-no").click()
+            ask.wait_for(state="hidden")
+            assert has_focus(page, save_is, 3), f"{kind}: Cancel gives Save the focus back"
+            save.click()
+            key_only_question(page)
+            page.keyboard.press("Escape")
+            ask.wait_for(state="hidden")
+            assert has_focus(page, save_is, 3), f"{kind}: Escape gives Save the focus back"
+            assert box.is_visible(), f"{kind}: the box stays"
+            assert not puts, f"{kind}: nothing sent: {puts}"
+            if kind == "pw":
+                save.click()
+                key_only_question(page).locator(".confirm-yes").click()
+                box_closed(page, name)
+                assert puts == [({"password": ""}, False)], f"sent once, an empty password: {puts}"
+                assert not api_call("GET", f"api/v1/users/{name}")["has_password"], "the password removed"
+            else:
+                page.keyboard.press("Escape")
+                box_closed(page, name)
+    finally:
+        reads.clear("**/api/v1/users")
+    show_view(page, "tiles")
+
+
+def dice_shows_the_pair(page, field, again, save=None):
+    """The dice beside field, the pair's first, pressed: the suggestion shown
+    as text in field, the eye pressed, the repetition again hidden and
+    holding it, and save, where given, on; a key typed in field keeps the
+    pair shown, the repetition following; the eye then hides both and empties
+    the repetition (AP Dropdowns v1.7, Block 21, D62-A)."""
+    repetition = page.locator("#" + again)
+    page.locator(f".pw-box:has(> #{field}) > .pw-dice").click()
+    assert wait_until(page, f"document.getElementById('{field}').type === 'text' && document.getElementById('{field}').value !== ''", 5), \
+        f"{field}: the suggestion shown as text"
+    frames(page)
+    suggestion = page.locator("#" + field).input_value()
+    assert page.evaluate(EYE_STATE, field)["pressed"] == "true", f"{field}: the eye pressed"
+    assert repetition.is_hidden() and repetition.input_value() == suggestion, f"{field}: the repetition hidden, holding the same"
+    if save:
+        assert save.is_enabled(), f"{field}: Save is on"
+    page.locator("#" + field).press("End")
+    page.locator("#" + field).press_sequentially("x")
+    frames(page)
+    assert page.evaluate(EYE_STATE, field)["type"] == "text" and repetition.is_hidden() and repetition.input_value() == suggestion + "x", \
+        f"{field}: a key keeps the pair shown, the repetition following"
+    eye_of(page, field).click()
+    frames(page)
+    assert page.evaluate(EYE_STATE, field)["type"] == "password" and repetition.is_visible() and repetition.input_value() == "", \
+        f"{field}: the eye hides both and empties the repetition"
+
+
+@pytest.mark.fresh_session
+def test_the_dice_shows_the_pair_as_the_eye_does(page, case, after_pages):
+    """In a user's Reset password… box and in My profile's Change password
+    a press of the dice shows the pair as the eye's press does
+    (dice_shows_the_pair). Fails on the page before, whose repetition stayed
+    in view after a press, and whose first key hid the suggestion."""
+    name = f"rp-dice-{case.width}-{case.lang}"
+    made(name)
+    after_pages(lambda: remove_user(name))
+    panel, box = open_box(page, name)
+    field = f"user-{name}-password"
+    save = panel.locator("form.reset-password button[type=submit]")
+    dice_shows_the_pair(page, field, field + "-again", save)
+    assert save.is_disabled(), "Save is off with the repetition emptied"
+    panel.locator("form.reset-password .form-cancel").click()
+    box_closed(page, name)
+    show_view(page, "profile")
+    open_fold(page, "#me-password")
+    page.locator("#me-new").wait_for(state="visible")
+    dice_shows_the_pair(page, "me-new", "me-again")
+    page.locator("#me-password-form .form-reset").click()
+    toggle_fold(page, "#me-password")
     show_view(page, "tiles")
 
 
@@ -429,6 +554,6 @@ def test_add_a_user_takes_the_pair_and_its_form_has_no_password(page, case, afte
     assert scroll_width(page) <= case.width, "no horizontal scroll"
     page.locator("#user-new-name").fill(names[1])
     page.locator("#user-new button[type=submit]").click()
-    assert wait_until(page, "!document.querySelector('#user-new form')", 10), "a user with keys only is added"
+    assert wait_until(page, "!document.querySelector('#user-new form')", 10), "a user with keys only is added, asked nothing (D58-A)"
     assert not api_call("GET", f"api/v1/users/{names[1]}")["has_password"], "without a password"
     show_view(page, "tiles")

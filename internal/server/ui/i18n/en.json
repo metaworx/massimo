@@ -918,7 +918,7 @@
 
   "help.profileTokens": "Each browser signed in as you is a session; an API key signs in a program. Revoke ends one at once, signing that browser or program out. New API key opens a small form; Create key in it makes a key, shown only once: copy it then. Where the server ends keys left unused, a key's line says when; Keep while unused, offered to whoever manages your user, keeps a key from that. A key may take an end date, at Create key or later with Change…; from then on it is refused. New secret gives a key a new secret, shown once; it keeps its id and label, and whatever held the old one is refused, while the keys made with it stay; Revoke ends a key and the keys made with it.",
 
-  "help.profileLinked": "Link signs you in once at the provider; the account that comes back is shown, and Link there makes it sign you in here too. In an account's ⋯ menu, Link again replaces the link there and Remove ends a link, but not your last way to sign in.",
+  "help.profileLinked": "Linked accounts are your accounts at sign-in providers; once linked, you can sign in here with them. To link one, press the provider's Link button, sign in there and confirm the account that comes back. In an account's ⋯ menu, Link again replaces the link and Remove ends it, but never your last way to sign in.",
   "help.roomName": "The room's name, stored on the Cube and shown by every program that talks to it.",
   "help.comfort": "The comfort temperature (sun symbol), 21.0 °C from the factory. The thermostats switch to it with their comfort/eco button.",
   "help.eco": "The eco or set-back temperature (moon symbol), for nights and absences, 17.0 °C from the factory. The thermostats switch to it with their comfort/eco button.",
@@ -2574,6 +2574,10 @@
   "users.keyOnlyRemoveOption": "Key only – removes the password",
   "users.keyOnlyRemoveHint": "Removes the password, the second factor and a pending one-time code of {name}; their sessions end, their API keys stay.",
   "users.keyOnlyRemoveProvider": "A sign-in through a provider stays.",
+  "users.keyOnlyConfirm": "Remove the password of {name}? Their sessions end, their API keys stay.",
+  "users.keyOnlyConfirmFactor": "Remove the password and the second factor of {name}? Their sessions end, their API keys stay.",
+  "users.keyOnlyConfirmCode": "Remove the password and the pending one-time code of {name}? Their sessions end, their API keys stay.",
+  "users.keyOnlyConfirmBoth": "Remove the password, the second factor and the pending one-time code of {name}? Their sessions end, their API keys stay.",
   "users.resetKeys": "These API keys go on working:",
   "users.resetKeysToo": "Remove them too",
   "users.secondResetKeysLeft": "The second factor of {name} was reset, but not every API key could be removed.",

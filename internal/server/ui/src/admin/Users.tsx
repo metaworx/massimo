@@ -20,9 +20,9 @@
  * may, and each but the code that asks nothing asking first. Reset
  * password… opens the choice of a password, typed twice, a one-time code in
  * its place or, for a holder of users, Key only, which removes the password
- * and takes the user's second factor and a pending one-time code with it, in
- * a box under ⋯ (AP Dropdowns v1.4, Block 17; v1.6, D56-D); the settings form
- * has no password. A new password and a key just made are a part's own state
+ * and takes the user's second factor and a pending one-time code with it,
+ * asking first (v1.7, D63-B), in a box under ⋯ (AP Dropdowns v1.4, Block 17;
+ * v1.6, D56-D); the settings form has no password. A new password and a key just made are a part's own state
  * alone, never in the forms' store.
  */
 
@@ -38,7 +38,7 @@ import { Float } from "../shared/float";
 import { Fold, FoldHead } from "../shared/fold";
 import { focusForm, isSaving, useForm } from "../shared/forms";
 import { MenuItem } from "../shared/menu";
-import { type Asked, Question, busyProps, useAskWhat, useBusy, useSetAtOnce, useSetOnceRead } from "../shared/question";
+import { type Asked, Question, busyProps, useAsk, useAskWhat, useBusy, useSetAtOnce, useSetOnceRead } from "../shared/question";
 import { fmtShortTime, isoOf, localOf } from "../shared/time";
 import { type Changes, Identities } from "../shared/identities";
 import { Tokens } from "../shared/tokens";
@@ -323,6 +323,19 @@ function UserMenu({ u, ask, asks, turn, resets, busy }: {
 }
 
 /**
+ * keyOnlyText is Key only's question (AP Dropdowns v1.7, D63-B): what the
+ * user has and loses, the password, the second factor and a one-time code
+ * still good where there is one, and that the sessions end and the API keys
+ * stay. The server decides what is taken.
+ */
+function keyOnlyText(u: User): string {
+  const who = { name: userName(u) };
+  const code = Date.parse(u.setup_code_expires_at || "") > Date.now();
+  if (u.second_factor) return code ? t("users.keyOnlyConfirmBoth", who) : t("users.keyOnlyConfirmFactor", who);
+  return code ? t("users.keyOnlyConfirmCode", who) : t("users.keyOnlyConfirm", who);
+}
+
+/**
  * ResetPassword is Reset password… of a user (AP Dropdowns v1.4, Block 17,
  * D44-A): the choice of how the user signs in from now on, a password typed
  * twice, a one-time code in its place or, for a holder of users of a user who
@@ -336,17 +349,19 @@ function UserMenu({ u, ask, asks, turn, resets, busy }: {
  * what was typed (D7-C), in this part's own state alone, never in the forms'
  * store, until Cancel, a save or a sign-out. It starts at the password, whose
  * Save is off until the pair is acceptable (the rule, and the two alike); the
- * one-time code and Key only are Save's to send at once, the box being the
- * question (D53-A, open point 11 of the plan): the password stops working, the
- * user's sessions end, and the code is shown once; Key only removes the
- * password, which the server takes with the user's second factor and a pending
- * one-time code in one step (PUT …/users/{name} with an empty password), as an
- * integration's user's Remove the password sends it, the user's sessions ended
- * and its API keys kept. A password is registered by OPAQUE in the browser and
- * sent by PUT …/users/{name}, which asks the signed-in user's own password in
- * the page's dialog where the server says so (it holds for 5 minutes once
- * entered), and a removal never. While a save is sent nothing but a sign-out
- * closes the box.
+ * one-time code is Save's to send at once, the box being the question (D53-A):
+ * the password stops working, the user's sessions end, and the code is shown
+ * once. Key only removes the password, which the server takes with the user's
+ * second factor and a pending one-time code in one step (PUT …/users/{name}
+ * with an empty password), as an integration's user's Remove the password
+ * sends it, the user's sessions ended and its API keys kept, and so Save asks
+ * first (AP Dropdowns v1.7, D63-B): a warning that floats from Save and names
+ * what the user has and loses (keyOnlyText), whose Yes alone sends it, always
+ * as Key only, and which goes where the choice or the box does. A password is
+ * registered by OPAQUE in the browser and sent by PUT …/users/{name}, which
+ * asks the signed-in user's own password in the page's dialog where the server
+ * says so (it holds for 5 minutes once entered), and a removal never. While a
+ * save is sent nothing but a sign-out closes the box.
  */
 function ResetPassword({ u, button, open, onClose, done, affected, sent }: {
   u: User;
@@ -380,19 +395,34 @@ function ResetPassword({ u, button, open, onClose, done, affected, sent }: {
   useLayoutEffect(() => {
     if (open) (pw.how === "password" ? pw.passRef.current : document.getElementById(id + "-how"))?.focus();
   }, [open]);
-  // the code and Key only ask nothing more; a password only once the pair is acceptable
+  // the code and Key only take no typing; a password only once the pair is acceptable
   const ready = !pw.problem(words());
+  // Key only's question (D63-B), from Save; taken back where the box is closed or another choice is made
+  const keys = useAsk<HTMLButtonElement>();
+  useLayoutEffect(() => {
+    if (keys.asking && (!open || !pw.keysOnly)) keys.done(false);
+  });
+  // what Save or the question's Yes sends, through the form's save, the box closed where it is taken; resolved once it is
+  // answered, and at once where the form, saving already, sends nothing
+  const send = (request: () => Promise<boolean>) => new Promise<void>((answered) => {
+    let asked = false;
+    form.save(() => {
+      asked = true;
+      sent.current = "menu";
+      return request().then((ok) => {
+        if (ok) done();
+        return ok;
+      }).finally(answered);
+    });
+    if (!asked) answered();
+  });
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (saving || !ready) return;
     if (listWait.stops(ev, () => (pw.how === "password" ? pw.passRef.current?.value || "" : ""), () => pw.refuses(words(), (text) => usersMsg(text, false)))) return;
-    sent.current = "menu";
-    // the code at once; Key only removes the password as an integration's user's item does, never asked; a password registered by OPAQUE
-    const send = () => (pw.oneTime ? makeCode(u, true) : saveUser(u, pw.keysOnly ? { password: "" } : {}, pw.typed, null, affected.send));
-    form.save(() => send().then((ok) => {
-      if (ok) done();
-      return ok;
-    }));
+    if (pw.keysOnly) keys.ask();
+    // the code at once; a password registered by OPAQUE
+    else void send(() => (pw.oneTime ? makeCode(u, true) : saveUser(u, {}, pw.typed, null, affected.send)));
   };
   return (
     <Float button={button} open={open} onClose={onClose} held={saving} keep cls="reset-password-box" labelledBy={id + "-reset-title"}>
@@ -400,10 +430,17 @@ function ResetPassword({ u, button, open, onClose, done, affected, sent }: {
         <p id={id + "-reset-title"} class="reset-password-title">{t("users.resetPasswordTitle", { name: userName(u) })}</p>
         <CreatePassword state={pw} id={id} variant="reset" name={userName(u)} hasPassword={!!u.has_password} provider={!!u.has_provider} context={words} reset={open} />
         {listWait.question}
-        <FormFooter submit={t("action.save")} look={form.look} off={!ready} held={saving} cancel={() => {
+        <FormFooter submit={t("action.save")} submitRef={keys.ref} look={form.look} off={!ready} held={saving} cancel={() => {
           form.reset();
           done();
         }} />
+        {keys.asking && pw.keysOnly && (
+          // its Yes sends an empty password, as an integration's user's Remove the password does; no password is asked
+          <Question ask={keys} kind="warning" cls="key-only-ask" text={keyOnlyText(u)} yes={t("users.removePassword")} onYes={async () => {
+            await send(() => saveUser(u, { password: "" }, "", null, affected.send));
+            keys.done();
+          }} />
+        )}
       </form>
     </Float>
   );

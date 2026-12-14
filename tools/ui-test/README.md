@@ -1090,13 +1090,18 @@ hence `failed_checks_forgotten`.
   user who has one), sends at once, shows the code once, ends the password and
   the session; **Key only – removes the password** is offered to a holder of
   `users`, never to a manager, for a user with a password (Dropdowns v1.6,
-  Block 17, D56-D), sends an empty password, ends the sessions, keeps the keys
+  Block 17, D56-D), asks first in a warning that names what goes, the password,
+  the second factor, a pending code, and that the sessions end and the keys
+  stay (Dropdowns v1.7, Block 21, D63-B), Cancel and Escape sending nothing,
+  then sends an empty password, ends the sessions, keeps the keys
   and takes the second factor and a pending one-time code with the password;
   its hint adds that a sign-in through a provider stays where the user has one,
   and the focus is in the choice where the box opens again with it chosen;
   Add a user starts at One-time code, takes the pair, refuses
-  two that differ and both empty, has Key only, and the new user's form has no
-  password, its Save and Reset working.
+  two that differ and both empty, has Key only, which asks nothing, and the new
+  user's form has no password, its Save and Reset working; a press of the dice
+  in the box and in My profile shows the pair as the eye does, a key keeping it
+  shown and the eye hiding both and emptying the repetition (D62-A).
 - `test_sign_in_resend.py`,
   a request that meets an expired session (AP SignInResend),
   its 401 answered by a route: a write is never sent again after the sign-in,

@@ -264,8 +264,9 @@ def test_the_repetition_follows_the_eye_in_my_profile(new_context, case, watch, 
     """My profile's pair does as the first owner's: submitted with the
     repetition untyped or differing before the eye, the rule or the
     mismatch refuses; the eye shows the password and the repetition hides,
-    equal; closed again, the repetition is empty. A suggestion is not the eye's: the repetition
-    stays (AP AppPages, Block 10)."""
+    equal; closed again, the repetition is empty (AP AppPages, Block 10). A
+    suggestion shows the pair as the eye does: the repetition hides, equal
+    (AP Dropdowns v1.7, Block 21, D62-A)."""
     page = own_page(new_context, guard, watch, ready="card")
     sign_in(page, "operator", OPERATOR_PASSWORD)
     show_view(page, "profile")
@@ -292,8 +293,8 @@ def test_the_repetition_follows_the_eye_in_my_profile(new_context, case, watch, 
     page.locator(".pw-box:has(> #me-new) > .pw-dice").click()
     assert wait_until(page, "document.getElementById('me-new').type === 'text' && document.getElementById('me-new').value !== ''", 10), "suggested"
     frames(page)
-    s = page.evaluate(REPEAT, "me-again")
-    assert s["drawn"] and s["value"] == page.locator("#me-new").input_value(), f"a suggestion is not the eye's: the repetition stays: {s}"
+    assert page.evaluate(REPEAT, "me-again") == {"drawn": False, "required": False, "value": page.locator("#me-new").input_value()}, \
+        "a suggestion shows the pair as the eye does: the repetition hidden, equal"
 
 
 # The repetition's look: whether it is marked invalid, its line's text

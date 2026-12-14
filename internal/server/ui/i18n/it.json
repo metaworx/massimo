@@ -920,7 +920,7 @@
 
   "help.profileTokens": "Ogni browser connesso a tuo nome è una sessione; una chiave API connette un programma. Revoca ne termina una subito, disconnettendo quel browser o programma. Nuova chiave API apre un piccolo modulo; Crea la chiave, al suo interno, ne crea una, mostrata una sola volta: copiala allora. Dove il server fa scadere le chiavi inutilizzate, la riga di una chiave dice quando; Tieni anche se inutilizzata, offerto a chi gestisce il tuo utente, la esenta. Una chiave può avere una data di fine, alla creazione o più tardi con Modifica…; da allora è rifiutata. Nuovo segreto dà a una chiave un nuovo segreto, mostrato una volta; la chiave mantiene ID e nome, e ciò che deteneva il vecchio viene rifiutato, mentre le chiavi create con essa restano; Revoca termina una chiave e le chiavi create con essa.",
 
-  "help.profileLinked": "Collega ti fa accedere una volta presso il provider; l'account tornato viene mostrato, e Collega lì ti fa accedere con esso anche qui. Nel menu ⋯ di un account, Collega di nuovo vi sostituisce il collegamento e Rimuovi termina un collegamento, ma non il tuo ultimo modo di accedere.",
+  "help.profileLinked": "Gli account collegati sono i tuoi account presso i provider di accesso; una volta collegati, puoi accedere qui con essi. Per collegarne uno, premi il pulsante Collega del provider, accedi lì e conferma l'account che torna. Nel menu ⋯ di un account, Collega di nuovo sostituisce il collegamento e Rimuovi lo termina, ma mai il tuo ultimo modo di accedere.",
   "help.roomName": "Il nome del locale, memorizzato sul Cube e mostrato da ogni programma che comunica con esso.",
   "help.comfort": "La temperatura comfort (simbolo del sole), 21,0 °C di fabbrica. I termostati passano a essa con il tasto comfort/ridotta.",
   "help.eco": "La temperatura ridotta (simbolo della luna), per la notte e le assenze, 17,0 °C di fabbrica. I termostati passano a essa con il tasto comfort/ridotta.",
@@ -2576,6 +2576,10 @@
   "users.keyOnlyRemoveOption": "Solo chiave – rimuove la password",
   "users.keyOnlyRemoveHint": "Rimuove la password, il secondo fattore e un codice monouso in attesa di {name}; le sue sessioni terminano, le sue chiavi API restano.",
   "users.keyOnlyRemoveProvider": "Un accesso tramite provider resta possibile.",
+  "users.keyOnlyConfirm": "Rimuovere la password di {name}? Le sue sessioni terminano, le sue chiavi API restano.",
+  "users.keyOnlyConfirmFactor": "Rimuovere la password e il secondo fattore di {name}? Le sue sessioni terminano, le sue chiavi API restano.",
+  "users.keyOnlyConfirmCode": "Rimuovere la password e il codice monouso in attesa di {name}? Le sue sessioni terminano, le sue chiavi API restano.",
+  "users.keyOnlyConfirmBoth": "Rimuovere la password, il secondo fattore e il codice monouso in attesa di {name}? Le sue sessioni terminano, le sue chiavi API restano.",
   "users.resetKeys": "Queste chiavi API continuano a funzionare:",
   "users.resetKeysToo": "Rimuovi anche quelle",
   "users.secondResetKeysLeft": "Il secondo fattore di {name} è stato reimpostato, ma non è stato possibile rimuovere tutte le chiavi API.",
