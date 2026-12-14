@@ -23,6 +23,7 @@ import (
 	"go.metaworx.ch/massimo/internal/password"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 func decodeUserView(text string) userView {
@@ -1482,6 +1483,33 @@ func TestFirstOwnPassword(t *testing.T) {
 	if code, text := callAPI(t, ts, "PUT", path, key, `{"password":"second-pass-1","current_password":"first-pass-1"}`); code != 200 {
 		t.Fatalf("the second with the current one: %d %s", code, text)
 	}
+}
+
+// A server for schema 202, run after a rollback, can remove a password
+// and leave the date beside it, a column it does not know: the API gives
+// the date only with a password (AP UiCleanup v1.0, Block 1).
+func TestPasswordChangedAtOnlyWithAPassword(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
+	ts, st := r.ts, r.s.opts.Store
+	key, _ := keyWithPassword(t, st, "vera", store.RoleViewer, "vera-pass-001")
+	reads := []struct{ path, token string }{{"/api/v1/me", key}, {"/api/v1/users/vera", "secret"}, {"/api/v1/users", "secret"}}
+	dated := func(with bool) {
+		t.Helper()
+		for _, read := range reads {
+			code, body := callAPI(t, ts, "GET", read.path, read.token, "")
+			if code != 200 || strings.Contains(body, `"password_changed_at"`) != with {
+				t.Errorf("GET %s, the date wanted %v: %d %s", read.path, with, code, body)
+			}
+		}
+	}
+	dated(true)
+	// As that server removes a password: what holds it emptied, the date
+	// left as it was.
+	if _, err := storekit.Raw(t, st).ExecContext(t.Context(), `UPDATE users SET password_hash = '', opaque_record = NULL, opaque_ksf = '' WHERE name = 'vera'`); err != nil {
+		t.Fatal(err)
+	}
+	dated(false)
 }
 
 // A removed user keeps its history: its row stays, marked and renamed

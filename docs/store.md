@@ -1526,7 +1526,9 @@ neither the rehash of a hash at a sign-in nor the move of a user to
 and a password set before this migration has no date until it is changed.
 A binary for 202 ignores the column and writes passwords without it,
 so after a rollback to one and back a password changed meanwhile shows the
-older date.
+older date;
+one removed meanwhile leaves its date in the row,
+which the API does not give for a user without a password.
 Its down part, `0203_password_changed_at.down.sql`, drops the column,
 taking the file back to 202;
 it loses when each password was set, and only that.
