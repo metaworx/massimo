@@ -81,9 +81,13 @@ type User struct {
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	LastLoginAt   time.Time
-	AuthVersion   int // 1: the server hashes the password; 2: OPAQUE (opaque.go)
-	Version       int64
-	Origin        string
+	// PasswordChangedAt is when the password was last set; zero for a user
+	// without one, and for a password set before the store kept the date
+	// (migration 0203).
+	PasswordChangedAt time.Time
+	AuthVersion       int // 1: the server hashes the password; 2: OPAQUE (opaque.go)
+	Version           int64
+	Origin            string
 }
 
 // Expired reports whether the user's end date has passed at now.
@@ -91,19 +95,20 @@ func (u User) Expired(now time.Time) bool { return !u.ExpiresAt.IsZero() && !now
 
 const userColumns = `u.id, u.uuid, u.name, u.display_name, (u.password_hash <> '' OR u.opaque_record IS NOT NULL), u.role_id, r.key, u.disabled, u.expires_at, u.invited_by,
 	coalesce(u.integration_id, 0), u.created_at, u.updated_at, u.last_login_at, u.auth_version, u.version, u.origin,
-	EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id)`
+	EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id), u.password_changed_at`
 
 const userFrom = ` FROM users u JOIN roles r ON r.id = u.role_id `
 
 func scanUser(row scanner) (User, error) {
 	var u User
-	var expires, created, updated, last sql.NullString
+	var expires, created, updated, last, changed sql.NullString
 	var invited sql.NullInt64
 	if err := row.Scan(&u.ID, &u.UUID, &u.Name, &u.DisplayName, &u.HasPassword, &u.RoleID, &u.Role, &u.Disabled, &expires, &invited,
-		&u.IntegrationID, &created, &updated, &last, &u.AuthVersion, &u.Version, &u.Origin, &u.HasFactor); err != nil {
+		&u.IntegrationID, &created, &updated, &last, &u.AuthVersion, &u.Version, &u.Origin, &u.HasFactor, &changed); err != nil {
 		return User{}, err
 	}
 	u.ExpiresAt, u.CreatedAt, u.UpdatedAt, u.LastLoginAt = parseTime(expires), parseTime(created), parseTime(updated), parseTime(last)
+	u.PasswordChangedAt = parseTime(changed)
 	u.InvitedBy = invited.Int64
 	return u, nil
 }
@@ -232,6 +237,15 @@ type credential struct {
 	hash   string
 	record []byte
 	ksf    string
+}
+
+// changedAt is the password_changed_at of a credential written at now:
+// NULL for none, keys only.
+func (c credential) changedAt(now string) any {
+	if c.hash == "" && c.record == nil {
+		return nil
+	}
+	return now
 }
 
 // authVersion is the auth_version of a credential.
@@ -492,9 +506,9 @@ func (s *Store) addUser(ctx context.Context, u User, c credential, by int64, fir
 		return User{}, err
 	}
 	now := s.nowText()
-	res, err := tx.ExecContext(ctx, `INSERT INTO users (uuid, name, display_name, password_hash, opaque_record, opaque_ksf, auth_version, role_id, disabled, expires_at, invited_by, created_at, updated_at, updated_by, origin)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		newUUID(), u.Name, u.DisplayName, c.hash, c.record, c.ksf, c.authVersion(), role, u.Disabled, nullTime(u.ExpiresAt), nullID(by), now, now, nullID(by), s.nodeID)
+	res, err := tx.ExecContext(ctx, `INSERT INTO users (uuid, name, display_name, password_hash, opaque_record, opaque_ksf, auth_version, password_changed_at, role_id, disabled, expires_at, invited_by, created_at, updated_at, updated_by, origin)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		newUUID(), u.Name, u.DisplayName, c.hash, c.record, c.ksf, c.authVersion(), c.changedAt(now), role, u.Disabled, nullTime(u.ExpiresAt), nullID(by), now, now, nullID(by), s.nodeID)
 	if err != nil {
 		return User{}, fmt.Errorf("store: add user %s: %w", u.Name, err)
 	}
@@ -585,11 +599,11 @@ func (s *Store) UpdateUser(ctx context.Context, name string, change func(*User) 
 }
 
 // SetPassword sets a user's password of version 1, or removes it when
-// empty, a record of version 2 with it. A password set takes away a
-// one-time code that stood in its place (passwordSet). Its sessions are the
-// caller's to
-// revoke (RevokeSessions). An integration's user gets none
-// (ErrIntegrationUser); one it holds may be removed.
+// empty, a record of version 2 with it. The date it was set
+// (password_changed_at) is now, or none where removed. A password set takes
+// away a one-time code that stood in its place (passwordSet). Its sessions
+// are the caller's to revoke (RevokeSessions). An integration's user gets
+// none (ErrIntegrationUser); one it holds may be removed.
 func (s *Store) SetPassword(ctx context.Context, name, password string, by int64) error {
 	if err := s.writable(); err != nil {
 		return err
@@ -612,9 +626,10 @@ func (s *Store) SetPassword(ctx context.Context, name, password string, by int64
 			return err
 		}
 	}
+	now := s.nowText()
 	return s.setCredential(ctx, name, password != "",
-		`UPDATE users SET password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
-		hash, s.nowText(), nullID(by), s.nodeID, NormalName(name))
+		`UPDATE users SET password_hash = ?, opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE name = ? AND deleted_at IS NULL`,
+		hash, credential{hash: hash}.changedAt(now), now, nullID(by), s.nodeID, NormalName(name))
 }
 
 // Pruned says what SetKeyOnly took besides the password: the second factor
@@ -663,7 +678,7 @@ func (s *Store) SetKeyOnly(ctx context.Context, name string, by int64, check fun
 		}
 	}
 	id := u.ID
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = '', opaque_record = NULL, opaque_ksf = '', auth_version = 1, provider_2fa = 0, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = '', opaque_record = NULL, opaque_ksf = '', auth_version = 1, password_changed_at = NULL, provider_2fa = 0, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 		s.nowText(), nullID(by), s.nodeID, id); err != nil {
 		return failed(err)
 	}
@@ -855,7 +870,10 @@ func (s *Store) DeleteUser(ctx context.Context, name string, by int64) error {
 }
 
 // RenameUser gives a user the login name to, with the password password
-// under it, or none when empty. The password goes with the name: a
+// under it, or none when empty; the date the password was set
+// (password_changed_at) is now, or none, since the password is typed again
+// and the store cannot know that it is the old one. The password goes with
+// the name: a
 // record of version 2 holds the name it was registered under (the
 // credential identifier, credentialID), so it is registered here again,
 // both halves, as AddUserOpaque does. Sessions are the caller's to
@@ -901,8 +919,9 @@ func (s *Store) RenameUser(ctx context.Context, from, to, password string, by in
 	if err := s.nameFree(ctx, tx, to); err != nil {
 		return User{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET name = ?, password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
-		to, c.record, c.ksf, c.authVersion(), s.nowText(), nullID(by), s.nodeID, u.ID); err != nil {
+	now := s.nowText()
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET name = ?, password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = ?, password_changed_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
+		to, c.record, c.ksf, c.authVersion(), c.changedAt(now), now, nullID(by), s.nodeID, u.ID); err != nil {
 		return User{}, fmt.Errorf("store: rename user %s: %w", u.Name, err)
 	}
 	if err := tx.Commit(); err != nil {

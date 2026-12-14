@@ -474,14 +474,29 @@ func TestDropFactor(t *testing.T) {
 	}
 }
 
-// withFactorRow is a new user with a factor's row as a store before 0202
-// has it, written past SetFactor, which names a column of 0202.
-func withFactorRow(t *testing.T, s *Store, name string) User {
+// userRow is a new operator without a password, written as a row in plain
+// SQL: AddUser writes and reads the users' columns of the newest
+// migration, which a file at an earlier version has not got.
+func userRow(t *testing.T, s *Store, name string) User {
 	t.Helper()
-	u, err := s.AddUser(t.Context(), User{Name: name, Role: RoleOperator}, "", 0)
+	now := s.nowText()
+	res, err := s.db.ExecContext(t.Context(), `INSERT INTO users (uuid, name, role_id, created_at, updated_at, origin) VALUES (?, ?, (SELECT id FROM roles WHERE key = ? AND deleted_at IS NULL), ?, ?, ?)`,
+		newUUID(), name, RoleOperator, now, now, s.nodeID)
 	if err != nil {
 		t.Fatal(err)
 	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return User{ID: id, Name: name, Role: RoleOperator}
+}
+
+// withFactorRow is userRow with a factor's row as a store before 0202
+// has it, written past SetFactor, which names a column of 0202.
+func withFactorRow(t *testing.T, s *Store, name string) User {
+	t.Helper()
+	u := userRow(t, s, name)
 	if _, err := s.db.ExecContext(t.Context(), `INSERT INTO user_factors (uuid, user_id, kind, secret, recovery_key, last_step, created_at, origin) VALUES (?, ?, ?, 'x', 'x', 0, ?, ?)`,
 		newUUID(), u.ID, FactorTOTP, s.nowText(), s.nodeID); err != nil {
 		t.Fatal(err)
@@ -551,10 +566,7 @@ func TestSecondFactorMarksMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	anna := withFactorRow(t, s, "anna")
-	bert, err := s.AddUser(ctx, User{Name: "bert", Role: RoleOperator}, "", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	bert := userRow(t, s, "bert")
 	carl := withFactorRow(t, s, "carl")
 	p, err := s.AddProvider(ctx, AuthProvider{Key: "cloud", Issuer: "https://cloud.example.com", ClientID: "massimo", Enabled: true}, 0)
 	if err != nil {

@@ -77,7 +77,14 @@ type passwordProof struct {
 	// factor says that the code of the user's second factor came with the
 	// password.
 	factor bool
+	// upgrade marks the proof a sign-in gives to move a user of version 1
+	// to version 2 (issueUpgradeProof): the record a PUT redeeming it
+	// writes is of the same password, and leaves the date it was set.
+	upgrade bool
 }
+
+// entered is when the proof's password was entered, when it was issued.
+func (p passwordProof) entered() time.Time { return p.expires.Add(-proofTTL) }
 
 // opaqueLogins are the sign-ins started, those waiting for their second
 // factor and the proofs given, in memory, at most maxTracked of each: a
@@ -181,6 +188,12 @@ func (o *opaqueLogins) issueProof(user int64, now time.Time) (string, time.Time)
 	return o.issue(passwordProof{user: user, expires: now.Add(proofTTL)}, now)
 }
 
+// issueUpgradeProof is issueProof for the proof a sign-in gives to move a
+// user of version 1 to version 2.
+func (o *opaqueLogins) issueUpgradeProof(user int64, now time.Time) (string, time.Time) {
+	return o.issue(passwordProof{user: user, expires: now.Add(proofTTL), upgrade: true}, now)
+}
+
 // issue keeps a proof under a new identifier; empty when maxTracked stand.
 func (o *opaqueLogins) issue(p passwordProof, now time.Time) (string, time.Time) {
 	o.mu.Lock()
@@ -228,7 +241,7 @@ func (o *opaqueLogins) redeemProofAt(id string, user int64, now time.Time) (time
 	if !ok {
 		return time.Time{}, false
 	}
-	return p.expires.Add(-proofTTL), true
+	return p.entered(), true
 }
 
 // redeem spends a proof and returns it, where it stood and was the user's.
@@ -244,17 +257,17 @@ func (o *opaqueLogins) redeem(id string, user int64, now time.Time) (passwordPro
 }
 
 // redeemOwn spends a proof of the password of the request's own user and
-// says when the password was entered. One given with the code of the
-// second factor marks the session (provedWithFactor).
-func (s *Server) redeemOwn(r *http.Request, id string, user int64, now time.Time) (time.Time, bool) {
+// returns it (entered says when the password was entered). One given with
+// the code of the second factor marks the session (provedWithFactor).
+func (s *Server) redeemOwn(r *http.Request, id string, user int64, now time.Time) (passwordProof, bool) {
 	p, ok := s.logins.redeem(id, user, now)
 	if !ok {
-		return time.Time{}, false
+		return passwordProof{}, false
 	}
 	if p.factor {
-		s.provedWithFactor(r, p.expires.Add(-proofTTL))
+		s.provedWithFactor(r, p.entered())
 	}
-	return p.expires.Add(-proofTTL), true
+	return p, true
 }
 
 // loginStartRequest is the body of POST /api/v1/login/start.

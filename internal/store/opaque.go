@@ -170,11 +170,26 @@ func (s *Store) checkRecord(record []byte, ksf string) error {
 }
 
 // SetOpaqueRecord sets a user's password of version 2: the record and
-// its key stretching written, the hash of version 1 emptied. Its
-// sessions are the caller's to revoke (RevokeSessions), as with
-// SetPassword; a one-time code that stood in the password's place goes
-// (passwordSet). An integration's user gets none (ErrIntegrationUser).
+// its key stretching written, the hash of version 1 emptied, the date
+// the password was set (password_changed_at) now. Its sessions are the
+// caller's to revoke (RevokeSessions), as with SetPassword; a one-time
+// code that stood in the password's place goes (passwordSet). An
+// integration's user gets none (ErrIntegrationUser).
 func (s *Store) SetOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, by int64) error {
+	return s.setOpaqueRecord(ctx, name, record, ksf, by, false)
+}
+
+// UpgradeOpaqueRecord is SetOpaqueRecord for the record a sign-in has
+// made of the password it just checked, to move a user of version 1 to
+// version 2 (the page's upgradePassword): the password is the same, so
+// the date it was set stays.
+func (s *Store) UpgradeOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, by int64) error {
+	return s.setOpaqueRecord(ctx, name, record, ksf, by, true)
+}
+
+// setOpaqueRecord writes a record as SetOpaqueRecord, keeping the date the
+// password was set where kept.
+func (s *Store) setOpaqueRecord(ctx context.Context, name string, record []byte, ksf string, by int64, kept bool) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
@@ -184,8 +199,13 @@ func (s *Store) SetOpaqueRecord(ctx context.Context, name string, record []byte,
 	if err := s.checkRecord(record, ksf); err != nil {
 		return err
 	}
-	return s.setCredential(ctx, name, true, `UPDATE users SET password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = 2, updated_at = ?, updated_by = ?, origin = ?, version = version + 1
-		WHERE name = ? AND deleted_at IS NULL`, record, ksf, s.nowText(), nullID(by), s.nodeID, NormalName(name))
+	now := s.nowText()
+	var changed any = now
+	if kept {
+		changed = nil // COALESCE leaves the column as it is
+	}
+	return s.setCredential(ctx, name, true, `UPDATE users SET password_hash = '', opaque_record = ?, opaque_ksf = ?, auth_version = 2, password_changed_at = coalesce(?, password_changed_at), updated_at = ?, updated_by = ?, origin = ?, version = version + 1
+		WHERE name = ? AND deleted_at IS NULL`, record, ksf, changed, now, nullID(by), s.nodeID, NormalName(name))
 }
 
 // opaqueRecordFor runs both halves of a registration in this process, in
