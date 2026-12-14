@@ -7,8 +7,8 @@ package server
 // docs/api-v1.md, "The signed answer"), POST /api/v1/server-proof, without
 // a sign-in. An app that pins the box's CA asks it at an address whose
 // certificate that CA did not sign, with a random number of its own, and
-// the key of the box's own server certificate signs the number, the node
-// id and what the server can vouch for (certs.Proof):
+// the box's signing key, one for these answers alone (D36-B), signs the
+// number, the node id and what the server can vouch for (certs.Proof):
 //
 //   - over its own TLS, not through a trusted proxy: the SHA-256 of the
 //     certificate the connection showed;
@@ -60,8 +60,8 @@ const (
 // the node it knows.
 var proofPurposes = []string{"address"}
 
-// prover is a certificate source that signs an answer with the key of the
-// box's own certificate (certs.ByName).
+// prover is a certificate source that signs an answer with the box's
+// signing key (certs.ByName).
 type prover interface {
 	Prove(text string) (certs.Proof, error)
 }

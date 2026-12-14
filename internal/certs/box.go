@@ -24,6 +24,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -37,6 +38,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/safefile"
@@ -151,6 +153,12 @@ type Box struct {
 	o          BoxOptions
 	statements []Statement
 	mu         sync.Mutex // one Check at a time
+	// signer is the key and certificate of the signed answer (proof.go),
+	// held in memory alone, and ca the CA certificate as last read or
+	// made, which signs the next one; signerMu orders those who make it.
+	signer   atomic.Pointer[tls.Certificate]
+	ca       atomic.Pointer[x509.Certificate]
+	signerMu sync.Mutex
 }
 
 // OpenBox serves the box certificate of o.DataDir. It first signs the
@@ -194,6 +202,10 @@ func OpenBox(o BoxOptions) (*Box, error) {
 		return nil, err
 	}
 	b := &Box{Files: f, o: o}
+	b.ca.Store(ca)
+	if err := b.renewSigner(o.Now()); err != nil {
+		return nil, err
+	}
 	if b.statements, err = Statements(o.DataDir); err != nil {
 		o.Log.Error("tls: the hand-over statements are not served", "error", err)
 	}
@@ -226,8 +238,13 @@ func (b *Box) Statements() []Statement { return slices.Clone(b.statements) }
 
 // Check makes the CA certificate and the server certificate again where
 // they need it, what the public certificate covers by now among the
-// reasons, and serves them from the next handshake.
+// reasons, and serves them from the next handshake. The signing
+// certificate of the signed answer is renewed first (renewSigner), which
+// neither the files nor their lock can keep from it.
 func (b *Box) Check(now time.Time) {
+	if err := b.renewSigner(now); err != nil {
+		b.o.Log.Error("tls: the signing certificate of the signed answer not renewed", "error", err)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	o := b.o
@@ -246,6 +263,7 @@ func (b *Box) Check(now time.Time) {
 		o.Log.Error("tls: the box's CA certificate not renewed", "error", err)
 		return
 	}
+	b.ca.Store(ca)
 	if _, err := ensureLeaf(o, ca, false); err != nil {
 		o.Log.Error("tls: the server certificate not renewed", "error", err)
 		return

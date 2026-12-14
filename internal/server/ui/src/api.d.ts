@@ -2280,7 +2280,9 @@ export interface ServerProof {
    */
   signature: string;
   /**
-   * The box's server certificate, whose key signed, DER
+   * The signing certificate, whose key signed, DER: signed by the box's CA,
+   * subject common name exactly massimo server proof, no subject alternative
+   * name
    * @format byte
    */
   certificate: string;

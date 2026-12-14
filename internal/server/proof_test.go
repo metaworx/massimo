@@ -51,11 +51,9 @@ type testCA struct {
 	cert *x509.Certificate
 }
 
-func newTestCA(t *testing.T, key *ecdsa.PrivateKey) testCA {
+func newTestCA(t *testing.T) testCA {
 	t.Helper()
-	if key == nil {
-		key = newECKey(t)
-	}
+	key := newECKey(t)
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test CA"},
 		NotBefore: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), NotAfter: time.Date(2126, 1, 1, 0, 0, 0, 0, time.UTC),
 		KeyUsage: x509.KeyUsageCertSign, IsCA: true, BasicConstraintsValid: true}
@@ -96,15 +94,9 @@ func parseRawKey(t *testing.T, raw string) *ecdsa.PrivateKey {
 // leaf is a server certificate the CA signs, good until notAfter.
 func (ca testCA) leaf(t *testing.T, notAfter time.Time) *tls.Certificate {
 	t.Helper()
-	return ca.leafFrom(t, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), notAfter)
-}
-
-// leafFrom is leaf, good from notBefore.
-func (ca testCA) leafFrom(t *testing.T, notBefore, notAfter time.Time) *tls.Certificate {
-	t.Helper()
 	key := newECKey(t)
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "box.example.invalid"},
-		DNSNames: []string{"box.example.invalid"}, NotBefore: notBefore, NotAfter: notAfter,
+		DNSNames: []string{"box.example.invalid"}, NotBefore: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), NotAfter: notAfter,
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca.cert, &key.PublicKey, ca.key)
 	if err != nil {
@@ -182,7 +174,7 @@ func kindAndValue(t *testing.T, s *Server, p certs.Proof, nonce string) [2]strin
 	return [2]string{lines[4], lines[5]}
 }
 
-func proofServer(t *testing.T, o Options, src proofSource, edits ...func(*Options)) *Server {
+func proofServer(t *testing.T, o Options, src certs.Source, edits ...func(*Options)) *Server {
 	t.Helper()
 	so := storeOptions(t, t.TempDir(), "secret")
 	so.TLS, so.TrustedProxies, so.PublicURL, so.ProxyCerts, so.PlainHTTP, so.Logger = src, o.TrustedProxies, o.PublicURL, o.ProxyCerts, o.PlainHTTP, o.Logger
@@ -199,7 +191,7 @@ func proofBody(nonce, origin string) map[string]string {
 // Each row of the plan's table (AP ServerTrust, "The signed answer").
 func TestServerProofRows(t *testing.T) {
 	t.Parallel()
-	ca := newTestCA(t, nil)
+	ca := newTestCA(t)
 	src := proofSource{fakeSource{certs.Status{Source: "self-signed"}}, ca.leaf(t, farAway), []string{"files.example.invalid", "192.0.2.7", "2001:db8::7"}}
 	proxies, err := ParseTrustedProxies("192.0.2.1")
 	if err != nil {
@@ -285,7 +277,7 @@ func TestServerProofRows(t *testing.T) {
 // an address it names, and the answer's text stays what it was.
 func TestServerProofSignsNoHeader(t *testing.T) {
 	t.Parallel()
-	ca := newTestCA(t, nil)
+	ca := newTestCA(t)
 	src := proofSource{fakeSource{certs.Status{Source: "self-signed"}}, ca.leaf(t, farAway), nil}
 	proxies, err := ParseTrustedProxies("192.0.2.1")
 	if err != nil {
@@ -319,7 +311,7 @@ func TestServerProofSignsNoHeader(t *testing.T) {
 // server with no certificate of a CA of its own, or no store, signs none.
 func TestServerProofRequests(t *testing.T) {
 	t.Parallel()
-	ca := newTestCA(t, nil)
+	ca := newTestCA(t)
 	src := proofSource{fakeSource{certs.Status{Source: "self-signed"}}, ca.leaf(t, farAway), nil}
 	s := proofServer(t, Options{}, src)
 	nonce := testNonce(3)
@@ -422,7 +414,7 @@ func TestOriginOf(t *testing.T) {
 // One bound for one host: an IPv6 caller's is that of its /64.
 func TestServerProofBoundPerNet(t *testing.T) {
 	t.Parallel()
-	ca := newTestCA(t, nil)
+	ca := newTestCA(t)
 	s := proofServer(t, Options{}, proofSource{fakeSource{certs.Status{Source: "self-signed"}}, ca.leaf(t, farAway), nil})
 	ask := func(peer string) int {
 		t.Helper()
@@ -491,7 +483,7 @@ func TestRequestLimitBounded(t *testing.T) {
 }
 
 // proofVector is testdata/server_proof_vector.json: answers the server
-// gave, or its box's key signed, with what the app asked and saw, and
+// gave, or a key of its box signed, with what the app asked and saw, and
 // whether it is to take each (docs/api-v1.md, "The signed answer"). The
 // app's tests read it too. The CA key is the fake one of the key file's
 // vector (internal/store/testdata/identity_key_vector.json); no private
@@ -551,6 +543,9 @@ func appRefuses(t *testing.T, v proofVector, c proofVectorCase) string {
 	if v.At.Before(leaf.NotBefore) || v.At.After(leaf.NotAfter) {
 		return "dates"
 	}
+	if leaf.Subject.CommonName != "massimo server proof" {
+		return "name"
+	}
 	if leaf.CheckSignature(x509.ECDSAWithSHA256, []byte(c.Answer.Text), decode(c.Answer.Signature)) != nil {
 		return "signature"
 	}
@@ -592,6 +587,19 @@ func selfSigned(t *testing.T) (pemBytes, der []byte) {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), der
 }
 
+// proofBox is the certificate source of a box of its own data directory
+// under the CA key ca, as a server has it, its certificates made at the
+// time at: what it signs is what the product signs.
+func proofBox(t *testing.T, ca *ecdsa.PrivateKey, at time.Time) *certs.ByName {
+	t.Helper()
+	box, err := certs.OpenBox(certs.BoxOptions{DataDir: t.TempDir(), Key: ca, Hostname: "sample-box",
+		Names: []string{"sample-box", "localhost", "127.0.0.1"}, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return at }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return certs.NewByName(box, nil)
+}
+
 // writeProofVector makes the vector file anew from answers of the server.
 // Signatures and certificates are random, so only a deliberate change
 // needs it.
@@ -609,8 +617,8 @@ func writeProofVector(t *testing.T) {
 	if err := json.Unmarshal(b, &keys); err != nil {
 		t.Fatal(err)
 	}
-	ca := newTestCA(t, parseRawKey(t, keys.CA.Private))
-	spki, err := x509.MarshalPKIXPublicKey(&ca.key.PublicKey)
+	ca := parseRawKey(t, keys.CA.Private)
+	spki, err := x509.MarshalPKIXPublicKey(&ca.PublicKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -618,13 +626,11 @@ func writeProofVector(t *testing.T) {
 		"The CA key is the fake one of internal/store/testdata/identity_key_vector.json; certificates and signatures are test data of no box.",
 		CAPublic: base64.StdEncoding.EncodeToString(spki), At: time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)}
 
-	good := proofSource{fakeSource{certs.Status{Source: "self-signed"}}, ca.leaf(t, farAway), nil}
-	otherCA := good
-	otherCA.cert = newTestCA(t, nil).leaf(t, farAway)
-	expired := good
-	expired.cert = ca.leaf(t, time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC))
-	early := good
-	early.cert = ca.leafFrom(t, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), farAway)
+	made := v.At.Add(-24 * time.Hour)
+	good := proofBox(t, ca, made)
+	otherCA := proofBox(t, newECKey(t), made)
+	expired := proofBox(t, ca, time.Date(2023, 1, 1, 0, 0, 0, 0, time.UTC))
+	early := proofBox(t, ca, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
 
 	dir := t.TempDir()
 	files := make([]string, 2)
@@ -643,13 +649,17 @@ func writeProofVector(t *testing.T) {
 	// One store for all, so that the node id is one.
 	so := storeOptions(t, t.TempDir(), "secret")
 	v.NodeID = so.Store.NodeID()
-	server := func(src proofSource, files []string) *Server {
+	server := func(src certs.Source, files []string) *Server {
 		so := so
 		so.TLS, so.TrustedProxies, so.PublicURL, so.ProxyCerts = src, proxies, "https://massimo.example.invalid", files
 		return startServer(t, quiet(), withOptions(so)).s
 	}
 	direct, byFiles := server(good, nil), server(good, files)
-	leaf := good.cert.Certificate[0]
+	served, err := good.GetCertificate(&tls.ClientHelloInfo{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf := served.Certificate[0]
 	seen := certs.Fingerprint(leaf)
 	origin := "https://massimo.example.invalid"
 
@@ -667,11 +677,11 @@ func writeProofVector(t *testing.T) {
 		}
 		v.Cases = append(v.Cases, c)
 	}
-	// signed replaces the answer by one the box's key signs over another
-	// text, one the server does not form.
+	// signed replaces the answer by one the box's signing key signs over
+	// another text, one the server does not form.
 	signed := func(old, new string) func(*proofVectorCase) {
 		return func(c *proofVectorCase) {
-			p, err := certs.SignProof(good.cert, strings.Replace(c.Answer.Text, old, new, 1))
+			p, err := good.Prove(strings.Replace(c.Answer.Text, old, new, 1))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -693,6 +703,15 @@ func writeProofVector(t *testing.T) {
 	add("another label", "label", direct, overTLS, leaf, signed("massimo server proof v1", "massimo server proof v2"))
 	add("a text changed after the signature", "signature", direct, overTLS, proxyCerts[0], func(c *proofVectorCase) {
 		c.Answer.Text = strings.Replace(c.Answer.Text, seen, certs.Fingerprint(proxyCerts[0]), 1)
+	})
+	// The right text, signed by the key of the box's server certificate,
+	// which the CA signed too and which carries no mark.
+	add("signed by the box's server certificate", "name", direct, overTLS, leaf, func(c *proofVectorCase) {
+		p, err := certs.SignProof(served, c.Answer.Text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Answer = p
 	})
 	add("signed under another CA", "ca", server(otherCA, nil), overTLS, leaf, nil)
 	add("an expired certificate", "dates", server(expired, nil), overTLS, leaf, nil)
@@ -754,6 +773,10 @@ func TestServerProofVector(t *testing.T) {
 			refused[c.RefusedFor]++
 			continue
 		}
+		// A stranger who asks reads no name and no address of the box.
+		if signer := certificate(c.Name, c.Answer.Certificate); len(signer.DNSNames)+len(signer.IPAddresses) != 0 {
+			t.Errorf("%s: the answer's certificate names %v %v", c.Name, signer.DNSNames, signer.IPAddresses)
+		}
 		lines := strings.Split(c.Answer.Text, "\n")
 		kinds[lines[4]] = true
 		// The server forms the text as the vector holds it.
@@ -761,7 +784,7 @@ func TestServerProofVector(t *testing.T) {
 			t.Errorf("%s: the text %q, the server's %q", c.Name, c.Answer.Text, want)
 		}
 	}
-	for _, rule := range []string{"ca", "dates", "signature", "label", "purpose", "nonce", "node", "value"} {
+	for _, rule := range []string{"ca", "dates", "name", "signature", "label", "purpose", "nonce", "node", "value"} {
 		if refused[rule] == 0 {
 			t.Errorf("no case fails the rule %q", rule)
 		}

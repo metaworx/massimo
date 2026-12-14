@@ -191,7 +191,9 @@ func generatePair(names []string, now time.Time) (certPEM, keyPEM []byte, err er
 			tmpl.DNSNames = append(tmpl.DNSNames, n)
 		}
 	}
-	if len(tmpl.DNSNames) > 0 {
+	// The names are not checked here, and a host name may hold spaces: the
+	// signing certificate's own name is no server's (ProofCommonName).
+	if len(tmpl.DNSNames) > 0 && tmpl.DNSNames[0] != ProofCommonName {
 		tmpl.Subject = pkix.Name{CommonName: tmpl.DNSNames[0]}
 	} else {
 		tmpl.Subject = pkix.Name{CommonName: "massimo"}

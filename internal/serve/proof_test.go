@@ -21,10 +21,10 @@ import (
 )
 
 // The signed answer over the server's port (docs/api-v1.md, "The signed
-// answer"): the box's key signs and the answer names the certificate the
-// connection showed, the public one or the box's, in a resumed session
-// too; through a trusted proxy the origin, and nothing in plain HTTP from
-// this computer.
+// answer"): the box's signing key signs, never a key of a served
+// certificate, and the answer names the certificate the connection showed,
+// the public one or the box's, in a resumed session too; through a trusted
+// proxy the origin, and nothing in plain HTTP from this computer.
 func TestPortServerProof(t *testing.T) {
 	t.Parallel()
 	st := storekit.Open(t, "")
@@ -38,7 +38,7 @@ func TestPortServerProof(t *testing.T) {
 	body := `{"purpose":"address","nonce":"` + nonce + `","origin":"https://massimo.example.invalid"}`
 
 	// ask sends the request, its last two lines checked against the
-	// signature of a certificate of the box's CA.
+	// signature of the signing certificate of the box's CA.
 	ask := func(client *http.Client, scheme, forwarded string) (kind, value string, resp *http.Response) {
 		t.Helper()
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, scheme+"://"+p.addr+"/api/v1/server-proof", strings.NewReader(body))
@@ -69,8 +69,8 @@ func TestPortServerProof(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := certs.Fingerprint(der); got != p.box {
-			t.Errorf("the answer's certificate %s, want the box's %s", got, p.box)
+		if got := certs.Fingerprint(der); got == p.box || got == p.public || leaf.Subject.CommonName != certs.ProofCommonName || len(leaf.DNSNames)+len(leaf.IPAddresses) != 0 {
+			t.Errorf("the answer's certificate %s %q %v %v, want the signing one", got, leaf.Subject.CommonName, leaf.DNSNames, leaf.IPAddresses)
 		}
 		ca := &x509.Certificate{PublicKey: &st.CAKey().PublicKey, PublicKeyAlgorithm: x509.ECDSA, KeyUsage: x509.KeyUsageCertSign, IsCA: true, BasicConstraintsValid: true, Version: 3}
 		if err := ca.CheckSignature(leaf.SignatureAlgorithm, leaf.RawTBSCertificate, leaf.Signature); err != nil {
