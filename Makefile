@@ -367,10 +367,17 @@ race: ui
 # TestInfrastructure, D14-A). -count=1 as in make race, which neither
 # takes a result from the cache nor leaves one: under -exec go test
 # caches none anyway, and CI's job restores a cache (AP TestSpeed, D10-A).
+#
+# GODEBUG=asyncpreemptoff=1: the GC scans the frame of a goroutine that async
+# preemption stopped conservatively, and on a 32-bit heap the random block
+# words of argon2 look like pointers, so dead 19 MiB states are pinned and the
+# next goal, twice the live heap, grows past the 4 GB a process has. Without
+# async preemption stop-the-world only waits longer on a tight loop. It
+# replaces a GODEBUG of the caller's here.
 QEMU_ARM ?= qemu-arm -cpu arm1176
 
 test-armv6: ui
-	GOOS=linux GOARCH=arm GOARM=6 CGO_ENABLED=0 MASSIMO_ENV_FILE=/dev/null MASSIMO_TEST_SCALE=4 go test -short -count=1 -timeout 30m $(TESTFLAGS) -exec '$(QEMU_ARM)' ./...
+	GOOS=linux GOARCH=arm GOARM=6 CGO_ENABLED=0 GODEBUG=asyncpreemptoff=1 MASSIMO_ENV_FILE=/dev/null MASSIMO_TEST_SCALE=4 go test -short -count=1 -timeout 30m $(TESTFLAGS) -exec '$(QEMU_ARM)' ./...
 
 # The fuzz targets (Fuzz* in the packages that parse untrusted bytes:
 # the Cube's and LAN clients' lines, uploaded backups, stored hashes),
