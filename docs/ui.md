@@ -2628,7 +2628,9 @@ It caches nothing else: the page loads from the server as before.
 ### The password asked again
 
 A change that gives access asks for the password where no password was entered
-on the page's session in the last 5 minutes,
+on the page's session in the last 5 minutes, a window that every ask it lets
+through slides on, to 30 minutes from the password (AP SecondFactor v1.20,
+Block 30),
 and at every such change on a page signed in by a pasted key (AP KeyLife v1.3,
 Block 9; docs/api-v1.md, "The password asked again"):
 a change of a key under My profile or in a user's panel, one's own password,

@@ -227,7 +227,7 @@ func TestEnrolAsksPassword(t *testing.T) {
 	sess := signedInSession(t, r, "anna")
 	r.clock.step(4 * time.Minute)
 	factorCall(t, r, "POST", path, sess, "", "").want(t, "a session within 5 minutes", 200, "")
-	r.clock.step(time.Minute)
+	r.clock.step(passwordFresh) // 5 minutes after the ask that passed: the window slid to it
 	factorCall(t, r, "POST", path, sess, "", "").want(t, "a session past them", 403, "password_needed")
 	factorCall(t, r, "POST", path, signedIn(t, r.st, "anna"), "", "").want(t, "a session never asked", 403, "password_needed")
 	factorCall(t, r, "POST", path, sess, "", "made-up").want(t, "a made-up proof", 403, "password_proof_wrong")

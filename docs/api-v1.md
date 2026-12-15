@@ -635,13 +635,20 @@ the command line on the box asks nothing either.
   a sign-in by a password (OPAQUE included) or through a provider marks the
   session it makes, and a proof sent with one of its requests marks it again,
   from when the proof was issued, its password entered, not from its use.
+  The window slides (AP SecondFactor v1.20, Block 30): every ask it lets
+  through renews it for another 5 minutes, and it ends 30 minutes after the
+  password was entered at the latest, however often it was renewed; a
+  password entered again, by a proof, starts it anew.
+  A one-time code's window is not this one and does not slide ("The second
+  factor", "Turning it off": a code of the last 5 minutes).
   A session made from a key (`POST /api/v1/login/key`) starts unmarked.
   The mark is kept in memory: a restart forgets every mark,
   a sign-out and a revoke end the session's,
   and `DELETE /api/v1/me/password-mark` forgets the caller's (`204`,
   a key `204` with nothing to forget),
   which the web UI sends in the app as it leaves the screen.
-  `GET /api/v1/me` says until when it stands (`password_until`).
+  `GET /api/v1/me` says until when it stands now (`password_until`),
+  which moves on with each ask it lets through, up to the cap.
 - **An API key used directly** is asked at every such change;
   it makes a key unasked, since it could make one by its session as well.
 - **S, a key switched to manage users:**
@@ -2007,7 +2014,8 @@ the server may start from a backup instead ("A new box from a backup").
 `auth_version` 1 says the server hashes the password;
 2, that the user signs in by OPAQUE (below) and the server never sees it.
 `password_until` is when the caller's session stops being taken as having just
-entered a password, absent for none and for a key;
+entered a password (5 minutes after the last ask it let through, 30 minutes
+after the password at the latest), absent for none and for a key;
 `code_until` the same for a code of the second factor
 ("The second factor", "Turning it off");
 `withheld` lists the capabilities the caller's second factor would add,
@@ -2739,7 +2747,8 @@ when a recovery code alone is taken.
 **Turning it on** takes two requests.
 `POST` makes a secret and stores nothing.
 It asks for the password ("The password asked again"):
-a session is not asked within 5 minutes of a password entered on it,
+a session is not asked within 5 minutes of a password entered on it
+or of its last ask (the window slides, to 30 minutes),
 an API key used directly is asked every time.
 
 Where the password is not enough it takes the user's **one-time code** too,
