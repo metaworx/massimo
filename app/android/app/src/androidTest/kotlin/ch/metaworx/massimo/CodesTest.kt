@@ -128,8 +128,8 @@ class CodesTest : EmulatorTest() {
     @Test
     fun aServerAddedAgainWithItsNodeTakesItsCodesBack() {
         // D117-A: Remove while the server does not answer keeps the session's code in gone.json; the server added again
-        // with its node takes it back into its entry, which shows it waiting, gone.json drops it, and the next contact
-        // ends the session by its code
+        // with its node takes it back into its entry once its certificate is trusted and the CA it held pinned (D39-D),
+        // which shows it waiting, gone.json drops it, and the next contact ends the session by its code
         val t = Rig.a
         val h = Host(t)
         val id = add(t, A)
@@ -153,13 +153,18 @@ class CodesTest : EmulatorTest() {
             """.trimIndent(),
             "adding $A again",
         ) as JSONObject
-        val left = again.getJSONArray("unended")
+        // the removed server held a CA: a server saved with none yet is not it, and takes nothing back (D39-D)
+        assertEquals("nothing taken back before the CA is pinned: $again", 0, again.getJSONArray("unended").length())
+        assertTrue("gone.json still holds the code", gone.isFile)
+        // the Add card's next step: the certificate trusted, which pins the CA the removed server held, and takes the code back
+        page.run("await massimo.trust(${q(again.getString("id"))}, ${q(t.fp)}); return 1;", "trusting $A again")
+        val back = (0 until servers().length()).map { servers().getJSONObject(it) }.single { it.getString("id") == again.getString("id") }
+        val left = back.getJSONArray("unended")
         assertTrue(
-            "the session taken back, waiting: $again",
+            "the session taken back, waiting: $back",
             (0 until left.length()).any { left.getJSONObject(it).optLong("id") == session && left.getJSONObject(it).optBoolean("pending") },
         )
         assertFalse("gone.json still holds it", gone.isFile)
-        page.run("await massimo.trust(${q(again.getString("id"))}, ${q(t.fp)}); return 1;", "trusting $A again")
         reloadList() // the list's probe finds it, and its check posts the codes first
         h.revokedByCode(mark, session)
         assertEquals(401, h.status(token))
