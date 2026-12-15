@@ -28,11 +28,19 @@ what stops working with it, and what it leaves open.
   which stood outside the private ranges alone,
   and Info's Server has a line of its own.
   A server without a CA over `https://` is not marked.
-- **A plain address of a server with a CA is not asked,**
-  and is not turned into an `https://` one.
+- **A plain address of a server with a CA is asked for a redirect alone**
+  (the plan's "Redirects"), carrying nothing held:
+  "never reached over plain HTTP" is read as nothing sent there
+  and nothing taken from there but the pointer.
+  Its own answer counts for nothing;
+  only an `https://` target that passes the check does,
+  and a redirect over plain HTTP never becomes the saved address.
+  The first build of the block asked such an address not at all,
+  which cut off a server saved as `http://` whose box redirects to `https://`.
 - **`open` has the address prove itself anew** for a server with a CA,
   before any prompt: a `GET /healthz` that carries nothing,
-  and the signed answer where the certificate is not the CA's.
+  and the signed answer where the certificate is not the CA's;
+  a plain address it asks for its redirect first, and loads the target.
   The WebView asks the app nothing about a certificate the phone trusts,
   so the check stands before the load.
 - **A page the WebView would restore is dropped, for the list,**
@@ -47,13 +55,18 @@ Its behaviour is as built.
 It shows for a server with a CA where an `https://` address has a certificate
 that neither the phone's authorities nor the CA vouch for,
 now also where a plain address answers beside it.
+For a server whose CA key was only learned it also shows for the target of a
+redirect from a plain address, which may be anyone's:
+**Trust** there keeps that certificate for the target's origin beside the
+learned key, and the app then opens it and sends it what it holds.
+A server with a pinned CA is asked nothing for a target.
 **Trust** then replaces the CA with the box CA of that certificate,
 or drops it, pinned or learned, where there is none.
 Whoever can answer at one of the server's addresses, and gets that yes,
 undoes the block for that server:
 
 - with the CA dropped, plain HTTP is used again
-  (the probe, a tap, a move at **Use it**, Add's step down),
+  (the probe's answer, a tap, a move at **Use it**, Add's step down),
   a certificate of the phone's authorities counts without the signed answer,
   and a restored page is loaded unchecked;
 - with another box CA in its place, the rules hold, under that key.
@@ -67,18 +80,20 @@ after which the app knows no CA of the node and Add takes `http://`
 
 Read from the code, tried on no phone.
 
-- A server with a CA is not reachable at an address saved as `http://`.
-  A server of this release redirects plain HTTP from the network to
-  `https://` on the same port, which the app followed until now;
-  the address has to be changed to `https://` in the server's settings.
-  Where the other address does not answer at home,
-  the server shows as not reachable there until then.
-  Asking the `https://` form of such an address in its place would spare that;
-  it is not built.
+- A server with a CA is not reachable at an `http://` address that answers for
+  itself in place of redirecting:
+  one the box allows plain HTTP to (its own address, a trusted proxy,
+  `-plain-http`), or a proxy in front that serves plain HTTP.
+  The address has to be changed to `https://` in the server's settings.
+  A box of this release redirects everyone else on the network,
+  and such an address goes on working.
 - That holds for a plain LAN address beside a TLS proxy outside too,
-  once the CA is learned at the public address:
+  once the CA is learned at the public address, where the box serves plain
+  HTTP there:
   the owner's choice of 2026-12-11 for moving to a plain address
   now holds for a server without a CA alone.
+- A server saved with plain addresses alone is not opened at the start,
+  as since block 1, a redirect or not.
 
 ## Findings left open
 
@@ -91,13 +106,13 @@ Read from the code, tried on no phone.
   open, its own requests carrying its token,
   which is block 1's finding, narrowed to that.
 - **The page's list may be a probe behind** where the CA was learned since:
-  a tap at the plain address is refused with a message
+  a tap at a plain address that answers for itself is refused with a message
   until the next probe.
 
 ## Not tried
 
-The two new cases of `ServerCaTest` are compiled and were not run.
+The three new cases of `ServerCaTest` are compiled and were not run.
 The restore after the system ended the app has no test beyond
-`Addresses.loads`'s, and `open`'s check none in the JVM beyond that rule's
-and `ServerApi.proves`'s.
+`Addresses.loads`'s, and `open`'s check none in the JVM beyond
+`Addresses.opened`'s with the probe and `ServerApi.proves`.
 No phone.
