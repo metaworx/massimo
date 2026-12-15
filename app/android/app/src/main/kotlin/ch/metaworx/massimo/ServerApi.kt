@@ -464,10 +464,10 @@ class ServerApi(
      * signed or a signed answer proved, asked with a `GET /healthz` that
      * carries nothing where the run has not seen it yet, and with [again]
      * each time, so that a certificate that changed since is proven anew.
-     * [failed] is told where it was the proof that failed, and not that the
-     * address was not reached.
+     * [failed] is told where it was the proof that failed, [unreached] where
+     * the address was not reached or did not answer `/healthz`.
      */
-    fun proves(base: String, pin: Pin, again: Boolean = false, failed: (Unproven) -> Unit = {}): Boolean {
+    fun proves(base: String, pin: Pin, again: Boolean = false, unreached: (IOException) -> Unit = {}, failed: (Unproven) -> Unit = {}): Boolean {
         val known = learned(base, pin)
         if (known.signer.isEmpty()) return true
         if (Origins.plain(base)) return false
@@ -477,7 +477,7 @@ class ServerApi(
             request("GET", base, "healthz", known, null, null, HttpURLConnection.HTTP_OK)
             true
         } catch (e: IOException) {
-            if (e is Unproven) failed(e)
+            if (e is Unproven) failed(e) else unreached(e)
             false
         }
     }
@@ -513,7 +513,9 @@ class ServerApi(
             try {
                 return once(method, base, path, pin, bearer, body, signed, headers) { tm = it }
             } catch (e: IOException) {
-                if (pin.signer.isEmpty() || tm?.refused != true || asked) throw e
+                if (pin.signer.isEmpty() || tm?.refused != true) throw e
+                // refused still, for a certificate the answer did not name: the proof failed, not the network
+                if (asked) throw Unproven("another certificate")
                 asked = true
                 asker.answer(base, pin)
             }

@@ -651,18 +651,17 @@ class Bridge(
 
     // whereLoaded runs [then] with the address a page of [s] is loaded from for [base] (Addresses.opened): at once, with
     // [base], for a server without a CA; for one with, once the address has shown again that it is the server's, before
-    // any prompt, a plain one asked for its redirect alone. Otherwise [answer] fails and nothing is opened.
+    // any prompt, a plain one asked for its redirect alone. Otherwise [answer] fails with why, and nothing is opened.
     private fun whereLoaded(s: Server, base: String, answer: Answer, then: (Server, String) -> Unit) {
         if (s.pin.signer.isEmpty()) {
             then(s, base)
             return
         }
         io.execute {
-            var why: Exception = BridgeException(if (Origins.plain(base)) R.string.probe_ca_plain else R.string.err_unproven)
             val at: String
             val now: Server
             try {
-                at = Addresses.opened(s, base, prober::probe) { u -> api.proves(u, s.pin, again = true) { why = it } } ?: throw why
+                at = Addresses.opened(s, base, prober, api)
                 // the record as the probe left it: the address a redirect led to is one of the server's for this run
                 now = servers.get(s.id) ?: s
             } catch (e: Exception) {
@@ -1050,6 +1049,8 @@ class Bridge(
             try {
                 revoker.remove(id, url, k) { r ->
                     r.fold({ removed ->
+                        // no page of it is kept for a restore
+                        current.getAndUpdate { o -> o?.takeIf { it.id != id } }
                         main.post { host.privacy() }
                         answer.ok(
                             JSONObject()
@@ -1197,8 +1198,9 @@ class Bridge(
         val kept = logins.get(s.id) ?: return null
         if (bindGone(s, kept)) throw BridgeException(R.string.err_key_invalidated)
         // no signature for a page whose address does not show it is the server's (AP ServerTrust)
-        var why = Unproven("page")
-        if (!api.proves(o.url, s.pin) { why = it }) throw why
+        // without a word of the proof or the network, the address is a plain one of a server with a CA
+        var why: Exception = Unproven("plain")
+        if (!api.proves(o.url, s.pin, unreached = { why = Addresses.unreached(it) }) { why = it }) throw why
         val bound = proofs.boundOfServer(s.id) ?: return null
         if (resync) resync(o.url, s.pin)
         val page = try {
@@ -1230,6 +1232,7 @@ class Bridge(
     private fun message(e: Throwable): String = when (e) {
         is BridgeException -> e.message(texts)
         is Unproven -> texts.get(e.text)
+        is Told -> e.message.orEmpty()
         else -> texts.get(R.string.err_internal, e.message ?: e.javaClass.simpleName)
     }
 

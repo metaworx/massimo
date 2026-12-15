@@ -23,6 +23,7 @@ import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
 import java.security.KeyPair
 import java.security.KeyStore
 import java.security.cert.CertificateException
@@ -213,7 +214,7 @@ class TrustTest {
             val r = probe(site, caPin())
             assertFalse(r.ok)
             assertEquals("", r.node)
-            assertEquals("${R.string.err_unproven}", r.error)
+            assertEquals("${R.string.err_unproven_learned}", r.error)
             assertTrue("no trust question of a certificate the phone trusts", r.tls!!.trusted)
         }
     }
@@ -584,7 +585,7 @@ class TrustTest {
         val r = probe(from, caPin())
         assertFalse(r.ok)
         assertTrue("no question: the CA stays", r.tls!!.trusted)
-        assertEquals("${R.string.err_unproven}", r.error)
+        assertEquals("${R.string.err_unproven_learned}", r.error)
         assertFalse("/healthz" in target.paths())
         assertEquals(emptyList<String>(), notes.got)
     }
@@ -833,7 +834,6 @@ class TrustTest {
         for (answer in listOf<() -> Unit>({ }, { elsewhere.answers(by = TestCerts.proofCert(other), key = other.ca) })) {
             answer()
             val failed = unproven { api().me(elsewhere.base, pin, "session-1") }
-            assertTrue(failed.learned)
             assertEquals(R.string.err_unproven_learned, failed.text)
             assertEquals("${R.string.err_unproven_learned}", probe(elsewhere, pin).error)
             assertFalse(probe(elsewhere, pin).ok)
@@ -848,8 +848,10 @@ class TrustTest {
         // asked to come later, the words are those of any address
         elsewhere.routes["/api/v1/server-proof"] = { elsewhere.send(it, 429, "{}") }
         assertEquals(R.string.err_unproven, unproven { api().me(elsewhere.base, pin, "session-1") }.text)
-        // a pinned key's failure says it as before
+        // a pinned key's failure says what helps too, and not where it is to be asked later
         assertEquals(R.string.err_unproven, unproven { api().me(elsewhere.base, caPin(), "session-1") }.text)
+        elsewhere.routes.remove("/api/v1/server-proof")
+        assertEquals(R.string.err_unproven_learned, unproven { api().me(elsewhere.base, caPin(), "session-1") }.text)
     }
 
     @Test
@@ -1157,40 +1159,86 @@ class TrustTest {
         assertTrue("a server without a CA as before", probe(plain, null).ok)
     }
 
+    // caServer is a server with the box's CA saved at [lan] and [remote].
+    private fun caServer(lan: String = "", remote: String = "") = Server("s1", "Home", NODE, lan, remote, "", Server.ASK_START, false, ca = box.ca)
+
+    private fun opened(server: Server, url: String) = Addresses.opened(server, url, prober(), api())
+
+    // said is what the user is told where [url] of [server] is not opened.
+    private fun said(server: Server, url: String): String = when (val e = assertThrows(Exception::class.java) { opened(server, url) }) {
+        is Unproven -> "${e.text}"
+        is BridgeException -> "${e.text}"
+        is Told -> e.message.orEmpty()
+        else -> throw AssertionError(e)
+    }
+
     @Test
     fun aPlainAddressOfAServerWithACaOpensWhereItRedirects() {
         val target = Site(TestCerts.leaf(box))
         val foreign = Site(TestCerts.leaf(other), other)
+        val gone = Site(TestCerts.leaf(box)).also { it.stop() }
         val plain = Site(null)
-        val server = Server("s1", "Home", NODE, plain.base, "", "", Server.ASK_START, false, ca = box.ca)
-        fun opened() = Addresses.opened(server, plain.base, { urls, pin -> prober().probe(urls, pin) }) { api().proves(it, server.pin, again = true) }
-        assertNull("its own answer", opened())
+        val server = caServer(plain.base)
+        assertEquals("its own answer", "${R.string.probe_ca_plain}", said(server, plain.base))
         plain.redirect("/healthz", 302, "${foreign.base}healthz")
-        assertNull("a target that does not pass the check", opened())
+        assertEquals("a target that does not pass the check", "${R.string.err_unproven_learned}", said(server, plain.base))
         assertFalse("nothing read there", "/healthz" in foreign.paths())
+        plain.redirect("/healthz", 302, "${gone.base}healthz")
+        assertEquals("a target not reached says so, not to take the address it redirects to", "${R.string.probe_unreachable}", said(server, plain.base))
         plain.redirect("/healthz", 302, "${target.base}healthz")
-        assertEquals(target.base, opened())
+        assertEquals(target.base, opened(server, plain.base))
         assertFalse(plain.sent("authorization"))
         assertEquals(listOf("/healthz"), plain.paths().distinct())
     }
 
     @Test
-    fun aCertificateThePhoneTrustsLoadsNoPageWithoutTheSignedAnswer() {
+    fun anAddressNotReachedIsNoFailedProof() {
+        val gone = Site(TestCerts.leaf(box)).also { it.stop() }
+        val plain = Site(null).also { it.stop() }
+        val server = caServer(plain.base, gone.base)
+        assertEquals("${R.string.probe_unreachable}", said(server, gone.base))
+        assertEquals("a plain address not reached", "${R.string.probe_unreachable}", said(server, plain.base))
+        assertEquals(R.string.probe_timeout, Addresses.unreached(SocketTimeoutException()).text)
+        assertEquals("an answer is one", R.string.err_server, Addresses.unreached(ServerApi.Failed(503, "busy")).text)
+    }
+
+    // The phone's authorities vouch once, to the signed answer, which names the origin: the request made after it is
+    // refused, which is the proof's failure and not the network's.
+    @Test
+    fun aCertificateRefusedAfterItsAnswerIsAFailedProof() {
+        val site = Site(TestCerts.selfSigned("proxy"), null)
+        site.answers("origin")
+        var calls = 0
+        val once = Prober.SystemTrust { _, _, _ -> if (calls++ != 0) throw CertificateException("not trusted") }
+        var told: Unproven? = null
+        val api = ServerApi("Massimo/test", once, learnt = notes)
+        assertFalse(api.proves(site.base, caPin(), again = true, unreached = { throw AssertionError(it) }) { told = it })
+        assertEquals("another certificate", told!!.reason)
+
+        // the same behind a redirect, where the probe has no question to ask
+        calls = -1
+        val from = Site(null)
+        from.redirect("/healthz", 302, "${site.base}healthz")
+        val r = probe(from, caPin(), Prober("Massimo/test", texts, once, learnt = notes))
+        assertFalse(r.ok)
+        assertEquals("${R.string.err_unproven_learned}", r.error)
+    }
+
+    @Test
+    fun aCertificateThePhoneTrustsOpensNoPageWithoutTheSignedAnswer() {
         val caSigned = Site(TestCerts.leaf(box))
         val trusted = Site(TestCerts.selfSigned("proxy"), null)
         vouched.add(trusted.leaf!!.cert)
-        val plain = Site(null)
-        val confirmed = Server("s1", "Home", NODE, "", caSigned.base, "", Server.ASK_START, false, ca = box.ca)
-        fun loads(server: Server, base: String) = Addresses.loads(server, base) { api().proves(base, server.pin, again = true) }
+        val confirmed = caServer(remote = caSigned.base)
         for (server in listOf(confirmed, confirmed.copy(ca = "", learnedCa = box.ca))) {
             trusted.routes.remove("/api/v1/server-proof")
-            assertFalse("the phone's authorities alone", loads(server, trusted.base))
+            assertEquals("the phone's authorities alone", "${R.string.err_unproven_learned}", said(server, trusted.base))
             trusted.answers()
-            assertTrue("with the signed answer", loads(server, trusted.base))
-            assertFalse(loads(server, plain.base))
+            assertEquals("with the signed answer", trusted.base, opened(server, trusted.base))
         }
-        assertTrue("the certificate the CA signed", loads(confirmed, caSigned.base))
-        assertEquals(emptyList<String>(), plain.paths())
+        assertEquals("the certificate the CA signed", caSigned.base, opened(confirmed, caSigned.base))
+        val none = confirmed.copy(ca = "")
+        assertEquals("a server without a CA as before, nothing asked", "https://localhost:1/", opened(none, "https://localhost:1/"))
     }
 
     @Test

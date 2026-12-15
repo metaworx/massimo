@@ -50,6 +50,12 @@ class ServerCaTest : EmulatorTest() {
         // the other server's address: another CA signed what it shows
         at(id, Rig.b.url)
         page.waitFor("!!conn.probes[${q(id)}] && conn.probes[${q(id)}].state === 'cert'", "the other CA's certificate refused")
+        // nor does open load it, whatever the page asks
+        val asked = page.run(
+            "try { await massimo.open(${q(id)}, ${q(Rig.b.url)}); return 'opened'; } catch (e) { return e.message; }",
+            "open at the other server's address",
+        )
+        assertEquals(Rig.app.getString(R.string.err_unproven_learned), asked)
         page.click(row(id) + " .server-open")
         page.waitFor("document.getElementById('fp-dialog').open", "the trust question")
         assertEquals("the CA trusted until now", ca, page.text("#fp-old"))

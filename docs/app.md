@@ -1057,9 +1057,28 @@ and no trust of the user's replaces the CA for it.
   for the app's own requests and for the page it loads.
   The take-on of another node (`takeNode`) drops the CA with the node,
   and the new one is trusted anew.
-  The trust question of a changed certificate is the one way the user can
-  replace or drop a server's CA: a certificate trusted there that the CA did
-  not sign takes its place ("**Pinning**").
+  Where nothing of such a server is opened, the words say why:
+  the probe's own error, that the address was not reached,
+  or that it did not show it is the server.
+  The last says what helps where the server is the right one,
+  a box set up anew among the causes:
+  to remove the server and add it again;
+  not where the address asked to be asked later,
+  or the trust question answers it.
+  Beside the take-on, the user can take a server's CA away, or add to it,
+  in three ways:
+  at the trust question of a changed certificate,
+  where a certificate trusted that the CA did not sign takes its place
+  ("**Pinning**");
+  by Remove and a new Add, which knows nothing of the removed server's CA;
+  and, for a learned key, at the trust question of a redirect's target,
+  where **Trust** keeps that certificate for the target's origin beside the key.
+  A redirect of a plain address may be anyone's,
+  so whoever answers there can name a target of their own with a certificate
+  that nobody vouches for;
+  the question then asks about it, naming both addresses,
+  and on **Trust** the app opens that target
+  and sends there what it holds of the server.
 - **From a public address** (D37-A).
   A server with neither a CA nor a pinned fingerprint, a redirect's included,
   gives its CA's public key in the signed answer (`Asker.learn`):
@@ -1149,7 +1168,8 @@ and no trust of the user's replaces the CA for it.
   does not;
   Open at start opens only an address its probe found proven;
   and the page the WebView would restore after the system ended the app is
-  dropped, for the list, where the run has not proven its address.
+  dropped, for the list, where the run has not proven its address,
+  as any page whose server was removed meanwhile is.
   The adapter also hands such a page no token and signs no proof until the
   address has proved itself,
   and it asks the address anew each time it hands a page the token.

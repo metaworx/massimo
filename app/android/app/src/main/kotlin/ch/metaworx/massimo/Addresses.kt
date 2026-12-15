@@ -3,6 +3,8 @@
 
 package ch.metaworx.massimo
 
+import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
@@ -42,15 +44,36 @@ object Addresses {
     fun loads(s: Server, url: String, proven: () -> Boolean): Boolean = takes(s, url) && (s.pin.signer.isEmpty() || proven())
 
     /**
-     * opened is the address a page is loaded from where [url] of [s] is to be opened, null where none may be: [url]
-     * itself where [loads] allows it. A plain address of a server with a CA is asked by [probe] where it points, and
-     * counts for nothing else: the `https://` address a redirect led to, which answered for the server and which [loads]
-     * allows (AP ServerTrust, "Redirects").
+     * opened is the address a page is loaded from where [url] of [s] is to be opened: [url] itself for a server without a
+     * CA. For one with a CA, once [api] shows anew that the address is the server's, before anything of it is loaded; a
+     * plain address is asked by [prober] where it points and counts for nothing else, and the `https://` address a
+     * redirect led to is opened in its place (AP ServerTrust, "Redirects"). It throws why nothing may be opened: the
+     * probe's own error ([Told]), an address not reached ([unreached]), or a proof that failed ([Unproven]).
      */
-    fun opened(s: Server, url: String, probe: (List<String>, Pin?) -> List<ProbeResult>, proven: (String) -> Boolean): String? {
-        val at = if (takes(s, url)) url else probe(listOf(url), s.pin).firstOrNull { good(s, it) }?.movedTo ?: return null
-        return at.takeIf { loads(s, it) { proven(it) } }
+    fun opened(s: Server, url: String, prober: Prober, api: ServerApi): String {
+        if (s.pin.signer.isEmpty()) return url
+        var at = url
+        if (Origins.plain(url)) {
+            val r = prober.probe(listOf(url), s.pin).single()
+            at = r.movedTo?.takeIf { good(s, r) } ?: throw r.error?.let(::Told) ?: Unproven("no target")
+        }
+        var why: Exception = Unproven("no proof")
+        if (!api.proves(at, s.pin, again = true, unreached = { why = unreached(it) }) { why = it }) throw why
+        return at
     }
+
+    /** unreached is an address that did not answer, which is no failed proof, as the user is told it. */
+    fun unreached(e: IOException): BridgeException = when (e) {
+        is SocketTimeoutException -> BridgeException(R.string.probe_timeout)
+        is ServerApi.Failed, is ServerApi.Refused -> BridgeException(R.string.err_server, e.message.orEmpty())
+        else -> BridgeException(R.string.probe_unreachable, e.message ?: e.javaClass.simpleName)
+    }
+
+    /**
+     * restores reports whether the page the WebView kept, of [s] at [url], is brought back: its server is still kept, and
+     * [loads] it by what the run has [proven] of its address. Nothing is asked: the list's probe does that.
+     */
+    fun restores(s: Server?, url: String, proven: (Server) -> Boolean): Boolean = s != null && loads(s, url) { proven(s) }
 
     /**
      * answering is the first of [results], in the order probed, the LAN

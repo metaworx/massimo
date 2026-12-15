@@ -27,3 +27,6 @@ class BridgeException(
 ) : Exception() {
     fun message(texts: Texts): String = texts.get(text, *args)
 }
+
+/** Told is a failure in words that are the user's already: a probe's error. */
+class Told(message: String) : Exception(message)

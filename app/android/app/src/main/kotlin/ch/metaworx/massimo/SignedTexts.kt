@@ -21,9 +21,17 @@ enum class Vouched { CERT, ORIGIN }
  * key the user never confirmed, which may be the wrong one; [later] that
  * the server asked to be asked again.
  */
-class Unproven(val reason: String, val learned: Boolean = false, val later: Boolean = false) : IOException("the address did not prove it is the server's: $reason") {
-    /** text is what the user is told. */
-    val text: Int get() = if (learned) R.string.err_unproven_learned else R.string.err_unproven
+class Unproven(val reason: String, val later: Boolean = false) : IOException("the address did not prove it is the server's: $reason") {
+    /**
+     * text is what the user is told. A proof that failed says what helps, to remove the server and add it again, as for a
+     * box set up anew. Not an address that was not to be asked, one that asked to be asked later, or one the phone's
+     * authorities do not vouch for, which the trust question answers.
+     */
+    val text: Int get() = when {
+        reason == "plain" -> R.string.probe_ca_plain
+        later || reason == "no system authority" -> R.string.err_unproven
+        else -> R.string.err_unproven_learned
+    }
 }
 
 // signed reports whether the key's private key signed text: ECDSA over its

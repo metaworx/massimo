@@ -219,7 +219,8 @@ class Prober(
             p = step.pin
             val location = step.location
             if (location == null) {
-                if (pointer && hop == 0) return ProbeResult(url, ok = false, error = texts.get(R.string.probe_ca_plain))
+                // answering for itself, it counts for nothing; not reached, it says so
+                if (pointer && hop == 0) return ProbeResult(url, ok = false, error = if (step.code == 0) step.result.error else texts.get(R.string.probe_ca_plain))
                 return arrived(url, at, step, permanent)
             }
             if (hop == MAX_REDIRECTS) break
@@ -260,7 +261,8 @@ class Prober(
         if (!moved) return step.result
         val result = step.result.copy(url = asked, movedTo = at, movedForGood = permanent && step.result.ok)
         if (!result.ok) {
-            return if (pin.ca.isEmpty()) result else result.copy(tls = tls?.copy(trusted = true), error = result.error ?: texts.get(R.string.err_unproven))
+            // behind a redirect there is nothing to ask: a certificate refused there is a proof that failed
+            return if (pin.ca.isEmpty()) result else result.copy(tls = tls?.copy(trusted = true), error = result.error ?: texts.get(R.string.err_unproven_learned))
         }
         if (pin.ca.isEmpty() && pin.id.isNotEmpty()) {
             val known = pin.followed[origin]
@@ -315,7 +317,7 @@ class Prober(
                 } catch (e: IOException) {
                     unproven(at, step, e)
                 }
-                if (step.tm?.by == PinningTrustManager.By.SYSTEM) step = unproven(at, step, Unproven("another certificate", learned = true))
+                if (step.tm?.by == PinningTrustManager.By.SYSTEM) step = unproven(at, step, Unproven("another certificate"))
             }
         } else if (p.fp.isNotEmpty() && p.node.isNotEmpty() && tm.refused) {
             val ca = statements(at) { list, leaf -> KeyStatements.handOver(list, p.fp, p.node, leaf, now()) }

@@ -295,12 +295,9 @@ class MainActivity : AppCompatActivity() {
         // a page opened at its card stays there when the activity is made anew (a new appearance), its session still withheld
         val withheld = savedInstanceState?.getBoolean(KEY_WITHHELD) == true
         val saved = if (id != null && origin != null && url != null) Bridge.Opened(id, origin, url, withheld) else null
-        // a page of a server with a CA is brought back only where this run has proven its address (Addresses.loads): else
-        // the list, whose probe asks anew
-        val brought = saved?.let { o ->
-            val s = bridge.server(o.id)
-            s == null || Addresses.loads(s, o.url) { process.proven.pass(s.pin, o.origin) != null }
-        } ?: true
+        // a page is brought back only where its server is still kept and, for one with a CA, this run has proven its
+        // address (Addresses.restores): else the list, whose probe asks anew
+        val brought = saved?.let { o -> Addresses.restores(bridge.server(o.id), o.url) { process.proven.pass(it.pin, o.origin) != null } } ?: true
         bridge.opened = saved.takeIf { brought }
         serverScriptFor(bridge.opened?.origin)
         // The WebView's state is restored first: a cover is kept only over the
