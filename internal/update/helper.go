@@ -130,10 +130,12 @@ func WriteStatus(path string, s Status) error {
 	return safefile.Write(path, append(b, '\n'), safefile.Options{Mode: 0o644})
 }
 
-// ReadStatus reads the status file; no file gives a zero Status.
+// ReadStatus reads the status file; no file gives a zero Status. The
+// helper may write it in the same moment, which on Windows refuses the
+// open for a few milliseconds; safefile retries it.
 func ReadStatus(path string) (Status, error) {
 	var s Status
-	b, err := os.ReadFile(path)
+	b, err := safefile.ReadFile(path, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
 	}

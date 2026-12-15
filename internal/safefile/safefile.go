@@ -26,8 +26,9 @@
 // mixed content, but the file stays the same, its owner, ACLs and hard
 // links untouched. Any other error never falls back.
 //
-// Reads go through nothing here: a file every writer replaces whole is
-// read whole with os.ReadFile.
+// A file every writer replaces whole is read whole, with os.ReadFile.
+// Where another process may write it in the same moment, it is read with
+// ReadFile or Open here: Windows refuses an open while the rename runs.
 //
 // Locks, for when two processes come to write one file (a settings
 // editor in the web UI would be the first): an advisory lock on a lock
@@ -44,6 +45,7 @@ package safefile
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -103,6 +105,23 @@ func Rename(from, to string, wait time.Duration) error { return renameOver(from,
 // Remove removes path, as os.Remove does, retrying on Windows for wait
 // (five seconds where 0) while another process holds it, as Rename does.
 func Remove(path string, wait time.Duration) error { return removeHeld(path, wait) }
+
+// Open opens the file at path to read, as os.Open does. Windows refuses
+// that while another process renames the file or renames over it, as
+// Write does, or holds it unshared, as a virus scanner may; such a
+// refusal is retried for wait (five seconds where 0), as Rename's is.
+func Open(path string, wait time.Duration) (*os.File, error) { return openHeld(path, wait) }
+
+// ReadFile reads the file at path whole, as os.ReadFile does, opened as
+// Open opens it.
+func ReadFile(path string, wait time.Duration) ([]byte, error) {
+	f, err := Open(path, wait)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
+}
 
 // Replace replaces the file at path with what fill writes to the empty
 // temporary file it is handed by name, as SQLite's VACUUM INTO needs a
