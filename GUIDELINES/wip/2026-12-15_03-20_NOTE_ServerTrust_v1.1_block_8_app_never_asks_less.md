@@ -14,7 +14,8 @@ what stops working with it, and what it leaves open.
   the probe of Add names no server, learns the node from the answer,
   and carries nothing held.
 - **The CA is dropped in `ServerStore.save`,**
-  for every change of a known node, `takeNode` being the one that makes one,
+  for every change of a known node, `takeNode` being the only one that may
+  make one for a server with a CA (D39-D, below),
   with the redirect targets trusted.
   The pinned certificate stays, as before:
   where the new node shows that very certificate under a box CA,
@@ -66,41 +67,56 @@ what stops working with it, and what it leaves open.
 - **Add passes over a plain answer** of a node known with a CA,
   and takes an `https://` answer of it where the typed address has one.
 
-## The trust question, which is the owner's (D39)
+## No question for a server with a CA (D39-D)
 
-Its behaviour and the take-on's are as built.
-Open for the owner are three things its **Trust** can do:
-**replace** a server's CA, **drop** it,
-and **add** a certificate beside a learned key at a redirect's target.
-It shows for a server with a CA where an `https://` address has a certificate
-that neither the phone's authorities nor the CA vouch for,
-now also where a plain address answers beside it.
-For a server whose CA key was only learned it also shows for the target of a
-redirect from a plain address, which may be anyone's:
-**Trust** there keeps that certificate for the target's origin beside the
-learned key, and the app then opens it and sends it what it holds.
-A server with a pinned CA is asked nothing for a target.
-**Trust** then replaces the CA with the box CA of that certificate,
-or drops it, pinned or learned, where there is none.
-Whoever can answer at one of the server's addresses, and gets that yes,
-undoes the block for that server:
+The owner chose D39-D, after the trust question of a server with a CA
+had been left to him (D39), and it is built:
+a server with a CA, confirmed or learned, gets no certificate question.
+Where its address shows another CA, or a certificate that does not fit its CA,
+at an address of its own or at a redirect's target,
+the page says one error (`connect.caOther`, with the address)
+and nothing else: no sheet, no **Trust**, no replacing of the CA,
+no dropping, no confirming of a learned key,
+no certificate kept beside a learned key at a redirect's target.
+The row still says the certificate changed,
+and the server's info shows the old and the new fingerprint, as information.
 
-- with the CA dropped, plain HTTP is used again
-  (the probe's answer, a tap, a move at **Use it**, Add's step down),
-  a certificate of the phone's authorities counts without the signed answer,
-  and a restored page is loaded unchecked;
-- with another box CA in its place, the rules hold, under that key.
+The app holds it as the page does, whoever calls:
 
-A saved server's CA goes in two further ways:
-`takeNode`, the plan's rule, and Remove with a new Add,
-after which the app knows no CA of the node and Add takes `http://`
-(the removed server's CA serves its revoke codes alone).
+- `ServerStore.trust` refuses for a server with a CA, pinned or learned,
+  with the `code` `ca_kept`, whatever its arguments,
+  `added` and a redirect's target included.
+  A certificate its own pinned CA signed changes nothing, as before.
+  The first-time flow of Add is not touched:
+  it trusts a server saved a moment before, which has no CA yet,
+  and the redirect target's own trust is asked only for a server whose first
+  certificate had none.
+- `ServerStore.save` refuses a changed `node` of such a server, with the same
+  code: that drops its CA, which only the take-on may do,
+  and `TakeOn.take` is the one caller that passes `takingOn`.
+  A page could have dropped the CA that way and then trusted at will.
+- What sets a CA by itself is left: the hand-over and a certificate its own
+  CA signed (`pinned`), the new key the old one vouched for (`newKey`),
+  and a learned key where nothing is pinned (`learned`).
+  They are proofs, not a user's yes.
 
-**A box set up anew under another CA is not taken on at once:**
-the take-on probes with the CA held, which refuses the box,
-so it is refused until a tap has replaced the CA at the trust question.
-An address with a certificate the phone vouches for asks no question:
-for a server reached at such addresses alone, Remove and a new Add is the way.
+The ways on are the take-on, where another server id answers,
+and Remove with a new Add.
+The take-on's warning ends with the owner's hint:
+if the administrator has not said the server was reinstalled or replaced,
+do not take it on, cancel and get in touch.
+No confirmation dialog was added to it; that is the coordinator's option.
+
+What stops working with it, besides the sheet:
+a wrong key learned at the first proof, or a box set up anew under another CA,
+is put right by Remove and a new Add alone;
+a learned key cannot be confirmed by trusting the LAN certificate any more.
+What the user trusted by hand of such a server before stays as it is.
+The answer to "which rules can the trust sheet get around" is none now,
+for a server with a CA: the three open items of D39 are closed.
+An address typed in Add that shows a certificate nobody vouches for
+still gets the first-time sheet, whatever server the node says it is;
+**Trust** there pins nothing for a saved server (`knownNotChanged`).
 
 ## What stops working
 
@@ -143,6 +159,14 @@ Read from the code, tried on no phone.
 ## Not tried
 
 The new cases of `ServerCaTest` are compiled and were not run.
+Two emulator cases were changed for D39-D, compiled and not run:
+`ServerCaTest` no longer taps the certificate question of another CA,
+which is gone, but the error, and no longer stands in a renewal
+by `ServerStore.trust` (the JVM tests hold the renewal);
+`ListTest.aCertificateThatChangedKeepsItsDialogAndSaysNothingOfAnAnswer`
+pins another certificate for a server without a CA,
+which a server with a CA no longer takes.
+The others that call `trust` do so for a server just added.
 What `open` and the restore decide is in `Addresses.opened` and
 `Addresses.restores`, which the JVM tests call;
 that `Bridge.open` calls the first, only the emulator suite shows,
