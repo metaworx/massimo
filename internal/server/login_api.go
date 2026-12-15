@@ -1019,8 +1019,9 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 	for _, a := range own {
 		me.FailedSignIns = append(me.FailedSignIns, failedSignIn{ID: a.ID, Time: a.Time, Remote: summaryText(a.line, "remote")})
 	}
-	if me.FactorResets = s.factorResetsOf(ctx, p.user); len(me.FactorResets) > 0 {
-		me.LastFactorReset = &me.FactorResets[0]
+	if selfOf(p, p.user.Name) {
+		me.FactorResets = s.factorResetsOf(ctx, p.user)
+		me.LastFactorReset = s.lastFactorResetOf(ctx, p.user)
 	}
 	return me, nil
 }

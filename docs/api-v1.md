@@ -2074,6 +2074,9 @@ and settles nothing; the list ends with the user's next factor.
 absent where there is none: My profile says "2FA reset on …, by …" from it
 for as long as it stands, which no one can dismiss, so that the real user
 sees it where someone else closed the notice (D123-A).
+It is the newest reset no holder of `audit` has settled, whether or not the
+user has set a factor up since, so that it stays where someone else set one up
+after the reset (D129-A); once the finding is settled it goes.
 It is read from the log: a log that has rolled the line off no longer says it.
 
 ### POST /api/v1/login/key

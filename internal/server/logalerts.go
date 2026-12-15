@@ -673,6 +673,30 @@ func (s *Server) factorResetsOf(ctx context.Context, u store.User) []factorReset
 	return out
 }
 
+// lastFactorResetOf is the newest reset of u's second factor that no holder
+// of audit has settled, whether or not u set a factor up since: what My
+// profile keeps saying, so that the real user sees it also where someone else
+// enrolled a new factor after the reset (AP SecondFactor v1.21, D129-A). nil
+// for none, and where the log cannot be read; a settled finding goes from it,
+// as the line is read from the log (D127-A).
+func (s *Server) lastFactorResetOf(ctx context.Context, u store.User) *factorResetNotice {
+	st := s.opts.Store
+	lines, err := s.namedLines(ctx, st, u.CreatedAt, kindFactorReset)
+	var open []logAlert
+	if err == nil {
+		lines = slices.DeleteFunc(lines, func(ev event) bool { return signInName(&ev) != u.Name || ev.Time.Before(u.CreatedAt) })
+		open, err = s.openAmong(ctx, st, lines)
+	}
+	if err != nil {
+		s.log.Warn("api: the last reset of a second factor not read", "user", u.Name, "error", err)
+		return nil
+	}
+	if len(open) == 0 {
+		return nil
+	}
+	return &factorResetNotice{ID: open[0].ID, Time: open[0].Time, By: summaryText(open[0].line, "by")}
+}
+
 // flagAlerts are a Cube's devices' flags set now, each at the line that
 // set it: the newest state that turned it on, else the oldest state of
 // the device's last ones that has it, where it was set before them.

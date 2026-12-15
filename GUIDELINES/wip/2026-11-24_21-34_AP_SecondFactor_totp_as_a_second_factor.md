@@ -3016,7 +3016,8 @@ the number is not given again, and the list of blocks needs the row.
     as every settings write is (D125-A);
   - `login_api.go`: `factor_resets` lists the resets since the user last set a
     factor up, settled or not; a new field `last_factor_reset`, `{time, by}`,
-    `by` absent for the command line, for the newest (D126-A, D127-A);
+    `by` absent for the command line, for the newest reset no holder of
+    `audit` has settled, whatever the user's factor (D126-A, D127-A, D129-A);
     `setupcode_signin.go` reads the same for the step that sets a factor up.
 - **UI:**
   - `signin/failed.ts`, `FactorReset.tsx`: Dismiss hides the line from this

@@ -169,6 +169,10 @@ func TestResetSecondFactorIsAFinding(t *testing.T) {
 	if got := myResets(t, r.ts, signIn.Token); len(got) != 1 || got[0].ID != id {
 		t.Errorf("me after the settle: %+v", got)
 	}
+	// the profile's line is read from the log: a settled finding goes from it
+	if me := r.me(t, signIn.Token); me.LastFactorReset != nil {
+		t.Errorf("the last reset after the settle: %+v", me.LastFactorReset)
+	}
 }
 
 // Whoever made the reset does not settle it, an owner excepted; Key only's
@@ -291,7 +295,9 @@ func TestNewSecondFactorSettlesNothing(t *testing.T) {
 	if got := myResets(t, r.ts, sess); len(got) != 0 {
 		t.Errorf("anna with a new factor: %+v", got)
 	}
-	if me := r.me(t, sess); me.LastFactorReset != nil {
+	// the line stays until an auditor settles the finding (D129-A): where the
+	// one who reset it set a factor up, the real user still sees it
+	if me := r.me(t, sess); me.LastFactorReset == nil || me.LastFactorReset.ID != anna || me.LastFactorReset.By != "mona" {
 		t.Errorf("the last reset after a new factor: %+v", me.LastFactorReset)
 	}
 	for _, id := range []int64{anna, bert} {
@@ -309,6 +315,45 @@ func TestNewSecondFactorSettlesNothing(t *testing.T) {
 	}
 	if listed, settle := settleOf(t, r.ts, r.aud1, lineOf(t, r, "carl")); !listed || !settle {
 		t.Errorf("carl's finding after the sign-in: listed %v, settle %v", listed, settle)
+	}
+}
+
+// The last reset's line goes once a holder of audit settles the finding.
+func TestLastFactorResetGoesWithTheSettle(t *testing.T) {
+	t.Parallel()
+	r := newResetRig(t)
+	r.withSecond(t, "anna", store.RoleViewer)
+	sess := r.signInPastReset(t, "anna", r.resetBy(t, r.mona, "anna")).Token
+	start := factorCall(t, r.secondRig, "POST", factorPath("anna"), sess, "", "")
+	factorCall(t, r.secondRig, "PUT", factorPath("anna"), sess, `{"code":"`+r.codeFrom(t, start.Secret, 0)+`"}`, "").want(t, "a new factor", 200, "")
+	if status, _ := settleAlert(t, r.ts, r.aud1, lineOf(t, r, "anna")); status != 200 {
+		t.Fatalf("the settle: %d", status)
+	}
+	if me := r.me(t, sess); me.LastFactorReset != nil {
+		t.Errorf("the last reset after the settle: %+v", me.LastFactorReset)
+	}
+}
+
+// The setting only an owner writes is not written by a limited session of an
+// owner, and is by the caller of an open server, as allowed(capOwner) does.
+func TestOwnerOnlyAsAllowedDoes(t *testing.T) {
+	t.Parallel()
+	r := newResetRig(t)
+	body := `{"` + store.ResetSettleByOtherKey + `":false}`
+	requireFactor(t, r.st, "restart")
+	limited := r.session(t, r.olga, false)
+	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/settings", limited, body); code != 403 || answerCode(text) != "setting_owner_only" {
+		t.Errorf("a limited owner writes it: %d %s", code, text)
+	}
+	if !r.st.ResetSettleByOther(t.Context()) {
+		t.Error("a limited session changed it")
+	}
+	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/settings", r.owner, body); code != 200 {
+		t.Errorf("a full owner session: %d %s", code, text)
+	}
+	open := startServer(t, withOptions(storeOptions(t, t.TempDir(), ""))).s
+	if rec := sendFrom(open, "PUT", "/api/v1/settings", "192.168.1.20:5000", "", body); rec.Code != 200 {
+		t.Errorf("an open server: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

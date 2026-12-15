@@ -764,7 +764,8 @@ paths:
         mode. factor_resets lists the resets of the user's second factor
         since the user last set one up, settled or not, to the same
         callers, and last_factor_reset the newest of them, which My
-        profile keeps saying until a factor is set up.
+        profile keeps saying until a holder of audit settles the finding,
+        whether or not a factor has been set up since.
       responses:
         "200":
           description: The caller

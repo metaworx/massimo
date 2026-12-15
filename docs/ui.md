@@ -2076,8 +2076,9 @@ names, nor one the maker outranks.
 My profile keeps a line under the second factor's notice, "2FA reset on
 <time> by <name>" ("by an administrator on the server" for the command line),
 from `last_factor_reset` of `GET /api/v1/me`, for as long as the last reset
-stands, until the user next sets a factor up; it cannot be dismissed, so that
-the real user sees it where someone else closed the notice (D123-A).
+stands, until a holder of `audit` settles the finding, even where a factor has
+been set up since; it cannot be dismissed, so that the real user sees it where
+someone else closed the notice or set the factor up (D123-A, D129-A).
 
 System settings → Users has the switch **A reset of a second factor is
 settled by someone other than whoever made it** (`auth.reset_settle_by_other`,

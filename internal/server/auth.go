@@ -1692,10 +1692,12 @@ func (s *Server) issueTicket(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// isOwner reports whether the principal is a user of the role owner, signed
-// in or by a key of its own, and not one that comes through an integration:
-// the settings that only an owner changes (settingOwnerOnly) and the findings
-// an owner settles of their own (AP SecondFactor v1.20, Block 32).
+// isOwner reports whether the principal passes a route of the owner's alone
+// as allowed(capOwner) does: outside users mode everyone, in it a user of the
+// role owner, signed in or by a key of its own, not one that comes through an
+// integration and not a limited session: the settings that only an owner
+// changes (settingOwnerOnly) and the findings an owner settles of their own
+// (AP SecondFactor v1.20, Block 32).
 func isOwner(p *principal) bool {
-	return p.named() && !p.throughIntegration() && p.user.Role == store.RoleOwner
+	return !p.named() || p.user.Role == store.RoleOwner && !p.throughIntegration() && !p.limited
 }

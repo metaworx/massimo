@@ -215,7 +215,9 @@ func (s *Server) asks(r *http.Request, k askKind) error {
 	session := p.token.Kind == store.TokenSession
 	if session {
 		if _, ok := s.marks.until(p.token.ID, now); ok {
-			s.marks.renew(p.token.ID, now) // the window slides (Block 30)
+			// the window slides (Block 30), also where the handler then
+			// fails: the ask passed, and the password was entered
+			s.marks.renew(p.token.ID, now)
 			return nil
 		}
 	}

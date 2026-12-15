@@ -638,7 +638,7 @@ def test_a_reset_user_sets_it_up_again(new_context, case, watch, guard, after_pa
         assert not page.locator("#factor-reset li").count(), "the new factor takes the notice away"
         assert factor_of(name)["enabled"], "on"
         token = page.evaluate("state.token")
-        assert "last_factor_reset" not in api_call("GET", "api/v1/me", token=token), "and the profile's line"
+        assert "last_factor_reset" in api_call("GET", "api/v1/me", token=token), "but not the profile's line: only audit settles it"
         assert any(a["kind"] == "second_factor_reset" for a in api_call("GET", "api/v1/log/alerts")["alerts"]), "the finding stays open: only audit settles it"
     finally:
         after_pages(lambda: remove_user(name))
