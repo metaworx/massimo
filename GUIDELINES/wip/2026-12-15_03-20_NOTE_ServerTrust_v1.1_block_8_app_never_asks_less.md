@@ -115,6 +115,14 @@ The app holds it as the page does, whoever calls:
   the tokens of a pinned certificate alone are not compared.
   A server reinstalled under another CA leaves its old codes in Gone,
   which is right, the old tokens being of the old installation.
+  The emulator case `CodesTest.aServerAddedAgainWithItsNodeTakesItsCodesBack`
+  looked for the codes in the answer of `save`, which a server without a CA
+  yet no longer gives; it is not the Add card's flow, which saves and then
+  trusts, and it now looks after the `trust`, and that none were taken
+  before (compiled, not run).
+  A server re-added at an address the phone trusts, with no `trust` call,
+  gets its codes posted by `postGone` once the key is learned,
+  but not taken into its entry.
 - What sets a CA by itself is left: the hand-over and a certificate its own
   CA signed (`pinned`), the new key the old one vouched for (`newKey`),
   and a learned key where nothing is pinned (`learned`).
