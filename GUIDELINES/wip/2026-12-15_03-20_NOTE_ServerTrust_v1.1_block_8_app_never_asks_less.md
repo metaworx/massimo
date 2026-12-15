@@ -56,6 +56,13 @@ what stops working with it, and what it leaves open.
   not where the address asked to be asked later,
   or the phone's authorities do not vouch for an `origin` answer.
   A box set up anew is one of the causes.
+- **An address the check does not reach is as a page that failed to load:**
+  `open` rejects with the `code` `unreached`,
+  and the connect page probes the server again
+  and says that it does not answer;
+  where it answers again at once, nothing is said.
+  The first build of the check left the row as the last probe found it,
+  which the emulator case of a page that fails to load showed.
 - **Add passes over a plain answer** of a node known with a CA,
   and takes an `https://` answer of it where the typed address has one.
 
@@ -142,4 +149,7 @@ that `Bridge.open` calls the first, only the emulator suite shows,
 and no test shows that `MainActivity` calls the second.
 Remove's forgetting of the opening and the words of a page's proof that was
 not reached have no test.
+The emulator case of a page that fails to load now passes by the app's check,
+and no case is left for a load the WebView itself fails,
+every server of the rig having a CA.
 No phone.
