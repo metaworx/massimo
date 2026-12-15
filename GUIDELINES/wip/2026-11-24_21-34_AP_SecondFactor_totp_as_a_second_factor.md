@@ -1,4 +1,4 @@
-# AP SecondFactor v1.20: TOTP as a second factor
+# AP SecondFactor v1.21: TOTP as a second factor
 
 ## TL;DR
 
@@ -33,7 +33,7 @@ the place of a password that a new user or a reset does not have.
   reset and prepare their second factor (Block 31); only `audit` settles a
   reset's finding, never who made it unless an owner, and My profile keeps a
   line of the last reset (Block 32)
-- open: none
+- open: D129 (does the line about the last reset stay until an auditor settles it?)
 
 ### Blocks
 
@@ -94,6 +94,37 @@ the place of a password that a new user or a reset does not have.
     profile says when the last reset was (Dropdowns.D59-A, D122, D123)
 
 ## Discussion
+
+### Asked at v1.21
+
+A review of Blocks 30 to 32 (Opus), 2026-12-15.
+
+- **D129.**
+  Does the line about the last reset (D123-A, `last_factor_reset`) stay until
+  an auditor settles the finding?
+  - **A, yes** (recommended, built): the line stays until a holder of `audit`
+    settles the finding, not until the user's next factor.
+    An impersonator who sets a factor up instead of skipping would else make
+    the line go before the real user sees it.
+    The notice at the top of the page (`factor_resets`) still ends with the
+    user's next factor.
+    After the settle the line goes: it is read from the log (D127-A).
+  - B: as v1.20 built it, the line stops at the user's own factor.
+  The owner's answer is pending.
+- **Found in the review and fixed in Block 32, no decision:** whoever made a
+  reset could settle it by signing in as the user it names, or as any other
+  holder of `audit` their role outranks, since the rule only compared the
+  settler with the maker.
+  Now the user the line names never settles it, and nor does a user whose role
+  the maker's outranks (the rank rule, as for setting a password); an owner
+  settles what a non-owner made, and an owner their own reset, but not one made
+  on them.
+  So a non-owner's finding is settled by an owner or by a holder of `audit`
+  the maker cannot reach.
+- **Smaller:** only a session that is not limited, or no user, is an owner for
+  `auth.reset_settle_by_other`; `/me` reads the resets for a user signed in
+  themself alone; a passed ask renews the password window even where its
+  handler then fails, which is left as it is.
 
 ### Decided at v1.20
 
@@ -3134,3 +3165,6 @@ Assisted-by: claude-code:claude-sonnet-5-5
   change), D122-A and D123-A as recommended; Blocks 30 to 32 in a fourth pull
   request after #660; D124 to D128 taken in the writing; the part of D94-C
   that the user's new factor settles the finding is replaced.
+- v1.21 (2026-12-15): D129 asked after a review of Blocks 30 to 32, built as
+  A; the rule of who settles a reset narrowed (never the user it names, nor
+  one the maker outranks), with smaller fixes.
