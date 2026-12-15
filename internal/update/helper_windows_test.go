@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // A request written while the helper reads the last one: the helper's
@@ -33,5 +35,32 @@ func TestWriteRequestWhileTheHelperReadsIt(t *testing.T) {
 	}
 	if b, err := os.ReadFile(p); err != nil || string(b) != "beta\n" {
 		t.Fatalf("the request holds %q, %v", b, err)
+	}
+}
+
+// The request taken while the server renames the next one over it, as a
+// second POST /api/v1/update does: Windows refused the helper's open, and
+// the update failed with "being used by another process".
+func TestTakeRequestWhileTheNextOneIsWritten(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "update-request")
+	if err := WriteRequest(p, "alpha"); err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(150*time.Millisecond, testkit.HoldAsRename(t, p))
+	channel, ok, err := TakeRequest(p)
+	if err != nil || !ok || channel != "alpha" {
+		t.Fatalf("the request taken while the next one is written: %q, %v, %v", channel, ok, err)
+	}
+}
+
+// The status read while the helper renames the next one over it.
+func TestReadStatusWhileTheNextOneIsWritten(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "status.json")
+	if err := WriteStatus(p, Status{State: "installing"}); err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(150*time.Millisecond, testkit.HoldAsRename(t, p))
+	if st, err := ReadStatus(p); err != nil || st.State != "installing" {
+		t.Fatalf("the status read while the next one is written: %q, %v", st.State, err)
 	}
 }
