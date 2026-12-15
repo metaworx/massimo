@@ -485,7 +485,8 @@ It waits through the suite's kit, never with a loop or a latch of its own:
 | Call | What it does |
 |---|---|
 | `page.waitFor(js, what)` | evaluates `js` in the page every 250 ms until it is true, and returns its value; each try waits 5 s for the page's answer, and a try not answered in time is asked again, not failed; fails after 30 s: "never true within 30 s: *what*", with the page's address |
-| `page.run(body, what)` | runs `body`, the body of an async function, in the page and waits for its promise as `waitFor` does: what it resolves, as JSON, or the failure of `what` with the error it rejects with |
+| `page.waitConnectPage(what, and)` | waits as `waitFor` does until the connect page is loaded, and `and` with it is true: the first wait after a launch, since the blank document shown before the page is complete too and has the app's channel, and a script run in it is lost when the page replaces it |
+| `page.run(body, what)` | runs `body`, the body of an async function, in the page and waits for its promise as `waitFor` does: what it resolves, as JSON, or the failure of `what` with the error it rejects with, or with the page replaced while it ran |
 | `page.eval(js, what)` | one script and its answer within 15 s: a step, not a wait |
 | `Wait.until(what) { cond }` | checks `cond` every 250 ms until it holds; fails after 30 s, naming `what`: a thing outside the page, such as the activity made anew |
 | `Wait.within { cond }` | the same, failing nothing, and says whether it held, for a caller whose failure says what it saw: the app's tasks gone, the audit's revoke by code (`Host.revokedByCode`) |

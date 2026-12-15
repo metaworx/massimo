@@ -129,7 +129,7 @@ func TestServeRefusesAnUnknownLogLevel(t *testing.T) {
 // line from its client.
 func TestServeLogLevelFlagWins(t *testing.T) {
 	t.Parallel()
-	proxyAddr := freeAddr(t)
+	proxyAddr := testkit.FreeAddr(t)
 	s := startBuiltServe(t, []string{"MASSIMO_CUBE_ADDRESS=" + cubewatch.Address(t), env.LogLevel + "=error"}, "-log-level", "debug", "-proxy", proxyAddr)
 	s.log.Await(t, 0, "cube proxy listening", testkit.Msg("cube proxy listening"), serveWait)
 	conn, err := net.DialTimeout("tcp", proxyAddr, testkit.Scale(5*time.Second))

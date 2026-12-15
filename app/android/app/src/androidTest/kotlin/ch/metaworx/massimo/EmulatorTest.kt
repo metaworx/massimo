@@ -76,7 +76,7 @@ abstract class EmulatorTest {
 
     /** list waits for the connect page with its list read. */
     protected fun list() {
-        page.waitFor("location.href.startsWith(${q(Origins.CONNECT_URL)}) && $LIST_READY", "the list of servers")
+        page.waitConnectPage("the list of servers", LIST_READY)
     }
 
     /** reloadList loads the connect page again, as the app does at its start, and waits for its list. */

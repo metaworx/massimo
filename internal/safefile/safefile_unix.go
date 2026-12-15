@@ -130,6 +130,10 @@ func renameOver(tmp, path string, _ time.Duration) error { return os.Rename(tmp,
 // process holds it.
 func removeHeld(path string, _ time.Duration) error { return os.Remove(path) }
 
+// openHeld opens path to read; only Windows refuses that while another
+// process holds it.
+func openHeld(path string, _ time.Duration) (*os.File, error) { return os.Open(path) }
+
 // syncDir syncs the directory, so that the rename survives a power cut;
 // a file system that cannot is left as it is.
 func syncDir(dir string) {

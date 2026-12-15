@@ -61,9 +61,22 @@ class Page(private val sc: ActivityScenario<MainActivity>) {
     }
 
     /**
+     * waitConnectPage waits until the connect page is loaded and [and] is
+     * true in it. It is the first wait after a launch: until the connect
+     * page comes, the WebView shows a blank document, which is complete too
+     * and has the app's channel, and a script run in it is lost when the
+     * page replaces it.
+     */
+    fun waitConnectPage(what: String = "the connect page", and: String = "true") {
+        val url = JSONObject.quote(Origins.CONNECT_URL)
+        waitFor("location.href.startsWith($url) && document.readyState === 'complete' && ($and)", what)
+    }
+
+    /**
      * run runs [body], the body of an async function, in the page and
      * waits for its promise: the value it resolves, as JSON, or the
-     * failure of [what] with the error it rejects with.
+     * failure of [what] with the error it rejects with. A page replaced
+     * while the body runs takes the answer with it, and fails at once.
      */
     fun run(body: String, what: String, ms: Long = Wait.WAIT_MS): Any? {
         seq += 1
@@ -78,8 +91,10 @@ class Page(private val sc: ActivityScenario<MainActivity>) {
             """.trimIndent(),
             what,
         )
-        val raw = waitFor("window.$key", what, ms)
-        val o = JSONObject(JSONTokener(raw).nextValue() as String)
+        val raw = waitFor("('$key' in window) ? window.$key : '$REPLACED'", what, ms)
+        val answer = JSONTokener(raw).nextValue() as String
+        if (answer == REPLACED) fail("$what: the page was replaced while the script ran (now at ${url()})")
+        val o = JSONObject(answer)
         if (o.has("err")) fail("$what: ${o.getString("err")}")
         return o.opt("ok")
     }
@@ -129,6 +144,7 @@ class Page(private val sc: ActivityScenario<MainActivity>) {
     private companion object {
         const val EVAL_S = 15L
         const val POLL_EVAL_S = 5L
+        const val REPLACED = "replaced"
 
         fun truthy(r: String): Boolean = r != "null" && r != "false" && r != "\"\"" && r != "0" && r != "undefined"
     }

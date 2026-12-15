@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -38,22 +37,6 @@ func clearCubeEnv(t *testing.T) {
 }
 
 func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
-
-// freeAddr returns a loopback address whose port was free a moment ago;
-// another process can take it before serve listens on it. It stays for
-// what serve takes as an address alone, in the test's process or in a
-// child: -proxy, whose listener the log names by the address it was
-// given, and the Windows service test's -listen (docs/testing.md,
-// "Ports").
-func freeAddr(t *testing.T) string {
-	t.Helper()
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer free.Close()
-	return free.Addr().String()
-}
 
 // A listen address the update helper cannot ask /healthz at, port 0, a
 // service name or none, blocks updates from the API with the reason,

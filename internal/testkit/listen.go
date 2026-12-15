@@ -5,7 +5,9 @@ package testkit
 
 import (
 	"errors"
+	"math/rand/v2"
 	"net"
+	"strconv"
 	"syscall"
 	"testing"
 )
@@ -39,6 +41,35 @@ func ListenPacket(t testing.TB) net.PacketConn {
 	}
 	t.Cleanup(func() { pc.Close() })
 	return pc
+}
+
+// The ports FreeAddr chooses from.
+const freeAddrFirst, freeAddrPorts = 20000, 10000
+
+// FreeAddr returns an address of the loopback that was free a moment ago,
+// for a product that takes an address alone, where the test can hand it
+// no listener (Listen) and no listen hook (Ports): the built binary's
+// -proxy, the Windows service's -listen. Its port lies below those the
+// system chooses from for a listener at port 0 and for an outgoing
+// connection (from 32768 on Linux, 49152 on macOS and Windows), so that
+// neither the product's other listeners nor another test is given it
+// before the product listens on it. A port from there, learnt from a
+// listener closed, went to the product's own API listener at port 0. A
+// program that asks for that very port can still take it.
+func FreeAddr(t testing.TB) string {
+	t.Helper()
+	var err error
+	for range 100 {
+		var ln net.Listener
+		port := strconv.Itoa(freeAddrFirst + rand.IntN(freeAddrPorts))
+		if ln, err = net.Listen("tcp", net.JoinHostPort("127.0.0.1", port)); err != nil {
+			continue
+		}
+		defer ln.Close()
+		return ln.Addr().String()
+	}
+	t.Fatalf("testkit: no free port: %v", err)
+	return ""
 }
 
 // BindOrSkip ends a test whose listen failed with err: it skips the test

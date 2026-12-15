@@ -8,6 +8,8 @@ package update
 import (
 	"fmt"
 	"os"
+
+	"go.metaworx.ch/massimo/internal/safefile"
 )
 
 // openNoFollow refuses a symbolic link; without O_NOFOLLOW the check
@@ -23,5 +25,7 @@ func openNoFollow(path string) (*os.File, error) {
 	if fi.Mode()&os.ModeSymlink != 0 {
 		return nil, fmt.Errorf("%s is a symbolic link", path)
 	}
-	return os.Open(path)
+	// The server may write the next request in the same moment (a second
+	// POST), and Windows refuses the open while it renames it over.
+	return safefile.Open(path, 0)
 }

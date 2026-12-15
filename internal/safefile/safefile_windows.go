@@ -86,6 +86,16 @@ func removeHeld(path string, wait time.Duration) error {
 	return whileHeld(wait, func() error { return os.Remove(path) })
 }
 
+// openHeld opens path to read, retrying for wait while another process
+// holds it or renames it, as renameOver does.
+func openHeld(path string, wait time.Duration) (f *os.File, err error) {
+	err = whileHeld(wait, func() error {
+		f, err = os.Open(path)
+		return err
+	})
+	return f, err
+}
+
 // whileHeld runs op until it succeeds, fails otherwise than by a held
 // file, or wait (renameHeldWait if 0) has passed.
 func whileHeld(wait time.Duration, op func() error) error {
