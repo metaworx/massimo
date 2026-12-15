@@ -18,8 +18,11 @@
  * a sign-out (forgetFailed).
  *
  * The resets of the person's second factor (factor_resets, AP
- * SecondFactor v1.8, Block 11; FactorReset.tsx) are alerts of the log
- * too, settled by the same call; they have no Hide.
+ * SecondFactor v1.8, Block 11; FactorReset.tsx) are findings of the audit,
+ * which only a holder of audit settles (v1.20, Block 32): the notice's
+ * Dismiss hides one from this person's page and settles nothing, kept as
+ * the preference factor_resets.hidden, {"lines": [<id>, …]}, or in this
+ * browser, as the hiding of the attempts is.
  */
 
 import { computed } from "@preact/signals";
@@ -36,6 +39,13 @@ const HIDDEN_PREF = "signins.hidden";
 
 /** HIDDEN_KEY is where a browser keeps that for a user without preferences: this and the user's name. */
 const HIDDEN_KEY = "massimo.signins.hidden.";
+
+/** DISMISSED_PREF is the preference that keeps which resets a user dismissed, and DISMISSED_KEY the browser's for a user without preferences. */
+const DISMISSED_PREF = "factor_resets.hidden";
+const DISMISSED_KEY = "massimo.factor_resets.hidden.";
+
+/** DISMISSED_KEPT is how many dismissed resets are kept, the newest. */
+const DISMISSED_KEPT = 20;
 
 /** Whose hiding the notice follows: the user's name, whether the server keeps it (canSync, login.js) or this browser, and the two as one text. */
 interface Owner {
@@ -59,16 +69,23 @@ export const failed = live({
   hiddenOf: "",
   /** Every attempt up to this line of the log is hidden. */
   hidden: 0,
-  /** The attempts and resets settled from the notices, which who is in, read before that, still lists. */
+  /** The attempts settled from the notice, which who is in, read before that, still lists. */
   settled: new Set<number>(),
+  /** The resets the person dismissed (DISMISSED_PREF). */
+  dismissed: new Set<number>(),
   /** Where the focus is asked to go once an attempt's That was me has taken its line away: the line of the attempt of this id, 0 for ☰'s button, null for nowhere. */
   focus: null as number | null,
   /** The same, of the resets' notice, once a Dismiss has taken its line away. */
   resetFocus: null as number | null,
 });
 
-/** resets are the resets of the person's second factor their notice stands for, newest first: those who is in lists that are not dismissed from here. */
-export const resets = computed<FactorResetNotice[]>(() => (me.value?.factor_resets || []).filter((r) => !failed.settled.has(r.id)));
+/** resets are the resets of the person's second factor their notice stands for, newest first: those who is in lists that the person did not dismiss; none before the dismissals have been read. */
+export const resets = computed<FactorResetNotice[]>(() => {
+  const list = me.value?.factor_resets;
+  const o = list?.length ? owner() : null;
+  if (!list || !o || failed.hiddenOf !== o.key) return [];
+  return list.filter((r) => !failed.dismissed.has(r.id));
+});
 
 /**
  * attempts are those the notice stands for, newest first: those who is
@@ -88,9 +105,16 @@ function hiddenUpTo(v: unknown): number {
   return Number.isSafeInteger(all) && (all as number) > 0 ? (all as number) : 0;
 }
 
-/** take takes the hiding read for an owner. */
-function take(of: Owner, v: unknown): void {
+/** dismissedIds are the lines a kept dismissal names, none where it is none. */
+function dismissedIds(v: unknown): Set<number> {
+  const lines = (v as { lines?: unknown } | null | undefined)?.lines;
+  return new Set(Array.isArray(lines) ? lines.filter((n) => Number.isSafeInteger(n) && n > 0) : []);
+}
+
+/** take takes the hiding and the dismissals read for an owner. */
+function take(of: Owner, v: unknown, dismissed: unknown): void {
   failed.hidden = hiddenUpTo(v);
+  failed.dismissed = dismissedIds(dismissed);
   failed.hiddenOf = of.key;
 }
 
@@ -109,12 +133,18 @@ export async function readHidden(): Promise<void> {
   if (!o || o.key === failed.hiddenOf || o.key === reading) return;
   if (!o.synced) {
     let v: unknown = null;
+    let d: unknown = null;
     try {
       v = JSON.parse(readStored(HIDDEN_KEY + o.name) || "null");
     } catch {
       v = null;
     }
-    take(o, v);
+    try {
+      d = JSON.parse(readStored(DISMISSED_KEY + o.name) || "null");
+    } catch {
+      d = null;
+    }
+    take(o, v, d);
     return;
   }
   const n = session();
@@ -122,7 +152,7 @@ export async function readHidden(): Promise<void> {
   try {
     // every key, {} for none: the key alone would answer 404 before the first Hide
     const prefs = await api<Record<string, unknown>>("GET", "api/v1/me/preferences");
-    if (stillSession(n)) take(o, prefs?.[HIDDEN_PREF]);
+    if (stillSession(n)) take(o, prefs?.[HIDDEN_PREF], prefs?.[DISMISSED_PREF]);
   } catch {
     // read again at the next call
   } finally {
@@ -194,11 +224,32 @@ export function settleAttempt(id: number): Promise<void> {
   });
 }
 
-/** dismissReset is a reset's Dismiss (D94-C): its line settled as settleAttempt settles an attempt's. */
-export function dismissReset(id: number): Promise<void> {
-  return settleLine(id, () => {
-    failed.resetFocus = next(() => resets.peek(), id);
-  });
+/**
+ * dismissReset is a reset's Dismiss (D94-C; v1.20, Block 32, D126-A): the
+ * reset hidden from this person's page and the hiding kept, the focus asked
+ * for on the one listed in its place. It settles nothing: the finding stays
+ * open for whoever holds audit, and My profile keeps saying the last reset.
+ * A save that fails is said on the message line; this page keeps it hidden
+ * all the same.
+ */
+export async function dismissReset(id: number): Promise<void> {
+  const o = owner();
+  if (!o) return;
+  const at = Math.max(resets.peek().findIndex((a) => a.id === id), 0);
+  failed.dismissed = new Set(failed.dismissed).add(id);
+  const listed = resets.peek().slice(0, LISTED);
+  failed.resetFocus = listed.length ? listed[Math.min(at, listed.length - 1)].id : 0;
+  const doc = { lines: [...failed.dismissed].slice(-DISMISSED_KEPT) };
+  if (!o.synced) {
+    store(DISMISSED_KEY + o.name, JSON.stringify(doc));
+    return;
+  }
+  const n = session();
+  try {
+    await api("PUT", "api/v1/me/preferences/" + DISMISSED_PREF, doc);
+  } catch (e) {
+    if (stillSession(n)) showMessage(t("signins.hideFailed", { error: (e as Error).message }), false);
+  }
 }
 
 /** forgetFailed forgets, at a sign-out, whose hiding was read and what was settled from the notice (MassimoParts.signedOut, index.ts). */
@@ -207,6 +258,7 @@ export function forgetFailed(): void {
   failed.hiddenOf = "";
   failed.hidden = 0;
   failed.settled = new Set();
+  failed.dismissed = new Set();
   failed.focus = null;
   failed.resetFocus = null;
 }

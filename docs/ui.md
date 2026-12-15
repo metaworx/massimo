@@ -2063,11 +2063,24 @@ is, **Your second factor was reset**,
 with each reset's date and time and who did it
 ("on the server's command line" where nobody signed in did),
 and under them "If you did not ask for it, tell whoever manages the users."
-**Dismiss**, each reset's own, settles it for everyone,
-as the log's **Settle** does, the focus going on as with **That was me**.
+**Dismiss**, each reset's own, hides it from this page and settles nothing
+(AP SecondFactor v1.20, Block 32): the hiding is kept as the preference
+`factor_resets.hidden`, or in the browser where the user has no preferences,
+and the focus goes on as with **That was me**.
 There is no Hide.
-The notice also goes once the user sets a new second factor up.
-Whoever may settle it has it among the log's open alerts until then.
+The notice goes once the user sets a new second factor up, which settles no
+finding either: only a holder of `audit` settles it, among the log's open
+alerts, and not the one who made the reset unless an owner.
+
+My profile keeps a line under the second factor's notice, "2FA reset on
+<time> by <name>" ("by an administrator on the server" for the command line),
+from `last_factor_reset` of `GET /api/v1/me`, for as long as the last reset
+stands, until the user next sets a factor up; it cannot be dismissed, so that
+the real user sees it where someone else closed the notice (D123-A).
+
+System settings → Users has the switch **A reset of a second factor is
+settled by someone other than whoever made it** (`auth.reset_settle_by_other`,
+on by default), which only an owner can use; others see it greyed.
 
 ### The second factor's warning and its dialog
 

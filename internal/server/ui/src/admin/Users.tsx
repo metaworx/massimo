@@ -47,10 +47,10 @@ import { loadTokens } from "../shared/account";
 import { UserNameField, useNameCheck } from "../shared/username";
 import { useListWait } from "../shared/password";
 import { CreatePassword, useCreatePassword } from "../shared/createpassword";
-import { can, firstOwnerOf, isMe, me, own as ownToken } from "../shared/me";
+import { can, firstOwnerOf, isMe, me, ownerOf, own as ownToken } from "../shared/me";
 import { askOwner, keptOpen } from "../shared/owner";
-import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordFormKey, passwordLogin, passwordReveal, reads, said, userFormKey, userUI, users } from "./store";
-import { createUser, keepOpenOff, makeCode, mayManage, mayPassword, removeUser, resetSecondFactor, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, usersAdmin, usersMsg } from "./sendUsers";
+import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordFormKey, passwordLogin, passwordReveal, reads, resetSettle, said, userFormKey, userUI, users } from "./store";
+import { createUser, keepOpenOff, makeCode, mayManage, mayPassword, removeUser, resetSecondFactor, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, setResetSettle, usersAdmin, usersMsg } from "./sendUsers";
 import { cardBadges, cardMenu, cardMenuButton, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 import { useLook } from "../shared/look";
@@ -638,6 +638,7 @@ function PasswordLogin() {
   useLook();
   const on = useSetOnceRead(passwordLogin.value, false);
   const eye = useSetOnceRead(passwordReveal.value, true);
+  const settle = useSetOnceRead(resetSettle.value, true);
   const list = users.list;
   const left = list.filter((u) => u.has_password && u.auth_version === 1).length;
   return (
@@ -646,6 +647,8 @@ function PasswordLogin() {
       <p id="password-login-hint" class="muted small">{users.loaded ? (left ? tn("users.passwordLoginHint", left) : t("users.passwordLoginNone")) : ""}</p>
       <Switch id="password-reveal" label={t("users.passwordReveal")} checked={eye.value} disabled={eye.unread} onChange={(v) => eye.set(v, setPasswordReveal)} />
       <p id="password-reveal-hint" class="muted small">{t("users.passwordRevealHint")}</p>
+      <Switch id="reset-settle" label={t("users.resetSettle")} checked={settle.value} disabled={settle.unread || !ownerOf()} onChange={(v) => settle.set(v, setResetSettle)} />
+      <p id="reset-settle-hint" class="muted small">{t("users.resetSettleHint")}</p>
       <KeyIdle />
     </div>
   );

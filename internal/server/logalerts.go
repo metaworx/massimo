@@ -27,10 +27,11 @@ package server
 // person's own are in GET /api/v1/me (D5-B). Its settled line is the
 // audit's, as its own line is, and the alerts read the settled lines
 // whatever their reader may see, so that a settle holds for everyone
-// (D10-A). A reset of a user's second factor (second_factor_reset) goes
-// by the name in its line as a failed sign-in does, in all of that (AP
-// SecondFactor v1.8, D94-C), and the user's setting a new factor up
-// settles it too. A person's mark of an alert seen hides it
+// (D10-A). A reset of a user's second factor (second_factor_reset) is the
+// audit's line too, but a person with audit alone settles it, and neither
+// the user's own new factor nor users nor guests do; whoever made the reset
+// does not, an owner excepted, unless the setting says otherwise (AP
+// SecondFactor v1.20, Block 32; D59-A of AP Dropdowns). A person's mark of an alert seen hides it
 // from that person alone, unless the alerts are asked for with the
 // marked ones (seen=true), every open alert and whether it is seen
 // (D2-B), each with its line on request (lines=true, D4-A). A device's
@@ -149,9 +150,9 @@ var settleRules = map[string]settleRule{
 	// (signInRights), and no later sign-in of the name (AP FailedSignIns
 	// v1.0, D1-C)
 	"login_failed": {},
-	// a reset of a user's second factor: a person's settle, of who may
-	// settle it (signInRights), or the settled line the server writes once
-	// the user sets a factor up (AP SecondFactor v1.8, D94-C)
+	// a reset of a user's second factor: a person's settle, of a holder of
+	// audit (factorResetSettles; AP SecondFactor v1.20, Block 32); the
+	// user's setting a factor up settles nothing
 	"second_factor_reset": {},
 	// the server's own: an update failed or rolled back, the log's file
 	// not rotated, an address locked out, a restart, a reboot or an
@@ -378,13 +379,37 @@ func unsettled(lines, settling []event, now time.Time) []logAlert {
 }
 
 // namedKinds are the kinds whose line names a user, in its summary's
-// user: an alert that the user of that name may settle, as whoever
-// manages that user may (signInRights), and is told of in GET /api/v1/me:
-// a failed sign-in, and a reset of the user's second factor.
+// user, and is the audit's: a failed sign-in, and a reset of the user's
+// second factor.
 var namedKinds = []string{"login_failed", kindFactorReset}
+
+// signInKinds are those of namedKinds that the user of that name may settle,
+// as whoever manages that user may (signInRights), and is told of in GET
+// /api/v1/me as an alert: a failed sign-in. A reset of the second factor is
+// not among them: only a holder of audit settles it, whoever the user is
+// (factorResetSettles; AP SecondFactor v1.20, Block 32, Dropdowns.D59-A),
+// and the user's notice of it (factorResetsOf) settles nothing.
+var signInKinds = []string{"login_failed"}
 
 // ofName reports whether a kind is one of namedKinds.
 func ofName(kind string) bool { return slices.Contains(namedKinds, kind) }
+
+// factorResetSettles reports whether p may settle the finding of a reset of
+// a user's second factor, the line: a holder of audit alone; and, with byOther
+// (the setting auth.reset_settle_by_other, on by default), not the user who
+// made the reset, who is the line's user, unless p is an owner, who settles
+// their own. A reset from the command line has no user, and any holder of
+// audit settles it. With byOther off the one who made it settles it too, with
+// audit all the same (D122-A).
+func factorResetSettles(p *principal, line *event, byOther bool) bool {
+	switch {
+	case !p.has("audit"):
+		return false
+	case !byOther || line.userID == 0 || !p.named() || isOwner(p):
+		return true
+	}
+	return p.user.ID != line.userID && p.realUserID() != line.userID
+}
 
 // logAlerts are the log's unsettled warnings and errors as p reads them,
 // of every Cube with a row in the store and of the server, audit's lines
@@ -414,8 +439,9 @@ func (s *Server) logAlerts(ctx context.Context, st *store.Store, p *principal) (
 	}
 	if !audit && (p.has("users") || p.has("guests")) {
 		// Read apart from the audit's other lines, which p does not see,
-		// so that those take no place among the lines read.
-		named, err := s.namedLines(ctx, st, time.Time{}, namedKinds...)
+		// so that those take no place among the lines read; a reset of a
+		// second factor is not among them (D128-A).
+		named, err := s.namedLines(ctx, st, time.Time{}, signInKinds...)
 		if err != nil {
 			return nil, err
 		}
@@ -431,8 +457,12 @@ func (s *Server) logAlerts(ctx context.Context, st *store.Store, p *principal) (
 		return nil, err
 	}
 	out := unsettled(lines, settling, time.Now())
+	byOther := st.ResetSettleByOther(ctx)
 	for i := range out {
-		if ofName(out[i].Kind) {
+		switch out[i].Kind {
+		case kindFactorReset:
+			out[i].Settle = factorResetSettles(p, out[i].line, byOther)
+		case "login_failed":
 			out[i].Settle = rights.may(out[i].line)
 		}
 	}
@@ -560,7 +590,7 @@ func (s *Server) ownAlerts(ctx context.Context, st *store.Store, p *principal) (
 	if !p.named() || !selfOf(p, p.user.Name) {
 		return nil, nil
 	}
-	lines, err := s.namedLines(ctx, st, p.user.CreatedAt, namedKinds...)
+	lines, err := s.namedLines(ctx, st, p.user.CreatedAt, signInKinds...)
 	if err != nil {
 		return nil, err
 	}
@@ -580,29 +610,35 @@ func (s *Server) openAmong(ctx context.Context, st *store.Store, lines []event) 
 	return out, nil
 }
 
-// settleFactorResets settles the open resets of u's second factor, which u
-// has just set up anew (AP SecondFactor v1.8, D94-C), each by a settled
-// line naming u, as a person's settle writes one. A log that cannot be
-// read leaves them open, for a person to settle.
-func (s *Server) settleFactorResets(ctx context.Context, u store.User) {
+// factorResetsOf are the resets of u's second factor since u last set one
+// up, settled or not, newest first (GET /api/v1/me, the sign-in's step that
+// sets a factor up; AP SecondFactor v1.20, Block 32, D126-A, D127-A): the
+// lines of the log with u's name from when the account was made, and, where
+// u has a factor, after it was made. A log that cannot be read says none.
+func (s *Server) factorResetsOf(ctx context.Context, u store.User) []factorResetNotice {
 	st := s.opts.Store
-	s.settleMu.Lock()
-	defer s.settleMu.Unlock()
 	lines, err := s.namedLines(ctx, st, u.CreatedAt, kindFactorReset)
+	var since time.Time
 	if err == nil {
-		lines = slices.DeleteFunc(lines, func(ev event) bool { return signInName(&ev) != u.Name || ev.Time.Before(u.CreatedAt) })
-		var open []logAlert
-		if open, err = s.openAmong(ctx, st, lines); err == nil {
-			for _, a := range open {
-				ev := systemEvent("settled", u.ID, map[string]any{"line": a.ID, "kind": a.Kind})
-				ev.audit = true
-				s.logServer(ev)
-			}
+		var f store.Factor
+		var has bool
+		if f, has, err = st.Factor(ctx, u.ID); has {
+			since = f.CreatedAt
 		}
 	}
 	if err != nil {
-		s.log.Warn("api: the resets of a second factor not settled", "user", u.Name, "error", err)
+		s.log.Warn("api: the resets of a second factor not read", "user", u.Name, "error", err)
+		return nil
 	}
+	var out []factorResetNotice
+	for i := len(lines) - 1; i >= 0; i-- {
+		ev := lines[i]
+		if signInName(&ev) != u.Name || ev.Time.Before(u.CreatedAt) || !since.IsZero() && !ev.Time.After(since) {
+			continue
+		}
+		out = append(out, factorResetNotice{ID: ev.ID, Time: ev.Time, By: summaryText(&ev, "by")})
+	}
+	return out
 }
 
 // flagAlerts are a Cube's devices' flags set now, each at the line that

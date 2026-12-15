@@ -105,6 +105,10 @@ func TestUserRefusalCodes(t *testing.T) {
 	}
 	setter := userToken(t, st, "setter1", "setter")
 	userToken(t, st, "viewer1", store.RoleViewer)
+	if _, err := st.AddRole(ctx, store.Role{Key: "tuner", Capabilities: []string{"read", "settings"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	tuner := userToken(t, st, "tuner1", "tuner")       // settings, not an owner
 	lena := userToken(t, st, "lena", store.RoleViewer) // no password: an identity is its one way in
 	lenaUser, _, _ := st.User(ctx, "lena")
 	bob, _, _ := st.User(ctx, "viewer1")
@@ -257,6 +261,8 @@ func TestUserRefusalCodes(t *testing.T) {
 			"integration_unknown", `{"integration":"nope"}`, "no integration nope"},
 		{"keep_open with users", "PUT", "/api/v1/settings", "secret", `{"auth.keep_open":true}`, 409,
 			"setting_keep_open_users", `{"setting":"auth.keep_open"}`, "auth.keep_open counts only on a server without users: this one has users"},
+		{"a setting only an owner changes", "PUT", "/api/v1/settings", tuner, `{"` + store.ResetSettleByOtherKey + `":false}`, 403,
+			"setting_owner_only", `{"setting":"` + store.ResetSettleByOtherKey + `"}`, "only an owner changes " + store.ResetSettleByOtherKey},
 		{"announce not among its choices", "PUT", "/api/v1/settings", "secret", `{"announce":"loud"}`, 400,
 			"setting_choice_bad", `{"choices":"` + strings.Join(announceValues, ", ") + `","setting":"announce"}`,
 			"announce: want one of " + strings.Join(announceValues, ", ") + ", or null for auto"},

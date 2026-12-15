@@ -48,12 +48,13 @@ mounter("kept-changes-slot", () => <KeptChanges />)();
 mounter("open-banner-slot", () => <Banner />)();
 Object.assign(dialogs, { choose: askChoose, keepCode });
 
-// Where who is in lists failed sign-ins, up to which line the person hid
-// them is read at once, before any is drawn, and again at each minute of
-// the page while it could not be read (failed.ts, which reads it once).
+// Where who is in lists failed sign-ins or resets of the second factor, up to
+// which line the person hid the first and which of the second they dismissed
+// is read at once, before any is drawn, and again at each minute of the page
+// while it could not be read (failed.ts, which reads it once).
 effect(() => {
   void minuteNow.value;
-  if (me.value?.failed_sign_ins?.length) untracked(() => { readHidden(); });
+  if (me.value?.failed_sign_ins?.length || me.value?.factor_resets?.length) untracked(() => { readHidden(); });
 });
 
 /**

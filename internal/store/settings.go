@@ -359,6 +359,24 @@ func (s *Store) PasswordReveal(ctx context.Context) bool {
 	return !ok || on
 }
 
+// ResetSettleByOtherKey says that the finding of a reset of a user's second
+// factor is settled by someone other than whoever made the reset (true by
+// default; AP SecondFactor v1.20, Block 32, D125-A): an owner excepted, who
+// settles their own. Off, the person who made it settles it too, with audit
+// all the same (D122-A). Only owners change it.
+const ResetSettleByOtherKey = "auth.reset_settle_by_other"
+
+// ResetSettleByOther reports whether the finding of a reset is settled by
+// another than whoever made it; a setting that cannot be read counts as the
+// default, on.
+func (s *Store) ResetSettleByOther(ctx context.Context) bool {
+	on, ok, err := s.SettingBool(ctx, ResetSettleByOtherKey)
+	if err != nil && ctx.Err() == nil {
+		s.log.Warn("store: the reset settle setting not read; it stays on", "error", err)
+	}
+	return !ok || on
+}
+
 // AnnounceKey says whether serve announces itself on the LAN by mDNS:
 // AnnounceAuto (the default), on unless it listens on a loopback address;
 // AnnounceOn or AnnounceOff. It applies at the next start, and -announce

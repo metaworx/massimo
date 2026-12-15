@@ -547,7 +547,10 @@ def test_a_reset_user_puts_the_setup_off_and_is_told(new_context, case, watch, g
     one said; then the setup, with who reset the factor, which "Later, with
     a code" puts off: the next code is shown once and the user is in, told
     of the reset at the top of every page, in every language without a
-    sideways scroll, until Dismiss. The next sign-in asks the new code."""
+    sideways scroll, until Dismiss, which hides it from the page and
+    settles nothing (AP SecondFactor v1.20, Block 32); My profile keeps
+    saying it, which cannot be dismissed. The next sign-in asks the new
+    code."""
     name = user_name(case, "reset")
     notice = "#factor-reset"
     try:
@@ -585,16 +588,33 @@ def test_a_reset_user_puts_the_setup_off_and_is_told(new_context, case, watch, g
             frames(page)
             assert scroll_width(page) <= case.width, f"no sideways scroll in {lang}: {scroll_width(page)} px"
         page.evaluate("() => changeLanguage('auto').then(applyLanguage)")
+        token = page.evaluate("state.token")
         page.locator(notice + " li button").click()
         page.locator(notice + " li").wait_for(state="detached")
-        assert "factor_resets" not in api_call("GET", "api/v1/me", token=page.evaluate("state.token")), "settled at the server"
+        assert wait_until(page, "!!state.me && !!state.me.last_factor_reset", 5), "the profile's line is of the server's"
+        assert api_call("GET", "api/v1/me", token=token).get("factor_resets"), "the dismissal settles nothing at the server"
+        assert api_call("GET", "api/v1/me/preferences", token=token).get("factor_resets.hidden", {}).get("lines"), "the hiding is kept"
+        open_alerts = [a for a in api_call("GET", "api/v1/log/alerts")["alerts"] if a["kind"] == "second_factor_reset"]
+        assert open_alerts and all(a.get("settle") for a in open_alerts), "the finding stays open for the audit"
+        show_view(page, "profile")
+        line = page.locator("#me-factor-reset")
+        line.wait_for()
+        want = page.evaluate("() => t('profile.factorReset', { time: '@@', name: 'owner' })")
+        before, after = want.split("@@")
+        said = line.inner_text()
+        assert said.startswith(before) and said.endswith(after), f"the profile says the reset: {said!r}"
+        assert not line.locator("button").count(), "no way to close it"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the line"
+        page.reload()
+        page.locator("#me-factor-reset").wait_for()
+        assert not page.locator(notice + " li").count(), "the dismissal is kept over a reload"
 
         again = own_page(new_context, guard, watch, ready="card")
         at_the_one_time_code(again, name)
         again.locator("#login-code").fill(next_code)
         again.locator(SUBMIT).click()
         again.locator(".factor-qr").wait_for()
-        assert not again.locator("#login-second .second-reset").count(), "the reset dismissed: nothing said of it"
+        assert again.locator("#login-second .second-reset").count(), "the setup still says who reset it: dismissing settles nothing"
     finally:
         after_pages(lambda: remove_user(name))
 
@@ -615,8 +635,11 @@ def test_a_reset_user_sets_it_up_again(new_context, case, watch, guard, after_pa
         page.locator(".factor-kept").click()
         signed_in(page, name)
         frames(page)
-        assert not page.locator("#factor-reset li").count(), "the new factor settles the reset"
+        assert not page.locator("#factor-reset li").count(), "the new factor takes the notice away"
         assert factor_of(name)["enabled"], "on"
+        token = page.evaluate("state.token")
+        assert "last_factor_reset" not in api_call("GET", "api/v1/me", token=token), "and the profile's line"
+        assert any(a["kind"] == "second_factor_reset" for a in api_call("GET", "api/v1/log/alerts")["alerts"]), "the finding stays open: only audit settles it"
     finally:
         after_pages(lambda: remove_user(name))
 
@@ -1540,3 +1563,41 @@ def test_the_icon_is_chosen_under_appearance(new_context, case, watch, guard, af
         pill_parts(page, "keys", False)
     finally:
         after_pages(lambda: remove_user(name), lambda: remove_role(key), unmark)
+
+
+def test_reset_settle_switch_is_the_owners(new_context, case, watch, guard, after_pages):
+    """System settings → Users has the switch of auth.reset_settle_by_other
+    (AP SecondFactor v1.20, Block 32, D125-A): on by default, an owner flips
+    it and it is written; a user with settings that is no owner sees it
+    greyed."""
+    boss, other, role = user_name(case, "settleboss"), user_name(case, "settleother"), f"sf-settle-{case.width}-{case.lang}"
+    try:
+        remove_user(boss)
+        remove_user(other)
+        remove_role(role)
+        api_call("POST", "api/v1/roles", {"key": role, "capabilities": ["read", "settings", "users"]})
+        api_call("POST", "api/v1/users", {"name": boss, "role": "owner", "password": FACTOR_PASSWORD})
+        api_call("POST", "api/v1/users", {"name": other, "role": role, "password": FACTOR_PASSWORD})
+        page = own_page(new_context, guard, watch, ready="card")
+        sign_in(page, boss, FACTOR_PASSWORD)
+        show_view(page, "system")
+        switch = page.locator("#reset-settle")
+        switch.wait_for(state="attached")
+        assert wait_until(page, "!document.getElementById('reset-settle').disabled", 5), "enabled once its setting is read, for an owner"
+        assert switch.is_checked(), "on by default"
+        says(page, "label.switch:has(#reset-settle)", "users.resetSettle")
+        says(page, "#reset-settle-hint", "users.resetSettleHint")
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        try:
+            page.locator("label.switch", has=switch).locator(".slider").click()
+            assert wait_until(page, "!document.getElementById('reset-settle').checked", 5), "off"
+            assert api_call("GET", "api/v1/settings")["auth.reset_settle_by_other"]["value"] == "false", "written"
+        finally:
+            api_call("PUT", "api/v1/settings", {"auth.reset_settle_by_other": None})
+        second = own_page(new_context, guard, watch, ready="card")
+        sign_in(second, other, FACTOR_PASSWORD)
+        show_view(second, "system")
+        second.locator("#reset-settle").wait_for(state="attached")
+        assert wait_until(second, "document.getElementById('reset-settle').disabled", 5), "greyed for a user who is no owner"
+    finally:
+        after_pages(lambda: remove_user(boss), lambda: remove_user(other), lambda: remove_role(role))

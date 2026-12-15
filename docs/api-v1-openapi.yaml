@@ -762,7 +762,9 @@ paths:
         /api/v1/log/alerts/{id}/settle); absent where there are none, and
         through an integration, for an integration's user and outside users
         mode. factor_resets lists the resets of the user's second factor
-        that nobody has settled yet, to the same callers.
+        since the user last set one up, settled or not, to the same
+        callers, and last_factor_reset the newest of them, which My
+        profile keeps saying until a factor is set up.
       responses:
         "200":
           description: The caller
@@ -4474,11 +4476,15 @@ paths:
         (login_failed) is settled by a person's settle alone, of who may
         settle it, which a later sign-in of the name does not do. A reset
         of a user's second factor (second_factor_reset) goes as a failed
-        sign-in does in all of this, and is settled too once the user sets
-        a factor up. The audit's lines for a holder of audit only, but for
-        these two, which are there also for whoever may settle them with
-        users, every one, or with guests, those on the name of a guest it
-        reaches; each carries settle for a caller who may settle it. One
+        sign-in does in the audit's lines, but only a holder of audit has it
+        and settles it, not the user, not users or guests, and not the
+        user's setting a factor up (AP SecondFactor v1.20, Block 32); nor
+        does the user who made the reset, an owner excepted, while the
+        setting auth.reset_settle_by_other is on. The audit's lines for a
+        holder of audit only, but for a failed sign-in, which is there also
+        for whoever may settle it with users, every one, or with guests,
+        those on the name of a guest it reaches; each carries settle for a
+        caller who may settle it. One
         on the caller's own name that none of audit, users and guests
         shows the caller is not listed here but in GET /api/v1/me. The alerts the signed-in user marked seen
         (the preference log.seen) are left out, unless seen asks for them.
@@ -4514,8 +4520,10 @@ paths:
         name's; by a holder of guests, one on the name of a guest it
         reaches; and by the user of that name, signed in and not through
         an integration, for one since the account was made, also where it
-        is not among their alerts; its settled line is the audit's. So is
-        a reset of a second factor (second_factor_reset). No body. Sends nothing to a Cube; audited as log.settle, target
+        is not among their alerts; its settled line is the audit's. A reset
+        of a second factor (second_factor_reset) is settled by a holder of
+        audit alone, whom auth.reset_settle_by_other holds off its own
+        reset unless an owner; its settled line is the audit's too. No body. Sends nothing to a Cube; audited as log.settle, target
         line:<id>.
       parameters:
         - {name: id, in: path, required: true, description: "The alert's line, its id in the log", schema: {type: integer, minimum: 1, example: 4717}}
@@ -4720,6 +4728,7 @@ paths:
                 integrations.requests: {value: "true", default: "true", set: false, in_effect: "true", applies: now}
                 auth.keep_open: {value: "false", default: "false", set: false, in_effect: "false", applies: now}
                 auth.password_reveal: {value: "true", default: "true", set: false, in_effect: "true", applies: now}
+                auth.reset_settle_by_other: {value: "true", default: "true", set: false, in_effect: "true", applies: now}
                 announce: {value: auto, default: auto, set: false, in_effect: "off", applies: restart}
                 update.channel: {value: alpha, default: alpha, set: false, in_effect: alpha, applies: now}
                 update.auto: {value: "off", default: "off", set: false, in_effect: "off", applies: now}
@@ -4767,7 +4776,11 @@ paths:
         with an integration's; true is 409 on a server with regular
         users); auth.password_reveal, true or false, whether the web UI's
         password fields offer their eye (true by default; GET /healthz says
-        it before anyone signs in); announce, auto, on or off,
+        it before anyone signs in); auth.reset_settle_by_other, true or
+        false, whether the finding of a reset of a second factor is settled
+        by someone other than whoever made the reset, an owner excepted
+        (true by default; settling it takes audit either way; only an owner
+        writes it, 403 setting_owner_only); announce, auto, on or off,
         the announcement on the LAN at the next start; update.channel, devel, nightly, alpha, beta, rc or stable,
         the releases the box takes (its own flavour's and every more
         stable one's; the default is the build's flavour); update.auto, off
@@ -7454,10 +7467,10 @@ components:
         remote: {type: string, description: The address it came from}
     FactorResetNotice:
       type: object
-      description: A reset of the user's own second factor that nobody has settled yet
+      description: A reset of the user's own second factor since the user last set one up
       required: [id, time]
       properties:
-        id: {type: integer, description: "Its line's id in the log, which POST /api/v1/log/alerts/{id}/settle settles"}
+        id: {type: integer, description: "Its line's id in the log, which the page's dismissal names; the user does not settle it"}
         time: {type: string, format: date-time}
         by: {type: string, description: "The name of the user who reset it; absent for a reset on the server's command line"}
     Me:
@@ -7492,8 +7505,11 @@ components:
           items: {$ref: "#/components/schemas/FailedSignIn"}
         factor_resets:
           type: array
-          description: "The resets of the user's second factor that nobody has settled yet, newest first; absent as failed_sign_ins is"
+          description: "The resets of the user's second factor since the user last set one up, settled or not, newest first; absent as failed_sign_ins is"
           items: {$ref: "#/components/schemas/FactorResetNotice"}
+        last_factor_reset:
+          description: "The newest of factor_resets, which My profile keeps saying until the user sets a factor up; absent where there is none"
+          allOf: [{$ref: "#/components/schemas/FactorResetNotice"}]
         integration:
           type: object
           nullable: true

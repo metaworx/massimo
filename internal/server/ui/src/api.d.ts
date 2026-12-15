@@ -1142,10 +1142,11 @@ export interface FailedSignIn {
   remote: string;
 }
 
-/** A reset of the user's own second factor that nobody has settled yet */
+/** A reset of the user's own second factor since the user last set one up */
 export interface FactorResetNotice {
   /**
-   * Its line's id in the log, which POST /api/v1/log/alerts/{id}/settle settles
+   * Its line's id in the log, which the page's dismissal names; the user does
+   * not settle it
    */
   id: number;
   /** @format date-time */
@@ -1216,10 +1217,15 @@ export interface Me {
    */
   failed_sign_ins?: FailedSignIn[];
   /**
-   * The resets of the user's second factor that nobody has settled yet, newest
-   * first; absent as failed_sign_ins is
+   * The resets of the user's second factor since the user last set one up,
+   * settled or not, newest first; absent as failed_sign_ins is
    */
   factor_resets?: FactorResetNotice[];
+  /**
+   * The newest of factor_resets, which My profile keeps saying until the user
+   * sets a factor up; absent where there is none
+   */
+  last_factor_reset?: FactorResetNotice;
   /**
    * The registered integration whose key it is; null for any other key, and on
    * an open server, which does not look at the key (mode open)

@@ -236,10 +236,15 @@ type meView struct {
 	// signed in and not through an integration; absent for anyone else
 	// and where there are none.
 	FailedSignIns []failedSignIn `json:"failed_sign_ins,omitempty"`
-	// FactorResets are the resets of the person's second factor that
-	// nobody has settled yet, newest first (AP SecondFactor v1.8, D94-C):
-	// for whom FailedSignIns is, and absent as it is.
+	// FactorResets are the resets of the person's second factor since
+	// they last set one up, settled or not, newest first (AP SecondFactor
+	// v1.8, D94-C; v1.20, Block 32, D126-A): for whom FailedSignIns is,
+	// and absent as it is. The page's notice hides one the person
+	// dismissed, which settles nothing.
 	FactorResets []factorResetNotice `json:"factor_resets,omitempty"`
+	// LastFactorReset is the newest of them, which My profile keeps
+	// saying until the person sets a factor up (D123-A, D127-A).
+	LastFactorReset *factorResetNotice `json:"last_factor_reset,omitempty"`
 }
 
 // failedSignIn is a failed sign-in on one's own name as GET /api/v1/me
@@ -253,7 +258,7 @@ type failedSignIn struct {
 // factorResetNotice is a reset of one's own second factor as GET
 // /api/v1/me lists it.
 type factorResetNotice struct {
-	ID   int64     `json:"id"` // its line in the log, which settles it (settleLogAlert)
+	ID   int64     `json:"id"` // its line in the log, which the page's dismissal names
 	Time time.Time `json:"time"`
 	By   string    `json:"by,omitempty"` // who reset it; absent for the server's command line
 }
@@ -1012,11 +1017,10 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 		s.log.Warn("api: the alerts on a user's name not read", "user", p.user.Name, "error", err)
 	}
 	for _, a := range own {
-		if a.Kind == kindFactorReset {
-			me.FactorResets = append(me.FactorResets, factorResetNotice{ID: a.ID, Time: a.Time, By: summaryText(a.line, "by")})
-			continue
-		}
 		me.FailedSignIns = append(me.FailedSignIns, failedSignIn{ID: a.ID, Time: a.Time, Remote: summaryText(a.line, "remote")})
+	}
+	if me.FactorResets = s.factorResetsOf(ctx, p.user); len(me.FactorResets) > 0 {
+		me.LastFactorReset = &me.FactorResets[0]
 	}
 	return me, nil
 }
