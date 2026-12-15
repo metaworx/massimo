@@ -14,6 +14,12 @@ what it leaves open, and what the later blocks have to know.
   This changes the server's protocol after the plan's text;
   the signed answer was in no release.
 
+  A key so learned only narrows what the app accepts.
+  The first build of D37-A took it for a pinned CA like any other;
+  the attacker review showed that whoever holds a publicly trusted certificate
+  for the name at the first asking then had every address of the server,
+  the LAN one included, with any certificate under their key.
+
 - **D38-B, taken.**
   An address that answered `cert` and then answers `origin` stays refused
   until the server is added again, as built.
@@ -30,17 +36,51 @@ what it leaves open, and what the later blocks have to know.
 - **The renewal of the emulator case is a stand-in.**
   `ServerCaTest` changes the certificate the app keeps and does not renew the server's.
 
+- **One rule of block 8 is taken forward**, for the app's choice of an address
+  alone: a server with a CA, pinned or learned, gets nothing held
+  at a plain `http://` address the app chose itself
+  (the session's check, Sign out, Sign out of all, Exit, Forget login,
+  Forget all, Remove, revoke codes, keys left, Store login,
+  the password's proof)
+  where its `https://` address answers.
+  As first built, the plain LAN address answered first,
+  was refused there, and nothing was done.
+
 ## Chosen where the plan is silent
 
 - **Learning the CA key** (D37-A):
   - the addresses saved as the server's are its LAN and remote address;
   - a certificate trusted for a redirect (`followed`) is a pin,
     so such a server is not asked;
-  - an address is asked once per server and node while the app runs,
-    also where the asking failed for the network;
+  - an address written as a number, IPv4 or IPv6 in any form, is not asked;
+  - an address is asked once per server and node while the app runs;
+    a network failure, a `429` and a `5xx` count for no asking,
+    so an address that never finishes its answer is asked at each request,
+    which it holds for the asking's time limit,
+    twice the time-out of one read;
+  - the key is kept only where the record still has the node and the address
+    the asking started from, and nothing pinned (compare and set);
   - only the app's own requests ask, before they send, a probe never,
     so a server the app holds nothing of learns at its first such request;
-  - a removed server, of which only revoke codes are left, learns nothing.
+  - a removed server, of which only revoke codes are left, learns nothing,
+    and keeps the key it had.
+
+- **A learned key is stored apart** (`learned_ca`, `Pin.learned`);
+  `ca` stays what a user or the pinned certificate confirmed,
+  so the hand-over, a new key's statements, the WebView's question,
+  a permanent redirect and the server info behave for it as before D37-A.
+  The server info names no fingerprint of a learned key,
+  only that of the CA in the chain at the address looked at.
+  It adds two things: no plain `http://` for what is held,
+  and at an `https://` address the signed answer beside the system's authorities,
+  with the certificate's name.
+  Trusting a certificate for the server drops it;
+  trusting one at a redirect's target keeps it,
+  and that certificate counts at its origin as before.
+  The failure's words ("remove it here and add it again") are for the answer
+  failing under the key alone,
+  not for a certificate the system does not vouch for,
+  which the trust question takes.
 
 - **The box's CA** is the certificate of the chain whose common name starts
   with `Massimo box CA `, that is a CA and signed the leaf.
@@ -117,28 +157,33 @@ what it leaves open, and what the later blocks have to know.
   to the attacker's CA, which then stays.
   An expired certificate does it too.
 
-- **What stops working once a server's CA is learned** (D37-A),
+- **A tap on the row still opens a plain address.**
+  The connect page opens the address its probe found first,
+  the plain LAN one included: the ordinary tap, not only one aimed at it.
+  A page there of a server with a CA is handed no session and no signature,
+  and a sign-in typed on it goes in the clear.
+  Block 8, in the same release, refuses plain HTTP for such a server.
+
+- **What stops working once a server's CA key is learned** (D37-A),
   where it was trusted by the system's authorities alone before.
   Read from the code, tried on no phone:
   - at an `http://` address beside the public one,
     the page is handed no session and no key proof,
     and no password proof is relayed;
-  - a sign-out of every server, Exit's ending of sessions and the revocations
-    try the LAN address first,
-    take a plain one that answers, and are refused there,
-    although the `https://` one answers too
-    (so it is for every server with a CA as this block built it);
   - a redirect's target, and a second public address,
-    must be proven by the signed answer, with no trust question;
+    must be proven by the signed answer;
     a public address the server cannot vouch for is refused;
   - a box set up anew shows "address not proven" at its public address,
     not "another server answers here", until block 8's `takeNode`;
   - a server rolled back to a version without the signed answer is refused.
+  At the box's own LAN address the trust question stays the way out.
   It goes to the owner; no way around any of it is built.
 
-- **The key is learned on trust in the public address.**
-  Whoever can show a publicly trusted certificate for it at the first asking
-  can give a key of their own, which the app then pins.
+- **The first proof is trust on first use**,
+  so a wrong key learned then makes the real server's public address fail
+  until the server is added again or a LAN certificate is trusted.
+  Its giver gains no address by it:
+  each still needs a certificate the system trusts.
 
 - **A stolen server or signing key proves an address until its end**,
   which is block 12's subject.
@@ -159,6 +204,10 @@ what it leaves open, and what the later blocks have to know.
 
 - Whether the trust sheet may still replace a server's CA by a certificate that
   CA did not sign, as it does now, belongs to "never asks less".
+
+- The choices of an address for what is held pass over plain ones already
+  (`Addresses.takes`, the connect page's `send`);
+  the row's tap does not.
 
 ## For block 10
 
@@ -185,6 +234,8 @@ what it leaves open, and what the later blocks have to know.
 ## Not tried
 
 No emulator run: the cases are compiled only.
+The bridge has no JVM test:
+what its `trust` forgets is tested as `Server.otherKey`.
 No test drives the WebView's message for a certificate outside its dates.
 No phone, so Android's TLS stack and hostname verifier are not tried;
 the JVM tests run the rules on the desktop's.
