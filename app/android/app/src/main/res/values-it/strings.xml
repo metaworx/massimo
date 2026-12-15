@@ -51,6 +51,7 @@
     <string name="err_unproven">Questo indirizzo non ha dimostrato di essere il server, quindi non gli è stato inviato nulla.</string>
     <string name="err_unproven_learned">Questo indirizzo non ha dimostrato di essere il server che l\'app conosce, quindi non gli è stato inviato nulla. Se il server è quello giusto, rimuovilo qui e aggiungilo di nuovo.</string>
     <string name="err_cert_dates">Il certificato del server è valido dal %1$s al %2$s, e l\'orologio di questo telefono segna %3$s. Controlla data e ora del telefono; se sono giuste, il certificato del server va rinnovato.</string>
+    <string name="probe_ca_plain">Questo server ha un\'autorità di certificazione (CA), quindi l\'app non usa il semplice HTTP per esso. Usa il suo indirizzo https://.</string>
     <string name="probe_redirect_plain">Questo indirizzo reindirizza a uno senza cifratura, che Massimo non segue.</string>
     <string name="probe_redirect_loop">Questo indirizzo reindirizza più di cinque volte di seguito.</string>
     <string name="probe_redirect_bad">Questo indirizzo reindirizza a qualcosa che non è un server Massimo.</string>

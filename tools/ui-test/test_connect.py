@@ -1631,8 +1631,8 @@ def test_connect_ca_server_sends_what_it_holds_over_https(new_context, case, wat
     """A server with a CA, pinned or learned (D37-A), gets nothing the app holds over http://
     (AP ServerTrust, "The app pins the CA"): where its plain LAN address
     answers first, the session's check, Store login, Sign out, Forget login
-    and Remove go to its https:// address; a tap still opens the address
-    found. A server without a CA keeps the address found for them all."""
+    and Remove, and the tap that opens it, go to its https:// address. A
+    server without a CA keeps the address found for them all."""
     home = server("s1", "Home", NODE1, lan=HOME_LAN, remote=HOME_REMOTE, session="anna")
     home.update(ca)
     config = {"servers": [home, server("s2", "Cabin", NODE2, lan=CABIN_LAN, remote=OFFICE_REMOTE, session="bob")],
@@ -1641,7 +1641,7 @@ def test_connect_ca_server_sends_what_it_holds_over_https(new_context, case, wat
               "keys": {"s1": {"user": "anna", "id": 61}}}
     page = open_connect(new_context, guard, watch, config)
     st = STATE[case.lang]
-    wait_state(page, "Home", st["lan"])
+    wait_state(page, "Home", st["remote"])
     wait_state(page, "Cabin", st["lan"])
     assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'session').length === 2", 3), "both checked"
     assert sorted(bridge_calls(page, "session")) == [["session", "s1", HOME_REMOTE], ["session", "s2", CABIN_LAN]]
@@ -1664,10 +1664,72 @@ def test_connect_ca_server_sends_what_it_holds_over_https(new_context, case, wat
 
     row(page, "Home").locator(".server-open").click()
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 3)
-    assert bridge_calls(page, "open") == [["open", "s1", HOME_LAN]], "a tap opens the address found"
+    assert bridge_calls(page, "open") == [["open", "s1", HOME_REMOTE]], "a tap opens its https:// address"
     removed(page, "Home")
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'remove')", 3)
     assert bridge_calls(page, "remove") == [["remove", "s1", HOME_REMOTE]]
+
+
+NOT_PRIVATE = {"en": "not private", "de": "nicht privat"}
+
+
+@pytest.mark.parametrize("ca", [{"ca_fingerprint": CA1}, {"ca_learned": True}], ids=["pinned", "learned"])
+def test_connect_ca_server_is_never_reached_over_plain_http(new_context, case, watch, guard, ca):
+    """A server with a CA that answers only over http:// is not reachable,
+    and a tap opens nothing (AP ServerTrust, D3-A); a certificate of
+    another CA at its https:// address is asked about, the plain answer
+    beside it no matter; no plain announcement moves its LAN address,
+    which is not even probed; and Add refuses the step down to http://
+    for its node, typed or found. A server without a CA works over plain
+    HTTP as before, marked not private on its row and on Server info, in
+    the home network too."""
+    found_at = "http://192.168.1.11:8099/"
+    home = server("s1", "Home", NODE1, lan=HOME_LAN, remote=HOME_REMOTE)
+    office = server("s3", "Office", NODE3, lan="http://192.168.5.2:8099/", remote=OFFICE_REMOTE)
+    shed = server("s4", "Shed", NODE4, lan="http://192.168.1.90:8099/")
+    for s in (home, office, shed):
+        s.update(ca)
+    typed = "192.168.1.77"
+    config = {"servers": [home, server("s2", "Cabin", NODE2, lan=CABIN_LAN), office, shed],
+              "answers": {HOME_LAN: {"node": NODE1}, found_at: {"node": NODE1}, CABIN_LAN: {"node": NODE2}, shed["lan"]: {"node": NODE4},
+                          "http://192.168.5.2:8099/": {"node": NODE3}, OFFICE_REMOTE: {"node": NODE3, "fingerprint": FP2, "self_signed": True},
+                          f"http://{typed}/": {"node": NODE1}},
+              "found": [advert("Home", "192.168.1.11", 8099, NODE1, False)]}
+    page = open_connect(new_context, guard, watch, config)
+    st = STATE[case.lang]
+    wait_state(page, "Home", st["offline"])
+    wait_state(page, "Cabin", st["lan"])
+    wait_state(page, "Office", st["cert"])
+    assert NOT_PRIVATE[case.lang] in row(page, "Cabin").locator(".flag").all_inner_texts(), "no CA and plain: marked, at home too"
+    for name in ("Home", "Office"):
+        assert NOT_PRIVATE[case.lang] not in row(page, name).locator(".flag").all_inner_texts()
+
+    row(page, "Home").locator(".server-open").click()
+    wait_toast(page, "Home", bad=True)
+    assert bridge_calls(page, "open") == [], "not opened over plain HTTP"
+    close_toast(page)
+
+    assert probes_started(page, found_at) == 0, "the address announced is not even probed"
+    assert page.evaluate("window.__fakeBridge.servers[0].lan") == HOME_LAN and page.locator("#move-dialog").is_hidden()
+
+    open_add(page)
+    add_typed(page, typed)
+    wait_toast(page, page_text(page, "connect.knownPlain", name="Home"), bad=True)
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "nothing added"
+    close_toast(page)
+    add_typed(page, HOME_LAN)
+    wait_toast(page, page_text(page, "connect.knownPlain", name="Home"), bad=True)
+    assert bridge_calls(page, "save") == []
+    close_toast(page)
+
+    page_link(page, "servers").click()
+    settings_of(page, "Cabin", "info")
+    line = row(page, "Cabin").locator(".server-not-private")
+    assert line.inner_text() == page_text(page, "connect.info.notPrivate")
+    assert_axe(page, "Server info of a server over plain HTTP")
+    close_settings(row(page, "Cabin"))
+    panel = settings_of(page, "Shed", "info")
+    assert panel.locator(".server-cert-none").inner_text() == page_text(page, "connect.certWaiting"), "not said to be reached over plain HTTP"
 
 
 def test_connect_server_down_and_revoke_codes(new_context, case, watch, guard):

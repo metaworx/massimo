@@ -203,6 +203,12 @@ function plainHTTP(url) {
   }
 }
 
+// hasCA reports a server that has shown a CA, the app holding its key,
+// confirmed or learned (AP ServerTrust): never reached over plain HTTP.
+function hasCA(s) {
+  return !!(s && (s.ca_fingerprint || s.ca_learned));
+}
+
 // serviceURL is the address of a server discovery found.
 function serviceURL(svc) {
   const host = String(svc.host || "");
@@ -254,18 +260,19 @@ function certOf(r) {
 // answers at an address with a node of its own, its node and version
 // (D164-C, F50), which the user may take on (takeOn): an answer without a
 // node has none to take, and is none; else nothing.
-// send is where the calls go that take what the app holds there: for a
-// server with a CA, pinned or learned, never an http:// address where another answers too
-// (AP ServerTrust, "The app pins the CA"); url is what a tap opens.
-function probeState(s, results) {
+// A server with a CA, pinned or learned, is never reached over plain
+// HTTP (AP ServerTrust, D3-A): a plain address's answer counts for nothing.
+// url is what a tap opens, and send, where the calls go that take what
+// the app holds there, the same address.
+function probeState(s, probed) {
+  const results = hasCA(s) ? probed.filter((r) => !(r && r.ok && plainHTTP(r.moved_to || r.url))) : probed;
   const answered = results.filter((r) => r && r.ok && (!s.node || r.node === s.node));
   // moved_to: the address a redirect led to, which answered and is opened
   const at = (r) => r.moved_to || r.url;
   const r = answered[0];
   if (r) {
-    const send = ((s.ca_fingerprint || s.ca_learned) && answered.find((x) => !plainHTTP(at(x)))) || r;
     // bind: the server can bind a login to the phone (healthz's feature key_proof; AP MobileApp v1.7, Block 22)
-    return { state: r.url === s.lan ? "lan" : "remote", url: at(r), send: at(send), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || "") };
+    return { state: r.url === s.lan ? "lan" : "remote", url: at(r), send: at(r), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || "") };
   }
   const cert = results.find((r) => r && r.trusted === false && r.fingerprint);
   if (cert) {
@@ -367,6 +374,8 @@ async function moveableLan(s, url) {
   const https = u.protocol === "https:";
   if (!isPrivateHost(u.hostname)) return false;
   const lanPlain = String(s.lan || "").startsWith("http://");
+  // a plain announcement moves no address of a server with a CA (AP ServerTrust, D3-A)
+  if (!https && hasCA(s)) return false;
   if (!https && !lanPlain && (s.fp || [s.lan, s.remote].some((a) => String(a || "").startsWith("https://")))) return false;
   const pin = https ? s.fp || "" : "";
   let r;
@@ -398,6 +407,7 @@ async function maybeMoveLan(s) {
   const q = (now && conn.probes[now.id]) || {};
   if (!now || now.lan !== s.lan || now.fp !== s.fp || now.node !== s.node || conn.seen[now.node] !== url) return;
   if (q.state !== "offline" && q.state !== "remote") return;
+  if (hasCA(now) && plainHTTP(url)) return; // the CA came while the address was asked
   if (proven) saveMove(now, url);
   else askMove(now, url);
 }
@@ -434,7 +444,7 @@ async function askMove(s, url) {
     return;
   }
   const now = serverById(s.id);
-  if (!now || now.lan !== s.lan || now.fp !== s.fp || now.node !== s.node) return;
+  if (!now || now.lan !== s.lan || now.fp !== s.fp || now.node !== s.node || (hasCA(now) && plainHTTP(url))) return;
   saveMove(now, url);
 }
 
@@ -594,7 +604,8 @@ function fillRow(li, s) {
   const name = shownName(s);
   const where = hostOf(p.url || s.lan || s.remote);
   const badges = [stateBadge(p.state)];
-  if (p.url && plainOutside(p.url)) badges.push(rowBadge(t("connect.state.plain"), "warn"));
+  // a server without a CA works as before and is marked over plain HTTP, at home too; one with a CA is never there
+  if (p.url && plainHTTP(p.url)) badges.push(rowBadge(t("connect.state.plain"), "warn"));
   if (s.session) badges.push(rowBadge(t("connect.signedIn", { name: s.session }), (shownDown(p) ? "mode" : "fill-ok") + " session-badge"));
   rowMenus.get(li).show({ ...rowMenuState(s), name, where: where === name ? "" : where, badges });
   if (conn.open === s.id && conn.panel && conn.panel.parentNode !== li) li.appendChild(conn.panel);
@@ -1386,7 +1397,8 @@ function fillServer(panel, s) {
   const p = seenProbe(s);
   const answers = p.state === "lan" || p.state === "remote";
   const other = p.state === "other";
-  const key = JSON.stringify([answers ? "answers" : other ? "other" : "down", s.node || "", other ? p.node : "", answers || other ? p.version || "" : ""]);
+  const plain = answers && plainHTTP(p.url);
+  const key = JSON.stringify([answers ? "answers" : other ? "other" : "down", s.node || "", other ? p.node : "", answers || other ? p.version || "" : "", plain]);
   if (box.dataset.key === key) return;
   box.dataset.key = key;
   clear(box);
@@ -1405,6 +1417,7 @@ function fillServer(panel, s) {
     { name: t("connect.info.version"), ...version },
     { name: t("connect.info.node"), value: s.node || none, mono: true, cls: "server-node" },
   ]));
+  if (plain) box.appendChild(textEl("p", t("connect.info.notPrivate"), "server-fact warn-text server-not-private"));
 }
 
 // infoFacts returns the shared list of facts (ui/src/connect.tsx, facts) that
@@ -1507,7 +1520,7 @@ function fillCert(panel, s) {
   }
   const answers = st === "lan" || st === "remote";
   const c = answers ? p.cert : null;
-  const plain = (answers && !c) || (!answers && !s.fp && [s.lan, s.remote].filter(Boolean).every((u) => u.startsWith("http:")));
+  const plain = (answers && !c) || (!answers && !s.fp && !hasCA(s) && [s.lan, s.remote].filter(Boolean).every((u) => u.startsWith("http:")));
   let kind = c ? "cert" : plain ? "plain" : s.fp ? "pinned" : "waiting";
   if (st === "probing" && kind !== "plain") kind = "waiting"; // plain HTTP alone, nothing pinned: none, whatever the probe finds
   if (st === "cert") kind = "changed";
@@ -2136,8 +2149,15 @@ async function addServer(urls, { name, node }) {
     say(t("connect.noAnswer", { address: hostOf(urls[0]) }) + " " + e.message, { bad: true });
     return false;
   }
-  const r = results.find((x) => x && (x.ok || (x.trusted === false && x.fingerprint)));
+  // the step down from https:// to http:// is none for a node known with a CA (AP ServerTrust, D3-A)
+  const caOverPlain = (x) => (x && x.ok && x.node && plainHTTP(x.moved_to || x.url) && conn.servers.find((s) => s.node === x.node && hasCA(s))) || null;
+  const r = results.find((x) => x && !caOverPlain(x) && (x.ok || (x.trusted === false && x.fingerprint)));
   if (!r) {
+    const known = results.map(caOverPlain).find(Boolean);
+    if (known) {
+      say(t("connect.knownPlain", { name: shownName(known) }), { bad: true });
+      return false;
+    }
     const failed = results.find((x) => x && x.error);
     say(t("connect.noAnswer", { address: hostOf(urls[0]) }) + (failed ? " " + failed.error : ""), { bad: true });
     return false;

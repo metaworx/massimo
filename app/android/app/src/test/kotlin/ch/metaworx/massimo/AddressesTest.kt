@@ -124,4 +124,17 @@ class AddressesTest {
         // where the https remote one does not answer, the plain LAN one is not taken in its place
         assertNull(Addresses.pick(s.copy(lan = plainLan), { u -> if (u == plainLan) ok(u) else refused(u) }))
     }
+
+    // AP ServerTrust: the app never asks less of a server than before.
+    @Test
+    fun aPageOfAServerWithACaIsLoadedOverHttpsAtAProvenAddressAlone() {
+        for (server in listOf(s.copy(ca = "the CA's key"), s.copy(learnedCa = "the CA's key"))) {
+            assertFalse("over plain HTTP, proven or not", Addresses.loads(server, plainLan) { throw AssertionError("not asked") })
+            assertFalse("an address that showed nothing", Addresses.loads(server, lan) { false })
+            assertTrue(Addresses.loads(server, lan) { true })
+        }
+        // a server without a CA as before, over plain HTTP too, and nothing asked of the address
+        assertTrue(Addresses.loads(s, plainLan) { throw AssertionError("not asked") })
+        assertTrue(Addresses.loads(s, lan) { throw AssertionError("not asked") })
+    }
 }

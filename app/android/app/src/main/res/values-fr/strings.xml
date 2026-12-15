@@ -51,6 +51,7 @@
     <string name="err_unproven">Cette adresse n\'a pas montré qu\'elle est le serveur, rien ne lui a donc été envoyé.</string>
     <string name="err_unproven_learned">Cette adresse n\'a pas montré qu\'elle est le serveur que l\'application connaît, rien ne lui a donc été envoyé. S\'il s\'agit du bon serveur, retirez-le ici puis ajoutez-le de nouveau.</string>
     <string name="err_cert_dates">Le certificat du serveur est valable du %1$s au %2$s, et l\'horloge de ce téléphone indique %3$s. Vérifiez la date et l\'heure du téléphone ; si elles sont justes, le certificat du serveur doit être renouvelé.</string>
+    <string name="probe_ca_plain">Ce serveur a une autorité de certification, l\'application n\'utilise donc pas le HTTP simple pour lui. Utilisez son adresse https://.</string>
     <string name="probe_redirect_plain">Cette adresse redirige vers une adresse sans chiffrement, ce que Massimo ne suit pas.</string>
     <string name="probe_redirect_loop">Cette adresse redirige plus de cinq fois de suite.</string>
     <string name="probe_redirect_bad">Cette adresse redirige vers autre chose qu\'un serveur Massimo.</string>

@@ -303,7 +303,9 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
      * `untraded` as [untrade] did,
      * all dropped where the node changed: those keys and sessions are
      * another server's; a removed server's of the node it has now are
-     * taken back by [Codes.adopt] (AP MobileApp, D117-A).
+     * taken back by [Codes.adopt] (AP MobileApp, D117-A). The CA, pinned or
+     * learned, and the redirect targets trusted are the node's too, and go
+     * where a node that was known changed (AP ServerTrust).
      * `start` true turns it off at every other server; the first server
      * added opens at start whatever it says.
      */
@@ -317,6 +319,8 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
         var name = str(input, "name").trim().take(MAX_TEXT)
         if (name.isEmpty()) name = URI(lan.ifEmpty { remote }).host
         val node = str(input, "node").trim().take(MAX_TEXT)
+        // what the app trusts of a server is its node's: another node is trusted anew (AP ServerTrust, "Another node")
+        val sameNode = old != null && (old.node.isEmpty() || old.node == node)
         val s = Server(
             id = old?.id ?: newId(),
             name = name,
@@ -332,15 +336,15 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
             unended = if (old != null && old.node == node) old.unended else emptyList(),
             held = if (old != null && old.node == node) old.held else null,
             untraded = if (old != null && old.node == node) old.untraded else 0,
-            // the CA stays, as the pinned certificate does: it is trusted anew by its own step
-            ca = old?.ca ?: "",
-            followed = old?.followed ?: emptyMap(),
+            // the pinned certificate stays, and is trusted anew by its own step; the CA goes with its node
+            ca = if (sameNode) old?.ca.orEmpty() else "",
+            followed = if (sameNode) old?.followed.orEmpty() else emptyMap(),
             certAt = if (old != null && old.node == node) old.certAt else emptySet(),
-            newKey = old?.newKey ?: false,
+            newKey = sameNode && old?.newKey == true,
             // a key nobody confirmed stays unconfirmed through an edit, and goes with the node it was learned of
             learnedCa = if (old != null && old.node == node) old.learnedCa else "",
         )
-        if (old != null && (old.lan != lan || old.remote != remote)) moves.remove(s.id)
+        if (old != null && (old.lan != lan || old.remote != remote || !sameNode)) moves.remove(s.id)
         if (s.start) servers.replaceAll { if (it.start && it.id != s.id) it.copy(start = false) else it }
         val at = servers.indexOfFirst { it.id == s.id }
         if (at >= 0) servers[at] = s else servers.add(s)

@@ -34,6 +34,14 @@ object Addresses {
     fun takes(s: Server, url: String): Boolean = s.pin.signer.isEmpty() || !Origins.plain(url)
 
     /**
+     * loads reports whether a page of [s] may be loaded from [url] (AP ServerTrust, "The app never asks less of a
+     * server than before"): for a server with a CA, pinned or learned, never over plain HTTP, and only where [proven]
+     * says that the address has shown it is the server's, since the WebView asks nobody about a certificate that the
+     * phone's authorities trust. [proven] is asked for such a server alone.
+     */
+    fun loads(s: Server, url: String, proven: () -> Boolean): Boolean = takes(s, url) && (s.pin.signer.isEmpty() || proven())
+
+    /**
      * answering is the first of [results], in the order probed, the LAN
      * address first, that is [s] answering at an address that takes what the
      * app holds of it ([takes]), or null. [s] is the record as the probe left

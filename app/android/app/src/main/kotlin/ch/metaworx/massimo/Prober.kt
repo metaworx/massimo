@@ -209,6 +209,8 @@ class Prober(
         if (stopped()) return ProbeResult(url, ok = false, error = texts.get(R.string.probe_unreachable, "after Exit"))
         var at = url
         var p = pin ?: Pin.NONE
+        // a server that has shown a CA is never reached over plain HTTP (AP ServerTrust, D3-A)
+        if (p.signer.isNotEmpty() && Origins.plain(url)) return ProbeResult(url, ok = false, error = texts.get(R.string.probe_ca_plain))
         var permanent = true
         for (hop in 0..MAX_REDIRECTS) {
             val step = ask(at, p)

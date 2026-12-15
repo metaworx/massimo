@@ -553,7 +553,11 @@ class TrustTest {
         val target = Site(TestCerts.leaf(box))
         val from = Site(null)
         from.redirect("/healthz", 301, "${target.base}healthz")
-        val r = probe(from, caPin())
+        // a server with a CA is not asked there at all
+        assertEquals("${R.string.probe_ca_plain}", probe(from, caPin()).error)
+        assertEquals(emptyList<String>(), from.paths())
+        // one without a CA follows it, and it replaces no saved address
+        val r = probe(from, Pin(node = NODE, id = "s1", followed = mapOf(target.origin to target.fp)))
         assertTrue(r.error, r.ok)
         assertEquals(listOf("moved s1 ${from.base} ${target.base} false"), notes.got)
     }
@@ -1140,6 +1144,49 @@ class TrustTest {
         // a CA the hand-over pins of it takes the learned key's place
         GoneStore(file).pinned(id, other.ca)
         assertEquals(other.ca to "", GoneStore(file).list().single().server().let { it.ca to it.learnedCa })
+    }
+
+    // A server that has shown a CA is never reached with less (AP ServerTrust, D3-A).
+
+    @Test
+    fun aServerWithACaIsNeverAskedOverPlainHttp() {
+        val plain = Site(null)
+        for (pin in listOf(caPin(), Pin(node = NODE, id = "s1", learned = box.ca))) {
+            val r = probe(plain, pin)
+            assertFalse(r.ok)
+            assertEquals("${R.string.probe_ca_plain}", r.error)
+        }
+        assertEquals("not so much as /healthz", emptyList<String>(), plain.paths())
+        assertTrue("a server without a CA as before", probe(plain, null).ok)
+    }
+
+    @Test
+    fun aCertificateThePhoneTrustsLoadsNoPageWithoutTheSignedAnswer() {
+        val caSigned = Site(TestCerts.leaf(box))
+        val trusted = Site(TestCerts.selfSigned("proxy"), null)
+        vouched.add(trusted.leaf!!.cert)
+        val plain = Site(null)
+        val confirmed = Server("s1", "Home", NODE, "", caSigned.base, "", Server.ASK_START, false, ca = box.ca)
+        fun loads(server: Server, base: String) = Addresses.loads(server, base) { api().proves(base, server.pin, again = true) }
+        for (server in listOf(confirmed, confirmed.copy(ca = "", learnedCa = box.ca))) {
+            trusted.routes.remove("/api/v1/server-proof")
+            assertFalse("the phone's authorities alone", loads(server, trusted.base))
+            trusted.answers()
+            assertTrue("with the signed answer", loads(server, trusted.base))
+            assertFalse(loads(server, plain.base))
+        }
+        assertTrue("the certificate the CA signed", loads(confirmed, caSigned.base))
+        assertEquals(emptyList<String>(), plain.paths())
+    }
+
+    @Test
+    fun theTakeOnAsksNoPlainAddressOfAServerWithACa() {
+        val held = caServerWithAPlainLan()
+        held.secure.routes["/healthz"] = { held.secure.send(it, 200, JSONObject().put("ok", true).put("node_id", "other-node").toString()) }
+        val taken = TakeOn(held.store, held.sessions, held.probe) { held.logins.forget(it) }.take(held.server.id, "other-node")
+        // the plain address still answers with the node saved: it is not asked, and counts for nothing
+        assertEquals(emptyList<String>(), held.plain.paths())
+        assertEquals("" to "", taken.ca to taken.learnedCa)
     }
 
     // What the app sends on its own choice of an address, for a server with a CA.

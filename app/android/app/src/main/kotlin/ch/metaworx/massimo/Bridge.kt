@@ -320,8 +320,8 @@ class Bridge(
             }
             // takes on the server that answers at the server's addresses with another node, once the user has typed its id
             // (contract version 9; AP MobileApp, D164-C): what was bound to the old node goes as a node changed by save takes
-            // it, and a removed server's codes of the new node are taken back as save takes them (D117-A); the certificate
-            // stays, one that changed too trusted by its own step
+            // it, the CA among it (AP ServerTrust), and a removed server's codes of the new node are taken back as save takes
+            // them (D117-A); the certificate stays, one that changed too trusted by its own step
             "takeNode" -> {
                 val id = string(args, 0)
                 val node = string(args, 1)
@@ -643,6 +643,37 @@ class Bridge(
             // the revoke codes at the address opened, in the background (D112-A); the user's tap opened it, plain or not
             onIo { if (!exited.get()) runCatching { codes.post(s, base, tapped = true) } }
         }
+        whereLoaded(s, base, answer) { openAs(s, base, opts, answer, go) }
+    }
+
+    // whereLoaded runs [then] where a page of [s] may be loaded from [base] (Addresses.loads): at once for a server
+    // without a CA; for one with, once the address has shown again that it is the server's, before any prompt.
+    // Otherwise [answer] fails and nothing is opened.
+    private fun whereLoaded(s: Server, base: String, answer: Answer, then: () -> Unit) {
+        if (s.pin.signer.isEmpty()) {
+            then()
+            return
+        }
+        io.execute {
+            var why: Exception = BridgeException(if (Origins.plain(base)) R.string.probe_ca_plain else R.string.err_unproven)
+            try {
+                if (!Addresses.loads(s, base) { api.proves(base, s.pin, again = true) { why = it } }) throw why
+            } catch (e: Exception) {
+                answer.fail(e)
+                return@execute
+            }
+            main.post {
+                try {
+                    then()
+                } catch (e: Exception) {
+                    answer.fail(e)
+                }
+            }
+        }
+    }
+
+    // openAs opens [s] at [base] as the call's [opts] or the server's rule says; [go] opens the page.
+    private fun openAs(s: Server, base: String, opts: JSONObject?, answer: Answer, go: (Boolean) -> Unit) {
         when {
             opts?.opt("signIn") == true -> go(true)
             opts?.opt("login") == true -> fingerprint(s, base, answer) { session -> if (session == null) answer.ok(false) else go(false) }

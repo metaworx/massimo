@@ -51,6 +51,7 @@
     <string name="err_unproven">Ten adres nie wykazał, że jest serwerem, więc nic do niego nie wysłano.</string>
     <string name="err_unproven_learned">Ten adres nie wykazał, że jest serwerem, który zna aplikacja, więc nic do niego nie wysłano. Jeśli to właściwy serwer, usuń go tutaj i dodaj ponownie.</string>
     <string name="err_cert_dates">Certyfikat serwera jest ważny od %1$s do %2$s, a zegar tego telefonu wskazuje %3$s. Sprawdź datę i godzinę telefonu; jeśli są poprawne, trzeba odnowić certyfikat na serwerze.</string>
+    <string name="probe_ca_plain">Ten serwer ma urząd certyfikacji (CA), więc aplikacja nie używa dla niego zwykłego HTTP. Użyj jego adresu https://.</string>
     <string name="probe_redirect_plain">Ten adres przekierowuje na adres bez szyfrowania, za czym Massimo nie podąża.</string>
     <string name="probe_redirect_loop">Ten adres przekierowuje więcej niż pięć razy z rzędu.</string>
     <string name="probe_redirect_bad">Ten adres przekierowuje na coś, co nie jest serwerem Massimo.</string>

@@ -50,6 +50,7 @@
     <string name="err_unproven">Diese Adresse hat nicht gezeigt, dass sie der Server ist, darum wurde nichts an sie gesendet.</string>
     <string name="err_unproven_learned">Diese Adresse hat nicht gezeigt, dass sie der Server ist, den die App kennt, darum wurde nichts an sie gesendet. Ist es der richtige Server, entferne ihn hier und füge ihn neu hinzu.</string>
     <string name="err_cert_dates">Das Zertifikat des Servers gilt von %1$s bis %2$s, die Uhr dieses Telefons zeigt %3$s. Datum und Uhrzeit des Telefons prüfen; stimmen sie, muss das Zertifikat auf dem Server erneuert werden.</string>
+    <string name="probe_ca_plain">Dieser Server hat eine Zertifizierungsstelle (CA), darum verwendet die App für ihn kein unverschlüsseltes HTTP. Nimm seine https://-Adresse.</string>
     <string name="probe_redirect_plain">Diese Adresse leitet auf eine ohne Verschlüsselung weiter; dem folgt Massimo nicht.</string>
     <string name="probe_redirect_loop">Diese Adresse leitet mehr als fünfmal hintereinander weiter.</string>
     <string name="probe_redirect_bad">Diese Adresse leitet auf etwas weiter, das kein Massimo-Server ist.</string>

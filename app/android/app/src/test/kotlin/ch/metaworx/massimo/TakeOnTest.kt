@@ -164,12 +164,19 @@ class TakeOnTest {
     }
 
     @Test
-    fun theSavedNodeAnsweringAtAPlainAddressOfAServerWithACaCountsToo() {
-        val s = servers.save(JSONObject().put("name", "Barn").put("node", OLD).put("lan", "http://192.168.1.20:8099/").put("remote", REMOTE))
+    fun theCaGoesWithTheNodeAndThePinnedCertificateStays() {
+        val s = saved()
         servers.pinned(s.id, "the CA's key")
-        answers["http://192.168.1.20:8099/"] = OLD
-        answers[REMOTE] = NEW
-        refused(R.string.err_take_saved) { takeOn.take(s.id, NEW) }
+        servers.trust(s.id, FP, "the CA's key", follow = "https://away.example.net")
+        assertEquals(setOf("https://away.example.net"), servers.get(s.id)!!.followed.keys)
+        servers.save(servers.get(s.id)!!.toJson().put("name", "Shed"))
+        assertEquals("an edit keeps the CA", "the CA's key", servers.get(s.id)!!.ca)
+        answers[LAN] = NEW
+        val taken = takeOn.take(s.id, NEW)
+        assertEquals("" to "", taken.ca to taken.learnedCa)
+        assertTrue("the redirect targets trusted", taken.followed.isEmpty())
+        assertEquals("the pinned certificate", FP, taken.fp)
+        assertEquals("", ServerStore(File(tmp.root, "servers.json")).get(s.id)!!.ca)
     }
 
     @Test
