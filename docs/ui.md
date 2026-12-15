@@ -3211,19 +3211,22 @@ settings forms and have none of it.
   icon where the user needs a factor and has none, and is not "keys only"
   (AP SecondFactor v1.18, Block 28);
   a user with API keys alone and an integration's user have none of them;
-  where a user has a second factor, a holder of `users` who outranks it,
+  where a user has a second factor, whoever may set its password (`users`,
+  `passwords`, or `guests` for a guest) and outranks it,
   signed in with a session (not an API key), has
   **Reset 2FA…** in the menu ⋯ of its panel's head,
   which asks first, saying that the user's sessions end
   and that signing in again takes the one-time code shown
   next; it lists the user's API keys, which go on working, with the switch
   **Remove them too**, off at first; then the code is shown, once
-  (AP SecondFactor v1.14, Block 20); one's own is turned off in My profile.
+  (AP SecondFactor v1.14, Block 20; who may, v1.20, Block 31);
+  one's own is turned off in My profile.
   Signed in with a session, the menu ⋯ at the top right of a panel's head
   (AP Dropdowns v1.3, Block 13) holds, for who may, **Reset password…**
   (for another user whose password the signed-in user may set: never one's own,
   which My profile's Change password sets, never an integration's user's),
-  **Prepare 2FA…** (with `users`, for a user without a factor),
+  **Prepare 2FA…** (for whoever may set the user's password, for a user
+  without a factor),
   which makes a one-time code and shows it once, asking first where it
   replaces a code that is still good,
   **Reset 2FA…**, **Remove the password** of an integration's user and **Remove**.

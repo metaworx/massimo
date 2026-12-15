@@ -325,9 +325,9 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
-| `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
+| `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date, reset and prepare their second factor: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
 | `users` | every user: create, role, disable, password set or removed (a removal, Key only, takes the second factor and a pending one-time code too), tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `PUT …/users/{name}/second-factor/provider`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
-| `passwords` | set the password of a user (the manager's by default), not remove it (that is `users`') | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
+| `passwords` | set the password of a user (the manager's by default), not remove it (that is `users`'); reset or prepare the second factor of a user whose password it may set | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
 | `roles` | a role's capabilities and name, create and delete roles | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
 | `capabilities` | disable and enable a capability for every role but `owner`, and say which need a second factor | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}`, `PUT /api/v1/capabilities/{key}/second-factor` |
@@ -2724,10 +2724,10 @@ whoever manages users can only take it away.
 |---|---|
 | `GET …/second-factor` | the user, and whoever sees the user |
 | `POST …/second-factor`, `PUT …/second-factor` | the user alone, asked for the password |
-| `DELETE …/second-factor` | the user, signed in and asked for the password; a signed-in holder of `users` who outranks the user |
+| `DELETE …/second-factor` | the user, signed in and asked for the password; a signed-in whoever may set the user's password who outranks the user: `users`, `passwords`, `guests` for a guest it reaches |
 | `POST …/second-factor/recovery` | the user alone, signed in and asked for the password |
 | `PUT …/second-factor/provider` | the user alone, signed in and asked for the password |
-| `POST …/second-factor/code` | a signed-in holder of `users` who outranks the user, asked for the password; never the user. With `replaces_password`, whoever may set the user's password |
+| `POST …/second-factor/code` | a signed-in whoever may set the user's password who outranks the user, asked for the password; never the user; the same with `replaces_password` |
 
 **"The user alone"** means a session or an API key of that user:
 anyone else, a server without users included,
@@ -2851,7 +2851,9 @@ the old ones are gone.
 A factor closed to codes after 30 wrong ones takes a recovery code here too.
 
 **A reset** is `DELETE` of another user's factor, with no body.
-It needs `users` and a role that outranks the user's,
+It is for whoever may set the user's password (AP SecondFactor v1.20,
+Block 31; AP Dropdowns D57-C): `users`, `passwords`, or `guests` for a guest it
+reaches, with a role that outranks the user's,
 a **session** of a sign-in or made from a key, and the password as above.
 An API key used directly never resets a factor,
 one switched to manage users neither (`403 2fa_reset_session`),
@@ -2886,7 +2888,11 @@ no log, audit row, notification or later answer holds it.
 A restore expires the codes it brings back.
 
 A reset gives one, and `POST …/second-factor/code` makes one for another
-user, with no body, under the rules of a reset:
+user, with no body, under the rules of a reset, which are those of setting
+the user's password: `users`, `passwords`, or `guests` for a guest it reaches,
+each with the rank rule (AP SecondFactor v1.20, Block 31).
+Key only stays `users`' alone, since it takes the factor away
+("Users", above):
 
 ```json
 {"setup_code": "abcde-fghij", "setup_code_expires_at": "…"}
@@ -2919,13 +2925,14 @@ the only owner included.
 A user's view in "Users" has `setup_code_expires_at` while the code is good,
 and `setup_code_at_sign_in` after a reset.
 
-A reset, `massimo user totp <name> off` and Key only where it takes a factor
-each write a `second_factor_reset` warning into the log,
-an open alert as a failed sign-in is ("GET /api/v1/log/alerts"):
+A reset (`resetSecondFactor`), `massimo user totp <name> off` and Key only
+where it takes a factor each write a `second_factor_reset` warning into the
+log, an open alert as a failed sign-in is ("GET /api/v1/log/alerts"):
 the user is told of it by `factor_resets` of `GET /api/v1/me`,
 and whoever may settle it sees it,
 until someone who may settles it or the user sets a factor up
 (AP SecondFactor, D94-C).
+Making a one-time code (`POST …/second-factor/code`) writes none.
 A user who lost the phone signs in with a recovery code, or has the factor
 reset.
 

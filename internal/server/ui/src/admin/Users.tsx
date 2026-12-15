@@ -255,8 +255,9 @@ type Sender = "save" | "menu";
  * it, each by the condition its button had in the form (AP Dropdowns v1.3,
  * Block 13): Remove, unless the user is an integration's own or its system
  * user, which the integration's own removal keeps, or is not to be managed;
- * Reset 2FA…, for a user with a factor, whom a session that manages it may
- * reset, never one's own; Prepare 2FA…, the one-time code that sets a factor
+ * Reset 2FA…, for a user with a factor, whom a session that may set the
+ * user's password may reset (AP SecondFactor v1.20, Block 31), never one's
+ * own; Prepare 2FA…, the one-time code that sets a factor
  * up, for another user, who has a password, a good code, a sign-in that asks
  * for one or the need of a factor, and no factor yet; Reset password… (AP
  * Dropdowns v1.4, Block 17), for another user whose password the signed-in
@@ -278,8 +279,8 @@ function actionsOf(u: User) {
   return {
     goodCode,
     remove: manage && !own,
-    reset: !!u.second_factor && manage && !self && can("users") && session,
-    code: others && manage && can("users") && !u.second_factor && (!!u.has_password || goodCode || !!u.setup_code_at_sign_in || !!u.second_factor_required),
+    reset: !!u.second_factor && mayPassword(u) && !self && session,
+    code: others && mayPassword(u) && !u.second_factor && (!!u.has_password || goodCode || !!u.setup_code_at_sign_in || !!u.second_factor_required),
     password: others && mayPassword(u),
     keyOnly: others && manage && can("users") && !!u.has_password,
     unset: ofIntegration && mayPassword(u) && !!u.has_password,
