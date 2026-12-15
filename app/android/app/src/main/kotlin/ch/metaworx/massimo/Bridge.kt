@@ -634,37 +634,44 @@ class Bridge(
         val s = servers.get(string(args, 0)) ?: throw BridgeException(R.string.err_no_server)
         val url = string(args, 1)
         val base = s.opening(url) ?: throw BridgeException(R.string.err_open_url)
-        val origin = Origins.of(base) ?: throw BridgeException(R.string.err_open_url)
+        Origins.of(base) ?: throw BridgeException(R.string.err_open_url)
         val opts = args.optJSONObject(2)
-        val go = { withheld: Boolean ->
-            answer.ok(true)
-            opened = Opened(s.id, origin, base, withheld)
-            host.open(url)
-            // the revoke codes at the address opened, in the background (D112-A); the user's tap opened it, plain or not
-            onIo { if (!exited.get()) runCatching { codes.post(s, base, tapped = true) } }
+        whereLoaded(s, base, answer) { now, at ->
+            val origin = Origins.of(at) ?: throw BridgeException(R.string.err_open_url)
+            val go = { withheld: Boolean ->
+                answer.ok(true)
+                opened = Opened(now.id, origin, at, withheld)
+                host.open(at + url.removePrefix(base))
+                // the revoke codes at the address opened, in the background (D112-A); the user's tap opened it, plain or not
+                onIo { if (!exited.get()) runCatching { codes.post(now, at, tapped = true) } }
+            }
+            openAs(now, at, opts, answer, go)
         }
-        whereLoaded(s, base, answer) { openAs(s, base, opts, answer, go) }
     }
 
-    // whereLoaded runs [then] where a page of [s] may be loaded from [base] (Addresses.loads): at once for a server
-    // without a CA; for one with, once the address has shown again that it is the server's, before any prompt.
-    // Otherwise [answer] fails and nothing is opened.
-    private fun whereLoaded(s: Server, base: String, answer: Answer, then: () -> Unit) {
+    // whereLoaded runs [then] with the address a page of [s] is loaded from for [base] (Addresses.opened): at once, with
+    // [base], for a server without a CA; for one with, once the address has shown again that it is the server's, before
+    // any prompt, a plain one asked for its redirect alone. Otherwise [answer] fails and nothing is opened.
+    private fun whereLoaded(s: Server, base: String, answer: Answer, then: (Server, String) -> Unit) {
         if (s.pin.signer.isEmpty()) {
-            then()
+            then(s, base)
             return
         }
         io.execute {
             var why: Exception = BridgeException(if (Origins.plain(base)) R.string.probe_ca_plain else R.string.err_unproven)
+            val at: String
+            val now: Server
             try {
-                if (!Addresses.loads(s, base) { api.proves(base, s.pin, again = true) { why = it } }) throw why
+                at = Addresses.opened(s, base, prober::probe) { u -> api.proves(u, s.pin, again = true) { why = it } } ?: throw why
+                // the record as the probe left it: the address a redirect led to is one of the server's for this run
+                now = servers.get(s.id) ?: s
             } catch (e: Exception) {
                 answer.fail(e)
                 return@execute
             }
             main.post {
                 try {
-                    then()
+                    then(now, at)
                 } catch (e: Exception) {
                     answer.fail(e)
                 }

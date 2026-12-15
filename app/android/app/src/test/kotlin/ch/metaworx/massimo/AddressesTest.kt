@@ -137,4 +137,19 @@ class AddressesTest {
         assertTrue(Addresses.loads(s, plainLan) { throw AssertionError("not asked") })
         assertTrue(Addresses.loads(s, lan) { throw AssertionError("not asked") })
     }
+
+    @Test
+    fun aPlainAddressOfAServerWithACaIsOpenedAtItsRedirectsTargetAlone() {
+        val server = s.copy(ca = "the CA's key")
+        fun to(at: String?, node: String = "node-a") = { urls: List<String>, _: Pin? -> urls.map { ok(it, node).copy(movedTo = at) } }
+        assertEquals(remote, Addresses.opened(server, plainLan, to(remote)) { true })
+        assertNull("no redirect", Addresses.opened(server, plainLan, to(null)) { true })
+        assertNull("another server at the target", Addresses.opened(server, plainLan, to(remote, "node-b")) { true })
+        assertNull("a target that showed nothing", Addresses.opened(server, plainLan, to(remote)) { false })
+        assertNull("a target that is plain", Addresses.opened(server, plainLan, to(plainLan)) { true })
+        val unasked = { _: List<String>, _: Pin? -> throw AssertionError("not asked") }
+        assertEquals(lan, Addresses.opened(server, lan, unasked) { true })
+        assertNull(Addresses.opened(server, lan, unasked) { false })
+        assertEquals(plainLan, Addresses.opened(s, plainLan, unasked) { throw AssertionError("not asked") })
+    }
 }

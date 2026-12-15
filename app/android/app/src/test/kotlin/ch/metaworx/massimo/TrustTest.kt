@@ -553,11 +553,7 @@ class TrustTest {
         val target = Site(TestCerts.leaf(box))
         val from = Site(null)
         from.redirect("/healthz", 301, "${target.base}healthz")
-        // a server with a CA is not asked there at all
-        assertEquals("${R.string.probe_ca_plain}", probe(from, caPin()).error)
-        assertEquals(emptyList<String>(), from.paths())
-        // one without a CA follows it, and it replaces no saved address
-        val r = probe(from, Pin(node = NODE, id = "s1", followed = mapOf(target.origin to target.fp)))
+        val r = probe(from, caPin())
         assertTrue(r.error, r.ok)
         assertEquals(listOf("moved s1 ${from.base} ${target.base} false"), notes.got)
     }
@@ -1149,15 +1145,33 @@ class TrustTest {
     // A server that has shown a CA is never reached with less (AP ServerTrust, D3-A).
 
     @Test
-    fun aServerWithACaIsNeverAskedOverPlainHttp() {
+    fun whatAPlainAddressOfAServerWithACaSaysItselfCountsForNothing() {
         val plain = Site(null)
         for (pin in listOf(caPin(), Pin(node = NODE, id = "s1", learned = box.ca))) {
             val r = probe(plain, pin)
             assertFalse(r.ok)
+            assertEquals("", r.node)
             assertEquals("${R.string.probe_ca_plain}", r.error)
         }
-        assertEquals("not so much as /healthz", emptyList<String>(), plain.paths())
+        assertEquals("asked where it points, and no more", listOf("/healthz", "/healthz"), plain.paths())
         assertTrue("a server without a CA as before", probe(plain, null).ok)
+    }
+
+    @Test
+    fun aPlainAddressOfAServerWithACaOpensWhereItRedirects() {
+        val target = Site(TestCerts.leaf(box))
+        val foreign = Site(TestCerts.leaf(other), other)
+        val plain = Site(null)
+        val server = Server("s1", "Home", NODE, plain.base, "", "", Server.ASK_START, false, ca = box.ca)
+        fun opened() = Addresses.opened(server, plain.base, { urls, pin -> prober().probe(urls, pin) }) { api().proves(it, server.pin, again = true) }
+        assertNull("its own answer", opened())
+        plain.redirect("/healthz", 302, "${foreign.base}healthz")
+        assertNull("a target that does not pass the check", opened())
+        assertFalse("nothing read there", "/healthz" in foreign.paths())
+        plain.redirect("/healthz", 302, "${target.base}healthz")
+        assertEquals(target.base, opened())
+        assertFalse(plain.sent("authorization"))
+        assertEquals(listOf("/healthz"), plain.paths().distinct())
     }
 
     @Test
@@ -1180,12 +1194,13 @@ class TrustTest {
     }
 
     @Test
-    fun theTakeOnAsksNoPlainAddressOfAServerWithACa() {
+    fun theTakeOnCountsNoAnswerOfAPlainAddressOfAServerWithACa() {
         val held = caServerWithAPlainLan()
         held.secure.routes["/healthz"] = { held.secure.send(it, 200, JSONObject().put("ok", true).put("node_id", "other-node").toString()) }
         val taken = TakeOn(held.store, held.sessions, held.probe) { held.logins.forget(it) }.take(held.server.id, "other-node")
-        // the plain address still answers with the node saved: it is not asked, and counts for nothing
-        assertEquals(emptyList<String>(), held.plain.paths())
+        // the plain address still answers with the node saved, which counts for nothing
+        assertEquals(listOf("/healthz"), held.plain.paths())
+        assertFalse(held.plain.sent("authorization"))
         assertEquals("" to "", taken.ca to taken.learnedCa)
     }
 

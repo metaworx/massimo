@@ -42,6 +42,17 @@ object Addresses {
     fun loads(s: Server, url: String, proven: () -> Boolean): Boolean = takes(s, url) && (s.pin.signer.isEmpty() || proven())
 
     /**
+     * opened is the address a page is loaded from where [url] of [s] is to be opened, null where none may be: [url]
+     * itself where [loads] allows it. A plain address of a server with a CA is asked by [probe] where it points, and
+     * counts for nothing else: the `https://` address a redirect led to, which answered for the server and which [loads]
+     * allows (AP ServerTrust, "Redirects").
+     */
+    fun opened(s: Server, url: String, probe: (List<String>, Pin?) -> List<ProbeResult>, proven: (String) -> Boolean): String? {
+        val at = if (takes(s, url)) url else probe(listOf(url), s.pin).firstOrNull { good(s, it) }?.movedTo ?: return null
+        return at.takeIf { loads(s, it) { proven(it) } }
+    }
+
+    /**
      * answering is the first of [results], in the order probed, the LAN
      * address first, that is [s] answering at an address that takes what the
      * app holds of it ([takes]), or null. [s] is the record as the probe left

@@ -209,13 +209,19 @@ class Prober(
         if (stopped()) return ProbeResult(url, ok = false, error = texts.get(R.string.probe_unreachable, "after Exit"))
         var at = url
         var p = pin ?: Pin.NONE
-        // a server that has shown a CA is never reached over plain HTTP (AP ServerTrust, D3-A)
-        if (p.signer.isNotEmpty() && Origins.plain(url)) return ProbeResult(url, ok = false, error = texts.get(R.string.probe_ca_plain))
+        // A server that has shown a CA is never reached over plain HTTP (AP ServerTrust, D3-A): a plain address of it is
+        // asked, with nothing held as every address is, where it points and nothing else. Its own answer counts for
+        // nothing; only an https:// target that passes the check does (AP ServerTrust, "Redirects").
+        val pointer = p.signer.isNotEmpty() && Origins.plain(url)
         var permanent = true
         for (hop in 0..MAX_REDIRECTS) {
             val step = ask(at, p)
             p = step.pin
-            val location = step.location ?: return arrived(url, at, step, permanent)
+            val location = step.location
+            if (location == null) {
+                if (pointer && hop == 0) return ProbeResult(url, ok = false, error = texts.get(R.string.probe_ca_plain))
+                return arrived(url, at, step, permanent)
+            }
             if (hop == MAX_REDIRECTS) break
             val target = redirected(at, location)
                 ?: return ProbeResult(url, ok = false, error = texts.get(R.string.probe_redirect_bad))
