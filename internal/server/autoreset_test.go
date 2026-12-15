@@ -18,10 +18,12 @@ import (
 
 // resetsOn is the start of the automatic resets' tests: the Cube a row
 // of a store, polled often so that a state the fake is given arrives,
-// the resets and the error watch on clock's time.
+// the resets and the error watch on clock's time, and the store's too
+// (storeOn).
 func resetsOn(clock *testkit.Clock) startOpt {
 	return func(c *startConfig) {
 		stored()(c)
+		storeOn(clock)(c)
 		editOptions(func(o *Options) { o.PollInterval, o.clock = 50*time.Millisecond, kitClock{clock} })(c)
 	}
 }
