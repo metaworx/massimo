@@ -1814,9 +1814,10 @@ where the system's authorities vouch for its certificate
 and a signed answer under this key proves it;
 a plain `http://` address takes nothing.
 The key makes no certificate the server's by itself:
-one the system does not vouch for gets the trust question,
-and on the user's yes the CA of its chain, this key or another,
-is pinned as any server's.
+one the system does not vouch for gets no trust question
+for a server that has this key:
+the app says that it does not go on,
+and the user removes the server and adds it again.
 
 The first proof is trust on first use:
 whoever can show a publicly trusted certificate for the address

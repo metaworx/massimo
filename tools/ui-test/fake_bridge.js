@@ -478,6 +478,8 @@
       else call("trust", id, fp);
       const s = rec.servers.find((x) => x.id === id);
       if (!s) return Promise.reject(new Error("no such server"));
+      // as the app's ServerStore: a server with a CA, confirmed or learned, takes no trust (D39-D)
+      if (s.ca_fingerprint || s.ca_learned) return refused("The app trusts a certificate authority (CA) for this server.", "ca_kept", null, 20);
       s.fp = fp;
       const seen = Object.values(cfg.answers || {}).find((a) => a.fingerprint === fp && a.ca);
       if (seen) s.ca_fingerprint = seen.ca;

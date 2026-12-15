@@ -653,7 +653,7 @@ the page sees only what follows.
 | `remove(id, url)` | `{revoked, keys, refused, refusedUnknown, sessions, local, pending}` | forgets a kept login first at `url`, or at the address that answers where `url` is `""`, as `forget` does (the fingerprint asked once where no session is held), else signs the session it holds out there as `signOut` does (AP MobileApp, D69-A), then forgets the server, its pinned certificate, its session, its kept login and its `unrevoked` keys and `unended` sessions; `revoked`: the login's key was revoked; `keys`: the ids of the phone's keys still valid there, the login's among them where it could not be revoked, to revoke under My profile; `refused` (within version 7, D139-A, D142-A): the ids of the keys among the `unrevoked` that the server refused, left out of `keys`, revoked, ended or given a new secret elsewhere; `refusedUnknown`: the login's key was refused and its id is not known, so no id is named; the page says of both, once, that the key, if it is still listed under My profile at the server, is to be revoked there; `sessions`: the ids of the phone's sessions still valid there (`unended`, the one signed out among them where the server did not end it), until they end 30 days after their last use or are revoked under My profile; `local`: the login's key was not revoked and its id is not known; `pending` (version 6): their revoke codes wait, posted where the app finds the server again at its node, for 90 days at most ("The revoke codes"), a code the server took at the Remove leaving its id out of `keys` and `sessions` |
 | `discover(ms)` | `null`, when the search ends; an error where it cannot start (Android: the multicast lock refused, the system's service not to be had) | browses `_massimo._tcp` for `ms` milliseconds (Android `NsdManager`, its calls and the multicast lock's off the main thread, which a page's close does not wait for; iOS `NWBrowser`) and sends a `found` event for each server resolved |
 | `probe(urls, fp, id)` | an array of probe results, in the order of `urls` | `GET <url>healthz` of each in parallel, four seconds a request; `fp`, optional, is a certificate fingerprint it accepts beside those the system trusts; `id`, optional (version 11), a saved server's, whose own pin the adapter takes in `fp`'s place, its CA among it, and for which it follows the hand-over, a new key and a redirect ("The server's CA") |
-| `trust(id, fp, added)` | `null` | pins the fingerprint for the server and notes when (`trusted_at`), and with it the box's CA where the probe saw it sign that certificate (version 11); a certificate trusted at a redirect's target is kept for that address beside the pinned one, unless `added` (version 11) says the server is being added, which takes it as its own too; one the server's pinned CA signed changes nothing, that CA being trusted for it within its dates and never outside them. A server without a CA is then accepted by that fingerprint in `probe` and in the WebView, and a self-signed one with another is refused |
+| `trust(id, fp, added)` | `null` | for a server that has no CA, confirmed or learned: pins the fingerprint for the server and notes when (`trusted_at`), and with it the box's CA where the probe saw it sign that certificate (version 11); a certificate trusted at a redirect's target is kept for that address beside the pinned one, unless `added` (version 11) says the server is being added, which takes it as its own too; one the server's pinned CA signed changes nothing, that CA being trusted for it within its dates and never outside them. A server without a CA is then accepted by that fingerprint in `probe` and in the WebView, and a self-signed one with another is refused. A server that has a CA, pinned or learned, refuses every other trust with the `code` `ca_kept` (version 11; D39-D): it replaces, drops, confirms or adds to nothing, and changes nothing ("**No question for a server with a CA**"); `save` refuses a changed `node` of such a server the same way, which only `takeNode` takes |
 | `open(id, url, opts)` | `true`, or `false` | loads `url`, the server's `lan` or `remote`, in the WebView, or one of them with My profile's fragment that marks a key, `#profile?key=<id>` (docs/ui.md, "My profile"); another URL is refused. For a server with a CA it first has the address show that it is the server's; an `http://` one it asks for its redirect alone, and loads the `https://` address that leads to, with the fragment; where there is none, or the address shows nothing, it rejects, nothing opened and no prompt shown ("The server's CA"). Where the address did not answer that check, it rejects with the `code` `unreached` (within version 11), on which the connect page does as after a page that failed to load: it probes the server again and says that it does not answer. Without `opts`, a tap in the list, it asks for the fingerprint first as the rule of "Opening from the list" says (below, version 5), the prompt titled with the server's name: passed, the page opens with the session held or the one made; cancelled or failed, the page opens with the session withheld for that opening (`token()` answers `null`), so that its sign-in card shows; a kept key the server refuses is forgotten and rejects, as do a key the phone no longer opens and a server that fails the login. With `opts` `{signIn: true}` (version 5) it opens the page so at once, the session withheld and no prompt. With `opts` `{login: true}` it first logs in by fingerprint (below): `false`, nothing opened, where the prompt was dismissed; a kept key the server refuses is forgotten and rejects; at an `http://` address it rejects before any prompt, nothing sent ("Over plain HTTP") |
 | `forget(id, url)` | `{revoked, left, refused, pending}` | forgets the server's login by fingerprint (Forget login) at `url`, an address of the server that answered, or, for `""`, and for a plain `url` of a server with a CA, at the one that answers now with its node, the LAN one first, never a plain one of such a server: revokes the kept key with the session the app holds there (`DELETE /api/v1/users/{name}/tokens/{id}`, the key's id kept beside it, or, for a login kept before version 3, the id of the key the session was made from, `GET /api/v1/me`), without a prompt; where it holds none, or the server refuses it, asks for the fingerprint once and revokes the key with the key itself (`DELETE /api/v1/me/token`, at a server older than that route, which answers `404` or `405`, by its user and id; where it answers `403`, a disabled user or a disabled role, the app posts the key's revoke code at once in a second request, `POST /api/v1/tokens/revoke`, which needs no token, and a `204` is a revoked key; AP MobileApp, D141-A; where it answers `401` the code is sent at once too, and the key stays refused, `refused` `true`: D160-A), never over plain HTTP, the private ranges included (AP ServerTrust, D26-A: at an `http://` address the key is left by its id with its revoke code, no prompt); then signs the session out and forgets the login. Where the prompt or the server fails it forgets both all the same, `revoked` `false`, the key, where its id is known, is left in the server's `unrevoked` first (`left` `true`), and the failure is in the phone's log, without any secret; where the server refuses the key's own revoke (`401`), `refused` is `true` and `revoked` `false` (AP MobileApp, D137-A), the key's id, where known, is left in `unrevoked` with no code (`left` `false`), and the page says what happened and no more (D142-A); `pending` (version 6): the key it left there carries its revoke code, the next contact ending it |
 | `forgetAll()` | `{revoked, left, local, pending, refused}` | forgets every kept login as `forget` does, one server after the other in the list's order, each at the address that answers with its node, the LAN one first (never a plain one of a server with a CA): the fingerprint asked once for every server where the app holds no session there (the app key), and once more for each login kept before it, never only for the forgetting; `revoked`, `left` and `local` are the ids of the servers whose key the server revoked, of those whose key was left in their `unrevoked`, and of those whose key was forgotten on the phone alone (no id known, or a login no longer the server's), still listed at the server under My profile; `pending` (version 6) the ids of those among `left` whose key carries its revoke code; `refused` (within version 7, AP MobileApp, D139-A, D142-A) the ids of those whose key the server refused (`401`), revoked, ended or given a new secret elsewhere, apart from `left` and `local` whether its id is noted or not; the page adds no sentence for them |
@@ -810,9 +810,14 @@ An unknown `type` is ignored by the page.
   ("box CA key"),
   and Trust probes again with the certificate's fingerprint,
   saves the server and `trust`s it.
-  A saved server that shows another CA's certificate, or, without a CA,
-  another certificate, shows the old and the new fingerprint and opens only
-  once the new one is trusted the same way.
+  A saved server without a CA that shows another certificate shows the old
+  and the new fingerprint and opens only once the new one is trusted the same
+  way.
+  A saved server with a CA, confirmed or learned, that shows another CA's
+  certificate, or one its CA did not sign, is asked no question:
+  the row says the certificate changed and its info shows the old and the new
+  fingerprint as information, and a tap says the error
+  (`connect.caOther`) and opens nothing ("**No question for a server with a CA**").
   Where a redirect led there (`moved_to`), the sheet names both addresses.
   A new server is added at that address only where it moved for good
   (`moved_for_good`) on the same host; else at the address typed,
@@ -896,7 +901,7 @@ An unknown `type` is ignored by the page.
   changes nothing of that server, neither an address nor its `fp`:
   the toast names the server and says to change its addresses
   under Connection in its settings,
-  and to trust a changed certificate by a tap on its row.
+  and, for a server without a CA, to trust a changed certificate by a tap on its row.
   The one exception fills an empty address of a server with an `fp`:
   an `https://` address that a probe with that `fp` and the server's `id`
   finds answering with the server's `node`, under its CA or with that very
@@ -1034,6 +1039,8 @@ and no trust of the user's replaces the CA for it.
   in the chain whose certificate the user trusts (the sheet shows its key's
   fingerprint), or in the chain of the very certificate pinned already.
   A server without a CA is trusted as before (D3-A).
+  A CA once held is not changed by the user's trust: **No question for a
+  server with a CA**, below.
 - **Never less than before** (AP ServerTrust, Block 8; D3-A).
   A server that has shown a CA, pinned or learned,
   is never reached over plain HTTP:
@@ -1067,20 +1074,40 @@ and no trust of the user's replaces the CA for it.
   to remove the server and add it again;
   not where the address asked to be asked later,
   or the trust question answers it.
-  Beside the take-on, the user can take a server's CA away, or add to it,
-  in three ways:
-  at the trust question of a changed certificate,
-  where a certificate trusted that the CA did not sign takes its place
-  ("**Pinning**");
-  by Remove and a new Add, which knows nothing of the removed server's CA;
-  and, for a learned key, at the trust question of a redirect's target,
-  where **Trust** keeps that certificate for the target's origin beside the key.
+  A server's CA is taken away, or added to, in two ways only:
+  the take-on, where another server id answers,
+  and Remove with a new Add, which knows nothing of the removed server's CA
+  ("**No question for a server with a CA**").
   A redirect of a plain address may be anyone's,
   so whoever answers there can name a target of their own with a certificate
   that nobody vouches for;
-  the question then asks about it, naming both addresses,
-  and on **Trust** the app opens that target
-  and sends there what it holds of the server.
+  for a server with a CA that target is not opened,
+  and the error says so, with no question.
+- **No question for a server with a CA** (D39-D).
+  A server that has a CA, confirmed or learned, gets no certificate question.
+  Where it answers with another CA's key, or with a certificate that does not
+  fit its CA, at an address of its own or at a redirect's target,
+  the page shows one error and nothing else
+  (`connect.caOther`, with the address):
+  the app does not go on, and the user is told to get in touch with the
+  administrator, or, where the administrator says the server was reinstalled,
+  to remove the server and add it again.
+  There is no "certificate changed" sheet, no **Trust**, and no replacing,
+  dropping, confirming of a learned key, or adding of a key beside it.
+  The row still says the certificate changed, and the server's info shows the
+  old and the new fingerprint, as information.
+  The app enforces it as the page does:
+  `trust` of a server with a CA refuses with the `code` `ca_kept`,
+  whoever calls it, except for a certificate its own CA signed,
+  which changes nothing;
+  `save` refuses a changed `node` of such a server, which drops the CA with it;
+  only `takeNode`, which the user confirms by the id typed, takes another node.
+  The take-on's warning ends: if the administrator has not told the user that
+  the server was reinstalled or replaced, not to take it on,
+  but to cancel and get in touch with the administrator.
+  What the user trusted by hand of a server with a CA before this release
+  stays; a wrong learned key, or the CA of a reinstalled server, is now put
+  right by Remove and a new Add.
 - **From a public address** (D37-A).
   A server with neither a CA nor a pinned fingerprint, a redirect's included,
   gives its CA's public key in the signed answer (`Asker.learn`):
@@ -1108,15 +1135,12 @@ and no trust of the user's replaces the CA for it.
   Where the answer fails under the key, the message says to remove the server
   and add it again.
   A certificate the system does not vouch for, the box's own on the LAN
-  included, gets the trust question as for any server without a CA;
-  on Trust the CA of its chain, the learned key or another, is pinned,
-  which also repairs a wrongly learned key,
-  and another key in its place forgets the session held.
-  A certificate trusted at a redirect's target counts as before,
-  and leaves the key.
+  included, is no question either: it passes where the learned key's CA
+  signed it, and else the error says that the app does not go on
+  ("**No question for a server with a CA**").
   The first proof is trust on first use:
   a wrong key learned then makes the real server's public address fail
-  until the server is added again or a LAN certificate is trusted.
+  until the server is removed and added again.
 - **The hand-over** (D18-A).
   Where the certificate of a server with a pinned fingerprint and no CA is
   another, the app asks `GET /api/v1/key-statements`, with nothing it holds,
@@ -1180,9 +1204,9 @@ and no trust of the user's replaces the CA for it.
 - **A redirect** (D25-C).
   The probe follows a `301` or `302`, five in a row at most, never to `http://`;
   no other request follows one.
-  A server with a CA takes a target that passes its check, and fails any
-  other without a question.
-  A saved server without a confirmed CA, a learned key or none,
+  A server with a CA, confirmed or learned, takes a target that passes its
+  check, and fails any other without a question.
+  A saved server without a CA
   asks the trust question once for a target, which names both addresses;
   what the user trusts there is kept for that origin,
   beside the server's pinned certificate, which stays.

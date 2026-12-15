@@ -17,26 +17,20 @@ import java.util.Collections
 import kotlin.concurrent.thread
 
 /**
- * A server is trusted by the key of its CA (AP ServerTrust, Block 7): a
- * renewed certificate and another address of the same server ask nothing,
- * and another CA's certificate asks. Such a server is never reached with
+ * A server is trusted by the key of its CA (AP ServerTrust, Block 7): another
+ * address of the same server asks nothing, and another CA's certificate asks
+ * no question either, it is an error (D39-D). Such a server is never reached with
  * less (Block 8): not over plain HTTP, and not by a certificate the phone
  * trusts alone.
  */
 class ServerCaTest : EmulatorTest() {
     @Test
-    fun aRenewalAndANewAddressAskNothingAndAnotherCaAsks() {
+    fun aNewAddressAsksNothingAndAnotherCaIsTheErrorAlone() {
         val t = Rig.a
         val id = add(t, A)
         ready(id)
         val ca = caOf(t)
         assertEquals("the CA pinned at the first contact", ca, server(id).getString("ca_fingerprint"))
-
-        // stands in for a renewal: the certificate the app kept is not the one the server shows, which the CA signed
-        val servers = (Rig.app.applicationContext as MassimoApp).servers
-        servers.trust(id, OTHER, servers.get(id)!!.ca)
-        reloadList()
-        ready(id)
 
         // another address of the same server
         at(id, t.url.replace("127.0.0.1", "localhost"))
@@ -56,12 +50,15 @@ class ServerCaTest : EmulatorTest() {
             "open at the other server's address",
         )
         assertEquals(Rig.app.getString(R.string.err_unproven_learned), asked)
+        // a tap says the error and asks no question: no sheet, nothing trusted (D39-D)
         page.click(row(id) + " .server-open")
-        page.waitFor("document.getElementById('fp-dialog').open", "the trust question")
-        assertEquals("the CA trusted until now", ca, page.text("#fp-old"))
-        assertEquals("the other server's CA", caOf(Rig.b), page.text("#fp-new"))
-        page.click("#fp-cancel")
-        assertEquals("Cancel keeps the CA", ca, server(id).getString("ca_fingerprint"))
+        page.waitFor(
+            "!document.getElementById('toast').classList.contains('hidden') && document.getElementById('toast').classList.contains('bad') && " +
+                "document.getElementById('toast').textContent.includes(new URL(${q(Rig.b.url)}).host)",
+            "the error of another CA, with the address",
+        )
+        assertEquals("no certificate question", "false", page.eval("document.getElementById('fp-dialog').open", "the trust question's sheet"))
+        assertEquals("the CA stays", ca, server(id).getString("ca_fingerprint"))
     }
 
     @Test
@@ -170,6 +167,5 @@ class ServerCaTest : EmulatorTest() {
 
     private companion object {
         const val AGENT = "Massimo/emulator"
-        val OTHER = "SHA256:" + List(32) { "00" }.joinToString(":")
     }
 }

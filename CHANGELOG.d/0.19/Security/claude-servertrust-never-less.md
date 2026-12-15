@@ -1,3 +1,3 @@
-- The app takes only a redirect from a plain address of a server that has
-  shown its CA, and never trusts it by the phone's authorities alone; a
-  server without a CA over plain HTTP is marked "not private".
+- A server with a CA is never reached with less: no plain HTTP, no phone
+  authority alone, and no certificate question, another CA is an error;
+  one without a CA over plain HTTP is marked "not private".

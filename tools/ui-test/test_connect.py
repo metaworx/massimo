@@ -403,7 +403,7 @@ def test_connect_ca_sheet(new_context, case, watch, guard):
     calls the box CA key, and trusting it trusts the certificate shown, the
     app pinning the CA with it. Server info shows the CA key's fingerprint,
     its name limit and the certificate's. Another CA's certificate asks
-    again, with the two CA keys."""
+    nothing of a server that has a CA: the error alone (D39-D)."""
     config = {"servers": [], "answers": {HOME_REMOTE: {"node": NODE1, "fingerprint": FP1, "self_signed": True, "ca": CA1,
                                                        "ca_names": ["local", "home.example.net"], "ca_addresses": ["192.168.0.0/16"],
                                                        "ca_excluded": [".co.uk"]}}}
@@ -443,10 +443,60 @@ def test_connect_ca_sheet(new_context, case, watch, guard):
     page.locator("#probe-btn").click()
     wait_state(page, "home.example.net", STATE[case.lang]["cert"])
     row(page, "home.example.net").locator(".server-open").click()
+    wait_toast(page, page_text(page, "connect.caOther", address="home.example.net"), bad=True)
+    assert dlg.is_hidden() and bridge_calls(page, "trust") == [["trust", sid, FP1, True]], "no question, and nothing more trusted"
+
+
+@pytest.mark.parametrize("ca", [{"ca_fingerprint": CA1, "fp": FP1}, {"ca_learned": True}], ids=["pinned", "learned"])
+def test_connect_ca_server_asks_no_certificate_question(new_context, case, watch, guard, ca):
+    """A server that has a CA, pinned or learned, asked no certificate
+    question when its address shows another CA (AP ServerTrust, D39-D): the
+    row says the certificate changed and Server info shows the new one,
+    both as information; a tap says the error that the app does not go on,
+    with the address, and shows no sheet, trusts nothing, opens nothing."""
+    home = server("s1", "Home", NODE1, remote=HOME_REMOTE)
+    home.update(ca)
+    config = {"servers": [home], "answers": {HOME_REMOTE: {"node": NODE1, "fingerprint": FP2, "self_signed": True, "ca": CA2}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["cert"])
+    panel = settings_of(page, "Home", "info")
+    sec = panel.locator(".server-certificate")
+    assert sec.locator(".server-cert-changed").inner_text() == page_text(page, "connect.fpChangedTitle"), "said as information"
+    assert sec.locator(".cert-fp-new").inner_text() == CA2, "the new CA key"
+    assert sec.locator(".cert-fp-old").count() == (1 if "ca_fingerprint" in ca else 0), "the one trusted until now, where it is known"
+    close_settings(row(page, "Home"))
+
+    row(page, "Home").locator(".server-open").click()
+    text = page_text(page, "connect.caOther", address="home.example.net")
+    assert "{address}" not in text and "home.example.net" in text
+    wait_toast(page, text, bad=True)
+    assert page.locator("#fp-dialog").is_hidden() and not page.evaluate("document.getElementById('fp-dialog').open"), "no certificate question"
+    assert page.locator("#fp-trust").count() == 0 or page.locator("#fp-trust").is_hidden(), "no Trust"
+    assert bridge_calls(page, "trust") == [] and bridge_calls(page, "open") == [] and bridge_calls(page, "save") == [], "nothing trusted, opened or saved"
+    assert_axe(page, "the error of another CA")
+
+
+def test_connect_ca_the_app_holds_is_no_question_either(new_context, case, watch, guard):
+    """A server that has a CA in the app, which the list did not show yet:
+    where the page asks the question and the app refuses the trust
+    (`ca_kept`, D39-D), the same error is said, the list is read again, and
+    nothing is trusted or opened."""
+    home = server("s1", "Home", NODE1, remote=HOME_REMOTE, fp=FP1, trusted_at="2026-11-20T08:30:00Z")
+    config = {"servers": [home], "answers": {HOME_REMOTE: {"node": NODE1, "fingerprint": FP2, "self_signed": True}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["cert"])
+    page.evaluate(f"window.__fakeBridge.servers[0].ca_fingerprint = {CA1!r}")  # the app learned it meanwhile
+    row(page, "Home").locator(".server-open").click()
+    dlg = page.locator("#fp-dialog")
     dlg.wait_for(state="visible")
-    assert page.locator("#fp-old").inner_text() == CA1 and page.locator("#fp-new").inner_text() == CA2, "the old and the new CA key"
-    assert page.locator("#fp-text").inner_text() == page_text(page, "connect.fpCaChangedText", address="home.example.net")
-    page.locator("#fp-cancel").click()
+    page.locator("#fp-trust").click()
+    wait_toast(page, page_text(page, "connect.caOther", address="home.example.net"), bad=True)
+    assert bridge_calls(page, "trust") == [["trust", "s1", FP2]] and bridge_calls(page, "open") == [], "refused, and nothing opened"
+    assert page.evaluate("window.__fakeBridge.servers[0].fp") == FP1, "the certificate trusted stays"
+    assert wait_until(page, "conn.servers[0].ca_fingerprint === " + json.dumps(CA1), 3), "the list shows the CA now"
+    row(page, "Home").locator(".server-open").click()
+    wait_toast(page, page_text(page, "connect.caOther", address="home.example.net"), bad=True)
+    assert dlg.is_hidden(), "and from then on no question"
 
 
 def test_connect_redirected(new_context, case, watch, guard):
@@ -1709,8 +1759,8 @@ NOT_PRIVATE = {"en": "not private", "de": "nicht privat"}
 def test_connect_ca_server_is_never_reached_over_plain_http(new_context, case, watch, guard, ca):
     """A server with a CA that answers only over http:// is not reachable,
     and a tap opens nothing (AP ServerTrust, D3-A); a certificate of
-    another CA at its https:// address is asked about, the plain answer
-    beside it no matter; no plain announcement moves its LAN address,
+    another CA at its https:// address is no question (D39-D), the plain
+    answer beside it no matter; no plain announcement moves its LAN address,
     which is not even probed; and Add refuses the step down to http://
     for its node, typed or found. A server without a CA works over plain
     HTTP as before, marked not private on its row and on Server info, in

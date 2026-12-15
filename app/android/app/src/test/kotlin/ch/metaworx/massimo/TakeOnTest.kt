@@ -166,8 +166,9 @@ class TakeOnTest {
     @Test
     fun theCaGoesWithTheNodeAndThePinnedCertificateStays() {
         val s = saved()
+        // a redirect's target is trusted beside the certificate; the CA is pinned after: a server with a CA takes no trust (D39-D)
+        servers.trust(s.id, FP, follow = "https://away.example.net")
         servers.pinned(s.id, "the CA's key")
-        servers.trust(s.id, FP, "the CA's key", follow = "https://away.example.net")
         assertEquals(setOf("https://away.example.net"), servers.get(s.id)!!.followed.keys)
         servers.save(servers.get(s.id)!!.toJson().put("name", "Shed"))
         assertEquals("an edit keeps the CA", "the CA's key", servers.get(s.id)!!.ca)

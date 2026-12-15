@@ -322,9 +322,9 @@ class TrustTest {
         val seen = proven.candidate(site.fp)!!
         store.trust(s.id, site.fp, seen.ca, seen.follow, leaf = seen.leaf)
         assertEquals("nothing changes", before, store.get(s.id))
-        // one the CA did not sign takes its place, as the user says
-        store.trust(s.id, Fingerprint.of(TestCerts.selfSigned().cert.encoded), leaf = TestCerts.selfSigned().cert)
-        assertEquals("", store.get(s.id)!!.ca)
+        // one the CA did not sign takes no place of it, whatever the user says (D39-D)
+        caKept { store.trust(s.id, Fingerprint.of(TestCerts.selfSigned().cert.encoded), leaf = TestCerts.selfSigned().cert) }
+        assertEquals("nothing changes", before, store.get(s.id))
     }
 
     @Test
@@ -759,7 +759,10 @@ class TrustTest {
         }
         val edited = kept.save(JSONObject().put("id", id).put("name", "Ours").put("node", NODE).put("lan", lan.base).put("remote", site.base))
         assertEquals("an edit leaves it learned", box.ca to "", edited.learnedCa to edited.ca)
-        val anew = kept.save(JSONObject().put("id", id).put("name", "Ours").put("node", "anew").put("lan", lan.base).put("remote", site.base))
+        // another node is another server, which only the take-on gives it (D39-D)
+        caKept { kept.save(JSONObject().put("id", id).put("name", "Ours").put("node", "anew").put("lan", lan.base).put("remote", site.base)) }
+        assertEquals(box.ca, kept.get(id)!!.learnedCa)
+        val anew = kept.save(JSONObject().put("id", id).put("name", "Ours").put("node", "anew").put("lan", lan.base).put("remote", site.base), takingOn = true)
         assertEquals("another node is another server", "", anew.learnedCa)
     }
 
@@ -854,8 +857,55 @@ class TrustTest {
         assertEquals(R.string.err_unproven_learned, unproven { api().me(elsewhere.base, caPin(), "session-1") }.text)
     }
 
+    // caKept is a refusal of the store to change what the app trusts of a server with a CA (D39-D), and nothing changed.
+    private fun caKept(block: () -> Unit) {
+        val e = assertThrows(BridgeException::class.java) { block() }
+        assertEquals(R.string.err_ca_kept, e.text)
+        assertEquals(ServerStore.CA_KEPT, e.code)
+    }
+
     @Test
-    fun trustingTheLanCertificateConfirmsAKeyAndRepairsAWrongOne() {
+    fun aServerWithACaTakesNoTrustAndNoOtherNode() {
+        val one = Fingerprint.of(byteArrayOf(1))
+        val two = Fingerprint.of(byteArrayOf(2))
+        val at = "https://home.example.invalid/"
+        for (confirmed in listOf(true, false)) {
+            val file = File(tmp.root, "kept-$confirmed.json")
+            val (store, id) = stored("kept-$confirmed", "remote" to at)
+            if (confirmed) {
+                store.trust(id, one)
+                store.pinned(id, box.ca)
+            } else {
+                assertTrue(store.learned(id, NODE, at, box.ca))
+            }
+            val before = store.get(id)!!
+            caKept { store.trust(id, two) }
+            caKept { store.trust(id, two, other.ca) }
+            caKept { store.trust(id, two, follow = "https://to.example.invalid") }
+            caKept { store.trust(id, two, added = true) }
+            caKept { store.save(JSONObject().put("id", id).put("name", "Home").put("node", "anew").put("remote", at)) }
+            caKept { store.save(JSONObject().put("id", id).put("name", "Home").put("node", "").put("remote", at)) }
+            assertEquals("$confirmed: nothing changed", before, store.get(id))
+            assertEquals("$confirmed: nor on disk", before, ServerStore(file).get(id))
+            // an edit of the same node goes through, the CA kept
+            val edited = store.save(JSONObject().put("id", id).put("name", "Ours").put("node", NODE).put("remote", at))
+            assertEquals("$confirmed", before.ca to before.learnedCa, edited.ca to edited.learnedCa)
+            assertEquals(before.fp, edited.fp)
+            // the take-on's own save is the way to another node, which drops the CA with it
+            val taken = store.save(JSONObject().put("id", id).put("name", "Ours").put("node", "anew").put("remote", at), takingOn = true)
+            assertEquals("$confirmed", "" to "", taken.ca to taken.learnedCa)
+        }
+        // without a CA, as before: another certificate takes the place of the one trusted
+        val (store, id) = stored("kept-none", "remote" to at)
+        store.trust(id, one)
+        store.trust(id, two)
+        assertEquals(two, store.get(id)!!.fp)
+        store.trust(id, one, added = true)
+        assertEquals(one, store.get(id)!!.fp)
+    }
+
+    @Test
+    fun trustingTheLanCertificateOfAServerWithALearnedKeyIsRefused() {
         for (learned in listOf(box, other)) {
             val site = publicSite()
             site.answers(by = TestCerts.proofCert(learned), key = learned.ca)
@@ -869,13 +919,10 @@ class TrustTest {
             assertFalse("the trust question", asked.tls!!.trusted)
             // as the bridge's trust takes what the probe offered
             val seen = proven.candidate(asked.tls!!.fingerprint)!!
-            store.trust(id, asked.tls!!.fingerprint, seen.ca, leaf = seen.leaf)
+            caKept { store.trust(id, asked.tls!!.fingerprint, seen.ca, leaf = seen.leaf) }
             val now = store.get(id)!!
-            assertEquals("the box's CA, confirmed", box.ca to "", now.ca to now.learnedCa)
-            assertEquals("anna", api.me(lan.base, now.pin, "session-1"))
-            // the public address is the real server's from now on
-            site.answers()
-            assertEquals("anna", api().me(site.base, now.pin, "session-1"))
+            assertEquals("the key stays learned, nothing confirmed or replaced (D39-D)", learned.ca to "", now.learnedCa to now.ca)
+            assertThrows(IOException::class.java) { api.me(lan.base, now.pin, "session-1") }
         }
     }
 
@@ -1097,15 +1144,15 @@ class TrustTest {
         store.trust(followed, Fingerprint.of(byteArrayOf(2)), follow = "https://to.example.invalid")
         assertFalse(takes(followed, "followed"))
         assertFalse(store.learned("gone", "", "", box.ca))
-        // whatever the user trusts for the server, and a CA pinned by the hand-over, takes its place
+        // nothing the user trusts for the server takes its place, a redirect's certificate beside it included (D39-D); a CA
+        // pinned by the hand-over does
         val trusted = saved("trusted")
         takes(trusted, "trusted")
-        store.trust(trusted, Fingerprint.of(byteArrayOf(3)))
-        assertEquals("" to "", store.get(trusted)!!.let { it.ca to it.learnedCa })
-        // a redirect's certificate is trusted beside it: the saved addresses stay narrowed
+        caKept { store.trust(trusted, Fingerprint.of(byteArrayOf(3))) }
+        assertEquals(box.ca to "", store.get(trusted)!!.let { it.learnedCa to it.ca })
         val redirected = saved("redirected")
         takes(redirected, "redirected")
-        store.trust(redirected, Fingerprint.of(byteArrayOf(4)), follow = "https://to.example.invalid")
+        caKept { store.trust(redirected, Fingerprint.of(byteArrayOf(4)), follow = "https://to.example.invalid") }
         assertEquals(box.ca, store.get(redirected)!!.learnedCa)
         val handed = saved("handed")
         takes(handed, "handed")
@@ -1428,14 +1475,17 @@ class TrustTest {
         store.moved(s.id, "https://none.example.invalid/", "https://evil.example.invalid/", true)
         assertFalse(store.get(s.id)!!.has("https://evil.example.invalid/"))
 
-        // another certificate trusted by the user takes the CA's place
-        store.trust(s.id, Fingerprint.of(byteArrayOf(2)))
-        assertEquals("", store.get(s.id)!!.ca)
-        assertFalse(store.get(s.id)!!.toJson().has("ca_fingerprint"))
-        // a redirect's target trusted is kept beside the pinned certificate
-        store.trust(s.id, Fingerprint.of(byteArrayOf(3)), follow = "https://moved.example.invalid")
-        assertEquals(Fingerprint.of(byteArrayOf(2)), store.get(s.id)!!.fp)
-        assertEquals(mapOf("https://moved.example.invalid" to Fingerprint.of(byteArrayOf(3))), ServerStore(file).get(s.id)!!.followed)
+        // another certificate trusted by the user does not take the CA's place (D39-D)
+        caKept { store.trust(s.id, Fingerprint.of(byteArrayOf(2))) }
+        assertEquals("the new key the old one vouched for stays", other.ca, store.get(s.id)!!.ca)
+        assertEquals(fp, store.get(s.id)!!.fp)
+        assertTrue(store.get(s.id)!!.toJson().has("ca_fingerprint"))
+        // a redirect's target trusted is kept beside the pinned certificate, where there is no CA
+        val plain = store.save(JSONObject().put("name", "Plain").put("node", "$NODE-plain").put("remote", "https://plain.example.invalid/")).id
+        store.trust(plain, Fingerprint.of(byteArrayOf(2)))
+        store.trust(plain, Fingerprint.of(byteArrayOf(3)), follow = "https://moved.example.invalid")
+        assertEquals(Fingerprint.of(byteArrayOf(2)), store.get(plain)!!.fp)
+        assertEquals(mapOf("https://moved.example.invalid" to Fingerprint.of(byteArrayOf(3))), ServerStore(file).get(plain)!!.followed)
         assertNull(ServerStore(file).get("none"))
     }
 

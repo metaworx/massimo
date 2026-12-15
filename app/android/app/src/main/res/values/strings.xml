@@ -53,6 +53,7 @@
     <string name="ask_revoke_later">You can also revoke it later under My profile.</string>
     <string name="err_unproven">This address did not show that it is the server, so nothing was sent to it.</string>
     <string name="err_unproven_learned">This address did not show that it is the server the app knows, so nothing was sent to it. If the server is the right one, remove it here and add it again.</string>
+    <string name="err_ca_kept">The app trusts a certificate authority (CA) for this server, so nothing of what it trusts of the server is changed here. If your administrator has told you that the server was reinstalled, remove it and add it again; if not, get in touch with them.</string>
     <string name="err_cert_dates">The server\'s certificate is valid from %1$s to %2$s, and this phone\'s clock says %3$s. Check the date and time of the phone; where they are right, the certificate on the server needs renewing.</string>
     <string name="probe_ca_plain">This server has a certificate authority (CA), so the app does not use plain HTTP for it. Use its https:// address.</string>
     <string name="probe_redirect_plain">This address redirects to one without encryption, which Massimo does not follow.</string>

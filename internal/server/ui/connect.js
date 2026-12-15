@@ -702,12 +702,26 @@ async function openServer(id, opts, hash) {
     return;
   }
   if (p.state === "cert") {
+    // a server with a CA, confirmed or learned, gets no certificate question (AP ServerTrust, D39-D): another CA, or a
+    // certificate that does not fit it, is an error and nothing else; no sheet, no Trust. The row still shows both
+    // certificates as information, and the bridge refuses a trust for it too.
+    if (hasCA(s)) {
+      say(t("connect.caOther", { address: hostOf(p.url) }), { bad: true, server: s.id });
+      return;
+    }
     const old = p.ca ? s.ca_fingerprint || s.fp : s.fp;
     if (!(await askTrust({ url: p.url, old, fresh: p.ca || p.fingerprint, ca: !!p.ca, from: p.from }))) return;
     try {
       await conn.bridge.trust(s.id, p.fingerprint);
     } catch (e) {
-      say(t("connect.saveFailed", { error: e.message }), { bad: true });
+      if (e.code !== "ca_kept") {
+        say(t("connect.saveFailed", { error: e.message }), { bad: true });
+        return;
+      }
+      // the app holds a CA of the server that this list did not show yet: the same error, nothing else
+      await loadServers();
+      renderServers();
+      say(t("connect.caOther", { address: hostOf(p.url) }), { bad: true, server: s.id });
       return;
     }
     await loadServers();

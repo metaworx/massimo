@@ -51,6 +51,6 @@ class TakeOn(
         // the session first, so that no check sends it to the new server meanwhile
         sessions.forget(s.id)
         forgetLogin(s.id)
-        return servers.save(s.toJson().put("node", want))
+        return servers.save(s.toJson().put("node", want), takingOn = true)
     }
 }
