@@ -25,6 +25,9 @@ object Addresses {
     /** GRACE_MS is how long the LAN address may still answer once the remote one has. */
     const val GRACE_MS = 1000L
 
+    /** UNREACHED is the code of a rejection for an address that did not answer (docs/app.md, `open`; contract version 11). */
+    const val UNREACHED = "unreached"
+
     /** good reports whether [r] is [s] answering: `/healthz` ok, with its node where it has one. */
     fun good(s: Server, r: ProbeResult?): Boolean = r != null && r.ok && (s.node.isEmpty() || r.node == s.node)
 
@@ -48,25 +51,26 @@ object Addresses {
      * CA. For one with a CA, once [api] shows anew that the address is the server's, before anything of it is loaded; a
      * plain address is asked by [prober] where it points and counts for nothing else, and the `https://` address a
      * redirect led to is opened in its place (AP ServerTrust, "Redirects"). It throws why nothing may be opened: the
-     * probe's own error ([Told]), an address not reached ([unreached]), or a proof that failed ([Unproven]).
+     * probe's own error ([Told]), an address not reached ([unreached]), or a proof that failed ([Unproven]). Where an
+     * address was not reached, the code is [UNREACHED], on which the connect page does as after a failed page load.
      */
     fun opened(s: Server, url: String, prober: Prober, api: ServerApi): String {
         if (s.pin.signer.isEmpty()) return url
         var at = url
         if (Origins.plain(url)) {
             val r = prober.probe(listOf(url), s.pin).single()
-            at = r.movedTo?.takeIf { good(s, r) } ?: throw r.error?.let(::Told) ?: Unproven("no target")
+            at = r.movedTo?.takeIf { good(s, r) } ?: throw r.error?.let { Told(it, if (r.unreached) UNREACHED else "") } ?: Unproven("no target")
         }
         var why: Exception = Unproven("no proof")
         if (!api.proves(at, s.pin, again = true, unreached = { why = unreached(it) }) { why = it }) throw why
         return at
     }
 
-    /** unreached is an address that did not answer, which is no failed proof, as the user is told it. */
+    /** unreached is an address that did not answer, which is no failed proof, as the user is told it, with the code [UNREACHED]. */
     fun unreached(e: IOException): BridgeException = when (e) {
-        is SocketTimeoutException -> BridgeException(R.string.probe_timeout)
-        is ServerApi.Failed, is ServerApi.Refused -> BridgeException(R.string.err_server, e.message.orEmpty())
-        else -> BridgeException(R.string.probe_unreachable, e.message ?: e.javaClass.simpleName)
+        is SocketTimeoutException -> BridgeException(R.string.probe_timeout, code = UNREACHED)
+        is ServerApi.Failed, is ServerApi.Refused -> BridgeException(R.string.err_server, e.message.orEmpty(), code = UNREACHED)
+        else -> BridgeException(R.string.probe_unreachable, e.message ?: e.javaClass.simpleName, code = UNREACHED)
     }
 
     /**

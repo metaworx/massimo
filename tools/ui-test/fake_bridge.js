@@ -42,7 +42,8 @@
 //            window.__fakeBridge.answerSettings()
 //   found    the services a search finds, sent as found events
 //   core     the server on the phone's status, for a bridge with core
-//   fails    {signOut, forget, remove}: the message the call rejects with, read at each call (a row's ⋯ says it in the toast)
+//   fails    {signOut, forget, remove}: the message the call rejects with, read at each call (a row's ⋯ says it in the toast);
+//            {open: {error, code}}: what open rejects with, as the app's check of a server with a CA does
 //   owed     by server id, true for a session held there that is owed a trade
 //            for the kept login's key (Opening's trade), for `opening`
 //   push     true for a bridge with push
@@ -488,6 +489,8 @@
       else call("open", id, url);
       const target = server(id);
       if (!target || !opens(target, url)) return answerOf("error:That address is not one of the server's.", 20);
+      const no = (cfg.fails || {}).open;
+      if (no) return refused(no.error, no.code, null, 20);
       if (opts && opts.signIn) return later(true); // the sign-in card, no prompt
       if (!target.login || (opts && !opts.login)) return later(true);
       const a = cfg.openLogin === undefined ? true : cfg.openLogin;

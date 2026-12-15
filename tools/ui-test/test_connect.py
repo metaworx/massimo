@@ -250,6 +250,38 @@ def test_connect_list_and_open(new_context, case, watch, guard):
         assert toast_gone(page), "a probe that finds the server takes the toast back"
 
 
+def test_connect_open_the_app_did_not_reach(new_context, case, watch, guard):
+    """The app checks the address of a server with a CA before it loads a
+    page there (contract version 11). Where it does not reach the address,
+    open rejects with the code unreached, and the page does as after a page
+    that failed to load: it probes the server again and says that it does
+    not answer, a probe that finds it taking the toast back. Any other
+    refusal is said as it is, and nothing is probed."""
+    home = server("s1", "Home", NODE1, lan=HOME_TLS)
+    home["ca_fingerprint"] = CA1
+    page = open_connect(new_context, guard, watch, {"servers": [home], "answers": {HOME_TLS: {"node": NODE1, "ca": CA1}}})
+    st = STATE[case.lang]
+    wait_state(page, "Home", st["lan"])
+    page.evaluate(f"delete window.__fakeBridgeConfig.answers[{HOME_TLS!r}]")
+    page.evaluate("window.__fakeBridgeConfig.fails = {open: {error: 'Not reachable: gone', code: 'unreached'}}")
+    with held_timers(page, "toast"):  # shown until the probe takes it back, not until its 10 s are up
+        row(page, "Home").locator(".server-open").click()
+        wait_state(page, "Home", st["offline"])
+        wait_toast(page, page_text(page, "connect.unreachable", name="Home"), bad=True)
+        assert "connection refused" in page.locator("#toast").inner_text(), "with the probe's reason"
+        assert len(bridge_calls(page, "open")) == 1
+        page.evaluate(f"window.__fakeBridgeConfig.answers[{HOME_TLS!r}] = {{node: {NODE1!r}, ca: {CA1!r}}}")
+        page.locator("#probe-btn").click()
+        wait_state(page, "Home", st["lan"])
+        assert toast_gone(page), "a probe that finds the server takes the toast back"
+
+    probes = len(bridge_calls(page, "probe"))
+    page.evaluate("window.__fakeBridgeConfig.fails = {open: {error: 'did not show that it is the server', code: ''}}")
+    row(page, "Home").locator(".server-open").click()
+    wait_toast(page, page_text(page, "connect.openFailed", name="Home", error="did not show that it is the server"), bad=True)
+    assert len(bridge_calls(page, "probe")) == probes, "nothing probed"
+
+
 def test_connect_add_by_address(new_context, case, watch, guard):
     """An address typed is probed at the URLs it may mean, HTTPS first,
     and added at the first that answers, as a LAN server for a private

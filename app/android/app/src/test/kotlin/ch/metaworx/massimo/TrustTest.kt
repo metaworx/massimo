@@ -1172,6 +1172,35 @@ class TrustTest {
         else -> throw AssertionError(e)
     }
 
+    // code is the one the page reads where [url] of [server] is not opened.
+    private fun code(server: Server, url: String): String = when (val e = assertThrows(Exception::class.java) { opened(server, url) }) {
+        is BridgeException -> e.code
+        is Told -> e.code
+        is Unproven -> ""
+        else -> throw AssertionError(e)
+    }
+
+    @Test
+    fun onlyAnAddressNotReachedHasTheCodeThePageProbesOn() {
+        val gone = Site(TestCerts.leaf(box)).also { it.stop() }
+        val closed = Site(null).also { it.stop() }
+        val down = Site(TestCerts.leaf(box))
+        down.routes["/healthz"] = { down.send(it, 502, "{}") }
+        val foreign = Site(TestCerts.leaf(other), other)
+        val plain = Site(null)
+        val server = caServer(plain.base, gone.base)
+        for (url in listOf(gone.base, down.base, closed.base)) assertEquals(url, Addresses.UNREACHED, code(server, url))
+        for (target in listOf(gone, down)) {
+            plain.redirect("/healthz", 302, "${target.base}healthz")
+            assertEquals("a redirect's target", Addresses.UNREACHED, code(server, plain.base))
+        }
+        plain.redirect("/healthz", 302, "${foreign.base}healthz")
+        assertEquals("a proof that failed", "", code(server, plain.base))
+        assertEquals("", code(server, foreign.base))
+        plain.routes.remove("/healthz")
+        assertEquals("answering for itself, with a status too", "", code(server, plain.base))
+    }
+
     @Test
     fun aPlainAddressOfAServerWithACaOpensWhereItRedirects() {
         val target = Site(TestCerts.leaf(box))

@@ -679,17 +679,25 @@ async function openServer(id, opts, hash) {
     if (conn.opening) return;
     const url = p.url + (hash || "");
     conn.opening = true;
+    let unreached = false;
     try {
       if (opts) await conn.bridge.open(s.id, url, opts);
       else await conn.bridge.open(s.id, url);
     } catch (e) {
-      say(t("connect.openFailed", { name: shownName(s), error: e.message }), { bad: true });
+      // the app's check of a server with a CA did not reach the address (contract version 11)
+      unreached = e.code === "unreached";
+      if (!unreached) say(t("connect.openFailed", { name: shownName(s), error: e.message }), { bad: true });
       if (s.login) {
         await loadServers();
         renderServers();
       }
     } finally {
       conn.opening = false;
+    }
+    // as after a page that failed to load: the server is probed again, and said not to answer
+    if (unreached) {
+      probeServer(serverById(id));
+      await sayUnreachable(id);
     }
     return;
   }
@@ -2418,9 +2426,10 @@ function unreachableFromAddress() {
   return serverById(m[1]) ? m[1] : null;
 }
 
-// sayUnreachable says in the toast, once the probe at the page's start has
-// run, and a newer one that replaced it (probed), that the server id whose
-// page failed to load does not answer, with
+// sayUnreachable says in the toast, once the probe at the page's start or
+// after a refused open has run, and a newer one that replaced it (probed),
+// that the server id whose
+// page failed to load, or was not reached, does not answer, with
 // the probe's reason, or that another server answers there, as a tap's
 // failed probe does (openServer, sayDown), the toast
 // tied to the server, so that a probe that finds it takes the toast back;
