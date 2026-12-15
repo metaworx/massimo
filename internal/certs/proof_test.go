@@ -97,6 +97,18 @@ func TestBoxSigningCertificate(t *testing.T) {
 	if p.Text != "a text" {
 		t.Errorf("the text %q", p.Text)
 	}
+	// The CA's public key goes with it (D37-A), never the CA certificate,
+	// whose name limit names the box's hosts.
+	spki, err := base64.StdEncoding.DecodeString(p.CAKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pub, err := x509.ParsePKIXPublicKey(spki); err != nil || !o.Key.PublicKey.Equal(pub) {
+		t.Errorf("the key of the answer is not the CA's: %v", err)
+	}
+	if _, err := x509.ParseCertificate(spki); err == nil {
+		t.Error("the answer carries a certificate where it is to carry a key")
+	}
 	if len(c.Subject.Names) != 1 || c.Subject.CommonName != ProofCommonName {
 		t.Errorf("the subject %q", c.Subject)
 	}

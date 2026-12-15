@@ -622,7 +622,7 @@ func writeProofVector(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := proofVector{Note: "Signed answers of the server (docs/api-v1.md, \"The signed answer\"), with what the app asked and saw, and whether it takes each at the time given. " +
+	v := proofVector{Note: "Signed answers of the server (docs/api-v1.md, \"The signed answer\"), with what the app asked and saw, and whether an app that pins the CA key takes each at the time given. " +
 		"The CA key is the fake one of internal/store/testdata/identity_key_vector.json; certificates and signatures are test data of no box.",
 		CAPublic: base64.StdEncoding.EncodeToString(spki), At: time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)}
 
@@ -711,6 +711,7 @@ func writeProofVector(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		p.CAKey = c.Answer.CAKey
 		c.Answer = p
 	})
 	add("signed under another CA", "ca", server(otherCA, nil), overTLS, leaf, nil)
@@ -765,6 +766,16 @@ func TestServerProofVector(t *testing.T) {
 		}
 		if got := appRefuses(t, v, c); got != c.RefusedFor || c.Taken != (got == "") {
 			t.Errorf("%s: refused for %q, the vector says %q, taken %v", c.Name, got, c.RefusedFor, c.Taken)
+		}
+		// Each answer carries the key that signed its certificate, the
+		// pinned one except where another CA's box answered (D37-A).
+		own := v
+		own.CAPublic = c.Answer.CAKey
+		if got := appRefuses(t, own, c); got == "ca" {
+			t.Errorf("%s: the certificate is not signed by the key the answer carries", c.Name)
+		}
+		if (c.Answer.CAKey == v.CAPublic) != (c.RefusedFor != "ca") {
+			t.Errorf("%s: the key the answer carries, pinned %v", c.Name, c.Answer.CAKey == v.CAPublic)
 		}
 		if n, err := base64.StdEncoding.DecodeString(c.Asked.Nonce); err != nil || len(n) != proofNonceLen {
 			t.Errorf("%s: a number of %d bytes, %v", c.Name, len(n), err)

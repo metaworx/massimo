@@ -1656,7 +1656,7 @@ before it sends anything it holds there.
 The answer:
 
 ```json
-{"text": "…", "signature": "…", "certificate": "…"}
+{"text": "…", "signature": "…", "certificate": "…", "ca_key": "…"}
 ```
 
 `text` is six lines joined by newlines, the last without one:
@@ -1675,6 +1675,11 @@ which the server makes in memory at each start and never writes to disk.
 `certificate` is that key's certificate, DER in base64,
 which the box's CA signed.
 Neither the CA's key nor the key of a server certificate signs an answer.
+`ca_key` is the public key of that CA,
+its SubjectPublicKeyInfo, DER in base64.
+The CA certificate is never sent:
+its name limit names the box's hosts.
+`ca_key` is not part of `text` and not signed.
 
 The signing certificate is marked as signing-only by its subject common name,
 exactly `massimo server proof`,
@@ -1742,7 +1747,8 @@ gives the proxy's certificate files in `MASSIMO_PROXY_CERTS`,
 and over its own TLS it needs neither.
 Nothing a `Host` or a forwarding header says is signed.
 
-The app takes the answer only where all of it holds:
+The app takes the answer only where all of it holds
+(for an app that pins a CA key, `ca_key` is not read):
 
 1. the CA key it pins signed `certificate`, which is within its dates;
 2. the subject common name of `certificate` is exactly

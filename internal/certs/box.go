@@ -27,6 +27,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -153,6 +154,9 @@ type Box struct {
 	o          BoxOptions
 	statements []Statement
 	mu         sync.Mutex // one Check at a time
+	// caKey is the CA's public key, SubjectPublicKeyInfo in base64, which
+	// a signed answer carries.
+	caKey string
 	// signer is the key and certificate of the signed answer (proof.go),
 	// held in memory alone, and ca the CA certificate as last read or
 	// made, which signs the next one; signerMu orders those who make it.
@@ -201,7 +205,7 @@ func OpenBox(o BoxOptions) (*Box, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := &Box{Files: f, o: o}
+	b := &Box{Files: f, o: o, caKey: base64.StdEncoding.EncodeToString(spki)}
 	b.ca.Store(ca)
 	if err := b.renewSigner(o.Now()); err != nil {
 		return nil, err

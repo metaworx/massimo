@@ -72,6 +72,13 @@ func TestPortServerProof(t *testing.T) {
 		if got := certs.Fingerprint(der); got == p.box || got == p.public || leaf.Subject.CommonName != certs.ProofCommonName || len(leaf.DNSNames)+len(leaf.IPAddresses) != 0 {
 			t.Errorf("the answer's certificate %s %q %v %v, want the signing one", got, leaf.Subject.CommonName, leaf.DNSNames, leaf.IPAddresses)
 		}
+		spki, err := x509.MarshalPKIXPublicKey(&st.CAKey().PublicKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if proof.CAKey != base64.StdEncoding.EncodeToString(spki) {
+			t.Errorf("the answer's CA key %q, want the box's", proof.CAKey)
+		}
 		ca := &x509.Certificate{PublicKey: &st.CAKey().PublicKey, PublicKeyAlgorithm: x509.ECDSA, KeyUsage: x509.KeyUsageCertSign, IsCA: true, BasicConstraintsValid: true, Version: 3}
 		if err := ca.CheckSignature(leaf.SignatureAlgorithm, leaf.RawTBSCertificate, leaf.Signature); err != nil {
 			t.Errorf("the answer's certificate is not the CA's: %v", err)

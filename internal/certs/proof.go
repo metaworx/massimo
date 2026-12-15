@@ -13,7 +13,10 @@ package certs
 // marks it, so that no server certificate's signature passes for it.
 // Neither the CA key nor a server certificate's key signs an answer. Which
 // text is signed, and for whom, is the server's to say (internal/server,
-// proof.go).
+// proof.go). The answer also carries the CA's public key, by which an app
+// that has nothing pinned of the server learns it at an address the
+// system's authorities vouch for (D37-A); never the CA certificate, whose
+// name limit names the box's hosts.
 
 import (
 	"crypto/ecdsa"
@@ -67,6 +70,10 @@ type Proof struct {
 	// Certificate is the signing certificate, whose key signed, DER in
 	// base64.
 	Certificate string `json:"certificate"`
+	// CAKey is the public key of the CA that signed Certificate,
+	// SubjectPublicKeyInfo DER in base64 (Box.Prove). It is not signed:
+	// an app pins it only as far as it trusts the address that sent it.
+	CAKey string `json:"ca_key"`
 }
 
 // ProofText is the text a signed answer signs. No part may hold a newline,
@@ -166,7 +173,7 @@ func (b *Box) renewSigner(now time.Time) error {
 }
 
 // Prove signs text with the signing key and gives the answer with its
-// certificate: the pair is taken once, so that a check that makes another
+// certificate and the CA's public key: the pair is taken once, so that a check that makes another
 // one meanwhile changes neither half of the answer. A certificate outside
 // its dates, which an app refuses, is made again first, without waiting
 // for the hourly check: a box without a clock of its own starts in the
@@ -179,7 +186,12 @@ func (b *Box) Prove(text string) (Proof, error) {
 		}
 		cert = b.signer.Load()
 	}
-	return SignProof(cert, text)
+	p, err := SignProof(cert, text)
+	if err != nil {
+		return Proof{}, err
+	}
+	p.CAKey = b.caKey
+	return p, nil
 }
 
 // ErrNoProofKey is a server that has no CA of its own (serve -addr
