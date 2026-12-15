@@ -62,6 +62,12 @@ func replacesRefusal(err error, rf cube.RFAddress, uuid string) error {
 		return refuse(http.StatusConflict, codeReplacesSame, rf.String())
 	case errors.Is(err, store.ErrReplacesOtherCube):
 		return refuse(http.StatusConflict, codeReplacesOtherCube, rf.String())
+	case errors.Is(err, store.ErrReplacesOtherType):
+		var te *store.ReplacesTypeError
+		if errors.As(err, &te) {
+			return refuse(http.StatusConflict, codeReplacesOtherType, rf.String(), te.Type, te.Predecessor)
+		}
+		return refuse(http.StatusConflict, codeReplacesOtherType, rf.String(), "", "")
 	case errors.Is(err, store.ErrReplacesLoop):
 		return refuse(http.StatusConflict, codeReplacesLoop, rf.String(), uuid)
 	case errors.Is(err, store.ErrReplacesTaken):
@@ -101,6 +107,10 @@ func (s *Server) linkReplaces(r *http.Request, rt *runtime, rf cube.RFAddress, d
 	}
 	if err == nil {
 		if linked, pred, err = rt.store.SetReplaces(ctx, d.ID, uuid, end); err == nil {
+			// the replacing device's life is a new start: the move the
+			// server remembered of it (S2, D49-A) is gone before anything
+			// else can take livesMu
+			delete(rt.failedMoves, linked.ID)
 			s.reloadDevices(ctx, rt)
 		} else {
 			err = replacesRefusal(err, rf, uuid)
@@ -116,6 +126,11 @@ func (s *Server) linkReplaces(r *http.Request, rt *runtime, rf cube.RFAddress, d
 			s.reloadDevices(ctx, prt)
 			prt.livesMu.Unlock()
 		}
+	}
+	// a life that was replaced ends: the move the server remembered of it
+	// is gone too (pruneMoves does it at the reload, this at once)
+	if prt := s.runtimeOfRow(pred.CubeID); prt != nil {
+		prt.forgetMove(pred.ID)
 	}
 	s.replacesRow(r, rt, rf, linked, pred, end.As)
 	// The predecessor's Cube's cache follows its ended life; a return
@@ -144,7 +159,7 @@ func (s *Server) answerReplaces(r *http.Request, rt *runtime, rf cube.RFAddress,
 			return store.ReplaceEnd{}, err
 		}
 		switch state {
-		case predActive, predUnpaired:
+		case predActive, predUnpaired, predHiddenInRoom:
 			return store.ReplaceEnd{}, refuse(http.StatusConflict, codeReplacesNeedPreview, uuid, replaceRoute)
 		case predActiveOther:
 			return store.ReplaceEnd{}, refuse(http.StatusConflict, codeReplacesActiveOther, uuid, prt.cubeSerial())
@@ -227,12 +242,12 @@ func (s *Server) buildReplace(r *http.Request, rt *runtime) (*repairAction, erro
 	switch {
 	case state == predActiveOther:
 		return nil, refuse(http.StatusConflict, codeReplacesActiveOther, uuid, prt.cubeSerial())
-	case state == predActive && choice == "":
+	case (state == predActive || state == predHiddenInRoom) && choice == "":
 		return nil, refuse(http.StatusBadRequest, codeReplacesChoiceNeed, uuid, replaceChoices)
 	case state == predUnpaired && choice != store.ReplacedRemove:
 		// Its removal stopped after the t:; only the removal completes it.
 		return nil, refuse(http.StatusBadRequest, codeReplacesChoiceNeed, uuid, []string{store.ReplacedRemove})
-	case state != predActive && state != predUnpaired && choice != "":
+	case state != predActive && state != predHiddenInRoom && state != predUnpaired && choice != "":
 		return nil, refuse(http.StatusBadRequest, codeReplacesChoiceUnuse, uuid, state)
 	}
 	cp := *md
@@ -242,7 +257,7 @@ func (s *Server) buildReplace(r *http.Request, rt *runtime) (*repairAction, erro
 		left: leftUnchanged, details: map[string]any{}}
 	end := store.ReplaceEnd{As: state, KeepRoom: true}
 	name, room := pred.CubeName, uint8(0) // the predecessor's name, and its room on this Cube
-	if state == predActive || state == predUnpaired {
+	if state == predActive || state == predHiddenInRoom || state == predUnpaired {
 		if name, room, end, err = s.predecessorSteps(ctx, a, rt, pred, choice, &cp); err != nil {
 			return nil, err
 		}

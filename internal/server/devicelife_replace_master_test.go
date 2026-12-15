@@ -50,12 +50,14 @@ func replaceMetadata(t *testing.T, md *cube.Metadata, rf cube.RFAddress, masters
 
 // (a), (d) The new device was the master of the room it leaves: that room
 // gets its WT, else its first RT, else 000000, a window sensor never; the
-// room it enters, whose master the predecessor was, gets its own.
+// room it enters, whose master the predecessor was, gets its own. A
+// device replaces one of its own type family only (D48-A), so the device
+// is a radiator thermostat, as the predecessor 0a0204 is.
 func TestReplaceSettlesTheRoomTheDeviceLeaves(t *testing.T) {
 	t.Parallel()
 	alone := func(t *testing.T, g []cube.Message) {
-		listIn(t, g, 0x0a0202, 0, "", 2)
-		listIn(t, g, 0x0a0203, 0, "", 2)
+		listIn(t, g, 0x0a0201, 0, "", 0)
+		listIn(t, g, 0x0a0203, 0, "", 0)
 	}
 	cases := []struct {
 		name    string
@@ -63,11 +65,16 @@ func TestReplaceSettlesTheRoomTheDeviceLeaves(t *testing.T) {
 		fresh   cube.RFAddress
 		masters map[int]cube.RFAddress // by room 1, 2: index 0, 1
 	}{
-		{"WT leaves, first RT", func(*testing.T, []cube.Message) {}, 0x0a0201, map[int]cube.RFAddress{0: 0x0a0202, 1: 0x0a0201}},
 		{"RT leaves, WT", func(t *testing.T, g []cube.Message) { withRoomMaster(t, g, 1, 0x0a0202) }, 0x0a0202, map[int]cube.RFAddress{0: 0x0a0201, 1: 0x0a0202}},
-		{"WT alone leaves, 000000", alone, 0x0a0201, map[int]cube.RFAddress{0: 0, 1: 0x0a0201}},
-		{"only a window sensor left, 000000", func(t *testing.T, g []cube.Message) { alone(t, g); listIn(t, g, 0x0a0207, 0, "", 1) }, 0x0a0201,
-			map[int]cube.RFAddress{0: 0, 1: 0x0a0201}},
+		// the room has no WT but two RTs, the first of which, 0a0202, is its master and leaves: 0a0203 is the first RT left
+		{"RT leaves, first RT", func(t *testing.T, g []cube.Message) {
+			withRoomMaster(t, g, 1, 0x0a0202)
+			listIn(t, g, 0x0a0201, 0, "", 0)
+		}, 0x0a0202,
+			map[int]cube.RFAddress{0: 0x0a0203, 1: 0x0a0202}},
+		{"RT alone leaves, 000000", alone, 0x0a0202, map[int]cube.RFAddress{0: 0, 1: 0x0a0202}},
+		{"only a window sensor left, 000000", func(t *testing.T, g []cube.Message) { alone(t, g); listIn(t, g, 0x0a0207, 0, "", 1) }, 0x0a0202,
+			map[int]cube.RFAddress{0: 0, 1: 0x0a0202}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

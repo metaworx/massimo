@@ -659,9 +659,15 @@ type runtime struct {
 	// (devices.go). livesMu makes a write of the store's device lives and
 	// the cache's reload one step, the pump's sync and the routes' answers
 	// one after the other (devicelife_api.go), taken before devicesMu.
-	livesMu   sync.Mutex
-	devicesMu sync.Mutex
-	devices   map[string]store.Device
+	livesMu sync.Mutex
+	// failedMoves is, by the id of a device life, the move answered "new"
+	// that went through and did not start its new life for the reason
+	// store (finishLifeOnMove): the room the life left and the room it
+	// went into. In memory only, under livesMu: a restart forgets it
+	// (AP Apartments v1.4, Block 3, S2, D49-A).
+	failedMoves map[int64]failedMove
+	devicesMu   sync.Mutex
+	devices     map[string]store.Device
 	// programs holds the week programmes written and not yet confirmed
 	// by the devices' configurations (etag.go).
 	programs pendingPrograms
@@ -1822,6 +1828,8 @@ func (s *Server) routes() {
 	api("GET /api/v1/cubes/{sn}/rooms", "read", s.getRooms)
 	api("GET /api/v1/cubes/{sn}/devices", "read", s.getDevices)
 	api("GET /api/v1/cubes/{sn}/devices/{rf}", "read", s.getDevice)
+	api("GET /api/v1/cubes/{sn}/devices/{rf}/lives", "read", s.deviceLives)
+	api("GET /api/v1/cubes/{sn}/devices/{rf}/predecessors", "structure", s.devicePredecessors)
 	api("POST /api/v1/cubes/{sn}/devices/{rf}/life", "pair", s.answerLife)
 	api("GET /api/v1/cubes/{sn}/devices/{rf}/life/restore", "configure", s.repair("life_restore", s.buildLifeRestore, false))
 	api("POST /api/v1/cubes/{sn}/devices/{rf}/life/restore", "configure", s.repair("life_restore", s.buildLifeRestore, true))

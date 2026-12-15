@@ -283,6 +283,7 @@ a write on its way, a session, a warning, an integration, a setting.
 | UI | `serve -poll 0`; `POST …/cubes/<serial>/refresh` | the server sends its fake Cube nothing between a test's steps; a test that needs a read asks for it | "The server sets"; "A test that needs a read asks for it" |
 | UI | `known_cube`, which resets the fake Cube (`Reset`, through its control's `POST /reset`), and `writes_shown` | each test file from the recorded Cube, with no write on its way | "A test file starts from the recorded Cube" |
 | UI | `server_as_found`, `server_left`, `LEFT_FOR_GOOD` | each test file leaves the server as it found it, or fails naming what it left | "A test file leaves the server as it found it" |
+| UI | `pairing_clean`, `pairing_settled()` | a test that pairs: the fake Cube's pairing stopped and its paired device removed, before and after | "The kit" |
 | UI | `ended_sessions` | the sessions a test's sign-ins made, ended after it | "A test's sessions ended" |
 | UI | `clear_preferences`, `alerts_after` | before every page: the token's user's preferences gone, the log's warnings seen and left out of the page's alerts | "The warnings seen" |
 | UI | `failed_sign_ins_settled` | after every test: the failed sign-ins the server holds open settled, so that no later page shows their notice | "A test's failed sign-ins settled" |

@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
@@ -29,117 +28,6 @@ func alertOpen(t *testing.T, r *rig, id int64) bool {
 	var v logAlertsView
 	getJSON(t, r.ts, "", "/api/v1/log/alerts", &v)
 	return slices.ContainsFunc(v.Alerts, func(a logAlert) bool { return a.ID == id })
-}
-
-// A hidden predecessor's replacement by a device in no room, through the
-// route: no question, nothing sent for the predecessor; the new device
-// moved into room 2 (the hidden predecessor no partner, the room's
-// addressee 0a0205) under the predecessor's name, room 2's master left
-// as it is. The predecessor's life ends in its room, replaced hidden.
-func TestReplaceHiddenMovesTheDevice(t *testing.T) {
-	t.Parallel()
-	const fresh = cube.RFAddress(0x0a0208)
-	r := freshRig(t)
-	pred := lifeRow(t, r, "0a0204")
-	setHidden(t, r, 0x0a0204)
-	md := r.rt.client.Snapshot().Metadata()
-	_, in, _ := room0Lines(t, md, fresh)
-	meta := metadataWith(t, md, func(m *cube.Metadata) {
-		for i := range m.Devices {
-			if m.Devices[i].RFAddress == fresh {
-				m.Devices[i].RoomID, m.Devices[i].Name = 2, "Heizung Schlafen 1"
-			}
-		}
-	})
-	path := replacePath("0a0208", pred.UUID, "")
-	code, p, body := previewOf(t, r.ts, path)
-	offer, _ := p.Details["offer"].(map[string]any)
-	if code != 200 || p.Untested || p.Details["state"] != predHidden || p.Details["predecessor"] != predHidden ||
-		offer["name"] != "Heizung Schlafen 1" || !slices.Equal(anyStrings(offer["applied"]), []string{"name", "room"}) {
-		t.Fatalf("preview: %d %s", code, body)
-	}
-	if want := append(slices.Clone(in), meta); !slices.Equal(stepLines(p), want) {
-		t.Fatalf("the preview's lines:\n%s\nwant\n%s", strings.Join(stepLines(p), "\n"), strings.Join(want, "\n"))
-	}
-	received := cubewatch.Lines(r.fc)
-	sent := received.Mark()
-	if rcode, rout := do(t, r.ts, "POST", path+"&plan="+p.Plan, ""); rcode != 200 || rout["ok"] != true {
-		t.Fatalf("run: %d %v", rcode, rout)
-	}
-	sameLines(t, received, sent, append(append([]string{"z:1e,G,02", "z:1e,D,0a0208"}, in...), meta, "c:0a0208"))
-	if ended := rowOf(t, r, pred.UUID); ended.EndedAt == "" || ended.ReplacedAs != store.ReplacedHidden || ended.RoomID != r.rt.roomRowID(2) {
-		t.Fatalf("the predecessor's life: %+v", ended)
-	}
-	if d := lifeRow(t, r, "0a0208"); d.ReplacesID != pred.ID {
-		t.Fatalf("the new life: %+v", d)
-	}
-	if code, d := do(t, r.ts, "GET", confirmBase+"/devices/0a0208", ""); code != 200 || d["room_id"] != float64(2) || d["name"] != "Heizung Schlafen 1" {
-		t.Fatalf("the new device: %d %v", code, d)
-	}
-	testkit.Eventually(t, "the device_replaces line", func() bool {
-		rows := linesOf(t, r, "device_replaces")
-		return len(rows) == 1 && strings.Contains(string(rows[0].Data), `"predecessor":"hidden"`)
-	})
-}
-
-// A hidden predecessor alone in its room, 0a0207 in room 3, which the
-// views hide with it (view.Hidden.Rooms): the room is the predecessor's
-// place still, and the new device, a window contact in no room, moves
-// into it under the predecessor's name, with no partner to link (the
-// predecessor hidden); room 3's master, a window contact, becomes 000000. The predecessor's
-// life ends in room 3, replaced hidden; room 3 is shown again.
-func TestReplaceHiddenAloneInItsRoom(t *testing.T) {
-	t.Parallel()
-	const fresh = cube.RFAddress(0x0a0209)
-	g, err := fakecube.RoomsFixture()
-	if err != nil {
-		t.Fatal(err)
-	}
-	g = pairedNoRoom(t, g, fresh, 0x0a0207, cube.DeviceShutterContact, "OEQ0000209", "Neu")
-	r := startServer(t, withGreeting(g), withFake(func(fc *fakecube.Server) { fc.Apply = true }), stored())
-	pred := lifeRow(t, r, "0a0207")
-	setHidden(t, r, 0x0a0207)
-	md := r.rt.client.Snapshot().Metadata()
-	if !r.rt.hidden().Rooms(md)[3] {
-		t.Fatal("room 3 is not hidden with its one device")
-	}
-	in := cube.CmdSetGroup(fresh, 3, false).String()
-	meta := metadataWith(t, md, func(m *cube.Metadata) {
-		for i := range m.Devices {
-			if m.Devices[i].RFAddress == fresh {
-				m.Devices[i].RoomID, m.Devices[i].Name = 3, "Fenster Flur"
-			}
-		}
-		// The fixture names its window contact as room 3's master; the
-		// master rule leaves no window sensor one: 000000.
-		m.Rooms[2].RFAddress = 0
-	})
-	path := replacePath("0a0209", pred.UUID, "")
-	code, p, body := previewOf(t, r.ts, path)
-	offer, _ := p.Details["offer"].(map[string]any)
-	room, _ := offer["room"].(map[string]any)
-	if code != 200 || p.Details["state"] != predHidden || offer["name"] != "Fenster Flur" || room["room_id"] != float64(3) ||
-		!slices.Equal(anyStrings(offer["applied"]), []string{"name", "room"}) {
-		t.Fatalf("preview: %d %s", code, body)
-	}
-	if want := []string{in, meta}; !slices.Equal(stepLines(p), want) {
-		t.Fatalf("the preview's lines:\n%s\nwant\n%s", strings.Join(stepLines(p), "\n"), strings.Join(want, "\n"))
-	}
-	received := cubewatch.Lines(r.fc)
-	sent := received.Mark()
-	if rcode, rout := do(t, r.ts, "POST", path+"&plan="+p.Plan, ""); rcode != 200 || rout["ok"] != true {
-		t.Fatalf("run: %d %v", rcode, rout)
-	}
-	sameLines(t, received, sent, []string{"z:1e,G,03", "z:1e,D,0a0209", in, meta, "c:0a0209"})
-	if ended := rowOf(t, r, pred.UUID); ended.EndedAt == "" || ended.ReplacedAs != store.ReplacedHidden || ended.RoomID != r.rt.roomRowID(3) {
-		t.Fatalf("the predecessor's life: %+v", ended)
-	}
-	if code, d := do(t, r.ts, "GET", confirmBase+"/devices/0a0209", ""); code != 200 || d["room_id"] != float64(3) || d["name"] != "Fenster Flur" {
-		t.Fatalf("the new device: %d %v", code, d)
-	}
-	if r.rt.hidden().Rooms(r.rt.client.Snapshot().Metadata())[3] {
-		t.Fatal("room 3 hidden with the new device in it")
-	}
 }
 
 // parked replaces 0a0204 by 0a0205, in its room already, taking 0a0204
@@ -208,7 +96,7 @@ func TestParkedReturns(t *testing.T) {
 // A returned device's removal from the Cube settles its device_returned.
 func TestReturnedRemovedSettles(t *testing.T) {
 	t.Parallel()
-	r := startServer(t, rooms(), stored())
+	r := startServer(t, rooms(), hiddenParked(0x0a0204), stored())
 	pred := lifeRow(t, r, "0a0204")
 	setHidden(t, r, 0x0a0204)
 	if code, out := do(t, r.ts, "POST", confirmBase+"/devices/0a0205/life", `{"replaces": "`+pred.UUID+`"}`); code != 200 {

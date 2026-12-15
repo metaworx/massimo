@@ -535,6 +535,37 @@ def api_call(method, path, body=None, token=None, seconds=API_SECONDS, password=
     return _api_request(method, path, body, headers, seconds)
 
 
+def _status(method, path, body=None):
+    """The status of a request of api_call, an error's included, within a minute, scaled."""
+    try:
+        api_call(method, path, body, seconds=60)
+        return 200
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def pairing_settled():
+    """No pairing running on the fake Cube and its pairing device, the
+    one that joins two seconds after n: (run.sh, -pair), not on the
+    server. A removal and a read of the Cube wait for the Cube; what the
+    server read of the device, its room among it, goes with the Cube read
+    again (serve -poll 0)."""
+    cube = "api/v1/cubes/KEQ0000100"
+    device = cube + "/devices/0abcde"
+    _status("DELETE", cube + "/pairing")
+    if _status("GET", device) == 200:
+        assert _status("DELETE", device) == 200, "the paired device removed"
+        assert _status("POST", cube + "/refresh", {}) == 200, "the Cube read again"
+
+
+@pytest.fixture
+def pairing_clean():
+    """The fake Cube's paired device and a pairing running are gone before and after."""
+    pairing_settled()
+    yield
+    pairing_settled()
+
+
 # The fake Cube's control of the worker's set (massimo fakecube -control),
 # which run.sh hands over in UI_TEST_CONTROL_URL; "" for a server started
 # by hand, whose fake Cube is not reset.

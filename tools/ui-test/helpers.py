@@ -3102,6 +3102,103 @@ class RepairStub:
             page.unroute(self.PATTERN, self.routed)
 
 
+class LifeStub(RepairStub):
+    """The device lives' two radio routes, GET and POST …/life/restore
+    and …/life/replace (AP Apartments v1.4, Block 3), answered as
+    RepairStub answers the repairs': the pattern is the only difference,
+    these routes are not under /repair/. previews is by the route's last
+    part, restore or replace."""
+
+    PATTERN = "**/life/**"
+
+
+def stub_unstored_detail(page, *serials):
+    """GET of the detail of each device serial, which only the test's stub
+    names (a device joined while the Cube pairs, one without a room that the
+    fixture has none of), answered as the server does for a device whose life
+    the store does not keep yet: 200 and no life, where the server's own 404
+    would be written to the console, which the guard fails; the card's life
+    prompts and a row's menu read it as they are drawn and opened. Other
+    methods go on to the page's other routes. stub_for_life with a handler
+    does the routing; it was not extended since it answers every method."""
+    def serve(route):
+        path = urlparse(route.request.url).path
+        if route.request.method == "GET" and path.rsplit("/", 1)[1] in serials:
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({"serial": path.rsplit("/", 1)[1]}))
+            return
+        route.fallback()
+
+    return stub_for_life(page, "**/api/v1/cubes/*/devices/*", handler=serve)
+
+
+def stub_life_detail(page, dev, *, lost=False, **life):
+    """GET of the device dev's detail (a dict with rf and serial) answered
+    as the server does, its life changed by life (restorable, provisional,
+    a uuid), or taken away with lost, as for a device the store keeps no
+    life of: the page reads it again (forgetDetails, a state event).
+    Returns the route as routed, which a test takes away with
+    page.unroute("**/api/v1/cubes/*/devices/*", routed) and reads the
+    details again. stub_for_life answers a fixed text and could not keep
+    the rest of the server's own detail, which this fetches and changes."""
+
+    def detail(route):
+        path = urlparse(route.request.url).path
+        if route.request.method == "GET" and path.rsplit("/", 1)[1] in (dev["rf"], dev["serial"]):
+            body = route.fetch().json()
+            if lost:
+                body.pop("life", None)
+            else:
+                body["life"] = dict(body.get("life") or {"uuid": "00000000-0000-8000-8000-000000000001", "life": 0, "started_at": "2026-12-01T10:00:00Z"}, **life)
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+            return
+        route.fallback()
+
+    routed = safe_route(page, "**/api/v1/cubes/*/devices/*", detail)
+    page.evaluate("forgetDetails()")
+    state_events(page)
+    return routed
+
+
+def life_candidate(uuid, name, state, ended_at=None, room=None, type="radiator_thermostat", cube="KEQ0000100"):
+    """A life a device may replace, as GET …/predecessors lists it (AP
+    Apartments v1.4, Block 3, D48-A): its state says the route that
+    replaces it."""
+    c = {"uuid": uuid, "cube": cube, "name": name, "type": type, "state": state, "room": room}
+    if ended_at:
+        c["ended_at"] = ended_at
+    return c
+
+
+class LivesStub:
+    """The device lives' two read routes (AP Apartments v1.4, Block 3,
+    D48-A), answered from the test's lists, which it may change as it goes:
+    GET …/devices/{rf}/predecessors answers candidates and GET …/lives
+    answers lives. asked keeps the paths of the reads. close() takes the
+    route away. RepairStub and LifeStub answer a radio route's preview and
+    run under one pattern by the route's last part; these two reads are
+    lists of a device, not a plan, with nothing to run, and a test changes
+    the lists between its steps and asks which reads the page made."""
+
+    def __init__(self, page, candidates=(), lives=()):
+        self.page, self.candidates, self.lives = page, list(candidates), list(lives)
+        self.asked = []
+        self.read = safe_route(page, "**/api/v1/cubes/*/devices/*/*", self.answer)
+
+    def answer(self, route):
+        path = urlparse(route.request.url).path
+        for end, key, body in (("/predecessors", "predecessors", self.candidates), ("/lives", "lives", self.lives)):
+            if route.request.method == "GET" and path.endswith(end):
+                self.asked.append(path)
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({key: body}))
+                return
+        route.fallback()
+
+    def close(self):
+        """The route answered by the server again."""
+        if not self.page.is_closed():
+            self.page.unroute("**/api/v1/cubes/*/devices/*/*", self.read)
+
+
 # --- a state event per device ---------------------------------------------
 
 # A state event of the stream for every device of the chosen Cube, as the
@@ -4268,8 +4365,10 @@ UNLISTED_DEVICE = {"rf_address": "0a0f01", "type": "radiator_thermostat", "name"
 
 def unlisted_row(page):
     """Rooms with a device without a room, GET …/devices answered with the
-    server's answer and it at every load."""
+    server's answer and it at every load, the detail of it answered as for a
+    device the store keeps no life of (stub_unstored_detail)."""
     reads_of(page).change("**/api/v1/cubes/*/devices?devices=real", lambda devices: (devices or []) + [UNLISTED_DEVICE])
+    stub_unstored_detail(page, UNLISTED_DEVICE["serial"])
     page.evaluate("loadRooms()")
     row = page.locator("#unlisted .device[data-rf='0a0f01']")
     row.wait_for(state="visible")

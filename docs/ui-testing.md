@@ -443,6 +443,35 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `RepairStub`:
   the repairs' routes.
   ("The repairs' routes")
+- `LifeStub`:
+  the device lives' radio routes, restore and replace,
+  answered as `RepairStub` answers a repair's.
+  ("The repairs' routes")
+- `life_candidate`:
+  a life a device may replace, as `GET …/predecessors` lists it, with its state.
+- `LivesStub`:
+  a device's lives and the lives it may replace, `GET …/lives` and `GET …/predecessors`,
+  answered from the test's lists, with the paths of the reads kept in `asked`.
+  It is no `RepairStub`: that one answers a radio route's preview and run
+  under one pattern, by the route's last part,
+  and these two are lists of a device that a test changes between its steps.
+- `LivesStub.answer`:
+  the route of the two reads.
+- `LivesStub.close`:
+  the route answered by the server again.
+- `stub_unstored_detail`:
+  GET of the detail of a device only a test's stub names,
+  answered 200 with no life, as for a device whose life the store does not keep yet;
+  the server's own 404 would be written to the console, which the guard fails,
+  and the card's life prompts and a row's menu read it.
+  No existing helper could be extended:
+  `stub_for_life` answers every method, and this one passes the others on.
+- `stub_life_detail`:
+  a device's detail answered with its life changed (`restorable`, a uuid)
+  or taken away (`lost`), the page reading it again.
+  `stub_for_life` could not be extended for it:
+  it answers a fixed text, and this keeps the rest of the server's own detail,
+  which it fetches and changes.
 
 **helpers.py, a state event per device**
 
@@ -882,6 +911,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the fixture that forgets the failed checks of a context without the token.
 - `live_sessions`:
   the sessions the server holds.
+- `pairing_clean`, `pairing_settled`:
+  the fixture, and the helper behind it, that leave the fake Cube with no
+  pairing running and its pairing device (`0abcde`) not on the server,
+  before and after a test that pairs.
 - `ended_sessions`:
   the fixture that ends a test's sign-ins.
   ("A test's sessions ended")
@@ -1388,6 +1421,9 @@ Block 7):
   a test's previews by repair, or a function of the query,
   and with `runs` the runs kept and answered;
   the guard's without, so that a run meets its refusal.
+  `LifeStub` is the same for a device's life restore and replacement
+  (`…/life/restore`, `…/life/replace`, AP Apartments v1.4, Block 3),
+  a subclass that changes the pattern alone, since those routes are not under `/repair/`.
   `state_events` sends a state event per device as the server does,
   the script the guard's round sends too (`STATE_EVENTS_JS`).
 - **What each source reads** (`test_data_updates.py`):

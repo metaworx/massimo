@@ -312,15 +312,15 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices, a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
 | `lock` | lock and unlock the thermostats' buttons | `PUT …/devices/{rf}/lock` |
 | `configure` | temperatures, device settings, week programmes, and new batteries marked | `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`, `GET`/`POST …/devices/{rf}/life/restore`; the copy of a room's settings in `PUT …/devices/{rf}` |
 | `rename` | room and device names | `PUT …/rooms/{id}`, `PUT …/devices/{rf}` with `name` |
-| `structure` | move and remove devices, delete rooms, name the device a new one replaces and replace it | `PUT …/devices/{rf}` with `room_id`, `POST …/devices/{rf}/life` with `replaces`, `GET`/`POST …/devices/{rf}/life/replace`, `DELETE …/devices/{rf}`, `DELETE …/rooms/{id}`; beside `repair`, `GET`/`POST …/repair/unlink-relink` |
-| `pair` | put the Cube into pairing mode and stop it, and answer whether a re-paired device continues its last life | `POST`/`DELETE …/pairing`, `POST …/devices/{rf}/life` with `revive` or `new` |
+| `structure` | move and remove devices, delete rooms, name the device a new one replaces, list the ones it may replace, and replace it | `PUT …/devices/{rf}` with `room_id`, `POST …/devices/{rf}/life` with `replaces`, `GET …/devices/{rf}/predecessors`, `GET`/`POST …/devices/{rf}/life/replace`, `DELETE …/devices/{rf}`, `DELETE …/rooms/{id}`; beside `repair`, `GET`/`POST …/repair/unlink-relink` |
+| `pair` | put the Cube into pairing mode and stop it, and answer whether a re-paired device continues its last life | `POST`/`DELETE …/pairing`, `POST …/devices/{rf}/life` with `revive` or `new` for a re-pairing (`new` for an answered life: a move remembered needs `structure`, otherwise `pair` or `structure` gets the refusal, below) |
 | `discover` | search for Cubes on the LAN | `POST /api/v1/cubes/discover` |
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
@@ -863,7 +863,7 @@ each with the statuses it comes with and its `params`;
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `device_life_unknown` | 409 | `device` | the store keeps no life of the device yet: the Cube's list does not name it, or the server has no store |
-| `device_life_answered` | 409 | `device` | `revive` or `new` for a life that is no re-pairing waiting for an answer |
+| `device_life_answered` | 409 | `device` | `revive` or `new` for a life that is no re-pairing waiting for an answer, and `new` for an answered life whose failed move the server does not remember (it restarted, the device moved since, or no move failed) |
 | `device_life_not_revivable` | 409 | `life`, `device` | `revive` names another life than the device's last ended one on the Cube |
 | `device_life_new_needs_move` | 409 | `device` | `PUT …/devices/{rf}` with `"life": "new"` and no move of a listed device to another room |
 | `device_life_unanswered` | 409 | `device` | `PUT …/devices/{rf}` with `"life": "new"` for a provisional life, a re-pairing nobody has answered yet: answer it first |
@@ -874,11 +874,12 @@ each with the statuses it comes with and its `params`;
 | `replaces_loop` | 409 | `device`, `uuid` | the predecessor's own chain of predecessors leads back to the device |
 | `replaces_taken` | 409 | `uuid` | another device replaces that life already |
 | `replaces_other_cube_same_device` | 409 | `device` | the predecessor is a life of the same device, its `device_key` or its serial the same, on another Cube: the lives of different Cubes are kept apart |
+| `replaces_other_type` | 409 | `device`, `type`, `predecessor_type` | the predecessor is of another type family than the device: the two radiator thermostats (`radiator_thermostat`, `radiator_thermostat_plus`) are one family, and `wall_thermostat`, `shutter_contact` and `eco_switch` one each |
 | `replaces_unanswered` | 409 | `uuid` | the predecessor is a re-pairing nobody has answered yet: answer it first |
 | `replaces_active_other_cube` | 409 | `uuid`, `cube` | the predecessor is active on another Cube, `cube`: take it out of its room or remove it there first |
-| `replaces_choice_needed` | 400 | `uuid`, `choices` | the predecessor is active and the replacement's `predecessor` is missing, `choices` the two, `room0` and `remove`; or it is unpaired and `predecessor` is not `remove`, `choices` `remove` alone |
-| `replaces_choice_unused` | 400 | `uuid`, `state` | `predecessor` given for a predecessor that is neither active nor unpaired, `state` `ended` or `hidden` |
-| `replaces_needs_preview` | 409 | `uuid`, `route` | `POST …/life` with `replaces` names an active or unpaired predecessor, which only the replacement's route, `route`, replaces |
+| `replaces_choice_needed` | 400 | `uuid`, `choices` | the predecessor is active or hidden_in_room and the replacement's `predecessor` is missing, `choices` the two, `room0` and `remove`; or it is unpaired and `predecessor` is not `remove`, `choices` `remove` alone |
+| `replaces_choice_unused` | 400 | `uuid`, `state` | `predecessor` given for a predecessor that is neither active, hidden_in_room nor unpaired, `state` `ended` or `hidden` |
+| `replaces_needs_preview` | 409 | `uuid`, `route` | `POST …/life` with `replaces` names an active, hidden_in_room or unpaired predecessor, which only the replacement's route, `route`, replaces |
 | `replaces_unparkable` | 409 | `device`, `type` | the replacement's `room0` for a predecessor `device` of a `type` that has no word for a parked name: remove it instead |
 | `life_restore_no_source` | 409 | `device` | the device was neither revived nor replaces another |
 | `life_restore_no_settings` | 409 | `uuid` | the predecessor is no device of a served Cube, and no stored backup of its Cube holds its settings |
@@ -5561,7 +5562,10 @@ With a store, `life` is the device's life (see "Device lives"):
 `provisional` while a re-pairing waits for an answer,
 `revivable` with the ended life it may continue (`uuid`, `life`,
 `name`, the last name the Cube held for it, and `ended_at`),
-and `replaces`, the uuid of the life of another device it replaces.
+`replaces`, the uuid of the life of another device it replaces,
+and `restorable`, whether a restore of the device's settings has a source:
+true where it replaces another device or was revived (`GET`/`POST …/life/restore`),
+false else, where the restore would be refused `409 life_restore_no_source`.
 
 ### Device lives
 
@@ -5584,13 +5588,33 @@ the device re-paired starts an answered life.
 
 A device replaces another, its predecessor, with another serial;
 the link ends the predecessor's life.
+A device replaces only a device of its own type family:
+the two radiator thermostats, `radiator_thermostat` and `radiator_thermostat_plus`,
+are one family, and `wall_thermostat`, `shutter_contact` and `eco_switch` one each,
+so that a radiator thermostat never replaces a wall thermostat, nor the other way round
+(`409 replaces_other_type`).
+A page offers a device the predecessors the server lists
+(`GET …/devices/{rf}/predecessors`, below): the lives of every Cube the store keeps
+that a link accepts, an ended or a hidden life of another device on another Cube too;
+only the same device on another Cube and an active life on another Cube are refused.
 The predecessor is in one of these states:
 
 - **ended**: its life ended already; the link is all that is written.
 - **hidden**: an open life that is not in its Cube's visible device list
   (`GET …/devices`: the hidden list `MASSIMO_CUBE_<SN>_IGNORE` and the hidden room
-  left out), or one of a Cube the server does not serve;
+  left out), or one of a Cube the server does not serve,
+  except `hidden_in_room` below;
   the link ends its life, and nothing is sent.
+- **hidden_in_room**: a device of the hidden list of the replacing device's own Cube
+  that the Cube's room and device list still names in a visible room
+  (not room 0, not the hidden room 255), and that is still paired:
+  it holds its place there, which the new device takes,
+  so it is replaced as an active one is,
+  by the replacement's route below and a choice (`room0` or `remove`),
+  and not by `POST …/life` (`409 replaces_needs_preview`).
+  This sets D24.6's hidden predecessor, replaced without asking, aside for this case only.
+  A device of the hidden list in a visible room of another Cube stays `hidden`.
+  The run does not change the hidden list.
 - **active**: an open, answered life in the visible list of the device's own Cube;
   it is replaced only by the replacement's route below,
   which first takes it out of its room into room 0 or off the Cube.
@@ -5641,14 +5665,47 @@ an answered life, without the alert.
   and the provisional row is marked `merged_into` it.
   A `device_revived` line says so (`uuid`, `life`, and `provisional`,
   the uuid of the row merged), at `info`.
-- `{"new": true}`, which needs `pair`: the provisional flag goes,
+- `{"new": true}`, which needs `pair` for a re-pairing: the provisional flag goes,
   and the life stays a new one.
+  For an answered life it needs `structure` alone, and starts the new life of a move
+  whose answer said `life_error` with the reason `store`
+  ("PUT …/devices/{rf}", `life: "new"`): the server remembers that move, in memory,
+  for that life, the rooms the life left (as the Cube had it before the move)
+  and went into,
+  until it restarts, the device moves again, or the life ends or is replaced.
+  While the life is still in the room the move put it into,
+  it ends in the room the move left and the next one starts in the room it went into,
+  as a move answered `new` does, and the memory of the move goes.
+  The room is judged by the Cube's list, not by the store's row, which lags where the
+  same store failure stopped the sync: the life is "still in the room it went into" while
+  the Cube lists the device there (`503 cube_not_connected_yet` before the Cube's list is read).
+  The store's rows of the two rooms are looked up when the retry runs;
+  where one is not known yet the retry is refused with `503 cube_not_connected_yet`
+  and the move is kept, to be tried again.
+  Where a move is remembered, the retry takes the Cube's structure lock, as a move does,
+  so that a retry and a move or a replacement run one after the other;
+  it is refused with `503 structure_change_running` where a run (a restore, a repair)
+  holds the lock for longer than the request waits (2 minutes).
+  The server forgets the move at a restart, a later move of the device
+  (a request that keeps it in its room is none),
+  the end or the replacement of its life, when the device replaces another life,
+  and when the life it remembers is no longer
+  the live one (checked at each sync), and on success.
+  Otherwise, with no move remembered, after a restart, after a second move
+  and for a second answer, it is refused as answered, at once
+  (it does not wait for the structure lock)
+  (`409 device_life_answered`) for a caller with `pair` or `structure`,
+  as it was before the retry existed:
+  the capability is decided by what the server remembers, so that a caller with `pair`
+  alone is refused with `403` where a move is remembered, and with `409` where it is not;
+  a caller with neither is refused with `403` (`pair` required).
 - `{"replaces": "<uuid>"}`, which needs `structure`, `<uuid>` a device life's uuid
   (`400` for anything else):
   the device replaces the life of another device, its predecessor, ended or hidden,
   and a hidden one's life ends; a provisional life is answered as new with it,
   and a `device_replaces` line is written.
-  An active or unpaired predecessor is refused with `409 replaces_needs_preview`,
+  An active, `hidden_in_room` or unpaired predecessor
+  is refused with `409 replaces_needs_preview`,
   whose `route` names the replacement's route below;
   the predecessor's state is read again just before the link,
   so that one shown again meanwhile is refused so too.
@@ -5658,7 +5715,8 @@ an answered life, without the alert.
   where the room is still there, else `null`,
   and `applied`, empty: nothing is written to the Cube,
   and a client offers them to the user, or runs the replacement's route,
-  which applies the name and the room.
+  which applies the name and the room (a page uses that route for an ended or a hidden
+  predecessor too).
   It refuses an unknown uuid (`404 replaces_unknown`),
   the device's own life (`replaces_self`),
   a life of its own `device_key` or serial on the same Cube
@@ -5666,6 +5724,7 @@ an answered life, without the alert.
   one on another Cube (`replaces_other_cube_same_device`),
   a predecessor whose chain of predecessors leads back to the device,
   by its life, its `device_key` or its serial (`replaces_loop`),
+  one of another type family (`replaces_other_type`),
   one another device replaces already (`replaces_taken`),
   a re-pairing not yet answered (`replaces_unanswered`),
   and one active on another Cube (`replaces_active_other_cube`).
@@ -5678,6 +5737,40 @@ with `offer` for `replaces`;
 `409 device_life_answered` for `revive` or `new` of a life that is not provisional,
 `409 device_life_not_revivable` for another life than the last ended one,
 and `409 device_life_unknown` where the store keeps no life of the device.
+
+`GET /api/v1/cubes/{sn}/devices/{rf}/lives`, which needs `read`,
+lists every life of the device across the Cubes the store keeps:
+the rows of its `device_key` and of its serial, oldest first,
+as `{"lives": [...]}`.
+Each is `uuid`, `life` (its number), `cube` (the Cube's serial), `started_at`,
+`ended_at` (absent for a live life), `room` (`cube`, `room_id`, `room_uid`,
+as an offer gives it; `null` for none or a room that is gone),
+`provisional` (absent unless true), `merged_into` (the uuid of the life a re-pairing's
+provisional row was merged into), `replaces` (the uuid of the life it replaces),
+`replaced_by` (the uuid of the life that replaced it) and `replaced_as`
+(`ended`, `hidden`, `room0` or `remove`).
+It answers `409 device_life_unknown` where the store keeps no life of the device.
+
+`GET /api/v1/cubes/{sn}/devices/{rf}/predecessors`, which needs `structure`,
+as replacing does, lists the lives the device may replace, as `{"predecessors": [...]}`:
+exactly those a link accepts (the rules above), across the Cubes the store keeps:
+a life of its own type family, not the device itself nor a life of the same device
+(on any Cube), not the life the device replaces already, not one another device
+replaces already, not a re-pairing nobody has answered, none that would make a loop,
+and no life active on another Cube (`replaces_active_other_cube`).
+An ended or a hidden life of another device on another Cube is listed.
+Each is `uuid`, `cube` (the serial of the Cube it is of), `name` (the last the Cube held
+for it), `type`, `room` (as above), `ended_at` (only for an ended life) and `state`,
+the predecessor's state above:
+`active`, `hidden_in_room` and `unpaired` need a choice of what happens to them,
+in the replacement's route below;
+`ended` and `hidden` have none, and that route replaces them too, its preview
+showing the name and the room the run applies;
+`POST …/life` with `replaces` links them without applying either.
+They are listed `active`, `hidden_in_room`, `unpaired`, `hidden`, `ended`, each by name.
+The state is read from the Cube's whole greeting:
+`503 cube_not_connected_yet` until the device's own Cube's first greeting is complete;
+a life of another Cube that has not greeted yet is left out of the list.
 
 `GET /api/v1/cubes/{sn}/devices/{rf}/life/restore`
 and `POST …/life/restore?plan=<hash>`, which need `configure`,
@@ -5724,7 +5817,7 @@ which need `structure`, replace the predecessor `<uuid>` by the device
 as a repair is shown and run ("Repairs"): the `GET` is the preview,
 the `POST` runs it, its `action` `replace`,
 and a Cube changed since the preview is `409 repair_changed`.
-`predecessor` is the choice for an active predecessor
+`predecessor` is the choice for an active or a `hidden_in_room` predecessor
 (`400 replaces_choice_needed` without it, `choices` the two);
 an unpaired one takes `remove` alone (`400 replaces_choice_needed` for anything else,
 `choices` `["remove"]`);
@@ -5758,12 +5851,13 @@ A room the views leave out because only hidden devices are in it,
 as a hidden predecessor's room where it was alone, is a room on this Cube:
 the device is moved into it.
 The preview's `details` say `replaces`, `state` (`ended`, `hidden`,
-`active` or `unpaired`), `predecessor` (`ended`, `hidden`, `room0` or `remove`),
+`hidden_in_room`, `active` or `unpaired`),
+`predecessor` (`ended`, `hidden`, `room0` or `remove`),
 `parked_name` for `room0`, and `offer`, as `POST …/life` answers it,
 with `applied` the parts the run applies: `name`,
 and `room` where there is one (D25;
 the user renames or moves the device afterwards as any device).
-For an active or unpaired predecessor it is `untested`, with a note:
+For an active, `hidden_in_room` or unpaired predecessor it is `untested`, with a note:
 the predecessor's step, the device's move after it into the same room,
 and the one write of the list with the room's new master have not run on hardware yet.
 The plan covers what the run writes to the store too:

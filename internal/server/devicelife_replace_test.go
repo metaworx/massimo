@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +41,19 @@ func setHiddenAs(t *testing.T, r *rig, token string, rfs ...cube.RFAddress) {
 	}
 	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/cubes/KEQ0000100", token, `{"hidden": [`+strings.Join(list, ", ")+`]}`); code != 200 {
 		t.Fatalf("hidden %v: %d %s", rfs, code, text)
+	}
+}
+
+// hiddenParked lists rfs in no room, in the metadata and by their C lines
+// (after rooms()), so that, once on the hidden list, each is a hidden
+// predecessor of the state "hidden": replaced and linked at once. One still
+// in a visible room is hidden_in_room (D50-D), which a choice replaces.
+func hiddenParked(rfs ...cube.RFAddress) startOpt {
+	return func(c *startConfig) {
+		for _, rf := range rfs {
+			listIn(c.t, c.greeting, rf, 0, "", 0)
+			withConfigRoom(c.t, c.greeting, rf, 0)
+		}
 	}
 }
 
@@ -157,6 +169,28 @@ func metadataWith(t *testing.T, md *cube.Metadata, f func(*cube.Metadata)) strin
 // refused and sends nothing.
 func TestReplaceRoom0(t *testing.T) {
 	t.Parallel()
+	replaceRoom0Case(t)
+}
+
+// D50-D: the same replacement of a predecessor that is on the hidden list
+// and still in room 2 (hidden_in_room): the same choice, steps and run as an
+// active one's, the predecessor unlinked from the room's visible members.
+func TestReplaceRoom0HiddenInRoom(t *testing.T) {
+	t.Parallel()
+	replaceRoom0Case(t, 0x0a0204)
+}
+
+// Another hidden member of the room is a partner no step names, as for an
+// active one (the skip set), the predecessor itself unlinked from the
+// visible members all the same.
+func TestReplaceRoom0HiddenInRoomWithAHiddenPartner(t *testing.T) {
+	t.Parallel()
+	replaceRoom0Case(t, 0x0a0204, 0x0a0206)
+}
+
+// replaceRoom0Case is TestReplaceRoom0 with hide the Cube's hidden list.
+func replaceRoom0Case(t *testing.T, hide ...cube.RFAddress) {
+	t.Helper()
 	g, err := fakecube.RoomsFixture()
 	if err != nil {
 		t.Fatal(err)
@@ -166,6 +200,12 @@ func TestReplaceRoom0(t *testing.T) {
 		withFake(func(fc *fakecube.Server) { fc.Apply = true }), stored())
 	ctx := context.Background()
 	pred := lifeRow(t, r, "0a0204")
+	skip206 := slices.Contains(hide, 0x0a0206)
+	state := predActive
+	if len(hide) > 0 {
+		setHidden(t, r, hide...)
+		state = predHiddenInRoom
+	}
 	md := r.rt.client.Snapshot().Metadata()
 	checkRefusals(t, r.ts, []refusalCase{
 		{method: "GET", path: replacePath("0a0208", pred.UUID, ""), status: 400, code: "replaces_choice_needed",
@@ -192,6 +232,12 @@ func TestReplaceRoom0(t *testing.T) {
 		linkPartner(direct(fresh), true, 0x0a0206, t206),
 		cube.CmdSetGroup(fresh, 2, false).String(),
 	}
+	radiograms := 8
+	if skip206 { // a hidden partner is none: no 0x21 and no 0x20 names it
+		out = slices.DeleteFunc(out, func(l string) bool { return l == linkPartner(direct(0x0a0204), false, 0x0a0206, t206) })
+		in = slices.DeleteFunc(in, func(l string) bool { return l == linkPartner(direct(fresh), true, 0x0a0206, t206) })
+		radiograms = 6
+	}
 	meta := metadataWith(t, md, func(m *cube.Metadata) {
 		for i := range m.Devices {
 			if m.Devices[i].RFAddress == 0x0a0204 {
@@ -212,12 +258,12 @@ func TestReplaceRoom0(t *testing.T) {
 	if want := append(append(slices.Clone(out), in...), meta); !slices.Equal(stepLines(p), want) {
 		t.Fatalf("the preview's lines:\n%s\nwant\n%s", strings.Join(stepLines(p), "\n"), strings.Join(want, "\n"))
 	}
-	if p.Radiograms != 8 || p.DutyCostPct != 8*radioCostPct || !p.Metadata {
+	if p.Radiograms != radiograms || p.DutyCostPct != float64(radiograms)*radioCostPct || !p.Metadata || !p.Untested {
 		t.Fatalf("the preview's cost: %+v", p)
 	}
 	offer, _ := p.Details["offer"].(map[string]any)
 	room, _ := offer["room"].(map[string]any)
-	if p.Details["predecessor"] != "room0" || p.Details["state"] != "active" || p.Details["parked_name"] != "MEQ0000204 thermostat" ||
+	if p.Details["predecessor"] != "room0" || p.Details["state"] != state || p.Details["parked_name"] != "MEQ0000204 thermostat" ||
 		offer["name"] != "Heizung Schlafen 1" || room["room_id"] != float64(2) || !slices.Equal(anyStrings(offer["applied"]), []string{"name", "room"}) {
 		t.Fatalf("the preview's details: %v", p.Details)
 	}
@@ -281,8 +327,27 @@ func anyStrings(v any) []string {
 // predecessor. The preview's lines are what the run sends.
 func TestReplaceRemove(t *testing.T) {
 	t.Parallel()
+	replaceRemoveCase(t, false)
+}
+
+// D50-D: the removal of a predecessor on the hidden list and still in
+// room 2 (hidden_in_room): the same lines as an active one's, its t: with
+// the force flag after the unlink from the room's visible members.
+func TestReplaceRemoveHiddenInRoom(t *testing.T) {
+	t.Parallel()
+	replaceRemoveCase(t, true)
+}
+
+// replaceRemoveCase is TestReplaceRemove, the predecessor hidden or not.
+func replaceRemoveCase(t *testing.T, hidden bool) {
+	t.Helper()
 	r := startServer(t, rooms(), stored())
 	pred := lifeRow(t, r, "0a0204")
+	state := predActive
+	if hidden {
+		setHidden(t, r, 0x0a0204)
+		state = predHiddenInRoom
+	}
 	md := r.rt.client.Snapshot().Metadata()
 	path := replacePath("0a0205", pred.UUID, "remove")
 	code, p, body := previewOf(t, r.ts, path)
@@ -307,7 +372,7 @@ func TestReplaceRemove(t *testing.T) {
 	if want := []string{unlink, del, meta}; !slices.Equal(stepLines(p), want) {
 		t.Fatalf("the preview's lines:\n%s\nwant\n%s", strings.Join(stepLines(p), "\n"), strings.Join(want, "\n"))
 	}
-	if p.Radiograms != 1 || p.Details["predecessor"] != "remove" {
+	if p.Radiograms != 1 || p.Details["predecessor"] != "remove" || p.Details["state"] != state || !p.Untested {
 		t.Fatalf("the preview: %+v", p)
 	}
 	received := cubewatch.Lines(r.fc)
@@ -333,7 +398,7 @@ func TestReplaceRemove(t *testing.T) {
 // hidden. The route refuses a choice for it, and it sends nothing either.
 func TestReplaceHidden(t *testing.T) {
 	t.Parallel()
-	r := startServer(t, rooms(), stored())
+	r := startServer(t, rooms(), hiddenParked(0x0a0204), stored())
 	pred := lifeRow(t, r, "0a0204")
 	setHidden(t, r, 0x0a0204)
 	received := cubewatch.Lines(r.fc)
@@ -392,7 +457,11 @@ func TestReplaceEnded(t *testing.T) {
 }
 
 // The new device's move into the predecessor's room is refused before
-// anything is sent where it is a second wall thermostat there.
+// anything is sent where it is a second wall thermostat there: a hidden
+// wall thermostat of room 1, which has a visible one, is replaced by a
+// third (a device replaces one of its own type family only, D48-A). The
+// hidden one, still in its room, goes out of it by the choice, and the
+// visible one is the wall thermostat that is taken (D50-D).
 func TestReplaceSecondWall(t *testing.T) {
 	t.Parallel()
 	g, err := fakecube.RoomsFixture()
@@ -400,8 +469,11 @@ func TestReplaceSecondWall(t *testing.T) {
 		t.Fatal(err)
 	}
 	g = pairedNoRoom(t, g, 0x0a0209, 0x0a0201, cube.DeviceWallThermostat, "NEQ0000209", "Neu")
+	g = pairedNoRoom(t, g, 0x0a020a, 0x0a0201, cube.DeviceWallThermostat, "NEQ000020A", "Versteckt")
+	listIn(t, g, 0x0a020a, 0, "", 1)
 	r := startServer(t, withGreeting(g), withFake(func(fc *fakecube.Server) { fc.Apply = true }), stored())
-	pred := lifeRow(t, r, "0a0202") // a radiator thermostat of room 1, which has a wall thermostat
+	setHidden(t, r, 0x0a020a)
+	pred := lifeRow(t, r, "0a020a") // a wall thermostat of room 1, which has a visible one
 	received := cubewatch.Lines(r.fc)
 	sent := received.Mark()
 	checkNothing(t, r.ts, replacePath("0a0209", pred.UUID, "room0"), "room_wall_thermostat_taken", `{"room": 1, "device": "0a0201"}`)
@@ -413,17 +485,16 @@ func TestReplaceSecondWall(t *testing.T) {
 	sameLines(t, received, sent, nil)
 }
 
-// The refusals: a predecessor of the same device on another Cube
-// (replaces_other_cube_same_device), one active on another Cube
-// (replaces_active_other_cube), and a re-pairing not yet answered
-// (replaces_unanswered).
-func TestReplaceRefusals(t *testing.T) {
-	t.Parallel()
+// startWithSecondCube starts the rooms fixture with a second Cube,
+// KEQ0000300, that holds 0a0204's serial too, as a device moved there
+// (its 0a0306), and returns the server's rig and the second Cube's
+// runtime once its lives are in the store.
+func startWithSecondCube(t *testing.T, extra ...startOpt) (*rig, *runtime) {
+	t.Helper()
 	g2, err := fakecube.RoomsFixtureOf("KEQ0000300", 3)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The second Cube holds 0a0204's serial too, as a device moved there.
 	withMetadata(t, g2, func(md *cube.Metadata) {
 		for i := range md.Devices {
 			if md.Devices[i].RFAddress == 0x0a0306 {
@@ -443,7 +514,7 @@ func TestReplaceRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { second.Close() })
-	r := startServer(t, rooms(), stored(), alsoCube(CubeConfig{Serial: "KEQ0000300", Addr: addr2}))
+	r := startServer(t, append([]startOpt{rooms(), stored(), alsoCube(CubeConfig{Serial: "KEQ0000300", Addr: addr2})}, extra...)...)
 	var rt2 *runtime
 	testkit.Eventually(t, "the second Cube's lives", func() bool {
 		rt2 = r.s.runtimeBySerial("KEQ0000300")
@@ -453,6 +524,16 @@ func TestReplaceRefusals(t *testing.T) {
 		_, ok, _ := r.st.DeviceByRF(context.Background(), rt2.storeID.Load(), "0a0305")
 		return ok
 	})
+	return r, rt2
+}
+
+// The refusals: a predecessor of the same device on another Cube
+// (replaces_other_cube_same_device), one active on another Cube
+// (replaces_active_other_cube), and a re-pairing not yet answered
+// (replaces_unanswered).
+func TestReplaceRefusals(t *testing.T) {
+	t.Parallel()
+	r, rt2 := startWithSecondCube(t)
 	other, _, _ := r.st.DeviceByRF(context.Background(), rt2.storeID.Load(), "0a0305")
 	same, _, _ := r.st.DeviceByRF(context.Background(), rt2.storeID.Load(), "0a0306")
 	rePair(t, r, "0a0206")
@@ -495,14 +576,13 @@ func TestReplacedRepairedNoRevival(t *testing.T) {
 	}
 }
 
-// device_returned: a device replaced while hidden, shown again, starts a
-// new life with the alert, which names its room 2, the successor and
-// the new life; the room and device list's change into room 2 itself
-// leaves it, the device's move into room 1 settles it. A second return,
-// replaced again, is settled by a person.
+// device_returned: a device replaced while hidden (in no room), shown
+// again, starts a new life with the alert, which names no room, the
+// successor and the new life; its move into room 1 settles it. (One hidden
+// in a room is replaced through the route and parked, D50-D: TestParkedReturns.)
 func TestDeviceReturned(t *testing.T) {
 	t.Parallel()
-	r := startServer(t, rooms(), stored())
+	r := startServer(t, rooms(), hiddenParked(0x0a0204), stored())
 	pred := lifeRow(t, r, "0a0204")
 	succ := lifeRow(t, r, "0a0205")
 	setHidden(t, r, 0x0a0204)
@@ -513,7 +593,7 @@ func TestDeviceReturned(t *testing.T) {
 	setHidden(t, r)
 	back, _ := logAfter(t, m, "device_returned", logLine("device_returned", "0a0204"))
 	life := lifeRow(t, r, "0a0204")
-	if back.Level != "warn" || back.Serial != "MEQ0000204" || summaryText(&back, "room") != "2" || summaryText(&back, "successor") != succ.UUID ||
+	if back.Level != "warn" || back.Serial != "MEQ0000204" || summaryText(&back, "room") != "" || summaryText(&back, "successor") != succ.UUID ||
 		summaryText(&back, "uuid") != life.UUID || summaryText(&back, "replaced") != pred.UUID || life.Provisional {
 		t.Fatalf("the alert: %+v, the life %+v", back, life)
 	}
@@ -525,40 +605,11 @@ func TestDeviceReturned(t *testing.T) {
 	if !open() {
 		t.Fatal("the alert is not open")
 	}
-	// A rename in room 2: a change of the same room, not settling.
-	if code, out := do(t, r.ts, "PUT", confirmBase+"/devices/0a0204", `{"name": "Zurück"}`); code != 200 {
-		t.Fatalf("rename: %d %v", code, out)
-	}
-	logAfter(t, m, "the rename's metadata", logLine("metadata", "0a0204"))
-	if !open() {
-		t.Fatal("a change in the alert's own room settled it")
-	}
 	// The move into room 1 settles it.
 	if code, out := do(t, r.ts, "PUT", confirmBase+"/devices/0a0204", `{"room_id": 1, "copy": false}`); code != 200 {
 		t.Fatalf("move: %d %v", code, out)
 	}
 	testkit.Eventually(t, "the alert settled by the move", func() bool { return !open() })
-
-	// Replaced again while hidden, back again: a person settles it.
-	life = lifeRow(t, r, "0a0204")
-	setHidden(t, r, 0x0a0204)
-	if code, out := do(t, r.ts, "POST", confirmBase+"/devices/0a0206/life", `{"replaces": "`+life.UUID+`"}`); code != 200 {
-		t.Fatalf("replaces again: %d %v", code, out)
-	}
-	m = logMark(t, r.ts)
-	setHidden(t, r)
-	again, _ := logAfter(t, m, "the second device_returned", logLine("device_returned", "0a0204"))
-	if summaryText(&again, "room") != "1" {
-		t.Fatalf("the second alert's room: %+v", again)
-	}
-	if code, out := do(t, r.ts, "POST", "/api/v1/log/alerts/"+strconv.FormatInt(again.ID, 10)+"/settle", ""); code != 200 {
-		t.Fatalf("settle: %d %v", code, out)
-	}
-	var v logAlertsView
-	getJSON(t, r.ts, "", "/api/v1/log/alerts", &v)
-	if slices.ContainsFunc(v.Alerts, func(a logAlert) bool { return a.ID == again.ID }) {
-		t.Fatal("the alert a person settled is open")
-	}
 }
 
 // runtimeBySerial is the runtime the server serves serial by, nil for
@@ -573,7 +624,7 @@ func (s *Server) runtimeBySerial(serial string) *runtime {
 // source serial and no backup_id; with backup it has them.
 func TestLifeRestoreHidesSource(t *testing.T) {
 	t.Parallel()
-	r := startServer(t, rooms(), stored(), editOptions(func(o *Options) { o.Token = "secret" }))
+	r := startServer(t, rooms(), hiddenParked(0x0a0204), stored(), editOptions(func(o *Options) { o.Token = "secret" }))
 	st := r.st
 	for key, caps := range map[string][]string{"configurer": {"read", "configure"}, "backer": {"read", "configure", "backup"}} {
 		if _, err := st.AddRole(t.Context(), store.Role{Key: key, Capabilities: caps}, 0); err != nil {
@@ -657,5 +708,135 @@ func TestReplaceCapability(t *testing.T) {
 		if code != http.StatusForbidden || errorOf(text) != `capability "structure" required` {
 			t.Errorf("%s: %d %s", method, code, text)
 		}
+	}
+}
+
+// D50-D, the case that motivated it: the room's own wall thermostat is on the
+// hidden list and still in its room, and a new wall thermostat replaces it.
+// Its preview needs the choice (room0 or remove) and, with it, the hidden one
+// goes out of the room first, so that no second wall thermostat is counted
+// (room_wall_thermostat_taken, which its still being listed there caused). The
+// new one takes its name and room 1; its life ends as the choice says.
+func TestReplaceHiddenWallThermostatInRoom(t *testing.T) {
+	t.Parallel()
+	for _, choice := range []string{store.ReplacedRoom0, store.ReplacedRemove} {
+		t.Run(choice, func(t *testing.T) {
+			t.Parallel()
+			g, err := fakecube.RoomsFixture()
+			if err != nil {
+				t.Fatal(err)
+			}
+			const fresh = cube.RFAddress(0x0a0209)
+			g = pairedNoRoom(t, g, fresh, 0x0a0201, cube.DeviceWallThermostat, "NEQ0000209", "Neu")
+			r := startServer(t, withGreeting(g), withFake(func(fc *fakecube.Server) { fc.Apply = true }), stored())
+			pred := lifeRow(t, r, "0a0201")
+			setHidden(t, r, 0x0a0201)
+			received := cubewatch.Lines(r.fc)
+			sent := received.Mark()
+			checkRefusals(t, r.ts, []refusalCase{
+				{method: "GET", path: replacePath("0a0209", pred.UUID, ""), status: 400, code: "replaces_choice_needed",
+					params: `{"uuid": "` + pred.UUID + `", "choices": ["room0", "remove"]}`},
+				{method: "POST", path: confirmBase + "/devices/0a0209/life", body: `{"replaces": "` + pred.UUID + `"}`, status: 409, code: "replaces_needs_preview",
+					params: `{"uuid": "` + pred.UUID + `", "route": "` + replaceRoute + `"}`},
+			})
+			path := replacePath("0a0209", pred.UUID, choice)
+			code, p, body := previewOf(t, r.ts, path)
+			if code != 200 || p.Details["state"] != predHiddenInRoom || p.Details["predecessor"] != choice || !p.Untested || !p.Metadata {
+				t.Fatalf("preview: %d %s", code, body)
+			}
+			if choice == store.ReplacedRemove && !slices.Contains(stepLines(p), cube.CmdDeleteDevices(true, 0x0a0201).String()) {
+				t.Fatalf("no t: with the force flag for the predecessor:\n%s", strings.Join(stepLines(p), "\n"))
+			}
+			time.Sleep(testkit.Scale(100 * time.Millisecond))
+			sameLines(t, received, sent, nil) // a preview sends nothing
+			if rcode, rout := do(t, r.ts, "POST", path+"&plan="+p.Plan, ""); rcode != 200 || rout["ok"] != true {
+				t.Fatalf("run: %d %v", rcode, rout)
+			}
+			if code, d := do(t, r.ts, "GET", confirmBase+"/devices/0a0209", ""); code != 200 || d["room_id"] != float64(1) {
+				t.Fatalf("the new device: %d %v", code, d)
+			}
+			if ended := rowOf(t, r, pred.UUID); ended.EndedAt == "" || ended.ReplacedAs != choice {
+				t.Fatalf("the predecessor's life: %+v", ended)
+			}
+			if d := lifeRow(t, r, "0a0209"); d.ReplacesID != pred.ID {
+				t.Fatalf("the new life: %+v", d)
+			}
+			if choice == store.ReplacedRoom0 {
+				md := r.rt.client.Snapshot().Metadata()
+				if listedIn(r, "0a0201") != 0 || md == nil || !r.rt.hidden()[0x0a0201] {
+					t.Fatalf("the predecessor stays hidden, parked in room 0: room %d, hidden %v", listedIn(r, "0a0201"), r.rt.hidden()[0x0a0201])
+				}
+			}
+		})
+	}
+}
+
+// D50-D: a device of the hidden list in a visible room of ANOTHER Cube stays
+// "hidden": linked at once, its life ended, no room applied.
+func TestReplaceHiddenOnAnotherCubeStaysHidden(t *testing.T) {
+	t.Parallel()
+	r, rt2 := startWithSecondCube(t)
+	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/cubes/KEQ0000300", "", `{"hidden": ["0a0304"]}`); code != 200 {
+		t.Fatalf("hidden on the second Cube: %d %s", code, text)
+	}
+	other := lifeRow2(t, r, rt2, "0a0304")
+	var cands struct {
+		Predecessors []struct{ UUID, State string } `json:"predecessors"`
+	}
+	getJSON(t, r.ts, "", confirmBase+"/devices/0a0205/predecessors", &cands)
+	got := ""
+	for _, c := range cands.Predecessors {
+		if c.UUID == other.UUID {
+			got = c.State
+		}
+	}
+	if got != predHidden {
+		t.Fatalf("0a0304, hidden in a room of the other Cube: state %q, want %q", got, predHidden)
+	}
+	if code, out := do(t, r.ts, "POST", confirmBase+"/devices/0a0205/life", `{"replaces": "`+other.UUID+`"}`); code != 200 {
+		t.Fatalf("replaces: %d %v", code, out)
+	}
+	if ended := rowOf(t, r, other.UUID); ended.EndedAt == "" || ended.ReplacedAs != store.ReplacedHidden {
+		t.Fatalf("the predecessor's life: %+v", ended)
+	}
+}
+
+// lifeRow2 is the store's live life of rf on the Cube of rt2.
+func lifeRow2(t *testing.T, r *rig, rt2 *runtime, rf string) store.Device {
+	t.Helper()
+	d, ok, err := r.st.DeviceByRF(context.Background(), rt2.storeID.Load(), rf)
+	if err != nil || !ok {
+		t.Fatalf("no live life at %s: %v", rf, err)
+	}
+	return d
+}
+
+// D50-D, the list and the other routes: GET …/predecessors lists the state
+// hidden_in_room next to active; the route refuses a missing choice, and a
+// choice for a hidden one that is in no room, which needs none.
+func TestPredecessorsHiddenInRoom(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, rooms(), hiddenParked(0x0a0206), stored())
+	setHidden(t, r, 0x0a0204, 0x0a0206)
+	var cands struct {
+		Predecessors []struct{ UUID, State string } `json:"predecessors"`
+	}
+	getJSON(t, r.ts, "", confirmBase+"/devices/0a0205/predecessors", &cands)
+	want := map[string]string{lifeRow(t, r, "0a0204").UUID: predHiddenInRoom, lifeRow(t, r, "0a0206").UUID: predHidden, lifeRow(t, r, "0a0203").UUID: predActive}
+	for _, c := range cands.Predecessors {
+		if w, ok := want[c.UUID]; ok && w != c.State {
+			t.Errorf("%s: state %q, want %q", c.UUID, c.State, w)
+		}
+		delete(want, c.UUID)
+	}
+	if len(want) != 0 {
+		t.Errorf("not listed: %v (%+v)", want, cands.Predecessors)
+	}
+	order := []string{}
+	for _, c := range cands.Predecessors {
+		order = append(order, c.State)
+	}
+	if i, j := slices.Index(order, predActive), slices.Index(order, predHiddenInRoom); i < 0 || j < 0 || j <= i || slices.Index(order, predHidden) <= j {
+		t.Errorf("the states' order: %v", order)
 	}
 }

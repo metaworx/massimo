@@ -24,12 +24,18 @@ import (
 // predUnpaired is a removal that stopped after its t: (T3): an open life
 // on this Cube, not hidden, whose device has no C line, whether the
 // metadata still names it or not; predecessor=remove completes it.
+// predHiddenInRoom is a device on the hidden list (MASSIMO_CUBE_<SN>_IGNORE)
+// of this Cube that the Cube's metadata still has in a visible room (not
+// room 0, not the hidden room): it still holds its place there, which the
+// new device takes, so it is replaced as an active one is, by a choice,
+// room0 or remove (D50-D, set aside from D24.6's hidden for this case).
 const (
-	predEnded       = "ended"
-	predHidden      = "hidden"
-	predActive      = "active"
-	predActiveOther = "active_other_cube"
-	predUnpaired    = "unpaired"
+	predEnded        = "ended"
+	predHidden       = "hidden"
+	predHiddenInRoom = "hidden_in_room"
+	predActive       = "active"
+	predActiveOther  = "active_other_cube"
+	predUnpaired     = "unpaired"
 )
 
 // The states a replacement's run leaves the predecessor in on the Cube,
@@ -50,7 +56,9 @@ const (
 // open life on the Cube of rt whose device is no longer paired there
 // (unpairedOn); hidden, an open life that is not in its Cube's visible
 // list (view.Devices: the hidden list and the hidden room left out), or
-// one of a Cube the server does not serve; active, an open life in the
+// one of a Cube the server does not serve, except one of the hidden list
+// of the Cube of rt whose entry in the metadata is in a visible room
+// (hidden_in_room); active, an open life in the
 // visible list of the Cube of rt; or active on another Cube. It returns
 // the runtime of the predecessor's Cube where the server serves it. A
 // predecessor whose Cube the server serves is not sorted until that
@@ -77,6 +85,9 @@ func (s *Server) predecessorState(rt *runtime, pred store.Device) (string, *runt
 	case prt == rt && unpairedOn(rt, rf):
 		return predUnpaired, prt, nil
 	case !visibleOn(prt, rf):
+		if prt == rt && hiddenInRoom(rt, rf) {
+			return predHiddenInRoom, prt, nil
+		}
 		return predHidden, prt, nil
 	case prt != rt:
 		return predActiveOther, prt, nil
@@ -116,6 +127,21 @@ func unpairedOn(rt *runtime, rf cube.RFAddress) bool {
 	return snap.Metadata() != nil && snap.Config(rf) == nil && !rt.hidden()[rf]
 }
 
+// hiddenInRoom reports whether rf is a device of the hidden list of the
+// Cube of rt, still paired there (the snapshot holds it) and still listed
+// by the Cube's metadata in a visible room: not room 0, not the hidden
+// room (cube.HiddenRoom).
+func hiddenInRoom(rt *runtime, rf cube.RFAddress) bool {
+	snap := rt.client.Snapshot()
+	md := snap.Metadata()
+	if md == nil || !rt.hidden()[rf] || !slices.Contains(snap.Devices(), rf) {
+		return false
+	}
+	return slices.ContainsFunc(md.Devices, func(m cube.DeviceMeta) bool {
+		return m.RFAddress == rf && m.RoomID != 0 && m.RoomID != cube.HiddenRoom
+	})
+}
+
 // visibleOn reports whether rf is in the visible device list of the
 // Cube of rt, as view.Devices lists it: a device the snapshot holds, not
 // the Cube itself, not hidden.
@@ -127,8 +153,8 @@ func visibleOn(rt *runtime, rf cube.RFAddress) bool {
 	return slices.Contains(snap.Devices(), rf) && !rt.hidden()[rf]
 }
 
-// predecessorSteps adds to a the steps of an active or unpaired
-// predecessor by the choice (D24.2), changes its entry in cp, and says
+// predecessorSteps adds to a the steps of an active, a hidden_in_room or
+// an unpaired predecessor by the choice (D24.2), changes its entry in cp, and says
 // what state each step leaves it in (repairAction.left, T3). room0 takes
 // it out of its room (cubeio.MoveCommands' out half) and parks it in
 // room 0 under its parked name (cubeio.ParkedName); remove unpairs it

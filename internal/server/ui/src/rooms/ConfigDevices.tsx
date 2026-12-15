@@ -19,6 +19,7 @@
  * and closes.
  */
 
+import { useEffect } from "preact/hooks";
 import type { Device } from "../api";
 import { Notice } from "../shared/badge";
 import { DeviceIds } from "../shared/device";
@@ -29,16 +30,19 @@ import { ListRow } from "../shared/listrow";
 import { can } from "../shared/me";
 import { MenuItem } from "../shared/menu";
 import { NAME_BYTES } from "../shared/name";
-import { Question, useAsk } from "../shared/question";
+import { BusyButton, Question, useAsk } from "../shared/question";
 import {
   cancelOf,
   changedFields,
   configWrite,
+  lifeAsked,
+  lifeChanged,
   removeDevice,
   saving,
   sendDevice,
   sending,
   sendRoomConfig,
+  startNewLife,
   stored,
   useConfigForm,
   VALVE_FIELDS,
@@ -149,19 +153,29 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   const offset = useDraft(loaded.temp_offset === undefined ? "" : String(loaded.temp_offset), numberNorm, form.place<string>("temp_offset"));
   const display = useDraft(!!loaded.display_actual, undefined, form.place<boolean>("display_actual"));
   const inRoom = useDraft(String(room.id), undefined, form.place<string>("room_id"));
+  // a move keeps the device's life or starts a new one in the room it goes to (AP Apartments v1.4, Block 3): keep, until chosen
+  const life = useDraft("keep", undefined, form.place<string>("life"));
   const move = useAsk<HTMLButtonElement>();
   const remove = useAsk<HTMLElement>();
+  // the offer to start a new life goes once the device's life is another (a new life, a replacement, a removal)
+  const offered = lifeAsked(d);
+  // read again where the device reported (the details a write forgot come again), as useDetail's is
+  useEffect(() => {
+    if (offered) void lifeChanged(d);
+  }, [offered, d]);
   const asked = move.sending.busy || remove.sending.busy;
   const thermostat = isThermostat(d);
   const wall = d.type === "wall_thermostat";
   const changes: DeviceChanges = { meta: {}, cfg: {} };
   const typed = name.value.trim();
   if (typed && typed !== (d.name || "")) changes.meta.name = typed;
-  if (Number(inRoom.value) !== room.id) changes.meta.room_id = Number(inRoom.value);
+  const moving = Number(inRoom.value) !== room.id;
+  if (moving) changes.meta.room_id = Number(inRoom.value);
+  if (moving && life.value === "new") changes.meta.life = "new";
   if (thermostat && offset.value.trim() !== "" && Number(offset.value) !== Number(loaded.temp_offset)) changes.cfg.temp_offset = Number(offset.value);
   if (wall && display.value !== !!loaded.display_actual) changes.cfg.display_actual = display.value;
   const changed = Object.keys(changes.meta).length + Object.keys(changes.cfg).length > 0;
-  form.track(changed, [name, offset, display, inRoom]);
+  form.track(changed, [name, offset, display, inRoom, life]);
   const s = sending(cs, key);
   const target = state.rooms.find((r) => r.id === Number(inRoom.value));
   const unconfirmed = confirmItem(d);
@@ -205,10 +219,21 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
       {thermostat && wall && <Switch name="display_actual" label={t("cfg.displayActual")} help="displayActual" draft={display} />}
       <Select label={t("cfg.room")} id={id("room")} name="room_id" help="deviceRoom" cls="needs-structure" draft={inRoom}
         options={state.rooms.map((r) => [String(r.id), r.id === room.id ? t("cfg.thisRoom", { name: r.name }) : r.name])} />
+      {moving && can("structure") && (
+        <Select label={t("cfg.life")} id={id("life")} name="life" help="deviceLife" cls="needs-structure" draft={life}
+          options={[["keep", t("cfg.lifeKeep")], ["new", t("cfg.lifeNew")]]} />
+      )}
       <FormFooter reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other} held={asked}
         submitRef={move.ref} />
+      {offered && can("structure") && (
+        <Notice cls="device-life-retry needs-structure">
+          <span>{t("life.retry", { device: label })}</span>
+          <BusyButton cls="life-start" label={t("life.start")} aria={t("life.startLabel", { device: label })}
+            run={() => configWrite(cs, "life:" + d.rf_address, () => startNewLife(room, cs, d))} />
+        </Notice>
+      )}
       {move.asking && (
-        <Question ask={move} text={t("cfg.moveConfirm", { device: label, room: target ? target.name : inRoom.value })} yes={t("cfg.move")}
+        <Question ask={move} kind={life.value === "new" ? "warning" : undefined} text={t(life.value === "new" ? "cfg.moveConfirmNew" : "cfg.moveConfirm", { device: label, room: target ? target.name : inRoom.value })} yes={t("cfg.move")}
           onYes={async () => {
             if (cs.sending) return; // held to submit's guard: asked again once the other write is done
             await send();

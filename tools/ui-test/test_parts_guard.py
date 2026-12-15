@@ -56,7 +56,7 @@ import pytest
 
 from helpers import (card_dots, LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, choose_dots, dots_button, log_lines,
                      open_fold, open_main_menu, reads_of, safe_route, scaled_ms, scrolled_to, show_view, stub_log_command, wait_until, expert, GUARD_IG,
-                     IG_STUB, IG_USER, INTEGRATION_USERS, REQ_STUB, long_page, open_house)
+                     IG_STUB, IG_USER, INTEGRATION_USERS, REQ_STUB, long_page, open_house, stub_unstored_detail)
 
 # The cases the guard runs in (D176-D); in the others its tests are
 # deselected at collection (D9-A).
@@ -209,6 +209,7 @@ def unlisted_form(page):
     that puts it into a room open."""
     on_rooms(page)
     reads_of(page).change("**/api/v1/cubes/*/devices?devices=real", with_unlisted)
+    stub_unstored_detail(page, UNLISTED_STUB["serial"])
     page.evaluate("loadRooms()")
     row = page.locator("#unlisted .device[data-rf='0a0f01']")
     row.wait_for(state="visible")
@@ -222,6 +223,7 @@ def unlisted_menu(page):
     (AP Dropdowns v1.3, Block 13), the form closed."""
     on_rooms(page)
     reads_of(page).change("**/api/v1/cubes/*/devices?devices=real", with_unlisted)
+    stub_unstored_detail(page, UNLISTED_STUB["serial"])
     page.evaluate("loadRooms()")
     row = page.locator("#unlisted .device[data-rf='0a0f01']")
     row.wait_for(state="visible")
@@ -237,6 +239,7 @@ def unlisted_question(page):
     """The device without a room, its Remove from the Cube asking under ⋯."""
     on_rooms(page)
     reads_of(page).change("**/api/v1/cubes/*/devices?devices=real", with_unlisted)
+    stub_unstored_detail(page, UNLISTED_STUB["serial"])
     page.evaluate("loadRooms()")
     row = page.locator("#unlisted .device[data-rf='0a0f01']")
     row.wait_for(state="visible")
@@ -680,6 +683,7 @@ def pairing_running(page):
     there with a room chosen; the name the guard types."""
     until = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
     reads_of(page).change("**/api/v1/cubes/*/pairing", lambda st: dict(st or {}, active=True, until=until, paired=[JOINED_STUB]))
+    stub_unstored_detail(page, JOINED_STUB["serial"])
     cube_page(page)
     page.evaluate("MassimoParts.cubes.pairingEvent(state.serial)")
     form = page.locator("#cube-page-body .cube-pairing .pair-device[data-rf='0a0f02'] form")

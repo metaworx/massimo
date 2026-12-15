@@ -22,6 +22,7 @@
 import { roomFormKey } from "../model/cube";
 import { forgetForms } from "../shared/forms";
 import { mounter, register } from "../shared/region";
+import { openForm } from "./configuration";
 import { closeHouse, House } from "./House";
 import { Tile } from "./Tile";
 import { Unlisted } from "./Unlisted";
@@ -105,6 +106,15 @@ const rooms = register("rooms", {
   },
   /** ui makes what a room's tile keeps, live (roomUI). */
   ui: newUI,
+  /**
+   * openMove opens the move form of the device rf in room of the Cube
+   * serial: the room's configuration on its Devices tab, the focus in the
+   * device's form, which stays open while the data it follows changes (the
+   * log's alert for a replaced device that is back, log/Line.tsx).
+   */
+  openMove(serial: string, room: number, rf: string): void {
+    openForm(serial, room, "devices", cfgFormKey(serial, room, "device:" + rf));
+  },
   /** houseOpen says whether the House tile's panel is open (header.js somethingOpen, rooms.js closePanels). */
   houseOpen(): boolean {
     return house.open;

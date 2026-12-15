@@ -55,6 +55,7 @@ import { iconsChanged } from "./shared/look";
 import { closePopups } from "./shared/popup";
 import { parts, register } from "./shared/region";
 import { forgetRepairs } from "./shared/repair";
+import { forgetLives } from "./shared/lives";
 import { commonPasswords, hostWord, passwordProblem } from "./shared/password";
 import { sha1Hex } from "./shared/sha1";
 import { loadIdentities, userPath } from "./shared/account";
@@ -233,6 +234,7 @@ register("signedOut", () => {
   closeUnlock();
   forgetForms("");
   forgetRepairs();
+  forgetLives();
   cubesSignedOut();
   adminSignedOut();
   integrationsSignedOut();

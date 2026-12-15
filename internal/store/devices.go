@@ -53,6 +53,11 @@ var (
 	// its device_key or its serial the same, on another Cube: lives on
 	// different Cubes are kept apart (AP Apartments v1.2, R11).
 	ErrReplacesOtherCube = errors.New("store: devices: a life of the same device on another Cube cannot be replaced")
+	// ErrReplacesOtherType is a predecessor of another type family than
+	// the device: the radiator thermostats are one family, and the wall
+	// thermostat, the shutter contact and the eco switch one each (AP
+	// Apartments v1.4, Block 3, D48-A). The error is a *ReplacesTypeError.
+	ErrReplacesOtherType = errors.New("store: devices: a device replaces only a device of its own type family")
 	// ErrPredecessorUnanswered is a predecessor that is a re-pairing
 	// nobody has answered: it is answered first (AP Apartments v1.2,
 	// Block 2a).

@@ -3234,6 +3234,71 @@ export interface DeviceLife {
   };
   /** The uuid of the life of another device it replaces */
   replaces?: string;
+  /**
+   * Whether a restore of the device's settings has a source: it replaces
+   * another device or was revived
+   */
+  restorable: boolean;
+}
+
+/** One life of a device in GET …/lives (docs/api-v1.md, "Device lives") */
+export interface DeviceLifeEntry {
+  uuid: string;
+  /** Its number on its Cube, 0 for the first */
+  life: number;
+  /** The serial of the Cube the life was on */
+  cube: string;
+  started_at: string;
+  /** Absent for a live life */
+  ended_at?: string;
+  /**
+   * The room the life is in, or ended in; null for none or a room that is gone
+   */
+  room: {
+    cube?: string;
+    room_id?: number;
+    room_uid?: string;
+  } | null;
+  /** A re-pairing waiting for an answer; present when true */
+  provisional?: boolean;
+  /** The uuid of the life a re-pairing's provisional row was merged into */
+  merged_into?: string;
+  /** The uuid of the life of another device it replaces */
+  replaces?: string;
+  /** The uuid of the life that replaced it */
+  replaced_by?: string;
+  /** How the replacement ended the life */
+  replaced_as?: "ended" | "hidden" | "room0" | "remove";
+}
+
+/**
+ * A life the device may replace, in GET …/predecessors (docs/api-v1.md,
+ * "Device lives")
+ */
+export interface DevicePredecessor {
+  uuid: string;
+  /**
+   * The serial of the Cube the life is of: the device's own or another the
+   * server keeps
+   */
+  cube: string;
+  /** The last name the Cube held for it */
+  name: string;
+  type: string;
+  /**
+   * The predecessor's state: active, hidden_in_room (on this Cube's hidden list
+   * and still in a visible room of it) and unpaired are replaced by GET/POST
+   * …/life/replace with a choice, hidden and ended by it without one (POST
+   * …/life with replaces links them alone)
+   */
+  state: "active" | "hidden_in_room" | "unpaired" | "hidden" | "ended";
+  room: {
+    cube?: string;
+    room_id?: number;
+    room_uid?: string;
+  } | null;
+  /** Only for an ended life */
+  ended_at?: string;
 }
 
 export interface Setpoint {

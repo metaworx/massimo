@@ -27,7 +27,7 @@ import { levelOf, settleOf } from "./alerts";
 import type { LogLine, Loose } from "./lines";
 import { logState } from "./state";
 import { markFocus, seen, settle, toggleLogCommand } from "./store";
-import { logDeviceName, logDeviceSerial, logKind, logLineCube, logNamePath, logText, logWord } from "./text";
+import { logDevice, logDeviceName, logDeviceSerial, logKind, logLineCube, logNamePath, logText, logWord } from "./text";
 import { useLook } from "../shared/look";
 
 /** CommandDetail is a command's detail: its action, target, state and who asked, its steps, and its audit row for a user with audit. */
@@ -118,6 +118,9 @@ export function Line({ line }: { line: LogLine }) {
     name = t("log.cubeDevice", { serial: line.serial || line.device });
   }
   const sn = serial && name !== serial ? serial : "";
+  // a replaced device back: the alert leads to its move form, while it is in a room (AP Apartments v1.4, Block 3)
+  const back = line.kind === "device_returned" && tone ? logDevice(line.device, line.cubeSerial || undefined) : null;
+  const backRoom = back && back.room_id >= 1 && !back.unlisted ? back.room_id : 0;
   return (
     <div class={"log-line kind-" + line.kind + (tone ? " log-alert log-alert-" + tone : "")} data-id={line.id ? String(line.id) : undefined}>
       <span class="log-time mono">{fmtTimeOfDay(line.time)}</span>
@@ -130,6 +133,10 @@ export function Line({ line }: { line: LogLine }) {
       {line.device && <span class="mono expert-only log-rf">{line.device}</span>}
       <span class="log-text">{logText(line)}</span>
       {tone && <Handed to={line.id} cls="log-mark" label={t("log.markSeen")} onClick={() => seen(line.id)} />}
+      {backRoom > 0 && (
+        <button type="button" class="subtle log-move" title={t("log.moveReturnedTitle")}
+          onClick={() => window.MassimoParts.rooms.openMove(line.cubeSerial || state.serial || "", backRoom, line.device)}>{t("log.moveReturned")}</button>
+      )}
       {settles && <Handed to={`settle:${line.id}`} cls="log-settle" label={t("log.settle")} onClick={() => settle(line.id)} />}
       {line.command > 0 && (
         <button type="button" class="subtle log-cmd" title={t("log.cmd.title")} aria-expanded={open.value ? "true" : "false"} onClick={() => toggleLogCommand(line.command)}>

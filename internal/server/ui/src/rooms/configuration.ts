@@ -20,6 +20,7 @@
  * double click sends one radio command.
  */
 
+import { signal } from "@preact/signals";
 import type { Budget, Device, DeviceResult, ProgramWithTag, RoomConfig } from "../api";
 import type { Outcome } from "../shared/action";
 import { focusForm, hasChanges, useForm, type Form, type FormName } from "../shared/forms";
@@ -287,6 +288,8 @@ export function sourceName(cfg: RoomConfig | null, src: string | undefined): str
 interface Answer {
   ok?: boolean;
   discarded?: boolean;
+  /** A move answered "new" that went through without starting its life (device_life_not_started) */
+  life_error?: { code?: string; error?: string; params?: Record<string, unknown> };
   confirmation?: string;
   etag?: string;
   devices?: DeviceResult[];
@@ -374,7 +377,7 @@ export async function sendRoomConfig(room: PageRoom, cs: ConfigState, body: Reco
 
 /** What a device's Send writes: meta, the name and the room, through PUT /devices/{rf}; cfg, the offset and the display, through its config. */
 export interface DeviceChanges {
-  meta: { name?: string; room_id?: number; copy?: boolean };
+  meta: { name?: string; room_id?: number; copy?: boolean; life?: "new" };
   cfg: { temp_offset?: number; display_actual?: boolean };
 }
 
@@ -419,6 +422,19 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
       const done = t(meta.room_id !== undefined ? "cfg.devMoved" : "cfg.devRenamed", { name: label });
       lines.push(res && res.budget ? t("cfg.dutySuffix", { text: done, duty: res.budget.duty_cycle_pct ?? "" }) : done);
       if (res && res.confirmation === "pending") lines.push(t("result.structurePending"));
+      if (res?.life_error) {
+        // the move went through, its new life was not started: its text says why, and the form offers it again, without a second move
+        lines.push(refusalText(res.life_error, state.roomsOf || ""));
+        // only where the store did not take it can a second try do what the first did not: the other reasons (it stayed, its life ended or waits for an answer) are settled by what is there
+        if ((res.life_error.params as { reason?: string } | undefined)?.reason === "store") {
+          // the life it has now, which a new life or an end of it makes another: the offer goes with it
+          const life = (await deviceDetail(d).catch(() => undefined))?.life?.uuid || "";
+          // a sign-out meanwhile takes the offer with it: it is not carried into the next session
+          if (stillSession(n)) lifeRetry.value = { ...lifeRetry.value, [lifeKey(d)]: { session: n, life } };
+          lines.push(t("life.retryHint", { device: label, room: state.rooms.find((r) => r.id === meta.room_id)?.name || String(meta.room_id) }));
+        }
+        ok = false;
+      }
     }
   } catch (e) {
     lines.push(errorText(label, e as Error));
@@ -434,6 +450,93 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
   }
   loadCubes().catch(() => {});
   return ok;
+}
+
+/** lifeKey is the key of a device's wish for a new life, by its Cube and its radio address. */
+function lifeKey(d: Device): string {
+  return (state.roomsOf || "") + "|" + d.rf_address;
+}
+
+/**
+ * lifeRetry holds the devices whose move answered "new" went through
+ * without starting the new life (life_error), by lifeKey, with the
+ * session it was in and the uuid of the life that moved: the Devices tab
+ * then offers to start it (AP Apartments v1.4, Block 3, S2), once, until
+ * it has been started, the device has another life or none (a new life
+ * started by another, a replacement, a removal: lifeChanged), or the user
+ * has signed out.
+ */
+export const lifeRetry = signal<Record<string, { session: number; life: string }>>({});
+
+/** lifeAsked says whether a device's tab offers to start its new life: not once its life, as the page knows it, is another than the one that moved. */
+export function lifeAsked(d: Device): boolean {
+  const e = lifeRetry.value[lifeKey(d)];
+  if (e === undefined || !stillSession(e.session)) return false;
+  const known = state.details[d.rf_address];
+  return !known || (!!known.life && (!e.life || known.life.uuid === e.life));
+}
+
+/** lifeForgotten takes the offer to start the new life of d away. */
+function lifeForgotten(d: Device): void {
+  const left = { ...lifeRetry.value };
+  delete left[lifeKey(d)];
+  lifeRetry.value = left;
+}
+
+/**
+ * lifeChanged reads the device's life, where the tab offers its new life,
+ * and takes the offer away once the device has no life, or another than
+ * the one that moved: a new life started elsewhere, a replacement, a
+ * removal and a re-pairing.
+ */
+export async function lifeChanged(d: Device): Promise<void> {
+  const e = lifeRetry.value[lifeKey(d)];
+  if (e === undefined || !stillSession(e.session)) return;
+  const n = session();
+  let life: string | undefined;
+  try {
+    life = (await deviceDetail(d)).life?.uuid;
+  } catch {
+    return; // not read: what is offered stays
+  }
+  if (!stillSession(n)) return;
+  if (!life || (e.life && life !== e.life)) lifeForgotten(d);
+}
+
+/**
+ * startNewLife starts the new life of a device that moved: POST
+ * …/devices/{rf}/life {"new": true}, which ends its life in the room the
+ * failed move left and starts the next in the room it went into, where the
+ * server still remembers that move (D49-A); the offer goes once it is
+ * taken, and the rooms load again. It resolves to whether it was taken.
+ */
+export async function startNewLife(room: PageRoom, cs: ConfigState, d: Device): Promise<boolean> {
+  const label = deviceName(d);
+  say(cs, t("result.waiting", { label }), true, { state: true });
+  const n = session();
+  try {
+    await api("POST", devicePath(d) + "/life", { new: true });
+  } catch (e) {
+    if (!stillSession(n)) return false;
+    const answered = (e as { status?: number; code?: string }).code === "device_life_answered";
+    if ((e as { status?: number }).status === 409) {
+      // refused as answered: the life changed since, a second try would be refused again, so the offer goes
+      lifeForgotten(d);
+    }
+    forgetDetails();
+    // the server no longer knows the move that failed (it restarted, or the device moved since): the way out is said in its own words
+    say(cs, answered ? t("life.retryGone", { device: label }) : errorText(label, e as Error), false);
+    return false;
+  }
+  if (!stillSession(n)) return false;
+  forgetDetails();
+  lifeForgotten(d);
+  await loadRooms();
+  if (!stillSession(n)) return false;
+  say(cs, t("life.started", { device: label }), true);
+  const again = roomOf(room.id);
+  if (again && roomUI(again).config) cs.tab = "devices";
+  return true;
 }
 
 /**

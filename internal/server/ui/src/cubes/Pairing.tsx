@@ -8,7 +8,10 @@
  * pair: the time and Start, which Pair a device in the Cube's ⋯ shows (AP
  * Dropdowns v1.3, Block 12); while pairing runs, the countdown and Stop; the
  * last outcome; and each device that joined, its type and serial with the
- * form that puts it into a room (the shared PutForm), or how that went.
+ * form that puts it into a room (the shared PutForm), or how that went,
+ * and the two questions of a device whose life the store knows (the shared
+ * LifePrompts, AP Apartments v1.4, Block 3): "This device was here before"
+ * and "Does this device replace one?".
  * Built once per Cube and updated in place from its flow (flow.ts): the
  * countdown changes its text, a pairing event or a device that joins adds
  * what is new, and nothing the user holds is made again.
@@ -16,12 +19,13 @@
 
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
-import type { NewDevice } from "../api";
+import type { Device, NewDevice } from "../api";
 import { ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { DeviceIds } from "../shared/device";
 import { FormFooter, NumberField } from "../shared/field";
 import { useFocusTrail } from "../shared/handover";
+import { LifePrompts } from "../shared/lives";
 import { PutForm } from "../shared/put";
 import { busyProps } from "../shared/question";
 import { cubeRooms, flowOf, loadCubeRooms, secondsOk, startPairing, stopPairing } from "./flow";
@@ -46,6 +50,7 @@ function Joined({ serial, d }: { serial: string; d: NewDevice }) {
       </div>
       {!put ? null : put.done ? <ResultLine res={put.result} cls="small pair-result" role="status" />
         : <PutForm id={"pair-" + serial + "-" + d.rf_address} serial={serial} dev={d} rooms={rooms} put={put} reload={reload} />}
+      {put && <LifePrompts serial={serial} dev={d as Device} placed={put.done} />}
     </div>
   );
 }

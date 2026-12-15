@@ -60,22 +60,6 @@ def api(method, path, body=None):
         return e.code, None
 
 
-def settle():
-    """No pairing running and the fake's device not on the server."""
-    api("DELETE", CUBE + "/pairing")
-    if api("GET", CUBE + "/devices/" + DEV)[0] == 200:
-        assert api("DELETE", CUBE + "/devices/" + DEV)[0] == 200, "the paired device removed"
-        # what the server read of it, its room among it, goes with the Cube read again (serve -poll 0)
-        assert api("POST", CUBE + "/refresh", {})[0] == 200, "the Cube read again"
-
-
-@pytest.fixture
-def clean():
-    settle()
-    yield
-    settle()
-
-
 def serve_log():
     """What the server logged so far, empty without UI_TEST_SERVE_LOG."""
     if not SERVE_LOG:
@@ -139,7 +123,7 @@ def check_name_mark(page, case, form, long, submit=False):
     assert (api("GET", CUBE + "/devices/" + DEV)[1] or {}).get("room_id") == 0, "the device put into no room"
 
 
-def test_pair_put_into_a_room_and_remove(page, case, clean):
+def test_pair_put_into_a_room_and_remove(page, case, pairing_clean):
     room = first_room(page)
     before = serve_log()
     show_view(page, "system")
@@ -220,7 +204,7 @@ def test_pair_put_into_a_room_and_remove(page, case, clean):
     tile.locator(".config-tabs .close").click()
 
 
-def test_put_into_a_room_from_devices_without_a_room(page, case, clean):
+def test_put_into_a_room_from_devices_without_a_room(page, case, pairing_clean):
     pair_by_api(page)
     page.reload()
     wait_rooms(page)
@@ -288,7 +272,7 @@ def takes_the_rooms_setpoint(page, room, before):
     assert wait_until(page, shows, 30), f"the room's state back at {back}: {page.evaluate(SHOWS % (room, json.dumps(other)))}"
 
 
-def test_remove_from_devices_without_a_room(page, case, clean):
+def test_remove_from_devices_without_a_room(page, case, pairing_clean):
     pair_by_api(page)
     page.reload()
     wait_rooms(page)
@@ -337,7 +321,7 @@ def colour_of(page, var):
     }""", var)
 
 
-def test_pairing_time_at_most_255(page, case, clean):
+def test_pairing_time_at_most_255(page, case, pairing_clean):
     """The pairing time is 1 to 255 seconds, 255 the longest a Cube keeps
     the mode: a time out of range outlines the field in red and shows the
     range in amber before it as it is typed, without the browser's bubble;

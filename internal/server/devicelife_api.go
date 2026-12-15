@@ -20,7 +20,9 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
@@ -44,6 +46,7 @@ var (
 	codeReplacesUnknown   = errorCode("replaces_unknown", "no device life %s", "uuid")
 	codeReplacesSelf      = errorCode("replaces_self", "device %s cannot replace itself", "device")
 	codeReplacesSame      = errorCode("replaces_same_device", "device %s cannot replace a life of its own; revive it instead", "device")
+	codeReplacesOtherType = errorCode("replaces_other_type", "device %s is a %s and cannot replace a %s: a device replaces only a device of its own type", "device", "type", "predecessor_type")
 	codeReplacesLoop      = errorCode("replaces_loop", "device %s replacing %s would make a loop", "device", "uuid")
 	codeReplacesTaken     = errorCode("replaces_taken", "another device replaces %s already", "uuid")
 	codeRestoreNoSource   = errorCode("life_restore_no_source", "device %s was neither revived nor replaces another: no settings to restore", "device")
@@ -63,6 +66,9 @@ type lifeView struct {
 	Revivable   *revivableView `json:"revivable,omitempty"`
 	// Replaces is the uuid of the life of another device it replaces.
 	Replaces string `json:"replaces,omitempty"`
+	// Restorable says that a restore of settings has a source: the
+	// predecessor it replaces, or the life it revived (LifeSourceOf).
+	Restorable bool `json:"restorable"`
 }
 
 // revivableView is the ended life a re-paired device may revive: its
@@ -108,6 +114,11 @@ func (s *Server) lifeOf(ctx context.Context, rt *runtime, d store.Device) *lifeV
 			v.Replaces = pred.UUID
 		}
 	}
+	if _, ok, err := rt.store.LifeSourceOf(ctx, d); err != nil {
+		s.log.Error("device life not read", "cube", rt.cubeSerial(), "device", d.RFAddress, "error", err)
+	} else {
+		v.Restorable = ok
+	}
 	return v
 }
 
@@ -139,8 +150,11 @@ func (s *Server) reloadDevices(ctx context.Context, rt *runtime) {
 	rt.setDevices(rows)
 }
 
-// setDevices puts rows into the runtime's cache, by radio address.
+// setDevices puts rows into the runtime's cache, by radio address, and
+// drops the failed moves of lives that are not among them (pruneMoves);
+// the caller holds livesMu, as the sync and every reload do.
 func (rt *runtime) setDevices(rows []store.Device) {
+	rt.pruneMoves(rows)
 	cache := make(map[string]store.Device, len(rows))
 	for _, d := range rows {
 		cache[d.RFAddress] = d
@@ -187,7 +201,11 @@ type lifeRequest struct {
 // continues the last ended life, which needs pair: the provisional row
 // is marked merged_into it, a device_revived line is written and no
 // line of the log changes. {"new": true} keeps the new life, which
-// needs pair. {"replaces": "<uuid>"} links the life of another device
+// needs pair; for an answered life it starts the next life of a move
+// answered "new" that went through and whose new life the store refused
+// (life_error, reason store), as that move does, which needs structure
+// (S2, D49-A); where the server remembers no such move it is
+// device_life_answered, for a caller with pair or structure. {"replaces": "<uuid>"} links the life of another device
 // it replaces, ended or hidden, ends a hidden one's life, writes a
 // device_replaces line and offers its name, labels and room, which
 // needs structure; an active predecessor is refused for the
@@ -222,12 +240,19 @@ func (s *Server) answerLife(w http.ResponseWriter, r *http.Request) error {
 	}
 	// The route admits pair and structure; the body says which one is
 	// needed: a re-pairing's answer is pair, a predecessor structure.
-	need := "pair"
-	if req.Replaces != nil {
-		need = "structure"
-	}
-	if err := s.require(r, need); err != nil {
-		return err
+	// A {"new": true} needs pair for a re-pairing and structure for the
+	// retry of a move, which the life says: it is decided below, once the
+	// life is read (no refusal for a missing capability answers where
+	// "answered" would).
+	switch {
+	case req.Replaces != nil:
+		if err := s.require(r, "structure"); err != nil {
+			return err
+		}
+	case req.New == nil:
+		if err := s.require(r, "pair"); err != nil {
+			return err
+		}
 	}
 	if req.Replaces != nil {
 		u := strings.ToLower(strings.TrimSpace(*req.Replaces))
@@ -237,6 +262,25 @@ func (s *Server) answerLife(w http.ResponseWriter, r *http.Request) error {
 		req.Replaces = &u
 	}
 	ctx := r.Context()
+	// A {"new": true} on an answered life retries a move: it is serialised
+	// with the moves and replacements of the Cube by its structure lock,
+	// taken before livesMu as they take it, and only where the server
+	// remembers a move of this life; any other answer (409
+	// device_life_answered) does not wait for a run that holds the lock.
+	// Whether it does is read before, and again under livesMu.
+	structured := false
+	if req.New != nil {
+		if _, _, d0, err := s.liveDevice(r, rt); err == nil && !d0.Provisional && rt.movePending(d0) {
+			lctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			defer cancel()
+			unlock, err := rt.lockStructure(lctx)
+			if err != nil {
+				return err
+			}
+			defer unlock()
+			structured = true
+		}
+	}
 	rt.livesMu.Lock()
 	defer rt.livesMu.Unlock()
 	rf, _, d, err := s.liveDevice(r, rt)
@@ -261,7 +305,53 @@ func (s *Server) answerLife(w http.ResponseWriter, r *http.Request) error {
 		s.emitBy(rt, event{Kind: "device_revived", Device: rf.String(), Serial: revived.Serial, Source: "device", Level: "info", Time: s.now(),
 			userID: userIDOf(r), Summary: map[string]any{"uuid": revived.UUID, "life": revived.Life, "provisional": d.UUID}})
 		d = revived
+	case req.New != nil && !d.Provisional:
+		// An answered life: a new one starts only where the server
+		// remembers a move of this life whose new life was not started
+		// (life_error, reason store) and the Cube still lists the device in
+		// the room it went into (S2, D49-A); else it is answered, for a
+		// caller with pair or structure. The move needed structure, so does
+		// this.
+		mv, known := rt.failedMoves[d.ID]
+		if known && mv.uuid != d.UUID {
+			delete(rt.failedMoves, d.ID)
+			known = false
+		}
+		if !known || !structured {
+			if p := principalOf(r); !p.has("pair") && !p.has("structure") {
+				return s.require(r, "pair")
+			}
+			return refuse(http.StatusConflict, codeLifeAnswered, rf.String())
+		}
+		if err := s.require(r, "structure"); err != nil {
+			return err
+		}
+		md := rt.client.Snapshot().Metadata()
+		if md == nil {
+			return refuse(http.StatusServiceUnavailable, codeCubeNotConnectedYet)
+		}
+		if !slices.ContainsFunc(md.Devices, func(m cube.DeviceMeta) bool { return m.RFAddress == rf && m.RoomID == mv.room }) {
+			// not the Cube's, so no longer so: the device moved again
+			delete(rt.failedMoves, d.ID)
+			return refuse(http.StatusConflict, codeLifeAnswered, rf.String())
+		}
+		// the rooms' rows as they are now; a room whose row is not known
+		// yet (the Cube's list not read again) is tried again, the move
+		// kept
+		from, to := rt.roomRowID(mv.left), rt.roomRowID(mv.room)
+		if to == 0 || mv.left != 0 && from == 0 {
+			return refuse(http.StatusServiceUnavailable, codeCubeNotConnectedYet)
+		}
+		started, err := s.newLifeAfterMove(ctx, rt, rf, d, from, to)
+		if err != nil {
+			return err
+		}
+		s.log.Info("device life started after a move", "cube", rt.cubeSerial(), "device", rf, "life", started.Life, "remote", s.clientIP(r))
+		d = started
 	case req.New != nil:
+		if err := s.require(r, "pair"); err != nil {
+			return err
+		}
 		answered, err := st.AnswerNewLife(ctx, d.ID)
 		switch {
 		case errors.Is(err, store.ErrNotProvisional), errors.Is(err, store.ErrNotLive):
@@ -285,6 +375,66 @@ func (s *Server) answerLife(w http.ResponseWriter, r *http.Request) error {
 	answer["life"] = s.lifeOf(ctx, rt, d)
 	writeJSON(w, http.StatusOK, answer)
 	return nil
+}
+
+// failedMove is a move answered "new" whose new life was not started for
+// the reason store: the uuid of the life that moved, and the numbers of
+// the rooms it left (as the Cube had it before the move) and went into.
+// The Cube's list says whether the device is still in the room it went
+// into, and the store's rows of the rooms are looked up when the new life
+// is started: the store's row of the device lags where the store failed.
+type failedMove struct {
+	uuid       string
+	left, room uint8
+}
+
+// movePending says whether the server remembers a move of the life d
+// whose new life was not started; the caller does not hold livesMu.
+func (rt *runtime) movePending(d store.Device) bool {
+	rt.livesMu.Lock()
+	defer rt.livesMu.Unlock()
+	mv, ok := rt.failedMoves[d.ID]
+	return ok && mv.uuid == d.UUID
+}
+
+// forgetMove forgets the failed move of the device life id; the caller
+// does not hold livesMu.
+func (rt *runtime) forgetMove(id int64) {
+	rt.livesMu.Lock()
+	delete(rt.failedMoves, id)
+	rt.livesMu.Unlock()
+}
+
+// pruneMoves drops the failed moves of lives that are no longer the live
+// rows says: a life ended, replaced or removed, or a row id another life
+// has (devices.id is not AUTOINCREMENT, and a restore or a revival
+// brings one back), by the life's uuid too. The caller holds livesMu.
+func (rt *runtime) pruneMoves(live []store.Device) {
+	for id, mv := range rt.failedMoves {
+		if !slices.ContainsFunc(live, func(d store.Device) bool { return d.ID == id && d.UUID == mv.uuid }) {
+			delete(rt.failedMoves, id)
+		}
+	}
+}
+
+// newLifeAfterMove starts the next life of an answered life d after the
+// move the server remembers (S2, D49-A): the life it had ends in the room
+// the move left, the new one starts in the room it went into, as a move
+// answered "new" does, and the memory of the move goes. A life that
+// ended or changed meanwhile is refused as answered (device_life_answered).
+// The caller holds livesMu.
+func (s *Server) newLifeAfterMove(ctx context.Context, rt *runtime, rf cube.RFAddress, d store.Device, from, to int64) (store.Device, error) {
+	nd, err := rt.store.NewLifeOnMove(ctx, d.ID, from, to)
+	switch {
+	case errors.Is(err, store.ErrNotLive), errors.Is(err, store.ErrNoDevice), errors.Is(err, store.ErrUnanswered):
+		delete(rt.failedMoves, d.ID)
+		return store.Device{}, refuse(http.StatusConflict, codeLifeAnswered, rf.String())
+	case err != nil:
+		return store.Device{}, fail(http.StatusInternalServerError, "%v", err)
+	}
+	delete(rt.failedMoves, d.ID)
+	s.reloadDevices(ctx, rt)
+	return nd, nil
 }
 
 // offerView is what a replacing device is offered of its predecessor:
@@ -311,28 +461,33 @@ type offerRoom struct {
 
 // offerOf is the offer of a predecessor's name, labels and room.
 func (s *Server) offerOf(ctx context.Context, rt *runtime, pred store.Device) offerView {
-	v := offerView{UUID: pred.UUID, Name: pred.CubeName, Type: pred.Type, Labels: []string{}, Applied: []string{}}
-	if pred.RoomID == 0 {
-		return v
+	return offerView{UUID: pred.UUID, Name: pred.CubeName, Type: pred.Type, Labels: []string{}, Applied: []string{}, Room: s.roomRef(ctx, rt, pred.RoomID)}
+}
+
+// roomRef is the room of store row id as a life shows it: its Cube's
+// serial, its number and its uid; nil for none, or where the room is
+// gone.
+func (s *Server) roomRef(ctx context.Context, rt *runtime, id int64) *offerRoom {
+	if id == 0 {
+		return nil
 	}
-	room, ok, err := rt.store.RoomByRowID(ctx, pred.RoomID)
+	room, ok, err := rt.store.RoomByRowID(ctx, id)
 	if err != nil {
-		s.log.Error("predecessor's room not read", "cube", rt.cubeSerial(), "error", err)
-		return v
+		s.log.Error("room of a life not read", "cube", rt.cubeSerial(), "error", err)
+		return nil
 	}
 	if !ok {
-		return v
+		return nil
 	}
 	c, ok, err := rt.store.CubeByID(ctx, room.CubeID)
 	if err != nil {
-		s.log.Error("predecessor's cube not read", "cube", rt.cubeSerial(), "error", err)
-		return v
+		s.log.Error("cube of a life's room not read", "cube", rt.cubeSerial(), "error", err)
+		return nil
 	}
 	if !ok {
-		return v
+		return nil
 	}
-	v.Room = &offerRoom{Cube: c.Serial, RoomID: room.RoomID, UID: room.UUID}
-	return v
+	return &offerRoom{Cube: c.Serial, RoomID: room.RoomID, UID: room.UUID}
 }
 
 // runtimeOfRow is the runtime of the Cube of store row id, nil for one
@@ -400,17 +555,29 @@ func (s *Server) prepareLifeOnMove(ctx context.Context, rt *runtime, md *cube.Me
 }
 
 // finishLifeOnMove ends the device's life d and starts its next one
-// once a move answered "new" went through (room, the room it put the
-// device into; 0 where it stayed): the life it had keeps its room from
+// once a move answered "new" went through (left, the room the Cube had
+// it in before; room, the room it put the device into; 0 where it
+// stayed): the life it had keeps its room from
 // before, the new one takes the new room. The answer gets the new
 // life's uuid as life; where it could not be started, the move having
 // gone through, life_error with its code (device_life_not_started), so
 // that a client never takes the move for a new life.
-func (s *Server) finishLifeOnMove(ctx context.Context, rt *runtime, rf cube.RFAddress, d store.Device, room uint8, answer map[string]any) {
+func (s *Server) finishLifeOnMove(ctx context.Context, rt *runtime, rf cube.RFAddress, d store.Device, left, room uint8, answer map[string]any) {
 	uuid, err := s.newLifeOnMove(ctx, rt, d, room)
 	if err != nil {
 		s.log.Error("device life not started at a move", "cube", rt.cubeSerial(), "device", rf, "error", err)
-		why := refuse(http.StatusConflict, codeLifeNotStarted, rf.String(), lifeNotStartedReason(err))
+		reason := lifeNotStartedReason(err)
+		if reason == "store" {
+			// The store did not take it: the retry (POST …/life, new) knows
+			// the rooms, until the server restarts or the device moves again.
+			rt.livesMu.Lock()
+			if rt.failedMoves == nil {
+				rt.failedMoves = map[int64]failedMove{}
+			}
+			rt.failedMoves[d.ID] = failedMove{uuid: d.UUID, left: left, room: room}
+			rt.livesMu.Unlock()
+		}
+		why := refuse(http.StatusConflict, codeLifeNotStarted, rf.String(), reason)
 		code, params := codeOf(why)
 		answer["life_error"] = map[string]any{"code": code, "error": why.Error(), "params": params}
 		return

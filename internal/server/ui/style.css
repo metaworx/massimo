@@ -1360,6 +1360,10 @@ button.subtle { color: var(--muted); }
 .menu-items button:hover > .ni { color: var(--accent); }
 /* a Cube's cube stays grey: a blue cube is a Cube found and not served */
 .menu-items button:hover > .ni.cube-icon { color: var(--muted); }
+/* an item that cannot be used now is greyed as the other greyed controls are (aria-disabled, so that its click still shows the tip that says why): faint, a default cursor, no hover accent */
+.menu-items button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.menu-items button[aria-disabled="true"]:hover { background: none; }
+.menu-items button[aria-disabled="true"]:hover > .ni { color: var(--muted); }
 /* A tip (shared/tip.tsx): its text in a small box under its button,
    from the button's left edge, on the menus' layer and with their edge
    and shadow, kept in the window by the floating box it is
@@ -2931,6 +2935,18 @@ massimo-week-program { display: contents; }
 .repair-actions { justify-content: flex-start; }
 .repair-result.ok { color: var(--ok); }
 .repair-result.bad, .repair-refused { color: var(--bad); }
+
+/* the device's lives (ui/src/shared/lives.tsx): the box of Replaces… and Restore settings is
+   the repairs' box, with its choice of what happens to the device it replaces as two radio
+   buttons under a legend, and the questions a newly paired device is asked */
+.life-choice { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.life-choice legend { padding: 0; font-weight: 600; margin-bottom: 4px; }
+.life-choice label { display: flex; gap: 6px; align-items: flex-start; }
+.life-choice input { margin-top: 3px; }
+.life-takes { margin: 0; }
+.life-prompts { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; min-width: 0; }
+.life-prompts p { margin: 0; overflow-wrap: anywhere; }
+.device-life-retry { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
 
 /* A device that has not shown a write by its deadline, in its form of the
    configuration's devices tab (config.js renderDeviceForm). */

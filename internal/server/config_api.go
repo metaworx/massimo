@@ -315,6 +315,10 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 			idx = i
 		}
 	}
+	var fromRoom uint8 // the room the device is in on the Cube before the request
+	if idx >= 0 {
+		fromRoom = md.Devices[idx].RoomID
+	}
 	withCopy := (req.Copy == nil || *req.Copy) && c.Type.IsThermostat()
 	var life store.Device
 	if newLife {
@@ -334,8 +338,16 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 	unlock()
 	locked = false
 	answer := map[string]any{"ok": true}
+	if req.RoomID != nil && (at.room != 0 || *req.RoomID == 0 && fromRoom != 0) && rt.store != nil && rt.storeID.Load() != 0 {
+		// a move of the device (not a stay in its room): what the server
+		// remembered of an earlier move whose new life was not started is
+		// no longer so (S2, D49-A)
+		if cur, ok, err := rt.store.DeviceByRF(ctx, rt.storeID.Load(), rf.String()); err == nil && ok {
+			rt.forgetMove(cur.ID)
+		}
+	}
 	if newLife {
-		s.finishLifeOnMove(ctx, rt, rf, life, at.room, answer)
+		s.finishLifeOnMove(ctx, rt, rf, life, fromRoom, at.room, answer)
 	}
 	if at.room != 0 && withCopy {
 		copied, err := s.copySettings(ctx, rt, rf, c.Type, at.room, rt.copyState(at))

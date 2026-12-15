@@ -25,7 +25,34 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"go.metaworx.ch/massimo/internal/protocol/cube"
 )
+
+// ReplacesTypeError is the refusal of a replacement across type families
+// (ErrReplacesOtherType): the device's type and the predecessor's.
+type ReplacesTypeError struct {
+	Type, Predecessor string
+}
+
+func (e *ReplacesTypeError) Error() string {
+	return fmt.Sprintf("%v: a %s cannot replace a %s", ErrReplacesOtherType, e.Type, e.Predecessor)
+}
+
+// Is makes the error an ErrReplacesOtherType.
+func (e *ReplacesTypeError) Is(target error) bool { return target == ErrReplacesOtherType }
+
+// SameTypeFamily reports whether two device types, as the store keeps
+// them (cube.DeviceType's names), may replace one another: the two
+// radiator thermostats are one family (cube.DeviceType.IsRadiatorThermostat),
+// every other type a family of its own. A type nobody knows is its own.
+func SameTypeFamily(a, b string) bool {
+	var ta, tb cube.DeviceType
+	if ta.UnmarshalText([]byte(a)) != nil || tb.UnmarshalText([]byte(b)) != nil {
+		return a == b
+	}
+	return ta == tb || ta.IsRadiatorThermostat() && tb.IsRadiatorThermostat()
+}
 
 // RoomByRowID returns a live room by its row id, rooms.id; ok is false
 // where the room is gone.
@@ -244,54 +271,171 @@ func (s *Store) CheckReplaces(ctx context.Context, id int64, uuid string) (Devic
 }
 
 // replacesCheck is the rules of a link of d to the predecessor of uuid:
-// an unknown predecessor (ErrNoPredecessor), the life itself
-// (ErrReplacesSelf), a life of the same physical device, its device_key
-// or its serial the same, on the same Cube (ErrReplacesSameDevice: that
-// is a revival) or on another (ErrReplacesOtherCube, R11), a predecessor
-// whose chain of predecessors leads back to the device, by its life, its
-// key or its serial (ErrReplacesLoop, S4), one another device replaces
-// already (ErrReplacesTaken), and a re-pairing nobody has answered
-// (ErrPredecessorUnanswered).
+// an unknown predecessor (ErrNoPredecessor), then replacesRules.
 func (s *Store) replacesCheck(ctx context.Context, tx *sql.Tx, d Device, uuid string) (Device, error) {
 	pred, ok, err := s.deviceWhere(ctx, tx, `uuid = ? AND merged_into IS NULL AND deleted_at IS NULL`, strings.ToLower(strings.TrimSpace(uuid)))
 	if err != nil {
 		return Device{}, err
 	}
-	switch {
-	case !ok:
+	if !ok {
 		return Device{}, ErrNoPredecessor
+	}
+	refusal, err := s.replacesRules(ctx, tx, d, pred)
+	if err != nil {
+		return Device{}, err
+	}
+	if refusal != nil {
+		return Device{}, refusal
+	}
+	return pred, nil
+}
+
+// replacesRules is the rules of a link of d to the predecessor pred, a
+// row the store has: the life itself (ErrReplacesSelf), a life of the same physical device, its device_key
+// or its serial the same, on the same Cube (ErrReplacesSameDevice: that
+// is a revival) or on another (ErrReplacesOtherCube, R11), a predecessor
+// of another type family (ErrReplacesOtherType, a *ReplacesTypeError), a
+// predecessor whose chain of predecessors leads back to the device, by
+// its life, its key or its serial (ErrReplacesLoop, S4), one another
+// device replaces already (ErrReplacesTaken), and a re-pairing nobody has
+// answered (ErrPredecessorUnanswered). A refusal is the first return, a
+// failure of the store the second. Predecessors asks it for each life of
+// the Cube, so that what it lists is what a link accepts.
+func (s *Store) replacesRules(ctx context.Context, q rowQuerier, d, pred Device) (refusal, err error) {
+	switch {
 	case pred.ID == d.ID:
-		return Device{}, ErrReplacesSelf
+		return ErrReplacesSelf, nil
 	case bytes.Equal(pred.DeviceKey, d.DeviceKey) || pred.Serial != "" && strings.EqualFold(pred.Serial, d.Serial):
 		if pred.CubeID != d.CubeID {
-			return Device{}, ErrReplacesOtherCube
+			return ErrReplacesOtherCube, nil
 		}
-		return Device{}, ErrReplacesSameDevice
+		return ErrReplacesSameDevice, nil
+	case !SameTypeFamily(pred.Type, d.Type):
+		return &ReplacesTypeError{Type: d.Type, Predecessor: pred.Type}, nil
 	}
 	// The predecessor's own chain must not lead back to the device, by
 	// this life, another of its device_key or one of its serial (the
 	// predecessor itself is checked above).
 	if pred.ReplacesID != 0 {
 		var loop bool
-		if err := tx.QueryRowContext(ctx, replacesChain, pred.ReplacesID, d.ID, d.DeviceKey, d.Serial, d.Serial).Scan(&loop); err != nil {
-			return Device{}, fmt.Errorf("store: replaces: %w", err)
+		if err := q.QueryRowContext(ctx, replacesChain, pred.ReplacesID, d.ID, d.DeviceKey, d.Serial, d.Serial).Scan(&loop); err != nil {
+			return nil, fmt.Errorf("store: replaces: %w", err)
 		}
 		if loop {
-			return Device{}, ErrReplacesLoop
+			return ErrReplacesLoop, nil
 		}
 	}
 	var other int64
-	err = tx.QueryRowContext(ctx, `SELECT id FROM devices WHERE replaces_id = ? AND id <> ? AND deleted_at IS NULL LIMIT 1`, pred.ID, d.ID).Scan(&other)
+	err = q.QueryRowContext(ctx, `SELECT id FROM devices WHERE replaces_id = ? AND id <> ? AND deleted_at IS NULL LIMIT 1`, pred.ID, d.ID).Scan(&other)
 	switch {
 	case err == nil:
-		return Device{}, ErrReplacesTaken
+		return ErrReplacesTaken, nil
 	case !errors.Is(err, sql.ErrNoRows):
-		return Device{}, fmt.Errorf("store: replaces: %w", err)
+		return nil, fmt.Errorf("store: replaces: %w", err)
 	}
 	if pred.Provisional && pred.EndedAt == "" {
-		return Device{}, ErrPredecessorUnanswered
+		return ErrPredecessorUnanswered, nil
 	}
-	return pred, nil
+	return nil, nil
+}
+
+// Predecessors lists the lives the live device life id may replace
+// (AP Apartments v1.4, Block 3, D48-A): the lives of every Cube the store
+// keeps that replacesRules accepts, so that a link to each of them is
+// accepted too; an ended or hidden life of another device on another
+// Cube may be a predecessor (R11 refuses only the same device there). The
+// life the device replaces already is left out: linking it again would
+// write a second device_replaces line. What only the server knows, that a
+// life active on another Cube is refused (replaces_active_other_cube), is
+// the server's to leave out. It returns the lives by their row id, oldest
+// first.
+func (s *Store) Predecessors(ctx context.Context, id int64) ([]Device, error) {
+	d, ok, err := s.deviceWhere(ctx, s.db, `id = ? AND ended_at IS NULL AND merged_into IS NULL AND deleted_at IS NULL`, id)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, ErrNotLive
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+deviceColumns+` FROM devices
+		WHERE id <> ? AND merged_into IS NULL AND deleted_at IS NULL ORDER BY id`, d.ID)
+	if err != nil {
+		return nil, fmt.Errorf("store: predecessors: %w", err)
+	}
+	var all []Device
+	for rows.Next() {
+		p, err := scanDevice(rows)
+		if err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("store: predecessors: %w", err)
+		}
+		all = append(all, p)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, fmt.Errorf("store: predecessors: %w", err)
+	}
+	rows.Close()
+	var out []Device
+	for _, p := range all {
+		if p.ID == d.ReplacesID {
+			continue
+		}
+		refusal, err := s.replacesRules(ctx, s.db, d, p)
+		if err != nil {
+			return nil, err
+		}
+		if refusal == nil {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// DeviceLife is a device life with the uuids of the lives it points to:
+// the one it was merged into, the one it replaces, and the one that
+// replaced it ("" for none).
+type DeviceLife struct {
+	Device
+	MergedIntoUUID string
+	ReplacesUUID   string
+	ReplacedByUUID string
+}
+
+// DeviceLives lists every life of the device d on every Cube the store
+// keeps: the rows of its device_key, and of its serial too (S4: a life
+// under another key_tenant is the same device), oldest first.
+func (s *Store) DeviceLives(ctx context.Context, d Device) ([]DeviceLife, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+deviceColumns+`,
+			coalesce((SELECT m.uuid FROM devices m WHERE m.id = d.merged_into), ''),
+			coalesce((SELECT p.uuid FROM devices p WHERE p.id = d.replaces_id), ''),
+			coalesce((SELECT r.uuid FROM devices r WHERE r.replaces_id = d.id AND r.deleted_at IS NULL ORDER BY r.id DESC LIMIT 1), '')
+		FROM devices d
+		WHERE (d.device_key = ? OR (? <> '' AND d.serial = ? COLLATE NOCASE)) AND d.deleted_at IS NULL
+		ORDER BY d.started_at, d.id`, d.DeviceKey, d.Serial, d.Serial)
+	if err != nil {
+		return nil, fmt.Errorf("store: device lives: %w", err)
+	}
+	defer rows.Close()
+	var out []DeviceLife
+	for rows.Next() {
+		var l DeviceLife
+		var life, provisional int64
+		var roomID, mergedInto, replacesID sql.NullInt64
+		var endedAt sql.NullString
+		if err := rows.Scan(&l.ID, &l.UUID, &l.DeviceKey, &l.KeyTenant, &life, &l.Serial, &l.RFAddress, &l.Type,
+			&l.CubeName, &l.CubeID, &roomID, &l.StartedAt, &endedAt, &provisional, &mergedInto, &replacesID, &l.ReplacedAs,
+			&l.MergedIntoUUID, &l.ReplacesUUID, &l.ReplacedByUUID); err != nil {
+			return nil, fmt.Errorf("store: device lives: %w", err)
+		}
+		l.Life, l.RoomID, l.EndedAt, l.Provisional = uint16(life), roomID.Int64, endedAt.String, provisional != 0
+		l.MergedInto, l.ReplacesID = mergedInto.Int64, replacesID.Int64
+		out = append(out, l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: device lives: %w", err)
+	}
+	return out, nil
 }
 
 // SetReplaces links the live device life id to the predecessor life of

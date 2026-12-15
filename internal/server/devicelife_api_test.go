@@ -5,9 +5,11 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,6 +22,7 @@ import (
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // rePair ends the store's life of the device at rf and syncs it back from
@@ -192,7 +195,7 @@ func TestDeviceLifeNew(t *testing.T) {
 // life, which may not replace its own successor.
 func TestDeviceLifeReplaces(t *testing.T) {
 	t.Parallel()
-	r := startServer(t, rooms(), stored())
+	r := startServer(t, rooms(), hiddenParked(0x0a0204), stored())
 	u4 := lifeOfDevice(t, r, "0a0204")["uuid"].(string)
 	u5 := lifeOfDevice(t, r, "0a0205")["uuid"].(string)
 	path := func(rf string) string { return confirmBase + "/devices/" + rf + "/life" }
@@ -207,9 +210,7 @@ func TestDeviceLifeReplaces(t *testing.T) {
 		t.Fatalf("replaces: %d %v", code, out)
 	}
 	offer, _ := out["offer"].(map[string]any)
-	room, _ := offer["room"].(map[string]any)
-	if applied, _ := offer["applied"].([]any); offer["uuid"] != u4 || offer["name"] != "Heizung Schlafen 1" || room["cube"] != "KEQ0000100" ||
-		room["room_id"] != float64(2) || room["room_uid"] == "" || applied == nil || len(applied) != 0 {
+	if applied, _ := offer["applied"].([]any); offer["uuid"] != u4 || offer["name"] != "Heizung Schlafen 1" || offer["room"] != nil || applied == nil || len(applied) != 0 {
 		t.Fatalf("the offer: %v", out)
 	}
 	if life, _ := out["life"].(map[string]any); life["replaces"] != u4 {
@@ -240,8 +241,9 @@ func TestDeviceLifeReplaces(t *testing.T) {
 	})
 }
 
-// replaces needs structure, revive and new need pair, whatever the
-// body's spelling: an empty predecessor, null, a key in another case,
+// replaces needs structure, revive and new for a re-pairing need pair, whatever the
+// body's spelling; new of an answered life is refused as answered for a
+// caller with pair or structure, 403 for one with neither: an empty predecessor, null, a key in another case,
 // a key twice, and two answers at once; the restore needs configure,
 // its preview and its run alike.
 func TestDeviceLifeCapabilities(t *testing.T) {
@@ -270,10 +272,11 @@ func TestDeviceLifeCapabilities(t *testing.T) {
 		{pairer, "pairer", `{"REPLACES": "` + uuid + `"}`, http.StatusForbidden, `capability "structure" required`},
 		{pairer, "pairer", `{"revive": 0, "replaces": "` + uuid + `"}`, http.StatusBadRequest, ""},
 		{pairer, "pairer", `{"replaces": "` + uuid + `", "replaces": "` + uuid + `"}`, http.StatusForbidden, `capability "structure" required`},
-		{builder, "builder", `{"new": true}`, http.StatusForbidden, `capability "pair" required`},
+		{builder, "builder", `{"new": true}`, http.StatusConflict, ""}, // an answered life, nothing remembered: structure alone gets the answer too (S2, D49-A)
 		{builder, "builder", `{"revive": 0}`, http.StatusForbidden, `capability "pair" required`},
-		{builder, "builder", `{"replaces": "` + uuid + `", "replaces": null, "new": true}`, http.StatusForbidden, `capability "pair" required`},
+		{builder, "builder", `{"replaces": "` + uuid + `", "replaces": null, "new": true}`, http.StatusConflict, ""},
 		{configurer, "configurer", `{"new": true}`, http.StatusForbidden, `capability "pair" required`},
+		{pairer, "pairer", `{"new": true}`, http.StatusConflict, ""}, // an answered life, no failed move remembered: answered (S2, D49-A; structure only where one is)
 	} {
 		code, text := callAPI(t, r.ts, "POST", path, c.token, c.body)
 		if code != c.status || c.err != "" && errorOf(text) != c.err {
@@ -370,6 +373,320 @@ func TestDeviceMoveLife(t *testing.T) {
 	})
 }
 
+// moveRig is the rig of the S2 tests (AP Apartments v1.4, Block 3,
+// D49-A): the rooms fixture, 0a0204 moved from room 2 into room 1 with its
+// life kept, then into room 3 answered "new" while the store refuses the
+// insert of its new life.
+type moveRig struct {
+	r     *rig
+	rowOf map[uint8]int64 // the rooms' rows by number
+	path  string          // the route of the device's life
+	// the owner's token, and a role's of pair alone and of structure alone
+	owner, pairer, builder string
+}
+
+// refuseNewLife makes the store refuse exactly the insert of a device
+// life after the first, which NewLifeOnMove writes, until the returned
+// function lets it through again. storekit.Raw writes what the store
+// never writes: a trigger.
+func refuseNewLife(t *testing.T, st *store.Store) (allow func()) {
+	t.Helper()
+	db := storekit.Raw(t, st)
+	if _, err := db.Exec(`CREATE TRIGGER no_new_life BEFORE INSERT ON devices WHEN NEW.life > 0 BEGIN SELECT RAISE(ABORT, 'refused in this test'); END`); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if _, err := db.Exec(`DROP TRIGGER no_new_life`); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// holdRoomRows makes the store refuse the sync's change of a live life's
+// room: its row keeps the room it had while the Cube lists the device in
+// another (the end of a life, which the retry writes, is not refused).
+func holdRoomRows(t *testing.T, st *store.Store) {
+	t.Helper()
+	if _, err := storekit.Raw(t, st).Exec(`CREATE TRIGGER lagging_room BEFORE UPDATE OF room_id ON devices WHEN NEW.ended_at IS NULL BEGIN SELECT RAISE(ABORT, 'refused in this test'); END`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// listedIn is the room the Cube lists the device rf in, 0 for none.
+func listedIn(r *rig, rf string) uint8 {
+	md := r.rt.client.Snapshot().Metadata()
+	if md == nil {
+		return 0
+	}
+	for _, d := range md.Devices {
+		if d.RFAddress.String() == rf {
+			return d.RoomID
+		}
+	}
+	return 0
+}
+
+// movesLeft is how many failed moves the runtime remembers.
+func movesLeft(r *rig) int {
+	r.rt.livesMu.Lock()
+	defer r.rt.livesMu.Unlock()
+	return len(r.rt.failedMoves)
+}
+
+// startFailedMove starts the rig. With lag the store also refuses the
+// sync's change of the life's room, so that its row stays in room 1 while
+// the Cube lists the device in room 3 (the same store failure that
+// refused the new life).
+func startFailedMove(t *testing.T, lag bool) *moveRig {
+	t.Helper()
+	return startFailedMoveFrom(t, lag, false)
+}
+
+// startFailedMoveFrom is startFailedMove; with stale the store also refuses
+// the sync's change of the life's room before the move into room 1, so that
+// its row says room 2 while the Cube has the device in room 1 when the
+// failed move leaves it.
+func startFailedMoveFrom(t *testing.T, lag, stale bool) *moveRig {
+	t.Helper()
+	r := startServer(t, rooms(), stored(), editOptions(func(o *Options) { o.Token = "secret" }))
+	ctx := context.Background()
+	id := r.rt.storeID.Load()
+	rows, err := r.st.Rooms(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &moveRig{r: r, rowOf: map[uint8]int64{}, path: confirmBase + "/devices/0a0204/life", owner: "secret"}
+	for _, rm := range rows {
+		f.rowOf[rm.RoomID] = rm.ID
+	}
+	for key, caps := range map[string][]string{"pairer": {"read", "pair"}, "builder": {"read", "structure"}} {
+		if _, err := r.st.AddRole(ctx, store.Role{Key: key, Capabilities: caps}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.pairer, f.builder = userToken(t, r.st, "pairer", "pairer"), userToken(t, r.st, "builder", "builder")
+	in := func(room uint8) {
+		testkit.Eventually(t, "the life in the room", func() bool {
+			d, ok, err := r.st.DeviceByRF(ctx, id, "0a0204")
+			return err == nil && ok && d.RoomID == f.rowOf[room]
+		})
+	}
+	in(2)
+	if stale {
+		holdRoomRows(t, r.st)
+	}
+	if code, text := callAPI(t, r.ts, "PUT", confirmBase+"/devices/0a0204", f.owner, `{"room_id": 1, "life": "keep", "copy": false}`); code != 200 {
+		t.Fatalf("move: %d %s", code, text)
+	}
+	if stale {
+		testkit.Eventually(t, "the Cube lists the device in room 1", func() bool { return listedIn(r, "0a0204") == 1 })
+	} else {
+		in(1)
+	}
+	allow := refuseNewLife(t, r.st)
+	if lag && !stale {
+		holdRoomRows(t, r.st)
+	}
+	code, text := callAPI(t, r.ts, "PUT", confirmBase+"/devices/0a0204", f.owner, `{"room_id": 3, "life": "new", "copy": false}`)
+	allow()
+	var out struct {
+		LifeError struct {
+			Code   string         `json:"code"`
+			Params map[string]any `json:"params"`
+		} `json:"life_error"`
+	}
+	if err := json.Unmarshal([]byte(text), &out); err != nil || code != 200 || out.LifeError.Code != "device_life_not_started" || out.LifeError.Params["reason"] != "store" {
+		t.Fatalf("the move: %d %s", code, text)
+	}
+	if lag || stale {
+		testkit.Eventually(t, "the Cube lists the device in room 3", func() bool { return listedIn(r, "0a0204") == 3 })
+		if d := lifeRow(t, r, "0a0204"); d.RoomID != f.rowOf[1] && !stale || d.RoomID != f.rowOf[2] && stale {
+			t.Fatalf("the row should lag in room 1: %+v", d)
+		}
+	} else {
+		in(3)
+	}
+	if movesLeft(r) != 1 {
+		t.Fatalf("the failed move is not remembered: %d", movesLeft(r))
+	}
+	return f
+}
+
+// answered checks that a retry is refused as answered, by each token (every role's where none is given).
+func (f *moveRig) answered(t *testing.T, what string, tokens ...string) {
+	t.Helper()
+	if len(tokens) == 0 {
+		tokens = []string{f.owner, f.pairer, f.builder}
+	}
+	for _, tok := range tokens {
+		if code, text := callAPI(t, f.r.ts, "POST", f.path, tok, `{"new": true}`); code != 409 || !strings.Contains(text, `"device_life_answered"`) {
+			t.Errorf("%s: %d %s", what, code, text)
+		}
+	}
+}
+
+// S2, D49-A: a move answered "new" that went through and did not start its
+// new life for the reason store is remembered by the server, in memory, for
+// that life: POST …/life {"new": true} then needs structure, which a role
+// with structure alone holds, ends the life in the room the move left (B,
+// not the room it began in), and starts the next in the room the move put
+// it into (C). A second answer is refused as answered, and a caller with
+// pair alone is refused structure only where a move is remembered.
+func TestDeviceLifeNewAfterMove(t *testing.T) {
+	t.Parallel()
+	f := startFailedMove(t, false)
+	r, ctx := f.r, context.Background()
+	id := r.rt.storeID.Load()
+	first := lifeRow(t, r, "0a0204").UUID
+	if code, text := callAPI(t, r.ts, "POST", f.path, f.pairer, `{"new": true}`); code != http.StatusForbidden || errorOf(text) != `capability "structure" required` {
+		t.Fatalf("a caller with pair alone, a move remembered: %d %s", code, text)
+	}
+	code, text := callAPI(t, r.ts, "POST", f.path, f.builder, `{"new": true}`)
+	var out struct {
+		Life struct {
+			UUID        string `json:"uuid"`
+			Life        int    `json:"life"`
+			Provisional bool   `json:"provisional"`
+		} `json:"life"`
+	}
+	if err := json.Unmarshal([]byte(text), &out); err != nil || code != 200 || out.Life.Life != 1 || out.Life.UUID == first || out.Life.Provisional {
+		t.Fatalf("new after a move, structure alone: %d %s", code, text)
+	}
+	old, ok, err := r.st.DeviceByUUID(ctx, first)
+	if err != nil || !ok || old.EndedAt == "" || old.RoomID != f.rowOf[1] {
+		t.Fatalf("the old life ends in room 1, where the move left it: %+v %v %v", old, ok, err)
+	}
+	cur, ok, err := r.st.DeviceByRF(ctx, id, "0a0204")
+	if err != nil || !ok || cur.UUID != out.Life.UUID || cur.RoomID != f.rowOf[3] || cur.Provisional {
+		t.Fatalf("the new life in room 3: %+v %v %v", cur, ok, err)
+	}
+	// forgotten on success: a second answer, whatever the caller holds
+	f.answered(t, "a second new")
+	if movesLeft(r) != 0 {
+		t.Errorf("the move is still remembered")
+	}
+}
+
+// The store's row of the life lags where the same store failure stopped
+// the sync (its room_id is still room 1): the retry judges by the Cube's
+// list, which has the device in room 3, and goes through.
+func TestDeviceLifeNewAfterMoveWhileTheRowLags(t *testing.T) {
+	t.Parallel()
+	f := startFailedMove(t, true)
+	r, ctx := f.r, context.Background()
+	first := lifeRow(t, r, "0a0204").UUID
+	code, text := callAPI(t, r.ts, "POST", f.path, f.owner, `{"new": true}`)
+	if code != 200 {
+		t.Fatalf("new after a move, the row lagging: %d %s", code, text)
+	}
+	old, ok, err := r.st.DeviceByUUID(ctx, first)
+	if err != nil || !ok || old.EndedAt == "" || old.RoomID != f.rowOf[1] {
+		t.Fatalf("the old life ends in room 1: %+v %v %v", old, ok, err)
+	}
+	if cur := lifeRow(t, r, "0a0204"); cur.UUID == first || cur.RoomID != f.rowOf[3] || cur.Life != 1 {
+		t.Fatalf("the new life in room 3: %+v", cur)
+	}
+}
+
+// Where no move is remembered the answer is 409 device_life_answered for
+// every caller that holds pair or structure, as it was before the retry
+// existed, and 403 for one with neither. A move in between forgets the one
+// remembered, also one that goes back into the room the failed move went
+// into: the Cube lists the device in the target room again then, so only
+// the forgetting, not the room check, can refuse the retry.
+func TestDeviceLifeNewWithoutAMove(t *testing.T) {
+	t.Parallel()
+	f := startFailedMove(t, false)
+	r := f.r
+	for _, room := range []int{1, 3} {
+		body := `{"room_id": ` + strconv.Itoa(room) + `, "life": "keep", "copy": false}`
+		if code, out := callAPI(t, r.ts, "PUT", confirmBase+"/devices/0a0204", f.owner, body); code != 200 {
+			t.Fatalf("a move in between: %d %s", code, out)
+		}
+		testkit.Eventually(t, "the life in the room", func() bool {
+			d, ok, err := r.st.DeviceByRF(context.Background(), r.rt.storeID.Load(), "0a0204")
+			return err == nil && ok && d.RoomID == f.rowOf[uint8(room)]
+		})
+	}
+	if listedIn(r, "0a0204") != 3 || movesLeft(r) != 0 {
+		t.Fatalf("the device is listed in room %d, %d moves remembered", listedIn(r, "0a0204"), movesLeft(r))
+	}
+	f.answered(t, "new after a move in between and back")
+	if _, err := r.st.AddRole(context.Background(), store.Role{Key: "reader", Capabilities: []string{"read"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if code, text := callAPI(t, r.ts, "POST", f.path, userToken(t, r.st, "reader", "reader"), `{"new": true}`); code != http.StatusForbidden || errorOf(text) != `capability "pair" required` {
+		t.Errorf("a caller with neither: %d %s", code, text)
+	}
+}
+
+// A restart loses what the server remembered (D49-A): a new server over the
+// same store answers device_life_answered.
+func TestDeviceLifeNewAfterARestart(t *testing.T) {
+	t.Parallel()
+	f := startFailedMove(t, false)
+	again := startServer(t, onStore(f.r.st), editOptions(func(o *Options) { o.Token = "secret" }), withCubes(CubeConfig{Serial: "KEQ0000100", Addr: f.r.addr}))
+	testkit.Eventually(t, "the new server's Cube", func() bool {
+		rt := again.s.runtimeBySerial("KEQ0000100")
+		return rt != nil && rt.storeID.Load() != 0 && greeted(rt)
+	})
+	if code, text := callAPI(t, again.ts, "POST", f.path, "secret", `{"new": true}`); code != 409 || !strings.Contains(text, `"device_life_answered"`) {
+		t.Fatalf("new after a restart: %d %s", code, text)
+	}
+}
+
+// What the server remembers of a move goes with the life: a removal that
+// ends it, a replacement of the device (the replacing one's too, not only
+// the predecessor's), the replacement of the device by another, and a
+// revival that brings the row's id and uuid back, which only the forgetting
+// at the end keeps from starting a life the move no longer asks for.
+func TestDeviceLifeNewForgotten(t *testing.T) {
+	t.Parallel()
+	t.Run("a removal", func(t *testing.T) {
+		t.Parallel()
+		f := startFailedMove(t, false)
+		if code, out := callAPI(t, f.r.ts, "DELETE", confirmBase+"/devices/0a0204", f.owner, ""); code != 200 {
+			t.Fatalf("remove: %d %s", code, out)
+		}
+		testkit.Eventually(t, "the move forgotten with the life", func() bool { return movesLeft(f.r) == 0 })
+	})
+	t.Run("the device replaces another", func(t *testing.T) {
+		t.Parallel()
+		f := startFailedMove(t, false)
+		pred := lifeRow(t, f.r, "0a0202")
+		setHiddenAs(t, f.r, f.owner, 0x0a0202)
+		replaceAs(t, f.r, f.owner, "0a0204", pred.UUID, "room0") // hidden in its room: by the route and a choice
+		if movesLeft(f.r) != 0 {
+			t.Error("the replacing device's move is still remembered")
+		}
+		f.answered(t, "new after the device replaced another")
+	})
+	t.Run("another replaces the device", func(t *testing.T) {
+		t.Parallel()
+		f := startFailedMove(t, false)
+		setHiddenAs(t, f.r, f.owner, 0x0a0204)
+		replaceAs(t, f.r, f.owner, "0a0205", lifeRow(t, f.r, "0a0204").UUID, "room0")
+		if movesLeft(f.r) != 0 {
+			t.Error("the replaced device's move is still remembered")
+		}
+	})
+	t.Run("a revival", func(t *testing.T) {
+		t.Parallel()
+		f := startFailedMove(t, false)
+		rePair(t, f.r, "0a0204")
+		if movesLeft(f.r) != 0 {
+			t.Fatal("the move is remembered of a life the sync ended")
+		}
+		if code, out := callAPI(t, f.r.ts, "POST", f.path, f.owner, `{"revive": 0}`); code != 200 {
+			t.Fatalf("revive: %d %s", code, out)
+		}
+		f.answered(t, "new after a revival that brought the row back")
+		if cur := lifeRow(t, f.r, "0a0204"); cur.Life != 0 || cur.EndedAt != "" {
+			t.Errorf("the revived life: %+v", cur)
+		}
+	})
+}
+
 // A move answered "new" of a re-pairing nobody has answered is refused
 // before anything is sent, and the provisional life stays as it was,
 // its revivable life the answered one (B10).
@@ -451,7 +768,7 @@ func TestDeviceMoveLifeNotStarted(t *testing.T) {
 // nothing to restore.
 func TestDeviceLifeRestore(t *testing.T) {
 	t.Parallel()
-	r := startServer(t, rooms(), stored())
+	r := startServer(t, rooms(), hiddenParked(0x0a0204), stored())
 	ctx := context.Background()
 	if code, out := do(t, r.ts, "PUT", confirmBase+"/devices/0a0204/config", `{"comfort_temp": 23.5, "temp_offset": 1.5}`); code != 200 {
 		t.Fatalf("config: %d %v", code, out)
@@ -511,7 +828,7 @@ func TestDeviceLifeRestore(t *testing.T) {
 // run without a plan is refused with 400.
 func TestDeviceLifeRestoreStale(t *testing.T) {
 	t.Parallel()
-	r := startServer(t, rooms(), stored())
+	r := startServer(t, rooms(), hiddenParked(0x0a0204), stored())
 	setComfort := func(temp string) {
 		t.Helper()
 		if code, out := do(t, r.ts, "PUT", confirmBase+"/devices/0a0204/config", `{"comfort_temp": `+temp+`}`); code != 200 {
@@ -645,4 +962,109 @@ func TestDeviceLifeRestoreFromBackup(t *testing.T) {
 		t.Fatalf("run: %d %v", code, out)
 	}
 	sameLines(t, received, sent, []string{"z:1e,G,01", temps.String(), "c:0a0203"})
+}
+
+// The room the failed move left is the Cube's before it, not the store's
+// row, which is stale during the store failure the retry exists for: the
+// old life ends in room 1, where the device was, not in room 2 where its row
+// still is.
+func TestDeviceLifeNewAfterMoveFromAStaleRow(t *testing.T) {
+	t.Parallel()
+	f := startFailedMoveFrom(t, true, true)
+	r, ctx := f.r, context.Background()
+	first := lifeRow(t, r, "0a0204").UUID
+	if code, text := callAPI(t, r.ts, "POST", f.path, f.builder, `{"new": true}`); code != 200 {
+		t.Fatalf("new after a move, the row stale: %d %s", code, text)
+	}
+	old, ok, err := r.st.DeviceByUUID(ctx, first)
+	if err != nil || !ok || old.EndedAt == "" || old.RoomID != f.rowOf[1] {
+		t.Fatalf("the old life ends in room 1, where the Cube had the device: %+v %v %v", old, ok, err)
+	}
+	if cur := lifeRow(t, r, "0a0204"); cur.UUID == first || cur.RoomID != f.rowOf[3] || cur.Life != 1 {
+		t.Fatalf("the new life in room 3: %+v", cur)
+	}
+}
+
+// A room whose row the server does not know (yet) when the retry comes is
+// tried again, cube_not_connected_yet, the move kept; once the row is known
+// the new life starts in that room.
+func TestDeviceLifeNewAfterMoveRoomRowUnknown(t *testing.T) {
+	t.Parallel()
+	f := startFailedMove(t, false)
+	r := f.r
+	r.rt.vwt.mu.Lock()
+	row := r.rt.vwt.roomIDs[3]
+	delete(r.rt.vwt.roomIDs, 3)
+	r.rt.vwt.mu.Unlock()
+	code, text := callAPI(t, r.ts, "POST", f.path, f.builder, `{"new": true}`)
+	if code != http.StatusServiceUnavailable || !strings.Contains(text, "cube_not_connected_yet") || movesLeft(r) != 1 {
+		t.Fatalf("the room's row unknown: %d %s, %d moves remembered", code, text, movesLeft(r))
+	}
+	r.rt.vwt.mu.Lock()
+	r.rt.vwt.roomIDs[3] = row
+	r.rt.vwt.mu.Unlock()
+	if code, text := callAPI(t, r.ts, "POST", f.path, f.builder, `{"new": true}`); code != 200 {
+		t.Fatalf("the row known again: %d %s", code, text)
+	}
+	if cur := lifeRow(t, r, "0a0204"); cur.RoomID != f.rowOf[3] || cur.Life != 1 {
+		t.Fatalf("the new life in room 3: %+v", cur)
+	}
+}
+
+// A PUT that keeps the device in its room is no move: the one remembered
+// stays.
+func TestDeviceLifeNewAfterAStayingPut(t *testing.T) {
+	t.Parallel()
+	f := startFailedMove(t, false)
+	r := f.r
+	if code, out := callAPI(t, r.ts, "PUT", confirmBase+"/devices/0a0204", f.owner, `{"room_id": 3, "life": "keep", "copy": false}`); code != 200 {
+		t.Fatalf("a put that stays: %d %s", code, out)
+	}
+	if movesLeft(r) != 1 {
+		t.Fatalf("the move is forgotten by a put that stays: %d", movesLeft(r))
+	}
+	if code, text := callAPI(t, r.ts, "POST", f.path, f.builder, `{"new": true}`); code != 200 {
+		t.Fatalf("new after the staying put: %d %s", code, text)
+	}
+}
+
+// Where no move is remembered the answer does not wait for the structure
+// lock, which a restore or a long repair holds: 409, at once.
+func TestDeviceLifeAnsweredWhileTheStructureIsLocked(t *testing.T) {
+	t.Parallel()
+	f := startFailedMove(t, false)
+	r := f.r
+	d := lifeRow(t, r, "0a0204")
+	r.rt.forgetMove(d.ID)
+	unlock, err := r.rt.lockStructure(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.answered(t, "no move remembered, the structure locked")
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the answer waits for the structure lock")
+	}
+}
+
+// replaceAs runs the replacement of the life uuid by the device rf through
+// the replacement's route, by the choice, as a caller with token: the
+// preview and then the run with its plan.
+func replaceAs(t *testing.T, r *rig, token, rf, uuid, choice string) {
+	t.Helper()
+	path := replacePath(rf, uuid, choice)
+	code, text := callAPI(t, r.ts, "GET", path, token, "")
+	var p repairPlan
+	if err := json.Unmarshal([]byte(text), &p); code != 200 || err != nil {
+		t.Fatalf("preview of %s: %d %s", path, code, text)
+	}
+	if code, text := callAPI(t, r.ts, "POST", path+"&plan="+p.Plan, token, ""); code != 200 {
+		t.Fatalf("run of %s: %d %s", path, code, text)
+	}
 }

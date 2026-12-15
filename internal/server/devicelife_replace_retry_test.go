@@ -145,7 +145,7 @@ func freshRigOf(t *testing.T, fresh, like cube.RFAddress, typ cube.DeviceType, s
 // sends nothing and links nothing, and its own plan runs it.
 func TestReplacePlanBindsThePredecessor(t *testing.T) {
 	t.Parallel()
-	r := startServer(t, rooms(), stored())
+	r := startServer(t, rooms(), hiddenParked(0x0a0204, 0x0a0206), stored())
 	for _, rf := range []string{"0a0204", "0a0206"} {
 		if code, out := do(t, r.ts, "PUT", confirmBase+"/devices/"+rf, `{"name": "Heizung Schlafen 2"}`); code != 200 {
 			t.Fatalf("rename %s: %d %v", rf, code, out)

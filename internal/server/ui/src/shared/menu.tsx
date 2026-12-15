@@ -68,9 +68,16 @@ function onFloat(details: HTMLDetailsElement): { sync: () => void; off: () => vo
   details.addEventListener("toggle", () => {
     if (details.open) requestAnimationFrame(() => floated?.place(true));
   });
+  // whether the click is on an item that closes the menu is read on its way down, before the item's own handler, which may take the item
+  // out of the list (a row whose Put form opens leaves the menu its other items) and with it the way up to the item
+  let closes = false;
   details.addEventListener("click", (ev) => {
     const b = (ev.target as Element).closest(".menu-items button");
-    if (b && !b.hasAttribute("data-keep-open")) details.open = false;
+    closes = !!b && !b.hasAttribute("data-keep-open");
+  }, true);
+  details.addEventListener("click", () => {
+    if (closes) details.open = false;
+    closes = false;
   });
   return {
     sync,
@@ -189,9 +196,12 @@ export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, ti
  * them (☰'s entries), describedBy the id of an element that describes it (the
  * line that says why it is off), labelId the label's id, and after what follows the
  * label on its line, a mark at the item's end; data are its data-
- * attributes (the card a sections menu's item brings into view).
+ * attributes (the card a sections menu's item brings into view). greyed
+ * (useTipOn, tip.tsx) makes it an item that cannot be used now, shown and
+ * not hidden: aria-disabled, its reason as its description, and its click
+ * showing the reason in a tip while the menu stays open.
  */
-export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, sub, subCls, cls, title, aria, describedBy, value, current, disabled, busy, keepOpen, onClick }: {
+export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, sub, subCls, cls, title, aria, describedBy, value, current, disabled, busy, keepOpen, greyed, onClick }: {
   id?: string;
   data?: Record<string, string>;
   icon?: ComponentChildren;
@@ -211,6 +221,7 @@ export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, 
   disabled?: boolean;
   busy?: boolean;
   keepOpen?: boolean;
+  greyed?: Greyed;
   onClick?: () => void;
 }) {
   const name = icons ? (
@@ -223,9 +234,9 @@ export function MenuItem({ id, data, icon, blank, label, labelId, icons, after, 
   const attrs: Record<string, string> = {};
   for (const [k, v] of Object.entries(data || {})) attrs["data-" + k] = v;
   return (
-    <button type="button" id={id} {...attrs} class={b.class || undefined} title={title || undefined} aria-label={aria || undefined} aria-describedby={describedBy} data-value={value} disabled={b.disabled}
-      aria-busy={b["aria-busy"]} aria-current={current === "page" ? "page" : current ? "true" : undefined} data-keep-open={keepOpen ? "" : undefined}
-      onClick={onClick}>
+    <button type="button" id={id} {...attrs} class={b.class || undefined} title={title || undefined} aria-label={aria || undefined} aria-describedby={greyed ? greyed["aria-describedby"] : describedBy} data-value={value} disabled={b.disabled}
+      aria-busy={b["aria-busy"]} aria-current={current === "page" ? "page" : current ? "true" : undefined} data-keep-open={keepOpen || greyed ? "" : undefined}
+      aria-disabled={greyed ? "true" : undefined} onClick={greyed ? greyed.onClick : onClick}>
       {icon || (blank && <span class="menu-icon-none" />)}
       {sub !== undefined ? <span class="menu-item-text">{name}<span class={subCls ? "menu-item-sub " + subCls : "menu-item-sub"}>{sub}</span></span> : name}
       {after}

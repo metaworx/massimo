@@ -40,10 +40,10 @@ export function keepFold(ev: TargetedMouseEvent<HTMLElement>): void {
  * a form it opens floats from ⋯ too, the caller handing summaryRef, ⋯'s
  * element, to it (useAsk's ref, Float's button) and drawing it beside the
  * menu. onClick sees every click in the menu (a fold's head, which keepFold
- * keeps from folding). Without a child that is drawn there is no ⋯: a caller gives
+ * keeps from folding), onOpen and onClose are told as the menu opens and closes. Without a child that is drawn there is no ⋯: a caller gives
  * each item that may be left out as false.
  */
-export function Dots({ label, title, cls, summaryCls, summaryRef, busy, onClick, children }: {
+export function Dots({ label, title, cls, summaryCls, summaryRef, busy, onClick, onOpen, onClose, children }: {
   label: string;
   title?: string;
   cls?: string;
@@ -51,12 +51,14 @@ export function Dots({ label, title, cls, summaryCls, summaryRef, busy, onClick,
   summaryRef?: Ref<HTMLElement>;
   busy?: boolean;
   onClick?: (ev: TargetedMouseEvent<HTMLDetailsElement>) => void;
+  onOpen?: () => void;
+  onClose?: () => void;
   children?: ComponentChildren;
 }) {
   if (!toChildArray(children).length) return null;
   return (
     <Dropdown cls={cls ? "dots " + cls : "dots"} summaryCls={summaryCls} summaryRef={summaryRef} label={label} title={title} busy={busy} arrows={MENU_BUTTONS}
-      focusBack onClick={onClick} summary="⋯">
+      focusBack onClick={onClick} onOpen={onOpen} onClose={onClose} summary="⋯">
       {children}
     </Dropdown>
   );

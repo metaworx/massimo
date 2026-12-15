@@ -3084,7 +3084,14 @@ paths:
         the Cube, its number as the device's life.revivable.life: the
         provisional row is marked merged_into it, a device_revived line is
         written, and no line of the log changes. new, which needs pair,
-        keeps the provisional life as a new one. replaces, which needs
+        keeps the provisional life as a new one; for an answered life it
+        needs structure alone, and starts the next life of a move whose
+        answer said life_error with the reason store, which the server
+        remembers in memory until it restarts, the device moves again or
+        its life ends or is replaced, while the Cube lists the device in the
+        room it went into, ending the life in the room the move left; else,
+        for a caller with pair or structure, 409 device_life_answered.
+        replaces, which needs
         structure, links the life of another device the device replaces,
         ended or hidden, ends a hidden one's life, answers a provisional
         life as new, writes a device_replaces line, and offers the
@@ -3096,7 +3103,8 @@ paths:
         replaces_other_cube_same_device), a loop by the life, its key or its
         serial (replaces_loop), a predecessor another device replaces
         (replaces_taken), a re-pairing not yet answered
-        (replaces_unanswered) and one active on another Cube
+        (replaces_unanswered), one of another type family
+        (replaces_other_type) and one active on another Cube
         (replaces_active_other_cube); 503 cube_not_connected_yet, where
         the server serves the predecessor's Cube, until the Cube's first
         greeting is complete.
@@ -3129,6 +3137,75 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
           description: "The life is answered already, not the last ended one, unknown to the store, or a replacement the rules refuse"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NotConnected"}
+  /api/v1/cubes/{sn}/devices/{rf}/lives:
+    get:
+      summary: Every life of the device, across the Cubes the store keeps
+      x-capability: read
+      description: >-
+        The rows of the device's device_key and of its serial, oldest first
+        (docs/api-v1.md, "Device lives"), each with its Cube, its room and
+        the lives it was merged into, replaces and was replaced by.
+        409 device_life_unknown where the store keeps no life of the device.
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/rf"}]
+      responses:
+        "200":
+          description: The lives
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [lives]
+                properties:
+                  lives: {type: array, items: {$ref: "#/components/schemas/DeviceLifeEntry"}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: The store keeps no life of the device
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NotConnected"}
+  /api/v1/cubes/{sn}/devices/{rf}/predecessors:
+    get:
+      summary: The lives the device may replace
+      x-capability: structure
+      description: >-
+        The lives of the device's type family, on every Cube the store
+        keeps, that a link accepts (docs/api-v1.md, "Device lives"): not the
+        device itself nor a life of the same device, not the life it
+        replaces already, not one another device replaces, not a
+        re-pairing nobody has answered, no loop, no life active on another
+        Cube. Each with its Cube and its state; active and unpaired need a
+        choice in GET/POST …/life/replace, hidden and ended are replaced by
+        it without one, POST …/life with replaces links them alone. Listed
+        active, unpaired, hidden, ended, each by name. 503
+        cube_not_connected_yet until the device's own Cube's first greeting
+        is complete.
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/rf"}]
+      responses:
+        "200":
+          description: The candidates
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [predecessors]
+                properties:
+                  predecessors: {type: array, items: {$ref: "#/components/schemas/DevicePredecessor"}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: The store keeps no life of the device
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -8891,7 +8968,7 @@ components:
     DeviceLife:
       type: object
       description: "A device's life the store keeps (docs/api-v1.md, \"Device lives\"); absent without a store"
-      required: [uuid, life, started_at]
+      required: [uuid, life, started_at, restorable]
       properties:
         uuid: {type: string}
         life: {type: integer, description: "Its number on the Cube, 0 for the first"}
@@ -8906,6 +8983,51 @@ components:
             name: {type: string, description: The last name the Cube held for it}
             ended_at: {type: string}
         replaces: {type: string, description: The uuid of the life of another device it replaces}
+        restorable: {type: boolean, description: "Whether a restore of the device's settings has a source: it replaces another device or was revived"}
+    DeviceLifeEntry:
+      type: object
+      description: "One life of a device in GET …/lives (docs/api-v1.md, \"Device lives\")"
+      required: [uuid, life, cube, started_at, room]
+      properties:
+        uuid: {type: string}
+        life: {type: integer, description: "Its number on its Cube, 0 for the first"}
+        cube: {type: string, description: The serial of the Cube the life was on}
+        started_at: {type: string}
+        ended_at: {type: string, description: Absent for a live life}
+        room:
+          type: object
+          nullable: true
+          description: The room the life is in, or ended in; null for none or a room that is gone
+          properties:
+            cube: {type: string}
+            room_id: {type: integer}
+            room_uid: {type: string}
+        provisional: {type: boolean, description: "A re-pairing waiting for an answer; present when true"}
+        merged_into: {type: string, description: The uuid of the life a re-pairing's provisional row was merged into}
+        replaces: {type: string, description: The uuid of the life of another device it replaces}
+        replaced_by: {type: string, description: The uuid of the life that replaced it}
+        replaced_as: {type: string, enum: [ended, hidden, room0, remove], description: How the replacement ended the life}
+    DevicePredecessor:
+      type: object
+      description: "A life the device may replace, in GET …/predecessors (docs/api-v1.md, \"Device lives\")"
+      required: [uuid, cube, name, type, state, room]
+      properties:
+        uuid: {type: string}
+        cube: {type: string, description: "The serial of the Cube the life is of: the device's own or another the server keeps"}
+        name: {type: string, description: The last name the Cube held for it}
+        type: {type: string}
+        state:
+          type: string
+          enum: [active, hidden_in_room, unpaired, hidden, ended]
+          description: "The predecessor's state: active, hidden_in_room (on this Cube's hidden list and still in a visible room of it) and unpaired are replaced by GET/POST …/life/replace with a choice, hidden and ended by it without one (POST …/life with replaces links them alone)"
+        room:
+          type: object
+          nullable: true
+          properties:
+            cube: {type: string}
+            room_id: {type: integer}
+            room_uid: {type: string}
+        ended_at: {type: string, description: Only for an ended life}
     Setpoint:
       type: object
       required: [mode]

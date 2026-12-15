@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -603,4 +604,205 @@ func TestUUIDWithLife(t *testing.T) {
 	if _, err := uuidWithLife("not-a-uuid", 1); err == nil {
 		t.Error("a bad uuid taken")
 	}
+}
+
+// The type families (AP Apartments v1.4, Block 3, D48-A): the two
+// radiator thermostats are one, every other type its own.
+func TestSameTypeFamily(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"radiator_thermostat", "radiator_thermostat", true},
+		{"radiator_thermostat", "radiator_thermostat_plus", true},
+		{"radiator_thermostat_plus", "radiator_thermostat", true},
+		{"wall_thermostat", "wall_thermostat", true},
+		{"radiator_thermostat", "wall_thermostat", false},
+		{"wall_thermostat", "radiator_thermostat_plus", false},
+		{"shutter_contact", "eco_switch", false},
+		{"shutter_contact", "shutter_contact", true},
+		{"unknown_9", "unknown_9", true},
+		{"unknown_9", "radiator_thermostat", false},
+	} {
+		if got := SameTypeFamily(c.a, c.b); got != c.want {
+			t.Errorf("SameTypeFamily(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+// typedCube is livesCube with a plus radiator thermostat, a wall
+// thermostat and a window contact besides its two radiator thermostats.
+func typedCube(t *testing.T) (*Store, int64) {
+	t.Helper()
+	s, cubeID, in := livesCube(t)
+	in = append(in,
+		DeviceInput{Serial: "JEQ0000504", RFAddress: "0a0104", Type: "radiator_thermostat_plus", Name: "Plus", RoomID: 2},
+		DeviceInput{Serial: "JEQ0000505", RFAddress: "0a0105", Type: "wall_thermostat", Name: "Wand", RoomID: 2},
+		DeviceInput{Serial: "JEQ0000506", RFAddress: "0a0106", Type: "shutter_contact", Name: "Fenster", RoomID: 2})
+	if _, err := s.SyncDevices(context.Background(), cubeID, "KEQ0000100", in); err != nil {
+		t.Fatal(err)
+	}
+	return s, cubeID
+}
+
+// A link across type families is refused with ErrReplacesOtherType, which
+// names both types, and writes nothing; the plus model replaces the
+// plain one.
+func TestSetReplacesOtherType(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, cubeID := typedCube(t)
+	rt, plus, wall := liveAt(t, s, cubeID, "0a0102"), liveAt(t, s, cubeID, "0a0104"), liveAt(t, s, cubeID, "0a0105")
+	_, _, err := s.SetReplaces(ctx, rt.ID, wall.UUID, ReplaceEnd{})
+	var te *ReplacesTypeError
+	if !errors.Is(err, ErrReplacesOtherType) || !errors.As(err, &te) || te.Type != "radiator_thermostat" || te.Predecessor != "wall_thermostat" {
+		t.Fatalf("a radiator thermostat replacing a wall thermostat: %v", err)
+	}
+	if _, _, err := s.SetReplaces(ctx, wall.ID, rt.UUID, ReplaceEnd{}); !errors.Is(err, ErrReplacesOtherType) {
+		t.Fatalf("a wall thermostat replacing a radiator thermostat: %v", err)
+	}
+	if got := liveAt(t, s, cubeID, "0a0102"); got.ReplacesID != 0 {
+		t.Fatalf("a refused link wrote: %+v", got)
+	}
+	if _, _, err := s.SetReplaces(ctx, plus.ID, rt.UUID, ReplaceEnd{As: ReplacedHidden, KeepRoom: true}); err != nil {
+		t.Fatalf("a plus model replacing a plain one: %v", err)
+	}
+}
+
+// Predecessors lists what a link accepts, across the Cubes: its type
+// family, neither itself nor a life of its own device (on any Cube), none
+// another device replaces, not the life it replaces itself, none a
+// re-pairing nobody has answered; a life of another device on another Cube
+// is listed (R11 refuses only the same device there).
+func TestPredecessors(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, cubeID := typedCube(t)
+	other, err := s.AddCube(ctx, Cube{Serial: "KEQ0000200", Configured: true, Source: SourceEnv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// another Cube: another device, and the device of 0a0102 itself, moved there
+	if _, err := s.SyncDevices(ctx, other.ID, "KEQ0000200", []DeviceInput{
+		{Serial: "JEQ0000600", RFAddress: "0a0201", Type: "radiator_thermostat", Name: "Andere"},
+		{Serial: "JEQ0000502", RFAddress: "0a0202", Type: "radiator_thermostat", Name: "Selbst"}}); err != nil {
+		t.Fatal(err)
+	}
+	rt, rt2, plus, wall := liveAt(t, s, cubeID, "0a0102"), liveAt(t, s, cubeID, "0a0103"), liveAt(t, s, cubeID, "0a0104"), liveAt(t, s, cubeID, "0a0105")
+	far := liveAt(t, s, other.ID, "0a0201")
+	uuids := func(id int64) []string {
+		list, err := s.Predecessors(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, p := range list {
+			out = append(out, p.UUID)
+		}
+		return out
+	}
+	if got := uuids(rt.ID); !reflect.DeepEqual(got, []string{rt2.UUID, plus.UUID, far.UUID}) {
+		t.Fatalf("the radiator thermostat's candidates: %v", got)
+	}
+	if got := uuids(wall.ID); len(got) != 0 {
+		t.Fatalf("the wall thermostat's candidates: %v", got)
+	}
+	// plus replaces rt2: rt2 is taken, for rt, but not for plus itself.
+	if _, _, err := s.SetReplaces(ctx, plus.ID, rt2.UUID, ReplaceEnd{As: ReplacedHidden, KeepRoom: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := uuids(rt.ID); !reflect.DeepEqual(got, []string{plus.UUID, far.UUID}) {
+		t.Fatalf("after rt2 was taken: %v", got)
+	}
+	// the life a device replaces already is not offered to it again (a second link would write a second line)
+	if got := uuids(plus.ID); slices.Contains(got, rt2.UUID) {
+		t.Fatalf("the life the device replaces is offered again: %v", got)
+	}
+	// A device re-paired: its ended life stays a candidate, its provisional one is not.
+	in := []DeviceInput{
+		{Serial: "JEQ0000502", RFAddress: "0a0102", Type: "radiator_thermostat", Name: "Bad", RoomID: 1},
+		{Serial: "JEQ0000503", RFAddress: "0a0103", Type: "radiator_thermostat", Name: "Flur", RoomID: 1},
+		{Serial: "JEQ0000505", RFAddress: "0a0105", Type: "wall_thermostat", Name: "Wand", RoomID: 2},
+		{Serial: "JEQ0000506", RFAddress: "0a0106", Type: "shutter_contact", Name: "Fenster", RoomID: 2},
+	}
+	prov := repaired(t, s, cubeID, append(in, DeviceInput{Serial: "JEQ0000504", RFAddress: "0a0104", Type: "radiator_thermostat_plus", Name: "Plus", RoomID: 2}), 4)
+	// (rt2's replaced life ended at the sync that followed; its next one is a candidate.)
+	got := uuids(rt.ID)
+	if !prov.Provisional || len(got) != 3 || !slices.Contains(got, plus.UUID) || !slices.Contains(got, far.UUID) || slices.Contains(got, prov.UUID) {
+		t.Fatalf("after a re-pairing: %v (provisional %+v)", got, prov)
+	}
+	if _, err := s.Predecessors(ctx, plus.ID); !errors.Is(err, ErrNotLive) {
+		t.Fatalf("an ended life: %v", err)
+	}
+}
+
+// DeviceLives lists every life of the device, on every Cube, oldest
+// first, with the uuids of the lives it points to.
+func TestDeviceLives(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, cubeID, in := livesCube(t)
+	a, b := liveAt(t, s, cubeID, "0a0102"), liveAt(t, s, cubeID, "0a0103")
+	next, err := s.NewLifeOnMove(ctx, a.ID, a.RoomID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.SetReplaces(ctx, b.ID, a.UUID, ReplaceEnd{As: ReplacedEnded}); err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.AddCube(ctx, Cube{Serial: "KEQ0000200", Configured: true, Source: SourceEnv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SyncDevices(ctx, other.ID, "KEQ0000200", []DeviceInput{{Serial: a.Serial, RFAddress: "0a0201", Type: "radiator_thermostat", Name: "Dort"}}); err != nil {
+		t.Fatal(err)
+	}
+	moved := liveAt(t, s, other.ID, "0a0201")
+	lives, err := s.DeviceLives(ctx, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lives) != 3 {
+		t.Fatalf("the lives: %+v", lives)
+	}
+	byUUID := map[string]DeviceLife{}
+	for _, l := range lives {
+		byUUID[l.UUID] = l
+	}
+	if l := byUUID[a.UUID]; l.ReplacedByUUID != b.UUID || l.EndedAt == "" || l.CubeID != cubeID {
+		t.Errorf("the ended life: %+v", l)
+	}
+	if l := byUUID[next.UUID]; l.ReplacedByUUID != "" || l.EndedAt != "" || l.Life != 1 {
+		t.Errorf("the live life: %+v", l)
+	}
+	if l := byUUID[moved.UUID]; l.CubeID != other.ID {
+		t.Errorf("the other Cube's life: %+v", l)
+	}
+	own, err := s.DeviceLives(ctx, liveAt(t, s, cubeID, "0a0103"))
+	if err != nil || len(own) != 1 || own[0].ReplacesUUID != a.UUID {
+		t.Fatalf("the replacing device's lives: %+v %v", own, err)
+	}
+	// A revived life: the provisional row lists as merged into it.
+	prov := repaired(t, s, cubeID, in, 1)
+	if _, err := s.ReviveLife(ctx, prov.ID, b.Life); err != nil {
+		t.Fatal(err)
+	}
+	lives, err = s.DeviceLives(ctx, liveAt(t, s, cubeID, "0a0103"))
+	if err != nil || len(lives) != 2 {
+		t.Fatalf("the revived device's lives: %+v %v", lives, err)
+	}
+	if merged := byLife(lives, prov.UUID); merged.MergedIntoUUID != b.UUID {
+		t.Errorf("the merged row: %+v", merged)
+	}
+}
+
+// byLife finds the life of uuid in lives.
+func byLife(lives []DeviceLife, uuid string) DeviceLife {
+	for _, l := range lives {
+		if l.UUID == uuid {
+			return l
+		}
+	}
+	return DeviceLife{}
 }

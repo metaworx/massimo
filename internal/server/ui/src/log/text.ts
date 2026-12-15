@@ -395,6 +395,16 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     }
     case "wall_reset":
       return t("log.sum.wallReset", { mode: logWord("log.mode.", s.mode), was: logWord("log.mode.", s.was_mode), silent: num(s.silent_min) });
+    case "device_revived":
+      return t("log.sum.deviceRevived", { life: num(s.life) });
+    case "device_replaces":
+      return t("log.sum.deviceReplaces", { serial: s.replaces_serial || "–", how: logWord("log.predecessor.", s.predecessor) });
+    case "device_returned": {
+      // a replaced device seen again with a new life: how it was replaced, and the room its successor took, which a move out of settles
+      const how = logWord("log.returnedAs.", s.replaced_as);
+      if (s.room === null || s.room === undefined) return t("log.sum.deviceReturnedNoRoom", { how });
+      return t("log.sum.deviceReturned", { how, room: logRoomName(Number(s.room), serial) });
+    }
     case "battery":
       // the level's words, "Batteries low, replace now", the level before
       // in a short word, "(before: weak)"; new batteries marked say so,
