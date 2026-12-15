@@ -424,6 +424,13 @@
       call("save", input);
       const s = copy(input);
       const old = server(s.id);
+      // as the app's ServerStore: a server with a CA keeps its node, and no second record has the node of one (D39-D)
+      const hasCA = (x) => !!(x.ca_fingerprint || x.ca_learned);
+      const nodeOf = old ? old.node || "" : "";
+      if (s.node && s.node !== nodeOf && rec.servers.some((x) => x.id !== s.id && x.node === s.node && hasCA(x))) {
+        return refused("The app trusts a certificate authority (CA) for this server.", "ca_kept", null, 20);
+      }
+      if (old && nodeOf && s.node !== nodeOf && hasCA(old)) return refused("The app trusts a certificate authority (CA) for this server.", "ca_kept", null, 20);
       s.start = s.start === true || (!old && rec.servers.length === 0);
       if (s.start) for (const x of rec.servers) x.start = false;
       if (old) {
@@ -478,7 +485,10 @@
       else call("trust", id, fp);
       const s = rec.servers.find((x) => x.id === id);
       if (!s) return Promise.reject(new Error("no such server"));
-      // as the app's ServerStore: a server with a CA, confirmed or learned, takes no trust (D39-D)
+      // as the app's ServerStore: a certificate the pinned CA signed changes nothing; any other trust of a server with a CA,
+      // confirmed or learned, is refused (D39-D)
+      const signed = Object.values(cfg.answers || {}).some((a) => a.fingerprint === fp && a.ca && a.ca === s.ca_fingerprint);
+      if (signed) return later(null);
       if (s.ca_fingerprint || s.ca_learned) return refused("The app trusts a certificate authority (CA) for this server.", "ca_kept", null, 20);
       s.fp = fp;
       const seen = Object.values(cfg.answers || {}).find((a) => a.fingerprint === fp && a.ca);

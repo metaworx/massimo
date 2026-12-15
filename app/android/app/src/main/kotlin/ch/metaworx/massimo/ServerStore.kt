@@ -307,7 +307,8 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
      * learned, and the redirect targets trusted are the node's too, and go
      * where a node that was known changed (AP ServerTrust), which only the
      * take-on ([takingOn]) does for a server with a CA: any other save that
-     * changes the node of one refuses and changes nothing (D39-D).
+     * changes the node of one refuses and changes nothing, and so does one
+     * that would make a second record of the node of a server with a CA (D39-D).
      * `start` true turns it off at every other server; the first server
      * added opens at start whatever it says.
      */
@@ -325,6 +326,10 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
         val sameNode = old != null && (old.node.isEmpty() || old.node == node)
         // another node drops the CA with it: that is the take-on's alone, which the user confirms by the id typed (D39-D)
         if (old != null && !sameNode && !takingOn && old.pin.signer.isNotEmpty()) throw BridgeException(R.string.err_ca_kept, code = CA_KEPT)
+        // a node a server with a CA has is not a second record's: the one for it is that server, which Remove and a new Add replace
+        if (node.isNotEmpty() && (old == null || old.node != node) && servers.any { it.id != old?.id && it.node == node && it.pin.signer.isNotEmpty() }) {
+            throw BridgeException(R.string.err_ca_kept, code = CA_KEPT)
+        }
         val s = Server(
             id = old?.id ?: newId(),
             name = name,

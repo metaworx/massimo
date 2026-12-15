@@ -46,6 +46,9 @@ data class GoneServer(
     val ca: String = "",
     val learnedCa: String = "",
 ) {
+    /** signer is the CA key the removed server's codes were posted under: the pinned one, else the learned one, "" for none. */
+    val signer: String get() = ca.ifEmpty { learnedCa }
+
     /** server is the server as Addresses and the probe take it. */
     fun server(): Server = Server(id, "", node, lan, remote, fp, Server.ASK_START, false, ca = ca, learnedCa = learnedCa)
 }

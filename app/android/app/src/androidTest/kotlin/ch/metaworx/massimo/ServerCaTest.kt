@@ -27,10 +27,23 @@ class ServerCaTest : EmulatorTest() {
     @Test
     fun aNewAddressAsksNothingAndAnotherCaIsTheErrorAlone() {
         val t = Rig.a
-        val id = add(t, A)
-        ready(id)
+        val first = add(t, A)
+        ready(first)
         val ca = caOf(t)
-        assertEquals("the CA pinned at the first contact", ca, server(id).getString("ca_fingerprint"))
+        assertEquals("the CA pinned at the first contact", ca, server(first).getString("ca_fingerprint"))
+
+        // stands in for a renewal: a kept fingerprint that differs from the certificate shown, which the CA signed. A server
+        // with a CA takes no such trust any more (D39-D), so the record is made anew, the fingerprint before the CA (trust before pinned)
+        val servers = (Rig.app.applicationContext as MassimoApp).servers
+        val key = servers.get(first)!!.ca
+        val node = servers.get(first)!!.node
+        servers.remove(first)
+        val id = servers.save(JSONObject().put("name", A).put("node", node).put("lan", t.url)).id
+        servers.trust(id, OTHER, key)
+        reloadList()
+        ready(id)
+        assertEquals("the CA unchanged", ca, server(id).getString("ca_fingerprint"))
+        assertTrue("the kept fingerprint differs from the certificate shown", !Fingerprint.same(server(id).getString("fp"), t.fp))
 
         // another address of the same server
         at(id, t.url.replace("127.0.0.1", "localhost"))
@@ -167,5 +180,6 @@ class ServerCaTest : EmulatorTest() {
 
     private companion object {
         const val AGENT = "Massimo/emulator"
+        val OTHER = "SHA256:" + List(32) { "00" }.joinToString(":")
     }
 }

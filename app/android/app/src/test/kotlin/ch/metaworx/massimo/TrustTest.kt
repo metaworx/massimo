@@ -637,12 +637,12 @@ class TrustTest {
         assertEquals("", store.get(public.id)!!.ca)
         assertEquals(mapOf(target.origin to target.fp), store.get(public.id)!!.followed)
         // one added at the target is pinned as any other
-        val added = store.save(JSONObject().put("name", "Added").put("node", NODE).put("remote", target.base))
+        val added = store.save(JSONObject().put("name", "Added").put("node", "$NODE-added").put("remote", target.base))
         store.trust(added.id, target.fp, box.ca, target.origin, added = true)
         assertEquals(target.fp, store.get(added.id)!!.fp)
         assertEquals(box.ca, store.get(added.id)!!.ca)
         // one added at the address typed, which redirects over plain HTTP, takes what was trusted at the target
-        val typed = store.save(JSONObject().put("name", "Typed").put("node", NODE).put("lan", "http://192.0.2.7/"))
+        val typed = store.save(JSONObject().put("name", "Typed").put("node", "$NODE-typed").put("lan", "http://192.0.2.7/"))
         store.trust(typed.id, target.fp, box.ca, target.origin, added = true)
         assertEquals(box.ca, store.get(typed.id)!!.ca)
         assertEquals(mapOf(target.origin to target.fp), store.get(typed.id)!!.followed)
@@ -892,8 +892,22 @@ class TrustTest {
             assertEquals("$confirmed", before.ca to before.learnedCa, edited.ca to edited.learnedCa)
             assertEquals(before.fp, edited.fp)
             // the take-on's own save is the way to another node, which drops the CA with it
+            // no second record has the node of a server with a CA
+            caKept { store.save(JSONObject().put("name", "Second").put("node", NODE).put("remote", "https://second.example.invalid/")) }
+            assertEquals("$confirmed: one record", listOf(id), store.list().map { it.id })
             val taken = store.save(JSONObject().put("id", id).put("name", "Ours").put("node", "anew").put("remote", at), takingOn = true)
             assertEquals("$confirmed", "" to "", taken.ca to taken.learnedCa)
+            // Remove and a new Add of the node go through: the removed record is gone
+            val (again, aid) = stored("again-$confirmed", "remote" to at)
+            if (confirmed) {
+                again.trust(aid, one)
+                again.pinned(aid, box.ca)
+            } else {
+                assertTrue(again.learned(aid, NODE, at, box.ca))
+            }
+            caKept { again.save(JSONObject().put("name", "Second").put("node", NODE).put("remote", "https://second.example.invalid/")) }
+            again.remove(aid)
+            assertEquals(NODE, again.save(JSONObject().put("name", "Home").put("node", NODE).put("remote", at)).node)
         }
         // without a CA, as before: another certificate takes the place of the one trusted
         val (store, id) = stored("kept-none", "remote" to at)
@@ -1334,6 +1348,8 @@ class TrustTest {
 
     // a saved server with a pinned CA, a plain LAN address listed before its https one, both answering, and a session held;
     // with [keep] a login kept too, and with [byProbe] the CA pinned only by the first probe, as a hand-over pins it
+    private var held = 0
+
     private fun caServerWithAPlainLan(keep: Boolean = false, byProbe: Boolean = false): HeldOfCaServer {
         val secure = Site(TestCerts.leaf(box))
         val plain = Site(null)
@@ -1341,10 +1357,12 @@ class TrustTest {
             site.routes["/api/v1/logout"] = { site.send(it, 200, """{"ok":true}""") }
             site.routes["/api/v1/users/anna/tokens/42"] = { site.send(it, 200, """{"ok":true,"id":42}""") }
         }
-        val store = ServerStore(File(tmp.root, "held.json"))
+        // a file of its own each time: one node has one record where it has a CA (D39-D)
+        val n = held++
+        val store = ServerStore(File(tmp.root, "held-$n.json"))
         val id = store.save(JSONObject().put("name", "Home").put("node", NODE).put("lan", plain.base).put("remote", secure.base)).id
         if (!byProbe) store.pinned(id, box.ca)
-        val logins = LoginStore(File(tmp.root, "held-logins.json"))
+        val logins = LoginStore(File(tmp.root, "held-logins-$n.json"))
         val clear = object : Sealer {
             override fun seal(plain: ByteArray, aad: ByteArray): ByteArray = plain.copyOf()
 

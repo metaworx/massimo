@@ -342,6 +342,10 @@ class Bridge(
                     val old = servers.get(id)
                     val seen = proven.candidate(fp)
                     servers.trust(id, fp, seen?.ca.orEmpty(), seen?.follow.orEmpty(), added, seen?.leaf)
+                    // a server added again takes back the codes of the removed one that held this CA, now that it holds it (D39-D)
+                    servers.get(id)?.let { s ->
+                        runCatching { codes.adopt(s) }.onFailure { e -> log.warn("trust: the removed server's revoke codes were not taken back: ${e.javaClass.simpleName}") }
+                    }
                     // another CA, or none in the pinned one's place, is another server's key: the session held never goes there
                     val new = servers.get(id)
                     val other = old != null && old.otherKey(new)
