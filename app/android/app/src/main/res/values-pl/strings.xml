@@ -50,7 +50,7 @@
     <string name="ask_revoke_later">Możesz też odwołać go później w Moim profilu.</string>
     <string name="err_unproven">Ten adres nie wykazał, że jest serwerem, więc nic do niego nie wysłano.</string>
     <string name="err_unproven_learned">Ten adres nie wykazał, że jest serwerem, który zna aplikacja, więc nic do niego nie wysłano. Jeśli to właściwy serwer, usuń go tutaj i dodaj ponownie.</string>
-    <string name="err_ca_kept">Aplikacja ufa dla tego serwera urzędowi certyfikacji (CA), więc nic z tego, czemu ufa, nie jest tu zmieniane. Jeśli administrator powiedział ci, że serwer zainstalowano ponownie, usuń go i dodaj ponownie; jeśli nie, skontaktuj się z nim.</string>
+    <string name="err_ca_kept">Aplikacja zna dla tego serwera klucz urzędu certyfikacji (CA), więc nic z tego, czemu ufa, nie jest tu zmieniane. Jeśli administrator powiedział ci, że serwer zainstalowano ponownie, usuń go i dodaj ponownie; jeśli nie, skontaktuj się z nim.</string>
     <string name="err_cert_dates">Certyfikat serwera jest ważny od %1$s do %2$s, a zegar tego telefonu wskazuje %3$s. Sprawdź datę i godzinę telefonu; jeśli są poprawne, trzeba odnowić certyfikat na serwerze.</string>
     <string name="probe_ca_plain">Ten serwer ma urząd certyfikacji (CA), więc aplikacja nie używa dla niego zwykłego HTTP. Użyj jego adresu https://.</string>
     <string name="probe_redirect_plain">Ten adres przekierowuje na adres bez szyfrowania, za czym Massimo nie podąża.</string>

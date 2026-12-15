@@ -706,7 +706,7 @@ async function openServer(id, opts, hash) {
     // certificate that does not fit it, is an error and nothing else; no sheet, no Trust. The row still shows both
     // certificates as information, and the bridge refuses a trust for it too.
     if (hasCA(s)) {
-      say(t("connect.caOther", { address: hostOf(p.url) }), { bad: true, server: s.id });
+      say(caNotGoneOn(s, p.url), { bad: true, server: s.id });
       return;
     }
     const old = p.ca ? s.ca_fingerprint || s.fp : s.fp;
@@ -721,7 +721,7 @@ async function openServer(id, opts, hash) {
       // the app holds a CA of the server that this list did not show yet: the same error, nothing else
       await loadServers();
       renderServers();
-      say(t("connect.caOther", { address: hostOf(p.url) }), { bad: true, server: s.id });
+      say(caNotGoneOn(serverById(id) || s, p.url), { bad: true, server: s.id });
       return;
     }
     await loadServers();
@@ -731,6 +731,14 @@ async function openServer(id, opts, hash) {
   const q = conn.probes[id] || {};
   if (q.state === "lan" || q.state === "remote" || (q.state === "cert" && p.state !== "cert")) return openServer(id, opts, hash);
   sayDown(s, q);
+}
+
+// caNotGoneOn is the error of an address of a server with a CA that shows a certificate the app does not go on with
+// (AP ServerTrust, D39-D, D40-A): another CA than the one the user confirmed, or, where the app holds a key nobody
+// confirmed, a certificate not proven to be the server's, which a key learned at the public address does not vouch for
+// at a LAN address; no question, nothing to trust.
+function caNotGoneOn(s, url) {
+  return t(s.ca_fingerprint ? "connect.caOther" : "connect.caLearned", { address: hostOf(url) });
 }
 
 // sayDown says in the toast that the server s does not answer at its

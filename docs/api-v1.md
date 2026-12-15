@@ -1814,16 +1814,19 @@ where the system's authorities vouch for its certificate
 and a signed answer under this key proves it;
 a plain `http://` address takes nothing.
 The key makes no certificate the server's by itself:
-one the system does not vouch for gets no trust question
-for a server that has this key:
-the app says that it does not go on,
-and the user removes the server and adds it again.
+one the system does not vouch for, the box's own at the LAN address for one,
+gets no trust question for a server that has this key,
+and passes by nothing else:
+the app says that the certificate is not proven to be the server's
+and does not go on there;
+the public address is the way in,
+or the user removes the server and adds it again at the LAN address.
 
 The first proof is trust on first use:
 whoever can show a publicly trusted certificate for the address
 at the first asking can give a key of their own.
 A wrong key taken then makes the real server's public address fail,
-until the server is added again or a certificate of its CA is trusted.
+until the server is removed and added again.
 
 ### POST /api/v1/login, POST /api/v1/logout, DELETE /api/v1/me/token, GET /api/v1/me, DELETE /api/v1/me/password-mark
 

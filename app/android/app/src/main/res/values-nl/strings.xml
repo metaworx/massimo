@@ -50,7 +50,7 @@
     <string name="ask_revoke_later">Je kunt hem ook later intrekken onder Mijn profiel.</string>
     <string name="err_unproven">Dit adres heeft niet aangetoond dat het de server is, dus is er niets naartoe gestuurd.</string>
     <string name="err_unproven_learned">Dit adres heeft niet aangetoond dat het de server is die de app kent, dus is er niets naartoe gestuurd. Is het de juiste server, verwijder hem dan hier en voeg hem opnieuw toe.</string>
-    <string name="err_ca_kept">De app vertrouwt voor deze server een certificeringsinstantie (CA), dus hier wordt niets veranderd van wat ze ervan vertrouwt. Heeft uw beheerder u gezegd dat de server opnieuw is geïnstalleerd, verwijder hem dan en voeg hem opnieuw toe; zo niet, neem dan contact met hem op.</string>
+    <string name="err_ca_kept">De app kent voor deze server de sleutel van een certificeringsinstantie (CA), dus hier wordt niets veranderd van wat ze ervan vertrouwt. Heeft uw beheerder u gezegd dat de server opnieuw is geïnstalleerd, verwijder hem dan en voeg hem opnieuw toe; zo niet, neem dan contact met hem op.</string>
     <string name="err_cert_dates">Het certificaat van de server is geldig van %1$s tot %2$s en de klok van deze telefoon staat op %3$s. Controleer de datum en tijd van de telefoon; kloppen die, dan moet het certificaat op de server worden vernieuwd.</string>
     <string name="probe_ca_plain">Deze server heeft een certificeringsinstantie (CA), dus gebruikt de app er geen gewoon HTTP voor. Gebruik het https://-adres.</string>
     <string name="probe_redirect_plain">Dit adres verwijst door naar een adres zonder versleuteling; dat volgt Massimo niet.</string>

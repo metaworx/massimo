@@ -3064,6 +3064,7 @@
   "connect.fpCaText": "De server op {address} heeft een eigen certificeringsinstantie, die de telefoon niet kent. Vertrouw die alleen als de vingerafdruk van de CA-sleutel die van de server is.",
   "connect.fpCaChangedText": "De server op {address} toont een andere sleutel dan de tot nu toe vertrouwde. De server heeft misschien een nieuwe gemaakt, of iemand zit ertussen. Vertrouw de nieuwe alleen als de vingerafdruk die van de server is.",
   "connect.caOther": "De server op {address} toont een andere certificeringsinstantie dan die deze app voor hem vertrouwt, dus gaat de app niet verder. Heeft je beheerder je niet gezegd dat deze server opnieuw is geïnstalleerd, neem dan contact met hem op. Heeft hij het wel gezegd, verwijder de server dan en voeg hem opnieuw toe.",
+  "connect.caLearned": "Het certificaat dat bij {address} getoond wordt, is niet bewezen het certificaat van de server te zijn, dus gaat de app daar niet verder. Gebruik het openbare adres van de server. Wil je dit adres gebruiken, verwijder de server dan en voeg hem hier opnieuw toe: zijn certificaat wordt dan vergeleken met het certificaat dat de server toont, en het openbare adres kun je daarna toevoegen onder Verbinding in de instellingen.",
   "connect.fpOld": "Tot nu toe vertrouwd",
   "connect.fpNew": "Het certificaat van de server",
   "connect.fpCA": "De CA-sleutel van de server",

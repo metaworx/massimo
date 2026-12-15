@@ -50,7 +50,7 @@
     <string name="ask_revoke_later">Puoi anche revocarla più tardi in Il mio profilo.</string>
     <string name="err_unproven">Questo indirizzo non ha dimostrato di essere il server, quindi non gli è stato inviato nulla.</string>
     <string name="err_unproven_learned">Questo indirizzo non ha dimostrato di essere il server che l\'app conosce, quindi non gli è stato inviato nulla. Se il server è quello giusto, rimuovilo qui e aggiungilo di nuovo.</string>
-    <string name="err_ca_kept">L\'app si fida di un\'autorità di certificazione (CA) per questo server, quindi qui non viene modificato nulla di ciò di cui si fida. Se il tuo amministratore ti ha detto che il server è stato reinstallato, rimuovilo e aggiungilo di nuovo; altrimenti mettiti in contatto con lui.</string>
+    <string name="err_ca_kept">L\'app conosce la chiave di un\'autorità di certificazione (CA) per questo server, quindi qui non viene modificato nulla di ciò di cui si fida. Se il tuo amministratore ti ha detto che il server è stato reinstallato, rimuovilo e aggiungilo di nuovo; altrimenti mettiti in contatto con lui.</string>
     <string name="err_cert_dates">Il certificato del server è valido dal %1$s al %2$s, e l\'orologio di questo telefono segna %3$s. Controlla data e ora del telefono; se sono giuste, il certificato del server va rinnovato.</string>
     <string name="probe_ca_plain">Questo server ha un\'autorità di certificazione (CA), quindi l\'app non usa il semplice HTTP per esso. Usa il suo indirizzo https://.</string>
     <string name="probe_redirect_plain">Questo indirizzo reindirizza a uno senza cifratura, che Massimo non segue.</string>

@@ -1134,10 +1134,24 @@ and no trust of the user's replaces the CA for it.
   ("**Never less than before**").
   Where the answer fails under the key, the message says to remove the server
   and add it again.
-  A certificate the system does not vouch for, the box's own on the LAN
-  included, is no question either: it passes where the learned key's CA
-  signed it, and else the error says that the app does not go on
-  ("**No question for a server with a CA**").
+  A learned key opens no address by itself.
+  A certificate the system does not vouch for, the box's own at the server's
+  LAN address for one, is refused:
+  nothing is asked, nothing is loosened, no signed answer passes it,
+  and the key is not confirmed by it, the CA that signed it being the same
+  or not (D40-A; "**No question for a server with a CA**").
+  The error says that the certificate at that address is not proven to be the
+  server's (`connect.caLearned`), not that the CA is another one,
+  which it says only for a CA the user confirmed (`connect.caOther`).
+  The ways on are the server's public address, which the system vouches for
+  and the key proves,
+  and Remove with a new Add at the LAN address,
+  where the first-time sheet compares the box CA key and pins it;
+  the public address is then added under Connection in the server's settings,
+  or by Add, which fills the empty address of a server whose CA is pinned
+  where the address passes its check.
+  A later block of AP ServerTrust, "LAN through the proxy", is to make the
+  LAN address of such a server work without a question.
   The first proof is trust on first use:
   a wrong key learned then makes the real server's public address fail
   until the server is removed and added again.

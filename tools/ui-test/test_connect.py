@@ -447,13 +447,18 @@ def test_connect_ca_sheet(new_context, case, watch, guard):
     assert dlg.is_hidden() and bridge_calls(page, "trust") == [["trust", sid, FP1, True]], "no question, and nothing more trusted"
 
 
-@pytest.mark.parametrize("ca", [{"ca_fingerprint": CA1, "fp": FP1}, {"ca_learned": True}], ids=["pinned", "learned"])
-def test_connect_ca_server_asks_no_certificate_question(new_context, case, watch, guard, ca):
+@pytest.mark.parametrize("ca, said", [({"ca_fingerprint": CA1, "fp": FP1}, "connect.caOther"), ({"ca_learned": True}, "connect.caLearned")],
+                         ids=["pinned", "learned"])
+def test_connect_ca_server_asks_no_certificate_question(new_context, case, watch, guard, ca, said):
     """A server that has a CA, pinned or learned, asked no certificate
     question when its address shows another CA (AP ServerTrust, D39-D): the
     row says the certificate changed and Server info shows the new one,
     both as information; a tap says the error that the app does not go on,
-    with the address, and shows no sheet, trusts nothing, opens nothing."""
+    with the address, and shows no sheet, trusts nothing, opens nothing.
+    Where the CA is confirmed, the error says that the CA is another; where
+    the app holds only a key it learned (D40-A), that the certificate at the
+    address is not proven to be the server's, which is true of the box's own
+    certificate at the LAN address, the same CA or not."""
     home = server("s1", "Home", NODE1, remote=HOME_REMOTE)
     home.update(ca)
     config = {"servers": [home], "answers": {HOME_REMOTE: {"node": NODE1, "fingerprint": FP2, "self_signed": True, "ca": CA2}}}
@@ -467,9 +472,11 @@ def test_connect_ca_server_asks_no_certificate_question(new_context, case, watch
     close_settings(row(page, "Home"))
 
     row(page, "Home").locator(".server-open").click()
-    text = page_text(page, "connect.caOther", address="home.example.net")
-    assert "{address}" not in text and "home.example.net" in text
+    text = page_text(page, said, address="home.example.net")
+    other = page_text(page, "connect.caLearned" if said == "connect.caOther" else "connect.caOther", address="home.example.net")
+    assert "{address}" not in text and "home.example.net" in text and text != other
     wait_toast(page, text, bad=True)
+    assert other not in page.locator("#toast").inner_text(), "not the other error"
     assert page.locator("#fp-dialog").is_hidden() and not page.evaluate("document.getElementById('fp-dialog').open"), "no certificate question"
     assert page.locator("#fp-trust").count() == 0 or page.locator("#fp-trust").is_hidden(), "no Trust"
     assert bridge_calls(page, "trust") == [] and bridge_calls(page, "open") == [] and bridge_calls(page, "save") == [], "nothing trusted, opened or saved"

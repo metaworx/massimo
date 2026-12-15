@@ -25,7 +25,7 @@ class Unproven(val reason: String, val later: Boolean = false) : IOException("th
     /**
      * text is what the user is told. A proof that failed says what helps, to remove the server and add it again, as for a
      * box set up anew. Not an address that was not to be asked, one that asked to be asked later, or one the phone's
-     * authorities do not vouch for, which the trust question answers.
+     * authorities do not vouch for, for which no question is asked (D39-D).
      */
     val text: Int get() = when {
         reason == "plain" -> R.string.probe_ca_plain

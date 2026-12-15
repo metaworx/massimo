@@ -313,7 +313,8 @@ class Prober(
             }
         } else if (p.learned.isNotEmpty()) {
             // a key nobody confirmed: an address the system vouches for is the server's only by the signed answer too; any
-            // other stays the trust question's, whose yes confirms a CA
+            // other, the box's own certificate at the LAN address included, is refused in the handshake (judge), with no
+            // question and no loosening (AP ServerTrust, D40-A)
             if (tm.by == PinningTrustManager.By.SYSTEM && !Origins.plain(at)) {
                 step = try {
                     asker.answer(at, p)
