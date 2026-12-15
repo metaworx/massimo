@@ -143,12 +143,25 @@ behind a reverse proxy for one, gives the app that key itself:
 before the app first sends something it holds, such as your sign-in,
 to the server's `https://` address,
 it asks the server for the key, where the phone's own authorities
-vouch for the address.
+vouch for the address and the address is a name, not a number.
 It asks you nothing.
-From then on the app sends nothing it holds over `http://` to that server:
+A key learned so only makes the app stricter.
+From then on the app sends what it holds to that server
+only over `https://`, where the phone trusts the certificate
+and the server proves the address with that key:
 at an `http://` address you sign in on the page yourself,
 and signing out or revoking a key from the app
 needs the `https://` address.
+A certificate the phone does not trust,
+the box's own in your home network for one,
+is not accepted by that key: the app asks you to compare the fingerprint,
+as when you add a server.
+
+The key is taken on trust from the first answer.
+If the app says that an address did not show that it is the server it knows,
+and you are sure the server is the right one,
+remove the server in the app and add it again,
+or open it in your home network and trust the box's certificate there.
 
 What follows holds only for a server the app has such an authority for.
 A server you trusted by its certificate's fingerprint is not asked,

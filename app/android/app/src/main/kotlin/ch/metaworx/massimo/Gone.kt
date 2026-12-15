@@ -31,7 +31,7 @@ data class GoneCode(val code: String, val session: Boolean, val leftAt: String =
 /**
  * A server the user removed whose revoke codes it has still to take (AP
  * MobileApp, D112-A, D116-A): its id, node, addresses, pinned
- * fingerprint and CA (AP ServerTrust), where it is found again, when it was removed, and the codes.
+ * fingerprint and CA (AP ServerTrust), confirmed or learned, where it is found again, when it was removed, and the codes.
  * Never listed nor opened; found also through a server of the list with
  * its node, which takes its codes back once added or saved (D117-A).
  */
@@ -44,9 +44,10 @@ data class GoneServer(
     val removedAt: String,
     val codes: List<GoneCode>,
     val ca: String = "",
+    val learnedCa: String = "",
 ) {
     /** server is the server as Addresses and the probe take it. */
-    fun server(): Server = Server(id, "", node, lan, remote, fp, Server.ASK_START, false, ca = ca)
+    fun server(): Server = Server(id, "", node, lan, remote, fp, Server.ASK_START, false, ca = ca, learnedCa = learnedCa)
 }
 
 /**
@@ -65,7 +66,7 @@ class GoneStore(private val file: File, private val now: () -> Instant = Instant
     fun add(s: Server, codes: List<GoneCode>) {
         val keep = codes.filter { RevokeCode.valid(it.code) }.distinctBy { it.code }
         if (keep.isEmpty()) return
-        val all = read().filter { it.id != s.id } + GoneServer(s.id, s.node, s.lan, s.remote, s.fp, now().toString(), keep, s.ca)
+        val all = read().filter { it.id != s.id } + GoneServer(s.id, s.node, s.lan, s.remote, s.fp, now().toString(), keep, s.ca, s.learnedCa)
         write(all)
     }
 
@@ -116,7 +117,7 @@ class GoneStore(private val file: File, private val now: () -> Instant = Instant
     @Synchronized
     fun pinned(id: String, ca: String) {
         val all = read()
-        val next = all.map { if (it.id == id) it.copy(ca = ca) else it }
+        val next = all.map { if (it.id == id) it.copy(ca = ca, learnedCa = "") else it }
         if (next != all) write(next)
     }
 
@@ -146,6 +147,7 @@ class GoneStore(private val file: File, private val now: () -> Instant = Instant
                         ).takeIf { RevokeCode.valid(it.code) }
                     },
                     CaTrust.canonical(ServerStore.str(o, "ca")) ?: "",
+                    CaTrust.canonical(ServerStore.str(o, "learned_ca")) ?: "",
                 ).takeIf { it.id.isNotEmpty() && it.codes.isNotEmpty() }
             }
         } catch (e: JSONException) {
@@ -174,7 +176,10 @@ class GoneStore(private val file: File, private val now: () -> Instant = Instant
             }
             a.put(
                 JSONObject().put("id", g.id).put("node", g.node).put("lan", g.lan).put("remote", g.remote).put("fp", g.fp)
-                    .put("removed_at", g.removedAt).put("codes", codes).apply { if (g.ca.isNotEmpty()) put("ca", g.ca) },
+                    .put("removed_at", g.removedAt).put("codes", codes).apply {
+                        if (g.ca.isNotEmpty()) put("ca", g.ca)
+                        if (g.learnedCa.isNotEmpty()) put("learned_ca", g.learnedCa)
+                    },
             )
         }
         val tmp = File(file.path + ".new")

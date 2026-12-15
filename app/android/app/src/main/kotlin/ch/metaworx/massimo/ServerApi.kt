@@ -25,8 +25,10 @@ import javax.net.ssl.SSLContext
  * certificate that CA signed, or one the signed answer proved, asked first
  * where neither is so ([Asker]; AP ServerTrust, "The signed answer"); never
  * over plain HTTP ([Unproven], nothing sent). A server nothing is pinned of
- * takes its CA here, before a request goes to one of its `https://`
- * addresses, where the address carries the key ([Asker.learn], D37-A).
+ * takes its CA key here, before a request goes to one of its `https://`
+ * addresses, where the address carries the key ([Asker.learn], D37-A): a key
+ * that only narrows, so that an address then takes what the app holds where
+ * the system trusts its certificate and the signed answer proves it.
  * The page never sees what they carry, but for the
  * two messages of a proof of the password, which it makes (D162-A). No key,
  * token or proof is ever written to a log. Once [stopped] (the list's Exit, AP
@@ -462,10 +464,12 @@ class ServerApi(
      * signed or a signed answer proved, asked with a `GET /healthz` that
      * carries nothing where the run has not seen it yet, and with [again]
      * each time, so that a certificate that changed since is proven anew.
+     * [failed] is told where it was the proof that failed, and not that the
+     * address was not reached.
      */
-    fun proves(base: String, pin: Pin, again: Boolean = false): Boolean {
+    fun proves(base: String, pin: Pin, again: Boolean = false, failed: (Unproven) -> Unit = {}): Boolean {
         val known = learned(base, pin)
-        if (known.ca.isEmpty()) return true
+        if (known.signer.isEmpty()) return true
         if (Origins.plain(base)) return false
         val origin = Origins.of(base) ?: return false
         if (!again && proven.pass(known, origin) != null) return true
@@ -473,16 +477,18 @@ class ServerApi(
             request("GET", base, "healthz", known, null, null, HttpURLConnection.HTTP_OK)
             true
         } catch (e: IOException) {
+            if (e is Unproven) failed(e)
             false
         }
     }
 
     // learned is [pin] with the CA key of a server nothing is pinned of,
-    // where [base] gives it: asked before anything held goes there (D37-A).
+    // where [base] gives it: asked before anything held goes there, and kept
+    // as a key that only narrows what is accepted (D37-A).
     private fun learned(base: String, pin: Pin): Pin {
         if (stopped()) return pin // D134-A: after the list's Exit nothing connects
         val ca = asker.learn(base, pin)
-        return if (ca.isEmpty()) pin else pin.copy(ca = ca)
+        return if (ca.isEmpty()) pin else pin.copy(learned = ca)
     }
 
     // exchange makes one request. A server with a CA takes it only at an
@@ -500,14 +506,14 @@ class ServerApi(
         headers: Map<String, String>,
     ): Answer {
         val pin = learned(base, given)
-        if (pin.ca.isNotEmpty() && Origins.plain(base)) throw Unproven("plain")
+        if (pin.signer.isNotEmpty() && Origins.plain(base)) throw Unproven("plain")
         var asked = false
         while (true) {
             var tm: PinningTrustManager? = null
             try {
                 return once(method, base, path, pin, bearer, body, signed, headers) { tm = it }
             } catch (e: IOException) {
-                if (pin.ca.isEmpty() || tm?.refused != true || asked) throw e
+                if (pin.signer.isEmpty() || tm?.refused != true || asked) throw e
                 asked = true
                 asker.answer(base, pin)
             }
@@ -548,6 +554,7 @@ class ServerApi(
                 also = origin?.let(pin.followed::get).orEmpty(),
                 pass = origin?.let { proven.pass(pin, it) },
                 now = now,
+                learned = pin.ca.isEmpty() && pin.learned.isNotEmpty(),
             )
             https.sslSocketFactory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(tm), null) }.socketFactory
             https.hostnameVerifier = HostnameVerifier { name, session -> tm.verifyHost(name, session) }

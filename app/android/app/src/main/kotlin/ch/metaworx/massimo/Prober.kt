@@ -196,7 +196,7 @@ class Prober(
         val passed: Boolean
             get() = when (tm?.by) {
                 PinningTrustManager.By.PIN, PinningTrustManager.By.CA, PinningTrustManager.By.PASS -> true
-                PinningTrustManager.By.SYSTEM -> pin.ca.isEmpty()
+                PinningTrustManager.By.SYSTEM -> pin.signer.isEmpty()
                 null -> false
             }
     }
@@ -297,6 +297,18 @@ class Prober(
                 }
                 if (step.tm?.by == PinningTrustManager.By.SYSTEM) step = unproven(at, step, Unproven("another certificate"))
             }
+        } else if (p.learned.isNotEmpty()) {
+            // a key nobody confirmed: an address the system vouches for is the server's only by the signed answer too; any
+            // other stays the trust question's, whose yes confirms a CA
+            if (tm.by == PinningTrustManager.By.SYSTEM && !Origins.plain(at)) {
+                step = try {
+                    asker.answer(at, p)
+                    connect(at, p)
+                } catch (e: IOException) {
+                    unproven(at, step, e)
+                }
+                if (step.tm?.by == PinningTrustManager.By.SYSTEM) step = unproven(at, step, Unproven("another certificate", learned = true))
+            }
         } else if (p.fp.isNotEmpty() && p.node.isNotEmpty() && tm.refused) {
             val ca = statements(at) { list, leaf -> KeyStatements.handOver(list, p.fp, p.node, leaf, now()) }
             if (ca != null) {
@@ -341,7 +353,7 @@ class Prober(
     // it trusts is an address that does not answer for the server.
     private fun unproven(at: String, step: Step, e: IOException): Step {
         val tls = step.tm?.seen()
-        val error = if (e is Unproven) texts.get(R.string.err_unproven) else texts.get(R.string.probe_unreachable, reason(e))
+        val error = if (e is Unproven) texts.get(e.text) else texts.get(R.string.probe_unreachable, reason(e))
         val trusted = step.tm?.refused == false
         return Step(ProbeResult(at, ok = false, tls = tls?.copy(trusted = trusted), error = error), step.pin, step.tm)
     }
@@ -369,6 +381,7 @@ class Prober(
                 ca = pin.ca,
                 also = Origins.of(at)?.let(pin.followed::get).orEmpty(),
                 pass = Origins.of(at)?.let { proven.pass(pin, it) },
+                learned = pin.ca.isEmpty() && pin.learned.isNotEmpty(),
                 systemToo = true,
                 now = now,
             )
@@ -458,7 +471,11 @@ class Prober(
  * or a chain the system trusts for [host]. With [systemToo],
  * the probe's, a chain the system trusts is read from a server with a CA too
  * ([By.SYSTEM]), which proves nothing by itself. The signed answer's own
- * certificate is never a server's. It records what it saw, so that a refused
+ * certificate is never a server's. With [learned], a server whose CA key
+ * nobody confirmed (D37-A), a certificate counts only where the system
+ * trusts it for [host] and a signed answer proved it, never by that key
+ * alone; the probe reads one the system alone trusts, which proves nothing.
+ * It records what it saw, so that a refused
  * certificate is still reported with its fingerprint. Refusing throws in the
  * handshake: nothing is sent.
  */
@@ -472,6 +489,7 @@ internal class PinningTrustManager(
     private val pass: Proven.Pass? = null,
     private val systemToo: Boolean = false,
     private val now: () -> Date = { Date() },
+    private val learned: Boolean = false,
 ) : X509TrustManager {
     /** By is what made the certificate count. */
     enum class By { PIN, CA, PASS, SYSTEM }
@@ -519,6 +537,14 @@ internal class PinningTrustManager(
 
     private fun judge(leaf: X509Certificate, fp: String, chain: Array<X509Certificate>, authType: String): By {
         if (CaTrust.isProofCertificate(leaf)) throw CertificateException("the signed answer's certificate")
+        if (learned) {
+            // a certificate the user trusted at a redirect's target was confirmed, and counts as before
+            if (Fingerprint.same(fp, also)) return By.PIN
+            system.check(chain, authType, host)
+            if (pass != null && Fingerprint.same(fp, pass.fp)) return By.PASS
+            if (!systemToo) throw CertificateException("not proven to be the server's")
+            return By.SYSTEM
+        }
         if (ca.isEmpty()) {
             if (Fingerprint.same(fp, accept) || Fingerprint.same(fp, also)) return By.PIN
         } else {
@@ -540,7 +566,8 @@ internal class PinningTrustManager(
      * the server's whatever their names.
      */
     fun verifyHost(name: String, session: SSLSession): Boolean {
-        if (by == By.PIN || by == By.CA || (by == By.PASS && pass?.vouched != Vouched.ORIGIN)) return true
+        // under a key nobody confirmed the name holds as for any server
+        if (by == By.PIN || (!learned && (by == By.CA || (by == By.PASS && pass?.vouched != Vouched.ORIGIN)))) return true
         val ok = HttpsURLConnection.getDefaultHostnameVerifier().verify(name, session)
         if (!ok) refused = true
         return ok

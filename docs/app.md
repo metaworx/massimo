@@ -598,8 +598,8 @@ the page sees only what follows.
   and `trust`'s, `added`;
   the probe result's `moved_to`, `moved_for_good`, `ca`, `ca_names`,
   `ca_excluded` and `ca_addresses`;
-  and `ca_fingerprint` of the server, in `servers()` and in `login.status`'s
-  `server` ("The server's CA").
+  `ca_fingerprint` of the server, in `servers()` and in `login.status`'s
+  `server`, and `ca_learned` in `servers()` ("The server's CA").
   Version 10 adds on the connect page `backOpen(open)`, whether the list's page
   has anything open that Back closes (AP AppPages v1.1, Block 3; MobileApp.D187-A,
   MobileApp.D188-A), and the event `back`, the system's Back sent while it does;
@@ -677,6 +677,7 @@ the page sees only what follows.
 | `remote` | the address from elsewhere, a URL ending in `/`, or `""` |
 | `fp` | the pinned fingerprint, `""` for none; read only for `save` |
 | `ca_fingerprint` | version 11: the fingerprint of the key of the CA the app pins for the server, `SHA256:` and base64 as `massimo tls show` writes its "box CA key"; absent where it pins none; read only for `save` |
+| `ca_learned` | version 11: `true` where the app holds a CA key of the server's that it learned and nobody confirmed ("A learned key only narrows"): the page then sends nothing held to an `http://` address where another answers; absent otherwise; read only for `save` |
 | `login` | the user whose key the phone keeps for the login by fingerprint, `""` for none; read only for `save` |
 | `login_key` | the id of that key at the server, `0` for none or one not known (a login kept before version 3, until its next check); read only for `save` (version 5) |
 | `ask` | when the fingerprint is asked once a login is kept: `return`, each time the app comes back from being hidden; `start` (the default), when the app starts; `logout`, only after a logout |
@@ -1018,18 +1019,39 @@ and no trust of the user's replaces the CA for it.
   gives its CA's public key in the signed answer (`Asker.learn`):
   asked at an `https://` address saved as the server's,
   never at a redirect's target that is not saved,
+  never at an address written as a number,
   before anything held goes there,
   and once for an address while the app runs.
+  A network failure, a `429` or a `5xx` counts for no asking,
+  and the whole asking has a time limit.
   The system's authorities, never one a user added,
   must vouch for the certificate of that connection, for both kinds of answer,
   and the answer is checked as a pinned CA's is, under the key it carries.
+  The key is kept only where the record still has the node and the address
+  asked and still nothing pinned.
   Where there is no such answer, nothing changes and nothing is shown.
-  The key is then the server's pinned CA like any other:
-  nothing held goes over `http://` any more,
-  and at a plain address beside the public one
-  the page is handed no session and no signature,
+- **A learned key only narrows.**
+  It is stored apart from a pinned CA (`learned_ca`, `gone.json` too),
+  and no user confirmed it, so it makes no certificate the server's by itself.
+  An address takes what the app holds
+  where the system's authorities vouch for its certificate and its name
+  and a signed answer under the key proves it, never by the system alone;
+  a plain `http://` address takes nothing:
+  the page is handed no session and no signature there,
   and a password proof, a sign-out or a revocation by the app
   is not sent there.
+  Where the answer fails under the key, the message says to remove the server
+  and add it again.
+  A certificate the system does not vouch for, the box's own on the LAN
+  included, gets the trust question as for any server without a CA;
+  on Trust the CA of its chain, the learned key or another, is pinned,
+  which also repairs a wrongly learned key,
+  and another key in its place forgets the session held.
+  A certificate trusted at a redirect's target counts as before,
+  and leaves the key.
+  The first proof is trust on first use:
+  a wrong key learned then makes the real server's public address fail
+  until the server is added again or a LAN certificate is trusted.
 - **The hand-over** (D18-A).
   Where the certificate of a server with a pinned fingerprint and no CA is
   another, the app asks `GET /api/v1/key-statements`, with nothing it holds,
@@ -1065,7 +1087,8 @@ and no trust of the user's replaces the CA for it.
   An address that does not prove itself gets nothing: the row says so.
   A server with a CA gets nothing held over `http://`.
 - **Which address for what is held.**
-  For a server with a CA the app never chooses an `http://` address
+  For a server with a CA, pinned or learned,
+  the app never chooses an `http://` address
   for anything it sends what it holds to:
   where the plain LAN address answers first
   and the `https://` one answers too,

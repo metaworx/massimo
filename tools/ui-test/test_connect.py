@@ -1626,14 +1626,15 @@ FITS = """(sel) => [...document.querySelectorAll(sel)].filter((el) => { const r 
 LANGUAGES = ["en", "de", "fr", "it", "nl", "pl"]
 
 
-def test_connect_ca_server_sends_what_it_holds_over_https(new_context, case, watch, guard):
-    """A server with a pinned CA gets nothing the app holds over http://
+@pytest.mark.parametrize("ca", [{"ca_fingerprint": CA1}, {"ca_learned": True}], ids=["pinned", "learned"])
+def test_connect_ca_server_sends_what_it_holds_over_https(new_context, case, watch, guard, ca):
+    """A server with a CA, pinned or learned (D37-A), gets nothing the app holds over http://
     (AP ServerTrust, "The app pins the CA"): where its plain LAN address
     answers first, the session's check, Store login, Sign out, Forget login
     and Remove go to its https:// address; a tap still opens the address
     found. A server without a CA keeps the address found for them all."""
     home = server("s1", "Home", NODE1, lan=HOME_LAN, remote=HOME_REMOTE, session="anna")
-    home["ca_fingerprint"] = CA1
+    home.update(ca)
     config = {"servers": [home, server("s2", "Cabin", NODE2, lan=CABIN_LAN, remote=OFFICE_REMOTE, session="bob")],
               "answers": {HOME_LAN: {"node": NODE1}, HOME_REMOTE: {"node": NODE1, "ca": CA1},
                           CABIN_LAN: {"node": NODE2}, OFFICE_REMOTE: {"node": NODE2}},

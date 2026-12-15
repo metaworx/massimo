@@ -344,7 +344,7 @@ class Bridge(
                     servers.trust(id, fp, seen?.ca.orEmpty(), seen?.follow.orEmpty(), added, seen?.leaf)
                     // another CA, or none in the pinned one's place, is another server's key: the session held never goes there
                     val new = servers.get(id)
-                    val other = old != null && old.ca.isNotEmpty() && new?.ca != old.ca
+                    val other = old != null && old.otherKey(new)
                     if (other) sessions.forget(id)
                     // A login kept for the old certificate opens for nothing
                     // else; its key, the same server's, is left to revoke.
@@ -1159,7 +1159,8 @@ class Bridge(
         val kept = logins.get(s.id) ?: return null
         if (bindGone(s, kept)) throw BridgeException(R.string.err_key_invalidated)
         // no signature for a page whose address does not show it is the server's (AP ServerTrust)
-        if (!api.proves(o.url, s.pin)) throw Unproven("page")
+        var why = Unproven("page")
+        if (!api.proves(o.url, s.pin) { why = it }) throw why
         val bound = proofs.boundOfServer(s.id) ?: return null
         if (resync) resync(o.url, s.pin)
         val page = try {
@@ -1174,7 +1175,7 @@ class Bridge(
     // why is a failure as the page is told it: a clock the server found off, in the app's words, else the reason.
     private fun why(e: Throwable): String = when (e) {
         is ClockOff -> if (e.ahead) texts.get(R.string.err_clock_ahead, e.offset) else texts.get(R.string.err_clock_behind, -e.offset)
-        is Unproven -> texts.get(R.string.err_unproven)
+        is Unproven -> texts.get(e.text)
         else -> reason(e)
     }
 
@@ -1190,7 +1191,7 @@ class Bridge(
 
     private fun message(e: Throwable): String = when (e) {
         is BridgeException -> e.message(texts)
-        is Unproven -> texts.get(R.string.err_unproven)
+        is Unproven -> texts.get(e.text)
         else -> texts.get(R.string.err_internal, e.message ?: e.javaClass.simpleName)
     }
 

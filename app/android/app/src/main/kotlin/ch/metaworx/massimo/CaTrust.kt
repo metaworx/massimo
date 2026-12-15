@@ -24,6 +24,9 @@ import javax.security.auth.x500.X500Principal
  * the origins a redirect of this server's led to that the user trusted;
  * [certAt] the origins where a signed answer named a certificate (`cert`);
  * [saved] the addresses saved as the server's.
+ * [learned] is a CA key taken from a signed answer at a public address
+ * (D37-A), which no user confirmed: it only narrows what is accepted, beside
+ * the system's authorities, and accepts no certificate by itself.
  */
 data class Pin(
     val fp: String = "",
@@ -33,8 +36,12 @@ data class Pin(
     val followed: Map<String, String> = emptyMap(),
     val certAt: Set<String> = emptySet(),
     val saved: Set<String> = emptySet(),
+    val learned: String = "",
 ) {
-    override fun toString(): String = "Pin(id=$id, fp=${fp.isNotEmpty()}, ca=${ca.isNotEmpty()})"
+    /** signer is the CA key a signed answer is taken under: the pinned one, else the learned one, "" for none. */
+    val signer: String get() = ca.ifEmpty { learned }
+
+    override fun toString(): String = "Pin(id=$id, fp=${fp.isNotEmpty()}, ca=${ca.isNotEmpty()}, learned=${learned.isNotEmpty()})"
 
     companion object {
         /** NONE is nothing of a server: the system alone is trusted. */

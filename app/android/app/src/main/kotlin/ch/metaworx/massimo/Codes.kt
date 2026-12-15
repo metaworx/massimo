@@ -166,7 +166,7 @@ class Codes(
         answering(own)?.let { url -> return url to (gone.list().firstOrNull { it.id == g.id }?.server() ?: own).pin }
         if (g.node.isEmpty()) return null
         for (s in servers.list()) {
-            if (s.node != g.node || (s.lan == own.lan && s.remote == own.remote && s.fp == own.fp && s.ca == own.ca)) continue
+            if (s.node != g.node || (s.lan == own.lan && s.remote == own.remote && s.fp == own.fp && s.ca == own.ca && s.learnedCa == own.learnedCa)) continue
             answering(s)?.let { url -> return url to (servers.get(s.id) ?: s).pin }
         }
         return null

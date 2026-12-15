@@ -28,10 +28,10 @@ object Addresses {
 
     /**
      * takes reports whether what the app holds of [s] may go to [url]: for a
-     * server with a pinned CA never over plain HTTP (AP ServerTrust,
-     * "The app pins the CA").
+     * server with a CA, pinned or learned, never over plain HTTP (AP
+     * ServerTrust, "The app pins the CA").
      */
-    fun takes(s: Server, url: String): Boolean = s.ca.isEmpty() || !Origins.plain(url)
+    fun takes(s: Server, url: String): Boolean = s.pin.signer.isEmpty() || !Origins.plain(url)
 
     /**
      * answering is the first of [results], in the order probed, the LAN

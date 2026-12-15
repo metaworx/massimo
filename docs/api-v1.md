@@ -1787,24 +1787,42 @@ Test vectors are in
 
 An app that has pinned nothing of a saved server,
 neither a CA key nor a certificate's fingerprint,
-takes `ca_key` for the server's CA (AP ServerTrust, D37-A), only where
+takes `ca_key` for the server's CA key (AP ServerTrust, D37-A), only where
 
 - the address is an `https://` one saved as the server's,
   never one a redirect led to that is not saved;
+- it names its host by a name, not by a number;
 - the system's authorities, never one a user added,
   verified the certificate of the connection the answer came over,
   for both kinds;
-- all the rules above hold with `ca_key` as the CA key.
+- all the rules above hold with `ca_key` as the CA key;
+- the app's record of the server still has that node and address,
+  and still nothing pinned, when the answer comes.
 
 It asks before it sends anything it holds to that address,
-once for an address while it runs.
+once for an address while it runs;
+a network failure, a `429` or a `5xx` counts for no asking,
+and an answer that takes too long as a whole is given up.
 Where it gets no such answer, from a server before this one,
-a refusal, the rate limit or a signature that does not verify,
+a refusal or a signature that does not verify,
 nothing changes and nothing is said.
-The key it took is a pinned CA key like any other.
-The answer proves the key no further than the address is trusted:
+
+A key taken so is kept apart from a pinned one
+and only narrows what the app accepts.
+An address takes what the app holds
+where the system's authorities vouch for its certificate
+and a signed answer under this key proves it;
+a plain `http://` address takes nothing.
+The key makes no certificate the server's by itself:
+one the system does not vouch for gets the trust question,
+and on the user's yes the CA of its chain, this key or another,
+is pinned as any server's.
+
+The first proof is trust on first use:
 whoever can show a publicly trusted certificate for the address
 at the first asking can give a key of their own.
+A wrong key taken then makes the real server's public address fail,
+until the server is added again or a certificate of its CA is trusted.
 
 ### POST /api/v1/login, POST /api/v1/logout, DELETE /api/v1/me/token, GET /api/v1/me, DELETE /api/v1/me/password-mark
 

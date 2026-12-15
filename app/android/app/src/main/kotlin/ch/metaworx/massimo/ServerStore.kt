@@ -154,9 +154,19 @@ data class Server(
     val certAt: Set<String> = emptySet(),
     val newKey: Boolean = false,
     val moved: Set<String> = emptySet(),
+    val learnedCa: String = "",
 ) {
     /** pin is what the app trusts of the server beside the system's authorities. */
-    val pin: Pin get() = Pin(fp, ca, node, id, followed, certAt, setOf(lan, remote).filterTo(mutableSetOf()) { it.isNotEmpty() })
+    val pin: Pin get() = Pin(fp, ca, node, id, followed, certAt, setOf(lan, remote).filterTo(mutableSetOf()) { it.isNotEmpty() }, learnedCa)
+
+    /**
+     * otherKey reports whether [now], this server after a trust, has another
+     * CA key than it, or none in the pinned one's place: another server's
+     * key, which the session held never goes to. A key nobody confirmed
+     * counts where another CA takes its place.
+     */
+    fun otherKey(now: Server?): Boolean =
+        ca.isNotEmpty() && now?.ca != ca || learnedCa.isNotEmpty() && !now?.ca.isNullOrEmpty() && now?.ca != learnedCa
 
     /**
      * toJson is the server as the connect page sees it, with the user whose
@@ -189,6 +199,8 @@ data class Server(
         .apply {
             if (opening.isNotEmpty()) put("opening", opening)
             if (ca.isNotEmpty()) put("ca_fingerprint", CaTrust.fingerprintOf(ca))
+            // a CA key nobody confirmed: the page sends nothing held over http://, and names none
+            if (learnedCa.isNotEmpty()) put("ca_learned", true)
         }
 
     /**
@@ -202,7 +214,9 @@ data class Server(
         remove("login_bound")
         remove("session")
         remove("ca_fingerprint")
+        remove("ca_learned")
         if (ca.isNotEmpty()) put("ca", ca)
+        if (learnedCa.isNotEmpty()) put("learned_ca", learnedCa)
         if (followed.isNotEmpty()) put("followed", JSONObject(followed as Map<*, *>))
         if (certAt.isNotEmpty()) put("cert_at", JSONArray(certAt.toList()))
         if (newKey) put("new_key", true)
@@ -323,6 +337,8 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
             followed = old?.followed ?: emptyMap(),
             certAt = if (old != null && old.node == node) old.certAt else emptySet(),
             newKey = old?.newKey ?: false,
+            // a key nobody confirmed stays unconfirmed through an edit, and goes with the node it was learned of
+            learnedCa = if (old != null && old.node == node) old.learnedCa else "",
         )
         if (old != null && (old.lan != lan || old.remote != remote)) moves.remove(s.id)
         if (s.start) servers.replaceAll { if (it.start && it.id != s.id) it.copy(start = false) else it }
@@ -374,8 +390,10 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
             trustedAt = now(),
             ca = pinned,
             followed = followed,
+            // the user's trust takes the place of a key nobody confirmed
+            learnedCa = "",
             // another server's key, another server's ways of answering
-            certAt = if (pinned == old.ca) old.certAt else emptySet(),
+            certAt = if (pinned == old.pin.signer) old.certAt else emptySet(),
             newKey = old.newKey && pinned == old.ca,
         )
         write()
@@ -383,14 +401,18 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
 
     @Synchronized
     override fun pinned(id: String, ca: String) {
-        change(id) { if (it.ca.isEmpty()) it.copy(ca = ca) else it }
+        change(id) { if (it.ca.isEmpty()) it.copy(ca = ca, learnedCa = "") else it }
     }
 
     @Synchronized
-    override fun learned(id: String, ca: String): Boolean {
+    override fun learned(id: String, node: String, base: String, ca: String): Boolean {
+        // compared and set in one step: the record may have been changed while the address was asked
+        val s = get(id) ?: return false
+        if (s.node != node || (base != s.lan && base != s.remote)) return false
         // only where nothing is pinned of the server: a CA beside a pinned certificate could ask the user again and again
-        change(id) { if (it.ca.isEmpty() && it.fp.isEmpty() && it.followed.isEmpty()) it.copy(ca = ca) else it }
-        return get(id)?.ca == ca
+        if (s.ca.isNotEmpty() || s.fp.isNotEmpty() || s.followed.isNotEmpty()) return false
+        if (s.learnedCa.isEmpty()) change(id) { it.copy(learnedCa = ca) }
+        return get(id)?.learnedCa == ca
     }
 
     @Synchronized
@@ -722,6 +744,7 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
                     followed = pairs(o.optJSONObject("followed")),
                     certAt = strings(o.optJSONArray("cert_at")),
                     newKey = o.optBoolean("new_key"),
+                    learnedCa = if (str(o, "ca").isEmpty()) CaTrust.canonical(str(o, "learned_ca")) ?: "" else "",
                 )
             }.filter { it.id.isNotEmpty() }.let(::oneAtStart).toMutableList()
         } catch (e: JSONException) {

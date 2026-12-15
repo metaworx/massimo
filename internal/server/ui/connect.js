@@ -255,7 +255,7 @@ function certOf(r) {
 // (D164-C, F50), which the user may take on (takeOn): an answer without a
 // node has none to take, and is none; else nothing.
 // send is where the calls go that take what the app holds there: for a
-// server with a CA never an http:// address where another answers too
+// server with a CA, pinned or learned, never an http:// address where another answers too
 // (AP ServerTrust, "The app pins the CA"); url is what a tap opens.
 function probeState(s, results) {
   const answered = results.filter((r) => r && r.ok && (!s.node || r.node === s.node));
@@ -263,7 +263,7 @@ function probeState(s, results) {
   const at = (r) => r.moved_to || r.url;
   const r = answered[0];
   if (r) {
-    const send = (s.ca_fingerprint && answered.find((x) => !plainHTTP(at(x)))) || r;
+    const send = ((s.ca_fingerprint || s.ca_learned) && answered.find((x) => !plainHTTP(at(x)))) || r;
     // bind: the server can bind a login to the phone (healthz's feature key_proof; AP MobileApp v1.7, Block 22)
     return { state: r.url === s.lan ? "lan" : "remote", url: at(r), send: at(send), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || "") };
   }
