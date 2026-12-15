@@ -748,6 +748,9 @@ names below `.local` and `home.arpa`, `localhost`, the box's short name,
 the private, link-local and loopback addresses,
 and the names and addresses of `-local-names`
 (and of `-tls-names` with `off` and `self-signed`).
+Beside them it signs only the certificate of the signed answer
+(docs/api-v1.md, "The signed answer"),
+which names nothing of the box and is no server's.
 A short or added name that is a public suffix, under which anyone registers
 (`box`, `casa`, `co.uk`, `ck`),
 is permitted itself and nothing below it (`https://box/`, not `x.box`);

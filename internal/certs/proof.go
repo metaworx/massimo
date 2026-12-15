@@ -3,31 +3,48 @@
 
 package certs
 
-// The signed answer (AP ServerTrust v1.1, "The signed answer";
+// The signed answer (AP ServerTrust v1.1, "The signed answer", D36-B;
 // docs/api-v1.md, "The signed answer"): at an address whose certificate
 // the box's CA did not sign, a public or a proxied one, an app asks the
-// server to sign what it can vouch for. The key of the box's own server
-// certificate signs, and the answer carries that certificate, which the
-// CA signed: the CA key itself signs no answer. Which text is signed, and
-// for whom, is the server's to say (internal/server, proof.go).
+// server to sign what it can vouch for. A key of the answer's own signs,
+// made in memory at each start, and the answer carries its certificate,
+// which the CA signed: it names nothing of the box, so that a stranger who
+// asks reads none of the box's names or addresses, and ProofCommonName
+// marks it, so that no server certificate's signature passes for it.
+// Neither the CA key nor a server certificate's key signs an answer. Which
+// text is signed, and for whom, is the server's to say (internal/server,
+// proof.go).
 
 import (
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
 	"strings"
+	"time"
 )
 
-// proofLabel is the first line of a signed answer's text. The same key
-// signs TLS handshakes: TLS 1.3 signs 64 spaces and a label of its own,
-// and TLS 1.2 starts with the client's random number, so a handshake's
-// signature reads as this text only where the two random numbers do.
+// proofLabel is the first line of a signed answer's text.
 const proofLabel = "massimo server proof v1"
+
+// ProofCommonName is the subject common name of the signing certificate,
+// its mark as signing-only, which the app requires. Its spaces are in no
+// DNS name (dnsName), so the box's CA signs no server certificate of this
+// name, and the self-signed pair does not take it either (generatePair).
+const ProofCommonName = "massimo server proof"
+
+// oidDocumentSigning is the one extended key usage of the signing
+// certificate (id-kp-documentSigning, RFC 9336): without any, a
+// certificate is good for every purpose, a server's among them.
+var oidDocumentSigning = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 3, 36}
 
 // The kinds of what an answer's value names.
 const (
@@ -47,7 +64,7 @@ type Proof struct {
 	// Signature is the ECDSA signature of Text's SHA-256, ASN.1 DER, in
 	// base64.
 	Signature string `json:"signature"`
-	// Certificate is the server certificate whose key signed, DER in
+	// Certificate is the signing certificate, whose key signed, DER in
 	// base64.
 	Certificate string `json:"certificate"`
 }
@@ -66,7 +83,7 @@ func SignProof(cert *tls.Certificate, text string) (Proof, error) {
 	}
 	key, ok := cert.PrivateKey.(*ecdsa.PrivateKey)
 	if !ok {
-		return Proof{}, errors.New("tls: the server certificate's key is not ECDSA")
+		return Proof{}, errors.New("tls: the signing certificate's key is not ECDSA")
 	}
 	sum := sha256.Sum256([]byte(text))
 	sig, err := ecdsa.SignASN1(rand.Reader, key, sum[:])
@@ -77,23 +94,100 @@ func SignProof(cert *tls.Certificate, text string) (Proof, error) {
 		Certificate: base64.StdEncoding.EncodeToString(cert.Certificate[0])}, nil
 }
 
-// Prove signs text with the key of the box's server certificate as it is
-// served now: the pair is taken once, so that a check that issues another
-// one meanwhile changes neither half of the answer.
-func (b *Box) Prove(text string) (Proof, error) {
-	cert, err := b.GetCertificate(nil)
+// newProofSigner makes the signing key and its certificate under the CA
+// certificate ca with the CA's key caKey: ProofCommonName and no other
+// name of any kind, for signing data alone. It is valid for
+// SelfSignedValidity, never past the CA certificate, from a midnight UTC
+// one to two days before now: a start to the second would tell whoever
+// asks when the box started. The key is in the returned value alone.
+func newProofSigner(ca *x509.Certificate, caKey *ecdsa.PrivateKey, now time.Time) (*tls.Certificate, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return Proof{}, err
+		return nil, err
+	}
+	serial, err := newSerial()
+	if err != nil {
+		return nil, err
+	}
+	notBefore := now.Add(-24 * time.Hour).Truncate(24 * time.Hour)
+	notAfter := notBefore.Add(SelfSignedValidity)
+	if ca.NotAfter.Before(notAfter) {
+		notAfter = ca.NotAfter
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          serial,
+		Subject:               pkix.Name{CommonName: ProofCommonName},
+		NotBefore:             notBefore,
+		NotAfter:              notAfter,
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		UnknownExtKeyUsage:    []asn1.ObjectIdentifier{oidDocumentSigning},
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, &key.PublicKey, caKey)
+	if err != nil {
+		return nil, fmt.Errorf("tls: the signing certificate: %w", err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		return nil, fmt.Errorf("tls: the signing certificate: %w", err)
+	}
+	return &tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, nil
+}
+
+// renewSigner makes the signing key and certificate where there is none
+// yet, where fewer than RenewBefore remain of it, and where now is before
+// its start: an app refuses a certificate that is not valid yet, as one is
+// that was made while the box's clock ran ahead. The CA certificate that
+// signs it is the one held in memory, so that it reads no file and waits
+// for no lock of the files.
+func (b *Box) renewSigner(now time.Time) error {
+	b.signerMu.Lock()
+	defer b.signerMu.Unlock()
+	old := b.signer.Load()
+	reason := ""
+	switch {
+	case old == nil:
+	case now.Add(RenewBefore).After(old.Leaf.NotAfter):
+		reason = "expires " + old.Leaf.NotAfter.Format("2006-01-02")
+	case now.Before(old.Leaf.NotBefore):
+		reason = "not valid before " + old.Leaf.NotBefore.Format(time.RFC3339) + ", the clock was set back"
+	default:
+		return nil
+	}
+	made, err := newProofSigner(b.ca.Load(), b.o.Key, now)
+	if err != nil {
+		return err
+	}
+	b.signer.Store(made)
+	if old != nil {
+		b.o.Log.Info("tls: signing certificate of the signed answer made", "reason", reason, "expires", made.Leaf.NotAfter)
+	}
+	return nil
+}
+
+// Prove signs text with the signing key and gives the answer with its
+// certificate: the pair is taken once, so that a check that makes another
+// one meanwhile changes neither half of the answer. A certificate outside
+// its dates, which an app refuses, is made again first, without waiting
+// for the hourly check: a box without a clock of its own starts in the
+// past and learns the time later.
+func (b *Box) Prove(text string) (Proof, error) {
+	cert := b.signer.Load()
+	if now := b.o.Now(); now.Before(cert.Leaf.NotBefore) || now.After(cert.Leaf.NotAfter) {
+		if err := b.renewSigner(now); err != nil {
+			return Proof{}, err
+		}
+		cert = b.signer.Load()
 	}
 	return SignProof(cert, text)
 }
 
-// ErrNoProofKey is a server whose own certificate no CA of its own
-// signed (serve -addr without a key file), which signs no answer.
+// ErrNoProofKey is a server that has no CA of its own (serve -addr
+// without a key file), which signs no answer.
 var ErrNoProofKey = errors.New("tls: the server has no certificate of a CA of its own to sign with")
 
-// Prove signs text with the key of the box's own certificate (Box.Prove),
-// never the public one's.
+// Prove signs text with the box's signing key (Box.Prove), never with the
+// key of a certificate that is served.
 func (b *ByName) Prove(text string) (Proof, error) {
 	box, ok := b.box.(interface{ Prove(string) (Proof, error) })
 	if !ok {

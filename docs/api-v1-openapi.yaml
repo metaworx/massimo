@@ -66,9 +66,9 @@ paths:
       x-capability: none
       description: |
         Without a sign-in. An app that pins the box's CA asks it at an
-        address whose certificate that CA did not sign. The key of the
-        box's own server certificate signs the app's random number, the node
-        id and what the server can vouch for: the SHA-256 of the
+        address whose certificate that CA did not sign. A key for these
+        answers alone, held in memory, signs the app's random number, the
+        node id and what the server can vouch for: the SHA-256 of the
         certificate the connection showed, or of the proxy's certificate
         files, or the origin asked where it is one of the server's own
         (docs/api-v1.md, "The signed answer"). 30 requests within a minute
@@ -8130,7 +8130,7 @@ components:
       properties:
         text: {type: string, description: "Six lines: massimo server proof v1, the purpose, the nonce, the node id, cert or origin, the value"}
         signature: {type: string, format: byte, description: "ECDSA P-256 over the SHA-256 of text, ASN.1 DER"}
-        certificate: {type: string, format: byte, description: "The box's server certificate, whose key signed, DER"}
+        certificate: {type: string, format: byte, description: "The signing certificate, whose key signed, DER: signed by the box's CA, subject common name exactly massimo server proof, no subject alternative name"}
     KeyStatement:
       type: object
       description: "One signed key statement (docs/api-v1.md, \"Key statements\")."

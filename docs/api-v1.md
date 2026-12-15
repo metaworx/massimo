@@ -1647,10 +1647,31 @@ The answer:
 
 `signature` is the ECDSA signature (P-256) of the SHA-256 of `text`,
 ASN.1 DER in base64,
-made with the key of the box's own server certificate,
-and `certificate` that certificate, DER in base64,
+made with a key for these answers alone,
+which the server makes in memory at each start and never writes to disk.
+`certificate` is that key's certificate, DER in base64,
 which the box's CA signed.
-The CA's key signs no answer.
+Neither the CA's key nor the key of a server certificate signs an answer.
+
+The signing certificate is marked as signing-only by its subject common name,
+exactly `massimo server proof`,
+a name with spaces, which no server certificate of the box has.
+It holds no DNS name, no address and no other subject alternative name,
+so that a stranger who asks reads no name or address of the box from it.
+Its key usage is digital signature alone,
+and its extended key usage document signing alone (RFC 9336),
+never server authentication.
+It is valid for 825 days, as a server certificate is,
+never past the CA certificate's end,
+from a midnight UTC one to two days before it is made,
+so that its start does not tell when the box started.
+The server makes another one, with a new key,
+where fewer than 30 days remain
+and where its clock stands before the certificate's start,
+which it looks at once an hour,
+and at a request where its clock stands outside the certificate's dates.
+In a TLS handshake the app refuses a server certificate of this common name:
+the pinned CA key signed this one too.
 
 What `kind` and `value` say is what the server can vouch for:
 
@@ -1701,11 +1722,14 @@ Nothing a `Host` or a forwarding header says is signed.
 The app takes the answer only where all of it holds:
 
 1. the CA key it pins signed `certificate`, which is within its dates;
-   its names are not compared;
-2. that certificate's key verifies `signature` over `text`;
-3. the label, `purpose` and `nonce` are the ones it sent,
+2. the subject common name of `certificate` is exactly
+   `massimo server proof`:
+   a server certificate of the box, which the CA signed too,
+   is refused here;
+3. that certificate's key verifies `signature` over `text`;
+4. the label, `purpose` and `nonce` are the ones it sent,
    and the node id is the saved server's;
-4. for `cert`, one of the values is the SHA-256 of the certificate its own
+5. for `cert`, one of the values is the SHA-256 of the certificate its own
    connection saw;
    for `origin`, the value is the origin it used,
    over a certificate the system's authorities verified.
