@@ -1,4 +1,4 @@
-# AP ServerTrust v1.1: One key, one CA
+# AP ServerTrust v1.2: One key, one CA
 
 ## TL;DR
 
@@ -6,19 +6,17 @@ A Massimo server gets one key file and a certificate authority (CA) of its own,
 and the Android app trusts a server by that CA's key at every address.
 Plain HTTP ends for everything but the machine itself and trusted proxies.
 
-- key files: `opaque.key` + `node.key` → one `identity.key`;
-  CA and signing key derived
-- backups: key file inside → left out, unless a start option includes it
-- server's certificate: self-signed → signed by the box's CA, name-limited
-- listener: plain or TLS → TLS always, same port;
-  plain for loopback and trusted proxies
-- app's pin: one certificate → the CA's key;
-  renewals, moves and redirects ask nothing
+- key files: two → `identity.key`; backups hold none unless an option says
+- certificate: self-signed → signed by the box's CA, name-limited
+- listener: TLS always; plain for loopback and trusted proxies
+- app: pins the CA; renewals and moves ask nothing;
+  a server with a CA gets no question
 - public or proxied address: node id alone → a signed answer
-- first contact: a trust question → also a link on `app.massimo.metaworx.ch`
-- a stolen key: no way out → a command for a new key; apps follow
-- browsers: an exception per certificate → or the CA installed
-- 0.18.x now: the app sends nothing by itself over plain HTTP
+- a key learned at a public address only narrows;
+  its LAN address stays closed until Block 13, if its first step allows
+  (release: D41, open)
+- first contact: also a link; a stolen key: a command, apps follow
+- state: Blocks 1 to 7 merged, Block 8 in #764, the rest to build
 
 ### Blocks
 
@@ -34,6 +32,7 @@ Plain HTTP ends for everything but the machine itself and trusted proxies.
 10. A link, and its code, that adds a server
 11. The password confirms the server at the first sign-in
 12. A stolen key: the box takes a new one
+13. LAN through the proxy
 
 ## Discussion
 
@@ -53,7 +52,8 @@ where it and this plan differ, this plan holds.
 
 ### Decisions
 
-The owner's, on 2026-12-13; the next is D26.
+The owner's, on 2026-12-13 to 2026-12-15; the next is D42.
+D41 is open (below).
 
 Taken:
 
@@ -151,6 +151,165 @@ Taken:
   The app follows redirects, 301 and 302:
   of a link that moved and of a server that moved.
   Not taken: links alone (A), servers alone (B).
+- **D26-A.**
+  The login by fingerprint is refused over every `http://` address,
+  the home network's private ranges included,
+  whether the user's tap or the page starts it.
+  A server with a plain address alone signs in by password.
+  The rule is `Origins.keyAllowed`; the password's proof keeps
+  `Origins.plainOutside`.
+  Block 1 went further than its text on the owner's word.
+- **D27-A.**
+  No key is made over `http://` either (Store login, the sign-in's switch,
+  `ServerApi.createKey`), carried out with D26-A.
+- **D28-A.**
+  The old backups hold the key that becomes the CA's:
+  Block 2's warning and the documents say so, and a new key (Block 12)
+  closes it.
+  Taken as recommended ("EXEC as recommended").
+  Not taken: Block 4 issues no CA on a box that ever had a backup until a new
+  key is made (B).
+- **D29-A.**
+  The upward merge into `main` waits for the "Fix flaky tests" session's merge.
+  Moot since: the upward merge became a pull request of its own after #740.
+  Not taken: open "merge: maint/0.18 into main" now (B).
+- **D30-A.**
+  The web page's restore of a default backup, which is refused without an
+  `identity_key` field, gets the field: it went into Block 2's own pull request
+  as a separate last commit (TSX, the six languages, the UI tests), and is
+  built.
+  Not taken: a follow-up before the release (B), leaving it to the CLI and the
+  API (C).
+- **D31-A.**
+  On `main` a bound login's proof goes over plain HTTP for the user's own acts
+  (a tap, `setToken`, sign-out, Remove),
+  where Block 1 read "attaches no key proof" as "by itself".
+  What never goes over plain HTTP is the kept key's secret.
+- **D32-A.**
+  The clock learnt from a plain answer's `Date` is not kept:
+  an `http://` address takes what was learnt at the same server's `https://`
+  address, else none; where more than one entry has that address, none.
+- **D33-A.**
+  Block 4 was built before the phone half of Block 3 (2026-12-14).
+  The results came the same day (Analysis, "The CA and its name limit")
+  and changed nothing in the code.
+- **D34-C.**
+  Block 4 stays as built.
+  The CA's installation is offered and documented only where its limit was
+  seen applied: Windows, macOS, desktop Linux and current iOS.
+  For Android the app, and no installation of the CA,
+  Firefox on Android included, since its CA lies in the store Chrome reads.
+  The CA's fingerprint is shown, so that it can be checked at the installation.
+  Not taken: an intermediate with the limit under a root whose random key is
+  kept nowhere (A), keeping Block 4 and only warning (B).
+- **D35-E.**
+  Where D17-A takes the admin's names from:
+  `MASSIMO_LOCAL_NAMES` (new; `serve -local-names`, `install -local-names`)
+  names the box's own certificate in every mode, a public domain among them;
+  `MASSIMO_TLS_NAMES` names it in `off` and `self-signed`, is ignored with a
+  log line in `files`, and names what to get from Let's Encrypt in `acme`;
+  `MASSIMO_TLS_CERT` and `_KEY` are the admin's certificate.
+  The supplied certificate (files or Let's Encrypt) answers its own names once
+  loaded, the box's everything else, and the box's lists no DNS name the loaded
+  one covers.
+  The CA certificate is never narrowed by itself:
+  `massimo tls ca -renew` alone does, and a warning comes once per name
+  when a public name first enters what the CA may sign.
+- **D36-B.**
+  The signed answer is signed by a certificate of its own, not the server's
+  TLS key (Analysis, "The signed answer").
+  It closes the finding that a stranger behind a public proxy reads the box's
+  names from the answer.
+- **D37-A.**
+  The signed answer also carries the CA's public key (`ca_key`,
+  SubjectPublicKeyInfo in base64, never the CA certificate),
+  and the app keeps it after the first proof at a publicly trusted address of
+  a server it has pinned nothing of.
+  A key so learned only narrows what the app accepts and adds no acceptance of
+  its own: else whoever held a publicly trusted certificate for the name at
+  the first asking would hold every address of the server, the LAN one
+  included, with any certificate under their key.
+  It is stored apart (`learned_ca`); `ca` stays what a user or the pinned
+  certificate confirmed.
+  This changed the server's protocol after the plan's text;
+  the signed answer was in no release.
+- **D38-B.**
+  An address that answered `cert` and then answers `origin` stays refused until
+  the server is added again.
+- **D39-D.**
+  A server with a CA, confirmed or learned, gets no certificate question.
+  Where its address shows another CA, or a certificate that does not fit its CA,
+  the page says one error and nothing else; the ways on are the take-on,
+  where another server id answers, and Remove with a new Add (Block 8).
+  D39's other letters (A to C, E and F) were weighed and are not taken, and
+  none is reused; a confirmation dialog on the take-on (F) was declined,
+  so the take-on has none, only a hint in its warning.
+- **D40-A.**
+  Block 8 closes without loosening the rule for a server that holds only a
+  learned key: its LAN address is not opened by the learned key alone, the
+  app says so truly, and the ways on are the public address or Remove and Add
+  at the LAN address.
+  Block 13 is to try to make the LAN address work (D40-J).
+- **D40-J.**
+  Block 13, "LAN through the proxy": a learned-key server opens at its LAN
+  address under the system's normal check, with no question and no loosened
+  rule.
+  It adopts D40-E only where the box already holds the public certificate
+  itself (Block 5 serves it by name already, so for such a box only the app's
+  side is new) and adds the relay for the proxied case.
+  Block 13 first settles how the WebView reaches the address, and the owner
+  decides after that whether it stays as designed.
+
+The other letters of D40 were weighed and are not taken, by the owner's wish;
+none is reused:
+
+- **D40-B.** One sheet confirming the learned key.
+- **D40-C.**
+  Under a learned key, accept at the record's saved LAN address
+  (a literal private IP or a `.local` name, `https` only)
+  a certificate the system does not vouch for,
+  where a fresh signed answer of the kind `cert`
+  (the app's own number, the record's node, verified under the learned key)
+  names exactly the connection's leaf: the narrowed signed answer.
+  It is safe against a keyless attacker on the LAN
+  (a relay, a replay and a swapped certificate all fail).
+  It is rejected because a planted key, a publicly trusted certificate for
+  the public name held only at the very first asking, would then be usable
+  from the LAN or a hostile Wi-Fi until the user removes the server.
+- **D40-D.** A confirmation at the public add.
+- **D40-E.**
+  The public certificate served on the LAN by the box without a relay.
+  Weighed as the only mechanism, it covers only a box that holds the public
+  certificate itself, and for a box behind a proxy it would need the
+  certificate and its key copied onto the box, which D9-A forbids.
+- **D40-F.** A promotion of the learned key after the first login.
+- **D40-G.** The narrowed signed answer (C) with the first LAN address only.
+- **D40-H.** The first LAN address only, with no proof.
+- **D40-I.**
+  C with a proof at the public address in the same run.
+  It would close the planted-key hole, and locks out phones that cannot reach
+  the public address from home.
+- **D40-K.** C now, and J removes it later.
+
+The reason D37-A's rule stands: a learned key adds no acceptance of its own.
+
+Considered by the owner and not decided:
+
+- **D28-C.**
+  An automatic rotation of the key by the update, since a backup made before
+  Block 2 still holds the old key's bytes: the owner asked whether the new
+  version could not run Block 12's command by itself.
+  It needs `PLAN+` and is for later; nothing is built.
+  Its cost is that every password is set again (D23-A).
+
+Waiting for the owner:
+
+- **D41. Block 13's release.**
+  A: in the same release as Blocks 4 to 10 and 12, and the review of the whole
+  waits for it, or until the owner drops or changes Block 13 after its first
+  step (recommended: otherwise a learned-key server's LAN limit ships).
+  B: in a later release, the review of the whole not waiting for it.
+  Until he decides, v1.1's release coupling stands (Implementation Plan).
 
 Planned as recommended, not yet confirmed by the owner
 (neither `PLAN+` of 2026-12-13 named them;
@@ -185,7 +344,9 @@ Names proposed in this revision, changed on the owner's word:
   and the restore's `-identity-key` (D20-D);
 - the command `massimo store new-key` (D21-D);
 - the repository `metaworx/massimo-app-host` and the source directory
-  `packaging/app-host/` (D24-A).
+  `packaging/app-host/` (D24-A);
+- the two settings of Block 13's relay, `MASSIMO_RELAY_NAMES` and
+  `MASSIMO_RELAY_PROXY`.
 
 The owner's to bring, for Block 10: the fingerprint of Play's app signing key,
 and from the "Android app" session whether F-Droid signs with a key of its own.
@@ -323,8 +484,9 @@ The start option (proposed: `-key-in-backups`,
   neither the web page nor a restored store changes it.
   A restore that takes the backup's settings file keeps this box's line for the
   option, and the server writes that line nowhere itself.
-- With it the key file travels with the users and sign-in and with the identity,
-  as `opaque.key` does today, and the box certificate's key with the TLS files.
+- With it the key file travels with the users and sign-in, as `opaque.key` does
+  today (Block 2 built it so: the identity scope carries `node.id` and
+  `tenant.id` and no key file), and the box certificate's key with the TLS files.
 
 A restore of users and sign-in from a backup without the key file:
 
@@ -420,12 +582,46 @@ with the same key.
 The app is not touched by that; a browser with the CA installed installs
 the new certificate for the new name.
 
-The names the admin adds are those of `MASSIMO_TLS_NAMES`, which the
-self-signed certificate takes today (`internal/certs/selfsigned.go`).
+The names the admin adds are those of `MASSIMO_LOCAL_NAMES`, and of
+`MASSIMO_TLS_NAMES` with `off` and `self-signed` (D35-E, which replaced the
+plan's first reading, that they were `MASSIMO_TLS_NAMES` alone).
 
-Not tried: whether browsers and phones honour a name limit on a CA the user
-installed, and whether they accept it marked critical.
-Block 3 tries it before Block 4 writes any CA certificate.
+What browsers and phones did with the name limit (Block 3, tried on
+2026-12-14 with the CA certificate as Block 4 writes it, marked critical,
+installed in the browser or the system; the server certificates were opened by
+address; inside the limit: the address, `heating.local`, `box`;
+outside it: `x.box`, a foreign name, a public address):
+
+| Browser | Inside | Outside |
+|---|---|---|
+| Windows: Chrome 158, Firefox 162 | accepted | refused |
+| macOS Sequoia: Safari 27.2, Chrome 159, Firefox 162 | accepted | refused |
+| Linux desktop: Chrome 156, Firefox 162 (with openssl and Go) | accepted | refused |
+| iOS 27: Safari | accepted | refused |
+| Android 17: Firefox 163 | accepted | refused |
+| Android 17: Chrome 159 | accepted | **accepted** |
+| iOS 12.5.8: Safari | accepted | **accepted** |
+
+So Chrome on Android and the old iOS apply no limit of an installed CA.
+The excluded `.box` is needed: without it desktop browsers accept `x.box`.
+Between iOS 12.5.8 and 27 nothing was tried; from which version the limit
+holds is open.
+D34-C follows from the table: the CA is installed in a browser only where the
+limit was seen applied.
+A limit on an intermediate (D34-A) was tried: Chrome on Android, both iOS
+versions and desktop Firefox applied it, Firefox on Android opened nothing,
+unexplained.
+
+What Block 9 needs from the tries:
+
+- iOS uses an installed CA only once it is switched on under Settings,
+  General, About, Certificate Trust Settings; iOS 12.5.8 needed a restart too.
+- A CA sent with `Content-Disposition: attachment` did not install on iOS (the
+  likely cause; without the header it did).
+- Firefox on Windows did not use the system's store, it imports the CA itself;
+  on macOS it used the keychain.
+- Whoever stands between the box and a browser while the CA is downloaded can
+  hand it another one; the fingerprint is the check.
 
 A name limit on an intermediate would not hold against the key's holder,
 who makes an intermediate of their own (tried); hence D11-A.
@@ -573,12 +769,44 @@ The app must know at a public or proxied address that the server behind
 it is the one whose CA it pinned.
 The node id alone is public (`/healthz`, the announcement).
 
-The answer is signed by the key of the box's own server certificate, and
-carries that certificate, which the CA signed.
-So the CA signs no answer (D11-A), no further key kind is needed,
-and the app verifies with ECDSA P-256,
+The answer is signed by a signing certificate of its own (D36-B), and
+carries that certificate, which the CA signed, and the CA's public key (D37-A).
+So the CA signs no answer (D11-A), and the app verifies with ECDSA P-256,
 which every Android version of the app has.
 Ed25519 is in the platform only from Android 13 on (not checked here).
+
+The signing certificate (D36-B):
+
+- an ECDSA P-256 key made in memory at each start, never written to disk;
+- its certificate signed by the box's CA, with no DNS name, address or other
+  subject alternative name, key usage digital signature alone,
+  extended key usage document signing alone (RFC 9336, since a certificate
+  with none is good for every purpose, a server's among them),
+  and no server authentication;
+- marked as signing-only by the subject common name exactly
+  `massimo server proof`, which no server certificate of the box can get;
+- the same life as the server certificate (825 days), never past the CA
+  certificate, starting on a whole day one to two days before it is made,
+  so that it does not tell when the box last started;
+- made again, with a new key, by the certificate watcher where fewer than
+  30 days remain or the time is before its start, and by a request that finds
+  the time outside its dates;
+- without the CA key the request is refused.
+
+The app takes a signing certificate only where the pinned CA key signed it,
+it is within its dates, it carries exactly that common name,
+and its key verifies the signature;
+its TLS rule refuses a server certificate with that common name,
+since the rule of the pinned key does not compare names.
+Accepted: the certificate's issuer lets a stranger behind a public proxy link
+that address to the box's CA.
+
+The request is `POST /api/v1/server-proof`,
+`{"purpose", "nonce", "origin"}`, answered with
+`{"text", "signature", "certificate", "ca_key"}`,
+the certificate the signing certificate alone.
+There is one purpose, `address`.
+The app's random number is 32 bytes in one spelling of base64.
 
 The signed text starts with a fixed label:
 
@@ -620,18 +848,17 @@ The system information reads the proxy's certificate already
 (`sysinfo.proxyHint`); where that one is none of the files', the server logs it.
 An app that finds no match tries again later and sends nothing held meanwhile.
 
-That a TLS key also signs this text is put to the attacker's review of Block 6
-by name.
-TLS 1.3 signs a text that starts with 64 spaces and a label of its own.
-TLS 1.2 signs the client's random number, then the server's,
-then the key exchange.
-A client chooses its number, so those 32 bytes can be this label's;
-the server's 32 random bytes after them cannot be made to read as the rest of
-this text.
-The other way round, the answer's signature is a TLS 1.2 signature only
-for a client whose own random number is this text's start.
-The box's certificate is not held to TLS 1.3:
-the app's own requests on Android 8 and 9 may not speak it (not checked here).
+No TLS key signs this text: the signing certificate's key is none of
+a connection's, so a TLS 1.2 signature, which covers a number the client
+chooses, cannot be made to read as an answer (D36-B).
+
+What the app does with the answer, as built in Block 7:
+it remembers the kind of answer at an address and refuses a later change from
+`cert` to `origin` (D38-B); in `cert` mode it requires the certificate shown to
+be within its dates, compares the leaf alone and never a certificate of the
+chain; it accepts an `origin` answer only where a system root vouched for the
+address, never one the user added; and it never reads an answer as binding a
+path.
 
 ### What the app keeps and checks
 
@@ -940,12 +1167,494 @@ may change with a later `auth_version`.
   Its link's form and its word on the scheme `massimo:` differ ("The app's
   host").
 
+### As built: Blocks 1 to 8
+
+What the blocks left that later work, a reviewer or the owner needs.
+What each built and how it was proved is in its commits and the documents.
+No emulator suite and no phone was run for these blocks,
+Windows and macOS by `go vet` alone, and no real reverse proxy,
+certificate authority or integration was tried.
+
+**Block 1** (D26-A, D27-A, D31-A, D32-A).
+
+- Still open, narrowed by Block 8 for a server with a CA alone: a WebView
+  restored after a process kill reloads a plain page an earlier tap opened, with
+  the sealed session available to it (Block 8 drops such a page for the list
+  where the server has a CA and the run has not proven the address), and an open
+  plain page's own requests keep carrying the token after a network change.
+  For a server without a CA both stay as they were.
+- Still open: a clock over 30 seconds off is not corrected at a plain address
+  where nothing was learnt at `https://`.
+  What was learnt is in memory alone, and only `ServerApi`'s answers teach it,
+  not the probe's `GET /healthz`, so after a start of the app a home `http://`
+  `lan` address is read by the phone's own clock.
+  `docs/app.md`, "The server's clock", says what the user sees.
+
+**Block 2.**
+
+- The key file: a fresh store writes `opaque.key` beside `identity.key`, with
+  the same bytes, so that the build before finds its own file;
+  the retry label of the CA is `massimo identity ca v1 <n>`, `<n>` from 1.
+- A backup: the key file travels with the users scope only, not the identity
+  scope (`node.id` and `tenant.id`); the manifest has a field `files.layout`;
+  a backup's former keys are merged only where its manifest is signed by the
+  signing key that the key file it carries derives, at most 50 a restore,
+  never changing an entry the box has; a backup's `node.key` joins no record,
+  so a box that restores another box's backup made before the upgrade does not
+  call that box's older backups "this box";
+  a restore of rows that hold sealed values is refused where no key file is
+  known for them.
+- Still open: a restore of the history scope replaces the log's lines and can
+  drop the alert line of an open warning about the key file; the new key file
+  takes the owner of `opaque.key` and no test covers that; the warning's
+  occasion `new_key` has no producer until Block 12;
+  a backup made before Block 2 still holds the key's bytes
+  (the warning and the documents say so; D28-C is the owner's consideration).
+
+**Block 3.** Done; its table is in "The CA and its name limit".
+
+**Block 4** (D33-A, D34-C).
+
+- The CA certificate holds more than the plan's limit: extended key usage
+  server authentication, and the one domain `invalid` for e-mail addresses and
+  URIs, so that its key signs nothing but server certificates.
+  It lasts ten years and is made again once fewer than 825 days are left.
+- A public suffix as short name or added name is permitted exactly (`box`,
+  `com`, `co.uk`, `ck`), the names below it excluded, a wildcard of one is
+  refused; where an added name lies below such a suffix, the suffix is left out
+  of the limit and of the certificate, and logged.
+  `localhost` is permitted, and the permitted ranges include loopback and
+  link-local beside the private ones.
+- A name or address outside the limit is left out of the server certificate
+  and named in the log; nothing adds itself to the limit.
+  That takes a public address, a global IPv6 address of an interface, a shared
+  address of an overlay network (`100.64/10`) and a host name in a router's
+  own domain.
+- The CA certificate keeps the short name it was first made with; a box
+  renamed adds the new name to its settings (D35-E).
+  `massimo tls ca -renew` keeps it too.
+- Every server backup holds `handover.json` (payload role `handover`), and a
+  restore puts it on a box of the same node that has none.
+  A restore keeps no `box.key.before-restore`: the server certificate's key is
+  none of the box's key files.
+- `serve -addr` without a store takes the CA's key from the key file and signs
+  no statement; without a key file it serves a self-signed pair, in memory
+  unless `self-signed` writes it.
+  The start fails where the statement cannot be stored, and the key stays;
+  a `handover.json` that does not parse is moved aside and the start goes on.
+- Still open: the CA covers every private network's ranges, not only the
+  home's (D17-A as decided), so its key signs for a router of any network a
+  device with the CA joins; backups made before Block 4 hold `self-signed.key`,
+  and whoever opens one can sign a statement that leads an app which has not
+  moved yet to a CA of their own (the docs say to delete or re-encrypt them,
+  and the box signs for a new pair, since a rollback needs it); directory names
+  and other kinds of names are not constrained, Go writing no such constraint
+  without encoding it by hand (the extended key usage still limits what such a
+  certificate is good for); a permitted name permits every name below it, and
+  what a public suffix is the list of the build's `golang.org/x/net`;
+  a limit made narrower takes nothing back from a
+  browser that installed the wider certificate; a build before Block 4 cannot
+  decrypt a backup that holds `handover.json`.
+
+**Block 5** (D35-E).
+
+- Served over plain HTTP as before, since they ask from the box itself: the
+  update helper's check, the packaging checks, the commands that talk to the
+  running server, the UI suite's servers, a reverse proxy on the box.
+  Not served without a change: a proxy on another host or in a container
+  network that `MASSIMO_TRUSTED_PROXIES` does not name (refused), an
+  integration, script or monitoring check on another host (a `GET` redirected,
+  a write refused), a client of a container whose port is mapped (the bridge's
+  address), a browser on the LAN at `http://<box>:8099` (redirected to
+  `https://`), and an `http://` address saved in the app (its probe followed no
+  redirect until Block 7).
+  Not touched: the listener of `MASSIMO_TLS_HTTP`, the Cubes' connections and
+  the Cube proxy.
+- The switch is `MASSIMO_PLAIN_HTTP`, `serve -plain-http` and
+  `massimo install -plain-http` (`off` takes the line out), in the settings
+  file, never in the store, applied at the next start.
+  "The machine itself" is a loopback peer, or a peer at the address the
+  connection reached.
+  A refused or redirected request is logged once a minute for one address.
+- A request through a proxy that is not trusted is refused whatever its method
+  (`403 plain_http_refused`, naming `MASSIMO_TRUSTED_PROXIES`), where the plan
+  redirects a `GET`: the proxy's `Host` is its own name, so the redirect would
+  point at the proxy's host.
+  A forwarding header (`X-Forwarded-For`, `X-Real-IP`, `Forwarded`,
+  `X-Forwarded-Proto`, `X-Forwarded-Host`) tells it.
+  Another caller is redirected with `302`, `no-store`, to the same port.
+- The health checks, the units and `serve.api` are unchanged: they ask from the
+  box and their scheme still goes by `MASSIMO_TLS`, so an update and a rollback
+  to an earlier release work as before.
+  Only the macOS job's check changed: the box's certificate sends no HSTS.
+- `GET /api/v1/system` reports the connection's certificate too.
+  A name is the public certificate's when that covers it (files: its names;
+  ACME: the names asked for), an address never.
+  A resumed TLS session keeps the record of its certificate and is not resumed
+  under a name that gets the other one.
+  A connection has one minute for its handshake and a request one minute for
+  its header; neither bounds a body or an answer, so event streams stay open.
+- Every server with a store announces `tls=1` and an `https://` address, and
+  `fp` is that of the box's certificate; the box's certificate holds the
+  announced name `massimo-<id>.local`.
+  An IPv4 range in IPv6 form is read as the IPv4 range in `MASSIMO_PLAIN_HTTP`
+  and `MASSIMO_TRUSTED_PROXIES`.
+  With `-key-in-backups` the box's pair is in the backup with `off` and
+  `self-signed`, with `files` and `acme` it is not.
+- D35-E as built: the box's certificate is issued from the names of now alone,
+  never those of the certificate before (which also ends Block 4's reading that
+  the names of a restored certificate carry into its next issue);
+  three records in `tls/` hold what the
+  certificate cannot (`box.withheld`, the names left to the supplied
+  certificate, `box.byhand`, the names of `-names`, and `box.settings`, the
+  listed names that came from the settings); the box's own host name is left to
+  the supplied certificate too where that covers it, and a covered name stays
+  one of the server's names for the host check of an open server, which
+  compares names literally (Block 13's requests meet it); `off` in
+  `MASSIMO_LOCAL_NAMES` names nobody; the once-per-name warning is not raised
+  for a router's domain or a name of the supplied certificate; a start no longer
+  narrows the CA
+  certificate, the one remake that permits less being a public suffix
+  permitted exactly (`box`) that leaves the limit when a name below it is
+  added; `massimo tls self-signed -names` replaces the names given before;
+  `massimo install` keeps `MASSIMO_TLS_NAMES` with `off` and `self-signed`
+  also after `acme`, with a warning, and a switch to `files` or `acme` moves
+  the names the new line does not hold into `MASSIMO_LOCAL_NAMES`.
+  "Loaded" is, for the files, the pair that loads, expired or not; for Let's
+  Encrypt an ECDSA certificate of the name, cached or got since, not past its
+  end; its order runs beside the handshakes, one at a time per name.
+  The TLS-ALPN-01 challenge reaches the ACME source for its own names alone.
+  DNS-01 orders when its certificate lacks one of the names.
+  A start logs, at Info, what the CA may sign that no setting of the box's
+  names.
+- Still open: no integration was tried (whether Loxone's Miniserver can speak
+  TLS to the box's certificate, and what the Home Assistant integration does
+  with a box that announced plain HTTP before); a public certificate is no
+  longer presented at an address, also where it names the address, so an app
+  that pinned it there asks about the box's certificate; a refused caller has
+  sent its password or key in plain text already; a proxy that adds no
+  forwarding header is taken for any other caller; a server without a store and
+  without a key file presents a new certificate at every start, announcing
+  nothing; the names of the box's certificate are fixed when it is issued, a
+  new address or host name coming in at its renewal or with
+  `massimo tls self-signed`; a key's `allowed_from` takes an IPv4 range in IPv6
+  form as written, and it matches nobody; a wildcard among the local names
+  stays in the box's certificate where the supplied one is for a name under it,
+  and whether to leave it out or refuse it is the owner's; `serve -addr`
+  without a key file does not follow a changed public certificate; after
+  `-tls acme`, `install -tls off` makes the public names the box's, and
+  whether such a switch should drop them is the owner's; the commands read the
+  settings, not a running server's flags, and a running server issues from the
+  settings of its start; the three records are in no backup; where the box's
+  certificate takes over an expired name, `/healthz` and the page's header show
+  the box's state on that connection; two new fingerprints come where the
+  supplied certificate is away for a while; HTTP-01 (`-tls-http`) has no test
+  of the handover.
+
+**Block 6** (D36-B).
+
+- The certificate before a change is kept for seven days only, counted from
+  when the change is read (at each request, at the check of the proxy and once
+  an hour), in memory, lost at a restart.
+  A file is read again only when its size or time changed; one that is gone or
+  gives no certificate is a change; its first certificate counts; one that is a
+  certificate authority's and not self-signed is refused, so that a
+  `chain.pem` names no issuer; a proxy's self-signed one is taken.
+- Several certificates are one value joined by commas, each as
+  `SHA256:AB:CD:…`; the app looks for its own among them.
+  An origin is matched exactly, as a browser writes it, `https://` alone and a
+  host name alone: an address by number is never signed, neither from
+  `MASSIMO_PUBLIC_URL` nor from the public certificate; a name of the public
+  certificate counts on port 443 alone and a wildcard names none, since any
+  name under it would let another holder of such a name relay.
+  The address a proxy was last seen at is not among the origins.
+- What is a proxy's is a request from a trusted proxy with any header the
+  server takes as a proxy's; from such an address over TLS without one it is
+  answered as own TLS, and in plain HTTP without one it is refused.
+- The proxy's certificate files are `MASSIMO_PROXY_CERTS`
+  (`serve -proxy-certs`, paths separated by commas, `off` for none);
+  `massimo install` keeps the file's line.
+  Files that are given and do not read refuse (`503`), with no falling back to
+  the origin, which would bind less than the admin asked for; a start does not
+  check them.
+  The mismatch with what the system information reads is logged at most daily
+  for one proxy and host; the request for a signed answer starts no such read.
+- The bound is 30 requests within a minute of one IPv4 address or one IPv6
+  `/64`, the client's where a trusted proxy names it; the limiter is that of
+  the registration requests, which now keeps at most 4096 addresses.
+- A resumed TLS session is taken only while the certificate its ticket recorded
+  is the one a full handshake would show for that hello.
+  No name in `/healthz` says that the server signs: an older one answers with a
+  refusal.
+- What the app does, which the server cannot: it checks the answer itself, that
+  is the signing certificate under the pinned CA key and within its dates, the
+  signature, the label, the purpose, its own number and the node id (Block 7).
+- The vectors are `internal/server/testdata/server_proof_vector.json`, with its
+  fake CA key and no private key: answers to take and to refuse, each naming
+  the rule it fails (`MASSIMO_WRITE_PROOF_VECTOR=1` writes them).
+  `tools/identifiers` passes over `SHA256:` with all its 32 pairs, and nothing
+  shorter.
+- Still open: a certificate shared with other hosts, a wildcard or a shared
+  proxy's, lets a neighbour that holds it relay the answer; with
+  `MASSIMO_PROXY_CERTS` set every trusted proxy's certificate belongs in the
+  list, one list serving them all; a restart between a renewal of the files and
+  the proxy's reload refuses the app until the proxy shows the new certificate,
+  as does a proxy that takes the new one up more than seven days late; a proxy
+  that sends no `X-Forwarded-For` or `X-Real-IP` has all its clients share one
+  bound; a box whose first CA certificate was made while its clock was far
+  behind signs nothing an app takes until the watcher has made the CA
+  certificate again, up to an hour after the time is right.
+
+**Block 7** (D37-A, D38-B).
+
+- The WebView loads a page the phone's authorities trust by itself, and asks the
+  app only about a certificate they do not trust, so there the trust check is
+  not the WebView's: the app withholds the token and the key proof until the
+  address has proved itself, and what a user types into the page goes where it
+  was loaded from.
+  A token is handed to a page only after the address is asked again; a key proof,
+  which a page asks with its requests, takes the run's proof.
+- Learning the key (D37-A): the addresses saved as the server's are its LAN and
+  remote address; a certificate trusted for a redirect (`followed`) is a pin, so
+  such a server is not asked; an address written as a number is not asked; an
+  address is asked once per server and node while the app runs, a network
+  failure, a `429` and a `5xx` counting for no asking; the key is kept only where
+  the record still has the node and the address the asking started from and
+  nothing pinned (compare and set); only the app's own requests ask, before they
+  send, never a probe; a removed server, of which only revoke codes are left,
+  learns nothing and keeps the key it had.
+- A learned key is stored apart (`learned_ca`, `Pin.learned`), so the
+  hand-over, a new key's statements, the WebView's question, a permanent
+  redirect and Server info behave for it as before D37-A.
+  Server info names no fingerprint of a learned key.
+  A learned key adds two things beside that: no plain `http://` for what is held,
+  and, at an `https://` address, the signed answer beside the system's
+  authorities, with the certificate's name.
+  The failure's words ("remove it here and add it again") are for the answer
+  failing under the key alone, not for a certificate the system does not vouch
+  for.
+- The box's CA is the certificate of the chain whose common name starts with
+  `Massimo box CA `, that is a CA and signed the leaf; no other authority is
+  ever pinned.
+  The app keeps the key as SubjectPublicKeyInfo in base64; the page is told its
+  fingerprint alone, `ca_fingerprint`, in the form of the "box CA key" line of
+  `massimo tls show`.
+- The signed answer and the statements are asked over connections of their own,
+  which take any certificate, send nothing the app holds, and check what comes
+  back against the certificate seen.
+  A request with something held trusts no system authority for a server with a
+  CA: the handshake refuses, the answer is asked, and the request is made once
+  more for the certificate the answer proved.
+  What was proved is kept while the app runs, per CA, node and origin, with the
+  certificate; the kind of an answer is kept with the server across starts
+  (`cert_at`).
+- A server with a CA gets no request over plain HTTP from the app's own
+  requests, revoke codes included, which wait for another address.
+- A new key forgets the session held, keeps the kept login, moves the codes of a
+  removed server to the new CA, and is told once, at the latest at the next
+  start; bounds: eight new keys in a row, 64 statements read, a probe three
+  times its four seconds.
+- A redirect of a server without a CA asks once per origin, naming both
+  addresses, on the same host too; what the user trusts there is kept for that
+  origin beside the pinned certificate (`followed`), and no CA is pinned from a
+  redirect's target.
+  At a first contact the target's address is saved only where it moved for good
+  (`301` over HTTPS from an address that passed) on the same host; else the
+  address typed is saved and the page asks, naming both addresses.
+  A redirect that is not saved is remembered while the app runs.
+  A redirect of a server with a CA to a target that fails the check is an
+  error on the row, not a question.
+- A CA-signed certificate outside its dates is an error on the row and in the
+  WebView, naming its dates and the phone's clock, with no question.
+  The hand-over asks a self-signed pinned certificate, and a CA with the public
+  key of the certificate it signed is pinned never.
+- The bridge is version 11: `probe(urls, fp, id)`, and a result carries
+  `moved_to`, `ca`, `ca_names`, `ca_excluded` and `ca_addresses`.
+- For Block 10: the app follows a redirect in the probe alone (`Prober.one`),
+  so a link's own requests need their rule there or beside it; a link that
+  names the CA by its fingerprint does not let the app follow a `ca` statement
+  from it, since the statement is verified with the key before, which the app
+  has only where it pinned it; a CA is pinned by `ServerStore.trust` or
+  `ServerStore.pinned(id, ca)`, and `Proven.candidate` hands a trust question
+  the CA that a probe saw beside a certificate.
+- For Block 12: the statement of the kind `ca` is in `docs/api-v1.md`, "Key
+  statements": its fourth line is the CA key before, as `massimo tls show`
+  prints its "box CA key"; it is served with the older ones over a connection
+  with the server's certificate under the new CA, and a vector of the server's
+  for it replaces the one the app's tests make themselves.
+- What stops working once a server's CA key is learned (read from the code,
+  tried on no phone): at an `http://` address beside the public one the page is
+  handed no session and no key proof, and no password proof is relayed; a
+  redirect's target and a second public address must be proven by the signed
+  answer, and a public address the server cannot vouch for is refused; a server
+  rolled back to a version without the signed answer is refused.
+- Not run: the renewal of the emulator case (`ServerCaTest`) is a stand-in, it
+  changes the certificate the app keeps and does not renew the server's;
+  the bridge has no JVM test, what its `trust` forgets being tested as
+  `Server.otherKey`; no test drives the WebView's message for a certificate
+  outside its dates; no phone, so Android's TLS stack and hostname verifier are
+  not tried; no reverse proxy, so that the server's cross-origin protection lets
+  the signed answer's request pass is taken from the request carrying no `Origin`
+  and no `Sec-Fetch-Site` header (Block 13 depends on it); the app's own requests
+  on Android 8 and 9 may not speak TLS 1.3 (not checked; the box's certificate is
+  not held to it).
+- Still open: a stolen old self-signed key still hands a phone over once, where
+  that phone has pinned the certificate and not yet been handed over, to the
+  attacker's CA, which then stays (an expired certificate does it too); the
+  first proof is trust on first use, so a wrong key learned then makes the real
+  server's public address fail until the server is added again, its giver
+  gaining no address by it, each still needing a certificate the system trusts;
+  a stolen server or signing key proves an address until its end, which is
+  Block 12's subject.
+
+**Block 8** (D39-D, D40-A).
+
+- The step from `https://` down to `http://` is refused in `addServer`'s choice
+  of the answer, where the node is known; `addressURLs` is unchanged, and the
+  plain addresses of what was typed are still asked there, the probe of Add
+  naming no server and carrying nothing held.
+  Add passes over a plain answer of a node known with a CA and takes an
+  `https://` answer of it where the typed address has one.
+- A plain address of a server with a CA is asked for a redirect alone, carrying
+  nothing held and taking nothing but the pointer; only an `https://` target
+  that passes the check counts, and a redirect over plain HTTP never becomes the
+  saved address.
+- `open` has the address prove itself anew for a server with a CA, before any
+  prompt: a `GET /healthz` that carries nothing, and the signed answer where
+  the certificate is not the CA's; a plain address is asked for its redirect
+  first, and the target is loaded; the WebView asks the app nothing about a
+  certificate the phone trusts, so the check stands before the load.
+  Why nothing opens is said as it is: the probe's own error, an address not
+  reached as that, and a proof that failed with what helps (to remove the server
+  and add it again, for a confirmed CA key as for a learned one), but not where
+  the address asked to be asked later or the phone's authorities do not vouch
+  for an `origin` answer.
+  An address the check does not reach is as a page that failed to load: `open`
+  rejects with the code `unreached`, and the connect page probes the server
+  again and says that it does not answer; where it answers again at once,
+  nothing is said.
+  A page the WebView would restore is dropped, for the list, where the server
+  has a CA and the run has not proven the address after the system ended the
+  app, and where the server was removed meanwhile.
+- "Marked not private" is a server without a CA whose address found is plain
+  HTTP, in the home network too; a server without a CA over `https://` is not
+  marked.
+- The take-on drops the CA with the node, but `ServerStore.save` is what drops
+  it, for every change of a known node with the redirect targets trusted, and
+  only `takeNode` may make one for a server with a CA (D39-D); the pinned
+  certificate stays as before, so that where the new node shows that very
+  certificate under a box CA the next probe pins that CA.
+- D39-D as built: where a server's address shows another CA, or a certificate
+  that does not fit its CA, at an address of its own or at a redirect's target,
+  the page says one error and nothing else; no certificate is kept beside a
+  learned key at a redirect's target; the row still says the certificate
+  changed, and Server info shows the old and the new fingerprint as information.
+  `ServerStore.trust` refuses for a server with a CA, pinned or
+  learned, with the code `ca_kept`, whatever its arguments, `added` and a
+  redirect's target included (a certificate its
+  own pinned CA signed changes nothing; the first-time flow of Add is not
+  touched: it trusts a server saved a moment before, which has no CA yet, and the
+  redirect target's own trust is asked only for a server whose first certificate
+  had none); `ServerStore.save` refuses a changed
+  `node` of such a server with the same code, `TakeOn.take` being the one caller
+  that passes `takingOn`, and refuses a second record, new or by a node change,
+  with the node of a server that has a CA (Remove and a new Add are not touched,
+  the removed record being gone: that is the documented way on);
+  the page says `connect.caOther` for a
+  CA the user confirmed and `connect.caLearned` for a learned one (D40-A),
+  chosen by `ca_fingerprint` (the app's `err_ca_kept` says that the app holds
+  the key of a CA, true of both, so D40-A changed words and not code);
+  no sheet, no **Trust**, no replacing or dropping
+  of the CA, no confirming of a learned key.
+  What sets a CA by itself is left: the hand-over and a certificate its own CA
+  signed (`pinned`), the new key the old one vouched for (`newKey`) and a
+  learned key where nothing is pinned (`learned`); they are proofs, not a
+  user's yes.
+  What the user trusted by hand of such a server before stays as it is.
+  An address typed in Add that shows a certificate nobody vouches for still gets
+  the first-time sheet, whatever server the node says it is; **Trust** there
+  pins nothing for a saved server.
+- A removed server's revoke codes go back only under its CA: `Codes.adopt` and
+  `Codes.postGone` take and post them only at a server that holds the same CA,
+  `Bridge.trust` taking them back once it has pinned it, since a server is saved
+  before its certificate is trusted; where it does not, they stay in Gone until
+  their time.
+  A removed server that held no CA is as before.
+  A server re-added at an address the phone trusts, with no `trust` call, gets
+  its codes posted by `postGone` once the key is learned, but not taken into
+  its entry.
+- The take-on's warning ends with the owner's hint: if the administrator has not
+  said the server was reinstalled or replaced, do not take it on, cancel and
+  get in touch.
+- D40-A as built: a server that holds only a learned key is not opened at its
+  LAN address where the box's own certificate there is not vouched for by the
+  phone's authorities; the error is `connect.caLearned`, in the six languages,
+  saying that the certificate shown is not proven to be the server's, so the app
+  does not go on there, and that the public address is the way in, or Remove and
+  a new Add at this address.
+  Remove forgets the record whole; Add at the LAN address shows the first-time
+  sheet of the box CA key and pins it; the public address is then added under
+  Connection in the server's settings, which saves without a question, or by
+  Add, which fills the empty address of a server with a pinned fingerprint where
+  the address answers with its node and passes the check of its pinned CA.
+  `docs/app.md`, the manual and the API document say so; Block 13's documents
+  replace that text.
+- What stops working: a server with a CA is not reachable at an `http://`
+  address that answers for itself in place of redirecting (one the box allows
+  plain HTTP to, or a proxy in front that serves plain HTTP), and the address
+  has to be changed to `https://` in the server's settings; a box of this
+  release redirects everyone else, and such an address goes on working; the
+  owner's choice of 2026-12-11 for moving to a plain address now holds for a
+  server without a CA alone: a plain LAN address beside a TLS proxy outside,
+  where the box serves plain HTTP at the LAN address, is no longer opened once
+  the CA is learned at the public address;
+  a server saved with plain addresses alone is not
+  opened at the start; a wrong key learned at the first proof, or a box set up
+  anew under another CA, is put right by Remove and a new Add alone, and
+  a learned key cannot be confirmed by trusting the LAN certificate any more.
+- Still open: an `https://` announcement still moves the LAN address of a server
+  with a CA without a question, where the address answers with the server's
+  node and passes its check (`moveableLan`, `maybeMoveLan`), a server with
+  neither a confirmed key nor a pinned fingerprint being asked; the check before
+  a page loads and the load are two connections, so whoever holds a certificate
+  the phone trusts for the name, and is on the way, can pass the first and
+  answer the second, and what the page fetches later, and a certificate or a
+  network that changes while it is open, the app does not see; a CA learned
+  while a plain page of the server is open leaves the page open, its own
+  requests carrying its token; the page's list may be a probe behind where the
+  CA was learned since, a tap at a plain address that answers for itself being
+  refused with a message until the next probe.
+- Not run: the new cases of `ServerCaTest` and the two emulator cases changed
+  for D39-D (`ServerCaTest`'s renewal by a record made anew with the fingerprint
+  trusted before the CA is pinned, and
+  `ListTest.aCertificateThatChangedKeepsItsDialogAndSaysNothingOfAnAnswer`) and
+  `CodesTest.aServerAddedAgainWithItsNodeTakesItsCodesBack` are compiled only;
+  that `Bridge.open` calls `Addresses.opened`, that `MainActivity` calls
+  `Addresses.restores`, Remove's forgetting of the opening and the words of a
+  page's proof that was not reached have no test; no case is left for a load
+  the WebView itself fails, every server of the rig having a CA.
+
 ## Implementation Plan
 
 From this revision on a session of its own runs the blocks,
 by the owner's `EXEC` of 2026-12-13.
 It coordinates and verifies, and the plan is its from there:
 its NOTEs, its revisions and its retirement.
+
+### Where the blocks stand
+
+- Blocks 1 to 7 are merged: Block 1 on `maint/0.18` and, by the upward merge,
+  on `main`; Block 3 is done (its table is in "The CA and its name limit").
+- Block 8 is in the draft pull request #764; the owner merges.
+  It carries D39-D and D40-A.
+- Blocks 9, 10, 11 and 12 are not started, as v1.1 has them
+  (with D34-C for Block 9).
+  Block 11 still waits for the roadmap's item 22.
+- Block 13 is new in this revision, not started.
+- Open for the owner: D41, Block 13's release.
+  D40 is taken (A and J).
+  The findings still open are in "As built: Blocks 1 to 8";
+  those marked the owner's wait for his word, none gates a block.
 
 Each block: a Sonnet sub-agent builds it on a branch of its own,
 an Opus sub-agent reviews it from the code alone, then the commit,
@@ -957,7 +1666,7 @@ The owner merges; CI is watched with `gh run watch`.
 The review process (D16-A):
 
 - Each revision of this plan was reviewed by an Opus sub-agent before its gate.
-- Blocks 2, 4, 6, 7, 8, 10 and 12 get a second Opus review that plays the
+- Blocks 2, 4, 6, 7, 8, 10, 12 and 13 get a second Opus review that plays the
   attacker, against the three attackers of the analysis' section 1, and,
   for Blocks 2 and 12,
   a thief of the key file with and without a copy of the store;
@@ -969,8 +1678,8 @@ The review process (D16-A):
   Go server produced.
 - Block 3 is a check on real browsers and phones,
   before any CA certificate is written.
-- After Blocks 10 and 12, one Opus review of the whole design as built ("The
-  review of the whole").
+- After Blocks 10 and 12 (and 13, with D41-A), one Opus review of the whole
+  design as built ("The review of the whole").
 - These are reviews by a model, not an audit by a cryptographer.
 
 Local tests are focused, at `nice -n 10`, with `MASSIMO_ENV_FILE=/dev/null`;
@@ -996,11 +1705,15 @@ Block 6 follows Block 5; Block 7 follows Blocks 4 and 6;
 Block 8 follows Blocks 5 and 7; Block 9 follows Block 4;
 Block 10 follows Block 7;
 Block 11 follows Block 7 and the roadmap's item 22;
-Block 12 follows Blocks 4 and 7.
+Block 12 follows Blocks 4 and 7;
+Block 13 follows Blocks 5, 7 and 8, and its first step, the WebView's route,
+precedes the rest of it.
 
 Block 2 may land alone.
 Blocks 4 to 10, Block 12 and the review of the whole land in one release:
 in 0.19 if they are done before it is cut, else all in the next.
+Block 13's release is D41, open; with A it joins them and the review of the
+whole waits for it, with B it comes later.
 A release with plain HTTP off and without the app's pin on the CA would
 leave every app asking at each renewal, with no way back to plain.
 Block 11 comes when item 22 allows.
@@ -1009,6 +1722,8 @@ Block 11 comes when item 22 allows.
 
 The findings H6 and H10 of the whole-code review of 2026-12-11, narrowed
 until Block 8 (D6-B).
+Merged; D26-A, D27-A, D31-A and D32-A decided how its key and clock bullets
+went, and the bullets below are the plan's first wording.
 
 - Over a plain `http://` address the app makes no session check (`Sessions.kt`,
   `look`), posts no revoke codes (`Codes.kt`),
@@ -1090,6 +1805,8 @@ a restore with the backup's settings file leaves the option as the box had it.
 ### Block 3: The CA's name limit, tried in browsers and on phones
 
 A check, with no change to the project.
+Done on 2026-12-14, after Block 4 was built (D33-A); the table is in the
+Analysis, "The CA and its name limit".
 
 - A scratch CA with the limit of D17-A, marked critical,
   and a server certificate under it,
@@ -1165,7 +1882,8 @@ Read first: `internal/serve/serve.go`, `tls.go`; `internal/certs/acme.go`,
 - `/healthz` reports the certificate of the connection it answers on.
 - The update helper's check and the packaging's follow.
 - `README.md`
-  (TLS, the upgrade), `docs/server.md`, `packaging/README.md`.
+  (TLS, the upgrade), `packaging/README.md`; `docs/server.md` stayed unchanged,
+  being the design of the server mode, which says nothing of the port.
   The `CHANGELOG.d` fragment says what an upgrade changes:
   a proxy must be named as trusted,
   a caller over plain HTTP is allowed by the switch,
@@ -1253,7 +1971,8 @@ a renewal and an address change ask nothing, another CA asks;
 
 ### Block 8: The app never asks less of a server than before
 
-D3-A.
+D3-A, D37-A, D38-B, D39-D, D40-A.
+In pull request #764.
 
 - A server that has shown a CA is never reached over plain HTTP, and
   never by the system's authorities alone without the signed answer.
@@ -1266,6 +1985,15 @@ D3-A.
 - A server without a CA: as today,
   marked not private on its row and on Server info.
 - Block 1's guard stays for those servers.
+- A server with a CA, confirmed or learned, gets no certificate question
+  (D39-D): the app and the page refuse what would replace, drop or confirm its
+  CA, as "As built" says, and a removed server's revoke codes go back only
+  under the same CA.
+- A server that holds only a learned key is not opened at its LAN address by
+  that key alone (D40-A): the page says so truly, `connect.caLearned`, and the
+  ways on are the public address, or Remove and Add at the LAN address.
+  This is the limit of this block; Block 13 lifts it, and its documents replace
+  the limit's text.
 - `docs/app.md`.
 
 **Verification:**
@@ -1284,6 +2012,15 @@ and one that presents a system-trusted certificate without the answer.
   as any host inside the limit,
   the router and other devices of the home network among them.
   The exception for the one certificate does not have that cost.
+- D34-C: the installation is offered and documented only where the limit was
+  seen applied: Windows, macOS, desktop Linux and current iOS.
+  For Android the document says: the app, and no installation of the CA,
+  Firefox on Android included.
+  It names the CA's fingerprint as the check at the installation, and what
+  Block 3's tries found (the iOS switch under Certificate Trust Settings, the
+  download without `Content-Disposition: attachment`, Firefox's own import on
+  Windows, and that whoever stands on the way while the CA is downloaded can
+  hand it another one).
 - `docs/ui.md`, `README.md`.
 
 **Verification:**
@@ -1395,20 +2132,186 @@ the emulator on CI: an app that pinned the old CA follows to the new one
 with the notice and without a question,
 and an app that meets another CA without a statement asks.
 
+### Block 13: LAN through the proxy
+
+D40-J, D37-A. Its release is D41, open.
+Read first: `internal/serve/serve.go` and `tls.go` (Block 5's listener, which
+tells TLS from plain HTTP by the first byte on one port, and the certificate
+chosen by name); `internal/server/auth.go` (trusted proxies, allowed hosts)
+and `internal/server/server.go` (the cross-origin protection);
+the Block 6 code that reads the proxy's certificate; the
+app's `Prober.kt`, `PinningTrustManager` (`judge`), `MainActivity.kt` (the
+WebView) and the code that opens an address (`Addresses.kt`, `Bridge.kt`);
+`docs/app.md`, "A learned key only narrows".
+
+The goal: a server that holds only a learned key (D37-A) opens at its LAN
+address under the system's normal check, with no question and no loosened rule.
+A learned key adds no acceptance of its own and stays so (D40-A; D40-C, D40-I
+and D40-B are the reasons why).
+The way is to make the public certificate the one the app sees at the LAN
+address, for the public name.
+The LAN address then has exactly the public address's strength, including the
+planted-key attacker, who still holds a valid certificate for the public name.
+
+**First step, before anything is built: the WebView's route.**
+Android's WebView has no API to send a TLS name other than its URL's host.
+So J as the owner first described it, the app connecting to the LAN address
+with the public name as the TLS name, can work for the app's own HTTPS requests
+(not tried) and not for the WebView.
+The routes, each to be tried and none inferred:
+
+- Load `https://<LAN address>:<port>/`.
+  The WebView sends the LAN host as the TLS name, and none at all for an IP
+  address, so a relay keyed by the hello's name never fires, and it checks the
+  certificate against the LAN host, which the public certificate does not name.
+  The route fails the system's check unless the check is loosened, which is
+  D40-C's ground and not taken.
+  The page's origin and `Host` would also be the LAN address and port, while the
+  signed answer counts a public name on port 443 only.
+  (From the code, not tried.)
+- Load `https://<public name>/` and route the WebView through the app with
+  `androidx.webkit` `ProxyController` (a proxy override) to an HTTP `CONNECT`
+  proxy on the box for the configured public name, not a splice by the name in
+  the hello.
+  It needs a server-side text of its own, and it meets Block 5's plain-HTTP
+  refusal from the LAN (D8-B).
+  The override also covers all of the app's WebView traffic.
+- Split-horizon DNS on the LAN: the public name resolves to the box, which
+  serves or relays it.
+  It may need no app change (not tried); it needs the box on port 443, and
+  fails where the phone uses Private DNS.
+- The app fetching for the WebView (`shouldInterceptRequest`) with its own
+  sockets, which breaks streaming and request bodies.
+
+The step settles the route, with the page's origin, `Host` and port for it,
+and which minimum Android version supports it (`ProxyController` needs a
+feature the WebView reports).
+The owner decides after the step whether Block 13 stays as designed.
+Nothing of the rest is built before.
+
+- The server side, which holds for a relay keyed by the hello's name; a
+  `CONNECT` route needs its own text, as above.
+  - The relay belongs in Block 5's listener, ahead of the handshake: the first
+    byte already tells TLS from plain HTTP on one port, so no port of its own
+    is needed.
+    It reads the unencrypted ClientHello's server name (SNI), with a size cap,
+    within the one-minute handshake bound, and handles a hello split over
+    several records or packets (a post-quantum key share makes it about 1.2 to
+    1.8 KB).
+    Where the name is a configured public name, it forwards the bytes
+    unchanged, neither inspecting nor altering them, to the proxy, which ends
+    the TLS with the public certificate and passes the request to the same
+    instance as any proxied request.
+  - Where the box itself holds the public certificate (its own files or
+    Let's Encrypt, Block 5), it serves it for that name and relays nothing:
+    D40-E, adopted only there.
+    A hello of `acme-tls/1` for a name the box manages itself is never relayed.
+  - A name that is none, one not configured, and a hello with no name are
+    served as today.
+  - Two settings, in the settings file like Block 5's switch and
+    `MASSIMO_PROXY_CERTS`, never in the store: which public names are relayed
+    (`MASSIMO_RELAY_NAMES`) and the proxy's address with its port
+    (`MASSIMO_RELAY_PROXY`); both names proposed.
+- The app side, for the app's own requests and, by the first step's route,
+  the WebView.
+  - It connects to the LAN address with the public name as the TLS name, and
+    verifies the certificate for that name by the system's normal check, so a
+    learned key still adds no acceptance.
+  - A learned key's rule is as at the public address: the certificate must be
+    vouched for by the system and proven by the signed answer, and nothing held
+    is sent before.
+    The block states how the answer's origin is named when the address
+    connected to is the LAN's.
+  - A relayed request meets the server's cross-origin protection and host check.
+    Block 7 took the protection to let the signed answer's request pass from its
+    carrying no `Origin` and no `Sec-Fetch-Site` header, with no real reverse
+    proxy tried; this block depends on it, and a covered name stays one of the
+    server's names for the host check (D35-E).
+- The block settles or records:
+  - **The relay's reach is the hello's name, and no more than that.**
+    After the handshake the proxy usually picks its virtual host by the HTTP
+    `Host` header, so a LAN client can send the public name in its hello and
+    another host in its request, from the box's address, which can pass an IP
+    allow-list for internal hosts.
+    Either the proxy must refuse a request whose `Host` differs from the TLS
+    name (nginx: compare `$ssl_server_name` with `$host`), and the block tests
+    it, or this is recorded as an accepted residual and added to the attacker
+    review.
+    The block settles which, and says so in the documents either way.
+  - **No loop.**
+    If the proxy's upstream to the box is HTTPS with the public name as its TLS
+    name, the box would relay back to the proxy: it never relays a connection
+    from a trusted proxy's address or from loopback; tested.
+  - **Client addresses.**
+    Through the relay every LAN client is the box's own address to the proxy,
+    and so to the server: the signed answer's bound (30 a minute per address)
+    is shared by the whole LAN, `allowed_from` sees the box, and the audit and
+    the logs see the box.
+    The block names the PROXY protocol v2 option, or accepts the cost and says
+    so; and a relayed request is never "the machine itself" (Block 5).
+    It also settles how `X-Forwarded-For` is handled.
+  - **The uplink.**
+    With a proxy on the internet, the LAN address works only while the box
+    reaches that proxy: an internet outage locks the LAN out, which is close to
+    why D40-I was rejected.
+    Recorded; it does not apply where the box holds the certificate itself.
+  - **D38-B.**
+    An address recorded as `cert` (`cert_at`) that later gets an `origin` answer
+    through the proxy stays refused until the server is added again.
+    The block states what `cert_at` is keyed by for a relayed LAN address, the
+    named public origin and not the LAN address, with a test.
+  - Encrypted Client Hello would hide the name from the relay; it is not used.
+  - What the block misses: a LAN-only box with no public name never gets a
+    learned key, so Block 13 changes nothing for it; it keeps the box CA and its
+    first-time sheet.
+  - Block 13's documents replace the D40-A limit text in `docs/app.md`,
+    `docs/user-manual.md` and `docs/api-v1.md`.
+- `docs/server.md`, `README.md` (behind a proxy), `docs/app.md`,
+  `docs/user-manual.md`, `docs/api-v1.md`; a `CHANGELOG.d` fragment;
+  every new text in the six languages.
+
+**Verification:**
+the first step's table of routes, each cell tried on the emulator or a phone;
+tests of the relay with a fake proxy: a hello for a configured public name is
+forwarded byte for byte and nothing of the stream is altered, also when the
+hello comes in several pieces; a name that is not configured and a hello with no
+name are served by the box and reach no proxy; a hello over the size cap is
+refused; the box's own public certificate is served where it holds one;
+a connection from a trusted proxy's address or loopback is never relayed;
+the request that comes back through the proxy is that of a proxied request,
+with the client address as settled, and a request whose `Host` differs from the
+TLS name as settled;
+on the app: the Kotlin tests with the Go server's vectors, for a learned-key
+server at its LAN address with the public name as the TLS name, a certificate
+the system vouches for the public name, one for another name, one that is the
+box's own (refused), the signed answer, and `cert_at` for a relayed address;
+the emulator on CI: the server opens at its LAN address with no question;
+an app that holds only a learned key and meets a box that does not relay still
+gets D40-A's error.
+The second Opus review plays the attacker: a hostile Wi-Fi in front of the
+LAN address, one that holds a publicly trusted certificate for the public name
+only at the first asking, a client on the LAN that sends the public name in its
+hello and another host in its request, and a relay used to reach the proxy's
+other hosts or to loop back.
+
 ### The review of the whole
 
-After Blocks 10 and 12, before the release that carries Blocks 4 to 10 and 12:
+After Blocks 10 and 12 (and 13, with D41-A), before the release that carries
+Blocks 4 to 10 and 12:
 one Opus review of the design as built, from the code and the documents,
 asked by name about
 
 - the key file's bytes used as they are and as the derivations' input;
-- a TLS key that signs the answer;
+- the signing certificate of the answer, and that no TLS key signs it (D36-B);
 - the hand-over statement;
 - the statement of a new key, and what the old key's thief can do with one;
 - the CA key that signs a statement besides certificates;
 - every redirect the app follows;
 - the link, and what a stranger's link can reach;
-- every path by which the app sends something it holds.
+- every path by which the app sends something it holds;
+- the relay of Block 13, where it is built by then: what it forwards, to whom,
+  that a name that is not configured reaches nobody, a request whose `Host`
+  differs from the TLS name as the block settled it, and the loop.
 
 Its findings are fixed, or put to the owner, before the release.
 Block 11 gets the attacker's review of its own.
@@ -1425,13 +2328,14 @@ Block 11 gets the attacker's review of its own.
   and its `assetlinks.json` checked.
 - AP Apartments' session told, through the owner, of the host as built,
   of the link's form and of the scheme `massimo:`.
-- The owner's phone checks of Blocks 3, 7, 10 and 12.
+- The owner's phone checks of Blocks 7, 10, 12 and 13.
 - The analysis goes with the plan: kept or removed, decided at the retirement.
 
 ## Proposed commit messages
 
 - The plan: `chore(aps): +ServerTrust v1.0, with its analysis`, committed
-- This revision: `chore(aps): +ServerTrust v1.1`
+- Revision v1.1: `chore(aps): +ServerTrust v1.1`, committed
+- This revision: `chore(aps): +ServerTrust v1.2`
 - Block 1: `fix(app): The app sends nothing by itself over plain HTTP`
 - Block 2: `feat(store): One key file, identity.key, holds the box's identity`
 - Block 3: none; its result rides in the plan's next revision
@@ -1449,6 +2353,8 @@ Block 11 gets the attacker's review of its own.
 - Block 11: `feat(app): The password confirms the server at the first sign-in`
 - Block 12:
   `feat(store): A command gives the box a new key, and the apps follow it`
+- Block 13:
+  `feat(serve): A learned-key server opens at its LAN address through a relay`
 
 Pull request titles: `merge(ServerTrust/Block-<n>): <headline>`.
 
@@ -1485,3 +2391,30 @@ Pull request titles: `merge(ServerTrust/Block-<n>): <headline>`.
   a 301 moves the saved address only over TLS;
   a statement counts for its own node only;
   the page's button names the app's package; the warning's right and its state.
+- v1.2 (2026-12-15): by `PLAN++`, on the owner's D40-A and D40-J.
+  D26-A to D40-A recorded as taken (D28-A, D29-A and D30-A among them, D29-A moot
+  since), D40-J as the new Block 13, "LAN through the proxy", and the other letters
+  of D40 as weighed and not taken; D28-C noted as considered, with its cost; D41,
+  Block 13's release, open; the next decision is D42.
+  Block 13 first settles the WebView's route, J as first described working for the
+  app's own requests and not for the WebView; the relay's reach by the hello's name,
+  its loop, client addresses, uplink and `cert_at` are for the block to settle.
+  Block 3's table and the changed signed answer (D36-B, D37-A) folded into the
+  Analysis, a new Analysis section "As built: Blocks 1 to 8" holds what the blocks
+  left, the Implementation Plan's "Where the blocks stand" holds the state, and
+  Blocks 8 and 9 and the review of the whole name D39-D, D40-A and D34-C.
+  Reviewed by an Opus sub-agent after its first commit, and its findings worked in:
+  the missing decisions D28 to D30, Block 13's feasibility and reach, the release
+  left as v1.1 has it with D41 open, what the NOTEs held that the first text lost,
+  and the TL;DR cut to its budget.
+  The NOTEs it folds in, removed with it:
+  "NOTE ServerTrust v1.1: block 1 plain http deviations",
+  "NOTE ServerTrust v1.1: block 1 on main",
+  "NOTE ServerTrust v1.1: block 2 key file",
+  "NOTE ServerTrust v1.1: block 4 the box's CA",
+  "NOTE ServerTrust v1.1: block 5 TLS on the server's port",
+  "NOTE ServerTrust v1.1: block 5 the box's own names",
+  "NOTE ServerTrust v1.1: block 6 the signed answer",
+  "NOTE ServerTrust v1.1: block 6 signing certificate",
+  "NOTE ServerTrust v1.1: block 7 the app pins the CA" and
+  "NOTE ServerTrust v1.1: block 8 the app never asks less than before".
