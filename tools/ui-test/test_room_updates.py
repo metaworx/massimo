@@ -31,7 +31,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from helpers import (answered, boxes, choose_dots, dots_button, frames, held_poll, hold, mark, replaced, safe_route, wait_held, wait_until, days_ahead,
-                     open_house, UNLISTED_DEVICE, first_thermostat_room, in_tile)
+                     open_house, first_thermostat_room, in_tile, unlisted_row)
 from helpers import settled as looked_until
 
 
@@ -890,17 +890,14 @@ def test_house_lowest_and_highest_leave_out_a_stale_temperature(page, case, read
 
 
 
-def test_a_put_stays_with_its_cube_through_a_change_of_cube(page, case, reads):
+def test_a_put_stays_with_its_cube_through_a_change_of_cube(page, case):
     """A device without a room, its form that puts it into a room open,
     and another Cube chosen, the Cubes' and the rooms' reads held: the form
     stays the shown rooms' Cube's, its ids and what it would send, until
     the other Cube's rooms have come. Fails on the page before, where the
     form took the new Cube's serial over the old Cube's device and rooms
     at once, and a put sent then went to the wrong Cube."""
-    reads.change("**/api/v1/cubes/*/devices?devices=real", lambda devices: (devices or []) + [UNLISTED_DEVICE])
-    page.evaluate("loadRooms()")
-    row = page.locator("#unlisted .device[data-rf='0a0f01']")
-    row.wait_for(state="visible")
+    row = unlisted_row(page)
     choose_dots(row, ".put-open")
     form = row.locator("form.pair-device-form")
     form.wait_for(state="visible")
