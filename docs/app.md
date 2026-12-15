@@ -1011,6 +1011,23 @@ and no trust of the user's replaces the CA for it.
   in the chain whose certificate the user trusts (the sheet shows its key's
   fingerprint), or in the chain of the very certificate pinned already.
   A server without a CA is trusted as before (D3-A).
+- **From a public address** (D37-A).
+  A server with neither a CA nor a pinned fingerprint, a redirect's included,
+  gives its CA's public key in the signed answer (`Asker.learn`):
+  asked at an `https://` address saved as the server's,
+  never at a redirect's target that is not saved,
+  before anything held goes there,
+  and once for an address while the app runs.
+  The system's authorities, never one a user added,
+  must vouch for the certificate of that connection, for both kinds of answer,
+  and the answer is checked as a pinned CA's is, under the key it carries.
+  Where there is no such answer, nothing changes and nothing is shown.
+  The key is then the server's pinned CA like any other:
+  nothing held goes over `http://` any more,
+  and at a plain address beside the public one
+  the page is handed no session and no signature,
+  and a password proof, a sign-out or a revocation by the app
+  is not sent there.
 - **The hand-over** (D18-A).
   Where the certificate of a server with a pinned fingerprint and no CA is
   another, the app asks `GET /api/v1/key-statements`, with nothing it holds,
@@ -1033,6 +1050,7 @@ and no trust of the user's replaces the CA for it.
   is the server's only by the signed answer (docs/api-v1.md,
   "The signed answer"), asked with nothing held before a session is checked,
   a token handed to a page, a key or a revoke code sent, or a key proof signed.
+  Here the pinned key decides, and the answer's `ca_key` is not read.
   The answer's certificate is the pinned CA's,
   with the subject `massimo server proof`, within its dates;
   its signature verifies, and its purpose, random number,

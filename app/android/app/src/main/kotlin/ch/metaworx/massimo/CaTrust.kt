@@ -22,7 +22,8 @@ import javax.security.auth.x500.X500Principal
  * certificate. [node] is the server's id, which its signed answers and key
  * statements name; [id] the app's own, "" for a server not saved; [followed]
  * the origins a redirect of this server's led to that the user trusted;
- * [certAt] the origins where a signed answer named a certificate (`cert`).
+ * [certAt] the origins where a signed answer named a certificate (`cert`);
+ * [saved] the addresses saved as the server's.
  */
 data class Pin(
     val fp: String = "",
@@ -31,6 +32,7 @@ data class Pin(
     val id: String = "",
     val followed: Map<String, String> = emptyMap(),
     val certAt: Set<String> = emptySet(),
+    val saved: Set<String> = emptySet(),
 ) {
     override fun toString(): String = "Pin(id=$id, fp=${fp.isNotEmpty()}, ca=${ca.isNotEmpty()})"
 

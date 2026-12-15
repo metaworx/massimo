@@ -1638,6 +1638,10 @@ Without a sign-in.
 An app that pins the box's CA asks it at an address whose certificate that CA
 did not sign, a public or a proxied one,
 before it sends anything it holds there.
+An app that has pinned nothing of a saved server asks it too,
+at an `https://` address of the server's whose certificate
+the system's authorities verified, to learn the CA's key ("Learning the CA's key",
+below).
 
 ```json
 {"purpose": "address", "nonce": "…", "origin": "https://massimo.example.net"}
@@ -1778,6 +1782,29 @@ or one IPv6 `/64`.
 A server without a store (`serve -addr`) signs no answer.
 Test vectors are in
 [`internal/server/testdata/server_proof_vector.json`](../internal/server/testdata/server_proof_vector.json).
+
+#### Learning the CA's key
+
+An app that has pinned nothing of a saved server,
+neither a CA key nor a certificate's fingerprint,
+takes `ca_key` for the server's CA (AP ServerTrust, D37-A), only where
+
+- the address is an `https://` one saved as the server's,
+  never one a redirect led to that is not saved;
+- the system's authorities, never one a user added,
+  verified the certificate of the connection the answer came over,
+  for both kinds;
+- all the rules above hold with `ca_key` as the CA key.
+
+It asks before it sends anything it holds to that address,
+once for an address while it runs.
+Where it gets no such answer, from a server before this one,
+a refusal, the rate limit or a signature that does not verify,
+nothing changes and nothing is said.
+The key it took is a pinned CA key like any other.
+The answer proves the key no further than the address is trusted:
+whoever can show a publicly trusted certificate for the address
+at the first asking can give a key of their own.
 
 ### POST /api/v1/login, POST /api/v1/logout, DELETE /api/v1/me/token, GET /api/v1/me, DELETE /api/v1/me/password-mark
 

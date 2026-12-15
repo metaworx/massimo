@@ -44,6 +44,22 @@ class Proven {
     private val passes = ConcurrentHashMap<At, Pass>()
     private val certAt = ConcurrentHashMap.newKeySet<Pair<String, String>>()
     private val candidates = ConcurrentHashMap<String, Candidate>()
+    private val firstProofs = ConcurrentHashMap<Triple<String, String, String>, Lazy<String>>()
+    private val learnedCas = ConcurrentHashMap<Pair<String, String>, String>()
+
+    /**
+     * firstProof runs [ask] for [pin]'s server at [base] once while the app
+     * runs and answers what it gave then; a caller meanwhile waits for it.
+     */
+    fun firstProof(pin: Pin, base: String, ask: () -> String): String = firstProofs.computeIfAbsent(Triple(pin.id, pin.node, base)) { lazy(ask) }.value
+
+    /** learned is the CA key learned of [pin]'s server while the app runs, null for none. */
+    fun learned(pin: Pin): String? = learnedCas[pin.id to pin.node]
+
+    /** learn keeps that [ca] was learned of [pin]'s server. */
+    fun learn(pin: Pin, ca: String) {
+        learnedCas[pin.id to pin.node] = ca
+    }
 
     /** pass is what proved [origin] for [pin], null for nothing yet. */
     fun pass(pin: Pin, origin: String): Pass? = passes[At(pin.ca, pin.node, origin)]
@@ -78,6 +94,12 @@ interface Learnt {
     /** newKey is the server's new CA key [ca], which the old one vouched for (D21-D): the user signs in again. */
     fun newKey(id: String, ca: String)
 
+    /**
+     * learned is the CA key [ca] that a signed answer carried for a server
+     * the app had nothing pinned of (D37-A); false where it is not kept.
+     */
+    fun learned(id: String, ca: String): Boolean
+
     /** answeredCert is a signed answer at [origin] that named a certificate. */
     fun answeredCert(id: String, origin: String)
 
@@ -89,6 +111,8 @@ interface Learnt {
         override fun pinned(id: String, ca: String) {}
 
         override fun newKey(id: String, ca: String) {}
+
+        override fun learned(id: String, ca: String): Boolean = false
 
         override fun answeredCert(id: String, origin: String) {}
 
@@ -152,6 +176,60 @@ class Asker(
     fun answer(base: String, pin: Pin): Proven.Pass {
         val origin = Origins.of(base) ?: throw Unproven("address")
         if (pin.ca.isEmpty() || !origin.startsWith("https://")) throw Unproven("plain")
+        val pass = ask(base, origin, pin, learning = false).pass
+        // an address that named its certificate never falls back to naming itself
+        if (pass.vouched == Vouched.ORIGIN && proven.answeredCert(pin, origin)) throw Unproven("cert before")
+        keep(pin, origin, pass)
+        return pass
+    }
+
+    /**
+     * learn is the CA key of a server the app has pinned nothing of, neither
+     * a CA nor a certificate (D37-A): the signed answer at [base], an
+     * `https://` address saved as the server's, whose certificate a system
+     * authority vouched for, carries the key, and is taken under it with
+     * every check of a pinned CA's answer. The key is the server's pinned CA
+     * from then on. An address is asked once while the app runs; "" where it
+     * gives no key, and nothing is changed or said then.
+     */
+    fun learn(base: String, pin: Pin): String {
+        if (pin.id.isEmpty() || pin.node.isEmpty() || pin.ca.isNotEmpty() || pin.fp.isNotEmpty() || pin.followed.isNotEmpty()) return ""
+        // learned already, by a caller that read the record before
+        proven.learned(pin)?.let { return it }
+        val origin = Origins.of(base) ?: return ""
+        if (base !in pin.saved || !origin.startsWith("https://")) return ""
+        return proven.firstProof(pin, base) {
+            try {
+                val got = ask(base, origin, pin, learning = true)
+                if (!learnt.learned(pin.id, got.ca)) {
+                    ""
+                } else {
+                    keep(pin.copy(ca = got.ca), origin, got.pass)
+                    proven.learn(pin, got.ca)
+                    got.ca
+                }
+            } catch (e: Exception) {
+                // an older server, a refusal, a bound, a bad answer: the app goes on as before
+                ""
+            }
+        }
+    }
+
+    // keep notes what an answer at [origin] proved for [pin].
+    private fun keep(pin: Pin, origin: String, pass: Proven.Pass) {
+        if (pass.vouched == Vouched.CERT) {
+            proven.noteCert(pin, origin)
+            if (pin.id.isNotEmpty()) learnt.answeredCert(pin.id, origin)
+        }
+        proven.passed(pin, origin, pass)
+    }
+
+    private class Answered(val ca: String, val pass: Proven.Pass)
+
+    // ask asks [base] for a signed answer and takes it under the CA pinned,
+    // or with [learning] under the key it carries, where a system authority
+    // vouched for the certificate of the connection it came over.
+    private fun ask(base: String, origin: String, pin: Pin, learning: Boolean): Answered {
         val nonce = Base64.getEncoder().encodeToString(ByteArray(NONCE).also(random::nextBytes))
         val body = JSONObject().put("purpose", SignedAnswer.PURPOSE).put("nonce", nonce).put("origin", origin)
         val got = fetch(base, "api/v1/server-proof", body)
@@ -163,14 +241,12 @@ class Asker(
         } catch (e: JSONException) {
             throw Unproven("not an answer")
         }
-        val vouched = SignedAnswer.verify(answer, pin.ca, pin.node, nonce, origin, leaf, systemVouched(base, got), at)
-        // an address that named its certificate never falls back to naming itself
-        if (vouched == Vouched.ORIGIN && proven.answeredCert(pin, origin)) throw Unproven("cert before")
-        if (vouched == Vouched.CERT) {
-            proven.noteCert(pin, origin)
-            if (pin.id.isNotEmpty()) learnt.answeredCert(pin.id, origin)
-        }
-        return Proven.Pass(Fingerprint.of(leaf.encoded), vouched).also { proven.passed(pin, origin, it) }
+        // the key the answer carries counts only where nothing is pinned: the pinned one decides
+        val ca = if (learning) CaTrust.canonical(ServerStore.str(answer, "ca_key")) ?: throw Unproven("no CA key") else pin.ca
+        val system = systemVouched(base, got)
+        val vouched = SignedAnswer.verify(answer, ca, pin.node, nonce, origin, leaf, system, at)
+        if (learning && !system) throw Unproven("no system authority")
+        return Answered(ca, Proven.Pass(Fingerprint.of(leaf.encoded), vouched))
     }
 
     /**

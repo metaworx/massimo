@@ -24,7 +24,10 @@ import javax.net.ssl.SSLContext
  * request goes only to an address that showed it is the server's: a
  * certificate that CA signed, or one the signed answer proved, asked first
  * where neither is so ([Asker]; AP ServerTrust, "The signed answer"); never
- * over plain HTTP ([Unproven], nothing sent). The page never sees what they carry, but for the
+ * over plain HTTP ([Unproven], nothing sent). A server nothing is pinned of
+ * takes its CA here, before a request goes to one of its `https://`
+ * addresses, where the address carries the key ([Asker.learn], D37-A).
+ * The page never sees what they carry, but for the
  * two messages of a proof of the password, which it makes (D162-A). No key,
  * token or proof is ever written to a log. Once [stopped] (the list's Exit, AP
  * MobileApp D91-A), no request is made: each call throws [StoppedIO] before
@@ -461,16 +464,25 @@ class ServerApi(
      * each time, so that a certificate that changed since is proven anew.
      */
     fun proves(base: String, pin: Pin, again: Boolean = false): Boolean {
-        if (pin.ca.isEmpty()) return true
+        val known = learned(base, pin)
+        if (known.ca.isEmpty()) return true
         if (Origins.plain(base)) return false
         val origin = Origins.of(base) ?: return false
-        if (!again && proven.pass(pin, origin) != null) return true
+        if (!again && proven.pass(known, origin) != null) return true
         return try {
-            request("GET", base, "healthz", pin, null, null, HttpURLConnection.HTTP_OK)
+            request("GET", base, "healthz", known, null, null, HttpURLConnection.HTTP_OK)
             true
         } catch (e: IOException) {
             false
         }
+    }
+
+    // learned is [pin] with the CA key of a server nothing is pinned of,
+    // where [base] gives it: asked before anything held goes there (D37-A).
+    private fun learned(base: String, pin: Pin): Pin {
+        if (stopped()) return pin // D134-A: after the list's Exit nothing connects
+        val ca = asker.learn(base, pin)
+        return if (ca.isEmpty()) pin else pin.copy(ca = ca)
     }
 
     // exchange makes one request. A server with a CA takes it only at an
@@ -481,12 +493,13 @@ class ServerApi(
         method: String,
         base: String,
         path: String,
-        pin: Pin,
+        given: Pin,
         bearer: String?,
         body: JSONObject?,
         signed: Boolean,
         headers: Map<String, String>,
     ): Answer {
+        val pin = learned(base, given)
         if (pin.ca.isNotEmpty() && Origins.plain(base)) throw Unproven("plain")
         var asked = false
         while (true) {

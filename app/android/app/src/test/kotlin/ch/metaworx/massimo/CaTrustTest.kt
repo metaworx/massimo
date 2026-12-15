@@ -128,6 +128,8 @@ class CaTrustTest {
                 c.getJSONObject("answer"), ca, node, asked.getString("nonce"), asked.getString("origin"), leaf, true, at,
             )
             if (c.getBoolean("taken")) {
+                // the key the answer carries is the pinned one, which a server with nothing pinned learns (D37-A)
+                assertEquals(name, ca, CaTrust.canonical(c.getJSONObject("answer").getString("ca_key")))
                 if (verify() == Vouched.ORIGIN) {
                     // the same answer where no system authority vouched for the address
                     val refused = assertThrows(name, Unproven::class.java) {

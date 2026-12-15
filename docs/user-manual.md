@@ -138,9 +138,22 @@ From then on the app trusts whatever that authority signed, at every address:
 a renewed certificate or a new address asks nothing.
 A server you added before is taken over without a question.
 
+A server reached through publicly trusted certificates,
+behind a reverse proxy for one, gives the app that key itself:
+before the app first sends something it holds, such as your sign-in,
+to the server's `https://` address,
+it asks the server for the key, where the phone's own authorities
+vouch for the address.
+It asks you nothing.
+From then on the app sends nothing it holds over `http://` to that server:
+at an `http://` address you sign in on the page yourself,
+and signing out or revoking a key from the app
+needs the `https://` address.
+
 What follows holds only for a server the app has such an authority for.
-A server reached only through publicly trusted certificates,
-behind a reverse proxy for one, has none:
+A server you trusted by its certificate's fingerprint is not asked,
+and one that cannot answer, behind a proxy it was not told of for one,
+has none for the app:
 the app trusts it as the phone's browser would, and cannot ask it for proof.
 
 Where the app reaches the server at an address with another certificate,

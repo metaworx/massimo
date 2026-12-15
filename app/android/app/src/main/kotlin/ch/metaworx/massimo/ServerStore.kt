@@ -156,7 +156,7 @@ data class Server(
     val moved: Set<String> = emptySet(),
 ) {
     /** pin is what the app trusts of the server beside the system's authorities. */
-    val pin: Pin get() = Pin(fp, ca, node, id, followed, certAt)
+    val pin: Pin get() = Pin(fp, ca, node, id, followed, certAt, setOf(lan, remote).filterTo(mutableSetOf()) { it.isNotEmpty() })
 
     /**
      * toJson is the server as the connect page sees it, with the user whose
@@ -384,6 +384,13 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
     @Synchronized
     override fun pinned(id: String, ca: String) {
         change(id) { if (it.ca.isEmpty()) it.copy(ca = ca) else it }
+    }
+
+    @Synchronized
+    override fun learned(id: String, ca: String): Boolean {
+        // only where nothing is pinned of the server: a CA beside a pinned certificate could ask the user again and again
+        change(id) { if (it.ca.isEmpty() && it.fp.isEmpty() && it.followed.isEmpty()) it.copy(ca = ca) else it }
+        return get(id)?.ca == ca
     }
 
     @Synchronized

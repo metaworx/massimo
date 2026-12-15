@@ -150,6 +150,9 @@ not the proxy's certificate, which that CA did not sign.
 At the proxy's address it therefore asks the server to vouch for the address
 (docs/api-v1.md, "The signed answer"), and the server can only through a proxy
 in `-trusted-proxies` that sends a header such as `X-Forwarded-For`.
+A phone that has pinned nothing of the server takes the box's CA key
+from this same answer (docs/app.md, "The server's CA"),
+so that through a proxy the box was not told of it takes none.
 A phone that holds the box's CA is refused at a proxy the box was not told of,
 one not in `-trusted-proxies`, or, without `-proxy-certs`,
 at a host name the box does not know as its own (no `MASSIMO_PUBLIC_URL`).
