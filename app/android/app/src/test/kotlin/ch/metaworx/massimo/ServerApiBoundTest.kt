@@ -128,8 +128,8 @@ class ServerApiBoundTest {
 
     @Test
     fun everyRequestOfABoundLoginWithABearerCarriesTheHeader() {
-        assertEquals("anna", api.me(base, "", "session-1"))
-        api.me(base, "", "session-1")
+        assertEquals("anna", api.me(base, Pin(), "session-1"))
+        api.me(base, Pin(), "session-1")
         assertEquals(2, headers.size)
         assertTrue(headers.toString(), headers.all { it.isNotEmpty() })
         // the first request is read by the phone's own clock: 90 s ahead
@@ -139,7 +139,7 @@ class ServerApiBoundTest {
 
     @Test
     fun theHeaderIsSignedForTheKeyAndTheWindow() {
-        api.me(base, "", "session-1")
+        api.me(base, Pin(), "session-1")
         val h = headers.single()
         val t = field(h, "t").toLong()
         val w = field(h, "w").toLong()
@@ -154,18 +154,18 @@ class ServerApiBoundTest {
     @Test
     fun noHeaderForALoginNotBoundOrARequestWithoutABearer() {
         bound = false
-        api.me(base, "", "session-1")
+        api.me(base, Pin(), "session-1")
         assertEquals(listOf(""), headers)
         bound = true
         headers.clear()
-        assertEquals(ServerApi.Taken.TAKEN, api.revokeCode(base, "", RevokeCode.of("key-secret")))
+        assertEquals(ServerApi.Taken.TAKEN, api.revokeCode(base, Pin(), RevokeCode.of("key-secret")))
         assertEquals("a revoke code lets nothing in: no header", listOf(""), headers)
     }
 
     @Test
     fun theDateOfEveryAnswerTeachesTheServersClock() {
-        api.me(base, "", "session-1") // read by the phone's clock, 90 s ahead
-        api.me(base, "", "session-1") // read by the server's, from the first answer's Date
+        api.me(base, Pin(), "session-1") // read by the phone's clock, 90 s ahead
+        api.me(base, Pin(), "session-1") // read by the server's, from the first answer's Date
         assertEquals(phoneS.toString(), field(headers[0], "t"))
         assertEquals("the first answer's Date", dates[0], field(headers[1], "t").toLong())
         assertEquals("the phone's clock less the server's", (phoneS - dates[0]).toString(), field(headers[1], "d"))
@@ -174,7 +174,7 @@ class ServerApiBoundTest {
     @Test
     fun aClockOffIsCorrectedFromTheAnswersDateAndSentOnce() {
         clockOffs = 1
-        assertEquals("anna", api.me(base, "", "session-1"))
+        assertEquals("anna", api.me(base, Pin(), "session-1"))
         assertEquals(2, headers.size)
         // the first by the phone's clock, 90 s ahead of the server; the retry by the server's own, from the refusal's Date
         assertEquals(phoneS.toString(), field(headers[0], "t"))
@@ -187,7 +187,7 @@ class ServerApiBoundTest {
         clockOffs = 5
         offset = -42
         try {
-            api.me(base, "", "session-1")
+            api.me(base, Pin(), "session-1")
             fail("no answer expected")
         } catch (e: ClockOff) {
             assertEquals(-42, e.offset)
@@ -203,7 +203,7 @@ class ServerApiBoundTest {
         asPlain = true
         clockOffs = 2
         try {
-            api.me(base, "", "session-1")
+            api.me(base, Pin(), "session-1")
             fail("a second clock_off is thrown")
         } catch (e: ClockOff) {
             assertEquals(90L, e.offset)
@@ -216,7 +216,7 @@ class ServerApiBoundTest {
     @Test
     fun aKeyIsMadeBoundWithAProofInItsBody() {
         val spki = Base64.getUrlEncoder().withoutPadding().encodeToString(keys.make(alias))
-        val made = api.createKey(base, "", "session-1", "anna", "Phone", spki, alias)
+        val made = api.createKey(base, Pin(), "session-1", "anna", "Phone", spki, alias)
         assertEquals(42L, made.id)
         val body = JSONObject(bodies.single())
         assertEquals("Phone", body.getString("label"))
@@ -235,7 +235,7 @@ class ServerApiBoundTest {
         bound = false // a session of the password: no header of its own, only the body's proof
         val spki = Base64.getUrlEncoder().withoutPadding().encodeToString(keys.make(alias))
         clockOffs = 1
-        api.createKey(base, "", "session-1", "anna", "Phone", spki, alias)
+        api.createKey(base, Pin(), "session-1", "anna", "Phone", spki, alias)
         assertEquals(2, bodies.size)
         val first = JSONObject(bodies[0]).getString("bind_proof")
         val second = JSONObject(bodies[1]).getString("bind_proof")
@@ -250,7 +250,7 @@ class ServerApiBoundTest {
         // a clock off carries the same password's proof, which the server judges after the body's (AP KeyLife, D32-A)
         val spki = Base64.getUrlEncoder().withoutPadding().encodeToString(keys.make(alias))
         clockOffs = 1
-        val made = api.createKey(base, "", "session-1", "anna", "Phone", spki, alias, proof = "proof-1")
+        val made = api.createKey(base, Pin(), "session-1", "anna", "Phone", spki, alias, proof = "proof-1")
         assertEquals(42L, made.id)
         assertEquals(listOf("proof-1", "proof-1"), passwords)
         assertTrue("the session's own signature on both", headers.all { it.isNotEmpty() })
@@ -260,7 +260,7 @@ class ServerApiBoundTest {
     @Test
     fun aKeyIsMadeWithoutBindingWhereNoneIsAsked() {
         bound = false
-        api.createKey(base, "", "session-1", "anna", "Phone")
+        api.createKey(base, Pin(), "session-1", "anna", "Phone")
         val body = JSONObject(bodies.single())
         assertFalse(body.has("bind_key"))
         assertFalse(body.has("bind_proof"))
@@ -268,7 +268,7 @@ class ServerApiBoundTest {
 
     @Test
     fun aServerSaysWhetherItCanBind() {
-        assertTrue(api.canBind(base, ""))
+        assertTrue(api.canBind(base, Pin()))
         assertEquals("healthz asks no bearer: no header", listOf(""), headers)
     }
 
@@ -276,7 +276,7 @@ class ServerApiBoundTest {
     fun aSigningKeyTheBridgeNoLongerGivesIsBindGoneAndNothingIsSent() {
         keys.delete(alias)
         try {
-            api.me(base, "", "session-1")
+            api.me(base, Pin(), "session-1")
             fail("no answer expected")
         } catch (e: BindGone) {
             assertNotNull(e)

@@ -1,0 +1,276 @@
+{
+  "note": "Signed answers of the server (docs/api-v1.md, \"The signed answer\"), with what the app asked and saw, and whether an app that pins the CA key takes each at the time given. The CA key is the fake one of internal/store/testdata/identity_key_vector.json; certificates and signatures are test data of no box.",
+  "ca_public_spki_der_base64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA==",
+  "node_id": "01a27716-ecd7-7466-b31d-8704cb19a1d5",
+  "at": "2026-12-15T12:00:00Z",
+  "cases": [
+    {
+      "name": "the certificate of the connection",
+      "taken": true,
+      "asked": {
+        "purpose": "address",
+        "nonce": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        "origin": "https://massimo.example.invalid"
+      },
+      "seen_certificate_der_base64": "MIIBtTCCAVqgAwIBAgIRAIVrxftCSBjiLdy8x97dmcswCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjE0MTEwMDAwWhcNMjkwMzE4MTEwMDAwWjAVMRMwEQYDVQQDEwpzYW1wbGUtYm94MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECybyBGPLLG66m/e7w/OuSGXnFlpNsPvVCkfrnhxt6SPqk7lt2hD1eGtlkTBNJF3W5vebQR1fP3cv16c31sHbNaN+MHwwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUz9PRUyoHSW0K+K8D7b4u5sZ3wHcwJgYDVR0RBB8wHYIKc2FtcGxlLWJveIIJbG9jYWxob3N0hwR/AAABMAoGCCqGSM49BAMCA0kAMEYCIQCew+ZTQ/cWTWcgOLP1PUbx/vK6tFa6TUDH3sWUCjcLOAIhAN6Az+Co08N+4yVHyXQ6n86CKOMlXmtUu49XcW207JDv",
+      "answer": {
+        "text": "massimo server proof v1\naddress\nAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\n01a27716-ecd7-7466-b31d-8704cb19a1d5\ncert\nSHA256:5B:64:8F:D2:B3:38:4B:59:32:7B:11:33:B3:5C:DB:13:12:4E:E5:15:02:BE:ED:37:19:5B:21:B4:19:A3:2F:29",
+        "signature": "MEUCIQDJMkI5yHNWmevVbhfGNNd+gHp5E9Dzl7gLxa2zFOHmqgIgZmWhftJZNpS2dXuS9KxoQTtjpP4N1yNGl6d/It6MQsM=",
+        "certificate": "MIIBljCCATygAwIBAgIRALKLwEwDtOFsevqyKT2WzkQwCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjEzMDAwMDAwWhcNMjkwMzE3MDAwMDAwWjAfMR0wGwYDVQQDExRtYXNzaW1vIHNlcnZlciBwcm9vZjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFJdHvdVA54aAf8Pv33ySwBmlpZa7s/VbWUNjkBNZ7BGbv94+KV8leSBGIZhMeVvenRl29aKYajkaEKJuDrih0OjVjBUMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDJDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQYMBaAFM/T0VMqB0ltCvivA+2+LubGd8B3MAoGCCqGSM49BAMCA0gAMEUCIQC2jh+WQ8p9AH1u6YK52ERq2jLV1CVYj+nTsMId5RmpDwIgFPc7rPNOfCYNwZ6hTA/2clZxTWeSodU1b9CQEU9Wr4E=",
+        "ca_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA=="
+      }
+    },
+    {
+      "name": "the first of the proxy's certificates",
+      "taken": true,
+      "asked": {
+        "purpose": "address",
+        "nonce": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+        "origin": "https://massimo.example.invalid"
+      },
+      "seen_certificate_der_base64": "MIIBgDCCASagAwIBAgIBAzAKBggqhkjOPQQDAjAiMSAwHgYDVQQDExdtYXNzaW1vLmV4YW1wbGUuaW52YWxpZDAgFw0yNjAxMDEwMDAwMDBaGA8yMTI1MDEwMTAwMDAwMFowIjEgMB4GA1UEAxMXbWFzc2ltby5leGFtcGxlLmludmFsaWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAR1IOtpk+upi5/NuJi5yyKtLp+ZWyo76eFGnrZlof2t0MzNULyn9LIJqqwHFmQnMhg9P6nmr/DnJOa3rGdU+FiAo0swSTAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwEwIgYDVR0RBBswGYIXbWFzc2ltby5leGFtcGxlLmludmFsaWQwCgYIKoZIzj0EAwIDSAAwRQIgA24MaCMSN0MLCGCMl6zwtaxut1g8UbfiuGziVs6aMr4CIQDVuvlDCV5xEHbc58SxtwomAEt0wU6cxHNbYH67UlrR7A==",
+      "answer": {
+        "text": "massimo server proof v1\naddress\nAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=\n01a27716-ecd7-7466-b31d-8704cb19a1d5\ncert\nSHA256:4C:AD:78:93:4A:A7:59:15:D2:3D:A9:F3:D5:CB:32:42:D8:2B:F7:D9:22:A2:7C:09:B5:AE:76:41:FA:DF:E3:85,SHA256:9B:BF:E5:E9:F8:BF:31:46:DE:D9:A4:4A:16:2B:74:A4:6F:CC:A7:4A:96:AA:69:1E:0B:C6:05:4B:02:57:01:FD",
+        "signature": "MEUCIQDK1yS1RFHKSJnUM4auQdPXs3mCXKAL0t//9u5zNSb+MwIgUCLZNEfd5y3M/U45WNwEELnTrwE4pcVDv/LjT7FC2Wk=",
+        "certificate": "MIIBljCCATygAwIBAgIRALKLwEwDtOFsevqyKT2WzkQwCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjEzMDAwMDAwWhcNMjkwMzE3MDAwMDAwWjAfMR0wGwYDVQQDExRtYXNzaW1vIHNlcnZlciBwcm9vZjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFJdHvdVA54aAf8Pv33ySwBmlpZa7s/VbWUNjkBNZ7BGbv94+KV8leSBGIZhMeVvenRl29aKYajkaEKJuDrih0OjVjBUMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDJDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQYMBaAFM/T0VMqB0ltCvivA+2+LubGd8B3MAoGCCqGSM49BAMCA0gAMEUCIQC2jh+WQ8p9AH1u6YK52ERq2jLV1CVYj+nTsMId5RmpDwIgFPc7rPNOfCYNwZ6hTA/2clZxTWeSodU1b9CQEU9Wr4E=",
+        "ca_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA=="
+      }
+    },
+    {
+      "name": "the second of the proxy's certificates",
+      "taken": true,
+      "asked": {
+        "purpose": "address",
+        "nonce": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
+        "origin": "https://massimo.example.invalid"
+      },
+      "seen_certificate_der_base64": "MIIBfzCCASagAwIBAgIBAzAKBggqhkjOPQQDAjAiMSAwHgYDVQQDExdtYXNzaW1vLmV4YW1wbGUuaW52YWxpZDAgFw0yNjAxMDEwMDAwMDBaGA8yMTI1MDEwMTAwMDAwMFowIjEgMB4GA1UEAxMXbWFzc2ltby5leGFtcGxlLmludmFsaWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAS4wjLVAtVUdDXu8rJhmapOMeUSAUxku4FbF48xPjZDbR2+oJfCDr+0BaRmMmAgynnddWjsPZqafYz0O14YlB9io0swSTAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwEwIgYDVR0RBBswGYIXbWFzc2ltby5leGFtcGxlLmludmFsaWQwCgYIKoZIzj0EAwIDRwAwRAIgcKT9f/IG+vKYAz5Q0/Hs2H72lCZ1J//G2rXK3ZTHF2QCIFtWAAU+GT5TKVHxXhFUSuu+zT2YBhA0va7jKsFBsr5M",
+      "answer": {
+        "text": "massimo server proof v1\naddress\nAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=\n01a27716-ecd7-7466-b31d-8704cb19a1d5\ncert\nSHA256:4C:AD:78:93:4A:A7:59:15:D2:3D:A9:F3:D5:CB:32:42:D8:2B:F7:D9:22:A2:7C:09:B5:AE:76:41:FA:DF:E3:85,SHA256:9B:BF:E5:E9:F8:BF:31:46:DE:D9:A4:4A:16:2B:74:A4:6F:CC:A7:4A:96:AA:69:1E:0B:C6:05:4B:02:57:01:FD",
+        "signature": "MEQCIAj7iIOqUs9KI2IQDofbesT1XlS2bMa4o2LvkXRdorj4AiBalbJ/c7gVxET7+fP9W70rVK7qYCc2LYjZNnExt48SCg==",
+        "certificate": "MIIBljCCATygAwIBAgIRALKLwEwDtOFsevqyKT2WzkQwCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjEzMDAwMDAwWhcNMjkwMzE3MDAwMDAwWjAfMR0wGwYDVQQDExRtYXNzaW1vIHNlcnZlciBwcm9vZjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFJdHvdVA54aAf8Pv33ySwBmlpZa7s/VbWUNjkBNZ7BGbv94+KV8leSBGIZhMeVvenRl29aKYajkaEKJuDrih0OjVjBUMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDJDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQYMBaAFM/T0VMqB0ltCvivA+2+LubGd8B3MAoGCCqGSM49BAMCA0gAMEUCIQC2jh+WQ8p9AH1u6YK52ERq2jLV1CVYj+nTsMId5RmpDwIgFPc7rPNOfCYNwZ6hTA/2clZxTWeSodU1b9CQEU9Wr4E=",
+        "ca_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA=="
+      }
+    },
+    {
+      "name": "the origin used",
+      "taken": true,
+      "asked": {
+        "purpose": "address",
+        "nonce": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+        "origin": "https://massimo.example.invalid"
+      },
+      "seen_certificate_der_base64": "MIIBgDCCASagAwIBAgIBAzAKBggqhkjOPQQDAjAiMSAwHgYDVQQDExdtYXNzaW1vLmV4YW1wbGUuaW52YWxpZDAgFw0yNjAxMDEwMDAwMDBaGA8yMTI1MDEwMTAwMDAwMFowIjEgMB4GA1UEAxMXbWFzc2ltby5leGFtcGxlLmludmFsaWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAR1IOtpk+upi5/NuJi5yyKtLp+ZWyo76eFGnrZlof2t0MzNULyn9LIJqqwHFmQnMhg9P6nmr/DnJOa3rGdU+FiAo0swSTAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwEwIgYDVR0RBBswGYIXbWFzc2ltby5leGFtcGxlLmludmFsaWQwCgYIKoZIzj0EAwIDSAAwRQIgA24MaCMSN0MLCGCMl6zwtaxut1g8UbfiuGziVs6aMr4CIQDVuvlDCV5xEHbc58SxtwomAEt0wU6cxHNbYH67UlrR7A==",
+      "answer": {
+        "text": "massimo server proof v1\naddress\nBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=\n01a27716-ecd7-7466-b31d-8704cb19a1d5\norigin\nhttps://massimo.example.invalid",
+        "signature": "MEYCIQCeUTiVFH0U/dVfr5OCvBOvLcEzWGBSJ8prQtMZCWbefQIhAIoa71I1c2QYo6K4lygllsuhpuCXXxRZ3m8DE1vigA00",
+        "certificate": "MIIBljCCATygAwIBAgIRALKLwEwDtOFsevqyKT2WzkQwCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjEzMDAwMDAwWhcNMjkwMzE3MDAwMDAwWjAfMR0wGwYDVQQDExRtYXNzaW1vIHNlcnZlciBwcm9vZjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFJdHvdVA54aAf8Pv33ySwBmlpZa7s/VbWUNjkBNZ7BGbv94+KV8leSBGIZhMeVvenRl29aKYajkaEKJuDrih0OjVjBUMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDJDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQYMBaAFM/T0VMqB0ltCvivA+2+LubGd8B3MAoGCCqGSM49BAMCA0gAMEUCIQC2jh+WQ8p9AH1u6YK52ERq2jLV1CVYj+nTsMId5RmpDwIgFPc7rPNOfCYNwZ6hTA/2clZxTWeSodU1b9CQEU9Wr4E=",
+        "ca_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA=="
+      }
+    },
+    {
+      "name": "another certificate than the one seen",
+      "taken": false,
+      "refused_for": "value",
+      "asked": {
+        "purpose": "address",
+        "nonce": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU=",
+        "origin": "https://massimo.example.invalid"
+      },
+      "seen_certificate_der_base64": "MIIBgDCCASagAwIBAgIBAzAKBggqhkjOPQQDAjAiMSAwHgYDVQQDExdtYXNzaW1vLmV4YW1wbGUuaW52YWxpZDAgFw0yNjAxMDEwMDAwMDBaGA8yMTI1MDEwMTAwMDAwMFowIjEgMB4GA1UEAxMXbWFzc2ltby5leGFtcGxlLmludmFsaWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAR1IOtpk+upi5/NuJi5yyKtLp+ZWyo76eFGnrZlof2t0MzNULyn9LIJqqwHFmQnMhg9P6nmr/DnJOa3rGdU+FiAo0swSTAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwEwIgYDVR0RBBswGYIXbWFzc2ltby5leGFtcGxlLmludmFsaWQwCgYIKoZIzj0EAwIDSAAwRQIgA24MaCMSN0MLCGCMl6zwtaxut1g8UbfiuGziVs6aMr4CIQDVuvlDCV5xEHbc58SxtwomAEt0wU6cxHNbYH67UlrR7A==",
+      "answer": {
+        "text": "massimo server proof v1\naddress\nBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU=\n01a27716-ecd7-7466-b31d-8704cb19a1d5\ncert\nSHA256:5B:64:8F:D2:B3:38:4B:59:32:7B:11:33:B3:5C:DB:13:12:4E:E5:15:02:BE:ED:37:19:5B:21:B4:19:A3:2F:29",
+        "signature": "MEQCIAJCOcG9dFb5x+8pEA96Yhz7xp4HNBNmH2XYNL3lD4WlAiBO7JNHYm5QLS9iVvhh7kFw4szqIoFhk7q1v85KxTOSoQ==",
+        "certificate": "MIIBljCCATygAwIBAgIRALKLwEwDtOFsevqyKT2WzkQwCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjEzMDAwMDAwWhcNMjkwMzE3MDAwMDAwWjAfMR0wGwYDVQQDExRtYXNzaW1vIHNlcnZlciBwcm9vZjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFJdHvdVA54aAf8Pv33ySwBmlpZa7s/VbWUNjkBNZ7BGbv94+KV8leSBGIZhMeVvenRl29aKYajkaEKJuDrih0OjVjBUMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDJDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQYMBaAFM/T0VMqB0ltCvivA+2+LubGd8B3MAoGCCqGSM49BAMCA0gAMEUCIQC2jh+WQ8p9AH1u6YK52ERq2jLV1CVYj+nTsMId5RmpDwIgFPc7rPNOfCYNwZ6hTA/2clZxTWeSodU1b9CQEU9Wr4E=",
+        "ca_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA=="
+      }
+    },
+    {
+      "name": "a certificate none of the proxy's",
+      "taken": false,
+      "refused_for": "value",
+      "asked": {
+        "purpose": "address",
+        "nonce": "BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY=",
+        "origin": "https://massimo.example.invalid"
+      },
+      "seen_certificate_der_base64": "MIIBtTCCAVqgAwIBAgIRAIVrxftCSBjiLdy8x97dmcswCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjE0MTEwMDAwWhcNMjkwMzE4MTEwMDAwWjAVMRMwEQYDVQQDEwpzYW1wbGUtYm94MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECybyBGPLLG66m/e7w/OuSGXnFlpNsPvVCkfrnhxt6SPqk7lt2hD1eGtlkTBNJF3W5vebQR1fP3cv16c31sHbNaN+MHwwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUz9PRUyoHSW0K+K8D7b4u5sZ3wHcwJgYDVR0RBB8wHYIKc2FtcGxlLWJveIIJbG9jYWxob3N0hwR/AAABMAoGCCqGSM49BAMCA0kAMEYCIQCew+ZTQ/cWTWcgOLP1PUbx/vK6tFa6TUDH3sWUCjcLOAIhAN6Az+Co08N+4yVHyXQ6n86CKOMlXmtUu49XcW207JDv",
+      "answer": {
+        "text": "massimo server proof v1\naddress\nBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY=\n01a27716-ecd7-7466-b31d-8704cb19a1d5\ncert\nSHA256:4C:AD:78:93:4A:A7:59:15:D2:3D:A9:F3:D5:CB:32:42:D8:2B:F7:D9:22:A2:7C:09:B5:AE:76:41:FA:DF:E3:85,SHA256:9B:BF:E5:E9:F8:BF:31:46:DE:D9:A4:4A:16:2B:74:A4:6F:CC:A7:4A:96:AA:69:1E:0B:C6:05:4B:02:57:01:FD",
+        "signature": "MEQCIHZUI3LMtIRoN08uYipxfxZZkv2/IYK015Fi4j3A7HegAiBlD913D39aPnysrv6kjlBh0m/44WbVSmp/ivOztrYDQg==",
+        "certificate": "MIIBljCCATygAwIBAgIRALKLwEwDtOFsevqyKT2WzkQwCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjEzMDAwMDAwWhcNMjkwMzE3MDAwMDAwWjAfMR0wGwYDVQQDExRtYXNzaW1vIHNlcnZlciBwcm9vZjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFJdHvdVA54aAf8Pv33ySwBmlpZa7s/VbWUNjkBNZ7BGbv94+KV8leSBGIZhMeVvenRl29aKYajkaEKJuDrih0OjVjBUMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDJDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQYMBaAFM/T0VMqB0ltCvivA+2+LubGd8B3MAoGCCqGSM49BAMCA0gAMEUCIQC2jh+WQ8p9AH1u6YK52ERq2jLV1CVYj+nTsMId5RmpDwIgFPc7rPNOfCYNwZ6hTA/2clZxTWeSodU1b9CQEU9Wr4E=",
+        "ca_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA=="
+      }
+    },
+    {
+      "name": "another origin than the one used",
+      "taken": false,
+      "refused_for": "value",
+      "asked": {
+        "purpose": "address",
+        "nonce": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+        "origin": "https://other.example.invalid"
+      },
+      "seen_certificate_der_base64": "MIIBgDCCASagAwIBAgIBAzAKBggqhkjOPQQDAjAiMSAwHgYDVQQDExdtYXNzaW1vLmV4YW1wbGUuaW52YWxpZDAgFw0yNjAxMDEwMDAwMDBaGA8yMTI1MDEwMTAwMDAwMFowIjEgMB4GA1UEAxMXbWFzc2ltby5leGFtcGxlLmludmFsaWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAR1IOtpk+upi5/NuJi5yyKtLp+ZWyo76eFGnrZlof2t0MzNULyn9LIJqqwHFmQnMhg9P6nmr/DnJOa3rGdU+FiAo0swSTAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwEwIgYDVR0RBBswGYIXbWFzc2ltby5leGFtcGxlLmludmFsaWQwCgYIKoZIzj0EAwIDSAAwRQIgA24MaCMSN0MLCGCMl6zwtaxut1g8UbfiuGziVs6aMr4CIQDVuvlDCV5xEHbc58SxtwomAEt0wU6cxHNbYH67UlrR7A==",
+      "answer": {
+        "text": "massimo server proof v1\naddress\nBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=\n01a27716-ecd7-7466-b31d-8704cb19a1d5\norigin\nhttps://massimo.example.invalid",
+        "signature": "MEQCIHZDM++BcLdkC3f2Ibu50xg0g5cxsF5t1TS3LeHIOnzzAiBzZIGM/3VnJ8uzimeS0/j1i+OXhbHWM9RUBz8h78OmAw==",
+        "certificate": "MIIBljCCATygAwIBAgIRALKLwEwDtOFsevqyKT2WzkQwCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjEzMDAwMDAwWhcNMjkwMzE3MDAwMDAwWjAfMR0wGwYDVQQDExRtYXNzaW1vIHNlcnZlciBwcm9vZjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFJdHvdVA54aAf8Pv33ySwBmlpZa7s/VbWUNjkBNZ7BGbv94+KV8leSBGIZhMeVvenRl29aKYajkaEKJuDrih0OjVjBUMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDJDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQYMBaAFM/T0VMqB0ltCvivA+2+LubGd8B3MAoGCCqGSM49BAMCA0gAMEUCIQC2jh+WQ8p9AH1u6YK52ERq2jLV1CVYj+nTsMId5RmpDwIgFPc7rPNOfCYNwZ6hTA/2clZxTWeSodU1b9CQEU9Wr4E=",
+        "ca_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA=="
+      }
+    },
+    {
+      "name": "another random number",
+      "taken": false,
+      "refused_for": "nonce",
+      "asked": {
+        "purpose": "address",
+        "nonce": "//////////////////////////////////////////8=",
+        "origin": "https://massimo.example.invalid"
+      },
+      "seen_certificate_der_base64": "MIIBtTCCAVqgAwIBAgIRAIVrxftCSBjiLdy8x97dmcswCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjE0MTEwMDAwWhcNMjkwMzE4MTEwMDAwWjAVMRMwEQYDVQQDEwpzYW1wbGUtYm94MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECybyBGPLLG66m/e7w/OuSGXnFlpNsPvVCkfrnhxt6SPqk7lt2hD1eGtlkTBNJF3W5vebQR1fP3cv16c31sHbNaN+MHwwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUz9PRUyoHSW0K+K8D7b4u5sZ3wHcwJgYDVR0RBB8wHYIKc2FtcGxlLWJveIIJbG9jYWxob3N0hwR/AAABMAoGCCqGSM49BAMCA0kAMEYCIQCew+ZTQ/cWTWcgOLP1PUbx/vK6tFa6TUDH3sWUCjcLOAIhAN6Az+Co08N+4yVHyXQ6n86CKOMlXmtUu49XcW207JDv",
+      "answer": {
+        "text": "massimo server proof v1\naddress\nCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg=\n01a27716-ecd7-7466-b31d-8704cb19a1d5\ncert\nSHA256:5B:64:8F:D2:B3:38:4B:59:32:7B:11:33:B3:5C:DB:13:12:4E:E5:15:02:BE:ED:37:19:5B:21:B4:19:A3:2F:29",
+        "signature": "MEYCIQDACACrt+Z3t3WXjwDPSiOeI5yMzy2YBN6jjAN29moMuQIhAMAhURxRJcgwUToTb+TQ4qm9OsCdSHTtgLrKq2oluYh3",
+        "certificate": "MIIBljCCATygAwIBAgIRALKLwEwDtOFsevqyKT2WzkQwCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjEzMDAwMDAwWhcNMjkwMzE3MDAwMDAwWjAfMR0wGwYDVQQDExRtYXNzaW1vIHNlcnZlciBwcm9vZjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFJdHvdVA54aAf8Pv33ySwBmlpZa7s/VbWUNjkBNZ7BGbv94+KV8leSBGIZhMeVvenRl29aKYajkaEKJuDrih0OjVjBUMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDJDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQYMBaAFM/T0VMqB0ltCvivA+2+LubGd8B3MAoGCCqGSM49BAMCA0gAMEUCIQC2jh+WQ8p9AH1u6YK52ERq2jLV1CVYj+nTsMId5RmpDwIgFPc7rPNOfCYNwZ6hTA/2clZxTWeSodU1b9CQEU9Wr4E=",
+        "ca_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA=="
+      }
+    },
+    {
+      "name": "another node id",
+      "taken": false,
+      "refused_for": "node",
+      "asked": {
+        "purpose": "address",
+        "nonce": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=",
+        "origin": "https://massimo.example.invalid"
+      },
+      "seen_certificate_der_base64": "MIIBtTCCAVqgAwIBAgIRAIVrxftCSBjiLdy8x97dmcswCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjE0MTEwMDAwWhcNMjkwMzE4MTEwMDAwWjAVMRMwEQYDVQQDEwpzYW1wbGUtYm94MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECybyBGPLLG66m/e7w/OuSGXnFlpNsPvVCkfrnhxt6SPqk7lt2hD1eGtlkTBNJF3W5vebQR1fP3cv16c31sHbNaN+MHwwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUz9PRUyoHSW0K+K8D7b4u5sZ3wHcwJgYDVR0RBB8wHYIKc2FtcGxlLWJveIIJbG9jYWxob3N0hwR/AAABMAoGCCqGSM49BAMCA0kAMEYCIQCew+ZTQ/cWTWcgOLP1PUbx/vK6tFa6TUDH3sWUCjcLOAIhAN6Az+Co08N+4yVHyXQ6n86CKOMlXmtUu49XcW207JDv",
+      "answer": {
+        "text": "massimo server proof v1\naddress\nCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=\n00000000-0000-7000-8000-000000000002\ncert\nSHA256:5B:64:8F:D2:B3:38:4B:59:32:7B:11:33:B3:5C:DB:13:12:4E:E5:15:02:BE:ED:37:19:5B:21:B4:19:A3:2F:29",
+        "signature": "MEYCIQC1axG5GsKdR32zldX3HoiZyxAaVD803tnE0OqEgigbGwIhAPU+4fH4fAtZnpOLVnm62zmkfMVtgr9Zl6E+wMcT96IB",
+        "certificate": "MIIBljCCATygAwIBAgIRALKLwEwDtOFsevqyKT2WzkQwCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjEzMDAwMDAwWhcNMjkwMzE3MDAwMDAwWjAfMR0wGwYDVQQDExRtYXNzaW1vIHNlcnZlciBwcm9vZjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFJdHvdVA54aAf8Pv33ySwBmlpZa7s/VbWUNjkBNZ7BGbv94+KV8leSBGIZhMeVvenRl29aKYajkaEKJuDrih0OjVjBUMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDJDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQYMBaAFM/T0VMqB0ltCvivA+2+LubGd8B3MAoGCCqGSM49BAMCA0gAMEUCIQC2jh+WQ8p9AH1u6YK52ERq2jLV1CVYj+nTsMId5RmpDwIgFPc7rPNOfCYNwZ6hTA/2clZxTWeSodU1b9CQEU9Wr4E=",
+        "ca_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA=="
+      }
+    },
+    {
+      "name": "another purpose",
+      "taken": false,
+      "refused_for": "purpose",
+      "asked": {
+        "purpose": "address",
+        "nonce": "CgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgo=",
+        "origin": "https://massimo.example.invalid"
+      },
+      "seen_certificate_der_base64": "MIIBtTCCAVqgAwIBAgIRAIVrxftCSBjiLdy8x97dmcswCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjE0MTEwMDAwWhcNMjkwMzE4MTEwMDAwWjAVMRMwEQYDVQQDEwpzYW1wbGUtYm94MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECybyBGPLLG66m/e7w/OuSGXnFlpNsPvVCkfrnhxt6SPqk7lt2hD1eGtlkTBNJF3W5vebQR1fP3cv16c31sHbNaN+MHwwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUz9PRUyoHSW0K+K8D7b4u5sZ3wHcwJgYDVR0RBB8wHYIKc2FtcGxlLWJveIIJbG9jYWxob3N0hwR/AAABMAoGCCqGSM49BAMCA0kAMEYCIQCew+ZTQ/cWTWcgOLP1PUbx/vK6tFa6TUDH3sWUCjcLOAIhAN6Az+Co08N+4yVHyXQ6n86CKOMlXmtUu49XcW207JDv",
+      "answer": {
+        "text": "massimo server proof v1\nsession\nCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgo=\n01a27716-ecd7-7466-b31d-8704cb19a1d5\ncert\nSHA256:5B:64:8F:D2:B3:38:4B:59:32:7B:11:33:B3:5C:DB:13:12:4E:E5:15:02:BE:ED:37:19:5B:21:B4:19:A3:2F:29",
+        "signature": "MEYCIQCAScMuGNooxhEljBEfHgpd1fbQWtShJKsj/kAwzNkeUAIhAJaM863A0X/V8+Lbur87DVOZWT/qzuWzOC+WcNGzO0Be",
+        "certificate": "MIIBljCCATygAwIBAgIRALKLwEwDtOFsevqyKT2WzkQwCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjEzMDAwMDAwWhcNMjkwMzE3MDAwMDAwWjAfMR0wGwYDVQQDExRtYXNzaW1vIHNlcnZlciBwcm9vZjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFJdHvdVA54aAf8Pv33ySwBmlpZa7s/VbWUNjkBNZ7BGbv94+KV8leSBGIZhMeVvenRl29aKYajkaEKJuDrih0OjVjBUMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDJDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQYMBaAFM/T0VMqB0ltCvivA+2+LubGd8B3MAoGCCqGSM49BAMCA0gAMEUCIQC2jh+WQ8p9AH1u6YK52ERq2jLV1CVYj+nTsMId5RmpDwIgFPc7rPNOfCYNwZ6hTA/2clZxTWeSodU1b9CQEU9Wr4E=",
+        "ca_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA=="
+      }
+    },
+    {
+      "name": "another label",
+      "taken": false,
+      "refused_for": "label",
+      "asked": {
+        "purpose": "address",
+        "nonce": "CwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCws=",
+        "origin": "https://massimo.example.invalid"
+      },
+      "seen_certificate_der_base64": "MIIBtTCCAVqgAwIBAgIRAIVrxftCSBjiLdy8x97dmcswCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjE0MTEwMDAwWhcNMjkwMzE4MTEwMDAwWjAVMRMwEQYDVQQDEwpzYW1wbGUtYm94MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECybyBGPLLG66m/e7w/OuSGXnFlpNsPvVCkfrnhxt6SPqk7lt2hD1eGtlkTBNJF3W5vebQR1fP3cv16c31sHbNaN+MHwwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUz9PRUyoHSW0K+K8D7b4u5sZ3wHcwJgYDVR0RBB8wHYIKc2FtcGxlLWJveIIJbG9jYWxob3N0hwR/AAABMAoGCCqGSM49BAMCA0kAMEYCIQCew+ZTQ/cWTWcgOLP1PUbx/vK6tFa6TUDH3sWUCjcLOAIhAN6Az+Co08N+4yVHyXQ6n86CKOMlXmtUu49XcW207JDv",
+      "answer": {
+        "text": "massimo server proof v2\naddress\nCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCws=\n01a27716-ecd7-7466-b31d-8704cb19a1d5\ncert\nSHA256:5B:64:8F:D2:B3:38:4B:59:32:7B:11:33:B3:5C:DB:13:12:4E:E5:15:02:BE:ED:37:19:5B:21:B4:19:A3:2F:29",
+        "signature": "MEQCICRj5D0N2vuyHEQKaXVjKDvSqeZnmwKS/+S+WilmEnrRAiBj1pteuqYhGwpOhVUXmXaeumdEhbgawLuL9YWIuU4CIg==",
+        "certificate": "MIIBljCCATygAwIBAgIRALKLwEwDtOFsevqyKT2WzkQwCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjEzMDAwMDAwWhcNMjkwMzE3MDAwMDAwWjAfMR0wGwYDVQQDExRtYXNzaW1vIHNlcnZlciBwcm9vZjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFJdHvdVA54aAf8Pv33ySwBmlpZa7s/VbWUNjkBNZ7BGbv94+KV8leSBGIZhMeVvenRl29aKYajkaEKJuDrih0OjVjBUMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDJDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQYMBaAFM/T0VMqB0ltCvivA+2+LubGd8B3MAoGCCqGSM49BAMCA0gAMEUCIQC2jh+WQ8p9AH1u6YK52ERq2jLV1CVYj+nTsMId5RmpDwIgFPc7rPNOfCYNwZ6hTA/2clZxTWeSodU1b9CQEU9Wr4E=",
+        "ca_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA=="
+      }
+    },
+    {
+      "name": "a text changed after the signature",
+      "taken": false,
+      "refused_for": "signature",
+      "asked": {
+        "purpose": "address",
+        "nonce": "DAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw=",
+        "origin": "https://massimo.example.invalid"
+      },
+      "seen_certificate_der_base64": "MIIBgDCCASagAwIBAgIBAzAKBggqhkjOPQQDAjAiMSAwHgYDVQQDExdtYXNzaW1vLmV4YW1wbGUuaW52YWxpZDAgFw0yNjAxMDEwMDAwMDBaGA8yMTI1MDEwMTAwMDAwMFowIjEgMB4GA1UEAxMXbWFzc2ltby5leGFtcGxlLmludmFsaWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAR1IOtpk+upi5/NuJi5yyKtLp+ZWyo76eFGnrZlof2t0MzNULyn9LIJqqwHFmQnMhg9P6nmr/DnJOa3rGdU+FiAo0swSTAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwEwIgYDVR0RBBswGYIXbWFzc2ltby5leGFtcGxlLmludmFsaWQwCgYIKoZIzj0EAwIDSAAwRQIgA24MaCMSN0MLCGCMl6zwtaxut1g8UbfiuGziVs6aMr4CIQDVuvlDCV5xEHbc58SxtwomAEt0wU6cxHNbYH67UlrR7A==",
+      "answer": {
+        "text": "massimo server proof v1\naddress\nDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw=\n01a27716-ecd7-7466-b31d-8704cb19a1d5\ncert\nSHA256:4C:AD:78:93:4A:A7:59:15:D2:3D:A9:F3:D5:CB:32:42:D8:2B:F7:D9:22:A2:7C:09:B5:AE:76:41:FA:DF:E3:85",
+        "signature": "MEYCIQD2gNbwh1isrocn6jgxsHABz8mdKnLiQRV5lDK9QphY4QIhAKT7hzqX5DLyw2tYR1K7dLEB/G7pDwJtWcGIqX+EpLde",
+        "certificate": "MIIBljCCATygAwIBAgIRALKLwEwDtOFsevqyKT2WzkQwCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjEzMDAwMDAwWhcNMjkwMzE3MDAwMDAwWjAfMR0wGwYDVQQDExRtYXNzaW1vIHNlcnZlciBwcm9vZjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFJdHvdVA54aAf8Pv33ySwBmlpZa7s/VbWUNjkBNZ7BGbv94+KV8leSBGIZhMeVvenRl29aKYajkaEKJuDrih0OjVjBUMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDJDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQYMBaAFM/T0VMqB0ltCvivA+2+LubGd8B3MAoGCCqGSM49BAMCA0gAMEUCIQC2jh+WQ8p9AH1u6YK52ERq2jLV1CVYj+nTsMId5RmpDwIgFPc7rPNOfCYNwZ6hTA/2clZxTWeSodU1b9CQEU9Wr4E=",
+        "ca_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA=="
+      }
+    },
+    {
+      "name": "signed by the box's server certificate",
+      "taken": false,
+      "refused_for": "name",
+      "asked": {
+        "purpose": "address",
+        "nonce": "DQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0=",
+        "origin": "https://massimo.example.invalid"
+      },
+      "seen_certificate_der_base64": "MIIBtTCCAVqgAwIBAgIRAIVrxftCSBjiLdy8x97dmcswCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjE0MTEwMDAwWhcNMjkwMzE4MTEwMDAwWjAVMRMwEQYDVQQDEwpzYW1wbGUtYm94MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECybyBGPLLG66m/e7w/OuSGXnFlpNsPvVCkfrnhxt6SPqk7lt2hD1eGtlkTBNJF3W5vebQR1fP3cv16c31sHbNaN+MHwwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUz9PRUyoHSW0K+K8D7b4u5sZ3wHcwJgYDVR0RBB8wHYIKc2FtcGxlLWJveIIJbG9jYWxob3N0hwR/AAABMAoGCCqGSM49BAMCA0kAMEYCIQCew+ZTQ/cWTWcgOLP1PUbx/vK6tFa6TUDH3sWUCjcLOAIhAN6Az+Co08N+4yVHyXQ6n86CKOMlXmtUu49XcW207JDv",
+      "answer": {
+        "text": "massimo server proof v1\naddress\nDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0=\n01a27716-ecd7-7466-b31d-8704cb19a1d5\ncert\nSHA256:5B:64:8F:D2:B3:38:4B:59:32:7B:11:33:B3:5C:DB:13:12:4E:E5:15:02:BE:ED:37:19:5B:21:B4:19:A3:2F:29",
+        "signature": "MEUCIGrWtmZpJy6IW4H5BtyDIc/YXJTJLlFiHWV0A+TEH1h2AiEA9wFCVBk/FoodIV6tTWdLAXFXt73OyB7FCJN4AqVVcmA=",
+        "certificate": "MIIBtTCCAVqgAwIBAgIRAIVrxftCSBjiLdy8x97dmcswCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjE0MTEwMDAwWhcNMjkwMzE4MTEwMDAwWjAVMRMwEQYDVQQDEwpzYW1wbGUtYm94MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECybyBGPLLG66m/e7w/OuSGXnFlpNsPvVCkfrnhxt6SPqk7lt2hD1eGtlkTBNJF3W5vebQR1fP3cv16c31sHbNaN+MHwwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUz9PRUyoHSW0K+K8D7b4u5sZ3wHcwJgYDVR0RBB8wHYIKc2FtcGxlLWJveIIJbG9jYWxob3N0hwR/AAABMAoGCCqGSM49BAMCA0kAMEYCIQCew+ZTQ/cWTWcgOLP1PUbx/vK6tFa6TUDH3sWUCjcLOAIhAN6Az+Co08N+4yVHyXQ6n86CKOMlXmtUu49XcW207JDv",
+        "ca_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA=="
+      }
+    },
+    {
+      "name": "signed under another CA",
+      "taken": false,
+      "refused_for": "ca",
+      "asked": {
+        "purpose": "address",
+        "nonce": "Dg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4=",
+        "origin": "https://massimo.example.invalid"
+      },
+      "seen_certificate_der_base64": "MIIBtTCCAVqgAwIBAgIRAIVrxftCSBjiLdy8x97dmcswCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjE0MTEwMDAwWhcNMjkwMzE4MTEwMDAwWjAVMRMwEQYDVQQDEwpzYW1wbGUtYm94MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECybyBGPLLG66m/e7w/OuSGXnFlpNsPvVCkfrnhxt6SPqk7lt2hD1eGtlkTBNJF3W5vebQR1fP3cv16c31sHbNaN+MHwwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUz9PRUyoHSW0K+K8D7b4u5sZ3wHcwJgYDVR0RBB8wHYIKc2FtcGxlLWJveIIJbG9jYWxob3N0hwR/AAABMAoGCCqGSM49BAMCA0kAMEYCIQCew+ZTQ/cWTWcgOLP1PUbx/vK6tFa6TUDH3sWUCjcLOAIhAN6Az+Co08N+4yVHyXQ6n86CKOMlXmtUu49XcW207JDv",
+      "answer": {
+        "text": "massimo server proof v1\naddress\nDg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4=\n01a27716-ecd7-7466-b31d-8704cb19a1d5\ncert\nSHA256:5B:64:8F:D2:B3:38:4B:59:32:7B:11:33:B3:5C:DB:13:12:4E:E5:15:02:BE:ED:37:19:5B:21:B4:19:A3:2F:29",
+        "signature": "MEQCIEBRPIxOpbPoyg4JwK7bNAoHzo0i1z/i4Zi1RZ7z9TlxAiB/IKKYMP6IhmgcVE93xu5tMVrDW2Npjl7A/MlLrCsYCQ==",
+        "certificate": "MIIBlzCCATygAwIBAgIRAJroXZt40hoeKFhra0OhtjUwCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgOTllNTk4YTAwHhcNMjYxMjEzMDAwMDAwWhcNMjkwMzE3MDAwMDAwWjAfMR0wGwYDVQQDExRtYXNzaW1vIHNlcnZlciBwcm9vZjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABLl47PBgW+uLf8mbsEROniE/8YplioKy0wumc5/INi1SSCAgSxpX7y77WpIsRq8BqHxC3GXMoRg+SQrnQdh4fMWjVjBUMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDJDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQYMBaAFEJjhjZyTWQkEFCivcY9ohT7dfL9MAoGCCqGSM49BAMCA0kAMEYCIQCDOWB/50xpD9iMh54zlY3KrCQzrPTmCcjlYeO6vFuy4gIhANu4qbaecRt11KLxUyCZyvF/iMFCFzvZvdwZuq2fwHch",
+        "ca_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEX6pNRo4B7LI4uD/fpP3pcwI+tPe11GE6PnYe4fxQVnzaD/8l7yzCA0MZYc9WOHyo+choQ9pVxnB8lp1qOr77tQ=="
+      }
+    },
+    {
+      "name": "an expired certificate",
+      "taken": false,
+      "refused_for": "dates",
+      "asked": {
+        "purpose": "address",
+        "nonce": "Dw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8=",
+        "origin": "https://massimo.example.invalid"
+      },
+      "seen_certificate_der_base64": "MIIBtTCCAVqgAwIBAgIRAIVrxftCSBjiLdy8x97dmcswCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjE0MTEwMDAwWhcNMjkwMzE4MTEwMDAwWjAVMRMwEQYDVQQDEwpzYW1wbGUtYm94MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECybyBGPLLG66m/e7w/OuSGXnFlpNsPvVCkfrnhxt6SPqk7lt2hD1eGtlkTBNJF3W5vebQR1fP3cv16c31sHbNaN+MHwwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUz9PRUyoHSW0K+K8D7b4u5sZ3wHcwJgYDVR0RBB8wHYIKc2FtcGxlLWJveIIJbG9jYWxob3N0hwR/AAABMAoGCCqGSM49BAMCA0kAMEYCIQCew+ZTQ/cWTWcgOLP1PUbx/vK6tFa6TUDH3sWUCjcLOAIhAN6Az+Co08N+4yVHyXQ6n86CKOMlXmtUu49XcW207JDv",
+      "answer": {
+        "text": "massimo server proof v1\naddress\nDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8=\n01a27716-ecd7-7466-b31d-8704cb19a1d5\ncert\nSHA256:5B:64:8F:D2:B3:38:4B:59:32:7B:11:33:B3:5C:DB:13:12:4E:E5:15:02:BE:ED:37:19:5B:21:B4:19:A3:2F:29",
+        "signature": "MEQCID4GEpQcApjxfZStlDvdxTCalLPIzLNmFtBxGmwvc+LjAiBPUe/oVqRRkaH93cWIXhXXQ15fPcwV6TnpJQ+6MnxqfQ==",
+        "certificate": "MIIBlTCCATugAwIBAgIQQOlSlI/drkmc7jdM/8JePjAKBggqhkjOPQQDAjAiMSAwHgYDVQQDExdNYXNzaW1vIGJveCBDQSBlMTAyNDAxNzAeFw0yMjEyMzEwMDAwMDBaFw0yNTA0MDQwMDAwMDBaMB8xHTAbBgNVBAMTFG1hc3NpbW8gc2VydmVyIHByb29mMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5oSO3JLZj8xOfJShkxMW0OTHZNcPKdt9xylKVriFPN2MXjBxRVLsbE7YjVsN08gW/UReQdw+brhdTFAI0lfD1qNWMFQwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMkMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUz9PRUyoHSW0K+K8D7b4u5sZ3wHcwCgYIKoZIzj0EAwIDSAAwRQIgCvNYnwOhEDZmht9Sd6zYndrCvKajeD21HdexWwTNNzUCIQCc+4grdSYQSmetAwyAyk7PkzWFpw6uziRTF6YRPo63Cw==",
+        "ca_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA=="
+      }
+    },
+    {
+      "name": "a certificate not yet valid",
+      "taken": false,
+      "refused_for": "dates",
+      "asked": {
+        "purpose": "address",
+        "nonce": "EBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBA=",
+        "origin": "https://massimo.example.invalid"
+      },
+      "seen_certificate_der_base64": "MIIBtTCCAVqgAwIBAgIRAIVrxftCSBjiLdy8x97dmcswCgYIKoZIzj0EAwIwIjEgMB4GA1UEAxMXTWFzc2ltbyBib3ggQ0EgZTEwMjQwMTcwHhcNMjYxMjE0MTEwMDAwWhcNMjkwMzE4MTEwMDAwWjAVMRMwEQYDVQQDEwpzYW1wbGUtYm94MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECybyBGPLLG66m/e7w/OuSGXnFlpNsPvVCkfrnhxt6SPqk7lt2hD1eGtlkTBNJF3W5vebQR1fP3cv16c31sHbNaN+MHwwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUz9PRUyoHSW0K+K8D7b4u5sZ3wHcwJgYDVR0RBB8wHYIKc2FtcGxlLWJveIIJbG9jYWxob3N0hwR/AAABMAoGCCqGSM49BAMCA0kAMEYCIQCew+ZTQ/cWTWcgOLP1PUbx/vK6tFa6TUDH3sWUCjcLOAIhAN6Az+Co08N+4yVHyXQ6n86CKOMlXmtUu49XcW207JDv",
+      "answer": {
+        "text": "massimo server proof v1\naddress\nEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBA=\n01a27716-ecd7-7466-b31d-8704cb19a1d5\ncert\nSHA256:5B:64:8F:D2:B3:38:4B:59:32:7B:11:33:B3:5C:DB:13:12:4E:E5:15:02:BE:ED:37:19:5B:21:B4:19:A3:2F:29",
+        "signature": "MEUCIG6k0Pn9D1aGiho74hkMFSQNhLj3wIOGSDkudheipXhEAiEA3Kj/2D+Y0vajCz83ZMBVtG6gs66MayZRqBIP1mcNsC0=",
+        "certificate": "MIIBljCCATugAwIBAgIQUi2tdHr7tEjVOtAsh6Gq0TAKBggqhkjOPQQDAjAiMSAwHgYDVQQDExdNYXNzaW1vIGJveCBDQSBlMTAyNDAxNzAeFw0yNjEyMzEwMDAwMDBaFw0yOTA0MDQwMDAwMDBaMB8xHTAbBgNVBAMTFG1hc3NpbW8gc2VydmVyIHByb29mMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/ilr2+SW9KqK23MMYkhDR2gVMlGJtHDYwbqQ+s/2j/0Rm2q4N3v1wChuQyJJGEMJqCj67dh9gmxa1qg2B0JMvKNWMFQwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMkMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUz9PRUyoHSW0K+K8D7b4u5sZ3wHcwCgYIKoZIzj0EAwIDSQAwRgIhAMiHi+IVR4tsq0IPkO5cupyoY9SGqSByEp13mf8/zT6cAiEAi/Eb/Ow2saD/AjR8w+2Kvh4uS7FN1REeIe8df7GPKU0=",
+        "ca_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE69qJA0piS7NHabAkAQXkwRMhWFySpCwrqGBwiF9ORW6CEYChiR3X+31kFUCXekzV6p2BuLWDoybtRGb3XvOroA=="
+      }
+    }
+  ]
+}

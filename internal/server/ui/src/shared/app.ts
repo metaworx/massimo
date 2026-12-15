@@ -58,12 +58,13 @@ export async function readApp(): Promise<void> {
   app.value = st;
 }
 
-/** The server the app opened the page for, as the sign-in card names it (signin/Server.tsx) and the rule of a new password takes its name (shared/password.tsx serverNames): its name, "" where it is the address; the address; its instance id and pinned fingerprint, "" for none. */
+/** The server the app opened the page for, as the sign-in card names it (signin/Server.tsx) and the rule of a new password takes its name (shared/password.tsx serverNames): its name, "" where it is the address; the address; its instance id, pinned fingerprint and the fingerprint of its pinned CA key, "" for none. */
 export interface CardServer {
   name: string;
   address: string;
   node: string;
   fp: string;
+  ca: string;
 }
 
 /**
@@ -88,7 +89,7 @@ export function serverOf(st: AppLoginStatus | null): CardServer | null {
   const address = u.origin + u.pathname.replace(/\/$/, "");
   const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const name = text(s.name);
-  return { name: name === address || name === u.host ? "" : name, address, node: text(s.node), fp: text(s.fp) };
+  return { name: name === address || name === u.host ? "" : name, address, node: text(s.node), fp: text(s.fp), ca: text(s.ca_fingerprint) };
 }
 
 /** appKeyId is the id of the key the phone keeps for this server (login.status's key_id, contract version 5), 0 for none, one not known, or in a browser. */

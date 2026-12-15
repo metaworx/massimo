@@ -11,6 +11,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Date
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
@@ -18,9 +19,17 @@ import javax.net.ssl.SSLContext
 /**
  * ServerApi makes the adapter's own requests (docs/app.md) at a server's
  * address [base], a URL ending in `/`, over a connection that trusts what
- * the probe trusts: a certificate the system trusts, or the server's pinned
- * fingerprint: the login by fingerprint's, and the check and the end of a
- * session the app holds. The page never sees what they carry, but for the
+ * the server's [Pin] and the probe do: the login by fingerprint's, and the
+ * check and the end of a session the app holds. For a server with a CA a
+ * request goes only to an address that showed it is the server's: a
+ * certificate that CA signed, or one the signed answer proved, asked first
+ * where neither is so ([Asker]; AP ServerTrust, "The signed answer"); never
+ * over plain HTTP ([Unproven], nothing sent). A server nothing is pinned of
+ * takes its CA key here, before a request goes to one of its `https://`
+ * addresses, where the address carries the key ([Asker.learn], D37-A): a key
+ * that only narrows, so that an address then takes what the app holds where
+ * the system trusts its certificate and the signed answer proves it.
+ * The page never sees what they carry, but for the
  * two messages of a proof of the password, which it makes (D162-A). No key,
  * token or proof is ever written to a log. Once [stopped] (the list's Exit, AP
  * MobileApp D91-A), no request is made: each call throws [StoppedIO] before
@@ -36,7 +45,12 @@ class ServerApi(
     private val stopped: () -> Boolean = { false },
     private val proofs: Proofs = Proofs.NONE,
     private val keyOver: (url: String) -> Boolean = Origins::keyAllowed,
+    private val proven: Proven = Proven(),
+    learnt: Learnt = Learnt.NONE,
+    private val now: () -> Date = { Date() },
 ) {
+    private val asker = Asker(userAgent, systemTrust, proven, learnt, TIMEOUT_MS, now)
+
     /**
      * KeyOverPlain is the refusal to make a key at, or send the kept key to, a
      * plain `http://` address ([Origins.keyAllowed], AP ServerTrust, D26-A,
@@ -167,11 +181,11 @@ class ServerApi(
     }
 
     /** me is the name of the user whose [session] it is (`GET /api/v1/me`). */
-    fun me(base: String, fp: String, session: String): String = whoami(base, fp, session).user
+    fun me(base: String, pin: Pin, session: String): String = whoami(base, pin, session).user
 
     /** whoami is whose [session] is (`GET /api/v1/me`): the user, and the key it was made from. */
-    fun whoami(base: String, fp: String, session: String): Me {
-        val o = request("GET", base, "api/v1/me", fp, session, null, HttpURLConnection.HTTP_OK)
+    fun whoami(base: String, pin: Pin, session: String): Me {
+        val o = request("GET", base, "api/v1/me", pin, session, null, HttpURLConnection.HTTP_OK)
         val user = o.optJSONObject("user")?.let { ServerStore.str(it, "name") } ?: ""
         if (user.isEmpty()) throw Failed(HttpURLConnection.HTTP_OK, "no user signed in")
         val token = o.optJSONObject("token")
@@ -186,8 +200,8 @@ class ServerApi(
     }
 
     /** tokens are the sessions and keys of [user]'s (`GET /api/v1/users/{name}/tokens`), asked with [bearer], the user's. */
-    fun tokens(base: String, fp: String, bearer: String, user: String): List<Token> {
-        val text = send("GET", base, "api/v1/users/${segment(user)}/tokens", fp, bearer, { null }, HttpURLConnection.HTTP_OK)
+    fun tokens(base: String, pin: Pin, bearer: String, user: String): List<Token> {
+        val text = send("GET", base, "api/v1/users/${segment(user)}/tokens", pin, bearer, { null }, HttpURLConnection.HTTP_OK)
         // an empty answer is no list: a list without tokens is "[]"
         if (text.isBlank()) throw Failed(HttpURLConnection.HTTP_OK, "no list of tokens in the answer")
         val a = try {
@@ -217,10 +231,10 @@ class ServerApi(
      * once more carries the same.
      * [KeyOverPlain] at a plain address, nothing sent: the key would arrive in the clear.
      */
-    fun createKey(base: String, fp: String, session: String, user: String, label: String, bindKey: String = "", bindAlias: String = "", proof: String = ""): Key {
+    fun createKey(base: String, pin: Pin, session: String, user: String, label: String, bindKey: String = "", bindAlias: String = "", proof: String = ""): Key {
         if (!keyOver(base)) throw KeyOverPlain()
         val text = send(
-            "POST", base, "api/v1/users/${segment(user)}/tokens", fp, session,
+            "POST", base, "api/v1/users/${segment(user)}/tokens", pin, session,
             {
                 JSONObject().put("label", label).apply {
                     if (bindKey.isNotEmpty()) put("bind_key", bindKey).put("bind_proof", proofs.make(bindAlias, base))
@@ -240,8 +254,8 @@ class ServerApi(
     }
 
     /** canBind says whether the server at [base] can bind a key to a phone: `key_proof` among the features of `GET /healthz` (D155-C). */
-    fun canBind(base: String, fp: String): Boolean {
-        val o = request("GET", base, "healthz", fp, null, null, HttpURLConnection.HTTP_OK)
+    fun canBind(base: String, pin: Pin): Boolean {
+        val o = request("GET", base, "healthz", pin, null, null, HttpURLConnection.HTTP_OK)
         return o.optJSONObject("features")?.has("key_proof") == true
     }
 
@@ -252,9 +266,9 @@ class ServerApi(
      * OPAQUE client, so the password stays in the page, and the adapter
      * carries its two messages alone (AP MobileApp, D162-A).
      */
-    fun proofStart(base: String, fp: String, user: String, ke1: String): ProofStarted {
+    fun proofStart(base: String, pin: Pin, user: String, ke1: String): ProofStarted {
         val body = JSONObject().put("user", user).put("ke1", ke1).put("purpose", PURPOSE_PROOF)
-        val o = request("POST", base, "api/v1/login/start", fp, null, body, HttpURLConnection.HTTP_OK)
+        val o = request("POST", base, "api/v1/login/start", pin, null, body, HttpURLConnection.HTTP_OK)
         val login = ServerStore.str(o, "login")
         val ke2 = ServerStore.str(o, "ke2")
         if (login.isEmpty() || ke2.isEmpty()) throw Failed(HttpURLConnection.HTTP_OK, "no sign-in in the answer")
@@ -269,19 +283,19 @@ class ServerApi(
      * answers with its code (AP AppPages v1.1, Block 5); [Refused]
      * `login_wrong` for a wrong password.
      */
-    fun proofFinish(base: String, fp: String, login: String, ke3: String): Proved =
-        proved(base, request("POST", base, "api/v1/login/finish", fp, null, JSONObject().put("login", login).put("ke3", ke3), HttpURLConnection.HTTP_OK))
+    fun proofFinish(base: String, pin: Pin, login: String, ke3: String): Proved =
+        proved(base, request("POST", base, "api/v1/login/finish", pin, null, JSONObject().put("login", login).put("ke3", ke3), HttpURLConnection.HTTP_OK))
 
     /**
      * proofSecond answers the pending step [pending] of a proof with [code],
      * the code of the user's second factor or a recovery code (`POST
      * /api/v1/login/second`, without `Authorization`, at the address the
-     * probe found, over the connection that trusts the pinned fingerprint):
+     * probe found, over the probe's trust):
      * the proof, or a further step. A wrong code is [Refused] `2fa_wrong`
      * with its `tries` left in [Refused.params], a step too old `2fa_not_started`.
      */
-    fun proofSecond(base: String, fp: String, pending: String, code: String): Proved =
-        proved(base, request("POST", base, "api/v1/login/second", fp, null, JSONObject().put("pending", pending).put("code", code), HttpURLConnection.HTTP_OK))
+    fun proofSecond(base: String, pin: Pin, pending: String, code: String): Proved =
+        proved(base, request("POST", base, "api/v1/login/second", pin, null, JSONObject().put("pending", pending).put("code", code), HttpURLConnection.HTTP_OK))
 
     /**
      * oneTimeCode gives the one-time code [code] of a user who has no
@@ -291,9 +305,9 @@ class ServerApi(
      * AppPages v1.1, Block 5, D15-B): the bearer is the [session] the app
      * holds, which this marks as unlocked. The answer holds the next code.
      */
-    fun oneTimeCode(base: String, fp: String, session: String, code: String, factorCode: String): OneTimeCode {
+    fun oneTimeCode(base: String, pin: Pin, session: String, code: String, factorCode: String): OneTimeCode {
         val body = JSONObject().put("code", code).put("proof", true).apply { if (factorCode.isNotEmpty()) put("factor_code", factorCode) }
-        val o = request("POST", base, "api/v1/me/second-factor", fp, session, body, HttpURLConnection.HTTP_OK)
+        val o = request("POST", base, "api/v1/me/second-factor", pin, session, body, HttpURLConnection.HTTP_OK)
         // at the server's limit of proofs it answers the next code without a proof: the code is spent and shown once, so it is
         // handed on with an empty [OneTimeCode.proof], which the page takes for no proof
         val proof = ServerStore.str(o, "proof")
@@ -324,22 +338,22 @@ class ServerApi(
      * loginKey makes a session from [key] (`POST /api/v1/login/key`); [Refused] where the server takes the key no more;
      * [KeyOverPlain] at a plain address, nothing sent.
      */
-    fun loginKey(base: String, fp: String, key: String): String {
+    fun loginKey(base: String, pin: Pin, key: String): String {
         if (!keyOver(base)) throw KeyOverPlain()
-        val o = request("POST", base, "api/v1/login/key", fp, key, JSONObject(), HttpURLConnection.HTTP_OK)
+        val o = request("POST", base, "api/v1/login/key", pin, key, JSONObject(), HttpURLConnection.HTTP_OK)
         val token = ServerStore.str(o, "token")
         if (token.isEmpty()) throw Failed(HttpURLConnection.HTTP_OK, "no session in the answer")
         return token
     }
 
     /** logout ends [session] (`POST /api/v1/logout`); [Refused] where the server had ended it already. */
-    fun logout(base: String, fp: String, session: String) {
-        request("POST", base, "api/v1/logout", fp, session, JSONObject(), HttpURLConnection.HTTP_OK)
+    fun logout(base: String, pin: Pin, session: String) {
+        request("POST", base, "api/v1/logout", pin, session, JSONObject(), HttpURLConnection.HTTP_OK)
     }
 
     /** revoke revokes the key [id] of [user]'s, with [bearer], the key itself or a session of the user's. */
-    fun revoke(base: String, fp: String, bearer: String, user: String, id: Long) {
-        request("DELETE", base, "api/v1/users/${segment(user)}/tokens/$id", fp, bearer, null, HttpURLConnection.HTTP_OK)
+    fun revoke(base: String, pin: Pin, bearer: String, user: String, id: Long) {
+        request("DELETE", base, "api/v1/users/${segment(user)}/tokens/$id", pin, bearer, null, HttpURLConnection.HTTP_OK)
     }
 
     /**
@@ -351,8 +365,8 @@ class ServerApi(
      * the route (404), 401, 403, 405, 409, a redirect or a proxy's page of
      * 200, [Taken.NONE].
      */
-    fun revokeCode(base: String, fp: String, code: String): Taken = try {
-        send("POST", base, "api/v1/tokens/revoke", fp, null, { JSONObject().put("code", code) }, HttpURLConnection.HTTP_NO_CONTENT)
+    fun revokeCode(base: String, pin: Pin, code: String): Taken = try {
+        send("POST", base, "api/v1/tokens/revoke", pin, null, { JSONObject().put("code", code) }, HttpURLConnection.HTTP_NO_CONTENT)
         Taken.TAKEN
     } catch (e: Refused) {
         Taken.NONE
@@ -374,18 +388,18 @@ class ServerApi(
      * and the key's id. [Refused] where the server takes the key no more;
      * [KeyOverPlain] at a plain address, nothing sent.
      */
-    fun revokeSelf(base: String, fp: String, key: String, user: String, id: Long) {
+    fun revokeSelf(base: String, pin: Pin, key: String, user: String, id: Long) {
         if (!keyOver(base)) throw KeyOverPlain()
         try {
-            request("DELETE", base, "api/v1/me/token", fp, key, null, HttpURLConnection.HTTP_OK)
+            request("DELETE", base, "api/v1/me/token", pin, key, null, HttpURLConnection.HTTP_OK)
         } catch (e: Failed) {
             if (e.status != HttpURLConnection.HTTP_NOT_FOUND && e.status != HttpURLConnection.HTTP_BAD_METHOD) throw e
-            revoke(base, fp, key, user, id)
+            revoke(base, pin, key, user, id)
         }
     }
 
-    private fun request(method: String, base: String, path: String, fp: String, bearer: String?, body: JSONObject?, want: Int): JSONObject {
-        val text = send(method, base, path, fp, bearer, { body }, want)
+    private fun request(method: String, base: String, path: String, pin: Pin, bearer: String?, body: JSONObject?, want: Int): JSONObject {
+        val text = send(method, base, path, pin, bearer, { body }, want)
         return try {
             if (text.isBlank()) JSONObject() else JSONObject(text)
         } catch (e: JSONException) {
@@ -409,7 +423,7 @@ class ServerApi(
         method: String,
         base: String,
         path: String,
-        fp: String,
+        pin: Pin,
         bearer: String?,
         body: () -> JSONObject?,
         want: Int,
@@ -419,7 +433,7 @@ class ServerApi(
         var again = true
         while (true) {
             if (stopped()) throw StoppedIO()
-            val a = exchange(method, base, path, fp, bearer, body(), signed, headers)
+            val a = exchange(method, base, path, pin, bearer, body(), signed, headers)
             if (a.code == want) return a.text
             val o = try {
                 if (a.text.isBlank()) JSONObject() else JSONObject(a.text)
@@ -443,15 +457,79 @@ class ServerApi(
     // Answer is an answer as it came: its status, its text and whether the request carried a proof.
     private class Answer(val code: Int, val text: String, val proved: Boolean)
 
+    /**
+     * proves reports whether [base] is an address of the server of [pin],
+     * before something the app holds is handed to a page there: every
+     * address of a server without a CA; else one whose certificate the CA
+     * signed or a signed answer proved, asked with a `GET /healthz` that
+     * carries nothing where the run has not seen it yet, and with [again]
+     * each time, so that a certificate that changed since is proven anew.
+     * [failed] is told where it was the proof that failed, and not that the
+     * address was not reached.
+     */
+    fun proves(base: String, pin: Pin, again: Boolean = false, failed: (Unproven) -> Unit = {}): Boolean {
+        val known = learned(base, pin)
+        if (known.signer.isEmpty()) return true
+        if (Origins.plain(base)) return false
+        val origin = Origins.of(base) ?: return false
+        if (!again && proven.pass(known, origin) != null) return true
+        return try {
+            request("GET", base, "healthz", known, null, null, HttpURLConnection.HTTP_OK)
+            true
+        } catch (e: IOException) {
+            if (e is Unproven) failed(e)
+            false
+        }
+    }
+
+    // learned is [pin] with the CA key of a server nothing is pinned of,
+    // where [base] gives it: asked before anything held goes there, and kept
+    // as a key that only narrows what is accepted (D37-A).
+    private fun learned(base: String, pin: Pin): Pin {
+        if (stopped()) return pin // D134-A: after the list's Exit nothing connects
+        val ca = asker.learn(base, pin)
+        return if (ca.isEmpty()) pin else pin.copy(learned = ca)
+    }
+
+    // exchange makes one request. A server with a CA takes it only at an
+    // address that shows it is the server's: the handshake refuses any other
+    // certificate, so that nothing is sent, the signed answer is asked, and
+    // the request made once more for the certificate it proved.
     private fun exchange(
         method: String,
         base: String,
         path: String,
-        fp: String,
+        given: Pin,
         bearer: String?,
         body: JSONObject?,
         signed: Boolean,
         headers: Map<String, String>,
+    ): Answer {
+        val pin = learned(base, given)
+        if (pin.signer.isNotEmpty() && Origins.plain(base)) throw Unproven("plain")
+        var asked = false
+        while (true) {
+            var tm: PinningTrustManager? = null
+            try {
+                return once(method, base, path, pin, bearer, body, signed, headers) { tm = it }
+            } catch (e: IOException) {
+                if (pin.signer.isEmpty() || tm?.refused != true || asked) throw e
+                asked = true
+                asker.answer(base, pin)
+            }
+        }
+    }
+
+    private fun once(
+        method: String,
+        base: String,
+        path: String,
+        pin: Pin,
+        bearer: String?,
+        body: JSONObject?,
+        signed: Boolean,
+        headers: Map<String, String>,
+        made: (PinningTrustManager) -> Unit,
     ): Answer {
         val target = Prober.healthz(base)?.removeSuffix("healthz")?.plus(path) ?: throw IOException("not the address of a server")
         val proof = if (bearer != null) proofs.header(base) else null
@@ -466,11 +544,22 @@ class ServerApi(
         if (bearer != null) conn.setRequestProperty("Authorization", "Bearer $bearer")
         if (proof != null) conn.setRequestProperty(KeyProof.HEADER, proof)
         for ((name, value) in headers) conn.setRequestProperty(name, value)
-        (conn as? HttpsURLConnection)?.let { https ->
-            val accept = fp.ifEmpty { null }?.let(Fingerprint::canonical)
-            val tm = PinningTrustManager(systemTrust, https.url.host.removePrefix("[").removeSuffix("]"), accept)
+        val origin = Origins.of(base)
+        val trust = (conn as? HttpsURLConnection)?.let { https ->
+            val tm = PinningTrustManager(
+                systemTrust,
+                https.url.host.removePrefix("[").removeSuffix("]"),
+                Fingerprint.canonical(pin.fp),
+                ca = pin.ca,
+                also = origin?.let(pin.followed::get).orEmpty(),
+                pass = origin?.let { proven.pass(pin, it) },
+                now = now,
+                learned = pin.ca.isEmpty() && pin.learned.isNotEmpty(),
+            )
             https.sslSocketFactory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(tm), null) }.socketFactory
             https.hostnameVerifier = HostnameVerifier { name, session -> tm.verifyHost(name, session) }
+            made(tm)
+            tm
         }
         try {
             if (body != null) {
@@ -479,6 +568,10 @@ class ServerApi(
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             }
             val code = conn.responseCode
+            // the certificate under the CA proved the address: a page there may be handed what the app holds
+            if (pin.ca.isNotEmpty() && origin != null && trust?.by == PinningTrustManager.By.CA) {
+                trust.seen()?.let { proven.passed(pin, origin, Proven.Pass(it.fingerprint)) }
+            }
             // the server's clock, which [KeyProof.note] keeps from an https answer alone
             conn.getHeaderFieldDate("Date", -1L).takeIf { it >= 0 }?.let { proofs.note(base, it) }
             val text = (if (code < 400) conn.inputStream else conn.errorStream)?.use { readAtMost(it) } ?: ""

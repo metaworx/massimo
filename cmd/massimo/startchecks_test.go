@@ -587,6 +587,7 @@ var startTakesAny = map[string]anyValue{
 	env.PublicURL:            {"not a URL", "the announcement's url, as it is"},
 	env.AllowedHosts:         {"not a name", "names an open server answers to, as they are; a name no client sends allows nothing"},
 	env.LocalNames:           {"not a name", "names of the box's own certificate; what is no name and no address adds nothing to it"},
+	env.ProxyCerts:           {"no/such/file", "the proxy's certificate files, read as the signed answer needs them; one that does not read is warned of and refuses that answer alone"},
 	"MASSIMO_UPDATE_REQUEST": {"no/such/request", "the request file an update from the API writes"},
 	"MASSIMO_UPDATE_CHANNEL": {"nightlyy", "the channel an update check asks for, which says so of one it does not know"},
 	update.APIVar:            {"not a URL", "an update check's, which fails on a bad one and says so"},

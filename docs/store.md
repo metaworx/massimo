@@ -2623,7 +2623,8 @@ a backup without one is restored by the command or the API.
 
 The box's CA signs the box's own certificate,
 which `serve` presents in every mode of `MASSIMO_TLS`
-(AP ServerTrust v1.1, Blocks 4 and 5; `internal/certs`).
+(AP ServerTrust v1.1, Blocks 4 and 5; `internal/certs`),
+and the certificate of the signed answer (below).
 Its key is the CA key above and is written nowhere.
 The files are in the data directory's `tls/`, mode 0600:
 
@@ -2703,6 +2704,18 @@ the TLS-ALPN-01 challenge of a name of `-tls acme` always reaches
 the ACME source.
 A session is resumed only for a name that gets the same kind of
 certificate as when the session was made.
+
+**The signing certificate.**
+The signed answer (docs/api-v1.md, "The signed answer") has a key of its own,
+made in memory at each start and in no file and no backup.
+The CA signs its certificate,
+which names nothing of the box
+and is marked by the subject common name `massimo server proof`,
+a name no server certificate of the box can have.
+Its extended key usage is document signing alone,
+which the CA's, server authentication, does not hold,
+so that a verifier that holds to the usages takes it for nothing:
+the app checks the CA key's signature on it itself.
 
 **The hand-over.**
 At a start with a `self-signed.key` there, its key signs a statement that names

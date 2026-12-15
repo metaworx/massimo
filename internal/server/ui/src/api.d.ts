@@ -2287,6 +2287,34 @@ export interface CertStatus {
   ca_fingerprint?: string;
 }
 
+/** A signed answer (docs/api-v1.md, "The signed answer"). */
+export interface ServerProof {
+  /**
+   * Six lines: massimo server proof v1, the purpose, the nonce, the node id,
+   * cert or origin, the value
+   */
+  text: string;
+  /**
+   * ECDSA P-256 over the SHA-256 of text, ASN.1 DER
+   * @format byte
+   */
+  signature: string;
+  /**
+   * The signing certificate, whose key signed, DER: signed by the box's CA,
+   * subject common name exactly massimo server proof, no subject alternative
+   * name
+   * @format byte
+   */
+  certificate: string;
+  /**
+   * The public key of the box's CA, which signed certificate,
+   * SubjectPublicKeyInfo DER; never the CA certificate. Not signed: an app pins
+   * it only as far as it trusts the address that sent it
+   * @format byte
+   */
+  ca_key: string;
+}
+
 /** One signed key statement (docs/api-v1.md, "Key statements"). */
 export interface KeyStatement {
   /**

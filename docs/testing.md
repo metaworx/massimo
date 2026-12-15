@@ -208,6 +208,7 @@ The test sets the window, or holds what it checks while it checks it.
 | Go | `r.tickets`, the clock of the stream tickets that `startServer` holds standing; `r.lateTicket(ticket, what)` of `internal/server`'s rig | a ticket redeemed late that is to be refused for what the test did meanwhile, a revoked key, a new secret, another installation accepted: never for its minute run out | "The kit" |
 | Go | `r.keepAliveByTest()` and `r.keepAlive(what, stays, ends)` of `internal/server`'s rig, the server's `streamNudge` | an event stream's end, or that it goes on, at the question its keep-alive asks: asked once by the test after its change, not keep-alives counted every 30 ms | "The kit" |
 | Go | a child or a hold the test lets go: `startChild(t)` and `c.letGo()` of `internal/install`, the update helper's `let-go` file in `cmd/massimo`, the close `hold(p)` returns in `internal/safefile` | a check that needs a child process running or a file held, which a fixed life ran out before | "The kit" |
+| Go (Windows) | `testkit.HoldAsRename(t, path)` | a read in the moment another process renames the file over, which a test that races the two hits only now and then | "The kit" |
 | Go | an option of the product's that only the test sets, 0 for its default (`cubelan.NetWaits`, `Options.discoveryLate`) | a product timer the test would wait out | "The scale" |
 | Go | `MASSIMO_TEST_SCALE`, `testkit.Scale(d)` | a deadline the kit's waits do not hold, such as a `select` on a channel, a dial or a client's timeout for an answer that comes; a product window the test must catch a state in, or a context within which the product must act | "The scale" |
 | Go | `testkit.Gate` in a fake server's handler: `Pass` there, `Hold`, `Held` and the release in the test | an answer that is to come only once the product has done something by itself, such as printed its progress, or once another request is under way: never a sleep in the handler | "The kit" |
@@ -322,6 +323,7 @@ a port another program takes, the tests running beside it.
 | Suite | Helper | When a test takes it | In full |
 |-------|--------|----------------------|---------|
 | Go | `testkit.Listen(t)`, `testkit.ListenPacket(t)`; `testkit.Ports` with `Hold`, `Taken`, `Keep`, its `Listen` handed to a product's listen hook (`server.Options.ProxyListen`) | a port the test uses, held from its first listen to its end; a port a product listens on, held until the product's listen, or `Keep`'s across a stop and a new start | "Ports" |
+| Go | `testkit.FreeAddr(t)` | an address a product takes as an address alone, with no listener and no listen hook to hand it: the built binary's `-proxy`, the Windows service's `-listen` | "Ports" |
 | Go | `testkit.BindOrSkip(t, err)` | a listen that failed: a skip only where the platform lacks the address | "Ports" |
 | Go | `testkit.RefusedAddr(t)` | an address where a dial is to be refused, for a Cube, a proxy or a server that is not there: held by a socket until the test ends (on unix bound and connected to a second socket, on Windows bound alone), never a listener closed, whose freed port another package's test, running beside this one, can take and answer (a 404 where the test expected a refusal) | "Ports" |
 | Go | the host's load per core, the scale where `MASSIMO_TEST_SCALE` is not set; `testkit.TimedOut` in a failure of the test's own words | a local run beside other runs, on a loaded host: no test sets it, and a wait's failure names the scale it used | "The scale" |
@@ -336,6 +338,7 @@ a port another program takes, the tests running beside it.
 | UI | `HOST_NOISE` of `conftest.py` | a console line of the host's, not the page's: Chromium's `net::ERR_NETWORK_CHANGED` when the host's network changes | "The host's console lines" |
 | App | `run.sh`'s deadline for the emulator's first boot, 420 s times the host's load per core where `APP_EMU_BOOT_TIMEOUT` gives none | the boot and the first setup on a loaded host, where the emulator waits for the host's CPUs and the system kills and starts SystemUI again until one starts in time | [tools/app-emulator/README.md](../tools/app-emulator/README.md), "The first boot's time" |
 | App | `Page(sc)`'s `waitFor` and `run`; `Wait.until`, `Wait.within` | an answer the app's main thread gives late, held up as at the WebView's first start: each try asked again within 30 s, never a loop or a latch of the test's own | [tools/app-emulator/README.md](../tools/app-emulator/README.md), "How a test waits" |
+| App | `Page(sc)`'s `waitConnectPage` | the first wait after a launch: the blank document before the connect page is complete too and has the app's channel, and a script run in it is lost when the page replaces it | [tools/app-emulator/README.md](../tools/app-emulator/README.md), "How a test waits" |
 | App | `Host.stamp()`, `Host.refusedSince(stamp)` | rows of refused requests, which the server writes once their minute is over, so that a row's id comes after the later steps and is blamed on one: judged by the time of the first refused request, from the server's clock before the step; a row that straddles the stamp fails the test, and a row names only its first request's action | [tools/app-emulator/README.md](../tools/app-emulator/README.md), "How a test waits" |
 
 ### The guards and the soak
@@ -430,8 +433,10 @@ or a row names one that is gone):
 | `testkit.HeldRequest`, `testkit.HeldRequest.Held()`, `testkit.HeldRequest.Finish(what)`, `testkit.HeldRequest.Mark(what)`, `testkit.HeldRequest.MarkAt(what, at)` | what `HoldRequest` returns and its calls, as described in its row |
 | `testkit.Moments`, `testkit.Moments.Mark(what)`, `testkit.Moments.MarkAt(what, at)` | the times of a test's steps and the calls that mark one |
 | `testkit.Listen(t)`, `testkit.ListenPacket(t)`, `testkit.BindOrSkip(t, err)` | a loopback listener or UDP socket at a port the system chose, open until the test ends, to hand to a fake Cube or a product's listen hook; the skip of a platform that lacks the address, a failure on any other error |
+| `testkit.FreeAddr(t)` | an address of the loopback that was free a moment ago, for a product that takes an address alone: its port lies below those the system gives to a listener at port 0 or an outgoing connection ("Ports") |
 | `testkit.UnderFIPSOnly(t)` | whether the top-level test runs under `GODEBUG=fips140=only`; where it does not, it runs the test again in a process of its own under it, fails where that run does not pass, and returns false, the caller then returning; skips with `-short` |
 | `testkit.RefusedAddr(t)` | an address of the loopback where a dial is refused until the test ends, for a Cube, a proxy or a server that is not there: its port is held by a TCP socket, bound and connected to a second socket on unix and bound alone on Windows, so that the system gives it to no other socket that asks for any port, as it can give the port of a listener closed (a bind at the exact address fails on Linux and Windows, and can succeed on macOS and the BSDs) ("Ports") |
+| `testkit.HoldAsRename(t, path)` | Windows only: holds the file as a rename does for its moment, so that `os.Open` is refused with a sharing violation until the returned function or the test's end lets go |
 | `testkit.Ports`, `testkit.Ports.Hold(t)`, `testkit.Ports.Taken(t)`, `testkit.Ports.Keep(t)`, `testkit.Ports.Listens(addr)`, `testkit.Ports.Listen(addr)` | a product's listen hook for ports the test holds: one handed once (`Hold`), one that the test gives (`Taken`), one kept through stops and starts (`Keep`); the count of listens and the hook itself ("Ports") |
 | `testkit.Swapping(t)`, `testkit.SwapVar` | marks a test that swaps a package variable, so that a swap in a parallel test fails at once ("Parallel tests") |
 | `testkit.ParallelOrListed(t, dir, serial)` | a package's check that each test runs in parallel or is listed with its reason ("Parallel tests") |
@@ -596,6 +601,12 @@ that looks for a file `let-go` in its directory about once a second,
 since the starter gives the helper no stdin;
 `internal/safefile`'s hold of a file returns the close,
 which the test calls after the check that needs the hold.
+`testkit.HoldAsRename(t, path)` holds a file on Windows
+as a rename does for its moment,
+so that `os.Open` is refused until the test lets go:
+a test of a reader of a file another process writes whole
+(`safefile.Open`, `safefile.ReadFile`) takes it
+instead of racing the two.
 
 An event stream asks at each keep-alive whether its caller would be let in now,
 and ends where not (`docs/api-v1.md`).
@@ -1548,6 +1559,16 @@ such as another package's tests under `make race`.
   Race and armv6 (ARM runner) name every test that skipped, with its reason,
   in the run's summary (`GUIDELINES/project/CI.md`, section 3);
   the Windows and macOS jobs do not report their skips.
+- **`testkit.FreeAddr(t)`** is for the one case where nothing can be handed on:
+  a product that takes an address alone,
+  as the built binary's `-proxy` and the Windows service's `-listen`.
+  It closes a listener to learn the port,
+  so it chooses the port itself, from 20000 to 29999,
+  below those the system gives to a listener at port 0 or an outgoing connection
+  (from 32768 on Linux, 49152 on macOS and Windows).
+  A port the system chose went to `serve`'s own API listener,
+  at `-listen 127.0.0.1:0`,
+  before its proxy listened on it.
 - **The server's proxies** listen through `testkit.Ports`,
   whose `Listen` the test hands to the hook `server.Options.ProxyListen`:
   the `server` package's start with `listenOn(ports)`,

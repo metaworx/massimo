@@ -9,9 +9,10 @@
  * has not: the server's name, once where it is its address, and the full
  * address the page was opened at with a labelled ⓘ after it, the two in
  * one element that does not break between them, the ⓘ showing the
- * server's instance id and its pinned certificate's fingerprint, each
- * copied with one tap or by its copy icon, an empty one left out, and no
- * ⓘ where both are. A line of its own before the title, not inside it
+ * server's instance id and the fingerprint the app trusts it by, that of
+ * its pinned CA key or else of its pinned certificate, each copied with
+ * one tap or by its copy icon, an empty one left out, and no ⓘ where both
+ * are. A line of its own before the title, not inside it
  * (test_keep_open.py reads the title's text), and above the first owner's
  * steps, so that the sign-in, the first owner's form and the confirmation
  * that keeps the server open name it alike. Read from the app's status
@@ -40,7 +41,9 @@ export function ServerLine() {
     setOpen(false);
   }, [opened]);
   if (!srv) return null;
-  const facts = ([["login-server-node", t("login.serverNode"), srv.node], ["login-server-fp", t("login.serverFp"), srv.fp]] as const).filter(([, , v]) => v);
+  // what the app trusts the server by: its CA's key where it has one, else its certificate
+  const trusted = srv.ca ? (["login-server-ca", t("login.serverCa"), srv.ca] as const) : (["login-server-fp", t("login.serverFp"), srv.fp] as const);
+  const facts = ([["login-server-node", t("login.serverNode"), srv.node], trusted] as const).filter(([, , v]) => v);
   return (
     <div id="login-server" class="login-server">
       <p class="login-server-line">

@@ -93,6 +93,9 @@ const (
 	// computer itself and the trusted proxies: addresses and ranges, or
 	// all.
 	PlainHTTP = "MASSIMO_PLAIN_HTTP"
+	// ProxyCerts are the certificate files of the reverse proxies, which
+	// the signed answer names through a trusted one.
+	ProxyCerts = "MASSIMO_PROXY_CERTS"
 	// Announce switches serve's announcement on the LAN by mDNS.
 	Announce = "MASSIMO_ANNOUNCE"
 	// KeyInBackups puts the key file, identity.key, into the server's
@@ -269,7 +272,7 @@ func Known(k string) bool {
 		LogFormat, LogFileFormat, LogProcessFormat, LogRotateSize, LogKeep, LogKeepMin,
 		"MASSIMO_API_TOKEN", "MASSIMO_LOG", "MASSIMO_LISTEN", "MASSIMO_UPDATE_REQUEST", "MASSIMO_REBOOT",
 		"MASSIMO_RESTART", "MASSIMO_SIGHUP",
-		TLS, TLSCert, TLSKey, TLSNames, LocalNames, HSTS, ACMEEmail, ACMEDirectory, TLSHTTP, ACMEDNSHook, TrustedProxies, PlainHTTP, Announce, KeyInBackups, PublicURL, CommonPasswords, AllowedHosts,
+		TLS, TLSCert, TLSKey, TLSNames, LocalNames, HSTS, ACMEEmail, ACMEDirectory, TLSHTTP, ACMEDNSHook, TrustedProxies, PlainHTTP, ProxyCerts, Announce, KeyInBackups, PublicURL, CommonPasswords, AllowedHosts,
 		// massimo update: the release channel, the API (update.APIVar)
 		// and update.TokenVar.
 		"MASSIMO_UPDATE_CHANNEL", "MASSIMO_UPDATE_API", "MASSIMO_GITHUB_TOKEN":

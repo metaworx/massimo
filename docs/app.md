@@ -125,7 +125,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   the servers discovery finds as they arrive,
   its search started as the card opens, or an address typed (`host`,
   `host:port` or a URL); the probe,
-  then the fingerprint sheet for a self-signed certificate, each
+  then the fingerprint sheet for a certificate the phone cannot check, its
+  own or one the box's CA signed ("The server's CA"), each
   fingerprint on it with a copy icon, its "Copied" shown in the sheet
   (`showBubble` places the bubble in an open modal dialog);
   the address's field takes no focus,
@@ -245,6 +246,10 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
       the certificate of an HTTPS address in use, in place,
       its address, subject, issuer or "self-signed", names, validity,
       SHA-256 fingerprint and since when it is trusted (`trusted_at`);
+      where the app pins the server's CA, or the certificate is one the box's
+      CA signed, the fingerprint of the CA's key, with its copy icon, and,
+      where the probe saw the CA, what it may sign for: its name limit, and
+      what that leaves out;
       each fingerprint, also the old and the new one of a changed
       certificate and the pinned one, with a copy icon beside it that copies
       it with its colons;
@@ -516,7 +521,7 @@ the page sees only what follows.
   within version 7 in 0.18 and 9 in 0.19, AP MobileApp, D162-A).
 - **Values are JSON**:
   objects, arrays, strings, numbers, booleans and `null`.
-- **`massimo.version`** is the contract's version, the number `10`.
+- **`massimo.version`** is the contract's version, the number `11`.
   `refused` of `forget`, `forgetAll` and `remove`,
   and `refusedUnknown` of `remove`, came within version 7,
   with no new number (AP MobileApp, D137-A, D142-A);
@@ -589,6 +594,12 @@ the page sees only what follows.
   came within version 9, with no new number (AP MobileApp, D165-A):
   the page passes it to every app,
   and one before it answers `true` and keeps the password's session.
+  Version 11 (AP ServerTrust, Block 7) adds `probe`'s third argument, `id`,
+  and `trust`'s, `added`;
+  the probe result's `moved_to`, `moved_for_good`, `ca`, `ca_names`,
+  `ca_excluded` and `ca_addresses`;
+  `ca_fingerprint` of the server, in `servers()` and in `login.status`'s
+  `server`, and `ca_learned` in `servers()` ("The server's CA").
   Version 10 adds on the connect page `backOpen(open)`, whether the list's page
   has anything open that Back closes (AP AppPages v1.1, Block 3; MobileApp.D187-A,
   MobileApp.D188-A), and the event `back`, the system's Back sent while it does;
@@ -632,14 +643,14 @@ the page sees only what follows.
 | `save(server)` | the server as saved | adds a server without an `id`, giving it one, or replaces the one with its `id`; keeps `fp` and `trusted_at` as `trust` set them; `start` true turns it off at every other server, and the first server added has it whatever it says |
 | `remove(id, url)` | `{revoked, keys, refused, refusedUnknown, sessions, local, pending}` | forgets a kept login first at `url`, or at the address that answers where `url` is `""`, as `forget` does (the fingerprint asked once where no session is held), else signs the session it holds out there as `signOut` does (AP MobileApp, D69-A), then forgets the server, its pinned certificate, its session, its kept login and its `unrevoked` keys and `unended` sessions; `revoked`: the login's key was revoked; `keys`: the ids of the phone's keys still valid there, the login's among them where it could not be revoked, to revoke under My profile; `refused` (within version 7, D139-A, D142-A): the ids of the keys among the `unrevoked` that the server refused, left out of `keys`, revoked, ended or given a new secret elsewhere; `refusedUnknown`: the login's key was refused and its id is not known, so no id is named; the page says of both, once, that the key, if it is still listed under My profile at the server, is to be revoked there; `sessions`: the ids of the phone's sessions still valid there (`unended`, the one signed out among them where the server did not end it), until they end 30 days after their last use or are revoked under My profile; `local`: the login's key was not revoked and its id is not known; `pending` (version 6): their revoke codes wait, posted where the app finds the server again at its node, for 90 days at most ("The revoke codes"), a code the server took at the Remove leaving its id out of `keys` and `sessions` |
 | `discover(ms)` | `null`, when the search ends; an error where it cannot start (Android: the multicast lock refused, the system's service not to be had) | browses `_massimo._tcp` for `ms` milliseconds (Android `NsdManager`, its calls and the multicast lock's off the main thread, which a page's close does not wait for; iOS `NWBrowser`) and sends a `found` event for each server resolved |
-| `probe(urls, fp)` | an array of probe results, in the order of `urls` | `GET <url>healthz` of each in parallel, four seconds at most; `fp`, optional, is a certificate fingerprint it accepts beside those the system trusts |
-| `trust(id, fp)` | `null` | pins the fingerprint for the server and notes when (`trusted_at`): its certificate is accepted in `probe` and in the WebView, and a self-signed one with another fingerprint is refused |
+| `probe(urls, fp, id)` | an array of probe results, in the order of `urls` | `GET <url>healthz` of each in parallel, four seconds a request; `fp`, optional, is a certificate fingerprint it accepts beside those the system trusts; `id`, optional (version 11), a saved server's, whose own pin the adapter takes in `fp`'s place, its CA among it, and for which it follows the hand-over, a new key and a redirect ("The server's CA") |
+| `trust(id, fp, added)` | `null` | pins the fingerprint for the server and notes when (`trusted_at`), and with it the box's CA where the probe saw it sign that certificate (version 11); a certificate trusted at a redirect's target is kept for that address beside the pinned one, unless `added` (version 11) says the server is being added, which takes it as its own too; one the server's pinned CA signed changes nothing, that CA being trusted for it within its dates and never outside them. A server without a CA is then accepted by that fingerprint in `probe` and in the WebView, and a self-signed one with another is refused |
 | `open(id, url, opts)` | `true`, or `false` | loads `url`, the server's `lan` or `remote`, in the WebView, or one of them with My profile's fragment that marks a key, `#profile?key=<id>` (docs/ui.md, "My profile"); another URL is refused. Without `opts`, a tap in the list, it asks for the fingerprint first as the rule of "Opening from the list" says (below, version 5), the prompt titled with the server's name: passed, the page opens with the session held or the one made; cancelled or failed, the page opens with the session withheld for that opening (`token()` answers `null`), so that its sign-in card shows; a kept key the server refuses is forgotten and rejects, as do a key the phone no longer opens and a server that fails the login. With `opts` `{signIn: true}` (version 5) it opens the page so at once, the session withheld and no prompt. With `opts` `{login: true}` it first logs in by fingerprint (below): `false`, nothing opened, where the prompt was dismissed; a kept key the server refuses is forgotten and rejects; at an `http://` address it rejects before any prompt, nothing sent ("Over plain HTTP") |
-| `forget(id, url)` | `{revoked, left, refused, pending}` | forgets the server's login by fingerprint (Forget login) at `url`, an address of the server that answered, or, for `""`, at the one that answers now with its node, the LAN one first: revokes the kept key with the session the app holds there (`DELETE /api/v1/users/{name}/tokens/{id}`, the key's id kept beside it, or, for a login kept before version 3, the id of the key the session was made from, `GET /api/v1/me`), without a prompt; where it holds none, or the server refuses it, asks for the fingerprint once and revokes the key with the key itself (`DELETE /api/v1/me/token`, at a server older than that route, which answers `404` or `405`, by its user and id; where it answers `403`, a disabled user or a disabled role, the app posts the key's revoke code at once in a second request, `POST /api/v1/tokens/revoke`, which needs no token, and a `204` is a revoked key; AP MobileApp, D141-A; where it answers `401` the code is sent at once too, and the key stays refused, `refused` `true`: D160-A), never over plain HTTP, the private ranges included (AP ServerTrust, D26-A: at an `http://` address the key is left by its id with its revoke code, no prompt); then signs the session out and forgets the login. Where the prompt or the server fails it forgets both all the same, `revoked` `false`, the key, where its id is known, is left in the server's `unrevoked` first (`left` `true`), and the failure is in the phone's log, without any secret; where the server refuses the key's own revoke (`401`), `refused` is `true` and `revoked` `false` (AP MobileApp, D137-A), the key's id, where known, is left in `unrevoked` with no code (`left` `false`), and the page says what happened and no more (D142-A); `pending` (version 6): the key it left there carries its revoke code, the next contact ending it |
-| `forgetAll()` | `{revoked, left, local, pending, refused}` | forgets every kept login as `forget` does, one server after the other in the list's order, each at the address that answers with its node, the LAN one first: the fingerprint asked once for every server where the app holds no session there (the app key), and once more for each login kept before it, never only for the forgetting; `revoked`, `left` and `local` are the ids of the servers whose key the server revoked, of those whose key was left in their `unrevoked`, and of those whose key was forgotten on the phone alone (no id known, or a login no longer the server's), still listed at the server under My profile; `pending` (version 6) the ids of those among `left` whose key carries its revoke code; `refused` (within version 7, AP MobileApp, D139-A, D142-A) the ids of those whose key the server refused (`401`), revoked, ended or given a new secret elsewhere, apart from `left` and `local` whether its id is noted or not; the page adds no sentence for them |
+| `forget(id, url)` | `{revoked, left, refused, pending}` | forgets the server's login by fingerprint (Forget login) at `url`, an address of the server that answered, or, for `""`, and for a plain `url` of a server with a CA, at the one that answers now with its node, the LAN one first, never a plain one of such a server: revokes the kept key with the session the app holds there (`DELETE /api/v1/users/{name}/tokens/{id}`, the key's id kept beside it, or, for a login kept before version 3, the id of the key the session was made from, `GET /api/v1/me`), without a prompt; where it holds none, or the server refuses it, asks for the fingerprint once and revokes the key with the key itself (`DELETE /api/v1/me/token`, at a server older than that route, which answers `404` or `405`, by its user and id; where it answers `403`, a disabled user or a disabled role, the app posts the key's revoke code at once in a second request, `POST /api/v1/tokens/revoke`, which needs no token, and a `204` is a revoked key; AP MobileApp, D141-A; where it answers `401` the code is sent at once too, and the key stays refused, `refused` `true`: D160-A), never over plain HTTP, the private ranges included (AP ServerTrust, D26-A: at an `http://` address the key is left by its id with its revoke code, no prompt); then signs the session out and forgets the login. Where the prompt or the server fails it forgets both all the same, `revoked` `false`, the key, where its id is known, is left in the server's `unrevoked` first (`left` `true`), and the failure is in the phone's log, without any secret; where the server refuses the key's own revoke (`401`), `refused` is `true` and `revoked` `false` (AP MobileApp, D137-A), the key's id, where known, is left in `unrevoked` with no code (`left` `false`), and the page says what happened and no more (D142-A); `pending` (version 6): the key it left there carries its revoke code, the next contact ending it |
+| `forgetAll()` | `{revoked, left, local, pending, refused}` | forgets every kept login as `forget` does, one server after the other in the list's order, each at the address that answers with its node, the LAN one first (never a plain one of a server with a CA): the fingerprint asked once for every server where the app holds no session there (the app key), and once more for each login kept before it, never only for the forgetting; `revoked`, `left` and `local` are the ids of the servers whose key the server revoked, of those whose key was left in their `unrevoked`, and of those whose key was forgotten on the phone alone (no id known, or a login no longer the server's), still listed at the server under My profile; `pending` (version 6) the ids of those among `left` whose key carries its revoke code; `refused` (within version 7, AP MobileApp, D139-A, D142-A) the ids of those whose key the server refused (`401`), revoked, ended or given a new secret elsewhere, apart from `left` and `local` whether its id is noted or not; the page adds no sentence for them |
 | `session(id, url)` | a string, or `null` | the user of the session the app holds for the server, checked at `url`, an address of the server's that answered (`GET /api/v1/me`, over the probe's trust); `null` where it holds none, or the server refused it (`401`), which forgets it, so that it is not sent again; a server that cannot be asked leaves what the last check found. With the user known, and the session's id, which the app keeps beside it, it revokes the server's `unrevoked` keys and its `unended` sessions of that user with the session: an id only where the user's list (`GET /api/v1/users/{name}/tokens`) has it as an API key, or as a session, and never the token in use, nor a session whose sign-out is running in the app (D130-A), an id the list does not have so being dropped unasked (gone, or another token's after a store rolled back); a `404` drops one too, a `403` or a failure keeps it, a failure in the phone's log. A check whose session was replaced or forgotten while the server was asked sends no list or revoke and learns nothing of the login (D131-A); it answers what the last check found of the session held now, `null` till that one is checked, as does a check of such a session that the server refused (`401`) or failed (any other status, `5xx` first), which forgets or clears nothing of the session held now (D132-A). The same answer comes where the session was replaced or forgotten while the check's revoke ran, never the replaced session's user (D133-A). Once the list's Exit has come, a refusal or a failure forgets and clears nothing and answers `null` (D133-A). A login kept without its key's id takes the id of the key the session was made from, unless it was kept or forgotten meanwhile. Before the check it posts the server's revoke codes at `url` (version 6, "The revoke codes"), so that the check finds what they ended; at an `http://` `url` it posts and asks nothing and answers what the last check found, `null` for a session not checked yet ("Over plain HTTP") |
 | `signOut(id, url)` | `{ended, pending}` | ends the session the app holds for the server at `url` (`POST /api/v1/logout`), `""` for no address that answers, and forgets it in every case, a session the server did not end left in the server's `unended` by the id its last check found; `ended` `true` where the server ended it, or had already; `pending` (version 6): it was not, and the session it left carries its revoke code, which the next contact posts |
-| `signOutAll()` | `null` | the same for every server the app holds a session for, at the address that answers with its node, the LAN one first; each forgotten at once |
+| `signOutAll()` | `null` | the same for every server the app holds a session for, at the address that answers with its node, the LAN one first, never a plain one of a server with a CA ("The server's CA"); each forgotten at once |
 | `settings()` | the app's settings | reads them (below) |
 | `saveSettings(s)` | the app's settings as saved | keeps what `s` gives, the rest as it was, and applies it; an appearance that is none is refused |
 | `about()` | `{version, can}` | the app's version, the build's `versionName` (Android), which the list's ☰ shows first, and `can`, whether the phone has a strong biometric enrolled, as `login.status()`'s, which Store login needs; asked again as a server's settings open (version 7) |
@@ -647,11 +658,11 @@ the page sees only what follows.
 | `keep(id, url, proof)` | `true`, or `false` | Store login (version 7): keeps the login by fingerprint for the session the app holds for the server at `url`, one of its addresses without a fragment, the one the probe found, as `login.keep` does for a server's page: the user from `GET /api/v1/me`, a key of the user's made with the session (`POST /api/v1/users/{name}/tokens`, labelled with the phone, bound to the phone where the server can bind: version 8), the fingerprint asked once and the key sealed under the app key with its revoke code beside its id; a login kept bound then has the app hold a session of its key in place of the password's, which it ends (within version 9, "The login bound to the phone", D165-A), or where that fails, the password's owed it at the next opening (D166-A); `false`, nothing kept and the key revoked again, where the prompt was not passed; never over plain HTTP, the private ranges included (AP ServerTrust, D27-A: the bridge rejects with the words of "Over plain HTTP", nothing is made or sent); refused without a session held there. `proof`, optional (within version 7 in 0.18 and 9 in 0.19, AP MobileApp, D162-A), a proof of the user's password that `proofFinish` answered, goes with the key's request as `X-Massimo-Password-Proof`, beside `bind_key` and `bind_proof` where the server can bind; where the server asks for the password first, it rejects with the `code` `password_needed` and its `params`, `user` and `way` (docs/api-v1.md, "The password asked again"), in plain words, as `login.keep` does |
 | `proofStart(id, url, user, ke1)` | `{login, ke2, ksf, v1}` | the start of a proof of `user`'s password (within version 7 in 0.18 and 9 in 0.19, D162-A): `POST /api/v1/login/start` with `ke1`, the page's OPAQUE client's, and the purpose `proof`, without a token, at `url`, one of the server's addresses, the one the probe found, never over plain HTTP outside the private ranges; the server's answer as it is, but `expires_at`; a refusal rejects with its `code` and `params` |
 | `proofFinish(id, url, login, ke3)` | the proof, a string, or a pending step | its end: `POST /api/v1/login/finish` with the page's `ke3`, at the same address; for a user with a second factor the pending step in place of the proof, an object `{second, pending, expires_at, recovery_left, skew}` that `proofSecond` answers (within version 10; AP AppPages v1.1, Block 5), where `skew` is the server's clock less the phone's in ms as the app noted it from the answers' `Date` (`KeyProof.offsetMs`; 0 where none is known; AP AppPages, Block 13 (D25-A)), a further step carrying it too; a wrong password rejects with the `code` `login_wrong`. The page makes both messages, so the password stays in the page, as on a server's page |
-| `proofSecond(id, url, pending, code)` | the proof, a string, or a further step | the code of a second factor a pending step of a proof asks for (within version 10; AP AppPages v1.1, Block 5): `POST /api/v1/login/second` with `pending` and `code`, a code of the app or a recovery code, without a token, at the same address with the pinned fingerprint; a wrong code rejects with the `code` `2fa_wrong` and its `params`, `tries` left; a step too old with `2fa_not_started` |
+| `proofSecond(id, url, pending, code)` | the proof, a string, or a further step | the code of a second factor a pending step of a proof asks for (within version 10; AP AppPages v1.1, Block 5): `POST /api/v1/login/second` with `pending` and `code`, a code of the app or a recovery code, without a token, at the same address over the trust of the server ("The server's CA"); a wrong code rejects with the `code` `2fa_wrong` and its `params`, `tries` left; a step too old with `2fa_not_started` |
 | `secondFactor(id, url)` | `true` or `false` | whether the user of the session the app holds for the server has a second factor (within version 10; D15-B): `GET /api/v1/me` with that session, which the page never sees; refused without a session held there |
 | `oneTimeCode(id, url, code, factorCode)` | `{proof, setup_code, setup_code_expires_at}` | the current one-time code of a user without a password, with the code of the second factor in `factorCode` where the user has one (within version 10; D15-B): `POST /api/v1/me/second-factor` with `proof` true and the session held as the bearer; the answer holds the proof of the change and the next code, which the page shows once; refused without a session held there |
 | `backOpen(open)` | `null` | version 10: the page's word of whether anything on it is open that Back closes (`open` true, else false); the adapter's back callback follows it while the list is shown, and sends the event `back` (Android `MainActivity.followBack`); the list's page alone may call it |
-| `takeNode(id, node)` | the server as saved | the take-on of another server at the server's addresses (version 9; AP MobileApp v1.7, D164-C, F50), the node the user typed, trimmed: probes the server's two addresses with its pinned fingerprint, as `probe` does, and refuses where one of them answers with the `node` saved ("The server saved answers at one of its addresses again") or none answers with the node given ("No server answers at the server's addresses with that id now"), changing nothing; else forgets on the phone the session held for the server, what was checked of it and the clock found off for it (`Sessions.forget`), then the kept login with its Keystore keys (`forgetLogin`: a login kept at the old server never moves to the new one), and saves the server with the new `node`, which drops `unrevoked`, `unended` and `held` as `save` does where the node changes; a removed server's codes of the new node are taken back as `save` takes them (D117-A). Its id, name, addresses, choices and pinned certificate stay: a certificate that changed too is trusted by its own step (`trust`). A node equal to the one saved answers the server as it is, without a probe (`TakeOn`) |
+| `takeNode(id, node)` | the server as saved | the take-on of another server at the server's addresses (version 9; AP MobileApp v1.7, D164-C, F50), the node the user typed, trimmed: probes the server's two addresses with what the app trusts of it, as `probe` does, and refuses where one of them answers with the `node` saved ("The server saved answers at one of its addresses again") or none answers with the node given ("No server answers at the server's addresses with that id now"), changing nothing; else forgets on the phone the session held for the server, what was checked of it and the clock found off for it (`Sessions.forget`), then the kept login with its Keystore keys (`forgetLogin`: a login kept at the old server never moves to the new one), and saves the server with the new `node`, which drops `unrevoked`, `unended` and `held` as `save` does where the node changes; a removed server's codes of the new node are taken back as `save` takes them (D117-A). Its id, name, addresses, choices and pinned certificate stay: a certificate that changed too is trusted by its own step (`trust`). A node equal to the one saved answers the server as it is, without a probe (`TakeOn`) |
 | `core.start()`, `core.stop()`, `core.status()` | the core's status | the server on the phone (Block 7); absent where it is not built in |
 | `push` | | push to this phone (Block 8); absent where the app has none |
 
@@ -665,6 +676,8 @@ the page sees only what follows.
 | `lan` | the address on the LAN, a URL ending in `/`, or `""` |
 | `remote` | the address from elsewhere, a URL ending in `/`, or `""` |
 | `fp` | the pinned fingerprint, `""` for none; read only for `save` |
+| `ca_fingerprint` | version 11: the fingerprint of the key of the CA the app pins for the server, `SHA256:` and base64 as `massimo tls show` writes its "box CA key"; absent where it pins none; read only for `save` |
+| `ca_learned` | version 11: `true` where the app holds a CA key of the server's that it learned and nobody confirmed ("A learned key only narrows"): the page then sends nothing held to an `http://` address where another answers; absent otherwise; read only for `save` |
 | `login` | the user whose key the phone keeps for the login by fingerprint, `""` for none; read only for `save` |
 | `login_key` | the id of that key at the server, `0` for none or one not known (a login kept before version 3, until its next check); read only for `save` (version 5) |
 | `ask` | when the fingerprint is asked once a login is kept: `return`, each time the app comes back from being hidden; `start` (the default), when the app starts; `logout`, only after a logout |
@@ -683,7 +696,9 @@ the page sees only what follows.
 | Field | |
 |---|---|
 | `url` | the URL probed, as given |
-| `ok` | `true`: `/healthz` answered `ok` over a connection the adapter trusts, plain HTTP, a certificate the system trusts, or the fingerprint given |
+| `moved_to` | version 11: the address a redirect led to, which answered in `url`'s place and is the one to open; absent without a redirect |
+| `moved_for_good` | version 11, with `moved_to`: `true` where every redirect to it was a `301` over HTTPS from an address that passed its check, and it passed without a question: an address that may be saved in `url`'s place |
+| `ok` | `true`: `/healthz` answered `ok` over a connection the adapter trusts: plain HTTP, or a certificate "The server's CA" accepts |
 | `node` | `node_id` of the answer, `""` without one |
 | `version` | `version` of the answer |
 | `key_proof` | `true` where the answer's `features` list `key_proof`: the server can bind a login to the phone (version 8) |
@@ -692,7 +707,9 @@ the page sees only what follows.
 | `subject`, `issuer` | for HTTPS, the certificate's subject and issuer, distinguished names as RFC 4514 writes them (`CN=massimo,O=Massimo`) |
 | `names` | for HTTPS, the DNS names and IP addresses the certificate is for, an array of strings, in its order |
 | `not_before`, `not_after` | for HTTPS, the certificate's validity, RFC 3339 in UTC |
-| `trusted` | for HTTPS, `false` where the certificate is neither one the system trusts nor the fingerprint given; the adapter then reads nothing from the server, and `ok` is `false` |
+| `ca` | version 11: for HTTPS, the fingerprint of the key of the box's CA that signed the certificate, as `ca_fingerprint` writes it; absent for any other certificate |
+| `ca_names`, `ca_addresses`, `ca_excluded` | version 11, with `ca`: the CA's name limit, the DNS names and the address ranges it may sign for, and the names it may not, arrays of strings |
+| `trusted` | for HTTPS, `false` where the certificate is none the app accepts, neither one the system trusts nor the pinned CA's or fingerprint's, and the user may be asked to trust it; the adapter then reads nothing from the server, and `ok` is `false` |
 | `error` | why it failed, in words, where `ok` is `false` and `trusted` is not |
 
 **The app's settings** are an object:
@@ -712,7 +729,7 @@ Block 7 adds what else Block 1's `Status()` carries.
 |---|---|---|
 | `token()` | a string, or `null` | the session or API key kept for the server it opened, `null` for none |
 | `setToken(t)` | `{revoked}`, or `null` | keeps `t` for that server, `null` forgets it (but from a page whose session is withheld, at its sign-in card, where it forgets nothing: version 5): sealed by the Keystore (Android) or the Keychain (iOS), or, for a server with a kept login whose `ask` is `return` or `start`, in the app's memory alone; what the connect page's `session` last found of the one before holds no more. A session `t` replaces is ended at the address the page was opened at before the new one is checked and the answer is given (`POST /api/v1/logout`, AP MobileApp D68-A, D127-A), so that the check's revoke of the sessions left does not come first and make the logout refused; the answer waits for it, as for the check: the sign-in card does not, but Store login's prompt after a password sign-in and My profile's key list do; a key it replaces is not, the server's `400` there going to no log, and one the server does not end is left in its `unended`. A new session is then checked as `session` checks one, at the address the page was opened at, before the answer, after that logout: its id kept, and the server's `unrevoked` keys and `unended` sessions of its user revoked; `revoked` names the ids the server revoked so (AP MobileApp, D67-A), which My profile waits for before it reads its keys; `null` for `null`, and from an app before version 5. A session or key `t` of the login's user beside a login kept bound that is not one of its key's is owed the trade the next opening makes, once its check names that user ("A session owed the trade", D168-A, D169-C) |
-| `login.status()` | `{can, user, ask, plain, key_id, bound, rebind, server}` | `can`: the phone has a strong biometric enrolled; `user`: the user whose key is kept for the server, `""` for none, and `""` too where `rebind` is `true`; `bound` (version 8): the kept login is bound to the phone ("The login bound to the phone"); `rebind` (version 8, D155-C): the login was kept before binding and the server can bind (`key_proof` among `/healthz`'s features), so that the card offers no fingerprint for it but the keeping of a new, bound login after a password's sign-in; a login whose signing key the phone no longer gives is turned off here, as Forget login does (D153-C); `ask`, as the server's; `plain`: the page is open over plain HTTP, the private ranges included, where no key is sent (AP ServerTrust, D26-A; the sign-in card says the fingerprint sign-in needs an `https://` address); `key_id` (version 5): the id of the key kept, `0` for none or not known, which My profile tags "this device's key" (AP MobileApp, D65-A); `server` (version 5): the server the page was opened for, `{name, url, node, fp}`, its name in the list, the address it was opened at, its `node` (the instance id of `/healthz`) and its pinned fingerprint, `""` for none, which the sign-in card shows above its title in place of the address bar the app has not (D62-A; Block 20) |
+| `login.status()` | `{can, user, ask, plain, key_id, bound, rebind, server}` | `can`: the phone has a strong biometric enrolled; `user`: the user whose key is kept for the server, `""` for none, and `""` too where `rebind` is `true`; `bound` (version 8): the kept login is bound to the phone ("The login bound to the phone"); `rebind` (version 8, D155-C): the login was kept before binding and the server can bind (`key_proof` among `/healthz`'s features), so that the card offers no fingerprint for it but the keeping of a new, bound login after a password's sign-in; a login whose signing key the phone no longer gives is turned off here, as Forget login does (D153-C); `ask`, as the server's; `plain`: the page is open over plain HTTP, the private ranges included, where no key is sent (AP ServerTrust, D26-A; the sign-in card says the fingerprint sign-in needs an `https://` address); `key_id` (version 5): the id of the key kept, `0` for none or not known, which My profile tags "this device's key" (AP MobileApp, D65-A); `server` (version 5): the server the page was opened for, `{name, url, node, fp, ca_fingerprint}`, its name in the list, the address it was opened at, its `node` (the instance id of `/healthz`), its pinned fingerprint, `""` for none, and, with a pinned CA, its key's fingerprint as the list's `ca_fingerprint` (version 11), which the card shows in the certificate's place, which the sign-in card shows above its title in place of the address bar the app has not (D62-A; Block 20) |
 | `login.keep(trade)` | `true`, a string, or `false` | for a page just signed in: makes an API key of the signed-in user's at the server with the page's session (`POST /api/v1/users/{name}/tokens`, labelled with the phone, with `bind_key` and `bind_proof` where the server can bind: version 8), asks for the fingerprint once and keeps the key sealed under the app key behind it; a login kept before it, at the same server, is ended by its revoke code (D155-C); a bound login kept there already is not replaced: the call rejects, and the way to a new one is Forget login, then Store login; `false`, nothing kept and the key revoked again, where the prompt was not passed; rejects at an `http://` address, nothing made (AP ServerTrust, D27-A). With `trade` `true` (within version 9, with no new number; D165-A) a login kept bound answers a session the app made from its key (`POST /api/v1/login/key`, signed), which the page hands to `setToken` in place of the password's, whose replace ends the password's session; `true` where the login is kept unbound (a server that cannot bind) or that session could not be made, the password's session staying, owed the trade the next opening makes (D166-A); without `trade`, `true`, the session owed so too |
 | `proof(resync)` | `{w, s, off}`, or `null` | version 8: the phone's signature for this server's page, `null` for a login not bound: the window `w` and its signature `s` (base64url) for the key of the kept login, and `off`, the server's clock less the phone's in ms as the app has learnt it, from which the page makes each request's `t` and `d` itself ("The login bound to the phone"). `resync` is `true` after a `401` `clock_off` of the page's own request, else absent: the app then learns the server's clock again from a request of its own, at the page's address and, where that is `https://`, over the pinned connection (`GET /healthz`, whose `Date` it takes as it takes every answer's, not more than once in 10 s per address; at an `http://` address no `Date` is taken, "The server's clock"), never from the page, which could name any time and so harvest signatures of windows to come. A login whose signing key the phone no longer gives for good (no such key, or the phone took it back) rejects and is turned off (D153-C); any other failure of the Keystore, a locked phone among them, rejects this call alone and the login stays. The page sends no request of a bound session unsigned: where the call rejects, the request fails there as a broken connection does. At an `http://` address the proof of a bound login is attached as at any other, for the user's own acts alone (AP ServerTrust, D31-A); the kept key's secret is never sent or made there |
 | `login.off()` | `true` | version 8: turns the kept login off after a password's sign-in that did not keep a new one (D155-C): the login kept before binding forgotten, its key ended by its revoke code at once and, where the server did not take it, left noted with it; the page's session stays. It is the one call of a server's page that changes a login without the fingerprint (D73-A says why a server's page gets no settings), so it acts only in the case `login.status`'s `rebind` names, a login kept and not bound at a server that can bind, and only once the page holds a session in this opening; any other call is refused |
@@ -742,8 +759,9 @@ the adapter carrying OPAQUE's two messages alone (`proofStart`, `proofFinish`; D
 Where the bridge is there, the page also leaves out the web UI's
 notice of a self-signed certificate, on the sign-in and under the header,
 which asks to compare the fingerprint in the browser's certificate details:
-the app pinned the fingerprint the user compared when the server was added,
-and refuses a certificate with another.
+the app pinned what the user compared when the server was added, the
+certificate or the box's CA ("The server's CA"),
+and refuses another's.
 The warnings of a certificate that ends within two weeks, or has ended, stay.
 
 ### The events
@@ -775,13 +793,23 @@ An unknown `type` is ignored by the page.
   IPv6 unique local, a `.local` name) becomes the server's `lan`,
   any other its `remote`.
 - **A certificate the phone does not trust**, self-signed or signed by the
-  server's own CA, comes back `trusted: false` with its fingerprint:
-  the sheet shows it,
-  the user compares it with the server's log or `massimo tls show`,
-  and Trust probes again with that fingerprint,
+  server's own CA, comes back `trusted: false` with its fingerprint,
+  and with `ca` where the box's CA signed it:
+  the sheet shows the CA key's fingerprint where there is one, else the
+  certificate's,
+  the user compares it with the server's log or `massimo tls show`
+  ("box CA key"),
+  and Trust probes again with the certificate's fingerprint,
   saves the server and `trust`s it.
-  A saved server whose certificate changed shows the old and the new
-  fingerprint and opens only once the new one is trusted the same way.
+  A saved server that shows another CA's certificate, or, without a CA,
+  another certificate, shows the old and the new fingerprint and opens only
+  once the new one is trusted the same way.
+  Where a redirect led there (`moved_to`), the sheet names both addresses.
+  A new server is added at that address only where it moved for good
+  (`moved_for_good`) on the same host; else at the address typed,
+  and unless it moved so, the page asks first, naming both:
+  on the sheet of the target's certificate, or, where the phone trusts that
+  one, about the redirect, whose certificate is then trusted for that target.
 - **Plain HTTP** is allowed;
   the page warns for an `http://` address outside the private ranges,
   where anyone on the way can read the token and change the page.
@@ -794,8 +822,11 @@ An unknown `type` is ignored by the page.
   saved; a name the user gave stays.
   A row shows the address only where it differs from the name.
 - **Which address.**
-  The page probes both addresses of a server with its `fp`, and takes
-  the one that answers with the server's `node`, the LAN one first;
+  The page probes both addresses of a server with its `fp` and its `id`,
+  and takes the one that answers with the server's `node`, the LAN one first,
+  at its `moved_to` where a redirect led on;
+  for a server with a CA, what the app holds goes to the `https://` one
+  where the first is plain ("The server's CA");
   it probes again on a `network` event, and with ↻.
   An address that answers with another `node` is none of the server's:
   where no address answers with its own,
@@ -823,11 +854,12 @@ An unknown `type` is ignored by the page.
   which covers only `https://` (plain at home beside a TLS proxy outside),
   else only where the server has neither an `fp` nor an `https://` address,
   so an empty `lan` beside an `https://` remote takes none;
-  an `https://` address, for a server with an `fp`,
-  must show that very certificate;
+  an `https://` address, for a server with a CA, must pass its check,
+  and for one with an `fp` alone must show that very certificate;
+  an address that redirects is none;
   a probe of it, with the server's `fp` for `https://`,
   must answer with the server's `node`.
-  A server with an `fp` moves to an `https://` address at once,
+  A server with a CA or an `fp` moves to an `https://` address at once,
   its certificate proving it the server's.
   Any other move waits for a tap (H7-move: A):
   the move sheet names the server, the address found and the saved `lan`,
@@ -850,8 +882,9 @@ An unknown `type` is ignored by the page.
   under Connection in its settings,
   and to trust a changed certificate by a tap on its row.
   The one exception fills an empty address of a server with an `fp`:
-  an `https://` address that a probe with that `fp`
-  finds answering with the server's `node` and that very certificate.
+  an `https://` address that a probe with that `fp` and the server's `id`
+  finds answering with the server's `node`, under its CA or with that very
+  certificate.
   The page searches at its start for that, whether or not the Add card shows,
   and again each time the card opens.
   No Wi-Fi name is read.
@@ -960,6 +993,135 @@ An unknown `type` is ignored by the page.
   The probe, `GET /healthz`, carries nothing secret and goes as before;
   Block 8 of AP ServerTrust takes the rest (a server that has shown a CA is
   never reached over plain HTTP).
+
+## The server's CA
+
+The app trusts a server by the key of its box's CA (AP ServerTrust, D1-A),
+at every address: a certificate that CA signed, within its dates,
+is the server's, whatever names it has,
+so that a renewal and a new address ask nothing.
+The rules are the adapter's (`CaTrust.kt`, `Prober.kt`, `ServerApi.kt`,
+and `MainActivity.onReceivedSslError` for the WebView), and compare the
+server's certificate alone, never its chain.
+The signed answer's certificate, common name `massimo server proof`, is
+never taken as a server's, although the CA signed it.
+A certificate the CA signed that is outside its dates is an error,
+which names them and the phone's clock: no question is asked,
+and no trust of the user's replaces the CA for it.
+
+- **Pinning.**
+  The CA is read at the first contact: the box's CA, known by its subject,
+  in the chain whose certificate the user trusts (the sheet shows its key's
+  fingerprint), or in the chain of the very certificate pinned already.
+  A server without a CA is trusted as before (D3-A).
+- **From a public address** (D37-A).
+  A server with neither a CA nor a pinned fingerprint, a redirect's included,
+  gives its CA's public key in the signed answer (`Asker.learn`):
+  asked at an `https://` address saved as the server's,
+  never at a redirect's target that is not saved,
+  never at an address written as a number,
+  before anything held goes there,
+  and once for an address while the app runs.
+  A network failure, a `429` or a `5xx` counts for no asking,
+  and the whole asking has a time limit.
+  The system's authorities, never one a user added,
+  must vouch for the certificate of that connection, for both kinds of answer,
+  and the answer is checked as a pinned CA's is, under the key it carries.
+  The key is kept only where the record still has the node and the address
+  asked and still nothing pinned.
+  Where there is no such answer, nothing changes and nothing is shown.
+- **A learned key only narrows.**
+  It is stored apart from a pinned CA (`learned_ca`, `gone.json` too),
+  and no user confirmed it, so it makes no certificate the server's by itself.
+  An address takes what the app holds
+  where the system's authorities vouch for its certificate and its name
+  and a signed answer under the key proves it, never by the system alone;
+  a plain `http://` address takes nothing:
+  the page is handed no session and no signature there,
+  and a password proof, a sign-out or a revocation by the app
+  is not sent there.
+  Where the answer fails under the key, the message says to remove the server
+  and add it again.
+  A certificate the system does not vouch for, the box's own on the LAN
+  included, gets the trust question as for any server without a CA;
+  on Trust the CA of its chain, the learned key or another, is pinned,
+  which also repairs a wrongly learned key,
+  and another key in its place forgets the session held.
+  A certificate trusted at a redirect's target counts as before,
+  and leaves the key.
+  The first proof is trust on first use:
+  a wrong key learned then makes the real server's public address fail
+  until the server is added again or a LAN certificate is trusted.
+- **The hand-over** (D18-A).
+  Where the certificate of a server with a pinned fingerprint and no CA is
+  another, the app asks `GET /api/v1/key-statements`, with nothing it holds,
+  and follows a statement of the kind `certificate` that names the server's node
+  and the pinned certificate, signed by that certificate's key,
+  where the certificate of that connection is one the named CA signed.
+  The pinned certificate must be self-signed: one a CA signed takes its CA
+  from the chain alone, and signs no hand-over.
+  Its dates are not read.
+  From then on the old fingerprint counts for nothing.
+- **A new key** (D21-D).
+  Statements of the kind `ca`, a chain of at most eight from the pinned CA,
+  for the server's node,
+  the certificate of the connection under the last one's CA,
+  move the app to that CA.
+  It forgets the session held and tells the user once that the server has a new
+  key.
+- **An address the CA did not sign for**,
+  a public or proxied one with another certificate,
+  is the server's only by the signed answer (docs/api-v1.md,
+  "The signed answer"), asked with nothing held before a session is checked,
+  a token handed to a page, a key or a revoke code sent, or a key proof signed.
+  Here the pinned key decides, and the answer's `ca_key` is not read.
+  The answer's certificate is the pinned CA's,
+  with the subject `massimo server proof`, within its dates;
+  its signature verifies, and its purpose, random number,
+  node and kind are each what was asked.
+  A `cert` answer names the certificate the app saw, within its dates;
+  an `origin` answer names the address asked, and counts only where the
+  system's authorities vouched for it.
+  An address that answered `cert` once is never taken with `origin`.
+  The result is kept for the address and the certificate while the app runs.
+  An address that does not prove itself gets nothing: the row says so.
+  A server with a CA gets nothing held over `http://`.
+- **Which address for what is held.**
+  For a server with a CA, pinned or learned,
+  the app never chooses an `http://` address
+  for anything it sends what it holds to:
+  where the plain LAN address answers first
+  and the `https://` one answers too,
+  the session's check with its revoke codes and keys left,
+  Sign out, Sign out of all, Forget login, Forget all, Remove,
+  Store login and the password's proof go to the `https://` one.
+  A tap opens the address the probe found, as for any server
+  ("Which address").
+- **The WebView** asks the app only about a certificate the phone does
+  not trust: it proceeds for one the CA signed or a signed answer named,
+  else for the pinned fingerprint of a server without a CA.
+  A certificate the phone's own authorities trust, the WebView loads by itself:
+  there the adapter hands a page no token and signs no proof until the address
+  has proved itself,
+  and it asks the address anew each time it hands a page the token.
+- **A redirect** (D25-C).
+  The probe follows a `301` or `302`, five in a row at most, never to `http://`;
+  no other request follows one.
+  A server with a CA takes a target that passes its check, and fails any
+  other without a question.
+  A saved server without a CA asks the trust question once for a target,
+  which names both addresses;
+  what the user trusts there is kept for that origin,
+  beside the server's pinned certificate, which stays.
+  A `301` replaces the saved address only where every redirect of the chain was
+  a `301` over HTTPS from an address that passed the check, and the target
+  passed it without a question; else the address is used while the app runs.
+  At a first contact the same holds, on the same host alone
+  ("How the page uses it").
+
+The signed answer and the statements are asked with no `Origin` header,
+so that the server's cross-origin protection refuses neither behind a proxy that
+rewrites `Host`.
 
 ## The login by fingerprint
 

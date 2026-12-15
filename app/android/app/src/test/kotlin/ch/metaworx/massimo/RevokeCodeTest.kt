@@ -77,7 +77,7 @@ class RevokeCodeTest {
         val servers = ServerStore(File(tmp.root, "servers.json"))
         val gone = GoneStore(File(tmp.root, "gone.json"), clock)
         // the probe finds node-a at the fake's address alone
-        val probe = { urls: List<String>, _: String? -> urls.map { u -> if (u == base) ProbeResult(u, ok = true, node = "node-a") else ProbeResult(u, ok = false, error = "refused") } }
+        val probe = { urls: List<String>, _: Pin? -> urls.map { u -> if (u == base) ProbeResult(u, ok = true, node = "node-a") else ProbeResult(u, ok = false, error = "refused") } }
         return Triple(servers, gone, Codes(servers, gone, api, probe, logged::add, contact = { true }))
     }
 
@@ -124,7 +124,7 @@ class RevokeCodeTest {
         // AP MobileApp, Block 19 (D91-A): from Exit on the codes wait for the next start
         val servers = ServerStore(File(tmp.root, "servers.json"))
         val gone = GoneStore(File(tmp.root, "gone.json"))
-        val probe = { urls: List<String>, _: String? -> urls.map { u -> ProbeResult(u, ok = u == base, node = "node-a") } }
+        val probe = { urls: List<String>, _: Pin? -> urls.map { u -> ProbeResult(u, ok = u == base, node = "node-a") } }
         val exited = AtomicBoolean(false)
         val codes = Codes(servers, gone, api, probe, logged::add, exited::get, contact = { true })
         val s = servers.save(JSONObject().put("name", "Home").put("node", "node-a").put("lan", base))
@@ -207,13 +207,13 @@ class RevokeCodeTest {
         val root = tmp.newFolder(dir)
         val servers = ServerStore(File(root, "servers.json"))
         val gone = GoneStore(File(root, "gone.json"))
-        val probe = { urls: List<String>, fp: String? ->
-            synchronized(asked) { urls.forEach { asked.add(it to fp) } }
+        val probe = { urls: List<String>, pin: Pin? ->
+            synchronized(asked) { urls.forEach { asked.add(it to pin?.fp?.ifEmpty { null }) } }
             urls.map { u -> answers[u]?.let { ProbeResult(u, ok = true, node = it) } ?: ProbeResult(u, ok = false, error = "refused") }
         }
-        val revoke = { url: String, fp: String, code: String ->
-            synchronized(pins) { pins[code] = fp }
-            api.revokeCode(url, fp, code)
+        val revoke = { url: String, pin: Pin, code: String ->
+            synchronized(pins) { pins[code] = pin.fp }
+            api.revokeCode(url, pin, code)
         }
         return Triple(servers, gone, Codes(servers, gone, api, probe, logged::add, revoke = revoke, contact = { true }))
     }
@@ -372,7 +372,7 @@ class RevokeCodeTest {
         val servers = ServerStore(File(tmp.root, "servers.json"))
         val gone = GoneStore(File(tmp.root, "gone.json"))
         val probed = java.util.concurrent.atomic.AtomicInteger()
-        val probe = { urls: List<String>, _: String? ->
+        val probe = { urls: List<String>, _: Pin? ->
             probed.incrementAndGet()
             urls.map { u -> ProbeResult(u, ok = u == base, node = "node-a") }
         }
@@ -412,11 +412,11 @@ class RevokeCodeTest {
     private fun byItself(asked: MutableList<String>, sent: MutableList<String>): Triple<ServerStore, GoneStore, Codes> {
         val servers = ServerStore(File(tmp.root, "servers.json"))
         val gone = GoneStore(File(tmp.root, "gone.json"))
-        val probe = { urls: List<String>, _: String? ->
+        val probe = { urls: List<String>, _: Pin? ->
             synchronized(asked) { asked.addAll(urls) }
             urls.map { ProbeResult(it, ok = true, node = "node-a") }
         }
-        val revoke = { url: String, _: String, code: String ->
+        val revoke = { url: String, _: Pin, code: String ->
             synchronized(sent) { sent.add("$url $code") }
             ServerApi.Taken.TAKEN
         }

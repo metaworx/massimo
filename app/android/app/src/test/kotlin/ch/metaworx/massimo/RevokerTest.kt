@@ -84,7 +84,7 @@ class RevokerTest {
             asked.add(q)
             answer(choice)
         })
-        val probe = { urls: List<String>, _: String? ->
+        val probe = { urls: List<String>, _: Pin? ->
             urls.map { u -> if (u != fake.closed && u in nodes) ProbeResult(u, ok = true, node = nodes.getValue(u)) else ProbeResult(u, ok = false, error = "refused") }
         }
         sessions = Sessions(keeper, logins, api, probe, left, logged::add, contact = { true })
@@ -151,7 +151,7 @@ class RevokerTest {
     // https:// alone, D26-A); the others take any address, as the fake's http one is
     private fun strict(): Revoker {
         val own = ServerApi("Massimo/test (Android 17; SM-X)", Prober.SystemTrust { _, _, _ -> throw CertificateException("not trusted") })
-        val probe = { urls: List<String>, _: String? -> urls.map { u -> if (u in nodes) ProbeResult(u, ok = true, node = nodes.getValue(u)) else ProbeResult(u, ok = false) } }
+        val probe = { urls: List<String>, _: Pin? -> urls.map { u -> if (u in nodes) ProbeResult(u, ok = true, node = nodes.getValue(u)) else ProbeResult(u, ok = false) } }
         val held = Sessions(SessionKeeper(TokenStore(File(tmp.root, "tokens-strict.json"), plain)), logins, own, probe, left, logged::add, contact = { true })
         return Revoker(servers, logins, held, left, probe, Executor { it.run() }) { id ->
             logins.forget(id)
@@ -829,7 +829,7 @@ class RevokerTest {
         // the activity went after the first server: the app key it opened
         // is dropped, and the next server waits for nothing
         val gone = Executors.newSingleThreadExecutor().apply { shutdownNow() }
-        val probe = { urls: List<String>, _: String? -> urls.map { ProbeResult(it, ok = true, node = "node-shared") } }
+        val probe = { urls: List<String>, _: Pin? -> urls.map { ProbeResult(it, ok = true, node = "node-shared") } }
         val stopped = Revoker(servers, logins, sessions, left, probe, gone) { id -> logins.forget(id) }
         val a = server("home", node = "node-shared")
         val b = server("cabin", node = "node-shared")

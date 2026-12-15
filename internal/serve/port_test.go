@@ -56,8 +56,15 @@ type port struct {
 
 func servePort(t *testing.T, opts server.Options) *port {
 	t.Helper()
+	return servePortOf(t, opts, boxIdentity{})
+}
+
+// servePortOf is servePort with the box identity its own certificate is
+// signed with.
+func servePortOf(t *testing.T, opts server.Options, box boxIdentity) *port {
+	t.Helper()
 	certPath, keyPath, der := testkit.CertPair(t, t.TempDir())
-	src, err := sourceFor(TLS{Mode: "files", Cert: certPath, Key: keyPath}, "127.0.0.1:0", t.TempDir(), boxIdentity{})
+	src, err := sourceFor(TLS{Mode: "files", Cert: certPath, Key: keyPath}, "127.0.0.1:0", t.TempDir(), box)
 	if err != nil {
 		t.Fatal(err)
 	}

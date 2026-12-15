@@ -33,6 +33,9 @@ class MassimoApp : Application() {
     /** checks are what the checks found of the sessions held. */
     val checks = Checks()
 
+    /** proven is what was found of addresses while the process runs: the certificates a signed answer proved (AP ServerTrust). */
+    val proven = Proven()
+
     /** gone keeps the removed servers' revoke codes still to post (D112-A, D116-A). */
     lateinit var gone: GoneStore
         private set

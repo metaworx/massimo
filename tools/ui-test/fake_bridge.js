@@ -21,7 +21,15 @@
 //            not_before, not_after}; a self-signed certificate is
 //            trusted only with its fingerprint given; no answer is a
 //            refused connection; an HTTPS answer without the
-//            certificate's details names the host in them
+//            certificate's details names the host in them. Contract
+//            version 11: ca, the fingerprint of the box's CA key that
+//            signed the certificate, ca_names, ca_addresses and
+//            ca_excluded, its name limit, and moved_to, the address a
+//            redirect led to, which answers as the rest says. A saved
+//            server with a ca_fingerprint (probe's id) takes its CA's
+//            certificate whatever the fingerprint, and trust pins the ca of
+//            the answer with the fingerprint trusted. The ids probe was
+//            given are kept in probeIds
 //   sessions by server id, what session(id, url) finds of the session
 //            the app holds (contract version 3): a user's name, null for
 //            one the server refused (forgotten), or "error:<message>";
@@ -97,7 +105,7 @@
 //            waits, forgetAll names those servers, and session(id, url)
 //            takes the server's pending entries first, as a server that
 //            takes codes does, its entries gone from the list
-//   contract for kind "connect", the contract's version, 10 by default; 6
+//   contract for kind "connect", the contract's version, 11 by default; 6
 //            leaves out version 7's about, exit and keep, 8 version 9's
 //            takeNode, 9 version 10's backOpen
 //   appVersion the app's version about() gives, "0.18.0-test" by default
@@ -171,6 +179,7 @@
   const copy = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
   const rec = {
     calls: [],
+    probeIds: [], // the id of each probe's saved server, "" for none (version 11)
     servers: copy(cfg.servers || []),
     settings: copy(cfg.settings || { appearance: "system" }),
     token: cfg.token === undefined ? null : cfg.token,
@@ -319,11 +328,12 @@
     return;
   }
 
-  const answer = (url, fp) => {
+  const answer = (url, fp, id) => {
     const a = (cfg.answers || {})[url];
     if (!a) return { url, ok: false, error: "connection refused" };
-    if (!url.startsWith("https:")) return { url, ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true };
-    const host = new URL(url).hostname;
+    // a plain address that redirects answers as its target does, over TLS
+    if (!url.startsWith("https:") && !a.moved_to) return { url, ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true };
+    const host = new URL(a.moved_to || url).hostname;
     const r = {
       url,
       fingerprint: a.fingerprint || "",
@@ -334,7 +344,11 @@
       not_before: a.not_before || "2026-11-01T00:00:00Z",
       not_after: a.not_after || "2027-11-01T00:00:00Z",
     };
-    if (a.self_signed && a.fingerprint !== fp) return Object.assign(r, { ok: false, trusted: false });
+    if (a.ca) Object.assign(r, { ca: a.ca, ca_names: copy(a.ca_names || []), ca_addresses: copy(a.ca_addresses || []), ca_excluded: copy(a.ca_excluded || []) });
+    if (a.moved_to) Object.assign(r, { moved_to: a.moved_to, moved_for_good: a.moved_for_good === true });
+    const saved = id ? server(id) : null;
+    const pinned = saved && saved.ca_fingerprint ? a.ca === saved.ca_fingerprint : a.fingerprint === fp;
+    if (a.self_signed && !pinned) return Object.assign(r, { ok: false, trusted: false });
     return Object.assign(r, { ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true });
   };
   const server = (id) => rec.servers.find((x) => x.id === id);
@@ -343,7 +357,7 @@
   // (cfg.owed, by server id) trades, one asked at each return asks, else the page opens; a test's own `opening` stands,
   // and a bridge before version 10 gives none
   const shown = (s) => {
-    if (s.opening !== undefined || (cfg.contract || 10) < 10) return s;
+    if (s.opening !== undefined || (cfg.contract || 11) < 10) return s;
     const kept = !!s.login;
     const held = !!s.session;
     const how = !kept ? "open" : !held ? "login" : (cfg.owed || {})[s.id] ? "trade" : s.ask === "return" ? "ask" : "open";
@@ -400,7 +414,7 @@
   let seq = 0;
   const stores = copy(cfg.storeLogin || [true]);
   window.massimo = {
-    version: cfg.contract || 10,
+    version: cfg.contract || 11,
     servers() {
       call("servers");
       return later(rec.servers.map(shown));
@@ -453,15 +467,19 @@
       });
       return later(null, 50 * ((cfg.found || []).length + 2));
     },
-    probe(urls, fp) {
+    probe(urls, fp, id) {
       call("probe", urls, fp);
-      return later(urls.map((u) => answer(u, fp)), cfg.probeMs || 30);
+      rec.probeIds.push(id || "");
+      return later(urls.map((u) => answer(u, fp, id)), cfg.probeMs || 30);
     },
-    trust(id, fp) {
-      call("trust", id, fp);
+    trust(id, fp, added) {
+      if (added) call("trust", id, fp, true);
+      else call("trust", id, fp);
       const s = rec.servers.find((x) => x.id === id);
       if (!s) return Promise.reject(new Error("no such server"));
       s.fp = fp;
+      const seen = Object.values(cfg.answers || {}).find((a) => a.fingerprint === fp && a.ca);
+      if (seen) s.ca_fingerprint = seen.ca;
       s.trusted_at = cfg.trustedAt || "2026-11-20T12:00:00Z";
       return later(null);
     },

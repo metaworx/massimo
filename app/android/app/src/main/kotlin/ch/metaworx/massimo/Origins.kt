@@ -134,6 +134,21 @@ object Origins {
     fun plain(url: String): Boolean = of(url)?.startsWith("http://") ?: true
 
     /**
+     * numbered reports whether [url] names its host by a number, an IPv4 or
+     * an IPv6 address, and not by a name; true where it has no host that
+     * [URI] takes for either. A name's last label starts with no digit.
+     */
+    fun numbered(url: String): Boolean {
+        val host = try {
+            URI(url.trim()).host
+        } catch (e: URISyntaxException) {
+            null
+        }?.lowercase()?.removeSuffix(".")
+        if (host.isNullOrEmpty() || host.contains(':')) return true
+        return host.substringAfterLast('.').firstOrNull()?.isDigit() != false
+    }
+
+    /**
      * byItself reports whether the app may contact the server at [url]
      * without the user's act: an `https://` address alone, never a plain
      * one, in the home network or out of it.

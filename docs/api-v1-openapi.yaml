@@ -60,6 +60,41 @@ paths:
                 required: [statements]
                 properties:
                   statements: {type: array, items: {$ref: "#/components/schemas/KeyStatement"}}
+  /api/v1/server-proof:
+    post:
+      summary: A signed answer that binds the server to the address it is asked at
+      x-capability: none
+      description: |
+        Without a sign-in. An app that pins the box's CA asks it at an
+        address whose certificate that CA did not sign. A key for these
+        answers alone, held in memory, signs the app's random number, the
+        node id and what the server can vouch for: the SHA-256 of the
+        certificate the connection showed, or of the proxy's certificate
+        files, or the origin asked where it is one of the server's own
+        (docs/api-v1.md, "The signed answer"). 30 requests within a minute
+        of one IPv4 address or one IPv6 /64.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [purpose, nonce]
+              properties:
+                purpose: {type: string, enum: [address]}
+                nonce: {type: string, format: byte, description: "32 random bytes, base64 with padding"}
+                origin: {type: string, description: "The origin the app used, such as https://massimo.example.net, with a host name; read where the answer names it, and an address by number is never signed"}
+      responses:
+        "200":
+          description: The signed answer
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerProof"}
+        "400": {description: A body that is not as above}
+        "403": {description: "server_proof_unvouched or server_proof_origin_foreign: nothing the server can vouch for"}
+        "429": {description: "server_proof_too_many, with Retry-After"}
+        "503": {description: "server_proof_no_proxy_certificate: no certificate to name; no proxy certificate file gives one, and none did within seven days"}
   /api/v1/login:
     post:
       summary: Log in with a name and a password
@@ -8384,6 +8419,15 @@ components:
         self_signed: {type: boolean}
         warning: {type: string, description: Set while something needs the owner.}
         ca_fingerprint: {type: string, description: "Set where the box's own CA signed the certificate: the SHA-256 of the CA's public key (SubjectPublicKeyInfo) as SHA256: and unpadded base64, which stays when the CA certificate is made again."}
+    ServerProof:
+      type: object
+      description: "A signed answer (docs/api-v1.md, \"The signed answer\")."
+      required: [text, signature, certificate, ca_key]
+      properties:
+        text: {type: string, description: "Six lines: massimo server proof v1, the purpose, the nonce, the node id, cert or origin, the value"}
+        signature: {type: string, format: byte, description: "ECDSA P-256 over the SHA-256 of text, ASN.1 DER"}
+        certificate: {type: string, format: byte, description: "The signing certificate, whose key signed, DER: signed by the box's CA, subject common name exactly massimo server proof, no subject alternative name"}
+        ca_key: {type: string, format: byte, description: "The public key of the box's CA, which signed certificate, SubjectPublicKeyInfo DER; never the CA certificate. Not signed: an app pins it only as far as it trusts the address that sent it"}
     KeyStatement:
       type: object
       description: "One signed key statement (docs/api-v1.md, \"Key statements\")."

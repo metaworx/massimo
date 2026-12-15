@@ -748,6 +748,9 @@ names below `.local` and `home.arpa`, `localhost`, the box's short name,
 the private, link-local and loopback addresses,
 and the names and addresses of `-local-names`
 (and of `-tls-names` with `off` and `self-signed`).
+Beside them it signs only the certificate of the signed answer
+(docs/api-v1.md, "The signed answer"),
+which names nothing of the box and is no server's.
 A short or added name that is a public suffix, under which anyone registers
 (`box`, `casa`, `co.uk`, `ck`),
 is permitted itself and nothing below it (`https://box/`, not `x.box`);
@@ -851,6 +854,12 @@ the UI needs the same token as the API either way.
 so the lockout and the first-owner form see the real client,
 and the page works under a path prefix such as `/massimo/`
 ([docs/reverse-proxy.md](docs/reverse-proxy.md), with nginx and Caddy samples).
+A later release of the Android app asks the server to vouch for such a proxy:
+name the proxy's host name in `MASSIMO_PUBLIC_URL`,
+or better give its certificate files in `MASSIMO_PROXY_CERTS`,
+which a proxy reached by an address by number needs
+(`-proxy-certs`, the certificate alone, never the proxy's key;
+[docs/reverse-proxy.md](docs/reverse-proxy.md), "The app behind the proxy").
 `-log <file>` (or `MASSIMO_LOG`) appends the log,
 including every device state change, to a file as well,
 one JSON object a line, made 0640;

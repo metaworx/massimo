@@ -369,6 +369,12 @@ Identity and authentication across nodes:
   Signed tokens are the one that keeps the house usable;
   they need a token format with a version prefix so that today's random tokens
   and tomorrow's signed ones can coexist in the same column.
+- A box proves itself to its app already, by the CA it derives from its key
+  file (docs/store.md, "The box's certificate authority"):
+  where the app sees that CA's certificate, the TLS handshake is the proof,
+  and at a public or proxied address the box signs an answer that names the
+  certificate or the address (docs/api-v1.md, "The signed answer").
+  A node enrolled with a server is another matter and keeps its own key pair.
 
 ## Tenants, sites, edges and Cubes
 

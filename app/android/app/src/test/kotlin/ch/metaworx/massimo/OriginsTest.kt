@@ -144,4 +144,17 @@ class OriginsTest {
         assertFalse(Origins.plainOutside("http://[fd00::1]:8099/"))
         assertTrue(Origins.plainOutside("http://bad host/"))
     }
+
+    @Test
+    fun anAddressWrittenAsANumberIsTold() {
+        for (url in listOf(
+            "https://192.168.1.20:8099/", "https://192.168.1.20./", "https://[2001:db8::1]/", "https://[::1]:8099/",
+            "https://2130706433/", "https://0x7f.0.0.0x1/", "not an address",
+        )) {
+            assertTrue(url, Origins.numbered(url))
+        }
+        for (url in listOf("https://massimo.example.net/", "https://massimo.local:8099/", "https://localhost/", "https://box7/", "https://1.massimo.home.arpa/")) {
+            assertFalse(url, Origins.numbered(url))
+        }
+    }
 }

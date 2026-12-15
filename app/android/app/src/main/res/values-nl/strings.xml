@@ -48,4 +48,12 @@
     <string name="ask_revoke_yes">Intrekken</string>
     <string name="ask_revoke_no">Houden</string>
     <string name="ask_revoke_later">Je kunt hem ook later intrekken onder Mijn profiel.</string>
+    <string name="err_unproven">Dit adres heeft niet aangetoond dat het de server is, dus is er niets naartoe gestuurd.</string>
+    <string name="err_unproven_learned">Dit adres heeft niet aangetoond dat het de server is die de app kent, dus is er niets naartoe gestuurd. Is het de juiste server, verwijder hem dan hier en voeg hem opnieuw toe.</string>
+    <string name="err_cert_dates">Het certificaat van de server is geldig van %1$s tot %2$s en de klok van deze telefoon staat op %3$s. Controleer de datum en tijd van de telefoon; kloppen die, dan moet het certificaat op de server worden vernieuwd.</string>
+    <string name="probe_redirect_plain">Dit adres verwijst door naar een adres zonder versleuteling; dat volgt Massimo niet.</string>
+    <string name="probe_redirect_loop">Dit adres verwijst meer dan vijf keer achter elkaar door.</string>
+    <string name="probe_redirect_bad">Dit adres verwijst door naar iets dat geen Massimo-server is.</string>
+    <string name="new_key_title">Nieuwe sleutel van de server</string>
+    <string name="new_key_text">%1$s heeft een nieuwe sleutel, bevestigd door de oude. Mogelijk moet u zich opnieuw aanmelden. Een browser waarin het oude CA-certificaat is geïnstalleerd, heeft het nieuwe nodig.</string>
 </resources>

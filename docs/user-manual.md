@@ -122,7 +122,63 @@ The Login tab shows a dot while such a key or session is there.
   and since when the app trusts it:
   since you compared its fingerprint when you added the server,
   or because a certificate authority the phone knows signed it.
-  While the server does not answer, it shows the fingerprint the app trusts.
+  For a server with a certificate authority of its own box,
+  it shows the fingerprint of that authority's key,
+  the line "box CA key" of `massimo tls show`,
+  and what the authority may sign for.
+  While the server does not answer, it shows what the app trusts.
+
+### How the app knows a server
+
+A box signs its server's certificate with a certificate authority of its own.
+When you add such a server, the app asks you to compare the fingerprint of
+that authority's key with the line "box CA key" of `massimo tls show` on the
+box, once.
+From then on the app trusts whatever that authority signed, at every address:
+a renewed certificate or a new address asks nothing.
+A server you added before is taken over without a question.
+
+A server reached through publicly trusted certificates,
+behind a reverse proxy for one, gives the app that key itself:
+before the app first sends something it holds, such as your sign-in,
+to the server's `https://` address,
+it asks the server for the key, where the phone's own authorities
+vouch for the address and the address is a name, not a number.
+It asks you nothing.
+A key learned so only makes the app stricter.
+From then on the app sends what it holds to that server
+only over `https://`, where the phone trusts the certificate
+and the server proves the address with that key:
+at an `http://` address you sign in on the page yourself,
+and signing out or revoking a key from the app
+needs the `https://` address.
+A certificate the phone does not trust,
+the box's own in your home network for one,
+is not accepted by that key: the app asks you to compare the fingerprint,
+as when you add a server.
+
+The key is taken on trust from the first answer.
+If the app says that an address did not show that it is the server it knows,
+and you are sure the server is the right one,
+remove the server in the app and add it again,
+or open it in your home network and trust the box's certificate there.
+
+What follows holds only for a server the app has such an authority for.
+A server you trusted by its certificate's fingerprint is not asked,
+and one that cannot answer, behind a proxy it was not told of for one,
+has none for the app:
+the app trusts it as the phone's browser would, and cannot ask it for proof.
+
+Where the app reaches the server at an address with another certificate,
+behind a reverse proxy for one, it asks the server to prove that the address
+is its own before it sends anything there;
+where the address cannot, the list says so.
+An address that redirects to another is followed,
+never from `https://` to `http://`;
+a server without a certificate authority of its own asks you first,
+naming both addresses.
+If the box takes a new key, the app tells you once;
+you may need to sign in again.
 
 ### Another server answers here
 

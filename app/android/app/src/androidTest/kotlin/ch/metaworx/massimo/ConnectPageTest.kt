@@ -35,12 +35,12 @@ class ConnectPageTest {
     fun theBridgeAnswersTheConnectPage() {
         ActivityScenario.launch(MainActivity::class.java).use { sc ->
             val page = Page(sc)
-            page.waitFor("document.readyState === 'complete' && location.href.endsWith('/ui/connect.html')", "the connect page")
+            page.waitConnectPage()
             val got = page.run(
                 "const r = await massimo.servers(); return { version: massimo.version, list: Array.isArray(r), token: typeof massimo.token };",
                 "the bridge's servers",
             ) as JSONObject
-            assertEquals("the bridge's contract version", 10, got.getInt("version"))
+            assertEquals("the bridge's contract version", 11, got.getInt("version"))
             assertTrue("massimo.servers() answers a list", got.getBoolean("list"))
             assertEquals("the connect page's massimo.token", "undefined", got.getString("token"))
             // The bundle ran to its end under the page's CSP: a part that read a global of the web page would have broken it at load (tools/uibundle's guard).
@@ -56,7 +56,7 @@ class ConnectPageTest {
     fun theConnectPageMayNotAskForAToken() {
         ActivityScenario.launch(MainActivity::class.java).use { sc ->
             val page = Page(sc)
-            page.waitFor("document.readyState === 'complete' && typeof massimoChannel === 'object'", "the connect page's channel")
+            page.waitConnectPage("the connect page's channel", "typeof massimoChannel === 'object'")
             val got = page.run(
                 """
                 return await new Promise((resolve) => {
@@ -87,7 +87,7 @@ class ConnectPageTest {
         val sc = ActivityScenario.launch(MainActivity::class.java)
         try {
             val page = Page(sc)
-            page.waitFor("location.href.endsWith('/ui/connect.html') && ${EmulatorTest.LIST_READY} && !conn.searching", "the connect page, its own search ended")
+            page.waitConnectPage("the connect page, its own search ended", "${EmulatorTest.LIST_READY} && !conn.searching")
             page.run("massimo.discover(60000); return true;", "a search of a minute")
             Wait.until("the search's multicast lock held") { multicastHeld() }
         } finally {
@@ -98,7 +98,7 @@ class ConnectPageTest {
         val errors = am.processesInErrorState.orEmpty().filter { it.pid == Process.myPid() }
         assertTrue("the app is in no error state: ${errors.map { it.shortMsg }}", errors.isEmpty())
         ActivityScenario.launch(MainActivity::class.java).use { again ->
-            Page(again).waitFor("document.readyState === 'complete' && location.href.endsWith('/ui/connect.html')", "the connect page again")
+            Page(again).waitConnectPage("the connect page again")
         }
     }
 

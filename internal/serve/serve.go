@@ -134,6 +134,10 @@ type Config struct {
 	// TrustedProxies are the reverse proxies whose headers name the
 	// client (server.ParseTrustedProxies).
 	TrustedProxies []netip.Prefix
+	// ProxyCerts are the certificate files of the reverse proxies
+	// (certs.ParseProxyCerts), which the signed answer names through a
+	// trusted one.
+	ProxyCerts []string
 	// AllowedHosts are the names an open server answers to besides its
 	// own (MASSIMO_ALLOWED_HOSTS, server.ParseAllowedHosts).
 	AllowedHosts string
@@ -384,7 +388,7 @@ func open(ctx context.Context, cfg Config, root *slog.Logger, src *certs.ByName,
 		find = findIntegrations
 	}
 	srv := server.New(server.Options{Cubes: su.cubes, Token: cfg.Token, PollInterval: poll, CubeHold: cfg.CubeHold, RefreshInterval: refresh, DiscoverInterval: discover, DiscoveryTargets: cfg.DiscoveryTargets, DiscoveryAddr: cfg.DiscoveryListen, DiscoveryWait: cfg.discoveryWait, Logger: root, Version: cfg.Version, Proxy: su.listeners, ShowHidden: cfg.ShowHidden,
-		Store: st, Queue: queue, FileCubes: su.fileCubes, SettingsFile: cfg.SettingsFile, SettingsNotes: cfg.SettingsNotes, StaleAfter: staleAfter, StaleAfterWall: staleAfterWall, SettingsFixedBy: fixedBy, ProxyFixed: len(cfg.Proxies) > 0, Update: cfg.Update, TLS: src, HSTSDays: cfg.HSTSDays, PlainHTTP: cfg.PlainHTTP, TrustedProxies: cfg.TrustedProxies, AllowedHosts: allowedHosts(cfg),
+		Store: st, Queue: queue, FileCubes: su.fileCubes, SettingsFile: cfg.SettingsFile, SettingsNotes: cfg.SettingsNotes, StaleAfter: staleAfter, StaleAfterWall: staleAfterWall, SettingsFixedBy: fixedBy, ProxyFixed: len(cfg.Proxies) > 0, Update: cfg.Update, TLS: src, HSTSDays: cfg.HSTSDays, PlainHTTP: cfg.PlainHTTP, TrustedProxies: cfg.TrustedProxies, ProxyCerts: cfg.ProxyCerts, PublicURL: cfg.Announce.PublicURL, AllowedHosts: allowedHosts(cfg),
 		Restart: cfg.Restart, Reboot: cfg.Reboot, Install: cfg.Install, KeyInBackups: cfg.KeyInBackups, Deliverers: cfg.Deliverers, FindIntegrations: find, BrowseServers: browseServers,
 		BackupTLSFiles:        func() []serverbackup.TLSFile { return BackupTLSFiles(cfg.TLS, cfg.DataDir, cfg.KeyInBackups) },
 		RestoreTLSPlace:       func() serverbackup.TLSPlace { return RestoreTLSPlace(cfg.TLS, cfg.DataDir) },
@@ -442,6 +446,9 @@ func (i *Instance) Run(ctx context.Context) error {
 		attrs = append(attrs, "ca", own.CAFingerprint)
 	}
 	attrs = append(attrs, "plain_http", i.cfg.PlainHTTP.String())
+	if len(i.cfg.ProxyCerts) > 0 {
+		attrs = append(attrs, "proxy_certs", strings.Join(i.cfg.ProxyCerts, ","))
+	}
 	if i.st != nil {
 		attrs = append(attrs, "data", i.st.Dir(), "node", i.st.NodeID())
 	} else {

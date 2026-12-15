@@ -28,6 +28,7 @@ nothing to the server."""
 import json
 import re
 
+import pytest
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import TOKEN, URL, api_call, clear_preferences
@@ -332,11 +333,12 @@ def test_connect_fingerprint_sheet(new_context, case, watch, guard):
 
     page.locator("#add-form button[type=submit]").click()
     dlg.wait_for(state="visible")
+    assert page.locator("#fp-new-label").inner_text() == page_text(page, "connect.fpNew"), "the certificate's label"
     page.locator("#fp-trust").click()
     wait_toast(page, "home.example.net")
     assert ["probe", [HOME_REMOTE], FP1] in bridge_calls(page, "probe"), "probed again with the fingerprint trusted"
     sid = page.evaluate("window.__fakeBridge.servers[0].id")
-    assert bridge_calls(page, "trust") == [["trust", sid, FP1]], "the fingerprint is pinned"
+    assert bridge_calls(page, "trust") == [["trust", sid, FP1, True]], "the fingerprint is pinned"
     assert page.locator("#add").is_hidden(), "the Add card closes once the server is added"
     assert bridge_calls(page, "save")[-1][1]["remote"] == HOME_REMOTE, "a public name is the remote address"
     wait_state(page, "home.example.net", STATE[case.lang]["remote"])
@@ -356,6 +358,163 @@ def test_connect_fingerprint_sheet(new_context, case, watch, guard):
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 3), "the server opens once trusted"
     assert bridge_calls(page, "trust")[-1] == ["trust", sid, FP2]
     assert bridge_calls(page, "open") == [["open", sid, HOME_REMOTE]]
+
+
+# the fingerprints of two CA keys, as `massimo tls show` writes one (AP ServerTrust)
+CA1 = "SHA256:" + "c" * 43
+CA2 = "SHA256:" + "d" * 43
+
+
+def test_connect_ca_sheet(new_context, case, watch, guard):
+    """A certificate that the box's CA signed (AP ServerTrust, D1-A): the
+    sheet shows the fingerprint of the CA's key, the one `massimo tls show`
+    calls the box CA key, and trusting it trusts the certificate shown, the
+    app pinning the CA with it. Server info shows the CA key's fingerprint,
+    its name limit and the certificate's. Another CA's certificate asks
+    again, with the two CA keys."""
+    config = {"servers": [], "answers": {HOME_REMOTE: {"node": NODE1, "fingerprint": FP1, "self_signed": True, "ca": CA1,
+                                                       "ca_names": ["local", "home.example.net"], "ca_addresses": ["192.168.0.0/16"],
+                                                       "ca_excluded": [".co.uk"]}}}
+    page = open_connect(new_context, guard, watch, config)
+    grant_clipboard(page)
+    dlg = page.locator("#fp-dialog")
+    page.locator("#add-address").fill("home.example.net")
+    page.locator("#add-form button[type=submit]").click()
+    dlg.wait_for(state="visible")
+    assert page.locator("#fp-text").inner_text() == page_text(page, "connect.fpCaText", address="home.example.net")
+    assert page.locator("#fp-new-label").inner_text() == page_text(page, "connect.fpCA")
+    page.evaluate("applyI18n(document)")  # a change of language translates the page again, the sheet with it
+    assert page.locator("#fp-new-label").inner_text() == page_text(page, "connect.fpCA"), "still the CA key's label"
+    assert page.locator("#fp-new").inner_text() == CA1, "the CA key's fingerprint, not the certificate's"
+    assert "box CA key" in page.locator("#fp-compare").inner_text(), "the line of massimo tls show to compare it with"
+    assert_axe(page, "the sheet of a certificate under the box's CA")
+    copy_fingerprint(page, "#fp-new", CA1, "connect.fpCopyCA")
+    page.locator("#fp-trust").click()
+    wait_toast(page, "home.example.net")
+    sid = page.evaluate("window.__fakeBridge.servers[0].id")
+    assert bridge_calls(page, "trust") == [["trust", sid, FP1, True]], "the certificate trusted, by which the app takes the CA it saw"
+    wait_state(page, "home.example.net", STATE[case.lang]["remote"])
+    assert sid in page.evaluate("window.__fakeBridge.probeIds"), "a saved server is probed by its id, with the app's own pin"
+
+    panel = settings_of(page, "home.example.net", "info")
+    sec = panel.locator(".server-certificate")
+    assert sec.locator(".cert-ca").inner_text() == CA1 and sec.locator(".cert-fp").inner_text() == FP1, "the CA's and the certificate's"
+    assert sec.locator(".cert-ca-names").inner_text() == "local, home.example.net, 192.168.0.0/16", "what the CA may sign for"
+    assert sec.locator(".cert-ca-excluded").inner_text() == ".co.uk"
+    assert "2027" in sec.locator(".cert-until").inner_text(), "the certificate's end"
+    copy_fingerprint(page, ".server-certificate .cert-ca", CA1, "connect.fpCopyCA")
+    assert_axe(page, "the Certificate section of a server with a CA")
+    assert not page.evaluate(FITS, ".server-panel .server-certificate, .server-panel .server-certificate *"), "nothing cut"
+    close_settings(row(page, "home.example.net"))
+
+    page.evaluate(f"Object.assign(window.__fakeBridgeConfig.answers[{HOME_REMOTE!r}], {{fingerprint: {FP2!r}, ca: {CA2!r}}})")
+    page.locator("#probe-btn").click()
+    wait_state(page, "home.example.net", STATE[case.lang]["cert"])
+    row(page, "home.example.net").locator(".server-open").click()
+    dlg.wait_for(state="visible")
+    assert page.locator("#fp-old").inner_text() == CA1 and page.locator("#fp-new").inner_text() == CA2, "the old and the new CA key"
+    assert page.locator("#fp-text").inner_text() == page_text(page, "connect.fpCaChangedText", address="home.example.net")
+    page.locator("#fp-cancel").click()
+
+
+def test_connect_redirected(new_context, case, watch, guard):
+    """A server that moved (D25-C): the app's probe answers with the address
+    a redirect led to. A redirect that did not move the address for good
+    asks, naming both addresses, and the address typed is saved; a saved
+    server is opened at the target."""
+    old, new = "https://old.example.net/", "https://new.example.net/"
+    config = {"servers": [], "answers": {old: {"node": NODE1, "fingerprint": FP1, "self_signed": True, "moved_to": new}}}
+    config["answers"][new] = {"node": NODE1, "fingerprint": FP1, "self_signed": True}
+    page = open_connect(new_context, guard, watch, config)
+    dlg = page.locator("#fp-dialog")
+    page.locator("#add-address").fill("old.example.net")
+    page.locator("#add-form button[type=submit]").click()
+    dlg.wait_for(state="visible")
+    moved = page_text(page, "connect.fpMoved", **{"from": old, "address": new})
+    assert page.locator("#fp-text").inner_text() == moved + " " + page_text(page, "connect.fpText", address="new.example.net")
+    assert_axe(page, "the sheet of a redirect's target")
+    page.locator("#fp-trust").click()
+    wait_toast(page, "old.example.net")
+    assert ["probe", [old], FP1] in bridge_calls(page, "probe"), "the address typed, probed with the certificate trusted"
+    assert bridge_calls(page, "save")[-1][1]["remote"] == old, "after a question the address typed is saved"
+    assert bridge_calls(page, "trust")[-1][2:] == [FP1, True], "trusted for the server being added"
+    wait_state(page, "old.example.net", STATE[case.lang]["remote"])
+    row(page, "old.example.net").locator(".server-open").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 3), "the server opens"
+    assert bridge_calls(page, "open")[-1][2] == new, "at the address the redirect led to, which the app checked"
+
+
+def test_connect_redirected_later(new_context, case, watch, guard):
+    """An address whose own certificate is trusted first and that only then
+    redirects, to another host: the redirect is asked about too, and both
+    certificates are the server's."""
+    old, new = "https://old.example.net/", "https://new.example.net/"
+    config = {"servers": [], "answers": {old: {"node": NODE1, "fingerprint": FP1, "self_signed": True}}}
+    page = open_connect(new_context, guard, watch, config)
+    dlg = page.locator("#fp-dialog")
+    page.locator("#add-address").fill(old)
+    page.locator("#add-form button[type=submit]").click()
+    dlg.wait_for(state="visible")
+    # from then on the address answers as its target does, with that certificate
+    move = f"Object.assign(window.__fakeBridgeConfig.answers[{old!r}], {{moved_to: {new!r}, fingerprint: {FP2!r}, self_signed: false}})"
+    back = f"Object.assign(window.__fakeBridgeConfig.answers[{old!r}], {{moved_to: '', fingerprint: {FP1!r}, self_signed: true}})"
+    page.evaluate(move)
+    page.locator("#fp-trust").click()
+    assert wait_until(page, f"document.querySelector('#fp-new').innerText === {FP2!r}", 3), "the target's sheet"
+    assert page.locator("#fp-title").inner_text() == page_text(page, "connect.movedTitle")
+    page.locator("#fp-cancel").click()
+    wait_toast(page, page_text(page, "connect.movedNotAdded"), bad=True)
+    assert bridge_calls(page, "save") == [], "Cancel adds nothing"
+
+    page.evaluate(back)
+    page.locator("#add-form button[type=submit]").click()
+    dlg.wait_for(state="visible")
+    page.evaluate(move)
+    page.locator("#fp-trust").click()
+    assert wait_until(page, f"document.querySelector('#fp-new').innerText === {FP2!r}", 3), "the target's sheet"
+    page.locator("#fp-trust").click()
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'trust').length === 2", 3), "both trusted"
+    assert bridge_calls(page, "save")[0][1]["remote"] == old, "the address typed"
+    sid = page.evaluate("window.__fakeBridge.servers[0].id")
+    assert bridge_calls(page, "trust") == [["trust", sid, FP1, True], ["trust", sid, FP2]]
+
+
+@pytest.mark.parametrize("redirect", [
+    ("http://old.example.net/", "https://old.example.net:8443/", False, True),  # over plain HTTP
+    ("https://old.example.net/", "https://new.example.net/", True, True),  # for good, to another host
+    ("https://old.example.net/", "https://old.example.net:8443/", False, True),  # a 302
+    ("https://old.example.net/", "https://old.example.net:8443/", True, False),  # for good, on the same host
+], ids=["plain", "other-host", "temporary", "same-host"])
+def test_connect_add_redirected(new_context, case, watch, guard, redirect):
+    """At the first contact too (D25-C), with certificates the phone trusts:
+    the target's address is saved without a question only where the address
+    moved for good on the same host; else the sheet names both and the
+    address typed is saved."""
+    old, new, for_good, asks = redirect
+    config = {"servers": [], "answers": {old: {"node": NODE1, "fingerprint": FP1, "moved_to": new, "moved_for_good": for_good}}}
+    config["answers"][new] = {"node": NODE1, "fingerprint": FP1}
+    page = open_connect(new_context, guard, watch, config)
+    dlg = page.locator("#fp-dialog")
+    page.locator("#add-address").fill(old)
+    page.locator("#add-form button[type=submit]").click()
+    if asks:
+        dlg.wait_for(state="visible")
+        moved = page_text(page, "connect.fpMoved", **{"from": old, "address": new})
+        host = new.split("//")[1].rstrip("/")
+        assert page.locator("#fp-text").inner_text() == moved + " " + page_text(page, "connect.movedText", address=host)
+        assert page.locator("#fp-title").inner_text() == page_text(page, "connect.movedTitle")
+        assert_axe(page, "the question of a redirect")
+        assert bridge_calls(page, "save") == [], "nothing is saved before the answer"
+        page.locator("#fp-trust").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'save')", 3), "the server is added"
+    saved = bridge_calls(page, "save")[0][1]
+    assert saved["remote"] == (old if asks else new), f"saved: {saved}"
+    if not asks:
+        assert dlg.is_hidden() and bridge_calls(page, "trust") == [], "no question and nothing to pin"
+    else:
+        sid = page.evaluate("window.__fakeBridge.servers[0].id")
+        assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'trust')", 3), "the target's certificate"
+        assert bridge_calls(page, "trust") == [["trust", sid, FP1]], "trusted for that target alone"
 
 
 def test_connect_settings(new_context, case, watch, guard):
@@ -1467,6 +1626,50 @@ FITS = """(sel) => [...document.querySelectorAll(sel)].filter((el) => { const r 
 LANGUAGES = ["en", "de", "fr", "it", "nl", "pl"]
 
 
+@pytest.mark.parametrize("ca", [{"ca_fingerprint": CA1}, {"ca_learned": True}], ids=["pinned", "learned"])
+def test_connect_ca_server_sends_what_it_holds_over_https(new_context, case, watch, guard, ca):
+    """A server with a CA, pinned or learned (D37-A), gets nothing the app holds over http://
+    (AP ServerTrust, "The app pins the CA"): where its plain LAN address
+    answers first, the session's check, Store login, Sign out, Forget login
+    and Remove go to its https:// address; a tap still opens the address
+    found. A server without a CA keeps the address found for them all."""
+    home = server("s1", "Home", NODE1, lan=HOME_LAN, remote=HOME_REMOTE, session="anna")
+    home.update(ca)
+    config = {"servers": [home, server("s2", "Cabin", NODE2, lan=CABIN_LAN, remote=OFFICE_REMOTE, session="bob")],
+              "answers": {HOME_LAN: {"node": NODE1}, HOME_REMOTE: {"node": NODE1, "ca": CA1},
+                          CABIN_LAN: {"node": NODE2}, OFFICE_REMOTE: {"node": NODE2}},
+              "keys": {"s1": {"user": "anna", "id": 61}}}
+    page = open_connect(new_context, guard, watch, config)
+    st = STATE[case.lang]
+    wait_state(page, "Home", st["lan"])
+    wait_state(page, "Cabin", st["lan"])
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'session').length === 2", 3), "both checked"
+    assert sorted(bridge_calls(page, "session")) == [["session", "s1", HOME_REMOTE], ["session", "s2", CABIN_LAN]]
+
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-store-login").click()
+    wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
+    assert bridge_calls(page, "keep") == [["keep", "s1", HOME_REMOTE]]
+    close_toast(page)
+    panel.locator(".server-sign-out").click()
+    wait_toast(page, "Home")
+    assert bridge_calls(page, "signOut") == [["signOut", "s1", HOME_REMOTE]]
+    close_toast(page)
+    panel.locator(".server-login-off").click()
+    ask_yes(page)
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'forget')", 3)
+    assert bridge_calls(page, "forget") == [["forget", "s1", HOME_REMOTE]]
+    panel.locator(".server-login-off").wait_for(state="detached")
+    close_settings(row(page, "Home"))
+
+    row(page, "Home").locator(".server-open").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 3)
+    assert bridge_calls(page, "open") == [["open", "s1", HOME_LAN]], "a tap opens the address found"
+    removed(page, "Home")
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'remove')", 3)
+    assert bridge_calls(page, "remove") == [["remove", "s1", HOME_REMOTE]]
+
+
 def test_connect_server_down_and_revoke_codes(new_context, case, watch, guard):
     """While a server does not answer (AP MobileApp, F42, D105-A; the
     bridge's version 6, D112-A): the row's "signed in as …" turns grey, and
@@ -2438,6 +2641,8 @@ def test_connect_opens_what_the_address_names(new_context, case, watch, guard):
 SERVER_MORE = {"en": "About this server", "de": "Über diesen Server"}
 SERVER_FACTS = {"en": ["Instance id", "Certificate fingerprint"], "de": ["Instanz-ID", "Fingerabdruck des Zertifikats"]}
 
+SERVER_CA = {"en": "CA key fingerprint", "de": "Fingerabdruck des CA-Schlüssels"}
+
 # the server's line and its facts inside the card, nothing past its padding
 LINE_FITS = """() => {
   const card = document.getElementById('login-dialog');
@@ -2535,6 +2740,14 @@ def test_server_page_names_its_server(new_context, case, watch, guard):
     assert named.locator("#login-server-name").count() == 0 and named.locator("#login-server-address").inner_text() == address, "the name once"
     named.locator("#login-server-more").click()
     assert named.locator("#login-server-facts dt").all_inner_texts() == SERVER_FACTS[case.lang][:1], "the fingerprint left out"
+    # a server with a pinned CA: the fingerprint of the CA's key, named as that, in the certificate's place (AP ServerTrust)
+    under = own_page(new_context, guard, watch, app={"status": dict(status, server=dict(status["server"], ca_fingerprint=CA1))}, bridge_token=None, fresh_preferences=True)
+    under.locator("#login-server").wait_for(state="visible")
+    under.locator("#login-server-more").click()
+    assert under.locator("#login-server-facts dt").all_inner_texts() == [SERVER_FACTS[case.lang][0], SERVER_CA[case.lang]]
+    assert under.locator("#login-server-ca").inner_text() == CA1 and under.locator("#login-server-fp").count() == 0, "the CA key, not the certificate"
+    fits = under.evaluate(LINE_FITS)
+    assert not fits["out"] and not fits["wide"], f"the line and its facts inside the card: {fits}"
     # neither known: no ⓘ
     bare = own_page(new_context, guard, watch, app={"status": dict(status, server={"name": "Home", "url": URL, "node": "", "fp": ""})}, bridge_token=None, fresh_preferences=True)
     bare.locator("#login-server").wait_for(state="visible")
@@ -3081,7 +3294,7 @@ def test_connect_back_before_contract_10(new_context, case, watch, guard):
     assert not press_back(older), "no Back reaches the page"
     now = open_connect(new_context, guard, watch, config)
     wait_state(now, "Home", STATE[case.lang]["lan"])
-    assert now.evaluate("window.massimo.version") == 10, "the contract's version is 10"
+    assert now.evaluate("window.massimo.version") == 11, "the contract's version is 11"
 
 
 STORE_LOGIN = {"en": "Store login", "de": "Anmeldung speichern"}

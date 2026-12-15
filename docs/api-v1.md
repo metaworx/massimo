@@ -1245,6 +1245,10 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `server_open_host_refused` | 403 | – | the server is open and the request's `Host` (behind a trusted proxy the forwarded host) is not one of its own names (see "Authentication", open) |
 | `cross_origin_refused` | 403 | – | another site's page sent the write |
 | `plain_http_refused` | 403 | – | the request came in plain HTTP from an address that is neither the server's own computer, a trusted proxy nor named in `MASSIMO_PLAIN_HTTP`, and is no `GET` or `HEAD`, which are redirected to `https://`; one that carries a forwarding header gets this for every method |
+| `server_proof_too_many` | 429 | – | more than 30 requests for a signed answer within a minute from the address, for IPv6 from its `/64`; `Retry-After` is 60 |
+| `server_proof_unvouched` | 403 | – | no signed answer for the way the request came: plain HTTP with no header of a trusted proxy, or a server without a store ("The signed answer") |
+| `server_proof_origin_foreign` | 403 | – | through a trusted proxy without certificate files, and the `origin` asked is none of the server's own host names; an address by number never is |
+| `server_proof_no_proxy_certificate` | 503 | – | through a trusted proxy, and there is no certificate to name: no file of `MASSIMO_PROXY_CERTS` gives a server certificate, and none did within the last seven days |
 | `token_wrong` | 401 | – | the token is missing, nobody's, or ended: revoked, logged out or expired; and the bearer key of `POST …/tokens` or `POST /api/v1/login/key` revoked or ended after the request was let in |
 | `address_locked_out` | 429 | – | too many failed token checks or sign-ins from the address; `Retry-After` says for how long |
 | `user_locked_out` | 429 | – | too many failed sign-ins for the name; `Retry-After` says for how long |
@@ -1621,6 +1625,29 @@ verifies under the CA it names.
 From then on the old fingerprint counts for nothing.
 The day is for the reader; nothing is decided by it.
 
+A statement of the kind `ca` names a new key of the box's CA,
+in place of one that is no longer to be trusted.
+No build of the server makes one yet; the app follows this form.
+`text` has six lines as above:
+
+    massimo key statement v1
+    ca
+    <node id>
+    <the SHA-256 of the CA key before, "SHA256:" and unpadded base64>
+    <the new CA's public key, SubjectPublicKeyInfo, base64>
+    <the day, YYYY-MM-DD>
+
+The fourth line is over the key's SubjectPublicKeyInfo
+and is written as `massimo tls show` prints it on its line "box CA key",
+not as a certificate's fingerprint.
+`signature` is made as above with the CA key before,
+and the app reads no `certificate`.
+An app follows it where the node id is the saved server's,
+the fourth line names the CA key it pins and that key verifies the signature;
+through at most eight such statements, one after the other,
+and only where the certificate of the connection they came over verifies under
+the last CA named.
+
 A server's backups hold the statements, which are public,
 and a restore puts those of the box's node whose signature verifies
 on a box that has none,
@@ -1633,6 +1660,198 @@ for an app that has not moved yet (docs/store.md,
 The list is oldest first:
 a box rolled back to a build before the CA makes a new self-signed pair,
 and the next start with the CA adds a statement for it.
+
+### The signed answer: POST /api/v1/server-proof
+
+Without a sign-in.
+An app that pins the box's CA asks it at an address whose certificate that CA
+did not sign, a public or a proxied one,
+before it sends anything it holds there.
+An app that has pinned nothing of a saved server asks it too,
+at an `https://` address of the server's whose certificate
+the system's authorities verified, to learn the CA's key ("Learning the CA's key",
+below).
+
+```json
+{"purpose": "address", "nonce": "…", "origin": "https://massimo.example.net"}
+```
+
+- `purpose` is `address`, the one purpose there is:
+  whether the server at this address is the node the app knows.
+- `nonce` is 32 bytes of the app's, new for every request,
+  in base64 with padding.
+- `origin` is the origin the app used, as a browser writes it:
+  `https://`, the host name in lower case and ASCII,
+  without a dot at its end,
+  and the port only where it is not 443; no path and no trailing slash.
+  It is read only where the answer names it (below).
+
+The answer:
+
+```json
+{"text": "…", "signature": "…", "certificate": "…", "ca_key": "…"}
+```
+
+`text` is six lines joined by newlines, the last without one:
+
+    massimo server proof v1
+    <purpose, as asked>
+    <nonce, as asked>
+    <node id>
+    <kind: cert or origin>
+    <value>
+
+`signature` is the ECDSA signature (P-256) of the SHA-256 of `text`,
+ASN.1 DER in base64,
+made with a key for these answers alone,
+which the server makes in memory at each start and never writes to disk.
+`certificate` is that key's certificate, DER in base64,
+which the box's CA signed.
+Neither the CA's key nor the key of a server certificate signs an answer.
+`ca_key` is the public key of that CA,
+its SubjectPublicKeyInfo, DER in base64.
+The CA certificate is never sent:
+its name limit names the box's hosts.
+`ca_key` is not part of `text` and not signed.
+
+The signing certificate is marked as signing-only by its subject common name,
+exactly `massimo server proof`,
+a name with spaces, which no server certificate of the box has.
+It holds no DNS name, no address and no other subject alternative name,
+so that a stranger who asks reads no name or address of the box from it.
+Its key usage is digital signature alone,
+and its extended key usage document signing alone (RFC 9336),
+never server authentication.
+It is valid for 825 days, as a server certificate is,
+never past the CA certificate's end,
+from a midnight UTC one to two days before it is made,
+so that its start does not tell when the box started.
+The server makes another one, with a new key,
+where fewer than 30 days remain
+and where its clock stands before the certificate's start,
+which it looks at once an hour,
+and at a request where its clock stands outside the certificate's dates.
+In a TLS handshake the app refuses a server certificate of this common name:
+the pinned CA key signed this one too.
+
+What `kind` and `value` say is what the server can vouch for:
+
+| The request reached the server | `kind` | `value` |
+|---|---|---|
+| over its own TLS, not through a trusted proxy | `cert` | the SHA-256 of the certificate the connection showed, the box's or the public one |
+| through a trusted proxy whose certificate files are given (`MASSIMO_PROXY_CERTS`) | `cert` | the SHA-256 of each file's certificate, and of the one it held before a change of the last seven days, joined by `,` |
+| through a trusted proxy without them | `origin` | the `origin` asked, only where it is one of the server's own |
+| otherwise | – | refused |
+
+A SHA-256 is written as browsers show it:
+`SHA256:` and colon-separated upper-case hex.
+
+A request is a proxy's where it comes from an address of
+`MASSIMO_TRUSTED_PROXIES` with a header a proxy sets
+(`X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `X-Forwarded-Proto`,
+`X-Forwarded-Host` or `X-Forwarded-Port`, among others),
+whatever the last hop to the server was.
+Plain HTTP without such a header, from the server's own computer among them,
+is refused.
+
+Name the proxy's own address in `MASSIMO_TRUSTED_PROXIES`, not a range
+around it: a neighbour inside the range that sends such a header is taken for
+a proxy, and can get an answer that names an origin
+where one that names a certificate was due.
+The proxy should send `X-Forwarded-For`:
+without it all its clients are one address, with one bound.
+
+Of each file of `MASSIMO_PROXY_CERTS` the first certificate counts.
+A file that begins with a certificate authority's that is not self-signed,
+a chain's, is refused and said in the log.
+A file that is gone, or gives no certificate, is a change like a renewal:
+what it held is named for seven days more.
+A certificate the proxy shows that is in none of the files is logged
+at the server's check of the proxy's certificate, not at a request:
+the check starts when System Info is opened through the proxy
+and repeats at most once a day.
+
+The server's own origins are that of `MASSIMO_PUBLIC_URL`, where it is
+`https://`, and `https://<name>` on port 443 for each host name of its
+public certificate (`-tls files`, `-tls acme`); a wildcard names none.
+An address by number is never one of them:
+behind a proxy, a box whose public URL is an address
+gives the proxy's certificate files in `MASSIMO_PROXY_CERTS`,
+and over its own TLS it needs neither.
+Nothing a `Host` or a forwarding header says is signed.
+
+The app takes the answer only where all of it holds
+(for an app that pins a CA key, `ca_key` is not read):
+
+1. the CA key it pins signed `certificate`, which is within its dates;
+2. the subject common name of `certificate` is exactly
+   `massimo server proof`:
+   a server certificate of the box, which the CA signed too,
+   is refused here;
+3. that certificate's key verifies `signature` over `text`;
+4. the label, `purpose` and `nonce` are the ones it sent,
+   and the node id is the saved server's;
+5. for `cert`, one of the values is the SHA-256 of the certificate its own
+   connection saw;
+   for `origin`, the value is the origin it used,
+   over a certificate the system's authorities verified.
+
+An app that finds no match sends nothing it holds, and asks again later:
+a proxy changes its certificate at a renewal,
+not at one moment with its files.
+
+Refusals: `400` for a body that is not as above;
+`403` `server_proof_unvouched` or `server_proof_origin_foreign`;
+`503` `server_proof_no_proxy_certificate`,
+where no file gives a server certificate
+and none did within the last seven days;
+and `429` `server_proof_too_many`, with `Retry-After`,
+after 30 requests within a minute of one IPv4 address
+or one IPv6 `/64`.
+A server without a store (`serve -addr`) signs no answer.
+Test vectors are in
+[`internal/server/testdata/server_proof_vector.json`](../internal/server/testdata/server_proof_vector.json).
+
+#### Learning the CA's key
+
+An app that has pinned nothing of a saved server,
+neither a CA key nor a certificate's fingerprint,
+takes `ca_key` for the server's CA key (AP ServerTrust, D37-A), only where
+
+- the address is an `https://` one saved as the server's,
+  never one a redirect led to that is not saved;
+- it names its host by a name, not by a number;
+- the system's authorities, never one a user added,
+  verified the certificate of the connection the answer came over,
+  for both kinds;
+- all the rules above hold with `ca_key` as the CA key;
+- the app's record of the server still has that node and address,
+  and still nothing pinned, when the answer comes.
+
+It asks before it sends anything it holds to that address,
+once for an address while it runs;
+a network failure, a `429` or a `5xx` counts for no asking,
+and an answer that takes too long as a whole is given up.
+Where it gets no such answer, from a server before this one,
+a refusal or a signature that does not verify,
+nothing changes and nothing is said.
+
+A key taken so is kept apart from a pinned one
+and only narrows what the app accepts.
+An address takes what the app holds
+where the system's authorities vouch for its certificate
+and a signed answer under this key proves it;
+a plain `http://` address takes nothing.
+The key makes no certificate the server's by itself:
+one the system does not vouch for gets the trust question,
+and on the user's yes the CA of its chain, this key or another,
+is pinned as any server's.
+
+The first proof is trust on first use:
+whoever can show a publicly trusted certificate for the address
+at the first asking can give a key of their own.
+A wrong key taken then makes the real server's public address fail,
+until the server is added again or a certificate of its CA is trusted.
 
 ### POST /api/v1/login, POST /api/v1/logout, DELETE /api/v1/me/token, GET /api/v1/me, DELETE /api/v1/me/password-mark
 

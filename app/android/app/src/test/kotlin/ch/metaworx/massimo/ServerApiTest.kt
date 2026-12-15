@@ -119,16 +119,16 @@ class ServerApiTest {
 
     @Test
     fun keepThenLogInThenRevoke() {
-        val user = api.me(base, "", "session-1")
+        val user = api.me(base, Pin(), "session-1")
         assertEquals("anna maria", user)
-        val key = api.createKey(base, "", "session-1", user, "SM-X, login by fingerprint")
+        val key = api.createKey(base, Pin(), "session-1", user, "SM-X, login by fingerprint")
         assertEquals(ServerApi.Key("key-secret", 42), key)
         assertFalse("a key is never printed", key.toString().contains("key-secret"))
         assertTrue(seen.last().endsWith(JSONObject().put("label", "SM-X, login by fingerprint").toString()))
-        assertEquals("session-2", api.loginKey(base, "", key.token))
-        api.revoke(base, "", key.token, user, key.id)
+        assertEquals("session-2", api.loginKey(base, Pin(), key.token))
+        api.revoke(base, Pin(), key.token, user, key.id)
         try {
-            api.loginKey(base, "", key.token)
+            api.loginKey(base, Pin(), key.token)
             fail("a revoked key made a session")
         } catch (e: ServerApi.Refused) {
             assertEquals("missing or wrong token", e.message)
@@ -138,7 +138,7 @@ class ServerApiTest {
     @Test
     fun theKeyRevokesItselfAtAnyServer() {
         // DELETE /api/v1/me/token, the key as its own bearer (D80-B)
-        api.revokeSelf(base, "", "key-secret", "anna maria", 42)
+        api.revokeSelf(base, Pin(), "key-secret", "anna maria", 42)
         assertEquals("DELETE /api/v1/me/token key-secret", seen.single())
         assertKeyRevoked()
         // at a server older than the route, which answers 404 or 405: by the user's name and the key's id
@@ -146,7 +146,7 @@ class ServerApiTest {
             seen.clear()
             keyRevoked = false
             selfRoute = older
-            api.revokeSelf(base, "", "key-secret", "anna maria", 42)
+            api.revokeSelf(base, Pin(), "key-secret", "anna maria", 42)
             assertEquals(listOf("DELETE /api/v1/me/token key-secret", "DELETE /api/v1/users/anna%20maria/tokens/42 key-secret"), seen)
             assertKeyRevoked()
         }
@@ -154,7 +154,7 @@ class ServerApiTest {
         for (route in listOf(200, 404)) {
             selfRoute = route
             try {
-                api.revokeSelf(base, "", "key-secret", "anna maria", 42)
+                api.revokeSelf(base, Pin(), "key-secret", "anna maria", 42)
                 fail("a revoked key revoked again")
             } catch (e: ServerApi.Refused) {
                 assertEquals("missing or wrong token", e.message)
@@ -163,7 +163,7 @@ class ServerApiTest {
         // another refusal fails with the server's words, and is not taken for an older server
         selfRoute = 403
         try {
-            api.revokeSelf(base, "", "key-secret", "anna maria", 42)
+            api.revokeSelf(base, Pin(), "key-secret", "anna maria", 42)
             fail("revoked")
         } catch (e: ServerApi.Failed) {
             assertEquals(403, e.status)
@@ -172,7 +172,7 @@ class ServerApiTest {
 
     private fun assertKeyRevoked() {
         try {
-            api.loginKey(base, "", "key-secret")
+            api.loginKey(base, Pin(), "key-secret")
             fail("a revoked key made a session")
         } catch (e: ServerApi.Refused) {
             assertEquals("missing or wrong token", e.message)
@@ -183,7 +183,7 @@ class ServerApiTest {
     fun theKeysRequestCarriesTheProof() {
         // without the proof: Failed, with the refusal's code and params, which the bridge hands to the page (D162-A)
         try {
-            api.createKey(base, "", "session-3", "anna maria", "x")
+            api.createKey(base, Pin(), "session-3", "anna maria", "x")
             fail("created without the password")
         } catch (e: ServerApi.Failed) {
             assertEquals(403, e.status)
@@ -193,22 +193,22 @@ class ServerApiTest {
         }
         assertEquals("no proof sent where none is given", "", proofs.last())
         // the proof made by OPAQUE through the adapter: no bearer, the purpose proof
-        val started = api.proofStart(base, "", "anna maria", "ke1-x")
+        val started = api.proofStart(base, Pin(), "anna maria", "ke1-x")
         assertEquals(ServerApi.ProofStarted("login-1", "ke2-x", "m=19456,t=2,p=1", false), started)
         val start = JSONObject(seen.last().removePrefix("POST /api/v1/login/start").trim())
         assertEquals(listOf("anna maria", "ke1-x", "proof"), listOf(start.optString("user"), start.optString("ke1"), start.optString("purpose")))
-        val proved = api.proofFinish(base, "", started.login, "ke3-x")
+        val proved = api.proofFinish(base, Pin(), started.login, "ke3-x")
         assertEquals(ServerApi.Proved.Proof("proof-1"), proved)
         assertFalse("a proof is never printed", proved.toString().contains("proof-1"))
         val proof = (proved as ServerApi.Proved.Proof).proof
         // with it: the key's request carries it as X-Massimo-Password-Proof
-        val key = api.createKey(base, "", "session-3", "anna maria", "x", proof = proof)
+        val key = api.createKey(base, Pin(), "session-3", "anna maria", "x", proof = proof)
         assertEquals(ServerApi.Key("key-secret", 43), key)
         assertEquals("proof-1", proofs.last())
         assertTrue(seen.last().startsWith("POST /api/v1/users/anna%20maria/tokens session-3 "))
         // a proof that does not stand fails with its code, no params
         try {
-            api.createKey(base, "", "session-3", "anna maria", "x", proof = "proof-2")
+            api.createKey(base, Pin(), "session-3", "anna maria", "x", proof = "proof-2")
             fail("created with a wrong proof")
         } catch (e: ServerApi.Failed) {
             assertEquals("password_proof_wrong", e.code)
@@ -216,7 +216,7 @@ class ServerApiTest {
         }
         // a wrong password: Refused, with the code login_wrong
         try {
-            api.proofFinish(base, "", started.login, "A".repeat(86))
+            api.proofFinish(base, Pin(), started.login, "A".repeat(86))
             fail("proved")
         } catch (e: ServerApi.Refused) {
             assertEquals("login_wrong", e.code)
@@ -237,31 +237,31 @@ class ServerApiTest {
 
             override fun offsetMs(base: String): Long = if (base == this@ServerApiTest.base) -90_000L else 0L
         })
-        val step = noted.proofFinish(base, "", "login-1", "ke3-second") as ServerApi.Proved.Step
+        val step = noted.proofFinish(base, Pin(), "login-1", "ke3-second") as ServerApi.Proved.Step
         assertEquals(-90_000L, step.step.getLong("skew"))
-        val further = noted.proofSecond(base, "", "pending-1", "again") as ServerApi.Proved.Step
+        val further = noted.proofSecond(base, Pin(), "pending-1", "again") as ServerApi.Proved.Step
         assertEquals(-90_000L, further.step.getLong("skew"))
         // the app's api without noted offsets says 0
-        assertEquals(0L, (api.proofFinish(base, "", "login-1", "ke3-second") as ServerApi.Proved.Step).step.getLong("skew"))
+        assertEquals(0L, (api.proofFinish(base, Pin(), "login-1", "ke3-second") as ServerApi.Proved.Step).step.getLong("skew"))
     }
 
     @Test
     fun aUserWithASecondFactorGetsAStepAndAnswersItWithTheCode() {
         // the end of the proof hands the pending step on, its four fields (AP AppPages v1.1, Block 5)
-        val step = api.proofFinish(base, "", "login-1", "ke3-second") as ServerApi.Proved.Step
+        val step = api.proofFinish(base, Pin(), "login-1", "ke3-second") as ServerApi.Proved.Step
         assertEquals(listOf("totp", "pending-1", "2026-12-10T12:05:00Z", 2), listOf("second", "pending", "expires_at", "recovery_left").map { step.step.get(it) })
         // a wrong code is Refused with its tries left, and takes no step
         try {
-            api.proofSecond(base, "", "pending-1", "000000")
+            api.proofSecond(base, Pin(), "pending-1", "000000")
             fail("a wrong code proved")
         } catch (e: ServerApi.Refused) {
             assertEquals("2fa_wrong", e.code)
             assertEquals(2, e.params?.optInt("tries"))
         }
         // the answer to a code may be a further step, else the proof
-        val further = api.proofSecond(base, "", "pending-1", "again") as ServerApi.Proved.Step
+        val further = api.proofSecond(base, Pin(), "pending-1", "again") as ServerApi.Proved.Step
         assertEquals("pending-2", further.step.getString("pending"))
-        assertEquals(ServerApi.Proved.Proof("proof-1"), api.proofSecond(base, "", "pending-1", "123456"))
+        assertEquals(ServerApi.Proved.Proof("proof-1"), api.proofSecond(base, Pin(), "pending-1", "123456"))
         // no bearer, no password: the step's id and the code alone
         val second = seen.last()
         assertTrue(second, second.startsWith("POST /api/v1/login/second  "))
@@ -269,7 +269,7 @@ class ServerApiTest {
         assertEquals("no proof header on the step's request", "", proofs.last())
         // a step the server has spent
         try {
-            api.proofSecond(base, "", "pending-x", "123456")
+            api.proofSecond(base, Pin(), "pending-x", "123456")
             fail("a spent step proved")
         } catch (e: ServerApi.Refused) {
             assertEquals("2fa_not_started", e.code)
@@ -280,16 +280,16 @@ class ServerApiTest {
     @Test
     fun theOneTimeCodesWayAsksTheFactorAndGivesTheCodeWithTheSession() {
         // D15-B: the flag comes from GET /api/v1/me with the held session, the code's call has it as its bearer
-        assertTrue(api.whoami(base, "", "session-factor").secondFactor)
-        assertFalse(api.whoami(base, "", "session-1").secondFactor)
-        val got = api.oneTimeCode(base, "", "session-factor", "once-code", "654321")
+        assertTrue(api.whoami(base, Pin(), "session-factor").secondFactor)
+        assertFalse(api.whoami(base, Pin(), "session-1").secondFactor)
+        val got = api.oneTimeCode(base, Pin(), "session-factor", "once-code", "654321")
         assertEquals(ServerApi.OneTimeCode("proof-1", "next-code", "2027-01-10T12:00:00Z"), got)
         assertFalse("a code is never printed", got.toString().contains("next-code") || got.toString().contains("proof-1"))
         val sent = JSONObject(seen.last().substringAfter("POST /api/v1/me/second-factor session-factor").trim())
         assertEquals(listOf("once-code", true, "654321"), listOf(sent.get("code"), sent.get("proof"), sent.get("factor_code")))
         // without a factor's code the field is left out
         try {
-            api.oneTimeCode(base, "", "session-factor", "once-code", "")
+            api.oneTimeCode(base, Pin(), "session-factor", "once-code", "")
             fail("proved without the factor's code")
         } catch (e: ServerApi.Failed) {
             assertEquals("2fa_setup_code_wrong", e.code)
@@ -300,14 +300,14 @@ class ServerApiTest {
     @Test
     fun theNextCodeIsKeptWhereTheServerGivesNoProof() {
         // at its limit of proofs the server spends the code and gives the next one alone, shown once: not thrown away
-        val got = api.oneTimeCode(base, "", "session-factor", "limit-code", "")
+        val got = api.oneTimeCode(base, Pin(), "session-factor", "limit-code", "")
         assertEquals(ServerApi.OneTimeCode("", "next-code", "2027-01-10T12:00:00Z"), got)
     }
 
     @Test
     fun anotherAnswerFailsWithTheServersWords() {
         try {
-            api.createKey(base, "", "session-1", "bob", "x")
+            api.createKey(base, Pin(), "session-1", "bob", "x")
             fail("created")
         } catch (e: ServerApi.Failed) {
             assertEquals(403, e.status)
@@ -319,7 +319,7 @@ class ServerApiTest {
     fun onlyAServersAddress() {
         for (bad in listOf("http://127.0.0.1:1/massimo", "https://appassets.androidplatform.net/", "")) {
             try {
-                api.loginKey(bad, "", "key")
+                api.loginKey(bad, Pin(), "key")
                 fail("asked $bad")
             } catch (e: java.io.IOException) {
                 // not the address of a server
@@ -346,15 +346,15 @@ class ServerApiTest {
         try {
             val at = { status: Int -> "http://127.0.0.1:${codes.address.port}/c/$status/" }
             val code = RevokeCode.of("x")
-            assertEquals(ServerApi.Taken.TAKEN, api.revokeCode(at(204), "", code))
+            assertEquals(ServerApi.Taken.TAKEN, api.revokeCode(at(204), Pin(), code))
             assertEquals("POST /c/204/api/v1/tokens/revoke null {\"code\":\"$code\"}", heard.single())
-            assertEquals(ServerApi.Taken.MALFORMED, api.revokeCode(at(400), "", code))
-            for (later in listOf(429, 500, 502, 503)) assertEquals("$later", ServerApi.Taken.LATER, api.revokeCode(at(later), "", code))
-            for (none in listOf(404, 401, 403, 405, 409, 302, 200)) assertEquals("$none", ServerApi.Taken.NONE, api.revokeCode(at(none), "", code))
+            assertEquals(ServerApi.Taken.MALFORMED, api.revokeCode(at(400), Pin(), code))
+            for (later in listOf(429, 500, 502, 503)) assertEquals("$later", ServerApi.Taken.LATER, api.revokeCode(at(later), Pin(), code))
+            for (none in listOf(404, 401, 403, 405, 409, 302, 200)) assertEquals("$none", ServerApi.Taken.NONE, api.revokeCode(at(none), Pin(), code))
         } finally {
             codes.stop(0)
         }
-        assertEquals("a broken connection", ServerApi.Taken.LATER, api.revokeCode("http://127.0.0.1:9/", "", RevokeCode.of("x")))
+        assertEquals("a broken connection", ServerApi.Taken.LATER, api.revokeCode("http://127.0.0.1:9/", Pin(), RevokeCode.of("x")))
     }
 
     @Test
@@ -363,24 +363,24 @@ class ServerApiTest {
         // a private one (the fake's, loopback) as well as a public one, nothing is sent, whoever asked, the user's tap or the page
         val strict = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust)
         for (url in listOf(base, "http://192.168.1.20:8099/", "http://203.0.113.5:8099/", "http://massimo.example.invalid/")) {
-            assertThrows(url, ServerApi.KeyOverPlain::class.java) { strict.loginKey(url, "", "key-secret") }
-            assertThrows(url, ServerApi.KeyOverPlain::class.java) { strict.revokeSelf(url, "", "key-secret", "anna maria", 42) }
-            assertThrows(url, ServerApi.KeyOverPlain::class.java) { strict.createKey(url, "", "session-1", "anna maria", "SM-X, login by fingerprint") }
+            assertThrows(url, ServerApi.KeyOverPlain::class.java) { strict.loginKey(url, Pin(), "key-secret") }
+            assertThrows(url, ServerApi.KeyOverPlain::class.java) { strict.revokeSelf(url, Pin(), "key-secret", "anna maria", 42) }
+            assertThrows(url, ServerApi.KeyOverPlain::class.java) { strict.createKey(url, Pin(), "session-1", "anna maria", "SM-X, login by fingerprint") }
             assertFalse(url, strict.keyAllowed(url))
         }
         assertTrue("nothing reached the server: $seen", seen.isEmpty())
         // an https:// address passes the guard as before: the request is made and fails here, at an address where nothing answers
         for (url in listOf("https://127.0.0.1:9/", "https://[::1]:9/")) {
             assertTrue(url, strict.keyAllowed(url))
-            val e = assertThrows(url, java.io.IOException::class.java) { strict.loginKey(url, "", "key-secret") }
+            val e = assertThrows(url, java.io.IOException::class.java) { strict.loginKey(url, Pin(), "key-secret") }
             assertFalse("$url: asked, not refused: $e", e is ServerApi.KeyOverPlain)
-            val r = assertThrows(url, java.io.IOException::class.java) { strict.revokeSelf(url, "", "key-secret", "anna maria", 42) }
+            val r = assertThrows(url, java.io.IOException::class.java) { strict.revokeSelf(url, Pin(), "key-secret", "anna maria", 42) }
             assertFalse("$url: asked, not refused: $r", r is ServerApi.KeyOverPlain)
-            val k = assertThrows(url, java.io.IOException::class.java) { strict.createKey(url, "", "session-1", "anna maria", "x") }
+            val k = assertThrows(url, java.io.IOException::class.java) { strict.createKey(url, Pin(), "session-1", "anna maria", "x") }
             assertFalse("$url: asked, not refused: $k", k is ServerApi.KeyOverPlain)
         }
         // a session is no key: the checks and the logout go over http as before
-        assertEquals("anna maria", strict.me(base, "", "session-1"))
+        assertEquals("anna maria", strict.me(base, Pin(), "session-1"))
     }
 
     @Test
@@ -388,14 +388,14 @@ class ServerApiTest {
         // AP MobileApp D134-A: the gate of send, which every request passes; a plain broken connection, never a refusal
         val exited = AtomicBoolean(true)
         val stopped = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = exited::get, keyOver = { true })
-        assertThrows(ServerApi.StoppedIO::class.java) { stopped.me(base, "", "session-1") }
-        assertThrows(ServerApi.StoppedIO::class.java) { stopped.tokens(base, "", "session-1", "anna maria") }
-        assertThrows(ServerApi.StoppedIO::class.java) { stopped.loginKey(base, "", "key-secret") }
-        assertThrows(ServerApi.StoppedIO::class.java) { stopped.logout(base, "", "session-1") }
-        assertThrows(ServerApi.StoppedIO::class.java) { stopped.revokeSelf(base, "", "key-secret", "anna maria", 42) }
-        assertEquals("the code stays", ServerApi.Taken.LATER, stopped.revokeCode(base, "", "ab".repeat(32)))
+        assertThrows(ServerApi.StoppedIO::class.java) { stopped.me(base, Pin(), "session-1") }
+        assertThrows(ServerApi.StoppedIO::class.java) { stopped.tokens(base, Pin(), "session-1", "anna maria") }
+        assertThrows(ServerApi.StoppedIO::class.java) { stopped.loginKey(base, Pin(), "key-secret") }
+        assertThrows(ServerApi.StoppedIO::class.java) { stopped.logout(base, Pin(), "session-1") }
+        assertThrows(ServerApi.StoppedIO::class.java) { stopped.revokeSelf(base, Pin(), "key-secret", "anna maria", 42) }
+        assertEquals("the code stays", ServerApi.Taken.LATER, stopped.revokeCode(base, Pin(), "ab".repeat(32)))
         assertTrue("no connection reached the server: $seen", seen.isEmpty())
         exited.set(false)
-        assertEquals("not stopped: asked as before", "anna maria", stopped.me(base, "", "session-1"))
+        assertEquals("not stopped: asked as before", "anna maria", stopped.me(base, Pin(), "session-1"))
     }
 }

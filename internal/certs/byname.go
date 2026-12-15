@@ -312,10 +312,20 @@ var shownMark = []byte("massimo/shown\x00")
 // ConnConfig is base for one connection, whose certificate rec records.
 // A resumed session asks for no certificate, so its ticket carries what
 // was shown when it was made, and is taken only for a name that is shown
-// the same kind of certificate: a session never crosses from the box's
-// certificate to the public one, or back.
+// the same kind of certificate, a session never crossing from the box's
+// certificate to the public one, or back, and only while that very
+// certificate is the one a full handshake would show: what is recorded of
+// a connection, and signed for it (Proof), is never a certificate that
+// was replaced.
 func (b *ByName) ConnConfig(base *tls.Config, rec *Record) *tls.Config {
 	cfg := base.Clone()
+	// The hello, which UnwrapSession is not given: it says which
+	// certificate a full handshake would show this caller.
+	var hello *tls.ClientHelloInfo
+	cfg.GetConfigForClient = func(h *tls.ClientHelloInfo) (*tls.Config, error) {
+		hello = h
+		return nil, nil // this configuration
+	}
 	cfg.GetCertificate = func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 		src, public := b.choose(hello)
 		cert, err := src.GetCertificate(hello)
@@ -345,7 +355,7 @@ func (b *ByName) ConnConfig(base *tls.Config, rec *Record) *tls.Config {
 			return nil, err
 		}
 		s, ok := shownIn(ss.Extra)
-		if _, public := b.pick(cs.ServerName); !ok || public != s.Public {
+		if src, public := b.pick(cs.ServerName); !ok || public != s.Public || !serves(src, hello, s.Status.Fingerprint) {
 			return nil, nil // a full handshake, which shows the certificate anew
 		}
 		// The ticket the resumed connection gets is made from the record,
@@ -355,6 +365,16 @@ func (b *ByName) ConnConfig(base *tls.Config, rec *Record) *tls.Config {
 		return ss, nil
 	}
 	return cfg
+}
+
+// serves reports whether the certificate src answers hello with is the
+// one of the fingerprint.
+func serves(src Source, hello *tls.ClientHelloInfo, fingerprint string) bool {
+	if hello == nil {
+		return false
+	}
+	cert, err := src.GetCertificate(hello)
+	return err == nil && len(cert.Certificate) > 0 && Fingerprint(cert.Certificate[0]) == fingerprint
 }
 
 // shownIn reads what a session ticket keeps of the certificate shown.
