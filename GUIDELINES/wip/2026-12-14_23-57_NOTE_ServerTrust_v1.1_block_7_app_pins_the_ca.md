@@ -4,15 +4,21 @@ Where block 7, "The app pins the CA",
 differs from the plan's text, what was chosen where the plan is silent,
 what it leaves open, and what the later blocks have to know.
 
-## Deviations
+## The owner's decisions
 
-- **A server reached only at public or proxied addresses pins no CA.**
-  The app reads the CA's public key from the chain of a certificate it trusts
-  at the first contact, or takes it by the hand-over.
-  Such an address shows neither,
-  and the signed answer carries the signing certificate, not the CA's key.
-  Such a server stays trusted by the system's authorities alone, as before,
-  until the app meets it once at an address with the box's own certificate.
+- **D37-A, taken.**
+  The signed answer also carries the CA's public key (`ca_key`,
+  SubjectPublicKeyInfo in base64, never the CA certificate),
+  and the app keeps it after the first proof at a publicly trusted address
+  of a server it has pinned nothing of.
+  This changes the server's protocol after the plan's text;
+  the signed answer was in no release.
+
+- **D38-B, taken.**
+  An address that answered `cert` and then answers `origin` stays refused
+  until the server is added again, as built.
+
+## Deviations
 
 - **The WebView loads a page the phone's authorities trust by itself.**
   It asks the app only about a certificate they do not trust,
@@ -25,6 +31,16 @@ what it leaves open, and what the later blocks have to know.
   `ServerCaTest` changes the certificate the app keeps and does not renew the server's.
 
 ## Chosen where the plan is silent
+
+- **Learning the CA key** (D37-A):
+  - the addresses saved as the server's are its LAN and remote address;
+  - a certificate trusted for a redirect (`followed`) is a pin,
+    so such a server is not asked;
+  - an address is asked once per server and node while the app runs,
+    also where the asking failed for the network;
+  - only the app's own requests ask, before they send, a probe never,
+    so a server the app holds nothing of learns at its first such request;
+  - a removed server, of which only revoke codes are left, learns nothing.
 
 - **The box's CA** is the certificate of the chain whose common name starts
   with `Massimo box CA `, that is a CA and signed the leaf.
@@ -101,13 +117,28 @@ what it leaves open, and what the later blocks have to know.
   to the attacker's CA, which then stays.
   An expired certificate does it too.
 
-- **A server reached only at publicly trusted addresses pins no CA** (under "Deviations").
-  It goes to the owner.
+- **What stops working once a server's CA is learned** (D37-A),
+  where it was trusted by the system's authorities alone before.
+  Read from the code, tried on no phone:
+  - at an `http://` address beside the public one,
+    the page is handed no session and no key proof,
+    and no password proof is relayed;
+  - a sign-out of every server, Exit's ending of sessions and the revocations
+    try the LAN address first,
+    take a plain one that answers, and are refused there,
+    although the `https://` one answers too
+    (so it is for every server with a CA as this block built it);
+  - a redirect's target, and a second public address,
+    must be proven by the signed answer, with no trust question;
+    a public address the server cannot vouch for is refused;
+  - a box set up anew shows "address not proven" at its public address,
+    not "another server answers here", until block 8's `takeNode`;
+  - a server rolled back to a version without the signed answer is refused.
+  It goes to the owner; no way around any of it is built.
 
-- **`cert`, then `origin`, at one origin stays refused**
-  until the server is added again:
-  two paths of one proxy, or `MASSIMO_PROXY_CERTS` taken away.
-  It goes to the owner.
+- **The key is learned on trust in the public address.**
+  Whoever can show a publicly trusted certificate for it at the first asking
+  can give a key of their own, which the app then pins.
 
 - **A stolen server or signing key proves an address until its end**,
   which is block 12's subject.
