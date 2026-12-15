@@ -44,14 +44,27 @@ what stops working with it, and what it leaves open.
   The WebView asks the app nothing about a certificate the phone trusts,
   so the check stands before the load.
 - **A page the WebView would restore is dropped, for the list,**
-  where the server has a CA and the run has not proven the address:
-  after the system ended the app.
+  where the server has a CA and the run has not proven the address,
+  after the system ended the app,
+  and where the server was removed meanwhile.
+  Remove forgets the opening,
+  so that the connect page is restored as it was after it.
+- **Why nothing opens is said as it is:**
+  the probe's own error, an address not reached as that,
+  and a proof that failed with what helps, to remove the server and add it
+  again, for a confirmed CA key as for a learned one;
+  not where the address asked to be asked later,
+  or the phone's authorities do not vouch for an `origin` answer.
+  A box set up anew is one of the causes.
 - **Add passes over a plain answer** of a node known with a CA,
   and takes an `https://` answer of it where the typed address has one.
 
-## The trust question, which is the owner's
+## The trust question, which is the owner's (D39)
 
-Its behaviour is as built.
+Its behaviour and the take-on's are as built.
+Open for the owner are three things its **Trust** can do:
+**replace** a server's CA, **drop** it,
+and **add** a certificate beside a learned key at a redirect's target.
 It shows for a server with a CA where an `https://` address has a certificate
 that neither the phone's authorities nor the CA vouch for,
 now also where a plain address answers beside it.
@@ -76,6 +89,12 @@ A saved server's CA goes in two further ways:
 after which the app knows no CA of the node and Add takes `http://`
 (the removed server's CA serves its revoke codes alone).
 
+**A box set up anew under another CA is not taken on at once:**
+the take-on probes with the CA held, which refuses the box,
+so it is refused until a tap has replaced the CA at the trust question.
+An address with a certificate the phone vouches for asks no question:
+for a server reached at such addresses alone, Remove and a new Add is the way.
+
 ## What stops working
 
 Read from the code, tried on no phone.
@@ -97,6 +116,11 @@ Read from the code, tried on no phone.
 
 ## Findings left open
 
+- **An `https://` announcement still moves the LAN address of a server with a
+  CA without a question,** as before this block,
+  where the address answers with the server's node and passes its check
+  (`moveableLan`, `maybeMoveLan`).
+  A server with neither a confirmed key nor a pinned fingerprint is asked.
 - **The check before a page loads and the load are two connections.**
   Whoever holds a certificate the phone trusts for the name,
   and is on the way, can pass the first and answer the second.
@@ -111,8 +135,11 @@ Read from the code, tried on no phone.
 
 ## Not tried
 
-The three new cases of `ServerCaTest` are compiled and were not run.
-The restore after the system ended the app has no test beyond
-`Addresses.loads`'s, and `open`'s check none in the JVM beyond
-`Addresses.opened`'s with the probe and `ServerApi.proves`.
+The new cases of `ServerCaTest` are compiled and were not run.
+What `open` and the restore decide is in `Addresses.opened` and
+`Addresses.restores`, which the JVM tests call;
+that `Bridge.open` calls the first, only the emulator suite shows,
+and no test shows that `MainActivity` calls the second.
+Remove's forgetting of the opening and the words of a page's proof that was
+not reached have no test.
 No phone.
