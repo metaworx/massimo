@@ -30,10 +30,10 @@ class Codes(
     private val servers: ServerStore,
     private val gone: GoneStore,
     private val api: ServerApi,
-    private val probe: (List<String>, String?) -> List<ProbeResult>,
+    private val probe: (List<String>, Pin?) -> List<ProbeResult>,
     private val log: Logger,
     private val stopped: () -> Boolean = { false },
-    private val revoke: (url: String, fp: String, code: String) -> ServerApi.Taken = api::revokeCode,
+    private val revoke: (url: String, pin: Pin, code: String) -> ServerApi.Taken = api::revokeCode,
     private val leaving: Leaving = Leaving(),
     private val contact: (url: String) -> Boolean = Origins::byItself,
 ) {
@@ -49,14 +49,15 @@ class Codes(
      * address.
      */
     fun post(s: Server, url: String, tapped: Boolean = false): Boolean {
-        if (!s.has(url)) return false
-        if (!tapped && !contact(url)) return false
+        // the record as it is now: [s] may have been read before a probe that pinned the CA or moved the address
         val now = servers.get(s.id) ?: return false
+        if (!now.has(url)) return false
+        if (!tapped && !contact(url)) return false
         var changed = false
         for (code in now.codes()) {
             if (leaving.has(code)) continue
             if (stopped()) return changed // the list's Exit meanwhile: nothing more posted
-            when (revoke(url, now.fp, code)) {
+            when (revoke(url, now.pin, code)) {
                 ServerApi.Taken.TAKEN -> changed = servers.took(s.id, code) || changed
                 ServerApi.Taken.NONE -> changed = servers.dropCode(s.id, code) || changed
                 ServerApi.Taken.MALFORMED -> {
@@ -101,7 +102,7 @@ class Codes(
                 rest.add(c) // D134-A: the list's Exit meanwhile: nothing posted, the code is kept
                 continue
             }
-            when (revoke(url, s.fp, c.code)) {
+            when (revoke(url, s.pin, c.code)) {
                 ServerApi.Taken.TAKEN -> taken.add(c.code)
                 ServerApi.Taken.NONE -> Unit
                 ServerApi.Taken.MALFORMED -> log.warn("revoke code: ${s.id} called a code malformed at ${where(url)}; dropped")
@@ -135,11 +136,11 @@ class Codes(
         try {
             for (g in gone.list()) {
                 if (stopped()) return // D134-A: the list's Exit meanwhile: not even a probe
-                val (url, fp) = found(g) ?: continue
+                val (url, pin) = found(g) ?: continue
                 for (c in g.codes) {
                     if (stopped()) return // the list's Exit meanwhile: nothing more posted
                     if (leaving.has(c.code)) continue // its sign-out is running: the code waits (D126-A)
-                    when (revoke(url, fp, c.code)) {
+                    when (revoke(url, pin, c.code)) {
                         ServerApi.Taken.TAKEN, ServerApi.Taken.NONE -> gone.drop(g.id, c.code)
                         ServerApi.Taken.MALFORMED -> {
                             log.warn("revoke code: the removed ${g.id} called a code malformed at ${where(url)}; dropped")
@@ -158,14 +159,15 @@ class Codes(
     // pin the codes are posted with there: its own addresses with its pin,
     // else, where it has a node, a server of the list with that node at its
     // addresses with its own pin (D117-A); null where none answers.
-    private fun found(g: GoneServer): Pair<String, String>? {
+    private fun found(g: GoneServer): Pair<String, Pin>? {
         if (stopped()) return null // D134-A: no probe after the list's Exit
         val own = g.server()
-        answering(own)?.let { return it to own.fp }
+        // each probe may have pinned the CA: the pin read again after it
+        answering(own)?.let { url -> return url to (gone.list().firstOrNull { it.id == g.id }?.server() ?: own).pin }
         if (g.node.isEmpty()) return null
         for (s in servers.list()) {
-            if (s.node != g.node || (s.lan == own.lan && s.remote == own.remote && s.fp == own.fp)) continue
-            answering(s)?.let { return it to s.fp }
+            if (s.node != g.node || (s.lan == own.lan && s.remote == own.remote && s.fp == own.fp && s.ca == own.ca && s.learnedCa == own.learnedCa)) continue
+            answering(s)?.let { url -> return url to (servers.get(s.id) ?: s).pin }
         }
         return null
     }
@@ -175,7 +177,7 @@ class Codes(
     private fun answering(s: Server): String? {
         val urls = listOf(s.lan, s.remote).filter { it.isNotEmpty() && contact(it) }
         if (urls.isEmpty()) return null
-        return Addresses.answering(s, runCatching { probe(urls, s.fp.ifEmpty { null }) }.getOrDefault(emptyList()))
+        return Addresses.answering(s, runCatching { probe(urls, s.pin) }.getOrDefault(emptyList()))
     }
 
     /**

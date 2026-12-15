@@ -32,6 +32,8 @@ declare global {
     url?: string;
     node?: string;
     fp?: string;
+    /** Contract version 11: the fingerprint of the CA key the app pinned, "" or absent for none. */
+    ca_fingerprint?: string;
   }
   /** The app's status of the login by fingerprint (docs/app.md): whether the phone can keep one, the user kept, whether the address is plain HTTP outside the private ranges; from contract version 5 the id of the key kept, 0 for none or not known, and the server the page was opened for. */
   interface AppLoginStatus {

@@ -35,7 +35,7 @@ class Revoker(
     private val logins: LoginStore,
     private val sessions: Sessions,
     private val left: KeysLeft,
-    private val probe: (List<String>, String?) -> List<ProbeResult>,
+    private val probe: (List<String>, Pin?) -> List<ProbeResult>,
     private val run: Executor,
     private val codes: Codes? = null,
     private val gone: GoneStore? = null,
@@ -139,7 +139,9 @@ class Revoker(
                 end(forgetMismatched(s, kept))
                 return
             }
-            off(s, kept, if (s.has(url)) url else if (probe) answering(s) else "", byKey, end)
+            val at = if (takenAt(s, url)) url else if (probe) answering(s) else ""
+            // the record as the probe left it: a CA pinned, an address a redirect led to
+            off(servers.get(id) ?: s, kept, at, byKey, end)
         } catch (e: Exception) {
             byKey.close()
             throw e
@@ -185,14 +187,14 @@ class Revoker(
         val s = servers.get(id)
         if (logins.get(id) != null) {
             // the address looked for once, for the turn-off and the codes
-            val at = s?.let { if (it.has(url)) url else answering(it) } ?: ""
+            val at = s?.let { if (takenAt(it, url)) url else answering(it) } ?: ""
             turnOffAt(id, at, false, byKey) { off -> drop(off, at) }
             return
         }
         byKey.close()
         var at = ""
-        if (s != null && (sessions.held(s) != null || s.codes().isNotEmpty())) at = if (s.has(url)) url else answering(s)
-        if (s != null && sessions.held(s) != null) runCatching { sessions.signOut(s, at) }
+        if (s != null && (sessions.held(s) != null || s.codes().isNotEmpty())) at = if (takenAt(s, url)) url else answering(s)
+        if (s != null && sessions.held(s) != null) runCatching { sessions.signOut(servers.get(id) ?: s, at) }
         drop(null, at)
     }
 
@@ -239,7 +241,9 @@ class Revoker(
                     later(byKey, ::next)
                     return
                 }
-                off(s, login, answering(s), byKey) { o ->
+                val url = answering(s)
+                // the record as the probe left it: a CA pinned, an address a redirect led to
+                off(servers.get(id) ?: s, login, url, byKey) { o ->
                     went.getValue(o.outcome).add(id)
                     if (o.pending) pending.add(id)
                     // the next server from the executor, not from inside the
@@ -265,11 +269,16 @@ class Revoker(
         }
     }
 
-    // answering is the address of [s] that answers now with its node, the
-    // LAN one first, "" for none.
+    // takenAt says whether [url] is an address of [s]'s that takes what the app holds of it.
+    private fun takenAt(s: Server, url: String): Boolean = s.has(url) && Addresses.takes(s, url)
+
+    // answering is the address of [s] that answers now with its node and
+    // takes what the app holds of it, the LAN one first, "" for none.
     private fun answering(s: Server): String {
         val urls = listOf(s.lan, s.remote).filter { it.isNotEmpty() }
-        return Addresses.answering(s, runCatching { probe(urls, s.fp.ifEmpty { null }) }.getOrDefault(emptyList())) ?: ""
+        val results = runCatching { probe(urls, s.pin) }.getOrDefault(emptyList())
+        // the record as the probe left it: it may have pinned the CA
+        return Addresses.answering(servers.get(s.id) ?: s, results) ?: ""
     }
 
     // forgetMismatched forgets a login that is not the server's any more:

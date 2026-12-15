@@ -51,4 +51,12 @@
     <string name="ask_revoke_yes">Revoke</string>
     <string name="ask_revoke_no">Keep</string>
     <string name="ask_revoke_later">You can also revoke it later under My profile.</string>
+    <string name="err_unproven">This address did not show that it is the server, so nothing was sent to it.</string>
+    <string name="err_unproven_learned">This address did not show that it is the server the app knows, so nothing was sent to it. If the server is the right one, remove it here and add it again.</string>
+    <string name="err_cert_dates">The server\'s certificate is valid from %1$s to %2$s, and this phone\'s clock says %3$s. Check the date and time of the phone; where they are right, the certificate on the server needs renewing.</string>
+    <string name="probe_redirect_plain">This address redirects to one without encryption, which Massimo does not follow.</string>
+    <string name="probe_redirect_loop">This address redirects more than five times in a row.</string>
+    <string name="probe_redirect_bad">This address redirects to something that is not a Massimo server.</string>
+    <string name="new_key_title">New server key</string>
+    <string name="new_key_text">%1$s has a new key, confirmed by the old one. You may need to sign in again. A browser that installed the old CA certificate needs the new one.</string>
 </resources>

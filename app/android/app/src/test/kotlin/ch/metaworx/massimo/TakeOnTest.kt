@@ -66,8 +66,8 @@ class TakeOnTest {
         logins = LoginStore(File(tmp.root, "logins.json"))
         keeper = SessionKeeper(TokenStore(File(tmp.root, "tokens.json"), plain))
         checks = Checks()
-        val probe = { urls: List<String>, fp: String? ->
-            probes.add(urls to fp)
+        val probe = { urls: List<String>, pin: Pin? ->
+            probes.add(urls to pin?.fp?.ifEmpty { null })
             urls.map { u -> answers[u]?.let { ProbeResult(u, ok = true, node = it) } ?: ProbeResult(u, ok = false, error = "refused") }
         }
         sessions = Sessions(keeper, logins, api, probe, null, logged::add, checks)
@@ -161,6 +161,15 @@ class TakeOnTest {
         answers[REMOTE] = OLD
         refused(R.string.err_take_saved) { takeOn.take(s.id, NEW) }
         unchanged(s)
+    }
+
+    @Test
+    fun theSavedNodeAnsweringAtAPlainAddressOfAServerWithACaCountsToo() {
+        val s = servers.save(JSONObject().put("name", "Barn").put("node", OLD).put("lan", "http://192.168.1.20:8099/").put("remote", REMOTE))
+        servers.pinned(s.id, "the CA's key")
+        answers["http://192.168.1.20:8099/"] = OLD
+        answers[REMOTE] = NEW
+        refused(R.string.err_take_saved) { takeOn.take(s.id, NEW) }
     }
 
     @Test

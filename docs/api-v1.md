@@ -1596,6 +1596,29 @@ verifies under the CA it names.
 From then on the old fingerprint counts for nothing.
 The day is for the reader; nothing is decided by it.
 
+A statement of the kind `ca` names a new key of the box's CA,
+in place of one that is no longer to be trusted.
+No build of the server makes one yet; the app follows this form.
+`text` has six lines as above:
+
+    massimo key statement v1
+    ca
+    <node id>
+    <the SHA-256 of the CA key before, "SHA256:" and unpadded base64>
+    <the new CA's public key, SubjectPublicKeyInfo, base64>
+    <the day, YYYY-MM-DD>
+
+The fourth line is over the key's SubjectPublicKeyInfo
+and is written as `massimo tls show` prints it on its line "box CA key",
+not as a certificate's fingerprint.
+`signature` is made as above with the CA key before,
+and the app reads no `certificate`.
+An app follows it where the node id is the saved server's,
+the fourth line names the CA key it pins and that key verifies the signature;
+through at most eight such statements, one after the other,
+and only where the certificate of the connection they came over verifies under
+the last CA named.
+
 A server's backups hold the statements, which are public,
 and a restore puts those of the box's node whose signature verifies
 on a box that has none,
@@ -1615,6 +1638,10 @@ Without a sign-in.
 An app that pins the box's CA asks it at an address whose certificate that CA
 did not sign, a public or a proxied one,
 before it sends anything it holds there.
+An app that has pinned nothing of a saved server asks it too,
+at an `https://` address of the server's whose certificate
+the system's authorities verified, to learn the CA's key ("Learning the CA's key",
+below).
 
 ```json
 {"purpose": "address", "nonce": "…", "origin": "https://massimo.example.net"}
@@ -1633,7 +1660,7 @@ before it sends anything it holds there.
 The answer:
 
 ```json
-{"text": "…", "signature": "…", "certificate": "…"}
+{"text": "…", "signature": "…", "certificate": "…", "ca_key": "…"}
 ```
 
 `text` is six lines joined by newlines, the last without one:
@@ -1652,6 +1679,11 @@ which the server makes in memory at each start and never writes to disk.
 `certificate` is that key's certificate, DER in base64,
 which the box's CA signed.
 Neither the CA's key nor the key of a server certificate signs an answer.
+`ca_key` is the public key of that CA,
+its SubjectPublicKeyInfo, DER in base64.
+The CA certificate is never sent:
+its name limit names the box's hosts.
+`ca_key` is not part of `text` and not signed.
 
 The signing certificate is marked as signing-only by its subject common name,
 exactly `massimo server proof`,
@@ -1719,7 +1751,8 @@ gives the proxy's certificate files in `MASSIMO_PROXY_CERTS`,
 and over its own TLS it needs neither.
 Nothing a `Host` or a forwarding header says is signed.
 
-The app takes the answer only where all of it holds:
+The app takes the answer only where all of it holds
+(for an app that pins a CA key, `ca_key` is not read):
 
 1. the CA key it pins signed `certificate`, which is within its dates;
 2. the subject common name of `certificate` is exactly
@@ -1749,6 +1782,47 @@ or one IPv6 `/64`.
 A server without a store (`serve -addr`) signs no answer.
 Test vectors are in
 [`internal/server/testdata/server_proof_vector.json`](../internal/server/testdata/server_proof_vector.json).
+
+#### Learning the CA's key
+
+An app that has pinned nothing of a saved server,
+neither a CA key nor a certificate's fingerprint,
+takes `ca_key` for the server's CA key (AP ServerTrust, D37-A), only where
+
+- the address is an `https://` one saved as the server's,
+  never one a redirect led to that is not saved;
+- it names its host by a name, not by a number;
+- the system's authorities, never one a user added,
+  verified the certificate of the connection the answer came over,
+  for both kinds;
+- all the rules above hold with `ca_key` as the CA key;
+- the app's record of the server still has that node and address,
+  and still nothing pinned, when the answer comes.
+
+It asks before it sends anything it holds to that address,
+once for an address while it runs;
+a network failure, a `429` or a `5xx` counts for no asking,
+and an answer that takes too long as a whole is given up.
+Where it gets no such answer, from a server before this one,
+a refusal or a signature that does not verify,
+nothing changes and nothing is said.
+
+A key taken so is kept apart from a pinned one
+and only narrows what the app accepts.
+An address takes what the app holds
+where the system's authorities vouch for its certificate
+and a signed answer under this key proves it;
+a plain `http://` address takes nothing.
+The key makes no certificate the server's by itself:
+one the system does not vouch for gets the trust question,
+and on the user's yes the CA of its chain, this key or another,
+is pinned as any server's.
+
+The first proof is trust on first use:
+whoever can show a publicly trusted certificate for the address
+at the first asking can give a key of their own.
+A wrong key taken then makes the real server's public address fail,
+until the server is added again or a certificate of its CA is trusted.
 
 ### POST /api/v1/login, POST /api/v1/logout, DELETE /api/v1/me/token, GET /api/v1/me, DELETE /api/v1/me/password-mark
 

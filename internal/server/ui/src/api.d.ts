@@ -2286,6 +2286,13 @@ export interface ServerProof {
    * @format byte
    */
   certificate: string;
+  /**
+   * The public key of the box's CA, which signed certificate,
+   * SubjectPublicKeyInfo DER; never the CA certificate. Not signed: an app pins
+   * it only as far as it trusts the address that sent it
+   * @format byte
+   */
+  ca_key: string;
 }
 
 /** One signed key statement (docs/api-v1.md, "Key statements"). */

@@ -101,6 +101,7 @@ class MainActivity : AppCompatActivity() {
     private var serverScript: ScriptHandler? = null
     private var scriptFor: String? = null
     private var warned = false
+    private var tellingKey = false
     @Volatile private var networkSince = 0L
     private var files: ValueCallback<Array<Uri>>? = null
 
@@ -161,8 +162,25 @@ class MainActivity : AppCompatActivity() {
         // the phone's signing keys of the bound logins, and their signature on every request (AP MobileApp v1.7, Block 22)
         val bindKeys = process.bindKeys
         val proofs = LoginProofs(servers, logins, process.keyProof, bindKeys)
-        val api = ServerApi(agent, stopped = exited::get, proofs = proofs)
-        prober = Prober(agent, texts, stopped = exited::get)
+        // what a probe or a request finds of a server is kept in its record; a new key ends the session held, which
+        // never goes to the new one, and is told (AP ServerTrust, D21-D)
+        lateinit var sessions: Sessions
+        val learnt = object : Learnt by servers {
+            override fun pinned(id: String, ca: String) {
+                servers.pinned(id, ca)
+                process.gone.pinned(id, ca)
+            }
+
+            override fun newKey(id: String, ca: String) {
+                process.gone.pinned(id, ca)
+                if (servers.get(id) == null) return
+                sessions.forget(id)
+                servers.newKey(id, ca)
+                main.post { tellNewKeys() }
+            }
+        }
+        val api = ServerApi(agent, stopped = exited::get, proofs = proofs, proven = process.proven, learnt = learnt)
+        prober = Prober(agent, texts, stopped = exited::get, proven = process.proven, learnt = learnt)
         // the question about a refused key at the next sign-in (D142-A): a dialog on the main thread, one at a time, its
         // answer carried out on io; none once the list's Exit is pressed (D134-A); one dismissed without a choice is
         // put again at the next sign-in (KeysLeft). On a destroyed activity nothing is touched, io being shut down
@@ -200,6 +218,7 @@ class MainActivity : AppCompatActivity() {
         }
         val left = KeysLeft(servers, logins, api, log, process.checks.leaving, ask)
         val codes = Codes(servers, process.gone, api, prober::probe, log, exited::get, leaving = process.checks.leaving)
+        sessions = Sessions(keeper, logins, api, prober::probe, left, log, process.checks, exited::get, post = codes::post)
         bridge = Bridge(
             host = object : Bridge.Host {
                 override fun open(url: String) = openServer(url)
@@ -231,7 +250,7 @@ class MainActivity : AppCompatActivity() {
             },
             servers = servers,
             keeper = keeper,
-            sessions = Sessions(keeper, logins, api, prober::probe, left, log, process.checks, exited::get, post = codes::post),
+            sessions = sessions,
             left = left,
             codes = codes,
             gone = process.gone,
@@ -251,6 +270,7 @@ class MainActivity : AppCompatActivity() {
             exited = exited,
             io = io,
             main = main,
+            proven = process.proven,
         )
         web = WebView(this)
         web.id = R.id.web
@@ -313,10 +333,11 @@ class MainActivity : AppCompatActivity() {
     // is traded first, behind the login's prompt, as a tap does
     // (Bridge.retrade, AP MobileApp D166-A); its prompt cancelled, the page
     // opens at its card.
-    private fun openAtStart(s: Server) {
-        val fp = s.fp.ifEmpty { null }
+    private fun openAtStart(first: Server) {
         io.execute {
-            val url = Addresses.pick(s, { u -> prober.probe(listOf(u), fp).first() })
+            val url = Addresses.pick(first, { u -> prober.probe(listOf(u), first.pin).first() })
+            // as the probe left it: a CA pinned, an address a redirect led to
+            val s = bridge.server(first.id) ?: first
             val owed = url != null && runCatching { bridge.owes(s, url) }.getOrDefault(false)
             main.post {
                 if (isFinishing || isDestroyed) return@post
@@ -353,6 +374,7 @@ class MainActivity : AppCompatActivity() {
         // asked here, with the launcher's task still on top, the system
         // evicts it and goes on drawing it, and the touches reach nothing.
         returnAsk.returned(covered && !biometric.asking)
+        tellNewKeys()
     }
 
     // Below API 29 the resume is the activity at the front; from API 29 it
@@ -520,7 +542,29 @@ class MainActivity : AppCompatActivity() {
 
     private fun openServer(url: String) {
         serverScriptFor(Origins.of(url))
+        // what the WebView was told to take of a certificate before is asked again: the server's pin may have changed
+        web.clearSslPreferences()
         web.loadUrl(url)
+    }
+
+    // tellNewKeys tells of each server that took a new key, once: a notice,
+    // not a question (AP ServerTrust, "A stolen key"). One whose notice was
+    // not seen is told at the next start of the activity.
+    private fun tellNewKeys() {
+        if (tellingKey || isFinishing || isDestroyed) return
+        val servers = (application as MassimoApp).servers
+        val s = servers.list().firstOrNull { it.newKey } ?: return
+        tellingKey = true
+        AlertDialog.Builder(this)
+            .setTitle(R.string.new_key_title)
+            .setMessage(getString(R.string.new_key_text, s.name))
+            .setPositiveButton(android.R.string.ok, null)
+            .setOnDismissListener {
+                tellingKey = false
+                servers.toldNewKey(s.id)
+                tellNewKeys()
+            }
+            .show()
     }
 
     // privacy keeps the page out of Recents' pictures while it is guarded
@@ -653,21 +697,31 @@ class MainActivity : AppCompatActivity() {
             main.post { if (!isFinishing && !isDestroyed) web.loadUrl(Origins.CONNECT_URL + Origins.unreachableOf(id)) }
         }
 
-        // A certificate the system does not trust is the server's where it
-        // is the one the user pinned for the server opened; any other is
-        // refused, and a changed one of the server's says so.
-        @SuppressLint("WebViewClientOnReceivedSslError") // proceeds for the pinned certificate alone
+        // A certificate the system does not trust is the server's of the one
+        // opened where its pinned CA signed it, or a signed answer proved it
+        // for this address, and for a server without a CA where it is the one
+        // the user pinned (ServerTrust); any other is refused, and a changed
+        // one of the server's says so, or one of its CA outside its dates.
+        @SuppressLint("WebViewClientOnReceivedSslError") // proceeds for the server's own certificate alone
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             val now = bridge.opened
             val server = now?.let { bridge.server(it.id) }
             val ours = now != null && Origins.of(error.url) == now.origin
             val der = der(error.certificate)
-            if (ours && server != null && der != null && Fingerprint.same(Fingerprint.of(der), server.fp)) {
+            val proven = (application as MassimoApp).proven
+            if (ours && server != null && der != null && CaTrust.opens(server.pin, der, now!!.origin, proven.pass(server.pin, now.origin), Date())) {
                 handler.proceed()
                 return
             }
             handler.cancel()
-            if (ours) certificateChanged(server?.name ?: error.url)
+            if (!ours) return
+            val outdated = if (server != null && der != null) CaTrust.outdated(server.pin.ca, der, Date()) else null
+            if (outdated == null) {
+                certificateRefused(getString(R.string.cert_changed_title), getString(R.string.cert_changed_text, server?.name ?: error.url))
+            } else {
+                val (from, until, clock) = Prober.dates(outdated, Date())
+                certificateRefused(null, getString(R.string.err_cert_dates, from, until, clock))
+            }
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -725,12 +779,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun certificateChanged(name: String) {
+    // certificateRefused says why the page was not loaded, once, and goes back
+    // to the list.
+    private fun certificateRefused(title: String?, message: String) {
         if (warned) return
         warned = true
         AlertDialog.Builder(this)
-            .setTitle(R.string.cert_changed_title)
-            .setMessage(getString(R.string.cert_changed_text, name))
+            .setTitle(title)
+            .setMessage(message)
             .setPositiveButton(android.R.string.ok, null)
             .setOnDismissListener {
                 warned = false
