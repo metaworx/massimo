@@ -95,6 +95,26 @@ The app holds it as the page does, whoever calls:
   code: that drops its CA, which only the take-on may do,
   and `TakeOn.take` is the one caller that passes `takingOn`.
   A page could have dropped the CA that way and then trusted at will.
+- `ServerStore.save` also refuses a second record, a new one or one whose
+  node changes to it, with the node of a server that has a CA.
+  The page stopped that alone (`knownNotChanged`); Remove and a new Add are
+  not touched, the removed record being gone.
+- **A removed server's revoke codes go back only under its CA.**
+  Remove then Add at an address that shows a certificate of its own,
+  under the same node, used to take the codes of the removed server back
+  (`Codes.adopt`) or be posted them (`Codes.postGone`),
+  and an answer that the server took none dropped them:
+  the real server never ended those tokens.
+  A removed server that held a CA, confirmed or learned,
+  now has its codes taken back, or posted at a server of the list,
+  only where that server holds the same CA;
+  `Bridge.trust` takes them back once it has pinned it,
+  since a server is saved before its certificate is trusted.
+  Where it does not, they stay in Gone until their time.
+  A removed server that held no CA is as before:
+  the tokens of a pinned certificate alone are not compared.
+  A server reinstalled under another CA leaves its old codes in Gone,
+  which is right, the old tokens being of the old installation.
 - What sets a CA by itself is left: the hand-over and a certificate its own
   CA signed (`pinned`), the new key the old one vouched for (`newKey`),
   and a learned key where nothing is pinned (`learned`).
@@ -161,8 +181,9 @@ Read from the code, tried on no phone.
 The new cases of `ServerCaTest` are compiled and were not run.
 Two emulator cases were changed for D39-D, compiled and not run:
 `ServerCaTest` no longer taps the certificate question of another CA,
-which is gone, but the error, and no longer stands in a renewal
-by `ServerStore.trust` (the JVM tests hold the renewal);
+which is gone, but the error, and stands in a renewal
+by a record made anew with the fingerprint trusted before the CA is pinned,
+since `ServerStore.trust` refuses it for a server with a CA now;
 `ListTest.aCertificateThatChangedKeepsItsDialogAndSaysNothingOfAnAnswer`
 pins another certificate for a server without a CA,
 which a server with a CA no longer takes.
