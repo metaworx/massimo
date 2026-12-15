@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // daclOf is the DACL of the file at path in SDDL.
@@ -72,6 +74,18 @@ func TestRenameRetriesAHeldFile(t *testing.T) {
 	}
 	if got := readString(t, p); got != "new" {
 		t.Fatalf("content %q", got)
+	}
+}
+
+// A read in the moment a rename holds the file waits until it lets go.
+func TestReadFileWaitsForARename(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "status.json")
+	if err := os.WriteFile(p, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(300*time.Millisecond, testkit.HoldAsRename(t, p))
+	if b, err := ReadFile(p, 0); err != nil || string(b) != "old" {
+		t.Fatalf("ReadFile of a held file: %q, %v", b, err)
 	}
 }
 

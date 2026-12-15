@@ -206,6 +206,7 @@ The test sets the window, or holds what it checks while it checks it.
 | Go | `r.tickets`, the clock of the stream tickets that `startServer` holds standing; `r.lateTicket(ticket, what)` of `internal/server`'s rig | a ticket redeemed late that is to be refused for what the test did meanwhile, a revoked key, a new secret, another installation accepted: never for its minute run out | "The kit" |
 | Go | `r.keepAliveByTest()` and `r.keepAlive(what, stays, ends)` of `internal/server`'s rig, the server's `streamNudge` | an event stream's end, or that it goes on, at the question its keep-alive asks: asked once by the test after its change, not keep-alives counted every 30 ms | "The kit" |
 | Go | a child or a hold the test lets go: `startChild(t)` and `c.letGo()` of `internal/install`, the update helper's `let-go` file in `cmd/massimo`, the close `hold(p)` returns in `internal/safefile` | a check that needs a child process running or a file held, which a fixed life ran out before | "The kit" |
+| Go (Windows) | `testkit.HoldAsRename(t, path)` | a read in the moment another process renames the file over, which a test that races the two hits only now and then | "The kit" |
 | Go | an option of the product's that only the test sets, 0 for its default (`cubelan.NetWaits`, `Options.discoveryLate`) | a product timer the test would wait out | "The scale" |
 | Go | `MASSIMO_TEST_SCALE`, `testkit.Scale(d)` | a deadline the kit's waits do not hold, such as a `select` on a channel; a product window the test must catch a state in, or a context within which the product must act | "The scale" |
 | Go | `testkit.LiveReplyTimeout()` | the reply timeout of a test's Cube client whose connection must stay up, a held one that is to resume among them: never the short `testkit.QuickReplyTimeout`, which only a test waiting it out against a silent fake takes | "The scale" |
@@ -426,6 +427,7 @@ or a row names one that is gone):
 | `testkit.Listen(t)`, `testkit.ListenPacket(t)`, `testkit.BindOrSkip(t, err)` | a loopback listener or UDP socket at a port the system chose, open until the test ends, to hand to a fake Cube or a product's listen hook; the skip of a platform that lacks the address, a failure on any other error |
 | `testkit.FreeAddr(t)` | an address of the loopback that was free a moment ago, for a product that takes an address alone: its port lies below those the system gives to a listener at port 0 or an outgoing connection ("Ports") |
 | `testkit.RefusedAddr(t)` | an address of the loopback where a dial is refused until the test ends, for a Cube, a proxy or a server that is not there: its port is held by a TCP socket, bound and connected to a second socket on unix and bound alone on Windows, so that the system gives it to no other socket that asks for any port, as it can give the port of a listener closed (a bind at the exact address fails on Linux and Windows, and can succeed on macOS and the BSDs) ("Ports") |
+| `testkit.HoldAsRename(t, path)` | Windows only: holds the file as a rename does for its moment, so that `os.Open` is refused with a sharing violation until the returned function or the test's end lets go |
 | `testkit.Ports`, `testkit.Ports.Hold(t)`, `testkit.Ports.Taken(t)`, `testkit.Ports.Keep(t)`, `testkit.Ports.Listens(addr)`, `testkit.Ports.Listen(addr)` | a product's listen hook for ports the test holds: one handed once (`Hold`), one that the test gives (`Taken`), one kept through stops and starts (`Keep`); the count of listens and the hook itself ("Ports") |
 | `testkit.Swapping(t)`, `testkit.SwapVar` | marks a test that swaps a package variable, so that a swap in a parallel test fails at once ("Parallel tests") |
 | `testkit.ParallelOrListed(t, dir, serial)` | a package's check that each test runs in parallel or is listed with its reason ("Parallel tests") |
@@ -576,6 +578,12 @@ that looks for a file `let-go` in its directory about once a second,
 since the starter gives the helper no stdin;
 `internal/safefile`'s hold of a file returns the close,
 which the test calls after the check that needs the hold.
+`testkit.HoldAsRename(t, path)` holds a file on Windows
+as a rename does for its moment,
+so that `os.Open` is refused until the test lets go:
+a test of a reader of a file another process writes whole
+(`safefile.Open`, `safefile.ReadFile`) takes it
+instead of racing the two.
 
 An event stream asks at each keep-alive whether its caller would be let in now,
 and ends where not (`docs/api-v1.md`).
