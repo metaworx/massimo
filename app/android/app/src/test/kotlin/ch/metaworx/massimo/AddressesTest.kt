@@ -38,6 +38,14 @@ class AddressesTest {
     }
 
     @Test
+    fun aServerWithACaTakesNothingHeldAtAPlainAddress() {
+        val pinned = s.copy(lan = plainLan, ca = "the CA's key")
+        assertEquals(remote, Addresses.answering(pinned, listOf(ok(plainLan), ok(remote))))
+        assertNull(Addresses.answering(pinned, listOf(ok(plainLan), refused(remote))))
+        assertEquals("without a CA as before", plainLan, Addresses.answering(s.copy(lan = plainLan), listOf(ok(plainLan), ok(remote))))
+    }
+
+    @Test
     fun theLanAddressWinsWithoutWaitingForTheRemoteOne() {
         val far = HeldAnswer(ok(remote))
         val got = Addresses.pick(s, { u -> if (u == lan) ok(u) else far.answer() }, graceMs = 200)

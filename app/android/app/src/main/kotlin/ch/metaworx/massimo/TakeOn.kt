@@ -44,7 +44,8 @@ class TakeOn(
         if (want == s.node) return s
         val urls = listOf(s.lan, s.remote).filter { it.isNotEmpty() }
         val results = runCatching { probe(urls, s.pin) }.getOrDefault(emptyList())
-        if (Addresses.answering(s, results) != null) throw BridgeException(R.string.err_take_saved)
+        // any address counts, a plain one of a server with a CA too: nothing held goes there by this
+        if (results.any { Addresses.good(s, it) }) throw BridgeException(R.string.err_take_saved)
         if (results.none { it.ok && it.node == want }) throw BridgeException(R.string.err_take_gone)
         // the session first, so that no check sends it to the new server meanwhile
         sessions.forget(s.id)

@@ -1626,6 +1626,49 @@ FITS = """(sel) => [...document.querySelectorAll(sel)].filter((el) => { const r 
 LANGUAGES = ["en", "de", "fr", "it", "nl", "pl"]
 
 
+def test_connect_ca_server_sends_what_it_holds_over_https(new_context, case, watch, guard):
+    """A server with a pinned CA gets nothing the app holds over http://
+    (AP ServerTrust, "The app pins the CA"): where its plain LAN address
+    answers first, the session's check, Store login, Sign out, Forget login
+    and Remove go to its https:// address; a tap still opens the address
+    found. A server without a CA keeps the address found for them all."""
+    home = server("s1", "Home", NODE1, lan=HOME_LAN, remote=HOME_REMOTE, session="anna")
+    home["ca_fingerprint"] = CA1
+    config = {"servers": [home, server("s2", "Cabin", NODE2, lan=CABIN_LAN, remote=OFFICE_REMOTE, session="bob")],
+              "answers": {HOME_LAN: {"node": NODE1}, HOME_REMOTE: {"node": NODE1, "ca": CA1},
+                          CABIN_LAN: {"node": NODE2}, OFFICE_REMOTE: {"node": NODE2}},
+              "keys": {"s1": {"user": "anna", "id": 61}}}
+    page = open_connect(new_context, guard, watch, config)
+    st = STATE[case.lang]
+    wait_state(page, "Home", st["lan"])
+    wait_state(page, "Cabin", st["lan"])
+    assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'session').length === 2", 3), "both checked"
+    assert sorted(bridge_calls(page, "session")) == [["session", "s1", HOME_REMOTE], ["session", "s2", CABIN_LAN]]
+
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-store-login").click()
+    wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
+    assert bridge_calls(page, "keep") == [["keep", "s1", HOME_REMOTE]]
+    close_toast(page)
+    panel.locator(".server-sign-out").click()
+    wait_toast(page, "Home")
+    assert bridge_calls(page, "signOut") == [["signOut", "s1", HOME_REMOTE]]
+    close_toast(page)
+    panel.locator(".server-login-off").click()
+    ask_yes(page)
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'forget')", 3)
+    assert bridge_calls(page, "forget") == [["forget", "s1", HOME_REMOTE]]
+    panel.locator(".server-login-off").wait_for(state="detached")
+    close_settings(row(page, "Home"))
+
+    row(page, "Home").locator(".server-open").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 3)
+    assert bridge_calls(page, "open") == [["open", "s1", HOME_LAN]], "a tap opens the address found"
+    removed(page, "Home")
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'remove')", 3)
+    assert bridge_calls(page, "remove") == [["remove", "s1", HOME_REMOTE]]
+
+
 def test_connect_server_down_and_revoke_codes(new_context, case, watch, guard):
     """While a server does not answer (AP MobileApp, F42, D105-A; the
     bridge's version 6, D112-A): the row's "signed in as …" turns grey, and

@@ -254,13 +254,18 @@ function certOf(r) {
 // answers at an address with a node of its own, its node and version
 // (D164-C, F50), which the user may take on (takeOn): an answer without a
 // node has none to take, and is none; else nothing.
+// send is where the calls go that take what the app holds there: for a
+// server with a CA never an http:// address where another answers too
+// (AP ServerTrust, "The app pins the CA"); url is what a tap opens.
 function probeState(s, results) {
-  for (const r of results) {
+  const answered = results.filter((r) => r && r.ok && (!s.node || r.node === s.node));
+  // moved_to: the address a redirect led to, which answered and is opened
+  const at = (r) => r.moved_to || r.url;
+  const r = answered[0];
+  if (r) {
+    const send = (s.ca_fingerprint && answered.find((x) => !plainHTTP(at(x)))) || r;
     // bind: the server can bind a login to the phone (healthz's feature key_proof; AP MobileApp v1.7, Block 22)
-    if (r && r.ok && (!s.node || r.node === s.node)) {
-      // moved_to: the address a redirect led to, which answered and is opened
-      return { state: r.url === s.lan ? "lan" : "remote", url: r.moved_to || r.url, cert: certOf(r), bind: r.key_proof === true, version: String(r.version || "") };
-    }
+    return { state: r.url === s.lan ? "lan" : "remote", url: at(r), send: at(send), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || "") };
   }
   const cert = results.find((r) => r && r.trusted === false && r.fingerprint);
   if (cert) {
@@ -299,7 +304,8 @@ async function probeServer(s) {
     await loadServers();
     if (conn.probeSeq[s.id] !== seq) return;
   }
-  const p = probeState(s, results);
+  // the record as it is now: the probe may have pinned the CA
+  const p = probeState(serverById(s.id) || s, results);
   conn.probes[s.id] = p;
   const answers = p.state === "lan" || p.state === "remote";
   if (answers && conn.toastServer === s.id) {
@@ -307,7 +313,7 @@ async function probeServer(s) {
     hideToast();
   }
   renderServers();
-  if (answers) checkSession(s.id, p.url, seq);
+  if (answers) checkSession(s.id, p.send, seq);
   maybeMoveLan(serverById(s.id));
 }
 
@@ -1048,7 +1054,8 @@ function showsKeys(box, p) {
   }
   const store = box.querySelector(".server-store-login");
   if (store) {
-    const plain = answers && plainHTTP(p.url);
+    // p.send where the probe gave one: another server's answer taken on has none
+    const plain = answers && plainHTTP(p.send || p.url);
     let title = t("connect.storeLoginTitle");
     if (!conn.can) title = t("connect.storeLoginNoBiometric");
     else if (!answers) title = why;
@@ -1101,7 +1108,7 @@ async function storeLogin(id, btn, msg) {
   const s = serverById(id);
   const p = conn.probes[id] || {};
   if (!s || !(p.state === "lan" || p.state === "remote")) return;
-  const url = p.url;
+  const url = p.send;
   let kept;
   try {
     kept = await whileBusy(btn, async () => {
@@ -1297,7 +1304,7 @@ function refusalSaid(e) {
 async function signOut(id, btn, msg) {
   const s = serverById(id);
   const p = conn.probes[id] || {};
-  const url = p.state === "lan" || p.state === "remote" ? p.url : "";
+  const url = p.state === "lan" || p.state === "remote" ? p.send : "";
   let res;
   try {
     res = await (btn ? whileBusy(btn, () => conn.bridge.signOut(id, url)) : conn.bridge.signOut(id, url));
@@ -1588,7 +1595,7 @@ function turnOff(id, btn, msg, menu) {
 async function forgetLogin(id, btn, msg) {
   const s = serverById(id);
   const p = conn.probes[id] || {};
-  const url = p.state === "lan" || p.state === "remote" ? p.url : "";
+  const url = p.state === "lan" || p.state === "remote" ? p.send : "";
   let res;
   try {
     res = await (btn ? whileBusy(btn, () => conn.bridge.forget(id, url)) : conn.bridge.forget(id, url));
@@ -1691,7 +1698,7 @@ function askRemove(id, menu) {
 async function removeServer(id) {
   const s = serverById(id);
   const p = conn.probes[id] || {};
-  const url = p.state === "lan" || p.state === "remote" ? p.url : "";
+  const url = p.state === "lan" || p.state === "remote" ? p.send : "";
   let res;
   try {
     res = await conn.bridge.remove(id, url);

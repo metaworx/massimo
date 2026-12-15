@@ -26,8 +26,20 @@ object Addresses {
     /** good reports whether [r] is [s] answering: `/healthz` ok, with its node where it has one. */
     fun good(s: Server, r: ProbeResult?): Boolean = r != null && r.ok && (s.node.isEmpty() || r.node == s.node)
 
-    /** answering is the first of [results], in the order probed, the LAN address first, that is [s] answering, or null. */
-    fun answering(s: Server, results: List<ProbeResult>): String? = results.firstOrNull { good(s, it) }?.at
+    /**
+     * takes reports whether what the app holds of [s] may go to [url]: for a
+     * server with a pinned CA never over plain HTTP (AP ServerTrust,
+     * "The app pins the CA").
+     */
+    fun takes(s: Server, url: String): Boolean = s.ca.isEmpty() || !Origins.plain(url)
+
+    /**
+     * answering is the first of [results], in the order probed, the LAN
+     * address first, that is [s] answering at an address that takes what the
+     * app holds of it ([takes]), or null. [s] is the record as the probe left
+     * it: the probe may have pinned the CA.
+     */
+    fun answering(s: Server, results: List<ProbeResult>): String? = results.firstOrNull { good(s, it) && takes(s, it.at) }?.at
 
     /**
      * pick asks [s]'s two addresses at once with [probe] and takes the LAN

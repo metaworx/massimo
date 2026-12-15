@@ -874,6 +874,98 @@ class TrustTest {
         assertEquals(setOf(url), store.get(bare)!!.pin.saved)
     }
 
+    // What the app sends on its own choice of an address, for a server with a CA.
+
+    private class HeldOfCaServer(val secure: Site, val plain: Site, val store: ServerStore, val server: Server, val sessions: Sessions, val logins: LoginStore, val left: KeysLeft, val probe: (List<String>, Pin?) -> List<ProbeResult>)
+
+    // a saved server with a pinned CA, a plain LAN address listed before its https one, both answering, and a session held;
+    // with [keep] a login kept too, and with [byProbe] the CA pinned only by the first probe, as a hand-over pins it
+    private fun caServerWithAPlainLan(keep: Boolean = false, byProbe: Boolean = false): HeldOfCaServer {
+        val secure = Site(TestCerts.leaf(box))
+        val plain = Site(null)
+        for (site in listOf(secure, plain)) {
+            site.routes["/api/v1/logout"] = { site.send(it, 200, """{"ok":true}""") }
+            site.routes["/api/v1/users/anna/tokens/42"] = { site.send(it, 200, """{"ok":true,"id":42}""") }
+        }
+        val store = ServerStore(File(tmp.root, "held.json"))
+        val id = store.save(JSONObject().put("name", "Home").put("node", NODE).put("lan", plain.base).put("remote", secure.base)).id
+        if (!byProbe) store.pinned(id, box.ca)
+        val logins = LoginStore(File(tmp.root, "held-logins.json"))
+        val clear = object : Sealer {
+            override fun seal(plain: ByteArray, aad: ByteArray): ByteArray = plain.copyOf()
+
+            override fun open(sealed: ByteArray, aad: ByteArray): ByteArray = sealed.copyOf()
+        }
+        val api = api()
+        val prober = prober()
+        val probe = { urls: List<String>, pin: Pin? ->
+            prober.probe(urls, if (byProbe) pin?.copy(ca = box.ca) else pin).also { if (byProbe) store.pinned(id, box.ca) }
+        }
+        val left = KeysLeft(store, logins, api, {})
+        val sessions = Sessions(SessionKeeper(TokenStore(File(tmp.root, "held-tokens.json"), clear)), logins, api, probe, left, {}, contact = { true })
+        if (keep) logins.put(id, KeptLogin("anna", NODE, "", byteArrayOf(1), byteArrayOf(2), 42))
+        val server = store.get(id)!!
+        sessions.put(server, "session-1")
+        return HeldOfCaServer(secure, plain, store, server, sessions, logins, left, probe)
+    }
+
+    private fun HeldOfCaServer.sentOverHttps(path: String) {
+        assertTrue(secure.paths().toString(), path in secure.paths())
+        assertFalse("nothing held goes over plain HTTP", plain.sent("authorization"))
+    }
+
+    @Test
+    fun signOutOfAllGoesToTheHttpsAddressOfAServerWithACa() {
+        val held = caServerWithAPlainLan()
+        assertEquals(1, held.sessions.signOutAll(listOf(held.server)))
+        held.sentOverHttps("/api/v1/logout")
+    }
+
+    @Test
+    fun aCaTheProbePinsCountsForTheAddressChosen() {
+        val all = caServerWithAPlainLan(byProbe = true)
+        assertEquals(1, all.sessions.signOutAll(listOf(all.server)))
+        all.sentOverHttps("/api/v1/logout")
+        val removed = caServerWithAPlainLan(byProbe = true)
+        val revoker = Revoker(removed.store, removed.logins, removed.sessions, removed.left, removed.probe, Executor { it.run() }) {}
+        revoker.remove(removed.server.id, "", Revoker.ByKey { _, _, then -> then(null) }) { it.getOrThrow() }
+        removed.sentOverHttps("/api/v1/logout")
+        val off = caServerWithAPlainLan(keep = true, byProbe = true)
+        var went: Revoker.Outcome? = null
+        Revoker(off.store, off.logins, off.sessions, off.left, off.probe, Executor { it.run() }) {}
+            .turnOff(off.server.id, "", Revoker.ByKey { _, _, then -> then(null) }) { went = it.outcome }
+        assertEquals(Revoker.Outcome.REVOKED, went)
+        off.sentOverHttps("/api/v1/users/anna/tokens/42")
+    }
+
+    @Test
+    fun aSignOutAskedAtThePlainAddressOfAServerWithACaGoesToItsHttpsOne() {
+        val held = caServerWithAPlainLan()
+        assertTrue(held.sessions.signOut(held.server, held.plain.base))
+        held.sentOverHttps("/api/v1/logout")
+    }
+
+    @Test
+    fun theRevokerTakesTheHttpsAddressOfAServerWithACa() {
+        // Turn off and Remove, asked at the plain address and at none
+        for (url in listOf<(HeldOfCaServer) -> String>({ it.plain.base }, { "" })) {
+            for (kept in listOf(true, false)) {
+                val held = caServerWithAPlainLan(kept)
+                val revoker = Revoker(held.store, held.logins, held.sessions, held.left, held.probe, Executor { it.run() }) { held.logins.forget(it) }
+                val none = Revoker.ByKey { _, _, then -> then(null) }
+                if (kept) {
+                    var off: Revoker.Off? = null
+                    revoker.turnOff(held.server.id, url(held), none) { off = it }
+                    assertEquals(Revoker.Outcome.REVOKED, off!!.outcome)
+                    held.sentOverHttps("/api/v1/users/anna/tokens/42")
+                } else {
+                    revoker.remove(held.server.id, url(held), none) { it.getOrThrow() }
+                    held.sentOverHttps("/api/v1/logout")
+                }
+            }
+        }
+    }
+
     @Test
     fun aPageIsHandedNothingAfterTheCertificateChanged() {
         val site = Site(TestCerts.selfSigned("proxy"), null)

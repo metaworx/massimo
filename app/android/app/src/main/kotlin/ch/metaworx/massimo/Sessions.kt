@@ -594,7 +594,9 @@ class Sessions(
         val ended = try {
             noted = leave(s, was)
             forget(s.id)
-            (s.has(url) && end(s, url, token)).also { if (it) unleave(s, was) }
+            // a plain [url] of a server with a CA gives way to the address that takes the session
+            val at = if (!s.has(url)) "" else if (Addresses.takes(s, url)) url else answering(s).second.orEmpty()
+            (at.isNotEmpty() && end(s, at, token)).also { if (it) unleave(s, was) }
         } finally {
             if (mark != null) leaving.remove(mark)
         }
@@ -604,8 +606,9 @@ class Sessions(
     /**
      * signOutAll signs the app out of every server in [servers] it holds a
      * session for: each forgotten at once, then ended at the address of the
-     * server's that answers with its node, the LAN one first, all servers at
-     * once. It returns how many the servers ended.
+     * server's that answers with its node, the LAN one first, never a plain
+     * one of a server with a CA ([Addresses.takes]), all servers at once. It
+     * returns how many the servers ended.
      */
     fun signOutAll(servers: List<Server>): Int {
         val held = servers.mapNotNull { s -> held(s)?.let { Triple(s, it, synchronized(checked) { checked[s.id] } ?: heldAsChecked(s)) } }
@@ -635,9 +638,8 @@ class Sessions(
                 p.submit(
                     Callable {
                         try {
-                            val url = Addresses.answering(s, probe(listOf(s.lan, s.remote).filter { it.isNotEmpty() }, s.pin))
+                            val (now, url) = answering(s)
                             // the probe may have pinned the CA; a session made under an old key goes to no new one (D21-D)
-                            val now = left?.record(s) ?: s
                             val ended = if (url == null) {
                                 if (!stopped()) log.warn("sign out: ${s.id} did not answer; its session is not ended there")
                                 false
@@ -659,6 +661,14 @@ class Sessions(
             pool?.shutdown()
             marked.toList().forEach(::unmark) // any whose task never started
         }
+    }
+
+    // answering probes [s]'s addresses, and gives its record as that left it
+    // with the address of its that answers and takes what the app holds.
+    private fun answering(s: Server): Pair<Server, String?> {
+        val results = probe(listOf(s.lan, s.remote).filter { it.isNotEmpty() }, s.pin)
+        val now = left?.record(s) ?: s
+        return now to Addresses.answering(now, results)
     }
 
     /**

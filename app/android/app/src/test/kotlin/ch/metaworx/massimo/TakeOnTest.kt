@@ -164,6 +164,15 @@ class TakeOnTest {
     }
 
     @Test
+    fun theSavedNodeAnsweringAtAPlainAddressOfAServerWithACaCountsToo() {
+        val s = servers.save(JSONObject().put("name", "Barn").put("node", OLD).put("lan", "http://192.168.1.20:8099/").put("remote", REMOTE))
+        servers.pinned(s.id, "the CA's key")
+        answers["http://192.168.1.20:8099/"] = OLD
+        answers[REMOTE] = NEW
+        refused(R.string.err_take_saved) { takeOn.take(s.id, NEW) }
+    }
+
+    @Test
     fun nothingIsTakenWhereNoAddressAnswersWithTheNode() {
         val s = saved()
         refused(R.string.err_take_gone) { takeOn.take(s.id, NEW) }
