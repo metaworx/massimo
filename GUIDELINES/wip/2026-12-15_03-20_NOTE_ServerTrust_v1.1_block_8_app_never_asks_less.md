@@ -146,6 +146,70 @@ An address typed in Add that shows a certificate nobody vouches for
 still gets the first-time sheet, whatever server the node says it is;
 **Trust** there pins nothing for a saved server (`knownNotChanged`).
 
+## A learned key at the LAN address (D40-A)
+
+The owner chose D40-A (PLAN++ D40-A+J): block 8 closes without loosening
+anything for a server that holds only a learned key,
+one added at a public `https://` address, with no CA confirmed.
+Such a server is not opened at its LAN address where the box's own
+certificate there is not vouched for by the phone's authorities:
+no question, no loosening, no signed-answer pass, no promotion of the key.
+The code did that already, the handshake judging a learned key's server by
+the system's vouching and a signed answer alone.
+What was wrong was what the app and the docs said:
+`docs/app.md` said that the box's own certificate at the LAN passes where the
+learned key's CA signed it, and the manual and the API document said that
+the user is asked or that trusting a certificate of the CA helps.
+They are corrected, with two code comments.
+
+The error of such a server is its own text, `connect.caLearned`,
+in the six languages: the certificate shown at the address is not proven to
+be the server's, so the app does not go on there;
+the public address is the way in, or Remove and a new Add at this address,
+where the certificate is compared.
+`connect.caOther`, that the CA is another one, stays for a CA the user
+confirmed; the page picks by whether the app confirmed a CA for the server.
+The app's `err_ca_kept` says that the app holds the key of a CA,
+true of both, so that it needs no second text.
+No app-side selection of a text is left to test; the page's is tested.
+
+What was walked in the page for "Remove, then Add at the LAN address, then
+the public address": Remove forgets the record whole; Add at the LAN address
+shows the first-time sheet of the box CA key and pins it, as for any server;
+the public address is then added under Connection in the server's settings,
+which saves without a question, or by Add, which fills the empty address of
+a server with a pinned fingerprint where the address answers with its node
+and passes the check of its pinned CA, or, with none, shows the same
+certificate.
+So the Add card works for this server when the box's certificate was signed
+by its CA, which it is, and the settings in every case;
+the error text names the settings alone.
+That the public address then passes the signed answer through the proxy is
+the same proof that learned the key, and was not tried on a phone.
+
+J, a block the plan revision adds next ("LAN through the proxy",
+Block 13): a TLS relay on the box forwards the handshake for the public name
+to the proxy unchanged, the box serving the public certificate itself where it
+holds one, and the app connects to the LAN address with the public name as the
+TLS name, so the system's normal check vouches and the learned-key rule stays
+as it is. This block does not build it.
+
+D40-C was evaluated and not chosen: under a learned key, accept at the
+record's saved LAN address (a literal private IP or a `.local` name, `https`
+only) a certificate the system does not vouch for, where a fresh signed answer
+of kind `cert` (the app's own nonce, the record's node, verified under the
+learned key, naming exactly the connection's leaf) names it, the pass held in
+memory per leaf. It was safe against an attacker on the LAN without the key
+(relay, replay and a swapped certificate all fail) and was rejected because a
+planted key, a publicly trusted certificate for the public name held only at
+the very first asking, would then be usable from the LAN or a hostile Wi-Fi
+until the user removes the server. D40-I, the same with a proof at the public
+address in the same run, would close that and locks out phones that cannot
+reach the public address from home. D40-B (one sheet confirming the learned
+key), promotion of a learned key after a login, trust of the first LAN
+address, and the box serving the public certificate on the LAN without a
+relay were also weighed and are not built.
+
 ## What stops working
 
 Read from the code, tried on no phone.
