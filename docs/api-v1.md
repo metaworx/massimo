@@ -7156,8 +7156,13 @@ SecondFactor v1.20, Block 32, Dropdowns.D59-A): not `users` or `guests`
 without `audit`, not the user of that name, and not the user's setting a
 factor up.
 Nor does the user who made the reset, the line's own user, unless the caller is
-an owner, who settles their own; a reset on the server's command line
-(`via: "cli"`, no user) any holder of `audit` settles.
+an owner, who settles their own; nor the user the line names, whoever the
+caller is, nor a user whose role the maker's role outranks (the rank rule, as
+for setting a password), whom the maker could sign in as: a non-owner's
+finding is settled by an owner or by a holder of `audit` the maker cannot
+reach, and an owner's by another owner.
+A reset on the server's command line (`via: "cli"`, no user) any holder of
+`audit` settles, but the user it names.
 That holds while `auth.reset_settle_by_other` is on, as it is by default;
 off, whoever made the reset settles it too, with `audit` all the same.
 Key only writes the same line and goes by the same rule.

@@ -395,20 +395,52 @@ var signInKinds = []string{"login_failed"}
 func ofName(kind string) bool { return slices.Contains(namedKinds, kind) }
 
 // factorResetSettles reports whether p may settle the finding of a reset of
-// a user's second factor, the line: a holder of audit alone; and, with byOther
-// (the setting auth.reset_settle_by_other, on by default), not the user who
-// made the reset, who is the line's user, unless p is an owner, who settles
-// their own. A reset from the command line has no user, and any holder of
-// audit settles it. With byOther off the one who made it settles it too, with
-// audit all the same (D122-A).
-func factorResetSettles(p *principal, line *event, byOther bool) bool {
+// a user's second factor, the line: a holder of audit alone, never the user
+// the line names (whoever made the reset could else sign in as them and settle
+// it); and, with byOther (the setting auth.reset_settle_by_other, on by
+// default), not the user who made the reset, who is the line's user, unless p
+// is an owner, who settles their own, and not a user whose role the maker's
+// outranks (reaches), whom the maker could sign in as: a non-owner's finding
+// is settled by an owner or by a holder of audit the maker cannot reach, and
+// an owner's by another owner. A reset from the command line has no user, and
+// any holder of audit settles it. With byOther off the one who made it settles
+// it too, with audit all the same (D122-A). reaches says whether the maker's
+// role outranks p's; it reads the store, and is asked only where it decides.
+func factorResetSettles(p *principal, line *event, byOther bool, reaches func() bool) bool {
 	switch {
 	case !p.has("audit"):
 		return false
-	case !byOther || line.userID == 0 || !p.named() || isOwner(p):
+	case p.named() && signInName(line) == store.NormalName(p.user.Name):
+		return false
+	case !byOther || line.userID == 0 || !p.named():
+		return true
+	case p.user.ID == line.userID || p.realUserID() == line.userID:
+		return isOwner(p)
+	case isOwner(p):
 		return true
 	}
-	return p.user.ID != line.userID && p.realUserID() != line.userID
+	return !reaches()
+}
+
+// makerReaches is the function of factorResetSettles for the reset line: whether
+// the role of the user who made it outranks p's role. A maker no longer there
+// reaches nobody; one whose rank cannot be read reaches everybody.
+func (s *Server) makerReaches(ctx context.Context, st *store.Store, p *principal, line *event) func() bool {
+	return func() bool {
+		maker, ok, err := st.UserByID(ctx, line.userID)
+		if err != nil {
+			return true
+		}
+		if !ok {
+			return false
+		}
+		caps, off, _, err := st.Effective(ctx, maker.Role, capabilities)
+		if err != nil {
+			return true
+		}
+		mp := &principal{mode: modeUsers, user: maker, caps: setOf(caps), off: setOf(off)}
+		return s.accessOf(ctx, mp, "").ranks(p.user.Role)
+	}
 }
 
 // logAlerts are the log's unsettled warnings and errors as p reads them,
@@ -461,7 +493,7 @@ func (s *Server) logAlerts(ctx context.Context, st *store.Store, p *principal) (
 	for i := range out {
 		switch out[i].Kind {
 		case kindFactorReset:
-			out[i].Settle = factorResetSettles(p, out[i].line, byOther)
+			out[i].Settle = factorResetSettles(p, out[i].line, byOther, s.makerReaches(ctx, st, p, out[i].line))
 		case "login_failed":
 			out[i].Settle = rights.may(out[i].line)
 		}

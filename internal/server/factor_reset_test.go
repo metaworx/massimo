@@ -56,7 +56,8 @@ func resetAlerts(t *testing.T, ts *httptest.Server, token string) map[int64]bool
 
 // resetRig is a rig with the users that settle and make resets: mona holds
 // users, without audit; aud1 and aud2 hold users and audit, so that either
-// makes a reset and settles; olga, the rig's owner, holds everything.
+// makes a reset and settles, aud2 of a role (senior) that aud1's does not
+// outrank; olga, the rig's owner, holds everything.
 type resetRig struct {
 	marksRig
 	mona, aud1, aud2, owner string
@@ -67,11 +68,15 @@ func newResetRig(t *testing.T) resetRig {
 	r := resetRig{marksRig: newMarksRig(t)}
 	caps := append(slices.Clone(roleSets[store.RoleOperator]), "users", "audit", "settings")
 	r.role(t, "auditor", caps...)
+	r.role(t, "senior", append(slices.Clone(caps), "restart")...)
 	r.role(t, "keeper", append(slices.Clone(roleSets[store.RoleOperator]), "users")...)
 	for _, n := range []string{"mona", "aud1", "aud2"} {
 		role := "auditor"
-		if n == "mona" {
+		switch n {
+		case "mona":
 			role = "keeper"
+		case "aud2":
+			role = "senior"
 		}
 		u := r.withPassword(t, n, role)
 		tok := r.session(t, u, true)
@@ -197,8 +202,8 @@ func TestWhoSettlesAReset(t *testing.T) {
 	if _, settle := settleOf(t, r.ts, r.owner, cara); !settle {
 		t.Error("an owner may not settle their own reset")
 	}
-	if _, settle := settleOf(t, r.ts, r.aud1, cara); !settle {
-		t.Error("a holder of audit does not settle an owner's reset")
+	if _, settle := settleOf(t, r.ts, r.aud1, cara); settle {
+		t.Error("a holder of audit settles an owner's reset, whom the owner outranks")
 	}
 	if status, _ := settleAlert(t, r.ts, r.owner, cara); status != 200 {
 		t.Errorf("an owner's own settle: %d", status)
@@ -334,39 +339,88 @@ func TestResetSecondFactorNotInherited(t *testing.T) {
 }
 
 // factorResetSettles: audit is the first of its conditions, whatever else a
-// principal is, and only then the one who made the reset, the owner and the
-// setting.
+// principal is, then the user the line names, and only then the one who made
+// the reset, the owner, the maker's reach and the setting.
 func TestFactorResetSettlesRule(t *testing.T) {
 	t.Parallel()
-	user := func(id int64, role string, caps ...string) *principal {
+	user := func(id int64, name, role string, caps ...string) *principal {
 		m := map[string]bool{}
 		for _, c := range caps {
 			m[c] = true
 		}
-		return &principal{mode: modeUsers, user: store.User{ID: id, Role: role}, caps: m}
+		return &principal{mode: modeUsers, user: store.User{ID: id, Name: name, Role: role}, caps: m}
 	}
-	line := &event{Kind: kindFactorReset, userID: 7}
-	cli := &event{Kind: kindFactorReset}
+	line := &event{Kind: kindFactorReset, userID: 7, Summary: map[string]any{"user": "vic"}}
+	cli := &event{Kind: kindFactorReset, Summary: map[string]any{"user": "vic"}}
+	reach := func(v bool) func() bool { return func() bool { return v } }
 	for _, c := range []struct {
 		what    string
 		p       *principal
 		line    *event
 		byOther bool
+		reaches bool
 		want    bool
 	}{
-		{"users and guests without audit", user(1, "keeper", "users", "guests"), line, true, false},
-		{"users without audit, the setting off", user(1, "keeper", "users"), line, false, false},
-		{"the one who made it, without audit, the setting off", user(7, "keeper", "users"), line, false, false},
-		{"another holder of audit", user(1, "keeper", "audit"), line, true, true},
-		{"the one who made it", user(7, "keeper", "audit"), line, true, false},
-		{"the one who made it, the setting off", user(7, "keeper", "audit"), line, false, true},
-		{"an owner who made it", user(7, store.RoleOwner, "audit"), line, true, true},
-		{"an owner without audit (a limited session)", user(7, store.RoleOwner), line, true, false},
-		{"the command line's, a holder of audit", user(1, "keeper", "audit"), cli, true, true},
-		{"the command line's, without audit", user(1, "keeper", "users"), cli, true, false},
+		{"users and guests without audit", user(1, "a", "keeper", "users", "guests"), line, true, false, false},
+		{"users without audit, the setting off", user(1, "a", "keeper", "users"), line, false, false, false},
+		{"the one who made it, without audit, the setting off", user(7, "m", "keeper", "users"), line, false, false, false},
+		{"a holder of audit the maker cannot reach", user(1, "a", "keeper", "audit"), line, true, false, true},
+		{"a holder of audit the maker reaches", user(1, "a", "keeper", "audit"), line, true, true, false},
+		{"the user the line names", user(1, "Vic", "keeper", "audit"), line, true, false, false},
+		{"the user the line names, the setting off", user(1, "vic", "keeper", "audit"), line, false, false, false},
+		{"the user the line names, an owner", user(1, "vic", store.RoleOwner, "audit"), line, true, false, false},
+		{"the one who made it", user(7, "m", "keeper", "audit"), line, true, false, false},
+		{"the one who made it, the setting off", user(7, "m", "keeper", "audit"), line, false, true, true},
+		{"an owner who made it", user(7, "m", store.RoleOwner, "audit"), line, true, true, true},
+		{"an owner, of another's reset the maker outranks", user(1, "o", store.RoleOwner, "audit"), line, true, true, true},
+		{"an owner without audit (a limited session)", user(7, "m", store.RoleOwner), line, true, false, false},
+		{"the command line's, a holder of audit", user(1, "a", "keeper", "audit"), cli, true, true, true},
+		{"the command line's, the user it names", user(1, "vic", "keeper", "audit"), cli, true, true, false},
+		{"the command line's, without audit", user(1, "a", "keeper", "users"), cli, true, false, false},
 	} {
-		if got := factorResetSettles(c.p, c.line, c.byOther); got != c.want {
+		if got := factorResetSettles(c.p, c.line, c.byOther, reach(c.reaches)); got != c.want {
 			t.Errorf("%s: %v, want %v", c.what, got, c.want)
 		}
+	}
+}
+
+// The user who made a reset does not settle it by being someone else: not by
+// signing in as the user it names, nor as any holder of audit their role
+// outranks (a third user, whose password a holder of passwords sets without a
+// finding); a holder of audit the maker cannot reach, and an owner, do.
+func TestWhoMadeAResetSettlesNothingAsAnother(t *testing.T) {
+	t.Parallel()
+	r := newResetRig(t)
+	vic, _ := r.withSecond(t, "vic", "auditor")
+	wal := r.withPassword(t, "wal", "auditor")
+	r.resetBy(t, r.aud1, "vic")
+	id := lineOf(t, r, "vic")
+	asVic := r.session(t, vic, true) // password and code known to the maker
+	asWal := r.session(t, wal, true) // password set by the maker
+	for _, byOther := range []bool{true, false} {
+		for who, token := range map[string]string{"the user it names": asVic, "a user the maker reaches": asWal} {
+			listed, settle := settleOf(t, r.ts, token, id)
+			want := !byOther && who == "a user the maker reaches"
+			if !listed || settle != want {
+				t.Errorf("%s, setting on %v: listed %v, settle %v", who, byOther, listed, settle)
+			}
+		}
+		if byOther {
+			if status, code := settleAlert(t, r.ts, asVic, id); status != 403 || code != "alert_settle_forbidden" {
+				t.Errorf("settled as the user it names: %d %q", status, code)
+			}
+			if status, code := settleAlert(t, r.ts, asWal, id); status != 403 || code != "alert_settle_forbidden" {
+				t.Errorf("settled as a user the maker reaches: %d %q", status, code)
+			}
+			if code, text := callAPI(t, r.ts, "PUT", "/api/v1/settings", r.owner, `{"`+store.ResetSettleByOtherKey+`":false}`); code != 200 {
+				t.Fatalf("setting off: %d %s", code, text)
+			}
+		}
+	}
+	if _, settle := settleOf(t, r.ts, r.aud2, id); !settle {
+		t.Error("a holder of audit the maker cannot reach does not settle it")
+	}
+	if _, settle := settleOf(t, r.ts, r.owner, id); !settle {
+		t.Error("the owner does not settle it")
 	}
 }

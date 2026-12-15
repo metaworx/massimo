@@ -2070,7 +2070,8 @@ and the focus goes on as with **That was me**.
 There is no Hide.
 The notice goes once the user sets a new second factor up, which settles no
 finding either: only a holder of `audit` settles it, among the log's open
-alerts, and not the one who made the reset unless an owner.
+alerts, and not the one who made the reset unless an owner, nor the user it
+names, nor one the maker outranks.
 
 My profile keeps a line under the second factor's notice, "2FA reset on
 <time> by <name>" ("by an administrator on the server" for the command line),

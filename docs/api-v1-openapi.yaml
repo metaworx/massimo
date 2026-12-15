@@ -4479,7 +4479,8 @@ paths:
         sign-in does in the audit's lines, but only a holder of audit has it
         and settles it, not the user, not users or guests, and not the
         user's setting a factor up (AP SecondFactor v1.20, Block 32); nor
-        does the user who made the reset, an owner excepted, while the
+        does the user the line names, nor the user who made the reset or one
+        whose role the maker's outranks, an owner excepted, while the
         setting auth.reset_settle_by_other is on. The audit's lines for a
         holder of audit only, but for a failed sign-in, which is there also
         for whoever may settle it with users, every one, or with guests,
