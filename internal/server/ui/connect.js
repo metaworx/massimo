@@ -2053,7 +2053,7 @@ function initFingerprintSheet() {
 // the page's language of the time.
 function nameFingerprintSheet() {
   // the new one is the certificate's, or the CA key's, as its label says (askTrust)
-  const fresh = $("fp-new-label").dataset.i18n === "connect.fpCA" ? "connect.fpCopyCA" : "connect.fpCopyNew";
+  const fresh = $("fp-new-ca").classList.contains("hidden") ? "connect.fpCopyNew" : "connect.fpCopyCA";
   for (const [id, key] of [["fp-old", "connect.fpCopyOld"], ["fp-new", fresh]]) {
     fingerprintName($(id), t(key));
     copyLabel($(id).nextElementSibling, t(key));
@@ -2076,9 +2076,9 @@ function askTrust({ url, old, fresh, ca, from, trusted }) {
   const text = trusted ? "connect.movedText" : old ? (ca ? "connect.fpCaChangedText" : "connect.fpChangedText") : ca ? "connect.fpCaText" : "connect.fpText";
   const moved = from ? t("connect.fpMoved", { from, address: url }) + " " : "";
   $("fp-text").textContent = moved + t(text, params);
-  const label = $("fp-new-label");
-  label.dataset.i18n = ca ? "connect.fpCA" : "connect.fpNew";
-  label.textContent = t(label.dataset.i18n);
+  // the label of the two that the sheet holds, each translated with the page
+  $("fp-new-cert").classList.toggle("hidden", !!ca);
+  $("fp-new-ca").classList.toggle("hidden", !ca);
   // the command on the box is code and copies itself, inside the sentence (AP MobileApp, D194-D)
   $("fp-compare").replaceChildren(...tNodes(ca ? "connect.fpCaCompare" : "connect.fpCompare", { command: copyEl("massimo tls show", { icon: true, cls: "mono tls-command" }) }));
   $("fp-old-row").classList.toggle("hidden", !old);

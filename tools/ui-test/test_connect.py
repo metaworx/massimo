@@ -333,6 +333,7 @@ def test_connect_fingerprint_sheet(new_context, case, watch, guard):
 
     page.locator("#add-form button[type=submit]").click()
     dlg.wait_for(state="visible")
+    assert page.locator("#fp-new-label").inner_text() == page_text(page, "connect.fpNew"), "the certificate's label"
     page.locator("#fp-trust").click()
     wait_toast(page, "home.example.net")
     assert ["probe", [HOME_REMOTE], FP1] in bridge_calls(page, "probe"), "probed again with the fingerprint trusted"
@@ -382,6 +383,8 @@ def test_connect_ca_sheet(new_context, case, watch, guard):
     dlg.wait_for(state="visible")
     assert page.locator("#fp-text").inner_text() == page_text(page, "connect.fpCaText", address="home.example.net")
     assert page.locator("#fp-new-label").inner_text() == page_text(page, "connect.fpCA")
+    page.evaluate("applyI18n(document)")  # a change of language translates the page again, the sheet with it
+    assert page.locator("#fp-new-label").inner_text() == page_text(page, "connect.fpCA"), "still the CA key's label"
     assert page.locator("#fp-new").inner_text() == CA1, "the CA key's fingerprint, not the certificate's"
     assert "box CA key" in page.locator("#fp-compare").inner_text(), "the line of massimo tls show to compare it with"
     assert_axe(page, "the sheet of a certificate under the box's CA")
