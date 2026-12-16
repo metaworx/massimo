@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"strconv"
+	"sync"
 	"syscall"
 	"testing"
 )
@@ -69,6 +70,50 @@ func FreeAddr(t testing.TB) string {
 		return ln.Addr().String()
 	}
 	t.Fatalf("testkit: no free port: %v", err)
+	return ""
+}
+
+// udpHanded are the ports FreeUDPAddr has handed out in this process.
+var (
+	udpHandedMu sync.Mutex
+	udpHanded   = map[int]bool{}
+)
+
+// FreeUDPAddr returns an address of the loopback where no UDP socket is,
+// for a product that opens a socket there by the address alone and
+// shares it with other programs (internal/sharedport): the server's
+// discovery socket, Options.DiscoveryAddr. At port 0 such a socket can
+// be given a port another one of the host holds: the system picks the
+// port by chance, and two sockets that both set SO_REUSEADDR and
+// SO_REUSEPORT never conflict, so that a datagram to the port, a Cube's
+// answer, reaches one of the two by a hash of its sender, and one test's
+// search lists another's Cubes. One pair in about 28,000 of such sockets
+// open at once does it, and a run opens hundreds. The port here lies in
+// FreeAddr's range, below those the system picks from for a socket at port
+// 0, and none comes twice in the process, so that neither the system nor
+// another test gives it away before the product opens it. A program that
+// asks for that very port can still take it.
+func FreeUDPAddr(t testing.TB) string {
+	t.Helper()
+	var err error
+	for range 100 {
+		port := freeAddrFirst + rand.IntN(freeAddrPorts)
+		udpHandedMu.Lock()
+		taken := udpHanded[port]
+		udpHanded[port] = true
+		udpHandedMu.Unlock()
+		if taken {
+			continue
+		}
+		var pc net.PacketConn
+		if pc, err = net.ListenPacket("udp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port))); err != nil {
+			continue
+		}
+		addr := pc.LocalAddr().String()
+		pc.Close()
+		return addr
+	}
+	t.Fatalf("testkit: no free UDP port: %v", err)
 	return ""
 }
 

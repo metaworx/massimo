@@ -25,20 +25,26 @@ import (
 	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
-// freeUDP returns a local UDP address that was free a moment ago, for
-// the server's own discovery socket (Options.DiscoveryAddr), which the
-// test also sends to: the server opens that socket by its address alone,
-// its proxies' one or a run's own, so no socket the test holds can be
-// handed on, and another program can take the port between
-// (docs/testing.md, "Ports").
-func freeUDP(t *testing.T, ip string) string {
-	t.Helper()
-	pc, err := net.ListenPacket("udp4", ip+":0")
-	if err != nil {
-		testkit.BindOrSkip(t, err)
+// The start gives a discovery socket at port 0 a port of its own, outside
+// those the system picks from for a socket at port 0: the server shares
+// that socket, and the system can hand a shared socket the port of another
+// one on the host, test or package, whose Cubes' answers then reach either
+// search (testkit.FreeUDPAddr).
+func TestStartGivesDiscoveryPortZeroAPortOfItsOwn(t *testing.T) {
+	t.Parallel()
+	var got []string
+	for range 2 {
+		got = append(got, startServer(t, discovering(Options{DiscoveryAddr: "127.0.0.1:0"})).s.opts.DiscoveryAddr)
 	}
-	defer pc.Close()
-	return pc.LocalAddr().String()
+	for _, addr := range got {
+		_, port, err := net.SplitHostPort(addr)
+		if n, aerr := strconv.Atoi(port); err != nil || aerr != nil || n == 0 || n >= 32768 {
+			t.Fatalf("the discovery socket is at %q", addr)
+		}
+	}
+	if got[0] == got[1] {
+		t.Fatalf("both servers' discovery socket is at %s", got[0])
+	}
 }
 
 // discovering is the start of the discovery's tests: the server's
@@ -269,7 +275,7 @@ func TestDiscoveryLeavesOutTheProxysOwnAnswers(t *testing.T) {
 	defer other.Close()
 	// The server's proxy answers discovery on own; the request goes to
 	// itself as well, as a broadcast would.
-	own := freeUDP(t, "127.0.0.1")
+	own := testkit.FreeUDPAddr(t)
 	ports := &testkit.Ports{}
 	proxyAddr := ports.Hold(t)
 	// The start waits for the Cube, whose greeting data the proxy needs
@@ -328,7 +334,7 @@ func TestDiscoveryLeavesOutALaterProxysAnswers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	own := freeUDP(t, "127.0.0.1")
+	own := testkit.FreeUDPAddr(t)
 	ports := &testkit.Ports{}
 	proxyAddr := ports.Hold(t)
 	r := startServer(t, discovering(Options{DiscoveryAddr: own, DiscoveryTargets: []string{own, other.Addr()}}), listenOn(ports))
@@ -467,7 +473,7 @@ func TestDiscoveryWithoutThePort(t *testing.T) {
 // line's, is refused and falls back to another port.
 func TestDiscoveryPortShared(t *testing.T) {
 	t.Parallel()
-	own := freeUDP(t, "127.0.0.1")
+	own := testkit.FreeUDPAddr(t)
 	ports := &testkit.Ports{}
 	proxyAddr := ports.Hold(t)
 	s := startServer(t, discovering(Options{DiscoveryAddr: own, Proxy: []ProxyListener{{Addr: proxyAddr, Discovery: true}}}), listenOn(ports)).s
