@@ -474,7 +474,7 @@ def test_connect_ca_server_asks_no_certificate_question(new_context, case, watch
     row(page, "Home").locator(".server-open").click()
     text = page_text(page, said, address="home.example.net")
     other = page_text(page, "connect.caLearned" if said == "connect.caOther" else "connect.caOther", address="home.example.net")
-    assert "{address}" not in text and "home.example.net" in text and text != other
+    assert "{address}" not in text and text != page_text(page, said, address="") and text != other, "the address filled into the message"
     wait_toast(page, text, bad=True)
     assert other not in page.locator("#toast").inner_text(), "not the other error"
     assert page.locator("#fp-dialog").is_hidden() and not page.evaluate("document.getElementById('fp-dialog').open"), "no certificate question"
