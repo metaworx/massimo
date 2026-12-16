@@ -28,7 +28,10 @@
 //            redirect led to, which answers as the rest says. A saved
 //            server with a ca_fingerprint (probe's id) takes its CA's
 //            certificate whatever the fingerprint, and trust pins the ca of
-//            the answer with the fingerprint trusted. The ids probe was
+//            the answer with the fingerprint trusted. A saved server
+//            with home, the addresses of its box the app learned of
+//            (AP ServerTrust, D45-A), has them probed too where neither
+//            of its own answers. The ids probe was
 //            given are kept in probeIds
 //   sessions by server id, what session(id, url) finds of the session
 //            the app holds (contract version 3): a user's name, null for
@@ -492,7 +495,16 @@
     probe(urls, fp, id) {
       call("probe", urls, fp);
       rec.probeIds.push(id || "");
-      return later(urls.map((u) => answer(u, fp, id)), cfg.probeMs || 30);
+      const results = urls.map((u) => answer(u, fp, id));
+      const saved = id ? server(id) : null;
+      // as the app's Bridge.withLearned: the box's learned addresses where the public one is asked and none answers
+      if (saved && urls.includes(saved.remote) && !results.some((r) => r.ok && r.node === saved.node)) {
+        for (const u of saved.home || []) {
+          const r = answer(u, fp, id);
+          if (r.ok && r.node === saved.node) results.push(r);
+        }
+      }
+      return later(results, cfg.probeMs || 30);
     },
     trust(id, fp, added) {
       if (added) call("trust", id, fp, true);

@@ -48,8 +48,9 @@ class ServerApi(
     private val proven: Proven = Proven(),
     learnt: Learnt = Learnt.NONE,
     private val now: () -> Date = { Date() },
+    private val dialer: Dialer = Dialer(),
 ) {
-    private val asker = Asker(userAgent, systemTrust, proven, learnt, TIMEOUT_MS, now)
+    private val asker = Asker(userAgent, systemTrust, proven, learnt, TIMEOUT_MS, now, dialer = dialer)
 
     /**
      * KeyOverPlain is the refusal to make a key at, or send the kept key to, a
@@ -195,6 +196,25 @@ class ServerApi(
             return JSONObject().put("unsupported", true)
         }
         return JSONObject().put("link", ServerStore.str(o, "link")).put("qr", ServerStore.str(o, "qr"))
+    }
+
+    /** HomeAddresses are the addresses in the home network a server tells of: the [box]'s own and the reverse [proxy]'s. */
+    data class HomeAddresses(val box: List<String>, val proxy: List<String>)
+
+    /**
+     * home is the addresses in the home network that the server tells a signed-in user (`GET /api/v1/app-link`'s `lan`
+     * and `proxy_lan`; AP ServerTrust, D45-A, D53-A), null from a server that tells none, one before this.
+     */
+    fun home(base: String, pin: Pin, session: String): HomeAddresses? {
+        val o = try {
+            request("GET", base, "api/v1/app-link", pin, session, null, HttpURLConnection.HTTP_OK)
+        } catch (e: Failed) {
+            if (e.status != HttpURLConnection.HTTP_NOT_FOUND) throw e
+            return null
+        }
+        fun list(name: String) = o.optJSONArray(name)?.let { a -> (0 until a.length()).mapNotNull { a.opt(it) as? String } }
+        val box = list("lan") ?: return null
+        return HomeAddresses(box, list("proxy_lan").orEmpty())
     }
 
     /** me is the name of the user whose [session] it is (`GET /api/v1/me`). */
@@ -552,7 +572,8 @@ class ServerApi(
     ): Answer {
         val target = Prober.healthz(base)?.removeSuffix("healthz")?.plus(path) ?: throw IOException("not the address of a server")
         val proof = if (bearer != null) proofs.header(base) else null
-        val conn = URL(target).openConnection() as HttpURLConnection
+        val dialled = dialer.open(URL(target))
+        val conn = dialled.connection as HttpURLConnection
         conn.connectTimeout = TIMEOUT_MS
         conn.readTimeout = TIMEOUT_MS
         conn.instanceFollowRedirects = false
@@ -574,6 +595,7 @@ class ServerApi(
                 pass = origin?.let { proven.pass(pin, it) },
                 now = now,
                 learned = pin.ca.isEmpty() && pin.learned.isNotEmpty(),
+                publicOnly = dialled.publicOnly,
             )
             https.sslSocketFactory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(tm), null) }.socketFactory
             https.hostnameVerifier = HostnameVerifier { name, session -> tm.verifyHost(name, session) }

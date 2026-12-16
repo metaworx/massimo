@@ -34,6 +34,8 @@ const state = {
   newVersion: false,
   serverDown: false, // the last poll got no answer (renderServerSign)
   cannotSign: "", // the notice where that was the app's refusal to sign the request, not a server that is gone
+  homeAddress: "", // where the box is at home, for the pile while the server cannot be reached (header.js loadHomeAddress)
+  homeRead: false, // whether homeAddress has been read for this sign-in and since the server was last gone
   repliedAt: 0, // when the server last answered a request (Date.now()), for the pile's Refresh now
   updateAt: 0, // when the page last asked whether an update is out (updateDue)
   lastPoll: null, // time of the last successful poll (browser time)
@@ -456,6 +458,29 @@ function noAnswer(method) {
   return err;
 }
 
+// IDEMPOTENCY_HEADER carries a key of one write, so that the server runs it
+// once where the request is sent again on the way, as a PUT in flight on a
+// connection the app closes when the way to the server changes (AP
+// ServerTrust, Block 13); RUNNING_TRIES is how often a write whose first
+// sending still runs asks for its answer again, after 1, 2, 4 ... seconds.
+const IDEMPOTENCY_HEADER = "Idempotency-Key";
+const RUNNING_TRIES = 6;
+
+// idempotencyKey is a new key for one write: 128 random bits, not
+// crypto.randomUUID, which a page served over plain HTTP has not.
+function idempotencyKey() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// firstStillRuns reports a write the server refused because its first
+// sending, under the same key, is still running, and waits before it is
+// asked for again (tries so far); false once it has asked often enough.
+async function firstStillRuns(status, data, tries) {
+  if (status !== 409 || !data || data.code !== "idempotency_running" || tries >= RUNNING_TRIES) return false;
+  await new Promise((done) => setTimeout(done, 1000 * 2 ** tries));
+  return true;
+}
+
 // apiRequest sends one request and returns the answer's JSON, null for
 // an empty one; an answer that is not ok is thrown as an Error whose
 // message is the refusal in the page's language, else the server's
@@ -466,8 +491,9 @@ function noAnswer(method) {
 // its limit (waitOf), and fails as no answer (noAnswer). api() adds the
 // sign-in on a 401; the sign-in itself and the last preferences sent as
 // the page is left use it as it is (login.js).
-async function apiRequest(method, path, body, { auth = true, keepalive = false, token = "", headers: extra = {}, retried = false } = {}) {
+async function apiRequest(method, path, body, { auth = true, keepalive = false, token = "", headers: extra = {}, retried = false, running = 0 } = {}) {
   const headers = { ...extra };
+  if (method !== "GET" && !headers[IDEMPOTENCY_HEADER]) headers[IDEMPOTENCY_HEADER] = idempotencyKey();
   const bearer = token || (auth && state.token);
   if (bearer) headers.Authorization = "Bearer " + bearer;
   // the phone's signature, for the page's own session alone, with the retry's corrected clock
@@ -502,7 +528,10 @@ async function apiRequest(method, path, body, { auth = true, keepalive = false, 
     }
   }
   // a clock found off: the proof made again from the answer's Date, the request sent once more (D161-C)
-  if (!retried && clockOffSent(resp, data, !!headers[KEY_PROOF_HEADER])) return apiRequest(method, path, body, { auth, keepalive, token, headers: extra, retried: true });
+  if (!retried && clockOffSent(resp, data, !!headers[KEY_PROOF_HEADER])) return apiRequest(method, path, body, { auth, keepalive, token, headers: extra, retried: true, running });
+  if (method !== "GET" && await firstStillRuns(resp.status, data, running)) {
+    return apiRequest(method, path, body, { auth, keepalive, token, headers: { ...extra, [IDEMPOTENCY_HEADER]: headers[IDEMPOTENCY_HEADER] }, retried, running: running + 1 });
+  }
   if (!resp.ok) {
     const err = refusalError(resp, data, path);
     err.sentWith = bearer || ""; // the token it carried, for dropToken
@@ -770,8 +799,9 @@ async function api(method, path, body, headers, again, unlocked = false) {
 // with contentType, and the answer is the Response; an error is thrown
 // as api throws it, a write that met a 401 not sent again, and a 403
 // password_needed asked as api asks it, proof its once more's.
-async function apiRaw(method, path, body, contentType, proof, retried = false, unlocked = false) {
+async function apiRaw(method, path, body, contentType, proof, retried = false, unlocked = false, again = { key: "", tries: 0 }) {
   const headers = {};
+  if (method !== "GET") headers[IDEMPOTENCY_HEADER] = again.key || idempotencyKey();
   const sentWith = state.token;
   if (sentWith) {
     headers.Authorization = "Bearer " + sentWith;
@@ -781,6 +811,17 @@ async function apiRaw(method, path, body, contentType, proof, retried = false, u
   if (body !== undefined) headers["Content-Type"] = contentType || "application/octet-stream";
   if (proof) headers[PROOF_HEADER] = proof;
   const resp = await fetch(path, { method, headers, body });
+  if (method !== "GET" && resp.status === 409) {
+    let said = null;
+    try {
+      said = JSON.parse(await resp.clone().text());
+    } catch (e) {
+      // not JSON: no code
+    }
+    if (await firstStillRuns(resp.status, said, again.tries)) {
+      return apiRaw(method, path, body, contentType, proof, retried, unlocked, { key: headers[IDEMPOTENCY_HEADER], tries: again.tries + 1 });
+    }
+  }
   // a clock found off: the proof made again from the answer's Date, sent once more; a second one is the error, and the
   // session is not at fault
   let clockOff = false;

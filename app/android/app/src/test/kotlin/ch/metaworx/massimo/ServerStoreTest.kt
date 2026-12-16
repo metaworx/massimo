@@ -410,4 +410,29 @@ class ServerStoreTest {
         st.ended(a.id, listOf(SessionLeft("anna", 9, "2026-11-20T10:00:09Z")))
         assertTrue(st.get(a.id)!!.unended.isEmpty())
     }
+
+    @Test
+    fun theBoxsHomeAddressesAreKeptForTheirNodeAlone() {
+        val st = ServerStore(file())
+        val a = st.save(input("name" to "Home", "node" to "node-a", "remote" to "https://massimo.example.invalid/"))
+        st.home(a.id, "node-b", listOf("https://192.0.2.10:62910/"))
+        assertEquals(emptyList<String>(), st.get(a.id)!!.home)
+        st.home(
+            a.id, "node-a",
+            listOf("https://192.0.2.10:62910/", "http://192.0.2.10/", "not an address", "https://192.0.2.10:62910/"),
+            listOf("https://192.0.2.5/", "http://192.0.2.5/", "https://192.0.2.5/a/path/"),
+        )
+        assertEquals(listOf("https://192.0.2.10:62910/"), st.get(a.id)!!.home)
+        assertTrue(st.get(a.id)!!.has("https://192.0.2.10:62910/"))
+        // the reverse proxy's is dialled alone: no address the app may load, and none with a path or over plain HTTP
+        assertEquals(listOf("https://192.0.2.5/"), st.get(a.id)!!.homeProxy)
+        assertFalse(st.get(a.id)!!.has("https://192.0.2.5/"))
+        // kept in the file, not told to the page
+        assertEquals(listOf("https://192.0.2.10:62910/"), ServerStore(file()).get(a.id)!!.home)
+        assertEquals(listOf("https://192.0.2.5/"), ServerStore(file()).get(a.id)!!.homeProxy)
+        assertFalse(st.get(a.id)!!.toJson().has("home"))
+        assertFalse(st.get(a.id)!!.toJson().has("home_proxy"))
+        st.save(input("id" to a.id, "name" to "House", "node" to "node-a", "remote" to "https://massimo.example.invalid/"))
+        assertEquals(listOf("https://192.0.2.10:62910/"), st.get(a.id)!!.home)
+    }
 }

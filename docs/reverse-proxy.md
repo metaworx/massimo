@@ -201,6 +201,44 @@ at the server's check of the proxy's certificate:
 the check starts when System Info is opened through the proxy
 and repeats at most once a day.
 
+## At home, past the proxy
+
+A phone at home need not go the public way.
+The Android app and the web page learn from the server
+where things are at home (docs/api-v1.md, "GET /api/v1/app-link"),
+and the app keeps the public address for its page on every way
+(docs/app.md, "The way at home"):
+
+- the box itself, where the app pinned the box's CA,
+  and which the page offers in a browser while the server cannot be reached;
+- the reverse proxy, where it runs in the home network:
+  the app connects to it there under the public name,
+  with the public certificate and the phone's normal check of it,
+  for a server of any kind.
+
+The server finds its own addresses, unless it listens on the loopback alone,
+as it does behind a proxy on the same computer:
+there the box is not reached at home past the proxy,
+and it listens on the network for that
+(`-listen` or `MASSIMO_LISTEN`, the port the proxy passes to,
+with `-trusted-proxies` naming the proxy as before).
+Where the server cannot see its addresses, in a container say,
+name them in the settings file.
+The proxy's address it never finds by itself:
+
+```bash
+MASSIMO_LAN_ADDRESSES=192.0.2.7:62910
+MASSIMO_PROXY_LAN_ADDRESS=192.0.2.5
+```
+
+The first is the box itself, the second the proxy, at port 443 where it names
+none.
+Set the second where the reverse proxy is in your home network,
+so that the app gets there when the public name does not lead there from home:
+with no internet, or behind a router that does not loop back.
+A proxy on the internet needs none.
+The box tells both to signed-in users.
+
 ## nginx
 
 ```nginx

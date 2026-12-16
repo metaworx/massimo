@@ -91,6 +91,28 @@ class Bridge(
          * the list is shown the back callback is on exactly while it is.
          */
         fun backOpen(open: Boolean)
+
+        /**
+         * base is the address the app's own requests for the server of [o] go to now: that of the way taken to it (Routes),
+         * else the one opened.
+         */
+        fun base(o: Opened): String = o.url
+
+        /**
+         * take has the app's requests to the origin of [publicUrl] go the way
+         * [way] from now on, before a page is loaded by it (Dialer); null or
+         * a way of the box's: directly.
+         */
+        fun take(publicUrl: String, way: Route?) {}
+
+        /** routes reports whether [s] is opened by one of its ways (Routes), its page at its public address. */
+        fun routes(s: Server): Boolean = false
+
+        /** load loads [url], the page of [s] at [publicUrl], by [route]. */
+        fun load(s: Server, publicUrl: String, route: Route, url: String) = open(url)
+
+        /** unroute ends a way taken to the server [id]: removed, or its addresses changed. */
+        fun unroute(id: String) {}
     }
 
     /** Reply posts a message back to the frame that sent one. */
@@ -312,7 +334,7 @@ class Bridge(
                 background(answer) {
                     if (exited.get()) return@background null
                     runCatching { codes.post(s, url) }
-                    sessions.check(s, url)
+                    sessions.check(s, url).also { user -> if (user != null) onIo { learnHome(s.id, url) } }
                 }
             }
             "signOut" -> {
@@ -356,7 +378,7 @@ class Bridge(
                 val pin = saved?.pin ?: (args.opt(1) as? String)?.ifEmpty { null }?.let { Pin(fp = it) }
                 background(answer) {
                     JSONArray().apply {
-                        prober.probe(urls, pin).forEach {
+                        withLearned(saved, urls, pin, prober.probe(urls, pin)).forEach {
                             // what a probe over the pinned certificate or CA found of key_proof is what the tap and the card ask next
                             if (pin != null && (pin.fp.isNotEmpty() || pin.ca.isNotEmpty()) && it.ok) {
                                 Origins.of(it.at)?.let { o -> bindCache[o] = System.currentTimeMillis() to it.keyProof }
@@ -418,7 +440,12 @@ class Bridge(
                 if (o.withheld) {
                     answer.ok(null)
                 } else {
-                    background(answer) { servers.get(o.id)?.let { if (api.proves(o.url, it.pin, again = true)) sessions.held(it) else null } }
+                    background(answer) {
+                        val at = host.base(o)
+                        val held = servers.get(o.id)?.let { if (api.proves(at, it.pin, again = true)) sessions.held(it) else null }
+                        if (held != null) onIo { learnHome(o.id, at) }
+                        held
+                    }
                 }
             }
             "setToken" -> {
@@ -452,18 +479,20 @@ class Bridge(
                 // after the answer). A session handed in ends what the
                 // opening withheld (release).
                 io.execute {
+                    val at = host.base(o)
                     val revoked = try {
                         val s = servers.get(id)
                         // the replaced session is ended inside replace, before the look (D127-A)
-                        if (s != null) sessions.replace(s, token, o.url)
+                        if (s != null) sessions.replace(s, token, at)
                         // after replace: a reload meanwhile gets the card, which is harmless
                         if (token != null) release(o)
-                        if (token == null || s == null) null else runCatching { sessions.look(s, o.url, tapped = true).revoked }.getOrDefault(emptyList())
+                        if (token == null || s == null) null else runCatching { sessions.look(s, at, tapped = true).revoked }.getOrDefault(emptyList())
                     } catch (e: Exception) {
                         answer.fail(e)
                         return@execute
                     }
                     answer.ok(revoked?.let { JSONObject().put("revoked", JSONArray(it)) })
+                    if (token != null) learnHome(id, at)
                 }
             }
             "login.status" -> {
@@ -473,9 +502,10 @@ class Bridge(
                     val s = servers.get(o.id) ?: throw BridgeException(R.string.err_no_server)
                     logins.get(s.id)?.let { bindGone(s, it) } // D153-C: a login whose signing key is gone is turned off here
                     val kept = logins.get(s.id)
+                    val at = host.base(o)
                     // rebind (version 8, D155-C): a login kept before binding at a server that can bind asks for the password once,
                     // so that the card does not offer the fingerprint for it but the keeping of a new, bound login
-                    val rebind = kept != null && !kept.bound && Origins.keyAllowed(o.url) && bindable(s, o.url)
+                    val rebind = kept != null && !kept.bound && Origins.keyAllowed(o.url) && bindable(s, at)
                     // key_id: the kept login's key, 0 for none or not known (contract version 5; AP MobileApp, D65-A); server:
                     // the server the page was opened for, at the address it was opened at, its node and pinned fingerprint or CA,
                     // which the sign-in card names in place of the address bar the app has not (D62-A)
@@ -502,7 +532,7 @@ class Bridge(
             "login.keep" -> {
                 val o = now ?: throw bad()
                 val trade = if (args.opt(0) == true) Trade.PAGE else Trade.NONE
-                keep(servers.get(o.id) ?: throw BridgeException(R.string.err_no_server), o.url, answer, trade)
+                keep(servers.get(o.id) ?: throw BridgeException(R.string.err_no_server), host.base(o), answer, trade)
             }
             // turns off the login kept before binding, as the card's keep switch left off asks after a password sign-in
             // (D155-C): its key ended by its revoke code, left noted where the server did not take it; the page's session stays.
@@ -514,8 +544,9 @@ class Bridge(
                 background(answer) {
                     val s = servers.get(o.id) ?: throw BridgeException(R.string.err_no_server)
                     val kept = logins.get(s.id)
-                    if (kept == null || kept.bound || !Origins.keyAllowed(o.url) || sessions.held(s) == null || !bindable(s, o.url)) throw bad()
-                    endOldKey(s, o.url, kept, 0)
+                    val at = host.base(o)
+                    if (kept == null || kept.bound || !Origins.keyAllowed(o.url) || sessions.held(s) == null || !bindable(s, at)) throw bad()
+                    endOldKey(s, at, kept, 0)
                     forgetLogin(s.id)
                     keeper.move(s.id, false)
                     true
@@ -524,7 +555,7 @@ class Bridge(
             "login.fingerprint" -> {
                 val o = now ?: throw bad()
                 val s = servers.get(o.id) ?: throw BridgeException(R.string.err_no_server)
-                fingerprint(s, o.url, answer) { session ->
+                fingerprint(s, host.base(o), answer) { session ->
                     if (session != null) release(o)
                     answer.ok(session)
                 }
@@ -670,6 +701,8 @@ class Bridge(
                 runCatching { codes.adopt(saved) }.onFailure { e -> log.warn("save: the removed server's revoke codes were not taken back: ${e.javaClass.simpleName}") }
             }
             val s = servers.get(saved.id) ?: saved
+            // a way taken to the server is of the addresses it had
+            if (old != null && (old.lan != s.lan || old.remote != s.remote || old.node != s.node)) main.post { host.unroute(s.id) }
             if (old != null && logins.get(s.id) != null && old.node != s.node) forgetLogin(s.id)
             if (old != null) keeper.move(s.id, sessions.inMemory(s))
             main.post { host.privacy() }
@@ -694,6 +727,15 @@ class Bridge(
         val base = s.opening(url) ?: throw BridgeException(R.string.err_open_url)
         Origins.of(base) ?: throw BridgeException(R.string.err_open_url)
         val opts = args.optJSONObject(2)
+        if (host.routes(s)) {
+            openByWay(s, url, base, opts, answer)
+        } else {
+            openAt(s, url, base, opts, answer)
+        }
+    }
+
+    // openAt opens [s] at [base], the address [url] is at, the page at its origin.
+    private fun openAt(s: Server, url: String, base: String, opts: JSONObject?, answer: Answer) {
         whereLoaded(s, base, answer) { now, at ->
             val origin = Origins.of(at) ?: throw BridgeException(R.string.err_open_url)
             val go = { withheld: Boolean ->
@@ -704,6 +746,79 @@ class Bridge(
                 onIo { if (!exited.get()) runCatching { codes.post(now, at, tapped = true) } }
             }
             openAs(now, at, opts, answer, go)
+        }
+    }
+
+    // openByWay opens [s] by the way that holds now (Routes.choose), the page at its public address, the app's requests at
+    // the way's; where no way holds, as at [base] without ways, which says why.
+    private fun openByWay(s: Server, url: String, base: String, opts: JSONObject?, answer: Answer) {
+        io.execute {
+            val way: Route?
+            val now: Server
+            val public = Routes.publicUrl(s)
+            try {
+                way = Routes.choose(s, { u, via -> prober.probe(listOf(u), s.pin, via).single() })
+                now = servers.get(s.id) ?: s
+                if (public != null) host.take(public, way)
+                if (way != null) {
+                    var why: Exception = Unproven("no proof")
+                    if (!api.proves(way.api, now.pin, again = true, unreached = { why = Addresses.unreached(it) }) { why = it }) throw why
+                }
+            } catch (e: Exception) {
+                if (public != null) host.take(public, null)
+                answer.fail(e)
+                return@execute
+            }
+            main.post {
+                try {
+                    val public = Routes.publicUrl(now)
+                    val origin = public?.let(Origins::of)
+                    if (way == null || public == null || origin == null) return@post openAt(now, url, base, opts, answer)
+                    openAs(now, way.api, opts, answer) { withheld ->
+                        answer.ok(true)
+                        opened = Opened(now.id, origin, public, withheld)
+                        host.load(now, public, way, public + url.removePrefix(base))
+                        onIo { if (!exited.get()) runCatching { codes.post(now, way.api, tapped = true) } }
+                    }
+                } catch (e: Exception) {
+                    answer.fail(e)
+                }
+            }
+        }
+    }
+
+    // withLearned adds to [results], a probe of [urls], the ways at home that the app learned of [saved], where neither its
+    // public address nor another of [urls] answers for it: the box's addresses (D45-A), each a result of its own, else the
+    // reverse proxy's (D53-A), where the public address answers under its own name and its result takes the other's place.
+    // The list then opens the server by it, and what the app asks of the public address meanwhile goes there too.
+    private fun withLearned(saved: Server?, urls: List<String>, pin: Pin?, results: List<ProbeResult>): List<ProbeResult> {
+        val s = saved?.takeIf(host::routes) ?: return results
+        val public = Routes.publicUrl(s)?.takeIf { it in urls } ?: return results
+        host.take(public, null)
+        if (results.any { Addresses.good(s, it) }) return results
+        val learned = Routes.learned(s).filter { it !in urls }
+        val found = prober.probe(learned, pin).filter { Addresses.good(s, it) }
+        if (found.isNotEmpty()) return results + found
+        for (via in Routes.proxies(s)) {
+            val there = prober.probe(listOf(public), pin, via).single()
+            if (Addresses.good(s, there)) {
+                host.take(public, Route(true, public, via))
+                return results.map { if (it.url == public) there else it }
+            }
+        }
+        return results
+    }
+
+    // learnHome asks the server [id], over the session held, at [base], an `https://` address, where it is reached at home
+    // (D45-A, D53-A), and keeps what it tells, before the public address is lost; nothing of a server without a public
+    // address, and a failure changes nothing.
+    private fun learnHome(id: String, base: String) {
+        if (exited.get()) return
+        runCatching {
+            val s = servers.get(id) ?: return
+            if (!s.remote.startsWith("https://") || !base.startsWith("https://") || !s.has(base)) return
+            val token = sessions.held(s) ?: return
+            api.home(base, s.pin, token)?.let { servers.home(s.id, s.node, it.box, it.proxy) }
         }
     }
 
@@ -1109,7 +1224,10 @@ class Bridge(
                     r.fold({ removed ->
                         // no page of it is kept for a restore
                         current.getAndUpdate { o -> o?.takeIf { it.id != id } }
-                        main.post { host.privacy() }
+                        main.post {
+                            host.unroute(id)
+                            host.privacy()
+                        }
                         answer.ok(
                             JSONObject()
                                 .put("revoked", removed.off?.outcome == Revoker.Outcome.REVOKED)
@@ -1258,11 +1376,12 @@ class Bridge(
         // no signature for a page whose address does not show it is the server's (AP ServerTrust)
         // without a word of the proof or the network, the address is a plain one of a server with a CA
         var why: Exception = Unproven("plain")
-        if (!api.proves(o.url, s.pin, unreached = { why = Addresses.unreached(it) }) { why = it }) throw why
+        val at = host.base(o)
+        if (!api.proves(at, s.pin, unreached = { why = Addresses.unreached(it) }) { why = it }) throw why
         val bound = proofs.boundOfServer(s.id) ?: return null
-        if (resync) resync(o.url, s.pin)
+        if (resync) resync(at, s.pin)
         val page = try {
-            proofs.proof.page(bound.alias, o.url, bound.keyId)
+            proofs.proof.page(bound.alias, at, bound.keyId)
         } catch (e: KeyInvalidated) {
             dropBound(s, kept)
             throw BridgeException(R.string.err_key_invalidated)

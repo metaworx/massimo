@@ -716,7 +716,7 @@ the page sees only what follows.
 
 | Field | |
 |---|---|
-| `url` | the URL probed, as given |
+| `url` | the URL probed, as given; where a saved server's public address does not answer, the result can hold one the page did not ask for, an address of its box in the home network that the app learned of ("The way at home"), which the page takes as the home network's |
 | `moved_to` | version 11: the address a redirect led to, which answered in `url`'s place and is the one to open; absent without a redirect |
 | `moved_for_good` | version 11, with `moved_to`: `true` where every redirect to it was a `301` over HTTPS from an address that passed its check, and it passed without a question: an address that may be saved in `url`'s place |
 | `ok` | `true`: `/healthz` answered `ok` over a connection the adapter trusts: plain HTTP (never the own answer of an `http://` address of a saved server with a CA, whose redirect alone counts), or a certificate "The server's CA" accepts |
@@ -1211,8 +1211,9 @@ and no trust of the user's replaces the CA for it.
   the public address is then added under Connection in the server's settings,
   or by Add, which fills the empty address of a server whose CA is pinned
   where the address passes its check.
-  A later block of AP ServerTrust, "LAN through the proxy", is to make the
-  LAN address of such a server work without a question.
+  Where the server has told the app of a reverse proxy in the home network,
+  such a server is reached there under its public address
+  ("The way at home").
   The first proof is trust on first use:
   a wrong key learned then makes the real server's public address fail
   until the server is removed and added again.
@@ -1297,6 +1298,86 @@ and no trust of the user's replaces the CA for it.
 The signed answer and the statements are asked with no `Origin` header,
 so that the server's cross-origin protection refuses neither behind a proxy that
 rewrites `Host`.
+
+### The way at home
+
+A server with a public `https://` address keeps one page, the public address's,
+at home and away: one origin and one sign-in, and a change of network keeps
+the page (AP ServerTrust, Block 13).
+There are two ways at home:
+
+- **The box's own address**, for a server whose CA the app has pinned, so that
+  the box's certificate is taken there: saved as its LAN address or told by the
+  server, with the same path as the public one.
+- **The reverse proxy's address** (D53-A), for any server, one of which the app
+  holds only a key learned on first use among them: told by the server alone
+  ([reverse-proxy.md](reverse-proxy.md), "At home, past the proxy").
+  The certificate there is the public one, and only the system's check for the
+  public name counts: no pinned CA, pinned certificate or learned key widens
+  it, for the page and for the app's own requests.
+
+Both need a WebView that can be told to use a proxy (`PROXY_OVERRIDE`).
+A server without a way is opened at the address its probe found, as before;
+so a server of which the app holds only a learned key, and that names no
+proxy's address, shows the error of "**Never less than before**" at its home
+address.
+
+- **Which way.**
+  The box's address where its probe passes, the saved one before a told one;
+  else the reverse proxy's where its probe passes; else the public address.
+  All are asked at once, and an earlier one is waited for only a moment after a
+  later one passed.
+  The box's address is probed by the address itself and checked against the
+  pinned CA before anything goes there that names the public host.
+  A saved plain `http://` LAN address is asked for its redirect alone,
+  and the `https://` address it leads to is the way.
+  The proxy's address is asked under the public name, and nothing is sent there
+  before the system's check of the certificate and its name passes;
+  the server's other checks, its node and its signed answer, then hold as at
+  the public address, and a redirect is not followed.
+- **The proxy in the app.**
+  The page is loaded at the public address, and the WebView reaches that host
+  through a proxy inside the app, on `127.0.0.1` alone, at a port new for each
+  way.
+  It opens a tunnel to the one address of the way and nowhere else, and ends no
+  TLS: the WebView checks the certificate as for any page.
+  On the box's way the box's own certificate is taken by the pinned CA;
+  on the reverse proxy's way nothing the app pinned opens a page.
+  The proxy asks a password that is made anew for each process, so that another
+  app on the phone cannot use it.
+  The app's own requests go to the box's address directly, and to the reverse
+  proxy's through a proxy of the same kind of their own, under the public name.
+- **A change of network.**
+  When the phone's default network changes, when the app comes to the front on
+  another network, and when the way reaches nothing or, at the reverse proxy's
+  address, shows another certificate,
+  the app chooses again and moves the page to the way that holds, without
+  loading it again.
+  Where no way holds, the page stays and says that the server cannot be reached.
+  A way at home that the app first learns of while the page is shown is taken at
+  the next such change or opening, and loads the page once more.
+  On a way at home the WebView's cache is cleared; on the reverse proxy's way
+  and on the public one, what the WebView took of the box's certificate is
+  forgotten.
+- **Where the box is at home.**
+  Over the session it holds, at an `https://` address, the app asks
+  `GET /api/v1/app-link` and keeps the answer's `lan` and `proxy_lan` addresses
+  with the server: at a probe of the list, when the page asks for its token,
+  and when it signs in, so that it has them before the public address is lost.
+  The list's probe asks a told address only where the saved ones do not answer.
+  A box that listens on loopback alone names none, and one in a container may
+  name a wrong one: the setting `MASSIMO_LAN_ADDRESSES` says them
+  ([server.md](server.md), "One name at home and away").
+  The reverse proxy's is named by `MASSIMO_PROXY_LAN_ADDRESS` alone.
+- **The end of a way.**
+  Leaving the server's page ends it, as do removing the server and changing its
+  addresses.
+  A new process starts without one and restores no page of a server with a CA:
+  the list, or the open at start, takes it again.
+
+A debug build also trusts a certificate authority the user added on the phone
+(`app/src/debug/res/xml/network_security_config.xml`, for the emulator's tests);
+a release build trusts the system's authorities alone.
 
 ## The login by fingerprint
 

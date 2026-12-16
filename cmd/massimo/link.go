@@ -51,8 +51,9 @@ The link that adds this server to the Android app, and, on a terminal, its
 QR code, which the phone's camera reads. The app asks before it adds the
 server, and compares no fingerprint: the link names the server's CA. The
 addresses are MASSIMO_PUBLIC_URL and, where the server listens on the
-network, those of this computer. A box behind a proxy sets
-MASSIMO_PUBLIC_URL. Run it as the service user, as store and tls.
+network, those of this computer, or those MASSIMO_LAN_ADDRESSES names. A
+box behind a proxy sets MASSIMO_PUBLIC_URL. Run it as the service user,
+as store and tls.
 
 `)
 		fl.PrintDefaults()
@@ -112,7 +113,11 @@ func boxLink() (applink.Link, error) {
 	if err != nil {
 		fmt.Fprintf(stderr, "note:          the public certificate cannot be read, so its names are not in the link: %v\n", err)
 	}
+	lan, err := applink.ParseHosts(os.Getenv(env.LANAddresses))
+	if err != nil {
+		return l, fmt.Errorf("link: %s: %w", env.LANAddresses, err)
+	}
 	l.Addresses = applink.Addresses(applink.Reach{PublicURL: os.Getenv(env.PublicURL), PublicHosts: hosts,
-		Listen: listen, Node: l.Node, Interfaces: linkInterfaces()})
+		Listen: listen, Node: l.Node, Interfaces: linkInterfaces(), LAN: lan})
 	return l, nil
 }

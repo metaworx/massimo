@@ -1465,6 +1465,7 @@ A refusal of another kind has no code:
 | `start_sighup_bad` | – | `variable`, `value` | `MASSIMO_SIGHUP` is none of `auto`, `reload` and `stop` |
 | `start_switch_bad` | – | `variable`, `value` | the switch `MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE`, `MASSIMO_KEY_IN_BACKUPS` or `MASSIMO_COMMON_PASSWORDS` is neither on nor off |
 | `start_cube_hidden_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_CUBE_IGNORE` or of a Cube's own, is no radio address of six hex digits |
+| `start_lan_address_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_LAN_ADDRESSES` or `MASSIMO_PROXY_LAN_ADDRESS`, is no address of the home network |
 | `start_tls_mode_bad` | – | `variable`, `value` | `MASSIMO_TLS` is none of `off`, `files`, `self-signed` and `acme` |
 | `start_needs_acme` | – | `variable`, `value` | `MASSIMO_TLS_HTTP` or `MASSIMO_ACME_DNS_HOOK` is set without TLS by ACME |
 | `start_tls_http_with_dns_hook` | – | `variable`, `value` | `MASSIMO_TLS_HTTP`, the port of the HTTP-01 challenge, is set beside `MASSIMO_ACME_DNS_HOOK` |
@@ -7705,7 +7706,9 @@ and `massimo link` prints on the box:
 {
   "link": "https://app.massimo.metaworx.ch/add#v=1&n=01999999-0000-7000-8000-000000000001&ca=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU&a=https://heating.example.invalid/&a=https://192.0.2.7:62910/&a=https://massimo-00000001.local:62910/&name=massimo",
   "qr": "data:image/png;base64,…",
-  "addresses": ["https://heating.example.invalid/", "https://192.0.2.7:62910/", "https://massimo-00000001.local:62910/"]
+  "addresses": ["https://heating.example.invalid/", "https://192.0.2.7:62910/", "https://massimo-00000001.local:62910/"],
+  "lan": ["https://192.0.2.7:62910/", "https://massimo-00000001.local:62910/"],
+  "proxy_lan": []
 }
 ```
 
@@ -7714,6 +7717,25 @@ short enough for an answer the app reads whole.
 `link` and `qr` are `""`, and `addresses` empty,
 where the server has no address a phone could reach it at,
 or runs without a store.
+
+`lan` are the `https://` addresses the box itself is reached at
+in the home network, six at most:
+those `MASSIMO_LAN_ADDRESSES` names,
+at the port the server listens on where one names none;
+else, unless the server listens on a loopback address alone,
+the addresses and the announced name of "The link" below.
+`MASSIMO_PUBLIC_URL` is none of them.
+The app keeps them beside the server's saved addresses,
+and the web page offers the first one
+while the server cannot be reached ("Open at home address").
+`proxy_lan` is the reverse proxy's address in the home network,
+as `MASSIMO_PROXY_LAN_ADDRESS` names it,
+at port 443 where it names none, else empty.
+The link does not hold it.
+The app dials it under the public address's name,
+where only the system's check for that name counts
+(docs/app.md, "The way at home").
+Both are empty without a store.
 
 #### The link
 
@@ -7734,14 +7756,22 @@ The app also takes the same data as the query of a `massimo:` address.
 The addresses are the server's own, never a request's `Host`:
 `MASSIMO_PUBLIC_URL`, over `https`;
 then, unless the server listens on a loopback address alone,
-the host names of its public certificate at the port it listens on,
+the host names of its public certificate at the port it listens on;
+then the addresses `MASSIMO_LAN_ADDRESSES` names,
+or without it, unless the server listens on a loopback address alone,
 the addresses it listens on
 (those of its interfaces where it listens on every address,
 without the loopback, the link-local ones
 and those of containers' and virtual machines' bridges,
-IPv6 only where there is no IPv4),
+IPv6 only where there is no IPv4);
 and the name it announces itself by, `massimo-<id>.local`,
 where it listens on every address.
+
+`MASSIMO_LAN_ADDRESSES` is for a box whose addresses the server
+does not see, in a container say:
+host names or IP addresses, each with a port or none,
+or `https://` URLs without a path, separated by commas.
+`MASSIMO_PROXY_LAN_ADDRESS` takes the same forms.
 
 A box behind a reverse proxy sets `MASSIMO_PUBLIC_URL`
 for the link to carry that address.
