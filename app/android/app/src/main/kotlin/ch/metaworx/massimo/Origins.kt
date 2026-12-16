@@ -54,6 +54,20 @@ object Origins {
         return url.substring(0, at)
     }
 
+    /**
+     * handsOn reports whether a page's navigation to another origin goes on to
+     * Android. A link the app itself takes, of [Link.HOST] or `massimo:`, asks
+     * to add a server, which the app does on the user's own act alone (AP
+     * ServerTrust, "A link that moved"): it goes on by a tap, never by the
+     * page's script alone, nor by a redirect. A server's page is not trusted to
+     * keep to that. [scheme] and [host] are as Android reads the address, which
+     * its intent filters match.
+     */
+    fun handsOn(scheme: String?, host: String?, tapped: Boolean, redirected: Boolean): Boolean {
+        val ours = scheme.equals("massimo", ignoreCase = true) || host?.trimEnd('.').equals(Link.HOST, ignoreCase = true)
+        return !ours || (tapped && !redirected)
+    }
+
     // about, exit and keep (contract version 7): the app's version, Exit, and Store login in a server's settings (AP MobileApp, Block 19);
     // proofStart and proofFinish, within version 7 on 0.18 and 9 on 0.19, the two messages of the password's proof Store login asks for
     // (D162-A); takeNode (version 9): the take-on of another server at a server's addresses (AP MobileApp, D164-C); backOpen
@@ -62,7 +76,7 @@ object Origins {
     private val connectCalls = setOf(
         "hello", "servers", "save", "remove", "discover", "probe", "trust", "open", "forget", "forgetAll",
         "session", "signOut", "signOutAll", "settings", "saveSettings", "about", "exit", "keep", "proofStart", "proofFinish", "takeNode", "backOpen",
-        "proofSecond", "secondFactor", "oneTimeCode",
+        "proofSecond", "secondFactor", "oneTimeCode", "readLink", "followLink", "takeLink", "appLink",
     )
     // openServerSettings and openAppSettings (contract version 5) hand over to the connect page, as connect does: the server's
     // page passes no id and reads nothing of them (AP MobileApp, D73-A)

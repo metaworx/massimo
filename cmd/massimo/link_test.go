@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package main
+
+import (
+	"log/slog"
+	"net"
+	"os"
+	"strings"
+	"testing"
+
+	"go.metaworx.ch/massimo/internal/applink"
+	"go.metaworx.ch/massimo/internal/env"
+	"go.metaworx.ch/massimo/internal/serve"
+	"go.metaworx.ch/massimo/internal/store"
+)
+
+// massimo link prints the link of the data directory's server, its
+// addresses from the settings, or, while serve runs, from where it
+// listens, and its QR code on a terminal.
+func TestLinkCommand(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv(env.DataVar, data)
+	for _, v := range []string{tlsVar, tlsCertVar, tlsKeyVar, tlsNamesVar, acmeDNSHookVar, env.PublicURL, "MASSIMO_LISTEN"} {
+		t.Setenv(v, "")
+	}
+	saved := linkInterfaces
+	t.Cleanup(func() { linkInterfaces = saved })
+	linkInterfaces = func() []applink.Interface {
+		return []applink.Interface{{Name: "eth0", Up: true, IPs: []net.IP{net.ParseIP("192.0.2.7")}}}
+	}
+	run := func(code bool, args ...string) (string, error) {
+		var out strings.Builder
+		err := linkCommand(args, &out, code)
+		return out.String(), err
+	}
+	if _, err := run(false); err == nil || !strings.Contains(err.Error(), "no store") {
+		t.Fatalf("without a store: %v", err)
+	}
+	st, err := store.Open(data, store.Options{Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := st.NodeID()
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// the default listener is the loopback's: no phone reaches it
+	if _, err := run(false); err == nil || !strings.Contains(err.Error(), env.PublicURL) {
+		t.Fatalf("on the loopback: %v", err)
+	}
+	t.Setenv(env.PublicURL, "https://heating.example.invalid")
+	out, err := run(false)
+	if err != nil || !strings.HasPrefix(out, "https://app.massimo.metaworx.ch/add#v=1&n="+node+"&a=https://heating.example.invalid/&name=") || strings.Count(out, "\n") != 1 {
+		t.Fatalf("the public URL: %v %q", err, out)
+	}
+	t.Setenv("MASSIMO_LISTEN", ":62910")
+	if out, err = run(false); err != nil || !strings.Contains(out, "&a=https://192.0.2.7:62910/&") {
+		t.Fatalf("on the network: %v %q", err, out)
+	}
+	// a running serve says where it listens, whatever the settings say
+	file := `{"url":"https://127.0.0.1:1234","node":"` + node + `","pid":1,"listen":"192.0.2.8:1234"}`
+	if err := os.WriteFile(serve.APIFilePath(data), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = run(false); err != nil || !strings.Contains(out, "&a=https://192.0.2.8:1234/&") {
+		t.Fatalf("serve's listener: %v %q", err, out)
+	}
+	with, err := run(true)
+	if err != nil || !strings.HasSuffix(with, "\n\n"+out) || !strings.Contains(with, "█") {
+		t.Fatalf("with its code: %v %q", err, with)
+	}
+	if got, err := run(true, "-no-qr"); err != nil || got != out {
+		t.Fatalf("-no-qr: %v %q", err, got)
+	}
+	if _, err := run(false, "more"); err == nil {
+		t.Error("an argument was taken")
+	}
+}

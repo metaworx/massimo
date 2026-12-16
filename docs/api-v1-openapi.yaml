@@ -4836,6 +4836,24 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/app-link:
+    get:
+      summary: The link that adds the server to the Android app, and its QR code
+      x-capability: read
+      description: |
+        What System settings → System Info and the app's Server info show
+        under "Add to the Android app", and `massimo link` prints. The
+        addresses are the server's own: nothing of the request is in the
+        link (docs/api-v1.md, "GET /api/v1/app-link").
+      responses:
+        "200":
+          description: The link and its code, both empty where the server has no address a phone could reach it at
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AppLink"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
   /api/v1/update:
     get:
       summary: The newest signed release on the update channel
@@ -7760,6 +7778,14 @@ components:
           items: {$ref: "#/components/schemas/Refusal"}
           description: What the next start refuses of the settings now; empty for nothing
         read_at: {type: string, format: date-time}
+    AppLink:
+      type: object
+      description: The link that adds the server to the Android app, GET /api/v1/app-link
+      required: [link, qr, addresses]
+      properties:
+        link: {type: string, description: "The app's page with the server in the fragment; empty where the server has no address a phone could reach it at, or no store", example: "https://app.massimo.metaworx.ch/add#v=1&n=01999999-0000-7000-8000-000000000001&ca=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU&a=https://heating.example.invalid/&name=massimo"}
+        qr: {type: string, description: "The link's QR code, a data URL of a PNG; empty where link is"}
+        addresses: {type: array, items: {type: string}, description: "The addresses the link holds, in its order", example: ["https://heating.example.invalid/"]}
     SystemInfo:
       type: object
       description: What System info shows, GET /api/v1/system

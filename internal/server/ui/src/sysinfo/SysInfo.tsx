@@ -11,8 +11,9 @@
  * checks it runs at once and lets wait, its full name, the interfaces it
  * listens on, the Cube proxies' listeners, copyable, the address it sees
  * this browser at), then the store and the settings in effect in folds of
- * their own, for a holder of settings, and the credits and licences of
- * what the server includes, for everyone (Credits.tsx). A new answer, a certificate's
+ * their own, for a holder of settings, then, for everyone, the link that
+ * adds the server to the Android app (AppLink.tsx) and the credits and
+ * licences of what the server includes (Credits.tsx). A new answer, a certificate's
  * reading again and the clock's tick leave the folds open, a copy's
  * "copied" until it fades and a text selected where they are; the page's
  * row counts the proxies that do not listen.
@@ -29,6 +30,7 @@ import { tParts } from "../shared/lang";
 import { Link } from "../shared/link";
 import { data, folds, tick } from "./store";
 import { CreditsFold } from "./Credits";
+import { AppLinkFold } from "./AppLink";
 import { cardBadges } from "../shared/card";
 import { splitVersion } from "../shared/server";
 import { useLook } from "../shared/look";
@@ -332,7 +334,7 @@ const COMMON_OFF = "-common-passwords=off, MASSIMO_COMMON_PASSWORDS=off";
 /** FIPS_ONLY names Go's strict FIPS 140-3 mode, which refuses SHA-1. */
 const FIPS_ONLY = "GODEBUG=fips140=only";
 
-/** SysInfo is the page's card: the warning where common passwords are accepted, the notice of SHA-1 in strict FIPS mode, the facts, then the store and the settings in effect (with settings), the credits, and the page row's badge. */
+/** SysInfo is the page's card: the warning where common passwords are accepted, the notice of SHA-1 in strict FIPS mode, the facts, then the store and the settings in effect (with settings), the app's link, the credits, and the page row's badge. */
 export function SysInfo() {
   useLook();
   const v = data.sys;
@@ -367,6 +369,7 @@ export function SysInfo() {
       }} summary={<><span>{t("maint.config")}</span><span id="config-info-sum" class="muted">{c ? c.file : ""}</span></>}>
         <ConfigBody c={c} />
       </Fold>
+      <AppLinkFold />
       <CreditsFold />
     </>
   );

@@ -841,6 +841,20 @@ and `make site` those of the checkout into `dist/site`;
 the links are root-relative, so read it served,
 `python3 -m http.server -d dist/site`.
 
+## The app's host
+
+`https://app.massimo.metaworx.ch` is the host of the links meant for the
+Android app, one page for each action, apart from the project's site,
+which takes no data from a link.
+The link that adds a server is `…/add#…` (docs/api-v1.md, "The link"):
+the data is in the fragment, which a browser does not send to the host.
+The app declares the host with `autoVerify`,
+and Android opens its links in the app once the host serves
+`/.well-known/assetlinks.json` with the certificate the installed app is
+signed with.
+The host's pages and that file are not built or published yet;
+until then a link is pasted into the app's Add form.
+
 ## Install by hand
 
 From the build machine (here for a Pi 1 at `pi.local`, user `pi`):

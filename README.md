@@ -1363,6 +1363,19 @@ On the box of a running `serve` the Cube answers `serve`'s port:
 give the serial with `-sn` there, and the answer to `R` goes to `serve`.
 
 ```bash
+massimo link
+massimo link -no-qr
+```
+
+`link`, on the box that runs `serve`, prints the link that adds this server
+to the Android app, and on a terminal its QR code, for the first device:
+the phone's camera opens it, or it is pasted into the app's Add form,
+and no fingerprint is compared.
+It reads the store and the settings `serve` runs with
+(docs/api-v1.md, "The link").
+System info in the web UI and the app's Server info show the same.
+
+```bash
 massimo credits
 massimo credits preact
 ```

@@ -316,8 +316,10 @@ class MainActivity : AppCompatActivity() {
             // one it answers to, and onStart arms no ask over it.
             if (savedInstanceState?.getBoolean(KEY_ASKING) == true) unlock()
         }
+        // a link that opened the app is the list's to ask about, in place of a server opened at start
+        val linked = savedInstanceState == null && offerLink(intent)
         if (!restored) {
-            val first = if (savedInstanceState == null) servers.atStart() else null
+            val first = if (savedInstanceState == null && !linked) servers.atStart() else null
             if (first == null) {
                 web.loadUrl(Origins.CONNECT_URL)
             } else {
@@ -325,6 +327,25 @@ class MainActivity : AppCompatActivity() {
                 bridge.postGone() // the app's start, the list not shown
             }
         }
+    }
+
+    // A link while the app runs (singleTask): the list takes it, told by an
+    // event where it is shown, loaded in place of a server's page otherwise.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (offerLink(intent) && shown != Origins.APP) web.loadUrl(Origins.CONNECT_URL)
+    }
+
+    // offerLink hands the link [intent] carries to the bridge, which the
+    // connect page takes it from; false where it carries none, or where the
+    // recent apps bring an old one again.
+    private fun offerLink(intent: Intent?): Boolean {
+        if (!::bridge.isInitialized) return false // no WebView the app can use (outdated)
+        if (intent?.action != Intent.ACTION_VIEW || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return false
+        val link = intent.dataString ?: return false
+        bridge.offerLink(link)
+        return true
     }
 
     // openAtStart opens the server marked "Open at start" at the address
@@ -649,7 +670,8 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
             if (origin != null && origin == bridge.opened?.origin) return false
-            external(request.url)
+            // a link the app itself takes goes on by the user's tap alone
+            if (Origins.handsOn(request.url.scheme, request.url.host, request.hasGesture(), request.isRedirect)) external(request.url)
             return true
         }
 

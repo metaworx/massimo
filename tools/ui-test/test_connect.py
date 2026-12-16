@@ -1518,6 +1518,191 @@ SIGNED_OUT_ALL = {"en": "Signed out of every server", "de": "Bei jedem Server ab
 CERT_SELF = {"en": "the certificate itself (self-signed)", "de": "das Zertifikat selbst (selbst signiert)"}
 
 
+LINK = "https://app.massimo.metaworx.ch/add#v=1&n=" + NODE2
+LINK_LAN = "https://192.168.1.60:62910/"
+LINK_REMOTE = "https://cabin.example.org/"
+
+
+def a_link(node=NODE2, ca=CA1, name="Cabin", addresses=(LINK_LAN, LINK_REMOTE)):
+    """What the app's readLink answers of a link (Link.kt)."""
+    return {"node": node, "ca": ca, "name": name, "addresses": list(addresses)}
+
+
+def a_box(node=NODE2, ca=CA1):
+    """How a box answers at its address: its self-signed certificate, signed by its CA."""
+    return {"node": node, "fingerprint": FP1, "self_signed": True, "ca": ca}
+
+
+def probed_address(page, address):
+    """Whether the page probed address."""
+    return any(address in c[1] for c in bridge_calls(page, "probe"))
+
+
+def test_connect_add_by_a_link(new_context, case, watch, guard):
+    """A link typed into Add asks first, with the name and the addresses
+    as the link gives them, and sends nothing before Add (AP ServerTrust,
+    "The link and its code"). Added, no fingerprint is compared, an
+    address answering with the link's node and a CA of the link's
+    fingerprint, which is then pinned; both addresses are saved, and a
+    name of markup stays text."""
+    name = "<img src=x onerror=alert(1)>"
+    config = {"servers": [], "answers": {LINK_LAN: a_box()}, "links": {LINK: a_link(name=name)}}
+    page = open_connect(new_context, guard, watch, config)
+    dlg = page.locator("#link-dialog")
+
+    add_typed(page, LINK)
+    dlg.wait_for(state="visible")
+    assert page.locator("#link-name").inner_text() == name
+    assert page.locator("#link-addresses li").all_inner_texts() == [LINK_LAN, LINK_REMOTE]
+    assert page.locator("#link-dialog img").count() == 0, "the link's name is text"
+    assert page.locator("#link-text").inner_text() == page_text(page, "connect.link.text")
+    assert_axe(page, "the question of a link")
+    assert bridge_calls(page, "probe") == [], "nothing of the link is asked before Add"
+    page.locator("#link-cancel").click()
+    dlg.wait_for(state="hidden")
+    assert bridge_calls(page, "probe") == [] and bridge_calls(page, "save") == [], "Cancel adds nothing"
+    assert page.locator("#add-address").input_value() == LINK, "the link stays in the field"
+
+    add_typed(page, LINK)
+    dlg.wait_for(state="visible")
+    page.locator("#link-add").click()
+    wait_toast(page, "onerror")
+    assert not page.locator("#fp-dialog").is_visible(), "no fingerprint to compare"
+    saved = bridge_calls(page, "save")[-1][1]
+    assert (saved["name"], saved["node"], saved["lan"], saved["remote"]) == (name, NODE2, LINK_LAN, LINK_REMOTE), saved
+    assert bridge_calls(page, "trust")[-1][2:] == [FP1, True], "the certificate, and with it the CA, pinned for the server added"
+    assert page.evaluate("window.__fakeBridge.servers[0].ca_fingerprint") == CA1
+    assert page.locator("#add-address").input_value() == ""
+
+
+@pytest.mark.parametrize("answer", [a_box(ca=CA2), a_box(node=NODE3)], ids=["another-ca", "another-node"])
+def test_connect_link_of_another_ca_or_node_asks(new_context, case, watch, guard, answer):
+    """A link whose CA or node id no address answers with leaves the usual
+    trust question, as an address typed does; refused, nothing is added."""
+    config = {"servers": [], "answers": {LINK_LAN: answer}, "links": {LINK: a_link()}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, LINK)
+    page.locator("#link-add").click()
+    page.locator("#fp-dialog").wait_for(state="visible")
+    assert page.locator("#fp-new").inner_text() == answer["ca"]
+    assert bridge_calls(page, "save") == [], "nothing added before the question is answered"
+    page.locator("#fp-cancel").click()
+    wait_toast(page, page_text(page, "connect.notTrusted"), bad=True)
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == []
+
+
+def test_connect_link_changes_nothing_of_a_saved_server(new_context, case, watch, guard):
+    """A link of a node the list has, or whose address answers with one,
+    changes nothing of that server, not even an empty address of it, and
+    says so; for a node the list has, nothing is asked either. A link
+    newer than the app, or without a server, says so."""
+    cabin = server("s1", "Cabin", NODE3, remote=HOME_REMOTE)
+    other = LINK + "&other"
+    config = {"servers": [cabin], "answers": {HOME_REMOTE: {"node": NODE3}, LINK_LAN: {"node": NODE3, "fingerprint": FP1}},
+              "links": {LINK: a_link(node=NODE3), other: a_link(), "massimo:add?v=2": {"error": "newer"}, "massimo:add": {"error": "bad"}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Cabin", STATE[case.lang]["remote"])
+    open_add(page)
+    add_typed(page, LINK)
+    wait_toast(page, KNOWN_NOT_CHANGED[case.lang], bad=True)
+    assert not page.locator("#link-dialog").is_visible()
+    assert not probed_address(page, LINK_LAN) and bridge_calls(page, "save") == [], "nothing asked, nothing changed"
+    close_toast(page)
+
+    add_typed(page, other)
+    page.locator("#link-add").click()
+    wait_toast(page, KNOWN_NOT_CHANGED[case.lang], bad=True)
+    assert probed_address(page, LINK_LAN) and bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "the node the address answers with is saved already"
+    close_toast(page)
+
+    for text, key in (("massimo:add?v=2", "connect.link.newer"), ("massimo:add", "connect.link.none")):
+        add_typed(page, text)
+        wait_toast(page, page_text(page, key), bad=True)
+        assert not page.locator("#link-dialog").is_visible()
+        close_toast(page)
+
+
+def test_connect_link_of_an_intent(new_context, case, watch, guard):
+    """The link an intent carried is asked about as the page starts, and
+    one that arrives later at its event; Back closes the question as Cancel
+    does."""
+    config = {"servers": [], "answers": {LINK_LAN: a_box()}, "pending": [a_link(name="First")]}
+    page = open_connect(new_context, guard, watch, config)
+    dlg = page.locator("#link-dialog")
+    dlg.wait_for(state="visible")
+    assert page.locator("#link-name").inner_text() == "First"
+    assert wait_until(page, "window.__fakeBridge.backOpen === true", 3), "Back has something to close"
+    page.evaluate("window.__fakeBridge.back()")
+    dlg.wait_for(state="hidden")
+    assert bridge_calls(page, "probe") == [] and bridge_calls(page, "save") == []
+
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(name=''))})")
+    dlg.wait_for(state="visible")
+    assert page.locator("#link-name").inner_text() == "192.168.1.60:62910", "a link without a name: its address"
+    page.locator("#link-add").click()
+    wait_toast(page, "192.168.1.60")
+    assert bridge_calls(page, "save")[-1][1]["node"] == NODE2
+
+
+def test_connect_add_by_a_link_that_redirects(new_context, case, watch, guard):
+    """An https address typed that answers as no server is followed to a
+    link, which asks as a link does; one that leads to none says so."""
+    short, empty = "https://example.org/cabin", "https://example.org/none"
+    config = {"servers": [], "answers": {LINK_LAN: a_box()}, "followed": {short: a_link(), empty: {"error": "empty"}}}
+    page = open_connect(new_context, guard, watch, config)
+    add_typed(page, short)
+    page.locator("#link-dialog").wait_for(state="visible")
+    assert not probed_address(page, LINK_LAN), "the link's addresses not before Add"
+    page.locator("#link-add").click()
+    wait_toast(page, "Cabin")
+    close_toast(page)
+
+    open_add(page)
+    add_typed(page, empty)
+    wait_toast(page, page_text(page, "connect.link.none"), bad=True)
+    assert len(bridge_calls(page, "save")) == 1
+
+
+def test_connect_server_info_shows_the_link(new_context, case, watch, guard):
+    """Server info shows the link that adds the server to another phone, with
+    its code, in a fold asked for as it opens, where the app holds a session
+    at a server that answers (AP ServerTrust, Block 10); without one there is
+    no fold, and nothing is asked. A read that fails says why."""
+    png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    home = server("s1", "Home", NODE1, lan=HOME_LAN, session="operator")
+    shed = server("s2", "Shed", NODE2, lan=LINK_LAN, session="operator")
+    cabin = server("s3", "Cabin", NODE3, remote=LINK_REMOTE)
+    config = {"servers": [home, shed, cabin],
+              "answers": {HOME_LAN: {"node": NODE1}, LINK_LAN: {"node": NODE2}, LINK_REMOTE: {"node": NODE3}},
+              "appLinks": {"s1": {"link": LINK, "qr": png}, "s2": "error:status 403"}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    panel = settings_of(page, "Home", "info")
+    fold = panel.locator(".server-app-link-fold")
+    fold.locator("summary").wait_for()
+    assert bridge_calls(page, "appLink") == [], "not asked before the fold opens"
+    fold.locator("summary").click()
+    fold.locator(".app-link-qr").wait_for()
+    assert bridge_calls(page, "appLink") == [["appLink", "s1", HOME_LAN]]
+    assert fold.locator(".app-link-qr").get_attribute("src") == png
+    assert fold.locator(".app-link-text").inner_text() == LINK
+    assert fold.locator(".copy-icon").count() == 1, "the link copies"
+    assert fold.locator("a").count() == 0, "the link is not followed from here"
+    assert_axe(page, "the link in Server info")
+    close_settings(row(page, "Home"))
+
+    panel = settings_of(page, "Shed", "info")
+    panel.locator(".server-app-link-fold summary").click()
+    said = panel.locator(".server-app-link-body .warn-text")
+    said.wait_for()
+    assert said.inner_text() == page_text(page, "applink.failed", error="status 403")
+    close_settings(row(page, "Shed"))
+
+    panel = settings_of(page, "Cabin", "info")
+    panel.locator(".server-certificate").wait_for()
+    assert panel.locator(".server-app-link-fold").count() == 0, "no session, no link"
+
+
 def test_connect_menu_and_add_card(new_context, case, watch, guard):
     """The Servers card's ☰ (AP MobileApp, F21, F22): Sign out of all,
     Forget all stored credentials only where a login is kept, and neither
@@ -1962,9 +2147,9 @@ def test_connect_certificate(new_context, case, watch, guard):
     wait_state(page, "Office", st["offline"])
     wait_state(page, "Shed", st["offline"])
     wait_state(page, "Barn", st["cert"])
-    # the page's dialogs: the fingerprint sheet and the move sheet (H7-move: A); the password Store login may ask for is the shared parts', drawn at its first ask
+    # the page's dialogs: the fingerprint sheet, the move sheet (H7-move: A) and the link's question; the password Store login may ask for is the shared parts', drawn at its first ask
     dialogs = page.locator("dialog").evaluate_all("(ds) => ds.map((d) => d.id)")
-    assert page.locator("#cert-dialog").count() == 0 and dialogs == ["fp-dialog", "move-dialog"], f"no certificate's dialog: {dialogs!r}"
+    assert page.locator("#cert-dialog").count() == 0 and dialogs == ["fp-dialog", "move-dialog", "link-dialog"], f"no certificate's dialog: {dialogs!r}"
     panel = settings_of(page, "Cabin", "info")
     sec = panel.locator(".server-certificate")
     assert sec.inner_text() == page_text(page, "connect.certPlain") and sec.locator(".server-cert").count() == 0, f"plain HTTP: none: {sec.inner_text()!r}"
@@ -3445,7 +3630,7 @@ def test_connect_back_before_contract_10(new_context, case, watch, guard):
     assert not press_back(older), "no Back reaches the page"
     now = open_connect(new_context, guard, watch, config)
     wait_state(now, "Home", STATE[case.lang]["lan"])
-    assert now.evaluate("window.massimo.version") == 11, "the contract's version is 11"
+    assert now.evaluate("window.massimo.version") == 12, "the contract's version is 12"
 
 
 STORE_LOGIN = {"en": "Store login", "de": "Anmeldung speichern"}

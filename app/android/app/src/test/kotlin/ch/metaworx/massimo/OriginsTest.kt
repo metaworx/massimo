@@ -10,6 +10,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OriginsTest {
+    // A page hands a link the app takes on to Android by a tap alone (AP ServerTrust, "A link that moved"): the add
+    // question never comes of a page's script or of a redirect.
+    @Test
+    fun aLinkThatAddsAServerNeedsATap() {
+        for ((scheme, host) in listOf("https" to Link.HOST, "https" to "APP.Massimo.Metaworx.CH", "https" to Link.HOST + ".", "massimo" to null, "MASSIMO" to "add")) {
+            val at = "$scheme $host"
+            assertEquals(at, true, Origins.handsOn(scheme, host, tapped = true, redirected = false))
+            assertEquals("$at, by a script", false, Origins.handsOn(scheme, host, tapped = false, redirected = false))
+            assertEquals("$at, by a redirect", false, Origins.handsOn(scheme, host, tapped = false, redirected = true))
+            assertEquals("$at, by a redirect after a tap", false, Origins.handsOn(scheme, host, tapped = true, redirected = true))
+        }
+        // any other goes on as it did
+        for ((scheme, host) in listOf("https" to "example.org", "https" to "massimo.metaworx.ch", "mailto" to null)) {
+            assertEquals("$scheme $host", true, Origins.handsOn(scheme, host, tapped = false, redirected = true))
+        }
+    }
+
     @Test
     fun originOfAUrl() {
         assertEquals("https://massimo.example.net", Origins.of("https://Massimo.Example.net/"))
@@ -75,7 +92,9 @@ class OriginsTest {
         val v10 = listOf("backOpen")
         // within version 10: the code of the second factor of a proof's step, and the one-time code's way (AP AppPages v1.1, Block 5)
         val second = listOf("proofSecond", "secondFactor", "oneTimeCode")
-        for (call in connect + v3 + v7 + v9 + v10 + second) {
+        // contract version 12: the link that adds a server (AP ServerTrust, Block 10)
+        val v12 = listOf("readLink", "followLink", "takeLink", "appLink")
+        for (call in connect + v3 + v7 + v9 + v10 + second + v12) {
             assertTrue(call, Origins.allowed(Caller.CONNECT, call))
             assertFalse(call, Origins.allowed(Caller.SERVER, call))
         }

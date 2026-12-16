@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+import (
+	"net"
+	"strings"
+	"testing"
+
+	"go.metaworx.ch/massimo/internal/certs"
+	"go.metaworx.ch/massimo/internal/qrcode"
+)
+
+// boxAndPublic is a source with a public certificate beside the box's: the
+// link names the box's CA, and the public certificate's names.
+type boxAndPublic struct{ fakeSource }
+
+func (b boxAndPublic) Box() certs.Source {
+	return fakeSource{certs.Status{Source: "self-signed", CAFingerprint: "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU"}}
+}
+
+func (boxAndPublic) PublicHosts() []string { return []string{"nas.example.invalid"} }
+
+// GET /api/v1/app-link answers the link of the server's node, its CA and
+// its own addresses, with its QR code; none without an address. The
+// request's Host is in neither.
+func TestAppLink(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, stored(), withCubes(), withOptions(Options{Token: "secret",
+		TLS: boxAndPublic{fakeSource{certs.Status{Source: "files"}}}, PublicURL: "https://heating.example.invalid"}))
+	var v appLinkView
+	// before the listener is known: the public URL alone
+	if code := getJSON(t, r.ts, "secret", "/api/v1/app-link", &v); code != 200 || len(v.Addresses) != 1 || v.Addresses[0] != "https://heating.example.invalid/" {
+		t.Fatalf("%d %+v", code, v)
+	}
+	r.s.SetAPIAddr(&net.TCPAddr{IP: net.ParseIP("192.0.2.7"), Port: 62910})
+	if code := getJSON(t, r.ts, "secret", "/api/v1/app-link", &v); code != 200 {
+		t.Fatalf("%d", code)
+	}
+	want := "https://app.massimo.metaworx.ch/add#v=1&n=" + r.st.NodeID() + "&ca=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU" +
+		"&a=https://heating.example.invalid/&a=https://nas.example.invalid:62910/&a=https://192.0.2.7:62910/&name="
+	if !strings.HasPrefix(v.Link, want) || len(v.Addresses) != 3 {
+		t.Errorf("the link %q, want %q…", v.Link, want)
+	}
+	if qr, err := qrcode.PNGURL(v.Link); err != nil || v.QR != qr {
+		t.Errorf("the picture is not the link's: %v", err)
+	}
+	if strings.Contains(v.Link, "127.0.0.1") {
+		t.Errorf("the request's address is in the link: %q", v.Link)
+	}
+	if code := getJSON(t, r.ts, "", "/api/v1/app-link", &v); code != 401 {
+		t.Errorf("without a sign-in: %d", code)
+	}
+}
+
+func TestAppLinkNone(t *testing.T) {
+	t.Parallel()
+	for name, opts := range map[string][]startOpt{
+		"no store":   {withCubes(), withOptions(Options{Token: "secret", PublicURL: "https://heating.example.invalid"})},
+		"no address": {stored(), withCubes(), withOptions(Options{Token: "secret"})},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := startServer(t, opts...)
+			var v appLinkView
+			if code := getJSON(t, r.ts, "secret", "/api/v1/app-link", &v); code != 200 || v.Link != "" || v.QR != "" || v.Addresses == nil || len(v.Addresses) != 0 {
+				t.Errorf("%d %+v", code, v)
+			}
+		})
+	}
+}

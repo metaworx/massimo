@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package main
+
+// massimo link: the link that adds this server to the Android app and its
+// QR code, on the box, for the first device (AP ServerTrust, "The link
+// and its code"). It reads what GET /api/v1/app-link takes, from the
+// settings, the data directory and the store, beside a running server, so
+// it needs no sign-in; like store and tls, it runs as the service user.
+
+import (
+	"cmp"
+	"context"
+	"crypto/x509"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+
+	"golang.org/x/term"
+
+	"go.metaworx.ch/massimo/internal/announce"
+	"go.metaworx.ch/massimo/internal/applink"
+	"go.metaworx.ch/massimo/internal/certs"
+	"go.metaworx.ch/massimo/internal/env"
+	"go.metaworx.ch/massimo/internal/qrcode"
+	"go.metaworx.ch/massimo/internal/serve"
+	"go.metaworx.ch/massimo/internal/store"
+)
+
+// linkInterfaces reads this computer's interfaces; a variable for tests.
+var linkInterfaces = applink.Interfaces
+
+// runLink handles massimo link.
+func runLink(args []string) error {
+	f, ok := stdout.(*os.File)
+	code := ok && term.IsTerminal(int(f.Fd())) && ansiColours(f)
+	return linkCommand(args, stdout, code)
+}
+
+// linkCommand is massimo link writing to w, the QR code before the link
+// where code is true, which a terminal that takes ANSI colours is asked
+// for.
+func linkCommand(args []string, w io.Writer, code bool) error {
+	fl := flag.NewFlagSet("link", flag.ContinueOnError)
+	noCode := fl.Bool("no-qr", false, "print the link alone, without its QR code")
+	fl.Usage = func() {
+		fmt.Fprint(os.Stderr, `usage: massimo link [-no-qr]
+
+The link that adds this server to the Android app, and, on a terminal, its
+QR code, which the phone's camera reads. The app asks before it adds the
+server, and compares no fingerprint: the link names the server's CA. The
+addresses are MASSIMO_PUBLIC_URL, or the address a trusted proxy serves the
+server at, and, where the server listens on the network, those of this
+computer. Run it as the service user, as store and tls.
+
+`)
+		fl.PrintDefaults()
+	}
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	if fl.NArg() > 0 {
+		fl.Usage()
+		return errors.New("link: takes no arguments")
+	}
+	l, err := boxLink()
+	if err != nil {
+		return err
+	}
+	link := l.String()
+	if link == "" {
+		return fmt.Errorf("link: the server has no address a phone could reach it at: set %s, or listen on the network (-listen, MASSIMO_LISTEN)", env.PublicURL)
+	}
+	if code && !*noCode {
+		qr, err := qrcode.Terminal(link)
+		if err != nil {
+			return fmt.Errorf("link: %w", err)
+		}
+		fmt.Fprintf(w, "%s\n", qr)
+	}
+	fmt.Fprintln(w, link)
+	return nil
+}
+
+// boxLink is what a link says of the server of the data directory.
+func boxLink() (applink.Link, error) {
+	var l applink.Link
+	st, err := openStoreToRead()
+	if errors.Is(err, fs.ErrNotExist) {
+		return l, fmt.Errorf("link: no store in %s yet: serve makes it at its first start", dataDir())
+	}
+	if err != nil {
+		return l, fmt.Errorf("link: %w", err)
+	}
+	defer st.Close()
+	l.Node = st.NodeID()
+	proxied, err := st.SettingString(context.Background(), store.ProxiedURLKey)
+	if err != nil {
+		proxied = "" // no proxy seen
+	}
+	var ca *x509.Certificate
+	if ca, err = certs.ReadCA(dataDir()); err == nil {
+		l.CA = certs.KeyFingerprint(ca.RawSubjectPublicKeyInfo)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return l, fmt.Errorf("link: %w", err)
+	}
+	host, _ := os.Hostname()
+	l.Name = announce.InstanceName(host)
+	// where the running server listens, else where the settings say
+	listen := cmp.Or(os.Getenv("MASSIMO_LISTEN"), "127.0.0.1:8099")
+	if f, err := serve.ReadAPIFile(dataDir()); err == nil && f.Node == l.Node && f.Listen != "" {
+		listen = f.Listen
+	}
+	hosts, err := serve.PublicHosts(tlsSettings(), dataDir())
+	if err != nil {
+		fmt.Fprintf(stderr, "note:          the public certificate cannot be read, so its names are not in the link: %v\n", err)
+	}
+	l.Addresses = applink.Addresses(applink.Reach{PublicURL: os.Getenv(env.PublicURL), ProxiedURL: proxied, PublicHosts: hosts,
+		Listen: listen, Node: l.Node, Interfaces: linkInterfaces()})
+	return l, nil
+}

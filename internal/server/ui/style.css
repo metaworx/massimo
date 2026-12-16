@@ -628,6 +628,8 @@ body.scrolled #pending { display: none !important; }
 .sys-sub { border-top: 1px solid var(--line); padding: 8px 0; }
 .sys-sub > summary { gap: 2px 10px; align-items: baseline; }
 .sys-sub > summary > .muted { font-size: 0.85rem; }
+/* the code of the link that adds the server to the app: the SVG draws its own white margin */
+.app-link-qr { display: block; width: min(100%, 260px); height: auto; margin: 8px 0; }
 .sys-sub[open] > summary { margin-bottom: 6px; }
 /* the credits: an entry a fold as the store's (sys-sub), indented under
    its head, its licence's texts each in a box that scrolls */
@@ -2837,6 +2839,8 @@ massimo-week-program { display: contents; }
   .server-info .kv { grid-template-columns: 11em minmax(0, 1fr); }
 }
 .server-node-facts + .server-info-head { margin-top: 16px; }
+.server-app-link-fold { margin-top: 16px; }
+.server-app-link-fold > summary { cursor: pointer; }
 /* the take-on of another server answering at the addresses, above
    Connection's form, as the sign-in card's Keep it open (.keep-open) and
    apart from the form by a rule (connect.js fillTakeOn, D164-C; drawn by
@@ -2866,6 +2870,9 @@ massimo-week-program { display: contents; }
 /* a CA key's fingerprint is base64, with no colons to break after (connect.js keyForm) */
 .fp-row .copy-pair > .tls-fp.ca-key, .server-info .kv .copy-pair > .tls-fp.ca-key { word-break: break-all; }
 #fp-dialog.fp-changed #fp-title { color: var(--bad); }
+/* the question of a link that adds a server: its name and addresses, which the link's maker chose, wrap anywhere */
+.link-name { font-weight: 600; overflow-wrap: anywhere; }
+.link-addresses { overflow-wrap: anywhere; margin: 4px 0 12px; padding-left: 20px; }
 
 /* 👤 → Notifications (notify.js): its groups as My settings' (.col-group),
    a row per kind, and a row per device of the user */

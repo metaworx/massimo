@@ -2904,6 +2904,18 @@ The certificate's readings keep their count and their pace through an event's re
 where an event's read finds the certificate being read and nothing reading it,
 as after a restart, the readings start anew, their count at none.
 
+Above the credits, a fold **Add to the Android app** shows the link
+that adds this server to the app and its QR code
+(`GET /api/v1/app-link`, docs/api-v1.md), read as the fold is first opened:
+the phone's camera opens the link, or it is pasted into the app's Add form,
+and the app asks before it adds the server,
+comparing no fingerprint, since the link names the server's CA.
+The link is shown with its copy icon.
+Where the server has no address a phone could reach it at,
+the fold says to set `MASSIMO_PUBLIC_URL` or to listen on the network;
+a read that fails says why, with **Try again**.
+`massimo link` prints the same on the box.
+
 ## System settings
 
 ☰ → **System settings** holds what is the server's,

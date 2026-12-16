@@ -106,9 +106,21 @@
 //            waits, forgetAll names those servers, and session(id, url)
 //            takes the server's pending entries first, as a server that
 //            takes codes does, its entries gone from the list
-//   contract for kind "connect", the contract's version, 11 by default; 6
+//   contract for kind "connect", the contract's version, 12 by default; 6
 //            leaves out version 7's about, exit and keep, 8 version 9's
-//            takeNode, 9 version 10's backOpen
+//            takeNode, 9 version 10's backOpen, 11 version 12's readLink,
+//            followLink, takeLink and appLink
+//   links    by text, what readLink(text) answers (contract version 12):
+//            the app reads the link's form (Link.kt), the fake answers what
+//            the test gives, {node, ca, name, addresses} or {error}; null
+//            for a text the map does not have
+//   followed by address, what followLink answers, as links
+//   appLinks by server id, what appLink(id, url) answers, as the app asks
+//            the server with the session held: {link, qr}, "error:<message>",
+//            or nothing for none
+//   pending  what takeLink answers in turn, the links of intents; a test
+//            gives a further one with window.__fakeBridge.link(answer),
+//            which sends the event "link"
 //   appVersion the app's version about() gives, "0.18.0-test" by default
 //   canStrong false for a phone without a strong biometric enrolled, as
 //            about()'s can says (true by default)
@@ -415,7 +427,7 @@
   let seq = 0;
   const stores = copy(cfg.storeLogin || [true]);
   window.massimo = {
-    version: cfg.contract || 11,
+    version: cfg.contract || 12,
     servers() {
       call("servers");
       return later(rec.servers.map(shown));
@@ -569,6 +581,32 @@
       return later(rec.settings, 20);
     },
   };
+  if (!(cfg.contract < 12)) {
+    // version 12: the link that adds a server (AP ServerTrust, "The link and its code")
+    rec.pending = copy(cfg.pending || []);
+    rec.link = (v) => {
+      rec.pending.push(v);
+      window.dispatchEvent(new CustomEvent("massimo", { detail: { type: "link" } }));
+    };
+    Object.assign(window.massimo, {
+      readLink(text) {
+        call("readLink", text);
+        return later((cfg.links || {})[text] || null);
+      },
+      followLink(address) {
+        call("followLink", address);
+        return later((cfg.followed || {})[address] || null);
+      },
+      takeLink() {
+        call("takeLink");
+        return later(rec.pending.length ? rec.pending.shift() : null);
+      },
+      appLink(id, url) {
+        call("appLink", id, url);
+        return answerOf((cfg.appLinks || {})[id] || null, 20);
+      },
+    });
+  }
   if (!(cfg.contract < 7)) {
     // version 7: the app's version, Exit and Store login (AP MobileApp, Block 19)
     Object.assign(window.massimo, {

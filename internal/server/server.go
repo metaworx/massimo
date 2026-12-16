@@ -39,6 +39,7 @@
 //	POST /api/v1/cubes/{sn}/reboot                   restart the Cube with a UDP R (cube_reboot.go)
 //	POST /api/v1/cubes/{sn}/clock                    set the Cube's clock and its devices' to the server's (cube_clock.go)
 //	GET  /api/v1/system                              how the server is installed, the computer, the caller's address (system_api.go)
+//	GET  /api/v1/app-link                            the link that adds the server to the Android app, and its QR code (app_link_api.go)
 //	GET  /api/v1/update                              newest signed release on the update channel
 //	POST /api/v1/update                              ask the update helper to install it (needs a token), a backup of the server first (update_backup.go)
 //	PUT  /api/v1/update/answer                       answer the question of the automatic update: now, tonight or skip (update_answer.go)
@@ -1829,6 +1830,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/cubes/{sn}/pairing", "read", s.getPairing)
 	api("DELETE /api/v1/cubes/{sn}/pairing", "pair", s.stopPairing)
 	api("GET /api/v1/system", "read", s.getSystem)
+	api("GET /api/v1/app-link", "read", s.getAppLink)
 	api("GET /api/v1/update", "read", s.getUpdate)
 	api("POST /api/v1/update", "update", s.startUpdate)
 	api("PUT /api/v1/update/answer", "update", s.putUpdateAnswer)

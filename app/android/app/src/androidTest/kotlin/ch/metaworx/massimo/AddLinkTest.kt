@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package ch.metaworx.massimo
+
+import android.content.Intent
+import android.net.Uri
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * A link adds a server without a fingerprint to compare, after asking (AP
+ * ServerTrust, Block 10): the app's own component is started with the link,
+ * as the app's host, not verified here, would hand it over.
+ */
+class AddLinkTest : EmulatorTest() {
+    @Test
+    fun aLinkThatStartsTheAppAsksThenAddsWithoutAFingerprint() {
+        val t = Rig.a
+        val ca = caOf(t)
+        relaunch(view(link(t, nodeOf(t), ca)))
+        asked(t)
+        assertEquals("no server before the answer", 0, servers().length())
+
+        page.click("#link-add")
+        Wait.until("the server added") { servers().length() == 1 }
+        val s = servers().getJSONObject(0)
+        assertEquals(t.url, s.getString("lan"))
+        assertEquals("the CA pinned, from the link's fingerprint and the certificate shown", ca, s.getString("ca_fingerprint"))
+        assertEquals("no fingerprint asked", "false", page.eval("document.getElementById('fp-dialog').open", "the trust question's sheet"))
+        ready(s.getString("id"))
+    }
+
+    @Test
+    fun aLinkOfAnotherCaOrAnotherNodeAsksTheTrustQuestion() {
+        val t = Rig.a
+        for ((what, link) in listOf("another CA" to link(t, nodeOf(t), caOf(Rig.b)), "another node" to link(t, nodeOf(Rig.b), caOf(t)))) {
+            open(link)
+            asked(t)
+            page.click("#link-add")
+            page.waitFor("document.getElementById('fp-dialog').open", "the trust question, of $what")
+            page.click("#fp-cancel")
+            page.waitFor("!document.getElementById('fp-dialog').open", "the question answered")
+            assertEquals("nothing added, of $what", 0, servers().length())
+        }
+    }
+
+    @Test
+    fun aLinkOfASavedServerChangesNothingAndANewerOneSaysSo() {
+        val t = Rig.a
+        val id = add(t, A)
+        ready(id)
+        val before = server(id).toString()
+
+        open(link(t, nodeOf(t), caOf(t)).replace("127.0.0.1", "localhost"))
+        toast("connect.knownNotChanged")
+        assertEquals("no question", "false", page.eval("document.getElementById('link-dialog').open", "the link's question"))
+        assertEquals(1, servers().length())
+        assertEquals("nothing of the server changed", JSONObject(before).getString("lan"), server(id).getString("lan"))
+        assertEquals(JSONObject(before).optString("ca_fingerprint"), server(id).optString("ca_fingerprint"))
+        assertEquals("", server(id).getString("remote"))
+
+        open("massimo:add?v=2&n=${nodeOf(t)}")
+        toast("connect.link.newer")
+    }
+
+    // A server's page brings up no question by itself: a link of the app's host that it navigates to with no tap goes
+    // nowhere, neither into the app nor into the browser.
+    @Test
+    fun aServersPageThatNavigatesToALinkByItselfGoesNowhere() {
+        val t = Rig.a
+        val id = add(t, A)
+        tap(id)
+        card(t)
+        val link = link(t, OTHER_NODE, caOf(t))
+        page.eval("setTimeout(() => { location.href = ${q(link)}; }, 0); 1", "the page's own navigation")
+        // long enough for Android to have put another window in front
+        assertFalse("another app came to the front", Wait.within(LOOK_MS) { Rig.device.currentPackageName != Rig.app.packageName })
+        assertTrue(page.url(), page.url().startsWith(t.origin))
+    }
+
+    private fun nodeOf(t: Target): String {
+        val (code, body) = Host(t).get("healthz", Rig.auditKey)
+        assertEquals("GET /healthz at ${t.url}", 200, code)
+        return JSONObject(body).getString("node_id")
+    }
+
+    // the link of [t] as its server writes one: the CA's fingerprint in the base64 of the URL's alphabet
+    private fun link(t: Target, node: String, ca: String): String {
+        val hash = ca.removePrefix("SHA256:").replace('+', '-').replace('/', '_')
+        return "https://${Link.HOST}/add#v=1&n=$node&ca=$hash&a=${t.url}&name=Linked"
+    }
+
+    private fun view(link: String): Intent =
+        Intent(Intent.ACTION_VIEW, Uri.parse(link), Rig.app, MainActivity::class.java)
+
+    // open hands the link to the app that runs, as a tap in another app does (onNewIntent); am splits its line at spaces
+    // alone, and a link holds none
+    private fun open(link: String) {
+        Rig.device.executeShellCommand("am start -a android.intent.action.VIEW -d $link -n ${Rig.app.packageName}/${MainActivity::class.java.name}")
+    }
+
+    // asked waits for the question of the link of [t], with the name and the address as the link gives them
+    private fun asked(t: Target) {
+        page.waitFor("!!document.getElementById('link-dialog') && document.getElementById('link-dialog').open", "the question of the link")
+        assertEquals("Linked", page.text("#link-name"))
+        assertEquals(t.url, page.text("#link-addresses li"))
+    }
+
+    private fun toast(key: String) {
+        page.waitFor(
+            "!document.getElementById('toast').classList.contains('hidden') && document.getElementById('toast').textContent.includes(t(${q(key)}, { name: ${q(A)} }))",
+            "the toast of $key",
+        )
+    }
+
+    private companion object {
+        const val LOOK_MS = 5_000L
+        const val OTHER_NODE = "01999999-0000-7000-8000-000000000001"
+    }
+}

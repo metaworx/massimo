@@ -74,7 +74,7 @@
     });
   }
 
-  const api = { version: 11 };
+  const api = { version: 12 };
   if (kind === "connect") {
     api.servers = () => call("servers");
     api.save = (server) => call("save", server);
@@ -110,6 +110,10 @@
     // whether anything on the page is open that Back closes: the app's back callback is on while it is, and sends the event
     // back (version 10)
     api.backOpen = (open) => call("backOpen", open === true);
+    // the link that adds a server: a text read as one, an https address followed to one, and an intent's (version 12)
+    api.readLink = (text) => call("readLink", String(text));
+    api.followLink = (text) => call("followLink", String(text));
+    api.takeLink = () => call("takeLink");
   } else {
     api.token = () => call("token");
     api.setToken = (t) => call("setToken", t === undefined ? null : t);
