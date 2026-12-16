@@ -4,8 +4,12 @@
 package ch.metaworx.massimo
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.io.Closeable
 import java.io.IOException
+import java.security.cert.CertificateException
+import java.util.concurrent.CountDownLatch
 
 /** LinkTest reads the link that adds a server, and follows one without its data (AP ServerTrust, Block 10). */
 class LinkTest {
@@ -71,6 +75,27 @@ class LinkTest {
             "$base#v=1&n=$node&a=https://heating.example.invalid",
             "$base#v=1&n=$node&a=javascript:alert(1)",
             "$base#v=1&n=$node&a=https://appassets.androidplatform.net/",
+            // printable ASCII alone: a path that reorders or hides what the question shows, and a space
+            "$base#v=1&n=$node&a=https://heating.example.invalid/%E2%80%AE/",
+            "$base#v=1&n=$node&a=https://heating.example.invalid/%E2%80%8B/",
+            "$base#v=1&n=$node&a=https://heating.example.invalid/%C3%A4/",
+            "$base#v=1&n=$node&a=https://heating.example.invalid/%20/",
+            // no port there is
+            "$base#v=1&n=$node&a=https://heating.example.invalid:0/",
+            "$base#v=1&n=$node&a=https://heating.example.invalid:65536/",
+            // the phone itself, however it is written
+            "$base#v=1&n=$node&a=https://127.0.0.1:62910/",
+            "$base#v=1&n=$node&a=https://127.8.9.1/",
+            "$base#v=1&n=$node&a=https://0.0.0.0/",
+            "$base#v=1&n=$node&a=https://127.1/",
+            "$base#v=1&n=$node&a=https://2130706433/",
+            "$base#v=1&n=$node&a=https://0177.0.0.1/",
+            "$base#v=1&n=$node&a=https://LocalHost./",
+            "$base#v=1&n=$node&a=https://box.localhost:62910/",
+            "$base#v=1&n=$node&a=https://ip6-localhost/",
+            "$base#v=1&n=$node&a=https://%5B::1%5D:62910/",
+            "$base#v=1&n=$node&a=https://%5B::%5D/",
+            "$base#v=1&n=$node&a=https://%5B::ffff:127.0.0.1%5D/",
         )
         ) {
             assertEquals(text, Link.Read.Bad, of(text))
@@ -88,6 +113,12 @@ class LinkTest {
     }
 
     @Test
+    fun addressesThatStay() {
+        val kept = listOf("https://10.0.2.2:1/", "https://192.168.1.20:65535/", "https://massimo-00000001.local:62910/", "https://127.example.invalid/")
+        assertEquals(kept, (of("$base#v=1&n=$node" + kept.joinToString("") { "&a=$it" }) as Link.Read.Of).server.addresses)
+    }
+
+    @Test
     fun addressesAreLimited() {
         val many = (1..40).joinToString("") { "&a=https://192.0.2.$it/" }
         assertEquals(Link.MAX_ADDRESSES, (of("$base#v=1&n=$node$many") as Link.Read.Of).server.addresses.size)
@@ -100,6 +131,27 @@ class LinkTest {
         assertEquals(80, name("x".repeat(300)).length)
         assertEquals("<b>x</b>", name("%3Cb%3Ex%3C/b%3E"))
         assertEquals("a+b", name("a+b"))
+        // nothing that draws nothing: the Hangul fillers and the empty Braille pattern
+        assertEquals("ab", name("a%E3%85%A4%E2%A0%80%E1%85%9F%E1%85%A0%EF%BE%A0b"))
+        // two combining marks on a character at most, however many are sent, also with a hidden one between
+        val mark = "%CC%81"
+        assertEquals("e\u0301\u0301a\u0301", name("e$mark$mark$mark%E2%80%8B${mark}a$mark"))
+    }
+
+    // What Server info asks the server for: its link and code, or, at a server before the link, which has no such route,
+    // that it has none; any other refusal stays a failure.
+    @Test
+    fun theLinkAServerMakes() {
+        FakeServer().use { server ->
+            val api = ServerApi("Massimo/test", { _, _, _ -> throw CertificateException("not trusted") })
+            val link = api.appLink(server.base, Pin(), "session-anna")
+            assertEquals("$base#v=1", link.getString("link"))
+            assertEquals("data:image/png;base64,AAAA", link.getString("qr"))
+            server.answering = { 404 }
+            assertEquals("""{"unsupported":true}""", api.appLink(server.base, Pin(), "session-anna").toString())
+            server.answering = { 403 }
+            assertThrows(ServerApi.Failed::class.java) { api.appLink(server.base, Pin(), "session-anna") }
+        }
     }
 
     // the addresses asked, and what each answers
@@ -157,6 +209,31 @@ class LinkTest {
             assertEquals(reply.toString(), Link.Read.Plain, Link.follow(start, Web(mapOf(start to reply))))
         }
         assertEquals(Link.Read.Plain, Link.follow(start, Web(emptyMap())))
+    }
+
+    // A host that never ends its answer holds no follow: it ends with the whole time, and the request under way is closed.
+    @Test(timeout = 20_000)
+    fun theWholeFollowIsBounded() {
+        val held = CountDownLatch(1)
+        var closed = 0
+        class Drip : (String) -> Link.Reply, Closeable {
+            override fun invoke(url: String): Link.Reply {
+                if (url == "https://example.org/a") return Link.Reply(302, "/b")
+                held.await()
+                return Link.Reply(200, null)
+            }
+
+            override fun close() {
+                closed++
+            }
+        }
+        try {
+            assertEquals("at the first request", Link.Read.Plain, Link.follow("https://example.org/b", Drip(), 200))
+            assertEquals("after a redirect", Link.Read.Empty, Link.follow("https://example.org/a", Drip(), 200))
+            assertEquals(2, closed)
+        } finally {
+            held.countDown()
+        }
     }
 
     @Test

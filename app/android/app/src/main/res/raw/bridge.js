@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The Massimo Authors
 
 // The Massimo app's bridge, window.massimo (docs/app.md, contract
-// version 11). The Android shell injects this script at the document's
+// version 12). The Android shell injects this script at the document's
 // start into the connect page and into the page of the server it opened,
 // and calls it with the page's kind, "connect" or "server". The calls go as messages over the
 // channel the shell adds, window.massimoChannel, which answers each one;
@@ -114,6 +114,8 @@
     api.readLink = (text) => call("readLink", String(text));
     api.followLink = (text) => call("followLink", String(text));
     api.takeLink = () => call("takeLink");
+    // the link that adds this server to another phone, with its code, asked of the server with the session held (version 12)
+    api.appLink = (id, url) => call("appLink", id, url);
   } else {
     api.token = () => call("token");
     api.setToken = (t) => call("setToken", t === undefined ? null : t);

@@ -85,6 +85,7 @@ const conn = {
   menu: null, // the list's ☰ (MassimoParts.menu), once drawn
   toastServer: null, // the id of the server the toast says does not answer (say)
   linking: false, // a link an intent carried is being asked about (takeLinks)
+  listed: false, // the list of servers is read: a link may be checked against it
 };
 
 // back is what the page last told the app (backOpen, contract version 10;
@@ -1510,6 +1511,10 @@ async function askAppLink(body, id, url) {
     line(t("applink.signIn"), "muted");
     return false;
   }
+  if (v.unsupported) {
+    line(t("applink.unsupported"), "muted");
+    return true;
+  }
   if (!v.link) {
     line(t("applink.none"), "muted");
     return true;
@@ -1518,7 +1523,7 @@ async function askAppLink(body, id, url) {
   code.alt = t("applink.qrAlt");
   if (String(v.qr).startsWith("data:image/png;base64,")) code.src = v.qr;
   body.replaceChildren(textEl("p", t("applink.intro"), "server-fact"), code,
-    infoFacts([{ name: t("applink.link"), value: v.link, copy: { cls: "app-link-text", name: t("applink.copy") } }]));
+    infoFacts([{ name: t("applink.link"), value: v.link, copy: { cls: "app-link-text" } }]));
   return true;
 }
 
@@ -2670,7 +2675,8 @@ function onBridgeEvent(ev) {
   else if (d.type === "refresh") whileBusy($("probe-btn"), probeAll);
   else if (d.type === "core") renderCore(d.status);
   else if (d.type === "back") onBack();
-  else if (d.type === "link") takeLinks();
+  // one before the list is read waits for init's own takeLinks: a saved node would not be known
+  else if (d.type === "link" && conn.listed) takeLinks();
 }
 
 async function init() {
@@ -2709,6 +2715,7 @@ async function init() {
   search();
   initApp();
   initCore();
+  conn.listed = true;
   takeLinks();
 }
 

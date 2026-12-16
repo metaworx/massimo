@@ -11,8 +11,6 @@ package main
 
 import (
 	"cmp"
-	"context"
-	"crypto/x509"
 	"errors"
 	"flag"
 	"fmt"
@@ -28,7 +26,6 @@ import (
 	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/qrcode"
 	"go.metaworx.ch/massimo/internal/serve"
-	"go.metaworx.ch/massimo/internal/store"
 )
 
 // linkInterfaces reads this computer's interfaces; a variable for tests.
@@ -98,12 +95,8 @@ func boxLink() (applink.Link, error) {
 	}
 	defer st.Close()
 	l.Node = st.NodeID()
-	proxied, err := st.SettingString(context.Background(), store.ProxiedURLKey)
-	if err != nil {
-		proxied = "" // no proxy seen
-	}
-	var ca *x509.Certificate
-	if ca, err = certs.ReadCA(dataDir()); err == nil {
+	ca, err := certs.ReadCA(dataDir())
+	if err == nil {
 		l.CA = certs.KeyFingerprint(ca.RawSubjectPublicKeyInfo)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return l, fmt.Errorf("link: %w", err)
@@ -119,7 +112,7 @@ func boxLink() (applink.Link, error) {
 	if err != nil {
 		fmt.Fprintf(stderr, "note:          the public certificate cannot be read, so its names are not in the link: %v\n", err)
 	}
-	l.Addresses = applink.Addresses(applink.Reach{PublicURL: os.Getenv(env.PublicURL), ProxiedURL: proxied, PublicHosts: hosts,
+	l.Addresses = applink.Addresses(applink.Reach{PublicURL: os.Getenv(env.PublicURL), PublicHosts: hosts,
 		Listen: listen, Node: l.Node, Interfaces: linkInterfaces()})
 	return l, nil
 }

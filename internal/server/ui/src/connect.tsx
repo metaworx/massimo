@@ -216,8 +216,8 @@ export interface InfoFact {
   mono?: boolean;
   cls?: string;
   fingerprint?: FingerprintFact;
-  /** A value that copies itself on a tap, its copy named name. */
-  copy?: { cls: string; name: string };
+  /** A value that copies itself on a tap, its copy named after the value, so that the name holds the text shown. */
+  copy?: { cls: string };
 }
 
 /**
@@ -243,7 +243,7 @@ function facts(host: HTMLElement, rows: InfoFact[]): void {
   const list: Fact[] = rows.map((r) => [
     r.name,
     r.fingerprint ? <Fingerprint fp={r.value} cls={r.fingerprint.cls} name={r.fingerprint.name} />
-      : r.copy ? <Copy text={r.value} name={r.copy.name} cls={"mono " + r.copy.cls} icon /> : r.value,
+      : r.copy ? <Copy text={r.value} cls={"mono " + r.copy.cls} icon /> : r.value,
     r.mono,
     r.cls,
   ]);

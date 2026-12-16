@@ -56,7 +56,7 @@ func (s *Server) appLink() applink.Link {
 	}
 	host, _ := hostName()
 	l.Name = announce.InstanceName(host)
-	r := applink.Reach{PublicURL: s.opts.PublicURL, ProxiedURL: s.ProxiedURL(), Node: l.Node}
+	r := applink.Reach{PublicURL: s.opts.PublicURL, Node: l.Node}
 	if src, ok := s.opts.TLS.(interface{ PublicHosts() []string }); ok {
 		r.PublicHosts = src.PublicHosts()
 	}

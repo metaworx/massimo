@@ -835,6 +835,10 @@ An unknown `type` is ignored by the page.
     with the trust question, and takes nothing from the link but the addresses;
   - a link's other addresses are saved beside the verified one
     only where a CA is pinned, which every later request checks;
+  - an address is taken only of printable ASCII, at a port there is,
+    and never the phone's own (a loopback address or `localhost`);
+    a name keeps no character that hides, reorders or draws nothing,
+    and two combining marks on a character at most;
   - a version the app does not know is refused with a message,
     and keys it does not know are ignored.
 
@@ -847,6 +851,8 @@ An unknown `type` is ignored by the page.
   where nothing answers, `followLink` asks it where it moved.
   A tapped `https://app.massimo.metaworx.ch` address without data is followed
   the same way; the app requests no other host for an intent.
+  All of a following takes 15 seconds at most,
+  whatever each answer does.
 - **Adding by address.**
   A URL is probed as it is (with `/` added);
   `host:port` as `https://` and then `http://`;

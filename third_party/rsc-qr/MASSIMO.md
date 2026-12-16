@@ -14,7 +14,7 @@ Left out: the root package, which draws images and PNG files;
 `libqrencode`, a cgo binding, which Massimo's builds without cgo cannot use;
 `coding/gen.go`, which generated a table of `coding/qr.go`;
 and the tests, those of `coding` comparing with `libqrencode`.
-The tests of `internal/totp` and `internal/applink` check what Massimo
+The tests of `internal/totp` and `internal/qrcode` check what Massimo
 draws with it.
 
 `internal/qrcode` picks the smallest version that holds a text, as the root

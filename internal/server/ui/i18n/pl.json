@@ -730,6 +730,7 @@
   "applink.failed": "Nie udało się wczytać linku: {error}",
   "applink.link": "Link",
   "applink.signIn": "Zaloguj się na tym serwerze, aby zobaczyć jego link.",
+  "applink.unsupported": "Ten serwer nie tworzy linku: działa na nim wcześniejsza wersja Massimo.",
 
   "update.title": "Aktualizacja oprogramowania",
   "update.check": "Sprawdź aktualizacje",

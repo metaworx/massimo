@@ -3,11 +3,20 @@
 
 package ch.metaworx.massimo
 
+import java.io.Closeable
 import java.io.IOException
+import java.net.InetAddress
 import java.net.URI
 import java.net.URL
 import java.net.URLDecoder
+import java.net.UnknownHostException
 import java.util.Base64
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import javax.net.ssl.HttpsURLConnection
 
 /**
@@ -33,7 +42,16 @@ object Link {
     private const val MAX_ADDRESS = 200
     private const val MAX_NAME = 80
     private const val MAX_HOPS = 5
+    private const val MAX_MARKS = 2
     private const val TIMEOUT_MS = 4000
+
+    /** FOLLOW_MS is how long a whole [follow] takes at most, whatever each of its answers does. */
+    const val FOLLOW_MS = 15_000L
+
+    // letters and signs that draw nothing: the Hangul fillers and the empty Braille pattern
+    private val blanks = setOf(0x115F, 0x1160, 0x2800, 0x3164, 0xFFA0)
+    private val quad = Regex("""((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])""")
+    private val own = setOf("localhost", "localhost.localdomain", "localhost6", "localhost6.localdomain6", "ip6-localhost", "ip6-loopback")
     private val nodes = Regex("""[A-Za-z0-9._-]{1,64}""")
     private val hashes = Regex("""[A-Za-z0-9_-]{43}""")
     private val digits = Regex("""[0-9]+""")
@@ -117,36 +135,63 @@ object Link {
         return "SHA256:" + Base64.getEncoder().withoutPadding().encodeToString(Base64.getUrlDecoder().decode(value))
     }
 
-    // an address the app may save, over https alone; null for any other
+    // an address the app may save, over https alone, of printable ASCII, so that the question shows it as it is, at a
+    // port there is, and not the phone's own; null for any other
     private fun address(value: String): String? {
-        if (value.length > MAX_ADDRESS || !value.startsWith("https://")) return null
-        return try {
+        if (value.length > MAX_ADDRESS || !value.startsWith("https://") || value.any { it !in '!'..'~' }) return null
+        val saved = try {
             ServerStore.address(value)
         } catch (e: BridgeException) {
-            null
+            return null
         }
+        val u = URI(saved)
+        if (u.port != -1 && u.port !in 1..65535) return null
+        return saved.takeUnless { phoneItself(u.host) }
+    }
+
+    // whether [host] is the phone's own: a loopback address, or the unspecified one, which reaches it too. A name's last
+    // label starts with no digit; a number is a dotted quad written in full, any other being read by each resolver its
+    // own way. No name is resolved.
+    private fun phoneItself(host: String): Boolean {
+        val h = host.lowercase().removePrefix("[").removeSuffix("]").trimEnd('.')
+        if (':' in h) {
+            return try {
+                InetAddress.getByName(h).let { it.isLoopbackAddress || it.isAnyLocalAddress }
+            } catch (e: UnknownHostException) {
+                true
+            }
+        }
+        if (h.substringAfterLast('.').firstOrNull()?.isDigit() != true) return h in own || h.endsWith(".localhost")
+        return !quad.matches(h) || h.substringBefore('.').toInt().let { it == 0 || it == 127 }
     }
 
     // a name as it is shown: no control or format character, among them those
-    // that reorder a text, its spaces single, and no more than MAX_NAME
+    // that reorder a text, none that draws nothing, no more than MAX_MARKS
+    // combining marks on a character, its spaces single, and no more than
+    // MAX_NAME
     private fun shown(value: String): String {
         val kept = StringBuilder()
         var i = 0
         var n = 0
+        var marks = 0
         while (i < value.length && n < MAX_NAME) {
             val c = value.codePointAt(i)
             i += Character.charCount(c)
             val space = Character.isWhitespace(c) || Character.isSpaceChar(c)
-            val hidden = when (Character.getType(c).toByte()) {
+            val type = Character.getType(c).toByte()
+            val hidden = c in blanks || when (type) {
                 Character.CONTROL, Character.FORMAT, Character.SURROGATE, Character.UNASSIGNED, Character.PRIVATE_USE -> true
                 else -> false
             }
+            val mark = type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK || type == Character.ENCLOSING_MARK
             if (space) {
                 if (kept.isNotEmpty() && kept.last() != ' ') kept.append(' ')
-            } else if (!hidden) {
-                kept.appendCodePoint(c)
-            } else {
+                marks = 0
+            } else if (hidden || (mark && marks == MAX_MARKS)) {
                 continue
+            } else {
+                kept.appendCodePoint(c)
+                marks = if (mark) marks + 1 else 0
             }
             n++
         }
@@ -163,28 +208,45 @@ object Link {
      * row at most, to `https://` alone, the fragment carried along where the
      * target names none; the body is not read. The first address that holds
      * the data is the link. [Read.Plain] where [text] does not redirect,
-     * [Read.Empty] where it does and leads to no link. To be called for the
-     * user's own act alone.
+     * [Read.Empty] where it does and leads to no link. All of it takes
+     * [within] ms at most: a host that drips its answer is let go, the
+     * request closed where [ask] is [Closeable]. To be called for the user's
+     * own act alone.
      */
-    fun follow(text: String, ask: (String) -> Reply = ::get): Read {
+    fun follow(text: String, ask: (String) -> Reply = Asking(), within: Long = FOLLOW_MS): Read {
         val first = read(text)
         if (first !is Read.Plain) return first
-        var current = text.trim()
+        // a thread for the requests, so that waiting for one can end while it still reads
+        val pool = Executors.newSingleThreadExecutor { r -> Thread(r, "massimo-link").apply { isDaemon = true } }
+        return try {
+            hops(text.trim(), first, ask, pool, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(within))
+        } finally {
+            pool.shutdown()
+        }
+    }
+
+    private fun hops(text: String, first: Read, ask: (String) -> Reply, pool: ExecutorService, deadline: Long): Read {
+        var current = text
         var hops = 0
         while (true) {
             val none = if (hops == 0) first else Read.Empty
+            val url = current.substringBefore('#')
+            val asked = pool.submit(Callable { ask(url) })
             val reply = try {
-                ask(current.substringBefore('#'))
-            } catch (e: IOException) {
+                asked.get((deadline - System.nanoTime()).coerceAtLeast(0), TimeUnit.NANOSECONDS)
+            } catch (e: TimeoutException) {
+                asked.cancel(true)
+                (ask as? Closeable)?.close()
                 return none
-            } catch (e: IllegalArgumentException) {
-                return none
+            } catch (e: ExecutionException) {
+                if (e.cause is IOException || e.cause is IllegalArgumentException) return none
+                throw e
             }
             if (reply.status != 301 && reply.status != 302) return none
             val location = reply.location ?: return none
             if (hops == MAX_HOPS) return Read.Empty
             var target = try {
-                URI(current.substringBefore('#')).resolve(URI(location.trim())).toString()
+                URI(url).resolve(URI(location.trim())).toString()
             } catch (e: java.net.URISyntaxException) {
                 return Read.Empty
             } catch (e: IllegalArgumentException) {
@@ -199,21 +261,31 @@ object Link {
         }
     }
 
-    // get asks [url] as a stranger would: the system's trust alone, no cookie
-    // (the app sets no CookieHandler, and the WebView's cookies are not this
-    // connection's), no redirect followed, and a User-Agent that names
-    // neither the phone nor the app's version
-    private fun get(url: String): Reply {
-        val c = URL(url).openConnection() as HttpsURLConnection
-        c.instanceFollowRedirects = false
-        c.useCaches = false
-        c.connectTimeout = TIMEOUT_MS
-        c.readTimeout = TIMEOUT_MS
-        c.setRequestProperty("User-Agent", "massimo")
-        return try {
-            Reply(c.responseCode, c.getHeaderField("Location"))
-        } finally {
-            c.disconnect()
+    // Asking asks an address as a stranger would: the system's trust alone, no
+    // cookie (the app sets no CookieHandler, and the WebView's cookies are not
+    // this connection's), no redirect followed, and a User-Agent that names
+    // neither the phone nor the app's version. close ends the request under way.
+    private class Asking : (String) -> Reply, Closeable {
+        @Volatile
+        private var open: HttpsURLConnection? = null
+
+        override fun invoke(url: String): Reply {
+            val c = URL(url).openConnection() as HttpsURLConnection
+            open = c
+            c.instanceFollowRedirects = false
+            c.useCaches = false
+            c.connectTimeout = TIMEOUT_MS
+            c.readTimeout = TIMEOUT_MS
+            c.setRequestProperty("User-Agent", "massimo")
+            return try {
+                Reply(c.responseCode, c.getHeaderField("Location"))
+            } finally {
+                c.disconnect()
+            }
+        }
+
+        override fun close() {
+            open?.disconnect()
         }
     }
 }

@@ -183,10 +183,17 @@ class ServerApi(
     /**
      * appLink is the link that adds the server to an app, with its QR code's
      * address (`GET /api/v1/app-link`, AP ServerTrust, Block 10), asked with
-     * [session]: the fields `link` and `qr`, "" where the server has none.
+     * [session]: the fields `link` and `qr`, "" where the server has none, or
+     * `unsupported` alone for a server before the link, which has no such
+     * route (404).
      */
     fun appLink(base: String, pin: Pin, session: String): JSONObject {
-        val o = request("GET", base, "api/v1/app-link", pin, session, null, HttpURLConnection.HTTP_OK)
+        val o = try {
+            request("GET", base, "api/v1/app-link", pin, session, null, HttpURLConnection.HTTP_OK)
+        } catch (e: Failed) {
+            if (e.status != HttpURLConnection.HTTP_NOT_FOUND) throw e
+            return JSONObject().put("unsupported", true)
+        }
         return JSONObject().put("link", ServerStore.str(o, "link")).put("qr", ServerStore.str(o, "qr"))
     }
 

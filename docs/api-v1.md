@@ -7639,8 +7639,7 @@ An app ignores a key it does not know.
 The app also takes the same data as the query of a `massimo:` address.
 
 The addresses are the server's own, never a request's `Host`:
-`MASSIMO_PUBLIC_URL`,
-else the address a trusted proxy serves the server at, over `https`;
+`MASSIMO_PUBLIC_URL`, over `https`;
 then, unless the server listens on a loopback address alone,
 the host names of its public certificate at the port it listens on,
 the addresses it listens on
@@ -7650,6 +7649,11 @@ and those of containers' and virtual machines' bridges,
 IPv6 only where there is no IPv4),
 and the name it announces itself by, `massimo-<id>.local`,
 where it listens on every address.
+
+A box behind a reverse proxy sets `MASSIMO_PUBLIC_URL`
+for the link to carry that address.
+The address a proxied request names is never taken:
+any signed-in user can set it through a proxy that passes its headers on.
 
 ### GET /api/v1/system
 

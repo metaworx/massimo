@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"net"
 	"os"
@@ -43,10 +44,14 @@ func TestLinkCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	node := st.NodeID()
+	// the address a proxied request named, which any signed-in user can set: no part of a link
+	if err := st.SetSetting(context.Background(), store.ProxiedURLKey, "https://foreign.example.invalid"); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// the default listener is the loopback's: no phone reaches it
+	// the default listener is the loopback's: no phone reaches it, and the proxied address is not taken
 	if _, err := run(false); err == nil || !strings.Contains(err.Error(), env.PublicURL) {
 		t.Fatalf("on the loopback: %v", err)
 	}

@@ -14,7 +14,9 @@ import org.junit.Test
 /**
  * A link adds a server without a fingerprint to compare, after asking (AP
  * ServerTrust, Block 10): the app's own component is started with the link,
- * as the app's host, not verified here, would hand it over.
+ * as the app's host, not verified here, would hand it over. A link holds no
+ * loopback address, so it names the servers at 10.0.2.2, the emulator's name
+ * for the host's loopback (tools/app-emulator/servers.sh).
  */
 class AddLinkTest : EmulatorTest() {
     @Test
@@ -28,7 +30,7 @@ class AddLinkTest : EmulatorTest() {
         page.click("#link-add")
         Wait.until("the server added") { servers().length() == 1 }
         val s = servers().getJSONObject(0)
-        assertEquals(t.url, s.getString("lan"))
+        assertEquals(at(t), s.getString("lan"))
         assertEquals("the CA pinned, from the link's fingerprint and the certificate shown", ca, s.getString("ca_fingerprint"))
         assertEquals("no fingerprint asked", "false", page.eval("document.getElementById('fp-dialog').open", "the trust question's sheet"))
         ready(s.getString("id"))
@@ -55,7 +57,8 @@ class AddLinkTest : EmulatorTest() {
         ready(id)
         val before = server(id).toString()
 
-        open(link(t, nodeOf(t), caOf(t)).replace("127.0.0.1", "localhost"))
+        // at another address of the server than the one saved
+        open(link(t, nodeOf(t), caOf(t)))
         toast("connect.knownNotChanged")
         assertEquals("no question", "false", page.eval("document.getElementById('link-dialog').open", "the link's question"))
         assertEquals(1, servers().length())
@@ -91,8 +94,11 @@ class AddLinkTest : EmulatorTest() {
     // the link of [t] as its server writes one: the CA's fingerprint in the base64 of the URL's alphabet
     private fun link(t: Target, node: String, ca: String): String {
         val hash = ca.removePrefix("SHA256:").replace('+', '-').replace('/', '_')
-        return "https://${Link.HOST}/add#v=1&n=$node&ca=$hash&a=${t.url}&name=Linked"
+        return "https://${Link.HOST}/add#v=1&n=$node&ca=$hash&a=${at(t)}&name=Linked"
     }
+
+    // the address of [t] as a link names it
+    private fun at(t: Target): String = t.url.replace("127.0.0.1", "10.0.2.2")
 
     private fun view(link: String): Intent =
         Intent(Intent.ACTION_VIEW, Uri.parse(link), Rig.app, MainActivity::class.java)
@@ -107,7 +113,7 @@ class AddLinkTest : EmulatorTest() {
     private fun asked(t: Target) {
         page.waitFor("!!document.getElementById('link-dialog') && document.getElementById('link-dialog').open", "the question of the link")
         assertEquals("Linked", page.text("#link-name"))
-        assertEquals(t.url, page.text("#link-addresses li"))
+        assertEquals(at(t), page.text("#link-addresses li"))
     }
 
     private fun toast(key: String) {

@@ -722,6 +722,7 @@
   "applink.failed": "De link kon niet worden geladen: {error}",
   "applink.link": "Link",
   "applink.signIn": "Meld je aan bij deze server om de link te zien.",
+  "applink.unsupported": "Deze server maakt geen link: hij draait een eerdere versie van Massimo.",
 
   "update.title": "Software-update",
   "update.check": "Zoeken naar updates",

@@ -723,6 +723,7 @@
   "applink.failed": "Impossibile caricare il link: {error}",
   "applink.link": "Link",
   "applink.signIn": "Accedi a questo server per vederne il link.",
+  "applink.unsupported": "Questo server non crea un link: usa una versione precedente di Massimo.",
 
   "update.title": "Aggiornamento software",
   "update.check": "Cerca aggiornamenti",

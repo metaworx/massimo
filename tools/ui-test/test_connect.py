@@ -1553,6 +1553,7 @@ def test_connect_add_by_a_link(new_context, case, watch, guard):
     add_typed(page, LINK)
     dlg.wait_for(state="visible")
     assert page.locator("#link-name").inner_text() == name
+    assert page.locator("#link-name").evaluate("(e) => getComputedStyle(e).overflow") == "hidden", "a name draws nothing over the addresses"
     assert page.locator("#link-addresses li").all_inner_texts() == [LINK_LAN, LINK_REMOTE]
     assert page.locator("#link-dialog img").count() == 0, "the link's name is text"
     assert page.locator("#link-text").inner_text() == page_text(page, "connect.link.text")
@@ -1644,6 +1645,21 @@ def test_connect_link_of_an_intent(new_context, case, watch, guard):
     assert bridge_calls(page, "save")[-1][1]["node"] == NODE2
 
 
+def test_connect_link_of_an_intent_waits_for_the_list(new_context, case, watch, guard):
+    """A link's event that arrives while the list of servers is still read is
+    asked about once the list is there, so that a link of a saved node asks
+    nothing and changes nothing."""
+    cabin = server("s1", "Cabin", NODE3, remote=HOME_REMOTE)
+    config = {"servers": [cabin], "answers": {HOME_REMOTE: {"node": NODE3}}, "serversMs": 1000}
+    page = open_connect(new_context, guard, watch, config)
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'servers')", 5), "the list asked for"
+    assert page.locator(".server-row").count() == 0, "the list not read yet"
+    page.evaluate(f"window.__fakeBridge.link({json.dumps(a_link(node=NODE3))})")
+    wait_toast(page, KNOWN_NOT_CHANGED[case.lang], bad=True)
+    assert not page.locator("#link-dialog").is_visible(), "no question for a saved node"
+    assert bridge_calls(page, "save") == []
+
+
 def test_connect_add_by_a_link_that_redirects(new_context, case, watch, guard):
     """An https address typed that answers as no server is followed to a
     link, which asks as a link does; one that leads to none says so."""
@@ -1672,9 +1688,10 @@ def test_connect_server_info_shows_the_link(new_context, case, watch, guard):
     home = server("s1", "Home", NODE1, lan=HOME_LAN, session="operator")
     shed = server("s2", "Shed", NODE2, lan=LINK_LAN, session="operator")
     cabin = server("s3", "Cabin", NODE3, remote=LINK_REMOTE)
-    config = {"servers": [home, shed, cabin],
-              "answers": {HOME_LAN: {"node": NODE1}, LINK_LAN: {"node": NODE2}, LINK_REMOTE: {"node": NODE3}},
-              "appLinks": {"s1": {"link": LINK, "qr": png}, "s2": "error:status 403"}}
+    office = server("s4", "Office", NODE4, lan=CABIN_LAN, session="operator")
+    config = {"servers": [home, shed, cabin, office],
+              "answers": {HOME_LAN: {"node": NODE1}, LINK_LAN: {"node": NODE2}, LINK_REMOTE: {"node": NODE3}, CABIN_LAN: {"node": NODE4}},
+              "appLinks": {"s1": {"link": LINK, "qr": png}, "s2": "error:status 403", "s4": {"unsupported": True}}}
     page = open_connect(new_context, guard, watch, config)
     wait_state(page, "Home", STATE[case.lang]["lan"])
     panel = settings_of(page, "Home", "info")
@@ -1697,6 +1714,13 @@ def test_connect_server_info_shows_the_link(new_context, case, watch, guard):
     said.wait_for()
     assert said.inner_text() == page_text(page, "applink.failed", error="status 403")
     close_settings(row(page, "Shed"))
+
+    panel = settings_of(page, "Office", "info")
+    panel.locator(".server-app-link-fold summary").click()
+    none = panel.locator(".server-app-link-body .muted", has_text=page_text(page, "applink.unsupported"))
+    none.wait_for()
+    assert panel.locator(".server-app-link-body .warn-text").count() == 0, "a server before the link is no failure"
+    close_settings(row(page, "Office"))
 
     panel = settings_of(page, "Cabin", "info")
     panel.locator(".server-certificate").wait_for()

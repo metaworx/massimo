@@ -109,10 +109,10 @@ func Name(s string) string {
 // Reach is what the addresses of a link are taken from. None of it is a
 // request's Host or a header of one.
 type Reach struct {
-	// PublicURL is MASSIMO_PUBLIC_URL, and ProxiedURL the address a
-	// trusted proxy serves the server at, the first of the two over https
-	// taken, as the announcement takes its url=.
-	PublicURL, ProxiedURL string
+	// PublicURL is MASSIMO_PUBLIC_URL, taken over https alone. The
+	// address a proxied request names is no part of a link: any signed-in
+	// user can set it (server.ProxiedURL).
+	PublicURL string
 	// PublicHosts are the host names of the public certificate.
 	PublicHosts []string
 	// Listen is the address the API listens on, host:port.
@@ -155,7 +155,7 @@ func Interfaces() []Interface {
 // virtual are the starts of the names of the interfaces that containers
 // and virtual machines of this computer are reached on, which no phone
 // reaches.
-var virtual = []string{"docker", "br-", "veth", "virbr", "cni", "flannel", "vmnet", "vboxnet", "vethernet"}
+var virtual = []string{"docker", "br-", "veth", "virbr", "cni", "flannel", "vmnet", "vboxnet", "vethernet", "lxcbr", "lxdbr", "podman"}
 
 // Addresses are the https:// URLs a link names for a server, each once:
 // the public URL or the trusted proxy's; then, unless the server listens
@@ -172,12 +172,9 @@ func Addresses(r Reach) []string {
 		}
 		out = append(out, u)
 	}
-	for _, u := range []string{r.PublicURL, r.ProxiedURL} {
-		if a, host := address(u); a != "" {
-			add(a)
-			hosts[host] = true
-			break
-		}
+	if a, host := address(r.PublicURL); a != "" {
+		add(a)
+		hosts[host] = true
 	}
 	host, port, err := net.SplitHostPort(r.Listen)
 	if err != nil {

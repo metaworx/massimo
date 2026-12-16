@@ -723,6 +723,7 @@
   "applink.failed": "Le lien n’a pas pu être chargé : {error}",
   "applink.link": "Lien",
   "applink.signIn": "Connectez-vous à ce serveur pour voir son lien.",
+  "applink.unsupported": "Ce serveur ne crée pas de lien : il utilise une version antérieure de Massimo.",
 
   "update.title": "Mise à jour du logiciel",
   "update.check": "Rechercher des mises à jour",

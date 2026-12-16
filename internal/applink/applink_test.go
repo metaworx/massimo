@@ -92,6 +92,9 @@ func interfaces() []Interface {
 		{Name: "eth0", Up: true, IPs: ips("192.0.2.7", "2001:db8::7", "fe80::1")},
 		{Name: "docker0", Up: true, IPs: ips("198.51.100.1")},
 		{Name: "br-0123456789ab", Up: true, IPs: ips("198.51.100.2")},
+		{Name: "lxcbr0", Up: true, IPs: ips("198.51.100.3")},
+		{Name: "lxdbr0", Up: true, IPs: ips("198.51.100.4")},
+		{Name: "podman1", Up: true, IPs: ips("198.51.100.5")},
 		{Name: "wlan0", IPs: ips("203.0.113.9")},
 	}
 }
@@ -110,15 +113,15 @@ func TestAddresses(t *testing.T) {
 		"a name":              {Reach{Listen: "Box.example.invalid:62910"}, []string{"https://box.example.invalid:62910/"}},
 		"loopback":            {Reach{Listen: "127.0.0.1:8099", PublicHosts: []string{"heating.example.invalid"}}, nil},
 		"localhost":           {Reach{Listen: "localhost:8099"}, nil},
-		"loopback behind a proxy": {Reach{Listen: "127.0.0.1:8099", ProxiedURL: "https://proxy.example.invalid/massimo"},
+		"loopback behind a proxy": {Reach{Listen: "127.0.0.1:8099", PublicURL: "https://proxy.example.invalid/massimo"},
 			[]string{"https://proxy.example.invalid/massimo/"}},
-		"the public URL first, once": {Reach{Listen: ":443", PublicURL: "https://heating.example.invalid", ProxiedURL: "https://proxy.example.invalid",
+		"the public URL first, once": {Reach{Listen: ":443", PublicURL: "https://heating.example.invalid",
 			PublicHosts: []string{"Heating.example.invalid", "nas.example.invalid"}},
 			[]string{"https://heating.example.invalid/", "https://nas.example.invalid/", "https://192.0.2.7/", "https://massimo-000abcde.local/"}},
-		"a public URL over http is none": {Reach{Listen: "127.0.0.1:8099", PublicURL: "http://heating.example.invalid", ProxiedURL: "https://proxy.example.invalid"},
-			[]string{"https://proxy.example.invalid/"}},
-		"addresses no link carries": {Reach{Listen: "127.0.0.1:8099", PublicURL: "https://user:pw@heating.example.invalid/", ProxiedURL: "https://127.0.0.1:8099/"}, nil},
-		"no port":                   {Reach{Listen: "bad"}, nil},
+		"a public URL over http is none": {Reach{Listen: "127.0.0.1:8099", PublicURL: "http://heating.example.invalid"}, nil},
+		"a public URL with a user":       {Reach{Listen: "127.0.0.1:8099", PublicURL: "https://user:pw@heating.example.invalid/"}, nil},
+		"a public URL of this computer":  {Reach{Listen: "127.0.0.1:8099", PublicURL: "https://127.0.0.1:8099/"}, nil},
+		"no port":                        {Reach{Listen: "bad"}, nil},
 	} {
 		c.r.Node, c.r.Interfaces = node, interfaces()
 		if got := Addresses(c.r); !slices.Equal(got, c.want) {

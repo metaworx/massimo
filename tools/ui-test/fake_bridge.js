@@ -100,6 +100,7 @@
 //            forgets it without reaching the server, it is left in the
 //            server's unended
 //   probeMs  how long a probe takes, 30 ms by default
+//   serversMs how long servers() takes, at once by default
 //   codes    true for an app that keeps the revoke codes of what it leaves
 //            (contract version 6): a key or a session it leaves is
 //            pending, signOut, forget and remove say pending where one
@@ -116,8 +117,9 @@
 //            for a text the map does not have
 //   followed by address, what followLink answers, as links
 //   appLinks by server id, what appLink(id, url) answers, as the app asks
-//            the server with the session held: {link, qr}, "error:<message>",
-//            or nothing for none
+//            the server with the session held: {link, qr}, {unsupported: true}
+//            for a server before the link, "error:<message>", or nothing for
+//            none
 //   pending  what takeLink answers in turn, the links of intents; a test
 //            gives a further one with window.__fakeBridge.link(answer),
 //            which sends the event "link"
@@ -430,7 +432,7 @@
     version: cfg.contract || 12,
     servers() {
       call("servers");
-      return later(rec.servers.map(shown));
+      return later(rec.servers.map(shown), cfg.serversMs);
     },
     save(input) {
       call("save", input);

@@ -1372,7 +1372,9 @@ to the Android app, and on a terminal its QR code, for the first device:
 the phone's camera opens it, or it is pasted into the app's Add form,
 and no fingerprint is compared.
 It reads the store and the settings `serve` runs with
-(docs/api-v1.md, "The link").
+(docs/api-v1.md, "The link");
+a box behind a reverse proxy sets `MASSIMO_PUBLIC_URL`
+for the link to carry that address.
 System info in the web UI and the app's Server info show the same.
 
 ```bash

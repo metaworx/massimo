@@ -4,12 +4,15 @@
 package server
 
 import (
+	"encoding/json"
 	"net"
+	"net/http"
 	"strings"
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/qrcode"
+	"go.metaworx.ch/massimo/internal/store"
 )
 
 // boxAndPublic is a source with a public certificate beside the box's: the
@@ -51,6 +54,49 @@ func TestAppLink(t *testing.T) {
 	}
 	if code := getJSON(t, r.ts, "", "/api/v1/app-link", &v); code != 401 {
 		t.Errorf("without a sign-in: %d", code)
+	}
+}
+
+// The address a proxied request names is no part of the link: any signed-in
+// user, a viewer too, can set it through a proxy that passes its headers on.
+func TestAppLinkNotOfAProxiedRequest(t *testing.T) {
+	t.Parallel()
+	trusted, err := ParseTrustedProxies("127.0.0.1,::1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := startServer(t, stored(), withCubes(), withOptions(Options{TrustedProxies: trusted}))
+	r.s.SetAPIAddr(&net.TCPAddr{IP: net.ParseIP("192.0.2.7"), Port: 62910})
+	viewer := userToken(t, r.st, "guest", store.RoleViewer)
+	var before, after appLinkView
+	if code := getJSON(t, r.ts, viewer, "/api/v1/app-link", &before); code != 200 || len(before.Addresses) != 1 {
+		t.Fatalf("%d %+v", code, before)
+	}
+	req, err := http.NewRequest(http.MethodGet, r.ts.URL+"/api/v1/app-link", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range map[string]string{"Authorization": "Bearer " + viewer, "X-Forwarded-Proto": "https",
+		"X-Forwarded-Host": "foreign.example.invalid", "X-Forwarded-Port": "443"} {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(&after); err != nil {
+		t.Fatal(err)
+	}
+	// the request was taken for the proxied address, and the link holds none of it
+	if got := r.s.ProxiedURL(); got != "https://foreign.example.invalid" {
+		t.Fatalf("the proxied address %q", got)
+	}
+	if after.Link != before.Link || strings.Contains(after.Link, "foreign") {
+		t.Errorf("the link %q, was %q", after.Link, before.Link)
+	}
+	if code := getJSON(t, r.ts, viewer, "/api/v1/app-link", &after); code != 200 || after.Link != before.Link {
+		t.Errorf("the link afterwards %q, was %q", after.Link, before.Link)
 	}
 }
 

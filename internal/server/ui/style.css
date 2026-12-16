@@ -628,7 +628,7 @@ body.scrolled #pending { display: none !important; }
 .sys-sub { border-top: 1px solid var(--line); padding: 8px 0; }
 .sys-sub > summary { gap: 2px 10px; align-items: baseline; }
 .sys-sub > summary > .muted { font-size: 0.85rem; }
-/* the code of the link that adds the server to the app: the SVG draws its own white margin */
+/* the code of the link that adds the server to the app: the PNG holds its own white margin */
 .app-link-qr { display: block; width: min(100%, 260px); height: auto; margin: 8px 0; }
 .sys-sub[open] > summary { margin-bottom: 6px; }
 /* the credits: an entry a fold as the store's (sys-sub), indented under
@@ -2871,7 +2871,7 @@ massimo-week-program { display: contents; }
 .fp-row .copy-pair > .tls-fp.ca-key, .server-info .kv .copy-pair > .tls-fp.ca-key { word-break: break-all; }
 #fp-dialog.fp-changed #fp-title { color: var(--bad); }
 /* the question of a link that adds a server: its name and addresses, which the link's maker chose, wrap anywhere */
-.link-name { font-weight: 600; overflow-wrap: anywhere; }
+.link-name { font-weight: 600; overflow-wrap: anywhere; overflow: hidden; } /* a name's marks stay off the addresses under it */
 .link-addresses { overflow-wrap: anywhere; margin: 4px 0 12px; padding-left: 20px; }
 
 /* 👤 → Notifications (notify.js): its groups as My settings' (.col-group),
