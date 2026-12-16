@@ -167,6 +167,8 @@ class Codes(
         if (g.node.isEmpty()) return null
         for (s in servers.list()) {
             if (s.node != g.node || (s.lan == own.lan && s.remote == own.remote && s.fp == own.fp && s.ca == own.ca && s.learnedCa == own.learnedCa)) continue
+            // a removed server that held a CA is found again only at a server that holds that CA (D39-D)
+            if (g.signer.isNotEmpty() && s.pin.signer != g.signer) continue
             answering(s)?.let { url -> return url to (servers.get(s.id) ?: s).pin }
         }
         return null
@@ -190,12 +192,20 @@ class Codes(
      * posted where [postGone] finds the node. Nothing for a server without
      * a node, nor one not kept. [s]'s entry is written before the removed
      * server drops a code, so that a write that fails loses none. It
-     * reports whether a code was taken back.
+     * reports whether a code was taken back. The codes of a removed server
+     * that held a CA, confirmed or learned, go back only into a server that
+     * holds that same CA now (AP ServerTrust, D39-D): one added at another
+     * address under the same node, with a certificate of its own, is not
+     * the removed server, and takes nothing; the codes stay in Gone, which
+     * posts them where that CA proves the server.
      */
     fun adopt(s: Server): Boolean {
         if (s.node.isEmpty()) return false
+        // the record as it is now: [s] may be the one saved before its certificate was trusted
+        val signer = (servers.get(s.id) ?: s).pin.signer
         var changed = false
         for (g in gone.ofNode(s.node)) {
+            if (g.signer.isNotEmpty() && g.signer != signer) continue
             val back = g.codes.filter { it.takeable() }.map { if (it.session && it.leftAt.isEmpty()) it.copy(leftAt = g.removedAt) else it }
             if (back.isEmpty()) continue
             if (!servers.takeBack(s.id, back)) return changed

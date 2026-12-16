@@ -193,15 +193,9 @@ class Asker(
     fun answer(base: String, pin: Pin): Proven.Pass {
         val origin = Origins.of(base) ?: throw Unproven("address")
         if (pin.signer.isEmpty() || !origin.startsWith("https://")) throw Unproven("plain")
-        val learned = pin.ca.isEmpty()
-        val pass = try {
-            ask(base, origin, pin, learning = false).pass
-        } catch (e: Unproven) {
-            // a certificate the system does not vouch for is the trust question's to answer, whatever the key says
-            throw Unproven(e.reason, learned = learned && !e.later && e.reason != "no system authority", later = e.later)
-        }
+        val pass = ask(base, origin, pin, learning = false).pass
         // an address that named its certificate never falls back to naming itself
-        if (pass.vouched == Vouched.ORIGIN && proven.answeredCert(pin, origin)) throw Unproven("cert before", learned = learned)
+        if (pass.vouched == Vouched.ORIGIN && proven.answeredCert(pin, origin)) throw Unproven("cert before")
         keep(pin, origin, pass)
         return pass
     }

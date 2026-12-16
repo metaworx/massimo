@@ -281,6 +281,40 @@ class RevokeCodeTest {
     }
 
     @Test
+    fun theCodesOfAServerThatHeldACaGoBackOnlyUnderThatCa() {
+        // D39-D: Remove and a new Add at an address that shows a certificate of its own, with the removed server's node,
+        // takes nothing back and is posted nothing: the codes stay in Gone until the CA they were kept under proves a server
+        val held = TestCerts.box().ca
+        val another = TestCerts.box("deadbeef").ca
+        for (learned in listOf(false, true)) {
+            val asked = mutableListOf<Pair<String, String?>>()
+            val (servers, gone, codes) = storesIn("held-$learned", mapOf(base to "node-a"), asked)
+            val key = GoneCode(RevokeCode.of("key"), false, user = "anna", id = 42)
+            val removed = Server("removed", "", "node-a", "http://127.0.0.1:9/", "", Fingerprint.of(byteArrayOf(1)), Server.ASK_START, false, ca = if (learned) "" else held, learnedCa = if (learned) held else "")
+            gone.add(removed, listOf(key))
+            val impostor = servers.save(JSONObject().put("name", "Home").put("node", "node-a").put("lan", base))
+            servers.trust(impostor.id, Fingerprint.of(byteArrayOf(9)))
+            assertFalse("$learned: no CA, nothing taken back", codes.adopt(servers.get(impostor.id)!!))
+            codes.postGone()
+            assertTrue("$learned: nothing posted at it", posted.isEmpty())
+            servers.pinned(impostor.id, another)
+            assertFalse("$learned: another CA, nothing taken back", codes.adopt(servers.get(impostor.id)!!))
+            codes.postGone()
+            assertTrue("$learned: nothing posted at it either", posted.isEmpty())
+            assertEquals("$learned: the codes kept", listOf(key), gone.list().single().codes)
+            assertTrue(servers.get(impostor.id)!!.codes().isEmpty())
+            // the removed server added again, under the CA it held
+            servers.remove(impostor.id)
+            val again = servers.save(JSONObject().put("name", "Home").put("node", "node-a").put("lan", base))
+            assertFalse("$learned: saved, nothing proves it yet", codes.adopt(servers.get(again.id)!!))
+            if (learned) assertTrue(servers.learned(again.id, "node-a", base, held)) else servers.pinned(again.id, held)
+            assertTrue("$learned: the same CA takes them back", codes.adopt(servers.get(again.id)!!))
+            assertEquals(listOf(key.code), servers.get(again.id)!!.unrevoked.map { it.code })
+            assertTrue(gone.list().isEmpty())
+        }
+    }
+
+    @Test
     fun aTakeBackWhoseWriteFailsLeavesTheCodesInGone() {
         // D117-A: the server's entry is written before gone.json drops a code, so that a write that fails loses none
         val asked = mutableListOf<Pair<String, String?>>()

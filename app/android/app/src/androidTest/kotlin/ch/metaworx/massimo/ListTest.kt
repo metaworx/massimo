@@ -228,13 +228,23 @@ class ListTest : EmulatorTest() {
     @Test
     fun aCertificateThatChangedKeepsItsDialogAndSaysNothingOfAnAnswer() {
         val t = Rig.a
-        val id = add(t, A)
-        ready(id)
-        // another certificate pinned than the server's: the WebView refuses the server's as a changed one, the probe's finding kept
+        // a server without a CA, another certificate pinned than the server's (a server with a CA takes no such trust, D39-D): the
+        // WebView refuses the server's as a changed one, the probe's finding kept
+        val id = page.run(
+            """
+            const [r] = (await massimo.probe([${q(t.url)}], ${q(t.fp)})) || [];
+            if (!r || !r.ok) throw new Error("the probe found " + JSON.stringify(r));
+            const s = await massimo.save({ name: ${q(A)}, node: r.node || "", lan: ${q(t.url)}, remote: "", fp: "", ask: "start", push: false, start: false });
+            await massimo.trust(s.id, ${q(OTHER_FP)});
+            return s.id;
+            """.trimIndent(),
+            "adding $A with another certificate pinned",
+        ) as String
+        reloadList()
         page.run(
-            "await massimo.trust(${q(id)}, ${q(OTHER_FP)}); keepServer(Object.assign({}, conn.servers.find((x) => x.id === ${q(id)}), { fp: ${q(OTHER_FP)} })); " +
+            "keepServer(Object.assign({}, conn.servers.find((x) => x.id === ${q(id)}), { fp: ${q(OTHER_FP)} })); " +
                 "conn.probeSeq[${q(id)}] += 1; conn.probes[${q(id)}] = { state: 'lan', url: ${q(t.url)} }; return 1;",
-            "another certificate pinned",
+            "the probe's finding kept",
         )
         page.click(row(id) + " .server-open")
         val title = Rig.app.getString(R.string.cert_changed_title)

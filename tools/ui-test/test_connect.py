@@ -250,6 +250,38 @@ def test_connect_list_and_open(new_context, case, watch, guard):
         assert toast_gone(page), "a probe that finds the server takes the toast back"
 
 
+def test_connect_open_the_app_did_not_reach(new_context, case, watch, guard):
+    """The app checks the address of a server with a CA before it loads a
+    page there (contract version 11). Where it does not reach the address,
+    open rejects with the code unreached, and the page does as after a page
+    that failed to load: it probes the server again and says that it does
+    not answer, a probe that finds it taking the toast back. Any other
+    refusal is said as it is, and nothing is probed."""
+    home = server("s1", "Home", NODE1, lan=HOME_TLS)
+    home["ca_fingerprint"] = CA1
+    page = open_connect(new_context, guard, watch, {"servers": [home], "answers": {HOME_TLS: {"node": NODE1, "ca": CA1}}})
+    st = STATE[case.lang]
+    wait_state(page, "Home", st["lan"])
+    page.evaluate(f"delete window.__fakeBridgeConfig.answers[{HOME_TLS!r}]")
+    page.evaluate("window.__fakeBridgeConfig.fails = {open: {error: 'Not reachable: gone', code: 'unreached'}}")
+    with held_timers(page, "toast"):  # shown until the probe takes it back, not until its 10 s are up
+        row(page, "Home").locator(".server-open").click()
+        wait_state(page, "Home", st["offline"])
+        wait_toast(page, page_text(page, "connect.unreachable", name="Home"), bad=True)
+        assert "connection refused" in page.locator("#toast").inner_text(), "with the probe's reason"
+        assert len(bridge_calls(page, "open")) == 1
+        page.evaluate(f"window.__fakeBridgeConfig.answers[{HOME_TLS!r}] = {{node: {NODE1!r}, ca: {CA1!r}}}")
+        page.locator("#probe-btn").click()
+        wait_state(page, "Home", st["lan"])
+        assert toast_gone(page), "a probe that finds the server takes the toast back"
+
+    probes = len(bridge_calls(page, "probe"))
+    page.evaluate("window.__fakeBridgeConfig.fails = {open: {error: 'did not show that it is the server', code: ''}}")
+    row(page, "Home").locator(".server-open").click()
+    wait_toast(page, page_text(page, "connect.openFailed", name="Home", error="did not show that it is the server"), bad=True)
+    assert len(bridge_calls(page, "probe")) == probes, "nothing probed"
+
+
 def test_connect_add_by_address(new_context, case, watch, guard):
     """An address typed is probed at the URLs it may mean, HTTPS first,
     and added at the first that answers, as a LAN server for a private
@@ -371,7 +403,7 @@ def test_connect_ca_sheet(new_context, case, watch, guard):
     calls the box CA key, and trusting it trusts the certificate shown, the
     app pinning the CA with it. Server info shows the CA key's fingerprint,
     its name limit and the certificate's. Another CA's certificate asks
-    again, with the two CA keys."""
+    nothing of a server that has a CA: the error alone (D39-D)."""
     config = {"servers": [], "answers": {HOME_REMOTE: {"node": NODE1, "fingerprint": FP1, "self_signed": True, "ca": CA1,
                                                        "ca_names": ["local", "home.example.net"], "ca_addresses": ["192.168.0.0/16"],
                                                        "ca_excluded": [".co.uk"]}}}
@@ -411,10 +443,67 @@ def test_connect_ca_sheet(new_context, case, watch, guard):
     page.locator("#probe-btn").click()
     wait_state(page, "home.example.net", STATE[case.lang]["cert"])
     row(page, "home.example.net").locator(".server-open").click()
+    wait_toast(page, page_text(page, "connect.caOther", address="home.example.net"), bad=True)
+    assert dlg.is_hidden() and bridge_calls(page, "trust") == [["trust", sid, FP1, True]], "no question, and nothing more trusted"
+
+
+@pytest.mark.parametrize("ca, said", [({"ca_fingerprint": CA1, "fp": FP1}, "connect.caOther"), ({"ca_learned": True}, "connect.caLearned")],
+                         ids=["pinned", "learned"])
+def test_connect_ca_server_asks_no_certificate_question(new_context, case, watch, guard, ca, said):
+    """A server that has a CA, pinned or learned, asked no certificate
+    question when its address shows another CA (AP ServerTrust, D39-D): the
+    row says the certificate changed and Server info shows the new one,
+    both as information; a tap says the error that the app does not go on,
+    with the address, and shows no sheet, trusts nothing, opens nothing.
+    Where the CA is confirmed, the error says that the CA is another; where
+    the app holds only a key it learned (D40-A), that the certificate at the
+    address is not proven to be the server's, which is true of the box's own
+    certificate at the LAN address, the same CA or not."""
+    home = server("s1", "Home", NODE1, remote=HOME_REMOTE)
+    home.update(ca)
+    config = {"servers": [home], "answers": {HOME_REMOTE: {"node": NODE1, "fingerprint": FP2, "self_signed": True, "ca": CA2}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["cert"])
+    panel = settings_of(page, "Home", "info")
+    sec = panel.locator(".server-certificate")
+    assert sec.locator(".server-cert-changed").inner_text() == page_text(page, "connect.fpChangedTitle"), "said as information"
+    assert sec.locator(".cert-fp-new").inner_text() == CA2, "the new CA key"
+    assert sec.locator(".cert-fp-old").count() == (1 if "ca_fingerprint" in ca else 0), "the one trusted until now, where it is known"
+    close_settings(row(page, "Home"))
+
+    row(page, "Home").locator(".server-open").click()
+    text = page_text(page, said, address="home.example.net")
+    other = page_text(page, "connect.caLearned" if said == "connect.caOther" else "connect.caOther", address="home.example.net")
+    assert "{address}" not in text and text != page_text(page, said, address="") and text != other, "the address filled into the message"
+    wait_toast(page, text, bad=True)
+    assert other not in page.locator("#toast").inner_text(), "not the other error"
+    assert page.locator("#fp-dialog").is_hidden() and not page.evaluate("document.getElementById('fp-dialog').open"), "no certificate question"
+    assert page.locator("#fp-trust").count() == 0 or page.locator("#fp-trust").is_hidden(), "no Trust"
+    assert bridge_calls(page, "trust") == [] and bridge_calls(page, "open") == [] and bridge_calls(page, "save") == [], "nothing trusted, opened or saved"
+    assert_axe(page, "the error of another CA")
+
+
+def test_connect_ca_the_app_holds_is_no_question_either(new_context, case, watch, guard):
+    """A server that has a CA in the app, which the list did not show yet:
+    where the page asks the question and the app refuses the trust
+    (`ca_kept`, D39-D), the same error is said, the list is read again, and
+    nothing is trusted or opened."""
+    home = server("s1", "Home", NODE1, remote=HOME_REMOTE, fp=FP1, trusted_at="2026-11-20T08:30:00Z")
+    config = {"servers": [home], "answers": {HOME_REMOTE: {"node": NODE1, "fingerprint": FP2, "self_signed": True}}}
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["cert"])
+    page.evaluate(f"window.__fakeBridge.servers[0].ca_fingerprint = {CA1!r}")  # the app learned it meanwhile
+    row(page, "Home").locator(".server-open").click()
+    dlg = page.locator("#fp-dialog")
     dlg.wait_for(state="visible")
-    assert page.locator("#fp-old").inner_text() == CA1 and page.locator("#fp-new").inner_text() == CA2, "the old and the new CA key"
-    assert page.locator("#fp-text").inner_text() == page_text(page, "connect.fpCaChangedText", address="home.example.net")
-    page.locator("#fp-cancel").click()
+    page.locator("#fp-trust").click()
+    wait_toast(page, page_text(page, "connect.caOther", address="home.example.net"), bad=True)
+    assert bridge_calls(page, "trust") == [["trust", "s1", FP2]] and bridge_calls(page, "open") == [], "refused, and nothing opened"
+    assert page.evaluate("window.__fakeBridge.servers[0].fp") == FP1, "the certificate trusted stays"
+    assert wait_until(page, "conn.servers[0].ca_fingerprint === " + json.dumps(CA1), 3), "the list shows the CA now"
+    row(page, "Home").locator(".server-open").click()
+    wait_toast(page, page_text(page, "connect.caOther", address="home.example.net"), bad=True)
+    assert dlg.is_hidden(), "and from then on no question"
 
 
 def test_connect_redirected(new_context, case, watch, guard):
@@ -1631,8 +1720,8 @@ def test_connect_ca_server_sends_what_it_holds_over_https(new_context, case, wat
     """A server with a CA, pinned or learned (D37-A), gets nothing the app holds over http://
     (AP ServerTrust, "The app pins the CA"): where its plain LAN address
     answers first, the session's check, Store login, Sign out, Forget login
-    and Remove go to its https:// address; a tap still opens the address
-    found. A server without a CA keeps the address found for them all."""
+    and Remove, and the tap that opens it, go to its https:// address. A
+    server without a CA keeps the address found for them all."""
     home = server("s1", "Home", NODE1, lan=HOME_LAN, remote=HOME_REMOTE, session="anna")
     home.update(ca)
     config = {"servers": [home, server("s2", "Cabin", NODE2, lan=CABIN_LAN, remote=OFFICE_REMOTE, session="bob")],
@@ -1641,7 +1730,7 @@ def test_connect_ca_server_sends_what_it_holds_over_https(new_context, case, wat
               "keys": {"s1": {"user": "anna", "id": 61}}}
     page = open_connect(new_context, guard, watch, config)
     st = STATE[case.lang]
-    wait_state(page, "Home", st["lan"])
+    wait_state(page, "Home", st["remote"])
     wait_state(page, "Cabin", st["lan"])
     assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'session').length === 2", 3), "both checked"
     assert sorted(bridge_calls(page, "session")) == [["session", "s1", HOME_REMOTE], ["session", "s2", CABIN_LAN]]
@@ -1664,10 +1753,72 @@ def test_connect_ca_server_sends_what_it_holds_over_https(new_context, case, wat
 
     row(page, "Home").locator(".server-open").click()
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 3)
-    assert bridge_calls(page, "open") == [["open", "s1", HOME_LAN]], "a tap opens the address found"
+    assert bridge_calls(page, "open") == [["open", "s1", HOME_REMOTE]], "a tap opens its https:// address"
     removed(page, "Home")
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'remove')", 3)
     assert bridge_calls(page, "remove") == [["remove", "s1", HOME_REMOTE]]
+
+
+NOT_PRIVATE = {"en": "not private", "de": "nicht privat"}
+
+
+@pytest.mark.parametrize("ca", [{"ca_fingerprint": CA1}, {"ca_learned": True}], ids=["pinned", "learned"])
+def test_connect_ca_server_is_never_reached_over_plain_http(new_context, case, watch, guard, ca):
+    """A server with a CA that answers only over http:// is not reachable,
+    and a tap opens nothing (AP ServerTrust, D3-A); a certificate of
+    another CA at its https:// address is no question (D39-D), the plain
+    answer beside it no matter; no plain announcement moves its LAN address,
+    which is not even probed; and Add refuses the step down to http://
+    for its node, typed or found. A server without a CA works over plain
+    HTTP as before, marked not private on its row and on Server info, in
+    the home network too."""
+    found_at = "http://192.168.1.11:8099/"
+    home = server("s1", "Home", NODE1, lan=HOME_LAN, remote=HOME_REMOTE)
+    office = server("s3", "Office", NODE3, lan="http://192.168.5.2:8099/", remote=OFFICE_REMOTE)
+    shed = server("s4", "Shed", NODE4, lan="http://192.168.1.90:8099/")
+    for s in (home, office, shed):
+        s.update(ca)
+    typed = "192.168.1.77"
+    config = {"servers": [home, server("s2", "Cabin", NODE2, lan=CABIN_LAN), office, shed],
+              "answers": {HOME_LAN: {"node": NODE1}, found_at: {"node": NODE1}, CABIN_LAN: {"node": NODE2}, shed["lan"]: {"node": NODE4},
+                          "http://192.168.5.2:8099/": {"node": NODE3}, OFFICE_REMOTE: {"node": NODE3, "fingerprint": FP2, "self_signed": True},
+                          f"http://{typed}/": {"node": NODE1}},
+              "found": [advert("Home", "192.168.1.11", 8099, NODE1, False)]}
+    page = open_connect(new_context, guard, watch, config)
+    st = STATE[case.lang]
+    wait_state(page, "Home", st["offline"])
+    wait_state(page, "Cabin", st["lan"])
+    wait_state(page, "Office", st["cert"])
+    assert NOT_PRIVATE[case.lang] in row(page, "Cabin").locator(".flag").all_inner_texts(), "no CA and plain: marked, at home too"
+    for name in ("Home", "Office"):
+        assert NOT_PRIVATE[case.lang] not in row(page, name).locator(".flag").all_inner_texts()
+
+    row(page, "Home").locator(".server-open").click()
+    wait_toast(page, "Home", bad=True)
+    assert bridge_calls(page, "open") == [], "not opened over plain HTTP"
+    close_toast(page)
+
+    assert probes_started(page, found_at) == 0, "the address announced is not even probed"
+    assert page.evaluate("window.__fakeBridge.servers[0].lan") == HOME_LAN and page.locator("#move-dialog").is_hidden()
+
+    open_add(page)
+    add_typed(page, typed)
+    wait_toast(page, page_text(page, "connect.knownPlain", name="Home"), bad=True)
+    assert bridge_calls(page, "save") == [] and bridge_calls(page, "trust") == [], "nothing added"
+    close_toast(page)
+    add_typed(page, HOME_LAN)
+    wait_toast(page, page_text(page, "connect.knownPlain", name="Home"), bad=True)
+    assert bridge_calls(page, "save") == []
+    close_toast(page)
+
+    page_link(page, "servers").click()
+    settings_of(page, "Cabin", "info")
+    line = row(page, "Cabin").locator(".server-not-private")
+    assert line.inner_text() == page_text(page, "connect.info.notPrivate")
+    assert_axe(page, "Server info of a server over plain HTTP")
+    close_settings(row(page, "Cabin"))
+    panel = settings_of(page, "Shed", "info")
+    assert panel.locator(".server-cert-none").inner_text() == page_text(page, "connect.certWaiting"), "not said to be reached over plain HTTP"
 
 
 def test_connect_server_down_and_revoke_codes(new_context, case, watch, guard):

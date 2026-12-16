@@ -3,6 +3,8 @@
 
 package ch.metaworx.massimo
 
+import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
@@ -23,6 +25,9 @@ object Addresses {
     /** GRACE_MS is how long the LAN address may still answer once the remote one has. */
     const val GRACE_MS = 1000L
 
+    /** UNREACHED is the code of a rejection for an address that did not answer (docs/app.md, `open`; contract version 11). */
+    const val UNREACHED = "unreached"
+
     /** good reports whether [r] is [s] answering: `/healthz` ok, with its node where it has one. */
     fun good(s: Server, r: ProbeResult?): Boolean = r != null && r.ok && (s.node.isEmpty() || r.node == s.node)
 
@@ -32,6 +37,47 @@ object Addresses {
      * ServerTrust, "The app pins the CA").
      */
     fun takes(s: Server, url: String): Boolean = s.pin.signer.isEmpty() || !Origins.plain(url)
+
+    /**
+     * loads reports whether a page of [s] may be loaded from [url] (AP ServerTrust, "The app never asks less of a
+     * server than before"): for a server with a CA, pinned or learned, never over plain HTTP, and only where [proven]
+     * says that the address has shown it is the server's, since the WebView asks nobody about a certificate that the
+     * phone's authorities trust. [proven] is asked for such a server alone.
+     */
+    fun loads(s: Server, url: String, proven: () -> Boolean): Boolean = takes(s, url) && (s.pin.signer.isEmpty() || proven())
+
+    /**
+     * opened is the address a page is loaded from where [url] of [s] is to be opened: [url] itself for a server without a
+     * CA. For one with a CA, once [api] shows anew that the address is the server's, before anything of it is loaded; a
+     * plain address is asked by [prober] where it points and counts for nothing else, and the `https://` address a
+     * redirect led to is opened in its place (AP ServerTrust, "Redirects"). It throws why nothing may be opened: the
+     * probe's own error ([Told]), an address not reached ([unreached]), or a proof that failed ([Unproven]). Where an
+     * address was not reached, the code is [UNREACHED], on which the connect page does as after a failed page load.
+     */
+    fun opened(s: Server, url: String, prober: Prober, api: ServerApi): String {
+        if (s.pin.signer.isEmpty()) return url
+        var at = url
+        if (Origins.plain(url)) {
+            val r = prober.probe(listOf(url), s.pin).single()
+            at = r.movedTo?.takeIf { good(s, r) } ?: throw r.error?.let { Told(it, if (r.unreached) UNREACHED else "") } ?: Unproven("no target")
+        }
+        var why: Exception = Unproven("no proof")
+        if (!api.proves(at, s.pin, again = true, unreached = { why = unreached(it) }) { why = it }) throw why
+        return at
+    }
+
+    /** unreached is an address that did not answer, which is no failed proof, as the user is told it, with the code [UNREACHED]. */
+    fun unreached(e: IOException): BridgeException = when (e) {
+        is SocketTimeoutException -> BridgeException(R.string.probe_timeout, code = UNREACHED)
+        is ServerApi.Failed, is ServerApi.Refused -> BridgeException(R.string.err_server, e.message.orEmpty(), code = UNREACHED)
+        else -> BridgeException(R.string.probe_unreachable, e.message ?: e.javaClass.simpleName, code = UNREACHED)
+    }
+
+    /**
+     * restores reports whether the page the WebView kept, of [s] at [url], is brought back: its server is still kept, and
+     * [loads] it by what the run has [proven] of its address. Nothing is asked: the list's probe does that.
+     */
+    fun restores(s: Server?, url: String, proven: (Server) -> Boolean): Boolean = s != null && loads(s, url) { proven(s) }
 
     /**
      * answering is the first of [results], in the order probed, the LAN

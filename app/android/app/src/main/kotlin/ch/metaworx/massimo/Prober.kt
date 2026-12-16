@@ -112,6 +112,8 @@ data class ProbeResult(
     val keyProof: Boolean = false,
     val movedTo: String? = null,
     val movedForGood: Boolean = false,
+    /** unreached: the address, or a redirect's target, gave no `/healthz`, which is no failed proof; not part of [toJson]. */
+    val unreached: Boolean = false,
 ) {
     /** at is the address that answered: the one a redirect led to, else the one asked. */
     val at: String get() = movedTo ?: url
@@ -173,9 +175,9 @@ class Prober(
                     f.get((deadline - System.nanoTime()).coerceAtLeast(0), TimeUnit.NANOSECONDS)
                 } catch (e: TimeoutException) {
                     f.cancel(true)
-                    ProbeResult(urls[i], ok = false, error = texts.get(R.string.probe_timeout))
+                    ProbeResult(urls[i], ok = false, error = texts.get(R.string.probe_timeout), unreached = true)
                 } catch (e: ExecutionException) {
-                    ProbeResult(urls[i], ok = false, error = texts.get(R.string.probe_unreachable, reason(e.cause ?: e)))
+                    ProbeResult(urls[i], ok = false, error = texts.get(R.string.probe_unreachable, reason(e.cause ?: e)), unreached = true)
                 }
             }
         } finally {
@@ -209,11 +211,22 @@ class Prober(
         if (stopped()) return ProbeResult(url, ok = false, error = texts.get(R.string.probe_unreachable, "after Exit"))
         var at = url
         var p = pin ?: Pin.NONE
+        // A server that has shown a CA is never reached over plain HTTP (AP ServerTrust, D3-A): a plain address of it is
+        // asked, with nothing held as every address is, where it points and nothing else. Its own answer counts for
+        // nothing; only an https:// target that passes the check does (AP ServerTrust, "Redirects").
+        val pointer = p.signer.isNotEmpty() && Origins.plain(url)
         var permanent = true
         for (hop in 0..MAX_REDIRECTS) {
             val step = ask(at, p)
             p = step.pin
-            val location = step.location ?: return arrived(url, at, step, permanent)
+            val location = step.location
+            if (location == null) {
+                // answering for itself, it counts for nothing; not reached, it says so
+                if (pointer && hop == 0) {
+                    return if (step.code == 0) step.result.copy(url = url) else ProbeResult(url, ok = false, error = texts.get(R.string.probe_ca_plain))
+                }
+                return arrived(url, at, step, permanent)
+            }
             if (hop == MAX_REDIRECTS) break
             val target = redirected(at, location)
                 ?: return ProbeResult(url, ok = false, error = texts.get(R.string.probe_redirect_bad))
@@ -252,7 +265,8 @@ class Prober(
         if (!moved) return step.result
         val result = step.result.copy(url = asked, movedTo = at, movedForGood = permanent && step.result.ok)
         if (!result.ok) {
-            return if (pin.ca.isEmpty()) result else result.copy(tls = tls?.copy(trusted = true), error = result.error ?: texts.get(R.string.err_unproven))
+            // behind a redirect there is nothing to ask: a certificate refused there is a proof that failed
+            return if (pin.ca.isEmpty()) result else result.copy(tls = tls?.copy(trusted = true), error = result.error ?: texts.get(R.string.err_unproven_learned))
         }
         if (pin.ca.isEmpty() && pin.id.isNotEmpty()) {
             val known = pin.followed[origin]
@@ -299,7 +313,8 @@ class Prober(
             }
         } else if (p.learned.isNotEmpty()) {
             // a key nobody confirmed: an address the system vouches for is the server's only by the signed answer too; any
-            // other stays the trust question's, whose yes confirms a CA
+            // other, the box's own certificate at the LAN address included, is refused in the handshake (judge), with no
+            // question and no loosening (AP ServerTrust, D40-A)
             if (tm.by == PinningTrustManager.By.SYSTEM && !Origins.plain(at)) {
                 step = try {
                     asker.answer(at, p)
@@ -307,7 +322,7 @@ class Prober(
                 } catch (e: IOException) {
                     unproven(at, step, e)
                 }
-                if (step.tm?.by == PinningTrustManager.By.SYSTEM) step = unproven(at, step, Unproven("another certificate", learned = true))
+                if (step.tm?.by == PinningTrustManager.By.SYSTEM) step = unproven(at, step, Unproven("another certificate"))
             }
         } else if (p.fp.isNotEmpty() && p.node.isNotEmpty() && tm.refused) {
             val ca = statements(at) { list, leaf -> KeyStatements.handOver(list, p.fp, p.node, leaf, now()) }
@@ -355,7 +370,7 @@ class Prober(
         val tls = step.tm?.seen()
         val error = if (e is Unproven) texts.get(e.text) else texts.get(R.string.probe_unreachable, reason(e))
         val trusted = step.tm?.refused == false
-        return Step(ProbeResult(at, ok = false, tls = tls?.copy(trusted = trusted), error = error), step.pin, step.tm)
+        return Step(ProbeResult(at, ok = false, tls = tls?.copy(trusted = trusted), error = error, unreached = e !is Unproven), step.pin, step.tm)
     }
 
     // connect asks [at]'s /healthz once, trusting what [pin] and the system do.
@@ -398,8 +413,8 @@ class Prober(
             val seen = tm?.seen()
             val result = when {
                 seen != null && !seen.trusted -> ProbeResult(at, ok = false, tls = seen)
-                e is SocketTimeoutException -> ProbeResult(at, ok = false, tls = seen, error = texts.get(R.string.probe_timeout))
-                else -> ProbeResult(at, ok = false, tls = seen, error = texts.get(R.string.probe_unreachable, reason(e)))
+                e is SocketTimeoutException -> ProbeResult(at, ok = false, tls = seen, error = texts.get(R.string.probe_timeout), unreached = true)
+                else -> ProbeResult(at, ok = false, tls = seen, error = texts.get(R.string.probe_unreachable, reason(e)), unreached = true)
             }
             Step(result, pin, tm)
         } finally {
@@ -410,7 +425,7 @@ class Prober(
     /** interpret reads an answer of `/healthz`. */
     internal fun interpret(url: String, code: Int, body: String, tls: Tls?): ProbeResult {
         if (code != HttpURLConnection.HTTP_OK) {
-            return ProbeResult(url, ok = false, tls = tls, error = texts.get(R.string.probe_status, code))
+            return ProbeResult(url, ok = false, tls = tls, error = texts.get(R.string.probe_status, code), unreached = true)
         }
         val o = try {
             JSONObject(body)

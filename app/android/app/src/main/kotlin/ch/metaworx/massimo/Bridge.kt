@@ -320,8 +320,8 @@ class Bridge(
             }
             // takes on the server that answers at the server's addresses with another node, once the user has typed its id
             // (contract version 9; AP MobileApp, D164-C): what was bound to the old node goes as a node changed by save takes
-            // it, and a removed server's codes of the new node are taken back as save takes them (D117-A); the certificate
-            // stays, one that changed too trusted by its own step
+            // it, the CA among it (AP ServerTrust), and a removed server's codes of the new node are taken back as save takes
+            // them (D117-A); the certificate stays, one that changed too trusted by its own step
             "takeNode" -> {
                 val id = string(args, 0)
                 val node = string(args, 1)
@@ -342,6 +342,10 @@ class Bridge(
                     val old = servers.get(id)
                     val seen = proven.candidate(fp)
                     servers.trust(id, fp, seen?.ca.orEmpty(), seen?.follow.orEmpty(), added, seen?.leaf)
+                    // a server added again takes back the codes of the removed one that held this CA, now that it holds it (D39-D)
+                    servers.get(id)?.let { s ->
+                        runCatching { codes.adopt(s) }.onFailure { e -> log.warn("trust: the removed server's revoke codes were not taken back: ${e.javaClass.simpleName}") }
+                    }
                     // another CA, or none in the pinned one's place, is another server's key: the session held never goes there
                     val new = servers.get(id)
                     val other = old != null && old.otherKey(new)
@@ -634,15 +638,52 @@ class Bridge(
         val s = servers.get(string(args, 0)) ?: throw BridgeException(R.string.err_no_server)
         val url = string(args, 1)
         val base = s.opening(url) ?: throw BridgeException(R.string.err_open_url)
-        val origin = Origins.of(base) ?: throw BridgeException(R.string.err_open_url)
+        Origins.of(base) ?: throw BridgeException(R.string.err_open_url)
         val opts = args.optJSONObject(2)
-        val go = { withheld: Boolean ->
-            answer.ok(true)
-            opened = Opened(s.id, origin, base, withheld)
-            host.open(url)
-            // the revoke codes at the address opened, in the background (D112-A); the user's tap opened it, plain or not
-            onIo { if (!exited.get()) runCatching { codes.post(s, base, tapped = true) } }
+        whereLoaded(s, base, answer) { now, at ->
+            val origin = Origins.of(at) ?: throw BridgeException(R.string.err_open_url)
+            val go = { withheld: Boolean ->
+                answer.ok(true)
+                opened = Opened(now.id, origin, at, withheld)
+                host.open(at + url.removePrefix(base))
+                // the revoke codes at the address opened, in the background (D112-A); the user's tap opened it, plain or not
+                onIo { if (!exited.get()) runCatching { codes.post(now, at, tapped = true) } }
+            }
+            openAs(now, at, opts, answer, go)
         }
+    }
+
+    // whereLoaded runs [then] with the address a page of [s] is loaded from for [base] (Addresses.opened): at once, with
+    // [base], for a server without a CA; for one with, once the address has shown again that it is the server's, before
+    // any prompt, a plain one asked for its redirect alone. Otherwise [answer] fails with why, and nothing is opened.
+    private fun whereLoaded(s: Server, base: String, answer: Answer, then: (Server, String) -> Unit) {
+        if (s.pin.signer.isEmpty()) {
+            then(s, base)
+            return
+        }
+        io.execute {
+            val at: String
+            val now: Server
+            try {
+                at = Addresses.opened(s, base, prober, api)
+                // the record as the probe left it: the address a redirect led to is one of the server's for this run
+                now = servers.get(s.id) ?: s
+            } catch (e: Exception) {
+                answer.fail(e)
+                return@execute
+            }
+            main.post {
+                try {
+                    then(now, at)
+                } catch (e: Exception) {
+                    answer.fail(e)
+                }
+            }
+        }
+    }
+
+    // openAs opens [s] at [base] as the call's [opts] or the server's rule says; [go] opens the page.
+    private fun openAs(s: Server, base: String, opts: JSONObject?, answer: Answer, go: (Boolean) -> Unit) {
         when {
             opts?.opt("signIn") == true -> go(true)
             opts?.opt("login") == true -> fingerprint(s, base, answer) { session -> if (session == null) answer.ok(false) else go(false) }
@@ -1012,6 +1053,8 @@ class Bridge(
             try {
                 revoker.remove(id, url, k) { r ->
                     r.fold({ removed ->
+                        // no page of it is kept for a restore
+                        current.getAndUpdate { o -> o?.takeIf { it.id != id } }
                         main.post { host.privacy() }
                         answer.ok(
                             JSONObject()
@@ -1159,8 +1202,9 @@ class Bridge(
         val kept = logins.get(s.id) ?: return null
         if (bindGone(s, kept)) throw BridgeException(R.string.err_key_invalidated)
         // no signature for a page whose address does not show it is the server's (AP ServerTrust)
-        var why = Unproven("page")
-        if (!api.proves(o.url, s.pin) { why = it }) throw why
+        // without a word of the proof or the network, the address is a plain one of a server with a CA
+        var why: Exception = Unproven("plain")
+        if (!api.proves(o.url, s.pin, unreached = { why = Addresses.unreached(it) }) { why = it }) throw why
         val bound = proofs.boundOfServer(s.id) ?: return null
         if (resync) resync(o.url, s.pin)
         val page = try {
@@ -1192,6 +1236,7 @@ class Bridge(
     private fun message(e: Throwable): String = when (e) {
         is BridgeException -> e.message(texts)
         is Unproven -> texts.get(e.text)
+        is Told -> e.message.orEmpty()
         else -> texts.get(R.string.err_internal, e.message ?: e.javaClass.simpleName)
     }
 
@@ -1202,6 +1247,7 @@ class Bridge(
         fun fail(e: Throwable) = post(
             JSONObject().put("id", id).put("error", message(e)).apply {
                 if (e is BridgeException && e.code.isNotEmpty()) put("code", e.code).put("params", e.params ?: JSONObject())
+                if (e is Told && e.code.isNotEmpty()) put("code", e.code)
             },
         )
 
