@@ -49,6 +49,7 @@
   "boot.retry": "Opnieuw proberen",
   "server.toUpdate": "Software-update: {version}",
   "server.reload": "Pagina opnieuw laden voor de nieuwe versie",
+  "server.openHome": "Openen op het thuisadres",
   "header.cubeTime": "Cube-tijd",
   "header.pending": "{n} in behandeling, toestanden kunnen nog veranderen",
   "header.pendingExpert.one": "{n} radiotelegram nog niet bevestigd, toestanden kunnen nog veranderen",

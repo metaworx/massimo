@@ -34,6 +34,8 @@ const state = {
   newVersion: false,
   serverDown: false, // the last poll got no answer (renderServerSign)
   cannotSign: "", // the notice where that was the app's refusal to sign the request, not a server that is gone
+  homeAddress: "", // where the box is at home, for the pile while the server cannot be reached (header.js loadHomeAddress)
+  homeRead: false, // whether homeAddress has been read for this sign-in and since the server was last gone
   repliedAt: 0, // when the server last answered a request (Date.now()), for the pile's Refresh now
   updateAt: 0, // when the page last asked whether an update is out (updateDue)
   lastPoll: null, // time of the last successful poll (browser time)

@@ -458,6 +458,8 @@ async function forgetSession(synced) {
   store(HELD_KEY, null); // and what a page left with the card open kept of them
   heldNow = null; // and what a sign-in on this page held of them
   forgetNotSent();
+  state.homeAddress = ""; // header.js loadHomeAddress: read anew at the next sign-in
+  state.homeRead = false;
   MassimoParts.rooms.closeHouse();
   hideToast(); // components.js: nothing a toast says of the user who left stays
   closeEvents();

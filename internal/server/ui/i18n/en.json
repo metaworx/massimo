@@ -48,6 +48,7 @@
   "boot.retry": "Retry",
   "server.toUpdate": "Software update: {version}",
   "server.reload": "Reload the page for the new version",
+  "server.openHome": "Open at home address",
   "header.cubeTime": "cube time",
   "header.pending": "{n} pending, states may still change",
   "header.pendingExpert.one": "{n} radiogram not yet acknowledged, states may still change",

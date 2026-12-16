@@ -37,6 +37,8 @@ declare global {
     /** The last poll got no answer from the server. */
     serverDown: boolean;
     cannotSign: string;
+    /** Where the box is at home, "" for none or not read (header.js loadHomeAddress). */
+    homeAddress: string;
     /** The server runs another version than the page was loaded with. */
     newVersion: boolean;
     /** When the server last answered a request of the page (Date.now()), 0 before. */

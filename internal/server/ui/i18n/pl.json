@@ -49,6 +49,7 @@
   "boot.retry": "Spróbuj ponownie",
   "server.toUpdate": "Aktualizacja oprogramowania: {version}",
   "server.reload": "Przeładuj stronę dla nowej wersji",
+  "server.openHome": "Otwórz pod adresem domowym",
   "header.cubeTime": "czas Cube",
   "header.pending": "Oczekujące: {n}, stany mogą się jeszcze zmienić",
   "header.pendingExpert.one": "{n} telegram radiowy nie został jeszcze potwierdzony, stany mogą się jeszcze zmienić",

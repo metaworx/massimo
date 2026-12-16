@@ -48,6 +48,7 @@
   "boot.retry": "Erneut versuchen",
   "server.toUpdate": "Software-Update: {version}",
   "server.reload": "Seite für die neue Version neu laden",
+  "server.openHome": "Unter der Heimadresse öffnen",
   "header.cubeTime": "Cube-Zeit",
   "header.pending": "{n} ausstehend, Zustände können sich noch ändern",
   "header.pendingExpert.one": "{n} Funktelegramm noch nicht bestätigt, Zustände können sich noch ändern",

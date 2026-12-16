@@ -908,7 +908,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   and **Current time** in the browser's time zone; they move on each second.
   While the server's sign offers something to do,
   that is the list's second item: **Software update** with the version,
-  or the reload for the server's new version.
+  the reload for the server's new version,
+  or **Open at home address** while the server cannot be reached.
   The second factor is listed first, under your name,
   as **Set up your second factor** or **Enter code**, which open its dialog
   (see "The second factor's warning and its dialog").
@@ -1062,6 +1063,12 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   the page's other signs are greyed, their state not known,
   Cube read says how long ago the last update came,
   and the page tries again at every poll.
+  In a browser the list's second item is then **Open at home address**,
+  the box's address at home (`lan` of `GET /api/v1/app-link`,
+  read while the server answered, its host under the label),
+  in a new tab without a hold on this one, which stays;
+  none where the server names no address of another origin than the page's.
+  A new origin asks for its own sign-in.
   After an update the page reloads by itself only when nothing is open:
   no setting being edited, no panel and none of the settings pages.
 - In expert mode a line under the first shows the chosen Cube's name,

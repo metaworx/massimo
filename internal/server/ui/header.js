@@ -140,6 +140,7 @@ async function checkVersion() {
   }
   serverReached(true);
   updateDue();
+  loadHomeAddress();
   const v = h && h.version ? h.version : "";
   renderTLS(h && h.tls);
   // the password fields' eye, as the server's setting auth.password_reveal says, read at each look (ui/src/shared/password.tsx)
@@ -171,9 +172,37 @@ function renderServerSign() {
 // answer, and redraws the sign where that changed.
 function serverReached(ok, cannotSign = "") {
   if (state.serverDown === !ok && state.cannotSign === cannotSign) return;
+  if (ok) state.homeRead = false; // back again: the box's address at home may have changed
   state.serverDown = !ok;
   state.cannotSign = cannotSign; // the app could not sign the request: its notice, not a server that is gone
   renderServerSign();
+}
+
+// loadHomeAddress reads where the box is at home (GET /api/v1/app-link's
+// lan), in a browser alone, the app taking that way itself: the first
+// https:// address of another origin than the page's, none where the page is
+// at one of them already, for the pile's "Open at home address" while the
+// server cannot be reached (ui/src/header/ServerSign.tsx; AP ServerTrust,
+// Block 13, D45-A). Read once for each sign-in and again after the server
+// was gone, and kept while it is gone.
+async function loadHomeAddress() {
+  if (state.homeRead || appBridge() || !state.me || !hasCap("read")) return;
+  state.homeRead = true;
+  let link;
+  try {
+    link = await apiRequest("GET", "api/v1/app-link");
+  } catch (e) {
+    state.homeRead = false; // asked again at the next poll
+    return;
+  }
+  let origins;
+  try {
+    origins = ((link && link.lan) || []).map((a) => new URL(a));
+  } catch (e) {
+    return;
+  }
+  const home = origins.find((u) => u.protocol === "https:");
+  state.homeAddress = home && !origins.some((u) => u.origin === location.origin) ? home.href : "";
 }
 
 // updateDue loads, for one who may install updates or choose their
