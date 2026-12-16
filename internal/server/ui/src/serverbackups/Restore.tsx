@@ -16,8 +16,8 @@
  * users and sign-in and the identity off where it cannot restart itself;
  * what every scope together, or the choice, would refuse, with the rows
  * missing. A backup from before this server's key says so, offers no
- * identity, and before users and sign-in lists what they add, with its
- * own button. Then a confirmation that names what it replaces and that a
+ * identity, and before users and sign-in or integrations lists what they
+ * add, with its own button. Then a confirmation that names what it replaces and that a
  * backup is taken first, and the restore: its outcome, the server's
  * restart as the page follows it, and the Cubes the Cube restore could
  * write, each a link to it. To check, the verdict. Each step gives the
@@ -221,34 +221,66 @@ function ChooseStep({ focus }: { focus: Ref<HTMLElement> }) {
 }
 
 /** AddedList is a list of what a restricted backup adds, under its title; nothing for none. */
-function AddedList({ cls, title, lines }: { cls: string; title: string; lines: string[] }) {
+function AddedList({ cls, title, lines }: { cls: string; title: string; lines: string[][] }) {
   if (!lines.length) return null;
   return (
     <>
       <p class="small">{title}</p>
-      <ul class={"small " + cls}>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+      <ul class={"small " + cls}>
+        {lines.map(([line, more], i) => (
+          <li key={i}>
+            {line}
+            {more && <p class="muted small sb-restore-added-more">{more}</p>}
+          </li>
+        ))}
+      </ul>
     </>
   );
 }
 
+/** AddedBy is what the list of a restricted backup names. */
+type AddedBy = NonNullable<ServerRestoreReport["accounts_only"]>;
+
+/** accountLine is an account that comes back: its name, the role it gets here, and that it is disabled or ends. */
+function accountLine(u: NonNullable<AddedBy["accounts"]>[number]): string[] {
+  let role = roleLabel(u.role || "", u.role_name);
+  if (u.new_role) role = t("serverbackup.restore.newRole", { role, key: u.role || "" });
+  const name = u.display_name ? u.display_name + " (" + (u.name || "") + ")" : u.name || "";
+  const line = t(u.disabled ? "serverbackup.restore.accountOff" : "serverbackup.restore.account", { name, role });
+  return [u.expires_at ? t("serverbackup.restore.until", { account: line, when: fmtWhen(u.expires_at) }) : line, ""];
+}
+
+/** providerLines is a sign-in provider that comes back, and what restricts it once enabled. */
+function providerLines(p: NonNullable<AddedBy["providers"]>[number]): string[] {
+  const any = (list?: string[]) => (list?.length ? list.join(", ") : t("serverbackup.restore.any"));
+  return [
+    t("serverbackup.restore.provider", { name: p.name || p.key || "", issuer: p.issuer || "", client: p.client_id || "" }),
+    t("serverbackup.restore.providerLimits", { scopes: p.scopes || "", domains: any(p.auto_domains), claim: p.groups_claim || "", groups: any(p.allowed_groups) }),
+  ];
+}
+
+/** integrationLines is an integration that comes back, where it is and the users of its own. */
+function integrationLines(g: NonNullable<AddedBy["integrations"]>[number]): string[] {
+  return [
+    t("serverbackup.restore.integration", { name: g.name || "", kind: g.kind || "" }),
+    t("serverbackup.restore.integrationMore", { url: g.url || "-", instance: g.instance_id || "-", version: g.app_version || "-", users: (g.users || []).join(", ") || "-" }),
+  ];
+}
+
 /**
- * AccountsStep lists what users and sign-in of a backup from before this
- * server's key add, each account with its role and each sign-in provider
- * with its issuer and client id, confirmed by a button of its own (the
- * owner's decisions of 2026-12-16, D47-B and D49-A).
+ * AccountsStep lists what users and sign-in and integrations of a backup
+ * from before this server's key add, each account with the role it gets,
+ * each sign-in provider with its issuer, client id and restrictions, each
+ * integration with its address and users, confirmed by a button of its
+ * own (the owner's decisions of 2026-12-16, D47-B and D49-A).
  */
 function AccountsStep({ focus }: { focus: Ref<HTMLElement> }) {
   useLook();
   const a = rs.chosen?.report?.accounts_only;
   if (!a) return null;
-  const accounts = (a.accounts || []).map((u) =>
-    t(u.disabled ? "serverbackup.restore.accountOff" : "serverbackup.restore.account", {
-      name: u.display_name ? u.display_name + " (" + (u.name || "") + ")" : u.name || "",
-      role: u.role_name || u.role || "",
-    }));
-  const providers = (a.providers || []).map((p) =>
-    t("serverbackup.restore.provider", { name: p.name || p.key || "", issuer: p.issuer || "", client: p.client_id || "" }));
-  const integrations = (a.integrations || []).map((g) => t("serverbackup.restore.integration", { name: g.name || "", kind: g.kind || "" }));
+  const accounts = (a.accounts || []).map(accountLine);
+  const providers = (a.providers || []).map(providerLines);
+  const integrations = (a.integrations || []).map(integrationLines);
   const roles = a.roles || [];
   const none = !accounts.length && !providers.length && !integrations.length && !roles.length;
   return (

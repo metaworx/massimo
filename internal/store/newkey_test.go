@@ -431,3 +431,31 @@ func TestNewKeyRetiresThePushKey(t *testing.T) {
 		t.Errorf("%d rows of the retired key left: %v", n, err)
 	}
 }
+
+// A renewal waiting from an earlier new key is another user's own: the
+// same browser's address for two users keeps both.
+func TestNewKeyKeepsEachUsersRenewal(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	k := makeKeyed(t)
+	s := openFresh(t, k.dir)
+	const endpoint = "https://push.example.invalid/one"
+	if err := s.SetSetting(ctx, PushRenewalsKey, []pushRenewalKept{{PushRenewal: PushRenewal{ID: PushRenewalID(endpoint), Label: "carl's"}, User: k.carl.UUID}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.AddPushSubscription(ctx, PushSubscription{UserID: k.olga.ID, TokenID: k.api.ID, Endpoint: endpoint, P256dh: "k1", Auth: "a1", Label: "olga's"}); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if _, err := newKeyAt(t, k.dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	s = openFresh(t, k.dir)
+	defer s.Close()
+	for _, u := range []User{k.olga, k.carl} {
+		got, err := s.PushRenewals(ctx, u.ID)
+		if err != nil || !slices.ContainsFunc(got, func(r PushRenewal) bool { return r.ID == PushRenewalID(endpoint) }) {
+			t.Errorf("%s: %+v %v", u.Name, got, err)
+		}
+	}
+}

@@ -4,6 +4,7 @@
 package serverbackup
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -419,7 +420,7 @@ func TestRestrictedScopesEachOnItsOwn(t *testing.T) {
 		if err != nil || !p.Restricted || p.RefusedBy != nil || p.Keys.Taken {
 			t.Fatalf("%s, %s: plan: %v %v, restricted %v, keys %+v", signer, scope, p.RefusedBy, err, p.Restricted, p.Keys)
 		}
-		if scope == ScopeUsers {
+		if scope == ScopeUsers || scope == ScopeIntegrations {
 			o.AccountsConfirm = p.Report.AccountsOnly.Hash
 		}
 		before := held(t, h.dir)
@@ -448,6 +449,219 @@ func TestRestrictedScopesEachOnItsOwn(t *testing.T) {
 		}
 		if ts, err := st.Tokens(ctx, gs[0].UserID); err != nil || len(ts) != 0 {
 			t.Errorf("%s: the integration's key came back: %+v %v", signer, ts, err)
+		}
+	}
+}
+
+// forged returns a function that makes a backup of the box as it is now,
+// changed by the statements given and signed with a key of the forger's
+// own, and the catalogue's options for its users and integrations.
+func forged(t *testing.T, st *store.Store, h keyHolder) func(edits ...string) RestoreOptions {
+	t.Helper()
+	rec, _, err := st.KeyRecord(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, stranger, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := filepath.Join(t.TempDir(), "massimo.db")
+	if err := st.Backup(context.Background(), snap); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Rename(snap, store.Path(dir)); err != nil {
+		t.Fatal(err)
+	}
+	as, err := store.OpenReadOnly(dir, store.Options{Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { as.Close() })
+	return func(edits ...string) RestoreOptions {
+		t.Helper()
+		return RestoreOptions{File: recordBackup(t, as, h.recipient, rec, stranger, nil, edits...), Key: h.keyFile,
+			Scopes: []string{ScopeUsers, ScopeIntegrations}, NoBackupFirst: true}
+	}
+}
+
+// loseAll takes from the box of dir what a forged backup of it would add:
+// ben with his role, the sign-in provider and the integration.
+func loseAll(t *testing.T, st *store.Store, dir string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := st.DeleteUser(ctx, "ben", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteRole(ctx, "cleaner", 0); err != nil {
+		t.Fatal(err)
+	}
+	dropIntegrations(t, dir)
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(store.Path(dir))+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range []string{`DELETE FROM user_identities WHERE provider_id IS NOT NULL`, `DELETE FROM auth_providers`} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// The list confirmed names each account's role as this box has it, not as
+// the backup calls it, so that no backup shows the owner's role as
+// another; a role that comes with the account is marked new.
+func TestRestoreListShowsTheRoleGiven(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	h := makeHolder(t)
+	st := newKey(t, h.dir)
+	make := forged(t, st, h)
+	o := make(`UPDATE roles SET name = 'Guest' WHERE key = 'owner'`, `UPDATE roles SET name = 'Owner' WHERE key = 'cleaner'`,
+		`UPDATE users SET name = 'eve', uuid = '00000000-0000-7000-8000-000000000e0e' WHERE name = 'olga'`)
+	loseAll(t, st, h.dir)
+	p, err := catalogueOf(st, h.env).Plan(ctx, o)
+	if err != nil || p.Report.AccountsOnly == nil {
+		t.Fatalf("plan: %v %+v", err, p)
+	}
+	got := map[string]store.RestoreAccount{}
+	for _, a := range p.Report.AccountsOnly.Accounts {
+		got[a.Name] = a
+	}
+	if e := got["eve"]; e.Role != store.RoleOwner || e.RoleName == "Guest" || e.NewRole {
+		t.Errorf("an account of the owner's role: %+v", e)
+	}
+	if b := got["ben"]; b.Role != "cleaner" || b.RoleName != "Owner" || !b.NewRole {
+		t.Errorf("an account of a role that comes with it: %+v", b)
+	}
+}
+
+// Integrations of a restricted backup come back only once the list is
+// confirmed, as users and sign-in do.
+func TestRestoreOfIntegrationsNeedsTheConfirmation(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	h := makeHolder(t)
+	st := newKey(t, h.dir)
+	dropIntegrations(t, h.dir)
+	cat := catalogueOf(st, h.env)
+	o := RestoreOptions{File: h.backup, Key: h.keyFile, Scopes: []string{ScopeIntegrations}, NoBackupFirst: true}
+	p, err := cat.Plan(ctx, o)
+	if err != nil || p.Report.AccountsOnly == nil || len(p.Report.AccountsOnly.Integrations) != 1 {
+		t.Fatalf("plan: %v %+v", err, p.Report.AccountsOnly)
+	}
+	if g := p.Report.AccountsOnly.Integrations[0]; len(g.Users) != 2 || g.InstanceID != "0123456789abcdef0123456789abcdef" {
+		t.Errorf("what it would add: %+v", g)
+	}
+	if _, err := cat.Restore(ctx, o); !errors.Is(err, store.ErrRestoreAccountsUnconfirmed) {
+		t.Errorf("unconfirmed: %v", err)
+	}
+	if gs, err := st.Integrations(ctx); err != nil || len(gs) != 0 {
+		t.Fatalf("added without the confirmation: %+v %v", gs, err)
+	}
+	o.AccountsConfirm = p.Report.AccountsOnly.Hash
+	if _, err := cat.Restore(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	if gs, err := st.Integrations(ctx); err != nil || len(gs) != 1 {
+		t.Errorf("confirmed: %+v %v", gs, err)
+	}
+}
+
+// The hash is over all of what would take effect, so that a backup put in
+// the place of the one whose list was confirmed is refused, and the list
+// shows the restrictions of what it adds.
+func TestRestoreHashCoversWhatTakesEffect(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	h := makeHolder(t)
+	st := newKey(t, h.dir)
+	make := forged(t, st, h)
+	edits := []string{
+		`UPDATE users SET expires_at = '2099-01-01T00:00:00.000Z' WHERE name = 'ben'`,
+		`UPDATE auth_providers SET scopes = 'openid profile'`,
+		`UPDATE auth_providers SET auto_domains = '["example.invalid"]'`,
+		`UPDATE auth_providers SET groups_claim = 'roles'`,
+		`UPDATE auth_providers SET allowed_groups = '["thieves"]'`,
+		`UPDATE integrations SET url = 'https://thief.example.invalid'`,
+		`UPDATE integrations SET instance_id = 'ffffffffffffffffffffffffffffffff'`,
+		`UPDATE integrations SET app_version = '9.9'`,
+		`UPDATE users SET disabled = 1 WHERE integration_id IS NOT NULL`,
+		`UPDATE users SET created_at = '2001-01-01T00:00:00.000Z' WHERE name = 'ben'`,
+	}
+	plain := make()
+	var others []RestoreOptions
+	for _, q := range edits {
+		others = append(others, make(q))
+	}
+	loseAll(t, st, h.dir)
+	cat := catalogueOf(st, h.env)
+	list := func(o RestoreOptions) *store.AccountsOnly {
+		t.Helper()
+		p, err := cat.Plan(ctx, o)
+		if err != nil || p.Refused != "" || p.Report.AccountsOnly == nil {
+			t.Fatalf("plan: %v %s", err, p.Refused)
+		}
+		return p.Report.AccountsOnly
+	}
+	want := list(plain)
+	for i, o := range others {
+		if got := list(o); got.Hash == want.Hash {
+			t.Errorf("%s: the same hash", edits[i])
+		}
+	}
+	all := list(make(edits...))
+	a, p, g := all.Accounts[0], all.Providers[0], all.Integrations[0]
+	if a.ExpiresAt == "" || p.Scopes != "openid profile" || !slices.Equal(p.AutoDomains, []string{"example.invalid"}) || p.GroupsClaim != "roles" ||
+		!slices.Equal(p.AllowedGroups, []string{"thieves"}) || g.URL != "https://thief.example.invalid" || g.AppVersion != "9.9" {
+		t.Errorf("the list: %+v %+v %+v", a, p, g)
+	}
+	// the file confirmed is replaced by another before the restore
+	b, err := os.ReadFile(others[4].File)
+	if err != nil || os.WriteFile(plain.File, b, 0o600) != nil {
+		t.Fatal(err)
+	}
+	plain.AccountsConfirm = want.Hash
+	if _, err := cat.Restore(ctx, plain); !errors.Is(err, store.ErrRestoreAccountsChanged) {
+		t.Errorf("another backup than confirmed: %v", err)
+	}
+	if _, ok, _ := st.User(ctx, "ben"); ok {
+		t.Error("it was restored all the same")
+	}
+}
+
+// A backup without a push key, as one made right after a new key, takes
+// none away: the browsers that subscribed again keep being told (on this
+// box, and on a new one that takes another key file with the users).
+func TestRestoreKeepsThePushKey(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	old := storekit.Box(t, "")
+	if _, err := old.AddUser(ctx, store.User{Name: "olga", Role: store.RoleOwner}, "olga's secret", 0); err != nil {
+		t.Fatal(err)
+	}
+	id, err := GenerateKey(KindX25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id.Recipient.Label = "safe"
+	backup, _ := write(t, old, Inputs{KeyInBackups: true}, id.Recipient)
+	for name, side := range map[string]restoreSide{"this box": {c: catalogueOf(old, "")}, "a new box": newRestoreSide(t)} {
+		if err := side.c.Store.SetSecretSetting(ctx, store.VAPIDKey, map[string]string{"private": "live push key"}); err != nil {
+			t.Fatal(err)
+		}
+		o := RestoreOptions{File: backup, Key: id.File(time.Now()), Scopes: []string{ScopeSettings, ScopeUsers}, NoBackupFirst: true}
+		if _, err := side.c.Restore(ctx, o); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		// opened again, as after the restart: the users bring the key file
+		dir := side.c.Store.Dir()
+		side.c.Store.Close()
+		v, ok, err := storekit.Open(t, dir).SecretSetting(ctx, store.VAPIDKey)
+		if err != nil || !ok || !bytes.Contains(v, []byte("live push key")) {
+			t.Errorf("%s: the push key: %s %v %v", name, v, ok, err)
 		}
 	}
 }

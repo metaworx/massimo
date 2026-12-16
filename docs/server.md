@@ -163,9 +163,11 @@ Afterwards:
   and so does one a thief makes up of this box, signed with the old key or
   with one of their own (docs/store.md, "A backup from before the box's key"):
   from users and sign-in only the accounts that are missing,
-  without passwords, and the sign-in providers, disabled and without secrets.
+  without passwords, and the sign-in providers, disabled and without secrets,
+  and from the integrations the missing ones, disabled and without keys.
   On the page the owner confirms the list;
-  on the box it takes `-force` and the words `restore accounts`:
+  on the box it takes `-force` and the words `restore accounts`,
+  typed at a terminal:
   `massimo store restore <backup> -scope users -key <file> -force`.
   Read the list: a forged backup can list accounts of the thief's,
   which have no password until you give one.

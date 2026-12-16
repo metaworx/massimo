@@ -4169,9 +4169,12 @@ The server's sign, when it says an update is out, opens it at Software update.
     For a backup from before this server's key (docs/store.md,
     "A backup from before the box's key") a note says that nothing in it
     that lets someone in comes back, and the identity is off with the reason.
-    With users and sign-in ticked, **Restore…** then shows **Accounts to add**:
-    every account with its role, every sign-in provider with its issuer and
-    client id, and the integrations and roles that would be added;
+    With users and sign-in or integrations ticked,
+    **Restore…** then shows **What is added**:
+    every account with the role it gets here
+    (one that comes with it marked as new and without any right),
+    every sign-in provider with its issuer, client id and restrictions,
+    every integration with its address and users, and the roles added;
     **Add these** confirms that list and goes on,
     and a list that changed meanwhile goes back to the choice.
     **Restore** sends it (`POST …/{id}/restore`);

@@ -59,10 +59,10 @@ func runStore(args []string) error {
                  prints what it would do, and what the box's keys are afterwards,
                  and changes nothing; the keys are read into memory and written
                  nowhere; a backup of this box from before its key, as after
-                 new-key, gives nothing that lets someone in: users and sign-in
-                 only the accounts and sign-in providers that are missing,
-                 without passwords and keys, with -force and once you confirm
-                 their list; a new
+                 new-key, gives nothing that lets someone in: users, sign-in
+                 and integrations only what is missing, without passwords and
+                 keys, with -force and once you confirm the list at a
+                 terminal; a new
                  box, without a regular user or a key, takes no backup first, and
                  through its open serve takes a file and every scope (-scope all)
                  (backup, backups, push, pull and restore go through this box's

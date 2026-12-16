@@ -80,7 +80,7 @@ func keylessBackupWith(t *testing.T, st *store.Store, r Recipient, rec store.Key
 // recordBackup crafts a backup of the layout with a key file, of st's
 // store with the record of keys set to rec, signed by signer, and with
 // the key file key in it where there is one.
-func recordBackup(t *testing.T, st *store.Store, r Recipient, rec store.KeyRecord, signer ed25519.PrivateKey, key []byte) string {
+func recordBackup(t *testing.T, st *store.Store, r Recipient, rec store.KeyRecord, signer ed25519.PrivateKey, key []byte, edits ...string) string {
 	t.Helper()
 	snap := t.TempDir()
 	if err := st.Backup(context.Background(), store.Path(snap)); err != nil {
@@ -93,6 +93,11 @@ func recordBackup(t *testing.T, st *store.Store, r Recipient, rec store.KeyRecor
 	b, _ := json.Marshal(rec)
 	if _, err := db.Exec(`UPDATE settings SET value = ? WHERE key = ?`, string(b), store.KeyRecordKey); err != nil {
 		t.Fatal(err)
+	}
+	for _, q := range edits {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
 	}
 	db.Close()
 	dump, err := os.ReadFile(store.Path(snap))

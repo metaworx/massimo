@@ -3503,8 +3503,8 @@ export interface ServerRestoreRequest {
   tls?: boolean;
   /**
    * report.accounts_only.hash of the plan: it confirms what users and sign-in
-   * of a restricted backup bring back (docs/store.md, "A backup from before the
-   * box's key")
+   * and integrations of a restricted backup bring back (docs/store.md, "A
+   * backup from before the box's key")
    */
   accounts_confirm?: string;
 }
@@ -3548,8 +3548,16 @@ export interface ServerRestoreReport {
       name?: string;
       display_name?: string;
       role?: string;
+      /**
+       * The name of the role the account gets here, as this server has it;
+       * empty for a built-in role under its own name
+       */
       role_name?: string;
+      /** The role comes with the account, without capabilities */
+      new_role?: boolean;
       disabled?: boolean;
+      /** When the account ends; absent for one that does not */
+      expires_at?: string;
     }[];
     /** Sign-in providers, added disabled, without their client secret */
     providers?: {
@@ -3557,6 +3565,12 @@ export interface ServerRestoreReport {
       name?: string;
       issuer?: string;
       client_id?: string;
+      scopes?: string;
+      /** Empty for any */
+      auto_domains?: string[];
+      groups_claim?: string;
+      /** Empty for any */
+      allowed_groups?: string[];
     }[];
     /** Roles the accounts need that are not here, added without capabilities */
     roles?: string[];
@@ -3564,8 +3578,18 @@ export interface ServerRestoreReport {
     integrations?: {
       name?: string;
       kind?: string;
+      url?: string;
+      instance_id?: string;
+      app_version?: string;
+      /**
+       * The integration's own users that come with it, by their display names
+       */
+      users?: string[];
     }[];
-    /** What accounts_confirm takes */
+    /**
+     * What accounts_confirm takes: over every value users, sign-in and
+     * integrations would write
+     */
     hash?: string;
   };
 }

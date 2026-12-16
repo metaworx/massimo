@@ -110,7 +110,7 @@ func (s *Store) takePush(ctx context.Context, tx *sql.Tx, oldSeal []byte) (Retir
 			continue
 		}
 		kept := pushRenewalKept{PushRenewal: PushRenewal{ID: PushRenewalID(sub.Endpoint), Label: label}, User: user}
-		renewals = append(slices.DeleteFunc(renewals, func(r pushRenewalKept) bool { return r.ID == kept.ID }), kept)
+		renewals = append(slices.DeleteFunc(renewals, func(r pushRenewalKept) bool { return r.ID == kept.ID && r.User == kept.User }), kept)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {

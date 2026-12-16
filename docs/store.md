@@ -2577,6 +2577,10 @@ and only then sends each of those subscriptions one `push_renew` notification:
 a send that fails or is stopped half-way is not made again,
 and the old key is nowhere after it.
 Neither setting is restored from a backup.
+A restore of the settings from a backup that holds no `push.vapid`,
+as one made before the new key was first used,
+keeps the store's own,
+so that the browsers subscribed since keep being told.
 
 The command then makes the CA certificate and the server certificate under the
 new CA key, keeping the CA's short name; where that fails, the next start makes
@@ -3763,12 +3767,20 @@ Of a restricted backup nothing that lets someone in is restored:
 - The env file, the TLS files, the identity, the key file
   and the backup's hand-over statements are not taken.
 
-Users and sign-in need a confirmation:
-the plan lists every account with its role
-and every provider with its issuer and client id (`accounts_only`),
-and the restore goes only with that list's hash,
-checked again against the store as it is then.
-On the command line it needs `-force` and the words `restore accounts`.
+Users and sign-in, and the integrations, need a confirmation:
+the plan lists (`accounts_only`) every account with the role it gets here,
+as this box has it and never as the backup calls it,
+a role that comes with it marked as new and without any right,
+every provider with its issuer, client id, scopes, e-mail domains,
+groups claim and allowed groups,
+and every integration with its address, installation, version and users.
+The restore goes only with that list's hash,
+which is over every value that users, sign-in and integrations would write
+(not over the settings, the Cubes or the history),
+and is checked again on what is written:
+another backup in the place of the one listed is refused.
+On the command line it needs `-force` and the words `restore accounts`,
+typed at a terminal: a pipe or a file gives no confirmation.
 A server without a user takes no accounts from such a backup,
 since none would have a password:
 it would ask for a sign-in that nobody has.

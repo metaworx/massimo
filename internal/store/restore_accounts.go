@@ -24,8 +24,10 @@ package store
 //     keys.
 //
 // The Cubes and the history are replaced as by any restore. What the
-// users and sign-in bring back is listed (RestoreReport.AccountsOnly) and
-// written only where the caller confirms that very list.
+// users and sign-in and the integrations bring back is listed
+// (RestoreReport.AccountsOnly) and written only where the caller confirms
+// that very list: its hash is over every value they write, so that
+// another backup, which would add something else, is refused.
 
 import (
 	"context"
@@ -43,8 +45,8 @@ import (
 var (
 	// ErrRestoreAccountsUnconfirmed is users and sign-in of a restricted
 	// backup without the confirmation of what comes back.
-	ErrRestoreAccountsUnconfirmed = errors.New("store: this backup is from before this box's key: users and sign-in come back from it only as accounts " +
-		"without passwords, and only once the list of what comes back is confirmed")
+	ErrRestoreAccountsUnconfirmed = errors.New("store: this backup is from before this box's key: users, sign-in and integrations come back from it only " +
+		"without anything to sign in with, and only once the list of what comes back is confirmed")
 	// ErrRestoreAccountsChanged is a confirmation of another list than the
 	// restore would bring back now.
 	ErrRestoreAccountsChanged = errors.New("store: what would come back is not the list that was confirmed; read it again")
@@ -73,28 +75,44 @@ type AccountsOnly struct {
 	Hash         string               `json:"hash"`
 }
 
-// RestoreAccount is an account that comes back.
+// RestoreAccount is an account that comes back. Role and RoleName are of
+// the role it gets here, as this box has it, never what the backup calls
+// a role this box has; NewRole is a role that comes with it, without any
+// right.
 type RestoreAccount struct {
 	Name        string `json:"name"`
 	DisplayName string `json:"display_name"`
 	Role        string `json:"role"`
 	RoleName    string `json:"role_name"`
+	NewRole     bool   `json:"new_role,omitempty"`
 	Disabled    bool   `json:"disabled"`
+	// ExpiresAt is when the account ends; "" for one that does not.
+	ExpiresAt string `json:"expires_at,omitempty"`
 }
 
-// RestoreProvider is a sign-in provider that comes back, disabled.
+// RestoreProvider is a sign-in provider that comes back, disabled, with
+// what restricts it once enabled (AuthProvider).
 type RestoreProvider struct {
-	Key      string `json:"key"`
-	Name     string `json:"name"`
-	Issuer   string `json:"issuer"`
-	ClientID string `json:"client_id"`
+	Key           string   `json:"key"`
+	Name          string   `json:"name"`
+	Issuer        string   `json:"issuer"`
+	ClientID      string   `json:"client_id"`
+	Scopes        string   `json:"scopes"`
+	AutoDomains   []string `json:"auto_domains"`
+	GroupsClaim   string   `json:"groups_claim"`
+	AllowedGroups []string `json:"allowed_groups"`
 }
 
 // RestoreIntegration is an integration that comes back, disabled and
-// without a key.
+// without a key, with the users of its own that come with it, by their
+// display names.
 type RestoreIntegration struct {
-	Name string `json:"name"`
-	Kind string `json:"kind"`
+	Name       string   `json:"name"`
+	Kind       string   `json:"kind"`
+	URL        string   `json:"url"`
+	InstanceID string   `json:"instance_id"`
+	AppVersion string   `json:"app_version"`
+	Users      []string `json:"users"`
 }
 
 // ConfirmAccounts is nil where confirm confirms what a says would come
@@ -143,9 +161,9 @@ func (r *restorer) additive(ctx context.Context) error {
 		}
 	}
 	raw, err := json.Marshal(struct {
-		List *AccountsOnly
-		IDs  []string
-	}{list, ids})
+		List         *AccountsOnly
+		IDs, Applied []string
+	}{list, ids, r.applied})
 	if err != nil {
 		return fmt.Errorf("store: restore: %w", err)
 	}
@@ -162,7 +180,7 @@ func (r *restorer) additive(ctx context.Context) error {
 			return ErrRestoreAccountsNoUsers
 		}
 	}
-	if r.scopes[ScopeUsers] && !r.sel.DryRun {
+	if (r.scopes[ScopeUsers] || r.scopes[ScopeIntegrations]) && !r.sel.DryRun {
 		return ConfirmAccounts(r.sel.AccountsConfirm, list)
 	}
 	return nil
@@ -185,6 +203,9 @@ func (r *restorer) liveRow(ctx context.Context, table, where string, args ...any
 // write puts a row of values, by column, into table: over the row of the
 // same uuid, a removed one, or as a new row. It returns the row's id.
 func (r *restorer) write(ctx context.Context, table, uuid string, cols []string, vals []any) (int64, error) {
+	if err := r.note(table, uuid, cols, vals); err != nil {
+		return 0, err
+	}
 	var id int64
 	err := r.tx.QueryRowContext(ctx, `SELECT id FROM main.`+q(table)+` WHERE uuid = ?`, uuid).Scan(&id)
 	switch {
@@ -208,6 +229,27 @@ func (r *restorer) write(ctx context.Context, table, uuid string, cols []string,
 	return id, nil
 }
 
+// unhashed are the columns of a row write puts that are not the backup's:
+// this store's own ids and the time and the node of the write.
+var unhashed = []string{"role_id", "integration_id", "updated_at", "updated_by", "origin"}
+
+// note keeps what a row written takes from the backup, for the hash of
+// what is confirmed.
+func (r *restorer) note(table, uuid string, cols []string, vals []any) error {
+	row := map[string]any{}
+	for i, c := range cols {
+		if !slices.Contains(unhashed, c) {
+			row[c] = vals[i]
+		}
+	}
+	b, err := json.Marshal([]any{table, uuid, row})
+	if err != nil {
+		return fmt.Errorf("store: restore: %s: %w", table, err)
+	}
+	r.applied = append(r.applied, string(b))
+	return nil
+}
+
 // noCredentials are a user row's columns that hold what signs it in, as a
 // row without any has them.
 func noCredentials() ([]string, []any) {
@@ -215,21 +257,30 @@ func noCredentials() ([]string, []any) {
 		[]any{"", nil, "", 1, nil, 0, 0, nil, nil}
 }
 
+// restoreRole is the role an account that comes back gets: this store's
+// of the key, with its name, fresh where it comes with the accounts.
+type restoreRole struct {
+	id    int64
+	name  string
+	fresh bool
+}
+
 // roleFor is this store's role of the key, a role that is missing added
 // without capabilities and listed.
-func (r *restorer) roleFor(ctx context.Context, key string, list *AccountsOnly, ids *[]string) (int64, error) {
-	var id int64
-	err := r.tx.QueryRowContext(ctx, `SELECT id FROM main.roles WHERE key = ? AND deleted_at IS NULL`, key).Scan(&id)
+func (r *restorer) roleFor(ctx context.Context, key string, list *AccountsOnly, ids *[]string) (restoreRole, error) {
+	var here restoreRole
+	err := r.tx.QueryRowContext(ctx, `SELECT id, name FROM main.roles WHERE key = ? AND deleted_at IS NULL`, key).Scan(&here.id, &here.name)
 	if err == nil {
-		return id, nil
+		here.fresh = slices.Contains(list.Roles, key)
+		return here, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return 0, fmt.Errorf("store: restore: role %s: %w", key, err)
+		return restoreRole{}, fmt.Errorf("store: restore: role %s: %w", key, err)
 	}
 	var uuid, name, created string
 	var disabled bool
 	if err := r.tx.QueryRowContext(ctx, `SELECT uuid, name, disabled, created_at FROM bk.roles WHERE key = ? AND deleted_at IS NULL`, key).Scan(&uuid, &name, &disabled, &created); err != nil {
-		return 0, fmt.Errorf("store: restore: the backup's role %s: %w", key, err)
+		return restoreRole{}, fmt.Errorf("store: restore: the backup's role %s: %w", key, err)
 	}
 	// one removed here under the same key keeps its row, and its uuid
 	var removed string
@@ -237,21 +288,21 @@ func (r *restorer) roleFor(ctx context.Context, key string, list *AccountsOnly, 
 	case err == nil:
 		uuid = removed
 	case !errors.Is(err, sql.ErrNoRows):
-		return 0, fmt.Errorf("store: restore: role %s: %w", key, err)
+		return restoreRole{}, fmt.Errorf("store: restore: role %s: %w", key, err)
 	}
 	now := r.s.nowText()
-	id, err = r.write(ctx, "roles", uuid, []string{"key", "name", "builtin", "disabled", "created_at", "updated_at", "updated_by", "origin"},
+	id, err := r.write(ctx, "roles", uuid, []string{"key", "name", "builtin", "disabled", "created_at", "updated_at", "updated_by", "origin"},
 		[]any{key, name, 0, disabled, created, now, nil, r.s.nodeID})
 	if err != nil {
-		return 0, err
+		return restoreRole{}, err
 	}
 	if _, err := r.exec(ctx, `DELETE FROM main.role_capabilities WHERE role_id = ?`, id); err != nil {
-		return 0, err
+		return restoreRole{}, err
 	}
 	list.Roles = append(list.Roles, key)
 	*ids = append(*ids, uuid)
 	r.added(ScopeUsers, "roles", 1)
-	return id, nil
+	return restoreRole{id: id, name: name, fresh: true}, nil
 }
 
 // addAccounts adds the backup's accounts that are missing: no user here
@@ -294,10 +345,11 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 		if err != nil {
 			return err
 		}
+		a.RoleName, a.NewRole, a.ExpiresAt = role.name, role.fresh, a.expires.String
 		cols, vals := noCredentials()
 		now := r.s.nowText()
 		cols = append(cols, "name", "display_name", "role_id", "integration_id", "disabled", "expires_at", "created_at", "updated_at", "updated_by", "origin")
-		vals = append(vals, a.Name, a.DisplayName, role, nil, a.Disabled, a.expires, a.created, now, nil, r.s.nodeID)
+		vals = append(vals, a.Name, a.DisplayName, role.id, nil, a.Disabled, a.expires, a.created, now, nil, r.s.nodeID)
 		if _, err := r.write(ctx, "users", a.uuid, cols, vals); err != nil {
 			return err
 		}
@@ -343,6 +395,8 @@ func (r *restorer) addProviders(ctx context.Context, list *AccountsOnly, ids *[]
 		if here {
 			continue
 		}
+		p.AutoDomains, p.AllowedGroups = providerLists(p.domains, p.groups)
+		p.Scopes, p.GroupsClaim = p.scopes, p.claim
 		now := r.s.nowText()
 		if _, err := r.write(ctx, "auth_providers", p.uuid, []string{"key", "name", "issuer", "client_id", "client_secret", "scopes", "auto_create", "auto_role_id",
 			"auto_domains", "groups_claim", "allowed_groups", "enabled", "created_at", "updated_at", "updated_by", "origin"},
@@ -401,13 +455,13 @@ func (r *restorer) addIntegrations(ctx context.Context, list *AccountsOnly, ids 
 		if err != nil {
 			return err
 		}
-		m, err := r.addIntegrationUsers(ctx, g.old, id, g.uuid, list, ids)
-		if err != nil {
+		g.URL, g.InstanceID, g.AppVersion = g.url, g.instance, g.version
+		if g.Users, err = r.addIntegrationUsers(ctx, g.old, id, g.uuid, ids); err != nil {
 			return err
 		}
 		list.Integrations = append(list.Integrations, g.RestoreIntegration)
 		*ids = append(*ids, g.uuid)
-		n, users = n+1, users+m
+		n, users = n+1, users+len(g.Users)
 	}
 	r.added(ScopeIntegrations, "integrations", n)
 	r.added(ScopeIntegrations, "users", users)
@@ -416,9 +470,10 @@ func (r *restorer) addIntegrations(ctx context.Context, list *AccountsOnly, ids 
 
 // addIntegrationUsers adds the integration's own user and its system
 // user, which an approval needs. The users it made for its own users link
-// them to accounts and stay out.
-func (r *restorer) addIntegrationUsers(ctx context.Context, old, id int64, integration string, list *AccountsOnly, ids *[]string) (int, error) {
-	n := 0
+// them to accounts and stay out. It returns the display names of those it
+// added.
+func (r *restorer) addIntegrationUsers(ctx context.Context, old, id int64, integration string, ids *[]string) ([]string, error) {
+	added := []string{}
 	for _, name := range []string{integrationUserName(integration, ""), integrationUserName(integration, "system")} {
 		var uuid, display, role, created string
 		var disabled bool
@@ -428,11 +483,11 @@ func (r *restorer) addIntegrationUsers(ctx context.Context, old, id int64, integ
 			continue
 		}
 		if err != nil {
-			return n, fmt.Errorf("store: restore: %w", err)
+			return added, fmt.Errorf("store: restore: %w", err)
 		}
 		here, err := r.liveRow(ctx, "users", "uuid = ? OR name = ?", uuid, name)
 		if err != nil {
-			return n, err
+			return added, err
 		}
 		if here {
 			continue
@@ -440,19 +495,19 @@ func (r *restorer) addIntegrationUsers(ctx context.Context, old, id int64, integ
 		// an integration's user holds the integration's role and no other
 		roleID, err := r.s.roleID(ctx, r.tx, RoleIntegration)
 		if err != nil {
-			return n, err
+			return added, err
 		}
 		cols, vals := noCredentials()
 		now := r.s.nowText()
 		cols = append(cols, "name", "display_name", "role_id", "integration_id", "disabled", "expires_at", "created_at", "updated_at", "updated_by", "origin")
 		vals = append(vals, name, display, roleID, id, disabled, nil, created, now, nil, r.s.nodeID)
 		if _, err := r.write(ctx, "users", uuid, cols, vals); err != nil {
-			return n, err
+			return added, err
 		}
 		*ids = append(*ids, uuid)
-		n++
+		added = append(added, display)
 	}
-	return n, nil
+	return added, nil
 }
 
 // addSettings takes the backup's restrictedSettings.

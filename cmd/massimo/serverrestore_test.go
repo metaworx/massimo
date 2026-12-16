@@ -407,6 +407,22 @@ func TestStoreRestoreAfterNewKey(t *testing.T) {
 	if _, err := restore("restore accounts\n", false); err == nil || !strings.Contains(err.Error(), "-force") || bob() {
 		t.Fatalf("without -force: %v", err)
 	}
+	// the confirmation is typed at a terminal: a pipe or a file gives none
+	if _, err := restore("restore accounts\n", true); err == nil || !strings.Contains(err.Error(), "terminal") || bob() {
+		t.Fatalf("piped: %v", err)
+	}
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pr.Close()
+	pw.WriteString("restore accounts\n")
+	pw.Close()
+	c.in = pr
+	if err := c.restore(ctx, file, restoreArgs{scopes: []string{"users"}, keyFile: keyFile, force: true}); err == nil || !strings.Contains(err.Error(), "terminal") || bob() {
+		t.Fatalf("a pipe: %v", err)
+	}
+	c.isTerminal = func(io.Reader) bool { return true }
 	for _, no := range []string{"", "y\n", "yes\n"} {
 		got, err := restore(no, true)
 		if err == nil || !strings.Contains(err.Error(), "nothing is changed") || bob() {
@@ -446,8 +462,9 @@ func TestStoreRestoreAfterNewKeyThroughServe(t *testing.T) {
 		case "POST /api/v1/server-backups/" + uuid + "/restore/plan":
 			json.NewEncoder(w).Encode(map[string]any{"backup": map[string]any{"uuid": uuid}, "scopes": []string{"users"}, "restricted": true,
 				"report": map[string]any{"accounts_only": map[string]any{"hash": "abc123",
-					"accounts":  []any{map[string]any{"name": "bob", "role": "viewer", "role_name": "Viewer"}},
-					"providers": []any{map[string]any{"key": "idp", "name": "Example", "issuer": "https://id.example.invalid", "client_id": "massimo"}}}}})
+					"accounts":     []any{map[string]any{"name": "bob", "display_name": "B\r\x1b[2Kob", "role": "viewer", "role_name": "Seer", "new_role": true}},
+					"integrations": []any{map[string]any{"name": "Home\n  nothing else", "kind": "home_assistant", "url": "https://ha.example.invalid", "users": []string{"Home"}}},
+					"providers":    []any{map[string]any{"key": "idp", "name": "Example", "issuer": "https://id.example.invalid", "client_id": "massimo"}}}}})
 		case "POST /api/v1/server-backups/" + uuid + "/restore":
 			if !strings.Contains(string(body), "accounts_confirm") {
 				w.WriteHeader(409)
@@ -473,6 +490,7 @@ func TestStoreRestoreAfterNewKeyThroughServe(t *testing.T) {
 	if err := c.restore(ctx, uuid, restoreArgs{scopes: []string{"users"}, keyFile: keyFile}); err == nil || !strings.Contains(err.Error(), "-force") {
 		t.Fatalf("without -force: %v", err)
 	}
+	c.isTerminal = func(io.Reader) bool { return true }
 	c.in = strings.NewReader("restore accounts\n")
 	if err := c.restore(ctx, uuid, restoreArgs{scopes: []string{"users"}, keyFile: keyFile, force: true}); err != nil {
 		t.Fatalf("confirmed: %v\n%s", err, out.String())
@@ -481,6 +499,10 @@ func TestStoreRestoreAfterNewKeyThroughServe(t *testing.T) {
 	defer mu.Unlock()
 	if len(restored) != 1 || !strings.Contains(restored[0], `"accounts_confirm":"abc123"`) {
 		t.Errorf("sent %v", restored)
+	}
+	if got := out.String(); strings.ContainsAny(got, "\r\x1b") || strings.Contains(got, "\n  nothing else") || !strings.Contains(got, "Seer") ||
+		!strings.Contains(got, "without any right") || !strings.Contains(got, "https://ha.example.invalid") {
+		t.Errorf("the list:\n%q", got)
 	}
 	if !strings.Contains(out.String(), "https://id.example.invalid") || !strings.Contains(out.String(), "massimo") {
 		t.Errorf("the provider is not listed:\n%s", out.String())

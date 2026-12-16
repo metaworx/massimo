@@ -636,7 +636,7 @@ func (c *Catalogue) Restore(ctx context.Context, o RestoreOptions) (Restored, er
 		}
 		// Refused before the backup taken first; the restore itself asks
 		// again, of what it then brings back.
-		if ob.restricted && sel.Has(ScopeUsers) {
+		if ob.restricted && (sel.Has(ScopeUsers) || sel.Has(ScopeIntegrations)) {
 			if err := store.ConfirmAccounts(o.AccountsConfirm, res.Report.AccountsOnly); err != nil {
 				return res, err
 			}

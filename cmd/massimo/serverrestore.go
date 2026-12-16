@@ -18,7 +18,6 @@ package main
 // (/api/v1/setup/backup…), which take every scope.
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,8 +26,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
+
+	"golang.org/x/term"
 
 	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/serve"
@@ -203,7 +206,7 @@ func (c *backupCLI) restore(ctx context.Context, ref string, a restoreArgs) erro
 		o.NoBackupFirst, o.NoUsers, o.NoData = true, true, true
 		fmt.Fprintln(c.notes(), newBoxNote)
 	}
-	if sel, _ := serverbackup.ParseScopes(o.Scopes); sel.Has(serverbackup.ScopeUsers) {
+	if sel, _ := serverbackup.ParseScopes(o.Scopes); sel.Has(serverbackup.ScopeUsers) || sel.Has(serverbackup.ScopeIntegrations) {
 		p, err := cat.Plan(ctx, o)
 		if err != nil {
 			return fmt.Errorf("store restore: %w", err)
@@ -379,22 +382,54 @@ const confirmAccountsWords = "restore accounts"
 
 // confirmAccounts lists what a backup from before the box's key brings
 // back and returns what confirms it, only with -force and only once the
-// words are typed (the owner's decision of 2026-12-16, D47-B).
+// words are typed at a terminal (the owner's decision of 2026-12-16,
+// D47-B).
 func (c *backupCLI) confirmAccounts(a store.AccountsOnly, force bool) (string, error) {
 	if !force {
-		return "", errors.New("this backup is from before this box's key: users and sign-in come back from it only as accounts without passwords; " +
-			"read what comes back with -plan, then give -force and confirm it, or leave users out of -scope; nothing is changed")
+		return "", errors.New("this backup is from before this box's key: users, sign-in and integrations come back from it only without anything to sign in with; " +
+			"read what comes back with -plan, then give -force and confirm it, or leave users and integrations out of -scope; nothing is changed")
+	}
+	terminal := c.isTerminal
+	if terminal == nil {
+		terminal = isTerminal
+	}
+	if c.in == nil || !terminal(c.in) {
+		return "", errors.New("the confirmation is typed at a terminal, and standard input is none; nothing is changed")
 	}
 	c.printAccountsOnly(a)
 	fmt.Fprintf(c.out, "Type %q to restore them: ", confirmAccountsWords)
-	line := ""
-	if c.in != nil {
-		line = readLine(c.in)
-	}
-	if strings.TrimSpace(line) != confirmAccountsWords {
+	if strings.TrimSpace(readLine(c.in)) != confirmAccountsWords {
 		return "", errors.New("not confirmed; nothing is changed")
 	}
 	return a.Hash, nil
+}
+
+// isTerminal reports whether r is a terminal.
+func isTerminal(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
+}
+
+// plainText is a text of a backup as the list shows it: as it is, else
+// quoted, so that no control character of it redraws or adds a line of
+// what is confirmed.
+func plainText(s string) string {
+	if strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) < 0 {
+		return s
+	}
+	return strconv.Quote(s)
+}
+
+// plainList is texts of a backup as one, none where there is none.
+func plainList(list []string, none string) string {
+	if len(list) == 0 {
+		return none
+	}
+	shown := make([]string, len(list))
+	for i, s := range list {
+		shown[i] = plainText(s)
+	}
+	return strings.Join(shown, ", ")
 }
 
 // printAccountsOnly prints what a restore of a backup from before the
@@ -409,30 +444,43 @@ func (c *backupCLI) printAccountsOnly(a store.AccountsOnly) {
 	if len(a.Accounts) > 0 {
 		fmt.Fprintln(c.out, "Accounts, without password, API key, second factor, sign-in or link to a provider:")
 		for _, u := range a.Accounts {
-			shown, off := "", ""
+			line := plainText(u.Name)
 			if u.DisplayName != "" {
-				shown = fmt.Sprintf(" %q", u.DisplayName)
+				line += fmt.Sprintf(" %q", u.DisplayName)
+			}
+			line += ", role " + plainText(u.Role)
+			if u.RoleName != "" {
+				line += fmt.Sprintf(" %q", u.RoleName)
+			}
+			if u.NewRole {
+				line += " (new, without any right)"
 			}
 			if u.Disabled {
-				off = ", disabled"
+				line += ", disabled"
 			}
-			fmt.Fprintf(c.out, "  %s%s, role %s%s\n", u.Name, shown, cmp.Or(u.RoleName, u.Role), off)
+			if u.ExpiresAt != "" {
+				line += ", ends " + plainText(u.ExpiresAt)
+			}
+			fmt.Fprintln(c.out, "  "+line)
 		}
 	}
 	if len(a.Providers) > 0 {
 		fmt.Fprintln(c.out, "Sign-in providers, disabled, without their client secret, creating no accounts:")
 		for _, p := range a.Providers {
-			fmt.Fprintf(c.out, "  %s %q, issuer %s, client id %s\n", p.Key, p.Name, p.Issuer, p.ClientID)
+			fmt.Fprintf(c.out, "  %s %q, issuer %s, client id %s\n", plainText(p.Key), p.Name, plainText(p.Issuer), plainText(p.ClientID))
+			fmt.Fprintf(c.out, "    scopes %s; e-mail domains %s; groups claim %s; allowed groups %s\n", plainText(p.Scopes),
+				plainList(p.AutoDomains, "any"), plainText(p.GroupsClaim), plainList(p.AllowedGroups, "any"))
 		}
 	}
 	if len(a.Integrations) > 0 {
 		fmt.Fprintln(c.out, "Integrations, disabled, without keys and without their links to accounts:")
 		for _, g := range a.Integrations {
-			fmt.Fprintf(c.out, "  %q (%s)\n", g.Name, g.Kind)
+			fmt.Fprintf(c.out, "  %q (%s), address %s, installation %s, version %s\n", g.Name, plainText(g.Kind), plainText(g.URL), plainText(g.InstanceID), plainText(g.AppVersion))
+			fmt.Fprintf(c.out, "    its users: %s\n", plainList(g.Users, "none"))
 		}
 	}
 	if len(a.Roles) > 0 {
-		fmt.Fprintf(c.out, "Roles, without any right: %s\n", strings.Join(a.Roles, ", "))
+		fmt.Fprintf(c.out, "Roles added, without any right: %s\n", plainList(a.Roles, "none"))
 	}
 }
 

@@ -1155,7 +1155,7 @@ answers its code with `502`:
 | `server_restore_key_replaced` | 409 | – | the key file the restore would take is one this box's record lists as replaced on purpose (`new-key`) |
 | `server_restore_key_wrong` | 422 | – | the `identity_key` given is not the key file the backup's record names |
 | `server_identity_key_bad` | 400 | – | `identity_key` does not read as a key file |
-| `server_restore_accounts_unconfirmed` | 409 | – | users and sign-in of a restricted backup without `accounts_confirm` ("A backup from before the box's key") |
+| `server_restore_accounts_unconfirmed` | 409 | – | users and sign-in or integrations of a restricted backup without `accounts_confirm` ("A backup from before the box's key") |
 | `server_restore_accounts_changed` | 409 | – | `accounts_confirm` confirms another list than would come back now |
 | `server_restore_accounts_no_users` | 409 | – | a restricted backup's accounts, which have no password, for a server without a user |
 | `server_restore_restricted` | 409 | – | the env file, the TLS files or the identity asked of a restricted backup |
@@ -8767,12 +8767,18 @@ and `settings` changes only how long things are kept and when backups are made.
 The `report` then has `accounts_only`:
 
 ```json
-{"accounts": [{"name": "bob", "display_name": "Bob", "role": "viewer", "role_name": "Viewer", "disabled": false}],
- "providers": [{"key": "example", "name": "Example", "issuer": "https://id.example.invalid", "client_id": "massimo"}],
- "roles": [], "integrations": [], "hash": "…"}
+{"accounts": [{"name": "bob", "display_name": "Bob", "role": "viewer", "role_name": "", "disabled": false}],
+ "providers": [{"key": "example", "name": "Example", "issuer": "https://id.example.invalid", "client_id": "massimo",
+                "scopes": "openid email profile", "auto_domains": [], "groups_claim": "groups", "allowed_groups": []}],
+ "roles": [],
+ "integrations": [{"name": "Home", "kind": "homeassistant", "url": "https://ha.example.invalid",
+                   "instance_id": "0123456789abcdef", "app_version": "1.0", "users": ["Home"]}],
+ "hash": "…"}
 ```
 
-A restore of `users` is `409` `server_restore_accounts_unconfirmed`
+`role` and `role_name` are of the role the account gets on this server,
+`new_role` one that comes with it, without capabilities.
+A restore of `users` or `integrations` is `409` `server_restore_accounts_unconfirmed`
 without `accounts_confirm`, the `hash` of the list its plan showed,
 and `server_restore_accounts_changed` where the list is another now;
 `server_restore_accounts_no_users` where the server has no user

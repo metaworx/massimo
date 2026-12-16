@@ -64,13 +64,14 @@ var (
 )
 
 // A restore of a restricted backup, one from before the box's key
-// (serverbackup, restricted.go): users and sign-in not confirmed, another
+// (serverbackup, restricted.go): users and sign-in or integrations not
+// confirmed, another
 // list confirmed than what would come back, accounts for a server without
 // a user, and its env file, TLS files or identity asked (the owner's
 // decisions of 2026-12-16, D47-B and D50-A).
 var (
 	codeServerRestoreAccountsUnconfirmed = errorCode("server_restore_accounts_unconfirmed",
-		"this backup is from before this box's key: users and sign-in come back from it only as accounts without passwords, once you confirm the list of what comes back")
+		"this backup is from before this box's key: users, sign-in and integrations come back from it only without anything to sign in with, once you confirm the list of what comes back")
 	codeServerRestoreAccountsChanged = errorCode("server_restore_accounts_changed", "what would come back is not the list you confirmed; read it again")
 	codeServerRestoreAccountsNoUsers = errorCode("server_restore_accounts_no_users",
 		"the accounts would come back without a password, and this server has no user: it would ask for a sign-in that nobody has; add its owner first")

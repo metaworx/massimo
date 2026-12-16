@@ -17,7 +17,8 @@
  * restore; the plan of that choice is asked for before the confirmation,
  * which names what it replaces, and refuses there with its list; a
  * backup from before this server's key (restricted) shows first what
- * users and sign-in add, confirmed by a button of its own; then
+ * users and sign-in and integrations add, confirmed by a button of its
+ * own; then
  * POST …/{id}/restore, a pinned backup taken first, refused with its
  * list or done, the server's restart followed (shared/restart.ts) and
  * the Cubes the Cube restore could write offered. A refusal, a file not
@@ -370,8 +371,9 @@ export async function planChoice(): Promise<boolean> {
       return false;
     }
     refuse(null);
-    // users and sign-in of a backup from before this server's key: what they add is confirmed first
-    rs.step = p.restricted && rs.scopes.includes("users") && p.report?.accounts_only ? "accounts" : "confirm";
+    // users and sign-in or integrations of a backup from before this server's key: what they add is confirmed first
+    const adds = rs.scopes.includes("users") || rs.scopes.includes("integrations");
+    rs.step = p.restricted && adds && p.report?.accounts_only ? "accounts" : "confirm";
     return true;
   } catch (e) {
     if (current()) rs.said = { text: t("serverbackup.restore.planFailed", { error: (e as Error).message }), ok: false };

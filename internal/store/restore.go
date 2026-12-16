@@ -198,11 +198,16 @@ const (
 const pinnedCopyTargets = `id IN (SELECT c.target_id FROM main.server_backup_copies c JOIN main.server_backups b ON b.id = c.backup_id
 	WHERE c.state = 'there' AND b.pinned_until > {now})`
 
+// keptPushKey keeps this store's push key where the backup holds none,
+// as one made before the key's first use, right after a new key among
+// them: the browsers subscribed with it keep being told.
+const keptPushKey = `key = '` + VAPIDKey + `' AND NOT EXISTS (SELECT 1 FROM bk.settings WHERE key = '` + VAPIDKey + `')`
+
 // scopeTables places every row of every table of the store in one scope,
 // or among the rows never restored. A table added later is placed here
 // (TestEveryTableInAScope), or a restore would leave it out.
 var scopeTables = []scopeTable{
-	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + WayInKey + `', '` + RetiredPushKey + `', '` + PushRenewalsKey + `')`},
+	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + WayInKey + `', '` + RetiredPushKey + `', '` + PushRenewalsKey + `')`, keep: keptPushKey},
 	{table: "server_backup_targets", scope: ScopeSettings, match: []string{"name"}, keep: pinnedCopyTargets},
 	{table: "server_backup_keys", scope: ScopeSettings, match: []string{"fingerprint"}, where: `fingerprint IN (SELECT fingerprint FROM temp.restore_live_keys)`, keep: `1`},
 
@@ -636,6 +641,7 @@ type restorer struct {
 	kept     map[string]int      // the rows kept removed per table
 	old      map[string]bool     // the tables whose removed rows are kept aside
 	children map[string][]string // the tables that name a table
+	applied  []string            // what a restricted restore wrote, row by row
 }
 
 // entries are the scopeTables of the scopes restored.
@@ -667,8 +673,12 @@ func (r *restorer) keptLive(table string) string {
 			parts = append(parts, "("+strings.ReplaceAll(e.keep, "{now}", "'"+r.s.nowText()+"'")+")")
 		}
 	}
-	if len(parts) == 0 || !r.own[table] {
+	switch {
+	case len(parts) == 0:
 		return "0"
+	case !r.own[table]:
+		// rows without ids of their own, a setting's: keep says alone which stay
+		return "(" + strings.Join(parts, " OR ") + ")"
 	}
 	return "(" + strings.Join(parts, " OR ") + ` AND id NOT IN (SELECT new FROM temp.restore_map WHERE tbl = '` + table + `' AND mine = 1 AND matched = 1))`
 }

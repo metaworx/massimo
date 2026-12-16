@@ -133,7 +133,7 @@ func printNewKeyPlan(w io.Writer, file string, p store.NewKeyReport) {
 	fmt.Fprintf(w, "  - a browser that installed the box's CA certificate refuses the server until the new one is installed\n")
 	fmt.Fprintf(w, "  - an app follows by itself only at an address that shows the box's own certificate; elsewhere it says it cannot check the server until it has\n")
 	fmt.Fprintf(w, "  - every subscription to notifications goes (%d); at its next start the server sends each one last notification, and a browser subscribes again when its page is next opened\n", p.Subscriptions)
-	fmt.Fprintf(w, "  - a backup made before gives nothing back that lets someone in; store restore -force adds only missing accounts, without passwords\n")
+	fmt.Fprintf(w, "  - a backup made before gives nothing back that lets someone in; store restore -force adds only what is missing, without passwords or keys\n")
 	fmt.Fprintf(w, "What stays: API keys (%d; revoke those the thief may have), second factors (%d) with their recovery codes,\n", p.APIKeys, p.Factors)
 	fmt.Fprintf(w, "  the sealed secrets (%d), sealed again under the new key.\n\n", p.Secrets)
 }

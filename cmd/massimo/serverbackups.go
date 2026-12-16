@@ -227,6 +227,9 @@ type backupCLI struct {
 	// in is where a restore reads the confirmation it asks for, standard
 	// input; none answers nothing.
 	in io.Reader
+	// isTerminal says whether in is a terminal, at which alone a
+	// confirmation is typed; nil asks the file (isTerminal).
+	isTerminal func(io.Reader) bool
 }
 
 // notes is where a note beside the command's output goes.
