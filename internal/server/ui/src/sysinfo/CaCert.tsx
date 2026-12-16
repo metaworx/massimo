@@ -59,10 +59,12 @@ function Offer({ download }: { download: boolean }) {
   return (
     <>
       <p id="ca-can" class="notice small" role="note">{t("sysinfo.caCan")}</p>
-      <p id="ca-check" class="small">{tParts("sysinfo.caCheck", {}, { command: <TlsCommand /> })}</p>
+      <p id="ca-check" class="small">{tParts("sysinfo.caCheck", { document: "docs/ca.md" }, { command: <TlsCommand /> })}</p>
       {/* a plain link: with the download attribute iOS keeps a file and offers no installation */}
       <p class="small"><a id="ca-download" href="ca.crt">{t("sysinfo.caDownload")}</a></p>
       {system === "ios" && <p id="ca-ios" class="small">{t("sysinfo.caIos")}</p>}
+      {/* a desktop Firefox takes the certificate's type itself, so there is no file to check first */}
+      {system === "desktop" && /Firefox\//.test(navigator.userAgent) && <p id="ca-firefox" class="small">{t("sysinfo.caFirefox")}</p>}
       <p class="muted small">{t("sysinfo.caDoc", { document: "docs/ca.md" })}</p>
     </>
   );

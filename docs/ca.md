@@ -30,12 +30,20 @@ as `massimo tls show` does on the box.
 Inside that limit, a browser with the CA installed takes any certificate
 the CA's key signed.
 The key derives from the box's key file, `identity.key`.
-**Whoever gets hold of that file can pose, to that browser,
+**Whoever gets hold of that file, or of a backup that holds it
+(`serve -key-in-backups`, and any backup made before the key file
+left the backups), can pose, to that browser,
 as any host inside the limit: your router and the other devices
 of your home network among them.**
 The limit holds every private address range, not only your home's,
 so this is true in any network the device joins.
 The browser's exception for the one certificate does not have this cost.
+
+And it is not the browser alone.
+On Windows, macOS and iOS the steps below, but Firefox's own import,
+put the CA into the system,
+so that **every program of that user, or of that device on iOS,
+trusts it**, not only the browser.
 
 A browser applies the limit, and not every browser does.
 Install the CA only where it was seen applied:
@@ -73,10 +81,11 @@ massimo tls ca > ca.crt
 **Check the fingerprint before you install it.**
 Whoever stands between the box and the browser while the file is downloaded
 can hand over another CA, one without any limit.
-Compare the file's SHA-256 fingerprint with the line `box CA:`
-that `massimo tls show` prints on the box itself,
-not only with what the web page shows,
-since the page came the same way as the file.
+Compare the SHA-256 fingerprint **of the file you downloaded**,
+as the installation dialog or the commands below show it,
+with the line `box CA:` that `massimo tls show` prints on the box itself.
+The number on the web page proves nothing about the file:
+someone in between can replace the file alone and leave the page right.
 (`box CA key:` there is the other fingerprint, the key's,
 which the app shows.)
 
@@ -98,12 +107,19 @@ Double-click `ca.crt`, **Install Certificate**, **Current User**,
 **Trusted Root Certification Authorities**, and confirm the warning.
 Do not let the wizard choose the store: it picks one that trusts nothing.
 Restart the browser.
+The thumbprint Windows' dialogs show is SHA-1,
+so check the file with the PowerShell command above, before this.
 
 To remove it: run `certmgr.msc`,
 open **Trusted Root Certification Authorities** → **Certificates**,
 and delete the `Massimo box CA` entry.
 
-**Firefox** does not use Windows' store and imports the CA itself:
+**Firefox** does not use Windows' store and imports the CA itself.
+Following the download link, it does not save a file
+but opens its own **Downloading Certificate** dialog:
+press **View** and compare the SHA-256 fingerprint there
+with `box CA:` **before** ticking any trust.
+With a file you already have:
 Settings → **Privacy & Security** → **Certificates** →
 **View Certificates** → **Authorities** → **Import**,
 choose `ca.crt`, tick **Trust this CA to identify websites**.
@@ -117,6 +133,8 @@ In **Keychain Access**, open the `Massimo box CA` entry, unfold **Trust**,
 set **Secure Sockets Layer (SSL)** to **Always Trust**
 and leave the rest as it is, then close and confirm.
 To remove it, delete the entry there.
+**Firefox**, following the download link, opens its own dialog instead,
+as under "Windows": press **View** and compare before ticking any trust.
 
 ## Desktop Linux
 
@@ -125,7 +143,12 @@ and among the certificates installed by you,
 import `ca.crt` as a trusted certificate.
 To remove it, delete it in the same place.
 
-**Firefox:** Settings → **Privacy & Security** → **Certificates** →
+**Firefox:** following the download link, it does not save a file
+but opens its own **Downloading Certificate** dialog:
+press **View** and compare the SHA-256 fingerprint there
+with `box CA:` **before** ticking any trust.
+With a file you already have:
+Settings → **Privacy & Security** → **Certificates** →
 **View Certificates** → **Authorities** → **Import**,
 choose `ca.crt`, tick **Trust this CA to identify websites**.
 To remove it, delete the entry in the same list.
@@ -138,7 +161,10 @@ for these browsers, and would give the CA to every program on the computer.
 Use Safari.
 
 1. Follow **Download the CA certificate**, and allow the profile's download.
-2. In **Settings**, open the downloaded profile and install it.
+2. In **Settings**, open the downloaded profile.
+   Before installing it, open its details and the certificate,
+   and compare the SHA-256 fingerprint there with `box CA:`.
+   Then install it.
 3. **Settings → General → About → Certificate Trust Settings:**
    switch the `Massimo box CA` on.
    Without this step iOS does not use it.
@@ -173,7 +199,7 @@ until it is removed.
 
 ## After a stolen key
 
-If the box's key file may be in other hands,
+If the box's key file, or a backup that holds it, may be in other hands,
 the box takes a new one, and with it a new CA
 ([docs/server.md](server.md), "A stolen key").
 **Remove the old CA certificate from every browser and device
@@ -195,3 +221,4 @@ All refused a certificate outside the limit,
 but iOS 12.5.8 and Chrome on Android, which accepted it.
 The menu names above may differ between versions,
 and Edge was not tried.
+Firefox's dialog at the download link was not tried either.

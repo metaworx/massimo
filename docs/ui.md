@@ -2868,9 +2868,14 @@ the names it may sign for, those below which it may not, and the addresses.
 Where a browser applies the limit (Windows, macOS, desktop Linux,
 and Safari on iOS 27 or newer; [docs/ca.md](ca.md))
 it goes on: a warning of what an installed CA can do,
-the check of the fingerprint against `massimo tls show` on the server,
+the check of the **downloaded file's** fingerprint
+against the line `box CA:` of `massimo tls show` on the server
+(the number on the page proves nothing about the file,
+which someone in between can replace alone),
 the link **Download the CA certificate** (`ca.crt`),
-and on an iPhone or iPad the step under Certificate Trust Settings.
+on an iPhone or iPad the step under Certificate Trust Settings,
+and in a desktop Firefox the word that it may open a dialog of its own,
+where the fingerprint is compared before any trust is ticked.
 Anywhere else it offers no download and says why:
 on Android use the app and install no CA;
 an older iOS, another browser on iOS, ChromeOS,

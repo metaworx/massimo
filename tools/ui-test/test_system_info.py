@@ -192,6 +192,8 @@ def test_system_info_ca_offered_where_its_limit_holds(page, case):
         for name in ("ca-download", "ca-can", "ca-check"):
             assert page.locator("#" + name).count() == (1 if offered else 0), f"{name} with {shown}"
         assert page.locator("#ca-ios").count() == (1 if shown == "ca-ios" else 0), f"iOS's step with {shown}"
+        firefox = offered and "Firefox/" in page.evaluate("navigator.userAgent")
+        assert page.locator("#ca-firefox").count() == (1 if firefox else 0), f"Firefox's dialog with {shown}"
         assert scroll_width(page) <= case.width, f"no horizontal scroll with {shown}"
         summary.click()
         page.locator("#ca-fingerprint").wait_for(state="detached")

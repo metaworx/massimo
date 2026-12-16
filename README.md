@@ -784,7 +784,8 @@ but over the connection in question).
 A browser that has the CA installed warns no more,
 also after a renewal or a new address.
 It then takes, inside that limit, whatever the CA's key signed:
-whoever takes the box's key file can pose to it as any host there,
+whoever takes the box's key file, or a backup that holds it,
+can pose to it as any host there,
 your router among them,
 which the browser's exception for the one certificate does not allow.
 So install it only where the limit was seen applied:
