@@ -3983,7 +3983,9 @@ Implemented on 2026-11-06 (AP StorePrefs v1.0).
   `docs/api-v1.md`, "GET /api/v1/log/alerts");
   `signins.hidden` up to which line the user hid the failed sign-ins
   on their name (AP FailedSignIns,
-  `docs/api-v1.md`, "Preferences: /api/v1/me/preferences").
+  `docs/api-v1.md`, "Preferences: /api/v1/me/preferences"),
+  `factor_resets.hidden` which resets of their second factor the user
+  dismissed from their page (AP SecondFactor v1.20, Block 32).
   A write is an audit row and no command.
 - UI: the settings follow the user across browsers;
   under each a switch "only on this device" keeps its value in the browser,

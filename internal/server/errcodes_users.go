@@ -213,6 +213,7 @@ var (
 // offers only to its holders (AP ServerLimits v1.2, Block 7, D19-B).
 var (
 	codeSettingKeepOpenUsers     = errorCode("setting_keep_open_users", "%s counts only on a server without users: this one has users", "setting")
+	codeSettingOwnerOnly         = errorCode("setting_owner_only", "only an owner changes %s", "setting")
 	codeSettingChoiceBad         = errorCode("setting_choice_bad", "%s: want one of %s", "setting", "choices")
 	codeSettingDurationRange     = errorCode("setting_duration_range", "%s %s: between %s and %s", "setting", "value", "min", "max")
 	codeSettingDurationRangeOff  = errorCode("setting_duration_range_off", "%s %s: between %s and %s, or 0 for off", "setting", "value", "min", "max")

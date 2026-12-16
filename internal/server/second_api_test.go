@@ -227,7 +227,7 @@ func TestEnrolAsksPassword(t *testing.T) {
 	sess := signedInSession(t, r, "anna")
 	r.clock.step(4 * time.Minute)
 	factorCall(t, r, "POST", path, sess, "", "").want(t, "a session within 5 minutes", 200, "")
-	r.clock.step(time.Minute)
+	r.clock.step(passwordFresh) // 5 minutes after the ask that passed: the window slid to it
 	factorCall(t, r, "POST", path, sess, "", "").want(t, "a session past them", 403, "password_needed")
 	factorCall(t, r, "POST", path, signedIn(t, r.st, "anna"), "", "").want(t, "a session never asked", 403, "password_needed")
 	factorCall(t, r, "POST", path, sess, "", "made-up").want(t, "a made-up proof", 403, "password_proof_wrong")
@@ -703,8 +703,11 @@ func TestResetSecondFactorRefused(t *testing.T) {
 		{"a key that manages users", anna, switchKey, "", 403, "2fa_reset_session"},
 		{"a holder of users, of an owner", factorPath("olga"), signedInSession(t, r, "mona"), "", 403, "user_owner_only"},
 		{"a holder of users, of a role beyond its own", factorPath("max"), signedInSession(t, r, "mona"), "", 403, "role_beyond_yours"},
-		{"a holder of passwords", anna, signedInSession(t, r, "helpdesk"), "", 403, "capability_required"},
-		{"a holder of guests, of a guest", factorPath("gina"), signedInSession(t, r, "host"), "", 403, "capability_required"},
+		// whoever may set the password may reset (AP SecondFactor v1.20,
+		// Block 31), under the rank rule: these roles hold less than the
+		// operator's and the guest's sets
+		{"a holder of passwords, of a role beyond its own", anna, signedInSession(t, r, "helpdesk"), "", 403, "role_beyond_yours"},
+		{"a holder of guests, of a role beyond its own", factorPath("gina"), signedInSession(t, r, "host"), "", 403, "role_beyond_yours"},
 		{"a viewer", anna, signedInSession(t, r, "vera"), "", 403, "capability_required"},
 		{"an integration", anna, integKey, "", 403, "capability_required"},
 	} {

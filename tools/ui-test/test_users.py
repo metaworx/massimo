@@ -2255,3 +2255,46 @@ def test_reset_second_factor(new_context, case, watch, guard, after_pages):
     finally:
         after_pages(lambda: remove_user(name), lambda: remove_user(boss))
 
+
+
+def test_a_holder_of_passwords_resets_second_factors(new_context, case, watch, guard, after_pages):
+    """A holder of passwords, signed in with a session, has Reset 2FA… for a
+    user with a factor and Prepare 2FA… for one without, whose role holds no
+    more than its own, as it has Reset password… (AP SecondFactor v1.20,
+    Block 31); Remove the password, Key only, stays with users. Fails where
+    the page offers them to a holder of users alone."""
+    role = f"pwkeeper-{case.width}-{case.lang}"
+    lowly = f"pwlow-{case.width}-{case.lang}"
+    keeper, with_factor, without = (f"pwk-{case.width}-{case.lang}", f"pwf-{case.width}-{case.lang}", f"pwn-{case.width}-{case.lang}")
+    try:
+        for n in (keeper, with_factor, without):
+            remove_user(n)
+        remove_role(role)
+        remove_role(lowly)
+        api_call("POST", "api/v1/roles", {"key": lowly, "capabilities": ["read"]})
+        api_call("POST", "api/v1/roles", {"key": role, "capabilities": ["read", "passwords"]})
+        factor_user(with_factor, role=lowly)
+        api_call("POST", "api/v1/users", {"name": without, "role": lowly, "password": FACTOR_PASSWORD})
+        api_call("POST", "api/v1/users", {"name": keeper, "role": role, "password": FACTOR_PASSWORD})
+        page = own_page(new_context, guard, watch, ready="card")
+        sign_in(page, keeper, FACTOR_PASSWORD)
+        show_view(page, "system")
+        has, none = (page.locator(f".user-panel[data-name='{n}']") for n in (with_factor, without))
+        has.locator("summary").first.click()
+        none.locator("summary").first.click()
+        choose_dots(has, ".reset-second", own=True)
+        assert has.locator(".confirm-box .confirm-text").inner_text() == page.evaluate("(name) => t('users.resetSecondConfirm', { name })", with_factor), \
+            "Reset 2FA… asks"
+        has.locator(".confirm-box .confirm-no").click()
+        assert not has.locator(".make-code").count(), "no Prepare 2FA… where there is a factor"
+        dots_button(none, own=True).click()
+        assert none.locator(".make-code").is_visible(), "Prepare 2FA… for the user without a factor"
+        assert not none.locator(".reset-second").count(), "no Reset 2FA… without one"
+        page.keyboard.press("Escape")
+        choose_dots(none, ".reset-password", own=True)
+        assert none.locator("form.reset-password input[name=password]").is_visible(), "Reset password… too"
+        assert none.locator("form.reset-password option[value=keys]").count() == 0, "no Key only for a holder of passwords"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+    finally:
+        after_pages(lambda: remove_user(keeper), lambda: remove_user(with_factor), lambda: remove_user(without),
+                    lambda: remove_role(role), lambda: remove_role(lowly))

@@ -325,9 +325,9 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
-| `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
+| `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date, reset and prepare their second factor: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
 | `users` | every user: create, role, disable, password set or removed (a removal, Key only, takes the second factor and a pending one-time code too), tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `PUT …/users/{name}/second-factor/provider`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
-| `passwords` | set the password of a user (the manager's by default), not remove it (that is `users`') | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
+| `passwords` | set the password of a user (the manager's by default), not remove it (that is `users`'); reset or prepare the second factor of a user whose password it may set | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
 | `roles` | a role's capabilities and name, create and delete roles | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
 | `capabilities` | disable and enable a capability for every role but `owner`, and say which need a second factor | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}`, `PUT /api/v1/capabilities/{key}/second-factor` |
@@ -635,13 +635,20 @@ the command line on the box asks nothing either.
   a sign-in by a password (OPAQUE included) or through a provider marks the
   session it makes, and a proof sent with one of its requests marks it again,
   from when the proof was issued, its password entered, not from its use.
+  The window slides (AP SecondFactor v1.20, Block 30): every ask it lets
+  through renews it for another 5 minutes, and it ends 30 minutes after the
+  password was entered at the latest, however often it was renewed; a
+  password entered again, by a proof, starts it anew.
+  A one-time code's window is not this one and does not slide ("The second
+  factor", "Turning it off": a code of the last 5 minutes).
   A session made from a key (`POST /api/v1/login/key`) starts unmarked.
   The mark is kept in memory: a restart forgets every mark,
   a sign-out and a revoke end the session's,
   and `DELETE /api/v1/me/password-mark` forgets the caller's (`204`,
   a key `204` with nothing to forget),
   which the web UI sends in the app as it leaves the screen.
-  `GET /api/v1/me` says until when it stands (`password_until`).
+  `GET /api/v1/me` says until when it stands now (`password_until`),
+  which moves on with each ask it lets through, up to the cap.
 - **An API key used directly** is asked at every such change;
   it makes a key unasked, since it could make one by its session as well.
 - **S, a key switched to manage users:**
@@ -1161,8 +1168,8 @@ answers its code with `502`:
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `log_after_beyond` | 409 | `after` | `after` is beyond the log's newest line: the client reads the log again |
-| `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in or second factor's reset on their own name (no line of that id, one settled already, or an audit's line that the caller does not see) |
-| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in, or a second factor's reset, among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself |
+| `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in on their own name (no line of that id, one settled already, or an audit's line that the caller does not see, a second factor's reset among them for a caller without `audit`) |
+| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that the caller made, being no owner, while `auth.reset_settle_by_other` is on |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
 | `proxy_no_certificate` | – | – | `GET /api/v1/system`, the `error_code` of `proxy.certificate`: the proxy presented no certificate |
@@ -1368,6 +1375,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `setting_keep_open_users` | 409 | `setting` | `auth.keep_open` on a server with users |
+| `setting_owner_only` | 403 | `setting` | a write of `auth.reset_settle_by_other`, a value or `null`, by anyone but a user of the role owner |
 | `setting_not_integrations` | 403 | `setting` | a call through an integration that changes `auth.key_idle_days`, which gives access and asks for a password an integration cannot give |
 | `setting_choice_bad` | 400 | `setting`, `choices` | a value not among the setting's `choices`, joined by commas |
 | `setting_duration_range` | 400 | `setting`, `value`, `min`, `max` | a duration outside the setting's range |
@@ -2011,7 +2019,8 @@ the server may start from a backup instead ("A new box from a backup").
 `auth_version` 1 says the server hashes the password;
 2, that the user signs in by OPAQUE (below) and the server never sees it.
 `password_until` is when the caller's session stops being taken as having just
-entered a password, absent for none and for a key;
+entered a password (5 minutes after the last ask it let through, 30 minutes
+after the password at the latest), absent for none and for a key;
 `code_until` the same for a code of the second factor
 ("The second factor", "Turning it off");
 `withheld` lists the capabilities the caller's second factor would add,
@@ -2046,8 +2055,9 @@ Only a regular user signed in has them:
 the field is absent where there are none, through an integration,
 for an integration's user and outside users mode.
 
-`factor_resets` lists the resets of the user's second factor that nobody has
-settled yet, newest first, to the same callers,
+`factor_resets` lists the resets of the user's second factor since the user
+last set one up, settled or not, newest first, to the same callers (AP
+SecondFactor v1.20, Block 32),
 each with the `id` of its line in the log, its `time`
 and `by`, the name of the user who reset it,
 absent for a reset on the server's command line:
@@ -2056,9 +2066,22 @@ absent for a reset on the server's command line:
 "factor_resets": [{"id": 4780, "time": "…", "by": "olga"}]
 ```
 
-They are the log's `second_factor_reset` lines of the user's name,
-and are settled as a failed sign-in is,
-and by the user's setting a factor up.
+They are the log's `second_factor_reset` lines of the user's name.
+The user does not settle them, and setting a factor up does not either:
+the finding is the audit's, settled by a holder of `audit` alone
+("GET /api/v1/log/alerts").
+The notice of them that the web UI shows is dismissed from its page alone,
+which it keeps as the preference `factor_resets.hidden`, `{"lines": [4780]}`,
+and settles nothing; the list ends with the user's next factor.
+
+`last_factor_reset` is the newest of them, one object of the same fields,
+absent where there is none: My profile says "2FA reset on …, by …" from it
+for as long as it stands, which no one can dismiss, so that the real user
+sees it where someone else closed the notice (D123-A).
+It is the newest reset no holder of `audit` has settled, whether or not the
+user has set a factor up since, so that it stays where someone else set one up
+after the reset (D129-A); once the finding is settled it goes.
+It is read from the log: a log that has rolled the line off no longer says it.
 
 ### POST /api/v1/login/key
 
@@ -2720,10 +2743,10 @@ whoever manages users can only take it away.
 |---|---|
 | `GET …/second-factor` | the user, and whoever sees the user |
 | `POST …/second-factor`, `PUT …/second-factor` | the user alone, asked for the password |
-| `DELETE …/second-factor` | the user, signed in and asked for the password; a signed-in holder of `users` who outranks the user |
+| `DELETE …/second-factor` | the user, signed in and asked for the password; a signed-in whoever may set the user's password who outranks the user: `users`, `passwords`, `guests` for a guest it reaches |
 | `POST …/second-factor/recovery` | the user alone, signed in and asked for the password |
 | `PUT …/second-factor/provider` | the user alone, signed in and asked for the password |
-| `POST …/second-factor/code` | a signed-in holder of `users` who outranks the user, asked for the password; never the user. With `replaces_password`, whoever may set the user's password |
+| `POST …/second-factor/code` | a signed-in whoever may set the user's password who outranks the user, asked for the password; never the user; the same with `replaces_password` |
 
 **"The user alone"** means a session or an API key of that user:
 anyone else, a server without users included,
@@ -2743,7 +2766,8 @@ when a recovery code alone is taken.
 **Turning it on** takes two requests.
 `POST` makes a secret and stores nothing.
 It asks for the password ("The password asked again"):
-a session is not asked within 5 minutes of a password entered on it,
+a session is not asked within 5 minutes of a password entered on it
+or of its last ask (the window slides, to 30 minutes),
 an API key used directly is asked every time.
 
 Where the password is not enough it takes the user's **one-time code** too,
@@ -2846,7 +2870,9 @@ the old ones are gone.
 A factor closed to codes after 30 wrong ones takes a recovery code here too.
 
 **A reset** is `DELETE` of another user's factor, with no body.
-It needs `users` and a role that outranks the user's,
+It is for whoever may set the user's password (AP SecondFactor v1.20,
+Block 31; AP Dropdowns D57-C): `users`, `passwords`, or `guests` for a guest it
+reaches, with a role that outranks the user's,
 a **session** of a sign-in or made from a key, and the password as above.
 An API key used directly never resets a factor,
 one switched to manage users neither (`403 2fa_reset_session`),
@@ -2881,7 +2907,11 @@ no log, audit row, notification or later answer holds it.
 A restore expires the codes it brings back.
 
 A reset gives one, and `POST …/second-factor/code` makes one for another
-user, with no body, under the rules of a reset:
+user, with no body, under the rules of a reset, which are those of setting
+the user's password: `users`, `passwords`, or `guests` for a guest it reaches,
+each with the rank rule (AP SecondFactor v1.20, Block 31).
+Key only stays `users`' alone, since it takes the factor away
+("Users", above):
 
 ```json
 {"setup_code": "abcde-fghij", "setup_code_expires_at": "…"}
@@ -2914,13 +2944,14 @@ the only owner included.
 A user's view in "Users" has `setup_code_expires_at` while the code is good,
 and `setup_code_at_sign_in` after a reset.
 
-A reset, `massimo user totp <name> off` and Key only where it takes a factor
-each write a `second_factor_reset` warning into the log,
-an open alert as a failed sign-in is ("GET /api/v1/log/alerts"):
+A reset (`resetSecondFactor`), `massimo user totp <name> off` and Key only
+where it takes a factor each write a `second_factor_reset` warning into the
+log, an open alert for a holder of `audit` ("GET /api/v1/log/alerts"):
 the user is told of it by `factor_resets` of `GET /api/v1/me`,
-and whoever may settle it sees it,
-until someone who may settles it or the user sets a factor up
-(AP SecondFactor, D94-C).
+and it stays open until a holder of `audit` settles it,
+which the user's setting a factor up does not
+(AP SecondFactor v1.20, Block 32, Dropdowns.D59-A).
+Making a one-time code (`POST …/second-factor/code`) writes none.
 A user who lost the phone signs in with a recovery code, or has the factor
 reset.
 
@@ -3900,7 +3931,8 @@ The page keeps these keys, and `notify` (below):
   "ui": {"poll": 10, "expert": false, "clock": "browser", "lang": "auto", "theme": "system", "scheme": "custom:Mine"},
   "schemes": {"format": "massimo-schemes/1", "schemes": [{"format": "massimo-scheme/1", "name": "Mine", "light": {…}, "dark": {…}}]},
   "log.seen": {"all": 4711, "lines": [4720]},
-  "signins.hidden": {"all": 4730}
+  "signins.hidden": {"all": 4730},
+  "factor_resets.hidden": {"lines": [4780]}
 }
 ```
 
@@ -3914,6 +3946,12 @@ on their name (**Hide**):
 `all` takes every attempt up to that line of the log off their page alone.
 The server keeps it and reads nothing of it;
 the attempts stay open (`GET /api/v1/me`, `failed_sign_ins`).
+
+`factor_resets.hidden` is what the user dismissed in the page's notice of the
+resets of their second factor: `lines` the lines of the log (`factor_resets`
+of `GET /api/v1/me`), the newest 20 kept, taken off their page alone.
+The server keeps it and reads nothing of it: dismissing settles nothing
+(AP SecondFactor v1.20, Block 32).
 
 `GET /api/v1/me/preferences` is every key the user has, `{}` for none;
 `GET …/{key}` the document, `404` when the key is not set.
@@ -4922,6 +4960,11 @@ regular users beside it; the log says `keep-open setting removed`.
 An integration approved and its users leave it as it is.
 With regular users, `in_effect` is `false`, and `true` is `409`;
 `false` and `null` are taken.
+`auth.reset_settle_by_other`, true by default, says that the finding of a reset
+of a second factor is settled by someone other than whoever made the reset,
+an owner excepted ("GET /api/v1/log/alerts"); it applies at once, and only a
+user of the role owner writes it, a value or `null` (`403 setting_owner_only`);
+each change is a row of the audit, as every settings write is.
 `auth.password_reveal`, true by default,
 says whether the web UI's password fields offer their eye,
 a button at a field's end that shows the password as it is typed,
@@ -4951,8 +4994,8 @@ in the server's time, `03:30` by default; it applies at once ("Server backups").
 `{"stale_after": "36h", "refresh_interval": null}`,
 with `null` for the default and `"0"` to switch the refresh or the periodic discovery off.
 A number setting takes a JSON number, or the number as a string,
-`auth.password_login`, `integrations.requests`, `auth.keep_open`
-and `auth.password_reveal` `true` or `false`,
+`auth.password_login`, `integrations.requests`, `auth.keep_open`,
+`auth.password_reveal` and `auth.reset_settle_by_other` `true` or `false`,
 `announce` `auto`, `on` or `off`, `update.channel` a name,
 `update.auto` `off` or `night`, `update.auto_window` a window as above,
 and `serverbackup.time` a time `HH:MM`.
@@ -7079,7 +7122,7 @@ of the same Cube, or of the server for the server's own:
 | `disagree`, a room's thermostats differing or its state not sent again | a `disagree` of the same `room` whose `outcome` is `agree` |
 | `drift`, a thermostat off its week programme | a `drift` of the same device whose `outcome` is `follows` or `left_auto` |
 | `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below) |
-| `second_factor_reset`, a user's second factor reset (by a reset, the command line's `totp off`, or Key only where it takes a factor) | a person's settle, of who may settle it (below), or the user's setting a factor up |
+| `second_factor_reset`, a user's second factor reset (by a reset, the command line's `totp off`, or Key only where it takes a factor) | a person's settle, of a holder of `audit` alone (below); the user's setting a factor up settles nothing |
 | `locked_out` | its end |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
@@ -7114,9 +7157,25 @@ for whoever may settle it through `users` or `guests`;
 it carries `"settle": true` for a caller who may settle it.
 The ones on a user's own name, where none of these shows them,
 are not among the user's alerts but in `GET /api/v1/me` (`failed_sign_ins`).
-A reset of a user's second factor (`second_factor_reset`) goes by the name in
-its `user` in all of this, as a failed sign-in does,
-and is listed to its user in `factor_resets`.
+A reset of a user's second factor (`second_factor_reset`) is the audit's line,
+and a holder of `audit` alone has it among the alerts and settles it (AP
+SecondFactor v1.20, Block 32, Dropdowns.D59-A): not `users` or `guests`
+without `audit`, not the user of that name, and not the user's setting a
+factor up.
+Nor does the user who made the reset, the line's own user, unless the caller is
+an owner, who settles their own; nor the user the line names, whoever the
+caller is, nor a user whose role the maker's role outranks (the rank rule, as
+for setting a password), whom the maker could sign in as: a non-owner's
+finding is settled by an owner or by a holder of `audit` the maker cannot
+reach, and an owner's by another owner.
+A reset on the server's command line (`via: "cli"`, no user) any holder of
+`audit` settles, but the user it names.
+That holds while `auth.reset_settle_by_other` is on, as it is by default;
+off, whoever made the reset settles it too, with `audit` all the same.
+Key only writes the same line and goes by the same rule.
+A refused settle is `403 alert_settle_forbidden`.
+It is listed to its user in `factor_resets` (`GET /api/v1/me`), where
+dismissing it settles nothing.
 A Cube removed (`DELETE /api/v1/cubes/{sn}`) takes its row,
 and its alerts go with it, its disconnect among them.
 The alerts the signed-in user marked seen are left out:

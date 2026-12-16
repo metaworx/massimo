@@ -388,8 +388,14 @@ func TestKeyOnlyWritesTheFactorResetsFinding(t *testing.T) {
 	if len(resets) != 1 || resets[0].By != "keeper1" {
 		t.Fatalf("me: %+v, want one reset by keeper1", resets)
 	}
-	if alerts := resetAlerts(t, ts, keeper); len(alerts) != 1 || !alerts[resets[0].ID] {
-		t.Errorf("the alerts of a holder of users: %v, want line %d to settle", alerts, resets[0].ID)
+	// a finding of the audit: the owner, who holds audit, settles it; the
+	// holder of users that took the factor has it no more than any holder of
+	// users without audit does (AP SecondFactor v1.20, Block 32)
+	if alerts := resetAlerts(t, ts, "secret"); len(alerts) != 1 || !alerts[resets[0].ID] {
+		t.Errorf("the alerts of the owner: %v, want line %d to settle", alerts, resets[0].ID)
+	}
+	if alerts := resetAlerts(t, ts, keeper); len(alerts) != 0 {
+		t.Errorf("the alerts of a holder of users: %v, want none", alerts)
 	}
 	testkit.Eventually(t, "the user told", func() bool {
 		mu.Lock()

@@ -1,4 +1,4 @@
-# AP SecondFactor v1.19: TOTP as a second factor
+# AP SecondFactor v1.21: TOTP as a second factor
 
 ## TL;DR
 
@@ -28,7 +28,12 @@ the place of a password that a new user or a reset does not have.
 - a user who signs in only through a provider, needs a factor and has none
   shows the red icon in Users (D120-A); a manager's panel keeps its button
   for a one-time code instead of a password (D121-A)
-- open: none
+- the password asked again becomes a window that slides, 5 minutes idle,
+  30 from the entry (Block 30); whoever may set a user's password may also
+  reset and prepare their second factor (Block 31); only `audit` settles a
+  reset's finding, never who made it unless an owner, and My profile keeps a
+  line of the last reset (Block 32)
+- open: D129 (does the line about the last reset stay until an auditor settles it?)
 
 ### Blocks
 
@@ -79,8 +84,134 @@ the place of a password that a new user or a reset does not have.
 27. CodeTab (after 26): the sign-in card's OTP tab and "Forgot password?"
 28. ProviderBadge (after 19): the user list says who has an account at a
     provider, so that Users shows the red icon for such a user (D120-A)
+29. Dropped at v1.19, before any of it was built; the number stays, empty
+30. PasswordWindow (after 20): the password asked again slides, 5 minutes
+    idle, at most 30 from its entry (Dropdowns.D49-A)
+31. ResetRights (after 30): whoever may set a user's password may reset and
+    prepare their second factor (Dropdowns.D57-C)
+32. ResetSettle (after 31): only `audit` settles a reset's finding, not who
+    made it unless an owner (a setting), the user's notice only hides, and My
+    profile says when the last reset was (Dropdowns.D59-A, D122, D123)
 
 ## Discussion
+
+### Asked at v1.21
+
+A review of Blocks 30 to 32 (Opus), 2026-12-15.
+
+- **D129.**
+  Does the line about the last reset (D123-A, `last_factor_reset`) stay until
+  an auditor settles the finding?
+  - **A, yes** (recommended, built): the line stays until a holder of `audit`
+    settles the finding, not until the user's next factor.
+    An impersonator who sets a factor up instead of skipping would else make
+    the line go before the real user sees it.
+    The notice at the top of the page (`factor_resets`) still ends with the
+    user's next factor.
+    After the settle the line goes: it is read from the log (D127-A).
+  - B: as v1.20 built it, the line stops at the user's own factor.
+  The owner's answer is pending.
+- **Found in the review and fixed in Block 32, no decision:** whoever made a
+  reset could settle it by signing in as the user it names, or as any other
+  holder of `audit` their role outranks, since the rule only compared the
+  settler with the maker.
+  Now the user the line names never settles it, and nor does a user whose role
+  the maker's outranks (the rank rule, as for setting a password); an owner
+  settles what a non-owner made, and an owner their own reset, but not one made
+  on them.
+  So a non-owner's finding is settled by an owner or by a holder of `audit`
+  the maker cannot reach.
+- **Smaller:** only a session that is not limited, or no user, is an owner for
+  `auth.reset_settle_by_other`; `/me` reads the resets for a user signed in
+  themself alone; a passed ask renews the password window even where its
+  handler then fails, which is left as it is.
+
+### Decided at v1.20
+
+The owner, 2026-12-15, run by `PLAN++`, with the three decisions AP Dropdowns
+handed over (cited as Dropdowns.D49-A, Dropdowns.D57-C and Dropdowns.D59-A),
+his additions to them, and the two gates D122 and D123, taken as recommended.
+Blocks 30 to 32 are one pull request into main, after #660.
+
+- **Dropdowns.D49-A, inherited: the password asked again is a window that
+  slides** (Block 30).
+  It was 5 minutes fixed from the entry of a password (`asks.go`,
+  `passwordMarks`: a passed ask did not renew it); it becomes 5 minutes idle,
+  renewed by every ask that passed, and ends at the latest 30 minutes after the
+  password was entered (D124-A).
+  A one-time code's freshness stays fixed (`second_fresh.go`, `codeMarks`,
+  D90-D's "a code entered in the last 5 minutes").
+- **Dropdowns.D57-C, inherited: whoever may set a user's password may also
+  Reset 2FA and Prepare 2FA for that user** (Block 31): `users`, `passwords`,
+  or `guests` for a guest it reaches, each held to the rank rule
+  (`maySetPassword`).
+  `mayReset` was `users` alone (D79-A); what else D79-A asks stays: a signed-in
+  session that is not limited, never an API key used directly, a key switched
+  to manage users, the settings file's key, an integration's call or an open
+  server (Dropdowns.D61-A).
+  Key only stays `users`' alone (Dropdowns.D56-D): `mayKeyOnly` called
+  `mayReset` for a user with a factor and would have widened with it, so it
+  asks `users` first.
+- **Dropdowns.D59-A, inherited, and what it replaces of D94-C: only a holder of
+  `audit` settles a `second_factor_reset` finding** (Block 32).
+  Not the user of that name, not `users`, not `guests`, and the user's own
+  setting up of a new factor no longer settles it, which D94-C and D94's "also
+  gets settled by adding a new 2FA" said: an impersonator who resets a factor
+  receives the setup code, enrols a new factor, and the warning would settle
+  itself.
+  A failed sign-in's rules are not touched (AP FailedSignIns, D11-A).
+- **The owner's additions to D59-A:**
+  - whoever did the reset may not settle it, an owner excepted, who may settle
+    their own; a reset from the command line (`via: cli`) is settled by any
+    holder of `audit`; an owner can always settle, so there is no exception
+    for "no other holder of `audit`";
+  - that requirement is a system setting, on by default, which only owners may
+    change, either way, each change audited (D125-A);
+  - **D122-A.**
+    With the setting off, does the person who did the reset still need
+    `audit` to settle it?
+    A, yes: off only lets people settle their own resets, `audit` is still
+    required (recommended, built).
+    Not chosen: B, no.
+  - the user's own banner about a reset (D94-C, D94-E) stays a notice the user
+    can dismiss, and dismissing it settles nothing (D126-A);
+  - **D123-A.**
+    Does My profile keep a permanent line about the last reset?
+    A, yes: "2FA reset on <date> by <name>", or "by an administrator on the
+    server" for the command line, which cannot be dismissed, so that the real
+    user sees it even where an impersonator closed the banner; kept until the
+    user next sets up a factor (D127-A) (recommended, built).
+    Not chosen: B, no.
+- **Key only writes the finding too** (Dropdowns #746, `logFactorReset` in
+  `users_api.go`): it follows the same settle rule, one kind of line, one rule
+  (a test holds it).
+- **New in the writing, each built as recommended, for the owner to confirm:**
+  - **D124-A.**
+    The window's cap is 30 minutes from the entry of the password
+    (Dropdowns.D49-A suggested it), the idle part the 5 minutes the proof has.
+    Not chosen: B, no cap; C, 15 minutes.
+  - **D125-A.**
+    The setting is `auth.reset_settle_by_other`, a switch, on by default, with
+    a refusal `setting_owner_only` (403) for anyone but an owner, and a switch
+    in System settings that others see but cannot use.
+    Not chosen: B, a capability of its own.
+  - **D126-A.**
+    The banner's Dismiss hides the line on the user's own page, kept as the
+    failed sign-ins' Hide is (the preference `factor_resets.hidden`, or the
+    browser's storage); the finding stays open for `audit`.
+    `factor_resets` of `GET /api/v1/me` lists the resets since the user last
+    set a factor up, settled or not.
+    Not chosen: B, a table of dismissals, with a migration.
+  - **D127-A.**
+    The last reset's time and name (`last_factor_reset` of `GET /api/v1/me`)
+    are read from the log, as the notice's are, newest first and only those
+    after the user's current factor was made; no migration.
+    A log that has rolled the line off no longer says it.
+    Not chosen: B, a column of the user, with a migration.
+  - **D128-A.**
+    A holder of `users` or `guests` without `audit` no longer has the finding
+    among the open alerts: they cannot settle it, and it is an audit line.
+    Not chosen: B, listed to them without a Settle.
 
 ### Decided at v1.18
 
@@ -1184,6 +1315,9 @@ Blocks 13 to 24 are stacked on #660, built in this order:
 | 1 | the plan, 13, 14, 21, 23, 22, 25, 24, 15, 16 | #660's branch, main once it is merged | built now |
 | 2 | 17 to 19 | pull request 1 | built now |
 | 3 | 20 | pull request 2 | built once AP Dropdowns, Block 3, is on main |
+| 4 | 30 to 32 | main, after #660 | built at v1.20 |
+
+Blocks 30 to 32 are pull request 4, built in that order.
 
 The three are merged together:
 after pull request 1 the server asks for a setup code that the page can
@@ -2811,9 +2945,110 @@ Waits for AP Dropdowns, Block 3, on main; it is built on its `Question`.
 - **Commit:**
   `feat(ui): Users marks a provider's user who needs a second factor and has none`
 
+### Block 29: Dropped
+
+Dropped at v1.19 before any of it was built (D121-A kept the button as built);
+the number is not given again, and the list of blocks needs the row.
+
+### Block 30: PasswordWindow
+
+- [ ] **Goal:**
+  the password asked again is a window that slides (Dropdowns.D49-A, D124-A).
+- **Server:** `internal/server/asks.go`: a session's mark keeps when the
+  password was entered and when an ask last passed on it; it stands until 5
+  minutes after the later of the two, and never past 30 minutes after the
+  entry (`passwordWindow`); `asks` renews it on every ask it lets through; a
+  password entered again (a proof, `provedOwn`) restarts both; `password_until`
+  of `GET /api/v1/me` says where it stands now.
+  `codeMarks` (a code's freshness, D90-D) is never renewed, so it stays fixed.
+- **Tests:** `asks_test.go`: renewed by a passed ask, ended 5 minutes after
+  the last one, ended 30 minutes after the entry however often it was renewed,
+  restarted by a new entry, `password_until`; a refused ask renews nothing;
+  `second_fresh_test.go` as it is (the code's window stays fixed).
+- **Documents:** `docs/api-v1.md` ("The password asked again", `password_until`
+  and the lines that say 5 minutes), `docs/ui.md` where it says so.
+- **CHANGELOG:** one fragment.
+- **Commit:**
+  `feat(api): The password asked again is a window that slides, to a cap`
+
+### Block 31: ResetRights
+
+- [ ] **Goal:**
+  whoever may set a user's password may reset and prepare their second factor
+  (Dropdowns.D57-C).
+- **Server:** `setupcode_api.go`: `mayReset` takes `maySetPassword` in place of
+  `users` (rank rule kept; limited, key, switched key, settings-file key,
+  integration and open server refused as before, Dropdowns.D61-A);
+  `postFactorCode` takes `needPassword` also for the plain code;
+  `resetSecondFactor` and the plain code's route follow.
+  `mayKeyOnly` asks `users` first, so that Key only stays `users`' alone.
+  `userMay`'s flags for Reset 2FA and Prepare 2FA follow the rule.
+- **Tests:** `setupcode_api_test.go`, `second_api_test.go`: a holder of
+  `passwords` and of `guests` (a guest) resets and prepares, one of neither is
+  refused, a user above the rank is refused for each of the three;
+  `users_api_test.go`: a holder of `passwords` is refused Key only on a user
+  with a factor (fails if `mayKeyOnly` goes through `mayReset` alone); a key
+  and a limited session are refused as before.
+- **Documents:** `docs/api-v1.md` ("One-time codes", "Reset 2FA", the
+  capability of each route), `docs/ui.md`.
+- **CHANGELOG:** one fragment.
+- **Commit:**
+  `feat(api): Whoever may set a user's password may reset and prepare their second factor`
+
+### Block 32: ResetSettle
+
+- [ ] **Goal:**
+  only a holder of `audit` settles a reset's finding, never the person who made
+  it unless an owner, and the user's own page keeps a line of the last reset
+  (Dropdowns.D59-A, D122-A, D123-A).
+- **Server:**
+  - `logalerts.go`: a `second_factor_reset` alert has Settle for a holder of
+    `audit` only; where `auth.reset_settle_by_other` is on, not for the user
+    who made the reset (the line's `userID`; the real user too), an owner
+    excepted; a reset with no user (`via: "cli"`) any holder of `audit` settles;
+    with it off, `audit` still required (D122-A);
+    the user's own setting up of a factor settles nothing
+    (`settleFactorResets` goes), and a holder of `users` or `guests` without
+    `audit` no longer has the finding among the alerts (D128-A);
+    "Key only" writes the same line, so the same rule holds;
+  - `settings_api.go`: `auth.reset_settle_by_other`, a switch, on by default,
+    written by an owner alone (403 `setting_owner_only`), each change audited
+    as every settings write is (D125-A);
+  - `login_api.go`: `factor_resets` lists the resets since the user last set a
+    factor up, settled or not; a new field `last_factor_reset`, `{time, by}`,
+    `by` absent for the command line, for the newest reset no holder of
+    `audit` has settled, whatever the user's factor (D126-A, D127-A, D129-A);
+    `setupcode_signin.go` reads the same for the step that sets a factor up.
+- **UI:**
+  - `signin/failed.ts`, `FactorReset.tsx`: Dismiss hides the line from this
+    person's page, kept as the preference `factor_resets.hidden` or in the
+    browser, and settles nothing;
+  - My profile: a line "2FA reset on <date> by <name>" (or "by an
+    administrator on the server") that has no way to close it, while
+    `last_factor_reset` is there;
+  - System settings: the switch of the setting, disabled for a user who is not
+    an owner.
+- **Translations** (six languages): the profile's line, the switch's label and
+  hint, `err.setting_owner_only`.
+- **Tests:** `internal/server`: each of who may and may not settle (the
+  user, `users`, `guests`, an `audit` holder who made it, an owner who made it,
+  another `audit` holder, the command line's), the setting off and its
+  owner-only write, Key only's finding, enrolment settles nothing, the
+  fields of `/me`; `test_second_factor.py`: Dismiss settles nothing, the
+  profile's line stays, six languages at 390 px.
+- **Documents:** `docs/api-v1.md` ("One-time codes", the log's alerts, `/me`,
+  the settings, the error code), the OpenAPI file, `api.d.ts`, `docs/ui.md`.
+  The sentence that says a reset and `POST …/second-factor/code` both write a
+  `second_factor_reset` warning is corrected: the code writes none; the reset
+  (`resetSecondFactor`), the command line's `massimo user totp <name> off` and
+  Key only do.
+- **CHANGELOG:** one fragment.
+- **Commit:**
+  `feat(api): Only audit settles a second factor's reset, not the one who made it`
+
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.17`
+The plan: `chore(aps): +SecondFactor v1.20`
 
 Block 13:
 
@@ -2926,3 +3161,11 @@ Assisted-by: claude-code:claude-sonnet-5-5
   and 29.
 - v1.19 (2026-12-11): the owner kept D121 as A, as built; Block 29 is dropped
   before any of it was built, and its number stays unused.
+- v1.20 (2026-12-15): by `PLAN++`, Dropdowns.D49-A, D57-C and D59-A with the
+  owner's additions (owners settle their own, a setting that only owners
+  change), D122-A and D123-A as recommended; Blocks 30 to 32 in a fourth pull
+  request after #660; D124 to D128 taken in the writing; the part of D94-C
+  that the user's new factor settles the finding is replaced.
+- v1.21 (2026-12-15): D129 asked after a review of Blocks 30 to 32, built as
+  A; the rule of who settles a reset narrowed (never the user it names, nor
+  one the maker outranks), with smaller fixes.

@@ -28,7 +28,7 @@ import { type Confirmed, dialogs } from "../shared/affected";
 import { forgetForms } from "../shared/forms";
 import { session, stillSession } from "../shared/session";
 import { wordNameError } from "../shared/username";
-import { enabled, keptOff, keyIdleDays, passwordLogin, passwordReveal, reads, roles, said, userFormKey, userUI, users } from "./store";
+import { enabled, keptOff, keyIdleDays, passwordLogin, passwordReveal, reads, resetSettle, roles, said, userFormKey, userUI, users } from "./store";
 import { reveal } from "../shared/password";
 import { can, canManageUsersOf, isMe, me } from "../shared/me";
 import { takeRoles } from "./sendRoles";
@@ -242,6 +242,8 @@ export async function loadPasswordLogin(): Promise<void> {
     passwordLogin.value = !v || v.value !== "false";
     const eye = all["auth.password_reveal"];
     passwordReveal.value = !eye || eye.value !== "false";
+    const settle = all["auth.reset_settle_by_other"];
+    resetSettle.value = !settle || settle.value !== "false";
     const idle = all["auth.key_idle_days"];
     keyIdleDays.value = idle ? Number(idle.value) || 0 : 0;
   } catch {
@@ -303,6 +305,24 @@ export async function setPasswordReveal(on: boolean): Promise<void> {
     passwordReveal.value = on;
     reveal.value = on;
     usersMsg(t(on ? "users.passwordRevealOn" : "users.passwordRevealOff"), true);
+  } catch (e) {
+    if (stillSession(n)) usersMsg(t("users.failed", { name: "", error: (e as Error).message }), false);
+  }
+}
+
+/**
+ * setResetSettle turns on or off that a reset of a second factor is settled by
+ * someone other than whoever made it (auth.reset_settle_by_other; AP
+ * SecondFactor v1.20, Block 32, D125-A), saved at once; only an owner may,
+ * and a refusal says why, the switch staying as stored.
+ */
+export async function setResetSettle(on: boolean): Promise<void> {
+  const n = session();
+  try {
+    await api("PUT", "api/v1/settings", { "auth.reset_settle_by_other": on });
+    if (!stillSession(n)) return;
+    resetSettle.value = on;
+    usersMsg(t(on ? "users.resetSettleOn" : "users.resetSettleOff"), true);
   } catch (e) {
     if (stillSession(n)) usersMsg(t("users.failed", { name: "", error: (e as Error).message }), false);
   }

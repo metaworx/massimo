@@ -2063,11 +2063,26 @@ is, **Your second factor was reset**,
 with each reset's date and time and who did it
 ("on the server's command line" where nobody signed in did),
 and under them "If you did not ask for it, tell whoever manages the users."
-**Dismiss**, each reset's own, settles it for everyone,
-as the log's **Settle** does, the focus going on as with **That was me**.
+**Dismiss**, each reset's own, hides it from this page and settles nothing
+(AP SecondFactor v1.20, Block 32): the hiding is kept as the preference
+`factor_resets.hidden`, or in the browser where the user has no preferences,
+and the focus goes on as with **That was me**.
 There is no Hide.
-The notice also goes once the user sets a new second factor up.
-Whoever may settle it has it among the log's open alerts until then.
+The notice goes once the user sets a new second factor up, which settles no
+finding either: only a holder of `audit` settles it, among the log's open
+alerts, and not the one who made the reset unless an owner, nor the user it
+names, nor one the maker outranks.
+
+My profile keeps a line under the second factor's notice, "2FA reset on
+<time> by <name>" ("by an administrator on the server" for the command line),
+from `last_factor_reset` of `GET /api/v1/me`, for as long as the last reset
+stands, until a holder of `audit` settles the finding, even where a factor has
+been set up since; it cannot be dismissed, so that the real user sees it where
+someone else closed the notice or set the factor up (D123-A, D129-A).
+
+System settings → Users has the switch **A reset of a second factor is
+settled by someone other than whoever made it** (`auth.reset_settle_by_other`,
+on by default), which only an owner can use; others see it greyed.
 
 ### The second factor's warning and its dialog
 
@@ -2628,7 +2643,9 @@ It caches nothing else: the page loads from the server as before.
 ### The password asked again
 
 A change that gives access asks for the password where no password was entered
-on the page's session in the last 5 minutes,
+on the page's session in the last 5 minutes, a window that every ask it lets
+through slides on, to 30 minutes from the password (AP SecondFactor v1.20,
+Block 30),
 and at every such change on a page signed in by a pasted key (AP KeyLife v1.3,
 Block 9; docs/api-v1.md, "The password asked again"):
 a change of a key under My profile or in a user's panel, one's own password,
@@ -3209,19 +3226,22 @@ settings forms and have none of it.
   icon where the user needs a factor and has none, and is not "keys only"
   (AP SecondFactor v1.18, Block 28);
   a user with API keys alone and an integration's user have none of them;
-  where a user has a second factor, a holder of `users` who outranks it,
+  where a user has a second factor, whoever may set its password (`users`,
+  `passwords`, or `guests` for a guest) and outranks it,
   signed in with a session (not an API key), has
   **Reset 2FA…** in the menu ⋯ of its panel's head,
   which asks first, saying that the user's sessions end
   and that signing in again takes the one-time code shown
   next; it lists the user's API keys, which go on working, with the switch
   **Remove them too**, off at first; then the code is shown, once
-  (AP SecondFactor v1.14, Block 20); one's own is turned off in My profile.
+  (AP SecondFactor v1.14, Block 20; who may, v1.20, Block 31);
+  one's own is turned off in My profile.
   Signed in with a session, the menu ⋯ at the top right of a panel's head
   (AP Dropdowns v1.3, Block 13) holds, for who may, **Reset password…**
   (for another user whose password the signed-in user may set: never one's own,
   which My profile's Change password sets, never an integration's user's),
-  **Prepare 2FA…** (with `users`, for a user without a factor),
+  **Prepare 2FA…** (for whoever may set the user's password, for a user
+  without a factor),
   which makes a one-time code and shows it once, asking first where it
   replaces a code that is still good,
   **Reset 2FA…**, **Remove the password** of an integration's user and **Remove**.

@@ -20,7 +20,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"slices"
 	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
@@ -130,28 +129,21 @@ func (s *Server) passOneTimeCode(r *http.Request, p *pendingSecond, u store.User
 	return secondPassed{next: next}, nil
 }
 
-// openReset is the newest reset of u's second factor that nobody has
-// settled, as the step that sets a new one up shows it: when, and by whom,
-// absent for the server's command line (D94-E). nil for none, and where
-// the log cannot be read.
+// openReset is the newest reset of u's second factor since u last set one
+// up, as the step that sets a new one up shows it: when, and by whom, absent
+// for the server's command line (D94-E; AP SecondFactor v1.20, Block 32:
+// settled or not, since the finding is the audit's to settle). nil for none,
+// and where the log cannot be read.
 func (s *Server) openReset(ctx context.Context, u store.User) map[string]any {
-	st := s.opts.Store
-	lines, err := s.namedLines(ctx, st, u.CreatedAt, kindFactorReset)
-	if err == nil {
-		lines = slices.DeleteFunc(lines, func(ev event) bool { return signInName(&ev) != u.Name || ev.Time.Before(u.CreatedAt) })
-		var open []logAlert
-		if open, err = s.openAmong(ctx, st, lines); err == nil && len(open) > 0 {
-			out := map[string]any{"time": open[0].Time}
-			if by := summaryText(open[0].line, "by"); by != "" {
-				out["by"] = by
-			}
-			return out
-		}
+	resets := s.factorResetsOf(ctx, u)
+	if len(resets) == 0 {
+		return nil
 	}
-	if err != nil {
-		s.log.Warn("api: the reset of a second factor not read", "user", u.Name, "error", err)
+	out := map[string]any{"time": resets[0].Time}
+	if resets[0].By != "" {
+		out["by"] = resets[0].By
 	}
-	return nil
+	return out
 }
 
 // wrongOneTimeCode is what follows a wrong one-time code of the user u, as
