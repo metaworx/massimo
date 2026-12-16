@@ -88,6 +88,33 @@ func TestFreeAddr(t *testing.T) {
 	ln.Close()
 }
 
+// FreeUDPAddr's addresses are free to open, in FreeAddr's range below the
+// system's, and none comes twice: out of 10,000 ports, 500 drawn at
+// random without that would repeat one with a probability near 1.
+func TestFreeUDPAddr(t *testing.T) {
+	t.Parallel()
+	seen := map[string]bool{}
+	for range 500 {
+		addr := FreeUDPAddr(t)
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := strconv.Atoi(port); err != nil || host != "127.0.0.1" || n < freeAddrFirst || n >= freeAddrFirst+freeAddrPorts {
+			t.Fatalf("FreeUDPAddr gave %s", addr)
+		}
+		if seen[addr] {
+			t.Fatalf("FreeUDPAddr gave %s twice", addr)
+		}
+		seen[addr] = true
+		pc, err := net.ListenPacket("udp4", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pc.Close()
+	}
+}
+
 // bindRecorder is a failRecorder that records a skip too: its Skipf ends the
 // goroutine it runs in, as the real one does.
 type bindRecorder struct {
