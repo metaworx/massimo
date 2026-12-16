@@ -744,15 +744,18 @@ func (c *countedPublic) Check(time.Time) { c.checks.Add(1) }
 
 // Stop waits for a check of the box's certificate under way, the
 // watcher's as the one after a change of the public certificate, and no
-// check starts after it, the one still due included.
+// check starts after it, the one still due included. One is due only
+// behind a check after a change: beside the watcher's, a change starts its
+// own at once, which may or may not be under way when Stop comes.
 func TestStopEndsTheChecks(t *testing.T) {
 	t.Parallel()
 	for _, under := range []struct {
 		what  string
 		start func(*ByName)
+		due   bool // a change while it runs leaves one more check due
 	}{
-		{"the watcher's check", func(b *ByName) { go b.Check(time.Now()) }},
-		{"the check after a change", (*ByName).follow},
+		{"the watcher's check", func(b *ByName) { go b.Check(time.Now()) }, false},
+		{"the check after a change", (*ByName).follow, true},
 	} {
 		t.Run(under.what, func(t *testing.T) {
 			t.Parallel()
@@ -767,7 +770,9 @@ func TestStopEndsTheChecks(t *testing.T) {
 			b := NewByName(box, public)
 			under.start(b)
 			testkit.Eventually(t, under.what, func() bool { return box.checks.Load() == 1 })
-			b.follow() // one more check is due
+			if under.due {
+				b.follow() // one more check is due
+			}
 			done := b.Stop()
 			// Nothing says that it goes on to wait; what must not come is
 			// its end.
