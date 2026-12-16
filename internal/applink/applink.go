@@ -158,11 +158,11 @@ func Interfaces() []Interface {
 var virtual = []string{"docker", "br-", "veth", "virbr", "cni", "flannel", "vmnet", "vboxnet", "vethernet", "lxcbr", "lxdbr", "podman"}
 
 // Addresses are the https:// URLs a link names for a server, each once:
-// the public URL or the trusted proxy's; then, unless the server listens
-// on a loopback address alone, the names of its public certificate at the
-// port it listens on, the addresses it listens on, IPv4 before IPv6, which
-// is left out where there is an IPv4 one, and, where it listens on every
-// address, the name it announces itself by. Six at most.
+// the public URL; then, unless the server listens on a loopback address
+// alone, the names of its public certificate at the port it listens on, the
+// addresses it listens on, IPv4 before IPv6, which is left out where there
+// is an IPv4 one, and, where it listens on every address, the name it
+// announces itself by. Six at most.
 func Addresses(r Reach) []string {
 	var out []string
 	hosts := map[string]bool{}

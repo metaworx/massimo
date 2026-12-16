@@ -50,9 +50,9 @@ func linkCommand(args []string, w io.Writer, code bool) error {
 The link that adds this server to the Android app, and, on a terminal, its
 QR code, which the phone's camera reads. The app asks before it adds the
 server, and compares no fingerprint: the link names the server's CA. The
-addresses are MASSIMO_PUBLIC_URL, or the address a trusted proxy serves the
-server at, and, where the server listens on the network, those of this
-computer. Run it as the service user, as store and tls.
+addresses are MASSIMO_PUBLIC_URL and, where the server listens on the
+network, those of this computer. A box behind a proxy sets
+MASSIMO_PUBLIC_URL. Run it as the service user, as store and tls.
 
 `)
 		fl.PrintDefaults()
