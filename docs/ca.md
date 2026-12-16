@@ -171,6 +171,17 @@ This matters most after `-renew` narrowed the limit:
 a browser keeps trusting the wider one it has installed
 until it is removed.
 
+## After a stolen key
+
+If the box's key file may be in other hands,
+the box takes a new one, and with it a new CA
+([docs/server.md](server.md), "A stolen key").
+**Remove the old CA certificate from every browser and device
+that installed it, then install the new one.**
+Until it is removed, whoever has the old key
+still poses to that browser as hosts inside the old limit,
+whatever the box does.
+
 ## How this was tried
 
 The limit was tried with a scratch CA of the same form,
