@@ -324,6 +324,7 @@ a port another program takes, the tests running beside it.
 |-------|--------|----------------------|---------|
 | Go | `testkit.Listen(t)`, `testkit.ListenPacket(t)`; `testkit.Ports` with `Hold`, `Taken`, `Keep`, its `Listen` handed to a product's listen hook (`server.Options.ProxyListen`) | a port the test uses, held from its first listen to its end; a port a product listens on, held until the product's listen, or `Keep`'s across a stop and a new start | "Ports" |
 | Go | `testkit.FreeAddr(t)` | an address a product takes as an address alone, with no listener and no listen hook to hand it: the built binary's `-proxy`, the Windows service's `-listen` | "Ports" |
+| Go | `testkit.FreeUDPAddr(t)` | a UDP address the product opens by itself and shares, where a socket at port 0 can be given a port another test's holds: the server's `Options.DiscoveryAddr`, which the rig sets from `127.0.0.1:0` | "Ports" |
 | Go | `testkit.BindOrSkip(t, err)` | a listen that failed: a skip only where the platform lacks the address | "Ports" |
 | Go | `testkit.RefusedAddr(t)` | an address where a dial is to be refused, for a Cube, a proxy or a server that is not there: held by a socket until the test ends (on unix bound and connected to a second socket, on Windows bound alone), never a listener closed, whose freed port another package's test, running beside this one, can take and answer (a 404 where the test expected a refusal) | "Ports" |
 | Go | the host's load per core, the scale where `MASSIMO_TEST_SCALE` is not set; `testkit.TimedOut` in a failure of the test's own words | a local run beside other runs, on a loaded host: no test sets it, and a wait's failure names the scale it used | "The scale" |
@@ -434,6 +435,7 @@ or a row names one that is gone):
 | `testkit.Moments`, `testkit.Moments.Mark(what)`, `testkit.Moments.MarkAt(what, at)` | the times of a test's steps and the calls that mark one |
 | `testkit.Listen(t)`, `testkit.ListenPacket(t)`, `testkit.BindOrSkip(t, err)` | a loopback listener or UDP socket at a port the system chose, open until the test ends, to hand to a fake Cube or a product's listen hook; the skip of a platform that lacks the address, a failure on any other error |
 | `testkit.FreeAddr(t)` | an address of the loopback that was free a moment ago, for a product that takes an address alone: its port lies below those the system gives to a listener at port 0 or an outgoing connection ("Ports") |
+| `testkit.FreeUDPAddr(t)` | a UDP address of the loopback where no socket is, for a product that opens a socket there by the address alone and shares it: in FreeAddr's range, below those the system picks from for a socket at port 0, and none twice in the process ("Ports") |
 | `testkit.UnderFIPSOnly(t)` | whether the top-level test runs under `GODEBUG=fips140=only`; where it does not, it runs the test again in a process of its own under it, fails where that run does not pass, and returns false, the caller then returning; skips with `-short` |
 | `testkit.RefusedAddr(t)` | an address of the loopback where a dial is refused until the test ends, for a Cube, a proxy or a server that is not there: its port is held by a TCP socket, bound and connected to a second socket on unix and bound alone on Windows, so that the system gives it to no other socket that asks for any port, as it can give the port of a listener closed (a bind at the exact address fails on Linux and Windows, and can succeed on macOS and the BSDs) ("Ports") |
 | `testkit.HoldAsRename(t, path)` | Windows only: holds the file as a rename does for its moment, so that `os.Open` is refused with a sharing violation until the returned function or the test's end lets go |
@@ -1555,6 +1557,20 @@ such as another package's tests under `make race`.
   A port the system chose went to `serve`'s own API listener,
   at `-listen 127.0.0.1:0`,
   before its proxy listened on it.
+- **`testkit.FreeUDPAddr(t)`** is its counterpart for a UDP socket
+  the product opens by its address alone and shares with other programs
+  (`internal/sharedport`): the server's discovery socket.
+  At port 0 the system can give such a socket a port another one on the host holds,
+  since two sockets that set `SO_REUSEADDR` and `SO_REUSEPORT` never conflict;
+  a Cube's answer then reaches either of the two searches,
+  as in `TestSearchListsOnlyCubesThatAnswered` and
+  `TestDiscoveryLeavesOutItsProxySerialFromAnywhere`,
+  which failed together once in a `-race` run.
+  Its port lies in the same range as `FreeAddr`'s, below the system's,
+  and none comes twice in the process.
+  The `server` package's start gives it to an `Options.DiscoveryAddr` of
+  `127.0.0.1:0`, so that a test needs nothing but that address;
+  a test that sends to its own discovery socket takes one from it.
 - **The server's proxies** listen through `testkit.Ports`,
   whose `Listen` the test hands to the hook `server.Options.ProxyListen`:
   the `server` package's start with `listenOn(ports)`,
@@ -1646,8 +1662,6 @@ such as another package's tests under `make race`.
 Where a product takes an address alone, no listener can be handed on,
 and the free-port helper stays there, its comment saying why:
 
-- `freeUDP` in `internal/server`, for the server's own discovery socket
-  (`Options.DiscoveryAddr`), which the test also sends to;
 - `freeAddr` in `cmd/massimo`, for serve's `-proxy`
   and the Windows service test's `-listen`.
 

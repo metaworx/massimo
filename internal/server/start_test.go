@@ -309,6 +309,11 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 	for _, f := range c.edits {
 		f(&o)
 	}
+	if o.DiscoveryAddr == "127.0.0.1:0" {
+		// The server shares that socket (internal/sharedport), and at port 0
+		// the system can give it a port another test's holds.
+		o.DiscoveryAddr = testkit.FreeUDPAddr(t)
+	}
 	if len(o.FollowUpDelays) == 0 { // the product's default (newFollowUp)
 		o.FollowUpDelays = noFollowUp
 	}
