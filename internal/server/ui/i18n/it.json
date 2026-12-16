@@ -479,6 +479,7 @@
   "err.start_dns_hook_not_executable": "{variable}: {value} non è eseguibile",
   "err.start_file_unusable": "{variable}: il file non è utilizzabile: {reason}",
   "err.start_hsts_bad": "{variable}: «{value}» non è un numero di giorni; indica 0 o più",
+  "err.start_lan_address_bad": "{variable}: «{value}» non è un indirizzo della rete di casa",
   "err.start_log_format_bad": "{variable}: «{value}» non è un formato di log; indica json o plain",
   "err.start_log_keep_bad": "{variable}: «{value}» non è un numero di file; indica 0 o più",
   "err.start_log_level_bad": "{variable}: «{value}» non è un livello di log; indica debug, info, warn o error",

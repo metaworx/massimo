@@ -108,6 +108,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/announce"
+	"go.metaworx.ch/massimo/internal/applink"
 	"go.metaworx.ch/massimo/internal/backup"
 	"go.metaworx.ch/massimo/internal/battery"
 	"go.metaworx.ch/massimo/internal/certs"
@@ -414,6 +415,9 @@ type Options struct {
 	// to besides its own (openHostAllowed): MASSIMO_ALLOWED_HOSTS
 	// (ParseAllowedHosts) and the host of MASSIMO_PUBLIC_URL.
 	AllowedHosts []string
+	// LAN and ProxyLAN are the box's and the reverse proxy's addresses in
+	// the home network, as the settings name them (applink.ParseHosts).
+	LAN, ProxyLAN []applink.Host
 	// KeyInBackups is whether this start puts the key file, identity.key,
 	// into the server's backups (serve -key-in-backups,
 	// MASSIMO_KEY_IN_BACKUPS; keyfile.go): the option of the start, never

@@ -484,6 +484,7 @@
   "err.start_dns_hook_not_executable": "{variable}: {value} nie jest plikiem wykonywalnym",
   "err.start_file_unusable": "{variable}: nie można użyć pliku: {reason}",
   "err.start_hsts_bad": "{variable}: „{value}” nie jest liczbą dni; podaj 0 lub więcej",
+  "err.start_lan_address_bad": "{variable}: „{value}” nie jest adresem w sieci domowej",
   "err.start_log_format_bad": "{variable}: „{value}” nie jest formatem dziennika; podaj json lub plain",
   "err.start_log_keep_bad": "{variable}: „{value}” nie jest liczbą plików; podaj 0 lub więcej",
   "err.start_log_level_bad": "{variable}: „{value}” nie jest poziomem dziennika; podaj debug, info, warn lub error",

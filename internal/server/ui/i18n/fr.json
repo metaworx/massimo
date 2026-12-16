@@ -479,6 +479,7 @@
   "err.start_dns_hook_not_executable": "{variable} : {value} n'est pas exécutable",
   "err.start_file_unusable": "{variable} : le fichier est inutilisable : {reason}",
   "err.start_hsts_bad": "{variable} : « {value} » n'est pas un nombre de jours ; indiquez 0 ou plus",
+  "err.start_lan_address_bad": "{variable} : « {value} » n'est pas une adresse du réseau local",
   "err.start_log_format_bad": "{variable} : « {value} » n'est pas un format de journal ; indiquez json ou plain",
   "err.start_log_keep_bad": "{variable} : « {value} » n'est pas un nombre de fichiers ; indiquez 0 ou plus",
   "err.start_log_level_bad": "{variable} : « {value} » n'est pas un niveau de journal ; indiquez debug, info, warn ou error",
