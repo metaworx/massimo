@@ -2471,6 +2471,299 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/apartments:
+    get:
+      summary: The apartments
+      x-capability: apartments
+      description: |
+        Every apartment by key, with its rooms (those lost last, each with
+        `lost`) and the number of its current and coming stays. The stays
+        themselves are in the answer for one apartment.
+      responses:
+        "200":
+          description: The apartments
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Apartment"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    post:
+      summary: Add an apartment
+      x-capability: apartments
+      description: |
+        key is needed: 1 to 32 of lower-case letters, digits, _ and -,
+        starting with a letter, unique among the apartments not removed.
+        The apartment starts with no rooms and no stays. time_zone is the
+        apartment's own zone, a name such as Europe/Zurich or an offset such
+        as +01:00; a zone that does not load is 400 apartment_zone_bad
+        (AP Apartments v1.4, Block 4, D51-E).
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ApartmentWrite"}
+      responses:
+        "201":
+          description: Added
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApartmentDetail"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409":
+          description: "apartment_key_taken: an apartment with the key exists"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/apartments/{id}:
+    get:
+      summary: An apartment with its rooms and its stays
+      x-capability: apartments
+      description: |
+        {id} is the apartment's key or its uid. The stays are listed by
+        their start, past ones too, each with its id, its user, its dates
+        and its state (current, coming or past); a stay whose user is gone
+        has user_lost and no user.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The apartment
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApartmentDetail"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    put:
+      summary: Change an apartment
+      x-capability: apartments
+      description: The fields given; a field left out stays. The key may change onto a free one.
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ApartmentWrite"}
+      responses:
+        "200":
+          description: Changed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApartmentDetail"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: "apartment_key_taken: another apartment has the key"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    delete:
+      summary: Remove an apartment
+      x-capability: apartments
+      description: |
+        The apartment is removed and its key is free again. Its stays keep
+        their dates, and its rooms stay in its row.
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  key: {type: string}
+                  uid: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/apartments/{id}/rooms/{room_uid}:
+    put:
+      summary: Put a room into an apartment
+      x-capability: apartments
+      description: |
+        The room by its room_uid; one in the apartment already is no
+        change. A room that is none, or whose Cube is removed, is 404
+        apartment_room_unknown.
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: room_uid, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The apartment with the room
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApartmentDetail"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    delete:
+      summary: Take a room out of an apartment
+      x-capability: apartments
+      description: A room that is lost too. A room the apartment does not hold is 404 apartment_room_absent.
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: room_uid, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The apartment without the room
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApartmentDetail"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/apartments/{id}/users/{name}/stays:
+    post:
+      summary: Add a stay of a user in an apartment
+      x-capability: apartments
+      description: |
+        Guarded until the access control of Block 12 lands: 501
+        scope_not_enforced, nothing written. Then, for an owner, 400
+        owner_unscoped, and for an integration's user, 400
+        integration_user_unscoped.
+        starts_local and ends_local are local date-times of the
+        apartment's zone as YYYY-MM-DDTHH:MM, to the minute and with no zone
+        or offset (400 stay_local_bad otherwise); both left out is always, a
+        start only an open end, an end only a stay from now until then.
+        starts_local must be before ends_local (400) and ends_local after
+        now, read in the apartment's zone as it is at that moment (400). A
+        stay that overlaps another of the user in the apartment, compared as
+        local times, is 409 stay_overlap; one that begins where another ends
+        is none. A change of the apartment's zone, or of the server's, keeps
+        each stay's local times and moves their moments (D51-E).
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: name, in: path, required: true, schema: {type: string}, description: "The user's login name or its uid; a removed user, whose stays are listed lost, is reached by its uid alone, to end or purge a stay, never to add or change one"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/StayWrite"}
+      responses:
+        "201":
+          description: Added
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Stay"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: "stay_overlap"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "501":
+          description: "scope_not_enforced: the guard stands"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/apartments/{id}/users/{name}/stays/{stay}:
+    put:
+      summary: Change a stay's dates
+      x-capability: apartments
+      description: |
+        Guarded as POST is. Both dates are replaced, as POST reads them;
+        a date left out is none. A stay that is over is 409 stay_past.
+        The new dates are checked as POST checks them.
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: name, in: path, required: true, schema: {type: string}, description: "The user's login name or its uid; a removed user, whose stays are listed lost, is reached by its uid alone, to end or purge a stay, never to add or change one"}
+        - {name: stay, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/StayWrite"}
+      responses:
+        "200":
+          description: Changed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Stay"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: "stay_overlap, or stay_past"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "501":
+          description: "scope_not_enforced: the guard stands"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    delete:
+      summary: End a stay
+      x-capability: apartments
+      description: |
+        Guarded as POST is. A current stay gets ends_local = the apartment's
+        local now, to the minute, and is answered; a coming one is deleted; one that is over is 409
+        stay_past unless purge=true, which deletes it.
+      parameters:
+        - {$ref: "#/components/parameters/idempotencyKey"}
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: name, in: path, required: true, schema: {type: string}, description: "The user's login name or its uid; a removed user, whose stays are listed lost, is reached by its uid alone, to end or purge a stay, never to add or change one"}
+        - {name: stay, in: path, required: true, schema: {type: string}}
+        - {name: purge, in: query, schema: {type: boolean}, description: Delete a stay that is over}
+      responses:
+        "200":
+          description: Ended or deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, deleted, id]
+                properties:
+                  ok: {type: boolean}
+                  deleted: {type: boolean}
+                  id: {type: string}
+                  stay: {$ref: "#/components/schemas/Stay"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: "stay_past"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "501":
+          description: "scope_not_enforced: the guard stands"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/roles:
     get:
       summary: The roles with their sets, and every capability
@@ -5016,6 +5309,7 @@ paths:
                 update.auto: {value: "off", default: "off", set: false, in_effect: "off", applies: now}
                 update.auto_window: {value: "03:00-05:00", default: "03:00-05:00", set: false, in_effect: "03:00-05:00", applies: now}
                 serverbackup.time: {value: "03:30", default: "03:30", set: false, in_effect: "03:30", applies: now}
+                server.time_zone: {value: Europe/Zurich, default: Europe/Zurich, set: true, in_effect: Europe/Zurich, applies: now}
                 poll_interval: {value: 10s, default: 10s, set: false, in_effect: 10s, applies: restart}
                 node.id: {value: 01a1ae5a-6bee-7ed4-bb4e-3baa2c43fe55, set: true, read_only: true}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -5066,8 +5360,18 @@ paths:
         window update.auto_window, HH:MM-HH:MM in the server's time, at
         least 30 minutes, its end past midnight allowed (03:00-05:00 by
         default); serverbackup.time, HH:MM in the server's time, the daily
-        time of the server's own backups (03:30 by default); null goes back
-        to the default. Every value is checked before any is written. The
+        time of the server's own backups (03:30 by default);
+        server.time_zone, a zone's name Go loads (Europe/Zurich) or a fixed
+        offset (+01:00), the zone the apartments' stays are read in where an
+        apartment names none: null goes back to the system's zone, a value
+        that does not load is 400 setting_zone_bad. The server writes it
+        once, at the first start that finds none, with the system's own zone
+        (its IANA name, else its current fixed offset such as +02:00); UTC,
+        a fixed offset, GMT, Etc/* and a short name that names no place
+        (CET, EST5EDT) raise a warning
+        in the log, kind time_zone, which a named zone settles and a holder
+        of settings may settle by hand (AP Apartments v1.4, Block 4, D51-E);
+        null goes back to the default. Every value is checked before any is written. The
         answer is that of GET. audit.keep_days, a value or null, needs the
         capability audit as well as settings: without it the request is
         refused, 403 capability_required_to_set, before any of its keys is
@@ -5832,7 +6136,7 @@ paths:
       x-capability: owner
       description: |
         The scopes (settings, users, integrations, cubes, cube:<serial>,
-        history, all), each replaced whole in one transaction, a pinned
+        apartments, history, all), each replaced whole in one transaction, a pinned
         local backup taken first; opaque.key with users, the backup's
         node.key and node id with take_identity, the env file with env and
         the TLS files with tls, each file replaced kept beside as
@@ -7428,6 +7732,72 @@ components:
         groups_claim: {type: string, maxLength: 64, description: "groups where empty"}
         allowed_groups: {type: array, maxItems: 100, items: {type: string}}
         enabled: {type: boolean}
+    ApartmentWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        key: {type: string, description: "Needed in POST: 1 to 32 of lower-case letters, digits, _ and -, starting with a letter"}
+        name: {type: string, maxLength: 100}
+        time_zone: {type: string, nullable: true, description: "The apartment's own zone: a name Go loads (Europe/Zurich) or a fixed offset (+01:00); \"\" or null for none, the server's setting applies (D51-E)"}
+    ApartmentRoom:
+      type: object
+      required: [room_uid, name, lost, created_at]
+      properties:
+        room_uid: {type: string}
+        name: {type: string, description: "The room's name on its Cube; empty where lost, and where the Cube is not connected now. A holder of apartments without read has no other way to the name"}
+        cube: {type: string, description: The Cube's serial; absent where lost}
+        room_id: {type: integer, description: The Cube's room number; absent where lost}
+        lost: {type: boolean, description: "No live room has the uid now: the room or its Cube was removed, or a restore left it out. Taking it out of the apartment is what is left"}
+        created_at: {type: string, format: date-time}
+    Apartment:
+      type: object
+      required: [uid, key, name, rooms, rooms_lost, current_stays, coming_stays, created_at, updated_at, time_zone, time_zone_source]
+      properties:
+        uid: {type: string}
+        key: {type: string}
+        name: {type: string}
+        rooms: {type: array, items: {$ref: "#/components/schemas/ApartmentRoom"}, description: "Those lost last"}
+        rooms_lost: {type: integer, description: "How many of rooms are lost; the page says so on the apartment's card until the owner acts"}
+        current_stays: {type: integer, description: "Stays of users still there that hold now"}
+        coming_stays: {type: integer}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        time_zone: {type: string, description: "The zone a stay's local dates are read in: the apartment's own, else the server's setting server.time_zone (else the system's, where the setting is missing); a name or a fixed offset"}
+        time_zone_source: {type: string, enum: [apartment, server, system], description: "Whose zone time_zone is: the apartment's own field, the server's setting, or the system's own where the setting is missing"}
+        time_zone_mismatch:
+          type: object
+          required: [cube, rules]
+          description: "Present where the zone in use has another offset from UTC than the stored time-zone rules of the apartment's Cube (the Cube of its rooms with the lowest serial, a lost room counting) at some instant of the coming 366 days; absent where they agree and where no rules are stored. The rules are only a check"
+          properties:
+            cube: {type: string, description: The Cube's serial}
+            rules: {type: string, description: "The rules' names, as CET/CEST"}
+    ApartmentDetail:
+      allOf:
+        - {$ref: "#/components/schemas/Apartment"}
+        - type: object
+          required: [stays]
+          properties:
+            stays: {type: array, items: {$ref: "#/components/schemas/Stay"}, description: "By their start, past ones too"}
+    Stay:
+      type: object
+      required: [id, apartment, apartment_uid, user_uid, user_lost, state, created_at]
+      properties:
+        id: {type: string, description: The stay's uuid}
+        apartment: {type: string, description: The apartment's key}
+        apartment_uid: {type: string}
+        user: {type: string, description: The user's name; absent where the user is gone}
+        user_uid: {type: string}
+        user_lost: {type: boolean, description: "The user is gone (removed, or a restore left it out): the stay counts for nobody"}
+        starts_local: {type: string, pattern: '^\d{4}-\d\d-\d\dT\d\d:\d\d$', description: "Local date-time in the apartment's zone, YYYY-MM-DDTHH:MM; absent for no start"}
+        ends_local: {type: string, pattern: '^\d{4}-\d\d-\d\dT\d\d:\d\d$', description: "Local date-time in the apartment's zone; absent for no end"}
+        state: {type: string, enum: [current, coming, past], description: "starts_local <= now < ends_local, by the apartment's zone now, is current; an end only runs from created_at"}
+        created_at: {type: string, format: date-time}
+    StayWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        starts_local: {type: string, nullable: true, description: "YYYY-MM-DDTHH:MM in the apartment's zone, with no zone or offset; null, \"\" or absent for none"}
+        ends_local: {type: string, nullable: true, description: "YYYY-MM-DDTHH:MM in the apartment's zone, with no zone or offset; null, \"\" or absent for none"}
     Identity:
       type: object
       required: [id, provider, email, subject, bound, name, username, created_at]
@@ -9227,7 +9597,7 @@ components:
         scopes:
           type: array
           items: {type: string}
-          description: settings, users, integrations, cubes (every Cube of the backup), cube:<serial>, history, or all; each item may list several, separated by commas
+          description: settings, users, integrations, cubes (every Cube of the backup), cube:<serial>, apartments, history, or all; each item may list several, separated by commas
         take_identity: {type: boolean, description: Take the backup's node id and tenant id; this box keeps its own without. The key file comes with users and sign-in}
         env: {type: boolean, description: Put the backup's env file where this server reads its own; this box's line of MASSIMO_KEY_IN_BACKUPS stays}
         tls: {type: boolean, description: Put the backup's TLS files where this server keeps its own}

@@ -137,6 +137,14 @@ var actions = map[string]string{
 	"PUT /api/v1/integrations/{uuid}":                            "integration.update",
 	"PUT /api/v1/integrations/{uuid}/users/{id}":                 "integration.link",
 	"DELETE /api/v1/integrations/{uuid}":                         "integration.revoke",
+	"POST /api/v1/apartments":                                    "apartment.add",
+	"PUT /api/v1/apartments/{id}":                                "apartment.update",
+	"DELETE /api/v1/apartments/{id}":                             "apartment.remove",
+	"PUT /api/v1/apartments/{id}/rooms/{room_uid}":               "apartment.room_add",
+	"DELETE /api/v1/apartments/{id}/rooms/{room_uid}":            "apartment.room_remove",
+	"POST /api/v1/apartments/{id}/users/{name}/stays":            "apartment.stay_add",
+	"PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}":      "apartment.stay_update",
+	"DELETE /api/v1/apartments/{id}/users/{name}/stays/{stay}":   "apartment.stay_end",
 	"POST /api/v1/providers":                                     "provider.add",
 	"PUT /api/v1/providers/{key}":                                "provider.update",
 	"DELETE /api/v1/providers/{key}":                             "provider.remove",
@@ -213,6 +221,8 @@ var changeLines = map[string]string{
 	"repair.config": "change", "repair.place": "change", "repair.list": "change", "room.wakeup": "change", "device.wakeup": "change",
 	"user.add": "change", "user.update": "change", "user.remove": "change", "token.add": "change", "token.update": "change", "token.rekey": "change", "token.revoke": "change", "token.revoke_code": "change",
 	"identity.add": "change", "identity.update": "change", "identity.link": "change", "identity.remove": "change", "provider.add": "change", "provider.update": "change", "provider.remove": "change",
+	"apartment.add": "change", "apartment.update": "change", "apartment.remove": "change", "apartment.room_add": "change", "apartment.room_remove": "change",
+	"apartment.stay_add": "change", "apartment.stay_update": "change", "apartment.stay_end": "change",
 	"integration.request": "change", "integration.approve": "change", "integration.refuse": "change", "integration.accept_instance": "change",
 	"integration.update": "change", "integration.revoke": "change", "integration.link": "change",
 	"role.add": "change", "role.update": "change", "role.remove": "change", "role.disable": "change", "capability.disable": "change", "capability.second_factor": "change",
@@ -388,6 +398,9 @@ func pathTarget(r *http.Request, pattern string) string {
 	switch {
 	case r.PathValue("rf") != "":
 		return "device:" + strings.ToLower(r.PathValue("rf"))
+	case r.PathValue("id") != "" && strings.Contains(pattern, "/apartments/{id}"):
+		// The key or uid the path names, as a successful row names the key.
+		return "apartment:" + strings.ToLower(r.PathValue("id"))
 	case strings.Contains(pattern, "/server-backups/{id}"):
 		return "serverbackup:" + r.PathValue("id")
 	case strings.Contains(pattern, "/server-backup-targets/{uuid}"):

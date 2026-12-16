@@ -21,15 +21,9 @@ import (
 // openClocked opens a store of the template on a clock the test moves.
 func openClocked(t *testing.T) (*Store, *atomic.Int64) {
 	t.Helper()
-	dir := t.TempDir()
-	copyTemplate(t, dir)
 	var at atomic.Int64
 	at.Store(time.Date(2026, 11, 27, 3, 30, 0, 0, time.UTC).UnixNano())
-	s, err := Open(dir, Options{Version: "test", Logger: quiet(), Now: func() time.Time { return time.Unix(0, at.Load()).UTC() }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
+	s := openClockedAt(t, func() time.Time { return time.Unix(0, at.Load()).UTC() })
 	return s, &at
 }
 

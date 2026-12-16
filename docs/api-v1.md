@@ -340,6 +340,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `audit` | read the audit | `GET /api/v1/audit`; with `settings`, `PUT /api/v1/settings` with `audit.keep_days` |
 | `auth` | the OpenID Connect providers users sign in through; seeded for no role | `GET`/`POST /api/v1/providers`, `PUT`/`DELETE /api/v1/providers/{key}` |
 | `integrations` | the registered integrations: requests, approval, their maximum, their users and links ("Integrations", below); an integration's users but those stored as `owner`: their name, state, end date, keys and removal, and a role within their integration's maximum ("Users", below) | `GET /api/v1/integrations`, `GET …/integrations/found`, `GET`/`PUT`/`DELETE …/integrations/{uuid}`, `POST …/integrations/{uuid}/approve`, `POST …/integrations/{uuid}/refuse`, `POST …/integrations/{uuid}/accept-instance`, `PUT …/integrations/{uuid}/users/{id}`; the users routes for an integration's users |
+| `apartments` | the apartments, their rooms and the users' stays in them ("Apartments", below); seeded for no role, never an integration's | `GET`/`POST /api/v1/apartments`, `GET`/`PUT`/`DELETE …/apartments/{id}`, `PUT`/`DELETE …/apartments/{id}/rooms/{room_uid}`, `POST …/apartments/{id}/users/{name}/stays`, `PUT`/`DELETE …/apartments/{id}/users/{name}/stays/{stay}` |
 | `backup.server` | the server's own backups: make one now, pin, check, download and upload one, push and pull a copy, delete one, and the targets with what each takes and its retention; the keys' list; includes `backup.retry`; seeded for no role, never an integration's ("Server backups", below) | `POST /api/v1/server-backups`, `POST …/server-backups/upload`, `POST …/server-backups/key-file/settle`, `PUT …/server-backups/{id}/pin`, `POST …/server-backups/{id}/check`, `GET …/server-backups/{id}/file`, `PUT`/`DELETE …/server-backups/{id}/copies/{target}`, `POST …/copies/{target}/pull`, `DELETE …/server-backups/{id}`, `GET`/`POST /api/v1/server-backup-targets`, `GET …/server-backup-targets/kinds`, `PUT`/`DELETE …/server-backup-targets/{uuid}`, `POST …/server-backup-targets/{uuid}/test`, `GET /api/v1/server-backup-keys` |
 | `backup.retry` | see the state of the server's backups and retry a failed backup or copy, nothing more (the manager's by default) | `GET /api/v1/server-backups`, `POST …/server-backups/{id}/retry` |
 
@@ -1191,7 +1192,7 @@ answers its code with `502`:
 |------|--------|--------|-----------------|
 | `log_after_beyond` | 409 | `after` | `after` is beyond the log's newest line: the client reads the log again |
 | `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in or second factor's reset on their own name (no line of that id, one settled already, or an audit's line that the caller does not see) |
-| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in, or a second factor's reset, among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself |
+| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in, or a second factor's reset, among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or the line is the time zone's warning (`time_zone`) and the caller lacks `settings` |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
 | `proxy_no_certificate` | – | – | `GET /api/v1/system`, the `error_code` of `proxy.certificate`: the proxy presented no certificate |
@@ -1353,6 +1354,26 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `role_key_bad` | 400 | – | the key is not a lower-case letter, then up to 31 lower-case letters, digits, `_` and `-` |
 | `role_immutable` | 403 | – | the roles `owner` and `integration` are not changed |
 
+**Apartments** (see "Apartments"):
+
+| Code | Status | Params | Refused because |
+|------|--------|--------|-----------------|
+| `apartment_unknown` | 404 | `apartment` | no apartment of that key or uid, or it is removed |
+| `apartment_key_taken` | 409 | `key` | another apartment, not removed, has the key |
+| `apartment_room_unknown` | 404 | `room` | `PUT …/rooms/{room_uid}` names a room that no live room has, or whose Cube is removed |
+| `apartment_room_absent` | 404 | `room` | `DELETE …/rooms/{room_uid}` names a room the apartment does not hold |
+| `stay_unknown` | 404 | `stay`, `user` | the user has no stay of that id in the apartment |
+| `stay_overlap` | 409 | `user` | the stay overlaps another stay of the user in the apartment |
+| `stay_past` | 409 | – | a stay that is over is changed or ended without `purge=true` |
+| `apartment_zone_bad` | 400 | `zone` | `time_zone` of an apartment is no zone Go loads and no fixed offset such as `+01:00` |
+| `stay_local_bad` | 400 | `field` | `starts_local` or `ends_local` (`field`) is not a local date and time as `2026-12-24T15:00`, to the minute and with no zone |
+| `scope_not_enforced` | 501 | – | a stay route, while the guard stands: nothing is written |
+| `owner_unscoped` | 400 | – | a stay for an owner, who is never scoped |
+| `integration_user_unscoped` | 400 | – | a stay for an integration's user, which takes its linked user's scope |
+
+A start that is not before its end,
+an end that is not after now and a key that breaks the rule are `400` with no code of their own.
+
 **Sign-in providers and identities** (see "Providers" and "Identities"):
 
 | Code | Status | Params | Refused because |
@@ -1396,6 +1417,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
+| `setting_zone_bad` | 400 | `key`, `zone` | `server.time_zone` is no zone Go loads and no fixed offset such as `+01:00` |
 | `setting_keep_open_users` | 409 | `setting` | `auth.keep_open` on a server with users |
 | `setting_not_integrations` | 403 | `setting` | a call through an integration that changes `auth.key_idle_days`, which gives access and asks for a password an integration cannot give |
 | `setting_choice_bad` | 400 | `setting`, `choices` | a value not among the setting's `choices`, joined by commas |
@@ -3472,6 +3494,134 @@ A pending link is the user's own (`403` for another's),
 from the address that started it, for ten minutes and once;
 an unknown, used or old code is `404`, and a restart drops it.
 
+### Apartments: /api/v1/apartments
+
+An apartment is a name and a short key, with the rooms that belong to it and the
+users that stay in it (AP Apartments, Block 4; `docs/store.md`, migration 0302).
+Every route needs `apartments`, which only `owner` has by default; it is in
+no integration's ceiling.
+`{id}` is the apartment's key or its `uid`.
+
+`GET /api/v1/apartments` lists the apartments by key, each with its `rooms`,
+`rooms_lost`, and the number of its `current_stays` and `coming_stays`.
+Every answer, the list's and the single one's, also carries what a holder of
+`apartments` without `read` could not ask elsewhere: each room's `name` on its
+Cube (empty for a lost room and for a Cube that is not connected now),
+its `time_zone`, the zone its stays' local dates are read in, and `time_zone_source`
+(`apartment` or `server`); the page reads the rooms' names and the zone from them, and
+asks neither the Cubes nor the system.
+`POST` adds one (`key` needed: 1 to 32 of lower-case letters, digits, `_` and `-`,
+starting with a letter, unique among the apartments not removed; `name` up to 100 bytes;
+`time_zone` optional, see "The zone");
+`GET …/{id}` answers one with its `stays`, past ones too, by their start;
+`PUT …/{id}` changes `key`, `name` and `time_zone`, a field left out staying;
+`DELETE …/{id}` removes it: a tombstone, its key free again,
+its stays kept with their dates.
+
+```json
+{"uid": "0196…", "key": "casa", "name": "Casa",
+ "rooms": [{"room_uid": "0196…", "name": "Kitchen", "cube": "KEQ0000000", "room_id": 1, "lost": false, "created_at": "…"},
+           {"room_uid": "0196…", "name": "", "lost": true, "created_at": "…"}],
+ "time_zone": "Europe/Zurich", "time_zone_source": "server",
+ "rooms_lost": 1, "current_stays": 1, "coming_stays": 0,
+ "stays": [{"id": "0196…", "apartment": "casa", "apartment_uid": "0196…", "user": "bob", "user_uid": "0196…",
+            "user_lost": false, "starts_local": "2026-12-24T15:00", "ends_local": "2026-12-27T11:00",
+            "state": "current", "created_at": "…"}]}
+```
+
+**Rooms.** `PUT …/{id}/rooms/{room_uid}` puts a room, by its `room_uid`,
+into the apartment
+(one in it is no change; a room that is none is `404 apartment_room_unknown`);
+`DELETE` takes it out.
+The rooms are held by uid, not by a reference, since a restore of the Cubes leaves them:
+a room that no live room answers to any more (it or its Cube was removed,
+or a restore left it out)
+is `lost` in the answer, has no `cube` and no `room_id`,
+and stays until `DELETE` takes it out;
+the page says so on the apartment's card.
+
+**The zone** (AP Apartments v1.4, Block 4, D51-E). An apartment's zone is its own
+`time_zone` (a name Go loads, `Europe/Zurich`, or a fixed offset, `+01:00`; `""` or
+`null` for none), else the server's setting `server.time_zone` ("GET and PUT
+/api/v1/settings"), else the system's zone. The answers carry the zone in use as
+`time_zone` and whose it is as `time_zone_source`: `apartment`, `server`, or `system`
+where the setting is missing (the system's own zone applies then).
+A zone that does not load is `400 apartment_zone_bad`.
+A change of the zone, the apartment's or the server's, keeps every stay's local
+times and so moves their real moments, on purpose.
+
+The apartment's answer carries `time_zone_mismatch`,
+`{"cube": "KEQ0000000", "rules": "CET/CEST"}`,
+where the zone in use has another offset from UTC
+than the stored time-zone rules of the apartment's Cube
+at some instant of the coming 366 days
+(checked at 00:00 and 12:00 UTC of each day,
+and just before and after each switch of the Cube's rules).
+The Cube is the one among the apartment's rooms with the lowest serial,
+lost rooms counting;
+the rules are the ones its last greeting gave
+(`cubes.tz_rules`, "docs/store.md").
+With no rules stored, or when they agree, the field is absent.
+The page shows it as a warning on the apartment.
+
+**Stays.** A stay is one row: a user in an apartment from `starts_local` to `ends_local`,
+local date-times of the apartment's zone, `YYYY-MM-DDTHH:MM`, to the minute, with no
+zone and no offset (`400 stay_local_bad`, `field` naming which, otherwise);
+they are kept and answered as written. Each check turns them into instants by the
+zone as it is at that moment and compares with the server's clock: a local time the
+zone skips counts as the moment after the gap, one it repeats as its first occurrence.
+The range is half-open, `starts_local <= t < ends_local`:
+
+- both left out: always; `starts_local` only: an open end;
+  `ends_local` only: from the row's creation, as local time, until then;
+- both: `starts_local` must be before `ends_local`, else `400`;
+  `ends_local` must be after now, else `400`: a stay is never made over;
+- `state` is `current`, `coming` or `past` by that range, now.
+
+The stays of one user in one apartment may not overlap: `409 stay_overlap`,
+checked in the writing transaction by comparing the local texts;
+a stay that begins where another ends does not overlap,
+a deleted stay counts for nothing,
+and an ended one counts until its new end.
+A user may have any number of stays in one apartment, one after the other.
+A stay is the user's by its uuid: where the user is removed the stay stays
+with its dates, with `user_lost: true` and no `user`, and counts for nobody;
+a holder of `apartments` removes it by the user's uid (below).
+A removed apartment's stays keep their dates too.
+
+`{name}` of the three stay routes is the user's login name or its `user_uid`,
+as `{id}` takes a key or a uid; the uid stays when the user is renamed,
+and is the only way to a removed user, whose stays are listed lost:
+`DELETE` with it ends or, with `?purge=true`, removes such a stay
+(a user that is no longer in the file at all is reached the same way);
+`POST` and `PUT` need a live user.
+
+- `POST …/{id}/users/{name}/stays` with `{"starts_local": …, "ends_local": …}` adds one (`201`).
+- `PUT …/{id}/users/{name}/stays/{stay}` replaces both dates (a date left out is none);
+  a stay that is over is `409 stay_past`.
+- `DELETE …/{id}/users/{name}/stays/{stay}` ends one:
+  a current stay gets `ends_local` = the apartment's local now, to the minute,
+  and is answered as `stay`;
+  a coming one is deleted; a past one is `409 stay_past`, unless `?purge=true`,
+  which deletes it. The answer is `{"ok": true, "deleted": …, "id": …}`.
+  A current stay that began at this very instant is deleted,
+  since ending it would leave none.
+
+**The guard (AP Apartments,
+Q5-A).** Until the access control of Block 12 lands, a stay would give a
+user a scope that no request enforces, so the three stay routes answer
+`501 scope_not_enforced` and write nothing, whatever the body;
+the rest of the routes work. Behind the guard they also refuse
+an owner (`400 owner_unscoped`: an owner is never scoped) and an integration's user
+(`400 integration_user_unscoped`: it takes its linked user's scope;
+give the stay to that user).
+
+Each change is an audit row and a line of the log's configuration
+(`apartment.add`, `apartment.update`, `apartment.remove`, `apartment.room_add`,
+`apartment.room_remove`, `apartment.stay_add`, `apartment.stay_update`,
+`apartment.stay_end`),
+naming the apartment, the user, the zone and the local dates, and no secret.
+
 ### Roles: /api/v1/roles and /api/v1/roles/{key}
 
 **You can only add to a role the capabilities you currently have yourself**
@@ -3890,7 +4040,7 @@ A disabled provider is saved unchecked.
 `auto_role`, the role of the users a sign-in creates where `auto_create` is true,
 may not be `owner` nor hold an administrative capability (`guests`,
 `users`, `passwords`, `roles`, `roles.disable`, `capabilities`, `cubes`,
-`cubes.reboot`, `settings`, `update`, `restart`, `reboot`, `audit`, `auth`);
+`cubes.reboot`, `settings`, `update`, `restart`, `reboot`, `audit`, `auth`, `apartments`);
 `viewer` where absent.
 `auto_domains` limits it to e-mails of those domains, any where empty.
 `allowed_groups` are the groups the provider admits,
@@ -4845,6 +4995,7 @@ The server's settings in the store:
   "update.auto":       {"value": "off", "default": "off", "set": false, "in_effect": "off", "applies": "now"},
   "update.auto_window": {"value": "03:00-05:00", "default": "03:00-05:00", "set": false, "in_effect": "03:00-05:00", "applies": "now"},
   "serverbackup.time": {"value": "03:30", "default": "03:30", "set": false, "in_effect": "03:30", "applies": "now"},
+  "server.time_zone":  {"value": "Europe/Zurich", "default": "Europe/Zurich", "set": true, "in_effect": "Europe/Zurich", "applies": "now"},
   "node.id":           {"value": "01a1ae5a-6bee-7ed4-bb4e-3baa2c43fe55", "set": true, "read_only": true},
   "tenant.id":         {"value": "01a1ae5a-6bee-7edb-b3d5-390730e9e1c5", "set": true, "read_only": true}
 }
@@ -4972,6 +5123,35 @@ inside the window `update.auto_window`, `HH:MM-HH:MM` in the server's time,
 (`23:30-01:30`); both apply at once (see `GET /api/v1/update`, `auto`).
 `serverbackup.time` is the daily time of the server's own backups, `HH:MM`
 in the server's time, `03:30` by default; it applies at once ("Server backups").
+`server.time_zone` is the server's time zone (AP Apartments v1.4, Block 4, D51-E):
+a zone's name Go loads, such as `Europe/Zurich`,
+or a fixed offset from UTC such as `+01:00`
+(Go's zone database is part of the binary,
+so any host loads any name, Windows included).
+The apartments' stays are local date-times read in it
+where an apartment names no zone of its own ("Apartments").
+The server writes it once, at the first start that finds none
+(a new store, or one upgraded), with the system's own zone:
+its IANA name (from `TZ`, the link `/etc/localtime`, or on Windows the registry's zone
+key mapped by CLDR's `windowsZones` table),
+else its current fixed offset such as `+02:00`;
+no later start overwrites it, and `null` in a `PUT` sets the system's zone again.
+It applies at once. A value that does not load is `400 setting_zone_bad`.
+`UTC`, a fixed offset, `GMT`, `Etc/*`
+and a name that names no place (`CET`, `EST5EDT`)
+name no place, so the server cannot know the place's rules, summer time among them:
+the log gets a line `time_zone` at warn,
+`{"zone": "UTC", "occasion": "created"}` (or `"changed"`),
+once at the creation or at a change to such a value, never at a start.
+It is a log alert (`GET /api/v1/log/alerts`)
+that a change to a named zone (an `Area/Location` name outside `Etc/`)
+settles itself, by a line `time_zone_ok`,
+and that a holder of `settings` may settle by hand
+(`POST /api/v1/log/alerts/{id}/settle`;
+anyone else is `403 alert_settle_forbidden`,
+and the alert's `settle` is left out for them).
+A warning settled by hand stays settled
+until the setting changes to such a value again.
 `PUT` takes an object of keys and durations,
 `{"stale_after": "36h", "refresh_interval": null}`,
 with `null` for the default and `"0"` to switch the refresh or the periodic discovery off.
@@ -4980,7 +5160,7 @@ A number setting takes a JSON number, or the number as a string,
 and `auth.password_reveal` `true` or `false`,
 `announce` `auto`, `on` or `off`, `update.channel` a name,
 `update.auto` `off` or `night`, `update.auto_window` a window as above,
-and `serverbackup.time` a time `HH:MM`.
+`serverbackup.time` a time `HH:MM`, and `server.time_zone` a zone as above.
 The ranges: `stale_after` and `stale_after_wall` 1h to 720h,
 `poll_interval` 10s to 1h, `refresh_interval` 10m to 168h,
 `discover_interval` 1m to 24h, `duty_wait` 1m to 1h,
@@ -8905,7 +9085,7 @@ held in memory for the request alone, never written, and kept by no audit row,
 
 `key_file` an age identity or an OpenSSH `ssh-ed25519` key without a passphrase;
 `scopes` of `settings`, `users`, `integrations`,
-`cubes` (every Cube of the backup), `cube:<serial>`, `history` and `all`;
+`cubes` (every Cube of the backup), `cube:<serial>`, `apartments`, `history` and `all`;
 `take_identity` the backup's node id and tenant id,
 this box keeping its own without (the key file is no part of it:
 it comes with `users`);

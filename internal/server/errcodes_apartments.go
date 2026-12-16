@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+// The codes of the apartments routes (apartments_api.go; AP Apartments
+// v1.4, Block 4, D51-E), declared as errcodes.go declares its own.
+
+var (
+	codeApartmentUnknown        = errorCode("apartment_unknown", "no apartment %q", "apartment")
+	codeApartmentKeyTaken       = errorCode("apartment_key_taken", "an apartment with the key %q exists already", "key")
+	codeApartmentRoomUnknown    = errorCode("apartment_room_unknown", "no room %q", "room")
+	codeApartmentRoomAbsent     = errorCode("apartment_room_absent", "the apartment holds no room %q", "room")
+	codeStayUnknown             = errorCode("stay_unknown", "no stay %q of %s in the apartment", "stay", "user")
+	codeStayOverlap             = errorCode("stay_overlap", "the stay overlaps another stay of %s in the apartment", "user")
+	codeStayPast                = errorCode("stay_past", "the stay is over: it is not changed, and only a purge removes it")
+	codeApartmentZoneBad        = errorCode("apartment_zone_bad", "%q is no time zone: a name such as Europe/Zurich, or an offset such as +01:00", "zone")
+	codeStayLocalBad            = errorCode("stay_local_bad", "%s: a local date and time as 2026-12-24T15:00, without a zone", "field")
+	codeSettingZoneBad          = errorCode("setting_zone_bad", "%s %q is no time zone: a name such as Europe/Zurich, or an offset such as +01:00", "key", "zone")
+	codeScopeNotEnforced        = errorCode("scope_not_enforced", "stays are not given yet: the server does not enforce an apartment's scope")
+	codeOwnerUnscoped           = errorCode("owner_unscoped", "an owner is never scoped: it takes no stay")
+	codeIntegrationUserUnscoped = errorCode("integration_user_unscoped", "an integration's user takes the scope of its linked user: give the stay to that user")
+)

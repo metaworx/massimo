@@ -14,6 +14,7 @@ package store
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"go.metaworx.ch/massimo/internal/testkit"
 )
@@ -32,6 +33,20 @@ func open(t *testing.T, dir string) *Store {
 func openFresh(t *testing.T, dir string) *Store {
 	t.Helper()
 	s, err := Open(dir, Options{Version: "test", Logger: quiet()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+// openClockedAt opens a copy of the template in a new temporary directory on the
+// clock now (a testkit.Clock's Now, or a func of the test's own), and
+// closes it at the test's end; a test that closes it earlier closes it
+// twice, which is harmless.
+func openClockedAt(t *testing.T, now func() time.Time) *Store {
+	t.Helper()
+	s, err := Open(copied(t), Options{Version: "test", Logger: quiet(), Now: now})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,6 +16,7 @@ package serverbackup
 //	users         users, roles, providers, their identities, keys   opaque.key
 //	integrations  the integrations, their users, identities, keys   -
 //	cubes         each Cube by its serial: rooms, backups, commands -
+//	apartments    the apartments, their rooms and their stays        -
 //	history       the audit, the log, the commands of no Cube       -
 //	identity      node.id and tenant.id, with Identity              node.key
 //
@@ -40,6 +41,7 @@ const (
 	ScopeUsers        = store.ScopeUsers
 	ScopeIntegrations = store.ScopeIntegrations
 	ScopeCubes        = store.ScopeCubes
+	ScopeApartments   = store.ScopeApartments
 	ScopeHistory      = store.ScopeHistory
 	ScopeIdentity     = store.ScopeIdentity
 	// ScopeAll is every scope, every Cube of the backup among them.
@@ -49,7 +51,7 @@ const (
 )
 
 // Scopes are the scopes a restore takes by name, in their order.
-var Scopes = []string{ScopeSettings, ScopeUsers, ScopeIntegrations, ScopeCubes, ScopeHistory}
+var Scopes = []string{ScopeSettings, ScopeUsers, ScopeIntegrations, ScopeCubes, ScopeApartments, ScopeHistory}
 
 // Selection is a list of scopes read: the scopes, and the Cubes of
 // ScopeCubes (none, every Cube of the backup).
@@ -63,7 +65,7 @@ func (s Selection) Has(scope string) bool { return slices.Contains(s.Scopes, sco
 
 // ParseScopes reads a list of scopes, each an item or several separated
 // by commas: settings, users, integrations, cubes (every Cube of the
-// backup), cube:<serial> (that Cube), history, or all (every one). A
+// backup), cube:<serial> (that Cube), apartments, history, or all (every one). A
 // Cube's serial is ten letters and digits, taken in upper case.
 func ParseScopes(list []string) (Selection, error) {
 	var sel Selection

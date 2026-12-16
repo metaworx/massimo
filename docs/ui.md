@@ -2946,10 +2946,11 @@ A card folds with the button in its heading,
 which also says what it holds at a glance (**up to date**, **1 served**,
 **2 users**, **all on**, **3 kept**), also while it is folded;
 the browser keeps which cards are folded.
-A settings form of Users, Roles, Sign-in providers and Integrations (a user's,
-a role's, an identity's, a provider's,
-an integration's name and its maximum) keeps what is typed in it until it is
-saved or reset: through a change saved in another panel, the list read again,
+A settings form of Users, Roles, Sign-in providers, Integrations and Apartments
+(a user's, a role's, an identity's, a provider's,
+an integration's name and its maximum, an apartment's key and name, a stay's dates)
+keeps what is typed in it until it is saved or reset:
+through a change saved in another panel, the list read again,
 the panel closed and opened again and another page shown;
 its **Save** says its state, with **Reset** beside it,
 as Cube settings' does (AP UnsavedMarks).
@@ -3550,6 +3551,65 @@ settings forms and have none of it.
   The log's lines, a command's detail and its audit row name who
   started them the same way ("…, by Home › Anna, as anna"), and the
   log's user filter lists the users so.
+- **Apartments** (with `apartments`, which the owner holds by default and any role
+  given it does, no role seeded with it, and no integration;
+  docs/api-v1.md, "Apartments"; AP Apartments v1.4, Block 4),
+  between Integrations and Roles, the capability's alone: its card is hidden
+  from anyone without it, and nothing is read for them.
+  The card's head counts the apartments, and its menu **⋯** holds **Add an apartment…**,
+  which opens the card and a form with the focus in its **Key** (1 to 32 lower-case
+  letters, digits, `_` and `-`, starting with a letter, sent in lower case)
+  and **Name**, **Create** and **Cancel**; a key taken is said in the page's language.
+  Each apartment is a panel: its head shows its name, its key and badges for
+  its rooms, for lost rooms (a warning), and for the stays now and coming, and a
+  menu **⋯** at its right end holding **Remove**, which asks first,
+  a warning under ⋯ that names what goes (the rooms leave it, its users' stays keep
+  their dates and are listed as "removed apartment"), and opens a closed panel to do so.
+  In the body, read top down:
+  a notice where a room is lost (its room or its Cube was removed, or a restore left
+  it out), which stays until **Take out** has removed the lost room;
+  the settings form, **Key**, **Name** and **Time zone**
+  (optional: empty takes the server's zone,
+  whose name shows as the field's placeholder and in its hint;
+  a text field with the zone names the browser knows as its list,
+  `Intl.supportedValuesOf`, and any text accepted,
+  a name such as `Europe/Zurich` or an offset such as `+01:00`;
+  the server says whether it loads, `apartment_zone_bad`;
+  the form that adds an apartment has it too)
+  with **Reset** and **Save**,
+  kept by the apartment's uid like any settings form, so that the unsaved dialog lists it;
+  under it a **warning** (a notice) where the apartment's answer carries
+  `time_zone_mismatch`: the zone in use does not match the rules of the Cube
+  (its name where the Cubes are read, else its serial) and its rule names,
+  such as CET/CEST;
+  **Rooms**, a row each (its name and, for a lost room, a **lost** badge, with ⋯
+  at the end of that line, then its Cube, or for a lost room what is left to do;
+  ⋯ holds **Take out**), and **Add a room…**, a picker over the rooms of every
+  Cube the server reads now, each Cube a group under its name, the rooms
+  the apartment holds left out, a room chosen put in at once;
+  and **Stays**, each user's, a row each (the user, the state **now**, **coming** or
+  **over**, ⋯ at the end of the line, then its local dates as the server keeps them,
+  `2026-12-24 15:00`, no zone arithmetic in the page),
+  and the form that adds one: **User** (the login name), **Arrives** and **Leaves**,
+  each a date and a time, the times starting at 15:00 and 11:00 so that a changeover
+  day has two guests, a date left empty meaning none, and the apartment's zone under them
+  (`time_zone` of its answer; the date and the time typed are sent as one local text,
+  `starts_local` and `ends_local`, `2026-12-24T15:00`,
+  which the server reads in that zone;
+  AP Apartments v1.4, Block 4, D51-E).
+  A stay's ⋯ holds, top down, **Change dates…** (which fills the form) and
+  **End now** for a current one, **Change dates…** and **Remove** for a coming one,
+  **Remove from the list** (a purge) for one that is over; each asks first
+  but **Change dates…**, a warning under ⋯.
+  **While the guard stands every stay part is greyed:** the stay routes answer
+  `501 scope_not_enforced` until the access control of Block 12 lands, and the
+  API has no field that says so, so the page holds a constant,
+  `STAYS_ENFORCED` of `ui/src/apartments/store.ts`, false until Block 12 turns it;
+  the notice above the stays says why, the form's fields are off, **Add stay**
+  and each ⋯ item are greyed with the reason as a tip on a click
+  (`useTipOn`), nothing asks and nothing is sent, and the functions
+  that would send a stay send nothing, as a second lock.
+  Everything else works against the server's real routes.
 - **Roles** (with `roles`):
   every role in a panel with its display name and its **Capabilities**,
   a fold (a `Foldable`, AP Dropdowns v1.3, Block 9) closed at first,
@@ -3774,8 +3834,19 @@ The server's sign, when it says an update is out, opens it at Software update.
 - **Maintenance** (with `restart`,
   which `update` and `reboot` include (docs/api-v1.md, "Authentication"),
   `reboot` for its reboot, or `settings` for its announcement,
-  its Cube intervals and its last two parts), in this order:
+  its time zone, its Cube intervals and its last two parts), in this order:
   **Announce on the LAN**,
+  **Time zone** (with `settings`; AP Apartments v1.4, Block 4, D51-E): a text field
+  (`#server-zone`) with the zone names the browser knows as its list,
+  saved when the field is left or Enter is pressed, its line saying "Saved: {zone}."
+  (emptied, it is sent as null and the server writes the system's own zone,
+  which the line names),
+  disabled until the setting is read; the line under it says what the zone is for,
+  and, where the zone names no place (UTC, an offset, GMT, `Etc/…`, CET),
+  a **warning** notice that the zone then names no place, so the server cannot know
+  the place's rules, summer time among them,
+  as the log's alert `time_zone` says (`docs/api-v1.md`, "GET and PUT /api/v1/settings");
+  a name Go does not load is refused in the page's language (`setting_zone_bad`);
   the Cube intervals with **Refresh the Cubes** after the refresh's,
   **Settings file**, **Restart** and **Reboot the computer**,
   each under a bold title:
@@ -4121,11 +4192,12 @@ The server's sign, when it says an update is out, opens it at Software update.
     is refused with why.
     Then what the backup holds: when and by which version it was made,
     that another box made it, that its store is brought to this version's;
-    a switch per scope, System settings, Users and sign-in,
-    Integrations and History,
-    each with its rows from the backup and this server's that go,
-    and a switch per Cube by its name and serial,
-    saying whether this server has it, nothing ticked;
+    a switch per scope, System settings, Users and sign-in and
+    Integrations, then a switch per Cube by its name and serial,
+    saying whether this server has it, then Apartments and History
+    (the server's order, the Cubes between: `RestoreScopes`),
+    each scope with its rows from the backup and this server's that go,
+    nothing ticked;
     for a backup of another box **Take the backup's identity** with its warning,
     and that the other box still answers on the network;
     **The env file** and **The TLS files**,
@@ -5769,6 +5841,21 @@ Revoke the same, an item of the `Dots` in the panel's head
 and reads its users first, as its opening does;
 a request's maximum has chosen at first what whoever approves has themselves,
 of what an integration may have (AP SecondFactor, D108-C).
+Apartments (`ui/src/apartments/`) is a part alone,
+drawn into `#sys-apartments-body` and read each time System settings is shown
+with `apartments`; no plain script calls it:
+`store.ts` holds the apartments, the stays of those whose panel is open,
+the Cubes with their rooms (for the picker and the rooms' names),
+the guard's constant `STAYS_ENFORCED` (false until Block 12 of AP Apartments),
+and the requests, a read of each kind dropped where a later one was asked
+(and after a sign-out); the page does no zone arithmetic (D51-E; `zone.ts` is gone):
+a stay's date and time typed are sent as one local text, the defaults 15:00 and 11:00
+are constants of `Apartments.tsx`, and `shared/zones.tsx` only offers the zone names
+(`ZoneList`, a datalist) and says whether a zone names a place (`zoneNamed`, the server's
+rule); `Apartments.tsx` its parts, each apartment a `Fold`
+whose head has a `Dots` (**Remove**, a `Question` of the kind warning),
+the rooms and the stays `ListRow`s with their own ⋯, the room picker a `Picker`
+with a group per Cube, the stay form's greyed button and items by `useTipOn`.
 The Cubes' backups (`ui/src/backups/`) draw Maintenance's folds, Cube backups,
 into `#backups-cubes`, when Maintenance is shown, and Cube settings' box,
 Backup and restore, into `#cube-backup-body`, a box per Cube and place,

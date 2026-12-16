@@ -110,7 +110,7 @@ export function canManageUsersOf(m: Me | null = me.value): boolean {
  * backup.retry) and the Cubes' (backup) (hasSystem of login.js).
  */
 export function systemOf(m: Me | null = me.value): boolean {
-  return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "update", "restart", "reboot", "settings", "backup.server", "backup.retry"]
+  return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "apartments", "update", "restart", "reboot", "settings", "backup.server", "backup.retry"]
     .some((c) => can(c, m)) || canManageUsersOf(m);
 }
 
@@ -128,7 +128,7 @@ export function ownerOf(m: Me | null = me.value): boolean {
 
 /** settingsPageOf reports whether who is in may open System settings: a capability of one of its cards, not of Maintenance's alone (backup, update, restart, reboot; hasSettingsPage of login.js). */
 export function settingsPageOf(m: Me | null = me.value): boolean {
-  return ["cubes", "pair", "roles", "capabilities", "auth", "integrations"].some((c) => can(c, m)) || canManageUsersOf(m);
+  return ["cubes", "pair", "roles", "capabilities", "auth", "integrations", "apartments"].some((c) => can(c, m)) || canManageUsersOf(m);
 }
 
 /** isMe reports whether a user is the one signed in (isSelf of login.js). */

@@ -535,6 +535,9 @@ def stub_cubes(page):
     reads.cube("KEQ0000100", **CUBES_STUB)
     for found in FOUND_STUB:
         reads.found(found)
+    # The Apartments card reads the rooms of every Cube listed: the Cubes found
+    # are not served here, and their rooms would answer 404 (a console error).
+    safe_route(page, "**/api/v1/cubes/{KEQ0000300,KEQ0000400}/rooms", lambda route: route.fulfill(status=200, content_type="application/json", body="[]"))
     page._guard_cubes = True
     page.evaluate("loadCubes()")
     answered(page)
@@ -746,6 +749,14 @@ def users_question(page):
     panel = page.locator(".user-panel[data-name='operator']")
     choose_dots(panel, ".remove-user", own=True)
     panel.locator(".confirm-box").wait_for()
+
+
+def apartments(page):
+    """The new apartment's form open in the card's body (the fixture has no apartment; one would be a write)."""
+    system(page)
+    if page.locator("#apartment-new input").count() == 0:  # shown already in a view before
+        card_dots(page, "sys-apartments", "#apartment-add")
+    page.locator("#apartment-new input").first.wait_for(state="visible")
 
 
 def providers(page):
@@ -1411,6 +1422,7 @@ REGIONS = (
         View("a request, an integration's panel with a user, Register's address", integrations),
         View("an integration's Revoke asking", integration_question),
     )),
+    Region("apartments", ("#sys-apartments-body",), (View("the new apartment's form", apartments),)),
     Region("backups", ("#sys-backup-body", "#cube-backup-body"), (
         View("Maintenance, the Cube's fold open", backups_maint),
         View("Cube settings", backups_cube),

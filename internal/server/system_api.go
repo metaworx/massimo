@@ -19,7 +19,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	goruntime "runtime"
 	"strconv"
 	"strings"
@@ -304,12 +303,13 @@ var localtimePath = "/etc/localtime"
 // to, else the zone's abbreviation, as on Windows.
 func timeZoneName(tz, localtime string) string {
 	if tz = strings.TrimPrefix(tz, ":"); tz != "" {
-		return zoneOfPath(tz)
-	}
-	if p, err := os.Readlink(localtime); err == nil {
-		if name := zoneOfPath(filepath.ToSlash(p)); name != p {
+		if name := zoneOfFile(tz); name != "" {
 			return name
 		}
+		return zoneOfPath(tz)
+	}
+	if name := zoneOfFile(localtime); name != "" {
+		return name
 	}
 	name, _ := time.Now().Zone()
 	return name

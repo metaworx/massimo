@@ -139,6 +139,10 @@ var settleRules = map[string]settleRule{
 	// holder of backup.server; a person's settle of the alert alone does
 	// not settle it
 	"key_file": {by: []string{"key_file_ok"}},
+	// the server's time zone, UTC or a fixed offset or any name that names
+	// no place: a change to a named zone, or a holder of settings by hand
+	// (timezone.go; AP Apartments v1.4, D51-E)
+	"time_zone": {by: []string{"time_zone_ok"}, hand: true},
 	// a room's members that disagree, or a re-send of its state that
 	// failed: its members agreeing again; a member that does not follow
 	// its week programme: the member following it again, or out of auto
@@ -463,8 +467,11 @@ func (s *Server) logAlerts(ctx context.Context, st *store.Store, p *principal) (
 	}
 	out := unsettled(lines, settling, time.Now())
 	for i := range out {
-		if ofName(out[i].Kind) {
+		switch {
+		case ofName(out[i].Kind):
 			out[i].Settle = rights.may(out[i].line)
+		case out[i].Kind == kindTimeZone:
+			out[i].Settle = p.has("settings") // the time zone is the settings' to put right
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(rts)) {
@@ -825,7 +832,7 @@ func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 	a := list[i]
 	switch {
 	case a.Settle:
-	case ofName(a.Kind):
+	case ofName(a.Kind), a.Kind == kindTimeZone:
 		return refuse(http.StatusForbidden, codeAlertSettleForbidden, id)
 	default:
 		return refuse(http.StatusConflict, codeAlertSettledOtherwise, id, a.Kind)

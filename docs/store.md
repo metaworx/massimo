@@ -500,6 +500,7 @@ CREATE TABLE cubes (
     mac                TEXT    NOT NULL DEFAULT '',
     rf_address         TEXT    NOT NULL DEFAULT '',
     firmware           TEXT    NOT NULL DEFAULT '',
+    tz_rules           TEXT    NOT NULL DEFAULT '',   -- migration 0302: the Cube's last zone rules, JSON {"winter": …, "summer": …}; '' none
     discovered_address TEXT    NOT NULL DEFAULT '',
     first_seen         TEXT,
     last_seen          TEXT,
@@ -573,6 +574,47 @@ CREATE UNIQUE INDEX devices_life ON devices (cube_id, device_key, life) WHERE de
 CREATE UNIQUE INDEX devices_replaces ON devices (replaces_id) WHERE replaces_id IS NOT NULL AND deleted_at IS NULL;
 CREATE INDEX devices_key ON devices (device_key);
 CREATE UNIQUE INDEX devices_rf ON devices (cube_id, rf_address) WHERE ended_at IS NULL AND merged_into IS NULL AND deleted_at IS NULL;
+
+CREATE TABLE apartments (                      -- migration 0302
+    id         INTEGER PRIMARY KEY,
+    uuid       TEXT    NOT NULL UNIQUE,        -- the apartment's id in the API
+    key        TEXT    NOT NULL,               -- for people, in the routes; unique among the rows not removed
+    name       TEXT    NOT NULL DEFAULT '',
+    time_zone  TEXT    NOT NULL DEFAULT '',        -- a zone's name or a fixed offset; '': the server's setting
+    created_at TEXT    NOT NULL,
+    updated_at TEXT    NOT NULL,
+    updated_by INTEGER REFERENCES users (id) ON DELETE SET NULL,
+    version    INTEGER NOT NULL DEFAULT 1,
+    deleted_at TEXT,
+    origin     TEXT    NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX apartments_key ON apartments (key) WHERE deleted_at IS NULL;
+
+CREATE TABLE apartment_rooms (                 -- migration 0302
+    apartment_id INTEGER NOT NULL REFERENCES apartments (id) ON DELETE CASCADE,
+    room_uuid    TEXT    NOT NULL,             -- rooms.uuid, held by uuid, no foreign key: another restore scope
+    created_at   TEXT    NOT NULL,
+    PRIMARY KEY (apartment_id, room_uuid)
+);
+
+CREATE TABLE apartment_users (                 -- migration 0302: one row per stay
+    id           INTEGER PRIMARY KEY,
+    uuid         TEXT    NOT NULL UNIQUE,      -- the stay's id in the API
+    apartment_id INTEGER NOT NULL REFERENCES apartments (id) ON DELETE CASCADE,
+    user_uuid    TEXT    NOT NULL,             -- users.uuid, held by uuid, no foreign key: another restore scope
+    starts_local TEXT,                         -- YYYY-MM-DDTHH:MM in the apartment's zone; NULL: no start
+    ends_local   TEXT,                         -- likewise; NULL: no end
+    created_at   TEXT    NOT NULL,
+    created_by   INTEGER REFERENCES users (id) ON DELETE SET NULL,
+    updated_at   TEXT    NOT NULL,
+    updated_by   INTEGER REFERENCES users (id) ON DELETE SET NULL,
+    version      INTEGER NOT NULL DEFAULT 1,
+    deleted_at   TEXT,
+    origin       TEXT    NOT NULL DEFAULT '',
+    CHECK (starts_local IS NULL OR ends_local IS NULL OR starts_local < ends_local)
+);
+CREATE INDEX apartment_users_user ON apartment_users (user_uuid);
+CREATE INDEX apartment_users_apartment ON apartment_users (apartment_id);
 
 -- cube_options (migration 0018) went into cubes.proxy_virtual in 0024
 
@@ -1066,13 +1108,71 @@ Notes on the tables:
   `ON DELETE SET NULL`, so a restore of one scope leaves the other side.
   A device of a hidden room has a row too, with no room. A row has `version`,
   `deleted_at` and `origin`, as the owned tables do.
+- `apartments`, `apartment_rooms` and `apartment_users` (migration 0302; AP Apartments,
+  Block 4, D12-A, D41-A, D43-A) are the apartments, the rooms that belong to each and the
+  users' stays in it (docs/api-v1.md, "Apartments").
+  `apartments.key` is for people and unique among the rows not removed
+  (`apartments_key`), so a removed apartment's key is free again;
+  its row has `version`, `deleted_at` and `origin` as the owned tables do.
+  The rooms and the users are held **by uuid, not by a foreign key**
+  (`apartment_rooms.room_uuid`, `apartment_users.user_uuid`),
+  since they are in other restore scopes: the store checks them on write
+  (a room that is live, a user that is live), a restore of `cubes` or `users` leaves the
+  memberships, and one whose target is gone is ignored and shown as **lost** where the
+  apartment is read (a room no live room answers to, a stay whose user is gone).
+  A lost room stays until its owner takes it out (`DELETE .../rooms/{room_uid}`);
+  a removed user's stays stay as they are, shown lost and counted for nobody,
+  and a holder of `apartments` removes them by the user's uid (the stay routes
+  take it for the login name).
+  `apartment_rooms` has no replication columns of its own: a room put in or taken out
+  bumps its apartment's `version`.
+  `apartment_users` is **one row per stay**:
+  `starts_local` and `ends_local` are nullable **local date-times without a zone**
+  (`2006-01-02T15:04`, to the minute, so that text compares as time within one zone;
+  AP Apartments v1.4, Block 4, D51-E, which replaced D44-A's UTC instants),
+  the interval half-open, `starts_local <= t < ends_local`:
+  both NULL is always, a start only an open end,
+  an end only from the row's `created_at`, read in the apartment's zone, until then;
+  a `CHECK` keeps `starts_local` before `ends_local` where both are set.
+  Every check turns the local times into instants
+  by the apartment's zone as it is at that moment
+  and compares them with the server's clock;
+  a change of zone keeps the local times and moves the moments,
+  and a time the zone skips counts as the moment after the gap,
+  one it repeats as its first occurrence.
+  `apartments.time_zone` is the apartment's own zone,
+  a name Go loads or a fixed offset such as `+01:00`, `''` for none:
+  the setting `server.time_zone` then applies
+  (docs/api-v1.md, "GET and PUT /api/v1/settings";
+  its default the system's own zone, written once at the first start that finds none:
+  its IANA name, else its current fixed offset).
+  `cubes.tz_rules` is the Cube's last zone rules as its greeting gave them,
+  JSON `{"winter": {…}, "summer": {…}}` of the two time-zone rules, `''` for none:
+  written at a greeting only where they differ from what is stored,
+  and, like `mac`, `firmware` and `rf_address`,
+  without a bump of the row's `version`, `updated_at` or `origin`;
+  the server checks an apartment's zone against them (docs/api-v1.md, "The zone").
+  A restore brings both columns back with their tables (scopes `cubes` and `apartments`).
+  The setting `server.time_zone_told` is the box's own record of the value the server's
+  warning about an unnamed zone was last told, which no restore replaces
+  (as `keys.warning`):
+  the next start compares it with `server.time_zone` and tells a change the running server
+  did not see, a `massimo store restore` or an edit while it was stopped.
+  There is no unique (apartment, user): a user may stay again.
+  That two stays of one user in one apartment do not overlap is checked in the writing
+  transaction (a stay that begins where another ends does not overlap);
+  the index on `user_uuid` is for the request, which reads the principal's stays.
+  Ending a current stay sets `ends_local` to the apartment's local minute now,
+  a coming stay is deleted, a past one stays
+  and only a purge deletes it; a deleted stay is a tombstone (`deleted_at`).
+  A removed apartment's stays keep their dates.
 - `cubes.proxy_virtual` (docs/proxy.md) was a table of its own,
   `cube_options` (migration 0018), so that a binary built for an earlier version
   read `cubes` as before; migration 0024 made it a column of the Cube's row,
   which a change of it now versions.
 - A removed row keeps its unique name, which is unique among the rows not
   removed only (migration 0024, D10-A and D11-A): `users.name`, `roles.key`,
-  `auth_providers.key`, `rooms (cube_id, room_id)` and `cubes.serial`.
+  `auth_providers.key`, `apartments.key`, `rooms (cube_id, room_id)` and `cubes.serial`.
   A Cube whose serial has removed rows is added as a row of its own, or one of
   them is restored by its uuid, with its log, backups, rooms, commands and audit
   (`AddCube`, `RemovedCubes`).
@@ -1649,6 +1749,30 @@ as one for 202 to 300 reads a file of 301,
 offers the revival of a replaced life again, as Block 2 did:
 `replaces_id` stays, but that binary does not read it there,
 and a revival it takes leaves a live life that its successor's `replaces_id` still names.
+`0302_apartments.sql`, the third of AP Apartments' block,
+after 0301 (AP Apartments v1.4, Block 4),
+adds the three tables of the apartments, `apartments`,
+`apartment_rooms` and `apartment_users`, and the column `cubes.tz_rules`
+(edited in place for D51-E, the file being unreleased),
+additively, keeping `min_reader` 202 (section 5, `apartments`):
+it only adds tables, indexes and a column with a default,
+and a binary for 202 to 301 reads the file and ignores them,
+which none of its routes asks, so a rollback is no downgrade;
+a raise of `min_reader` would keep out nothing a rollback lets in.
+The apartments are in their own restore scope,
+`apartments` ("Restore by scope", section 7).
+The down part, `0302_apartments.down.sql`, drops the three tables
+and the column `cubes.tz_rules` and deletes the capability `apartments` from `role_capabilities`,
+`capabilities_disabled` and `capabilities_second_factor`
+(as 0105's does for `notifications`),
+taking the file back to 301; it loses the apartments,
+their rooms and their stays, which roles held `apartments`,
+and whether it was switched off or asked for a second factor, and only those.
+A binary for 202 to 301 ignores the capability `apartments`, which it does not know
+and none of its routes asks;
+its server refuses to save a role that holds it, as a capability it does not know,
+until the owner takes it out there.
+The down part leaves none behind, so that a file at 301 holds none.
 
 Rules:
 
@@ -1911,7 +2035,7 @@ The default roles, as seeded.
 | `integrations` | ✓ | | | | |
 | `backup.retry` | ✓ | | | | |
 | `cubes`, `cubes.reboot`, `settings`, `update`, `reboot`, `audit` | | | | | ✓ |
-| `users`, `roles`, `roles.disable`, `capabilities`, `auth`, `backup.server` | | | | | |
+| `users`, `roles`, `roles.disable`, `capabilities`, `auth`, `backup.server`, `apartments` | | | | | |
 
 So `manager` is `operator` plus guests, pairing, names, structure, restore,
 the server's restart (migration 0006, 2026-11-07),
@@ -1923,6 +2047,9 @@ migration 0103, 2026-11-27, AP ServerBackup, D13-A), which it does not (D15-A);
 `backup.server`, which makes, pushes and pulls the server's backups,
 is seeded for no role, as `auth` is: a server backup holds the people,
 the sign-in and the integrations, and the owner gives it;
+`apartments`, which manages the apartments, their rooms and their guests' stays
+(migration 0302, AP Apartments), is seeded for no role either:
+the owner gives it to the role that keeps them;
 `reboot` is seeded for no role (2026-11-08):
 restarting the server is not rebooting a computer that may run other services too;
 nor is `cubes.reboot` (2026-11-14):
@@ -1937,7 +2064,7 @@ it is the role of the registered integrations and of their users,
 and the ceiling of every call through an integration ("Integrations", below).
 It holds every capability but those that manage people,
 sign-in and the integrations themselves (`users`, `passwords`, `roles`,
-`roles.disable`, `capabilities`, `auth`, `integrations`),
+`roles.disable`, `capabilities`, `auth`, `integrations`, `apartments`),
 and the server's backups, which hold all that (`backup.server`, `backup.retry`;
 AP ServerBackup, D15-A), so that an integration can never widen its own users;
 each integration's maximum narrows it further.
@@ -3755,6 +3882,7 @@ a table added later is placed there, or a restore would leave it out.
 | `users` | the users that are not an integration's, `user_factors`, `recovery_codes`, `setup_codes`, `roles`, `role_capabilities`, `capabilities_disabled`, `capabilities_second_factor`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `identity.key` (and `opaque.key`), see "The key file" |
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms and their devices, Cube backups and their files, and its commands | – |
+| `apartments` | `apartments`, `apartment_rooms` and `apartment_users` (the stays, with their dates): a restore carries the dates; it leaves the rooms and the users it names, so a restore of `cubes` or `users` leaves the memberships, and one whose target is gone is shown as lost | – |
 | `history` | `audit`, `log` (with its `room_id` and `device_id`, set to NULL where the rooms or devices are gone), the commands of no Cube | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
 | never | the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue | – |

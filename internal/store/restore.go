@@ -69,6 +69,12 @@ const (
 	// ScopeCubes is Cubes by their serials, each with its rooms, its Cube
 	// backups and its commands.
 	ScopeCubes = "cubes"
+	// ScopeApartments is the apartments with their rooms and their stays
+	// (AP Apartments v1.4, Block 4): the rooms and the users are held by
+	// uuid, so a restore of cubes or users leaves them, and one whose
+	// target is gone is shown as lost; a restore of this scope carries
+	// the stays' dates.
+	ScopeApartments = "apartments"
 	// ScopeHistory is the audit, the log and the commands of no Cube.
 	ScopeHistory = "history"
 	// ScopeIdentity is the box's identifiers, node.id and tenant.id, and
@@ -78,7 +84,7 @@ const (
 )
 
 // RestoreScopes are the scopes, in the order a restore names them.
-var RestoreScopes = []string{ScopeSettings, ScopeUsers, ScopeIntegrations, ScopeCubes, ScopeHistory, ScopeIdentity}
+var RestoreScopes = []string{ScopeSettings, ScopeUsers, ScopeIntegrations, ScopeCubes, ScopeApartments, ScopeHistory, ScopeIdentity}
 
 // The errors of a restore refused.
 var (
@@ -201,7 +207,7 @@ const pinnedCopyTargets = `id IN (SELECT c.target_id FROM main.server_backup_cop
 // or among the rows never restored. A table added later is placed here
 // (TestEveryTableInAScope), or a restore would leave it out.
 var scopeTables = []scopeTable{
-	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `')`},
+	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `')`},
 	{table: "server_backup_targets", scope: ScopeSettings, match: []string{"name"}, keep: pinnedCopyTargets},
 	{table: "server_backup_keys", scope: ScopeSettings, match: []string{"fingerprint"}, where: `fingerprint IN (SELECT fingerprint FROM temp.restore_live_keys)`, keep: `1`},
 
@@ -233,6 +239,10 @@ var scopeTables = []scopeTable{
 	{table: "backup_data", scope: ScopeCubes, where: `id IN (SELECT id FROM {db}.backups WHERE cube_id IN (` + cubeIDs + `))`},
 	{table: "commands", scope: ScopeCubes, where: `cube_id IN (` + cubeIDs + `) OR parent_id IN (SELECT id FROM {db}.commands WHERE cube_id IN (` + cubeIDs + `))`},
 
+	{table: "apartments", scope: ScopeApartments, match: []string{"key"}},
+	{table: "apartment_rooms", scope: ScopeApartments},
+	{table: "apartment_users", scope: ScopeApartments},
+
 	{table: "commands", scope: ScopeHistory, where: `cube_id IS NULL AND (parent_id IS NULL OR parent_id IN (SELECT id FROM {db}.commands WHERE cube_id IS NULL))`},
 	{table: "audit", scope: ScopeHistory},
 	{table: "log", scope: ScopeHistory},
@@ -245,7 +255,7 @@ var scopeTables = []scopeTable{
 	{table: "tokens", where: `kind = 'session'`},
 	// the box's own record of its keys and the state of the warning about
 	// the key file (identitykey.go, keywarning.go)
-	{table: "settings", where: `key IN ('` + KeyRecordKey + `', '` + KeyWarningKey + `')`},
+	{table: "settings", where: `key IN ('` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `')`},
 	{table: "push_subscriptions", where: `token_id NOT IN (` + apiTokenIDs + `)`},
 	{table: "schema_version"},
 	{table: "auth_failures"},

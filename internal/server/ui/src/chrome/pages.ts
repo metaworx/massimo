@@ -57,7 +57,7 @@ interface MenuPage {
 export const MENU_PAGES: MenuPage[] = [
   { view: "log", id: "menu-log", icon: "icon-log", key: "nav.logTitle", needs: "", forms: [] },
   { view: "cube", id: "menu-cube", icon: "icon-cube3d", key: "nav.cubeTitle", needs: "needs-cubes-or-pair", forms: ["cube"] },
-  { view: "system", id: "menu-system", icon: "icon-cog", key: "nav.settingsTitle", needs: "needs-system", forms: ["users", "roles", "providers", "integrations"] },
+  { view: "system", id: "menu-system", icon: "icon-cog", key: "nav.settingsTitle", needs: "needs-system", forms: ["users", "roles", "providers", "integrations", "apartments"] },
   { view: "maint", id: "menu-maint", icon: "icon-tool", key: "nav.maintTitle", needs: "needs-maint", forms: ["serverbackups"] },
   { view: "info", id: "menu-info", icon: "icon-info", key: "nav.infoTitle", needs: "needs-read", forms: [] },
   { view: "me", id: "menu-me", icon: "icon-user", key: "nav.userTitle", needs: "", forms: ["profile", "scheme"] },

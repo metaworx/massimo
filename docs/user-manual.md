@@ -536,3 +536,42 @@ It starts a new life, and the log raises the alert **replaced device back**,
 which says how it was replaced and the room its successor took.
 **Move it…** on the alert opens the device's move form in its room;
 put the device into a room other than that one, or settle the alert by hand.
+
+## Apartments
+
+An apartment groups rooms of your Cubes under a name and a short key, and lists
+the users who stay in it, from date to date.
+The owner, or a user whose role is given the capability `apartments` (no role has
+it to begin with), sets them up in **System settings → Apartments**, which only
+such a user sees.
+
+**Add an apartment…**, in the card's ⋯ menu, takes a key (lower-case letters,
+digits, `_` and `-`, starting with a letter), a name and, if you like, the
+apartment's own **Time zone** (a name such as `Europe/Zurich`, or an offset such as
+`+01:00`; left empty, the apartment uses the server's zone, which you set in
+**System settings → Maintenance → Time zone**).
+Open its panel to change them, to add rooms with **Add a room…**, which lists
+the rooms of every Cube under that Cube's name (greyed for a role that may not
+read the Cubes: it still sees the names of the rooms in the apartment), and to take
+a room out.
+A room that no longer exists (its room or Cube was removed, or a restore left
+it out) is marked **lost**, and the apartment says so on its card until you take it out.
+**Remove**, in the apartment's ⋯ menu, asks first: its rooms leave it,
+and the stays of its users keep their dates.
+
+**Stays** are the dates a user stays in an apartment.
+The date and time fields are the apartment's local time, in the zone named
+beside them, the times starting at 15:00 and 11:00 so that one guest can leave and the
+next arrive on the same day; a date left empty means no start or no end.
+A stay is kept as the local time you typed: if you change the zone, the stay keeps
+its date and time on the clock and moves in real time.
+Use a zone that names a place, such as `Europe/Zurich`: UTC, a fixed offset or a short
+name such as CET names no place, so the server cannot know the place's rules, summer
+time among them, and the log says so as a warning.
+Where the zone does not fit the Cube's own time-zone rules (a Cube set to CET/CEST in
+an apartment whose zone is `Asia/Tokyo`), the apartment shows a warning naming the Cube
+and its rules.
+For now stays are shown **greyed**: they take effect only once the server
+limits what a guest may see, which comes in a later update, and until then
+the page sends none.
+The rules are in [api-v1.md](api-v1.md), "Apartments".

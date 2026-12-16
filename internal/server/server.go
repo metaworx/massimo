@@ -337,6 +337,12 @@ type Options struct {
 	cubeClock     func() time.Time
 	noClockCheck  bool
 	clockReadBack time.Duration
+	// systemZone, where set, names the system's zone for the setting
+	// server.time_zone to start from, in the tests alone (timezone.go).
+	systemZone func() string
+	// systemOffset, where set, is the system's current offset from UTC in
+	// seconds, which the setting takes where no name of its zone is found.
+	systemOffset func() int
 	// keyOnlyChecked, for the tests, is called with the user's name once
 	// Key only's rule has passed on the user as the request read it and
 	// before anything is written (users_api.go): what it changes is what
@@ -443,6 +449,12 @@ type Options struct {
 	// builds. Nothing outside the package sets it: no flag, setting or
 	// variable reaches it, and every server serve builds asks.
 	asksOff bool
+	// stayGuardOff lifts the guard of the stay routes (apartments_api.go,
+	// stayGuard; AP Apartments, Q5-A) for the tests of the stays' logic:
+	// until the access control of Block 12 lands they answer 501. Nothing
+	// outside the package sets it, and it is no package variable, so that
+	// each server of a test has its own.
+	stayGuardOff bool
 	// askClock is the clock of the password's marks and of the proofs the
 	// asks redeem (asks.go), and of the second factor's pending steps and
 	// codes (second_api.go), for the tests; nil is the real one.
@@ -1436,6 +1448,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			if e.Kind == cubelan.EventConnected {
 				s.slotsGreeting(ctx, rt) // the greeting's free slots (slots.go)
 				s.clockGreeting(ctx, rt) // the greeting's clock (cube_clock.go)
+				s.noteCubeZone(ctx, rt)  // the greeting's time-zone rules (timezone.go)
 				s.rebuildClocks(ctx, rt) // the devices' clocks, once (device_clock.go)
 				greeting = false
 			}
@@ -1831,6 +1844,16 @@ func (s *Server) routes() {
 	api("POST /api/v1/providers", "auth", s.postProvider)
 	api("PUT /api/v1/providers/{key}", "auth", s.putProvider)
 	api("DELETE /api/v1/providers/{key}", "auth", s.deleteProvider)
+	api("GET /api/v1/apartments", "apartments", s.listApartments)
+	api("POST /api/v1/apartments", "apartments", s.postApartment)
+	api("GET /api/v1/apartments/{id}", "apartments", s.getApartment)
+	api("PUT /api/v1/apartments/{id}", "apartments", s.putApartment)
+	api("DELETE /api/v1/apartments/{id}", "apartments", s.deleteApartment)
+	api("PUT /api/v1/apartments/{id}/rooms/{room_uid}", "apartments", s.putApartmentRoom)
+	api("DELETE /api/v1/apartments/{id}/rooms/{room_uid}", "apartments", s.deleteApartmentRoom)
+	api("POST /api/v1/apartments/{id}/users/{name}/stays", "apartments", s.postStay)
+	api("PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}", "apartments", s.putStay)
+	api("DELETE /api/v1/apartments/{id}/users/{name}/stays/{stay}", "apartments", s.deleteStay)
 	api("GET /api/v1/roles", "roles", s.listRoles)
 	api("POST /api/v1/roles", "roles", s.postRole)
 	api("PUT /api/v1/roles/{key}", "roles", s.putRole)

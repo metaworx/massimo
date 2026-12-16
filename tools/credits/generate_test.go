@@ -525,6 +525,7 @@ func TestClassifyMisleading(t *testing.T) {
 		{"Boost", "Boost Software License - Version 1.0 - August 17th, 2003\n\nPermission is hereby granted, free of charge, to any person or organization\n" +
 			"obtaining a copy of the software and accompanying documentation covered by\nthis license (the \"Software\") to use, reproduce, display, distribute ...\n\n" +
 			"The copyright notices in the Software and this entire statement, including\nthe above license grant, this restriction and the following disclaimer,\nmust be included in all copies of the Software\n", ""},
+		{"Unicode License v3", "UNICODE LICENSE V3\n\nCOPYRIGHT AND PERMISSION NOTICE\n\nCopyright © 1991-2026 Unicode, Inc.\n", "Unicode-3.0"},
 		{"CC BY 4.0", "Attribution 4.0 International\n\n=======================================================================\n\nCreative Commons Corporation (\"Creative Commons\") is not a law firm\n", "CC-BY-4.0"},
 		{"public domain", "The author disclaims copyright to this source code.\n", ""},
 		{"a title that does not open its line", "ODC Open Database License\nsee Attribution 4.0 International for the contents\n", ""},

@@ -495,6 +495,7 @@ func TestPageCapabilitiesAreTheServers(t *testing.T) {
 	}{
 		{"ui/login.js", "CAPABILITIES", capabilities},
 		{"ui/src/integrations/store.ts", "INTEGRATION_CEILING", integrationCeiling},
+		{"ui/src/admin/sendProviders.ts", "ADMIN_CAPS", adminCapabilities},
 	} {
 		b, err := os.ReadFile(c.file)
 		if err != nil {

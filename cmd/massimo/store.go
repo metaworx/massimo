@@ -49,7 +49,7 @@ func runStore(args []string) error {
   restore <file|id> -scope <list> -key <file> [-identity] [-identity-key <file>] [-env] [-tls] [-plan]
                  restore scopes of a server backup, each replaced whole, a pinned
                  backup taken first: settings, users, integrations, cubes or
-                 cube:<serial>, history, all; -identity takes its node id and tenant
+                 cube:<serial>, apartments, history, all; -identity takes its node id and tenant
                  id, -env its env file, -tls its TLS files, each file replaced kept
                  beside as <name>.before-restore (not the key of the server's
                  own certificate); users bring the key file
@@ -128,7 +128,7 @@ func runStore(args []string) error {
 	case "restore":
 		set := flag.NewFlagSet("store restore", flag.ContinueOnError)
 		set.Usage = usage
-		scope := set.String("scope", "", "the scopes, separated by commas: settings, users, integrations, cubes, cube:<serial>, history, all")
+		scope := set.String("scope", "", "the scopes, separated by commas: settings, users, integrations, cubes, cube:<serial>, apartments, history, all")
 		key := set.String("key", "", "the key file that opens the backup")
 		identity := set.Bool("identity", false, "take the backup's node id and tenant id")
 		identityKey := set.String("identity-key", "", "the key file (identity.key) of the box the backup is of, for a backup that holds none")

@@ -61,6 +61,8 @@ var (
 		"settled":              "alert settled by a person",
 		"key_file":             keyFileMessage,
 		"key_file_ok":          keyFileOKMessage,
+		"time_zone":            timeZoneMessage,
+		"time_zone_ok":         timeZoneOKMessage,
 		"clock_set":            "the cube accepted the server's time, which it sends on to its devices by radio",
 	}
 	failedMessages = map[string]string{

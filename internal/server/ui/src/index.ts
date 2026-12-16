@@ -36,6 +36,7 @@ import { signedOut as prefsSignedOut } from "./prefs";
 import { signedOut as profileSignedOut } from "./profile";
 import "./rooms";
 import type { RoomsPart } from "./rooms";
+import { signedOut as apartmentsSignedOut } from "./apartments";
 import { signedOut as integrationsSignedOut } from "./integrations";
 import { signedOut as signinSignedOut } from "./signin";
 import type { SignInPart } from "./signin";
@@ -238,6 +239,7 @@ register("signedOut", () => {
   cubesSignedOut();
   adminSignedOut();
   integrationsSignedOut();
+  apartmentsSignedOut();
   backupsSignedOut();
   softwareSignedOut();
   maintenanceSignedOut();

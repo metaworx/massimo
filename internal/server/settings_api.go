@@ -261,6 +261,14 @@ func (s *Server) settingsView(r *http.Request) (map[string]settingView, error) {
 		}
 		out[d.key] = settingView{Value: cmp.Or(v, d.def), Default: d.def, Set: v != "", InEffect: cmp.Or(v, d.def), Applies: "now"}
 	}
+	// the server's time zone (timezone.go): the system's, or UTC, where none
+	// is stored; it applies at once
+	zone, err := st.SettingString(r.Context(), store.TimeZoneKey)
+	if err != nil {
+		return nil, fail(http.StatusInternalServerError, "%v", err)
+	}
+	sysZone := s.systemZone()
+	out[store.TimeZoneKey] = settingView{Value: cmp.Or(zone, sysZone), Default: sysZone, Set: zone != "", InEffect: cmp.Or(zone, sysZone), Applies: "now"}
 	ann, err := st.SettingString(r.Context(), store.AnnounceKey)
 	if err != nil {
 		return nil, fail(http.StatusInternalServerError, "%v", err)
@@ -370,6 +378,25 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 				return fail(http.StatusBadRequest, "%s: %v", k, err)
 			}
 			v = strings.TrimSpace(v)
+			writes = append(writes, write{key: k, name: &v})
+			continue
+		}
+		if k == store.TimeZoneKey {
+			// a zone Go loads or a fixed offset (store.ParseZone); null is
+			// the system's zone, as the first start sets it
+			if isNull {
+				v := s.systemZone()
+				writes = append(writes, write{key: k, name: &v})
+				continue
+			}
+			var v string
+			if json.Unmarshal(raw, &v) != nil {
+				return fail(http.StatusBadRequest, "%s: want a zone's name such as Europe/Zurich, or an offset such as +01:00, as a string, or null for the system's", k)
+			}
+			v = strings.TrimSpace(v)
+			if _, err := store.ParseZone(v); err != nil {
+				return refuse(http.StatusBadRequest, codeSettingZoneBad, k, v)
+			}
 			writes = append(writes, write{key: k, name: &v})
 			continue
 		}
@@ -616,6 +643,10 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 		}
 		if wr.key == store.ServerBackupTimeKey {
 			s.wakeServerBackups()
+		}
+		if wr.key == store.TimeZoneKey && wr.name != nil {
+			was, _ := from.(string)
+			s.zoneChanged(was, *wr.name, by, "changed")
 		}
 		value := "default"
 		switch {

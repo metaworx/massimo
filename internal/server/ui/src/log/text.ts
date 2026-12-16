@@ -381,6 +381,10 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
       return t(s.occasion === "new_key" ? "log.sum.keyFileNewKey" : "log.sum.keyFile", { occasion: logWord("log.keyFileOccasion.", s.occasion) });
     case "key_file_ok":
       return t("log.sum.keyFileOk", { how: logWord("log.keyFileHow.", s.how) });
+    case "time_zone":
+      return t("log.sum.timeZone", { zone: s.zone || "–", occasion: logWord("log.timeZoneOccasion.", s.occasion) });
+    case "time_zone_ok":
+      return t("log.sum.timeZoneOk", { zone: s.zone || "–" });
     case "settled":
       // an alert settled by a person (AP OpenAlerts, D10-B): the line and its kind; who, as every line by someone says it
       return t("log.sum.settled", { line: num(s.line), kind: s.kind ? logKind(s.kind) : "–" });

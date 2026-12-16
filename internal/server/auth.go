@@ -78,7 +78,7 @@ const (
 var capabilities = []string{
 	"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair",
 	"guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit",
-	"auth", "integrations", "backup.server", "backup.retry",
+	"auth", "integrations", "apartments", "backup.server", "backup.retry",
 }
 
 // integrationCeiling is the fixed role integration's set (migration 0021,

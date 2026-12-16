@@ -2694,7 +2694,7 @@ The file's table, `REGIONS`, cuts the page into its regions:
 the header's Cube choice, its problems list and ☰ with the facts,
 the home notice, the room tiles, a tile's configuration, the House tile,
 the devices without a room, the Cubes list, Cube settings, pairing,
-users, roles, capabilities, providers, integrations, backups, the log,
+users, roles, capabilities, providers, integrations, apartments, backups, the log,
 software update, maintenance, system info, my settings, appearance,
 notifications, my profile, the page's chrome, the sign-in dialog,
 the first owner's form in it with its step that keeps the server open,

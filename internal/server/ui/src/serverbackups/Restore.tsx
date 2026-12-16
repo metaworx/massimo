@@ -34,7 +34,7 @@ import { BusyButton, busyProps, useBusy } from "../shared/question";
 import { fmtWhen } from "../shared/time";
 import {
   backToChoice, backToKey, blockedText, choiceList, chosenAny, closeRestore, cubeName, forgetKeyFile, hasKey, openBackup, planChoice, readKeyFile, restoreRestart, rs,
-  runCheck, runRestore, SCOPES, tick, tickFile, toCubeRestore,
+  runCheck, runRestore, SCOPES_AFTER_CUBES, SCOPES_BEFORE_CUBES, tick, tickFile, toCubeRestore,
 } from "./restoring";
 
 /** countsOf sums a report's rows per scope: those taken from the backup and this server's that go. */
@@ -145,6 +145,11 @@ function ChooseStep({ focus }: { focus: Ref<HTMLElement> }) {
   const counts = countsOf(p.report);
   const other = !p.identity?.this_box;
   const tls = p.tls || 0;
+  // a scope offered by name: its switch with its counts
+  const named = (s: string) => (
+    <ScopeSwitch key={s} scope={s} label={t("serverbackup.restore.scope." + s)} off={s === "users" && !restarts}
+      line={t("serverbackup.restore.count", { restored: fmtNum(counts[s]?.restored || 0, 0), removed: fmtNum(counts[s]?.removed || 0, 0) })} />
+  );
   const submit = (ev: Event) => {
     ev.preventDefault();
     void send.run(planChoice);
@@ -160,14 +165,12 @@ function ChooseStep({ focus }: { focus: Ref<HTMLElement> }) {
       <fieldset class="sb-restore-group sb-restore-scopes">
         <legend>{t("serverbackup.restore.what")}</legend>
         <p class="muted small">{t("serverbackup.restore.whatText")}</p>
-        {SCOPES.map((s) => (
-          <ScopeSwitch key={s} scope={s} label={t("serverbackup.restore.scope." + s)} off={s === "users" && !restarts}
-            line={t("serverbackup.restore.count", { restored: fmtNum(counts[s]?.restored || 0, 0), removed: fmtNum(counts[s]?.removed || 0, 0) })} />
-        ))}
+        {SCOPES_BEFORE_CUBES.map(named)}
         {(p.cubes || []).map((c) => (
           <ScopeSwitch key={c.serial} scope={"cube:" + c.serial} label={cubeName(p, c.serial || "")}
             line={t(c.live ? "serverbackup.restore.cubeLive" : "serverbackup.restore.cubeNew")} />
         ))}
+        {SCOPES_AFTER_CUBES.map(named)}
       </fieldset>
       {(other || p.env || tls > 0) && (
         <fieldset class="sb-restore-group sb-restore-files">

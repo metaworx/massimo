@@ -272,6 +272,7 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 	if v.Available && !held {
 		return refuse(http.StatusConflict, codeRestartUnderWay)
 	}
+	zoneWas := s.zoneSetting(r.Context())
 	var res serverbackup.Restored
 	err = s.sbJob(r.Context(), func() error {
 		var err error
@@ -294,6 +295,7 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 		}
 	}
 	auditChange(r, "scopes", nil, res.Selection.Scopes)
+	s.zoneRestored(r.Context(), zoneWas, o.UserID)
 	ans := serverRestoreAnswer{Before: res.Before.UUID, BeforeTime: timeOrNil(res.Before.Time), At: timeOrNil(res.At), Scopes: orEmpty(res.Selection.Scopes),
 		Serials: orEmpty(res.Selection.Serials), Report: res.Report, Files: orEmpty(res.Files), Cubes: orEmpty(res.Report.Cubes)}
 	// Once the server changed it restarts, an error of a file after the

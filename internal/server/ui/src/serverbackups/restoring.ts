@@ -69,8 +69,12 @@ export interface Refused {
 /** KEY_FILE_MAX is the largest file read as a key: an age identity is a line, an OpenSSH key a few lines. */
 const KEY_FILE_MAX = 64 * 1024;
 
-/** The scopes the dialog offers by name, in the plan's order; each Cube is offered by its serial (cube:<serial>). */
-export const SCOPES = ["settings", "users", "integrations", "history"] as const;
+/**
+ * The scopes the dialog offers by name, in the server's order (store.RestoreScopes), the Cubes between the two lists: each Cube is offered by its
+ * serial (cube:<serial>), after the scopes that come before them and before those that come after (AP Apartments, Block 4: apartments follow the cubes).
+ */
+export const SCOPES_BEFORE_CUBES = ["settings", "users", "integrations"] as const;
+export const SCOPES_AFTER_CUBES = ["apartments", "history"] as const;
 
 /** The restore's dialog, for the backup it is open for, null while it is closed. */
 export const rs = live({
@@ -86,7 +90,7 @@ export const rs = live({
   file: null as { name: string; text: string } | null,
   /** The plan of every scope, as the key opened the backup. */
   plan: null as ServerRestorePlan | null,
-  /** The scopes ticked: settings, users, integrations, history and cube:<serial>. */
+  /** The scopes ticked: settings, users, integrations, apartments, history and cube:<serial>. */
   scopes: [] as string[],
   /** The backup's identity ticked. */
   identity: false,
@@ -308,10 +312,10 @@ export async function openBackup(): Promise<boolean> {
   }
 }
 
-/** tick ticks a scope (settings, users, integrations, history or cube:<serial>) or takes it back, in the plan's order; the refusal shown goes. */
+/** tick ticks a scope (settings, users, integrations, apartments, history or cube:<serial>) or takes it back, in the plan's order; the refusal shown goes. */
 export function tick(scope: string, on: boolean): void {
   choiceSeq++;
-  const order = [...SCOPES, ...(rs.plan?.cubes || []).map((c) => "cube:" + c.serial)];
+  const order = [...SCOPES_BEFORE_CUBES, ...(rs.plan?.cubes || []).map((c) => "cube:" + c.serial), ...SCOPES_AFTER_CUBES];
   const set = new Set(rs.scopes);
   if (on) set.add(scope);
   else set.delete(scope);

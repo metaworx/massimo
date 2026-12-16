@@ -323,10 +323,7 @@ func TestCommandsPrunedInChunks(t *testing.T) {
 func TestCommandsPruneSoon(t *testing.T) {
 	testkit.Swapping(t)
 	clock := testkit.NewClock(time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC))
-	s, err := Open(copied(t), Options{Logger: quiet(), Now: clock.Now})
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openClockedAt(t, clock.Now)
 	// Registered before the writer starts, so run after it stopped.
 	keep := commandsChunk
 	t.Cleanup(func() {
@@ -395,10 +392,7 @@ func TestCommandsPruneSoon(t *testing.T) {
 func TestCommandsWritePrunesAChunk(t *testing.T) {
 	testkit.Swapping(t)
 	clock := testkit.NewClock(time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC))
-	s, err := Open(copied(t), Options{Logger: quiet(), Now: clock.Now})
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openClockedAt(t, clock.Now)
 	// Registered before the writer starts, so run after it stopped.
 	keep := commandsChunk
 	t.Cleanup(func() {

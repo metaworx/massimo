@@ -89,7 +89,7 @@ import { Age, Badge } from "./badge";
 import { hid } from "./cls";
 import { Copy } from "./copy";
 import { Dots } from "./dots";
-import { DateTime, type Draft, Field, FormFooter, Switch, TextField, useDraft } from "./field";
+import { DateTime, type Draft, Field, FormFooter, halfTyped, Switch, TextField, useDraft } from "./field";
 import { Float } from "./float";
 import { Foldable } from "./fold";
 import { focusForm, forgetForms, isSaving, useForm } from "./forms";
@@ -185,16 +185,6 @@ function ManagesSwitch({ id, cls, checked, onChange, draft }: {
 
 /** sameList is how two fields of addresses compare: their entries in order, whatever separates them. */
 const sameList = (v: string) => addressList(v).join(",");
-
-/**
- * halfTyped says whether a date field holds a date half typed: its value
- * is then "", as an empty field's, and only the browser's badInput tells
- * the two apart (AP KeyLife, Block 4), so that a part typed is never sent
- * as no end date.
- */
-function halfTyped(input: HTMLInputElement | null): boolean {
-  return !!input && input.validity.badInput;
-}
 
 /**
  * The change forms of a user's keys, as the caller keeps them: the key

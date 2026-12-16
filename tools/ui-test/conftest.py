@@ -693,7 +693,7 @@ def server_as_found():
     leave changed, by kind, each entry by its key with what the check
     compares of it: the users, but an integration's that is disabled,
     with their sessions and keys and their identities; the roles; the
-    providers; the integrations and the requests waiting, but those
+    providers; the apartments; the integrations and the requests waiting, but those
     disabled; the settings' stored values; the Cubes configured; the
     token's user's push subscriptions; and whether the set's Cube pairs.
     What LEFT_FOR_GOOD names is left out."""
@@ -718,6 +718,7 @@ def server_as_found():
                          for p in api_call("GET", "api/v1/providers") or []}
     found["integration"] = {i["uuid"]: f"{i.get('state')} {i.get('name')}, max {', '.join(i.get('max_caps') or [])}"
                             for i in integrations if i["uuid"] not in disabled}
+    found["apartment"] = {a["key"]: f"{a.get('name')}, {len(a.get('rooms') or [])} rooms" for a in api_call("GET", "api/v1/apartments") or []}
     found["setting"] = {k: json.dumps(v.get("value")) for k, v in (api_call("GET", "api/v1/settings") or {}).items()}
     found["Cube"] = {c["serial"]: f"{c.get('name')} at {c.get('address')}" for c in api_call("GET", "api/v1/cubes") or [] if c.get("configured")}
     push = api_call("GET", "api/v1/me/push") or []

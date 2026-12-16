@@ -89,6 +89,9 @@ type Store struct {
 	// command that needs it alone (Downgrade).
 	exclusive bool
 	hashes    *hashGate // the password hashes at once
+	// zoneWarned holds the values of the setting server.time_zone that
+	// did not load and were said so already (serverZone).
+	zoneWarned sync.Map
 	// readWait is how long CheckPassword's read of the user may wait
 	// inside its hold of hashes: userReadWait, which a test may shorten
 	// on its own store.

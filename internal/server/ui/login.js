@@ -20,7 +20,7 @@
 // needs-<capability> in the markup, what it alone allows.
 const CAPABILITIES = ["read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup",
   "restore", "repair", "guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "settings", "update",
-  "restart", "reboot", "audit", "auth", "integrations", "backup.server", "backup.retry"];
+  "restart", "reboot", "audit", "auth", "integrations", "apartments", "backup.server", "backup.retry"];
 
 // DEFAULT_ROLES are the keys of the six default roles, for a role choice
 // that cannot read the roles.
@@ -52,7 +52,7 @@ function canManageUsers() {
 // restart, the computer's reboot, the Maintenance card's and the Limits
 // card's settings (AP ServerLimits, D6-A) and the server's backups.
 function hasSystem() {
-  return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "update", "restart", "reboot", "settings", "backup.server",
+  return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "apartments", "update", "restart", "reboot", "settings", "backup.server",
     "backup.retry"].some(hasCap) || canManageUsers();
 }
 
@@ -60,7 +60,7 @@ function hasSystem() {
 // settings: one of its cards' capabilities, without those only
 // Maintenance's cards use (backup, update, restart, reboot, settings).
 function hasSettingsPage() {
-  return ["cubes", "pair", "roles", "capabilities", "auth", "integrations"].some(hasCap) || canManageUsers();
+  return ["cubes", "pair", "roles", "capabilities", "auth", "integrations", "apartments"].some(hasCap) || canManageUsers();
 }
 
 // isSelf reports whether a user is the signed-in one.

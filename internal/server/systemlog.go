@@ -89,6 +89,7 @@ func (s *Server) logStarted(ctx context.Context) {
 	}
 	s.logUpdateResult(ctx)
 	s.checkKeyFile(ctx)
+	s.initTimeZone(ctx) // the server's time zone, once (timezone.go)
 }
 
 // logUpdateResult writes the helper's last outcome, once: a final state

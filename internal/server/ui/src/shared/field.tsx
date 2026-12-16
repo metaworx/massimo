@@ -240,12 +240,14 @@ type TextValue = Value<string> | { draft?: undefined; value?: undefined; set?: u
  * draft, a value and a set it is not controlled: no drawing writes what
  * it holds, and its caller reads it through inputRef.
  */
-export function TextField({ label, id, wide = true, unit, hint, help, cls, limit, describedBy, name, placeholder, type, autocomplete, inputMode, autocapitalize, inputCls, maxLength, pattern, required, disabled, draft, value, set, show, words, inputRef, row = true, aria }: Omit<Row, "label"> & TextValue & {
+export function TextField({ label, id, wide = true, unit, hint, help, cls, limit, describedBy, name, placeholder, type, autocomplete, inputMode, autocapitalize, inputCls, maxLength, pattern, required, disabled, list, draft, value, set, show, words, inputRef, row = true, aria }: Omit<Row, "label"> & TextValue & {
   label?: string;
   row?: boolean;
   aria?: string;
   name?: string;
   disabled?: boolean;
+  /** The id of a datalist that offers values (a zone's names). */
+  list?: string;
   placeholder?: string;
   type?: "text" | "email" | "url" | "search" | "password";
   autocomplete?: string;
@@ -264,7 +266,7 @@ export function TextField({ label, id, wide = true, unit, hint, help, cls, limit
   const input = (
     <input ref={inputRef} id={id} type={(type || "text") as "text"} name={name} class={[unit || !row ? "" : "field-control", inputCls || ""].filter(Boolean).join(" ") || undefined}
       autocomplete={row ? autocomplete || "off" : autocomplete} spellcheck={row ? false : undefined} aria-label={aria} inputMode={inputMode} autocapitalize={autocapitalize}
-      placeholder={placeholder} maxLength={maxLength} pattern={pattern} required={required} disabled={disabled} value={draft ? draft.value : value}
+      placeholder={placeholder} maxLength={maxLength} pattern={pattern} required={required} disabled={disabled} list={list} value={draft ? draft.value : value}
       {...describedAria(id, limit, describedBy)} onInput={(ev) => (draft ? draft.set(ev.currentTarget.value) : set?.(ev.currentTarget.value))} />
   );
   if (!row) return input;
@@ -378,6 +380,16 @@ export function Select({ label, id, wide, unit, hint, hintId, help, cls, labelCl
       {after}
     </Field>
   );
+}
+
+/**
+ * halfTyped says whether a date, time or number field holds a value half
+ * typed: its value is then "", as an empty field's, and only the browser's
+ * badInput tells the two apart (AP KeyLife, Block 4; AP Apartments, Block
+ * 4), so that a part typed is never sent as no date.
+ */
+export function halfTyped(input: HTMLInputElement | null): boolean {
+  return !!input && input.validity.badInput;
 }
 
 /**

@@ -460,6 +460,7 @@ var known = []struct {
 		sentences: [][]string{
 			{"terms and conditions for use, reproduction, and distribution", "grant of copyright license. subject to the terms and conditions of this license, each contributor hereby grants to you a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license"},
 			{"licensed under the apache license, version 2.0", "you may not use this file except in compliance with the license"}}},
+	{id: "Unicode-3.0", title: [][]string{{"unicode license v3"}}},
 	{id: "CC-BY-4.0", title: [][]string{{"attribution 4.0 international"}}},
 	{id: "CC-BY-3.0-US", title: [][]string{{"attribution 3.0 united states"}, {"creative commons legal code", "attribution 3.0 united states"}}},
 	{id: "MIT", sentences: [][]string{{

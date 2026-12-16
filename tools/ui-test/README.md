@@ -745,6 +745,29 @@ hence `failed_checks_forgotten`.
   and after a refused stream (the test hands out a used ticket first,
   which the server answers with 401) the page opens it again with a new ticket;
   the events that make the page load again leave no failed load uncaught.
+- `test_server_time_zone.py`, System settings → Maintenance, Time zone (AP Apartments
+  v1.4, Block 4, D51-E): the server's zone as a field with the browser's zone names as
+  its list, saved when left with its line naming the zone, the warning notice for a zone
+  that names no place (UTC) and none for a named one, the server's alert raised by the
+  change to UTC and settled by the change to a named zone, and an unknown name refused in
+  the page's language.
+- `test_apartments.py`, System settings → Apartments (AP Apartments v1.4, Block 4):
+  the card is shown to a holder of `apartments` alone, after Integrations;
+  an apartment added from the card's ⋯ (a key taken is said), renamed and
+  re-keyed, and removed by ⋯ after a warning question under it; a room of the
+  set's Cube put in by the room picker, whose groups are the Cubes by name,
+  and taken out, and a room of a second Cube (its rooms and the put stubbed)
+  sent by its uid; a lost room said on the card's head and body until it is taken
+  out; the stays of a user, one of each state, read top down with ⋯ at the end
+  of the first line and their items in order, every stay part greyed with its
+  reason (the form's fields off, the times 15:00 and 11:00, the apartment's zone
+  named, Add stay and the items showing the reason in a tip and asking nothing),
+  and no request that changes anything sent while the guard stands; the
+  stays' local times shown and sent as typed (`starts_local`, no zone
+  arithmetic), the apartment form's optional zone field (own zone or the
+  server's in the placeholder, saved as `time_zone`), and the warning under it
+  where the answer carries `time_zone_mismatch` (AP Apartments v1.4, Block 4,
+  D51-E).
 - `test_api_reads.py`, the kit's count of the page's reads (`ApiReads`,
   `answered`), on a page of the test's own at a host that does not exist,
   whose PUTs are held:

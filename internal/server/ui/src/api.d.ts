@@ -621,6 +621,133 @@ export interface ProviderWrite {
   enabled?: boolean;
 }
 
+export interface ApartmentWrite {
+  /**
+   * Needed in POST: 1 to 32 of lower-case letters, digits, _ and -, starting
+   * with a letter
+   */
+  key?: string;
+  name?: string;
+  /**
+   * The apartment's own zone: a name Go loads (Europe/Zurich) or a fixed offset
+   * (+01:00); "" or null for none, the server's setting applies (D51-E)
+   */
+  time_zone?: string | null;
+}
+
+export interface ApartmentRoom {
+  room_uid: string;
+  /**
+   * The room's name on its Cube; empty where lost, and where the Cube is not
+   * connected now. A holder of apartments without read has no other way to the
+   * name
+   */
+  name: string;
+  /** The Cube's serial; absent where lost */
+  cube?: string;
+  /** The Cube's room number; absent where lost */
+  room_id?: number;
+  /**
+   * No live room has the uid now: the room or its Cube was removed, or a
+   * restore left it out. Taking it out of the apartment is what is left
+   */
+  lost: boolean;
+  /** @format date-time */
+  created_at: string;
+}
+
+export interface Apartment {
+  uid: string;
+  key: string;
+  name: string;
+  /** Those lost last */
+  rooms: ApartmentRoom[];
+  /**
+   * How many of rooms are lost; the page says so on the apartment's card until
+   * the owner acts
+   */
+  rooms_lost: number;
+  /** Stays of users still there that hold now */
+  current_stays: number;
+  coming_stays: number;
+  /** @format date-time */
+  created_at: string;
+  /** @format date-time */
+  updated_at: string;
+  /**
+   * The zone a stay's local dates are read in: the apartment's own, else the
+   * server's setting server.time_zone (else the system's, where the setting is
+   * missing); a name or a fixed offset
+   */
+  time_zone: string;
+  /**
+   * Whose zone time_zone is: the apartment's own field, the server's setting,
+   * or the system's own where the setting is missing
+   */
+  time_zone_source: "apartment" | "server" | "system";
+  /**
+   * Present where the zone in use has another offset from UTC than the stored
+   * time-zone rules of the apartment's Cube (the Cube of its rooms with the
+   * lowest serial, a lost room counting) at some instant of the coming 366
+   * days; absent where they agree and where no rules are stored. The rules are
+   * only a check
+   */
+  time_zone_mismatch?: {
+    /** The Cube's serial */
+    cube: string;
+    /** The rules' names, as CET/CEST */
+    rules: string;
+  };
+}
+
+export interface ApartmentDetail extends Apartment {
+  /** By their start, past ones too */
+  stays: Stay[];
+}
+
+export interface Stay {
+  /** The stay's uuid */
+  id: string;
+  /** The apartment's key */
+  apartment: string;
+  apartment_uid: string;
+  /** The user's name; absent where the user is gone */
+  user?: string;
+  user_uid: string;
+  /**
+   * The user is gone (removed, or a restore left it out): the stay counts for
+   * nobody
+   */
+  user_lost: boolean;
+  /**
+   * Local date-time in the apartment's zone, YYYY-MM-DDTHH:MM; absent for no
+   * start
+   */
+  starts_local?: string;
+  /** Local date-time in the apartment's zone; absent for no end */
+  ends_local?: string;
+  /**
+   * starts_local <= now < ends_local, by the apartment's zone now, is current;
+   * an end only runs from created_at
+   */
+  state: "current" | "coming" | "past";
+  /** @format date-time */
+  created_at: string;
+}
+
+export interface StayWrite {
+  /**
+   * YYYY-MM-DDTHH:MM in the apartment's zone, with no zone or offset; null, ""
+   * or absent for none
+   */
+  starts_local?: string | null;
+  /**
+   * YYYY-MM-DDTHH:MM in the apartment's zone, with no zone or offset; null, ""
+   * or absent for none
+   */
+  ends_local?: string | null;
+}
+
 export interface Identity {
   id: number;
   /** The provider's key */
@@ -3580,8 +3707,8 @@ export interface ServerRestoreRequest {
   identity_key?: string;
   /**
    * settings, users, integrations, cubes (every Cube of the backup),
-   * cube:<serial>, history, or all; each item may list several, separated by
-   * commas
+   * cube:<serial>, apartments, history, or all; each item may list several,
+   * separated by commas
    */
   scopes?: string[];
   /**
