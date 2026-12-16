@@ -265,8 +265,10 @@ function certOf(r) {
 // A server with a CA, pinned or learned, is never reached over plain
 // HTTP (AP ServerTrust, D3-A): a plain address's answer counts for nothing.
 // url is what a tap opens, and send, where the calls go that take what
-// the app holds there, the same address.
-function probeState(s, probed) {
+// the app holds there, the same address. asked are the addresses the page
+// had probed: a result at another is one of the box's in the home network
+// that the app learned of (AP ServerTrust, D45-A).
+function probeState(s, probed, asked) {
   const results = hasCA(s) ? probed.filter((r) => !(r && r.ok && plainHTTP(r.moved_to || r.url))) : probed;
   const answered = results.filter((r) => r && r.ok && (!s.node || r.node === s.node));
   // moved_to: the address a redirect led to, which answered and is opened
@@ -274,7 +276,7 @@ function probeState(s, probed) {
   const r = answered[0];
   if (r) {
     // bind: the server can bind a login to the phone (healthz's feature key_proof; AP MobileApp v1.7, Block 22)
-    return { state: r.url === s.lan ? "lan" : "remote", url: at(r), send: at(r), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || "") };
+    return { state: r.url === s.lan || !asked.includes(r.url) ? "lan" : "remote", url: at(r), send: at(r), cert: certOf(r), bind: r.key_proof === true, version: String(r.version || "") };
   }
   const cert = results.find((r) => r && r.trusted === false && r.fingerprint);
   if (cert) {
@@ -314,7 +316,7 @@ async function probeServer(s) {
     if (conn.probeSeq[s.id] !== seq) return;
   }
   // the record as it is now: the probe may have pinned the CA
-  const p = probeState(serverById(s.id) || s, results);
+  const p = probeState(serverById(s.id) || s, results, urls);
   conn.probes[s.id] = p;
   const answers = p.state === "lan" || p.state === "remote";
   if (answers && conn.toastServer === s.id) {

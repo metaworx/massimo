@@ -36,6 +36,9 @@ class MassimoApp : Application() {
     /** proven is what was found of addresses while the process runs: the certificates a signed answer proved (AP ServerTrust). */
     val proven = Proven()
 
+    /** route is the way to the server whose page is shown, and the proxy of it, for the process (AP ServerTrust, Block 13). */
+    val route: RouteSwitch by lazy { RouteSwitch(WebViewOverride(applicationContext), { DeviceNet.current(applicationContext) }) }
+
     /** gone keeps the removed servers' revoke codes still to post (D112-A, D116-A). */
     lateinit var gone: GoneStore
         private set

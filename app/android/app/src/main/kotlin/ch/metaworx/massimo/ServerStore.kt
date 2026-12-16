@@ -131,8 +131,10 @@ data class HeldSession(val user: String, val id: Long, val createdAt: String = "
  * [followed] are the origins a redirect led to that the user trusted, each
  * with the certificate's fingerprint trusted there,
  * [certAt] those where a signed answer named a certificate, [newKey] a new CA
- * key followed and not yet told, and [moved], kept while the process runs
- * alone, the addresses a redirect of the server's led to (D25-C).
+ * key followed and not yet told, [moved], kept while the process runs
+ * alone, the addresses a redirect of the server's led to (D25-C), and [home]
+ * the addresses of the box in the home network that the server told the app
+ * of (AP ServerTrust, D45-A), kept in the file alone.
  */
 data class Server(
     val id: String,
@@ -155,6 +157,7 @@ data class Server(
     val newKey: Boolean = false,
     val moved: Set<String> = emptySet(),
     val learnedCa: String = "",
+    val home: List<String> = emptyList(),
 ) {
     /** pin is what the app trusts of the server beside the system's authorities. */
     val pin: Pin get() = Pin(fp, ca, node, id, followed, certAt, setOf(lan, remote).filterTo(mutableSetOf()) { it.isNotEmpty() }, learnedCa)
@@ -219,6 +222,7 @@ data class Server(
         if (learnedCa.isNotEmpty()) put("learned_ca", learnedCa)
         if (followed.isNotEmpty()) put("followed", JSONObject(followed as Map<*, *>))
         if (certAt.isNotEmpty()) put("cert_at", JSONArray(certAt.toList()))
+        if (home.isNotEmpty()) put("home", JSONArray(home))
         if (newKey) put("new_key", true)
         put("unrevoked", JSONArray().apply { unrevoked.forEach { put(it.fileJson()) } })
         put("unended", JSONArray().apply { unended.forEach { put(it.fileJson()) } })
@@ -229,8 +233,11 @@ data class Server(
     /** codes are the revoke codes that wait to be posted at the server: its keys' and sessions' left, not taken (D112-A). */
     fun codes(): List<String> = (unrevoked.filter { !it.taken }.map { it.code } + unended.filter { !it.taken }.map { it.code }).filter(RevokeCode::valid).distinct()
 
-    /** has reports whether [url] is one of the server's addresses: its two, or one a redirect of theirs led to. */
-    fun has(url: String): Boolean = url.isNotEmpty() && (url == lan || url == remote || url in moved)
+    /**
+     * has reports whether [url] is one of the server's addresses: its two, one a redirect of theirs led to, or one of the
+     * box in the home network that the server told the app of.
+     */
+    fun has(url: String): Boolean = url.isNotEmpty() && (url == lan || url == remote || url in moved || url in home)
 
     /**
      * opening is the server's address that [url] is at, where `open` may
@@ -352,6 +359,8 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
             newKey = sameNode && old?.newKey == true,
             // a key nobody confirmed stays unconfirmed through an edit, and goes with the node it was learned of
             learnedCa = if (old != null && old.node == node) old.learnedCa else "",
+            // what the server told of the box's addresses is its node's
+            home = if (old != null && old.node == node) old.home else emptyList(),
         )
         if (old != null && (old.lan != lan || old.remote != remote || !sameNode)) moves.remove(s.id)
         if (s.start) servers.replaceAll { if (it.start && it.id != s.id) it.copy(start = false) else it }
@@ -441,6 +450,18 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
     @Synchronized
     fun toldNewKey(id: String) {
         change(id) { it.copy(newKey = false) }
+    }
+
+    /**
+     * home keeps the addresses of the box in the home network that the server told of over a session held there, those
+     * the app may load: `https://` addresses in the server's form, six at most. Nothing is kept of a server whose node is
+     * no longer [node].
+     */
+    @Synchronized
+    fun home(id: String, node: String, told: List<String>) {
+        val valid = told.mapNotNull { u -> runCatching { address(u) }.getOrNull()?.takeIf { it.startsWith("https://") } }
+            .distinct().take(MAX_HOME)
+        change(id) { if (it.node == node) it.copy(home = valid) else it }
     }
 
     @Synchronized
@@ -760,6 +781,7 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
                     ca = CaTrust.canonical(str(o, "ca")) ?: "",
                     followed = pairs(o.optJSONObject("followed")),
                     certAt = strings(o.optJSONArray("cert_at")),
+                    home = strings(o.optJSONArray("home")).toList(),
                     newKey = o.optBoolean("new_key"),
                     learnedCa = if (str(o, "ca").isEmpty()) CaTrust.canonical(str(o, "learned_ca")) ?: "" else "",
                 )
@@ -783,6 +805,7 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
 
     companion object {
         private const val MAX_TEXT = 200
+        private const val MAX_HOME = 6
 
         /** CA_KEPT is the code of a refusal to change what the app trusts of a server with a CA (docs/app.md, `trust`; D39-D). */
         const val CA_KEPT = "ca_kept"

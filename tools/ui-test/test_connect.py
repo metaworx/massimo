@@ -282,6 +282,20 @@ def test_connect_open_the_app_did_not_reach(new_context, case, watch, guard):
     assert len(bridge_calls(page, "probe")) == probes, "nothing probed"
 
 
+def test_connect_home_address_the_app_learned(new_context, case, watch, guard):
+    """A server whose public address does not answer is at its box's address
+    in the home network where the app learned one (AP ServerTrust, D45-A):
+    the row says it is there, and a tap opens it by that address."""
+    home = server("s1", "Home", NODE1, remote=HOME_REMOTE)
+    home["ca_fingerprint"] = CA1
+    home["home"] = [HOME_TLS]
+    page = open_connect(new_context, guard, watch, {"servers": [home], "answers": {HOME_TLS: {"node": NODE1, "ca": CA1}}})
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    row(page, "Home").locator(".server-open").click()
+    assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'open')", 3), "a tap opens the server"
+    assert bridge_calls(page, "open") == [["open", "s1", HOME_TLS]], "by the learned address, which the app takes on from there"
+
+
 def test_connect_add_by_address(new_context, case, watch, guard):
     """An address typed is probed at the URLs it may mean, HTTPS first,
     and added at the first that answers, as a LAN server for a private

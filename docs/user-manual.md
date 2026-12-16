@@ -161,6 +161,17 @@ home-network address, where you compare the fingerprint of the box CA key
 as when you add a server, and add the public address under Connection in
 its settings.
 
+**At home and away.**
+For a server with a public address whose certificate authority the app has
+pinned, you need no second page at home:
+the app shows the same page at the public address everywhere,
+and at home it connects to the box directly, under the same name.
+You stay signed in, and the page stays as you move between your Wi-Fi and
+mobile data.
+The app needs to know where the box is at home:
+enter its home-network address as the server's LAN address,
+or let the server tell the app, which it does once you are signed in.
+
 The key is taken on trust from the first answer.
 If the app says that an address did not show that it is the server it knows,
 and you are sure the server is the right one,

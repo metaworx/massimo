@@ -197,6 +197,21 @@ class ServerApi(
         return JSONObject().put("link", ServerStore.str(o, "link")).put("qr", ServerStore.str(o, "qr"))
     }
 
+    /**
+     * home is the addresses of the box in the home network that the server tells a signed-in user (`GET
+     * /api/v1/app-link`'s `lan`; AP ServerTrust, D45-A), null from a server that tells none, one before this.
+     */
+    fun home(base: String, pin: Pin, session: String): List<String>? {
+        val o = try {
+            request("GET", base, "api/v1/app-link", pin, session, null, HttpURLConnection.HTTP_OK)
+        } catch (e: Failed) {
+            if (e.status != HttpURLConnection.HTTP_NOT_FOUND) throw e
+            return null
+        }
+        val a = o.optJSONArray("lan") ?: return null
+        return (0 until a.length()).mapNotNull { a.opt(it) as? String }
+    }
+
     /** me is the name of the user whose [session] it is (`GET /api/v1/me`). */
     fun me(base: String, pin: Pin, session: String): String = whoami(base, pin, session).user
 
