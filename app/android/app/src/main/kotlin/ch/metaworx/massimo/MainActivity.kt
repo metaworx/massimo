@@ -294,12 +294,16 @@ class MainActivity : AppCompatActivity() {
         val url = savedInstanceState?.getString(KEY_URL)
         // a page opened at its card stays there when the activity is made anew (a new appearance), its session still withheld
         val withheld = savedInstanceState?.getBoolean(KEY_WITHHELD) == true
-        bridge.opened = if (id != null && origin != null && url != null) Bridge.Opened(id, origin, url, withheld) else null
+        val saved = if (id != null && origin != null && url != null) Bridge.Opened(id, origin, url, withheld) else null
+        // a page is brought back only where its server is still kept and, for one with a CA, this run has proven its
+        // address (Addresses.restores): else the list, whose probe asks anew
+        val brought = saved?.let { o -> Addresses.restores(bridge.server(o.id), o.url) { process.proven.pass(it.pin, o.origin) != null } } ?: true
+        bridge.opened = saved.takeIf { brought }
         serverScriptFor(bridge.opened?.origin)
         // The WebView's state is restored first: a cover is kept only over the
         // page it covered. Where the state is gone (a renderer crash, then
         // recreate()), the list loads and nothing is covered.
-        val restored = savedInstanceState != null && web.restoreState(savedInstanceState) != null
+        val restored = brought && savedInstanceState != null && web.restoreState(savedInstanceState) != null
         // A page covered when the activity was made anew stays covered where
         // its server still covers it (D129-A); onStart then arms the prompt.
         // Bridge.covers is told the opened server's origin: nothing is shown yet.

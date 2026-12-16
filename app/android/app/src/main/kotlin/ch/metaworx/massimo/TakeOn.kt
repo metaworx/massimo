@@ -21,8 +21,9 @@ package ch.metaworx.massimo
  * server no longer answers there to end it, and since the session would
  * otherwise go to the new server; the keys and sessions left there
  * (`unrevoked`, `unended`) and the record of the session held (`held`) go
- * with the node. The pinned certificate stays: one that changed too is
- * trusted by its own step (`trust`).
+ * with the node, and so does the server's CA, pinned or learned: the new
+ * node is trusted anew (AP ServerTrust). The pinned certificate stays: one
+ * that changed too is trusted by its own step (`trust`).
  */
 class TakeOn(
     private val servers: ServerStore,
@@ -44,12 +45,12 @@ class TakeOn(
         if (want == s.node) return s
         val urls = listOf(s.lan, s.remote).filter { it.isNotEmpty() }
         val results = runCatching { probe(urls, s.pin) }.getOrDefault(emptyList())
-        // any address counts, a plain one of a server with a CA too: nothing held goes there by this
+        // any address that answered counts; a plain one of a server with a CA by its redirect's target alone (Prober)
         if (results.any { Addresses.good(s, it) }) throw BridgeException(R.string.err_take_saved)
         if (results.none { it.ok && it.node == want }) throw BridgeException(R.string.err_take_gone)
         // the session first, so that no check sends it to the new server meanwhile
         sessions.forget(s.id)
         forgetLogin(s.id)
-        return servers.save(s.toJson().put("node", want))
+        return servers.save(s.toJson().put("node", want), takingOn = true)
     }
 }

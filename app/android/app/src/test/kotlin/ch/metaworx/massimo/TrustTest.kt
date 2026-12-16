@@ -23,6 +23,7 @@ import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
 import java.security.KeyPair
 import java.security.KeyStore
 import java.security.cert.CertificateException
@@ -213,7 +214,7 @@ class TrustTest {
             val r = probe(site, caPin())
             assertFalse(r.ok)
             assertEquals("", r.node)
-            assertEquals("${R.string.err_unproven}", r.error)
+            assertEquals("${R.string.err_unproven_learned}", r.error)
             assertTrue("no trust question of a certificate the phone trusts", r.tls!!.trusted)
         }
     }
@@ -321,9 +322,9 @@ class TrustTest {
         val seen = proven.candidate(site.fp)!!
         store.trust(s.id, site.fp, seen.ca, seen.follow, leaf = seen.leaf)
         assertEquals("nothing changes", before, store.get(s.id))
-        // one the CA did not sign takes its place, as the user says
-        store.trust(s.id, Fingerprint.of(TestCerts.selfSigned().cert.encoded), leaf = TestCerts.selfSigned().cert)
-        assertEquals("", store.get(s.id)!!.ca)
+        // one the CA did not sign takes no place of it, whatever the user says (D39-D)
+        caKept { store.trust(s.id, Fingerprint.of(TestCerts.selfSigned().cert.encoded), leaf = TestCerts.selfSigned().cert) }
+        assertEquals("nothing changes", before, store.get(s.id))
     }
 
     @Test
@@ -584,7 +585,7 @@ class TrustTest {
         val r = probe(from, caPin())
         assertFalse(r.ok)
         assertTrue("no question: the CA stays", r.tls!!.trusted)
-        assertEquals("${R.string.err_unproven}", r.error)
+        assertEquals("${R.string.err_unproven_learned}", r.error)
         assertFalse("/healthz" in target.paths())
         assertEquals(emptyList<String>(), notes.got)
     }
@@ -636,12 +637,12 @@ class TrustTest {
         assertEquals("", store.get(public.id)!!.ca)
         assertEquals(mapOf(target.origin to target.fp), store.get(public.id)!!.followed)
         // one added at the target is pinned as any other
-        val added = store.save(JSONObject().put("name", "Added").put("node", NODE).put("remote", target.base))
+        val added = store.save(JSONObject().put("name", "Added").put("node", "$NODE-added").put("remote", target.base))
         store.trust(added.id, target.fp, box.ca, target.origin, added = true)
         assertEquals(target.fp, store.get(added.id)!!.fp)
         assertEquals(box.ca, store.get(added.id)!!.ca)
         // one added at the address typed, which redirects over plain HTTP, takes what was trusted at the target
-        val typed = store.save(JSONObject().put("name", "Typed").put("node", NODE).put("lan", "http://192.0.2.7/"))
+        val typed = store.save(JSONObject().put("name", "Typed").put("node", "$NODE-typed").put("lan", "http://192.0.2.7/"))
         store.trust(typed.id, target.fp, box.ca, target.origin, added = true)
         assertEquals(box.ca, store.get(typed.id)!!.ca)
         assertEquals(mapOf(target.origin to target.fp), store.get(typed.id)!!.followed)
@@ -758,7 +759,10 @@ class TrustTest {
         }
         val edited = kept.save(JSONObject().put("id", id).put("name", "Ours").put("node", NODE).put("lan", lan.base).put("remote", site.base))
         assertEquals("an edit leaves it learned", box.ca to "", edited.learnedCa to edited.ca)
-        val anew = kept.save(JSONObject().put("id", id).put("name", "Ours").put("node", "anew").put("lan", lan.base).put("remote", site.base))
+        // another node is another server, which only the take-on gives it (D39-D)
+        caKept { kept.save(JSONObject().put("id", id).put("name", "Ours").put("node", "anew").put("lan", lan.base).put("remote", site.base)) }
+        assertEquals(box.ca, kept.get(id)!!.learnedCa)
+        val anew = kept.save(JSONObject().put("id", id).put("name", "Ours").put("node", "anew").put("lan", lan.base).put("remote", site.base), takingOn = true)
         assertEquals("another node is another server", "", anew.learnedCa)
     }
 
@@ -833,7 +837,6 @@ class TrustTest {
         for (answer in listOf<() -> Unit>({ }, { elsewhere.answers(by = TestCerts.proofCert(other), key = other.ca) })) {
             answer()
             val failed = unproven { api().me(elsewhere.base, pin, "session-1") }
-            assertTrue(failed.learned)
             assertEquals(R.string.err_unproven_learned, failed.text)
             assertEquals("${R.string.err_unproven_learned}", probe(elsewhere, pin).error)
             assertFalse(probe(elsewhere, pin).ok)
@@ -848,12 +851,75 @@ class TrustTest {
         // asked to come later, the words are those of any address
         elsewhere.routes["/api/v1/server-proof"] = { elsewhere.send(it, 429, "{}") }
         assertEquals(R.string.err_unproven, unproven { api().me(elsewhere.base, pin, "session-1") }.text)
-        // a pinned key's failure says it as before
+        // a pinned key's failure says what helps too, and not where it is to be asked later
         assertEquals(R.string.err_unproven, unproven { api().me(elsewhere.base, caPin(), "session-1") }.text)
+        elsewhere.routes.remove("/api/v1/server-proof")
+        assertEquals(R.string.err_unproven_learned, unproven { api().me(elsewhere.base, caPin(), "session-1") }.text)
+    }
+
+    // caKept is a refusal of the store to change what the app trusts of a server with a CA (D39-D), and nothing changed.
+    private fun caKept(block: () -> Unit) {
+        val e = assertThrows(BridgeException::class.java) { block() }
+        assertEquals(R.string.err_ca_kept, e.text)
+        assertEquals(ServerStore.CA_KEPT, e.code)
     }
 
     @Test
-    fun trustingTheLanCertificateConfirmsAKeyAndRepairsAWrongOne() {
+    fun aServerWithACaTakesNoTrustAndNoOtherNode() {
+        val one = Fingerprint.of(byteArrayOf(1))
+        val two = Fingerprint.of(byteArrayOf(2))
+        val at = "https://home.example.invalid/"
+        for (confirmed in listOf(true, false)) {
+            val file = File(tmp.root, "kept-$confirmed.json")
+            val (store, id) = stored("kept-$confirmed", "remote" to at)
+            if (confirmed) {
+                store.trust(id, one)
+                store.pinned(id, box.ca)
+            } else {
+                assertTrue(store.learned(id, NODE, at, box.ca))
+            }
+            val before = store.get(id)!!
+            caKept { store.trust(id, two) }
+            caKept { store.trust(id, two, other.ca) }
+            caKept { store.trust(id, two, follow = "https://to.example.invalid") }
+            caKept { store.trust(id, two, added = true) }
+            caKept { store.save(JSONObject().put("id", id).put("name", "Home").put("node", "anew").put("remote", at)) }
+            caKept { store.save(JSONObject().put("id", id).put("name", "Home").put("node", "").put("remote", at)) }
+            assertEquals("$confirmed: nothing changed", before, store.get(id))
+            assertEquals("$confirmed: nor on disk", before, ServerStore(file).get(id))
+            // an edit of the same node goes through, the CA kept
+            val edited = store.save(JSONObject().put("id", id).put("name", "Ours").put("node", NODE).put("remote", at))
+            assertEquals("$confirmed", before.ca to before.learnedCa, edited.ca to edited.learnedCa)
+            assertEquals(before.fp, edited.fp)
+            // the take-on's own save is the way to another node, which drops the CA with it
+            // no second record has the node of a server with a CA
+            caKept { store.save(JSONObject().put("name", "Second").put("node", NODE).put("remote", "https://second.example.invalid/")) }
+            assertEquals("$confirmed: one record", listOf(id), store.list().map { it.id })
+            val taken = store.save(JSONObject().put("id", id).put("name", "Ours").put("node", "anew").put("remote", at), takingOn = true)
+            assertEquals("$confirmed", "" to "", taken.ca to taken.learnedCa)
+            // Remove and a new Add of the node go through: the removed record is gone
+            val (again, aid) = stored("again-$confirmed", "remote" to at)
+            if (confirmed) {
+                again.trust(aid, one)
+                again.pinned(aid, box.ca)
+            } else {
+                assertTrue(again.learned(aid, NODE, at, box.ca))
+            }
+            caKept { again.save(JSONObject().put("name", "Second").put("node", NODE).put("remote", "https://second.example.invalid/")) }
+            again.remove(aid)
+            assertEquals(NODE, again.save(JSONObject().put("name", "Home").put("node", NODE).put("remote", at)).node)
+        }
+        // without a CA, as before: another certificate takes the place of the one trusted
+        val (store, id) = stored("kept-none", "remote" to at)
+        store.trust(id, one)
+        store.trust(id, two)
+        assertEquals(two, store.get(id)!!.fp)
+        store.trust(id, one, added = true)
+        assertEquals(one, store.get(id)!!.fp)
+    }
+
+    @Test
+    fun trustingTheLanCertificateOfAServerWithALearnedKeyIsRefused() {
         for (learned in listOf(box, other)) {
             val site = publicSite()
             site.answers(by = TestCerts.proofCert(learned), key = learned.ca)
@@ -867,13 +933,10 @@ class TrustTest {
             assertFalse("the trust question", asked.tls!!.trusted)
             // as the bridge's trust takes what the probe offered
             val seen = proven.candidate(asked.tls!!.fingerprint)!!
-            store.trust(id, asked.tls!!.fingerprint, seen.ca, leaf = seen.leaf)
+            caKept { store.trust(id, asked.tls!!.fingerprint, seen.ca, leaf = seen.leaf) }
             val now = store.get(id)!!
-            assertEquals("the box's CA, confirmed", box.ca to "", now.ca to now.learnedCa)
-            assertEquals("anna", api.me(lan.base, now.pin, "session-1"))
-            // the public address is the real server's from now on
-            site.answers()
-            assertEquals("anna", api().me(site.base, now.pin, "session-1"))
+            assertEquals("the key stays learned, nothing confirmed or replaced (D39-D)", learned.ca to "", now.learnedCa to now.ca)
+            assertThrows(IOException::class.java) { api.me(lan.base, now.pin, "session-1") }
         }
     }
 
@@ -1095,15 +1158,15 @@ class TrustTest {
         store.trust(followed, Fingerprint.of(byteArrayOf(2)), follow = "https://to.example.invalid")
         assertFalse(takes(followed, "followed"))
         assertFalse(store.learned("gone", "", "", box.ca))
-        // whatever the user trusts for the server, and a CA pinned by the hand-over, takes its place
+        // nothing the user trusts for the server takes its place, a redirect's certificate beside it included (D39-D); a CA
+        // pinned by the hand-over does
         val trusted = saved("trusted")
         takes(trusted, "trusted")
-        store.trust(trusted, Fingerprint.of(byteArrayOf(3)))
-        assertEquals("" to "", store.get(trusted)!!.let { it.ca to it.learnedCa })
-        // a redirect's certificate is trusted beside it: the saved addresses stay narrowed
+        caKept { store.trust(trusted, Fingerprint.of(byteArrayOf(3))) }
+        assertEquals(box.ca to "", store.get(trusted)!!.let { it.learnedCa to it.ca })
         val redirected = saved("redirected")
         takes(redirected, "redirected")
-        store.trust(redirected, Fingerprint.of(byteArrayOf(4)), follow = "https://to.example.invalid")
+        caKept { store.trust(redirected, Fingerprint.of(byteArrayOf(4)), follow = "https://to.example.invalid") }
         assertEquals(box.ca, store.get(redirected)!!.learnedCa)
         val handed = saved("handed")
         takes(handed, "handed")
@@ -1142,12 +1205,151 @@ class TrustTest {
         assertEquals(other.ca to "", GoneStore(file).list().single().server().let { it.ca to it.learnedCa })
     }
 
+    // A server that has shown a CA is never reached with less (AP ServerTrust, D3-A).
+
+    @Test
+    fun whatAPlainAddressOfAServerWithACaSaysItselfCountsForNothing() {
+        val plain = Site(null)
+        for (pin in listOf(caPin(), Pin(node = NODE, id = "s1", learned = box.ca))) {
+            val r = probe(plain, pin)
+            assertFalse(r.ok)
+            assertEquals("", r.node)
+            assertEquals("${R.string.probe_ca_plain}", r.error)
+        }
+        assertEquals("asked where it points, and no more", listOf("/healthz", "/healthz"), plain.paths())
+        assertTrue("a server without a CA as before", probe(plain, null).ok)
+    }
+
+    // caServer is a server with the box's CA saved at [lan] and [remote].
+    private fun caServer(lan: String = "", remote: String = "") = Server("s1", "Home", NODE, lan, remote, "", Server.ASK_START, false, ca = box.ca)
+
+    private fun opened(server: Server, url: String) = Addresses.opened(server, url, prober(), api())
+
+    // said is what the user is told where [url] of [server] is not opened.
+    private fun said(server: Server, url: String): String = when (val e = assertThrows(Exception::class.java) { opened(server, url) }) {
+        is Unproven -> "${e.text}"
+        is BridgeException -> "${e.text}"
+        is Told -> e.message.orEmpty()
+        else -> throw AssertionError(e)
+    }
+
+    // code is the one the page reads where [url] of [server] is not opened.
+    private fun code(server: Server, url: String): String = when (val e = assertThrows(Exception::class.java) { opened(server, url) }) {
+        is BridgeException -> e.code
+        is Told -> e.code
+        is Unproven -> ""
+        else -> throw AssertionError(e)
+    }
+
+    @Test
+    fun onlyAnAddressNotReachedHasTheCodeThePageProbesOn() {
+        val gone = Site(TestCerts.leaf(box)).also { it.stop() }
+        val closed = Site(null).also { it.stop() }
+        val down = Site(TestCerts.leaf(box))
+        down.routes["/healthz"] = { down.send(it, 502, "{}") }
+        val foreign = Site(TestCerts.leaf(other), other)
+        val plain = Site(null)
+        val server = caServer(plain.base, gone.base)
+        for (url in listOf(gone.base, down.base, closed.base)) assertEquals(url, Addresses.UNREACHED, code(server, url))
+        for (target in listOf(gone, down)) {
+            plain.redirect("/healthz", 302, "${target.base}healthz")
+            assertEquals("a redirect's target", Addresses.UNREACHED, code(server, plain.base))
+        }
+        plain.redirect("/healthz", 302, "${foreign.base}healthz")
+        assertEquals("a proof that failed", "", code(server, plain.base))
+        assertEquals("", code(server, foreign.base))
+        plain.routes.remove("/healthz")
+        assertEquals("answering for itself, with a status too", "", code(server, plain.base))
+    }
+
+    @Test
+    fun aPlainAddressOfAServerWithACaOpensWhereItRedirects() {
+        val target = Site(TestCerts.leaf(box))
+        val foreign = Site(TestCerts.leaf(other), other)
+        val gone = Site(TestCerts.leaf(box)).also { it.stop() }
+        val plain = Site(null)
+        val server = caServer(plain.base)
+        assertEquals("its own answer", "${R.string.probe_ca_plain}", said(server, plain.base))
+        plain.redirect("/healthz", 302, "${foreign.base}healthz")
+        assertEquals("a target that does not pass the check", "${R.string.err_unproven_learned}", said(server, plain.base))
+        assertFalse("nothing read there", "/healthz" in foreign.paths())
+        plain.redirect("/healthz", 302, "${gone.base}healthz")
+        assertEquals("a target not reached says so, not to take the address it redirects to", "${R.string.probe_unreachable}", said(server, plain.base))
+        plain.redirect("/healthz", 302, "${target.base}healthz")
+        assertEquals(target.base, opened(server, plain.base))
+        assertFalse(plain.sent("authorization"))
+        assertEquals(listOf("/healthz"), plain.paths().distinct())
+    }
+
+    @Test
+    fun anAddressNotReachedIsNoFailedProof() {
+        val gone = Site(TestCerts.leaf(box)).also { it.stop() }
+        val plain = Site(null).also { it.stop() }
+        val server = caServer(plain.base, gone.base)
+        assertEquals("${R.string.probe_unreachable}", said(server, gone.base))
+        assertEquals("a plain address not reached", "${R.string.probe_unreachable}", said(server, plain.base))
+        assertEquals(R.string.probe_timeout, Addresses.unreached(SocketTimeoutException()).text)
+        assertEquals("an answer is one", R.string.err_server, Addresses.unreached(ServerApi.Failed(503, "busy")).text)
+    }
+
+    // The phone's authorities vouch once, to the signed answer, which names the origin: the request made after it is
+    // refused, which is the proof's failure and not the network's.
+    @Test
+    fun aCertificateRefusedAfterItsAnswerIsAFailedProof() {
+        val site = Site(TestCerts.selfSigned("proxy"), null)
+        site.answers("origin")
+        var calls = 0
+        val once = Prober.SystemTrust { _, _, _ -> if (calls++ != 0) throw CertificateException("not trusted") }
+        var told: Unproven? = null
+        val api = ServerApi("Massimo/test", once, learnt = notes)
+        assertFalse(api.proves(site.base, caPin(), again = true, unreached = { throw AssertionError(it) }) { told = it })
+        assertEquals("another certificate", told!!.reason)
+
+        // the same behind a redirect, where the probe has no question to ask
+        calls = -1
+        val from = Site(null)
+        from.redirect("/healthz", 302, "${site.base}healthz")
+        val r = probe(from, caPin(), Prober("Massimo/test", texts, once, learnt = notes))
+        assertFalse(r.ok)
+        assertEquals("${R.string.err_unproven_learned}", r.error)
+    }
+
+    @Test
+    fun aCertificateThePhoneTrustsOpensNoPageWithoutTheSignedAnswer() {
+        val caSigned = Site(TestCerts.leaf(box))
+        val trusted = Site(TestCerts.selfSigned("proxy"), null)
+        vouched.add(trusted.leaf!!.cert)
+        val confirmed = caServer(remote = caSigned.base)
+        for (server in listOf(confirmed, confirmed.copy(ca = "", learnedCa = box.ca))) {
+            trusted.routes.remove("/api/v1/server-proof")
+            assertEquals("the phone's authorities alone", "${R.string.err_unproven_learned}", said(server, trusted.base))
+            trusted.answers()
+            assertEquals("with the signed answer", trusted.base, opened(server, trusted.base))
+        }
+        assertEquals("the certificate the CA signed", caSigned.base, opened(confirmed, caSigned.base))
+        val none = confirmed.copy(ca = "")
+        assertEquals("a server without a CA as before, nothing asked", "https://localhost:1/", opened(none, "https://localhost:1/"))
+    }
+
+    @Test
+    fun theTakeOnCountsNoAnswerOfAPlainAddressOfAServerWithACa() {
+        val held = caServerWithAPlainLan()
+        held.secure.routes["/healthz"] = { held.secure.send(it, 200, JSONObject().put("ok", true).put("node_id", "other-node").toString()) }
+        val taken = TakeOn(held.store, held.sessions, held.probe) { held.logins.forget(it) }.take(held.server.id, "other-node")
+        // the plain address still answers with the node saved, which counts for nothing
+        assertEquals(listOf("/healthz"), held.plain.paths())
+        assertFalse(held.plain.sent("authorization"))
+        assertEquals("" to "", taken.ca to taken.learnedCa)
+    }
+
     // What the app sends on its own choice of an address, for a server with a CA.
 
     private class HeldOfCaServer(val secure: Site, val plain: Site, val store: ServerStore, val server: Server, val sessions: Sessions, val logins: LoginStore, val left: KeysLeft, val probe: (List<String>, Pin?) -> List<ProbeResult>)
 
     // a saved server with a pinned CA, a plain LAN address listed before its https one, both answering, and a session held;
     // with [keep] a login kept too, and with [byProbe] the CA pinned only by the first probe, as a hand-over pins it
+    private var held = 0
+
     private fun caServerWithAPlainLan(keep: Boolean = false, byProbe: Boolean = false): HeldOfCaServer {
         val secure = Site(TestCerts.leaf(box))
         val plain = Site(null)
@@ -1155,10 +1357,12 @@ class TrustTest {
             site.routes["/api/v1/logout"] = { site.send(it, 200, """{"ok":true}""") }
             site.routes["/api/v1/users/anna/tokens/42"] = { site.send(it, 200, """{"ok":true,"id":42}""") }
         }
-        val store = ServerStore(File(tmp.root, "held.json"))
+        // a file of its own each time: one node has one record where it has a CA (D39-D)
+        val n = held++
+        val store = ServerStore(File(tmp.root, "held-$n.json"))
         val id = store.save(JSONObject().put("name", "Home").put("node", NODE).put("lan", plain.base).put("remote", secure.base)).id
         if (!byProbe) store.pinned(id, box.ca)
-        val logins = LoginStore(File(tmp.root, "held-logins.json"))
+        val logins = LoginStore(File(tmp.root, "held-logins-$n.json"))
         val clear = object : Sealer {
             override fun seal(plain: ByteArray, aad: ByteArray): ByteArray = plain.copyOf()
 
@@ -1289,14 +1493,17 @@ class TrustTest {
         store.moved(s.id, "https://none.example.invalid/", "https://evil.example.invalid/", true)
         assertFalse(store.get(s.id)!!.has("https://evil.example.invalid/"))
 
-        // another certificate trusted by the user takes the CA's place
-        store.trust(s.id, Fingerprint.of(byteArrayOf(2)))
-        assertEquals("", store.get(s.id)!!.ca)
-        assertFalse(store.get(s.id)!!.toJson().has("ca_fingerprint"))
-        // a redirect's target trusted is kept beside the pinned certificate
-        store.trust(s.id, Fingerprint.of(byteArrayOf(3)), follow = "https://moved.example.invalid")
-        assertEquals(Fingerprint.of(byteArrayOf(2)), store.get(s.id)!!.fp)
-        assertEquals(mapOf("https://moved.example.invalid" to Fingerprint.of(byteArrayOf(3))), ServerStore(file).get(s.id)!!.followed)
+        // another certificate trusted by the user does not take the CA's place (D39-D)
+        caKept { store.trust(s.id, Fingerprint.of(byteArrayOf(2))) }
+        assertEquals("the new key the old one vouched for stays", other.ca, store.get(s.id)!!.ca)
+        assertEquals(fp, store.get(s.id)!!.fp)
+        assertTrue(store.get(s.id)!!.toJson().has("ca_fingerprint"))
+        // a redirect's target trusted is kept beside the pinned certificate, where there is no CA
+        val plain = store.save(JSONObject().put("name", "Plain").put("node", "$NODE-plain").put("remote", "https://plain.example.invalid/")).id
+        store.trust(plain, Fingerprint.of(byteArrayOf(2)))
+        store.trust(plain, Fingerprint.of(byteArrayOf(3)), follow = "https://moved.example.invalid")
+        assertEquals(Fingerprint.of(byteArrayOf(2)), store.get(plain)!!.fp)
+        assertEquals(mapOf("https://moved.example.invalid" to Fingerprint.of(byteArrayOf(3))), ServerStore(file).get(plain)!!.followed)
         assertNull(ServerStore(file).get("none"))
     }
 

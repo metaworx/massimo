@@ -154,8 +154,12 @@ and signing out or revoking a key from the app
 needs the `https://` address.
 A certificate the phone does not trust,
 the box's own in your home network for one,
-is not accepted by that key: the app asks you to compare the fingerprint,
-as when you add a server.
+is not accepted by that key, and the app asks you nothing there:
+it says that the certificate is not proven to be the server's.
+Use the server's public address, or remove the server and add it again at its
+home-network address, where you compare the fingerprint of the box CA key
+as when you add a server, and add the public address under Connection in
+its settings.
 
 The key is taken on trust from the first answer.
 If the app says that an address did not show that it is the server it knows,
