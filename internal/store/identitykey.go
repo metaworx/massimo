@@ -380,6 +380,14 @@ func (r KeyRecord) replaced(fp KeyFingerprints) bool {
 	return false
 }
 
+// signerReplaced reports whether the record lists pub as a signing key
+// replaced on purpose.
+func (r KeyRecord) signerReplaced(pub ed25519.PublicKey) bool {
+	return slices.ContainsFunc(r.Former, func(f FormerKey) bool {
+		return f.Kind == KindSigning && f.Reason == FormerNewKey && len(pub) == ed25519.PublicKeySize && pub.Equal(ed25519.PublicKey(f.public()))
+	})
+}
+
 // FormerSigningKeys are the former signing keys of the record.
 func (r KeyRecord) FormerSigningKeys() []ed25519.PublicKey {
 	var out []ed25519.PublicKey

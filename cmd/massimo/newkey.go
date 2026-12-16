@@ -38,6 +38,10 @@ func storeNewKey(ctx context.Context, args []string, out io.Writer, usage func()
 	if err := checkStoreDir("store", "new-key"); err != nil {
 		return fmt.Errorf("store new-key: %w", err)
 	}
+	// before anything of the store is opened or written
+	if err := store.CheckNewKeyUser(dir, geteuid()); err != nil {
+		return fmt.Errorf("store new-key: %w", err)
+	}
 	logger, err := newLogger(os.Stderr)
 	if err != nil {
 		return err
@@ -62,6 +66,8 @@ func storeNewKey(ctx context.Context, args []string, out io.Writer, usage func()
 		warnOtherStore(stderr, f, "store", "new-key")
 	}
 	finished := st.NewKeyWasFinished()
+	// the file of the old key where this open finished an earlier new key
+	retired := st.RetiredKeyFile()
 	var rep store.NewKeyReport
 	if !finished {
 		plan, err := st.NewKeyPlan(ctx)
@@ -78,6 +84,7 @@ func storeNewKey(ctx context.Context, args []string, out io.Writer, usage func()
 		if rep, err = st.NewKey(ctx); err != nil {
 			return fmt.Errorf("store new-key: %w", err)
 		}
+		retired = rep.Retired
 		detail, _ := json.Marshal(map[string]any{"passwords_removed": len(rep.Passwords), "sessions_ended": rep.Sessions, "codes_ended": rep.Codes,
 			"ca": rep.After.CA, "signing": rep.After.Signing, "opaque": rep.After.Opaque})
 		if _, aerr := st.Audit(ctx, store.AuditEntry{Remote: store.RemoteCLI, Action: "key.new", Target: "key", Detail: detail, Result: store.ResultOK}); aerr != nil {
@@ -100,15 +107,16 @@ func storeNewKey(ctx context.Context, args []string, out io.Writer, usage func()
 	if err := newKeyCertificates(dir, short, out, logger); err != nil {
 		fmt.Fprintf(out, "The certificates are not made yet (%v); the server's next start makes them.\n", err)
 	}
-	store.OwnAsStore(dir)
 	fmt.Fprintf(out, `Next:
   - keep a copy of the new key file, %s, somewhere safe, and make a new server backup;
   - start the server;
   - give the owner a password: massimo user passwd <name>
   - in every browser that installed the box's old CA certificate, remove it and install the new one (massimo tls ca <file>).
-The old key file is kept beside, as %s.retired; the server never reads it again. It still opens the secrets
+  - reissue and revoke the certificate of your own or of ACME, drop the ACME account key, and change the secrets
+    of the settings file: whoever took the key file with a backup or a copy of the data directory has them too.
+The old key file is kept beside, as %s; the server never reads it again. It still opens the secrets
 of every copy of the store made before today: change at their source those a thief may have (docs/server.md, "A stolen key").
-`, store.IdentityKeyPath(dir), store.IdentityKeyFileName)
+`, store.IdentityKeyPath(dir), retired)
 	return nil
 }
 

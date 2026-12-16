@@ -1152,7 +1152,7 @@ answers its code with `502`:
 | `backup_target_host_key_changed` | – | `key_type`, `key`, `pinned` | an SFTP host shows the key `key`, not the one confirmed, `pinned` |
 | `backup_target_key_refused` | – | `user`, `detail` | an SFTP host refused the target's key for `user` |
 | `server_restore_no_identity_key` | 422 | – | users and sign-in, or any scope whose rows hold a sealed value, asked of a backup that holds no key file, where this box's is not the one the backup's record names and no `identity_key` was given |
-| `server_restore_key_replaced` | 409 | – | the key file the restore would take is one this box's record lists as replaced on purpose (`new-key`) |
+| `server_restore_key_replaced` | 409 | – | the key file the restore would take, or the key that signed the backup, is one this box's record lists as replaced on purpose (`new-key`) |
 | `server_restore_key_wrong` | 422 | – | the `identity_key` given is not the key file the backup's record names |
 | `server_identity_key_bad` | 400 | – | `identity_key` does not read as a key file |
 | `server_restore_no_env_file` | 502 | – | the env file asked of a backup that holds none |

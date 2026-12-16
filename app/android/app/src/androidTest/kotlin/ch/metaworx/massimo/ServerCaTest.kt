@@ -10,6 +10,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.Closeable
 import java.io.IOException
@@ -92,11 +93,11 @@ class ServerCaTest : EmulatorTest() {
         servers.trust(id, OTHER, Rig.oldCaB)
         reloadList()
 
-        val app = By.pkg(Rig.app.packageName)
-        val title = app.text(Rig.app.getString(R.string.new_key_title))
+        // By.pkg makes a new selector each time: one takes a text once
+        val title = By.pkg(Rig.app.packageName).text(Rig.app.getString(R.string.new_key_title))
         assertTrue("the notice of the new key", Rig.device.wait(Until.hasObject(title), NOTICE_MS))
-        assertTrue("it names the server", Rig.device.hasObject(app.text(Rig.app.getString(R.string.new_key_text, B))))
-        Rig.device.findObject(By.res("android:id/button1")).click()
+        assertTrue("it names the server", Rig.device.hasObject(By.pkg(Rig.app.packageName).text(Rig.app.getString(R.string.new_key_text, B))))
+        Rig.device.findObject(By.res("android", "button1"))?.click() ?: fail("no OK on the notice")
         assertTrue("the notice goes", Rig.device.wait(Until.gone(title), NOTICE_MS))
 
         ready(id)
@@ -213,7 +214,6 @@ class ServerCaTest : EmulatorTest() {
 
     private companion object {
         const val AGENT = "Massimo/emulator"
-        const val B = "Box B"
         const val NOTICE_MS = 30_000L
         val OTHER = "SHA256:" + List(32) { "00" }.joinToString(":")
     }

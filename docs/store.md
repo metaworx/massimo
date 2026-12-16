@@ -2285,7 +2285,9 @@ The API's first password or identity writes it,
 and a check that finds a user with a password or an OPAQUE record,
 removed ones included, or an identity at a provider, writes it too,
 as the start does once for a store from before it;
-nothing clears it.
+nothing clears it, a restore neither:
+a restore of settings, users or integrations keeps the latch,
+and sets it where the backup says its server had a way in.
 
 ### The key file
 
@@ -2449,9 +2451,14 @@ whether the keys change and whether another box has them,
 and what that means for the CA and signing keys).
 A key the box's record lists as replaced on purpose (`new-key`) is refused
 (`server_restore_key_replaced`, 409): it was taken out of use.
+So is a backup signed with a signing key listed that way,
+whatever keys it says it is of, since who holds such a key signs what it likes.
 So users and sign-in do not come back from a backup made before a new key,
 whether it holds the old key file or one is named;
 its other scopes restore, their sealed values sealed again with the box's key.
+A signature by another key proves nothing:
+a backup made up and signed with a new key shows as another box's
+and restores as one.
 The keys the box had and the restore replaces become former keys with the reason
 `restore`;
 the former keys of the backup's own record join them (a restore of the key of a
@@ -2529,7 +2536,7 @@ What is keyed from the key file, and what a new one does with it:
 | one-time codes | the codes' keys are sealed | ended, since a copy of the store and the old key give the codes |
 | API keys, a phone's kept login among them, and `MASSIMO_API_TOKEN` | no: random, their hashes kept | stay |
 | a phone's key proof | no: the phone's own key, its public half kept | stays |
-| the push key | no: random, sealed | sealed again |
+| the push key | not derived: random, but sealed, so its secrecy rests on the file: who had it and a copy of the store has the push key | sealed again, the same key |
 | recovery codes | kept under each factor's sealed key | stay |
 
 The order is what makes a stop half-way harmless:
@@ -2538,11 +2545,13 @@ The order is what makes a stop half-way harmless:
 2. One transaction seals the secrets again, removes the password records,
    ends the sessions and codes, records the new fingerprints,
    lists the old signing and CA keys among the former ones with the reason
-   `new-key`, raises the warning `new_key` and keeps that the server has had
+   `new-key`, a `node.key` listed there among them,
+   raises the warning `new_key` and keeps that the server has had
    a way in, so that no first password is set without one.
 3. The files move: the statement of the kind `ca`, signed with the old CA key,
    joins `tls/handover.json` (docs/api-v1.md, "Key statements");
-   the old key file is kept as `identity.key.retired`,
+   the old key file is kept as `identity.key.retired`
+   (`identity.key.retired-2` and on where that is taken),
    which nothing reads again;
    `opaque.key`, where it lies beside, takes the new bytes,
    so that a build from before the key file starts on the new key;
@@ -2561,7 +2570,16 @@ new CA key, keeping the CA's short name; where that fails, the next start makes
 them.
 It writes an audit row `key.new`, and the first start afterwards logs the
 new keys' fingerprints and the warning that there is a new file to keep.
-Run as root, it gives the files it wrote the owner of the database.
+Run it as the user the server runs as.
+As root it refuses a data directory, a `massimo.db` or a `tls/`
+that another user owns or may write to, before it opens anything:
+that user could put links there, which root's writes would follow out of
+the directory.
+For the same reason no other open for writing by such a process settles
+`identity.key.new`:
+it goes on where the record still names the old key,
+and is refused where the record names the new one,
+until the server's next start has finished it.
 
 ### The box's certificate authority
 
@@ -3697,13 +3715,13 @@ a table added later is placed there, or a restore would leave it out.
 
 | Scope | Rows | File |
 |-------|------|------|
-| `settings` | the settings but `node.id` and `tenant.id`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
+| `settings` | the settings but `node.id`, `tenant.id` and `auth.way_in`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
 | `users` | the users that are not an integration's, `user_factors`, `recovery_codes`, `setup_codes`, `roles`, `role_capabilities`, `capabilities_disabled`, `capabilities_second_factor`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `identity.key` (and `opaque.key`), see "The key file" |
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms, Cube backups and their files, and its commands | – |
 | `history` | `audit`, `log`, the commands of no Cube | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
-| never | the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue | – |
+| never | the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
 
 A restore undoes no revocation:
 an API key revoked or rotated since the backup stays revoked

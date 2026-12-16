@@ -26,6 +26,9 @@ package store
 // having no effect twice; where it names the old one, the new file is
 // removed and the box is as it was.
 //
+// A process of root's makes no new key on a store that another user owns,
+// and settles none (CheckNewKeyUser).
+//
 // What is keyed from the key file, and what a new one does with it:
 //
 //   - the OPAQUE keys are the file's bytes: every password record of
@@ -43,7 +46,9 @@ package store
 //     kept, a phone's key proof is checked with the phone's own public
 //     key, revoke codes derive from the token: none depends on the file.
 //     Sessions end all the same; API keys stay;
-//   - the push key is random, kept sealed: it stays, sealed again;
+//   - the push key is random, not derived, but kept sealed, so that its
+//     secrecy rests on the file: whoever had it and a copy of the store
+//     has the push key, which stays all the same, sealed again;
 //   - the recovery codes are kept under the factors' own keys, which are
 //     sealed: they stay.
 
@@ -51,7 +56,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -89,6 +93,28 @@ type NewKeyReport struct {
 	// APIKeys are the API keys and Factors the second factors, which both
 	// stay.
 	APIKeys, Factors int
+	// Retired is the file the old key is kept in; "" in a plan.
+	Retired string
+}
+
+// ErrNewKeyUser is a new key asked for, or one that stopped half-way, in
+// a process of root's on a store that is another user's.
+var ErrNewKeyUser = errors.New("store: a new key is made as the user that owns the store, not as root")
+
+// CheckNewKeyUser is ErrNewKeyUser where a process of the user euid must
+// not make a new key for the store in dir: root's, on a data directory, a
+// store's file or a tls/ that another user owns or may write to. That
+// user can put links there, which root's writes and changes of owner
+// would follow out of the directory, and can swap them while root works,
+// so that no check of a path holds.
+func CheckNewKeyUser(dir string, euid int) error {
+	if euid != 0 {
+		return nil
+	}
+	if p, ok := notRoots(dir); ok {
+		return fmt.Errorf("%w: %s is not root's alone; run it as the user the server runs as (sudo -u <that user> massimo …)", ErrNewKeyUser, p)
+	}
+	return nil
 }
 
 // ErrNewKeyFinished is returned by NewKey where the open before it
@@ -188,6 +214,9 @@ func (s *Store) NewKey(ctx context.Context) (NewKeyReport, error) {
 	if err := s.writable(); err != nil {
 		return none, err
 	}
+	if err := CheckNewKeyUser(s.dir, s.euid()); err != nil {
+		return none, err
+	}
 	switch {
 	case !s.exclusive:
 		return none, errors.New("store: new key: the store must be held alone")
@@ -238,11 +267,16 @@ func (s *Store) NewKey(ctx context.Context) (NewKeyReport, error) {
 	if err := s.finishNewKey(context.WithoutCancel(ctx)); err != nil {
 		return rep, fmt.Errorf("store: the store has the new key, but its files are not all moved; the next start finishes it: %w", err)
 	}
+	rep.Retired = s.retiredKey
 	if err := s.loadKeys(context.WithoutCancel(ctx), Options{}); err != nil {
 		return rep, err
 	}
 	return rep, nil
 }
+
+// RetiredKeyFile is the file that keeps the old key of the new key this
+// open made or finished; "" where it did neither.
+func (s *Store) RetiredKeyFile() string { return s.retiredKey }
 
 // newKeyStep lets a test stop NewKey after a step, as a crash would.
 func (s *Store) newKeyStep(step string) error {
@@ -291,9 +325,8 @@ func (s *Store) newKeyRows(ctx context.Context, old, next *KeySet) (rep NewKeyRe
 	// A server that had a way in stays one that had it: without the latch a
 	// store whose passwords are all gone would let a first one be set
 	// without one being asked (WayInEver).
-	var hadWayIn bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE password_hash <> '' OR opaque_record IS NOT NULL)
-		OR EXISTS (SELECT 1 FROM user_identities WHERE provider_id IS NOT NULL)`).Scan(&hadWayIn); err != nil {
+	hadWayIn, err := wayInOf(ctx, tx)
+	if err != nil {
 		return failed(err)
 	}
 	if hadWayIn {
@@ -392,7 +425,9 @@ func resealRows(ctx context.Context, tx *sql.Tx, oldSeal, newSeal []byte) (seale
 
 // newKeyRecord writes the record of the keys for the new one: the old
 // signing and CA keys join the former ones as replaced on purpose, which
-// a restore never takes again, one listed already taking that reason.
+// a restore never takes again, one listed already taking that reason. A
+// node.key of the build before takes it too: it lay beside the key file,
+// and the command retires it.
 func (s *Store) newKeyRecord(ctx context.Context, tx *sql.Tx, old *KeySet, after KeyFingerprints) error {
 	var rec KeyRecord
 	if err := readSettingIn(ctx, tx, KeyRecordKey, &rec); err != nil {
@@ -412,6 +447,11 @@ func (s *Store) newKeyRecord(ctx context.Context, tx *sql.Tx, old *KeySet, after
 		}
 		if !listed {
 			rec.Former = append(rec.Former, f)
+		}
+	}
+	for i := range rec.Former {
+		if rec.Former[i].Kind == KindSigning && rec.Former[i].Reason == FormerNodeKey {
+			rec.Former[i].Reason = FormerNewKey
 		}
 	}
 	rec.KeyFingerprints, rec.Version, rec.Announce = after, keyRecordVersion, true
@@ -452,15 +492,14 @@ func readSettingIn(ctx context.Context, tx *sql.Tx, key string, v any) error {
 // settleNewKey finishes or drops a new key that stopped half-way, which
 // identity.key.new marks: finished where the record of the keys names its
 // key, removed where it names the key the box had, left where it names
-// neither, for the start to refuse.
+// neither, for the start to refuse. A process of root's on another user's
+// store (CheckNewKeyUser) writes, moves and removes nothing here: it goes
+// on where the box still has its old key, and is refused where the store
+// has taken the new one.
 func (s *Store) settleNewKey(ctx context.Context) (finished bool, err error) {
 	p := filepath.Join(s.dir, newKeyFileName)
-	b, err := os.ReadFile(p)
-	if errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
 		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("store: %w", err)
 	}
 	rec, ok, err := s.keyRecord(ctx)
 	if err != nil {
@@ -474,6 +513,30 @@ func (s *Store) settleNewKey(ctx context.Context) (finished bool, err error) {
 		fp, err := ks.Fingerprints()
 		return err == nil && ok && fp == rec.KeyFingerprints
 	}
+	// the box still has its old key: its file is the one the record names
+	kept := func() (bool, error) {
+		identity, opq, err := s.readKeyFiles()
+		if err != nil {
+			return false, err
+		}
+		return identity != nil && names(identity) || identity == nil && opq != nil && names(opq), nil
+	}
+	if refused := CheckNewKeyUser(s.dir, s.euid()); refused != nil {
+		if old, err := kept(); err != nil || old {
+			if old {
+				s.log.Warn("store: a new key stopped half-way, and this process of root's leaves it to the store's owner", "path", p)
+			}
+			return false, err
+		}
+		return false, fmt.Errorf("%w; a new key stopped half-way, which the server's next start finishes", refused)
+	}
+	b, err := os.ReadFile(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: %w", err)
+	}
 	if fresh, perr := ParseIdentityKey(b); perr == nil && names(fresh) {
 		if err := s.finishNewKey(ctx); err != nil {
 			return false, fmt.Errorf("store: the new key that stopped half-way is not finished: %w", err)
@@ -481,11 +544,11 @@ func (s *Store) settleNewKey(ctx context.Context) (finished bool, err error) {
 		s.log.Info("the new key that stopped half-way is finished", "path", IdentityKeyPath(s.dir))
 		return true, nil
 	}
-	identity, opq, err := s.readKeyFiles()
+	old, err := kept()
 	if err != nil {
 		return false, err
 	}
-	if identity != nil && names(identity) || identity == nil && opq != nil && names(opq) {
+	if old {
 		if err := safefile.Remove(p, 0); err != nil {
 			return false, fmt.Errorf("store: %w", err)
 		}
@@ -544,7 +607,7 @@ func (s *Store) finishNewKey(ctx context.Context) error {
 		if err := s.newKeyStep("statement"); err != nil {
 			return err
 		}
-		if err := s.retireKey(IdentityKeyFileName, old); err != nil {
+		if s.retiredKey, err = s.retireKey(IdentityKeyFileName, old); err != nil {
 			return err
 		}
 		if err := s.newKeyStep("retired"); err != nil {
@@ -578,7 +641,6 @@ func (s *Store) finishNewKey(ctx context.Context) error {
 	if err := s.newKeyStep("node"); err != nil {
 		return err
 	}
-	OwnAsStore(s.dir)
 	if err := safefile.Rename(p, IdentityKeyPath(s.dir), 0); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -606,25 +668,26 @@ func freeRetired(path string) (string, error) {
 }
 
 // retireKey keeps the key file's old bytes beside it, as the first free
-// identity.key.retired, unless a retired file holds them already.
-func (s *Store) retireKey(name string, key []byte) error {
+// identity.key.retired, unless a retired file holds them already, and
+// returns the file that holds them.
+func (s *Store) retireKey(name string, key []byte) (string, error) {
 	held, _ := filepath.Glob(filepath.Join(s.dir, name+retiredSuffix+"*"))
 	for _, p := range held {
 		if b, err := os.ReadFile(p); err == nil {
 			if k, err := ParseIdentityKey(b); err == nil && bytes.Equal(k, key) {
-				return nil
+				return p, nil
 			}
 		}
 	}
 	to, err := freeRetired(filepath.Join(s.dir, name))
 	if err != nil {
-		return err
+		return "", err
 	}
 	made, err := s.createKeyFile(filepath.Base(to), EncodeIdentityKey(key))
 	if err == nil && !made {
 		err = fmt.Errorf("%s is there already", to)
 	}
-	return err
+	return to, err
 }
 
 // syncDir syncs a directory, best effort: not every system syncs one.
@@ -632,32 +695,6 @@ func syncDir(dir string) {
 	if d, err := os.Open(dir); err == nil {
 		_ = d.Sync()
 		d.Close()
-	}
-}
-
-// OwnAsStore gives the key files and what tls/ holds in the data
-// directory dir the owner of the store's file, where the process runs as
-// another user: a command run as root must not leave the service a key
-// or a certificate it cannot read. Best effort, and nothing on a system
-// whose files have no such owner.
-func OwnAsStore(dir string) {
-	ref := Path(dir)
-	paths := []string{IdentityKeyPath(dir), OpaqueKeyPath(dir)}
-	retired, _ := filepath.Glob(filepath.Join(dir, "*"+retiredSuffix+"*"))
-	paths = append(paths, retired...)
-	tlsDir := filepath.Dir(certs.HandoverPath(dir))
-	paths = append(paths, tlsDir)
-	if entries, err := os.ReadDir(tlsDir); err == nil {
-		for _, e := range entries {
-			if e.Type().IsRegular() {
-				paths = append(paths, filepath.Join(tlsDir, e.Name()))
-			}
-		}
-	}
-	for _, p := range paths {
-		if fi, err := os.Lstat(p); err == nil && (fi.IsDir() || fi.Mode().IsRegular()) {
-			chownLike(p, ref)
-		}
 	}
 }
 
@@ -675,14 +712,4 @@ func (s *Store) TakeNewKeyNotice(ctx context.Context) (KeyFingerprints, bool, er
 	}
 	r.Announce = false
 	return r.KeyFingerprints, true, s.writeKeyRecord(ctx, r)
-}
-
-// CAPublicBase64 is the CA key's SubjectPublicKeyInfo in base64, the form
-// an app keeps it in and a key statement names it in.
-func (k *KeySet) CAPublicBase64() (string, error) {
-	der, err := k.CAPublicDER()
-	if err != nil {
-		return "", err
-	}
-	return base64.StdEncoding.EncodeToString(der), nil
 }

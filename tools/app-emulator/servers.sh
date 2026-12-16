@@ -54,7 +54,7 @@ servers_offline() {
 	local d=$1 api=$2
 	shift 2
 	(cd "$d" && env -i PATH="$PATH" HOME="$HOME" MASSIMO_ENV_FILE=/dev/null MASSIMO_TLS=self-signed \
-		MASSIMO_LISTEN="127.0.0.1:$api" "$work/massimo" -data "$d" "$@")
+		MASSIMO_LOCAL_NAMES=10.0.2.2 MASSIMO_LISTEN="127.0.0.1:$api" "$work/massimo" -data "$d" "$@")
 }
 
 # servers_start s starts server s and its fake Cube, in the server's

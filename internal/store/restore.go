@@ -201,7 +201,7 @@ const pinnedCopyTargets = `id IN (SELECT c.target_id FROM main.server_backup_cop
 // or among the rows never restored. A table added later is placed here
 // (TestEveryTableInAScope), or a restore would leave it out.
 var scopeTables = []scopeTable{
-	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `')`},
+	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + WayInKey + `')`},
 	{table: "server_backup_targets", scope: ScopeSettings, match: []string{"name"}, keep: pinnedCopyTargets},
 	{table: "server_backup_keys", scope: ScopeSettings, match: []string{"fingerprint"}, where: `fingerprint IN (SELECT fingerprint FROM temp.restore_live_keys)`, keep: `1`},
 
@@ -245,6 +245,9 @@ var scopeTables = []scopeTable{
 	// the box's own record of its keys and the state of the warning about
 	// the key file (identitykey.go, keywarning.go)
 	{table: "settings", where: `key IN ('` + KeyRecordKey + `', '` + KeyWarningKey + `')`},
+	// that the server has had a way in: a restore sets it and never clears
+	// it (keepWayIn)
+	{table: "settings", where: `key = '` + WayInKey + `'`},
 	{table: "push_subscriptions", where: `token_id NOT IN (` + apiTokenIDs + `)`},
 	{table: "schema_version"},
 	{table: "auth_failures"},
@@ -308,6 +311,11 @@ type RestoreSelection struct {
 	// once Restore has returned. A key that the store's record lists as
 	// replaced on purpose is refused (ErrKeyReplaced).
 	TakeKey bool
+	// SignedBy is the key that signed the backup's manifest. With TakeKey,
+	// a backup signed by a signing key this box's record lists as replaced
+	// on purpose is refused (ErrKeyReplaced), whatever keys it names: who
+	// holds that key can sign what it likes.
+	SignedBy ed25519.PublicKey
 	// MergeFormer says that the former keys of the backup's own record of
 	// the keys join this box's, with TakeKey: the caller proved the
 	// record, by the backup's signature under the signing key derived
@@ -459,8 +467,22 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 	}
 	defer tx.Rollback()
 	r.tx = tx
+	// A restore never takes away that the server has had a way in (WayInKey),
+	// and takes it from a backup that says so.
+	way := scopes[ScopeSettings] || scopes[ScopeUsers] || scopes[ScopeIntegrations]
+	var had bool
+	if way {
+		if had, err = wayInOf(ctx, tx); err != nil {
+			return r.rep, fmt.Errorf("store: restore: %w", err)
+		}
+	}
 	if err := r.run(ctx); err != nil {
 		return r.rep, err
+	}
+	if way {
+		if err := s.keepWayIn(ctx, tx, had); err != nil {
+			return r.rep, fmt.Errorf("store: restore: %w", err)
+		}
 	}
 	if sel.DryRun {
 		return r.rep, nil
@@ -1674,6 +1696,9 @@ func (r *restorer) takeKey(ctx context.Context) error {
 	fp, err := ks.Fingerprints()
 	if err != nil {
 		return err
+	}
+	if rec.signerReplaced(r.sel.SignedBy) {
+		return fmt.Errorf("%w: the backup is signed by a key that this box replaced", ErrKeyReplaced)
 	}
 	if rec.replaced(fp) {
 		return fmt.Errorf("%w: the CA key %s and the signing key %s are on this box's list of replaced keys", ErrKeyReplaced, fp.CA, fp.Signing)

@@ -345,3 +345,25 @@ func TestNewKeyRefused(t *testing.T) {
 	}
 	checkNewKey(t, k)
 }
+
+// Each new key keeps the key before it in a file of its own and says
+// which.
+func TestNewKeyTwice(t *testing.T) {
+	t.Parallel()
+	k := makeKeyed(t)
+	first, err := newKeyAt(t, k.dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	between := readKey(t, IdentityKeyPath(k.dir))
+	second, err := newKeyAt(t, k.dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Retired != IdentityKeyPath(k.dir)+retiredSuffix || second.Retired != IdentityKeyPath(k.dir)+retiredSuffix+"-2" {
+		t.Fatalf("retired files %q and %q", first.Retired, second.Retired)
+	}
+	if !bytes.Equal(readKey(t, first.Retired), k.key) || !bytes.Equal(readKey(t, second.Retired), between) {
+		t.Error("the retired files do not hold the keys before")
+	}
+}

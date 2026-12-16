@@ -78,6 +78,10 @@ that pinned its CA and, to a browser that installed the CA certificate,
 as any host inside the CA's limit.
 With a copy of the store they also open the sealed secrets
 and can guess passwords without asking the server.
+Whoever took it with a backup or a copy of the data directory
+has more than the key file:
+the key of the public certificate (your own or ACME's),
+the ACME account key, and every secret of the settings file.
 The box then takes a new key, with the service stopped
 (docs/store.md, "A new key"):
 
@@ -86,6 +90,8 @@ The box then takes a new key, with the service stopped
     sudo systemctl start massimo
 
 The command says what stops working and asks once.
+Run it as the server's user:
+as root it refuses a data directory that is another user's.
 Every password is removed and every sign-in ends; API keys stay.
 Afterwards:
 
@@ -115,6 +121,25 @@ Afterwards:
   open each phone's app on the LAN soon.
 - **API keys** stay, the settings file's `MASSIMO_API_TOKEN` too:
   revoke and make anew those the thief may have had.
+- **The public certificate**, where the server has one of your own
+  (`MASSIMO_TLS_CERT`, `MASSIMO_TLS_KEY`) or one of ACME's:
+  the new key file changes neither its key nor the certificate.
+  Have it issued again with a new key and the old one revoked at its issuer
+  with the reason "key compromise".
+  With ACME, revoke the certificate first, with a tool of the issuer's
+  (Massimo has none; the file in the data directory's `tls/acme/` named after
+  the domain holds key and certificate),
+  then stop the server and remove `tls/acme/`:
+  its next start makes a new account key and orders a new certificate.
+  The thief keeps the old account key;
+  deactivate that account at the issuer where its tool can.
+- **The settings file's other secrets**,
+  such as `MASSIMO_GITHUB_TOKEN`, and the DNS hook's token:
+  change them where they are issued.
+- **Push notifications.**
+  The push key is only sealed again, not made anew:
+  who had the key file and a copy of the store can still send notifications
+  to the browsers and phones subscribed.
 - **Secrets at their source.**
   The old key opens the secrets of every copy of the store made before:
   change the sign-in providers' client secrets and the backup targets'
@@ -124,7 +149,10 @@ Afterwards:
   A backup made before gives back its settings, Cubes, integrations' rows and
   history, but no users and sign-in: the replaced key does not come back.
   Such a backup still shows as this box's, so does one a thief signs with the
-  old signing key.
+  old signing key, and neither gives users and sign-in.
+  A thief can also make up a backup and sign it with a key of their own,
+  which shows as another box's and restores:
+  restore only a backup whose origin you know.
   A box set up anew does not know the key was replaced,
   and would take it back from an old backup.
 - **Copies of the old key** lie in the data directory:

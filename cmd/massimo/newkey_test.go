@@ -7,6 +7,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/x509"
+	"errors"
+	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -101,8 +104,27 @@ func TestStoreNewKey(t *testing.T) {
 		t.Errorf("no audit row: %+v", rows)
 	}
 
-	if out, err := newKey("", "-yes"); err != nil || keyFile(t, dir) == after || strings.Contains(out, "[y/N]") {
-		t.Errorf("-yes: %v\n%s", err, out)
+	if !strings.Contains(out, "kept beside, as "+store.IdentityKeyPath(dir)+".retired;") {
+		t.Errorf("it does not name the file of the old key:\n%s", out)
+	}
+	second, err := newKey("", "-yes")
+	if err != nil || keyFile(t, dir) == after || strings.Contains(second, "[y/N]") {
+		t.Errorf("-yes: %v\n%s", err, second)
+	}
+	if !strings.Contains(second, "kept beside, as "+store.IdentityKeyPath(dir)+".retired-2;") {
+		t.Errorf("the second run does not name its own file:\n%s", second)
+	}
+
+	// as root on another user's store it opens nothing
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		return
+	}
+	saved := geteuid
+	geteuid = func() int { return 0 }
+	t.Cleanup(func() { geteuid = saved })
+	third := keyFile(t, dir)
+	if out, err := newKey("y\n"); !errors.Is(err, store.ErrNewKeyUser) || keyFile(t, dir) != third || out != "" {
+		t.Errorf("as root: %v\n%s", err, out)
 	}
 }
 

@@ -1193,7 +1193,9 @@ install the new one (`massimo tls ca <file>`).
 The app follows by itself on the LAN.
 **A copy of the old key file still opens the secrets of every backup and copy
 of the store made before:**
-change those secrets where they are issued.
+change those secrets where they are issued,
+and where the copy came with a backup or the data directory,
+reissue the public certificate and change the settings file's secrets too.
 What else to do: [docs/server.md](docs/server.md), "A stolen key".
 
 ### Screenshots

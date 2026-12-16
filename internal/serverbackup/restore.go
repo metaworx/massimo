@@ -334,7 +334,7 @@ func storeSelection(sel Selection, o RestoreOptions, ob *openedBackup, dry bool)
 	}
 	take := sel.Has(ScopeUsers)
 	return store.RestoreSelection{Scopes: scopes, Serials: sel.Serials, Source: ob.dir, SourceKey: ob.key, TakeKey: take, DryRun: dry, NoUsers: o.NoUsers,
-		NoData: o.NoData, MergeFormer: take && ob.proves()}
+		NoData: o.NoData, MergeFormer: take && ob.proves(), SignedBy: ob.sig.publicKey}
 }
 
 // placeFiles are the files of the backup the options put in place, and
