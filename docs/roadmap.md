@@ -147,3 +147,11 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     the Android tests' selectors
     (`ListTest`, `TapTest`, `EmulatorTest` and the rest),
     kept or moved with it.
+23. **One-time sign-in by the link** (no plan yet; AP ServerTrust, Block 10):
+    the link that adds a server also carries a password good once, `otp`,
+    so that a new phone is signed in without a password typed.
+    An app without it ignores the key, adds the server and signs in by password.
+    Open points for its plan:
+    how long the password lives and who may make one;
+    it never travels over a scheme that any app can declare (`massimo:`),
+    so the app's host has to open the app itself.

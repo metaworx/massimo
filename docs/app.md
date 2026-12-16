@@ -136,6 +136,10 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   (`showBubble` places the bubble in an open modal dialog);
   the address's field takes no focus,
   so that a phone's keyboard stays closed until the field is touched;
+  the field also takes the link that adds a server,
+  and a tapped or scanned one opens the app at the same question,
+  "Add this server?", with the name and the addresses as the link gives them
+  ("The link that adds a server");
 - **the toast** at the page's foot, the web UI's (`showToast`),
   saying what an action came to: a server added, saved or removed,
   one that does not answer, or at whose addresses another server answers,
@@ -231,7 +235,7 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     and for each session left (`unended`); a line where there is none of these;
     its tab carries a dot, named for a screen reader,
     while a key or a session is left there;
-  - **Info**, no form, in two parts, each under its heading (AP MobileApp v1.7,
+  - **Info**, no form, in parts, each under its heading (AP MobileApp v1.7,
     D163-A; the Certificate section before it), their facts drawn by the
     shared list `KvList` through `MassimoParts.facts` of the apps' bundle
     (AP AppPages, Block 9), each value in an element of its class
@@ -267,6 +271,11 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
       the fingerprint pinned and since when, or where none is,
       that the certificate shows once the server answers; over plain HTTP,
       that there is none.
+    - **Add to the Android app** (version 12),
+      after the certificate, a fold shown while the app holds a session
+      at a server that answers: opened, it asks for the link and its code
+      (`appLink`) and shows both, the link with its copy icon,
+      not to be followed from here;
 
   Back or ✕ while Connection differs from what is kept shows Connection and asks
   there once (D93-A, below);
@@ -530,7 +539,7 @@ the page sees only what follows.
   where an address did not answer its check (within version 11).
 - **Values are JSON**:
   objects, arrays, strings, numbers, booleans and `null`.
-- **`massimo.version`** is the contract's version, the number `11`.
+- **`massimo.version`** is the contract's version, the number `12`.
   `refused` of `forget`, `forgetAll` and `remove`,
   and `refusedUnknown` of `remove`, came within version 7,
   with no new number (AP MobileApp, D137-A, D142-A);
@@ -609,6 +618,9 @@ the page sees only what follows.
   `ca_excluded` and `ca_addresses`;
   `ca_fingerprint` of the server, in `servers()` and in `login.status`'s
   `server`, and `ca_learned` in `servers()` ("The server's CA").
+  Version 12 (AP ServerTrust, Block 10) adds on the connect page `readLink`,
+  `followLink`, `takeLink` and `appLink`, and the event `link`
+  ("The link that adds a server").
   Version 10 adds on the connect page `backOpen(open)`, whether the list's page
   has anything open that Back closes (AP AppPages v1.1, Block 3; MobileApp.D187-A,
   MobileApp.D188-A), and the event `back`, the system's Back sent while it does;
@@ -732,6 +744,15 @@ the page sees only what follows.
 the URL the page opens it at, `version`, and `error` where it stopped by itself;
 Block 7 adds what else Block 1's `Status()` carries.
 
+Since version 12 (AP ServerTrust, Block 10) the connect page also has:
+
+| Call | Resolves to | What the adapter does |
+|---|---|---|
+| `readLink(text)` | a link, `{error}` or `null` | reads `text` as the link that adds a server ("The link that adds a server"), asking nothing: `{node, ca, name, addresses}`; `{error: "newer"}` for a form's version the app does not know, `{error: "bad"}` for a link that names no server; `null` for a text that is no link, an `https://` address without the data among them |
+| `followLink(url)` | a link, `{error}` or `null` | requests the `https://` address `url`, which holds no data, and follows its 301 or 302, five at most and to `https://` only, the fragment carried along where the target names none, to the first that holds it; `{error: "empty"}` where it redirects to none; `null` where it does not redirect or does not answer |
+| `takeLink()` | a link, `{error}` or `null` | the link of the intent that started the app or reached it, once |
+| `appLink(id, url)` | `{link, qr}` or `null` | the link that adds the server `id` to another phone and its QR code, asked at `url` with the session held (`GET /api/v1/app-link`); `null` without a session; the session never goes to the page |
+
 ### The calls of a server's page
 
 | Call | Resolves to | What the adapter does |
@@ -785,6 +806,7 @@ on the page the event is for, `detail.type` naming it:
 | `network` | | the phone's network changed (Android `ConnectivityManager`, iOS `NWPathMonitor`); the page probes again |
 | `refresh` | | the list pulled down at its top (version 7; Android, the WebView in a `SwipeRefreshLayout`, on while the connect page is shown, its spinner stopping as the event is sent); the page probes every server again as ↻ does, ↻ turning meanwhile |
 | `back` | | the system's Back (version 10; Android, the back callback, on while the list is shown and the page says something is open): the page closes its top layer and tells its state again ("Back"); the adapter never goes back in the WebView's history for it |
+| `link` | | an intent brought a link (version 12); the page takes it with `takeLink` |
 | `core` | `status`, as `core.status()` | the server on the phone started or stopped (Block 7) |
 | `notification` | | Block 11 |
 
@@ -792,6 +814,45 @@ An unknown `type` is ignored by the page.
 
 ## How the page uses it
 
+- **The link that adds a server** (AP ServerTrust, Block 10;
+  its form: docs/api-v1.md, "The link").
+  It comes from an intent, which the manifest takes for
+  `https://app.massimo.metaworx.ch` (`autoVerify`) and for `massimo:`,
+  or from the Add form's field, and one place reads it, `Link.kt`.
+  A link comes from anyone, so the page treats each field as a stranger's text:
+  - it always asks before it adds, showing the name and the addresses
+    as the link gives them, as text, and says that such a link comes
+    from one's own Massimo; nothing is requested before the answer;
+  - a link whose node a saved server has changes nothing of that server
+    and says so, without a question, as does an address that turns out
+    to answer with a saved server's node;
+  - after **Add**, the addresses are probed;
+    no fingerprint is compared where one answers with the link's node id,
+    over a certificate the phone trusts
+    or under a CA whose key is the link's `ca`,
+    which the app then pins;
+    any other answer is added as an address typed is,
+    with the trust question, and takes nothing from the link but the addresses;
+  - a link's other addresses are saved beside the verified one
+    only where a CA is pinned, which every later request checks;
+  - an address is taken only of printable ASCII, at a port there is,
+    and never the phone's own (a loopback address or `localhost`);
+    a name keeps no character that hides, reorders or draws nothing,
+    and two combining marks on a character at most;
+  - a version the app does not know is refused with a message,
+    and keys it does not know are ignored.
+
+  Only the user's own act brings such a link to the app.
+  From a server's page, a link of the app's host goes to Android by a tap alone,
+  never by the page's script or a redirect,
+  and a `massimo:` address never goes on.
+
+  A pasted `https://` address that holds no data is probed as a server's address;
+  where nothing answers, `followLink` asks it where it moved.
+  A tapped `https://app.massimo.metaworx.ch` address without data is followed
+  the same way; the app requests no other host for an intent.
+  All of a following takes 15 seconds at most,
+  whatever each answer does.
 - **Adding by address.**
   A URL is probed as it is (with `/` added);
   `host:port` as `https://` and then `http://`;

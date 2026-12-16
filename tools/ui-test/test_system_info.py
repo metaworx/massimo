@@ -10,6 +10,7 @@ answers, in a terminal without TLS on the loopback, then stubbed boxes;
 and the fold Credits and licences, fetched once from /ui/credits.json
 (internal/credits), an answer after the page was left or after a
 sign-out changing nothing."""
+import base64
 import json
 import os
 import re
@@ -17,7 +18,7 @@ import time
 
 import pytest
 
-from helpers import (OPERATOR_PASSWORD, frames, hold, released, safe_route, scroll_width, settled, show_view, sign_out, wait_held, wait_until,
+from helpers import (OPERATOR_PASSWORD, frames, hold, page_text, released, safe_route, scroll_width, settled, show_view, sign_out, wait_held, wait_until,
                      sign_in, INFO_PENDING, INFO_UNREAD, nothing_busy, own_page)
 
 OTHER = {"en": "Other: by hand, a container or another supervisor",
@@ -72,6 +73,43 @@ def test_system_info_of_the_test_server(page, case):
         "the loopback the API listens on, marked and explained"
     assert page.locator("#sys-info").is_visible(), "the tile shown without expert mode"
     assert scroll_width(page) <= case.width, "no horizontal scroll with System Info"
+    show_view(page, "tiles")
+
+
+def test_system_info_app_link(page, case, watch):
+    """The fold Add to the Android app (AP ServerTrust, Block 10): read as
+    it opens. The test server, on the loopback alone, has no address for a
+    phone and says so; a server that has one shows the link, copyable, and
+    the picture of its code; a read that fails says why, with Try again."""
+    show_view(page, "info")
+    page.locator("#app-link-info > summary").click()
+    page.locator("#app-link-none").wait_for()
+    assert page.locator("#app-link-none").inner_text() == page_text(page, "applink.none")
+    assert page.locator("#app-link-qr").count() == 0
+    page.locator("#app-link-info > summary").click()
+
+    link = "https://app.massimo.metaworx.ch/add#v=1&n=01999999-0000-7000-8000-000000000001&a=https://heating.example.invalid/&name=box"
+    qr = "data:image/svg+xml;base64," + base64.b64encode(
+        b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="40" height="40"><rect width="10" height="10"/></svg>').decode()
+    failing = [True]
+
+    def handle(route):
+        if failing[0]:
+            route.fulfill(status=500, content_type="application/json", body=json.dumps({"error": "broken"}))
+        else:
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({"link": link, "qr": qr, "addresses": ["https://heating.example.invalid/"]}))
+    safe_route(page, "**/api/v1/app-link", handle)
+    watch.expected.append(("/api/v1/app-link", 500))
+    page.locator("#app-link-info > summary").click()
+    retry = page.locator("#app-link-retry")
+    retry.wait_for()
+    failing[0] = False
+    retry.click()
+    page.locator("#app-link-qr").wait_for()
+    assert page.locator("#app-link-qr").get_attribute("alt") == page_text(page, "applink.qrAlt")
+    assert page.locator("#app-link-url a").inner_text() == link
+    assert page.locator("#app-link-url .copy-icon").count() == 1, "the link copies"
+    assert scroll_width(page) <= case.width, "no horizontal scroll with the link"
     show_view(page, "tiles")
 
 

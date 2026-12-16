@@ -1611,6 +1611,19 @@ export interface ReloadResult {
   read_at: string;
 }
 
+/** The link that adds the server to the Android app, GET /api/v1/app-link */
+export interface AppLink {
+  /**
+   * The app's page with the server in the fragment; empty where the server has
+   * no address a phone could reach it at, or no store
+   */
+  link: string;
+  /** The link's QR code, a data URL of a PNG; empty where link is */
+  qr: string;
+  /** The addresses the link holds, in its order */
+  addresses: string[];
+}
+
 /** What System info shows, GET /api/v1/system */
 export interface SystemInfo {
   /** The build version with the Go details, as /healthz has it */

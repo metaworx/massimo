@@ -61,6 +61,7 @@ class Bridge(
     private val io: Executor,
     private val main: Handler,
     private val proven: Proven = Proven(),
+    private val links: (String) -> Link.Read = { Link.follow(it) },
 ) {
     /** Host is what the bridge needs of the activity. */
     interface Host {
@@ -241,6 +242,42 @@ class Bridge(
         }
     }
 
+    private val offered = AtomicReference<String?>(null)
+
+    /**
+     * offerLink keeps the link an intent carried until the connect page takes
+     * it (`takeLink`), the latest alone; nothing of it is read before.
+     */
+    fun offerLink(link: String) {
+        offered.set(link)
+        event(JSONObject().put("type", "link"))
+    }
+
+    // taken is the link of an intent not yet taken, read; one of the app's
+    // host without the data is asked where it leads, since the user tapped or
+    // scanned it, and no other host's, which an intent another app made up may name
+    private fun taken(link: String): Link.Read {
+        val read = Link.read(link)
+        if (read !is Link.Read.Plain) return read
+        val own = Origins.of(link) == "https://" + Link.HOST
+        val followed = if (own) links(link) else read
+        return if (followed is Link.Read.Plain) Link.Read.Empty else followed
+    }
+
+    // linkJson is what the connect page gets of a link: the server it names,
+    // {error} for one it cannot add from, null for a text that is none
+    private fun linkJson(read: Link.Read): JSONObject? = when (read) {
+        is Link.Read.Of -> JSONObject()
+            .put("node", read.server.node)
+            .put("ca", read.server.ca)
+            .put("name", read.server.name)
+            .put("addresses", JSONArray(read.server.addresses))
+        Link.Read.Newer -> JSONObject().put("error", "newer")
+        Link.Read.Bad -> JSONObject().put("error", "bad")
+        Link.Read.Empty -> JSONObject().put("error", "empty")
+        Link.Read.Plain, Link.Read.None -> null
+    }
+
     /** event sends an event to the connect page (docs/app.md, "The events"). */
     fun event(detail: JSONObject) {
         val c = connect ?: return
@@ -251,6 +288,17 @@ class Bridge(
     private fun dispatch(call: String, args: JSONArray, answer: Answer, now: Opened?) {
         when (call) {
             "hello" -> answer.ok(null)
+            // the link that adds a server (contract version 12; AP ServerTrust, "The link and its code"): a text read by its
+            // form, an address without the data followed, and the link of an intent; null for none
+            "readLink" -> answer.ok(linkJson(Link.read(string(args, 0))))
+            "followLink" -> {
+                val text = string(args, 0)
+                background(answer) { linkJson(links(text)) }
+            }
+            "takeLink" -> {
+                val link = offered.getAndSet(null)
+                if (link == null) answer.ok(null) else background(answer) { linkJson(taken(link)) }
+            }
             "servers" -> background(answer) {
                 servers.list().forEach { s -> logins.get(s.id)?.let { bindGone(s, it) } } // D153-C
                 JSONArray().apply { servers.list().forEach { put(json(it)) } }
@@ -561,6 +609,12 @@ class Bridge(
                     val session = sessions.held(s) ?: throw BridgeException(R.string.err_no_session)
                     api.whoami(url, s.pin, session).secondFactor
                 }
+            }
+            // the link that adds this server to another phone, with its code (AP ServerTrust, Block 10): asked of the server
+            // with the session held, which never goes to the page; null without a session
+            "appLink" -> {
+                val (s, url) = proofAt(args)
+                relay(answer) { sessions.held(s)?.let { api.appLink(url, s.pin, it) } }
             }
             // the one-time code of a user without a password, with the factor's code where the user has one, for the proof of
             // a change (POST /api/v1/me/second-factor, D15-B): the session held is the bearer; the answer is the proof and the

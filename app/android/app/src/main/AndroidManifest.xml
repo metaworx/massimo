@@ -63,6 +63,23 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- the link that adds a server (AP ServerTrust, "The app's host";
+                 Link.kt): the app's host, verified where it serves
+                 assetlinks.json, every path, and the scheme of the page's
+                 button, which names the app's package -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="app.massimo.metaworx.ch" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="massimo" />
+            </intent-filter>
         </activity>
     </application>
 
