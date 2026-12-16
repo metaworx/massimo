@@ -85,6 +85,7 @@ const conn = {
   menu: null, // the list's ☰ (MassimoParts.menu), once drawn
   toastServer: null, // the id of the server the toast says does not answer (say)
   linking: false, // a link an intent carried is being asked about (takeLinks)
+  linkWaits: false, // one may wait with the app since it was last asked (takeLinks)
   listed: false, // the list of servers is read: a link may be checked against it
 };
 
@@ -2382,16 +2383,21 @@ async function addLink(link) {
 }
 
 // takeLinks asks about the link an intent carried, and about those that
-// arrive meanwhile, one after the other.
+// arrive meanwhile, one after the other. One whose event comes while the
+// app's answer that none waits is still on its way is asked for again.
 async function takeLinks() {
-  if (!conn.bridge.takeLink || conn.linking) return;
+  if (!conn.bridge.takeLink) return;
+  conn.linkWaits = true;
+  if (conn.linking) return; // the loop under way sees linkWaits
   conn.linking = true;
   try {
-    for (;;) {
+    while (conn.linkWaits) {
+      conn.linkWaits = false;
       const link = await conn.bridge.takeLink();
-      if (!link) break;
+      if (!link) continue;
       showPage(null);
       await addLink(link);
+      conn.linkWaits = true; // the app keeps one link: another may have come
     }
   } catch (e) {
     say(t("connect.saveFailed", { error: e.message }), { bad: true });

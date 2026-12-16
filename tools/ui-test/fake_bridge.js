@@ -123,6 +123,9 @@
 //   pending  what takeLink answers in turn, the links of intents; a test
 //            gives a further one with window.__fakeBridge.link(answer),
 //            which sends the event "link"
+//   holdNoLink true for a takeLink() with no link waiting to be answered
+//            only at window.__fakeBridge.answerNoLink(), so that a link's
+//            event can arrive before that answer
 //   appVersion the app's version about() gives, "0.18.0-test" by default
 //   canStrong false for a phone without a strong biometric enrolled, as
 //            about()'s can says (true by default)
@@ -601,7 +604,10 @@
       },
       takeLink() {
         call("takeLink");
-        return later(rec.pending.length ? rec.pending.shift() : null);
+        if (rec.pending.length || !cfg.holdNoLink) return later(rec.pending.length ? rec.pending.shift() : null);
+        return new Promise((resolve) => {
+          rec.answerNoLink = () => resolve(null);
+        });
       },
       appLink(id, url) {
         call("appLink", id, url);
