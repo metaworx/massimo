@@ -76,10 +76,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  * list pulled down checks every server again (the event `refresh`), and its
  * ☰'s Exit ends the task (AP MobileApp, Block 19), and a server's page that
  * fails to load gives way to the list, which says the server does not
- * answer (D108-A). The page of a server with a public address and a pinned
- * CA is at that address at home and away, the app's proxy taking it to
- * the box in the home network (AP ServerTrust, Block 13; Routes), and
- * moving it with the network, the page staying.
+ * answer (D108-A). The page of a server with a public address and an
+ * address known at home, the box's or its reverse proxy's, is at the public
+ * address at home and away, the app's proxy taking it there (AP
+ * ServerTrust, Block 13; Routes), and moving it with the network, the page
+ * staying.
  */
 class MainActivity : AppCompatActivity() {
     private val main = Handler(Looper.getMainLooper())
@@ -186,8 +187,8 @@ class MainActivity : AppCompatActivity() {
                 main.post { tellNewKeys() }
             }
         }
-        val api = ServerApi(agent, stopped = exited::get, proofs = proofs, proven = process.proven, learnt = learnt)
-        prober = Prober(agent, texts, stopped = exited::get, proven = process.proven, learnt = learnt)
+        val api = ServerApi(agent, stopped = exited::get, proofs = proofs, proven = process.proven, learnt = learnt, dialer = process.dialer)
+        prober = Prober(agent, texts, stopped = exited::get, proven = process.proven, learnt = learnt, dialer = process.dialer)
         // the question about a refused key at the next sign-in (D142-A): a dialog on the main thread, one at a time, its
         // answer carried out on io; none once the list's Exit is pressed (D134-A); one dismissed without a choice is
         // put again at the next sign-in (KeysLeft). On a destroyed activity nothing is touched, io being shut down
@@ -231,6 +232,8 @@ class MainActivity : AppCompatActivity() {
                 override fun open(url: String) = process.route.leave { openServer(url) }
 
                 override fun base(o: Bridge.Opened): String = process.route.base(o.id) ?: o.url
+
+                override fun take(publicUrl: String, way: Route?) = process.dialer.take(publicUrl, way?.via)
 
                 override fun routes(s: Server): Boolean = this@MainActivity.routes(s)
 
@@ -383,9 +386,10 @@ class MainActivity : AppCompatActivity() {
         io.execute {
             val probe = { u: String -> prober.probe(listOf(u), first.pin).first() }
             // by its ways where it has them (Routes): the page at its public address, the app's requests at the way's
-            val way = if (routes(first)) Routes.choose(first, probe) else null
+            val way = if (routes(first)) Routes.choose(first, { u, via -> prober.probe(listOf(u), first.pin, via).first() }) else null
             val url = if (way != null) Routes.publicUrl(first) else Addresses.pick(first, probe)
             val api = way?.api ?: url
+            if (way != null && url != null) (application as MassimoApp).dialer.take(url, way.via)
             // as the probe left it: a CA pinned, an address a redirect led to
             val s = bridge.server(first.id) ?: first
             val owed = api != null && runCatching { bridge.owes(s, api) }.getOrDefault(false)
@@ -594,14 +598,13 @@ class MainActivity : AppCompatActivity() {
         scriptFor = serverOrigin
     }
 
-    // routes says whether [s] is opened by one of its ways (Routes): a public address, a pinned CA, an address of its box
-    // at home known, and a WebView that can be told to use a proxy.
+    // routes says whether [s] is opened by one of its ways (Routes): a public address, an address at home known, and a
+    // WebView that can be told to use a proxy.
     private fun routes(s: Server): Boolean = Routes.has(s) && (application as MassimoApp).route.supported
 
     // loadBy loads [url], the page of [s] at its public address, by [route], once the WebView is told of it.
     private fun loadBy(s: Server, publicUrl: String, route: Route, url: String) {
-        // nothing the WebView cached of the public way serves the home one: WebView 145 fails such a load
-        if (route.home) web.clearCache(true)
+        fresh(route)
         (application as MassimoApp).route.enter(s.id, publicUrl, route, routes(s)) {
             if (!isFinishing && !isDestroyed && bridge.opened?.id == s.id) openServer(url)
         }
@@ -623,7 +626,7 @@ class MainActivity : AppCompatActivity() {
         checkingWay = true
         try {
             io.execute {
-                val way = runCatching { Routes.choose(s, { u -> prober.probe(listOf(u), s.pin).single() }) }.getOrNull()
+                val way = runCatching { Routes.choose(s, { u, via -> prober.probe(listOf(u), s.pin, via).single() }) }.getOrNull()
                 main.post {
                     checkingWay = false
                     wayChecked = SystemClock.elapsedRealtime()
@@ -641,11 +644,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // moved makes the WebView take the way [route] the page was moved to: nothing cached of the public way on the home
-    // one, and nothing the user's page took of a certificate at home kept for the public one.
+    // fresh makes the WebView ready for the way [route]: nothing cached of another way serves one at home, which
+    // WebView 145 fails on the box's, and on a way whose certificate is the public one, the public address's or the
+    // reverse proxy's at home, nothing the WebView took of the box's certificate is kept.
+    private fun fresh(route: Route) {
+        if (route.home) web.clearCache(true)
+        if (!route.box) web.clearSslPreferences()
+    }
+
+    // moved makes the WebView take the way [route] the page was moved to.
     private fun moved(route: Route, move: RouteSwitch.Move) {
         if (isFinishing || isDestroyed || move == RouteSwitch.Move.NONE) return
-        if (route.home) web.clearCache(true) else web.clearSslPreferences()
+        fresh(route)
         if (move == RouteSwitch.Move.RELOAD) web.reload()
     }
 
@@ -825,10 +835,16 @@ class MainActivity : AppCompatActivity() {
         @SuppressLint("WebViewClientOnReceivedSslError") // proceeds for the server's own certificate alone
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             val now = bridge.opened
+            val app = application as MassimoApp
+            // at the reverse proxy's address at home only the public certificate counts: nothing the app pinned opens it
+            if (now != null && app.route.route(now.id)?.via != null) {
+                handler.cancel()
+                app.route.failed()
+                return
+            }
             val server = now?.let { bridge.server(it.id) }
             val ours = now != null && Origins.of(error.url) == now.origin
             val der = der(error.certificate)
-            val app = application as MassimoApp
             // on a way at home, a signed answer's certificate is the one proven at the box's address
             val at = now?.let { app.route.base(it.id) }?.let(Origins::of) ?: now?.origin
             if (ours && server != null && der != null && CaTrust.opens(server.pin, der, now!!.origin, app.proven.pass(server.pin, at!!), Date())) {

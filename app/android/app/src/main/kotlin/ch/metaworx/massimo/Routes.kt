@@ -8,46 +8,53 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
-import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 
 /**
  * A way the page of a server with a public address is reached (AP
- * ServerTrust, Block 13, D51-A): at the public address, or, [home], at an
- * address of the box in the home network under the public name. [api] is the
- * address the app's own requests go to.
+ * ServerTrust, Block 13, D51-A): at the public address; or, [home], at an
+ * address in the home network under the public name, the box's own, or with
+ * [via] the reverse proxy's. [api] is the address the app's own requests go
+ * to, at [via] where there is one.
  */
-data class Route(val home: Boolean, val api: String)
+data class Route(val home: Boolean, val api: String, val via: String? = null) {
+    /** box says whether the way is the box's own address, whose certificate is the box's. */
+    val box: Boolean get() = home && via == null
+}
 
 /**
  * Routes says which servers have ways and which one holds now. A server has
- * them where the app pinned its CA, so that the box's certificate is taken at
- * any of its addresses, its saved remote address is `https://`, and an
- * address of the box in the home network is known, saved or learned: any
- * other server is opened at the address the list chose, as before.
+ * them where its saved remote address is `https://` and an address in the
+ * home network is known. The box's own, saved or learned, is a way where the
+ * app pinned the server's CA, so that the box's certificate is taken at any
+ * of its addresses. The reverse proxy's, which the box told the app of, is a
+ * way for any server: the certificate there is the public one. Any other
+ * server is opened at the address the list chose, as before.
  */
 object Routes {
-    /** publicUrl is the address whose name the page of [s] keeps on every way, null for a server without ways. */
-    fun publicUrl(s: Server): String? = s.remote.takeIf { s.pin.ca.isNotEmpty() && it.startsWith("https://") }
+    /** publicUrl is the address whose name the page of [s] keeps on every way, null for a server that can have none. */
+    fun publicUrl(s: Server): String? = s.remote.takeIf { it.startsWith("https://") && (s.pin.ca.isNotEmpty() || s.homeProxy.isNotEmpty()) }
 
-    /** saved is the saved LAN address of [s] where it is another place than the public one, null otherwise. */
+    /** saved is the saved LAN address of [s] where it is a way of its own, null otherwise. */
     fun saved(s: Server): String? {
-        val pub = publicUrl(s) ?: return null
+        val pub = publicUrl(s)?.takeIf { s.pin.ca.isNotEmpty() } ?: return null
         // a plain one is asked for the https:// address it redirects to, which is judged then
         return s.lan.takeIf { it.isNotEmpty() && (Origins.plain(it) || elsewhere(it, pub)) }
     }
 
     /** learned are the addresses of the box the server told the app of (D45-A), each another place than the public one. */
     fun learned(s: Server): List<String> {
-        val pub = publicUrl(s) ?: return emptyList()
+        val pub = publicUrl(s)?.takeIf { s.pin.ca.isNotEmpty() } ?: return emptyList()
         return s.home.filter { it != s.lan && elsewhere(it, pub) }
     }
 
+    /** proxies are the addresses of the reverse proxy in the home network that the server told the app of. */
+    fun proxies(s: Server): List<String> = if (publicUrl(s) == null) emptyList() else s.homeProxy
+
     /** has reports whether a way at home is known of [s]. */
-    fun has(s: Server): Boolean = saved(s) != null || learned(s).isNotEmpty()
+    fun has(s: Server): Boolean = saved(s) != null || learned(s).isNotEmpty() || proxies(s).isNotEmpty()
 
     // elsewhere reports whether [url] is an https:// address of another host or port than [pub], with the same path, since
     // the page keeps the public address's paths.
@@ -56,6 +63,9 @@ object Routes {
 
     private fun path(url: String): String? = runCatching { URI(url).rawPath.orEmpty().ifEmpty { "/" } }.getOrNull()
 
+    // Way is one way to try: the address asked, at [via] where given, and what a passing answer of it makes.
+    private class Way(val url: String, val via: String?, val judge: (ProbeResult?) -> Route?)
+
     // home is the address the probe's result [r] of a home address of [s] proves to be the box's, null for none.
     private fun home(s: Server, r: ProbeResult?): Route? {
         val pub = publicUrl(s) ?: return null
@@ -63,55 +73,63 @@ object Routes {
         return if (elsewhere(at, pub)) Route(true, at) else null
     }
 
-    // public is the public route where the probe's result [r] of the public address holds: one that moved elsewhere
-    // does not.
-    private fun public(s: Server, r: ProbeResult?): Route? {
+    // public is the public address where the probe's result [r] of it holds, at [via] where given: one that moved
+    // elsewhere does not.
+    private fun public(s: Server, r: ProbeResult?, via: String?): Route? {
         val pub = publicUrl(s) ?: return null
         val at = r?.takeIf { Addresses.good(s, it) }?.at ?: return null
-        return if (at.startsWith("https://") && Origins.of(at) == Origins.of(pub)) Route(false, pub) else null
+        return if (at.startsWith("https://") && Origins.of(at) == Origins.of(pub)) Route(via != null, pub, via) else null
     }
 
     /**
-     * choose is the way to [s] now, asked with [probe]: the saved LAN
-     * address where it proves to be the server's, else the public one, else
-     * the first learned one that does; null where none does, or [s] has no
-     * ways. The saved and the public address are asked at once, the public
-     * one taken where the LAN one has not answered within [graceMs] of it, as
-     * Addresses.pick does; a learned one is asked only where both fail, and
-     * an address's certificate is checked by the probe before anything is
-     * routed there, so that no host that is not the box hears the public name.
+     * choose is the way to [s] now, asked with [probe], an address and where
+     * it is dialled instead: the box's own address at home where it proves
+     * to be the server's, the saved one before a learned one; else the
+     * public address at the reverse proxy's in the home network; else the
+     * public address itself; null where none does, or [s] can have no ways.
+     * All are asked at once, a later one taken where the ones before it have
+     * not answered within [graceMs] of it, as Addresses.pick does, and an
+     * address's certificate is checked by the probe before anything is
+     * routed there, so that no host that is not the box hears the public
+     * name of a box's way.
      */
-    fun choose(s: Server, probe: (String) -> ProbeResult, graceMs: Long = Addresses.GRACE_MS): Route? {
+    fun choose(s: Server, probe: (String, String?) -> ProbeResult, graceMs: Long = Addresses.GRACE_MS): Route? {
         val pub = publicUrl(s) ?: return null
-        val lan = saved(s)
+        val ways = buildList {
+            (listOfNotNull(saved(s)) + learned(s)).forEach { u -> add(Way(u, null) { home(s, it) }) }
+            proxies(s).forEach { v -> add(Way(pub, v) { public(s, it, v) }) }
+            add(Way(pub, null) { public(s, it, null) })
+        }
         val pool = Executors.newCachedThreadPool()
-        val ask = { u: String -> Callable { runCatching { probe(u) }.getOrElse { ProbeResult(u, ok = false, error = it.message) } } }
         try {
-            val done = ExecutorCompletionService<ProbeResult>(pool)
-            val l = lan?.let { done.submit(ask(it)) }
-            val p = done.submit(ask(pub))
-            if (l != null) {
-                val first = done.take()
-                if (first == l) {
-                    home(s, l.get())?.let { return it }
-                } else if (public(s, p.get()) != null) {
-                    val late = try {
-                        l.get(graceMs, TimeUnit.MILLISECONDS)
-                    } catch (e: TimeoutException) {
-                        null
-                    }
-                    home(s, late)?.let { return it }
-                } else {
-                    home(s, l.get())?.let { return it }
+            val done = ExecutorCompletionService<Int>(pool)
+            val got = arrayOfNulls<ProbeResult>(ways.size)
+            val asked = ways.mapIndexed { i, w ->
+                done.submit {
+                    got[i] = runCatching { probe(w.url, w.via) }.getOrElse { ProbeResult(w.url, ok = false, error = it.message) }
+                    i
                 }
             }
-            public(s, p.get())?.let { return it }
-            val others = learned(s)
-            if (others.isEmpty()) return null
-            val each = ExecutorCompletionService<ProbeResult>(pool)
-            others.forEach { each.submit(ask(it)) }
-            repeat(others.size) { home(s, each.take().get())?.let { r -> return r } }
-            return null
+            val answered = BooleanArray(ways.size)
+            var best = -1
+            var route: Route? = null
+            var until = 0L
+            var left = ways.size
+            // while one before the best so far may still answer
+            while (left > 0 && (best < 0 || (0 until best).any { !answered[it] })) {
+                val next = if (best < 0) done.take() else done.poll(until - System.nanoTime(), TimeUnit.NANOSECONDS) ?: break
+                val i = next.get()
+                left--
+                answered[i] = true
+                val r = ways[i].judge(got[i]) ?: continue
+                if (best < 0) until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(graceMs)
+                if (best < 0 || i < best) {
+                    best = i
+                    route = r
+                }
+            }
+            asked.forEach { it.cancel(true) }
+            return route
         } finally {
             pool.shutdownNow()
         }
@@ -141,6 +159,25 @@ interface Net {
     }
 }
 
+/** dial connects to the host and port of [to] on [net]. */
+internal fun dial(net: Net, to: URI): Socket {
+    val host = to.host.removePrefix("[").removeSuffix("]")
+    var last: IOException? = null
+    for (a in net.addresses(host)) {
+        val s = net.socket()
+        try {
+            s.connect(InetSocketAddress(a, if (to.port < 0) 443 else to.port), DIAL_MS)
+            return s
+        } catch (e: IOException) {
+            s.close()
+            last = e
+        }
+    }
+    throw last ?: IOException("no address of $host")
+}
+
+private const val DIAL_MS = 5000
+
 /** ProxyOverride is the WebView's way to a proxy of the app's, for the one host of the page (MassimoApp). */
 interface ProxyOverride {
     /** supported reports whether the WebView can be told to use a proxy. */
@@ -163,6 +200,7 @@ interface ProxyOverride {
 class RouteSwitch(
     private val override: ProxyOverride,
     private val network: () -> Net?,
+    private val dialer: Dialer = Dialer(network),
     private val realm: String = "massimo-" + random(),
     private val password: String = random(),
     private val retireMs: Long = RETIRE_MS,
@@ -216,6 +254,7 @@ class RouteSwitch(
         val net = network() ?: Net.DEFAULT
         val listener = if (proxy && override.supported) listen(publicUrl, route, net) else null
         on = On(id, publicUrl, route, net.key, listener)
+        dialer.take(publicUrl, route.via)
         point(listener, publicUrl, then)
     }
 
@@ -244,6 +283,7 @@ class RouteSwitch(
         val o = on?.takeIf { it.id == id } ?: On(id, publicUrl, Route(false, publicUrl), net.key, null)
         val wanted = o.proxy != null || route.home && override.supported
         if (o.route == route && o.net == net.key) return then(Move.NONE)
+        dialer.take(o.publicUrl, route.via)
         if (!wanted) {
             on = On(id, o.publicUrl, route, net.key, null)
             return then(Move.NONE)
@@ -260,6 +300,7 @@ class RouteSwitch(
     fun leave(then: () -> Unit = {}) {
         on?.proxy?.close()
         on = null
+        dialer.clear()
         point(null, "", then)
     }
 
@@ -299,30 +340,13 @@ class RouteSwitch(
     }
 
     private fun listen(publicUrl: String, route: Route, net: Net): RouteProxy {
-        val to = URI(route.api)
-        return RouteProxy(authority(URI(publicUrl)), { connect(net, to) }, realm, password, failed = { failed() })
-    }
-
-    private fun connect(net: Net, to: URI): Socket {
-        val host = to.host.removePrefix("[").removeSuffix("]")
-        var last: IOException? = null
-        for (a in net.addresses(host)) {
-            val s = net.socket()
-            try {
-                s.connect(InetSocketAddress(a, port(to)), CONNECT_MS)
-                return s
-            } catch (e: IOException) {
-                s.close()
-                last = e
-            }
-        }
-        throw last ?: IOException("no address of $host")
+        val to = URI(route.via ?: route.api)
+        return RouteProxy(authority(URI(publicUrl)), { dial(net, to) }, realm, password, failed = { failed() })
     }
 
     companion object {
         /** RETIRE_MS is how long the tunnels of a way left stay open, for a request in flight on them. */
         const val RETIRE_MS = 5000L
-        private const val CONNECT_MS = 5000
 
         /** authority is `name:port` of [u], as a CONNECT names it. */
         fun authority(u: URI): String = "${u.host.lowercase()}:${port(u)}"

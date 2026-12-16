@@ -171,6 +171,12 @@ mobile data.
 The app needs to know where the box is at home:
 enter its home-network address as the server's LAN address,
 or let the server tell the app, which it does once you are signed in.
+Where the server is behind a reverse proxy in your home network and its
+administrator has named the proxy's address there, the app connects to the
+proxy at home, under the public address and with the same certificate check
+as from outside.
+That works for every server with a public address,
+one whose key the app has only taken on trust among them.
 
 The key is taken on trust from the first answer.
 If the app says that an address did not show that it is the server it knows,

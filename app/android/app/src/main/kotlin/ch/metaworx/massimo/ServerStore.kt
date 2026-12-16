@@ -132,9 +132,10 @@ data class HeldSession(val user: String, val id: Long, val createdAt: String = "
  * with the certificate's fingerprint trusted there,
  * [certAt] those where a signed answer named a certificate, [newKey] a new CA
  * key followed and not yet told, [moved], kept while the process runs
- * alone, the addresses a redirect of the server's led to (D25-C), and [home]
+ * alone, the addresses a redirect of the server's led to (D25-C), [home]
  * the addresses of the box in the home network that the server told the app
- * of (AP ServerTrust, D45-A), kept in the file alone.
+ * of (AP ServerTrust, D45-A), and [homeProxy] the reverse proxy's there that
+ * it told of (D53-A), both kept in the file alone.
  */
 data class Server(
     val id: String,
@@ -158,6 +159,7 @@ data class Server(
     val moved: Set<String> = emptySet(),
     val learnedCa: String = "",
     val home: List<String> = emptyList(),
+    val homeProxy: List<String> = emptyList(),
 ) {
     /** pin is what the app trusts of the server beside the system's authorities. */
     val pin: Pin get() = Pin(fp, ca, node, id, followed, certAt, setOf(lan, remote).filterTo(mutableSetOf()) { it.isNotEmpty() }, learnedCa)
@@ -223,6 +225,7 @@ data class Server(
         if (followed.isNotEmpty()) put("followed", JSONObject(followed as Map<*, *>))
         if (certAt.isNotEmpty()) put("cert_at", JSONArray(certAt.toList()))
         if (home.isNotEmpty()) put("home", JSONArray(home))
+        if (homeProxy.isNotEmpty()) put("home_proxy", JSONArray(homeProxy))
         if (newKey) put("new_key", true)
         put("unrevoked", JSONArray().apply { unrevoked.forEach { put(it.fileJson()) } })
         put("unended", JSONArray().apply { unended.forEach { put(it.fileJson()) } })
@@ -361,6 +364,7 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
             learnedCa = if (old != null && old.node == node) old.learnedCa else "",
             // what the server told of the box's addresses is its node's
             home = if (old != null && old.node == node) old.home else emptyList(),
+            homeProxy = if (old != null && old.node == node) old.homeProxy else emptyList(),
         )
         if (old != null && (old.lan != lan || old.remote != remote || !sameNode)) moves.remove(s.id)
         if (s.start) servers.replaceAll { if (it.start && it.id != s.id) it.copy(start = false) else it }
@@ -453,15 +457,18 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
     }
 
     /**
-     * home keeps the addresses of the box in the home network that the server told of over a session held there, those
-     * the app may load: `https://` addresses in the server's form, six at most. Nothing is kept of a server whose node is
-     * no longer [node].
+     * home keeps the addresses in the home network that the server told of
+     * over a session held there: the [box]'s, those the app may load, and the
+     * reverse [proxy]'s, which the app only dials, so without a path; both
+     * `https://` addresses in the server's form, six of each at most.
+     * Nothing is kept of a server whose node is no longer [node].
      */
     @Synchronized
-    fun home(id: String, node: String, told: List<String>) {
-        val valid = told.mapNotNull { u -> runCatching { address(u) }.getOrNull()?.takeIf { it.startsWith("https://") } }
+    fun home(id: String, node: String, box: List<String>, proxy: List<String> = emptyList()) {
+        fun valid(told: List<String>) = told.mapNotNull { u -> runCatching { address(u) }.getOrNull()?.takeIf { it.startsWith("https://") } }
             .distinct().take(MAX_HOME)
-        change(id) { if (it.node == node) it.copy(home = valid) else it }
+        val dialled = valid(proxy).filter { runCatching { URI(it).rawPath.orEmpty() in setOf("", "/") }.getOrDefault(false) }
+        change(id) { if (it.node == node) it.copy(home = valid(box), homeProxy = dialled) else it }
     }
 
     @Synchronized
@@ -782,6 +789,7 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
                     followed = pairs(o.optJSONObject("followed")),
                     certAt = strings(o.optJSONArray("cert_at")),
                     home = strings(o.optJSONArray("home")).toList(),
+                    homeProxy = strings(o.optJSONArray("home_proxy")).toList(),
                     newKey = o.optBoolean("new_key"),
                     learnedCa = if (str(o, "ca").isEmpty()) CaTrust.canonical(str(o, "learned_ca")) ?: "" else "",
                 )

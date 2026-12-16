@@ -191,7 +191,7 @@ A box with a public address, behind a reverse proxy or with a public
 certificate, is best opened by that name everywhere:
 one origin, one sign-in, one page.
 The Android app does that by itself at home, by the box's address there
-(docs/app.md, "The way at home").
+or the reverse proxy's (docs/app.md, "The way at home").
 A browser can too, without any change of Massimo,
 where the home network's DNS answers the public name with the box's address:
 

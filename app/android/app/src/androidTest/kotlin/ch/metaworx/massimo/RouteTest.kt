@@ -3,19 +3,25 @@
 
 package ch.metaworx.massimo
 
+import android.net.ConnectivityManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.Closeable
+import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URI
+import java.security.MessageDigest
 import java.util.Collections
+import java.util.Date
 import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
 import kotlin.concurrent.thread
 
 /**
@@ -23,7 +29,10 @@ import kotlin.concurrent.thread
  * one, at home and away (AP ServerTrust, Block 13). The public address is
  * server a at 10.0.2.2, the emulator's name for the host, which its
  * certificate names; the home address is a relay of the test's own on the
- * emulator's loopback, which the test closes to leave home.
+ * emulator's loopback, which the test closes to leave home. The reverse
+ * proxy at home (D53-A) is such a relay too, to server a with its CA added
+ * to the phone as a user's authority, which the debug build trusts and
+ * stands for a public certificate's.
  */
 class RouteTest : EmulatorTest() {
     private val route get() = (Rig.app.applicationContext as MassimoApp).route
@@ -46,17 +55,21 @@ class RouteTest : EmulatorTest() {
             Wait.until("the public way", MOVE_MS) { route.base(id) == away.url }
             stays(away, "on the public way")
 
-            // home again: the network changes, and the page moves back
+            // home again: the network changes, Wi-Fi off and on, and the page moves back; an emulator may have no mobile
+            // data to take over meanwhile
             home.open()
             val before = home.count()
+            val networks = Rig.app.getSystemService(ConnectivityManager::class.java)
+            val wifi = networks.activeNetwork
             try {
                 Rig.device.executeShellCommand("svc wifi disable")
-                Wait.until("the way at home again", MOVE_MS) { route.base(id) == home.url }
-                stays(away, "on the way at home again")
-                Wait.until("through the way at home", MOVE_MS) { home.count() > before }
+                Wait.until("Wi-Fi gone", MOVE_MS) { networks.activeNetwork != wifi }
             } finally {
                 Rig.device.executeShellCommand("svc wifi enable")
             }
+            Wait.until("the way at home again", MOVE_MS) { route.base(id) == home.url }
+            stays(away, "on the way at home again")
+            Wait.until("through the way at home", MOVE_MS) { home.count() > before }
 
             // leaving the page ends the way, and it is taken again at the next tap, the session still held
             toList()
@@ -91,6 +104,82 @@ class RouteTest : EmulatorTest() {
             assertTrue("through the learned way", home.count() > 0)
             assertEquals(home.url, route.base(id))
             signIn(dead, A, keep = false)
+        }
+    }
+
+    // The reverse proxy's address at home (D53-A), as GET /api/v1/app-link's proxy_lan is kept: where the public address
+    // does not answer, it is dialled under the public name, by the app's own requests with their proxy's password, and by
+    // the page, and only the system's check counts.
+    @Test
+    fun theReverseProxysAddressIsTheWayWhereThePublicOneFails() {
+        val dead = Target("https://10.0.2.2:$DEAD_PORT/", Rig.a.fp)
+        Relay(URI(Rig.a.url).port).use { proxy ->
+            trusting(Rig.a) {
+                val id = keep(Rig.a.url, "")
+                announce(id, dead.url, proxy.url)
+                tapPublic(id)
+                card(dead)
+                assertTrue("through the reverse proxy's address", proxy.count() > 0)
+                assertEquals(dead.url, route.base(id))
+                assertEquals(proxy.url, route.route(id)?.via)
+                signIn(dead, A, keep = false)
+            }
+        }
+    }
+
+    // A host at the proxy's address that shows a certificate the system does not trust, as server b's is to the phone, is
+    // no way: the server is opened at its public address.
+    @Test
+    fun aHostAtTheProxysAddressThatFailsTheSystemsCheckIsNoWay() {
+        Relay(URI(Rig.b.url).port).use { hostile ->
+            val id = keep(Rig.a.url, "")
+            announce(id, Rig.a.url, hostile.url)
+            tapPublic(id)
+            card(Rig.a)
+            Wait.until("the address tried", MOVE_MS) { hostile.count() > 0 }
+            assertNull(route.route(id)?.via)
+            signIn(Rig.a, A, keep = false)
+        }
+    }
+
+    // tapPublic taps the server [id] once the list found it at its public address, as it does by the reverse proxy's too.
+    private fun tapPublic(id: String) {
+        page.waitFor("!!conn.probes[${q(id)}] && conn.probes[${q(id)}].state === 'remote'", "the server's probe at its public address")
+        page.click(row(id) + " .server-open")
+    }
+
+    // announce makes [remote] the public address of the server [id] and keeps [proxy] as the reverse proxy's address at
+    // home, as the answer of GET /api/v1/app-link is kept, and loads the list anew.
+    private fun announce(id: String, remote: String, proxy: String) {
+        val servers = (Rig.app.applicationContext as MassimoApp).servers
+        val node = servers.get(id)!!.node
+        servers.save(servers.get(id)!!.toJson().put("lan", "").put("remote", remote))
+        servers.home(id, node, emptyList(), listOf(proxy))
+        reloadList()
+    }
+
+    // trusting runs [work] with the CA of [t] among the phone's authorities added by a user, which a shell of the
+    // userdebug image can write and take away.
+    private fun trusting(t: Target, work: () -> Unit) {
+        val seen = LeafRecorder()
+        val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(seen), null) }
+        val at = URI(t.url)
+        (tls.socketFactory.createSocket(at.host, at.port) as SSLSocket).use { it.startHandshake() }
+        val ca = CaTrust.boxCa(seen.chain, Date()) ?: throw AssertionError("${t.url} shows no box CA")
+        // the name the system looks a certificate up by: OpenSSL's old hash of its subject
+        val hash = MessageDigest.getInstance("MD5").digest(ca.subjectX500Principal.encoded)
+        val name = "%02x%02x%02x%02x.0".format(hash[3], hash[2], hash[1], hash[0])
+        val file = File(Rig.app.cacheDir, name).apply { writeBytes(ca.encoded) }
+        val dir = "/data/misc/user/0/cacerts-added"
+        try {
+            for (command in listOf("mkdir -p $dir", "chmod 755 $dir", "cp ${file.absolutePath} $dir/$name", "chmod 644 $dir/$name", "restorecon -R $dir")) {
+                Rig.device.executeShellCommand("su 0 $command")
+            }
+            assertTrue("the authority was not added: the image has no su", Rig.device.executeShellCommand("su 0 ls $dir").contains(name))
+            work()
+        } finally {
+            Rig.device.executeShellCommand("su 0 rm -f $dir/$name")
+            file.delete()
         }
     }
 

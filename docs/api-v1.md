@@ -7731,7 +7731,10 @@ while the server cannot be reached ("Open at home address").
 `proxy_lan` is the reverse proxy's address in the home network,
 as `MASSIMO_PROXY_LAN_ADDRESS` names it,
 at port 443 where it names none, else empty.
-The link does not hold it, and the app does not dial it.
+The link does not hold it.
+The app dials it under the public address's name,
+where only the system's check for that name counts
+(docs/app.md, "The way at home").
 Both are empty without a store.
 
 #### The link

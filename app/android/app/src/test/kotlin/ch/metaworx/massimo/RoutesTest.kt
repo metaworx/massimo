@@ -16,18 +16,31 @@ class RoutesTest {
     private val lan = "https://192.0.2.10:62910/"
     private val learned = "https://192.0.2.11:62910/"
 
-    private fun server(lan: String = this.lan, remote: String = public, ca: String = "key", home: List<String> = emptyList()) =
-        Server(id = "s", name = "Home", node = "node", lan = lan, remote = remote, fp = "", ask = Server.ASK_START, push = false, ca = ca, home = home)
+    private val front = "https://192.0.2.5/"
+    private val atFront = "$public at $front"
 
-    // probe answers for the addresses in [up] alone, keeping what was asked in [asked].
+    private fun server(
+        lan: String = this.lan,
+        remote: String = public,
+        ca: String = "key",
+        home: List<String> = emptyList(),
+        proxy: List<String> = emptyList(),
+    ) = Server(
+        id = "s", name = "Home", node = "node", lan = lan, remote = remote, fp = "", ask = Server.ASK_START, push = false,
+        ca = ca, home = home, homeProxy = proxy,
+    )
+
+    // probe answers for the addresses in [up] alone, one dialled elsewhere named "<address> at <there>", keeping what was
+    // asked in [asked].
     private fun probe(vararg up: String, asked: MutableList<String> = mutableListOf(), moved: Map<String, String> = emptyMap(), node: String = "node") =
-        { u: String ->
-            synchronized(asked) { asked.add(u) }
-            ProbeResult(u, ok = u in up, node = node, movedTo = moved[u])
+        { u: String, via: String? ->
+            val name = if (via == null) u else "$u at $via"
+            synchronized(asked) { asked.add(name) }
+            ProbeResult(u, ok = name in up, node = node, movedTo = moved[name])
         }
 
     @Test
-    fun onlyAServerWithAPinnedCaAndAPublicHttpsAddressHasWays() {
+    fun theBoxsWaysAreThoseOfAServerWithAPinnedCaAndAPublicHttpsAddress() {
         assertTrue(Routes.has(server()))
         assertFalse(Routes.has(server(ca = "")))
         assertFalse(Routes.has(server(remote = "")))
@@ -40,13 +53,49 @@ class RoutesTest {
     }
 
     @Test
-    fun theSavedAddressAtHomeFirstThenThePublicThenALearnedOne() {
-        assertEquals(Route(true, lan), Routes.choose(server(home = listOf(learned)), probe(lan, public, learned)))
+    fun theBoxsAddressFirstThenTheReverseProxysThenThePublicOne() {
+        val s = server(home = listOf(learned), proxy = listOf(front))
+        assertEquals(Route(true, lan), Routes.choose(s, probe(lan, learned, atFront, public)))
+        assertEquals(Route(true, learned), Routes.choose(s, probe(learned, atFront, public)))
+        assertEquals(Route(true, public, front), Routes.choose(s, probe(atFront, public)))
+        assertEquals(Route(false, public), Routes.choose(s, probe(public)))
+        assertNull(Routes.choose(s, probe()))
+    }
+
+    @Test
+    fun aBetterWayThatAnswersLateIsNotWaitedForLong() {
+        val s = server(proxy = listOf(front))
+        val slow = { u: String, via: String? ->
+            if (via != null || u == lan) Thread.sleep(2000)
+            ProbeResult(u, ok = true, node = "node")
+        }
+        assertEquals(Route(false, public), Routes.choose(s, slow, graceMs = 20))
+        assertEquals(Route(true, lan), Routes.choose(s, slow, graceMs = 5000))
+    }
+
+    @Test
+    fun aServerWithoutAPinnedCaHasTheReverseProxysWayAlone() {
+        val s = server(ca = "", home = listOf(learned), proxy = listOf(front))
+        assertTrue(Routes.has(s))
         val asked = mutableListOf<String>()
-        assertEquals(Route(false, public), Routes.choose(server(home = listOf(learned)), probe(public, learned, asked = asked)))
-        assertEquals("a learned address is asked only where the others fail", setOf(lan, public), asked.toSet())
-        assertEquals(Route(true, learned), Routes.choose(server(home = listOf(learned)), probe(learned)))
-        assertNull(Routes.choose(server(home = listOf(learned)), probe()))
+        assertEquals(Route(true, public, front), Routes.choose(s, probe(lan, learned, atFront, public, asked = asked)))
+        synchronized(asked) { assertTrue("an address of the box is not asked", asked.all { it == atFront || it == public }) }
+        assertEquals(Route(false, public), Routes.choose(s, probe(lan, learned, public)))
+    }
+
+    @Test
+    fun withoutAnAnnouncedProxyThereIsNoWayThroughOne() {
+        val s = server(ca = "")
+        assertFalse(Routes.has(s))
+        assertNull(Routes.publicUrl(s))
+        val asked = mutableListOf<String>()
+        assertNull(Routes.choose(s, probe(lan, public, atFront, asked = asked)))
+        assertTrue("nothing is asked", asked.isEmpty())
+        val pinned = mutableListOf<String>()
+        Routes.choose(server(), probe(lan, public, asked = pinned))
+        assertFalse(pinned.any { " at " in it })
+        // nor where the public address is none
+        assertFalse(Routes.has(server(remote = "", proxy = listOf(front))))
     }
 
     @Test
@@ -66,6 +115,7 @@ class RoutesTest {
     @Test
     fun aPublicAddressThatMovedElsewhereIsNoWay() {
         assertNull(Routes.choose(server(), probe(public, moved = mapOf(public to "https://other.example.invalid/"))))
+        assertNull(Routes.choose(server(proxy = listOf(front)), probe(atFront, moved = mapOf(atFront to "https://other.example.invalid/"))))
     }
 
     private class Recorded(override val supported: Boolean = true) : ProxyOverride {
@@ -192,6 +242,25 @@ class RoutesTest {
         assertFalse(loaded)
         o.pending.removeFirst()()
         assertTrue(loaded)
+    }
+
+    @Test
+    fun theAppsRequestsFollowTheReverseProxysWayOnItsNetworkAlone() {
+        val net = OnNet("wifi")
+        val dialer = Dialer(net::net)
+        val s = RouteSwitch(Recorded(), net::net, dialer)
+        s.enter("s", public, Route(true, public, front), proxy = true) {}
+        assertEquals(front, dialer.via(public + "api/v1/me"))
+        assertNull(dialer.via(lan))
+        net.key = "mobile"
+        assertNull("another network's address is not dialled", dialer.via(public))
+        net.key = "wifi"
+        s.move("s", public, Route(false, public)) {}
+        assertNull(dialer.via(public))
+        s.move("s", public, Route(true, public, front)) {}
+        assertEquals(front, dialer.via(public))
+        s.leave()
+        assertNull(dialer.via(public))
     }
 
     @Test

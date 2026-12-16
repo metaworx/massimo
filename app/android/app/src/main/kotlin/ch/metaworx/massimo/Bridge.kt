@@ -98,6 +98,13 @@ class Bridge(
          */
         fun base(o: Opened): String = o.url
 
+        /**
+         * take has the app's requests to the origin of [publicUrl] go the way
+         * [way] from now on, before a page is loaded by it (Dialer); null or
+         * a way of the box's: directly.
+         */
+        fun take(publicUrl: String, way: Route?) {}
+
         /** routes reports whether [s] is opened by one of its ways (Routes), its page at its public address. */
         fun routes(s: Server): Boolean = false
 
@@ -748,14 +755,17 @@ class Bridge(
         io.execute {
             val way: Route?
             val now: Server
+            val public = Routes.publicUrl(s)
             try {
-                way = Routes.choose(s, { u -> prober.probe(listOf(u), s.pin).single() })
+                way = Routes.choose(s, { u, via -> prober.probe(listOf(u), s.pin, via).single() })
                 now = servers.get(s.id) ?: s
+                if (public != null) host.take(public, way)
                 if (way != null) {
                     var why: Exception = Unproven("no proof")
                     if (!api.proves(way.api, now.pin, again = true, unreached = { why = Addresses.unreached(it) }) { why = it }) throw why
                 }
             } catch (e: Exception) {
+                if (public != null) host.take(public, null)
                 answer.fail(e)
                 return@execute
             }
@@ -777,25 +787,38 @@ class Bridge(
         }
     }
 
-    // withLearned adds to [results], a probe of [urls], the learned addresses of the box that are [saved]'s (D45-A), where
-    // neither its public address nor another of [urls] answers for it: the list then opens it by one.
+    // withLearned adds to [results], a probe of [urls], the ways at home that the app learned of [saved], where neither its
+    // public address nor another of [urls] answers for it: the box's addresses (D45-A), each a result of its own, else the
+    // reverse proxy's (D53-A), where the public address answers under its own name and its result takes the other's place.
+    // The list then opens the server by it, and what the app asks of the public address meanwhile goes there too.
     private fun withLearned(saved: Server?, urls: List<String>, pin: Pin?, results: List<ProbeResult>): List<ProbeResult> {
-        val s = saved?.takeIf { host.routes(it) && Routes.publicUrl(it) in urls } ?: return results
+        val s = saved?.takeIf(host::routes) ?: return results
+        val public = Routes.publicUrl(s)?.takeIf { it in urls } ?: return results
+        host.take(public, null)
         if (results.any { Addresses.good(s, it) }) return results
         val learned = Routes.learned(s).filter { it !in urls }
-        if (learned.isEmpty()) return results
-        return results + prober.probe(learned, pin).filter { Addresses.good(s, it) }
+        val found = prober.probe(learned, pin).filter { Addresses.good(s, it) }
+        if (found.isNotEmpty()) return results + found
+        for (via in Routes.proxies(s)) {
+            val there = prober.probe(listOf(public), pin, via).single()
+            if (Addresses.good(s, there)) {
+                host.take(public, Route(true, public, via))
+                return results.map { if (it.url == public) there else it }
+            }
+        }
+        return results
     }
 
-    // learnHome asks the server [id], over the session held, at [base], where the box is at home (D45-A), and keeps what it
-    // tells; nothing of a server without a public address and a pinned CA, and a failure changes nothing.
+    // learnHome asks the server [id], over the session held, at [base], an `https://` address, where it is reached at home
+    // (D45-A, D53-A), and keeps what it tells, before the public address is lost; nothing of a server without a public
+    // address, and a failure changes nothing.
     private fun learnHome(id: String, base: String) {
         if (exited.get()) return
         runCatching {
             val s = servers.get(id) ?: return
-            if (Routes.publicUrl(s) == null || !s.has(base)) return
+            if (!s.remote.startsWith("https://") || !base.startsWith("https://") || !s.has(base)) return
             val token = sessions.held(s) ?: return
-            api.home(base, s.pin, token)?.let { servers.home(s.id, s.node, it) }
+            api.home(base, s.pin, token)?.let { servers.home(s.id, s.node, it.box, it.proxy) }
         }
     }
 
