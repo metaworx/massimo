@@ -228,6 +228,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   where it holds others (a panel's head and its rows').
 - `choose_dots`:
   opens a ⋯ menu and chooses an item of it; with `own`, as `dots_button`'s.
+- `confirm_settled`:
+  answers a form's question Yes and waits until the question is gone,
+  which is when the form has taken what it sent as its own;
+  a choice made after the result line but before that is dropped.
 - `card_dots`:
   the button ⋯ in the head of a section card, by the card's id;
   with an item's selector, the menu opened first and the item chosen

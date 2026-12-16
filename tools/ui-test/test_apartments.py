@@ -205,6 +205,29 @@ def test_a_room_across_two_cubes(page, case, after_pages):
     show_view(page, "tiles")
 
 
+def test_a_found_cube_is_left_out_and_its_rooms_are_not_read(page, case):
+    """A Cube that is only found on the LAN, not added (GET /api/v1/cubes
+    lists it with configured false), has no runtime: its rooms are not
+    asked, which the server would answer 404 cube_unknown, and it is not
+    in the room picker. The list is the server's with one found Cube
+    added."""
+    found = "KEQ0000999"
+
+    def cubes(route):
+        listed = route.fetch().json()
+        route.fulfill(status=200, content_type=JSON, body=json.dumps(listed + [{"serial": found, "address": "127.0.0.1:9", "configured": False}]))
+    safe_route(page, "**/api/v1/cubes", cubes)
+    asked = sent_requests(page, "GET", "**/api/v1/cubes/*/rooms")
+    try:
+        with page.expect_request(lambda r: r.method == "GET" and r.url.endswith(f"/api/v1/cubes/{CUBE}/rooms")):
+            show_view(page, "system")
+        page.wait_for_load_state("networkidle")
+        assert [r.url for r in asked if f"/cubes/{found}/" in r.url] == [], "the found Cube's rooms are not asked"
+    finally:
+        page.unroute("**/api/v1/cubes")
+        show_view(page, "tiles")
+
+
 def test_a_role_without_read_sees_names_and_zone_and_cannot_pick_a_room(page, case, after_pages):
     """The capability apartments alone, without read: the apartment's rooms
     are named and the zone is named, from the apartments' own answers, the

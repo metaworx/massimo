@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 
 import pytest
 
-from helpers import AlertsStub, LifeStub, LivesStub, answered, choose_dots, dots_button, focus_in_turn, life_candidate, named_buttons, safe_route, scaled_ms, scroll_width, sent_requests, show_view, stub_life_detail, stub_me, wait_held, wait_until
+from helpers import AlertsStub, LifeStub, LivesStub, answered, choose_dots, confirm_settled, dots_button, focus_in_turn, life_candidate, named_buttons, safe_route, scaled_ms, scroll_width, sent_requests, show_view, stub_life_detail, stub_me, wait_held, wait_until
 
 # Two devices of one type, A the one that replaces and B the one replaced,
 # and a device that is the only one of its type on the Cube, each with its
@@ -355,7 +355,7 @@ def test_move_form_asks_the_life(page, case, watch):
         assert question.locator(".confirm-text").inner_text() == page.evaluate("t('cfg.moveConfirmNew', {device: %s, room: %s})" % (json.dumps(a["name"]), json.dumps(room))), \
             "the question names the choice: a new life"
         assert "confirm-warning" in (question.get_attribute("class") or ""), "a move that ends a life asks a warning"
-        question.locator(".confirm-yes").click()
+        confirm_settled(question)
         assert wait_until(page, "!!document.querySelector('.room .config-body .tile-result, .room .config-body .result-line')", 5)
         assert puts == [{"room_id": other, "life": "new"}], f"the move sent with life new: {puts}"
         assert form.locator(".life-start").count() == 0, "a new life that started offers nothing"
@@ -367,7 +367,7 @@ def test_move_form_asks_the_life(page, case, watch):
             f.locator("select[name=life]").select_option("new")
             f.locator("button[type=submit]").click()
             question.wait_for(state="visible")
-            question.locator(".confirm-yes").click()
+            confirm_settled(question)
             return f
 
         def said(reason):

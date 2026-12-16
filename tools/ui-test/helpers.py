@@ -1901,6 +1901,18 @@ def dots_button(at, own=False):
     return _dots_menu(at, own).locator(":scope > summary")
 
 
+def confirm_settled(question):
+    """Answers a form's question Yes and waits until the question is gone,
+    which is when the form has finished with what it sent: the page shows
+    the result line at once, but reads the rooms again before it takes the
+    sent values as the form's own (forms.ts save, take), and a choice made
+    in between is dropped (AP Apartments v1.4, Block 3: the move form's
+    room, whose life choice then vanishes). A test that touches the form
+    again waits for this, not for the result line."""
+    question.locator(".confirm-yes").click()
+    question.wait_for(state="hidden")
+
+
 def choose_dots(at, item, own=False):
     """The menu ⋯ of at opened and the item of the selector item chosen, as a
     user does; with own, the menu of at itself (_dots_menu)."""

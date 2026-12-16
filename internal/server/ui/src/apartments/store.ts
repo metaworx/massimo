@@ -130,15 +130,16 @@ export async function loadApartments(): Promise<void> {
 
 /**
  * loadCubes reads the Cubes and each one's rooms, for the room picker and
- * the rooms' names; a Cube whose rooms cannot be read now (it is not
- * connected) is left out, and a failed read of the Cubes leaves what was
- * shown.
+ * the rooms' names; a Cube that is only found on the LAN, not added
+ * (configured false), has no runtime and no rooms to ask, so it is left
+ * out without a read; so is a Cube whose rooms cannot be read now, and a
+ * failed read of the Cubes leaves what was shown.
  */
 export async function loadCubes(): Promise<void> {
   const n = session();
   const read = ++newest.cubes;
   const cubes = (await api<Cube[]>("GET", "api/v1/cubes")) || [];
-  const got = await Promise.all(cubes.map(async (c): Promise<CubeRooms | null> => {
+  const got = await Promise.all(cubes.filter((c) => c.configured !== false).map(async (c): Promise<CubeRooms | null> => {
     try {
       const rooms = (await api<Room[] | null>("GET", "api/v1/cubes/" + encodeURIComponent(c.serial) + "/rooms")) || [];
       return { serial: c.serial, name: c.name || c.serial, rooms };
