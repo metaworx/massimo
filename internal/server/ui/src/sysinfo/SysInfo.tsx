@@ -10,10 +10,12 @@
  * how it was installed, the computer, the processors it uses, the password
  * checks it runs at once and lets wait, its full name, the interfaces it
  * listens on, the Cube proxies' listeners, copyable, the address it sees
- * this browser at), then the store and the settings in effect in folds of
- * their own, for a holder of settings, and the credits and licences of
- * what the server includes, for everyone (Credits.tsx). A new answer, a certificate's
- * reading again and the clock's tick leave the folds open, a copy's
+ * this browser at), then, for everyone, the link that adds the server to
+ * the Android app (AppLink.tsx), then the store and the settings in effect
+ * in folds of their own, for a holder of settings, and, last, for everyone,
+ * the credits and licences of what the server includes (Credits.tsx). A new
+ * answer, a certificate's reading again and the clock's tick leave the folds
+ * open, a copy's
  * "copied" until it fades and a text selected where they are; the page's
  * row counts the proxies that do not listen.
  */
@@ -29,6 +31,7 @@ import { tParts } from "../shared/lang";
 import { Link } from "../shared/link";
 import { data, folds, tick } from "./store";
 import { CreditsFold } from "./Credits";
+import { AppLinkFold } from "./AppLink";
 import { cardBadges } from "../shared/card";
 import { splitVersion } from "../shared/server";
 import { useLook } from "../shared/look";
@@ -332,7 +335,7 @@ const COMMON_OFF = "-common-passwords=off, MASSIMO_COMMON_PASSWORDS=off";
 /** FIPS_ONLY names Go's strict FIPS 140-3 mode, which refuses SHA-1. */
 const FIPS_ONLY = "GODEBUG=fips140=only";
 
-/** SysInfo is the page's card: the warning where common passwords are accepted, the notice of SHA-1 in strict FIPS mode, the facts, then the store and the settings in effect (with settings), the credits, and the page row's badge. */
+/** SysInfo is the page's card: the warning where common passwords are accepted, the notice of SHA-1 in strict FIPS mode, the facts, then the store and the settings in effect (with settings), the app's link, the credits, and the page row's badge. */
 export function SysInfo() {
   useLook();
   const v = data.sys;
@@ -356,6 +359,7 @@ export function SysInfo() {
       {commonOff && <p id="info-common" class="notice small" role="note">{t("sysinfo.commonOff", { option: COMMON_OFF })}</p>}
       {sha1 && <p id="info-fips" class="notice small" role="note">{t("sysinfo.fipsSha1", { option: FIPS_ONLY })}</p>}
       <Facts />
+      <AppLinkFold />
       <Fold id="store-info" cls="sys-sub needs-settings" open={folds.store} onToggle={(open) => {
         folds.store = open;
       }} summary={<><span>{t("maint.store")}</span><span id="store-info-sum" class="muted">

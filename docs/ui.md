@@ -2850,6 +2850,22 @@ A copy says "Copied" in the page's bubble above what it copied
 on a page served over plain HTTP the browser gives no clipboard to the page,
 and the copy goes through its copy command instead,
 the focus given back to where it was.
+Below the facts, for every role, a fold **Add to the Android app** shows the link
+that adds this server to the app and its QR code
+(`GET /api/v1/app-link`, docs/api-v1.md), read each time the fold is opened,
+and again, while it is open, as the page is shown,
+after the server's restart and after the settings are read again:
+the phone's camera opens the link, or it is pasted into the app's Add form,
+and the app asks before it adds the server,
+comparing no fingerprint, since the link names the server's CA.
+The link is shown with its copy icon.
+It holds `MASSIMO_PUBLIC_URL` and the server's own names and addresses,
+never the address a proxied request names:
+a box behind a proxy sets `MASSIMO_PUBLIC_URL` for the link to carry it.
+Where the server has no address a phone could reach it at,
+the fold says to set `MASSIMO_PUBLIC_URL` or to listen on the network;
+a read that fails says why, with **Try again**.
+`massimo link` prints the same on the box.
 At its end, for a holder of `settings`,
 **Store** opens to what `massimo store info` shows: the file,
 the schema version, the node and tenant and the rows per table,

@@ -60,6 +60,25 @@ class ManifestTest {
         )
     }
 
+    // The app takes the link that adds a server (AP ServerTrust, Block 10): the app's host over https, verified, for
+    // every path, and the scheme of the page's button, each from a browser.
+    @Test
+    fun theLinkThatAddsAServer() {
+        val activity = merged().children("activity").single { it.name() == "ch.metaworx.massimo.MainActivity" }
+        val links = activity.children("intent-filter").filter { f -> f.children("action").any { it.name() == "android.intent.action.VIEW" } }
+        fun Element.data(attribute: String) = children("data").map { it.getAttributeNS(android, attribute) }.filter { it.isNotEmpty() }
+        assertEquals("https and massimo", listOf(listOf("https"), listOf("massimo")), links.map { it.data("scheme") })
+        assertEquals(listOf(Link.HOST), links[0].data("host"))
+        assertEquals("every path", emptyList<String>(), links[0].data("path") + links[0].data("pathPrefix") + links[0].data("pathPattern"))
+        assertEquals("true", links[0].getAttributeNS(android, "autoVerify"))
+        for (f in links) {
+            assertEquals(
+                setOf("android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"),
+                f.children("category").map { it.name() }.toSet(),
+            )
+        }
+    }
+
     // No font asked of a provider at the start either: no preloaded fonts,
     // which the system would fetch for the app as it starts.
     @Test

@@ -36,6 +36,10 @@ type APIFile struct {
 	// Node is the store's node.id, which GET /healthz says too.
 	Node string `json:"node"`
 	PID  int    `json:"pid"`
+	// Listen is the address the API's listener is on, host:port, which
+	// the addresses of a link to add the server are taken from (massimo
+	// link).
+	Listen string `json:"listen,omitempty"`
 }
 
 // APIFilePath is serve.api in the data directory dir.
@@ -69,7 +73,7 @@ func (i *Instance) publishAPI() func() {
 		i.log.Warn("the API's address not published for the commands", "error", err)
 		return func() {}
 	}
-	b, _ := json.Marshal(APIFile{URL: health[:len(health)-len("/healthz")], Node: i.st.NodeID(), PID: os.Getpid()})
+	b, _ := json.Marshal(APIFile{URL: health[:len(health)-len("/healthz")], Node: i.st.NodeID(), PID: os.Getpid(), Listen: i.Addr()})
 	p := APIFilePath(i.st.Dir())
 	if err := safefile.Write(p, append(b, '\n'), safefile.Options{Mode: 0o600}); err != nil {
 		i.log.Warn("the API's address not published for the commands", "path", p, "error", err)

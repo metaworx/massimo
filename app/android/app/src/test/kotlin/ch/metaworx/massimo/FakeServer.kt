@@ -101,6 +101,8 @@ class FakeServer : Closeable {
         }
         val anna = setOf("session-anna", "session-anna-fp", "session-anna-expiring", "key-own", "key-secret")
         when {
+            m == "GET" && path == "/api/v1/app-link" && bearer == "session-anna" ->
+                answer(ex, 200, """{"link":"https://app.massimo.metaworx.ch/add#v=1","qr":"data:image/png;base64,AAAA","addresses":[]}""")
             m == "DELETE" && path == "/api/v1/me/token" && bearer == "key-secret" -> answer(ex, 404, "404 page not found")
             // a key held to addresses, or of a disabled user: its own revoke is refused (403), its revoke code is taken (D141-A)
             m == "DELETE" && path == "/api/v1/me/token" && bearer.startsWith("key-forbidden-") -> answer(ex, 403, """{"error":"address not allowed"}""")

@@ -75,6 +75,8 @@ func main() {
 		err = runStore(rest)
 	case "tls":
 		err = runTLS(rest)
+	case "link":
+		err = runLink(rest)
 	case "user":
 		err = runUser(rest)
 	case "install":
@@ -180,6 +182,7 @@ commands:
   legacy          run the original MAX! software with filtered output
   store           back up, migrate or describe serve's store, massimo.db; the server's backups, their keys and files (see its usage)
   tls             show the certificate serve presents and the box's CA, make a new server certificate, or write the CA's (see its usage)
+  link            print the link that adds this server to the Android app, with its QR code (see its -h)
   user            add, list, disable and enable the users of serve's store, set passwords, make API keys (see its usage)
   install         install massimo serve as a service (systemd), or update or -remove it
   update          install the newest signed release from GitHub (-check only looks)

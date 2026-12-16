@@ -33,7 +33,7 @@ import { ResultLine } from "./shared/badge";
 import "./connection";
 import "./listmenu";
 import "./serverhead";
-import { CopyPair, copyHandlers } from "./shared/copy";
+import { Copy, CopyPair, copyHandlers } from "./shared/copy";
 import { type Fact, KvList } from "./shared/kv";
 import { live } from "./shared/live";
 import { type PageLink, PageLinks } from "./shared/pagelinks";
@@ -216,6 +216,8 @@ export interface InfoFact {
   mono?: boolean;
   cls?: string;
   fingerprint?: FingerprintFact;
+  /** A value that copies itself on a tap, its copy named after the value, so that the name holds the text shown. */
+  copy?: { cls: string };
 }
 
 /**
@@ -240,7 +242,8 @@ function Fingerprint({ fp, cls, name }: { fp: string } & FingerprintFact) {
 function facts(host: HTMLElement, rows: InfoFact[]): void {
   const list: Fact[] = rows.map((r) => [
     r.name,
-    r.fingerprint ? <Fingerprint fp={r.value} cls={r.fingerprint.cls} name={r.fingerprint.name} /> : r.value,
+    r.fingerprint ? <Fingerprint fp={r.value} cls={r.fingerprint.cls} name={r.fingerprint.name} />
+      : r.copy ? <Copy text={r.value} cls={"mono " + r.copy.cls} icon /> : r.value,
     r.mono,
     r.cls,
   ]);

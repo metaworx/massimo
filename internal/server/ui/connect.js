@@ -84,6 +84,8 @@ const conn = {
   version: "", // the app's version, as about() said (the ☰'s first row), "" for none
   menu: null, // the list's ☰ (MassimoParts.menu), once drawn
   toastServer: null, // the id of the server the toast says does not answer (say)
+  linking: false, // a link an intent carried is being asked about (takeLinks)
+  listed: false, // the list of servers is read: a link may be checked against it
 };
 
 // back is what the page last told the app (backOpen, contract version 10;
@@ -866,8 +868,9 @@ let sectionSeq = 0;
 // fingerprint kept with its user, its key's id and Forget login, or Store
 // login, and the keys and sessions left valid there, each acting at once
 // (fillLogin); Info (AP MobileApp v1.7, D163-A), the server's version and
-// id under Server (fillServer) and the certificate in place under
-// Certificate (fillCert). The tabs and Connection are drawn by the shared
+// id under Server (fillServer), the certificate in place under
+// Certificate (fillCert) and, signed in, the link that adds the server to
+// another phone (fillAppLink). The tabs and Connection are drawn by the shared
 // parts (MassimoParts.connection, AP AppPages v1.1, Block 8); Login and
 // Info are plain. While another server answers at its addresses (D164-C),
 // Connection holds the take-on above its form (fillTakeOn). The panel
@@ -896,7 +899,8 @@ function settingsPanel(s, tab) {
   // Info: the server, then its certificate, each under a heading of its own (D163-A)
   const info = elem("div", "server-section server-info",
     textEl("h4", t("connect.info.server"), "connect-sub server-info-head"), elem("div", "server-node-facts"),
-    textEl("h4", t("connect.info.certificate"), "connect-sub server-info-head"), elem("div", "server-certificate"));
+    textEl("h4", t("connect.info.certificate"), "connect-sub server-info-head"), elem("div", "server-certificate"),
+    elem("div", "server-app-link"));
   const panel = elem("div", "panel server-panel");
   panel.tabIndex = -1;
   panel.setAttribute("aria-label", t("connect.settingsOf", { name: s.name }));
@@ -993,6 +997,7 @@ function fillFacts(panel, s) {
   fillLogin(panel, s);
   fillServer(panel, s);
   fillCert(panel, s);
+  fillAppLink(panel, s);
   const title = panel.querySelector(".server-panel-title");
   if (title && title.textContent !== shownName(s)) title.textContent = shownName(s);
   if (panel !== conn.panel) return;
@@ -1458,6 +1463,68 @@ function infoFacts(rows) {
   const host = document.createElement("div");
   window.MassimoParts.facts(host, rows);
   return host;
+}
+
+// fillAppLink writes the Info section's link that adds the server to
+// another phone (AP ServerTrust, Block 10; contract version 12), there
+// while the app holds a session at a server that answers: a fold, which
+// asks the server for the link and its code as it opens (appLink,
+// GET /api/v1/app-link), and again where it is closed and opened after a
+// failure. Drawn anew only for another session or address.
+function fillAppLink(panel, s) {
+  const box = panel.querySelector(".server-app-link");
+  if (!box) return;
+  const p = seenProbe(s);
+  const url = can("appLink") && s.session && (p.state === "lan" || p.state === "remote") ? p.url : "";
+  const key = url ? JSON.stringify([url, s.session]) : "";
+  if ((box.dataset.key || "") === key) return;
+  box.dataset.key = key;
+  clear(box);
+  if (!url) return;
+  const body = elem("div", "server-app-link-body");
+  const fold = elem("details", "server-app-link-fold", textEl("summary", t("applink.title"), "connect-sub server-info-head"), body);
+  let held = false;
+  fold.addEventListener("toggle", async () => {
+    if (!fold.open || held) return;
+    held = true;
+    held = await askAppLink(body, s.id, url);
+  });
+  box.appendChild(fold);
+}
+
+// askAppLink writes into body the server id's link and its code, asked at
+// url, and reports whether the server answered. Both are the server's: the
+// link a text, never followed from here, the code shown only where it is a
+// PNG's data URL.
+async function askAppLink(body, id, url) {
+  const line = (text, cls) => body.replaceChildren(textEl("p", text, "server-fact " + cls));
+  line(t("applink.loading"), "muted");
+  let v;
+  try {
+    v = await conn.bridge.appLink(id, url);
+  } catch (e) {
+    line(t("applink.failed", { error: e.message }), "warn-text");
+    return false;
+  }
+  // none without a session, which ended since the fold was drawn
+  if (!v) {
+    line(t("applink.signIn"), "muted");
+    return false;
+  }
+  if (v.unsupported) {
+    line(t("applink.unsupported"), "muted");
+    return true;
+  }
+  if (!v.link) {
+    line(t("applink.none"), "muted");
+    return true;
+  }
+  const code = elem("img", "app-link-qr");
+  code.alt = t("applink.qrAlt");
+  if (String(v.qr).startsWith("data:image/png;base64,")) code.src = v.qr;
+  body.replaceChildren(textEl("p", t("applink.intro"), "server-fact"), code,
+    infoFacts([{ name: t("applink.link"), value: v.link, copy: { cls: "app-link-text" } }]));
+  return true;
 }
 
 // fillTakeOn puts the take-on of another server at the server id's
@@ -1981,7 +2048,7 @@ function boxes() {
 // a box of the shared parts), a panel, the settings' question among them, a
 // page other than the first.
 function anyOpen() {
-  return boxes() > 0 || $("fp-dialog").open || $("move-dialog").open || pageNow() !== firstPage() || conn.panels.length > 0;
+  return boxes() > 0 || $("fp-dialog").open || $("move-dialog").open || $("link-dialog").open || pageNow() !== firstPage() || conn.panels.length > 0;
 }
 
 // syncBack tells the app, through backOpen (contract version 10), whether
@@ -2018,7 +2085,7 @@ function onBack() {
 // saved); else a server's settings, with changes asking first, the focus
 // where its own close puts it.
 function closeTop() {
-  for (const id of ["fp-dialog", "move-dialog"]) {
+  for (const id of ["fp-dialog", "move-dialog", "link-dialog"]) {
     if ($(id).open) {
       $(id).close();
       return;
@@ -2161,8 +2228,10 @@ function askTrust({ url, old, fresh, ca, from, trusted }) {
 // addServer probes the addresses of a server to add and adds it at the
 // first that answers, after the fingerprint sheet where its certificate
 // is not one the phone trusts; what happened goes to the toast. A server
-// already in the list by its node is left as it is (saveNew). It resolves
-// whether the server is in the list now.
+// already in the list by its node is left as it is (saveNew), with keep,
+// a link's, not even an empty address of it filled. Where none answers,
+// follow, the https:// address typed, is asked whether it redirects to a
+// link (addLink). It resolves whether the server is in the list now.
 //
 // An address that redirects (D25-C) gives its target's address to the
 // server only where it moved for good on the same host, over TLS from an
@@ -2171,7 +2240,7 @@ function askTrust({ url, old, fresh, ca, from, trusted }) {
 // both addresses: on the sheet of the target's certificate, or, where the
 // phone trusts that one, about the redirect itself, whose certificate the
 // server then trusts for that target (movedFp).
-async function addServer(urls, { name, node }) {
+async function addServer(urls, { name, node, keep, follow }) {
   let results;
   try {
     results = (await conn.bridge.probe(urls, "")) || [];
@@ -2188,6 +2257,8 @@ async function addServer(urls, { name, node }) {
       say(t("connect.knownPlain", { name: shownName(known) }), { bad: true });
       return false;
     }
+    const link = follow && conn.bridge.followLink ? await conn.bridge.followLink(follow).catch(() => null) : null;
+    if (link) return addLink(link);
     const failed = results.find((x) => x && x.error);
     say(t("connect.noAnswer", { address: hostOf(urls[0]) }) + (failed ? " " + failed.error : ""), { bad: true });
     return false;
@@ -2195,7 +2266,6 @@ async function addServer(urls, { name, node }) {
   let answer = r;
   let fp = "";
   let movedFp = "";
-  const takes = (x) => !!x.moved_to && x.moved_for_good === true && new URL(x.moved_to).hostname === new URL(x.url).hostname;
   const sheet = (x, trusted) => ({ url: x.moved_to || x.url, old: "", fresh: x.ca || x.fingerprint, ca: !!x.ca, from: x.moved_to ? x.url : "", trusted });
   const no = (key) => {
     say(t(key), { bad: true });
@@ -2222,7 +2292,112 @@ async function addServer(urls, { name, node }) {
     if (!(fp && r.ca) && answer.fingerprint !== fp) movedFp = answer.fingerprint;
   }
   const url = takes(answer) ? answer.moved_to : answer.url || r.url;
-  return saveNew({ name, url, node: answer.node || node || "", fp, movedFp });
+  return saveNew({ name, url, node: answer.node || node || "", fp, movedFp, keep });
+}
+
+// takes says whether a probe's redirect gives its target to the server:
+// it moved for good on the same host (D25-C).
+function takes(x) {
+  return !!x.moved_to && x.moved_for_good === true && new URL(x.moved_to).hostname === new URL(x.url).hostname;
+}
+
+// --- the link that adds a server (contract version 12) --------------------
+
+// askLink shows the server a link names, its name and addresses as the
+// link gives them, and resolves true when the user adds it; Back closes it
+// as Cancel does (syncBack, closeTop).
+function askLink(link) {
+  const dlg = $("link-dialog");
+  $("link-name").textContent = link.name || hostOf(link.addresses[0]);
+  clear($("link-addresses"));
+  for (const a of link.addresses) $("link-addresses").appendChild(textEl("li", a));
+  return new Promise((resolve) => {
+    let add = false;
+    $("link-add").onclick = () => {
+      add = true;
+      dlg.close();
+    };
+    $("link-cancel").onclick = () => dlg.close();
+    dlg.onclose = () => {
+      $("link-add").onclick = null;
+      $("link-cancel").onclick = null;
+      dlg.onclose = null;
+      resolve(add);
+      syncBack();
+    };
+    dlg.showModal();
+    $("link-cancel").focus();
+    syncBack();
+  });
+}
+
+// addLink adds the server of a link, after asking (AP ServerTrust, "The
+// link and its code"). A link of a node the list has changes nothing of the
+// saved server and sends nothing. Nothing of the link's addresses is asked
+// before the user adds. No fingerprint is compared where an address answers
+// with the link's node and a CA of the link's fingerprint, or with the
+// link's node over a certificate the phone trusts; else the server is added
+// as at an address typed, its trust question asked. It resolves whether the
+// server was added.
+async function addLink(link) {
+  if (link.error) {
+    say(t(link.error === "newer" ? "connect.link.newer" : "connect.link.none"), { bad: true });
+    return false;
+  }
+  const known = () => conn.servers.find((s) => s.node === link.node);
+  if (known()) {
+    say(t("connect.knownNotChanged", { name: shownName(known()) }), { bad: true });
+    return false;
+  }
+  if (!(await askLink(link))) return false;
+  let results;
+  try {
+    results = (await conn.bridge.probe(link.addresses, "")) || [];
+  } catch (e) {
+    say(t("connect.noAnswer", { address: hostOf(link.addresses[0]) }) + " " + e.message, { bad: true });
+    return false;
+  }
+  // the addresses that are the link's server without a question, and the fingerprint its CA signed
+  const ours = [];
+  let fp = "";
+  for (const r of results) {
+    if (!r) continue;
+    let answer = r;
+    let pinned = "";
+    if (!r.ok) {
+      if (!(r.trusted === false && r.fingerprint && link.ca && r.ca === link.ca)) continue;
+      [answer] = (await conn.bridge.probe([r.url], r.fingerprint).catch(() => [])) || [];
+      pinned = r.fingerprint;
+    }
+    if (!answer || !answer.ok || answer.node !== link.node || (answer.moved_to && !takes(answer))) continue;
+    ours.push(takes(answer) ? answer.moved_to : answer.url || r.url);
+    if (!fp) fp = pinned;
+  }
+  if (!ours.length) return addServer(link.addresses, { name: "", node: "", keep: true });
+  const where = (url) => (isPrivateHost(new URL(url).hostname) ? "lan" : "remote");
+  const urls = { lan: "", remote: "" };
+  // the addresses that answered first; then, where a CA is pinned, which alone can answer at them, the link's others
+  for (const u of fp ? [...ours, ...link.addresses] : ours) urls[where(u)] = urls[where(u)] || u;
+  return saveNew({ name: link.name, url: ours[0], node: link.node, fp, keep: true, urls });
+}
+
+// takeLinks asks about the link an intent carried, and about those that
+// arrive meanwhile, one after the other.
+async function takeLinks() {
+  if (!conn.bridge.takeLink || conn.linking) return;
+  conn.linking = true;
+  try {
+    for (;;) {
+      const link = await conn.bridge.takeLink();
+      if (!link) break;
+      showPage(null);
+      await addLink(link);
+    }
+  } catch (e) {
+    say(t("connect.saveFailed", { error: e.message }), { bad: true });
+  } finally {
+    conn.linking = false;
+  }
 }
 
 // fillsKnown reports whether Add may give a server already in the list
@@ -2245,23 +2420,25 @@ async function fillsKnown(known, where, url) {
 // saveNew keeps a server that answered: a new one named as discovery
 // heard its node where it did, else by its address, until discovery
 // hears it (takeHeardName), opened at start where it is the first; one
-// in the list by its node changes nothing of it (fillsKnown aside), and
-// says where its address and certificate are changed. The Add card
+// in the list by its node changes nothing of it (fillsKnown aside, and
+// never with keep), and says where its address and certificate are
+// changed. urls, a link's, are both addresses of a new one. The Add card
 // closes, and the server's row takes the focus.
-async function saveNew({ name, url, node, fp, movedFp }) {
+async function saveNew({ name, url, node, fp, movedFp, keep, urls }) {
   const where = isPrivateHost(new URL(url).hostname) ? "lan" : "remote";
   const known = node ? conn.servers.find((s) => s.node === node) : null;
   const heard = node ? conn.heard[node] : "";
   let saved;
   try {
     if (known) {
-      if (!(await fillsKnown(known, where, url))) {
+      if (keep || !(await fillsKnown(known, where, url))) {
         say(t("connect.knownNotChanged", { name: known.name }), { bad: true });
         return false;
       }
       saved = await conn.bridge.save(Object.assign({}, known, { [where]: url }));
     } else {
-      saved = await conn.bridge.save({ name: name || heard || hostOf(url), node, lan: where === "lan" ? url : "", remote: where === "remote" ? url : "", fp: "", ask: "start", push: false, start: conn.servers.length === 0 });
+      const at = urls || { lan: where === "lan" ? url : "", remote: where === "remote" ? url : "" };
+      saved = await conn.bridge.save({ name: name || heard || hostOf(url), node, ...at, fp: "", ask: "start", push: false, start: conn.servers.length === 0 });
       if (fp) await conn.bridge.trust(saved.id, fp, true);
       if (movedFp) await conn.bridge.trust(saved.id, movedFp);
     }
@@ -2286,14 +2463,23 @@ async function saveNew({ name, url, node, fp, movedFp }) {
 async function addAddress() {
   const input = $("add-address");
   const msg = $("add-msg");
-  const urls = addressURLs(input.value);
-  if (!urls.length) {
-    showResult(msg, t("connect.badAddress"), false);
-    input.focus();
-    return;
+  const text = input.value.trim();
+  const button = $("add-form").querySelector("button[type=submit]");
+  // a pasted link, read by its form alone, which sends nothing
+  const link = conn.bridge.readLink ? await conn.bridge.readLink(text).catch(() => null) : null;
+  let add;
+  if (link) add = () => addLink(link);
+  else {
+    const urls = addressURLs(text);
+    if (!urls.length) {
+      showResult(msg, t("connect.badAddress"), false);
+      input.focus();
+      return;
+    }
+    add = () => addServer(urls, { follow: /^https:\/\//i.test(text) ? text : "" });
   }
   showResult(msg, "", false);
-  if (await whileBusy($("add-form").querySelector("button[type=submit]"), () => addServer(urls, {}))) {
+  if (await whileBusy(button, add)) {
     input.value = "";
     warnPlain();
   }
@@ -2489,6 +2675,8 @@ function onBridgeEvent(ev) {
   else if (d.type === "refresh") whileBusy($("probe-btn"), probeAll);
   else if (d.type === "core") renderCore(d.status);
   else if (d.type === "back") onBack();
+  // one before the list is read waits for init's own takeLinks: a saved node would not be known
+  else if (d.type === "link" && conn.listed) takeLinks();
 }
 
 async function init() {
@@ -2527,6 +2715,8 @@ async function init() {
   search();
   initApp();
   initCore();
+  conn.listed = true;
+  takeLinks();
 }
 
 document.addEventListener("DOMContentLoaded", init);

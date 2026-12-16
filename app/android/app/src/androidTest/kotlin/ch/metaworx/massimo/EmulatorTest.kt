@@ -3,6 +3,7 @@
 
 package ch.metaworx.massimo
 
+import android.content.Intent
 import androidx.test.core.app.ActivityScenario
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
@@ -65,12 +66,13 @@ abstract class EmulatorTest {
     /**
      * relaunch closes the activity and launches it anew, its tasks taken out
      * of recents between: the app started again, at the list or at the
-     * server marked to open at start, which the first server added is.
+     * server marked to open at start, which the first server added is; with
+     * [intent], as that intent starts it.
      */
-    protected fun relaunch() {
+    protected fun relaunch(intent: Intent? = null) {
         scenario?.close()
         Rig.removeTasks()
-        scenario = ActivityScenario.launch(MainActivity::class.java)
+        scenario = if (intent == null) ActivityScenario.launch(MainActivity::class.java) else ActivityScenario.launch(intent)
         page = Page(sc)
     }
 

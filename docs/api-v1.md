@@ -312,7 +312,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
@@ -7665,6 +7665,59 @@ is refused `401` as a token that ended is, counting toward no lockout,
 and the stream sends nothing.
 Without a token configured the stream is open and the ticket not needed,
 but the route answers all the same.
+
+### GET /api/v1/app-link
+
+The link that adds the server to the Android app (capability `read`),
+which System info and the app's Server info show
+and `massimo link` prints on the box:
+
+```json
+{
+  "link": "https://app.massimo.metaworx.ch/add#v=1&n=01999999-0000-7000-8000-000000000001&ca=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU&a=https://heating.example.invalid/&a=https://192.0.2.7:62910/&a=https://massimo-00000001.local:62910/&name=massimo",
+  "qr": "data:image/png;base64,…",
+  "addresses": ["https://heating.example.invalid/", "https://192.0.2.7:62910/", "https://massimo-00000001.local:62910/"]
+}
+```
+
+`qr` is the link's QR code at error correction level M, a PNG,
+short enough for an answer the app reads whole.
+`link` and `qr` are `""`, and `addresses` empty,
+where the server has no address a phone could reach it at,
+or runs without a store.
+
+#### The link
+
+Everything is in the fragment,
+which a browser does not send to the page's host:
+
+| Key | Value |
+|---|---|
+| `v` | the form's version, `1`; an app refuses a higher one |
+| `n` | the server's node id, `node_id` of `/healthz` |
+| `ca` | the SHA-256 of the key of the server's CA, unpadded base64 of the URL's alphabet: the "box CA key" of `massimo tls show` without `SHA256:`; absent without one |
+| `a` | an `https://` address ending in `/`, once for each, six at most |
+| `name` | the server's name, as it announces itself, 60 characters at most |
+
+An app ignores a key it does not know.
+The app also takes the same data as the query of a `massimo:` address.
+
+The addresses are the server's own, never a request's `Host`:
+`MASSIMO_PUBLIC_URL`, over `https`;
+then, unless the server listens on a loopback address alone,
+the host names of its public certificate at the port it listens on,
+the addresses it listens on
+(those of its interfaces where it listens on every address,
+without the loopback, the link-local ones
+and those of containers' and virtual machines' bridges,
+IPv6 only where there is no IPv4),
+and the name it announces itself by, `massimo-<id>.local`,
+where it listens on every address.
+
+A box behind a reverse proxy sets `MASSIMO_PUBLIC_URL`
+for the link to carry that address.
+The address a proxied request names is never taken:
+any signed-in user can set it through a proxy that passes its headers on.
 
 ### GET /api/v1/system
 

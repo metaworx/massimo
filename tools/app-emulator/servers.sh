@@ -70,7 +70,9 @@ servers_start() {
 		-listen "127.0.0.1:$cube" -discovery "127.0.0.1:$disc"
 	pids+=("$!")
 	printf -v "pid_fakecube_$s" '%s' "$!"
-	workdir_start "$d" "$out/serve-$s.log" MASSIMO_ENV_FILE=/dev/null MASSIMO_API_TOKEN="$key" \
+	# 10.0.2.2, the emulator's name for this host's loopback, is in the certificate too: a link holds no loopback address
+	# (AddLinkTest)
+	workdir_start "$d" "$out/serve-$s.log" MASSIMO_ENV_FILE=/dev/null MASSIMO_API_TOKEN="$key" MASSIMO_LOCAL_NAMES=10.0.2.2 \
 		MASSIMO_CUBE_KEQ0000100_ADDRESS="127.0.0.1:$cube" MASSIMO_CUBE_KEQ0000100_NAME="Fake Cube" \
 		"$work/massimo" -data "$d" serve -proxy off -announce=off -tls self-signed -listen "127.0.0.1:$api" \
 		-update-status "$d/no-update-status.json" -discover-target "127.0.0.1:$disc" -discover-listen 127.0.0.1:0 \

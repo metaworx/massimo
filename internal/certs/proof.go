@@ -215,8 +215,14 @@ func (b *ByName) PublicHosts() []string {
 	if b.public == nil {
 		return nil
 	}
+	return HostNames(b.public.Status().Names)
+}
+
+// HostNames are the host names among a certificate's names: no address,
+// and no wildcard.
+func HostNames(names []string) []string {
 	var out []string
-	for _, n := range b.public.Status().Names {
+	for _, n := range names {
 		if net.ParseIP(n) != nil {
 			continue
 		}
