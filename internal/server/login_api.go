@@ -686,6 +686,7 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 		s.cleared(ctx, in.attempt)
 	}
 	s.logSignIn("login", u.Name, u.ID, ip)
+	labelsOf(ctx).refreshLanguage(u.ID) // the role is named in the signed-in user's language
 	me, err := s.meOf(r, &principal{mode: modeUsers, user: u, token: tok})
 	if err != nil {
 		return err
@@ -975,7 +976,7 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 	if err != nil {
 		return me, fail(http.StatusInternalServerError, "%v", err)
 	}
-	me.User, me.Role, me.Capabilities, me.Token = &u, &roleRef{Key: role.Key, Name: role.Name, Disabled: role.Disabled, SecondFactor: roleNeeds}, heldCaps(held.caps, held.off), &tok
+	me.User, me.Role, me.Capabilities, me.Token = &u, &roleRef{Key: role.Key, Name: labelsOf(ctx).role(role.Key, role.Name, role.Builtin), Disabled: role.Disabled, SecondFactor: roleNeeds}, heldCaps(held.caps, held.off), &tok
 	if len(held.withheld) > 0 {
 		me.Withheld = slices.Sorted(maps.Keys(held.withheld))
 	}

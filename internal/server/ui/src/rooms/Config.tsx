@@ -71,8 +71,10 @@ const trim = (v: string) => v.trim();
 function RoomTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   useLook();
   const form = useConfigForm(room, "room", "room", { key: "cfg.form.room", args: { room: room.name } });
-  const name = useDraft(room.name, trim, form.place<string>("name"));
-  const changed = name.value.trim() !== room.name;
+  // the name the Cube holds, not the label the page shows (AP Apartments v1.4, Block 5)
+  const stored = room.stored_name ?? room.name;
+  const name = useDraft(stored, trim, form.place<string>("name"));
+  const changed = name.value.trim() !== stored;
   form.track(changed, [name]);
   const s = sending(cs, "room");
   const submit = (ev: Event) => {

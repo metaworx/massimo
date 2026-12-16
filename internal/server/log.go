@@ -417,6 +417,7 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 		slices.Reverse(rows)
 	}
 	n := st.Namer()
+	ls := labelsOf(ctx)
 	out := make([]event, 0, len(rows))
 	for i := range rows {
 		var ev event
@@ -435,6 +436,14 @@ func (s *Server) storedLog(ctx context.Context, st *store.Store, cubes map[int64
 		if id := rows[i].EffectiveUserID; id != 0 {
 			ev.userID, ev.realUserID = id, rows[i].RealUserID
 			nameUsers(ctx, n, &ev)
+		}
+		// The names in the row's data, as the caller reads them now.
+		if ls != nil {
+			var rt *runtime
+			if len(ev.ListChanges) > 0 && rows[i].CubeID != 0 {
+				rt = s.runtimeOfRow(rows[i].CubeID)
+			}
+			ls.labelLog(rt, &ev, rows[i].RoomID, rows[i].DeviceID)
 		}
 		out = append(out, ev)
 	}

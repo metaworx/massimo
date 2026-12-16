@@ -129,7 +129,7 @@ function RoleForm({ r, affected, sent, submitRef, held }: {
   const owner = r.key === "owner";
   const ui = roleUI.of(r.key);
   const form = useForm({ key: roleFormKey(r.key), name: { key: "roles.formName", args: { name: roleLabel(r.key, r.name) } }, open: () => openRole(r.key) });
-  const name = useDraft(r.name || "", trim, form.place("name"));
+  const name = useDraft(r.stored_name || "", trim, form.place("name"));
   const set = useDraft(r.capabilities || [], asSet, form.place("capabilities"));
   const body: Record<string, unknown> = {};
   if (!owner && name.changed) body.name = name.value.trim();

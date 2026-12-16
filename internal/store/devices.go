@@ -272,10 +272,31 @@ func (s *Store) SyncDevicesReturns(ctx context.Context, cubeID int64, cubeSerial
 				return nil, nil, err
 			}
 			roomID := nullID(roomByNumber[d.RoomID])
-			if _, err := tx.ExecContext(ctx, `INSERT INTO devices (uuid, device_key, key_tenant, life, serial, rf_address, type, cube_name, cube_id, room_id, started_at, provisional, created_at, updated_at, origin)
+			res, err := tx.ExecContext(ctx, `INSERT INTO devices (uuid, device_key, key_tenant, life, serial, rf_address, type, cube_name, cube_id, room_id, started_at, provisional, created_at, updated_at, origin)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				uuid, key, keyTenant, int(nextLife), sn, d.RFAddress, d.Type, d.Name, cubeID, roomID, now, provisional, now, now, s.nodeID); err != nil {
+				uuid, key, keyTenant, int(nextLife), sn, d.RFAddress, d.Type, d.Name, cubeID, roomID, now, provisional, now, now, s.nodeID)
+			if err != nil {
 				return nil, nil, fmt.Errorf("store: devices: %w", err)
+			}
+			if ok {
+				// The same device's next life starts with the last life's
+				// labels (AP Apartments v1.4, Block 5, D13-A), unless that
+				// life was replaced: its labels went to the successor, and
+				// a copy would give two devices the same names. A revival
+				// reads the revived life's through merged_into instead.
+				replaced, err := s.hasSuccessor(ctx, tx, revive.ID)
+				if err != nil {
+					return nil, nil, err
+				}
+				if !replaced {
+					newID, err := res.LastInsertId()
+					if err != nil {
+						return nil, nil, fmt.Errorf("store: devices: %w", err)
+					}
+					if _, err := s.copyDeviceLabels(ctx, tx, revive.ID, newID, false, false); err != nil {
+						return nil, nil, err
+					}
+				}
 			}
 			if back != nil {
 				if back.Device, _, err = s.deviceWhere(ctx, tx, `uuid = ?`, uuid); err != nil {

@@ -712,13 +712,13 @@ def server_as_found():
         if not mine:
             for i in api_call("GET", f"api/v1/users/{_quoted(name)}/identities") or []:
                 found["identity"][f"{name} #{i['id']}"] = f"{i.get('provider')} {i.get('email') or i.get('subject') or ''}".strip()
-    found["role"] = {r["key"]: f"capabilities {', '.join(r.get('capabilities') or [])}, disabled {r.get('disabled')}, name {r.get('name', '')}"
+    found["role"] = {r["key"]: f"capabilities {', '.join(r.get('capabilities') or [])}, disabled {r.get('disabled')}, name {r.get('stored_name', '')}"
                      for r in (api_call("GET", "api/v1/roles") or {}).get("roles", [])}
     found["provider"] = {p["key"]: json.dumps({k: v for k, v in p.items() if k not in ("created_at", "updated_at")}, sort_keys=True)
                          for p in api_call("GET", "api/v1/providers") or []}
     found["integration"] = {i["uuid"]: f"{i.get('state')} {i.get('name')}, max {', '.join(i.get('max_caps') or [])}"
                             for i in integrations if i["uuid"] not in disabled}
-    found["apartment"] = {a["key"]: f"{a.get('name')}, {len(a.get('rooms') or [])} rooms" for a in api_call("GET", "api/v1/apartments") or []}
+    found["apartment"] = {a["key"]: f"{a.get('stored_name', a.get('name'))}, {len(a.get('rooms') or [])} rooms" for a in api_call("GET", "api/v1/apartments") or []}
     found["setting"] = {k: json.dumps(v.get("value")) for k, v in (api_call("GET", "api/v1/settings") or {}).items()}
     found["Cube"] = {c["serial"]: f"{c.get('name')} at {c.get('address')}" for c in api_call("GET", "api/v1/cubes") or [] if c.get("configured")}
     push = api_call("GET", "api/v1/me/push") or []

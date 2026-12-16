@@ -1747,7 +1747,7 @@ func (s *Server) routes() {
 			if au != nil && !noCommand[action] && s.beginCommand(w, r, au) {
 				return
 			}
-			r = withPrincipal(r, p)
+			r = s.withLabels(withPrincipal(r, p), p)
 			if err := h(w, r); err != nil {
 				var he *httpError
 				if errors.As(err, &he) {
@@ -1851,6 +1851,9 @@ func (s *Server) routes() {
 	api("DELETE /api/v1/apartments/{id}", "apartments", s.deleteApartment)
 	api("PUT /api/v1/apartments/{id}/rooms/{room_uid}", "apartments", s.putApartmentRoom)
 	api("DELETE /api/v1/apartments/{id}/rooms/{room_uid}", "apartments", s.deleteApartmentRoom)
+	api("GET /api/v1/apartments/{id}/labels", "apartments", s.getLabels(s.apartmentLabelTarget))
+	api("PUT /api/v1/apartments/{id}/labels/{lang}", "apartments", s.putLabel(s.apartmentLabelTarget))
+	api("DELETE /api/v1/apartments/{id}/labels/{lang}", "apartments", s.deleteLabel(s.apartmentLabelTarget))
 	api("POST /api/v1/apartments/{id}/users/{name}/stays", "apartments", s.postStay)
 	api("PUT /api/v1/apartments/{id}/users/{name}/stays/{stay}", "apartments", s.putStay)
 	api("DELETE /api/v1/apartments/{id}/users/{name}/stays/{stay}", "apartments", s.deleteStay)
@@ -1858,6 +1861,9 @@ func (s *Server) routes() {
 	api("POST /api/v1/roles", "roles", s.postRole)
 	api("PUT /api/v1/roles/{key}", "roles", s.putRole)
 	api("DELETE /api/v1/roles/{key}", "roles", s.deleteRole)
+	api("GET /api/v1/roles/{key}/labels", "roles", s.getLabels(s.roleLabelTarget))
+	api("PUT /api/v1/roles/{key}/labels/{lang}", "roles", s.putLabel(s.roleLabelTarget))
+	api("DELETE /api/v1/roles/{key}/labels/{lang}", "roles", s.deleteLabel(s.roleLabelTarget))
 	api("PUT /api/v1/roles/{key}/disabled", "roles.disable", s.putRoleDisabled)
 	api("GET /api/v1/capabilities", "capabilities", s.listCapabilities)
 	api("PUT /api/v1/capabilities/{key}", "capabilities", s.putCapability)
@@ -2323,6 +2329,7 @@ func (s *Server) getCube(w http.ResponseWriter, r *http.Request) error {
 	}
 	v := s.summary(rt, s.backupCounts(r.Context()))
 	v.RoomList = s.roomsOf(rt, kind)
+	labelsOf(r.Context()).labelRooms(rt, v.RoomList)
 	writeJSON(w, http.StatusOK, v)
 	return nil
 }
@@ -2336,7 +2343,9 @@ func (s *Server) getRooms(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, s.roomsOf(rt, kind))
+	rooms := s.roomsOf(rt, kind)
+	labelsOf(r.Context()).labelRooms(rt, rooms)
+	writeJSON(w, http.StatusOK, rooms)
 	return nil
 }
 
@@ -2349,7 +2358,9 @@ func (s *Server) getDevices(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, s.devicesOf(rt, kind))
+	devs := s.devicesOf(rt, kind)
+	labelsOf(r.Context()).labelDevices(rt, devs)
+	writeJSON(w, http.StatusOK, devs)
 	return nil
 }
 
@@ -2359,7 +2370,9 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if room, ok := virtualOf(rt, r.PathValue("rf")); ok {
-		writeJSON(w, http.StatusOK, s.virtualDetail(rt, room))
+		vd := s.virtualDetail(rt, room)
+		labelsOf(r.Context()).labelDevice(rt, &vd.Device)
+		writeJSON(w, http.StatusOK, vd)
 		return nil
 	} else if roomAlias.MatchString(r.PathValue("rf")) {
 		return noAliasRoom(r.PathValue("rf"))
@@ -2377,6 +2390,7 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) error {
 	d := deviceDetail{Device: view.DeviceOf(snap, rf, s.staleness())}
 	d.Life = s.lifeView(r.Context(), rt, rf)
 	d.SetWindow(s.windowLimits())
+	labelsOf(r.Context()).labelDevice(rt, &d.Device)
 	rt.setBattery(&d.Device)
 	s.setClock(rt, &d.Device)
 	rt.setConfirmation(&d.Device)
@@ -2641,6 +2655,14 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	}
 	ch := make(chan event, 64)
 	p := principalOf(r)
+	// Names are resolved as each event is written, for this caller's
+	// language (labels.go); a nil set resolves nothing. A browser's
+	// EventSource sets no header, so ?lang= takes the place of
+	// Accept-Language.
+	ls := labelsOf(r.Context())
+	if lang := r.URL.Query().Get("lang"); lang != "" {
+		ls = s.newLabels(r.Context(), p.userID(), lang)
+	}
 	sub := &subscriber{user: p.userID(), audit: p.has("audit"), bound: p.throughIntegration(), holds: heldNeeds(p), withheld: p.withheld, kind: kind, gone: make(chan struct{})}
 	// The last id the client read: the browser's own retry sends the
 	// header, a client that opens a new stream (the web UI, with a fresh
@@ -2675,9 +2697,10 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	// header switches that off, and Caddy streams on its own.
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
+	ls.reset()
 	if resumed {
 		for _, ev := range replay {
-			writeEvent(w, ev, rt.streamID(ev.seq))
+			writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
 		}
 	} else {
 		if last != "" {
@@ -2693,7 +2716,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 			if i == len(devs)-1 {
 				id = head
 			}
-			writeEvent(w, event{Kind: "state", Device: d.RFAddress, State: d, Time: time.Now()}, id)
+			writeEvent(w, ls.labelEvent(rt, event{Kind: "state", Device: d.RFAddress, State: d, Time: time.Now()}), id)
 		}
 	}
 	fl.Flush()
@@ -2718,6 +2741,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 		// back what it no longer reads, as at the subscriptions
 		// (admitPush), and a session marked since gets it.
 		audit, holds := q.has("audit"), heldNeeds(q)
+		ls.refreshLanguage(q.userID())
+		ls.reset()
 		rt.subsMu.Lock()
 		sub.audit, sub.holds, sub.withheld = audit, holds, q.withheld
 		rt.subsMu.Unlock()
@@ -2735,7 +2760,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 		case <-stopped:
 			return nil
 		case ev := <-ch:
-			writeEvent(w, ev, rt.streamID(ev.seq))
+			writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
 			fl.Flush()
 		case <-sub.gone:
 			// Fell behind: the events still queued go out, then the
@@ -2743,7 +2768,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 			for {
 				select {
 				case ev := <-ch:
-					writeEvent(w, ev, rt.streamID(ev.seq))
+					writeEvent(w, ls.labelEvent(rt, ev), rt.streamID(ev.seq))
 					continue
 				default:
 				}

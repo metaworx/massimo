@@ -107,7 +107,7 @@ function ApartmentForm({ a }: { a: Apartment }) {
   useLook();
   const form = useForm({ key: formKey(a.uid), name: { key: "apartments.formName", args: { name: nameOf(a) } }, open: () => openForm(a.uid) });
   const key = useDraft(a.key, trim, form.place("key"));
-  const name = useDraft(a.name || "", trim, form.place("name"));
+  const name = useDraft(a.stored_name ?? a.name ?? "", trim, form.place("name"));
   const zone = useDraft(ownZone(a), trim, form.place("time_zone"));
   const body: { key?: string; name?: string; time_zone?: string } = {};
   if (key.changed) body.key = key.value.trim().toLowerCase();

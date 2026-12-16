@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -200,6 +201,18 @@ func replaceRoom0Case(t *testing.T, hide ...cube.RFAddress) {
 		withFake(func(fc *fakecube.Server) { fc.Apply = true }), stored())
 	ctx := context.Background()
 	pred := lifeRow(t, r, "0a0204")
+	// the predecessor's labels are part of the offer and go to the
+	// successor with the run (D25; AP Apartments v1.4, Block 5); its own
+	// label in another language stays
+	for _, l := range []struct {
+		id    int64
+		lang  string
+		label string
+	}{{pred.ID, "", "Schlaf"}, {pred.ID, "de", "Schlafzimmer links"}, {lifeRow(t, r, "0a0208").ID, "fr", "Chambre"}, {lifeRow(t, r, "0a0208").ID, "de", "Neu (de)"}} {
+		if _, _, err := r.st.SetLabel(ctx, store.LabelDevice, l.id, l.lang, l.label, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
 	skip206 := slices.Contains(hide, 0x0a0206)
 	state := predActive
 	if len(hide) > 0 {
@@ -264,7 +277,8 @@ func replaceRoom0Case(t *testing.T, hide ...cube.RFAddress) {
 	offer, _ := p.Details["offer"].(map[string]any)
 	room, _ := offer["room"].(map[string]any)
 	if p.Details["predecessor"] != "room0" || p.Details["state"] != state || p.Details["parked_name"] != "MEQ0000204 thermostat" ||
-		offer["name"] != "Heizung Schlafen 1" || room["room_id"] != float64(2) || !slices.Equal(anyStrings(offer["applied"]), []string{"name", "room"}) {
+		offer["name"] != "Heizung Schlafen 1" || room["room_id"] != float64(2) || !slices.Equal(anyStrings(offer["applied"]), []string{"name", "labels", "room"}) ||
+		!reflect.DeepEqual(offer["labels"], []any{map[string]any{"language": "default", "label": "Schlaf"}, map[string]any{"language": "de", "label": "Schlafzimmer links"}}) {
 		t.Fatalf("the preview's details: %v", p.Details)
 	}
 	received := cubewatch.Lines(r.fc)
@@ -291,7 +305,7 @@ func replaceRoom0Case(t *testing.T, hide ...cube.RFAddress) {
 	if c := r.rt.client.Snapshot().Config(0x0a0204); c == nil {
 		t.Fatal("the predecessor is no longer paired")
 	}
-	if code, d := do(t, r.ts, "GET", confirmBase+"/devices/0a0208", ""); code != 200 || d["room_id"] != float64(2) || d["name"] != "Heizung Schlafen 1" {
+	if code, d := do(t, r.ts, "GET", confirmBase+"/devices/0a0208", ""); code != 200 || d["room_id"] != float64(2) || d["name"] != "Schlaf" { // the default label it took over
 		t.Fatalf("the new device: %d %v", code, d)
 	}
 	ended := rowOf(t, r, pred.UUID)
@@ -305,11 +319,22 @@ func replaceRoom0Case(t *testing.T, hide ...cube.RFAddress) {
 	if d := lifeRow(t, r, "0a0208"); d.ReplacesID != pred.ID {
 		t.Fatalf("the new life: %+v", d)
 	}
+	// the labels: the predecessor's whole set onto the successor's life, its own
+	// (also in a language the predecessor lacks) gone, the predecessor's as they were
+	if got, err := r.st.Labels(ctx, store.LabelDevice, d0208(t, r).ID); err != nil || !reflect.DeepEqual(got, map[string]string{"": "Schlaf", "de": "Schlafzimmer links"}) {
+		t.Fatalf("the successor's labels: %v %v", got, err)
+	}
+	if got, err := r.st.Labels(ctx, store.LabelDevice, pred.ID); err != nil || len(got) != 2 {
+		t.Fatalf("the predecessor's labels: %v %v", got, err)
+	}
 	testkit.Eventually(t, "the device_replaces line", func() bool {
 		rows := linesOf(t, r, "device_replaces")
 		return len(rows) == 1 && strings.Contains(string(rows[0].Data), `"predecessor":"room0"`) && strings.Contains(string(rows[0].Data), `"replaces_serial":"MEQ0000204"`)
 	})
 }
+
+// d0208 is the live life of the fixture's added device 0a0208.
+func d0208(t *testing.T, r *rig) store.Device { return lifeRow(t, r, "0a0208") }
 
 // anyStrings is a JSON array of strings.
 func anyStrings(v any) []string {

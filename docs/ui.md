@@ -4978,6 +4978,14 @@ its text is said once in the page's polite live region beside it.
 A button that sends a request is busy from its click until the answer: off,
 with a turning ring after its text, and `aria-busy` (`BusyButton`, `useBusy`),
 so that a second click or Enter sends nothing.
+Each request of the page (`apiRequest`, `apiRaw`) sends the language the page shows
+as `Accept-Language`, and the event stream as `?lang=`,
+since an `EventSource` sets no header,
+so that the server resolves a room's, a device's, an apartment's and a role's name
+(`docs/api-v1.md`, "Labels") in the language of the page where the user's setting
+is `auto` and this device has its own; a user's own language setting decides over both.
+A role's form edits its `stored_name`, the name the role holds itself, not `name`,
+which is the one the caller reads (its label, else its text).
 A request waits about 20 seconds for its answer (`apiRequest` of `app.js`,
 AP MobileApp, D82-A),
 so that a link that stalls leaves no button turning for good:

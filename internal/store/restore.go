@@ -212,6 +212,7 @@ var scopeTables = []scopeTable{
 	{table: "server_backup_keys", scope: ScopeSettings, match: []string{"fingerprint"}, where: `fingerprint IN (SELECT fingerprint FROM temp.restore_live_keys)`, keep: `1`},
 
 	{table: "roles", scope: ScopeUsers, match: []string{"key"}},
+	{table: "role_labels", scope: ScopeUsers},
 	{table: "role_capabilities", scope: ScopeUsers},
 	{table: "capabilities_disabled", scope: ScopeUsers},
 	{table: "capabilities_second_factor", scope: ScopeUsers},
@@ -235,6 +236,8 @@ var scopeTables = []scopeTable{
 	{table: "cubes", scope: ScopeCubes, where: cubeSerials, match: []string{"serial"}},
 	{table: "rooms", scope: ScopeCubes, where: `cube_id IN (` + cubeIDs + `)`},
 	{table: "devices", scope: ScopeCubes, where: `cube_id IN (` + cubeIDs + `)`},
+	{table: "room_labels", scope: ScopeCubes, where: `target_id IN (SELECT id FROM {db}.rooms WHERE cube_id IN (` + cubeIDs + `))`},
+	{table: "device_labels", scope: ScopeCubes, where: `target_id IN (SELECT id FROM {db}.devices WHERE cube_id IN (` + cubeIDs + `))`},
 	{table: "backups", scope: ScopeCubes, where: `cube_id IN (` + cubeIDs + `)`},
 	{table: "backup_data", scope: ScopeCubes, where: `id IN (SELECT id FROM {db}.backups WHERE cube_id IN (` + cubeIDs + `))`},
 	{table: "commands", scope: ScopeCubes, where: `cube_id IN (` + cubeIDs + `) OR parent_id IN (SELECT id FROM {db}.commands WHERE cube_id IN (` + cubeIDs + `))`},
@@ -242,6 +245,7 @@ var scopeTables = []scopeTable{
 	{table: "apartments", scope: ScopeApartments, match: []string{"key"}},
 	{table: "apartment_rooms", scope: ScopeApartments},
 	{table: "apartment_users", scope: ScopeApartments},
+	{table: "apartment_labels", scope: ScopeApartments},
 
 	{table: "commands", scope: ScopeHistory, where: `cube_id IS NULL AND (parent_id IS NULL OR parent_id IN (SELECT id FROM {db}.commands WHERE cube_id IS NULL))`},
 	{table: "audit", scope: ScopeHistory},

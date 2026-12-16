@@ -267,8 +267,16 @@ export interface UserChange {
 
 export interface Role {
   key: string;
-  /** The display name; empty shows the key's translated default */
+  /**
+   * The display name as the caller reads it: its label in the caller's
+   * language, else its label for no language, else the name it holds
+   * (stored_name), else for a built-in role the text of its key in the caller's
+   * language, English where that has none; empty for a created role that has
+   * none, which shows its key
+   */
   name?: string;
+  /** The name the role holds itself, which PUT writes; absent for none */
+  stored_name?: string;
   /** One of the six default roles, which keep their keys */
   builtin: boolean;
   disabled: boolean;
@@ -287,6 +295,24 @@ export interface Role {
   created_at: string;
   /** @format date-time */
   updated_at: string;
+}
+
+export interface Labels {
+  /**
+   * The labels by language, only those set; default is the label for no
+   * language
+   */
+  labels: Record<string, string>;
+}
+
+export interface LabelWrite {
+  /** Trimmed, 1 to 64 bytes, no control characters */
+  label: string;
+}
+
+export interface Label {
+  language: "default" | "de" | "en" | "fr" | "it" | "nl" | "pl";
+  label: string;
 }
 
 export interface RoleCreate {
@@ -659,7 +685,16 @@ export interface ApartmentRoom {
 export interface Apartment {
   uid: string;
   key: string;
+  /**
+   * The name as the caller reads it: its label in the caller's language, else
+   * the default label, else the stored name (docs/api-v1.md, Labels)
+   */
   name: string;
+  /**
+   * The name the apartment holds itself, which PUT writes; a form edits this
+   * one, not name
+   */
+  stored_name: string;
   /** Those lost last */
   rooms: ApartmentRoom[];
   /**
@@ -2731,7 +2766,16 @@ export interface TimeZoneRule {
 
 export interface Room {
   id: number;
+  /**
+   * The name as the caller reads it: its label in the caller's language, else
+   * the default label, else the stored name (docs/api-v1.md, Labels)
+   */
   name: string;
+  /**
+   * The name the Cube holds, which a rename writes; a form edits this one, not
+   * name. Absent where the server resolved no label
+   */
+  stored_name?: string;
   /**
    * The room's uid, kept for the room's life and never given to another room;
    * absent before the server has read the room
@@ -2961,7 +3005,16 @@ export interface State {
 export interface Device {
   rf_address: string;
   type: DeviceType;
+  /**
+   * The name as the caller reads it: its label in the caller's language, else
+   * the default label, else the stored name (docs/api-v1.md, Labels)
+   */
   name: string;
+  /**
+   * The name the Cube holds, which a rename writes; a form edits this one, not
+   * name. Absent where the server resolved no label
+   */
+  stored_name?: string;
   room_id: number;
   serial?: string;
   /** Paired but not assigned to a room */
@@ -3359,13 +3412,20 @@ export interface LifeOffer {
   uuid: string;
   name: string;
   type: string;
-  labels: string[];
+  /**
+   * The predecessor's labels, by language (default for none); the run copies
+   * them onto the successor's life
+   */
+  labels: ({
+    language: "default" | "de" | "en" | "fr" | "it" | "nl" | "pl";
+    label: string;
+  })[];
   room: {
     cube?: string;
     room_id?: number;
     room_uid?: string;
   } | null;
-  applied: ("name" | "room")[];
+  applied: ("name" | "labels" | "room")[];
 }
 
 /**

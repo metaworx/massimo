@@ -40,6 +40,7 @@ func (s *Server) syncDevices(ctx context.Context, rt *runtime) {
 	}
 	rt.setDevices(rows)
 	rt.livesMu.Unlock()
+	labelsChanged() // a device may have a new life
 	for _, b := range back {
 		s.returned(ctx, rt, b)
 	}

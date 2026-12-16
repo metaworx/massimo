@@ -308,7 +308,7 @@ func TestRestoreMissingRefused(t *testing.T) {
 	for _, m := range rep.Missing {
 		names = append(names, m.Table+":"+m.Name)
 	}
-	if !slices.Contains(names, "users:bob") || len(rep.Tables) != 6 {
+	if !slices.Contains(names, "users:bob") || len(rep.Tables) != 8 {
 		t.Fatalf("missing %+v, tables %+v", rep.Missing, rep.Tables)
 	}
 	if rows(t, s, "cubes") != 0 {

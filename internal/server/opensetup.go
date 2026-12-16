@@ -223,5 +223,12 @@ func (s *Server) tellOpenSetup(ctx context.Context, user, role string) *openSetu
 	ev := systemEvent("open_setup", 0, OpenSetupSummary(user, role, set, ""))
 	ev.Level = "warn"
 	s.logServer(ev)
-	return openSetupOf(set)
+	v := openSetupOf(set)
+	// the answer names the roles as the caller reads them; the log line
+	// above keeps the stored names
+	ls := labelsOf(ctx)
+	for i, r := range v.Roles {
+		v.Roles[i].Name = ls.role(r.Key, r.Name, builtinRoles()["en"][r.Key] != "")
+	}
+	return v
 }

@@ -153,8 +153,11 @@ type Device struct {
 	RFAddress string          `json:"rf_address"`
 	Type      cube.DeviceType `json:"type"`
 	Name      string          `json:"name"`
-	RoomID    uint8           `json:"room_id"`
-	Serial    string          `json:"serial,omitempty"`
+	// StoredName is the name the Cube holds, where Name is resolved to a
+	// label (AP Apartments v1.4, Block 5); empty where none was resolved.
+	StoredName string `json:"stored_name,omitempty"`
+	RoomID     uint8  `json:"room_id"`
+	Serial     string `json:"serial,omitempty"`
 	// Unlisted marks a device the Cube holds a configuration or state
 	// for that is not in its room and device list.
 	Unlisted bool `json:"unlisted,omitempty"`
@@ -444,6 +447,9 @@ func Devices(snap *cubelan.Snapshot, h Hidden, stale Staleness) []Device {
 type Room struct {
 	ID   uint8  `json:"id"`
 	Name string `json:"name"`
+	// StoredName is the name the Cube holds, where Name is resolved to a
+	// label (AP Apartments v1.4, Block 5); empty where none was resolved.
+	StoredName string `json:"stored_name,omitempty"`
 	// UID is the room's uid in the server's store, kept for the room's
 	// life; empty where the server has none.
 	UID string `json:"room_uid,omitempty"`

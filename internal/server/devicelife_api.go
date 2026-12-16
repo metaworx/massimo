@@ -292,6 +292,7 @@ func (s *Server) answerLife(w http.ResponseWriter, r *http.Request) error {
 	switch {
 	case req.Revive != nil:
 		revived, err := st.ReviveLife(ctx, d.ID, uint16(*req.Revive))
+		labelsChanged()
 		switch {
 		case errors.Is(err, store.ErrNotProvisional), errors.Is(err, store.ErrNotLive):
 			return refuse(http.StatusConflict, codeLifeAnswered, rf.String())
@@ -353,6 +354,7 @@ func (s *Server) answerLife(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		answered, err := st.AnswerNewLife(ctx, d.ID)
+		labelsChanged()
 		switch {
 		case errors.Is(err, store.ErrNotProvisional), errors.Is(err, store.ErrNotLive):
 			return refuse(http.StatusConflict, codeLifeAnswered, rf.String())
@@ -425,6 +427,7 @@ func (rt *runtime) pruneMoves(live []store.Device) {
 // The caller holds livesMu.
 func (s *Server) newLifeAfterMove(ctx context.Context, rt *runtime, rf cube.RFAddress, d store.Device, from, to int64) (store.Device, error) {
 	nd, err := rt.store.NewLifeOnMove(ctx, d.ID, from, to)
+	labelsChanged()
 	switch {
 	case errors.Is(err, store.ErrNotLive), errors.Is(err, store.ErrNoDevice), errors.Is(err, store.ErrUnanswered):
 		delete(rt.failedMoves, d.ID)
@@ -438,17 +441,43 @@ func (s *Server) newLifeAfterMove(ctx context.Context, rt *runtime, rf cube.RFAd
 }
 
 // offerView is what a replacing device is offered of its predecessor:
-// its name, its labels (none until labels exist, AP Apartments v1.1,
-// Block 5) and its room, where the room is still there, null where not;
+// its name, its labels (AP Apartments v1.4, Block 5) and its room, where the room is still there, null where not;
 // and Applied, the parts a replacement's run applies (D25): the name,
 // and the room where there is one; none for POST …/life's link.
 type offerView struct {
-	UUID    string     `json:"uuid"`
-	Name    string     `json:"name"`
-	Type    string     `json:"type"`
-	Labels  []string   `json:"labels"`
-	Room    *offerRoom `json:"room"`
-	Applied []string   `json:"applied"`
+	UUID    string       `json:"uuid"`
+	Name    string       `json:"name"`
+	Type    string       `json:"type"`
+	Labels  []offerLabel `json:"labels"`
+	Room    *offerRoom   `json:"room"`
+	Applied []string     `json:"applied"`
+}
+
+// offerLabel is one of a predecessor's labels: its language, default for
+// none, and its text.
+type offerLabel struct {
+	Language string `json:"language"`
+	Label    string `json:"label"`
+}
+
+// offerLabels are a predecessor's labels, by language; none, not null,
+// where it has none or the server has no store.
+func (s *Server) offerLabels(ctx context.Context, pred store.Device) []offerLabel {
+	out := []offerLabel{}
+	if s.opts.Store == nil {
+		return out
+	}
+	labels, err := s.opts.Store.Labels(ctx, store.LabelDevice, pred.ID)
+	if err != nil {
+		s.log.Error("predecessor's labels not read", "error", err)
+		return out
+	}
+	for _, lang := range append([]string{""}, store.LabelLanguages...) {
+		if label, ok := labels[lang]; ok {
+			out = append(out, offerLabel{Language: languageName(lang), Label: label})
+		}
+	}
+	return out
 }
 
 // offerRoom is a predecessor's room: its Cube's serial, its number and
@@ -461,7 +490,7 @@ type offerRoom struct {
 
 // offerOf is the offer of a predecessor's name, labels and room.
 func (s *Server) offerOf(ctx context.Context, rt *runtime, pred store.Device) offerView {
-	return offerView{UUID: pred.UUID, Name: pred.CubeName, Type: pred.Type, Labels: []string{}, Applied: []string{}, Room: s.roomRef(ctx, rt, pred.RoomID)}
+	return offerView{UUID: pred.UUID, Name: pred.CubeName, Type: pred.Type, Labels: s.offerLabels(ctx, pred), Applied: []string{}, Room: s.roomRef(ctx, rt, pred.RoomID)}
 }
 
 // roomRef is the room of store row id as a life shows it: its Cube's
@@ -617,6 +646,7 @@ func (s *Server) newLifeOnMove(ctx context.Context, rt *runtime, d store.Device,
 	rt.livesMu.Lock()
 	defer rt.livesMu.Unlock()
 	nd, err := rt.store.NewLifeOnMove(ctx, d.ID, d.RoomID, rt.roomRowID(room))
+	labelsChanged()
 	if err != nil {
 		return "", fmt.Errorf("device %s: new life: %w", d.RFAddress, err)
 	}

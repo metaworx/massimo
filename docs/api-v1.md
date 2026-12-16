@@ -318,7 +318,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
 | `lock` | lock and unlock the thermostats' buttons | `PUT …/devices/{rf}/lock` |
 | `configure` | temperatures, device settings, week programmes, and new batteries marked | `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`, `GET`/`POST …/devices/{rf}/life/restore`; the copy of a room's settings in `PUT …/devices/{rf}` |
-| `rename` | room and device names | `PUT …/rooms/{id}`, `PUT …/devices/{rf}` with `name` |
+| `rename` | room and device names, and their labels ("Labels", below) | `PUT …/rooms/{id}`, `PUT …/devices/{rf}` with `name`; `GET …/rooms/{id}/labels`, `PUT`/`DELETE …/rooms/{id}/labels/{lang}`, `GET …/devices/{rf}/labels`, `PUT`/`DELETE …/devices/{rf}/labels/{lang}` |
 | `structure` | move and remove devices, delete rooms, name the device a new one replaces, list the ones it may replace, and replace it | `PUT …/devices/{rf}` with `room_id`, `POST …/devices/{rf}/life` with `replaces`, `GET …/devices/{rf}/predecessors`, `GET`/`POST …/devices/{rf}/life/replace`, `DELETE …/devices/{rf}`, `DELETE …/rooms/{id}`; beside `repair`, `GET`/`POST …/repair/unlink-relink` |
 | `pair` | put the Cube into pairing mode and stop it, and answer whether a re-paired device continues its last life | `POST`/`DELETE …/pairing`, `POST …/devices/{rf}/life` with `revive` or `new` for a re-pairing (`new` for an answered life: a move remembered needs `structure`, otherwise `pair` or `structure` gets the refusal, below) |
 | `discover` | search for Cubes on the LAN | `POST /api/v1/cubes/discover` |
@@ -328,7 +328,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
 | `users` | every user: create, role, disable, password set or removed (a removal, Key only, takes the second factor and a pending one-time code too), tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `PUT …/users/{name}/second-factor/provider`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
 | `passwords` | set the password of a user (the manager's by default), not remove it (that is `users`') | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
-| `roles` | a role's capabilities and name, create and delete roles | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}` |
+| `roles` | a role's capabilities and name, create and delete roles, a role's labels ("Labels", below) | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}`, `GET …/roles/{key}/labels`, `PUT`/`DELETE …/roles/{key}/labels/{lang}` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
 | `capabilities` | disable and enable a capability for every role but `owner`, and say which need a second factor | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}`, `PUT /api/v1/capabilities/{key}/second-factor` |
 | `cubes` | add, configure and remove Cubes, and set the clocks of a Cube and its devices (`POST /api/v1/cubes/{sn}/clock`, below) | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}`, `POST /api/v1/cubes/{sn}/clock` |
@@ -340,7 +340,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `audit` | read the audit | `GET /api/v1/audit`; with `settings`, `PUT /api/v1/settings` with `audit.keep_days` |
 | `auth` | the OpenID Connect providers users sign in through; seeded for no role | `GET`/`POST /api/v1/providers`, `PUT`/`DELETE /api/v1/providers/{key}` |
 | `integrations` | the registered integrations: requests, approval, their maximum, their users and links ("Integrations", below); an integration's users but those stored as `owner`: their name, state, end date, keys and removal, and a role within their integration's maximum ("Users", below) | `GET /api/v1/integrations`, `GET …/integrations/found`, `GET`/`PUT`/`DELETE …/integrations/{uuid}`, `POST …/integrations/{uuid}/approve`, `POST …/integrations/{uuid}/refuse`, `POST …/integrations/{uuid}/accept-instance`, `PUT …/integrations/{uuid}/users/{id}`; the users routes for an integration's users |
-| `apartments` | the apartments, their rooms and the users' stays in them ("Apartments", below); seeded for no role, never an integration's | `GET`/`POST /api/v1/apartments`, `GET`/`PUT`/`DELETE …/apartments/{id}`, `PUT`/`DELETE …/apartments/{id}/rooms/{room_uid}`, `POST …/apartments/{id}/users/{name}/stays`, `PUT`/`DELETE …/apartments/{id}/users/{name}/stays/{stay}` |
+| `apartments` | the apartments, their rooms and the users' stays in them ("Apartments", below); seeded for no role, never an integration's | `GET`/`POST /api/v1/apartments`, `GET`/`PUT`/`DELETE …/apartments/{id}`, `PUT`/`DELETE …/apartments/{id}/rooms/{room_uid}`, `POST …/apartments/{id}/users/{name}/stays`, `PUT`/`DELETE …/apartments/{id}/users/{name}/stays/{stay}`, `GET …/apartments/{id}/labels`, `PUT`/`DELETE …/apartments/{id}/labels/{lang}` |
 | `backup.server` | the server's own backups: make one now, pin, check, download and upload one, push and pull a copy, delete one, and the targets with what each takes and its retention; the keys' list; includes `backup.retry`; seeded for no role, never an integration's ("Server backups", below) | `POST /api/v1/server-backups`, `POST …/server-backups/upload`, `POST …/server-backups/key-file/settle`, `PUT …/server-backups/{id}/pin`, `POST …/server-backups/{id}/check`, `GET …/server-backups/{id}/file`, `PUT`/`DELETE …/server-backups/{id}/copies/{target}`, `POST …/copies/{target}/pull`, `DELETE …/server-backups/{id}`, `GET`/`POST /api/v1/server-backup-targets`, `GET …/server-backup-targets/kinds`, `PUT`/`DELETE …/server-backup-targets/{uuid}`, `POST …/server-backup-targets/{uuid}/test`, `GET /api/v1/server-backup-keys` |
 | `backup.retry` | see the state of the server's backups and retry a failed backup or copy, nothing more (the manager's by default) | `GET /api/v1/server-backups`, `POST …/server-backups/{id}/retry` |
 
@@ -595,6 +595,8 @@ the command line on the box asks nothing either.
 | `POST /api/v1/roles` | always | – |
 | `PUT /api/v1/roles/{key}` | a capability added | the name; capabilities removed |
 | `DELETE /api/v1/roles/{key}` | – | always |
+| `PUT /api/v1/roles/{key}/labels/{lang}` | – | always |
+| `DELETE /api/v1/roles/{key}/labels/{lang}` | – | always |
 | `PUT /api/v1/roles/{key}/disabled` | false | true |
 | `PUT /api/v1/capabilities/{key}` | enabling | disabling |
 | `PUT /api/v1/capabilities/{key}/second-factor` | always | – |
@@ -1374,6 +1376,14 @@ a wrong name and a wrong password are one code, as their `error` is one:
 A start that is not before its end,
 an end that is not after now and a key that breaks the rule are `400` with no code of their own.
 
+**Labels** (see "Labels"):
+
+| Code | Status | Params | Refused because |
+|------|--------|--------|-----------------|
+| `label_language_bad` | 400 | `language` | `{lang}` is none of `de`, `en`, `fr`, `it`, `nl`, `pl` and `default` |
+| `label_bad` | 400 | `max` | the label is empty after its trim, over `max` (64) bytes, no text, or holds a control character |
+| `labels_no_store` | 503 | – | the server has no store, which labels need |
+
 **Sign-in providers and identities** (see "Providers" and "Identities"):
 
 | Code | Status | Params | Refused because |
@@ -1896,7 +1906,7 @@ answers a session:
   "user": {"name": "anna", "display_name": "Anna", "role": "operator", "disabled": false, "has_password": true,
            "auth_version": 1, "second_factor": false, "second_factor_required": false, "provider_2fa": false,
            "created_at": "…", "updated_at": "…", "last_login_at": "…"},
-  "role": {"key": "operator", "name": "", "disabled": false, "second_factor": false},
+  "role": {"key": "operator", "name": "Operator", "disabled": false, "second_factor": false},
   "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"]
 }
 ```
@@ -2036,7 +2046,7 @@ A server without a store has no token to revoke and answers `204` at once.
 {
   "mode": "users",
   "user": {"name": "anna", "role": "operator", …},
-  "role": {"key": "operator", "name": "", "disabled": false},
+  "role": {"key": "operator", "name": "Operator", "disabled": false},
   "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"],
   "token": {"id": 3, "kind": "session", "label": "Firefox on the laptop", "created_at": "…", "expires_at": "…", "last_used_at": "…", "last_used_from": "192.168.1.20"}
 }
@@ -3657,8 +3667,8 @@ a name, a capability taken away, disabling and a removal never do.
 `GET` and `POST /api/v1/roles`; `PUT` and `DELETE /api/v1/roles/{key}`;
 `PUT /api/v1/roles/{key}/disabled`.
 A role is a set of capabilities (Authentication).
-The six default roles keep their keys; each can be renamed (`name`,
-empty shows the key's translated default) and given another set,
+The six default roles keep their keys; each can be renamed (`name`)
+and given another set,
 except `owner`, which has every capability and cannot be changed,
 disabled or removed.
 The routes need `roles`, disabling `roles.disable`.
@@ -3669,9 +3679,9 @@ and every capability with whether it is disabled, for a roles editor:
 ```json
 {
   "roles": [
-    {"key": "owner", "builtin": true, "disabled": false, "capabilities": ["read", "setpoint", …], "users": 1, "second_factor": false, "without_second_factor": 1, "created_at": "…", "updated_at": "…"},
-    {"key": "operator", "name": "", "builtin": true, "disabled": false, "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"], "users": 2, …},
-    {"key": "night", "name": "Night shift", "builtin": false, "disabled": false, "capabilities": ["read", "setpoint"], "users": 0, …}
+    {"key": "owner", "name": "Owner", "builtin": true, "disabled": false, "capabilities": ["read", "setpoint", …], "users": 1, "second_factor": false, "without_second_factor": 1, "created_at": "…", "updated_at": "…"},
+    {"key": "operator", "name": "Operator", "builtin": true, "disabled": false, "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"], "users": 2, …},
+    {"key": "night", "name": "Night shift", "stored_name": "Night shift", "builtin": false, "disabled": false, "capabilities": ["read", "setpoint"], "users": 0, …}
   ],
   "capabilities": [{"key": "read", "disabled": false, "second_factor": false}, {"key": "pair", "disabled": true, "second_factor": false}, …]
 }
@@ -3685,6 +3695,13 @@ starting with a letter, kept in lower case; `201` with the role,
 `PUT /api/v1/roles/{key}` changes `name` and `capabilities` (the whole set);
 `DELETE /api/v1/roles/{key}` removes a created role that no user has
 (`409` while one does, `403` for a default role).
+A role's `name` is the one the caller reads (see "Labels"): its label in the
+caller's language, else its label for no language, else `stored_name`, the name
+the role holds itself, which `PUT` writes and a form edits (absent for none),
+else, for a default role, the text of its key in the caller's language
+(`Owner`, `Manager`, `Operator`, `Guest`, `Viewer`, `Integration`; English where the
+language has none); a created role that has none has an empty `name`, and a client shows
+its key.
 `PUT /api/v1/roles/{key}/disabled` with `{"disabled": true}` disables a role:
 its users keep their login and are refused every route, with the reason,
 until it is enabled again.
@@ -3693,6 +3710,72 @@ because it holds a capability that does ("Needing a second factor"),
 and `without_second_factor`,
 how many of its users sign in by a password or through a provider and have no
 factor.
+
+### Labels: …/labels
+
+A label is a name in one of the UI's languages (AP Apartments, Block 5;
+`docs/store.md`, migration 0303).
+A room, a device, an apartment and a role can each have one per language
+(`de`, `en`, `fr`, `it`, `nl`, `pl`) and one for no language, which the API
+spells `default`; a label goes with its target's row and is kept while the
+target is removed, which no route shows.
+A device's labels belong to its life: a new life of the same device (a move
+answered "new", a re-pairing answered "new", the return of a device that was not replaced)
+starts with a copy of the last life's labels; a device that was replaced returns without
+labels, since its successor has them. A replacement's run gives the predecessor's whole
+set to its successor ("Device lives"), whose own labels go; a revived life keeps its own
+and takes what was set on the provisional life meanwhile.
+A room that comes back after its number was deleted is a new room without labels.
+
+| Target | Routes | Needs |
+|--------|--------|-------|
+| a room | `…/cubes/{sn}/rooms/{id}/labels`, `…/labels/{lang}` | `rename` |
+| a device | `…/cubes/{sn}/devices/{rf}/labels`, `…/labels/{lang}` | `rename` |
+| an apartment | `…/apartments/{id}/labels`, `…/labels/{lang}` | `apartments` |
+| a role | `…/roles/{key}/labels`, `…/labels/{lang}` | `roles` |
+
+- `GET …/labels` answers `{"labels": {"default": "Kitchen", "de": "Küche"}}`,
+  the languages that have one; a view shows only the resolved name, so this is
+  how a client reads what it edits.
+- `PUT …/labels/{lang}` with `{"label": "Küche"}` sets one and answers
+  `{"language": "de", "label": "Küche"}`. A label is trimmed, 1 to 64 bytes, with no
+  control character (`400 label_bad`); `{lang}` is one of the six or `default`
+  (`400 label_language_bad`),
+  whatever the setting `labels.languages` of a later block lists.
+- `DELETE …/labels/{lang}` removes one and answers `{"ok": true}`,
+  also where none was set.
+- A device's labels are those of the life it has now. A room's virtual wall
+  thermostat (`room-<id>`) has none of its own: its name is its room's, and its route is
+  `404 device_unknown`, as a rename of it is. Every role has labels, the owner's
+  and the integration's too. A target that is not there is the target's own `404`
+  (`room_unknown`, `device_unknown`, `apartment_unknown`, `role_not_found`).
+- Nothing is sent to the Cube: the label is a name the server keeps.
+  A label route is an audit row (`room.label`, `device.label`, `apartment.label`,
+  `role.label`, and `….label_remove`) with the change `label.<language>`.
+
+**The name in an answer.** Wherever an answer holds a name, it is resolved for
+the caller: the label in the caller's language; else the label for no language
+(`default`); else the stored name (the Cube's own for a room or a device, which
+`stored_name` gives beside `name` in the views of rooms, devices and apartments;
+a form edits that one); else, for a default role, its text. This holds for the rooms
+and devices of the Cube's views and of the stream's events (`state` events, and the
+names of a `metadata` event's `list_changes` but a rename's and a move's room names),
+the `data` of the log's rows read from the store
+(the state's `name`, by the room or the life the row names,
+and the same `list_changes`),
+the apartments and their rooms, the roles and the role in `GET /api/v1/me`.
+`GET …/log/alerts` with `lines=true` reads its lines the same way.
+Push texts, the audit's details and a
+server without a store's log stay as they were written: the name as it was.
+A stream resolves each event as it writes it, for the caller's language as it
+is then; a page open elsewhere shows a label changed up to its next poll.
+
+**The caller's language** is the `lang` of its `ui` preference where that is one
+of the six; else the first range of the request's `Accept-Language` header, by `q`,
+whose primary subtag is one of the six; else none, and the default label stands.
+The web UI sends the language it shows as `Accept-Language` on its requests, and as
+`?lang=` on the stream, whose `EventSource` cannot set a header, so that a name reads
+in the language of the page where the user's own setting is `auto`.
 
 ### Capabilities: /api/v1/capabilities
 
@@ -6114,12 +6197,13 @@ an answered life, without the alert.
   so that one shown again meanwhile is refused so too.
   The answer's `offer` is what the predecessor had:
   `uuid`, `name` (the last the Cube held for it), `type`,
-  `labels` (none yet), its `room` (`cube`, `room_id`, `room_uid`)
+  `labels` (the predecessor's, each `{"language", "label"}`, `default` for none),
+  its `room` (`cube`, `room_id`, `room_uid`)
   where the room is still there, else `null`,
   and `applied`, empty: nothing is written to the Cube,
   and a client offers them to the user, or runs the replacement's route,
-  which applies the name and the room (a page uses that route for an ended or a hidden
-  predecessor too).
+  which applies the name, the labels and the room
+  (a page uses that route for an ended or a hidden predecessor too).
   It refuses an unknown uuid (`404 replaces_unknown`),
   the device's own life (`replaces_self`),
   a life of its own `device_key` or serial on the same Cube
@@ -6258,7 +6342,8 @@ The preview's `details` say `replaces`, `state` (`ended`, `hidden`,
 `predecessor` (`ended`, `hidden`, `room0` or `remove`),
 `parked_name` for `room0`, and `offer`, as `POST …/life` answers it,
 with `applied` the parts the run applies: `name`,
-and `room` where there is one (D25;
+`labels` where the predecessor has any, which the run copies onto the successor's life
+(its own in other languages stay; store only), and `room` where there is one (D25;
 the user renames or moves the device afterwards as any device).
 For an active, `hidden_in_room` or unpaired predecessor it is `untested`, with a note:
 the predecessor's step, the device's move after it into the same room,
@@ -8048,6 +8133,8 @@ A client that reconnects names the last id it read,
 in the header `Last-Event-ID` (the browser's own retry sends it)
 or the parameter `last_event_id` (a client that opens a new stream, such as
 one with a fresh ticket); the header wins where both are given.
+Names in the stream's events are resolved for the caller ("Labels"); the parameter `lang`
+stands in for `Accept-Language`, which a browser's `EventSource` cannot set.
 The stream then sends the events since that id that the caller may see,
 oldest first, and no state burst.
 The server keeps a Cube's last 1024 events for that;

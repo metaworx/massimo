@@ -467,7 +467,8 @@ function noAnswer(method) {
 // sign-in on a 401; the sign-in itself and the last preferences sent as
 // the page is left use it as it is (login.js).
 async function apiRequest(method, path, body, { auth = true, keepalive = false, token = "", headers: extra = {}, retried = false } = {}) {
-  const headers = { ...extra };
+  // the language the page shows, so that the server resolves a name's label in it where the user's own setting is auto
+  const headers = { "Accept-Language": i18n.lang, ...extra };
   const bearer = token || (auth && state.token);
   if (bearer) headers.Authorization = "Bearer " + bearer;
   // the phone's signature, for the page's own session alone, with the retry's corrected clock
@@ -782,7 +783,7 @@ async function api(method, path, body, headers, again, unlocked = false) {
 // as api throws it, a write that met a 401 not sent again, and a 403
 // password_needed asked as api asks it, proof its once more's.
 async function apiRaw(method, path, body, contentType, proof, retried = false, unlocked = false) {
-  const headers = {};
+  const headers = { "Accept-Language": i18n.lang };
   const sentWith = state.token;
   if (sentWith) {
     headers.Authorization = "Bearer " + sentWith;
@@ -1433,7 +1434,7 @@ async function connectEvents() {
     if (gen !== eventsGen) return; // another connect or close came first
   } while (state.serial !== serial);
   const resume = eventsLast && eventsLast.serial === serial ? eventsLast.id : "";
-  const es = new EventSource("api/v1/cubes/" + encodeURIComponent(serial) + "/events?devices=all&ticket=" + encodeURIComponent(ticket) +
+  const es = new EventSource("api/v1/cubes/" + encodeURIComponent(serial) + "/events?devices=all&lang=" + encodeURIComponent(i18n.lang) + "&ticket=" + encodeURIComponent(ticket) +
     (resume ? "&last_event_id=" + encodeURIComponent(resume) : ""));
   state.events = es;
   // on adds a listener that first notes the event's id for the next stream.

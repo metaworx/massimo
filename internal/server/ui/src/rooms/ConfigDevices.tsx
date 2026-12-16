@@ -149,7 +149,7 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   const key = "device:" + d.rf_address;
   const label = deviceName(d);
   const form = useConfigForm(room, key, "devices", { key: "cfg.form.device", args: { room: room.name, device: label } });
-  const name = useDraft(d.name || "", trim, form.place<string>("name"));
+  const name = useDraft(d.stored_name ?? d.name ?? "", trim, form.place<string>("name"));
   const offset = useDraft(loaded.temp_offset === undefined ? "" : String(loaded.temp_offset), numberNorm, form.place<string>("temp_offset"));
   const display = useDraft(!!loaded.display_actual, undefined, form.place<boolean>("display_actual"));
   const inRoom = useDraft(String(room.id), undefined, form.place<string>("room_id"));
@@ -168,7 +168,7 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   const wall = d.type === "wall_thermostat";
   const changes: DeviceChanges = { meta: {}, cfg: {} };
   const typed = name.value.trim();
-  if (typed && typed !== (d.name || "")) changes.meta.name = typed;
+  if (typed && typed !== (d.stored_name ?? d.name ?? "")) changes.meta.name = typed;
   const moving = Number(inRoom.value) !== room.id;
   if (moving) changes.meta.room_id = Number(inRoom.value);
   if (moving && life.value === "new") changes.meta.life = "new";

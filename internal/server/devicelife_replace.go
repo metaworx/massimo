@@ -107,6 +107,7 @@ func (s *Server) linkReplaces(r *http.Request, rt *runtime, rf cube.RFAddress, d
 	}
 	if err == nil {
 		if linked, pred, err = rt.store.SetReplaces(ctx, d.ID, uuid, end); err == nil {
+			labelsChanged()
 			// the replacing device's life is a new start: the move the
 			// server remembered of it (S2, D49-A) is gone before anything
 			// else can take livesMu
@@ -303,6 +304,9 @@ func (s *Server) buildReplace(r *http.Request, rt *runtime) (*repairAction, erro
 	}
 	a.bind = replaceBind(rt, rf, d, pred, state, choice, end, md, &cp)
 	a.after = func(ctx context.Context) error {
+		// The run applies the predecessor's labels with its name (D25; AP
+		// Apartments v1.4, Block 5): store only, no radio.
+		end.Labels = true
 		_, _, err := s.linkReplaces(r.WithContext(ctx), rt, rf, d, uuid, end, nil)
 		return err
 	}
@@ -383,9 +387,12 @@ func sameMetadata(a, b *cube.Metadata) bool {
 // offerApplied is the offer of a replacement's preview (D25): the
 // predecessor's name, its labels and its room on this Cube, null where
 // it has none there, with applied, the parts the run applies: the name,
-// and the room where there is one.
+// the labels where it has any, and the room where there is one.
 func (s *Server) offerApplied(ctx context.Context, rt *runtime, pred store.Device, name string, room uint8) offerView {
-	v := offerView{UUID: pred.UUID, Name: name, Type: pred.Type, Labels: []string{}, Applied: []string{"name"}}
+	v := offerView{UUID: pred.UUID, Name: name, Type: pred.Type, Labels: s.offerLabels(ctx, pred), Applied: []string{"name"}}
+	if len(v.Labels) > 0 {
+		v.Applied = append(v.Applied, "labels")
+	}
 	if room == 0 {
 		return v
 	}

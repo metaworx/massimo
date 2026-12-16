@@ -186,6 +186,11 @@ func (s *Store) ReviveLife(ctx context.Context, id int64, life uint16) (Device, 
 		WHERE id = ?`, d.RFAddress, d.Type, d.CubeName, nullID(d.RoomID), now, s.nodeID, last.ID); err != nil {
 		return Device{}, fmt.Errorf("store: revive: %w", err)
 	}
+	// What was set on the provisional life meanwhile goes to the revived
+	// one (its row's own labels are no longer read, being merged).
+	if _, err := s.copyDeviceLabels(ctx, tx, d.ID, last.ID, true, false); err != nil {
+		return Device{}, err
+	}
 	out, _, err := s.deviceWhere(ctx, tx, `id = ?`, last.ID)
 	if err != nil {
 		return Device{}, err
@@ -252,6 +257,9 @@ type ReplaceEnd struct {
 	Room     int64
 	KeepRoom bool
 	Name     string
+	// Labels copies the predecessor's labels onto the replacing life, in
+	// the link's transaction, as a replacement's run does (D25).
+	Labels bool
 }
 
 // CheckReplaces answers whether the live device life id may replace the
@@ -493,6 +501,13 @@ func (s *Store) SetReplaces(ctx context.Context, id int64, uuid string, end Repl
 			return Device{}, Device{}, fmt.Errorf("store: replaces: %w", err)
 		}
 	}
+	if end.Labels {
+		// The successor takes the predecessor's labels with its name
+		// (D24.3, D25; AP Apartments v1.4, Block 5): store only.
+		if _, err := s.copyDeviceLabels(ctx, tx, pred.ID, d.ID, true, true); err != nil {
+			return Device{}, Device{}, err
+		}
+	}
 	if end.Name != "" {
 		// The sync may have taken the name the replacement gave it in
 		// room 0 already; the ended life keeps the one it had.
@@ -561,6 +576,11 @@ func (s *Store) NewLifeOnMove(ctx context.Context, id, fromRoom, toRoom int64) (
 	newID, err := res.LastInsertId()
 	if err != nil {
 		return Device{}, fmt.Errorf("store: new life: %w", err)
+	}
+	// The new life starts with the labels of the one that ended
+	// (AP Apartments v1.4, Block 5, D13-A).
+	if _, err := s.copyDeviceLabels(ctx, tx, d.ID, newID, false, false); err != nil {
+		return Device{}, err
 	}
 	out, _, err := s.deviceWhere(ctx, tx, `id = ?`, newID)
 	if err != nil {

@@ -267,6 +267,32 @@ def test_empty_room_settings(page, case, reads):
     assert scroll_width(page) <= case.width, "no horizontal scroll"
 
 
+def test_a_labelled_room_renames_by_its_stored_name(page, case):
+    """With a label set for the room (by the API), its card shows the
+    label, and the Room tab's form holds the name the Cube has and sends
+    that one: unchanged, there is nothing to save, and a rename writes the
+    new name to the Cube, not the label's text (AP Apartments v1.4, Block 5)."""
+    room = rooms_to_change(page)["empty"]
+    old = page.locator(in_tile(room, ".room-name")).text_content()
+    label = "Label " + old[:20]
+    new = old[:20] + " 2"
+    path = f"api/v1/cubes/{CUBE}/rooms/{room['id']}"
+    api_call("PUT", f"{path}/labels/default", {"label": label})
+    try:
+        page.evaluate("loadRooms()")
+        assert wait_until(page, "document.querySelector(%r).textContent === %r" % (in_tile(room, ".room-name"), label), 20), "the card shows the label"
+        open_settings(page, room)
+        field = page.locator(in_tile(room, ".config-body input[name=name]"))
+        assert field.input_value() == old, "the form holds the stored name, not the label"
+        assert page.locator(in_tile(room, ".config-body button[type=submit]")).is_disabled(), "nothing to save while the name is as stored"
+        field.fill(new)
+        page.locator(in_tile(room, ".config-body button[type=submit]")).click()
+        assert wait_until(page, "state.rooms.find((r) => r.id === %d).stored_name === %r" % (room["id"], new), 20), "the Cube's name is the new one"
+        assert page.locator(in_tile(room, ".room-name")).text_content() == label, "the card still shows the label"
+    finally:
+        cleanup(lambda: api_call("PUT", path, {"name": old}), lambda: api_call("DELETE", f"{path}/labels/default"))
+
+
 def test_room_with_a_window_contact_alone(page, case, reads):
     """A room with devices but no RT or WT greys Temperatures, Week
     programme and Copy only, and its card, with its own reason."""

@@ -24,8 +24,14 @@ const maxRoleName = 64
 
 // roleView is a role as the API shows it.
 type roleView struct {
-	Key          string   `json:"key"`
-	Name         string   `json:"name,omitempty"`
+	Key string `json:"key"`
+	// Name is the role's name as the caller reads it: its label (labels.go),
+	// else the stored name, else for a built-in role the text of its key in
+	// the caller's language; empty for a custom role that has none.
+	Name string `json:"name,omitempty"`
+	// StoredName is the name the role holds itself, which PUT …/roles/{key}
+	// writes and its form edits; empty for none.
+	StoredName   string   `json:"stored_name,omitempty"`
 	Builtin      bool     `json:"builtin"`
 	Disabled     bool     `json:"disabled"`
 	Capabilities []string `json:"capabilities"`
@@ -55,7 +61,7 @@ func (s *Server) viewRoles(ctx context.Context, st *store.Store, roles ...store.
 		if err != nil {
 			return nil, userFail(err)
 		}
-		out = append(out, roleView{Key: r.Key, Name: r.Name, Builtin: r.Builtin, Disabled: r.Disabled, Capabilities: caps, Users: r.Users,
+		out = append(out, roleView{Key: r.Key, Name: labelsOf(ctx).role(r.Key, r.Name, r.Builtin), StoredName: r.Name, Builtin: r.Builtin, Disabled: r.Disabled, Capabilities: caps, Users: r.Users,
 			SecondFactor: needs, WithoutSecondFactor: without[r.Key], CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt})
 	}
 	return out, nil

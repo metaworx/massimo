@@ -507,7 +507,7 @@ func TestFirstOwnerSaysWhatWasSetUp(t *testing.T) {
 				}
 				return
 			}
-			want := fmt.Sprintf("[{%s Casa Esempio}] [{cloud Nextcloud true}] [{viewer } {night Night shift}] [update] [{laptop SHA256:a}] [{NAS webdav nas.example}]", uuid)
+			want := fmt.Sprintf("[{%s Casa Esempio}] [{cloud Nextcloud true}] [{viewer Viewer} {night Night shift}] [update] [{laptop SHA256:a}] [{NAS webdav nas.example}]", uuid)
 			o := answer.OpenSetup
 			if o == nil || fmt.Sprintf("%v %v %v %v %v %v", o.Integrations, o.Providers, o.Roles, o.CapabilitiesOff, o.BackupKeys, o.BackupTargets) != want || answer.Name != "root" {
 				t.Fatalf("the answer: %s, want open_setup %s", text, want)

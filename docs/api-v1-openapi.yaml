@@ -2595,6 +2595,71 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/apartments/{id}/labels:
+    get:
+      summary: The labels of an apartment
+      x-capability: apartments
+      description: |
+        Every label an apartment has, by language; default is the label that
+        stands where no language is asked for or none has a label. A
+        view shows only the resolved name, so this is how a client reads
+        the labels it edits.
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      responses:
+        "200":
+          description: The labels
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Labels"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/apartments/{id}/labels/{lang}:
+    put:
+      summary: Set a label of an apartment
+      x-capability: apartments
+      description: |
+        The label in a language, trimmed, 1 to 64 bytes of text without
+        control characters (400 label_bad); the language is one of de, en,
+        fr, it, nl, pl or default (400 label_language_bad). A label set is
+        changed. Nothing goes to the Cube.
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}, {$ref: "#/components/parameters/labelLang"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LabelWrite"}
+      responses:
+        "200":
+          description: The label as stored
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Label"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    delete:
+      summary: Remove a label of an apartment
+      x-capability: apartments
+      description: A label that was not set is no error.
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}, {$ref: "#/components/parameters/labelLang"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/apartments/{id}/rooms/{room_uid}:
     put:
       summary: Put a room into an apartment
@@ -2864,6 +2929,71 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/roles/{key}/labels:
+    get:
+      summary: The labels of a role, the owner's and the integration's too
+      x-capability: roles
+      description: |
+        Every label a role, the owner's and the integration's too has, by language; default is the label that
+        stands where no language is asked for or none has a label. A
+        view shows only the resolved name, so this is how a client reads
+        the labels it edits.
+      parameters: [{$ref: "#/components/parameters/roleKey"}]
+      responses:
+        "200":
+          description: The labels
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Labels"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoRole"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/roles/{key}/labels/{lang}:
+    put:
+      summary: Set a label of a role, the owner's and the integration's too
+      x-capability: roles
+      description: |
+        The label in a language, trimmed, 1 to 64 bytes of text without
+        control characters (400 label_bad); the language is one of de, en,
+        fr, it, nl, pl or default (400 label_language_bad). A label set is
+        changed. Nothing goes to the Cube.
+      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/labelLang"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LabelWrite"}
+      responses:
+        "200":
+          description: The label as stored
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Label"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoRole"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    delete:
+      summary: Remove a label of a role, the owner's and the integration's too
+      x-capability: roles
+      description: A label that was not set is no error.
+      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/labelLang"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoRole"}
         "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/roles/{key}/disabled:
     put:
@@ -3402,6 +3532,75 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "502": {$ref: "#/components/responses/CubeError"}
         "503": {$ref: "#/components/responses/NotConnected"}
+  /api/v1/cubes/{sn}/devices/{rf}/labels:
+    get:
+      summary: The labels of a device's current life
+      x-capability: rename
+      description: |
+        Every label a device's current life has, by language; default is the label that
+        stands where no language is asked for or none has a label. A
+        view shows only the resolved name, so this is how a client reads
+        the labels it edits.
+        A room's virtual wall thermostat has none: its name is its room's (404 device_unknown).
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/rf"}]
+      responses:
+        "200":
+          description: The labels
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Labels"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/cubes/{sn}/devices/{rf}/labels/{lang}:
+    put:
+      summary: Set a label of a device's current life
+      x-capability: rename
+      description: |
+        The label in a language, trimmed, 1 to 64 bytes of text without
+        control characters (400 label_bad); the language is one of de, en,
+        fr, it, nl, pl or default (400 label_language_bad). A label set is
+        changed. Nothing goes to the Cube.
+        A room's virtual wall thermostat has none: its name is its room's (404 device_unknown).
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/rf"}, {$ref: "#/components/parameters/labelLang"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LabelWrite"}
+      responses:
+        "200":
+          description: The label as stored
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Label"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    delete:
+      summary: Remove a label of a device's current life
+      x-capability: rename
+      description: >-
+        A label that was not set is no error. A room's virtual wall
+        thermostat has none: its name is its room's (404 device_unknown).
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/rf"}, {$ref: "#/components/parameters/labelLang"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/cubes/{sn}/devices/{rf}/life:
     post:
       summary: Answer a re-paired device's life, or name the device it replaces
@@ -3839,6 +4038,71 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
         "502": {$ref: "#/components/responses/CubeError"}
         "503": {$ref: "#/components/responses/NotReady"}
+  /api/v1/cubes/{sn}/rooms/{id}/labels:
+    get:
+      summary: The labels of a room
+      x-capability: rename
+      description: |
+        Every label a room has, by language; default is the label that
+        stands where no language is asked for or none has a label. A
+        view shows only the resolved name, so this is how a client reads
+        the labels it edits.
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/id"}]
+      responses:
+        "200":
+          description: The labels
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Labels"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/cubes/{sn}/rooms/{id}/labels/{lang}:
+    put:
+      summary: Set a label of a room
+      x-capability: rename
+      description: |
+        The label in a language, trimmed, 1 to 64 bytes of text without
+        control characters (400 label_bad); the language is one of de, en,
+        fr, it, nl, pl or default (400 label_language_bad). A label set is
+        changed. Nothing goes to the Cube.
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/id"}, {$ref: "#/components/parameters/labelLang"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LabelWrite"}
+      responses:
+        "200":
+          description: The label as stored
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Label"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    delete:
+      summary: Remove a label of a room
+      x-capability: rename
+      description: A label that was not set is no error.
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/id"}, {$ref: "#/components/parameters/labelLang"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/cubes/{sn}/rooms/{id}/config:
     get:
       summary: The room's settings, as the UI edits them
@@ -5231,6 +5495,7 @@ paths:
       parameters:
         - {$ref: "#/components/parameters/sn"}
         - {name: ticket, in: query, description: Single-use ticket from POST …/events/ticket, schema: {type: string}}
+        - {name: lang, in: query, description: "The language names are resolved in, as an Accept-Language header says it (a browser's EventSource sets no header): the first of its ranges, by q, whose primary subtag is one of de, en, fr, it, nl, pl; it takes the place of the header. The caller's ui preference lang, where it is one of the six, takes precedence over both", schema: {type: string, example: de}}
         - {name: last_event_id, in: query, description: "The last event id the client read, to resume after it; Last-Event-ID wins where both are given", schema: {type: string}}
         - {$ref: "#/components/parameters/devicesView"}
         - {name: Last-Event-ID, in: header, description: "The last event id the client read, as a browser's retry sends it", schema: {type: string}}
@@ -7145,6 +7410,12 @@ components:
       required: true
       description: A role's key
       schema: {type: string, example: operator}
+    labelLang:
+      name: lang
+      in: path
+      required: true
+      description: A label's language; default is the label for no language
+      schema: {type: string, enum: [default, de, en, fr, it, nl, pl]}
   requestBodies:
     Backup:
       required: false
@@ -7508,7 +7779,15 @@ components:
       required: [key, builtin, disabled, users, second_factor, without_second_factor, created_at, updated_at]
       properties:
         key: {type: string}
-        name: {type: string, description: The display name; empty shows the key's translated default}
+        name:
+          type: string
+          description: >-
+            The display name as the caller reads it: its label in the caller's
+            language, else its label for no language, else the name it holds
+            (stored_name), else for a built-in role the text of its key in the
+            caller's language, English where that has none; empty for a
+            created role that has none, which shows its key
+        stored_name: {type: string, description: "The name the role holds itself, which PUT writes; absent for none"}
         builtin: {type: boolean, description: "One of the six default roles, which keep their keys"}
         disabled: {type: boolean}
         capabilities:
@@ -7520,6 +7799,25 @@ components:
         without_second_factor: {type: integer, description: Its users who sign in by a password or through a provider and have no second factor}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+    Labels:
+      type: object
+      required: [labels]
+      properties:
+        labels:
+          type: object
+          description: The labels by language, only those set; default is the label for no language
+          additionalProperties: {type: string}
+    LabelWrite:
+      type: object
+      required: [label]
+      properties:
+        label: {type: string, description: "Trimmed, 1 to 64 bytes, no control characters"}
+    Label:
+      type: object
+      required: [language, label]
+      properties:
+        language: {type: string, enum: [default, de, en, fr, it, nl, pl]}
+        label: {type: string}
     RoleCreate:
       type: object
       required: [key]
@@ -7751,11 +8049,12 @@ components:
         created_at: {type: string, format: date-time}
     Apartment:
       type: object
-      required: [uid, key, name, rooms, rooms_lost, current_stays, coming_stays, created_at, updated_at, time_zone, time_zone_source]
+      required: [uid, key, name, stored_name, rooms, rooms_lost, current_stays, coming_stays, created_at, updated_at, time_zone, time_zone_source]
       properties:
         uid: {type: string}
         key: {type: string}
-        name: {type: string}
+        name: {type: string, description: "The name as the caller reads it: its label in the caller's language, else the default label, else the stored name (docs/api-v1.md, Labels)"}
+        stored_name: {type: string, description: "The name the apartment holds itself, which PUT writes; a form edits this one, not name"}
         rooms: {type: array, items: {$ref: "#/components/schemas/ApartmentRoom"}, description: "Those lost last"}
         rooms_lost: {type: integer, description: "How many of rooms are lost; the page says so on the apartment's card until the owner acts"}
         current_stays: {type: integer, description: "Stays of users still there that hold now"}
@@ -8960,7 +9259,8 @@ components:
       required: [id, name, ready, devices]
       properties:
         id: {type: integer}
-        name: {type: string}
+        name: {type: string, description: "The name as the caller reads it: its label in the caller's language, else the default label, else the stored name (docs/api-v1.md, Labels)"}
+        stored_name: {type: string, description: "The name the Cube holds, which a rename writes; a form edits this one, not name. Absent where the server resolved no label"}
         room_uid: {type: string, description: "The room's uid, kept for the room's life and never given to another room; absent before the server has read the room"}
         ready: {type: boolean, description: "Every device of the room has reported since the Cube restarted, so the Cube accepts room commands"}
         stale: {type: boolean, description: A device of the room is stale; present when true}
@@ -9071,7 +9371,8 @@ components:
       properties:
         rf_address: {type: string}
         type: {$ref: "#/components/schemas/DeviceType"}
-        name: {type: string}
+        name: {type: string, description: "The name as the caller reads it: its label in the caller's language, else the default label, else the stored name (docs/api-v1.md, Labels)"}
+        stored_name: {type: string, description: "The name the Cube holds, which a rename writes; a form edits this one, not name. Absent where the server resolved no label"}
         room_id: {type: integer}
         serial: {type: string}
         unlisted: {type: boolean, description: Paired but not assigned to a room}
@@ -9370,7 +9671,15 @@ components:
         uuid: {type: string}
         name: {type: string}
         type: {type: string}
-        labels: {type: array, items: {type: string}}
+        labels:
+          type: array
+          description: The predecessor's labels, by language (default for none); the run copies them onto the successor's life
+          items:
+            type: object
+            required: [language, label]
+            properties:
+              language: {type: string, enum: [default, de, en, fr, it, nl, pl]}
+              label: {type: string}
         room:
           type: object
           nullable: true
@@ -9378,7 +9687,7 @@ components:
             cube: {type: string}
             room_id: {type: integer}
             room_uid: {type: string}
-        applied: {type: array, items: {type: string, enum: [name, room]}}
+        applied: {type: array, items: {type: string, enum: [name, labels, room]}}
     DeviceLife:
       type: object
       description: "A device's life the store keeps (docs/api-v1.md, \"Device lives\"); absent without a store"

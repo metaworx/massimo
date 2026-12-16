@@ -616,6 +616,21 @@ CREATE TABLE apartment_users (                 -- migration 0302: one row per st
 CREATE INDEX apartment_users_user ON apartment_users (user_uuid);
 CREATE INDEX apartment_users_apartment ON apartment_users (apartment_id);
 
+CREATE TABLE room_labels (                     -- migration 0303; device_labels, apartment_labels and role_labels the same, on devices, apartments and roles
+    id         INTEGER PRIMARY KEY,
+    uuid       TEXT    NOT NULL UNIQUE,
+    target_id  INTEGER NOT NULL REFERENCES rooms (id) ON DELETE CASCADE,
+    language   TEXT    NOT NULL CHECK (language IN ('', 'de', 'en', 'fr', 'it', 'nl', 'pl')),  -- '': the label for no language ("default" in the API)
+    label      TEXT    NOT NULL,               -- trimmed, 1 to 64 bytes, no control characters
+    created_at TEXT    NOT NULL,
+    updated_at TEXT    NOT NULL,
+    updated_by INTEGER REFERENCES users (id) ON DELETE SET NULL,
+    version    INTEGER NOT NULL DEFAULT 1,
+    deleted_at TEXT,
+    origin     TEXT    NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX room_labels_target ON room_labels (target_id, language) WHERE deleted_at IS NULL;
+
 -- cube_options (migration 0018) went into cubes.proxy_virtual in 0024
 
 CREATE TABLE log (                           -- events until migration 0014, made again by 0009 and 0014
@@ -1166,6 +1181,32 @@ Notes on the tables:
   a coming stay is deleted, a past one stays
   and only a purge deletes it; a deleted stay is a tombstone (`deleted_at`).
   A removed apartment's stays keep their dates.
+- `room_labels`, `device_labels`, `apartment_labels` and `role_labels` (migration 0303;
+  AP Apartments v1.4, Block 5) hold the names a target has per language
+  (docs/api-v1.md, "Labels"). Each row names its target by a foreign key with
+  `ON DELETE CASCADE` and has `language` (one of the six of the page or `''` for
+  the label for no language, which the API spells `default`) and `label`
+  (trimmed, 1 to 64 bytes, no control character);
+  a row has `version`, `deleted_at` and `origin` as the owned tables do.
+  The pair (`target_id`, `language`) is unique among the rows not removed
+  (a partial index, since a label taken away is a tombstone, as every owned row is).
+  A **device's** labels belong to its **life** (`devices.id`, not the key of the device):
+  a new life (a move answered "new", a re-pairing answered "new",
+  the return of a device that was not replaced, any new row of the same device)
+  copies the last life's labels in the transaction that makes it
+  (`copyDeviceLabels`); a life that was replaced has a successor and copies none,
+  so that the returning device does not read its successor's names.
+  A replacement gives the predecessor's whole set to the successor's life where the run
+  confirms it (the offer's `labels`; the successor's own labels go, in the same
+  transaction), store only,
+  sending nothing to a Cube; a revival (`merged_into`) needs no copy,
+  since a label read for the provisional row resolves through `merged_into` one step
+  to the life that continues; what was set on the provisional life meanwhile is
+  copied onto the revived life in the revival's transaction. A room's labels follow the room's row, an apartment's
+  and a role's theirs (a role by its key's row).
+  The resolver reads them lazily per request and per stream event, no cache:
+  label, else the label for no language, else the stored name, else for a built-in
+  role its text in the UI's files (docs/api-v1.md, "Labels").
 - `cubes.proxy_virtual` (docs/proxy.md) was a table of its own,
   `cube_options` (migration 0018), so that a binary built for an earlier version
   read `cubes` as before; migration 0024 made it a column of the Cube's row,
@@ -1773,6 +1814,15 @@ and none of its routes asks;
 its server refuses to save a role that holds it, as a capability it does not know,
 until the owner takes it out there.
 The down part leaves none behind, so that a file at 301 holds none.
+`0303_labels.sql`, the fourth of AP Apartments' block (Block 5),
+adds the four label tables (section 5, `room_labels` and the others),
+additively, keeping `min_reader` 202: it only adds tables and indexes,
+and a binary for 202 to 302 reads the file and ignores them,
+which none of its routes asks, so a rollback is no downgrade.
+The labels are in the restore scopes of their targets
+(`room_labels` and `device_labels` in `cubes`, `apartment_labels` in `apartments`,
+`role_labels` in `users`). The down part, `0303_labels.down.sql`,
+drops the four tables, taking the file back to 302; it loses the labels.
 
 Rules:
 
@@ -2112,6 +2162,8 @@ A new route without an entry fails closed,
 and the test that compares the routes with the OpenAPI file (`openapi_test.go`)
 also checks that every route has a capability;
 the OpenAPI file documents the capability per operation.
+The label routes of rooms and devices are `rename`, those of apartments `apartments`
+and those of roles `roles`.
 The two routes whose capability depends on the body (`PUT …/devices/{rf}`:
 `name` is `rename`,
 `room_id` is `structure`) are checked in the handler after decoding,
@@ -3879,10 +3931,10 @@ a table added later is placed there, or a restore would leave it out.
 | Scope | Rows | File |
 |-------|------|------|
 | `settings` | the settings but `node.id` and `tenant.id`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
-| `users` | the users that are not an integration's, `user_factors`, `recovery_codes`, `setup_codes`, `roles`, `role_capabilities`, `capabilities_disabled`, `capabilities_second_factor`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `identity.key` (and `opaque.key`), see "The key file" |
+| `users` | the users that are not an integration's, `user_factors`, `recovery_codes`, `setup_codes`, `roles`, `role_capabilities`, `role_labels`, `capabilities_disabled`, `capabilities_second_factor`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `identity.key` (and `opaque.key`), see "The key file" |
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
-| `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms and their devices, Cube backups and their files, and its commands | – |
-| `apartments` | `apartments`, `apartment_rooms` and `apartment_users` (the stays, with their dates): a restore carries the dates; it leaves the rooms and the users it names, so a restore of `cubes` or `users` leaves the memberships, and one whose target is gone is shown as lost | – |
+| `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms and their devices and their labels (`room_labels`, `device_labels`), Cube backups and their files, and its commands | – |
+| `apartments` | `apartments`, `apartment_labels`, `apartment_rooms` and `apartment_users` (the stays, with their dates): a restore carries the dates; it leaves the rooms and the users it names, so a restore of `cubes` or `users` leaves the memberships, and one whose target is gone is shown as lost | – |
 | `history` | `audit`, `log` (with its `room_id` and `device_id`, set to NULL where the rooms or devices are gone), the commands of no Cube | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
 | never | the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue | – |

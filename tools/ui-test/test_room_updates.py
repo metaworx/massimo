@@ -457,7 +457,7 @@ def test_config_says_a_name_stored_meanwhile(page, case, reads):
     name = page.locator(tile + " .config-body form input[type=text]").first
     name.fill("Typed name")
     reads.change("**/api/v1/cubes/*/rooms?devices=all",
-                 lambda rooms: [dict(r, name="Renamed elsewhere") if r.get("id") == rid else r for r in rooms])
+                 lambda rooms: [dict(r, name="Renamed elsewhere", stored_name="Renamed elsewhere") if r.get("id") == rid else r for r in rooms])
     try:
         rooms_loaded(page)
         notice = page.locator(tile + " .config-body .field-meanwhile")
@@ -474,7 +474,7 @@ def test_config_says_a_name_stored_meanwhile(page, case, reads):
     page.evaluate("""(rid) => {
       const r = state.rooms.find((x) => x.id === rid);
       const d = JSON.parse(JSON.stringify(r.devices[0]));
-      d.name = "Named by an event";
+      d.name = d.stored_name = "Named by an event";
       updateDevice(d);
     }""", rid)
     head = page.locator(tile + " .config-body .cfg-device .device-main .device-name").first
