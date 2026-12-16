@@ -592,12 +592,21 @@ func selfSigned(t *testing.T) (pemBytes, der []byte) {
 // time at: what it signs is what the product signs.
 func proofBox(t *testing.T, ca *ecdsa.PrivateKey, at time.Time) *certs.ByName {
 	t.Helper()
-	box, err := certs.OpenBox(certs.BoxOptions{DataDir: t.TempDir(), Key: ca, Hostname: "sample-box",
-		Names: []string{"sample-box", "localhost", "127.0.0.1"}, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return at }})
+	box, _ := boxOf(t, ca, at)
+	return box
+}
+
+// boxOf is proofBox with the options its box was made by, whose data
+// directory holds its files, for a test that changes them.
+func boxOf(t *testing.T, ca *ecdsa.PrivateKey, at time.Time, local ...string) (*certs.ByName, certs.BoxOptions) {
+	t.Helper()
+	o := certs.BoxOptions{DataDir: t.TempDir(), Key: ca, Hostname: "sample-box", Local: local,
+		Names: []string{"sample-box", "localhost", "127.0.0.1"}, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return at }}
+	box, err := certs.OpenBox(o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return certs.NewByName(box, nil)
+	return certs.NewByName(box, nil), o
 }
 
 // writeProofVector makes the vector file anew from answers of the server.

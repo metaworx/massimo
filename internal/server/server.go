@@ -7,6 +7,7 @@
 // Routes (all JSON unless noted):
 //
 //	GET  /healthz
+//	GET  /ca.crt                                     the box's CA certificate, to install in a browser (ca_api.go)
 //	GET  /api/v1/cubes                               every Cube with connection and budget, and the ones found but not configured
 //	POST /api/v1/cubes                               serve a Cube from now on, {"serial":"KEQ0000000"} (cubes_api.go)
 //	POST /api/v1/cubes/discover                      look for Cubes on the LAN now
@@ -1647,6 +1648,7 @@ func (s *Server) routes() {
 		}
 		writeJSON(w, http.StatusOK, h)
 	})
+	mux.HandleFunc("GET /ca.crt", s.getCACertificate)
 	// api registers a route with the capability it needs (auth.go): the
 	// wrapper authenticates, checks the capability, and maps the handler's
 	// error to a status.

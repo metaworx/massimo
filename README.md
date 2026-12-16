@@ -72,6 +72,8 @@ on a document under `docs/` that is not).
   through the proxy today and with an integration of its own later
 - [docs/reverse-proxy.md](docs/reverse-proxy.md):
   `massimo serve` behind a reverse proxy
+- [docs/ca.md](docs/ca.md): the box's certificate authority in a browser:
+  installing it, what that lets it do, and the exception instead
 - [docs/oidc.md](docs/oidc.md): signing in through an OpenID Connect
   provider such as Nextcloud, Google or Microsoft
 
@@ -780,10 +782,20 @@ in `massimo config` or in `massimo tls show` on the box,
 before signing in, as the page asks (`/healthz` carries it too,
 but over the connection in question).
 A browser that has the CA installed warns no more,
-also after a renewal or a new address:
-`massimo tls ca massimo-ca.crt` writes the CA certificate
-(`massimo tls show` prints its fingerprint and the names it may sign);
-import that file as a trusted authority for websites.
+also after a renewal or a new address.
+It then takes, inside that limit, whatever the CA's key signed:
+whoever takes the box's key file can pose to it as any host there,
+your router among them,
+which the browser's exception for the one certificate does not allow.
+So install it only where the limit was seen applied:
+Windows, macOS, desktop Linux and Safari on iOS 27 or newer.
+**On Android use the app, and install no CA certificate.**
+System settings → **System info** shows the CA's fingerprint and its limit
+and offers the certificate for download (`/ca.crt`, without a sign-in),
+and `massimo tls ca massimo-ca.crt` writes it on the box
+(`massimo tls show` prints its fingerprint, to compare before installing,
+and the names it may sign);
+[docs/ca.md](docs/ca.md) has the steps for each system.
 A CA certificate made again, for a new name or by `-renew`, is installed again.
 A box whose address changed gets a new certificate with
 `massimo tls self-signed`, which a running server takes up at once.

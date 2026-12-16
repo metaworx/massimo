@@ -240,6 +240,18 @@ func (b *Box) Status() Status {
 // Statements are the hand-over statements the server serves.
 func (b *Box) Statements() []Statement { return slices.Clone(b.statements) }
 
+// CACertificate is the box's CA certificate, to install in a browser: the
+// one of the data directory now, so that one that "massimo tls ca -renew"
+// narrowed beside a running server is what is served from then on; the one
+// the server last read or made where the file does not read or is not of
+// this CA's key.
+func (b *Box) CACertificate() *x509.Certificate {
+	if c, err := ReadCA(b.o.DataDir); err == nil && b.o.ca().ours(c) {
+		return c
+	}
+	return b.ca.Load()
+}
+
 // Check makes the CA certificate and the server certificate again where
 // they need it, what the public certificate covers by now among the
 // reasons, and serves them from the next handshake. The signing

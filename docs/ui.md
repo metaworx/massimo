@@ -2850,7 +2850,30 @@ A copy says "Copied" in the page's bubble above what it copied
 on a page served over plain HTTP the browser gives no clipboard to the page,
 and the copy goes through its copy command instead,
 the focus given back to where it was.
-Below the facts, for every role, a fold **Add to the Android app** shows the link
+Below the facts, for every role, a fold
+**The server's certificate authority (CA)**,
+on a server whose own CA signs its certificate,
+shows the CA certificate's SHA-256 fingerprint,
+the key's fingerprint as the app shows it, both copyable,
+when the certificate ends, and its name limit:
+the names it may sign for, those below which it may not, and the addresses.
+Where a browser applies the limit (Windows, macOS, desktop Linux,
+and Safari on iOS 27 or newer; [docs/ca.md](ca.md))
+it goes on: a warning of what an installed CA can do,
+the check of the fingerprint against `massimo tls show` on the server,
+the link **Download the CA certificate** (`ca.crt`),
+and on an iPhone or iPad the step under Certificate Trust Settings.
+Anywhere else it offers no download and says why:
+on Android use the app and install no CA;
+an older iOS, another browser on iOS, ChromeOS,
+a Linux with a touch screen or a system the page does not know
+get the list of where it is offered;
+in the app, which pins the CA's key, none is needed;
+and behind a reverse proxy, whose certificate the browser sees,
+the server is to be opened at its own address.
+What the browser is, is read from what it says of itself,
+which a setting of the browser can change.
+Then, for every role, a fold **Add to the Android app** shows the link
 that adds this server to the app and its QR code
 (`GET /api/v1/app-link`, docs/api-v1.md), read each time the fold is opened,
 and again, while it is open, as the page is shown,
