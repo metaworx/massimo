@@ -1,4 +1,4 @@
-# AP UiCleanup v1.1: Result lines, stacked toasts, headers
+# AP UiCleanup v1.2: Result lines, stacked toasts, headers
 
 ## TL;DR
 
@@ -10,13 +10,13 @@ and every icon-only button has a tooltip.
 
 - Blocks 1 to 3 merged on 2026-12-14 (#745, #749, #751)
 - a message stays as long as reading it takes, 2 to 15 s, at a speed the user
-  sets (D68-J); errors and questions never time out; no time runs while a card
-  moves (D90-A)
-- five kinds (D92-A), a counter bar with help, an open pile with scroll arrows
-  and Clear all (D93-A to D95-A)
+  sets (D68-J); errors and questions stay, a "Cube offline" until the Cube is
+  back (D101-C); no time runs while a card moves (D90-A)
+- five kinds, buttons and links, keys in the open pile; messages lie on top of
+  boxes (D112-B)
 - four header levels as shared parts (D70-A); a badge on Second factor
   (D73-A, Block 12)
-- the decisions are taken; what is left to ask is in "Open points"
+- v1.1's questions are answered (D99-A to D117-A); one new one is open
 
 ### Blocks
 
@@ -102,7 +102,7 @@ where it and this plan differ, the plan holds.
   Replaced by D68-J.
 - **D68-J. A message stays as long as reading it takes** (the owner's,
   2026-12-16).
-  The time is the number of characters of its title, text and link divided by
+  The time is the number of characters of its title, text and links divided by
   the reading speed, at least 2 s and at most 15 s, with no base and no head
   start.
   The reading speed is a user setting: fast 18, medium 12 (the default) or slow
@@ -112,8 +112,8 @@ where it and this plan differ, the plan holds.
   `Result` on `main` counts full twelves and changes with it.
   A success, warning or info goes to the pile if its reading time is over 10 s,
   else it leaves for good.
-  An error or a question never times out: its turn at the front of the pile is
-  15 s, then it goes to the back.
+  By its kind an error or a question never times out (D116-A): its turn at the
+  front of the pile is 15 s, then it goes to the back.
   The 5 s that a preview bound for the pile counts is unchanged.
   A card has its full time again when it becomes the pile's first.
   Not taken: D68-F's base of 5 s; the other bases offered for it, 3 s (D68-G),
@@ -164,6 +164,7 @@ where it and this plan differ, the plan holds.
 - **D78-A.** A question, a toast with a button that does something, is treated
   as an error: it never times out, and after its turn at the front of the pile
   (15 s since D68-J) it goes to the back.
+  A caller may give it a time (D116-A).
   So the toasts with Show (Cubes found; the warning that the server is still
   open) no longer go after 8 or 30 s.
 - **D79-A. The count of a toast's time** (the owner's, 2026-12-15).
@@ -317,6 +318,87 @@ where it and this plan differ, the plan holds.
   messages, it moves up above it.
   Not taken: nothing was named.
 
+The open points of v1.1, answered by the owner on 2026-12-16:
+
+- **D99-A. The kinds that are judgments**, as "Toasts today" and the list of
+  `say`'s outcomes give them.
+  Not taken: D99-B, by today's tones only.
+- **D100-A. The two toasts with Show are questions**, as D78-A says.
+  Not taken: D100-B, the still-open warning an amber warning with its button.
+- **D101-C. A "Cube offline" stays until the Cube is back** (the owner's).
+  The notification kinds are as the table under "Kinds", and `cube_offline` is a
+  warning that does not time out: it stays until the Cube is back, when it is
+  taken back with `cancel()` and "Cube back" shows as a success.
+  "Cube back" can be switched off (`internal/notify/rules.go` sends it only
+  where it is on), so the page also takes the warning back when it sees the Cube
+  connected.
+  Not taken: D101-A, a warning timed as any other; D101-B, an error.
+- **D102-A. A notification takes the time of its kind**, as any message.
+  Not taken: D102-B, a notification keeps 10 s.
+- **D103-A. The arrows of the open pile are labelled** "Scroll up" and "Scroll
+  down".
+  Not taken: D103-B, the test page's "Newer messages" and "Older messages".
+- **D104-A. Keys in the open pile** (the owner's): Up and Down move by one card,
+  Page Up and Page Down by one page, Home and End to the ends.
+  With the pile closed they keep their usual meaning.
+  Not taken: nothing was named.
+- **D105-C. The keyboard opens the pile** (the owner's): when Tab or Shift+Tab
+  would reach any card, the pile opens.
+  The keyboard's focus only, not a click's.
+  Tabbing past the last one leaves and closes it, Escape closes it and puts the
+  focus back: no keyboard trap.
+  Not taken: D105-A, a card in the tab order and Enter opening the pile;
+  D105-B, only its buttons.
+- **D106-A. The app's own page takes the defaults**: medium, not staying until
+  closed, 40 %.
+  Not taken: D106-B, the settings of the server open in the app.
+- **D107-A. Question boxes and the toast**: until Block 10 the calls before four
+  questions of `connect.js` drop only the messages that have a time; from
+  Block 10 the column steps aside while a question box is open and drops
+  nothing; only a sign-out drops all.
+  Not taken: D107-B, they drop everything, as today.
+- **D108-A. `cancel()` is built, `replace()` only declared.**
+  Not taken: nothing was named.
+- **D109-A. A repeated key starts the time anew**; the card stays where it is.
+  Not taken: nothing was named.
+- **D110-A. No release is cut between Blocks 4 and 10**; if one is wanted,
+  Block 4's list gets a limit of its own for that time.
+  Not taken: nothing was named.
+- **D111-A. A call made before the parts have loaded is kept** until they are
+  there.
+  Not taken: nothing was named.
+- **D112-B. Messages are on top of boxes** (Block 10): of the password box, and
+  of a box in the browser's top layer.
+  The question boxes are the exception (D107-A).
+  Accepted: on a phone a message may cover a box's buttons until closed.
+  Not taken: D112-A, a message lies under the password box until it closes.
+- **D113-B. A text may carry tags** (the owner's): only `b`, `i`, `code` and
+  `br`, without attributes, not full HTML, read only from the app's own
+  translated texts.
+  Not taken: D113-A, a message as a string or a list of strings and `{ code }`
+  parts.
+- **D114-A. Where a tooltip has no room above, it opens under its button.**
+  Not taken: nothing was named.
+- **D115-A. The readings of the plan's author and of the page's builder are
+  built as written**: pointing at "hide previews" holds the ladder; a resting
+  focus holds as a resting mouse does (30 s); a text selected in a card stops
+  that card; a preview counts when the front card has no time.
+  A card that the keyboard reaches opens the pile instead (D105-C), so the
+  resting focus is that of the column's buttons, of a card focused by a click or
+  by the app, and of Block 4's list.
+  Not taken: nothing was named.
+- **D116-A. A caller can give a message's time** (Block 4): 0 it stays, -1 by
+  its length, even for an error or a question; left out, by its kind; any other
+  number the milliseconds, as `Result`'s `timeout` has it.
+  "Messages stay until closed" wins over -1.
+  Not taken: no caller names a time (v1.1).
+- **D117-A. Buttons and links** (Block 4): a message takes a list of buttons and
+  a list of links, left of the ×, wrapping onto a new line where they do not
+  fit; a button does its own thing and closes the message, a link opens and
+  leaves it; by convention at most two buttons; a button makes the message a
+  question, a link alone does not.
+  Not taken: one `action`, as today.
+
 Settled with no setting (the owner's, 2026-12-16): the pile is at the foot
 (D88-A), the guard after a move the page makes by itself is 1 s, and there is
 one count per kind (D93-A).
@@ -333,8 +415,11 @@ The flags, shown to the owner, who did not object:
 | a field's hint, "cannot load", "Restarting…" (a state, not a result) | off | none |
 | a toast with a result | on | as for success or error |
 | a toast with a button that does something (D78-A) | on | none: it stays |
+| a "Cube offline" notification (D101-C) | on | none: until the Cube is back |
 
-A notification's toast takes its kind's time (open point 4).
+A notification's toast takes its kind's time (D102-A),
+but a "Cube offline", which stays until the Cube is back (D101-C).
+A caller may give another time (D116-A).
 Room tiles' success lines last the automatic time and have the ×.
 The component pauses its time while the pointer or the keyboard focus is on the
 line, keeps a closed line closed when the page draws again,
@@ -353,8 +438,9 @@ plan of its own is undecided
 
 ### Open decisions
 
-None: D68 (the time), D70 (the levels) and D73 (the badge) are decided, above.
-What is still to ask is under "Open points", each with a recommendation.
+None of v1.1's: D68 (the time), D70 (the levels) and D73 (the badge) are
+decided, and D99-A to D117-A answer its open points, above.
+One new question is under "Open points", with a recommendation.
 
 ## Analysis
 
@@ -471,12 +557,12 @@ password box is open.
 | 6 | `src/profile/index.tsx`, the `onView("me")` handler, a key revoked at sign-in | 10 s | info | reading time |
 | 7 | `src/signin/Owner.tsx`, `doneToast`, setup done | 10 s | success; warning where it says the login by fingerprint was not kept | reading time |
 | 8 | `src/signin/Owner.tsx`, `doneToast`, the server is still open | 30 s, Show, `warn` | question | stays until answered or closed (D78-A) |
-| 9 | `notify.js`, `notifyToast`, a notification | 10 s | by what it reports (under "Kinds") | by its kind (open point 4) |
+| 9 | `notify.js`, `notifyToast`, a notification | 10 s | by what it reports (under "Kinds") | by its kind (D102-A); a "Cube offline" stays (D101-C) |
 
 That is nine `showToast(` call sites in six files, where the first notes spoke
 of eight; `connect.js`' `say` is one of them with 41 callers, and Block 2 added
 the fifth.
-Rows 1, 2 and 6 to 8 hold judgments about the kind (open points 1 and 2).
+Rows 1, 2 and 6 to 8 hold judgments about the kind (D99-A, D100-A).
 
 `say`'s outcomes that are neither a plain success nor an error:
 
@@ -532,23 +618,25 @@ the dimmed page of the open pile.
 In the graphite scheme the accent is gray: there the sign tells question from
 info (on a card, the question's button does).
 Texts say "question", never "action".
+A button makes a message a question, whatever kind its caller names; a link
+alone does not (D117-A).
 
 A notification is no kind of its own: it takes the kind of what it reports.
 The kinds the server sends (`internal/notify/notify.go`) map so:
 
 | Notification | Kind |
 |---|---|
-| `cube_offline` | warning (open point 3) |
+| `cube_offline` | warning, and it stays until the Cube is back (D101-C) |
 | `cube_online` | success |
 | `window_open`, `battery_low`, `battery_weak`, `frost` | warning |
-| `device_stale` | warning (open point 3) |
+| `device_stale` | warning (D101-C) |
 | `device_error` | error |
 | `server_backup_failed` | error |
 | `paired` | success |
 | `cube_found`, `update` | info |
-| `second_factor`: `wrong_code`, `recovery_used`, `codes_closed`, `off`, `reset`, `unlocked`, an event the page does not know | warning (open point 3) |
-| `second_factor`: `on`, `renewed` | success (open point 3) |
-| `second_factor`: `code` | info (open point 3) |
+| `second_factor`: `wrong_code`, `recovery_used`, `codes_closed`, `off`, `reset`, `unlocked`, an event the page does not know | warning (D101-C) |
+| `second_factor`: `on`, `renewed` | success (D101-C) |
+| `second_factor`: `code` | info (D101-C) |
 | a kind the page does not know | info |
 
 The map sits beside `notifyToast` in `notify.js`.
@@ -576,6 +664,23 @@ card width (up to 380 px, less on a narrow window so that the two steps fit).
 - The page's size values are a starting point (36 px to press and a bar of
   42 px, 44 px and 50 px on a coarse pointer); the app's own rules hold where
   they differ (24 px at the least, Block 3).
+
+#### Over boxes (D112-B)
+
+The column lies on top of every box, but for question boxes.
+
+- Above the password box: the column is outside `#page-root`, the part that box
+  makes inert, and above its layer.
+- Over a box in the browser's top layer (Restore a backup, the second factor
+  box, the app's connect boxes, and `FormsDialog` by the same rule): the column
+  moves into the open dialog, the topmost one where two are open, since outside
+  a modal dialog everything is inert.
+  It goes back when the dialog closes.
+  Checked in Chromium on 2026-12-16: a popover shown above a modal dialog from
+  outside it gets no click, one moved into the dialog does.
+- While a question box is open the column steps aside and drops nothing
+  (D107-A).
+- Accepted: on a phone a message may cover a box's buttons until it is closed.
 
 #### The front card and its bar (D84-A, D93-A)
 
@@ -607,39 +712,65 @@ From left to right it holds:
 - at its right end the pile's toggle (the three-line basket, its chevron
   flipped to open).
 
-A card's × stands bottom right on its row, and only actions and links stand left
-of it.
+A card's × stands bottom right on its row, and only buttons and links stand
+left of it.
 
 #### The card
 
 A created date-time, small and gray, above the text (in the page's language);
-an optional title in bold; the text; the actions and links left of the ×;
+an optional title in bold; the text; the buttons and links left of the ×;
 an edge in the kind's colour (the app's variables, not the page's own palette).
 The text can be selected.
 Only the copy icon copies (D87-A): `CopyPair` around the message and around each
-`<code>` of it (no part draws a `<code>` today).
+`<code>` of it, which its tags give.
 A finger or a pen held on a card gets no context menu; a right-click and the
 keyboard's menu key are unchanged; a link keeps its menu (D97-A);
 on iOS `-webkit-touch-callout: none` does the same.
 
+**Buttons and links (D117-A).**
+A message takes a list of buttons and a list of links.
+They stand left of the × and wrap onto a new line where they do not fit.
+A button does its own thing and closes the message;
+a link opens and leaves it.
+By convention a message has at most two buttons.
+A button makes it a question; a link alone does not.
+
+**Tags (D113-B).**
+A text may carry `b`, `i`, `code` and `br`, without attributes, and no other
+HTML.
+Tags are read only from the app's own translated texts, before names are filled
+in;
+a plain string (a server's error, a name, a notification's content) is never
+read for tags.
+Anything not on the list shows as written, so `users.keyShown`, with its
+`<key>`, and `serverbackup.restore.filesText`, with its `<name>`, stay as they
+are.
+Tags do not count in the reading time and are not copied;
+`br` copies as a new line.
+
 #### Time
 
 - A message's **reading time** is the number of characters of its title, text
-  and link, divided by the user's reading speed (fast 18, medium 12, slow 8
-  characters a second), in proportion; its time is that, at least 2 s and at
+  and links, tags not counted, divided by the user's reading speed (fast 18,
+  medium 12, slow 8 characters a second), in proportion, at least 2 s and at
   most 15 s (D68-J).
   At medium, a text of up to 24 characters stays 2 s, one of 60 characters 5 s,
   one of 180 or more 15 s.
   The time is read when the message is added: a change of the speed touches the
   messages added after it.
-- An error or a question has no time: it never times out.
-  With **Messages stay until closed** no success, warning or info has one
-  either.
-  No caller names a time of its own (open point 4).
+- By its kind, an error or a question has no time (it never times out), and a
+  success, warning or info has its reading time.
+  A caller may give another (D116-A): 0 it stays, -1 its reading time, for an
+  error or a question too, any other number the milliseconds.
+  With **Messages stay until closed** no message has a time, whatever its caller
+  gave.
+  In the rules below, "a success, warning or info" stands for every message that
+  has a time, and "an error or a question" for every message that has none (the
+  author's reading).
 - A new toast is a preview above the pile.
-  A success, warning or info whose reading time is up to 10 s (at medium, up to
-  120 characters) *leaves for good* after it counts down its full time as the
-  lowest preview.
+  A success, warning or info whose time is up to 10 s (at medium, a reading time
+  of up to 120 characters) *leaves for good* after it counts down its full time
+  as the lowest preview.
   Any other toast is *bound for the pile*: it runs its own 5 s from its arrival
   (D79-A), and goes into the pile, at its back, once those are used up and the
   ladder falls.
@@ -678,7 +809,9 @@ on iOS `-webkit-touch-callout: none` does the same.
 
 #### Holding
 
-The mouse over a card, a press held, the keyboard focus.
+The mouse over a card, a press held, the focus.
+From Block 11 a card that the keyboard reaches opens the pile instead, where all
+times stand (D105-C).
 
 - Holding a preview stops it and every newer one, and the front card;
   a lower counting preview finishes;
@@ -756,8 +889,28 @@ scroll the page.
 - Scrolling beside the column scrolls it, never the page; a column taller than
   the window bounces at both ends; a new toast appears at its top and the cards
   in view do not move.
-- Escape, a tap outside and the toggle close it; the keyboard must be able to
-  open it (open point 6).
+- Escape, a tap outside and the toggle close it; the keyboard opens it too
+  (below).
+
+#### The keyboard (D105-C, D104-A)
+
+- When Tab or Shift+Tab would reach a card, or a button or link in it, the pile
+  opens, a lone card's too; the focus stays on it, and the card keeps its place
+  as a tapped one does (the author's reading).
+  A focus that a click or the app gives opens nothing.
+- Tab past the last stop of the pile, or Shift+Tab before its first, leaves and
+  closes it.
+  Escape closes it and puts the focus back where it was before it came into the
+  column.
+  There is no keyboard trap.
+- In the open pile Up and Down move by one card, Page Up and Page Down by one
+  page, Home and End to the ends; the focus goes with them (the author's
+  reading).
+  In a box opened from the bar the keys are that box's.
+- With the pile closed the keys keep their usual meaning.
+- The closed column's own buttons ("hide previews", "send to the back", the
+  toggle, "?") can be reached and pressed by the keyboard without first reaching
+  a card.
 
 #### Clear all (D86-A)
 
@@ -781,7 +934,9 @@ Its text is in the six languages, formatted with the signs of the kinds, the
 line's looks and the bar's icons.
 The numbers in it (30 s, 0.5 s, 1 s, 15 s, 40 %) come from the constants and
 the settings, so that a change of one changes the text.
-The English text, the headings in bold:
+The English text, the headings in bold
+(the lines on "Cube offline", on Tab and on the keys are the author's wording
+for D101-C, D104-A and D105-C):
 
 **About these messages**
 
@@ -800,6 +955,7 @@ A notification is one of these, by what it reports.
 New messages first show above the pile.
 A success, warning or info with a short text then disappears for good.
 Longer ones, errors and questions queue in the pile at the bottom.
+A "Cube offline" is queued too: it stays until the Cube is back.
 
 At the front of the queue a message's time starts again: a success, warning or
 info leaves after its full reading time, errors and questions go to the back of
@@ -824,7 +980,10 @@ Point at a message, click or tap it to read.
   Holding one above the pile also stops the newer ones and the pile.
 - **See all messages** (the open icon):
   click or tap a message: it stays in place and flashes;
+  reach a message with Tab;
   again, Escape or a click outside closes the pile.
+  In the open pile, Up and Down move by a message, Page Up and Page Down by a
+  page, Home and End to the ends.
 - **Close a message** (× and an arrow to the right):
   its ×;
   swipe it right with finger or pen, past a third of its width.
@@ -874,17 +1033,26 @@ and while this help is open."
 
 #### What the app does with a toast it holds
 
-The author's proposal, not objected to: the app may withdraw a toast, or
-replace it, by key (`cancel()`; `replace()` only declared, D85-A); a held card
-waits for its release; in the open pile the card stays, marked *resolved*,
-until it is closed.
+The app may withdraw a toast by key with `cancel()`;
+`replace()` is only declared (D85-A, D108-A).
+The author's proposal, not objected to: a held card waits for its release, and
+in the open pile the card stays, marked *resolved*, until it is closed.
+
+**A "Cube offline" (D101-C)** has the key of its Cube and no time.
+It is taken back by `cancel()` when its Cube is back: on the `cube_online`
+notification, which then shows "Cube back" as a success, and, that notice being
+one that can be switched off, on each read of the Cubes that lists the Cube
+connected.
+The read covers every Cube of the user; the event stream does not
+("Facts that bear on the toast blocks").
 
 ### The three flows
 
 **A new toast arrives** (`createToast`).
 
 1. The call makes a handle in state `waiting`;
-   a call with the key of a toast that is there updates that toast instead.
+   a call with the key of a toast that is there updates that toast instead and
+   starts its time anew (D109-A).
 2. The pile is open: the toast stands at the top of the column, the cards in
    view do not move, no time runs; closed again, the column is seated anew.
 3. Closed, and a preview is held: the toast waits, without room, until the
@@ -944,7 +1112,7 @@ extended.
 | the store: the queue, `clear`, hold and release, the plan of times, settling, seating, arranging, the height limit, the guards | `src/shared/toaststore.ts`, with its constants in one file | new |
 | the reading time | one `autoMs` in `src/shared/time.ts`, taken by `result.tsx` and the store; the speed from a host the web page registers, as `helpHost` of `help.tsx` | existing (`msOf` of `result.tsx`) extended, D68-J |
 | the kinds: their order, colour token and sign | `src/shared/toastkinds.ts`; the notification's kind in `notify.js` | new (D92-A) |
-| the card (text, `CopyPair`, ×, actions, date-time, kind, the time line) | `src/shared/toastcard.tsx` | new; uses `IconButton`, `CopyPair`, `fmtWhen` |
+| the card (text, `CopyPair`, ×, buttons and links, date-time, kind, the time line) | `src/shared/toastcard.tsx` | new; uses `IconButton`, `CopyPair`, `fmtWhen` |
 | the list (Block 4) and the column (Block 10) and its mount | `src/shared/toasts.tsx`, mounted by `index.ts` and `connect.tsx` into `#toasts` | new |
 | `PileFront`, the bar | `src/shared/pilefront.tsx`, `toastbar.tsx` | new (D84-A, D93-A) |
 | the tooltip | `src/shared/tooltip.tsx`, used by `IconButton` and `iconButton()` | new, with its reason below |
@@ -954,6 +1122,8 @@ extended.
 | the copy icons | `CopyPair` of `copy.tsx` | existing |
 | the three settings | `prefs/Settings.tsx` (`DevRow`, `Select`, `Switch`), `SETTING_KEYS`, `SETTING_LABELS`, `SETTING_STORE`, `validSetting` and `storedSettings` of `app.js`, `docs/ui.md` "My settings" | existing, extended |
 | the icons | symbols in the sprite of `index.html` and `connect.html`; `third_party/tab-stash-icons/` with its licence and note; `internal/credits/credits.json` by `make credits` | new |
+| the tags of a translated text | `i18n.js`, beside `tNodes` (a proposal) | new (D113-B) |
+| the column's place over boxes | `src/shared/toasts.tsx`, as `showBubble` places its bubble | new (D112-B) |
 | `showToast`, `hideToast` | `components.js`, `src/plain/components.d.ts` | existing, a thin wrapper (D85-A); the plain scripts reach the parts as `MassimoParts.toast` |
 
 **Why a new tooltip.**
@@ -1008,7 +1178,7 @@ Two places where the page and the app differ:
 the page counts a time by its own characters, `Result` on `main` counts full
 twelves and 10 s more: one global function, in proportion (D68-J);
 and the page labels its scroll arrows "Newer messages" and "Older messages",
-which cards sent to the back make wrong (open point 5).
+which cards sent to the back make wrong (D103-A).
 
 ### Facts that bear on the toast blocks
 
@@ -1028,13 +1198,28 @@ which cards sent to the back make wrong (open point 5).
   `index.html` or other files of `src/` would not:
   then `gh workflow run ci.yml --ref <branch>`, or tell MobileApp what
   replaces the tests.
-- **The password box.**
-  `#toast` is inside `#page-root` (Dropdowns' Block 20), inert while the password
-  box is open: the column stays inside it, and a toast under that box cannot be
-  read or answered until it closes; its time runs on.
-- **A lone card** and the keyboard: the test page opens a lone card by a tap,
-  and has no keyboard way to do it (open point 6);
-  the real build gives a keyboard way to every action a tap has.
+- **The boxes.**
+  `#toast` is inside `#page-root` (Dropdowns' Block 20), which the password box
+  (`PageModal`) makes inert: Block 10 takes the column out of it (D112-B).
+  Restore a backup and the second factor box (`Modal`), `FormsDialog` and the
+  app's fingerprint, move and link boxes are in the browser's top layer, where
+  everything outside the dialog is inert;
+  `showBubble` already puts its bubble into such a dialog.
+  The question boxes (`Question`, `MassimoParts.confirm`) are floats under a
+  button, not dialogs.
+- **The events cover the shown Cube alone.**
+  The page's event stream is one Cube's (`connectEvents`), and the server sends
+  a Cube's notification on that Cube's streams (`streamNotification`).
+  So for a Cube that is not shown the page hears neither `connected` nor "Cube
+  offline" or "Cube back", but by Web Push (the service worker's message) where
+  this browser gets it.
+  The read of the Cubes (`loadCubes`: the poll, every `settings.poll` seconds,
+  10 by default and 2 to 3600, and the events that call it) lists every Cube of
+  the user with `connected`, so it is what covers them all (D101-C):
+  for a Cube not shown the warning goes up to a poll interval late.
+- **The keyboard.**
+  The test page opens a lone card by a tap, and has no keyboard way to do it;
+  the real build gives a keyboard way to every action a tap has (D105-C).
 - **Touch.**
   Selecting text by a long press on a touch screen is unverified, also with the
   context menu off (D97-A);
@@ -1043,11 +1228,12 @@ which cards sent to the back make wrong (open point 5).
 - **The connect page** bundles `src/shared/` (`tools/uibundle`): a shared part
   calls no global of the web page's scripts but those that page loads
   (`i18n.js`, `components.js`); the guard refuses the build otherwise.
-  It has no My settings, so its messages take the defaults (open point 7).
+  It has no My settings, so its messages take the defaults (D106-A).
 - **Before the parts have loaded** a call of `showToast` has no column:
   `parts.js` and `connect-parts.js` load after the plain scripts and before
   their pages start, so no caller of today runs earlier (to be checked in
-  Block 4; open point 12).
+  Block 4);
+  `showToast` keeps a call made early until they are there (D111-A).
 
 ### How the toast work is cut
 
@@ -1062,7 +1248,7 @@ That stands in its order, with these changes, each for a reason:
   So Block 4 carries the card and a plain list of cards, one above another,
   each counting its own time.
   The card and the store stay; Block 10 replaces the list with the column.
-  Between the two the list has no limit on how many show (open point 11).
+  Between the two the list has no limit on how many show (D110-A).
 - **Block 9 is the tooltip and the open-above place alone.**
   They reach every icon-only button of the app and have a caller at once; the
   bar's buttons and the wrapper have none before the column.
@@ -1147,17 +1333,17 @@ Where today's pages differ:
 Both are merged (#747, #746), so no block of this plan waits for them.
 What they left that matters here: the password box leaves the browser's top layer
 (`PageModal`, `#page-root` inert while it is open), and `#toast` sits inside
-`#page-root`.
+`#page-root` until Block 10 (D112-B).
 
 | Block here | Shared files | The app's page changes |
 |---|---|---|
-| 4 | `components.js`, `connect.js`, `connect.html`, `style.css`, `src/shared/` | yes |
+| 4 | `components.js`, `i18n.js`, `connect.js`, `connect.html`, `style.css`, `src/shared/` | yes |
 | 5 | `components.js`, `connect.js`, `src/shared/` | yes |
 | 6 | `shared/passwordask.tsx` | yes |
 | 7 | `shared/password.tsx` | yes |
 | 8 | `connect.html`, `connect.js`, `src/shared/` | yes |
 | 9 | `shared/icon.tsx`, `shared/menu.tsx`, `shared/popup.ts`, `components.js`, `connect.js`, `style.css` | yes |
-| 10 | `src/shared/`, `connect.html`, `style.css`, the sprite | yes |
+| 10 | `src/shared/`, `connect.html`, `connect.js`, `style.css`, the sprite | yes |
 | 11 | `shared/float.tsx`, `shared/popup.ts`, `src/shared/`, `style.css` | yes |
 | 12 | `profile/Factor.tsx` | no |
 | 13 | `shared/help.tsx`, `src/shared/`, `style.css` | yes |
@@ -1266,28 +1452,33 @@ Changes `src/shared/toast.ts`, `toaststore.ts`, `toastconst.ts`,
 `src/plain/components.d.ts`, `partials/toast.html`, `connect.html`,
 `connect.js`, `login.js`, `notify.js`, `app.js`, `style.css`,
 `src/header/send.ts`, `src/profile/send.ts`, `src/profile/index.tsx`,
-`src/signin/Owner.tsx`, `src/prefs/Settings.tsx`,
+`src/signin/Owner.tsx`, `src/prefs/Settings.tsx`, `i18n.js`,
 the six language files, `docs/ui.md`, `docs/app.md`, `docs/ui-testing.md`,
 `app/android/app/src/androidTest/kotlin/ch/metaworx/massimo/AddLinkTest.kt`,
 `CodesTest.kt`, `ListTest.kt` and `ServerCaTest.kt`, and the UI tests.
 
 1. **One time (D68-J).** `autoMs(text)` in `src/shared/time.ts`: the characters
-   of the text (a toast's: its title, text and link) divided by the reading
-   speed, in proportion, at least 2 s and at most 15 s.
+   of the text (a toast's: its title, text and links, tags not counted) divided
+   by the reading speed, in proportion, at least 2 s and at most 15 s.
    The speed is a host the web page registers, as `helpHost` of `help.tsx`
    does, medium where none is registered (the app's page).
    `result.tsx`'s `msOf` calls it and `AUTO_MS`, `AUTO_STEP_MS`, `AUTO_CHARS`,
    `AUTO_MAX_MS` go from there; `test_result_line.py`'s `stays()` and
    `test_limits.py` take the new time from one place.
 2. **The handle.** `createToast(...)` as D85-A: `id`, optional `key` (a repeated
-   key updates the toast and makes no second), `state`, `startTime` and the
-   running time gathered, `cancel()`, `replace()` declared in the interface
-   and documented as not built (it fails loudly, not silently, when called),
+   key updates the toast, makes no second and starts its time anew, D109-A),
+   `state`, `startTime` and the running time gathered, `cancel()`,
+   `replace()` declared in the interface and documented as not built (it fails
+   loudly, not silently, when called),
    and `done`, a result that says why the toast is gone (closed, timed out,
    answered, cancelled, cleared).
-3. **The kinds (D92-A).** A toast's kind is error, question (it has an action:
-   D78-A), warning, success or info.
-   `showToast(text, { title, kind, action })` replaces `tone` and `ms`;
+3. **The kinds (D92-A), buttons, links and the time (D117-A, D116-A).** A
+   toast's kind is error, question (it has a button: D78-A, whatever kind its
+   caller names), warning, success or info.
+   `showToast(text, { title, kind, buttons, links, timeout })` replaces `tone`,
+   `ms` and `action`: `buttons` a list of `{ label, run }`, `links` a list of
+   `{ label, href }` (the shapes are proposals); `timeout` 0, -1, milliseconds
+   or left out, as under "Time".
    `say(text, { kind, server })` of `connect.js` replaces `bad`;
    `notify.js` maps a notification to its kind, the table of "Kinds";
    every call site takes the kind of the table under "Toasts today".
@@ -1296,28 +1487,44 @@ the six language files, `docs/ui.md`, `docs/app.md`, `docs/ui-testing.md`,
    times and sizes named in `toastconst.ts`.
    Block 4 uses the states `preview` and `gone`; the type declares them all.
    A toast's own time counts only while its card can be seen and no hold is
-   on it; a time of none (an error, a question, or any with "Messages stay
-   until closed") never ends.
+   on it; a time of none (an error, a question or a caller's 0, or any with
+   "Messages stay until closed") never ends.
 5. **The view.** `#toasts` (a region, `aria-label` `toast.region`) replaces
    `#toast` in `partials/toast.html` and `connect.html`;
    `toasts.tsx` draws the cards as a plain list, the oldest at the foot,
    newer ones above, each counting its own time;
    `toastcard.tsx` draws the card as under "The card" (created date-time by
    `fmtWhen`, optional title, the text with `CopyPair` around the whole of it
-   and around each `<code>`, actions, ×, an edge in the kind's colour;
+   and around each `<code>`, the buttons and links left of the ×, wrapping
+   where they do not fit, ×, an edge in the kind's colour;
    `role="alert"` for an error and a question, `role="status"` for the rest:
    a proposal).
-   A message's `<code>` parts are given by the caller (open point 14).
+   **Tags (D113-B).** A reader of a translated text (`tTags(key, params)`
+   beside `tNodes` in `i18n.js`, a proposal) turns `<b>`, `<i>`, `<code>` and
+   `<br>` into parts before the names are filled in;
+   `showToast` takes a string or those parts, and never reads a string for tags.
+   Anything else shows as written;
+   tags count nothing in the reading time and are not copied, `<br>` copies as a
+   new line;
+   each `<code>` has its own copy icon;
+   the parts are drawn as elements, never by `innerHTML`.
    The old `.toast` rules and `body.signed-out #toast` go; `#toasts` is hidden
    when signed out, and its cards fit a window of 390 px.
 6. **The callers.** `showToast` of `components.js` stays, as a thin wrapper
-   that calls `MassimoParts.toast.create` and returns the handle;
-   no caller names a time.
-   `hideToast()` drops only the kinds that time out (open point 8);
+   that calls `MassimoParts.toast.create` and returns the handle, and keeps a
+   call made before the parts have loaded until they are there (D111-A).
+   Of today's callers only the "Cube offline" notification gives a time.
+   `hideToast()` drops only the messages that have a time (D107-A);
    a new `clearToasts()` drops all, for `login.js`' sign-out;
    `connect.js` keeps the handle of the toast "does not answer" in
    `conn.toast` and takes it back by `cancel()`.
    My profile's failure in line and toast closes as one.
+   **"Cube offline" (D101-C).** `notify.js` raises it with `timeout: 0` and the
+   key `cube_offline|<serial>`, and takes it back by `cancel()`: on the Cube's
+   `cube_online` notification, and on each read of the Cubes (`loadCubes` of
+   `app.js`) that lists the Cube connected.
+   That covers every Cube of the user, where the event stream covers the shown
+   one alone ("Facts that bear on the toast blocks").
 7. **The settings (D75-E).** "Messages stay until closed" (`toastStay`) and
    "Reading speed" (`readingSpeed`: `fast`, `medium`, `slow`) in
    `SETTING_KEYS`, `SETTING_LABELS`, `SETTING_STORE` and `validSetting` of
@@ -1340,14 +1547,15 @@ the six language files, `docs/ui.md`, `docs/app.md`, `docs/ui-testing.md`,
     `settings.readingSpeed.fast|medium|slow` ("Fast", "Medium", "Slow"),
     `help.readingSpeed`; the × is `action.close`.
 11. **Docs**: `docs/ui.md`: a new section "Toasts" (the model, the kinds, the
-    times), the rows of the shared parts (`toast`, `toastkinds`, `toastcard`,
-    `toasts`), "How the page is built" (the skeleton, the bundle's entries),
+    times, buttons, links and tags), the rows of the shared parts (`toast`,
+    `toastkinds`, `toastcard`, `toasts`), "How the page is built" (the skeleton,
+    the bundle's entries),
     "My settings" (the two rows), and the places that give a time
     (the passages naming 8 s, 10 s, 15 s and 30 s); `docs/app.md` (the app's
     toast); `docs/ui-testing.md` (the helpers).
 12. Fragments `Changed/claude-uicleanup-toasts.md` ("A message stays as long as
-    reading it takes, an error and a question stay until closed, and several
-    messages stack, each in its kind's colour.") and
+    reading it takes, an error and a question until closed, a \"Cube offline\"
+    until the Cube is back, and messages stack, each in its kind's colour.") and
     `Added/claude-uicleanup-toast-settings.md` ("My settings: Messages stay
     until closed, and Reading speed.").
 
@@ -1359,11 +1567,19 @@ the six language files, `docs/ui.md`, `docs/app.md`, `docs/ui-testing.md`,
   each kind's edge has its token's colour, in light and dark; a notification of
   each kind of the table takes it; two toasts stand one above the other, each
   with its own time; the pointer and the focus hold a card's time; × gives the
-  focus back; a repeated key updates the card; `cancel()` takes back the
-  connect page's "does not answer"; with "Messages stay until closed" a
-  success stays; sign-out leaves no toast for the next user; a card copies
-  its message and each `<code>` by its icon, and a click on the text copies
-  nothing; the text can be selected.
+  focus back; a repeated key updates the card and starts its time anew;
+  `cancel()` takes back the connect page's "does not answer"; with "Messages
+  stay until closed" a success stays, one with `timeout` -1 too; `timeout` 0
+  keeps a success and -1 times an error; a message with two buttons and a link
+  wraps them left of the × at 390 px, a button runs and closes it, the link
+  leaves it, and a link alone makes no question; a translated text with each tag
+  (one the test puts into the table) draws it and counts and copies without it,
+  `<br>` as a new line, and a plain string with the same shows it as written; a
+  "Cube offline" stays past any time and goes when a read of the Cubes lists its
+  Cube connected, a Cube that is not shown among them, with "Cube back" on (a
+  success follows) and off; sign-out leaves no toast for the next user; a card
+  copies its message and each `<code>` by its icon, and a click on the text
+  copies nothing; the text can be selected.
 - The files that touch toasts (list under "Toasts today") stay green.
 - `make ui`, `make ui-check`, the idioms and server tests named above, and
   CI's Android job (the four instrumented tests).
@@ -1481,7 +1697,9 @@ icon-only buttons the inventory below finds, `style.css`, `docs/ui.md`,
    for a box that is not in the popup stack (the tooltip must not close a
    menu or count in Back).
    Where there is no room above (a header's button) it opens under the button
-   (open point 15).
+   (D114-A).
+   In a dialog of the top layer the tip is drawn in that dialog, as `showBubble`
+   draws its bubble, or it would lie under the dialog.
    `Floating.above` and `Float`'s property come with Block 11, which is the
    first to use them.
    `popup.ts`'s comment "No box opens upward, but one in a modal dialog" says
@@ -1521,7 +1739,8 @@ icon-only buttons the inventory below finds, `style.css`, `docs/ui.md`,
   keyboard focus shows it at once and blur hides it; Escape hides it;
   its text is the button's `title` where it has one, else its accessible name,
   a menu's summary button among them; it stands above the button and inside
-  the window at 390 px, and under it for a button at the window's top;
+  the window at 390 px, and under it for a button at the window's top; on a
+  button in a modal dialog it shows above the dialog;
   on a touch context a 0.5 s hold shows it and the release does not press the
   button, a short tap presses it; opening a menu and the tooltip do not close
   each other.
@@ -1533,7 +1752,8 @@ icon-only buttons the inventory below finds, `style.css`, `docs/ui.md`,
 After Blocks 4 and 9.
 Changes `src/shared/toaststore.ts`, `toastconst.ts`, `toastcard.tsx` and
 `toasts.tsx`, `src/shared/pilefront.tsx` and `toastbar.tsx` (new),
-`index.html`, `connect.html` (the icon symbols), `third_party/tab-stash-icons/`
+`partials/toast.html`, `index.html` and `connect.html` (the icon symbols and
+the column's place), `connect.js`, `third_party/tab-stash-icons/`
 (new), `internal/credits/credits.json`, `src/prefs/Settings.tsx`, `app.js`,
 `style.css`, the six language files, `docs/ui.md`, `docs/ui-testing.md` and
 UI tests.
@@ -1550,6 +1770,14 @@ with the pile closed.
    direction is one parameter (D88-A; only the foot is built): the front
    card with its bar, the frames at the card's height, the previews 8 px apart,
    "hide previews"; a closed pile of two cards keeps room for one frame only.
+   **Over boxes (D112-B, D107-A),** as under "Over boxes": `#toasts` leaves
+   `#page-root` on both pages and lies above the password box's layer
+   (`.page-backdrop`, `dialog.page-modal`);
+   while a dialog of the top layer is open the column stands in the topmost
+   one, one that does not join `popup.ts`'s stack too (`FormsDialog`, those of
+   `connect.js`), goes back when it closes and is never left in a dialog that
+   leaves the page;
+   while a question box is open it steps aside.
    Times and sizes are named constants in `toastconst.ts`: the preview's 5 s,
    the 10 s of reading time that splits short from pile-bound, the 15 s turn,
    the 0.5 s hold, the 1 s guard, the 0.5 s shield, the 0.25 s crossing,
@@ -1603,7 +1831,7 @@ with the pile closed.
 11. **Docs**: `docs/ui.md` ("Toasts": the column, the times and the plan, the
     rows of `PileFront` and the bar, "My settings"), `docs/ui-testing.md`.
 12. Fragment `Added/claude-uicleanup-toast-column.md`: "Messages show as a few
-    previews over a pile that counts them by kind."
+    previews over a pile that counts them by kind, and lie on top of boxes."
 
 **Verification**
 
@@ -1626,7 +1854,10 @@ with the pile closed.
   each with a kind mark; the bar from two pile cards, none before, its counts;
   "send to the back" and "hide previews"; a `contextmenu` from a touch pointer
   is prevented, from a mouse or on a link not; "back to top" stands above the
-  column.
+  column; with the password box open a message raised then closes by its ×, and
+  so with Restore a backup open and, on the app's page, with a connect box open,
+  and a message left there is still there once the box has closed; with a
+  question box open the column is not shown, and it returns.
 - A property test with a random use of `createToast`, hold, release, close and
   the clock holds the invariants: every toast in exactly one state, the counts
   equal the cards, nothing counts while a card moves.
@@ -1659,42 +1890,54 @@ needs a sign and a count), `style.css`, the six language files, `docs/ui.md`,
    A hold, a drag, a swipe, a selection, a double click's second click or a
    press on a button or link do none of this (a bar button does only its own
    job).
-   The toggle is a button, reachable and pressed by the keyboard
-   (open point 6 for a card without a bar).
-3. **The scroll arrows**: while cards are hidden above or below, an arrow at
+   The toggle is a button, reachable and pressed by the keyboard.
+3. **The keyboard (D105-C, D104-A)**, as under "The keyboard": a card reached by
+   Tab or Shift+Tab opens the pile, a focus by a click or by the app does not;
+   Tab past the pile's ends leaves and closes it, Escape closes it and puts the
+   focus back;
+   Up, Down, Page Up, Page Down, Home and End move through the open pile and
+   keep their usual meaning while it is closed;
+   the closed column's buttons stay reachable without reaching a card.
+4. **The scroll arrows**: while cards are hidden above or below, an arrow at
    that end in the look of the "back to top" button; a press scrolls one page
    with one card of overlap, to the end where less is left; a tap where an arrow
    just vanished is ignored for 1 s.
-4. **The swipe** (D81-A): to the right, by finger or pen, the card box follows
+5. **The swipe** (D81-A): to the right, by finger or pen, the card box follows
    (the bar and the frames stay), goes at `FRACTIONS.SWIPE_COMMIT_FRACTION` (a
    third) of its width and else springs back; the page's vertical scroll
    still works (`touch-action`); no other direction does anything.
-5. **Clear all** (D86-A): the basket with a raised X in the bar, only while the
+6. **Clear all** (D86-A): the basket with a raised X in the bar, only while the
    pile is open, opens a `Float` box above it, right-aligned, with a `Choices`
    (`look: "check"`) row for each kind present (sign, name, count), in the order
    of D92-A;
-   `Floating` and `Float` gain `above`; the box's button says "Clear N
-   messages", is off with none checked, and the box has Cancel.
+   `Floating` and `Float` gain `above`, in a dialog too (`inWindow`); the box's
+   button says "Clear N messages", is off with none checked, and the box has
+   Cancel.
    Closing it by Cancel, Escape or a press outside leaves the pile; the
    focus returns to the button that opened it.
-6. **`cancel()` of a toast in the open pile** leaves the card, marked
-   "resolved", until it is closed (a proposal, open point 9).
-7. **Texts**: `toast.pile.open` ("Open all messages"), `toast.pile.close`
+7. **`cancel()` of a toast in the open pile** leaves the card, marked
+   "resolved", until it is closed (a proposal).
+8. **Texts**: `toast.pile.open` ("Open all messages"), `toast.pile.close`
    ("Close the pile"), `toast.scrollUp` ("Scroll up"), `toast.scrollDown`
-   ("Scroll down") (open point 5), `toast.clearAll` ("Clear all"),
+   ("Scroll down") (D103-A), `toast.clearAll` ("Clear all"),
    `toast.clear.title` ("Clear messages?"), `toast.clear.yes.one|other`
    ("Clear {n} message" / "Clear {n} messages", Polish also `.few|.many`),
    `toast.resolved` ("Resolved"); Cancel is `action.cancel`.
-8. **Docs** and fragment `Added/claude-uicleanup-toast-pile.md`: "The message
-   pile opens to show every message, a swipe to the right closes one, and
-   Clear all asks which kinds to clear."
+9. **Docs** and fragment `Added/claude-uicleanup-toast-pile.md`: "The message
+   pile opens to show every message, by a tap or the keyboard, a swipe to the
+   right closes one, and Clear all asks which kinds to clear."
 
 **Verification**
 
 - `tools/ui-test/test_toast_pile.py`, in four cases: open and close by tap (a
-  lone card too), toggle, Escape and a tap outside; the tapped card keeps its
-  place and flashes; a gap tap flashes two; the arrows show while cards are
-  hidden, a press moves a page, a tap where one vanished does nothing for 1 s;
+  lone card too), toggle, Escape and a tap outside; Tab and Shift+Tab into the
+  column open it, a click's focus does not, Tab past the end closes it, Escape
+  closes it with the focus back where it was; the keys move by a card, by a page
+  and to the ends, and scroll the page while the pile is closed; the closed
+  column's buttons are pressed by the keyboard without opening it; the tapped
+  card keeps its place and flashes; a gap tap flashes two; the arrows show
+  while cards are hidden, a press moves a page, a tap where one vanished does
+  nothing for 1 s;
   a selection and a button press do not toggle; a swipe to the right closes at
   a third and springs back before (driven by touch events through the browser's
   protocol, since a mouse drag selects text), a swipe down or left does
@@ -1790,8 +2033,10 @@ tests.
 
 A block that shares a file with one still open merges `main` after it:
 Blocks 6 and 12 share `profile/Factor.tsx`.
-No release is cut between Block 4 and Block 11 without the owner's word:
-until Block 10, the list shows every message without a limit (open point 11).
+No release is cut between Blocks 4 and 10 (D110-A): until Block 10 the list
+shows every message without a limit.
+Nor before Block 11 without the owner's word: until then the pile cannot be
+opened.
 
 ### Who is told
 
@@ -1810,102 +2055,29 @@ plan waits for them.
 
 ### Open points
 
-Each is a question with a recommendation, the recommended option first.
-1 to 4, 7 and 8 are asked before Block 4 starts, 15 before Block 9, and 5 and 6
-before Block 11.
+One question, new in v1.2, with its recommendation first.
+It can be taken before Block 4 is merged.
 
-1. **The kinds that are judgments.**
-   The table under "Toasts today" and the list of `say`'s outcomes give the
-   partial outcomes of the app (warning where a key or a session stays and the
-   user may act, info where the app finishes it by itself), the discovery with
-   nothing or without Show as info, the setup with the login not kept as a
-   warning and the key revoked at sign-in as info.
-   - **A (recommended).** Those, as written.
-   - **B.** By today's tones only: an error where `bad`, a warning where
-     `warn`, a question where there is an action, a success for everything
-     else.
-2. **The two toasts with Show.**
-   D78-A makes a toast with a button a question (blue, never times out):
-   "Cubes found" and the warning that the server is still open.
-   - **A (recommended).** Both questions, as D78-A says.
-   - **B.** The still-open warning is a warning (amber) with its button, and
-     never times out either.
-3. **The notification kinds that are judgments.**
-   - **A (recommended).** As the table under "Kinds": `cube_offline` a warning
-     (it often ends by itself, and "Cube back" follows), `device_stale` a
-     warning, and `second_factor` by its event.
-   - **B.** `cube_offline` an error: something went wrong, and it stays until
-     closed; the rest as A.
-4. **A notification's own 10 s** (today).
-   - **A (recommended).** No: it takes the time of its kind, as any message.
-   - **B.** A notification keeps 10 s.
-5. **The arrow labels of the open pile.**
-   - **A (recommended).** "Scroll up" and "Scroll down".
-   - **B.** As the test page has them, "Newer messages" and "Older messages",
-     though a card sent to the back makes that wrong.
-6. **The keyboard and a card.**
-   A tap on a card opens the pile, a lone card's too; the test page has no
-   keyboard way for a card without a bar.
-   - **A (recommended).** A card is in the tab order, and Enter opens the pile
-     as a tap does.
-   - **B.** Only its buttons: a lone card's pile cannot be opened by the
-     keyboard.
-7. **The app's own page** (`connect.html`) has no settings.
-   - **A (recommended).** Its messages take the defaults: medium, not staying
-     until closed, 40 %.
-   - **B.** It takes them from the settings of the server open in the app,
-     which the app does not read today.
-8. **`connect.js` hides the toast before four questions**, the sign-out from
-   everywhere among them, because the box may reach the foot, where the toast
-   would cover it; with a stack that would drop errors the user has not read.
-   - **A (recommended).** Until Block 10 these calls drop only the kinds that
-     time out; from Block 10 the column steps aside while a question box is open
-     and drops nothing; only a sign-out drops all.
-   - **B.** They drop everything, as today they drop the one toast.
-9. **`cancel()` and `replace()`.**
-   The owner's notes have `replace()` typed and documented, not built.
-   Recommended: build `cancel()` (the connect page's probe needs it), declare
-   `replace()` only.
-10. **Does a repeated key restart the time?**
-    Recommended: yes, an updated message is news; it stays where it stands.
-11. **The window between Blocks 4 and 10.**
-    Until the column, the list has no limit on how many show.
-    Recommended: cut no release between them; if the owner wants one, Block 4's
-    list gets a limit of its own for that time.
-12. **A toast raised before `parts.js` has loaded.**
-    No caller of today runs before the parts; Block 4's builder checks the order
-    on both pages, and `showToast` keeps a call made early until the parts are
-    there.
-    Recommended: so.
-13. **Toasts under the password box.**
-    `#toasts` is inside `#page-root`, inert while the password box is open
-    (Dropdowns' Block 20): an error raised then cannot be read or closed until
-    the box closes.
-    Recommended: accept; an error never times out.
-14. **How a caller gives a `<code>` of a message.**
-    No part draws a `<code>` today.
-    Recommended: the text is a string or a list of strings and `{ code }`
-    parts.
-15. **The tooltip where there is no room above** (a button at the window's top).
-    Recommended: it opens under the button.
-16. **Readings of the plan's author and of the page's builder**: pointing at
-    "hide previews" holds the ladder; a resting focus holds as a resting mouse
-    does (30 s); a text selected in a card stops that card; a preview counts
-    when the front card has no time.
-    Recommended: build as written.
-17. **Carried from v1.0.**
-    After a rollback to a binary of 202 and back, the date can be older than the
-    password (accepted in Block 1; no action);
-    a password set before this release has no date until it is changed;
-    the app shows Blocks 3 to 13 only with a new build of it;
-    Dropdowns' open point 16, "AP UI cleanup & consistency", is answered by this
-    plan, its own plan being left as it is.
+20. **"Cube offline" and "Cube back" for a Cube that is not shown.**
+    The page's stream is the shown Cube's, so it hears them for another Cube by
+    Web Push alone ("Facts that bear on the toast blocks").
+    - **A (recommended).** As today: this plan changes no server code for it;
+      the warning, where it shows, goes by the read of the Cubes.
+    - **B.** The server sends a user's notification of any Cube on every stream
+      the user has open (`streamNotification`, with `docs/api-v1.md`), in Block 4,
+      so that the page shows both for every Cube.
+
+**Carried from v1.0**, no question:
+after a rollback to a binary of 202 and back, the date can be older than the
+password (accepted in Block 1; no action);
+a password set before this release has no date until it is changed;
+the app shows Blocks 3 to 13 only with a new build of it;
+Dropdowns' open point 16, "AP UI cleanup & consistency", is answered by this
+plan, its own plan being left as it is.
 
 ## Proposed commit messages
 
-- The plan: `chore(aps): +UiCleanup v1.1`
-  (the commit also removes the NOTE "NOTE UiCleanup v1.0: toasts stack",
-  which this revision folds in)
+- The plan: `chore(aps): +UiCleanup v1.2`
 - Block 4: `feat(ui): Toasts stack, an error stays, and a message's time fits
   its text`
 - Block 5: `feat(ui): The page's own result lines are the shared one`
@@ -1947,3 +2119,12 @@ its block's commit, at most 101 characters in all.
   Blocks 5 to 8 are as before, their bases updated (Dropdowns' Blocks 20 and 21
   merged) and Block 8 built as shared parts.
   Open: the open points above.
+- v1.2 (2026-12-16): by `PLAN++`, after the owner answered every open point of
+  v1.1: D99-A to D117-A.
+  New against v1.1: a "Cube offline" stays until the Cube is back (D101-C);
+  keys in the open pile, and a card that the keyboard reaches opens it (D104-A,
+  D105-C); messages lie on top of boxes (D112-B); a text may carry a few tags
+  (D113-B); a caller can give a time (D116-A); lists of buttons and of links
+  (D117-A).
+  Blocks 4 and 9 to 11 are amended; no block is added or renumbered.
+  Open: one new question (a Cube that is not shown).
