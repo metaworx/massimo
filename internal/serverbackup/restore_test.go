@@ -32,7 +32,7 @@ type restoreSide struct {
 
 func newRestoreSide(t *testing.T) restoreSide {
 	t.Helper()
-	st := storekit.Open(t, "")
+	st := storekit.Box(t, "")
 	r, _ := keyOf(t, KindX25519, "the new box")
 	if _, err := st.AddServerBackupKey(context.Background(), store.ServerBackupKey{Label: r.Label, Recipient: r.Line, Fingerprint: r.Fingerprint, Kind: string(r.Kind)}, "", 0); err != nil {
 		t.Fatal(err)

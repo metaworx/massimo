@@ -16,7 +16,8 @@ import (
 // its own user, can read (docs/store.md, "The key file"). It does
 // nothing where ref is not there or the owner is the same, and it is
 // best effort: a process that may not change an owner leaves the file
-// its own.
+// its own. A link at path is not followed: whoever writes the directory
+// could put one there to have another file given away.
 func chownLike(path, ref string) {
 	fi, err := os.Stat(ref)
 	if err != nil {
@@ -26,5 +27,5 @@ func chownLike(path, ref string) {
 	if !ok || (int(st.Uid) == os.Getuid() && int(st.Gid) == os.Getgid()) {
 		return
 	}
-	_ = os.Chown(path, int(st.Uid), int(st.Gid))
+	_ = os.Lchown(path, int(st.Uid), int(st.Gid))
 }

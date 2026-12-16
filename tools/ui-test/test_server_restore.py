@@ -14,7 +14,9 @@ file this server cannot write, off with why, the TLS files; a restore
 refused with the rows missing; a restore whose server restarts, followed
 until it is back (/healthz stubbed), with its Cube offered to the Cube
 restore; a restore asked for the password, answered in the page's
-dialog (AP KeyLife v1.3, Block 10). The four cases share the server,
+dialog (AP KeyLife v1.3, Block 10); a backup from before the server's
+key, what users and sign-in add listed and confirmed by its own button
+(the owner's decisions of 2026-12-16). The four cases share the server,
 so each test starts from nothing and takes away what it made
 (test_server_backups.clean)."""
 import json
@@ -570,6 +572,104 @@ def test_restore_asks_for_the_password(page, case, watch):
         assert done.locator(".sb-restore-what li").all_inner_texts() == [page_text(page, "serverbackup.restore.scope.settings")], "its outcome"
         done.locator("button.primary").click()
         assert wait_until(page, f"!document.querySelector('{DIALOG}').open", 5), "Close closes it"
+    finally:
+        page.unroute(RESTORE)
+        page.unroute(PLAN)
+        backups_cleaned()
+    show_view(page, "tiles")
+
+
+def test_restore_of_a_backup_from_before_the_key(page, case, watch):
+    """A backup from before this server's key (the plan stubbed): a note
+    says that nothing in it that lets someone in comes back, and the
+    identity is off with why; with users and sign-in ticked, what they
+    would add is listed, each account with its role and each sign-in
+    provider with its issuer and client id, and confirmed by its own
+    button before the confirmation; the restore carries the confirmed
+    list's hash, a list changed meanwhile goes back to the choice, and the
+    outcome says that the accounts added have no password."""
+    watch.expected.append(("/restore", 409))
+    uuid, _ = made_backup(case)
+    added = {"accounts": [{"name": "bob", "display_name": "Bob", "role": "viewer", "role_name": "", "disabled": False},
+                          {"name": "eve", "display_name": "", "role": "cleaner", "role_name": "Owner", "new_role": True, "disabled": True}],
+             "providers": [{"key": "example", "name": "Example", "issuer": "https://id.example.invalid", "client_id": "massimo", "scopes": "openid",
+                            "auto_domains": [], "groups_claim": "groups", "allowed_groups": ["family"]}],
+             "roles": ["cleaner"], "integrations": [{"name": "Home", "kind": "homeassistant", "url": "https://ha.example.invalid",
+                                                     "instance_id": "0123456789abcdef", "app_version": "1.0", "users": ["Home"]}],
+             "hash": "0123abcd"}
+    why = "this backup is from before this box's key"
+    sent, posts = [], []
+    stub_plan(page, uuid, sent, restricted=True, identity_refused=why, identity_refused_code="server_restore_restricted",
+              env=False, tls=0, env_refused="", report={"tables": [], "accounts_only": added})
+
+    def restore(route):
+        posts.append(route.request.post_data_json)
+        if len(posts) == 1:
+            route.fulfill(status=409, content_type="application/json", body=json.dumps(
+                {"error": "store: what would come back is not the list that was confirmed", "code": "server_restore_accounts_changed"}))
+            return
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "restart": {"started": False, "blocked": ""}, "scopes": ["users"], "report": {"accounts_only": added}, "files": []}))
+    safe_route(page, RESTORE, restore)
+
+    def to_accounts():
+        page.locator("#sb-restore-next").click()
+        accounts = page.locator(".sb-restore-accounts")
+        accounts.wait_for(timeout=scaled_ms(10))
+        return accounts
+
+    try:
+        dialog = open_dialog(page, uuid)
+        page.fill("#sb-restore-key", "AGE-SECRET-KEY-1PLACEHOLDER")
+        page.locator("#sb-restore-open").click()
+        page.locator(".sb-restore-choose").wait_for(timeout=scaled_ms(10))
+        assert page.locator("#sb-restore-restricted").inner_text() == page_text(page, "serverbackup.restore.restricted")
+        assert page.locator("#sb-restore-identity").is_disabled(), "no identity of such a backup"
+        assert page.locator("#sb-restore-identity-off").inner_text() == page_text(page, "err.server_restore_restricted")
+
+        # integrations alone are confirmed too
+        tick(page, "sb-restore-scope-integrations")
+        to_accounts().locator(".form-cancel").click()
+        page.locator(".sb-restore-choose").wait_for()
+        tick(page, "sb-restore-scope-integrations")
+
+        tick(page, "sb-restore-scope-users")
+        accounts = to_accounts()
+        assert "sb-restore-h" in focused(page), "the list's heading takes the focus"
+        # the role each gets, a new one said to be new and without any right
+        new_role = page.evaluate("a => t('serverbackup.restore.newRole', a)", {"role": "Owner", "key": "cleaner"})
+        assert accounts.locator(".sb-restore-added-accounts li").all_inner_texts() == [
+            page_text(page, "serverbackup.restore.account", name="Bob (bob)", role=page_text(page, "role.viewer")),
+            page_text(page, "serverbackup.restore.accountOff", name="eve", role=new_role)]
+        provider = accounts.locator(".sb-restore-added-providers li").inner_text()
+        assert page_text(page, "serverbackup.restore.provider", name="Example", issuer="https://id.example.invalid", client="massimo") in provider, provider
+        limits = page_text(page, "serverbackup.restore.providerLimits", scopes="openid", domains=page_text(page, "serverbackup.restore.any"),
+                           claim="groups", groups="family")
+        assert limits in provider, f"what restricts it: {provider}"
+        where = page_text(page, "serverbackup.restore.integrationMore", url="https://ha.example.invalid", instance="0123456789abcdef", version="1.0",
+                          users="Home")
+        assert where in accounts.locator(".sb-restore-added-integrations li").inner_text()
+        named_buttons(page, "the accounts a restore adds")
+        assert dialog.evaluate("(d) => d.scrollWidth <= d.clientWidth"), "nothing wider than the dialog"
+        assert not posts, "nothing sent yet"
+        page.locator("#sb-restore-accounts-confirm").click()
+        confirm = page.locator(".sb-restore-confirm")
+        confirm.wait_for(timeout=scaled_ms(10))
+        assert page_text(page, "serverbackup.restore.restrictedReplaces") in confirm.inner_text()
+        page.locator("#sb-restore-run").click()
+        refused = page.locator(".sb-restore-refused")
+        refused.wait_for(timeout=scaled_ms(10))
+        assert page.locator(".sb-restore-choose").count() == 1, "back to the choice, to read the list again"
+        assert posts[0]["accounts_confirm"] == added["hash"], posts
+        assert "accounts_confirm" not in sent[-1], f"a plan confirms nothing: {sent[-1]}"
+
+        to_accounts()
+        page.locator("#sb-restore-accounts-confirm").click()
+        page.locator("#sb-restore-run").click()
+        done = page.locator(".sb-restore-done")
+        done.wait_for(timeout=scaled_ms(10))
+        assert page.locator("#sb-restore-no-passwords").inner_text() == page_text(page, "serverbackup.restore.restrictedDone")
+        done.locator("button.primary").click()
     finally:
         page.unroute(RESTORE)
         page.unroute(PLAN)

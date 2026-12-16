@@ -27,7 +27,7 @@
     "fingerprint": "SHA256:xPGHS1bhhV5aswfFKi1TQPt6kvWMO8pRi3GcJUm4zeo"
   },
   "certificates": {
-    "note": "Made from the CA key above (docs/store.md, \"The box's certificate authority\"; docs/api-v1.md, \"Key statements\"): the CA certificate's subject, subject key identifier and limit for the short name and the added names (server authentication the one purpose), and a hand-over statement signed by the key of the certificate given.",
+    "note": "Made from the CA key above (docs/store.md, \"The box's certificate authority\"; docs/api-v1.md, \"Key statements\"): the CA certificate's subject, subject key identifier and limit for the short name and the added names (server authentication the one purpose), a hand-over statement signed by the key of the certificate given, and the statement of a new key, signed by the CA key, which names a second CA key, made up for the tests.",
     "ca_subject": "Massimo box CA e1024017",
     "ca_subject_key_id_hex": "cfd3d1532a07496d0af8af03edbe2ee6c677c077",
     "short_name": "sample-box",
@@ -66,6 +66,15 @@
       "certificate_der_base64": "MIIBkzCCATigAwIBAgIRALO9hP3V8qHReMvQYQ1C9Q8wCgYIKoZIzj0EAwIwGzEZMBcGA1UEAxMQc2FtcGxlLWJveC5sb2NhbDAeFw0yNjEyMTQwODMzMTlaFw0yOTAzMTgwODMzMTlaMBsxGTAXBgNVBAMTEHNhbXBsZS1ib3gubG9jYWwwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARqs+OuBFOHrx+9R3DoSu79Z2eU92nkCfBkXYN3rTaVlx8oZuQ9/z5yR5TibAUMDRlWveuOfUv6RAkXMPbRD0eZo10wWzAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwEwDAYDVR0TAQH/BAIwADAmBgNVHREEHzAdghBzYW1wbGUtYm94LmxvY2Fsgglsb2NhbGhvc3QwCgYIKoZIzj0EAwIDSQAwRgIhALN66TKEdFN947xihhSAq873keZIZjWbBFoMUptdVziGAiEAlD48EPIVkdWDUPqwOQpsYaVbBgDzUNGsj7I2yMVC/aw=",
       "text_base64": "bWFzc2ltbyBrZXkgc3RhdGVtZW50IHYxCmNlcnRpZmljYXRlCjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAwMQpTSEEyNTY6RTc6Q0E6RDQ6QTk6MEM6RUM6RTg6MUM6MEQ6RDY6NUI6M0M6QUU6RDE6NDA6QjQ6M0U6QzM6REE6M0Y6QkQ6RkM6Q0I6MEY6QzU6MDA6QTY6QjY6MDI6NTg6QzQ6QjkKTUZrd0V3WUhLb1pJemowQ0FRWUlLb1pJemowREFRY0RRZ0FFNjlxSkEwcGlTN05IYWJBa0FRWGt3Uk1oV0Z5U3BDd3JxR0J3aUY5T1JXNkNFWUNoaVIzWCszMWtGVUNYZWt6VjZwMkJ1TFdEb3lidFJHYjNYdk9yb0E9PQoyMDI2LTEyLTE0",
       "signature_base64": "MEYCIQD+4uLHL1N01ZVvUZ1q1cXi/Sf1w1Uklhp7HHCVitT43AIhAJOmdLx8+MpvcJ4bN2oQiilpKcSGioMknyqfskQjAzPq"
+    },
+    "new_key": {
+      "node_id": "00000000-0000-7000-8000-000000000001",
+      "day": "2026-12-14",
+      "new_private_hex": "44bf171acfb87ffa4e8588a095008dee6d7503d8834fc4d4f5813b6ab5063410",
+      "new_public_spki_der_base64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHTj2rfG07sJ4mYj2KpyM+H/bQSGW17wABh+OoA4JupbZCqrBZoI+gDJvbumB5A2LLPAgJN/yE5Anr9Mm8mN4hA==",
+      "new_fingerprint": "SHA256:czKGlmoRmts1dpwjGGP+x2Q+m5EeFpgaqaFIGFXMTTY",
+      "text_base64": "bWFzc2ltbyBrZXkgc3RhdGVtZW50IHYxCmNhCjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAwMQpTSEEyNTY6NFFKQUYvR1o4dVFaVkdYcmx6aHJpNHh6dXUzSkduaERlUTdQY3J5M0k0dwpNRmt3RXdZSEtvWkl6ajBDQVFZSUtvWkl6ajBEQVFjRFFnQUVIVGoycmZHMDdzSjRtWWoyS3B5TStIL2JRU0dXMTd3QUJoK09vQTRKdXBiWkNxckJab0krZ0RKdmJ1bUI1QTJMTFBBZ0pOL3lFNUFucjlNbThtTjRoQT09CjIwMjYtMTItMTQ=",
+      "signature_base64": "MEUCICG2rE/mYjis1bpc1bWSIja8W+kfiZSPu59MRb7ql3qTAiEAja0/gg7FRd1kHlzRX5y6hiVGyJmUCuMydsHl/RloYUc="
     }
   }
 }

@@ -78,14 +78,21 @@ func scanProvider(row scanner) (AuthProvider, error) {
 		return AuthProvider{}, err
 	}
 	p.kept = p.ClientSecret
-	var list []string
-	json.Unmarshal([]byte(domains), &list) // a JSON list (migration 0024); anything else is none
-	p.AutoDomains = splitDomains(strings.Join(list, ","))
-	if json.Unmarshal([]byte(allowed), &p.AllowedGroups) != nil || p.AllowedGroups == nil {
-		p.AllowedGroups = []string{}
-	}
+	p.AutoDomains, p.AllowedGroups = providerLists(domains, allowed)
 	p.CreatedAt, p.UpdatedAt = parseTime(created), parseTime(updated)
 	return p, nil
+}
+
+// providerLists reads a provider's auto_domains and allowed_groups as the
+// table keeps them, JSON lists (migration 0024); anything else is none,
+// which restricts nothing.
+func providerLists(domains, allowed string) (auto, groups []string) {
+	var list []string
+	json.Unmarshal([]byte(domains), &list)
+	if json.Unmarshal([]byte(allowed), &groups) != nil || groups == nil {
+		groups = []string{}
+	}
+	return splitDomains(strings.Join(list, ",")), groups
 }
 
 // splitDomains reads a comma-separated list of domains: lower case,

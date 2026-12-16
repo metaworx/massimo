@@ -85,6 +85,12 @@ export interface PushSubscription {
   current: boolean;
 }
 
+export interface PushRenewal {
+  /** The SHA-256 of the old subscription's endpoint, in hexadecimal */
+  id: string;
+  label: string;
+}
+
 /**
  * queued, the request is running and nothing went to the Cube yet; sent, a step
  * went to the Cube, or the request was answered 202 and its run goes on;
@@ -2356,9 +2362,10 @@ export interface ServerProof {
 export interface KeyStatement {
   /**
    * What is signed, six lines joined by newlines: massimo key statement v1, the
-   * kind (certificate), the node id, the SHA-256 the app has pinned (of that
-   * certificate, as SHA256: and colon-separated hex), the CA's public key
-   * (SubjectPublicKeyInfo) in base64, the day.
+   * kind (certificate or ca), the node id, what the app has pinned (for
+   * certificate the certificate, as SHA256: and colon-separated hex; for ca the
+   * CA key before, as SHA256: and unpadded base64 of its SubjectPublicKeyInfo's
+   * SHA-256), the CA's public key (SubjectPublicKeyInfo) in base64, the day.
    */
   text: string;
   /**
@@ -2371,6 +2378,11 @@ export interface KeyStatement {
    * @format byte
    */
   certificate?: string;
+  /**
+   * For the kind ca, the CA key that signed, SubjectPublicKeyInfo in base64.
+   * @format byte
+   */
+  key?: string;
 }
 
 export interface Cube {
@@ -3297,8 +3309,8 @@ export interface ServerBackupList {
     /**
      * While the warning is open, but for a new_key: any backup made before
      * still holds the key file; the keys derived from it, the box's CA
-     * included, are known to whoever can open one; a new key, a later release's
-     * command, closes that
+     * included, are known to whoever can open one; a new key closes that
+     * (massimo store new-key, with the server stopped)
      */
     note?: string;
   };
@@ -3527,6 +3539,12 @@ export interface ServerRestoreRequest {
   env?: boolean;
   /** Put the backup's TLS files where this server keeps its own */
   tls?: boolean;
+  /**
+   * report.accounts_only.hash of the plan: it confirms what users and sign-in
+   * and integrations of a restricted backup bring back (docs/store.md, "A
+   * backup from before the box's key")
+   */
+  accounts_confirm?: string;
 }
 
 export interface ServerRestoreReport {
@@ -3559,6 +3577,59 @@ export interface ServerRestoreReport {
   /** Sealed secrets that did not open, each to be entered again */
   secrets_lost?: number;
   cubes?: ServerRestoreCube[];
+  /**
+   * For a restricted backup, what it adds that is not here (docs/store.md, "A
+   * backup from before the box's key"); absent for any other
+   */
+  accounts_only?: {
+    accounts?: {
+      name?: string;
+      display_name?: string;
+      role?: string;
+      /**
+       * The name of the role the account gets here, as this server has it;
+       * empty for a built-in role under its own name
+       */
+      role_name?: string;
+      /** The role comes with the account, without capabilities */
+      new_role?: boolean;
+      disabled?: boolean;
+      /** When the account ends; absent for one that does not */
+      expires_at?: string;
+    }[];
+    /** Sign-in providers, added disabled, without their client secret */
+    providers?: {
+      key?: string;
+      name?: string;
+      issuer?: string;
+      client_id?: string;
+      scopes?: string;
+      /** Empty for any */
+      auto_domains?: string[];
+      groups_claim?: string;
+      /** Empty for any */
+      allowed_groups?: string[];
+    }[];
+    /** Roles the accounts need that are not here, added without capabilities */
+    roles?: string[];
+    /** Integrations added disabled and without keys */
+    integrations?: {
+      name?: string;
+      kind?: string;
+      url?: string;
+      instance_id?: string;
+      app_version?: string;
+      /**
+       * The integration's own users that come with it, by their display names
+       */
+      users?: string[];
+    }[];
+    /**
+     * What accounts_confirm takes: over every value users, sign-in and
+     * integrations would write
+     */
+    hash?: string;
+  };
 }
 
 export interface ServerRestoreCount {
@@ -3633,6 +3704,20 @@ export interface ServerRestorePlan {
   env?: boolean;
   /** The TLS files it holds */
   tls?: number;
+  /**
+   * The backup names this box and is not signed with its current key: nothing
+   * of it that lets someone in is restored
+   */
+  restricted?: boolean;
+  /** Why the backup's identity cannot be taken; empty where it can */
+  identity_refused?: string;
+  /**
+   * The code of identity_refused, where it has one (docs/api-v1.md, "Error
+   * codes")
+   */
+  identity_refused_code?: string;
+  /** The params of identity_refused_code, by name */
+  identity_refused_params?: Record<string, unknown>;
   /**
    * Why the env file could not be put in place on this server, asked for or
    * not; empty where it could or the backup holds none

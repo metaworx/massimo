@@ -29,7 +29,7 @@ const (
 	// OccasionOptionGone is a start without the option after a start
 	// that had it.
 	OccasionOptionGone = "option_gone"
-	// OccasionNewKey is a new key file (Block 12), a new file to keep.
+	// OccasionNewKey is a new key file (NewKey), a new file to keep.
 	OccasionNewKey = "new_key"
 )
 
@@ -40,7 +40,7 @@ type KeyWarning struct {
 	// Occasion is what raised it last, one of the Occasion constants.
 	Occasion string `json:"occasion,omitempty"`
 	// Pending is a warning raised in the store, by a command that runs
-	// with the server stopped (Block 12), whose log line the server
+	// with the server stopped (NewKey), whose log line the server
 	// writes at its next start.
 	Pending bool      `json:"pending,omitempty"`
 	Raised  time.Time `json:"raised,omitempty"`
@@ -66,7 +66,7 @@ func (s *Store) KeyWarning(ctx context.Context) (KeyWarning, error) {
 // the occasions that run into each other, but a new key (OccasionNewKey)
 // is a new file to keep and opens it again. The log line is the
 // server's, at its start (Pending); a command with the server stopped
-// calls this, as Block 12's will.
+// calls this, or writes the state itself (NewKey).
 func (s *Store) RaiseKeyWarning(ctx context.Context, occasion string) (bool, error) {
 	s.keyMu.Lock()
 	defer s.keyMu.Unlock()

@@ -1125,6 +1125,10 @@ func (s *Server) Run(ctx context.Context) error {
 		go func() { defer s.wg.Done(); s.updateLoop(ctx) }()
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.serverBackupLoop(ctx) }()
+		if !s.opts.Store.ReadOnly() {
+			s.wg.Add(1)
+			go func() { defer s.wg.Done(); s.sendLastPush(ctx) }()
+		}
 	}
 	<-ctx.Done()
 	s.logStopping() // before the writer stops, which writes it
@@ -1744,6 +1748,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/push/vapid", "read", s.getVAPID)
 	api("GET /api/v1/me/push", "notifications", s.listPush)
 	api("POST /api/v1/me/push", "notifications", s.addPush)
+	api("GET /api/v1/me/push/renewals", "notifications", s.listPushRenewals)
 	api("DELETE /api/v1/me/push/{id}", "any", s.deletePush)
 	api("GET /api/v1/users", "users", s.listUsers)
 	api("POST /api/v1/users", "users", s.postUser)

@@ -1,4 +1,4 @@
-# AP ServerTrust v1.2: One key, one CA
+# AP ServerTrust v1.3: One key, one CA
 
 ## TL;DR
 
@@ -13,10 +13,12 @@ Plain HTTP ends for everything but the machine itself and trusted proxies.
   a server with a CA gets no question
 - public or proxied address: node id alone → a signed answer
 - a key learned at a public address only narrows;
-  its LAN address stays closed until Block 13, if its first step allows
-  (release: D41, open)
+  its LAN address: closed → open through a relay on the box and a proxy
+  inside the app, in the same release
 - first contact: also a link; a stolen key: a command, apps follow
-- state: Blocks 1 to 7 merged, Block 8 in #764, the rest to build
+- open: D43, how the app host's pages are published
+- state: Blocks 1 to 8 merged; 10's app side open (#768), its host after D43;
+  next 12, then 13, then 9
 
 ### Blocks
 
@@ -52,8 +54,8 @@ where it and this plan differ, this plan holds.
 
 ### Decisions
 
-The owner's, on 2026-12-13 to 2026-12-15; the next is D42.
-D41 is open (below).
+The owner's, on 2026-12-13 to 2026-12-16; the next is D44.
+D43 is open (below).
 
 Taken:
 
@@ -257,8 +259,25 @@ Taken:
   It adopts D40-E only where the box already holds the public certificate
   itself (Block 5 serves it by name already, so for such a box only the app's
   side is new) and adds the relay for the proxied case.
-  Block 13 first settles how the WebView reaches the address, and the owner
-  decides after that whether it stays as designed.
+  Its first step, how the WebView reaches the address, is done,
+  and the owner's decision after it is D42-A.
+- **D41-A.**
+  Block 13 lands in the same release as Blocks 4 to 10 and 12,
+  and the review of the whole waits for it,
+  unless the owner drops or changes Block 13 after its first step.
+  He kept it after that step (D42-A), so it ships with the release.
+  Not taken: a later release for Block 13,
+  the review of the whole not waiting for it (B).
+- **D42-A.**
+  Block 13 stays.
+  The app side is route 2b of its first step:
+  a `CONNECT` proxy inside the app, on 127.0.0.1,
+  set with `androidx.webkit` `ProxyController`,
+  which splices to the box's LAN address.
+  Route 3, split-horizon DNS on the LAN,
+  is documented as an option on the same relay.
+  Not taken: route 2b alone (B),
+  Block 13 dropped and the release with D40-A's limit (C).
 
 The other letters of D40 were weighed and are not taken, by the owner's wish;
 none is reused:
@@ -304,12 +323,37 @@ Considered by the owner and not decided:
 
 Waiting for the owner:
 
-- **D41. Block 13's release.**
-  A: in the same release as Blocks 4 to 10 and 12, and the review of the whole
-  waits for it, or until the owner drops or changes Block 13 after its first
-  step (recommended: otherwise a learned-key server's LAN limit ships).
-  B: in a later release, the review of the whole not waiting for it.
-  Until he decides, v1.1's release coupling stands (Implementation Plan).
+- **D43. How the app host's pages are published** (what is left of Block 10).
+  - **C (recommended).**
+    The host's repository publishes `packaging/app-host/` from this
+    repository's public `main` by a workflow of its own,
+    which the owner runs (`workflow_dispatch`).
+    No secret anywhere, what is published is tied to a commit,
+    and the pages change rarely.
+    The cost: a push publishes nothing by itself
+    (a scheduled run could, but GitHub disables the schedules of a repository
+    inactive for 60 days, as remembered),
+    and the host's workflow lives outside this repository.
+  - **A.**
+    A workflow on `main` tests the pages and pushes them to the host's
+    repository with a deploy key:
+    what is published matches the code.
+    The cost: one more secret, to be limited to `main`;
+    and whoever publishes `assetlinks.json` decides which app gets the link,
+    so under A anything that can run a workflow as `main` here can name another
+    app.
+  - **B.**
+    They are copied by hand.
+    No secret, and nothing holds what is published to the code.
+
+The owner's steps for the app's host:
+
+- the repository `metaworx/massimo-app-host`;
+- the DNS record `app.massimo`, a CNAME to `metaworx.github.io`,
+  with HTTPS enforced;
+- the SHA-256 fingerprint of Play's app signing key;
+- from the "Android app" session,
+  whether F-Droid signs with a key of its own.
 
 Planned as recommended, not yet confirmed by the owner
 (neither `PLAN+` of 2026-12-13 named them;
@@ -348,9 +392,6 @@ Names proposed in this revision, changed on the owner's word:
 - the two settings of Block 13's relay, `MASSIMO_RELAY_NAMES` and
   `MASSIMO_RELAY_PROXY`.
 
-The owner's to bring, for Block 10: the fingerprint of Play's app signing key,
-and from the "Android app" session whether F-Droid signs with a key of its own.
-
 ### Not this plan's
 
 - The one-time sign-in of a device by the scanned code (D5-D):
@@ -368,6 +409,13 @@ and from the "Android app" session whether F-Droid signs with a key of its own.
 - An iOS app.
 - The F-Droid recipe, the "Android app" session's.
   This plan adds no library to the app and no permission.
+- For the "Android app" session and the roadmap:
+  on the emulator, a build targeting API 37 without `ACCESS_LOCAL_NETWORK`
+  could not connect to an on-link LAN address,
+  and one targeting 36 could (Block 13's first step, 2026-12-16:
+  the sub-agent's report, not checked).
+  The app targets 36 (`app/android/app/build.gradle.kts`).
+  It is not Block 13's alone.
 
 ## Analysis
 
@@ -759,9 +807,12 @@ it is not taken (D21-B).
 A browser gets nothing from a statement:
 the old CA is removed by hand and the new one installed,
 and the documents say so.
-A link made before the new key (Block 10) names the old CA;
-the app follows the statements from it, or asks its trust question.
-
+A link made before the new key names the old CA.
+The app follows no statement from a link,
+which holds a key's fingerprint and not the key:
+where the address needs the CA it asks its trust question,
+and at an address the phone trusts it adds the server as it does any other
+("As built", Block 10).
 
 ### The signed answer
 
@@ -917,20 +968,24 @@ A redirect that came over plain HTTP may be anyone's.
 It leads only to a target that must pass the same check,
 so a forged one gains a failure, not a server.
 
-A link that moved (Block 10):
+A link that moved (Block 10, as built):
 
 - a link whose fragment holds the data is read as it is, whatever its host:
   the app asks before it adds, and trusts nothing of a link;
-- an `https://` link without the data is requested once,
-  with no cookie and nothing of the app's;
-  a 301 or a 302 is followed, five in a row at most, to `https://` only,
-  the fragment carried along where the target names none, as a browser does it.
-  The body is not read;
-- the last address's fragment holds the data,
+- an `https://` address without the data is asked where it moved,
+  with no cookie and nothing of the app's:
+  a pasted one where nothing answers at it as a server's address,
+  a tapped one at the app's own host alone,
+  since another app can make up an intent that names any host;
+- a 301 or a 302 is followed, five in a row at most, to `https://` only,
+  the fragment carried along where the target names none,
+  the body not read, and the whole takes 15 seconds at most;
+- the first address that holds the data is the link,
   else the app says that the link holds no server;
 - only on the user's own act: a pasted link, a scanned code, a tapped link.
 
-So the page can move to another address by a redirect, and a short link works.
+So the page can move to another address by a redirect,
+and a pasted short link works.
 In a browser a redirect needs nothing of the app.
 
 The host itself moves by its DNS record, and everything stays.
@@ -1006,12 +1061,14 @@ browser does not send to the site:
 - `v`:
   the form's version; an app refuses a higher one.
 - `ca`:
-  the SHA-256 of the CA's public key.
+  the SHA-256 of the CA's public key,
+  in unpadded base64 of the URL's alphabet; absent without a CA.
 - `a`:
-  an address, once for each.
+  an `https://` address, once for each, six at most.
 - A key the app does not know is ignored.
   A later `otp` for the one-time sign-in is such a key:
   an app without it adds the server and signs in by password.
+- The app takes the same data as the query of a `massimo:` address.
 
 How the link reaches the app:
 
@@ -1028,26 +1085,46 @@ How the link reaches the app:
 
 A link is only as good as the place it came from:
 anyone can make one, and a web page can open it.
-So the app's rules for one are:
+So the app's rules for one, as built, are:
 
 - it always asks before it adds,
-  with the name and the addresses as the link gives them,
+  with the name and the addresses as the link gives them, as text,
   and says that such a link comes from one's own Massimo;
-- no fingerprint is compared where an address answers with a CA of that hash
-  and with the link's node id; else the usual trust question follows;
-- a link whose node the app already has changes nothing of the saved server,
-  and says so, as the Add form does (`connect.js`, `saveNew`).
+  nothing is requested before the answer;
+- no fingerprint is compared where an address answers with the link's node id
+  and a CA of the link's hash, which the app then pins,
+  or with that node id over a certificate the phone trusts;
+  else the server is added as an address typed is, with the trust question;
+- a link whose node a saved server has changes nothing of that server
+  and says so, without a question;
+- the link's other addresses are saved beside the verified one
+  only where a CA is pinned;
+- an address is taken only of printable ASCII, at a port there is,
+  and never the phone's own;
+  a name keeps nothing that hides, reorders or draws nothing,
+  and two combining marks on a character at most.
 
 A user who confirms a stranger's link has a stranger's server in the list,
 and its page asks for a password.
 Block 11 is what stops the password from reaching it.
 
-Who shows the link: the web page's system information, the app's Server info,
-and the command line on the box for the first device.
-The code's picture is made by the server, so one encoder serves all three.
+The server makes the link and the picture of its code
+(`GET /api/v1/app-link`, capability `read`;
+`internal/applink` and `internal/qrcode`, with the vendored `rsc.io/qr`,
+which the one-time codes' picture used already).
+The web page's System info shows both to every role,
+the app's Server info while it holds a session,
+and `massimo link` prints them on the box for the first device.
+The addresses are the server's own,
+never a request's `Host` or a proxied address:
+`MASSIMO_PUBLIC_URL`, the public certificate's host names,
+the interfaces' addresses and the announced name
+(`docs/api-v1.md`, "The link").
+A box behind a proxy sets `MASSIMO_PUBLIC_URL`.
 
-Not tried: that Android, and the camera apps, pass the fragment on to the app.
-Block 10's emulator test starts the app with such a link.
+The emulator case that starts the app's own component with a link passed in
+#768's CI; no phone and no camera's scan was tried,
+so nothing says that a camera app passes the fragment on.
 
 ### The app's host (D22-B, D24-A)
 
@@ -1064,15 +1141,15 @@ found on 2026-12-13, not this plan's, and told to the owner.
 The host is a GitHub Pages site of its own,
 as one repository's site has one custom domain:
 
-- a repository (proposed:
-  `metaworx/massimo-app-host`) and the DNS record `app.massimo`,
-  a CNAME to the organisation's Pages domain, with HTTPS enforced.
+- a repository `metaworx/massimo-app-host` and the DNS record `app.massimo`,
+  a CNAME to `metaworx.github.io`, with HTTPS enforced.
   The owner creates both;
-- the pages' source and their tests live in this repository (proposed:
-  `packaging/app-host/`), and are published to that one.
-  Block 10 reads first how the release publishes the Homebrew tap with a deploy
-  key (`.github/workflows/release.yml`),
-  and proposes the same or a copy by hand, before it builds either.
+- the pages' source and their tests live in this repository
+  (`packaging/app-host/`), and are published to that one by the way of D43.
+  A's pattern is the release's publishing of the Homebrew tap
+  with a deploy key (`.github/workflows/release.yml`).
+
+None of it is built or published yet.
 
 `/.well-known/assetlinks.json` names each package with the certificate it is
 signed with:
@@ -1111,7 +1188,10 @@ The page `/add`:
 - it says how to install the app, and is kept out of search engines.
 
 The app declares the host with `autoVerify`, for every path,
-and the scheme `massimo:` for the button.
+and the scheme `massimo:` for the button (#768).
+Until the host serves `assetlinks.json`,
+the `https://` link does not open the app by itself,
+and a link is pasted into the Add form.
 
 AP Apartments planned the same host in its Block 16,
 with a join link that carries `fp=<certificate sha256>`,
@@ -1119,11 +1199,6 @@ and without the scheme `massimo:`.
 Under this plan a link names the node id and the CA instead of a certificate.
 That plan is another session's and is not changed here:
 the owner is told, for its next revision.
-
-The information file of 2026-12-13 on the page and `assetlinks.json`
-(`GUIDELINES/messages/`,
-not committed) was written for a path on the project's site;
-this section replaces its host and its deploy.
 
 ### The password as the confirmation (D4-B)
 
@@ -1149,14 +1224,55 @@ away today (`internal/store/opaque.go`, `StartOpaque`).
 The app never recognises a server by its OPAQUE public key (D15-A): it
 may change with a later `auth_version`.
 
+### The WebView's route to a LAN address (Block 13)
+
+Android's WebView has no API to send a TLS name other than its URL's host.
+The routes were tried on 2026-12-16 by a sub-agent, on emulators only,
+the table on the android-34 image with WebView 113.
+The box was stood in by a small relay on the ClientHello's server name,
+the reverse proxy by a second host,
+the publicly trusted certificate by a test CA in a throwaway app's network
+security config, under `box.example.invalid`;
+nothing of Massimo's server or app was used.
+The code and the logs are lost with the worktree they were in,
+and what follows is the sub-agent's report, not checked against them:
+Block 13's own tests prove the route again.
+
+| Route | Result | What was seen |
+|---|---|---|
+| 1. `https://<LAN address>:<port>/` | fails | no SNI for an address; the certificate check fails |
+| 2. `ProxyController` to a `CONNECT` proxy on the box | works | SNI, check, origin and `Host` are the public name's; needs plain `CONNECT` from the LAN, against D8-B |
+| 2b. The same proxy inside the app, on 127.0.0.1 | works | as 2; the box gets only the TLS bytes |
+| 3. Split-horizon DNS, no app change | works, with limits | needs the box on the public URL's port; Private DNS set to a named provider bypasses it |
+| 4. `shouldInterceptRequest` | fails | a POST arrives with no body; server-sent events stall |
+
+Seen besides:
+
+- the app's own requests work: a socket to the LAN address with the public
+  name as SNI and the default hostname check;
+- a proxy's password through `onReceivedHttpAuthRequest`:
+  tried on WebView 83, 113 and 145;
+- `PROXY_OVERRIDE` and the reverse bypass list: present on WebView 113 and 145;
+  83 lacks the bypass, and lacks what the app requires today;
+- WebView 145 sends a ClientHello of about 1.8 KB in two or three reads.
+
+Not tried: a phone, a vendor's WebView, WebView 84 to 112, a real certificate,
+Massimo's own server, app, signed answer and `PinningTrustManager`,
+a real reverse proxy, a network change, the app in the background, IPv6,
+HTTP/3, a second app against the port.
+
 ### Collisions
 
 - `connect.js`, `Bridge.kt`, `ServerStore.kt`, `Prober.kt` and
   `MainActivity.kt` are also the "Android app" session's and AP MobileApp's.
-  Blocks 1, 7, 8, 10 and 11 change them;
+  Blocks 1, 7, 8, 10, 11 and 13 change them;
   each is announced to the owner before it starts.
 - AP AppPages has its phone checks open on the same pages.
-- The bridge's contract version is 10; Block 7 takes the next.
+  Agreed with AP AppPages v1.4:
+  its blocks that change `connect.js` come after #764, merged, and #768.
+- The bridge's contract version: Block 7 took 11 and Block 10 takes 12 (#768);
+  Block 13 takes none, no call or field of the bridge changing;
+  the numbers go in merge order.
 - The roadmap's item 22 will rewrite `connect.js`.
   A block of this plan that lands after it is built on the TSX page.
 - The backup and restore code is also the store plans'.
@@ -1167,13 +1283,13 @@ may change with a later `auth_version`.
   Its link's form and its word on the scheme `massimo:` differ ("The app's
   host").
 
-### As built: Blocks 1 to 8
+### As built: Blocks 1 to 8 and 10
 
 What the blocks left that later work, a reviewer or the owner needs.
 What each built and how it was proved is in its commits and the documents.
-No emulator suite and no phone was run for these blocks,
-Windows and macOS by `go vet` alone, and no real reverse proxy,
-certificate authority or integration was tried.
+For these blocks no phone was tried, no emulator suite run locally (CI runs it),
+Windows and macOS were checked locally by `go vet` alone,
+and no real reverse proxy, certificate authority or integration was tried.
 
 **Block 1** (D26-A, D27-A, D31-A, D32-A).
 
@@ -1470,13 +1586,6 @@ certificate authority or integration was tried.
   key of the certificate it signed is pinned never.
 - The bridge is version 11: `probe(urls, fp, id)`, and a result carries
   `moved_to`, `ca`, `ca_names`, `ca_excluded` and `ca_addresses`.
-- For Block 10: the app follows a redirect in the probe alone (`Prober.one`),
-  so a link's own requests need their rule there or beside it; a link that
-  names the CA by its fingerprint does not let the app follow a `ca` statement
-  from it, since the statement is verified with the key before, which the app
-  has only where it pinned it; a CA is pinned by `ServerStore.trust` or
-  `ServerStore.pinned(id, ca)`, and `Proven.candidate` hands a trust question
-  the CA that a probe saw beside a certificate.
 - For Block 12: the statement of the kind `ca` is in `docs/api-v1.md`, "Key
   statements": its fourth line is the CA key before, as `massimo tls show`
   prints its "box CA key"; it is served with the older ones over a connection
@@ -1624,15 +1733,41 @@ certificate authority or integration was tried.
   requests carrying its token; the page's list may be a probe behind where the
   CA was learned since, a tap at a plain address that answers for itself being
   refused with a message until the next probe.
-- Not run: the new cases of `ServerCaTest` and the two emulator cases changed
-  for D39-D (`ServerCaTest`'s renewal by a record made anew with the fingerprint
-  trusted before the CA is pinned, and
-  `ListTest.aCertificateThatChangedKeepsItsDialogAndSaysNothingOfAnAnswer`) and
-  `CodesTest.aServerAddedAgainWithItsNodeTakesItsCodesBack` are compiled only;
-  that `Bridge.open` calls `Addresses.opened`, that `MainActivity` calls
-  `Addresses.restores`, Remove's forgetting of the opening and the words of a
-  page's proof that was not reached have no test; no case is left for a load
-  the WebView itself fails, every server of the rig having a CA.
+- Run by CI alone, in #764's emulator job, which passed: the new cases of
+  `ServerCaTest`, the two emulator cases changed for D39-D and
+  `CodesTest.aServerAddedAgainWithItsNodeTakesItsCodesBack`.
+  Still without a test: that `Bridge.open` calls `Addresses.opened`, that
+  `MainActivity` calls `Addresses.restores`, Remove's forgetting of the opening
+  and the words of a page's proof that was not reached; no case is left for a
+  load the WebView itself fails, every server of the rig having a CA.
+
+**Block 10** (D19-A, D22-B, D25-C; pull request #768, open against `main`).
+
+- Choices the plan had not settled: the route `GET /api/v1/app-link` and
+  `massimo link [-no-qr]`, which reads the store and the settings beside a
+  running server, `serve.api` now holding `listen`; six addresses at most,
+  IPv6 only where there is no IPv4, without loopback, link-local and container
+  or virtual machine bridges, and `MASSIMO_PUBLIC_URL` alone where the server
+  listens on loopback; a link that starts the app shows the list in place of
+  the server opened at start; from a server's page a link of the app's host
+  goes to Android by a tap alone, never by the page's script or a redirect,
+  and a `massimo:` address never goes on.
+- The bridge is version 12: `readLink`, `followLink`, `takeLink`, `appLink` and
+  the event `link`.
+- The roadmap has the one-time sign-in as item 23.
+- Found by the code review, the attacker review and CI, and fixed: Server info
+  never showed the link, the bridge's script not defining `appLink`; the link
+  could carry an address that a proxied request named, which any signed-in user
+  can set, so it takes `MASSIMO_PUBLIC_URL` only; following a link had no bound
+  on the whole (now 15 seconds); an address of a link could be the phone's own,
+  or hold other than printable ASCII; a name could pile up combining marks; a
+  link that arrived while the list was read did not wait for it.
+- Still open: no real phone and no camera's scan was tried; a link that arrives
+  while a covered server page is shown may let the fingerprint prompt appear
+  first; a link's host can, by a redirect, make the app send a blind `GET` to a
+  private address whose certificate the phone trusts (left); at an address whose
+  certificate the phone trusts, the link's node id is enough and its `ca` is not
+  checked (left).
 
 ## Implementation Plan
 
@@ -1643,17 +1778,18 @@ its NOTEs, its revisions and its retirement.
 
 ### Where the blocks stand
 
-- Blocks 1 to 7 are merged: Block 1 on `maint/0.18` and, by the upward merge,
-  on `main`; Block 3 is done (its table is in "The CA and its name limit").
-- Block 8 is in the draft pull request #764; the owner merges.
-  It carries D39-D and D40-A.
-- Blocks 9, 10, 11 and 12 are not started, as v1.1 has them
-  (with D34-C for Block 9).
+- Blocks 1 to 8 are merged: Block 1 on `maint/0.18` and, by the upward merge,
+  on `main`; Block 3 is done (its table is in "The CA and its name limit");
+  Block 8 by #764, on 2026-12-16.
+- Block 10's app side is pull request #768, open against `main`;
+  the owner merges.
+  #768 does not hold the app host's pages (`packaging/app-host/`),
+  which wait for D43 and the owner's steps.
+- Blocks 9, 11 and 12 are not started, as their sections have them.
   Block 11 still waits for the roadmap's item 22.
-- Block 13 is new in this revision, not started.
-- Open for the owner: D41, Block 13's release.
-  D40 is taken (A and J).
-  The findings still open are in "As built: Blocks 1 to 8";
+- Block 13: its first step is done and D42-A taken; nothing is built.
+- Open for the owner: D43.
+  The findings still open are in "As built: Blocks 1 to 8 and 10";
   those marked the owner's wait for his word, none gates a block.
 
 Each block: a Sonnet sub-agent builds it on a branch of its own,
@@ -1678,8 +1814,8 @@ The review process (D16-A):
   Go server produced.
 - Block 3 is a check on real browsers and phones,
   before any CA certificate is written.
-- After Blocks 10 and 12 (and 13, with D41-A), one Opus review of the whole
-  design as built ("The review of the whole").
+- After Blocks 10, 12 and 13, one Opus review of the whole design as built
+  ("The review of the whole").
 - These are reviews by a model, not an audit by a cryptographer.
 
 Local tests are focused, at `nice -n 10`, with `MASSIMO_ENV_FILE=/dev/null`;
@@ -1691,32 +1827,22 @@ No build runs `./gradlew --stop`.
 No secret, real serial, device name or real address goes into code,
 a test or a document: `KEQ0000000`, `example.invalid`.
 
-Order: Block 1 starts from `origin/maint/0.18` and reaches `main` by the upward
-merge.
-Every other block starts from `origin/main`.
-The plan's own commits are on `maint/0.18` and reach `main` with that merge.
-Before it a commit on a branch from `main` cannot cite the plan:
-`commit-msg.sh` refuses a plan that the branch does not hold (tried on
-2026-12-13).
-Until then Block 2 is built and reviewed, and committed after.
-Block 3 needs nothing built.
-Block 4 follows Blocks 2 and 3; Block 5 follows Block 4;
-Block 6 follows Block 5; Block 7 follows Blocks 4 and 6;
-Block 8 follows Blocks 5 and 7; Block 9 follows Block 4;
-Block 10 follows Block 7;
-Block 11 follows Block 7 and the roadmap's item 22;
-Block 12 follows Blocks 4 and 7;
-Block 13 follows Blocks 5, 7 and 8, and its first step, the WebView's route,
-precedes the rest of it.
+Order, the owner's:
+Block 10's app side and Block 13's first step first, both done;
+then Block 12, then the rest of Block 13, then Block 9.
+Block 10's host when D43 is taken.
+Block 11 comes when item 22 allows.
+Block 9 follows Block 4; Block 12 follows Blocks 4 and 7;
+Block 13 follows Blocks 5, 7 and 8.
+Every block starts from `origin/main`;
+Block 10 started from Block 8's branch, merged since.
 
 Block 2 may land alone.
-Blocks 4 to 10, Block 12 and the review of the whole land in one release:
+Blocks 4 to 10, Blocks 12 and 13 and the review of the whole land in one release
+(D41-A):
 in 0.19 if they are done before it is cut, else all in the next.
-Block 13's release is D41, open; with A it joins them and the review of the
-whole waits for it, with B it comes later.
 A release with plain HTTP off and without the app's pin on the CA would
 leave every app asking at each renewal, with no way back to plain.
-Block 11 comes when item 22 allows.
 
 ### Block 1: The app sends nothing by itself over plain HTTP (`maint/0.18`)
 
@@ -1972,7 +2098,7 @@ a renewal and an address change ask nothing, another CA asks;
 ### Block 8: The app never asks less of a server than before
 
 D3-A, D37-A, D38-B, D39-D, D40-A.
-In pull request #764.
+Merged (#764).
 
 - A server that has shown a CA is never reached over plain HTTP, and
   never by the system's authorities alone without the signed answer.
@@ -2030,48 +2156,28 @@ the download's bytes are the CA certificate.
 ### Block 10: A link, and its code, that adds a server
 
 D5-B, D19-A, D22-B, D24-A, D25-C.
+The server's link, the app's side and their documents are in pull request #768
+(the form and the rules in the Analysis, the choices in "As built").
+What is left is the app's host, which #768 does not hold.
 Read first: `packaging/site/` and its `privacy.html`;
 `.github/workflows/site.yml` and the tap's publishing in `release.yml`;
-`app/android/signing/README.md`; `AndroidManifest.xml`, `build.gradle` (the
-flavours' package names).
+`app/android/signing/README.md`.
 
-- The link's form (Analysis), parsed in one place in the app; a version
-  it does not know is refused with a message.
-- The server makes the link and its code's picture; the encoder is a
-  library of a permissive licence, named in the pull request.
-- Shown on the web page's system information, on the app's Server info,
-  and by a `massimo` subcommand in the terminal.
-- The app takes the link from an intent and from the Add form's field,
-  under the three rules of the Analysis: it always asks before it adds,
-  it compares no fingerprint where the CA and the node id are the link's,
-  and it changes nothing of a server it has.
-- A link that moved: followed under the rules of "Redirects".
-- The manifest declares the host with `autoVerify`, and the scheme `massimo:`.
-- The app's host (Analysis, "The app's host").
-  First the way its pages are published, put to the owner before it is built.
-  Then, in `packaging/app-host/` with their tests: the page `/add`,
-  `assetlinks.json`, the privacy note, `.nojekyll` and the `CNAME` file.
-- The owner's steps, asked for when the block starts:
-  the repository, the DNS record, Play's fingerprint, F-Droid's signer.
-- `docs/app.md`, `docs/ui.md`, `packaging/README.md`; the roadmap gains
-  the one-time sign-in as an item.
+- The way the pages are published: D43.
+- In `packaging/app-host/` with their tests: the page `/add`,
+  `assetlinks.json`, the privacy note, `.nojekyll` and the `CNAME` file
+  (Analysis, "The app's host").
+- The owner's steps, listed under D43.
+- `packaging/README.md`, "The app's host", and `docs/app.md` say what is
+  published then.
 
 **Verification:**
-the emulator test starts the app with a link and finds the question before the
-server is added, and no fingerprint asked;
-with a wrong `ca` or another node id it finds the trust question;
-with a node the app has, nothing of that server changed;
-with a higher `v` the message; unit tests of the parser,
-unknown keys among them; the code's picture decodes to the link in a test;
-a link without the data that redirects to one with it adds the server after the
-question, and one that redirects to `http://`, or six times, does not;
 the page's tests: the fragment shown as text, markup in a name not run,
 no request made;
 `assetlinks.json` parses and names the certificates this repository holds;
-the emulator test starts the app's own component with the link,
-as a build that is not verified is not offered an `https://` link on Android 12
-and later (as remembered); the page's button opens the app on the emulator,
-and `/add` answers 200.
+the page's button opens the app on the emulator, and `/add` answers 200;
+the owner's check: Google's statement list tester, `pm get-app-links` on a
+phone, and the code scanned with its camera.
 
 ### Block 11: The password confirms the server at the first sign-in
 
@@ -2134,14 +2240,16 @@ and an app that meets another CA without a statement asks.
 
 ### Block 13: LAN through the proxy
 
-D40-J, D37-A. Its release is D41, open.
+D40-J, D37-A, D41-A, D42-A.
 Read first: `internal/serve/serve.go` and `tls.go` (Block 5's listener, which
 tells TLS from plain HTTP by the first byte on one port, and the certificate
 chosen by name); `internal/server/auth.go` (trusted proxies, allowed hosts)
 and `internal/server/server.go` (the cross-origin protection);
 the Block 6 code that reads the proxy's certificate; the
-app's `Prober.kt`, `PinningTrustManager` (`judge`), `MainActivity.kt` (the
-WebView) and the code that opens an address (`Addresses.kt`, `Bridge.kt`);
+app's `Prober.kt`, `PinningTrustManager` (`judge`), `ServerApi.kt`, `Proven.kt`
+(`Asker`), `MainActivity.kt` (the WebView, the network callback) and the code
+that opens an address (`Addresses.kt`, `Bridge.kt`);
+`connect.js` (`moveableLan`, `maybeMoveLan`);
 `docs/app.md`, "A learned key only narrows".
 
 The goal: a server that holds only a learned key (D37-A) opens at its LAN
@@ -2153,125 +2261,193 @@ address, for the public name.
 The LAN address then has exactly the public address's strength, including the
 planted-key attacker, who still holds a valid certificate for the public name.
 
-**First step, before anything is built: the WebView's route.**
-Android's WebView has no API to send a TLS name other than its URL's host.
-So J as the owner first described it, the app connecting to the LAN address
-with the public name as the TLS name, can work for the app's own HTTPS requests
-(not tried) and not for the WebView.
-The routes, each to be tried and none inferred:
+The first step, the WebView's route, is done
+(Analysis, "The WebView's route to a LAN address");
+the owner took route 2b, with route 3 as a documented option (D42-A).
 
-- Load `https://<LAN address>:<port>/`.
-  The WebView sends the LAN host as the TLS name, and none at all for an IP
-  address, so a relay keyed by the hello's name never fires, and it checks the
-  certificate against the LAN host, which the public certificate does not name.
-  The route fails the system's check unless the check is loosened, which is
-  D40-C's ground and not taken.
-  The page's origin and `Host` would also be the LAN address and port, while the
-  signed answer counts a public name on port 443 only.
-  (From the code, not tried.)
-- Load `https://<public name>/` and route the WebView through the app with
-  `androidx.webkit` `ProxyController` (a proxy override) to an HTTP `CONNECT`
-  proxy on the box for the configured public name, not a splice by the name in
-  the hello.
-  It needs a server-side text of its own, and it meets Block 5's plain-HTTP
-  refusal from the LAN (D8-B).
-  The override also covers all of the app's WebView traffic.
-- Split-horizon DNS on the LAN: the public name resolves to the box, which
-  serves or relays it.
-  It may need no app change (not tried); it needs the box on port 443, and
-  fails where the phone uses Private DNS.
-- The app fetching for the WebView (`shouldInterceptRequest`) with its own
-  sockets, which breaks streaming and request bodies.
+**The app side**, for a server that holds only a learned key and has a LAN and
+a public address saved, on a WebView with `PROXY_OVERRIDE`.
+Without that feature the route is never tried,
+and the LAN address gets D40-A's error.
 
-The step settles the route, with the page's origin, `Host` and port for it,
-and which minimum Android version supports it (`ProxyController` needs a
-feature the WebView reports).
-The owner decides after the step whether Block 13 stays as designed.
-Nothing of the rest is built before.
+- **What its LAN address then stands for:** the public URL, the remote address,
+  dialled at the LAN address's host and port.
+  A probe of the LAN address is a probe of the public URL over the route,
+  and its result stands for the LAN address.
+  `open`, `Addresses.pick` and the server opened at start, given the LAN
+  address, load the public URL with the route on, and every other call of the
+  bridge given that address goes the same way.
+  `Opened` holds the public URL and origin, the dial target beside them:
+  `Origins.caller`, `onReceivedSslError`, `serverScriptFor` and `proven.pass`
+  go by that origin, `Codes.post` by that URL,
+  and what the app asks for that opening goes to the dial target.
+  The connect page shows the two addresses as today.
+- A LAN address that passes the check by itself,
+  as a name that a trusted certificate covers can, is used as today;
+  the route is tried where it does not.
+- **The proxy.**
+  A `CONNECT` proxy inside the app listens on 127.0.0.1 alone,
+  at a port the system picks, and the override names that port.
+  It has a listener for each route, since the list probes its servers at once,
+  each with exactly one `name:port`, the public URL's, and one dial target,
+  never one a request names.
+  It reads the `CONNECT` line with a size cap and a short time-out,
+  serves a bounded number of connections at a time,
+  and ends no TLS: the public name is checked by whoever asks.
+- **Its password**, since another app on the phone can reach the port,
+  is made anew for each process.
+  The WebView asks it through `onReceivedHttpAuthRequest`,
+  which gives no port and does not say whether a proxy or a server asks:
+  so the proxy's realm is random,
+  and the password goes only to a request whose host is the loopback address
+  and whose realm is the proxy's.
+- **The app's own requests** (`Prober.connect`, `Asker`, `ServerApi`) go to the
+  public URL through the same proxy (`openConnection(Proxy)`),
+  so that every origin they name stays the public one:
+  the signed answer vouches only for the server's named origins.
+  They check the public name by the system's normal check and the signed answer,
+  nothing held sent before.
+  To try in the build: whether `HttpsURLConnection` sends the proxy's password
+  on `CONNECT`, likely only through an `Authenticator`,
+  which is the process's own and then answers the app's loopback proxy alone.
+- **The WebView** is set to the proxy with `ProxyController`
+  (`androidx.webkit`, a library the app has already).
+  The page's origin and `Host` are the public name's,
+  and the public name needs no DNS answer.
+  The override takes all of the app's WebView traffic, its service worker's
+  included, and not its `HttpsURLConnection`s;
+  where the WebView has the reverse bypass list, checked at run time too,
+  it limits the override to the public host,
+  and where it has not, the proxy refuses every other target.
+  `setProxyOverride` and `clearProxyOverride` are asynchronous:
+  nothing is loaded until the listener has run.
+  The app reloads a page after switching the override on or off:
+  a running event stream stays on its old path,
+  and an old direct connection is reused after clearing.
+- **When the route is cleared:** on leaving the server's page,
+  with the reverse bypass or without;
+  on Remove and on a change of the server's addresses;
+  and at a network change.
+  An activity made anew in the same process is not leaving.
+  A new process starts without the override and restores no page of a server
+  with a CA (`Addresses.restores` asks `process.proven`):
+  the list's probe, or the open at start, sets the route again.
+- **The network.**
+  The route remembers the `Network` it was proven on,
+  and the proxy dials with that network's socket factory,
+  so that a stale route fails closed.
+  The app's callback is registered only between `onStart` and `onStop`
+  and tells the connect page alone.
+  So on a change of the default network, and at `onStart` where the active
+  network differs, the app clears the override and the route,
+  and a server's page shown on the route goes to the list
+  with `#unreachable=<id>`.
+- **A new LAN address.**
+  An announced one is taken only where the routed probe passes:
+  the node, the system's check for the public name and the signed answer at the
+  public origin.
+  It then moves at once, as a pinned server's does:
+  `maybeMoveLan` counts `ca_learned` as proven, beside `ca_fingerprint` and
+  `fp`, the one change of the connect page
+  (today an announced address of such a server is at most asked about).
+  A typed one is saved as today, since saving asks nothing of an address and the
+  phone may be away, and is used only where the routed probe passes.
 
-- The server side, which holds for a relay keyed by the hello's name; a
-  `CONNECT` route needs its own text, as above.
-  - The relay belongs in Block 5's listener, ahead of the handshake: the first
-    byte already tells TLS from plain HTTP on one port, so no port of its own
-    is needed.
-    It reads the unencrypted ClientHello's server name (SNI), with a size cap,
-    within the one-minute handshake bound, and handles a hello split over
-    several records or packets (a post-quantum key share makes it about 1.2 to
-    1.8 KB).
-    Where the name is a configured public name, it forwards the bytes
-    unchanged, neither inspecting nor altering them, to the proxy, which ends
-    the TLS with the public certificate and passes the request to the same
-    instance as any proxied request.
-  - Where the box itself holds the public certificate (its own files or
-    Let's Encrypt, Block 5), it serves it for that name and relays nothing:
-    D40-E, adopted only there.
-    A hello of `acme-tls/1` for a name the box manages itself is never relayed.
-  - A name that is none, one not configured, and a hello with no name are
-    served as today.
-  - Two settings, in the settings file like Block 5's switch and
-    `MASSIMO_PROXY_CERTS`, never in the store: which public names are relayed
-    (`MASSIMO_RELAY_NAMES`) and the proxy's address with its port
-    (`MASSIMO_RELAY_PROXY`); both names proposed.
-- The app side, for the app's own requests and, by the first step's route,
-  the WebView.
-  - It connects to the LAN address with the public name as the TLS name, and
-    verifies the certificate for that name by the system's normal check, so a
-    learned key still adds no acceptance.
-  - A learned key's rule is as at the public address: the certificate must be
-    vouched for by the system and proven by the signed answer, and nothing held
-    is sent before.
-    The block states how the answer's origin is named when the address
-    connected to is the LAN's.
-  - A relayed request meets the server's cross-origin protection and host check.
-    Block 7 took the protection to let the signed answer's request pass from its
-    carrying no `Origin` and no `Sec-Fetch-Site` header, with no real reverse
-    proxy tried; this block depends on it, and a covered name stays one of the
-    server's names for the host check (D35-E).
-- The block settles or records:
-  - **The relay's reach is the hello's name, and no more than that.**
-    After the handshake the proxy usually picks its virtual host by the HTTP
-    `Host` header, so a LAN client can send the public name in its hello and
-    another host in its request, from the box's address, which can pass an IP
-    allow-list for internal hosts.
-    Either the proxy must refuse a request whose `Host` differs from the TLS
-    name (nginx: compare `$ssl_server_name` with `$host`), and the block tests
-    it, or this is recorded as an accepted residual and added to the attacker
-    review.
-    The block settles which, and says so in the documents either way.
-  - **No loop.**
-    If the proxy's upstream to the box is HTTPS with the public name as its TLS
-    name, the box would relay back to the proxy: it never relays a connection
-    from a trusted proxy's address or from loopback; tested.
-  - **Client addresses.**
-    Through the relay every LAN client is the box's own address to the proxy,
-    and so to the server: the signed answer's bound (30 a minute per address)
-    is shared by the whole LAN, `allowed_from` sees the box, and the audit and
-    the logs see the box.
-    The block names the PROXY protocol v2 option, or accepts the cost and says
-    so; and a relayed request is never "the machine itself" (Block 5).
-    It also settles how `X-Forwarded-For` is handled.
-  - **The uplink.**
-    With a proxy on the internet, the LAN address works only while the box
-    reaches that proxy: an internet outage locks the LAN out, which is close to
-    why D40-I was rejected.
-    Recorded; it does not apply where the box holds the certificate itself.
-  - **D38-B.**
-    An address recorded as `cert` (`cert_at`) that later gets an `origin` answer
-    through the proxy stays refused until the server is added again.
-    The block states what `cert_at` is keyed by for a relayed LAN address, the
-    named public origin and not the LAN address, with a test.
-  - Encrypted Client Hello would hide the name from the relay; it is not used.
-  - What the block misses: a LAN-only box with no public name never gets a
-    learned key, so Block 13 changes nothing for it; it keeps the box CA and its
-    first-time sheet.
-  - Block 13's documents replace the D40-A limit text in `docs/app.md`,
-    `docs/user-manual.md` and `docs/api-v1.md`.
-- `docs/server.md`, `README.md` (behind a proxy), `docs/app.md`,
-  `docs/user-manual.md`, `docs/api-v1.md`; a `CHANGELOG.d` fragment;
-  every new text in the six languages.
+**When the route is on.**
+There is no setting in the app and nothing is announced:
+the app finds a relaying box by trying.
+Where the routed probe passes, the LAN address works.
+Where it does not, the box does not relay, or is not the one reached,
+and the app shows what it shows today: D40-A's error (`connect.caLearned`)
+for a certificate that is not vouched for,
+and that the server does not answer where nothing does.
+
+**Open, for the block to settle:**
+whether a saved plain LAN address, asked for its redirect alone as today,
+gives the route the `https://` address it redirects to.
+
+**The option without the app: DNS** (route 3).
+On the LAN the public name resolves to the box, which serves it or relays it:
+the same relay, and no change of the app.
+As seen in the first step, it needs the box on the public URL's port,
+and Android's Private DNS set to a named provider bypasses it.
+`docs/server.md` says so.
+
+**The server side.**
+
+- The relay belongs in Block 5's listener, ahead of the handshake: the first
+  byte already tells TLS from plain HTTP on one port, so no port of its own is
+  needed.
+  It reads the unencrypted ClientHello's server name (SNI), with a size cap,
+  within the one-minute handshake bound.
+  It puts the hello together before it reads the name:
+  WebView 145 sends about 1.8 KB in two or three reads,
+  and a hello may be split over several records.
+  Where the name is a configured public name, it forwards the bytes unchanged,
+  neither inspecting nor altering them, to the proxy, which ends the TLS with
+  the public certificate and passes the request to the same instance as any
+  proxied request.
+- Where the box itself holds the public certificate (its own files or
+  Let's Encrypt, Block 5), it serves it for that name and relays nothing:
+  D40-E, adopted only there.
+  A hello of `acme-tls/1` for a name the box manages itself is never relayed.
+- A name that is none, one not configured, and a hello with no name are served
+  as today.
+- Two settings, in the settings file like Block 5's switch and
+  `MASSIMO_PROXY_CERTS`, never in the store: which public names are relayed
+  (`MASSIMO_RELAY_NAMES`) and the proxy's address with its port
+  (`MASSIMO_RELAY_PROXY`); both names proposed.
+- A relayed request meets the server's cross-origin protection and host check.
+  Block 7 took the protection to let the signed answer's request pass from its
+  carrying no `Origin` and no `Sec-Fetch-Site` header, with no real reverse
+  proxy tried; this block depends on it, and a covered name stays one of the
+  server's names for the host check (D35-E).
+
+The block settles or records:
+
+- **The relay's reach is the hello's name, and no more than that.**
+  After the handshake the proxy usually picks its virtual host by the HTTP
+  `Host` header, so a LAN client can send the public name in its hello and
+  another host in its request, from the box's address, which can pass an IP
+  allow-list for internal hosts.
+  Either the proxy must refuse a request whose `Host` differs from the TLS
+  name (nginx: compare `$ssl_server_name` with `$host`), and the block tests
+  it, or this is recorded as an accepted residual and added to the attacker
+  review.
+  The block settles which, and says so in the documents either way.
+- **No loop.**
+  If the proxy's upstream to the box is HTTPS with the public name as its TLS
+  name, the box would relay back to the proxy: it never relays a connection
+  from a trusted proxy's address or from loopback; tested.
+- **Client addresses.**
+  Through the relay every LAN client is the box's own address to the proxy,
+  and so to the server: the signed answer's bound (30 a minute per address)
+  is shared by the whole LAN, `allowed_from` sees the box, and the audit and
+  the logs see the box.
+  The block names the PROXY protocol v2 option, or accepts the cost and says
+  so; and a relayed request is never "the machine itself" (Block 5).
+  It also settles how `X-Forwarded-For` is handled.
+- **The uplink.**
+  With a proxy on the internet, the LAN address works only while the box
+  reaches that proxy: an internet outage locks the LAN out, which is close to
+  why D40-I was rejected.
+  Recorded; it does not apply where the box holds the certificate itself.
+- **D38-B.**
+  An address recorded as `cert` (`cert_at`) that later gets an `origin` answer
+  through the proxy stays refused until the server is added again.
+  `cert_at` of a relayed connection is keyed by the public origin,
+  not the LAN address, with a test.
+- Encrypted Client Hello would hide the name from the relay; it is not used.
+- What the block misses: a LAN-only box with no public name never gets a
+  learned key, so Block 13 changes nothing for it; it keeps the box CA and its
+  first-time sheet.
+
+The documents: `docs/server.md` (the DNS option among them),
+`README.md` (behind a proxy), `docs/app.md`, `docs/user-manual.md` and
+`docs/api-v1.md`, whose D40-A limit text this block's replaces;
+a `CHANGELOG.d` fragment; every new text in the six languages.
 
 **Verification:**
-the first step's table of routes, each cell tried on the emulator or a phone;
 tests of the relay with a fake proxy: a hello for a configured public name is
 forwarded byte for byte and nothing of the stream is altered, also when the
 hello comes in several pieces; a name that is not configured and a hello with no
@@ -2281,23 +2457,48 @@ a connection from a trusted proxy's address or loopback is never relayed;
 the request that comes back through the proxy is that of a proxied request,
 with the client address as settled, and a request whose `Host` differs from the
 TLS name as settled;
+tests of the app's proxy: it listens on 127.0.0.1 alone, and the override names
+its port; another name, another port and a request that is no `CONNECT` are
+refused, so is one without the password or with a wrong one, a `CONNECT` line
+over the cap or too slow, and a connection over the bound; the password goes
+only to the loopback host with the proxy's realm, not to another host or realm;
+the route is cleared on leaving the server's page, with the reverse bypass and
+without it, on Remove and on a change of the addresses; another app's
+connection to the port, tried on the emulator, reaches nothing;
 on the app: the Kotlin tests with the Go server's vectors, for a learned-key
-server at its LAN address with the public name as the TLS name, a certificate
-the system vouches for the public name, one for another name, one that is the
-box's own (refused), the signed answer, and `cert_at` for a relayed address;
-the emulator on CI: the server opens at its LAN address with no question;
+server at its LAN address: a certificate the system vouches for the public name,
+one for another name, one that is the box's own (refused), the signed answer,
+and `cert_at` for a relayed address; `open`, `pick` and the open at start load
+the public URL; an announced address moves at once only where the routed probe
+passes, and a typed one is used only then; no route without `PROXY_OVERRIDE`,
+and nothing loaded before the override's listener has run;
+a network security config in the debug build alone (`src/debug/res/xml`,
+`debug-overrides`) trusts a test CA for the emulator's proxy, no key of it
+committed; the release config stays as it is, which trusts the system's
+authorities alone, and a check shows that the release build's merged config
+holds no override;
+how a run supplies the CA, a plain debug build having none, is the block's;
+the emulator on CI: the server opens at its LAN address with no question, at the
+public URL's origin, its event stream on the route; it is opened again after a
+new process; switching the network clears the route and shows the list;
 an app that holds only a learned key and meets a box that does not relay still
-gets D40-A's error.
+gets D40-A's error;
+and the DNS option, with a DNS stand-in for the public name, opens the public
+address at the box with no route;
+the owner's phone check of what the first step did not try: a phone and its
+WebView, a real certificate and reverse proxy, a network change and the app in
+the background.
 The second Opus review plays the attacker: a hostile Wi-Fi in front of the
 LAN address, one that holds a publicly trusted certificate for the public name
 only at the first asking, a client on the LAN that sends the public name in its
-hello and another host in its request, and a relay used to reach the proxy's
-other hosts or to loop back.
+hello and another host in its request, a relay used to reach the proxy's
+other hosts or to loop back, and the loopback proxy: another app that uses it,
+and whoever asks for its password.
 
 ### The review of the whole
 
-After Blocks 10 and 12 (and 13, with D41-A), before the release that carries
-Blocks 4 to 10 and 12:
+After Blocks 10, 12 and 13, before the release that carries
+Blocks 4 to 10, 12 and 13:
 one Opus review of the design as built, from the code and the documents,
 asked by name about
 
@@ -2309,9 +2510,10 @@ asked by name about
 - every redirect the app follows;
 - the link, and what a stranger's link can reach;
 - every path by which the app sends something it holds;
-- the relay of Block 13, where it is built by then: what it forwards, to whom,
+- the relay of Block 13: what it forwards, to whom,
   that a name that is not configured reaches nobody, a request whose `Host`
-  differs from the TLS name as the block settled it, and the loop.
+  differs from the TLS name as the block settled it, and the loop;
+- the loopback proxy inside the app: who can use it, and what it dials.
 
 Its findings are fixed, or put to the owner, before the release.
 Block 11 gets the attacker's review of its own.
@@ -2322,7 +2524,9 @@ Block 11 gets the attacker's review of its own.
   item 22's open point on a plain LAN address is settled by Blocks 1 and 8;
   item 7's local CA is Block 4's, for the box itself.
 - The roadmap gains: `opaque.key` and `node.key` retired in the release
-  after the one that carries Block 2, with the rule for a downgrade.
+  after the one that carries Block 2, with the rule for a downgrade;
+  and, told to the "Android app" session,
+  the finding on API 37 and `ACCESS_LOCAL_NETWORK` ("Not this plan's").
 - The owner's steps of Block 10:
   the repository and the DNS record of the app's host,
   and its `assetlinks.json` checked.
@@ -2335,7 +2539,8 @@ Block 11 gets the attacker's review of its own.
 
 - The plan: `chore(aps): +ServerTrust v1.0, with its analysis`, committed
 - Revision v1.1: `chore(aps): +ServerTrust v1.1`, committed
-- This revision: `chore(aps): +ServerTrust v1.2`
+- Revision v1.2: `chore(aps): +ServerTrust v1.2`, committed
+- This revision: `chore(aps): +ServerTrust v1.3`
 - Block 1: `fix(app): The app sends nothing by itself over plain HTTP`
 - Block 2: `feat(store): One key file, identity.key, holds the box's identity`
 - Block 3: none; its result rides in the plan's next revision
@@ -2349,7 +2554,9 @@ Block 11 gets the attacker's review of its own.
 - Block 9:
   `feat(ui): The system information shows the CA and offers its certificate`
 - Block 10: `feat(app): A link, and its code, adds a server without a
-  fingerprint to compare`
+  fingerprint to compare`, in #768;
+  its rest: `feat(app): The app's host serves the page of the link and names
+  the app`
 - Block 11: `feat(app): The password confirms the server at the first sign-in`
 - Block 12:
   `feat(store): A command gives the box a new key, and the apps follow it`
@@ -2418,3 +2625,23 @@ Pull request titles: `merge(ServerTrust/Block-<n>): <headline>`.
   "NOTE ServerTrust v1.1: block 6 signing certificate",
   "NOTE ServerTrust v1.1: block 7 the app pins the CA" and
   "NOTE ServerTrust v1.1: block 8 the app never asks less than before".
+- v1.3 (2026-12-16): by `PLAN+ D42-A`.
+  D41-A and D42-A recorded as taken; D43, how the app host's pages are
+  published, asked; the next is D44.
+  Block 13 rewritten: its first step done, the app side a proxy inside the app
+  (route 2b), split-horizon DNS a documented option, the server's `CONNECT`
+  route removed, its open points named; the step's routes in a new Analysis
+  section.
+  Block 10's app side recorded as built, its choices, review findings and open
+  points in "As built", the app's host left to build.
+  The owner's order (10 and 13's first step, then 12, the rest of 13, 9), the
+  agreement with AP AppPages v1.4 and the finding on API 37 recorded.
+  Block 8 is merged (#764).
+  Reviewed by an Opus sub-agent before its gate, and its findings worked in:
+  how the LAN address goes to the public URL over the route, the app's requests
+  through the same proxy, the network change, a new LAN address, the proxy's
+  bounds, the debug build's test CA, the DNS option's verification, D43's
+  option C and Block 10's host in the order.
+  The NOTEs it folds in, removed with it:
+  "NOTE ServerTrust v1.2: D41-A block 13 ships with the release" and
+  "NOTE ServerTrust v1.2: block 13 step 1, the WebView's route".

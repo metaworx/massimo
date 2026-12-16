@@ -314,7 +314,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 |---|---|---|
 | `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
-| `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
+| `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
 | `lock` | lock and unlock the thermostats' buttons | `PUT …/devices/{rf}/lock` |
 | `configure` | temperatures, device settings, week programmes, and new batteries marked | `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`; the copy of a room's settings in `PUT …/devices/{rf}` |
@@ -1155,6 +1155,10 @@ answers its code with `502`:
 | `server_restore_key_replaced` | 409 | – | the key file the restore would take is one this box's record lists as replaced on purpose (`new-key`) |
 | `server_restore_key_wrong` | 422 | – | the `identity_key` given is not the key file the backup's record names |
 | `server_identity_key_bad` | 400 | – | `identity_key` does not read as a key file |
+| `server_restore_accounts_unconfirmed` | 409 | – | users and sign-in or integrations of a restricted backup without `accounts_confirm` ("A backup from before the box's key") |
+| `server_restore_accounts_changed` | 409 | – | `accounts_confirm` confirms another list than would come back now |
+| `server_restore_accounts_no_users` | 409 | – | a restricted backup's accounts, which have no password, for a server without a user |
+| `server_restore_restricted` | 409 | – | the env file, the TLS files or the identity asked of a restricted backup |
 | `server_restore_no_env_file` | 502 | – | the env file asked of a backup that holds none |
 | `server_restore_no_env_place` | 502 | – | the server reads no env file the backup's could go into |
 | `server_restore_no_tls_files` | 502 | – | the TLS files asked of a backup that holds none |
@@ -1600,7 +1604,8 @@ is not told from a browser.
 
 Without a sign-in, and nothing of the asker's is read.
 `{"statements": [{"text": "…", "signature": "…", "certificate": "…"}]}`,
-empty where there is none.
+empty where there is none;
+a statement of the kind `ca` has `key` in the place of `certificate`.
 
 A server that served a self-signed certificate before it had a CA of its own
 signs one statement at its first start with the CA,
@@ -1629,8 +1634,8 @@ From then on the old fingerprint counts for nothing.
 The day is for the reader; nothing is decided by it.
 
 A statement of the kind `ca` names a new key of the box's CA,
-in place of one that is no longer to be trusted.
-No build of the server makes one yet; the app follows this form.
+in place of one that is no longer to be trusted:
+`massimo store new-key` signs one (docs/store.md, "A new key").
 `text` has six lines as above:
 
     massimo key statement v1
@@ -1643,8 +1648,11 @@ No build of the server makes one yet; the app follows this form.
 The fourth line is over the key's SubjectPublicKeyInfo
 and is written as `massimo tls show` prints it on its line "box CA key",
 not as a certificate's fingerprint.
-`signature` is made as above with the CA key before,
-and the app reads no `certificate`.
+`signature` is made as above with the CA key before.
+`key` is that key before, SubjectPublicKeyInfo in base64,
+by which a restore checks the statement;
+the app reads neither `key` nor `certificate`:
+it verifies with the key it pins.
 An app follows it where the node id is the saved server's,
 the fourth line names the CA key it pins and that key verifies the signature;
 through at most eight such statements, one after the other,
@@ -1653,6 +1661,7 @@ the last CA named.
 
 A server's backups hold the statements, which are public,
 and a restore puts those of the box's node whose signature verifies
+(under the certificate or the `key` it carries)
 on a box that has none,
 so that a box set up on a new disk with its kept key still leads apps over.
 A backup made before the CA holds the old certificate's key,
@@ -4062,6 +4071,9 @@ keep the default:
 | `server_backup_failed` | a backup of the server, or its copy to a target, still failed after its three retries ("Server backups"); told only to a user who holds `backup.retry` beside `notifications`, and never through an integration (Delivery, below) | on |
 | `second_factor` | the user's second factor was turned on, off or reset, or its recovery codes renewed ("The second factor"); a wrong code was given after the user's right password (once per half hour), a recovery code of the user's was used, or 30 wrong codes in a row closed the factor to codes ("The second step"); told to that user alone | on |
 
+Beside these, `push_renew` is sent once after a new key,
+to the subscriptions there were, whatever the rules say ("The subscription").
+
 `after_min` is 1 to 1440, `below_c` −10 to 20.
 A `PUT` of a document the rules cannot read (an unknown kind,
 a value out of bounds, `after_min` on a kind without a delay) is `400`.
@@ -4182,6 +4194,28 @@ made at the first request and kept sealed in the store (docs/store.md section 5)
 for `read`.
 Where the store's key no longer opens it, a new pair is made,
 and the page, finding its subscription made for another key, subscribes again.
+
+**After a new key** (`massimo store new-key`, docs/server.md, "A stolen key")
+the push key is new and every subscription is gone,
+those made with an API key or through an integration among them.
+At its next start the server sends each old subscription one last notification,
+of the kind `push_renew`, with no `url`, signed with the old key:
+"Open Massimo to keep getting notifications".
+The old key and the old subscriptions leave the store before the first is sent,
+so that it is sent at most once:
+one that fails, or a server stopped half-way, is not tried again.
+For each subscription that was a browser's own,
+not one made through an integration,
+`GET /api/v1/me/push/renewals` lists the caller's as
+`[{"id": "<SHA-256 of the old endpoint, hex>", "label": "Firefox on the phone"}]`
+(empty through an integration),
+until a `POST /api/v1/me/push` with `"replaces": "<id>"` takes it.
+The web page does that by itself once it is opened and signed in,
+where the browser has notifications permitted and lets a page subscribe without a tap;
+where it does not, the notifications card says to turn them on again.
+An integration's subscriptions, and those made with an API key,
+cannot subscribe again by themselves unless their client does:
+they get the last notification and end.
 `POST /api/v1/me/push` takes the browser's `PushSubscription.toJSON()` and a label:
 
 ```json
@@ -8529,7 +8563,7 @@ The other routes of a backup, `backup.server`'s:
   that any backup made before still holds the key file:
   the keys derived from it, the box's CA included,
   are known to whoever can open one,
-  and a new key, a later release's command, closes that;
+  and a new key closes that (`massimo store new-key`);
   no `note` for a `new_key`).
 - `POST /api/v1/server-backups/upload`, the file as the body (at most 8 GiB),
   takes a backup made elsewhere to the local target, pulled;
@@ -8662,9 +8696,10 @@ held in memory for the request alone, never written, and kept by no audit row,
 
 ```json
 {"key_file": "# created: …\nAGE-SECRET-KEY-…", "scopes": ["users", "cube:KEQ0000000"],
- "take_identity": false, "env": false, "tls": false}
+ "take_identity": false, "env": false, "tls": false, "accounts_confirm": ""}
 ```
 
+`accounts_confirm` is for a restricted backup alone, below.
 `key_file` an age identity or an OpenSSH `ssh-ed25519` key without a passphrase;
 `scopes` of `settings`, `users`, `integrations`,
 `cubes` (every Cube of the backup), `cube:<serial>`, `history` and `all`;
@@ -8735,7 +8770,8 @@ and so is a backup whose store is newer than this server's: update first.
   `409` with `"code": "server_restore_missing"` where rows of other scopes the
   backup's rows name are missing here,
   `"server_restore_no_owner"` where users and sign-in would leave no owner,
-  each with the `report`.
+  each with the `report`;
+  and the codes of a restricted backup, below.
 - `POST …/server-backups/{id}/check-key` opens the backup into a temporary
   directory and checks its store, `PRAGMA integrity_check`, changing nothing:
   `{"ok": true, "integrity": ["ok"], "this_box": true, "files": [{"name": "massimo.db", "role": "store"}, …], "backup": {…}}`.
@@ -8749,6 +8785,39 @@ the rows `missing`, each with its `table`, `uuid`,
 the references `cleared` and the rows `removed` with a row the restore removed;
 and the sealed secrets that did not open (`secrets_lost`),
 each to be entered again.
+
+#### A backup from before the box's key
+
+A backup that names this box and is not signed with its current key,
+as one made before `new-key`, is restored restricted
+(docs/store.md, "A backup from before the box's key"):
+nothing of it that lets someone in comes back.
+Its plan says `restricted`, `identity_refused` (with `_code` and `_params`),
+and the env file and the TLS files as refused (`env_refused`, `tls_refused`);
+asked for, the three are `409` `server_restore_restricted`.
+`users` adds the accounts and sign-in providers that are missing,
+`integrations` the integrations that are missing,
+both without anything to sign in with,
+and `settings` changes only how long things are kept and when backups are made.
+The `report` then has `accounts_only`:
+
+```json
+{"accounts": [{"name": "bob", "display_name": "Bob", "role": "viewer", "role_name": "", "disabled": false}],
+ "providers": [{"key": "example", "name": "Example", "issuer": "https://id.example.invalid", "client_id": "massimo",
+                "scopes": "openid email profile", "auto_domains": [], "groups_claim": "groups", "allowed_groups": []}],
+ "roles": [],
+ "integrations": [{"name": "Home", "kind": "homeassistant", "url": "https://ha.example.invalid",
+                   "instance_id": "0123456789abcdef", "app_version": "1.0", "users": ["Home"]}],
+ "hash": "…"}
+```
+
+`role` and `role_name` are of the role the account gets on this server,
+`new_role` one that comes with it, without capabilities.
+A restore of `users` or `integrations` is `409` `server_restore_accounts_unconfirmed`
+without `accounts_confirm`, the `hash` of the list its plan showed,
+and `server_restore_accounts_changed` where the list is another now;
+`server_restore_accounts_no_users` where the server has no user
+and the accounts would be its only ones, without a password.
 
 #### A new box from a backup
 

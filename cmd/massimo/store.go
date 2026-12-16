@@ -21,7 +21,7 @@ import (
 	"go.metaworx.ch/massimo/internal/store"
 )
 
-// runStore handles massimo store backup|migrate|info|downgrade, the
+// runStore handles massimo store backup|migrate|info|downgrade|new-key, the
 // commands that open serve's store directly (docs/store.md section 7),
 // and keygen|inspect|decrypt, the server backups' keys and files
 // (docs/store.md, "Server backups"), which open no store; backup without
@@ -29,7 +29,7 @@ import (
 // through a running serve where one answers (serverbackups.go,
 // serverrestore.go). They take
 // -data like serve and run as the service user, beside a running server,
-// but for downgrade, which needs the store alone. Each checks its
+// but for downgrade and new-key, which need the store alone. Each checks its
 // arguments before it opens the store, which migrate creates, so that
 // its help and a mistake leave nothing behind.
 func runStore(args []string) error {
@@ -46,7 +46,7 @@ func runStore(args []string) error {
   pull <id> <target>
                  fetch a server backup's copy on a target to the local target, where
                  it stays until it is deleted
-  restore <file|id> -scope <list> -key <file> [-identity] [-identity-key <file>] [-env] [-tls] [-plan]
+  restore <file|id> -scope <list> -key <file> [-identity] [-identity-key <file>] [-env] [-tls] [-plan] [-force]
                  restore scopes of a server backup, each replaced whole, a pinned
                  backup taken first: settings, users, integrations, cubes or
                  cube:<serial>, history, all; -identity takes its node id and tenant
@@ -58,7 +58,11 @@ func runStore(args []string) error {
                  -identity-key names, without which the restore is refused; -plan
                  prints what it would do, and what the box's keys are afterwards,
                  and changes nothing; the keys are read into memory and written
-                 nowhere; a new
+                 nowhere; a backup of this box from before its key, as after
+                 new-key, gives nothing that lets someone in: users, sign-in
+                 and integrations only what is missing, without passwords and
+                 keys, with -force and once you confirm the list at a
+                 terminal; a new
                  box, without a regular user or a key, takes no backup first, and
                  through its open serve takes a file and every scope (-scope all)
                  (backup, backups, push, pull and restore go through this box's
@@ -73,6 +77,11 @@ func runStore(args []string) error {
                  take massimo.db back to what a binary for that schema version opens
                  (its store info names it), for a rollback to an older release;
                  with the service stopped, a copy massimo.db.before-downgrade-<version> first
+  new-key [-yes] give the box a new key file in the place of a stolen one, with the service
+                 stopped: the sealed secrets are sealed again, every password and
+                 sign-in is removed, API keys stay; new CA and server certificates,
+                 which the apps follow by a statement; it says what stops working
+                 and asks first
   keygen -kind pq|classic [-out <file>]
                  make a key for the server's backups: pq is post-quantum (age1pq1…,
                  about 2000 characters), classic is X25519 (age1…, 62 characters,
@@ -134,6 +143,7 @@ func runStore(args []string) error {
 		identityKey := set.String("identity-key", "", "the key file (identity.key) of the box the backup is of, for a backup that holds none")
 		envFile := set.Bool("env", false, "put the backup's env file where serve reads its own")
 		tlsFiles := set.Bool("tls", false, "put the backup's TLS files where serve keeps its own")
+		force := set.Bool("force", false, "restore the accounts of a backup from before the box's key, once their list is confirmed")
 		plan := set.Bool("plan", false, "print what the restore would do, and change nothing")
 		rest, err := parseMixed(set, args[1:])
 		if err != nil {
@@ -151,7 +161,7 @@ func runStore(args []string) error {
 		if *scope != "" {
 			scopes = []string{*scope}
 		}
-		return newBackupCLI(ctx, os.Stdout).restore(ctx, rest[0], restoreArgs{scopes: scopes, keyFile: *key, identityKeyFile: *identityKey, identity: *identity, env: *envFile, tls: *tlsFiles, plan: *plan})
+		return newBackupCLI(ctx, os.Stdout).restore(ctx, rest[0], restoreArgs{scopes: scopes, keyFile: *key, identityKeyFile: *identityKey, identity: *identity, env: *envFile, tls: *tlsFiles, plan: *plan, force: *force})
 	case "backup":
 		set := flag.NewFlagSet("store backup", flag.ContinueOnError)
 		set.Usage = usage
@@ -262,6 +272,8 @@ func runStore(args []string) error {
 		}
 		fmt.Printf("%s: schema version %d, now %d (min_reader %d), which a binary for version %d opens; the file as it was is %s\n",
 			d.Path, d.From, d.To, d.MinReader, *to, d.Copy)
+	case "new-key":
+		return storeNewKey(ctx, args[1:], os.Stdout, usage)
 	case "keygen":
 		return storeKeygen(args[1:], usage, os.Stdout, os.Stderr)
 	case "inspect":

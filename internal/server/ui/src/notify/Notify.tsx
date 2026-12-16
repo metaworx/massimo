@@ -112,7 +112,7 @@ function ThisDevice() {
   return (
     <>
       <GroupTitle title={t("notify.thisDevice")} />
-      <p id="notify-device-state" class="small notify-state" role="status">{why || t(on ? "notify.isOn" : "notify.isOff")}</p>
+      <p id="notify-device-state" class="small notify-state" role="status">{why || t(on ? "notify.isOn" : notify.renewFailed ? "notify.renewFailed" : "notify.isOff")}</p>
       <div id="notify-label-row" class={hid(!!why || on).trim() || undefined}>
         <TextField label={t("notify.label")} id="notify-label" name="label" help="notify.label" maxLength={100}
           placeholder={t("notify.labelPlaceholder")} value={notify.label} set={(v) => { notify.label = v; }} />
