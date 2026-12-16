@@ -487,6 +487,17 @@ SET_READ = """async ([ago, skew]) => {
 }"""
 # How long ago, in the page's language, as the header says it.
 AGO = "([n, unit]) => new Intl.RelativeTimeFormat(i18n.lang, {numeric: 'always', style: 'short'}).format(-n, unit)"
+# The seconds from start up to a minute, as the header says each: a list that
+# counts on may show any of them at a look. One second alone shows for a
+# second only, which a browser that stalls on a busy runner skips.
+SECONDS_FROM = "(start) => Array.from({length: 60 - start}, (_, i) => (%s)([start + i, 'second']))" % AGO
+# What the list says of the Cube's read, its tooltip the read's time of day,
+# and whether it is open: for a failure's words, since the test closes the
+# list before the screenshot is taken.
+SAID = """() => {
+  const v = document.querySelector('#cube-problems .read-times > :nth-child(2)');
+  return {says: v.textContent, readAt: v.title, open: document.querySelector('#cube-problems details').open};
+}"""
 # The values of the list's times and of the expert line's, as they show.
 TIMES = """() => [
   [...document.querySelectorAll('#cube-problems .read-times > :nth-child(even)')].map((e) => e.textContent),
@@ -514,10 +525,10 @@ def test_reads_times_ago(page, case):
                 assert title == clock, f"its time of day the tooltip: {title!r} vs {clock!r}"
             text, _, _ = page.evaluate(SET_READ, [90, 60000])
             assert text == page.evaluate(AGO, [1, "minute"]), f"on the server's clock, a minute ahead: {text!r}"
-            page.evaluate(SET_READ, [3, 0])
-            want = page.evaluate(AGO, [5, "second"])
-            assert wait_until(page, "document.querySelector('#cube-problems .read-times > :nth-child(2)').textContent === %r" % want, 4), \
-                "it counts on"
+            _, written, _ = page.evaluate(SET_READ, [3, 0])
+            later = json.dumps(page.evaluate(SECONDS_FROM, 5))
+            assert wait_until(page, "%s.includes(document.querySelector('#cube-problems .read-times > :nth-child(2)').textContent)" % later, 4), \
+                f"it counts on from the read written at {written}: {page.evaluate(SAID)}"
             listed, expert = page.evaluate(TIMES)
             assert expert == listed[:2], f"the expert line's times are the list's: {expert} vs {listed}"
     finally:
