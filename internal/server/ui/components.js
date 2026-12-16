@@ -5,8 +5,8 @@
 // with, each a function that returns an element or fills one, for the
 // connect page (connect.js), the sign-in's plain code (login.js), the
 // week programme's kit (config.js) and app.js' help; and what the parts
-// call of the page's (the menus' placing, a copy, a bubble, a toast, a
-// sign's blinking, a result line); and the OPAQUE client's loading, which
+// call of the page's (the menus' placing, a copy, a bubble, a message at
+// the page's foot, a sign's blinking, a result line); and the OPAQUE client's loading, which
 // the sign-in and the connect page's password ask share. Texts arrive
 // translated (t() in i18n.js) and go in through textContent only; a
 // component never builds markup from a string. Loaded after i18n.js and
@@ -194,52 +194,64 @@ function signOf(kind) {
   return ICON_CHOICES[kind] ? iconChoice(kind).sign : SIGNS[kind];
 }
 
-// toastState is the page's toast's: its timer and the action of its
-// button (showToast).
-const toastState = { timer: null, action: null };
+// The messages at the page's foot are the part's (ui/src/shared/toast.ts,
+// AP UiCleanup), MassimoParts.toast, which parts.js and connect-parts.js
+// register: showToast, hideToast and clearToasts call it. A call made
+// before they have run is kept, in its order, until they are there
+// (toastsReady).
+const toastWaiting = [];
 
-// showToast shows a message at the page's foot (#toast) for ms
-// milliseconds, a newer one in the place of the one shown: its title in
-// bold where it has one, its text, its tone ("bad" for what failed, a red
-// edge; "warn" for what to check, an orange one) and an action,
-// { label, run }, a button drawn for it alone that runs it and closes the
-// toast; × closes it at once. Notifications (notify.js notifyToast), the
-// Cube search's outcome (ui/src/header/send.ts discoverCubes) and the
-// first owner's creation (ui/src/signin/Owner.tsx) show here.
-function showToast(text, { title = "", ms = 10000, tone = "", action = null } = {}) {
-  const toast = $("toast");
-  if (!toast.dataset.wired) {
-    toast.dataset.wired = "1";
-    $("toast-close").addEventListener("click", hideToast);
-  }
-  $("toast-title").textContent = title;
-  $("toast-title").classList.toggle("hidden", !title);
-  $("toast-body").textContent = text;
-  toastState.action = action ? action.run : null;
-  const old = toast.querySelector(".toast-action");
-  if (old) old.remove();
-  if (action) {
-    const b = button(action.label, "toast-action", () => {
-      const run = toastState.action;
-      hideToast();
-      if (run) run();
-    });
-    b.id = "toast-action";
-    toast.insertBefore(b, $("toast-close"));
-  }
-  toast.classList.toggle("bad", tone === "bad");
-  toast.classList.toggle("warn", tone === "warn");
-  toast.classList.remove("hidden");
-  if (toastState.timer) clearTimeout(toastState.timer);
-  toastState.timer = setTimeout(hideToast, ms);
+function toastPart() {
+  return window.MassimoParts && window.MassimoParts.toast;
 }
 
-// hideToast takes the page's toast away (showToast).
+// showToast shows text, a string or the parts of a tagged text (tTags of
+// i18n.js), at the page's foot, with title, kind, buttons ({ label, run }),
+// links ({ label, href }), key and timeout (ui/src/shared/toast.ts
+// ToastOptions), and returns its handle; before the parts have run, one
+// that has cancel() and done alone.
+function showToast(text, opts) {
+  if (toastPart()) return toastPart().create(text, opts);
+  let handle = null;
+  let settle;
+  const done = new Promise((resolve) => {
+    settle = resolve;
+  });
+  const call = (toast) => {
+    handle = toast.create(text, opts);
+    handle.done.then(settle);
+  };
+  toastWaiting.push(call);
+  return {
+    cancel() {
+      if (handle) return handle.cancel();
+      const i = toastWaiting.indexOf(call);
+      if (i >= 0) toastWaiting.splice(i, 1);
+      settle("cancelled");
+    },
+    done,
+  };
+}
+
+// hideToast takes away the messages that have a time, before a question
+// that would reach the foot of the window; one that stays until closed
+// stays.
 function hideToast() {
-  if (toastState.timer) clearTimeout(toastState.timer);
-  toastState.timer = null;
-  toastState.action = null;
-  $("toast").classList.add("hidden");
+  const call = (toast) => toast.clear();
+  if (toastPart()) call(toastPart());
+  else toastWaiting.push(call);
+}
+
+// clearToasts takes away every message, at a sign-out.
+function clearToasts() {
+  const call = (toast) => toast.clear(true);
+  if (toastPart()) call(toastPart());
+  else toastWaiting.push(call);
+}
+
+// toastsReady makes the calls kept until the parts were there, in their order.
+function toastsReady() {
+  for (const call of toastWaiting.splice(0)) call(toastPart());
 }
 
 // marksSeen are when each mark was first drawn and last drawn, by key.

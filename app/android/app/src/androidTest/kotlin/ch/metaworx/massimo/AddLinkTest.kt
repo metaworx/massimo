@@ -117,10 +117,7 @@ class AddLinkTest : EmulatorTest() {
     }
 
     private fun toast(key: String) {
-        page.waitFor(
-            "!document.getElementById('toast').classList.contains('hidden') && document.getElementById('toast').textContent.includes(t(${q(key)}, { name: ${q(A)} }))",
-            "the toast of $key",
-        )
+        page.waitFor(page.message("t(${q(key)}, { name: ${q(A)} })"), "the toast of $key")
     }
 
     private companion object {

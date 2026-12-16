@@ -140,12 +140,17 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   and a tapped or scanned one opens the app at the same question,
   "Add this server?", with the name and the addresses as the link gives them
   ("The link that adds a server");
-- **the toast** at the page's foot, the web UI's (`showToast`),
+- **the messages** at the page's foot, the web UI's (`showToast`, docs/ui.md,
+  "Toasts"; `MassimoParts.toast` of the apps' bundle),
   saying what an action came to: a server added, saved or removed,
   one that does not answer, or at whose addresses another server answers,
-  a certificate not trusted, a failure in red;
-  a newer outcome takes the place of the one shown,
-  and a probe that finds a server takes back the toast saying it does not answer.
+  a certificate not trusted, a failure as an error;
+  they stack, an error staying until closed
+  and the others going once read, at the default reading speed, medium,
+  since the app's page has no settings of its own;
+  one says that a server does not answer for each server,
+  put again in its place when asked again,
+  and a probe that finds the server takes it back.
   An address typed that is not one is said under the field,
   and a server's open settings keep their own line;
 - **a server's settings**, which take the focus themselves,
@@ -423,6 +428,11 @@ fails, the form says `connect.takeOn.failed` with the error under the field;
 on.
 Drawn again with another `node` the form keeps what is typed;
 `MassimoParts.takeOn(host, null)` takes it away.
+
+Another entry, `toast`, is the messages at the page's foot (`shared/toast.ts`;
+AP UiCleanup): the list is drawn into the page's `#toasts`,
+and the script reaches it through `showToast` of `components.js`
+(docs/ui.md, "Toasts").
 
 Another entry, `askPassword`, is the password's dialog (AP AppPages v1.1,
 Block 5): `MassimoParts.askPassword(params, host)`, the shared dialog of a

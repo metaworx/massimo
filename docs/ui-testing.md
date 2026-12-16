@@ -930,9 +930,19 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `open_house`:
   the House panel opened with AUTO.
 - `toast_gone`:
-  waits until the page's toast is hidden.
+  waits until no message is shown at the page's foot.
 - `toast_says`:
-  waits until the page's toast shows the text of a key in the page's language.
+  waits until a message at the foot has the text of a key in the page's language.
+- `wait_toast`:
+  waits until a message says a text, an error or not and of a kind where given,
+  and returns what it says, read at the same look,
+  since a message read goes by itself.
+- `close_toasts`:
+  closes every message by its ×, which at 390 px covers what is under it.
+- `reading_ms`:
+  how long reading a text takes at a speed, as `autoMs` of the page has it.
+- `clipboard_holds`:
+  waits until the clipboard holds a value, what a copy just pressed put there.
 
 **conftest.py, the integrations the pages show**
 
@@ -995,6 +1005,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 
 - `OWNER_PASSWORD`, `OPERATOR_PASSWORD`:
   the passwords of the test's owner and operator.
+- `TOAST`:
+  a message's card at the page's foot, the newest first.
+- `CHARS_PER_SECOND`:
+  the characters a second each reading speed reads.
 - `FAKE_BRIDGE`:
   the script that gives a page the app's bridge.
   ("The near-copies of helpers")
@@ -1201,15 +1215,14 @@ Block 7):
   "Copied" on a copy control (`copied`, 1400 ms, `copied()` of `components.js`),
   which a copy,
   the page shown again and its reads did not fit in (`test_maint_updates.py`);
-  the toast (`toast`, 8 to 30 s), checked after an axe run,
-  or taken back by its ×, Show or a probe,
-  which its own time would take back too (`test_notifications.py`,
-  `test_discover.py`, `test_connect.py`); the settings' push (`push`,
+  the messages at the foot (`toast`, at most 15 s;
+  the hold holds every message's time, and at its end takes away those that have one),
+  checked after an axe run (`test_notifications.py`); the settings' push (`push`,
   a second after a change or a dismissed sign-in,
   `schedulePreferences` of `login.js`),
   which a test's later read must come before (`test_sign_in_resend.py`).
   The page sets its timer as always and an observer clears it at once,
-  so nothing else of the page stops: a later copy, a × on the toast,
+  so nothing else of the page stops: a later copy, a × on a message,
   a sign-in that takes the push go as they do;
   at the end what was held goes at once, as its timer would have by then.
   A look right after the wait that saw a state, within its time, holds nothing,
@@ -1729,7 +1742,7 @@ the server's and the test's, in order,
   `refused_line` waits for a text other than the one before its ask,
   `press` for a value other than the old one,
   `wait_toast` for the text of its own,
-  `close_toast` between two asks of the same text,
+  `close_toasts` between two asks of the same text,
   a copy empties the clipboard before each (`test_copy.py`, `test_connect.py`),
   and `wait_held` on one list is asked again after `answer_all`
   or `release_settings` emptied it.

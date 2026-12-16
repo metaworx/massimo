@@ -18,37 +18,19 @@
 
 import { type Signal, signal } from "@preact/signals";
 import { type ComponentChildren, Fragment } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Outcome } from "./action";
+import { Countdown, useHold } from "./countdown";
 import { useLang } from "./lang";
+import { msOf } from "./time";
 
-/** The automatic time: AUTO_MS, and AUTO_STEP_MS for every AUTO_CHARS characters of the text, at most AUTO_MAX_MS. */
-const AUTO_MS = 10_000;
-const AUTO_STEP_MS = 1_000;
-const AUTO_CHARS = 12;
-const AUTO_MAX_MS = 30_000;
-
-/** msOf is how many milliseconds a line of text stays for timeout: -1 the automatic time, 0 no end, else timeout. */
-function msOf(timeout: number, text: string): number {
-  if (timeout !== -1) return timeout;
-  return Math.min(AUTO_MAX_MS, AUTO_MS + AUTO_STEP_MS * Math.floor(text.length / AUTO_CHARS));
-}
-
-/** What is kept with an outcome: whether its line is closed, the time it has left, the lines that draw it and what caused it. */
+/** What is kept with an outcome: whether its line is closed, the time it has left and what caused it. */
 interface Life {
   /** Its number, by which its text is drawn: the same words of a new outcome are new to a screen reader. */
   n: number;
   closed: Signal<boolean>;
-  /** The time it has left, null before its line is drawn and where it has none. */
-  left: number | null;
-  /** When it was last counted (performance.now), and whether the time ran from then on. */
-  at: number;
-  running: boolean;
-  timer: ReturnType<typeof setTimeout> | null;
-  /** The lines on the page that draw it. */
-  lines: Set<HTMLElement>;
-  /** The lines of it that the pointer or the focus is on, while which the time stands. */
-  holds: number;
+  /** Its time, from the first drawing on, run while one of its lines is seen and none held (countdown.ts). */
+  clock: Countdown;
   /** The control that caused it, undefined before its line is drawn. */
   from?: HTMLElement | null;
 }
@@ -59,39 +41,27 @@ let numbered = 0;
 
 function lifeOf(res: Outcome): Life {
   let l = lives.get(res);
-  if (!l) lives.set(res, (l = { n: ++numbered, closed: signal(false), left: null, at: 0, running: false, timer: null, lines: new Set(), holds: 0 }));
+  if (!l) {
+    const closed = signal(false);
+    lives.set(res, (l = { n: ++numbered, closed, clock: new Countdown(() => { closed.value = true; }) }));
+  }
   return l;
 }
 
-/** How often a line with a time looks whether it can be seen. */
-const TICK_MS = 250;
-
-/** seen is whether the line can be seen: not in a page, a card or a fold that is hidden. */
-function seen(line: HTMLElement): boolean {
-  // a browser without checkVisibility (an older Safari) is asked whether it draws it at all
-  return line.checkVisibility?.() ?? line.getClientRects().length > 0;
+/**
+ * closedOf is whether the line of res is closed, as a signal: set by its ×
+ * or its time, and by what closes it from elsewhere (closeResult), so that a
+ * message of the same outcome at the page's foot and the line close as one.
+ */
+export function closedOf(res: Outcome): Signal<boolean> {
+  return lifeOf(res).closed;
 }
 
-/**
- * tick takes off what is left the time run since the last look, at most a
- * look's worth (a page the browser holds still is not seen), closes the line
- * at its end, and looks again: the time runs from now while a line of it can
- * be seen, the page's window shown, and none is held. Without a line on the
- * page it waits for one.
- */
-function tick(l: Life): void {
-  if (l.timer !== null) clearTimeout(l.timer);
-  l.timer = null;
-  if (l.left === null || l.closed.peek()) return;
-  const now = performance.now();
-  if (l.running) l.left -= Math.min(now - l.at, TICK_MS);
-  l.at = now;
-  if (l.left <= 0) {
-    l.closed.value = true;
-    return;
-  }
-  l.running = !l.holds && document.visibilityState !== "hidden" && [...l.lines].some(seen);
-  if (l.lines.size) l.timer = setTimeout(() => tick(l), Math.ceil(Math.min(TICK_MS, l.left)));
+/** closeResult closes the line of res, as its × does, without giving the focus anywhere. */
+export function closeResult(res: Outcome): void {
+  const life = lifeOf(res);
+  life.clock.stop();
+  life.closed.value = true;
 }
 
 /** The controls a user uses. */
@@ -116,7 +86,8 @@ let used: HTMLElement | null = null;
 function note(ev: Event): void {
   const el = ev.isTrusted ? (ev.target as Element).closest?.<HTMLElement>(CONTROLS) : null;
   // a file's input is clicked by its button
-  if (!el || el.matches("input[type=file], .result-x")) return;
+  // nor a control of a message at the page's foot: it is no cause of what a part says
+  if (!el || el.matches("input[type=file], .result-x") || el.closest(".toasts")) return;
   used = openerOf(el) || used;
 }
 
@@ -128,10 +99,10 @@ export function lastUsed(): HTMLElement | null {
   return used;
 }
 
-/** focusOn gives el the focus where it can take it: on the page, drawn and not off; it says whether it took it. */
-function focusOn(el: HTMLElement | null | undefined): boolean {
+/** focusOn gives el the focus where it can take it: on the page, drawn and not off; it says whether it took it. opts as focus()'s. */
+export function focusOn(el: HTMLElement | null | undefined, opts?: FocusOptions): boolean {
   if (!el?.isConnected || !el.getClientRects().length) return false;
-  el.focus();
+  el.focus(opts);
   return document.activeElement === el;
 }
 
@@ -181,8 +152,6 @@ export function Result({ res, x, timeout = 0, cls, role, id, kept, children }: {
 }) {
   useLang(); // the ×'s name follows the page's language
   const ref = useRef<HTMLParagraphElement>(null);
-  const [over, setOver] = useState(false);
-  const [within, setWithin] = useState(false);
   const life = res && (x || timeout) ? lifeOf(res) : null;
   const shown = res && !life?.closed.value ? res : null;
   // the time and the cause from the first drawing on, the time counted while this line is on the page
@@ -190,41 +159,19 @@ export function Result({ res, x, timeout = 0, cls, role, id, kept, children }: {
     const line = ref.current;
     if (!res || !life || !line) return;
     if (life.from === undefined) life.from = res.from ?? used;
-    if (life.left === null) life.left = msOf(timeout, res.text) || null;
-    life.lines.add(line);
-    tick(life);
-    return () => {
-      life.lines.delete(line);
-      tick(life);
-    };
+    const off = life.clock.watch(line);
+    life.clock.start(msOf(timeout, res.text));
+    return off;
   }, [res, life, timeout]);
-  const held = over || within;
-  useLayoutEffect(() => {
-    if (!life || !held) return;
-    life.holds++;
-    tick(life);
-    return () => {
-      life.holds--;
-      tick(life);
-    };
-  }, [life, held]);
-  // a line hidden under the pointer, or with the focus in it, is told of neither leaving
-  useLayoutEffect(() => {
-    if (!shown && !kept) setOver(false);
-    if (within && !ref.current?.contains(document.activeElement)) setWithin(false);
-  });
+  const hold = useHold(life?.clock ?? null, ref, !!shown || !!kept);
   const close = () => {
-    if (!life || !ref.current) return;
+    if (!life || !res || !ref.current) return;
     giveBack(ref.current, life.from); // before the × is gone
-    life.closed.value = true;
-    tick(life); // takes its timer away
+    closeResult(res);
   };
   return (
     <p ref={ref} id={id} class={cls + (shown ? (shown.ok ? " ok" : " bad") : kept ? "" : " hidden") + (x && shown ? " result-closable" : "")}
-      onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)} onFocusIn={() => setWithin(true)}
-      onFocusOut={(ev) => {
-        if (!ref.current?.contains(ev.relatedTarget as Node | null)) setWithin(false);
-      }}>
+      {...hold}>
       <span class="result-text" role={role}><Fragment key={life?.n}>{shown?.text}</Fragment></span>
       {children}
       {x && res && <button type="button" class="result-x" hidden={!shown} aria-label={t("action.close")} title={t("action.close")} onClick={close} />}

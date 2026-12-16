@@ -23,7 +23,7 @@
 // in turn, the topmost first (syncBack, closeTop);
 // a pull down in the app, which checks every server again as ↻ does; the
 // server on the phone where the app has
-// it built in; what an action came to, in the page's toast. Everything
+// it built in; what an action came to, as a message at the page's foot. Everything
 // goes through the app's bridge, window.massimo, whose calls answer with
 // promises and whose events arrive as "massimo" events on window; a
 // browser has no bridge and sees a line saying that the page is the
@@ -83,7 +83,7 @@ const conn = {
   can: true, // the phone has a strong biometric enrolled, as about() said (Store login)
   version: "", // the app's version, as about() said (the ☰'s first row), "" for none
   menu: null, // the list's ☰ (MassimoParts.menu), once drawn
-  toastServer: null, // the id of the server the toast says does not answer (say)
+  toast: {}, // the messages that say a server does not answer, by its id (say), which its probe takes back
   linking: false, // a link an intent carried is being asked about (takeLinks)
   listed: false, // the list of servers is read: a link may be checked against it
 };
@@ -113,14 +113,22 @@ function can(name) {
   return !!conn.bridge && typeof conn.bridge[name] === "function";
 }
 
-// say shows what an action on the list or the add form came to in the
-// page's toast (showToast of components.js), a newer outcome in the
-// place of the one shown, a failure with the toast's red edge. server is
-// the id of the server the toast says does not answer, whose probe takes
-// it back once the server answers (probeServer).
-function say(text, { bad = false, server = null } = {}) {
-  conn.toastServer = server;
-  showToast(text, { tone: bad ? "bad" : "" });
+// say shows what an action on the list or the add form came to as a
+// message at the page's foot (showToast of components.js), of kind,
+// "success" where not given: "error" for what failed, "warning" where a key
+// or a session stays valid or listed and the user may act, "info" where the
+// app ends it later by itself. server is the id of the server the message
+// says does not answer: a newer one of the same server takes its place, and
+// its probe takes it back once the server answers (probeServer).
+function say(text, { kind = "success", server = null } = {}) {
+  const toast = showToast(text, { kind, key: server ? "unreachable|" + server : undefined });
+  if (server) conn.toast[server] = toast;
+}
+
+// takeBack takes away the message that says the server id does not answer.
+function takeBack(id) {
+  if (conn.toast[id]) conn.toast[id].cancel();
+  delete conn.toast[id];
 }
 
 // --- addresses ----------------------------------------------------------
@@ -224,7 +232,7 @@ async function loadServers() {
     conn.servers = (await conn.bridge.servers()) || [];
   } catch (e) {
     conn.servers = [];
-    say(t("connect.loadFailed", { error: e.message }), { bad: true });
+    say(t("connect.loadFailed", { error: e.message }), { kind: "error" });
   }
 }
 
@@ -289,7 +297,7 @@ function probeState(s, probed) {
 // probeServer probes a server at its two addresses with its pinned
 // fingerprint, and keeps what it found; a later probe of the same
 // server wins over one still running. A server that answers takes back
-// the toast that said it does not, and has the session the app holds
+// the message that said it does not, and has the session the app holds
 // for it checked there (checkSession).
 async function probeServer(s) {
   if (!s) return;
@@ -317,10 +325,7 @@ async function probeServer(s) {
   const p = probeState(serverById(s.id) || s, results);
   conn.probes[s.id] = p;
   const answers = p.state === "lan" || p.state === "remote";
-  if (answers && conn.toastServer === s.id) {
-    conn.toastServer = null;
-    hideToast();
-  }
+  if (answers) takeBack(s.id);
   renderServers();
   if (answers) checkSession(s.id, p.send, seq);
   maybeMoveLan(serverById(s.id));
@@ -688,7 +693,7 @@ async function openServer(id, opts, hash) {
     } catch (e) {
       // the app's check of a server with a CA did not reach the address (contract version 11)
       unreached = e.code === "unreached";
-      if (!unreached) say(t("connect.openFailed", { name: shownName(s), error: e.message }), { bad: true });
+      if (!unreached) say(t("connect.openFailed", { name: shownName(s), error: e.message }), { kind: "error" });
       if (s.login) {
         await loadServers();
         renderServers();
@@ -708,7 +713,7 @@ async function openServer(id, opts, hash) {
     // certificate that does not fit it, is an error and nothing else; no sheet, no Trust. The row still shows both
     // certificates as information, and the bridge refuses a trust for it too.
     if (hasCA(s)) {
-      say(caNotGoneOn(s, p.url), { bad: true, server: s.id });
+      say(caNotGoneOn(s, p.url), { kind: "error", server: s.id });
       return;
     }
     const old = p.ca ? s.ca_fingerprint || s.fp : s.fp;
@@ -717,13 +722,13 @@ async function openServer(id, opts, hash) {
       await conn.bridge.trust(s.id, p.fingerprint);
     } catch (e) {
       if (e.code !== "ca_kept") {
-        say(t("connect.saveFailed", { error: e.message }), { bad: true });
+        say(t("connect.saveFailed", { error: e.message }), { kind: "error" });
         return;
       }
       // the app holds a CA of the server that this list did not show yet: the same error, nothing else
       await loadServers();
       renderServers();
-      say(caNotGoneOn(serverById(id) || s, p.url), { bad: true, server: s.id });
+      say(caNotGoneOn(serverById(id) || s, p.url), { kind: "error", server: s.id });
       return;
     }
     await loadServers();
@@ -743,15 +748,15 @@ function caNotGoneOn(s, url) {
   return t(s.ca_fingerprint ? "connect.caOther" : "connect.caLearned", { address: hostOf(url) });
 }
 
-// sayDown says in the toast that the server s does not answer at its
+// sayDown says in a message that the server s does not answer at its
 // addresses, with the probe q's reason, or that another server answers
 // there (AP MobileApp v1.7, D164-C), whose settings say which and take it
-// on; the toast tied to the server, so that a probe that finds it takes
-// the toast back (say).
+// on; the message tied to the server, so that a probe that finds it takes
+// it back (say).
 function sayDown(s, q) {
   const name = shownName(s);
   const text = q.state === "other" ? t("connect.otherAnswers", { name }) : t("connect.unreachable", { name }) + (q.error ? " " + q.error : "");
-  say(text, { bad: true, server: s.id });
+  say(text, { kind: "error", server: s.id });
 }
 
 // --- a server's settings ----------------------------------------------
@@ -1180,7 +1185,7 @@ async function storeLogin(id, btn, msg) {
   await loadServers();
   renderServers();
   if (kept === true) say(t("connect.storeLoginDone", { name: shownName(s) }));
-  else say(t("login.keepFailed"), { bad: true });
+  else say(t("login.keepFailed"), { kind: "error" });
 }
 
 // --- the password asked again (AP MobileApp, D162-A) ----------------------
@@ -1356,7 +1361,7 @@ async function signOut(id, btn, msg) {
     res = await (btn ? whileBusy(btn, () => conn.bridge.signOut(id, url)) : conn.bridge.signOut(id, url));
   } catch (e) {
     if (msg) showResult(msg, t("connect.signOutFailed", { error: e.message }), false);
-    else say(t("connect.signOutFailed", { error: e.message }), { bad: true });
+    else say(t("connect.signOutFailed", { error: e.message }), { kind: "error" });
     return;
   }
   const name = s ? s.name : "";
@@ -1364,8 +1369,8 @@ async function signOut(id, btn, msg) {
   await loadServers();
   renderServers();
   if (res && res.ended) say(t("connect.signedOut", { name }));
-  else if (res && res.pending === true) say(t("connect.signedOutPending", { name }));
-  else say(t("connect.signedOutLocal", { name }));
+  else if (res && res.pending === true) say(t("connect.signedOutPending", { name }), { kind: "info" });
+  else say(t("connect.signedOutLocal", { name }), { kind: "info" });
   // the server did not answer: probed again, so that what needs it turns off at once (D108-A)
   if (!(res && res.ended)) probeServer(serverById(id));
 }
@@ -1374,7 +1379,6 @@ async function signOut(id, btn, msg) {
 // once the user confirmed it in the shared box, a warning under the ☰
 // (AP AppPages v1.1, D17-A).
 function signOutAll() {
-  conn.toastServer = null;
   hideToast();
   window.MassimoParts.confirm(menuButton(), {
     kind: "warning",
@@ -1389,7 +1393,7 @@ async function signedOutAll() {
   try {
     await conn.bridge.signOutAll();
   } catch (e) {
-    say(t("connect.signOutFailed", { error: e.message }), { bad: true });
+    say(t("connect.signOutFailed", { error: e.message }), { kind: "error" });
     return;
   }
   for (const s of conn.servers) s.session = null;
@@ -1711,7 +1715,7 @@ async function forgetLogin(id, btn, msg) {
     res = await (btn ? whileBusy(btn, () => conn.bridge.forget(id, url)) : conn.bridge.forget(id, url));
   } catch (e) {
     if (msg) showResult(msg, t("connect.loginOffFailed", { error: e.message }), false);
-    else say(t("connect.loginOffFailed", { error: e.message }), { bad: true });
+    else say(t("connect.loginOffFailed", { error: e.message }), { kind: "error" });
     return;
   }
   await loadServers();
@@ -1719,9 +1723,9 @@ async function forgetLogin(id, btn, msg) {
   const name = s ? s.name : "";
   if (res && res.revoked) say(t("connect.loginOffDone", { name }));
   else if (res && res.refused === true) say(t("connect.loginOffRefused", { name })); // D137-A, D142-A: what happened, no more
-  else if (res && res.pending === true) say(t("connect.loginOffPending", { name }));
-  else if (res && res.left === true) say(t("connect.loginOffLeft", { name }));
-  else say(t("connect.loginOffLocal", { name }));
+  else if (res && res.pending === true) say(t("connect.loginOffPending", { name }), { kind: "info" });
+  else if (res && res.left === true) say(t("connect.loginOffLeft", { name }), { kind: "warning" });
+  else say(t("connect.loginOffLocal", { name }), { kind: "warning" });
   // the server did not revoke the key: probed again (D108-A)
   if (!(res && res.revoked)) probeServer(serverById(id));
 }
@@ -1743,8 +1747,7 @@ function menuButton() {
 // here (D142-A). An app before version 4 answers
 // without them, and forgot on the phone alone.
 function forgetAll() {
-  conn.toastServer = null; // the toast of an earlier action goes, so that it covers no part of the question on a phone
-  hideToast();
+  hideToast(); // the messages of an earlier action go, so that they cover no part of the question on a phone
   window.MassimoParts.confirm(menuButton(), { kind: "warning", text: t("connect.forgetAllQuestion"), yes: t("connect.forgetAll"), onYes: async () => {
     const names = new Map(conn.servers.map((s) => [s.id, s.name || hostOf(s.lan || s.remote)]));
     const named = (ids) => ids.map((id) => names.get(id) || id).join(", ");
@@ -1755,7 +1758,7 @@ function forgetAll() {
       // some may be off already: the list as it stands
       await loadServers();
       renderServers();
-      say(t("connect.loginOffFailed", { error: e.message }), { bad: true });
+      say(t("connect.loginOffFailed", { error: e.message }), { kind: "error" });
       return;
     }
     await loadServers();
@@ -1772,7 +1775,7 @@ function forgetAll() {
     let text = t("connect.forgotAllPhone");
     if (res.left.length) text += " " + tn("connect.forgotKeysLeft", res.left.length, { names: named(res.left) });
     if (res.local.length) text += " " + tn("connect.forgotKeysLocal", res.local.length, { names: named(res.local) });
-    say(text);
+    say(text, { kind: "warning" });
   } });
 }
 
@@ -1813,7 +1816,7 @@ async function removeServer(id) {
   try {
     res = await conn.bridge.remove(id, url);
   } catch (e) {
-    say(t("connect.removeFailed", { error: e.message }), { bad: true });
+    say(t("connect.removeFailed", { error: e.message }), { kind: "error" });
     await loadServers();
     renderServers();
     probeServer(serverById(id)); // the server stays, perhaps gone since the last probe (D108-A)
@@ -1821,6 +1824,7 @@ async function removeServer(id) {
   }
   conn.servers = conn.servers.filter((x) => x.id !== id);
   delete conn.probes[id];
+  takeBack(id); // what said it does not answer goes with it
   if (conn.open === id) settingsClosed(); // another server's settings may be open: the ⋯ removes any
   renderServers();
   const name = s ? s.name || hostOf(s.lan || s.remote) : "";
@@ -1835,7 +1839,11 @@ async function removeServer(id) {
   if (res && res.pending === true) text += " " + t("connect.removedPending");
   if (res && res.local === true) text += " " + t("connect.removedKeyListed");
   if (res && res.refusedUnknown === true) text += " " + t("connect.removedKeyRefusedUnknown", { name }); // D142-A
-  say(text);
+  // a key or a session refused or listed there is the user's to act on; where the app ends what is left later by itself
+  // (pending, whose keys and sessions the answer lists too), the message only says so
+  const listed = refused.length || (res && (res.local === true || res.refusedUnknown === true));
+  const waits = !listed && res && res.pending === true;
+  say(text, { kind: waits ? "info" : listed || keys.length || unended.length ? "warning" : "success" });
 }
 
 // --- the page links: Servers, Add server and Settings -----------------
@@ -2021,7 +2029,7 @@ async function exitApp() {
   try {
     await conn.bridge.exit();
   } catch (e) {
-    say(e.message, { bad: true });
+    say(e.message, { kind: "error" });
   }
 }
 
@@ -2245,7 +2253,7 @@ async function addServer(urls, { name, node, keep, follow }) {
   try {
     results = (await conn.bridge.probe(urls, "")) || [];
   } catch (e) {
-    say(t("connect.noAnswer", { address: hostOf(urls[0]) }) + " " + e.message, { bad: true });
+    say(t("connect.noAnswer", { address: hostOf(urls[0]) }) + " " + e.message, { kind: "error" });
     return false;
   }
   // the step down from https:// to http:// is none for a node known with a CA (AP ServerTrust, D3-A)
@@ -2254,13 +2262,13 @@ async function addServer(urls, { name, node, keep, follow }) {
   if (!r) {
     const known = results.map(caOverPlain).find(Boolean);
     if (known) {
-      say(t("connect.knownPlain", { name: shownName(known) }), { bad: true });
+      say(t("connect.knownPlain", { name: shownName(known) }), { kind: "error" });
       return false;
     }
     const link = follow && conn.bridge.followLink ? await conn.bridge.followLink(follow).catch(() => null) : null;
     if (link) return addLink(link);
     const failed = results.find((x) => x && x.error);
-    say(t("connect.noAnswer", { address: hostOf(urls[0]) }) + (failed ? " " + failed.error : ""), { bad: true });
+    say(t("connect.noAnswer", { address: hostOf(urls[0]) }) + (failed ? " " + failed.error : ""), { kind: "error" });
     return false;
   }
   let answer = r;
@@ -2268,7 +2276,7 @@ async function addServer(urls, { name, node, keep, follow }) {
   let movedFp = "";
   const sheet = (x, trusted) => ({ url: x.moved_to || x.url, old: "", fresh: x.ca || x.fingerprint, ca: !!x.ca, from: x.moved_to ? x.url : "", trusted });
   const no = (key) => {
-    say(t(key), { bad: true });
+    say(t(key), { kind: "error" });
     return false;
   };
   if (!r.ok) {
@@ -2281,7 +2289,7 @@ async function addServer(urls, { name, node, keep, follow }) {
       answer = { ok: false, error: e.message };
     }
     if (!answer || !answer.ok || (r.moved_to && answer.moved_to !== r.moved_to)) {
-      say(t("connect.noAnswer", { address: hostOf(r.url) }) + (answer && answer.error ? " " + answer.error : ""), { bad: true });
+      say(t("connect.noAnswer", { address: hostOf(r.url) }) + (answer && answer.error ? " " + answer.error : ""), { kind: "error" });
       return false;
     }
   }
@@ -2341,12 +2349,12 @@ function askLink(link) {
 // server was added.
 async function addLink(link) {
   if (link.error) {
-    say(t(link.error === "newer" ? "connect.link.newer" : "connect.link.none"), { bad: true });
+    say(t(link.error === "newer" ? "connect.link.newer" : "connect.link.none"), { kind: "error" });
     return false;
   }
   const known = () => conn.servers.find((s) => s.node === link.node);
   if (known()) {
-    say(t("connect.knownNotChanged", { name: shownName(known()) }), { bad: true });
+    say(t("connect.knownNotChanged", { name: shownName(known()) }), { kind: "error" });
     return false;
   }
   if (!(await askLink(link))) return false;
@@ -2354,7 +2362,7 @@ async function addLink(link) {
   try {
     results = (await conn.bridge.probe(link.addresses, "")) || [];
   } catch (e) {
-    say(t("connect.noAnswer", { address: hostOf(link.addresses[0]) }) + " " + e.message, { bad: true });
+    say(t("connect.noAnswer", { address: hostOf(link.addresses[0]) }) + " " + e.message, { kind: "error" });
     return false;
   }
   // the addresses that are the link's server without a question, and the fingerprint its CA signed
@@ -2394,7 +2402,7 @@ async function takeLinks() {
       await addLink(link);
     }
   } catch (e) {
-    say(t("connect.saveFailed", { error: e.message }), { bad: true });
+    say(t("connect.saveFailed", { error: e.message }), { kind: "error" });
   } finally {
     conn.linking = false;
   }
@@ -2432,7 +2440,7 @@ async function saveNew({ name, url, node, fp, movedFp, keep, urls }) {
   try {
     if (known) {
       if (keep || !(await fillsKnown(known, where, url))) {
-        say(t("connect.knownNotChanged", { name: known.name }), { bad: true });
+        say(t("connect.knownNotChanged", { name: known.name }), { kind: "error" });
         return false;
       }
       saved = await conn.bridge.save(Object.assign({}, known, { [where]: url }));
@@ -2443,7 +2451,7 @@ async function saveNew({ name, url, node, fp, movedFp, keep, urls }) {
       if (movedFp) await conn.bridge.trust(saved.id, movedFp);
     }
   } catch (e) {
-    say(t("connect.saveFailed", { error: e.message }), { bad: true });
+    say(t("connect.saveFailed", { error: e.message }), { kind: "error" });
     return false;
   }
   await loadServers();
@@ -2634,13 +2642,13 @@ function unreachableFromAddress() {
   return serverById(m[1]) ? m[1] : null;
 }
 
-// sayUnreachable says in the toast, once the probe at the page's start or
+// sayUnreachable says in a message, once the probe at the page's start or
 // after a refused open has run, and a newer one that replaced it (probed),
 // that the server id whose
 // page failed to load, or was not reached, does not answer, with
 // the probe's reason, or that another server answers there, as a tap's
-// failed probe does (openServer, sayDown), the toast
-// tied to the server, so that a probe that finds it takes the toast back;
+// failed probe does (openServer, sayDown), the message
+// tied to the server, so that a probe that finds it takes it back;
 // nothing where it answers now.
 async function sayUnreachable(id) {
   await probed(id);

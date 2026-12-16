@@ -25,12 +25,15 @@ as long as the page waits for it; undo is a cleanup
 that says what it could not undo; own_id is an id of a test's own, new
 at each call, for what it makes that no API removes; held_poll holds
 the page's poll while a test measures what the page does by itself;
-held_timers holds the page's timed states, "Copied", the toast and the
-settings' push, while a test checks them, and the parts' clock, the
+held_timers holds the page's timed states, "Copied", the messages at the
+page's foot and the settings' push, while a test checks them, and the parts' clock, the
 minute and an open window's time, while a test counts what the page
 draws by itself; pause_clock pauses
 Playwright's clock at the page's now. open_fold, close_fold and
 toggle_fold take a fold's toggle event before a test acts inside it.
+toast_gone, toast_says, wait_toast and close_toasts look at the messages
+at the page's foot and close them; reading_ms is how long reading a text
+takes, as the page times it.
 commit_field types a value into a field and commits it with one change
 event, as a person's typing and leaving the field does.
 wait_started waits for the page's start, the page fixture's and
@@ -937,8 +940,9 @@ def held_poll(page):
 # - copied: the page's bubble, "Copied" at a copy control or any other,
 #   taken away 1400 ms after it shows (showBubble of components.js, which
 #   copied() calls, bubbleState.timer);
-# - toast: the page's toast, hidden 8 to 30 s after it is shown
-#   (showToast of components.js, toastState.timer);
+# - toast: the messages at the page's foot, each gone once read where it
+#   has a time (showToast of components.js, shared/toaststore.ts), held by
+#   the parts (MassimoParts.toast.hold);
 # - push: the settings' push to the server, sent 1 s after a change or
 #   the end of a sign-in that held it (schedulePreferences of login.js,
 #   prefsSync.timer);
@@ -956,34 +960,31 @@ TIMED = ("copied", "toast", "push", "minute", "window")
 CLOCK = ("minute", "window")
 
 # The hold, in the page: an observer of the classes and of the children
-# clears the timer of the bubble shown and of the toast shown, once the
-# page has set it (a bubble shown anew writes its text, though its class
-# may not change); the push's timer is cleared as the page sets it, the
-# push noted as due. The page's own code is not changed: a later copy, a
-# toast closed by its ×, a push taken by a sign-in all go as they do, and
-# a bubble still goes at a scroll that moves its control or once the
-# control has left the page. The parts' clock is held by the parts
-# themselves (MassimoParts.clock), whose timers are their own: a timer
-# runs, and its raise is noted, not made.
+# clears the timer of the bubble shown, once the page has set it (a bubble
+# shown anew writes its text, though its class may not change); the
+# push's timer is cleared as the page sets it, the push noted as due. The
+# page's own code is not changed: a later copy, a push taken by a sign-in
+# go as they do, and a bubble still goes at a scroll that moves its
+# control or once the control has left the page. The messages' times and
+# the parts' clock are held by the parts themselves (MassimoParts.toast,
+# MassimoParts.clock), whose timers are their own: a message added later
+# is held too, and closed by its × it goes; a clock's timer runs, and its
+# raise is noted, not made.
 HOLD_TIMED = """(kinds) => {
   const k = window.__uiTest || (window.__uiTest = {});
   if (k.timed) throw new Error("held_timers: a hold is on already");
   const clock = kinds.filter((x) => x === "minute" || x === "window");
   if (clock.length && !MassimoParts.clock.hold(clock)) throw new Error("held_timers: the parts' clock is held already");
-  const h = k.timed = { kinds, clock, observer: null, due: false };
+  const h = k.timed = { kinds, clock, observer: null, toasts: null, due: false };
   const sweep = () => {
     if (kinds.includes("copied") && bubbleState.el && !bubbleState.el.classList.contains("hidden") && bubbleState.timer) {
       clearTimeout(bubbleState.timer);
       bubbleState.timer = 0;
     }
-    const toast = document.getElementById("toast");
-    if (kinds.includes("toast") && toast && !toast.classList.contains("hidden") && toastState.timer) {
-      clearTimeout(toastState.timer);
-      toastState.timer = null;
-    }
   };
   sweep();
-  if (kinds.includes("copied") || kinds.includes("toast")) {
+  if (kinds.includes("toast")) h.toasts = MassimoParts.toast.hold();
+  if (kinds.includes("copied")) {
     h.observer = new MutationObserver(sweep);
     h.observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
   }
@@ -1002,8 +1003,9 @@ HOLD_TIMED = """(kinds) => {
 }"""
 
 # The hold's end: what it held goes at once, as its timer would have by
-# then: the bubble taken away, the toast hidden, a push that came due sent,
-# the minute and the window's time raised where they came due.
+# then: the bubble taken away, the messages that have a time gone, a push
+# that came due sent, the minute and the window's time raised where they
+# came due.
 END_TIMED = """() => {
   const k = window.__uiTest || {};
   const h = k.timed;
@@ -1012,8 +1014,10 @@ END_TIMED = """() => {
   if (h.observer) h.observer.disconnect();
   if (h.clock.length) MassimoParts.clock.release();
   if (h.kinds.includes("copied")) hideBubble();
-  const toast = document.getElementById("toast");
-  if (h.kinds.includes("toast") && toast && !toast.classList.contains("hidden")) hideToast();
+  if (h.toasts) {
+    h.toasts();
+    MassimoParts.toast.clear();
+  }
   if (h.kinds.includes("push")) {
     Object.defineProperty(prefsSync, "timer", { configurable: true, writable: true, value: null });
     if (h.due) prefsSync.timer = setTimeout(pushPreferences, 0);
@@ -1025,8 +1029,9 @@ END_TIMED = """() => {
 @contextlib.contextmanager
 def held_timers(page, *kinds):
     """The page's timed states of kinds (TIMED) held for the with block:
-    the bubble, "Copied" at a copy control (copied), the toast (toast)
-    and the settings' push (push) stay or wait until the block ends, not
+    the bubble, "Copied" at a copy control (copied), the messages at the
+    page's foot (toast) and the settings' push (push) stay or wait until
+    the block ends, not
     until a product timer that a slow runner, or the retry's trace, outlasts:
     "Copied" fades after 1400 ms, which a copy, a page shown again and its
     reads did not fit in (test_maint_updates.py, AP SteadyTests, Block
@@ -1035,7 +1040,7 @@ def held_timers(page, *kinds):
     time, which comes at a moment the test does not choose, drew the
     problem lists three times in test_unsaved.py's second of nothing
     (AP SteadyTests v1.5, Block 32). Nothing else of the page stops: a
-    later copy, a × on the toast, a push a sign-in takes go as they do,
+    later copy, a × on a message, a push a sign-in takes go as they do,
     and MassimoParts.minute() still raises the minute at once. At the end what it held goes at once, as its timer
     would have by then. It holds within one document, as a mark does: a
     block whose page was loaded anew meanwhile fails at its end, and a hold
@@ -1804,6 +1809,12 @@ def grant_clipboard(page):
     page.evaluate("navigator.clipboard.writeText('')")
 
 
+def clipboard_holds(page, value):
+    """Waits until the clipboard holds value, the clipboard granted
+    (grant_clipboard): what a copy just pressed put there."""
+    return wait_until(page, "navigator.clipboard.readText().then((t) => t === %r)" % value, 3)
+
+
 def copies(page, sel, value, name, keeps_text=False):
     """The shared Copy with its icon whose text is the element sel
     (src/shared/copy.tsx; the icon the button right after it in its
@@ -1830,7 +1841,7 @@ def copies(page, sel, value, name, keeps_text=False):
                       ("Space on it", lambda: (text.focus(), page.keyboard.press("Space"))), ("a click on its icon", icon.click)):
         page.evaluate("navigator.clipboard.writeText('')")
         act()
-        assert wait_until(page, "navigator.clipboard.readText().then((t) => t === %r)" % value, 3), f"{sel}: {what} copies it"
+        assert clipboard_holds(page, value), f"{sel}: {what} copies it"
 
 
 # The copy icon of the text sel and the text's last line: where the icon
@@ -3359,16 +3370,52 @@ def open_house(page):
     page.locator("#house-panel").wait_for(state="visible")
 
 
+# A message's card at the page's foot (shared/toasts.tsx), the newest first.
+TOAST = "#toasts .toast-card"
+
+
 def toast_gone(page):
-    """Waits until the page's toast is hidden."""
-    return wait_until(page, "document.getElementById('toast').classList.contains('hidden')", 5)
+    """Waits until no message is shown at the page's foot."""
+    return wait_until(page, f"!document.querySelector({json.dumps(TOAST)})", 5)
 
 
 def toast_says(page, key, seconds=10):
-    """Waits until the page's toast is shown with the text of key in the
+    """Waits until a message at the page's foot has the text of key in the
     page's language."""
-    return wait_until(page, "!document.getElementById('toast').classList.contains('hidden')"
-                      f" && document.getElementById('toast-body').textContent === t({json.dumps(key)})", seconds)
+    return wait_until(page, "[...document.querySelectorAll('#toasts .toast-text')]"
+                      f".some((e) => e.textContent === t({json.dumps(key)}))", seconds)
+
+
+def wait_toast(page, text="", bad=False, kind=None, seconds=5):
+    """Waits until a message at the page's foot says text, in its title or
+    its text, an error where bad and none where not, and of kind where
+    given, and returns its title and text, read at the same look: a message
+    read goes by itself."""
+    js = ("(() => { const card = [...document.querySelectorAll('#toasts .toast-card')].find((e) =>"
+          f" (e.dataset.kind === 'error') === {json.dumps(bad)} && ({json.dumps(kind)} === null || e.dataset.kind === {json.dumps(kind)})"
+          f" && e.querySelector('.toast-message').textContent.includes({json.dumps(text)}));"
+          " return card ? card.querySelector('.toast-message').textContent : null; })()")
+    ok, got = settled(page, lambda: page.evaluate(js), lambda g: g is not None, seconds)
+    cards = "[...document.querySelectorAll('#toasts .toast-card')].map((e) => [e.dataset.kind, e.textContent])"
+    assert ok, f"a message says {text!r}, bad {bad}, kind {kind}: {page.evaluate(cards)}"
+    return got
+
+
+def close_toasts(page):
+    """Closes every message at the page's foot by its ×, which at 390 px
+    covers what is under it; one that went by itself meanwhile is gone."""
+    page.evaluate("document.querySelectorAll('#toasts .toast-close').forEach((b) => b.click())")
+    assert toast_gone(page), "the messages closed"
+
+
+# The characters a second each reading speed reads (src/shared/toastconst.ts).
+CHARS_PER_SECOND = {"fast": 18, "medium": 12, "slow": 8}
+
+
+def reading_ms(text, speed="medium"):
+    """How long reading text takes, in ms, as autoMs of src/shared/time.ts:
+    its characters by the reading speed, at least 2 s and at most 15 s."""
+    return min(15000, max(2000, len(text) * 1000 / CHARS_PER_SECOND[speed]))
 
 
 # --- the first owner's card ------------------------------------------------------
