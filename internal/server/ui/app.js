@@ -1421,7 +1421,10 @@ async function connectEvents() {
     }
     if (gen !== eventsGen) return; // another connect or close came first
   } while (state.serial !== serial);
-  const resume = eventsLast && eventsLast.serial === serial ? eventsLast.id : "";
+  // Another Cube's last id is forgotten: every stream of a user carries each notification, so a return to a Cube left
+  // for one with no device, whose stream sends no id, would have the first Cube replay what the other's carried.
+  if (eventsLast && eventsLast.serial !== serial) eventsLast = null;
+  const resume = eventsLast ? eventsLast.id : "";
   const es = new EventSource("api/v1/cubes/" + encodeURIComponent(serial) + "/events?devices=all&ticket=" + encodeURIComponent(ticket) +
     (resume ? "&last_event_id=" + encodeURIComponent(resume) : ""));
   state.events = es;
@@ -1534,8 +1537,8 @@ async function connectEvents() {
   // that sent it (ui/src/backups/).
   on("restore_step", logged((data) => MassimoParts.backups.restoreEvent(data)));
   on("restore_done", logged((data) => MassimoParts.backups.restoreEvent(data)));
-  // A notification for the signed-in user, which only that user's
-  // streams get: a toast, not a line of the log (notify.js).
+  // A notification for the signed-in user, about any Cube, which only that
+  // user's streams get: a toast, not a line of the log (notify.js).
   on("notification", (ev) => notifyToast(JSON.parse(ev.data).notification));
   // The log's other kinds (ui/src/log/kinds.ts): the server's own lines, a
   // Cube's address and its leaving the LAN, the changes, for the log, and
