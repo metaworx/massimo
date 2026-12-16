@@ -1036,6 +1036,7 @@ paths:
                     p256dh: {type: string, description: "The subscriber's P-256 public key, uncompressed, base64url"}
                     auth: {type: string, description: "The subscriber's 16-byte auth secret, base64url"}
                 label: {type: string, description: "At most 100 characters, such as Firefox on the phone"}
+                replaces: {type: string, description: "The id of the renewal this subscription takes the place of (GET /api/v1/me/push/renewals), which then goes"}
       responses:
         "200":
           description: The endpoint's subscription, updated
@@ -1048,6 +1049,27 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/PushSubscription"}
         "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/NoSignedInUser"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/me/push/renewals:
+    get:
+      summary: The signed-in user's browsers to subscribe again after a new push key
+      x-capability: notifications
+      description: >-
+        After the box took a new key (massimo store new-key) every subscription is gone. For each that was a browser's
+        own, not one made through an integration, the digest of its address and its label stay until that browser
+        subscribes again (POST /api/v1/me/push with replaces). Empty through an integration.
+      responses:
+        "200":
+          description: The renewals
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/PushRenewal"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "409": {$ref: "#/components/responses/NoSignedInUser"}
@@ -6850,6 +6872,12 @@ components:
         last_ok_at: {type: string, format: date-time, description: The last message the push service took; absent before the first}
         failures: {type: integer, description: Failed deliveries since then}
         current: {type: boolean, description: Made with the caller's session or key}
+    PushRenewal:
+      type: object
+      required: [id, label]
+      properties:
+        id: {type: string, description: "The SHA-256 of the old subscription's endpoint, in hexadecimal"}
+        label: {type: string, example: Firefox on the phone}
     CommandState:
       type: string
       enum: [queued, sent, acknowledged, failed, dropped]
@@ -8181,9 +8209,10 @@ components:
       description: "One signed key statement (docs/api-v1.md, \"Key statements\")."
       required: [text, signature]
       properties:
-        text: {type: string, description: "What is signed, six lines joined by newlines: massimo key statement v1, the kind (certificate), the node id, the SHA-256 the app has pinned (of that certificate, as SHA256: and colon-separated hex), the CA's public key (SubjectPublicKeyInfo) in base64, the day."}
+        text: {type: string, description: "What is signed, six lines joined by newlines: massimo key statement v1, the kind (certificate or ca), the node id, what the app has pinned (for certificate the certificate, as SHA256: and colon-separated hex; for ca the CA key before, as SHA256: and unpadded base64 of its SubjectPublicKeyInfo's SHA-256), the CA's public key (SubjectPublicKeyInfo) in base64, the day."}
         signature: {type: string, format: byte, description: "ECDSA over the SHA-256 of text, ASN.1 DER, base64."}
         certificate: {type: string, format: byte, description: "For the kind certificate, the certificate whose key signed, DER in base64."}
+        key: {type: string, format: byte, description: "For the kind ca, the CA key that signed, SubjectPublicKeyInfo in base64."}
     Cube:
       type: object
       required: [serial, address, configured_address, follow_discovery, proxy_virtual, hidden, backups, connected, link, budget, pending_radiograms, updated, clock_estimate_pct, clock_room_pct]
@@ -8769,7 +8798,7 @@ components:
             in_backups: {type: boolean, description: 'This server was started with the option that puts the key file into its backups (serve -key-in-backups, MASSIMO_KEY_IN_BACKUPS=on)'}
             warning: {type: boolean, description: The warning that the key file is not in the backups is open}
             occasion: {type: string, enum: [first_start, first_config, option_gone, new_key], description: What raised the warning}
-            note: {type: string, description: 'While the warning is open, but for a new_key: any backup made before still holds the key file; the keys derived from it, the box''s CA included, are known to whoever can open one; a new key, a later release''s command, closes that'}
+            note: {type: string, description: 'While the warning is open, but for a new_key: any backup made before still holds the key file; the keys derived from it, the box''s CA included, are known to whoever can open one; a new key closes that (massimo store new-key, with the server stopped)'}
         time: {type: string, description: "The daily time, HH:MM in the box's time (setting serverbackup.time)"}
         next_run: {type: string, format: date-time}
     ServerBackupResult:
@@ -8898,6 +8927,7 @@ components:
         take_identity: {type: boolean, description: Take the backup's node id and tenant id; this box keeps its own without. The key file comes with users and sign-in}
         env: {type: boolean, description: Put the backup's env file where this server reads its own; this box's line of MASSIMO_KEY_IN_BACKUPS stays}
         tls: {type: boolean, description: Put the backup's TLS files where this server keeps its own}
+        accounts_confirm: {type: string, description: "report.accounts_only.hash of the plan: it confirms what users and sign-in and integrations of a restricted backup bring back (docs/store.md, \"A backup from before the box's key\")"}
     ServerRestoreReport:
       type: object
       properties:
@@ -8933,6 +8963,53 @@ components:
         cubes:
           type: array
           items: {$ref: "#/components/schemas/ServerRestoreCube"}
+        accounts_only:
+          type: object
+          description: 'For a restricted backup, what it adds that is not here (docs/store.md, "A backup from before the box''s key"); absent for any other'
+          properties:
+            accounts:
+              type: array
+              items:
+                type: object
+                properties:
+                  name: {type: string}
+                  display_name: {type: string}
+                  role: {type: string}
+                  role_name: {type: string, description: "The name of the role the account gets here, as this server has it; empty for a built-in role under its own name"}
+                  new_role: {type: boolean, description: "The role comes with the account, without capabilities"}
+                  disabled: {type: boolean}
+                  expires_at: {type: string, description: "When the account ends; absent for one that does not"}
+            providers:
+              type: array
+              description: Sign-in providers, added disabled, without their client secret
+              items:
+                type: object
+                properties:
+                  key: {type: string}
+                  name: {type: string}
+                  issuer: {type: string}
+                  client_id: {type: string}
+                  scopes: {type: string}
+                  auto_domains: {type: array, items: {type: string}, description: "Empty for any"}
+                  groups_claim: {type: string}
+                  allowed_groups: {type: array, items: {type: string}, description: "Empty for any"}
+            roles:
+              type: array
+              description: Roles the accounts need that are not here, added without capabilities
+              items: {type: string}
+            integrations:
+              type: array
+              description: Integrations added disabled and without keys
+              items:
+                type: object
+                properties:
+                  name: {type: string}
+                  kind: {type: string}
+                  url: {type: string}
+                  instance_id: {type: string}
+                  app_version: {type: string}
+                  users: {type: array, items: {type: string}, description: "The integration's own users that come with it, by their display names"}
+            hash: {type: string, description: "What accounts_confirm takes: over every value users, sign-in and integrations would write"}
     ServerRestoreCount:
       type: object
       properties:
@@ -8992,6 +9069,10 @@ components:
               live: {type: boolean}
         env: {type: boolean, description: The backup holds an env file}
         tls: {type: integer, description: The TLS files it holds}
+        restricted: {type: boolean, description: 'The backup names this box and is not signed with its current key: nothing of it that lets someone in is restored'}
+        identity_refused: {type: string, description: 'Why the backup''s identity cannot be taken; empty where it can'}
+        identity_refused_code: {type: string, description: "The code of identity_refused, where it has one (docs/api-v1.md, \"Error codes\")"}
+        identity_refused_params: {type: object, additionalProperties: true, description: "The params of identity_refused_code, by name"}
         env_refused: {type: string, description: 'Why the env file could not be put in place on this server, asked for or not; empty where it could or the backup holds none'}
         env_refused_code: {type: string, description: "The code of env_refused, where it has one (docs/api-v1.md, \"Error codes\")"}
         env_refused_params: {type: object, additionalProperties: true, description: "The params of env_refused_code, by name"}

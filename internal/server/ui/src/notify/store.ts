@@ -79,7 +79,11 @@ export function rulesOf(doc: unknown): Rules {
  * (GET /api/v1/me/push); this browser's subscription's endpoint, "" for
  * none; the name of this device typed for turning it on.
  */
-export const notify = live({ rules: null as Rules | null, loaded: false, ver: 0, subs: [] as PushSubscription[], endpoint: "", label: "" });
+export const notify = live({
+  rules: null as Rules | null, loaded: false, ver: 0, subs: [] as PushSubscription[], endpoint: "", label: "",
+  /** The server's push key is new, and this browser could not subscribe again by itself (send.ts renew). */
+  renewFailed: false,
+});
 
 /** The line under the lists: whose outcome it shows ("load", "save", "device"), and the outcome. */
 export const said = live({ from: "", res: null as Outcome | null });
@@ -103,6 +107,7 @@ export function forgetNotify(): void {
   notify.subs = [];
   notify.endpoint = "";
   notify.label = "";
+  notify.renewFailed = false;
   notify.ver++;
   said.from = "";
   said.res = null;

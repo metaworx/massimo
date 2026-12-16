@@ -1175,6 +1175,30 @@ through the running service, or on the store with the service stopped:
 a new box, without a regular user or a key, takes no backup of itself first,
 and the command says so.
 
+### A stolen key
+
+Where the key file, `identity.key`, or a copy of the box's data may be in other
+hands, stop the service and give the box a new key:
+
+    sudo systemctl stop massimo
+    sudo -u _massimo massimo store new-key
+    sudo systemctl start massimo
+
+It seals the sealed secrets again, removes every password and ends every
+sign-in, and makes a new CA certificate and push key; API keys stay.
+Then set the owner's password
+(`sudo -u _massimo massimo user passwd <name>`),
+and in every browser that installed the old CA certificate remove it and
+install the new one (`massimo tls ca <file>`).
+The app follows by itself on the LAN,
+and a browser with notifications subscribes again when the page is next opened.
+**A copy of the old key file still opens the secrets of every backup and copy
+of the store made before:**
+change those secrets where they are issued,
+and where the copy came with a backup or the data directory,
+reissue the public certificate and change the settings file's secrets too.
+What else to do: [docs/server.md](docs/server.md), "A stolen key".
+
 ### Screenshots
 
 The web UI against the fake Cube, light and dark,
@@ -1496,6 +1520,8 @@ also while `serve` runs (copying `massimo.db` alone can miss the last writes,
 which are in `massimo.db-wal` until a checkpoint,
 at the latest at a clean stop),
 `store migrate` creates or migrates it without starting `serve`,
+`store new-key` gives the box a new key file in the place of a stolen one
+(["A stolen key"](#a-stolen-key)),
 and `store info` prints its schema version,
 node and row counts (also in the web UI, System settings → Maintenance → Store,
 as `massimo config`'s settings are under Settings in effect,

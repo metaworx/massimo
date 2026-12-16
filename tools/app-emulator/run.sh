@@ -587,10 +587,14 @@ servers_build
 go -C "$root" build -o "$work/tally" ./tools/app-emulator/tally
 took "the Go build" $((SECONDS - go_from)) "the web UI's bundle, massimo and tally"
 start_from=$SECONDS
+# server b took a new key before it serves, for the app that pinned its
+# old CA (ServerCaTest)
+servers_new_key b || exit 1
 servers_start a
 servers_start b
 fp_a=$(servers_ready a) || exit 1
 fp_b=$(servers_ready b) || exit 1
+old_ca_b=$(<"$work/b/old-ca")
 took "the servers' start" $((SECONDS - start_from)) "both servers and their fake Cubes, started and ready"
 gradle_from=$SECONDS
 step env -C "$root/app/android" ./gradlew --no-daemon --console=plain -q :app:assembleFossDebug :app:assembleFossDebugAndroidTest
@@ -688,7 +692,7 @@ pids+=("$!")
 arg=-Pandroid.testInstrumentationRunnerArguments
 given=(
 	"$arg.massimoUrlA=https://127.0.0.1:$api_a/" "$arg.massimoFpA=$fp_a"
-	"$arg.massimoUrlB=https://127.0.0.1:$api_b/" "$arg.massimoFpB=$fp_b"
+	"$arg.massimoUrlB=https://127.0.0.1:$api_b/" "$arg.massimoFpB=$fp_b" "$arg.massimoOldCaB=$old_ca_b"
 	"$arg.massimoUser=$user" "$arg.massimoPassword=$password" "$arg.massimoPin=$pin" "$arg.massimoAuditKeyFile=$key_file"
 )
 

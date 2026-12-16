@@ -100,6 +100,92 @@ func (s *Server) vapidKey(ctx context.Context, st *store.Store) (*ecdsa.PrivateK
 	return key, pub, nil
 }
 
+// parseVAPID is the key pair of a kept VAPID key.
+func parseVAPID(raw []byte) (*ecdsa.PrivateKey, error) {
+	var v vapidSetting
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil, err
+	}
+	d, err := base64.RawURLEncoding.DecodeString(v.Private)
+	if err != nil {
+		return nil, err
+	}
+	return ecdsa.ParseRawPrivateKey(elliptic.P256(), d)
+}
+
+// kindPushRenew is the notification of the one message a browser gets
+// with the push key a new key retired (sendLastPush): its text alone says
+// what to do, and a tap opens the page.
+const kindPushRenew = "push_renew"
+
+// lastPushFor bounds the sending of the last notifications, all of them.
+const lastPushFor = 5 * time.Minute
+
+// sendLastPush sends, once, to the subscriptions a new key took out
+// (store.NewKey), one notification signed with the push key retired, so
+// that a browser that does not open the page hears that it must (the
+// owner's decision of 2026-12-16, D48-A). The key and the subscriptions
+// leave the store before the first is sent (store.TakeRetiredPush): a send
+// that fails or is stopped half-way is not made again, and nothing keeps
+// the old key.
+func (s *Server) sendLastPush(ctx context.Context) {
+	st := s.opts.Store
+	log := s.partLog("push", nil)
+	retired, ok, err := st.TakeRetiredPush(ctx)
+	if err != nil {
+		log.Warn("push: the retired push key not taken; it is tried again at the next start", "error", err)
+		return
+	}
+	if !ok {
+		return
+	}
+	key, err := parseVAPID(retired.VAPID)
+	if err != nil {
+		log.Warn("push: the retired push key does not read; the browsers are not told", "error", err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, lastPushFor)
+	defer cancel()
+	n := notify.Notification{Kind: kindPushRenew, Time: time.Now().UTC()}
+	payload, err := json.Marshal(n)
+	if err != nil {
+		log.Warn("push: the last notification not encoded", "error", err)
+		return
+	}
+	sender := push.Sender{VAPID: push.VAPID{Key: key, Subject: "urn:uuid:" + st.NodeID()}, Client: s.opts.pushClient, Retry: s.opts.pushRetry}
+	sent := 0
+	for _, sub := range retired.Subscriptions {
+		p256dh, err1 := base64.RawURLEncoding.DecodeString(sub.P256dh)
+		auth, err2 := base64.RawURLEncoding.DecodeString(sub.Auth)
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		if r := sender.Send(ctx, push.Subscription{Endpoint: sub.Endpoint, P256dh: p256dh, Auth: auth}, payload, push.MessageOf(n)); r.Err == nil {
+			sent++
+		}
+	}
+	log.Info("push: the browsers told that the push key is new", "sent", sent, "of", len(retired.Subscriptions))
+}
+
+// listPushRenewals handles GET /api/v1/me/push/renewals: the digests of
+// the addresses of the caller's browsers that had a subscription before
+// the push key changed, with their labels, so that the page subscribes
+// such a browser again by itself; none through an integration.
+func (s *Server) listPushRenewals(w http.ResponseWriter, r *http.Request) error {
+	st, p, err := s.prefUser(r)
+	if err != nil {
+		return err
+	}
+	var list []store.PushRenewal
+	if p.actsFor == nil {
+		if list, err = st.PushRenewals(r.Context(), p.user.ID); err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
+	}
+	writeJSON(w, http.StatusOK, orEmpty(list))
+	return nil
+}
+
 // getVAPID handles GET /api/v1/push/vapid: the public key a browser
 // subscribes with (pushManager.subscribe's applicationServerKey).
 func (s *Server) getVAPID(w http.ResponseWriter, r *http.Request) error {
@@ -179,6 +265,9 @@ type pushRequest struct {
 		Auth   string `json:"auth"`
 	} `json:"keys"`
 	Label string `json:"label"`
+	// Replaces is the id of the renewal this subscription takes the place
+	// of (GET /api/v1/me/push/renewals), which then goes.
+	Replaces string `json:"replaces"`
 }
 
 // decodeKey reads a subscriber's key, base64url with or without its
@@ -255,6 +344,11 @@ func (s *Server) addPush(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
 	auditTarget(r, "push:"+strconv.FormatInt(sub.ID, 10))
+	if req.Replaces != "" && p.actsFor == nil {
+		if err := st.RemovePushRenewal(r.Context(), p.user.ID, req.Replaces); err != nil {
+			s.partLog("push", nil).Warn("push: the renewal not removed", "user", p.user.ID, "error", err)
+		}
+	}
 	s.refreshNotify()
 	status := http.StatusOK
 	if created {

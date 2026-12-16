@@ -136,25 +136,33 @@ func TestRestoreCarriesTheBoxsLineage(t *testing.T) {
 		t.Error("a backup A made before the upgrade is not this box's on B")
 	}
 
-	// X's backup, which holds the key A replaced, is refused on B
+	// X's backup, which holds the key A replaced, gives B no key: its
+	// users come back as accounts only, once confirmed
 	cat := &Catalogue{Store: st, EnvFile: b.env, Version: "v0.0.0-test", Location: b.c.Location, Log: b.c.Log}
 	o := RestoreOptions{File: xPath, Key: keyFile, Scopes: []string{ScopeUsers}}
+	key := st.IdentityKeyBytes()
 	p, err := cat.Plan(ctx, o)
-	if err != nil || !errors.Is(p.RefusedBy, store.ErrKeyReplaced) {
-		t.Fatalf("plan: %q %v", p.Refused, err)
+	if err != nil || p.RefusedBy != nil || !p.Restricted || p.Keys.Taken || p.Report.AccountsOnly == nil {
+		t.Fatalf("plan: %q %v, restricted %v", p.Refused, err, p.Restricted)
 	}
-	if _, err := cat.Restore(ctx, o); !errors.Is(err, store.ErrKeyReplaced) {
+	if _, err := cat.Restore(ctx, o); !errors.Is(err, store.ErrRestoreAccountsUnconfirmed) {
 		t.Errorf("restore: %v", err)
 	}
 	if _, ok, _ := st.User(ctx, "xena"); ok {
-		t.Error("a refused restore changed the store")
+		t.Error("an unconfirmed restore changed the store")
+	}
+	o.AccountsConfirm = p.Report.AccountsOnly.Hash
+	if _, err := cat.Restore(ctx, o); err != nil {
+		t.Errorf("restore, confirmed: %v", err)
+	}
+	if err := st.CheckPassword(ctx, "xena", "x's secret"); err == nil || !bytes.Equal(st.IdentityKeyBytes(), key) {
+		t.Error("X's backup brought a password or a key")
 	}
 }
 
 // Whether a key is another box's is decided by its fingerprint: the plan
-// of a backup, signed by a stranger, that holds a key file this box had
-// before says the key is not another box's, which the verdict on the
-// signature could not tell.
+// of a backup that holds a key file this box had before says the key is
+// not another box's, whoever signed the backup.
 func TestPlanSharedByFingerprint(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -179,15 +187,19 @@ func TestPlanSharedByFingerprint(t *testing.T) {
 	}
 	st := reopenSide(t, s)
 	live, _ := st.SchemaVersion()
-	_, stranger, _ := ed25519.GenerateKey(rand.Reader)
-	path, _ := craft(t, r, []innerEntry{{name: store.FileName, data: dump}, {name: store.IdentityKeyFileName, data: store.EncodeIdentityKey(was)}}, nil, stranger,
+	// signed with the box's current key, so that the whole of it restores
+	current, err := store.DeriveSigningKey(st.IdentityKeyBytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, _ := craft(t, r, []innerEntry{{name: store.FileName, data: dump}, {name: store.IdentityKeyFileName, data: store.EncodeIdentityKey(was)}}, nil, current,
 		func(m *Manifest) { m.Schema.Version = live; m.Files = Files{Layout: filesLayout, Key: true} })
 	cat := &Catalogue{Store: st, EnvFile: s.env, Version: "v0.0.0-test", Location: s.c.Location, Log: s.c.Log}
 	p, err := cat.Plan(ctx, RestoreOptions{File: path, Key: keyFile, Scopes: []string{ScopeUsers}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.ThisBox || !p.Keys.Changes || p.Keys.Shared {
+	if !p.ThisBox || p.Restricted || !p.Keys.Changes || p.Keys.Shared {
 		t.Errorf("this box %v, keys %+v", p.ThisBox, p.Keys)
 	}
 	// the same plan for a key this box never had is shared

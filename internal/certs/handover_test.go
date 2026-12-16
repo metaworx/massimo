@@ -475,3 +475,54 @@ func TestHandOverNothing(t *testing.T) {
 		})
 	}
 }
+
+// The statement of a new key is signed once however often it is asked
+// for, keeps the hand-over before it, takes out one the same key signed
+// for a key the box did not keep, and is taken by a restore only where
+// the key it carries signed it.
+func TestSignNewKeyStatement(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	old, first, second := newKey(t), newKey(t), newKey(t)
+	o := boxOptions(dir, old)
+	certPath, keyPath := SelfSignedPaths(dir)
+	oldPair(t, certPath, keyPath)
+	openBox(t, o)
+	spki := func(k *ecdsa.PrivateKey) []byte { return spkiOf(t, BoxOptions{Key: k}) }
+	day := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	sign := func(to *ecdsa.PrivateKey, at time.Time) []Statement {
+		t.Helper()
+		if err := SignNewKeyStatement(dir, testNode, old, spki(to), nil, at); err != nil {
+			t.Fatal(err)
+		}
+		list, err := Statements(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	got := sign(first, day)
+	if len(got) != 2 || got[0].Certificate == "" || got[1].Certificate != "" {
+		t.Fatalf("statements %+v", got)
+	}
+	if again := sign(first, day.AddDate(0, 0, 3)); !slices.Equal(again, got) {
+		t.Errorf("signed again: %+v", again)
+	}
+	other := sign(second, day)
+	if len(other) != 2 || other[1].Text != StatementText(StatementCA, testNode, KeyFingerprint(spki(old)), spki(second), "2026-12-16") {
+		t.Fatalf("statements %+v", other)
+	}
+	bad := other[1]
+	bad.Key = base64.StdEncoding.EncodeToString(spki(second))
+	unsigned := other[1]
+	unsigned.Signature = got[1].Signature
+	b, err := marshalStatements([]Statement{bad, unsigned, other[1]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, ok := StatementsOfNode(b, testNode)
+	list, err := parseStatements(kept)
+	if !ok || err != nil || len(list) != 1 || list[0] != other[1] {
+		t.Errorf("a restore takes %+v %v %v", list, ok, err)
+	}
+}

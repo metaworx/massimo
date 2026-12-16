@@ -2603,6 +2603,14 @@ also while no page is open.
   device's **⋯**, or to the group's title where none is left.
   Revoking a session or a key under My profile removes the devices it subscribed.
 
+After the box took a new key (docs/server.md, "A stolen key")
+every device is gone from **Your devices**.
+A browser that had notifications on is subscribed again, under its old name,
+once the page is opened and signed in, without a tap and with nothing to set
+(the rules are the server's);
+where the browser does not allow that, **On this device** says
+that the server's notification key is new and to turn notifications on again.
+
 A line under the lists says what came of reading them, of a save,
 and of turning this browser on or off or removing a device.
 Each clears only its own outcome when it next succeeds,
@@ -4158,6 +4166,17 @@ The server's sign, when it says an update is out, opens it at Software update.
     or goes on to a confirmation that names what it replaces,
     that a backup is taken first and kept pinned for 30 days,
     and whether the server then restarts; **Back** returns to the choice.
+    For a backup from before this server's key (docs/store.md,
+    "A backup from before the box's key") a note says that nothing in it
+    that lets someone in comes back, and the identity is off with the reason.
+    With users and sign-in or integrations ticked,
+    **Restore…** then shows **What is added**:
+    every account with the role it gets here
+    (one that comes with it marked as new and without any right),
+    every sign-in provider with its issuer, client id and restrictions,
+    every integration with its address and users, and the roles added;
+    **Add these** confirms that list and goes on,
+    and a list that changed meanwhile goes back to the choice.
     **Restore** sends it (`POST …/{id}/restore`);
     the dialog stays open meanwhile,
     but for another page shown (the browser's Back),

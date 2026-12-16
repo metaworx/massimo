@@ -98,7 +98,7 @@ const (
 	// replaced with the backup's.
 	FormerRestore = "restore"
 	// FormerNewKey is a key that the box replaced on purpose, after a
-	// theft: a restore never brings it back (Block 12 fills the list).
+	// theft (NewKey): a restore never brings it back.
 	FormerNewKey = "new-key"
 )
 
@@ -302,7 +302,7 @@ func (k *KeySet) Fingerprints() (KeyFingerprints, error) {
 // (OccasionNewKey) does not carry it: its keys derive from the new file,
 // which no backup made before holds.
 const OlderBackupsNote = "any backup made before still holds the key file; the keys derived from it, the box's CA included, " +
-	"are known to whoever can open one; a new key, a later release's command, closes that"
+	"are known to whoever can open one; a new key closes that (massimo store new-key, with the server stopped)"
 
 // FormerKey is a key the box had, which its record keeps, its public
 // half only: a backup signed by a former signing key is still the box's
@@ -324,6 +324,14 @@ type KeyRecord struct {
 	KeyFingerprints
 	Former       []FormerKey `json:"former,omitempty"`
 	KeyInBackups bool        `json:"key_in_backups"`
+	// Announce says that a new key's fingerprints are still to be logged
+	// (TakeNewKeyNotice).
+	Announce bool `json:"announce,omitempty"`
+	// TookNewKey says that this box itself took a new key (newkey.go):
+	// then no key it had before counts for a backup (D50-A). A restore
+	// never writes it: former keys that another box's backup brings do
+	// not make this box one that took a new key.
+	TookNewKey bool `json:"took_new_key,omitempty"`
 }
 
 // The record's version.
@@ -375,6 +383,14 @@ func (r KeyRecord) replaced(fp KeyFingerprints) bool {
 		}
 	}
 	return false
+}
+
+// SignerReplaced reports whether the record lists pub as a signing key
+// replaced on purpose.
+func (r KeyRecord) SignerReplaced(pub ed25519.PublicKey) bool {
+	return slices.ContainsFunc(r.Former, func(f FormerKey) bool {
+		return f.Kind == KindSigning && f.Reason == FormerNewKey && len(pub) == ed25519.PublicKeySize && pub.Equal(ed25519.PublicKey(f.public()))
+	})
 }
 
 // FormerSigningKeys are the former signing keys of the record.
@@ -715,6 +731,15 @@ func (s *Store) loadKeys(ctx context.Context, o Options) error {
 // a store opened read-only has none. A file another open made meanwhile
 // is the key: the cases are read again.
 func (s *Store) pickKey(ctx context.Context) ([]byte, error) {
+	if !s.readOnly {
+		// A new key that stopped half-way is settled before the files are
+		// read (newkey.go).
+		finished, err := s.settleNewKey(ctx)
+		if err != nil {
+			return nil, err
+		}
+		s.newKeyFinished = s.newKeyFinished || finished
+	}
 	for range 3 {
 		key, again, err := s.pickKeyOnce(ctx)
 		if !again {
@@ -810,7 +835,8 @@ const staleKeyTemp = time.Minute
 // removeStaleKeyTemps removes the temporary files of a key creation that
 // a crash left in the data directory, older than staleKeyTemp.
 func (s *Store) removeStaleKeyTemps() {
-	for _, name := range []string{IdentityKeyFileName, OpaqueKeyFileName} {
+	// a new key writes its file, and the copy of the old one, the same way
+	for _, name := range []string{IdentityKeyFileName, OpaqueKeyFileName, newKeyFileName, IdentityKeyFileName + retiredSuffix} {
 		old, _ := filepath.Glob(filepath.Join(s.dir, "."+name+".new-*"))
 		for _, p := range old {
 			if fi, err := os.Lstat(p); err == nil && fi.Mode().IsRegular() && time.Since(fi.ModTime()) > staleKeyTemp {

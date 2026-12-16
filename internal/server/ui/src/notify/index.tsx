@@ -12,13 +12,14 @@
  * takeSave and save around a sign-in, markOf ruleChanges as a sign-in
  * holds a save or the page is left with one held, loadPreferences
  * canKeep, rulesOf and keepRules at the same user's next sign-in, and
- * logout sendNow before the session ends. The toast of a notification and the
+ * logout sendNow before the session ends, and login.js renew once who
+ * is in is read. The toast of a notification and the
  * service worker's language stay plain in notify.js.
  */
 
 import { mounter, register } from "../shared/region";
 import { NotifyCard } from "./Notify";
-import { canKeep, dropSave, keepRules, loadNotify, ruleChanges, saveRules, sendNow, takeSave } from "./send";
+import { canKeep, dropSave, keepRules, loadNotify, renew, ruleChanges, saveRules, sendNow, takeSave } from "./send";
 import { forgetNotify, notify, rulesOf, say } from "./store";
 import { onView } from "../shared/pages";
 
@@ -47,6 +48,8 @@ const parts = register("notify", {
   rulesOf,
   /** keepRules takes the server's rules with the held changes judged to go over them, and sends them (login.js loadPreferences). */
   keepRules,
+  /** renew subscribes this browser again where the server's push key is new (login.js, once who is in is read). */
+  renew,
 });
 
 /** MassimoParts.notify, as index.ts declares it. */

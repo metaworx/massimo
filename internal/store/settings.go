@@ -168,7 +168,7 @@ func (s *Store) SetSettingBy(ctx context.Context, key string, value any, by int6
 // SealedSecrets v1.0, Block 2): in the file, the JSON string of a sealed
 // box, the setting's key its additional data. SecretSetting and
 // SetSecretSetting read and write them.
-var sealedSettings = []string{VAPIDKey}
+var sealedSettings = []string{VAPIDKey, RetiredPushKey}
 
 // ErrSecretLost is a sealed setting that does not open: opaque.key lost,
 // or another store's.
@@ -315,8 +315,7 @@ func (s *Store) WayInEver(ctx context.Context) (bool, error) {
 		return true, nil
 	}
 	var found bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE password_hash <> '' OR opaque_record IS NOT NULL)
-		OR EXISTS (SELECT 1 FROM user_identities WHERE provider_id IS NOT NULL)`).Scan(&found)
+	err := s.db.QueryRowContext(ctx, `SELECT `+hasWayIn).Scan(&found)
 	if err != nil {
 		return false, fmt.Errorf("store: the first way in: %w", err)
 	}
@@ -329,6 +328,43 @@ func (s *Store) WayInEver(ctx context.Context) (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+// hasWayIn is true where a user, a removed one too, has a password of
+// either version or an account at a sign-in provider, a removed one too.
+const hasWayIn = `EXISTS (SELECT 1 FROM users WHERE password_hash <> '' OR opaque_record IS NOT NULL)
+	OR EXISTS (SELECT 1 FROM user_identities WHERE provider_id IS NOT NULL)`
+
+// wayInOf says within tx whether the server has had a way in, as
+// WayInEver does.
+func wayInOf(ctx context.Context, tx *sql.Tx) (bool, error) {
+	var had bool
+	err := readSettingIn(ctx, tx, WayInKey, &had)
+	if err == nil && !had {
+		err = tx.QueryRowContext(ctx, `SELECT `+hasWayIn).Scan(&had)
+	}
+	if err != nil {
+		return false, fmt.Errorf("the first way in: %w", err)
+	}
+	return had, nil
+}
+
+// keepWayIn latches within a restore's transaction that the server has had
+// a way in: where it had before (had), or the backup, attached as bk, says
+// its server had.
+func (s *Store) keepWayIn(ctx context.Context, tx *sql.Tx, had bool) error {
+	if !had {
+		var latch string
+		err := tx.QueryRowContext(ctx, `SELECT value FROM bk.settings WHERE key = ? AND deleted_at IS NULL`, WayInKey).Scan(&latch)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("the backup's first way in: %w", err)
+		}
+		had = latch == "true"
+	}
+	if !had {
+		return nil
+	}
+	return s.putSetting(ctx, tx, WayInKey, true)
 }
 
 // NoteWayIn latches that the server has had a way in (WayInKey): the

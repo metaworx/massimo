@@ -18,6 +18,8 @@
 package storekit
 
 import (
+	"context"
+	"crypto/rand"
 	"database/sql"
 	"fmt"
 	"log/slog"
@@ -45,6 +47,26 @@ var quiet = slog.New(slog.DiscardHandler)
 func Open(t testing.TB, dir string) *store.Store {
 	t.Helper()
 	return OpenAt(t, dir, nil)
+}
+
+// Box is Open of a store with a node id of its own, as another
+// installation has one: for a test of two boxes, since a restore tells
+// this box's backups from another's by the node id, which Open's copies
+// share.
+func Box(t testing.TB, dir string) *store.Store {
+	t.Helper()
+	if dir == "" {
+		dir = t.TempDir()
+	}
+	st := Open(t, dir)
+	var b [6]byte
+	rand.Read(b[:])
+	if err := st.SetSetting(context.Background(), store.NodeIDKey, fmt.Sprintf("00000000-0000-7000-8000-%x", b)); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	// the store holds its node id from its open
+	return Open(t, dir)
 }
 
 // OpenAt is Open with the store's clock now (nil for the real one), for

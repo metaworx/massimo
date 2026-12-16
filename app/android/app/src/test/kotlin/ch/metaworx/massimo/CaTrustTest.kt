@@ -204,6 +204,29 @@ class CaTrustTest {
     }
 
     @Test
+    fun theNewKeyOfTheServersVector() {
+        val identity = TestCerts.vector("internal/store/testdata/identity_key_vector.json")
+        val statement = identity.getJSONObject("certificates").getJSONObject("new_key")
+        val text = String(java.util.Base64.getDecoder().decode(statement.getString("text_base64")), Charsets.UTF_8)
+        val s = KeyStatement(text, statement.getString("signature_base64"), "")
+        val node = statement.getString("node_id")
+        val old = identity.getJSONObject("ca").getString("public_spki_der_base64")
+        val new = statement.getString("new_public_spki_der_base64")
+        val newCa = TestCerts.Made(
+            TestCerts.box(keys = java.security.KeyPair(CaTrust.publicKey(new), TestCerts.privateKey(statement.getString("new_private_hex")))).cert,
+            TestCerts.privateKey(statement.getString("new_private_hex")),
+        )
+        val leaf = TestCerts.leaf(newCa).cert
+
+        assertEquals(statement.getString("new_fingerprint"), CaTrust.fingerprintOf(new))
+        assertEquals(CaTrust.canonical(new), KeyStatements.newKey(listOf(s), old, node, leaf, now))
+        assertNull("another node", KeyStatements.newKey(listOf(s), old, "node-b", leaf, now))
+        assertNull("another pinned key", KeyStatements.newKey(listOf(s), box.ca, node, leaf, now))
+        assertNull("a connection of another CA", KeyStatements.newKey(listOf(s), old, node, TestCerts.leaf(box).cert, now))
+        assertNull("a text changed", KeyStatements.newKey(listOf(s.copy(text = s.text.replace("2026", "2027"))), old, node, leaf, now))
+    }
+
+    @Test
     fun aNewKeyOfTheCaBefore() {
         val next = TestCerts.box("00000002")
         val last = TestCerts.box("00000003")

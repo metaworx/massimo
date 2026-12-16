@@ -65,6 +65,9 @@ object Rig {
     val a: Target get() = Target(arg("massimoUrlA"), arg("massimoFpA"))
     val b: Target get() = Target(arg("massimoUrlB"), arg("massimoFpB"))
 
+    /** oldCaB is the CA key server b had before its new one (tools/app-emulator/servers.sh), as the app keeps a CA key. */
+    val oldCaB: String get() = arg("massimoOldCaB")
+
     /** user and password sign in at either server. */
     val user: String get() = arg("massimoUser")
     val password: String get() = arg("massimoPassword")

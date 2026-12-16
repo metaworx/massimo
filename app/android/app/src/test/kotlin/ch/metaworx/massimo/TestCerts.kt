@@ -93,8 +93,10 @@ object TestCerts {
     fun vector(path: String): JSONObject = JSONObject(File("../../../$path").readText())
 
     /** vectorKey is the fake box CA of the Go vectors (identity_key_vector.json), a test key of no box. */
-    fun vectorKey(): PrivateKey {
-        val hex = vector("internal/store/testdata/identity_key_vector.json").getJSONObject("ca").getString("private_hex")
+    fun vectorKey(): PrivateKey = privateKey(vector("internal/store/testdata/identity_key_vector.json").getJSONObject("ca").getString("private_hex"))
+
+    /** privateKey is the P-256 private key of [hex], for the fake keys of the Go vectors. */
+    fun privateKey(hex: String): PrivateKey {
         val curve = AlgorithmParameters.getInstance("EC").apply { init(ECGenParameterSpec("secp256r1")) }
         return KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(BigInteger(hex, 16), curve.getParameterSpec(ECParameterSpec::class.java)))
     }
