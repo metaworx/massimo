@@ -38,6 +38,24 @@ paths:
                   tls: {$ref: "#/components/schemas/CertStatus"}
                   password_reveal: {type: boolean, description: "The setting auth.password_reveal: the web UI's password fields offer their eye, which shows the password as it is typed; true without a store. The sign-in learns it here, before anyone is signed in."}
                   common_passwords: {type: boolean, description: "Whether a new password that is one of the commonest is to be refused; false where serve's -common-passwords=off or MASSIMO_COMMON_PASSWORDS=off turned the list off. The web UI's check of a new password follows it. True also where the server itself cannot check, SHA-1 being refused (GODEBUG=fips140=only): GET /api/v1/system then says so."}
+  /ca.crt:
+    get:
+      summary: The box's CA certificate, to install in a browser
+      security: []
+      description: |
+        Without a sign-in: the certificate of the box's own certificate
+        authority, in PEM, as "massimo tls ca" writes it, without
+        Content-Disposition. A browser that has it installed trusts the
+        server's certificates. A request that came through a reverse proxy
+        gets none (docs/api-v1.md, "The CA certificate").
+      responses:
+        "200":
+          description: The CA certificate
+          content:
+            application/x-x509-ca-cert:
+              schema: {type: string, description: "One PEM block, CERTIFICATE"}
+        "404":
+          description: The server has no CA of its own, or the request came through a reverse proxy
   /api/v1/key-statements:
     get:
       summary: The statements that lead a pinned certificate to the box's CA
@@ -7844,6 +7862,18 @@ components:
         fips_only: {type: boolean, description: "true where the server runs in Go's strict FIPS 140-3 mode (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1 is used all the same, for the codes of authenticator apps and to look new passwords up in the list of common ones (README, SHA-1 under fips140=only).", example: true}
         started_at: {type: string, format: date-time, description: When the server process started.}
         tls: {$ref: "#/components/schemas/CertStatus"}
+        ca:
+          type: object
+          description: "The box's own certificate authority, which signs the server's certificate where no public one is for the name asked; absent on a server without TLS or without a key file. A browser can install it (GET /ca.crt)."
+          required: [fingerprint, key_fingerprint, not_after, names, addresses, download]
+          properties:
+            fingerprint: {type: string, description: "The SHA-256 of the CA certificate as browsers show it, to compare at an installation."}
+            key_fingerprint: {type: string, description: "The fingerprint of the CA's public key, as ca_fingerprint of CertStatus: what an app pins. It stays when the certificate is made again."}
+            not_after: {type: string, format: date-time, description: When the CA certificate ends.}
+            names: {type: array, items: {type: string}, description: "The DNS names the CA may sign for, each with the names below it, unless not_below says otherwise.", example: ["box", ".local", "home.arpa", "localhost"]}
+            not_below: {type: array, items: {type: string}, description: "Names below which it may not sign, a public suffix among names: .box permits box alone.", example: [".box"]}
+            addresses: {type: array, items: {type: string}, description: "The address ranges it may sign for.", example: ["192.168.0.0/16"]}
+            download: {type: boolean, description: "Whether GET /ca.crt answers this caller: false behind a reverse proxy."}
         install:
           type: string
           description: |

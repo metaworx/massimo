@@ -46,8 +46,8 @@ export const data = live({
   skew: 0,
 });
 
-/** Whether the store's, the settings', the app link's and the credits' folds are open, as the user left them. */
-export const folds = live({ store: false, config: false, appLink: false, credits: false });
+/** Whether the store's, the settings', the CA's, the app link's and the credits' folds are open, as the user left them. */
+export const folds = live({ store: false, config: false, ca: false, appLink: false, credits: false });
 
 /** The link that adds the server to the Android app: the last answer, why the last read failed ("" where none did), and a read under way. */
 export const appLink = live({ view: null as AppLink | null, error: "", loading: false });

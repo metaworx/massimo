@@ -21,6 +21,8 @@ on a document under `docs/` that is not).
   through the proxy today and with an integration of its own later
 - [docs/reverse-proxy.md](docs/reverse-proxy.md):
   `massimo serve` behind a reverse proxy
+- [docs/ca.md](docs/ca.md): the box's certificate authority in a browser:
+  installing it, what that lets it do, and the exception instead
 - [docs/oidc.md](docs/oidc.md): signing in through an OpenID Connect
   provider such as Nextcloud, Google or Microsoft
 

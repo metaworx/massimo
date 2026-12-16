@@ -1665,6 +1665,44 @@ export interface SystemInfo {
   started_at: string;
   tls?: CertStatus;
   /**
+   * The box's own certificate authority, which signs the server's certificate
+   * where no public one is for the name asked; absent on a server without TLS
+   * or without a key file. A browser can install it (GET /ca.crt).
+   */
+  ca?: {
+    /**
+     * The SHA-256 of the CA certificate as browsers show it, to compare at an
+     * installation.
+     */
+    fingerprint: string;
+    /**
+     * The fingerprint of the CA's public key, as ca_fingerprint of CertStatus:
+     * what an app pins. It stays when the certificate is made again.
+     */
+    key_fingerprint: string;
+    /**
+     * When the CA certificate ends.
+     * @format date-time
+     */
+    not_after: string;
+    /**
+     * The DNS names the CA may sign for, each with the names below it, unless
+     * not_below says otherwise.
+     */
+    names: string[];
+    /**
+     * Names below which it may not sign, a public suffix among names: .box
+     * permits box alone.
+     */
+    not_below?: string[];
+    /** The address ranges it may sign for. */
+    addresses: string[];
+    /**
+     * Whether GET /ca.crt answers this caller: false behind a reverse proxy.
+     */
+    download: boolean;
+  };
+  /**
    * The package manager that owns the binary (apt, brew), else what runs
    * the server: windows-service, systemd or launchd; other for a
    * terminal, a container or a supervisor massimo does not know.

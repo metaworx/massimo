@@ -5,7 +5,7 @@ package server
 
 // GET /api/v1/system: what System settings → System Info shows about the
 // server and the computer it runs on, beside what /healthz tells anyone
-// (the version, the start, the certificate): how it was installed, the
+// (the version, the start, the certificate): the box's CA, how it was installed, the
 // operating system, the server's clock, whether it is synchronised, and
 // zone, the host's full name, the interfaces the server listens on, the
 // Cube proxies' listeners, the caller's address as the server sees it,
@@ -43,12 +43,14 @@ type systemView struct {
 	Version   string        `json:"version"`
 	StartedAt time.Time     `json:"started_at"`
 	TLS       *certs.Status `json:"tls,omitempty"`
-	Install   string        `json:"install"`
-	OS        string        `json:"os"`
-	OSName    string        `json:"os_name,omitempty"`
-	Arch      string        `json:"arch"`
-	Hostname  string        `json:"hostname,omitempty"`
-	ClientIP  string        `json:"client_ip"`
+	// CA is the box's CA, for a browser to install (ca_api.go).
+	CA       *caView `json:"ca,omitempty"`
+	Install  string  `json:"install"`
+	OS       string  `json:"os"`
+	OSName   string  `json:"os_name,omitempty"`
+	Arch     string  `json:"arch"`
+	Hostname string  `json:"hostname,omitempty"`
+	ClientIP string  `json:"client_ip"`
 	// Now is the server's clock in its own zone, TimeZone the zone's name
 	// (timeZoneName).
 	Now      time.Time `json:"now"`
@@ -115,6 +117,7 @@ func (s *Server) getSystem(w http.ResponseWriter, r *http.Request) error {
 	if st, ok := s.shownTLS(r); ok {
 		v.TLS = &st
 	}
+	v.CA = s.caOf(r)
 	if h, err := os.Hostname(); err == nil {
 		v.Hostname = h
 		v.FQDN = fullName(r.Context(), h)

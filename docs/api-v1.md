@@ -1576,6 +1576,30 @@ and which stays when the CA certificate is made again
 `self_signed` is `true` for a certificate that signs itself,
 such as an owner's own in `files` mode.
 
+### The CA certificate: GET /ca.crt
+
+Without a sign-in.
+The certificate of the box's own certificate authority, in PEM,
+the bytes `massimo tls ca` writes,
+as `application/x-x509-ca-cert`, without `Content-Disposition`
+(with one iOS did not install it) and with `Cache-Control: no-store`.
+It is the certificate of the data directory at the time of the request,
+so one narrowed by `massimo tls ca -renew` beside a running server
+is served from then on.
+
+`404` on a server that has no CA of its own (without TLS, or without a key file),
+and to a request that came through a reverse proxy:
+from a trusted proxy's address, or with a header a proxy adds
+(`X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `X-Forwarded-Proto`,
+`X-Forwarded-Host`).
+Such a browser sees the proxy's certificate and has no use for the CA,
+and the CA certificate names the box.
+A proxy that adds none of these headers and is not named as trusted
+is not told from a browser.
+
+`GET /api/v1/system` says what the CA is (`ca`), for a signed-in user.
+[docs/ca.md](ca.md) says where it is to be installed, and what that costs.
+
 ### Key statements: GET /api/v1/key-statements
 
 Without a sign-in, and nothing of the asker's is read.
@@ -7795,6 +7819,9 @@ and whether it runs under `GODEBUG=fips140=only` (`fips_only`).
   "proxy": {"proto": "https", "host": "massimo.example.net", "port": 443,
     "certificate": {"source": "proxy", "names": ["massimo.example.net"], "not_after": "2027-02-10T12:00:00Z", "fingerprint": "…",
       "self_signed": false, "issuer": "R11", "trusted": true, "checked_at": "2026-11-13T09:50:02+01:00"}},
+  "ca": {"fingerprint": "SHA256:…", "key_fingerprint": "SHA256:…", "not_after": "2036-11-10T07:00:00Z",
+    "names": ["massimo", ".local", "home.arpa", "localhost"], "not_below": [".massimo"],
+    "addresses": ["10.0.0.0/8", "192.168.0.0/16", "127.0.0.0/8"], "download": true},
   "common_passwords": true,
   "password_slots": 4,
   "password_queue": 8
@@ -7815,6 +7842,14 @@ a Linux container: the count the server really uses,
 not necessarily the machine's.
 `tls` is as `/healthz` has it: the certificate the connection showed,
 absent over plain HTTP.
+`ca` is the box's own certificate authority, also over plain HTTP,
+and absent on a server that has none:
+`fingerprint` is the SHA-256 of the CA certificate as browsers show it,
+`key_fingerprint` that of its public key, as `ca_fingerprint` writes it,
+`not_after` its end,
+`names`, `not_below` and `addresses` its name limit
+(`not_below` absent where empty),
+and `download` whether `GET /ca.crt` answers this caller.
 `common_passwords` is as `/healthz` has it:
 `false` where the list of common passwords is turned off,
 which System Info warns of.
