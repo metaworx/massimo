@@ -18,9 +18,9 @@ import (
 )
 
 // After a new key (store.NewKey) a backup the box signed before is still
-// this box's, and users and sign-in are refused from it, whether the
-// backup holds the old key file or the file kept beside is named: a
-// replaced key does not come back.
+// this box's, and gives back no key, whether the backup holds the old key
+// file or the file kept beside is named: a replaced key does not come
+// back, and users come back as accounts only, once confirmed.
 func TestNewKeyRefusesTheReplacedKey(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -71,10 +71,10 @@ func TestNewKeyRefusesTheReplacedKey(t *testing.T) {
 		{File: without, Key: keyFile, Scopes: []string{ScopeUsers}, IdentityKey: retired},
 	} {
 		p, err := cat.Plan(ctx, o)
-		if err != nil || !errors.Is(p.RefusedBy, store.ErrKeyReplaced) {
-			t.Errorf("plan: %v %v, refused %q", p.RefusedBy, err, p.Refused)
+		if err != nil || p.RefusedBy != nil || !p.Restricted || p.Keys.Taken || len(p.Files) != 0 {
+			t.Errorf("plan: %v %v, refused %q, restricted %v, keys %+v", p.RefusedBy, err, p.Refused, p.Restricted, p.Keys)
 		}
-		if _, err := cat.Restore(ctx, o); !errors.Is(err, store.ErrKeyReplaced) {
+		if _, err := cat.Restore(ctx, o); !errors.Is(err, store.ErrRestoreAccountsUnconfirmed) {
 			t.Errorf("restore: %v", err)
 		}
 	}
@@ -105,9 +105,10 @@ func TestNewKeyRefusesTheReplacedKey(t *testing.T) {
 // A backup the thief makes and signs with a key that the new key replaced,
 // the old signing key or the node.key of the build before, is taken for
 // this box's and holds no key file, a record that names the box's keys as
-// they are now, and a user whose password the thief knows: it gives back
-// no users and sign-in; its other scopes restore.
-func TestNewKeyRefusesABackupSignedByAReplacedKey(t *testing.T) {
+// they are now, and a user whose password the thief knows: once confirmed
+// it gives back the account without the password; its other scopes
+// restore.
+func TestNewKeyTakesNoPasswordFromABackupSignedByAReplacedKey(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	k, err := GenerateKey(KindX25519)
@@ -168,11 +169,18 @@ func TestNewKeyRefusesABackupSignedByAReplacedKey(t *testing.T) {
 		}
 		o := RestoreOptions{File: forged, Key: keyFile, Scopes: []string{ScopeUsers}, NoBackupFirst: true}
 		p, err := cat.Plan(ctx, o)
-		if err != nil || !errors.Is(p.RefusedBy, store.ErrKeyReplaced) {
-			t.Errorf("%s: plan: %v %v, refused %q", name, p.RefusedBy, err, p.Refused)
+		if err != nil || p.RefusedBy != nil || !p.Restricted || p.Report.AccountsOnly == nil {
+			t.Fatalf("%s: plan: %v %v, restricted %v", name, p.RefusedBy, err, p.Restricted)
 		}
-		if _, err := cat.Restore(ctx, o); !errors.Is(err, store.ErrKeyReplaced) {
+		if _, err := cat.Restore(ctx, o); !errors.Is(err, store.ErrRestoreAccountsUnconfirmed) {
 			t.Errorf("%s: restore: %v", name, err)
+		}
+		o.AccountsConfirm = p.Report.AccountsOnly.Hash
+		if _, err := cat.Restore(ctx, o); err != nil {
+			t.Errorf("%s: restore, confirmed: %v", name, err)
+		}
+		if _, ok, err := st.User(ctx, name); err != nil || !ok {
+			t.Errorf("%s: the account: %v %v", name, ok, err)
 		}
 		if err := st.CheckPassword(ctx, name, name+"'s secret"); err == nil {
 			t.Errorf("%s signs in from a forged backup", name)

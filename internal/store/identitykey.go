@@ -327,6 +327,11 @@ type KeyRecord struct {
 	// Announce says that a new key's fingerprints are still to be logged
 	// (TakeNewKeyNotice).
 	Announce bool `json:"announce,omitempty"`
+	// TookNewKey says that this box itself took a new key (newkey.go):
+	// then no key it had before counts for a backup (D50-A). A restore
+	// never writes it: former keys that another box's backup brings do
+	// not make this box one that took a new key.
+	TookNewKey bool `json:"took_new_key,omitempty"`
 }
 
 // The record's version.
@@ -380,9 +385,9 @@ func (r KeyRecord) replaced(fp KeyFingerprints) bool {
 	return false
 }
 
-// signerReplaced reports whether the record lists pub as a signing key
+// SignerReplaced reports whether the record lists pub as a signing key
 // replaced on purpose.
-func (r KeyRecord) signerReplaced(pub ed25519.PublicKey) bool {
+func (r KeyRecord) SignerReplaced(pub ed25519.PublicKey) bool {
 	return slices.ContainsFunc(r.Former, func(f FormerKey) bool {
 		return f.Kind == KindSigning && f.Reason == FormerNewKey && len(pub) == ed25519.PublicKeySize && pub.Equal(ed25519.PublicKey(f.public()))
 	})

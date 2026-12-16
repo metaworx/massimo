@@ -85,6 +85,12 @@ export interface PushSubscription {
   current: boolean;
 }
 
+export interface PushRenewal {
+  /** The SHA-256 of the old subscription's endpoint, in hexadecimal */
+  id: string;
+  label: string;
+}
+
 /**
  * queued, the request is running and nothing went to the Cube yet; sent, a step
  * went to the Cube, or the request was answered 202 and its run goes on;
@@ -3495,6 +3501,12 @@ export interface ServerRestoreRequest {
   env?: boolean;
   /** Put the backup's TLS files where this server keeps its own */
   tls?: boolean;
+  /**
+   * report.accounts_only.hash of the plan: it confirms what users and sign-in
+   * of a restricted backup bring back (docs/store.md, "A backup from before the
+   * box's key")
+   */
+  accounts_confirm?: string;
 }
 
 export interface ServerRestoreReport {
@@ -3527,6 +3539,35 @@ export interface ServerRestoreReport {
   /** Sealed secrets that did not open, each to be entered again */
   secrets_lost?: number;
   cubes?: ServerRestoreCube[];
+  /**
+   * For a restricted backup, what it adds that is not here (docs/store.md, "A
+   * backup from before the box's key"); absent for any other
+   */
+  accounts_only?: {
+    accounts?: {
+      name?: string;
+      display_name?: string;
+      role?: string;
+      role_name?: string;
+      disabled?: boolean;
+    }[];
+    /** Sign-in providers, added disabled, without their client secret */
+    providers?: {
+      key?: string;
+      name?: string;
+      issuer?: string;
+      client_id?: string;
+    }[];
+    /** Roles the accounts need that are not here, added without capabilities */
+    roles?: string[];
+    /** Integrations added disabled and without keys */
+    integrations?: {
+      name?: string;
+      kind?: string;
+    }[];
+    /** What accounts_confirm takes */
+    hash?: string;
+  };
 }
 
 export interface ServerRestoreCount {
@@ -3601,6 +3642,20 @@ export interface ServerRestorePlan {
   env?: boolean;
   /** The TLS files it holds */
   tls?: number;
+  /**
+   * The backup names this box and is not signed with its current key: nothing
+   * of it that lets someone in is restored
+   */
+  restricted?: boolean;
+  /** Why the backup's identity cannot be taken; empty where it can */
+  identity_refused?: string;
+  /**
+   * The code of identity_refused, where it has one (docs/api-v1.md, "Error
+   * codes")
+   */
+  identity_refused_code?: string;
+  /** The params of identity_refused_code, by name */
+  identity_refused_params?: Record<string, unknown>;
   /**
    * Why the env file could not be put in place on this server, asked for or
    * not; empty where it could or the backup holds none

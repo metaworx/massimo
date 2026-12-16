@@ -131,8 +131,18 @@ func TestKeylessBackupMergesNothing(t *testing.T) {
 		{Kind: store.KindSigning, PublicKey: base64.StdEncoding.EncodeToString(kept), Fingerprint: store.Fingerprint(kept), Day: "2026-12-01", Reason: store.FormerNewKey},
 		{Kind: store.KindSigning, PublicKey: base64.StdEncoding.EncodeToString(extra), Fingerprint: store.Fingerprint(extra), Day: "2026-12-02", Reason: store.FormerNewKey},
 	}
+	if _, err := victim.c.Store.AddUser(ctx, store.User{Name: "olga", Role: store.RoleOwner}, "olga's secret", 0); err != nil {
+		t.Fatal(err)
+	}
 	path := keylessBackupWith(t, victim.c.Store, r, crafted)
-	if _, err := victim.c.Restore(ctx, RestoreOptions{File: path, Key: keyFile, Scopes: []string{ScopeUsers}}); err != nil {
+	// signed by a stranger and naming this box: accounts only, confirmed
+	o := RestoreOptions{File: path, Key: keyFile, Scopes: []string{ScopeUsers}}
+	p, err := victim.c.Plan(ctx, o)
+	if err != nil || !p.Restricted || p.Report.AccountsOnly == nil {
+		t.Fatalf("plan: %v, restricted %v", err, p.Restricted)
+	}
+	o.AccountsConfirm = p.Report.AccountsOnly.Hash
+	if _, err := victim.c.Restore(ctx, o); err != nil {
 		t.Fatal(err)
 	}
 	got, _, _ := reopenSide(t, victim).KeyRecord(ctx)

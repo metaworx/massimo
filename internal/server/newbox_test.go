@@ -42,7 +42,7 @@ func oldBoxBackup(t *testing.T) (file string, keyFile string) {
 func boxBackup(t *testing.T, users func(*store.Store)) (file string, keyFile string) {
 	t.Helper()
 	ctx := t.Context()
-	old := storekit.Open(t, "")
+	old := storekit.Box(t, "")
 	users(old)
 	if _, err := old.AddCube(ctx, store.Cube{Serial: "KEQ0000100", Name: "Upstairs", Configured: true, Source: store.SourceEnv}); err != nil {
 		t.Fatal(err)

@@ -123,7 +123,7 @@ of every copy of the store made before today: change at their source those a thi
 // printNewKeyPlan says what a new key stops, before it is asked for.
 func printNewKeyPlan(w io.Writer, file string, p store.NewKeyReport) {
 	fmt.Fprintf(w, "A new key for the box, store %s. The server must stay stopped while it is made.\n", file)
-	fmt.Fprintf(w, "It replaces the key file, the CA key, the signing key and the sealing key.\n\nWhat stops working:\n")
+	fmt.Fprintf(w, "It replaces the key file, the CA key, the signing key, the sealing key and the push key.\n\nWhat stops working:\n")
 	users := ""
 	if len(p.Passwords) > 0 {
 		users = ": " + strings.Join(p.Passwords, ", ")
@@ -132,7 +132,8 @@ func printNewKeyPlan(w io.Writer, file string, p store.NewKeyReport) {
 	fmt.Fprintf(w, "  - every sign-in ends (%d sessions), and every one-time code (%d)\n", p.Sessions, p.Codes)
 	fmt.Fprintf(w, "  - a browser that installed the box's CA certificate refuses the server until the new one is installed\n")
 	fmt.Fprintf(w, "  - an app follows by itself only at an address that shows the box's own certificate; elsewhere it says it cannot check the server until it has\n")
-	fmt.Fprintf(w, "  - a backup made before can no longer give users and sign-in back\n")
+	fmt.Fprintf(w, "  - every subscription to notifications goes (%d); at its next start the server sends each one last notification, and a browser subscribes again when its page is next opened\n", p.Subscriptions)
+	fmt.Fprintf(w, "  - a backup made before gives nothing back that lets someone in; store restore -force adds only missing accounts, without passwords\n")
 	fmt.Fprintf(w, "What stays: API keys (%d; revoke those the thief may have), second factors (%d) with their recovery codes,\n", p.APIKeys, p.Factors)
 	fmt.Fprintf(w, "  the sealed secrets (%d), sealed again under the new key.\n\n", p.Secrets)
 }
@@ -165,6 +166,13 @@ func newKeyCertificates(dir, short string, w io.Writer, log *slog.Logger) error 
 
 // readYes reads one line and reports whether it says yes.
 func readYes(r io.Reader) bool {
+	a := strings.ToLower(strings.TrimSpace(readLine(r)))
+	return a == "y" || a == "yes"
+}
+
+// readLine reads one line, a byte at a time, so that nothing after it is
+// taken from r.
+func readLine(r io.Reader) string {
 	var line []byte
 	buf := make([]byte, 1)
 	for {
@@ -179,6 +187,5 @@ func readYes(r io.Reader) bool {
 			break
 		}
 	}
-	a := strings.ToLower(strings.TrimSpace(string(line)))
-	return a == "y" || a == "yes"
+	return string(line)
 }

@@ -137,21 +137,40 @@ Afterwards:
   such as `MASSIMO_GITHUB_TOKEN`, and the DNS hook's token:
   change them where they are issued.
 - **Push notifications.**
-  The push key is only sealed again, not made anew:
-  who had the key file and a copy of the store can still send notifications
-  to the browsers and phones subscribed.
+  The push key is new too and every subscription is gone,
+  so that the old one reaches no browser through Massimo again.
+  At its next start the server sends each old subscription one last notification,
+  "Open Massimo to keep getting notifications", with the old key,
+  and then forgets that key.
+  A browser that had notifications on subscribes again by itself
+  when the page is next opened and signed in,
+  where notifications are still permitted and the browser lets a page subscribe
+  without a tap; one that does not says so under 👤 → Notifications,
+  and **Turn on on this device** does it.
+  Safari may want the tap: this is not tried.
+  Subscriptions made with an API key or through an integration
+  cannot subscribe again by themselves: they get the last notification and end,
+  and their client subscribes anew.
+  Who had the key file and a copy of the store has the old push key still,
+  and can send to the old subscriptions until each browser has let go of its own.
 - **Secrets at their source.**
   The old key opens the secrets of every copy of the store made before:
   change the sign-in providers' client secrets and the backup targets'
   passwords and tokens where they are issued.
 - **Backups.**
   Make a new one and keep a copy of the new key file.
-  A backup made before gives back its settings, Cubes, integrations' rows and
-  history, but no users and sign-in: the replaced key does not come back.
-  Such a backup still shows as this box's, so does one a thief signs with the
-  old signing key, and neither gives users and sign-in.
-  A thief can also make up a backup and sign it with a key of their own,
-  which shows as another box's and restores:
+  A backup made before gives nothing back that lets someone in,
+  and so does one a thief makes up of this box, signed with the old key or
+  with one of their own (docs/store.md, "A backup from before the box's key"):
+  from users and sign-in only the accounts that are missing,
+  without passwords, and the sign-in providers, disabled and without secrets.
+  On the page the owner confirms the list;
+  on the box it takes `-force` and the words `restore accounts`:
+  `massimo store restore <backup> -scope users -key <file> -force`.
+  Read the list: a forged backup can list accounts of the thief's,
+  which have no password until you give one.
+  Cubes and history of such a backup restore as they are, a Cube's address too.
+  A backup that does not name this box restores as another box's, in full:
   restore only a backup whose origin you know.
   A box set up anew does not know the key was replaced,
   and would take it back from an old backup.

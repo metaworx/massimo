@@ -377,6 +377,7 @@ async function loadMeAndPreferences() {
   } finally {
     MassimoParts.signIn.settled(); // the first reads after a sign-in of the card settled: its secrets go (ui/src/signin/)
   }
+  MassimoParts.notify.renew(); // ui/src/notify/: subscribed again where the server's push key is new
 }
 
 // whoIs names who the page is signed in as, from /me: a user by name,
@@ -837,6 +838,7 @@ function afterLogin(read = true) {
     .then(loadPreferences)
     .finally(() => MassimoParts.signIn.settled()) // the first reads after the sign-in settled: the card's secrets go (ui/src/signin/)
     .then(() => {
+      MassimoParts.notify.renew(); // ui/src/notify/
       startPolling(); // app.js: stopped where another user's sign-in forgot the session
       refresh().then((fresh) => {
         if (!fresh) return; // answered after the session ended: the next sign-in starts the data again

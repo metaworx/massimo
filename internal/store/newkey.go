@@ -37,7 +37,7 @@ package store
 //   - the sealing key derives from it: every sealed secret is sealed
 //     again (the providers' client secrets, the backup targets' secrets,
 //     the second factors and their recovery keys, the one-time codes'
-//     keys, the push key);
+//     keys), but for the push key;
 //   - the CA key and the signing key derive from it: both are new, and
 //     the server's next certificates are the new CA's;
 //   - the key of a signed answer is made in memory and certified by the
@@ -48,7 +48,8 @@ package store
 //     Sessions end all the same; API keys stay;
 //   - the push key is random, not derived, but kept sealed, so that its
 //     secrecy rests on the file: whoever had it and a copy of the store
-//     has the push key, which stays all the same, sealed again;
+//     has the push key. It is retired, with every subscription made for it
+//     (push_retired.go, D48-A);
 //   - the recovery codes are kept under the factors' own keys, which are
 //     sealed: they stay.
 
@@ -87,6 +88,9 @@ type NewKeyReport struct {
 	// Sessions are the sessions that end, Codes the one-time codes that
 	// stop working.
 	Sessions, Codes int
+	// Subscriptions are the push subscriptions, which all go with the
+	// push key they were made for.
+	Subscriptions int
 	// Secrets are the sealed values sealed again, Lost those that did not
 	// open before and are left as they are.
 	Secrets, Lost int
@@ -158,6 +162,7 @@ func newKeyCounts(ctx context.Context, q interface {
 		{&r.Codes, `SELECT count(*) FROM setup_codes WHERE expires_at > ?`, []any{now}},
 		{&r.APIKeys, `SELECT count(*) FROM tokens WHERE kind = ? AND deleted_at IS NULL`, []any{TokenAPI}},
 		{&r.Factors, `SELECT count(*) FROM user_factors`, nil},
+		{&r.Subscriptions, `SELECT count(*) FROM push_subscriptions`, nil},
 	} {
 		if err := q.QueryRowContext(ctx, c.query, c.args...).Scan(c.into); err != nil {
 			return failed(err)
@@ -167,6 +172,10 @@ func newKeyCounts(ctx context.Context, q interface {
 		where := "1"
 		if sc.where != "" {
 			where = sc.where
+		}
+		if sc.table == "settings" {
+			// the push key goes, it is not sealed again
+			where += ` AND key != '` + VAPIDKey + `'`
 		}
 		rows, err := q.QueryContext(ctx, `SELECT `+sc.column+` FROM `+sc.table+` WHERE `+where+` AND `+sc.column+` != ''`)
 		if err != nil {
@@ -318,8 +327,15 @@ func (s *Store) newKeyRows(ctx context.Context, old, next *KeySet) (rep NewKeyRe
 		return NewKeyReport{}, false, err
 	}
 	rep.Before, rep.After = before, after
+	retired, err := s.takePush(ctx, tx, oldSeal)
+	if err != nil {
+		return failed(err)
+	}
 	rep.Secrets, rep.Lost, err = resealRows(ctx, tx, oldSeal, newSeal)
 	if err != nil {
+		return failed(err)
+	}
+	if err := s.keepRetiredPush(ctx, tx, newSeal, retired); err != nil {
 		return failed(err)
 	}
 	// A server that had a way in stays one that had it: without the latch a
@@ -344,7 +360,6 @@ func (s *Store) newKeyRows(ctx context.Context, old, next *KeySet) (rep NewKeyRe
 		// as a restore ends a code: what the sign-in asks of it stays
 		{`UPDATE setup_codes SET expires_at = ? WHERE expires_at > ?`, []any{now, now}},
 		{`UPDATE tokens SET deleted_at = ?, origin = ?, version = version + 1 WHERE kind = ? AND deleted_at IS NULL`, []any{now, s.nodeID, TokenSession}},
-		{`DELETE FROM push_subscriptions WHERE token_id IN (SELECT id FROM tokens WHERE kind = ? AND deleted_at IS NOT NULL)`, []any{TokenSession}},
 	} {
 		if _, err := tx.ExecContext(ctx, q.query, q.args...); err != nil {
 			return failed(err)
@@ -454,7 +469,7 @@ func (s *Store) newKeyRecord(ctx context.Context, tx *sql.Tx, old *KeySet, after
 			rec.Former[i].Reason = FormerNewKey
 		}
 	}
-	rec.KeyFingerprints, rec.Version, rec.Announce = after, keyRecordVersion, true
+	rec.KeyFingerprints, rec.Version, rec.Announce, rec.TookNewKey = after, keyRecordVersion, true, true
 	return s.putSetting(ctx, tx, KeyRecordKey, rec)
 }
 

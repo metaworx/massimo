@@ -50,7 +50,7 @@ func TestStoreNewKey(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "nothing is changed") {
 			t.Fatalf("answered %q: %v", no, err)
 		}
-		if !strings.Contains(out, "every password is removed (1 users: olga)") {
+		if !strings.Contains(out, "every password is removed (1 users: olga)") || !strings.Contains(out, "every subscription to notifications goes (0)") {
 			t.Errorf("it does not say what stops working:\n%s", out)
 		}
 		if keyFile(t, dir) != before {

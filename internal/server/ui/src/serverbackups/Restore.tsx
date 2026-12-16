@@ -15,7 +15,9 @@
  * the TLS files, off with why where this server cannot put them in place;
  * users and sign-in and the identity off where it cannot restart itself;
  * what every scope together, or the choice, would refuse, with the rows
- * missing. Then a confirmation that names what it replaces and that a
+ * missing. A backup from before this server's key says so, offers no
+ * identity, and before users and sign-in lists what they add, with its
+ * own button. Then a confirmation that names what it replaces and that a
  * backup is taken first, and the restore: its outcome, the server's
  * restart as the page follows it, and the Cubes the Cube restore could
  * write, each a link to it. To check, the verdict. Each step gives the
@@ -33,7 +35,7 @@ import { useLook } from "../shared/look";
 import { BusyButton, busyProps, useBusy } from "../shared/question";
 import { fmtWhen } from "../shared/time";
 import {
-  backToChoice, backToKey, blockedText, choiceList, chosenAny, closeRestore, cubeName, forgetKeyFile, hasKey, openBackup, planChoice, readKeyFile, restoreRestart, rs,
+  backToChoice, backToKey, blockedText, choiceList, chosenAny, closeRestore, confirmAccounts, cubeName, forgetKeyFile, hasKey, openBackup, planChoice, readKeyFile, restoreRestart, rs,
   runCheck, runRestore, SCOPES, tick, tickFile, toCubeRestore,
 } from "./restoring";
 
@@ -157,6 +159,7 @@ function ChooseStep({ focus }: { focus: Ref<HTMLElement> }) {
           other ? t("serverbackup.restore.otherBox") : "", p.migrated ? t("serverbackup.restore.migrated") : ""].filter(Boolean).join(" ")}
       </p>
       {!restarts && <Notice id="sb-restore-no-restart" role="note" text={t("serverbackup.restore.noRestart", { blocked })} />}
+      {p.restricted && <Notice id="sb-restore-restricted" role="note" text={t("serverbackup.restore.restricted")} />}
       <fieldset class="sb-restore-group sb-restore-scopes">
         <legend>{t("serverbackup.restore.what")}</legend>
         <p class="muted small">{t("serverbackup.restore.whatText")}</p>
@@ -173,9 +176,14 @@ function ChooseStep({ focus }: { focus: Ref<HTMLElement> }) {
         <fieldset class="sb-restore-group sb-restore-files">
           <legend>{t("serverbackup.restore.also")}</legend>
           {other && (
-            <Switch id="sb-restore-identity" name="identity" label={t("serverbackup.restore.identity")} checked={rs.identity} disabled={!restarts || planning}
+            <Switch id="sb-restore-identity" name="identity" label={t("serverbackup.restore.identity")} checked={rs.identity} disabled={!restarts || planning || !!p.identity_refused}
               rowCls="sb-restore-scope" onChange={(on) => tickFile("identity", on)}>
               <p class="small field-hint warn-text sb-restore-line">{t("serverbackup.restore.identityWarn")}</p>
+              {p.identity_refused && (
+                <p id="sb-restore-identity-off" class="muted small field-hint sb-restore-off sb-restore-line">
+                  {refusalText({ error: p.identity_refused, code: p.identity_refused_code, params: p.identity_refused_params })}
+                </p>
+              )}
               {p.identity?.answers && <p id="sb-restore-answers" class="small field-hint bad sb-restore-line" role="note">{t("serverbackup.restore.answers")}</p>}
             </Switch>
           )}
@@ -212,6 +220,54 @@ function ChooseStep({ focus }: { focus: Ref<HTMLElement> }) {
   );
 }
 
+/** AddedList is a list of what a restricted backup adds, under its title; nothing for none. */
+function AddedList({ cls, title, lines }: { cls: string; title: string; lines: string[] }) {
+  if (!lines.length) return null;
+  return (
+    <>
+      <p class="small">{title}</p>
+      <ul class={"small " + cls}>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+    </>
+  );
+}
+
+/**
+ * AccountsStep lists what users and sign-in of a backup from before this
+ * server's key add, each account with its role and each sign-in provider
+ * with its issuer and client id, confirmed by a button of its own (the
+ * owner's decisions of 2026-12-16, D47-B and D49-A).
+ */
+function AccountsStep({ focus }: { focus: Ref<HTMLElement> }) {
+  useLook();
+  const a = rs.chosen?.report?.accounts_only;
+  if (!a) return null;
+  const accounts = (a.accounts || []).map((u) =>
+    t(u.disabled ? "serverbackup.restore.accountOff" : "serverbackup.restore.account", {
+      name: u.display_name ? u.display_name + " (" + (u.name || "") + ")" : u.name || "",
+      role: u.role_name || u.role || "",
+    }));
+  const providers = (a.providers || []).map((p) =>
+    t("serverbackup.restore.provider", { name: p.name || p.key || "", issuer: p.issuer || "", client: p.client_id || "" }));
+  const integrations = (a.integrations || []).map((g) => t("serverbackup.restore.integration", { name: g.name || "", kind: g.kind || "" }));
+  const roles = a.roles || [];
+  const none = !accounts.length && !providers.length && !integrations.length && !roles.length;
+  return (
+    <div class="sb-restore-step sb-restore-accounts">
+      <h4 ref={focus as Ref<HTMLHeadingElement>} tabIndex={-1} class="sb-restore-h">{t("serverbackup.restore.accountsTitle")}</h4>
+      <p class="small">{t("serverbackup.restore.accountsText")}</p>
+      <AddedList cls="sb-restore-added-accounts" title={t("serverbackup.restore.accounts")} lines={accounts} />
+      <AddedList cls="sb-restore-added-providers" title={t("serverbackup.restore.providers")} lines={providers} />
+      <AddedList cls="sb-restore-added-integrations" title={t("serverbackup.restore.integrations")} lines={integrations} />
+      {roles.length > 0 && <p class="small">{t("serverbackup.restore.roles", { roles: roles.join(", ") })}</p>}
+      {none && <p class="small">{t("serverbackup.restore.accountsNone")}</p>}
+      <div class="actions">
+        <button type="button" class="form-cancel" onClick={backToChoice}>{t("serverbackup.restore.back")}</button>
+        <button type="button" id="sb-restore-accounts-confirm" class="primary" onClick={confirmAccounts}>{t("serverbackup.restore.accountsConfirm")}</button>
+      </div>
+    </div>
+  );
+}
+
 /** ConfirmStep names what the restore replaces, that a backup is taken first and whether the server then restarts; Back and Restore. */
 function ConfirmStep({ focus }: { focus: Ref<HTMLElement> }) {
   useLook();
@@ -221,7 +277,7 @@ function ConfirmStep({ focus }: { focus: Ref<HTMLElement> }) {
   return (
     <div class="sb-restore-step sb-restore-confirm">
       <h4 ref={focus as Ref<HTMLHeadingElement>} tabIndex={-1} class="sb-restore-h">{t("serverbackup.restore.confirmTitle")}</h4>
-      <p class="small">{t("serverbackup.restore.replaces")}</p>
+      <p class="small">{t(p.restricted ? "serverbackup.restore.restrictedReplaces" : "serverbackup.restore.replaces")}</p>
       <ul class="small sb-restore-what">{choiceList().map((w, i) => <li key={i}>{w}</li>)}</ul>
       {rs.identity && <Notice role="note" text={t("serverbackup.restore.identityWarn")} />}
       <p class="small">{t("serverbackup.restore.backupFirst")}</p>
@@ -260,6 +316,7 @@ function DoneStep({ focus }: { focus: Ref<HTMLElement> }) {
       <ul class="small sb-restore-what">{choiceList().map((w, i) => <li key={i}>{w}</li>)}</ul>
       {r.error && <p id="sb-restore-error" class="small bad">{t("serverbackup.restore.error", { error: refusalText(r) })}</p>}
       {lost > 0 && <Notice role="note" text={tn("serverbackup.restore.secretsLost", lost)} />}
+      {(r.report?.accounts_only?.accounts || []).length > 0 && <Notice id="sb-restore-no-passwords" role="note" text={t("serverbackup.restore.restrictedDone")} />}
       {r.before_backup_time && r.restored_at && (
         <p class="muted small sb-restore-gap">{t("serverbackup.restore.gap", { before: fmtWhen(r.before_backup_time), at: fmtWhen(r.restored_at) })}</p>
       )}
@@ -319,7 +376,7 @@ export function RestoreDialog() {
     if (b) focus.current?.focus();
   }, [step, b?.uuid]);
   const steps: Record<string, (props: { focus: Ref<HTMLElement> }) => JSX.Element | null> = {
-    key: KeyStep, choose: ChooseStep, confirm: ConfirmStep, done: rs.mode === "check" ? VerdictStep : DoneStep,
+    key: KeyStep, choose: ChooseStep, accounts: AccountsStep, confirm: ConfirmStep, done: rs.mode === "check" ? VerdictStep : DoneStep,
   };
   const Step = steps[step];
   return (

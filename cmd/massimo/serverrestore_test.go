@@ -237,7 +237,7 @@ func TestStoreRestoreNewBox(t *testing.T) {
 	}
 
 	fresh := t.TempDir()
-	storekit.Open(t, fresh).Close()
+	storekit.Box(t, fresh).Close()
 	out, notes, err := restore(fresh)
 	if err != nil || !strings.Contains(notes, newBoxNote) || !strings.Contains(out, "restored settings, users") || strings.Contains(out, "pinned") {
 		t.Fatalf("a new box: %v\n%s\nnotes: %s", err, out, notes)
@@ -247,6 +247,7 @@ func TestStoreRestoreNewBox(t *testing.T) {
 	}
 
 	keyed := t.TempDir()
+	storekit.Box(t, keyed).Close()
 	st := storekit.Open(t, keyed)
 	own, _ := serverbackup.GenerateKey(serverbackup.KindX25519)
 	if _, err := st.AddServerBackupKey(ctx, store.ServerBackupKey{Label: "own", Recipient: own.Recipient.Line, Fingerprint: own.Recipient.Fingerprint, Kind: string(own.Recipient.Kind)}, "", 0); err != nil {
@@ -265,6 +266,7 @@ func TestStoreRestoreNewBox(t *testing.T) {
 	// security review of Block 11): it takes its backup first, which needs
 	// a key, and so refuses, changing nothing.
 	cubed := t.TempDir()
+	storekit.Box(t, cubed).Close()
 	st = storekit.Open(t, cubed)
 	if _, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000001", Configured: true, Source: store.SourceUI}); err != nil {
 		t.Fatal(err)
@@ -333,5 +335,154 @@ func TestStoreRestoreNewBoxThroughServe(t *testing.T) {
 	if !strings.Contains(got, "POST /api/v1/setup/backup a backup") || !strings.Contains(got, `POST /api/v1/setup/backup/restore {"backup":"01a21e07-8cd9-72f9-a4b2-54277e08f80e","env":false,"key_file":"# created:`) ||
 		strings.Contains(got, `"scopes"`) || strings.Contains(got, "/api/v1/server-backups/upload") || strings.Count(got, "POST /api/v1/setup/backup ") != 1 {
 		t.Errorf("requests:\n%s", got)
+	}
+}
+
+// A backup from before the box's key gives users and sign-in only with
+// -force and only once the list of what comes back is confirmed by its
+// own words; without them nothing of the store changes (the owner's
+// decision of 2026-12-16, D47-B).
+func TestStoreRestoreAfterNewKey(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dir := t.TempDir()
+	st := storekit.Open(t, dir)
+	k, err := serverbackup.GenerateKey(serverbackup.KindX25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddServerBackupKey(ctx, store.ServerBackupKey{Label: "laptop", Recipient: k.Recipient.Line, Fingerprint: k.Recipient.Fingerprint, Kind: string(k.Recipient.Kind)}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddUser(ctx, store.User{Name: "anna", Role: store.RoleOwner}, "anna's secret", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddUser(ctx, store.User{Name: "bob", Role: store.RoleViewer}, "bob's secret", 0); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	keyFile := filepath.Join(t.TempDir(), "key.txt")
+	os.WriteFile(keyFile, k.File(time.Now()), 0o600)
+	var out bytes.Buffer
+	c := &backupCLI{dir: dir, out: &out, log: slog.New(slog.DiscardHandler), notesTo: io.Discard}
+	if err := c.make(ctx, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	made, _ := filepath.Glob(filepath.Join(dir, "backups", "*.zip"))
+	if len(made) != 1 {
+		t.Fatalf("backups %v", made)
+	}
+	file := filepath.Join(t.TempDir(), "backup.zip")
+	if b, err := os.ReadFile(made[0]); err != nil || os.WriteFile(file, b, 0o600) != nil {
+		t.Fatal(err)
+	}
+	alone, err := store.OpenAlone(dir, store.Options{Version: "test", Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alone.NewKey(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := alone.DeleteUser(ctx, "bob", 0); err != nil {
+		t.Fatal(err)
+	}
+	alone.Close()
+
+	restore := func(input string, force bool) (string, error) {
+		out.Reset()
+		c.in = strings.NewReader(input)
+		err := c.restore(ctx, file, restoreArgs{scopes: []string{"users"}, keyFile: keyFile, force: force})
+		return out.String(), err
+	}
+	bob := func() bool {
+		t.Helper()
+		s := storekit.Open(t, dir)
+		defer s.Close()
+		_, ok, err := s.User(ctx, "bob")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if _, err := restore("restore accounts\n", false); err == nil || !strings.Contains(err.Error(), "-force") || bob() {
+		t.Fatalf("without -force: %v", err)
+	}
+	for _, no := range []string{"", "y\n", "yes\n"} {
+		got, err := restore(no, true)
+		if err == nil || !strings.Contains(err.Error(), "nothing is changed") || bob() {
+			t.Fatalf("answered %q: %v", no, err)
+		}
+		if !strings.Contains(got, "bob") || !strings.Contains(got, "role viewer") || strings.Contains(got, "anna") {
+			t.Fatalf("it does not list what comes back:\n%s", got)
+		}
+	}
+	got, err := restore("restore accounts\n", true)
+	if err != nil || !bob() {
+		t.Fatalf("confirmed: %v\n%s", err, got)
+	}
+	out.Reset()
+	if err := c.restore(ctx, file, restoreArgs{keyFile: keyFile, plan: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "from before this box's key") {
+		t.Errorf("the plan does not say so:\n%s", out.String())
+	}
+}
+
+// Through serve the confirmation is asked on the plan's list and goes to
+// the server with the restore.
+func TestStoreRestoreAfterNewKeyThroughServe(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	const uuid = "01a21e07-8cd9-72f9-a4b2-54277e08f80e"
+	var mu sync.Mutex
+	var restored []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/server-backups":
+			json.NewEncoder(w).Encode(map[string]any{"backups": []any{map[string]any{"uuid": uuid}}})
+		case "POST /api/v1/server-backups/" + uuid + "/restore/plan":
+			json.NewEncoder(w).Encode(map[string]any{"backup": map[string]any{"uuid": uuid}, "scopes": []string{"users"}, "restricted": true,
+				"report": map[string]any{"accounts_only": map[string]any{"hash": "abc123",
+					"accounts":  []any{map[string]any{"name": "bob", "role": "viewer", "role_name": "Viewer"}},
+					"providers": []any{map[string]any{"key": "idp", "name": "Example", "issuer": "https://id.example.invalid", "client_id": "massimo"}}}}})
+		case "POST /api/v1/server-backups/" + uuid + "/restore":
+			if !strings.Contains(string(body), "accounts_confirm") {
+				w.WriteHeader(409)
+				json.NewEncoder(w).Encode(map[string]any{"error": "store: confirm the list", "code": "server_restore_accounts_unconfirmed"})
+				return
+			}
+			mu.Lock()
+			restored = append(restored, string(body))
+			mu.Unlock()
+			json.NewEncoder(w).Encode(map[string]any{"restart": map[string]any{"started": true, "by": "systemd"}, "scopes": []string{"users"}})
+		default:
+			w.WriteHeader(404)
+			json.NewEncoder(w).Encode(map[string]string{"error": "no such route"})
+		}
+	}))
+	defer ts.Close()
+	k, _ := serverbackup.GenerateKey(serverbackup.KindX25519)
+	keyFile := filepath.Join(t.TempDir(), "key.txt")
+	os.WriteFile(keyFile, k.File(time.Now()), 0o600)
+	var out bytes.Buffer
+	c := &backupCLI{dir: t.TempDir(), api: &serveAPI{base: ts.URL, client: ts.Client()}, out: &out, log: slog.New(slog.DiscardHandler), notesTo: io.Discard}
+	c.in = strings.NewReader("")
+	if err := c.restore(ctx, uuid, restoreArgs{scopes: []string{"users"}, keyFile: keyFile}); err == nil || !strings.Contains(err.Error(), "-force") {
+		t.Fatalf("without -force: %v", err)
+	}
+	c.in = strings.NewReader("restore accounts\n")
+	if err := c.restore(ctx, uuid, restoreArgs{scopes: []string{"users"}, keyFile: keyFile, force: true}); err != nil {
+		t.Fatalf("confirmed: %v\n%s", err, out.String())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(restored) != 1 || !strings.Contains(restored[0], `"accounts_confirm":"abc123"`) {
+		t.Errorf("sent %v", restored)
+	}
+	if !strings.Contains(out.String(), "https://id.example.invalid") || !strings.Contains(out.String(), "massimo") {
+		t.Errorf("the provider is not listed:\n%s", out.String())
 	}
 }

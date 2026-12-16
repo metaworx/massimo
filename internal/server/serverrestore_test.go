@@ -5,6 +5,7 @@ package server
 
 import (
 	"encoding/json"
+	"log/slog"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -152,5 +153,99 @@ func TestServerRestoreNeedsARestart(t *testing.T) {
 	code, text = callAPI(t, r.ts, "POST", base+"/restore", "secret", body("settings"))
 	if code != 200 || !strings.Contains(text, `"started": false`) || !strings.Contains(text, "no service manager") || !strings.Contains(text, `"restored_at"`) {
 		t.Fatalf("settings without a restart: %d %s", code, text)
+	}
+}
+
+// After a new key the plan of a backup from before says that it is
+// restricted and lists what comes back; users and sign-in are restored
+// only with that list's hash, and the env file, the TLS files and the
+// identity not at all (the owner's decisions of 2026-12-16).
+func TestServerRestoreAfterNewKey(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	at := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	k, err := serverbackup.GenerateKey(serverbackup.KindX25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyFile := string(k.File(at))
+	// served returns a server on the box of dir
+	served := func() (*rig, Options) {
+		o := storeOptions(t, dir, "secret")
+		o.serverBackupClock, o.serverBackupZone = kitClock{testkit.NewClock(at)}, time.UTC
+		o.Restart = RestartOptions{By: "systemd", Restart: func() error { return nil }}
+		return startServer(t, withOptions(o)), o
+	}
+	r, o := served()
+	if _, err := o.Store.AddServerBackupKey(ctx, store.ServerBackupKey{Label: "laptop", Recipient: k.Recipient.Line, Fingerprint: k.Recipient.Fingerprint, Kind: string(k.Recipient.Kind)}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.Store.AddUser(ctx, store.User{Name: "anna", Role: store.RoleViewer}, "anna's secret", 0); err != nil {
+		t.Fatal(err)
+	}
+	code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups", "secret", "")
+	if code != 201 {
+		t.Fatalf("a backup: %d %s", code, text)
+	}
+	var made struct {
+		Backup struct {
+			UUID string `json:"uuid"`
+		} `json:"backup"`
+	}
+	json.Unmarshal([]byte(text), &made)
+	r.stop()
+	o.Store.Close()
+	alone, err := store.OpenAlone(dir, store.Options{Version: "test", Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alone.NewKey(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := alone.DeleteUser(ctx, "anna", 0); err != nil {
+		t.Fatal(err)
+	}
+	alone.Close()
+
+	r, o = served()
+	call := func(path string, v map[string]any, want int) map[string]any {
+		t.Helper()
+		b, _ := json.Marshal(v)
+		code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups/"+made.Backup.UUID+path, "secret", string(b))
+		if code != want {
+			t.Fatalf("POST …%s: %d %s, want %d", path, code, text, want)
+		}
+		var ans map[string]any
+		json.Unmarshal([]byte(text), &ans)
+		return ans
+	}
+	body := map[string]any{"key_file": keyFile, "scopes": []string{"users"}}
+	plan := call("/restore/plan", body, 200)
+	list, _ := plan["report"].(map[string]any)["accounts_only"].(map[string]any)
+	if plan["restricted"] != true || plan["refused"] != "" || list == nil || len(list["accounts"].([]any)) != 1 || plan["identity_refused_code"] != "server_restore_restricted" {
+		t.Fatalf("plan %v", plan)
+	}
+	if v := call("/restore", body, 409); v["code"] != "server_restore_accounts_unconfirmed" {
+		t.Errorf("unconfirmed: %v", v)
+	}
+	body["accounts_confirm"] = "0000"
+	if v := call("/restore", body, 409); v["code"] != "server_restore_accounts_changed" {
+		t.Errorf("another list: %v", v)
+	}
+	body["accounts_confirm"], body["env"] = list["hash"], true
+	if v := call("/restore", body, 409); v["code"] != "server_restore_restricted" {
+		t.Errorf("with the env file: %v", v)
+	}
+	delete(body, "env")
+	if _, ok, _ := o.Store.User(ctx, "anna"); ok {
+		t.Fatal("a refused restore added the account")
+	}
+	call("/restore", body, 200)
+	if _, ok, err := o.Store.User(ctx, "anna"); err != nil || !ok {
+		t.Errorf("the account: %v %v", ok, err)
+	}
+	if err := o.Store.CheckPassword(ctx, "anna", "anna's secret"); err == nil {
+		t.Error("the old password signs in")
 	}
 }

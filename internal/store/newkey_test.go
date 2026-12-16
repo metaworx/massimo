@@ -13,6 +13,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -149,8 +150,16 @@ func checkNewKey(t *testing.T, k keyedStore) {
 	if ts, err := s.ServerBackupTargets(ctx); err != nil || len(ts) != 1 || ts[0].SecretLost || ts[0].Secret != "target secret" {
 		t.Errorf("the target: %+v %v", ts, err)
 	}
-	if raw, ok, err := s.SecretSetting(ctx, VAPIDKey); err != nil || !ok || !strings.Contains(string(raw), "push secret") {
+	// the push key is gone from its place and waits sealed, with the
+	// subscriptions, for the server's one last notification
+	if raw, ok, err := s.Setting(ctx, VAPIDKey); err != nil || ok {
 		t.Errorf("the push key: %s %v %v", raw, ok, err)
+	}
+	if raw, ok, err := s.Setting(ctx, RetiredPushKey); err != nil || !ok || !strings.HasPrefix(string(raw), `"`+sealedPrefix) {
+		t.Errorf("the retired push key: %.20s %v %v", raw, ok, err)
+	}
+	if raw, ok, err := s.SecretSetting(ctx, RetiredPushKey); err != nil || !ok || !strings.Contains(string(raw), "push secret") {
+		t.Errorf("the retired push key does not open: %v %v", ok, err)
 	}
 
 	// no password record and no session left, the old sign-in refused
@@ -174,7 +183,7 @@ func checkNewKey(t *testing.T, k keyedStore) {
 		t.Errorf("%d sessions left", n)
 	}
 	if n := count(`SELECT count(*) FROM push_subscriptions`); n != 0 {
-		t.Errorf("%d push subscriptions of ended sessions left", n)
+		t.Errorf("%d push subscriptions left", n)
 	}
 	if _, ok, err := s.TokenByHash(ctx, HashToken(k.apiSecret)); err != nil || !ok {
 		t.Errorf("the API key is gone: %v %v", ok, err)
@@ -365,5 +374,60 @@ func TestNewKeyTwice(t *testing.T) {
 	}
 	if !bytes.Equal(readKey(t, first.Retired), k.key) || !bytes.Equal(readKey(t, second.Retired), between) {
 		t.Error("the retired files do not hold the keys before")
+	}
+}
+
+// The push key and every subscription go with a new key; the server takes
+// them once, for its last notification, and each user's browsers are kept
+// by the digest of their address, with their labels, to subscribe again
+// (the owner's decision of 2026-12-16, D48-A).
+func TestNewKeyRetiresThePushKey(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	k := makeKeyed(t)
+	s := openFresh(t, k.dir)
+	if _, _, err := s.AddPushSubscription(ctx, PushSubscription{UserID: k.olga.ID, TokenID: k.api.ID, Endpoint: "https://push.example.invalid/two", P256dh: "k2", Auth: "a2", Label: "desk"}); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if _, err := newKeyAt(t, k.dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	// a second new key before any start keeps the first one's: the
+	// subscriptions are bound to that key
+	if _, err := newKeyAt(t, k.dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	s = openFresh(t, k.dir)
+	defer s.Close()
+	want := []PushRenewal{{ID: PushRenewalID("https://push.example.invalid/two"), Label: "desk"}}
+	got, err := s.PushRenewals(ctx, k.olga.ID)
+	if err != nil || len(got) != 2 || got[1].ID != want[0].ID && got[0].ID != want[0].ID {
+		t.Errorf("renewals: %+v %v", got, err)
+	}
+	if other, err := s.PushRenewals(ctx, k.carl.ID); err != nil || len(other) != 0 {
+		t.Errorf("another user's renewals: %+v %v", other, err)
+	}
+	// another user takes none of them
+	if err := s.RemovePushRenewal(ctx, k.carl.ID, want[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemovePushRenewal(ctx, k.olga.ID, PushRenewalID("https://push.example.invalid/one")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = s.PushRenewals(ctx, k.olga.ID); err != nil || !slices.Equal(got, want) {
+		t.Errorf("after one is renewed: %+v %v", got, err)
+	}
+
+	r, ok, err := s.TakeRetiredPush(ctx)
+	if err != nil || !ok || !strings.Contains(string(r.VAPID), "push secret") || len(r.Subscriptions) != 2 {
+		t.Fatalf("taken: %+v %v %v", r, ok, err)
+	}
+	if _, ok, err := s.TakeRetiredPush(ctx); err != nil || ok {
+		t.Errorf("taken twice: %v %v", ok, err)
+	}
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM settings WHERE key = ?`, RetiredPushKey).Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d rows of the retired key left: %v", n, err)
 	}
 }

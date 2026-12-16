@@ -18,6 +18,7 @@ package main
 // (/api/v1/setup/backup…), which take every scope.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -46,6 +47,9 @@ type restoreArgs struct {
 	env      bool
 	tls      bool
 	plan     bool
+	// force restores the accounts of a backup from before the box's key,
+	// once their list is confirmed (store.AccountsOnly).
+	force bool
 	// identityKeyFile names a key file, identity.key or opaque.key, of the
 	// box the backup is of, for a backup that holds none (AP ServerTrust
 	// v1.1, Block 2).
@@ -82,7 +86,10 @@ type cliRestore struct {
 	Keys     serverbackup.PlanKeys      `json:"keys"`
 	Report   store.RestoreReport        `json:"report"`
 	Refused  string                     `json:"refused"`
-	Restart  struct {
+	// Restricted is a backup from before the box's key
+	// (serverbackup.RestorePlan.Restricted).
+	Restricted bool `json:"restricted"`
+	Restart    struct {
 		Started bool   `json:"started"`
 		By      string `json:"by"`
 		Blocked string `json:"blocked"`
@@ -196,6 +203,17 @@ func (c *backupCLI) restore(ctx context.Context, ref string, a restoreArgs) erro
 		o.NoBackupFirst, o.NoUsers, o.NoData = true, true, true
 		fmt.Fprintln(c.notes(), newBoxNote)
 	}
+	if sel, _ := serverbackup.ParseScopes(o.Scopes); sel.Has(serverbackup.ScopeUsers) {
+		p, err := cat.Plan(ctx, o)
+		if err != nil {
+			return fmt.Errorf("store restore: %w", err)
+		}
+		if p.Restricted && p.Refused == "" && p.Report.AccountsOnly != nil {
+			if o.AccountsConfirm, err = c.confirmAccounts(*p.Report.AccountsOnly, a.force); err != nil {
+				return fmt.Errorf("store restore: %w", err)
+			}
+		}
+	}
 	res, err := cat.Restore(ctx, o)
 	if errors.Is(err, store.ErrRestoreMissing) {
 		c.printMissing(res.Report)
@@ -267,7 +285,7 @@ func planOf(p serverbackup.RestorePlan, st *store.Store) cliRestore {
 	r.Backup.UUID, r.Backup.Time, r.Backup.Label, r.Backup.Schema = p.Manifest.UUID, p.Manifest.Created, p.Manifest.Label, p.Manifest.Schema.Version
 	r.Identity.ThisBox, r.Identity.Fingerprint = p.ThisBox, p.Manifest.Node.Fingerprint
 	r.Migrated, r.Scopes, r.Serials, r.Files, r.Report, r.Refused = p.Migrated, p.Selection.Scopes, p.Selection.Serials, p.Files, p.Report, p.Refused
-	r.Keys = p.Keys
+	r.Keys, r.Restricted = p.Keys, p.Restricted
 	for _, cb := range p.Cubes {
 		r.Cubes = append(r.Cubes, cliCube{Serial: cb.Serial, Name: cb.Name, Live: cb.Live})
 	}
@@ -322,9 +340,100 @@ func (c *backupCLI) restoreThroughServe(ctx context.Context, ref, file string, k
 	}
 	path := "/api/v1/server-backups/" + url.PathEscape(uuid) + "/restore"
 	if a.plan {
-		path += "/plan"
+		return c.sendRestore(ctx, path+"/plan", body, true)
 	}
-	return c.sendRestore(ctx, path, body, a.plan)
+	err = c.sendRestore(ctx, path, body, false)
+	if !unconfirmed(err) {
+		return err
+	}
+	// The server asks for the confirmation of what comes back: read the
+	// plan's list, ask for it, and send the restore again with it.
+	var p cliRestore
+	if err := c.api.do(ctx, http.MethodPost, path+"/plan", body, &p); err != nil {
+		return fmt.Errorf("store restore: %w", err)
+	}
+	if p.Report.AccountsOnly == nil {
+		return err
+	}
+	hash, err := c.confirmAccounts(*p.Report.AccountsOnly, a.force)
+	if err != nil {
+		return fmt.Errorf("store restore: %w", err)
+	}
+	body["accounts_confirm"] = hash
+	return c.sendRestore(ctx, path, body, false)
+}
+
+// unconfirmed reports whether the server refused a restore for want of
+// the confirmation of what users and sign-in bring back.
+func unconfirmed(err error) bool {
+	var ae *apiError
+	var ans struct {
+		Code string `json:"code"`
+	}
+	return errors.As(err, &ae) && json.Unmarshal(ae.Body, &ans) == nil && ans.Code == "server_restore_accounts_unconfirmed"
+}
+
+// confirmAccountsWords are what confirms a restore of accounts: words of
+// their own, so that a habitual y confirms nothing.
+const confirmAccountsWords = "restore accounts"
+
+// confirmAccounts lists what a backup from before the box's key brings
+// back and returns what confirms it, only with -force and only once the
+// words are typed (the owner's decision of 2026-12-16, D47-B).
+func (c *backupCLI) confirmAccounts(a store.AccountsOnly, force bool) (string, error) {
+	if !force {
+		return "", errors.New("this backup is from before this box's key: users and sign-in come back from it only as accounts without passwords; " +
+			"read what comes back with -plan, then give -force and confirm it, or leave users out of -scope; nothing is changed")
+	}
+	c.printAccountsOnly(a)
+	fmt.Fprintf(c.out, "Type %q to restore them: ", confirmAccountsWords)
+	line := ""
+	if c.in != nil {
+		line = readLine(c.in)
+	}
+	if strings.TrimSpace(line) != confirmAccountsWords {
+		return "", errors.New("not confirmed; nothing is changed")
+	}
+	return a.Hash, nil
+}
+
+// printAccountsOnly prints what a restore of a backup from before the
+// box's key adds.
+func (c *backupCLI) printAccountsOnly(a store.AccountsOnly) {
+	fmt.Fprintln(c.out, "This backup is from before this box's key, so nothing of it that lets someone in comes back.")
+	fmt.Fprintln(c.out, "What is here stays as it is; only what is missing is added.")
+	if len(a.Accounts) == 0 && len(a.Providers) == 0 && len(a.Integrations) == 0 && len(a.Roles) == 0 {
+		fmt.Fprintln(c.out, "  nothing is missing")
+		return
+	}
+	if len(a.Accounts) > 0 {
+		fmt.Fprintln(c.out, "Accounts, without password, API key, second factor, sign-in or link to a provider:")
+		for _, u := range a.Accounts {
+			shown, off := "", ""
+			if u.DisplayName != "" {
+				shown = fmt.Sprintf(" %q", u.DisplayName)
+			}
+			if u.Disabled {
+				off = ", disabled"
+			}
+			fmt.Fprintf(c.out, "  %s%s, role %s%s\n", u.Name, shown, cmp.Or(u.RoleName, u.Role), off)
+		}
+	}
+	if len(a.Providers) > 0 {
+		fmt.Fprintln(c.out, "Sign-in providers, disabled, without their client secret, creating no accounts:")
+		for _, p := range a.Providers {
+			fmt.Fprintf(c.out, "  %s %q, issuer %s, client id %s\n", p.Key, p.Name, p.Issuer, p.ClientID)
+		}
+	}
+	if len(a.Integrations) > 0 {
+		fmt.Fprintln(c.out, "Integrations, disabled, without keys and without their links to accounts:")
+		for _, g := range a.Integrations {
+			fmt.Fprintf(c.out, "  %q (%s)\n", g.Name, g.Kind)
+		}
+	}
+	if len(a.Roles) > 0 {
+		fmt.Fprintf(c.out, "Roles, without any right: %s\n", strings.Join(a.Roles, ", "))
+	}
 }
 
 // restoreNewBox restores through a new box's open serve, by the first
@@ -543,6 +652,13 @@ func (c *backupCLI) printRestore(r cliRestore, plan bool) {
 		}
 	}
 	c.printMissing(r.Report)
+	if plan && r.Restricted {
+		if r.Report.AccountsOnly != nil {
+			c.printAccountsOnly(*r.Report.AccountsOnly)
+		} else {
+			fmt.Fprintln(c.out, "This backup is from before this box's key, so nothing of it that lets someone in comes back.")
+		}
+	}
 	if plan {
 		if r.Refused != "" {
 			fmt.Fprintf(c.out, "refused: %s\n", r.Refused)

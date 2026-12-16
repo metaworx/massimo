@@ -38,6 +38,10 @@ type restoreRequest struct {
 	TakeIdentity bool     `json:"take_identity"`
 	Env          bool     `json:"env"`
 	TLS          bool     `json:"tls"`
+	// AccountsConfirm confirms what users and sign-in of a backup from
+	// before this box's key bring back: report.accounts_only.hash of its
+	// plan.
+	AccountsConfirm string `json:"accounts_confirm"`
 }
 
 // restoreOptions reads the body of a restore's route into the options:
@@ -61,7 +65,7 @@ func (s *Server) restoreOptions(r *http.Request) (serverbackup.RestoreOptions, e
 		return serverbackup.RestoreOptions{}, err
 	}
 	o := serverbackup.RestoreOptions{Backup: r.PathValue("id"), Key: []byte(req.KeyFile), Scopes: req.Scopes, Identity: req.TakeIdentity,
-		IdentityKey: idKey, Env: req.Env, TLS: req.TLS, UserID: principalOf(r).userID()}
+		IdentityKey: idKey, Env: req.Env, TLS: req.TLS, UserID: principalOf(r).userID(), AccountsConfirm: req.AccountsConfirm}
 	if s.opts.RestoreTLSPlace != nil {
 		o.TLSPlace = s.opts.RestoreTLSPlace()
 	}
@@ -96,6 +100,14 @@ func restoreFail(err error) error {
 		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreKeyReplaced)
 	case errors.Is(err, store.ErrKeyMismatch):
 		return refuseSaying(http.StatusUnprocessableEntity, err.Error(), codeServerRestoreKeyWrong)
+	case errors.Is(err, store.ErrRestoreAccountsUnconfirmed):
+		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreAccountsUnconfirmed)
+	case errors.Is(err, store.ErrRestoreAccountsChanged):
+		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreAccountsChanged)
+	case errors.Is(err, store.ErrRestoreAccountsNoUsers):
+		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreAccountsNoUsers)
+	case errors.Is(err, serverbackup.ErrRestrictedBackup):
+		return refuseSaying(http.StatusConflict, err.Error(), codeServerRestoreRestricted)
 	}
 	if c, params := sbOwnCode(err, sbPlaces); c != nil {
 		he := c.refusal(http.StatusBadGateway)
@@ -169,12 +181,13 @@ func (s *Server) planServerRestore(w http.ResponseWriter, r *http.Request) error
 			"version": p.Manifest.Version, "schema": p.Manifest.Schema.Version},
 		"identity": id, "migrated": p.Migrated, "scopes": p.Selection.Scopes, "serials": p.Selection.Serials, "cubes": orEmpty(p.Cubes),
 		"env": p.Env, "tls": p.TLS, "env_refused": p.EnvRefused, "tls_refused": p.TLSRefused, "files": orEmpty(p.Files), "keys": p.Keys, "report": p.Report,
-		"refused": p.Refused,
+		"refused": p.Refused, "restricted": p.Restricted, "identity_refused": p.IdentityRefused,
 		"restart": planRestart(v),
 	}
 	sbBeside(ans, "refused", p.RefusedBy)
 	sbBeside(ans, "env_refused", p.EnvRefusedBy)
 	sbBeside(ans, "tls_refused", p.TLSRefusedBy)
+	sbBeside(ans, "identity_refused", p.IdentityRefusedBy)
 	writeJSON(w, http.StatusOK, ans)
 	return nil
 }

@@ -9,13 +9,15 @@ notification from the stream and from the service worker, shown once,
 and a device error's, which names its flag;
 a guest's page, which says why it has none, as does a role with
 preferences and without notifications, while one with notifications
-and without preferences has the card; and a browser without push.
+and without preferences has the card; a browser without push; and one
+subscribed again by itself after the server's push key changed.
 axe-core finds no violation on the page in each of its states.
 
 The subscriptions go to an endpoint on the loopback's discard port, so
 that a notification the server decides meanwhile reaches no network;
 each test removes what it made, the four cases sharing the server, and
 the page fixture removes the owner's rules before every page."""
+import hashlib
 import json
 import urllib.error
 
@@ -196,6 +198,63 @@ def test_this_browser_on_and_off(page, case):
         assert page.evaluate("window.__push.unsubscribed"), "the browser's subscription ends"
         assert not [s for s in api_call("GET", "api/v1/me/push") if "/push/ui-test/" in s["endpoint"]], "and the server's"
     finally:
+        remove_test_subscriptions()
+
+
+# A browser that had notifications on before the server's push key
+# changed: a subscription made with another key, at an address of its own,
+# after conftest's fake pushManager.
+OLD_ENDPOINT = "http://127.0.0.1:9/push/ui-test/old"
+OLD_PUSH = """(() => {
+  window.Notification.permission = "granted";
+  navigator.serviceWorker.register("sw.js");
+  navigator.serviceWorker.ready.then((reg) => {
+    const pm = reg.pushManager;
+    const get = pm.getSubscription;
+    let gone = false;
+    const old = { endpoint: "%s", options: { applicationServerKey: new Uint8Array(65).buffer },
+      unsubscribe: async () => { gone = true; window.__push.unsubscribed = true; return true; } };
+    pm.getSubscription = async () => (gone ? get() : old);
+  });
+})();""" % OLD_ENDPOINT
+# A browser that subscribes only at a tap: the page's own attempt fails.
+NO_TAP = """navigator.serviceWorker.ready.then((reg) => {
+  reg.pushManager.subscribe = async () => { throw new DOMException("needs a tap", "NotAllowedError"); };
+});"""
+
+
+def test_this_browser_subscribed_again_after_a_new_key(page, case):
+    """Where the server's push key is new (the renewals, stubbed), a page
+    opened and signed in subscribes this browser again by itself, under
+    its old name and in the old one's place; a browser that wants a tap
+    for it keeps the old one gone, and the card says to turn
+    notifications on again."""
+    renewal = {"id": hashlib.sha256(OLD_ENDPOINT.encode()).hexdigest(), "label": f"ui-test again {case.width}-{case.lang}"}
+    safe_route(page, "**/api/v1/me/push/renewals",
+               lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps([renewal])))
+    sent = []
+    page.on("request", lambda r: sent.append(r.post_data_json) if r.method == "POST" and r.url.endswith("/api/v1/me/push") else None)
+    try:
+        page.context.add_init_script(FAKE_PUSH)
+        reload_with(page, OLD_PUSH)
+        assert wait_until(page, "window.__push.messages.length > 0 && window.__push.unsubscribed", 10), "the old subscription let go"
+        show_view(page, "notify")
+        page.locator("#notify-off").wait_for(state="visible")
+        assert page.locator("#notify-device-state").inner_text() == page_text(page, "notify.isOn")
+        assert [b["replaces"] for b in sent] == [renewal["id"]], sent
+        assert sent[0]["label"] == renewal["label"], sent
+        subs = [s for s in api_call("GET", "api/v1/me/push") if "/push/ui-test/" in s["endpoint"]]
+        assert [s["label"] for s in subs] == [renewal["label"]], subs
+        remove_test_subscriptions()
+
+        reload_with(page, NO_TAP)
+        show_view(page, "notify")
+        state = page.locator("#notify-device-state")
+        want = page_text(page, "notify.renewFailed")
+        assert wait_until(page, f"document.querySelector('#notify-device-state').textContent === {json.dumps(want)}", 10), state.inner_text()
+        assert page.locator("#notify-on").is_visible(), "and offers Turn on"
+    finally:
+        page.unroute("**/api/v1/me/push/renewals")
         remove_test_subscriptions()
 
 

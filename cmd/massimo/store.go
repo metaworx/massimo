@@ -46,7 +46,7 @@ func runStore(args []string) error {
   pull <id> <target>
                  fetch a server backup's copy on a target to the local target, where
                  it stays until it is deleted
-  restore <file|id> -scope <list> -key <file> [-identity] [-identity-key <file>] [-env] [-tls] [-plan]
+  restore <file|id> -scope <list> -key <file> [-identity] [-identity-key <file>] [-env] [-tls] [-plan] [-force]
                  restore scopes of a server backup, each replaced whole, a pinned
                  backup taken first: settings, users, integrations, cubes or
                  cube:<serial>, history, all; -identity takes its node id and tenant
@@ -58,7 +58,11 @@ func runStore(args []string) error {
                  -identity-key names, without which the restore is refused; -plan
                  prints what it would do, and what the box's keys are afterwards,
                  and changes nothing; the keys are read into memory and written
-                 nowhere; a new
+                 nowhere; a backup of this box from before its key, as after
+                 new-key, gives nothing that lets someone in: users and sign-in
+                 only the accounts and sign-in providers that are missing,
+                 without passwords and keys, with -force and once you confirm
+                 their list; a new
                  box, without a regular user or a key, takes no backup first, and
                  through its open serve takes a file and every scope (-scope all)
                  (backup, backups, push, pull and restore go through this box's
@@ -139,6 +143,7 @@ func runStore(args []string) error {
 		identityKey := set.String("identity-key", "", "the key file (identity.key) of the box the backup is of, for a backup that holds none")
 		envFile := set.Bool("env", false, "put the backup's env file where serve reads its own")
 		tlsFiles := set.Bool("tls", false, "put the backup's TLS files where serve keeps its own")
+		force := set.Bool("force", false, "restore the accounts of a backup from before the box's key, once their list is confirmed")
 		plan := set.Bool("plan", false, "print what the restore would do, and change nothing")
 		rest, err := parseMixed(set, args[1:])
 		if err != nil {
@@ -156,7 +161,7 @@ func runStore(args []string) error {
 		if *scope != "" {
 			scopes = []string{*scope}
 		}
-		return newBackupCLI(ctx, os.Stdout).restore(ctx, rest[0], restoreArgs{scopes: scopes, keyFile: *key, identityKeyFile: *identityKey, identity: *identity, env: *envFile, tls: *tlsFiles, plan: *plan})
+		return newBackupCLI(ctx, os.Stdout).restore(ctx, rest[0], restoreArgs{scopes: scopes, keyFile: *key, identityKeyFile: *identityKey, identity: *identity, env: *envFile, tls: *tlsFiles, plan: *plan, force: *force})
 	case "backup":
 		set := flag.NewFlagSet("store backup", flag.ContinueOnError)
 		set.Usage = usage

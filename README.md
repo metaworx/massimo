@@ -1185,12 +1185,13 @@ hands, stop the service and give the box a new key:
     sudo systemctl start massimo
 
 It seals the sealed secrets again, removes every password and ends every
-sign-in, and makes a new CA certificate; API keys stay.
+sign-in, and makes a new CA certificate and push key; API keys stay.
 Then set the owner's password
 (`sudo -u _massimo massimo user passwd <name>`),
 and in every browser that installed the old CA certificate remove it and
 install the new one (`massimo tls ca <file>`).
-The app follows by itself on the LAN.
+The app follows by itself on the LAN,
+and a browser with notifications subscribes again when the page is next opened.
 **A copy of the old key file still opens the secrets of every backup and copy
 of the store made before:**
 change those secrets where they are issued,

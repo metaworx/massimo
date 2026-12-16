@@ -42,6 +42,11 @@ import (
 // server's: it is restored once this server is updated (D6-A).
 var ErrNewerSchema = errors.New("serverbackup: the backup's store is newer than this server's; update first")
 
+// ErrRestrictedBackup is the env file, the TLS files or the identity asked
+// of a restricted backup (restrictedBackup), which gives none of them.
+var ErrRestrictedBackup = errors.New("serverbackup: this backup is from before this box's key, so nothing of it that lets someone in is restored: " +
+	"its env file, its TLS files and its identity stay out")
+
 // BeforeRestoreSuffix is added to the name of a file a restore replaced,
 // which stays beside.
 const BeforeRestoreSuffix = ".before-restore"
@@ -92,6 +97,10 @@ type RestoreOptions struct {
 	Env      bool
 	TLS      bool
 	TLSPlace TLSPlace
+	// AccountsConfirm confirms what users and sign-in of a restricted
+	// backup bring back: the Hash of the list its plan answered
+	// (store.AccountsOnly).
+	AccountsConfirm string
 	// UserID is who restores, for the backup taken first.
 	UserID int64
 	// NoBackupFirst skips the pinned local backup every restore takes
@@ -146,6 +155,11 @@ type RestorePlan struct {
 	// Migrated is a backup of an older schema, brought to this one's.
 	Migrated  bool      `json:"migrated"`
 	Selection Selection `json:"selection"`
+	// Restricted is a backup that names this box and is not signed with
+	// its current key: nothing of it that lets someone in is restored, and
+	// users and sign-in come back as Report.AccountsOnly lists them, once
+	// confirmed.
+	Restricted bool `json:"restricted"`
 	// Cubes are every Cube the backup holds.
 	Cubes []PlanCube `json:"cubes"`
 	// Env is a backup that holds an env file, Files the files the
@@ -161,6 +175,8 @@ type RestorePlan struct {
 	// backup holds none.
 	EnvRefused string `json:"env_refused,omitempty"`
 	TLSRefused string `json:"tls_refused,omitempty"`
+	// IdentityRefused says why the backup's identity cannot be taken.
+	IdentityRefused string `json:"identity_refused,omitempty"`
 	// Report is what the selection would do of the store; Refused why
 	// the restore would be refused, "" for not.
 	Report  store.RestoreReport `json:"report"`
@@ -168,9 +184,10 @@ type RestorePlan struct {
 	// RefusedBy, EnvRefusedBy and TLSRefusedBy are the errors whose
 	// words Refused, EnvRefused and TLSRefused are, nil where they say
 	// nothing, for the code a page says each by.
-	RefusedBy    error `json:"-"`
-	EnvRefusedBy error `json:"-"`
-	TLSRefusedBy error `json:"-"`
+	RefusedBy         error `json:"-"`
+	EnvRefusedBy      error `json:"-"`
+	TLSRefusedBy      error `json:"-"`
+	IdentityRefusedBy error `json:"-"`
 }
 
 // Restored is what a restore did.
@@ -221,6 +238,8 @@ type openedBackup struct {
 	migrated bool
 	nodeID   string
 	cubes    []store.Cube
+	// restricted is restrictedBackup's answer.
+	restricted bool
 }
 
 func (o *openedBackup) close() { os.RemoveAll(o.tmp) }
@@ -321,6 +340,10 @@ func (c *Catalogue) openBackup(ctx context.Context, o RestoreOptions, migrate bo
 		ob.close()
 		return nil, fmt.Errorf("serverbackup: the backup's store: %w", err)
 	}
+	if ob.restricted, err = c.restrictedBackup(ctx, ob); err != nil {
+		ob.close()
+		return nil, err
+	}
 	return ob, nil
 }
 
@@ -332,8 +355,8 @@ func storeSelection(sel Selection, o RestoreOptions, ob *openedBackup, dry bool)
 	if o.Identity {
 		scopes = append(scopes, ScopeIdentity)
 	}
-	take := sel.Has(ScopeUsers)
-	return store.RestoreSelection{Scopes: scopes, Serials: sel.Serials, Source: ob.dir, SourceKey: ob.key, TakeKey: take, DryRun: dry, NoUsers: o.NoUsers,
+	take := sel.Has(ScopeUsers) && !ob.restricted
+	return store.RestoreSelection{Restricted: ob.restricted, AccountsConfirm: o.AccountsConfirm, Scopes: scopes, Serials: sel.Serials, Source: ob.dir, SourceKey: ob.key, TakeKey: take, DryRun: dry, NoUsers: o.NoUsers,
 		NoData: o.NoData, MergeFormer: take && ob.proves(), SignedBy: ob.sig.publicKey}
 }
 
@@ -347,7 +370,10 @@ func storeSelection(sel Selection, o RestoreOptions, ob *openedBackup, dry bool)
 func (c *Catalogue) placeFiles(ob *openedBackup, sel Selection, o RestoreOptions) ([]PlannedFile, error) {
 	var out []PlannedFile
 	dataDir := c.Store.Dir()
-	if sel.Has(ScopeUsers) {
+	if ob.restricted && (o.Env || o.TLS || o.Identity) {
+		return nil, ErrRestrictedBackup
+	}
+	if sel.Has(ScopeUsers) && !ob.restricted {
 		if ob.key == nil {
 			return nil, ErrNoIdentityKey
 		}
@@ -409,7 +435,9 @@ func (c *Catalogue) placeFiles(ob *openedBackup, sel Selection, o RestoreOptions
 // Where the place cannot be written they are left, and logged.
 func (c *Catalogue) handover(ob *openedBackup, o RestoreOptions) []PlannedFile {
 	f, ok := ob.file(RoleHandover)
-	if !ok {
+	// The statements of a restricted backup are not this box's to serve:
+	// whoever signed it could have signed them.
+	if !ok || ob.restricted {
 		return nil
 	}
 	to := certs.HandoverPath(c.Store.Dir())
@@ -508,8 +536,14 @@ func (c *Catalogue) Plan(ctx context.Context, o RestoreOptions) (RestorePlan, er
 	}
 	defer ob.close()
 	p := RestorePlan{Manifest: ob.m, ThisBox: ob.sig.Verdict(c.Store.NodeKeys()...) == ThisBox, NodeID: ob.nodeID, Migrated: ob.migrated,
-		Selection: sel, Env: ob.m.Files.Env, TLS: ob.m.Files.TLS}
-	p.Keys = c.planKeys(ctx, ob, sel)
+		Selection: sel, Env: ob.m.Files.Env, TLS: ob.m.Files.TLS, Restricted: ob.restricted}
+	if ob.restricted {
+		p.Keys = c.planKeys(ctx, ob, Selection{})
+		p.Keys.Source = ""
+		p.IdentityRefused, p.IdentityRefusedBy = ErrRestrictedBackup.Error(), ErrRestrictedBackup
+	} else {
+		p.Keys = c.planKeys(ctx, ob, sel)
+	}
 	live := map[string]bool{}
 	if cs, err := c.Store.Cubes(ctx); err == nil {
 		for _, cb := range cs {
@@ -539,7 +573,8 @@ func (c *Catalogue) Plan(ctx context.Context, o RestoreOptions) (RestorePlan, er
 	case errors.Is(err, store.ErrRestoreNoSourceKey):
 		err = noKeyFor(err)
 		p.Refused, p.RefusedBy = err.Error(), err
-	case errors.Is(err, store.ErrRestoreMissing), errors.Is(err, store.ErrRestoreNoOwner), errors.Is(err, store.ErrKeyReplaced):
+	case errors.Is(err, store.ErrRestoreMissing), errors.Is(err, store.ErrRestoreNoOwner), errors.Is(err, store.ErrKeyReplaced),
+		errors.Is(err, store.ErrRestoreAccountsNoUsers):
 		p.Refused, p.RefusedBy = err.Error(), err
 	case err != nil:
 		return p, fmt.Errorf("serverbackup: %w", err)
@@ -599,6 +634,13 @@ func (c *Catalogue) Restore(ctx context.Context, o RestoreOptions) (Restored, er
 			}
 			return res, err
 		}
+		// Refused before the backup taken first; the restore itself asks
+		// again, of what it then brings back.
+		if ob.restricted && sel.Has(ScopeUsers) {
+			if err := store.ConfirmAccounts(o.AccountsConfirm, res.Report.AccountsOnly); err != nil {
+				return res, err
+			}
+		}
 	}
 	// Every file is written beside its place before anything changes,
 	// so that nothing but a rename is left once the store is restored.
@@ -618,6 +660,9 @@ func (c *Catalogue) Restore(ctx context.Context, o RestoreOptions) (Restored, er
 		// the key it replaces, whatever the box's option says, so that
 		// the old key is never the one thing lost.
 		keys := c.planKeys(ctx, ob, sel)
+		if ob.restricted {
+			keys = PlanKeys{}
+		}
 		b, outs, err := c.Make(ctx, MakeRequest{Trigger: TriggerBeforeRestore, UserID: o.UserID, Local: true, PinFor: PinBefore,
 			KeyInBackups: keys.Taken && keys.Changes})
 		res.Before, res.Steps = b, outs

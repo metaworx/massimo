@@ -224,6 +224,9 @@ type backupCLI struct {
 	// notesTo is where a note beside the output goes, standard error
 	// where nil (notes).
 	notesTo io.Writer
+	// in is where a restore reads the confirmation it asks for, standard
+	// input; none answers nothing.
+	in io.Reader
 }
 
 // notes is where a note beside the command's output goes.
@@ -252,7 +255,7 @@ func newBackupCLI(ctx context.Context, out io.Writer) *backupCLI {
 		fmt.Fprintf(os.Stderr, "a server answers at %s, but not the serve of %s: it gets no key, and the command acts on the store\n", other, dir)
 	}
 	keyInBackups, _ := parseSwitch(env.KeyInBackups, os.Getenv(env.KeyInBackups))
-	return &backupCLI{dir: dir, api: api, out: out, envFile: env.File(), tls: serve.BackupTLSFiles(o, dir, keyInBackups), log: log, lockWait: defaultLockWait}
+	return &backupCLI{dir: dir, api: api, out: out, in: stdin, envFile: env.File(), tls: serve.BackupTLSFiles(o, dir, keyInBackups), log: log, lockWait: defaultLockWait}
 }
 
 // lockJobs takes the jobs' lock for a job on the store, waiting lockWait
