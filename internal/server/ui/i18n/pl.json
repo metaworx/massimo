@@ -1716,7 +1716,7 @@
   "log.keyFileOccasion.new_key": "nowy plik klucza",
   "log.keyFileHow.option": "przez start z tą opcją",
   "log.keyFileHow.hand": "przez osobę",
-  "log.sum.keyFile": "identity.key nie ma w kopiach serwera ({occasion}): zachowaj jego kopię albo uruchom serwer z -key-in-backups; każda wcześniej zrobiona kopia wciąż zawiera plik klucza: wyprowadzone z niego klucze, także urząd CA urządzenia, zna każdy, kto potrafi otworzyć jedną z nich; nowy klucz, polecenie późniejszego wydania, to kończy",
+  "log.sum.keyFile": "identity.key nie ma w kopiach serwera ({occasion}): zachowaj jego kopię albo uruchom serwer z -key-in-backups; każda wcześniej zrobiona kopia wciąż zawiera plik klucza: wyprowadzone z niego klucze, także urząd CA urządzenia, zna każdy, kto potrafi otworzyć jedną z nich; nowy klucz to kończy: massimo store new-key, przy zatrzymanym serwerze",
   "log.sum.keyFileNewKey": "identity.key nie ma w kopiach serwera ({occasion}): zachowaj jego kopię albo uruchom serwer z -key-in-backups",
   "log.sum.keyFileOk": "ostrzeżenie o identity.key rozstrzygnięto ({how})",
   "log.sum.openSetup": "{who}; nadal obowiązuje sprzed tego użytkownika: {what}",

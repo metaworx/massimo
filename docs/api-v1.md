@@ -1576,7 +1576,8 @@ such as an owner's own in `files` mode.
 
 Without a sign-in, and nothing of the asker's is read.
 `{"statements": [{"text": "…", "signature": "…", "certificate": "…"}]}`,
-empty where there is none.
+empty where there is none;
+a statement of the kind `ca` has `key` in the place of `certificate`.
 
 A server that served a self-signed certificate before it had a CA of its own
 signs one statement at its first start with the CA,
@@ -1605,8 +1606,8 @@ From then on the old fingerprint counts for nothing.
 The day is for the reader; nothing is decided by it.
 
 A statement of the kind `ca` names a new key of the box's CA,
-in place of one that is no longer to be trusted.
-No build of the server makes one yet; the app follows this form.
+in place of one that is no longer to be trusted:
+`massimo store new-key` signs one (docs/store.md, "A new key").
 `text` has six lines as above:
 
     massimo key statement v1
@@ -1619,8 +1620,11 @@ No build of the server makes one yet; the app follows this form.
 The fourth line is over the key's SubjectPublicKeyInfo
 and is written as `massimo tls show` prints it on its line "box CA key",
 not as a certificate's fingerprint.
-`signature` is made as above with the CA key before,
-and the app reads no `certificate`.
+`signature` is made as above with the CA key before.
+`key` is that key before, SubjectPublicKeyInfo in base64,
+by which a restore checks the statement;
+the app reads neither `key` nor `certificate`:
+it verifies with the key it pins.
 An app follows it where the node id is the saved server's,
 the fourth line names the CA key it pins and that key verifies the signature;
 through at most eight such statements, one after the other,
@@ -1629,6 +1633,7 @@ the last CA named.
 
 A server's backups hold the statements, which are public,
 and a restore puts those of the box's node whose signature verifies
+(under the certificate or the `key` it carries)
 on a box that has none,
 so that a box set up on a new disk with its kept key still leads apps over.
 A backup made before the CA holds the old certificate's key,
@@ -8441,7 +8446,7 @@ The other routes of a backup, `backup.server`'s:
   that any backup made before still holds the key file:
   the keys derived from it, the box's CA included,
   are known to whoever can open one,
-  and a new key, a later release's command, closes that;
+  and a new key closes that (`massimo store new-key`);
   no `note` for a `new_key`).
 - `POST /api/v1/server-backups/upload`, the file as the body (at most 8 GiB),
   takes a backup made elsewhere to the local target, pulled;

@@ -12,7 +12,8 @@ package certs
 // tls/handover.json and served; only then is the old key deleted, with
 // its copies. A crash leaves either the key, with which the next start
 // signs, or the statement, after which it deletes the key. The statements
-// form a chain that a new key (Block 12) extends. A server's backups hold
+// form a chain that a new key extends (SignNewKeyStatement): a statement
+// of the kind "ca", signed by the CA key before, which names the new one. A server's backups hold
 // the file, which is public, and a restore puts it on a box of the same
 // node that has none.
 
@@ -44,8 +45,10 @@ const (
 	// certificate's signed part can read as.
 	statementLabel = "massimo key statement v1"
 	// StatementCertificate is the statement the last self-signed
-	// certificate's key signs; a new key's (Block 12) is "ca".
+	// certificate's key signs, StatementCA the one the CA key signs for
+	// the key that takes its place (a new key, AP ServerTrust, D21-D).
 	StatementCertificate = "certificate"
+	StatementCA          = "ca"
 	// maxStatements bounds the statements kept: each upgrade after a
 	// rollback to a build before the CA adds one.
 	maxStatements = 16
@@ -54,7 +57,8 @@ const (
 // Statement is one signed key statement.
 type Statement struct {
 	// Text is what is signed: the label, the kind, the node id, the
-	// SHA-256 the app has pinned, the new CA's public key
+	// SHA-256 the app has pinned (of the certificate, or of the CA key
+	// before as KeyFingerprint gives it), the new CA's public key
 	// (SubjectPublicKeyInfo) in base64 and the day, each a line, the
 	// last without a newline.
 	Text string `json:"text"`
@@ -64,6 +68,10 @@ type Statement struct {
 	// Certificate is, for the kind "certificate", the certificate whose
 	// key signed, DER in base64.
 	Certificate string `json:"certificate,omitempty"`
+	// Key is, for the kind "ca", the CA key that signed,
+	// SubjectPublicKeyInfo in base64: an app holds it, and a restore
+	// checks the statement with it.
+	Key string `json:"key,omitempty"`
 }
 
 // StatementText is the text a statement signs.
@@ -143,19 +151,101 @@ func StatementsOfNode(b []byte, nodeID string) ([]byte, bool) {
 
 // holdsFor reports whether the statement is one of the node's that an app
 // could follow: of a kind known here, with that kind's lines, pinning the
-// certificate it carries, whose key signed it. A kind added later
-// (Block 12) is checked here before a restore takes it.
+// certificate or the CA key it carries, whose key signed it. A kind added
+// later is checked here before a restore takes it.
 func holdsFor(s Statement, nodeID string) bool {
 	lines := strings.Split(s.Text, "\n")
-	if len(lines) != 6 || lines[0] != statementLabel || lines[1] != StatementCertificate || lines[2] != nodeID {
+	if len(lines) != 6 || lines[0] != statementLabel || lines[2] != nodeID {
 		return false
 	}
-	der, err := base64.StdEncoding.DecodeString(s.Certificate)
+	switch lines[1] {
+	case StatementCertificate:
+		der, err := base64.StdEncoding.DecodeString(s.Certificate)
+		if err != nil {
+			return false
+		}
+		cert, err := x509.ParseCertificate(der)
+		return err == nil && lines[3] == Fingerprint(cert.Raw) && verifyStatement(s, cert.PublicKey)
+	case StatementCA:
+		der, err := base64.StdEncoding.DecodeString(s.Key)
+		if err != nil {
+			return false
+		}
+		pub, err := x509.ParsePKIXPublicKey(der)
+		return err == nil && lines[3] == KeyFingerprint(der) && verifyStatement(s, pub)
+	}
+	return false
+}
+
+// SignNewKeyStatement adds the statement of the kind "ca" that leads an
+// app from the CA key old to the CA key caPublic, a SubjectPublicKeyInfo,
+// signed with old, unless it is there already. A statement the same key
+// signed for another, which the box did not keep, is taken out. A
+// statements file that does not parse is moved aside first.
+func SignNewKeyStatement(dataDir, nodeID string, old *ecdsa.PrivateKey, caPublic []byte, log *slog.Logger, now time.Time) error {
+	if log == nil {
+		log = slog.Default()
+	}
+	unlock, err := lockBox(dataDir)
 	if err != nil {
-		return false
+		return err
 	}
-	cert, err := x509.ParseCertificate(der)
-	return err == nil && lines[3] == Fingerprint(cert.Raw) && verifyStatement(s, cert.PublicKey)
+	defer unlock()
+	if err := setDamagedAside(dataDir, log); err != nil {
+		return err
+	}
+	list, err := Statements(dataDir)
+	if err != nil {
+		return err
+	}
+	signer, err := x509.MarshalPKIXPublicKey(&old.PublicKey)
+	if err != nil {
+		return fmt.Errorf("tls: the CA key: %w", err)
+	}
+	pinned := KeyFingerprint(signer)
+	var kept []Statement
+	for _, s := range list {
+		lines := strings.Split(s.Text, "\n")
+		if len(lines) != 6 || lines[1] != StatementCA || lines[2] != nodeID || lines[3] != pinned {
+			kept = append(kept, s)
+			continue
+		}
+		if s.Text == StatementText(StatementCA, nodeID, pinned, caPublic, lines[5]) && verifyStatement(s, &old.PublicKey) {
+			return nil
+		}
+	}
+	text := StatementText(StatementCA, nodeID, pinned, caPublic, now.UTC().Format("2006-01-02"))
+	sum := sha256.Sum256([]byte(text))
+	sig, err := ecdsa.SignASN1(rand.Reader, old, sum[:])
+	if err != nil {
+		return fmt.Errorf("tls: the key statement: %w", err)
+	}
+	kept = append(kept, Statement{Text: text, Signature: base64.StdEncoding.EncodeToString(sig), Key: base64.StdEncoding.EncodeToString(signer)})
+	if err := keepStatements(dataDir, kept); err != nil {
+		return err
+	}
+	log.Info("tls: key statement signed with the CA key that is replaced", "old_key", pinned, "new_key", KeyFingerprint(caPublic))
+	return nil
+}
+
+// keepStatements writes the newest maxStatements of list to the
+// statements file.
+func keepStatements(dataDir string, list []Statement) error {
+	if n := len(list); n > maxStatements {
+		list = list[n-maxStatements:]
+	}
+	b, err := marshalStatements(list)
+	if err != nil {
+		return err
+	}
+	p := HandoverPath(dataDir)
+	if err := mkdirData(filepath.Dir(p)); err != nil {
+		return err
+	}
+	if err := writeStatements(p, b, safefile.Options{Mode: 0o600}); err != nil {
+		return fmt.Errorf("tls: the key statement: %w", err)
+	}
+	return nil
 }
 
 // setDamagedAside moves a statements file that does not parse out of the
@@ -264,19 +354,8 @@ func signStatement(dataDir, nodeID string, caPublic []byte, leaf *x509.Certifica
 		return fmt.Errorf("tls: the hand-over statement: %w", err)
 	}
 	kept = append(kept, Statement{Text: text, Signature: base64.StdEncoding.EncodeToString(sig), Certificate: cert})
-	if n := len(kept); n > maxStatements {
-		kept = kept[n-maxStatements:]
-	}
-	b, err := marshalStatements(kept)
-	if err != nil {
+	if err := keepStatements(dataDir, kept); err != nil {
 		return err
-	}
-	p := HandoverPath(dataDir)
-	if err := mkdirData(filepath.Dir(p)); err != nil {
-		return err
-	}
-	if err := writeStatements(p, b, safefile.Options{Mode: 0o600}); err != nil {
-		return fmt.Errorf("tls: the hand-over statement: %w", err)
 	}
 	log.Info("tls: hand-over statement signed with the self-signed certificate's key", "certificate", pinned, "ca", KeyFingerprint(caPublic))
 	return nil

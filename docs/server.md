@@ -71,6 +71,71 @@ The Cube's own memory and the radio are eQ-3's and out of reach.
   the keys are with the users and their edge agents,
   the decryption happens in the browser, the app and the edge.
 
+## A stolen key
+
+Whoever has the key file, `identity.key`, can pose as the server to every app
+that pinned its CA and, to a browser that installed the CA certificate,
+as any host inside the CA's limit.
+With a copy of the store they also open the sealed secrets
+and can guess passwords without asking the server.
+The box then takes a new key, with the service stopped
+(docs/store.md, "A new key"):
+
+    sudo systemctl stop massimo
+    sudo -u _massimo massimo store new-key
+    sudo systemctl start massimo
+
+The command says what stops working and asks once.
+Every password is removed and every sign-in ends; API keys stay.
+Afterwards:
+
+- **Passwords.**
+  Give the owner one on the box:
+  `sudo -u _massimo massimo user passwd <name>` (or `-code` for a one-time code).
+  The owner gives the others theirs, on the page or with the same command.
+  Second factors and recovery codes stay as they were;
+  a thief with a copy of the store knows the factors' secrets,
+  so set them up again.
+- **Browsers** that installed the old CA certificate
+  ("Massimo box CA" and eight digits) do not trust the server any more.
+  Remove that certificate from the browser or the system,
+  then install the new one (`massimo tls ca massimo-ca.crt`);
+  until it is removed, the old key still poses as hosts inside its limit.
+  A browser without it warns once, as at the first visit.
+- **The app** follows by itself, by a statement the old CA key signed,
+  where it reaches the server at an address that shows the box's own
+  certificate, such as the LAN address;
+  it says once that the server has a new key, and asks no question.
+  At a public or a proxied address alone it says that it cannot check the server
+  until it has reached it at home, or the server is removed and added again.
+  The same goes for an app that never reached the box since it got its CA.
+  Someone with the old key can sign such a statement too,
+  and lead an app that has not moved yet to a CA of their own
+  where they stand between it and the server:
+  open each phone's app on the LAN soon.
+- **API keys** stay, the settings file's `MASSIMO_API_TOKEN` too:
+  revoke and make anew those the thief may have had.
+- **Secrets at their source.**
+  The old key opens the secrets of every copy of the store made before:
+  change the sign-in providers' client secrets and the backup targets'
+  passwords and tokens where they are issued.
+- **Backups.**
+  Make a new one and keep a copy of the new key file.
+  A backup made before gives back its settings, Cubes, integrations' rows and
+  history, but no users and sign-in: the replaced key does not come back.
+  Such a backup still shows as this box's, so does one a thief signs with the
+  old signing key.
+  A box set up anew does not know the key was replaced,
+  and would take it back from an old backup.
+- **Copies of the old key** lie in the data directory:
+  `identity.key.retired`, and any `*.before-restore` file of a restore.
+  The server reads none of them; delete them once no older backup is needed.
+
+Boxes that share a key file, after a restore of users with another box's key,
+each need the command.
+A theft of the running box is more than a theft of the key:
+whoever had root there had the data.
+
 ## The key scheme
 
 - One **data key** per tenant (the "main key"): 256 random bits,
@@ -95,7 +160,7 @@ The Cube's own memory and the radio are eQ-3's and out of reach.
   the key file, as `identity.key` in one made with `-key-in-backups` since):
   the keys derived from it, the box's CA included,
   are known to whoever can open one,
-  and a new key, a later release's command, closes that;
+  and a new key closes that (below, "A stolen key");
   the server's warning about the key file says so.
   A new password is a new registration and a new export key,
   so the client wraps the data key again in the same step.

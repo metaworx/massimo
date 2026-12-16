@@ -8155,9 +8155,10 @@ components:
       description: "One signed key statement (docs/api-v1.md, \"Key statements\")."
       required: [text, signature]
       properties:
-        text: {type: string, description: "What is signed, six lines joined by newlines: massimo key statement v1, the kind (certificate), the node id, the SHA-256 the app has pinned (of that certificate, as SHA256: and colon-separated hex), the CA's public key (SubjectPublicKeyInfo) in base64, the day."}
+        text: {type: string, description: "What is signed, six lines joined by newlines: massimo key statement v1, the kind (certificate or ca), the node id, what the app has pinned (for certificate the certificate, as SHA256: and colon-separated hex; for ca the CA key before, as SHA256: and unpadded base64 of its SubjectPublicKeyInfo's SHA-256), the CA's public key (SubjectPublicKeyInfo) in base64, the day."}
         signature: {type: string, format: byte, description: "ECDSA over the SHA-256 of text, ASN.1 DER, base64."}
         certificate: {type: string, format: byte, description: "For the kind certificate, the certificate whose key signed, DER in base64."}
+        key: {type: string, format: byte, description: "For the kind ca, the CA key that signed, SubjectPublicKeyInfo in base64."}
     Cube:
       type: object
       required: [serial, address, configured_address, follow_discovery, proxy_virtual, hidden, backups, connected, link, budget, pending_radiograms, updated, clock_estimate_pct, clock_room_pct]
@@ -8743,7 +8744,7 @@ components:
             in_backups: {type: boolean, description: 'This server was started with the option that puts the key file into its backups (serve -key-in-backups, MASSIMO_KEY_IN_BACKUPS=on)'}
             warning: {type: boolean, description: The warning that the key file is not in the backups is open}
             occasion: {type: string, enum: [first_start, first_config, option_gone, new_key], description: What raised the warning}
-            note: {type: string, description: 'While the warning is open, but for a new_key: any backup made before still holds the key file; the keys derived from it, the box''s CA included, are known to whoever can open one; a new key, a later release''s command, closes that'}
+            note: {type: string, description: 'While the warning is open, but for a new_key: any backup made before still holds the key file; the keys derived from it, the box''s CA included, are known to whoever can open one; a new key closes that (massimo store new-key, with the server stopped)'}
         time: {type: string, description: "The daily time, HH:MM in the box's time (setting serverbackup.time)"}
         next_run: {type: string, format: date-time}
     ServerBackupResult:

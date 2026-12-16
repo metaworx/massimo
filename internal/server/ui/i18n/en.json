@@ -1671,7 +1671,7 @@
   "log.keyFileOccasion.new_key": "a new key file",
   "log.keyFileHow.option": "by a start with the option",
   "log.keyFileHow.hand": "by a person",
-  "log.sum.keyFile": "identity.key is not in the server's backups ({occasion}): keep a copy of it, or start the server with -key-in-backups; any backup made before still holds the key file, so the keys derived from it, the box's CA included, are known to whoever can open one; a new key, a later release's command, closes that",
+  "log.sum.keyFile": "identity.key is not in the server's backups ({occasion}): keep a copy of it, or start the server with -key-in-backups; any backup made before still holds the key file, so the keys derived from it, the box's CA included, are known to whoever can open one; a new key closes that: massimo store new-key, with the server stopped",
   "log.sum.keyFileNewKey": "identity.key is not in the server's backups ({occasion}): keep a copy of it, or start the server with -key-in-backups",
   "log.sum.keyFileOk": "the warning about identity.key settled ({how})",
   "log.sum.openSetup": "{who}; still in effect from before this user: {what}",

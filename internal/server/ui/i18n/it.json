@@ -1673,7 +1673,7 @@
   "log.keyFileOccasion.new_key": "un nuovo file di chiave",
   "log.keyFileHow.option": "da un avvio con l'opzione",
   "log.keyFileHow.hand": "da una persona",
-  "log.sum.keyFile": "identity.key non è nei backup del server ({occasion}): tenerne una copia, o avviare il server con -key-in-backups; qualsiasi backup fatto prima contiene ancora il file di chiave: le chiavi che ne derivano, la CA del dispositivo compresa, sono note a chiunque possa aprirne uno; una nuova chiave, il comando di una versione successiva, risolve il problema",
+  "log.sum.keyFile": "identity.key non è nei backup del server ({occasion}): tenerne una copia, o avviare il server con -key-in-backups; qualsiasi backup fatto prima contiene ancora il file di chiave: le chiavi che ne derivano, la CA del dispositivo compresa, sono note a chiunque possa aprirne uno; una nuova chiave risolve il problema: massimo store new-key, a server fermo",
   "log.sum.keyFileNewKey": "identity.key non è nei backup del server ({occasion}): tenerne una copia, o avviare il server con -key-in-backups",
   "log.sum.keyFileOk": "l'avviso su identity.key è risolto ({how})",
   "log.sum.openSetup": "{who}; ancora in vigore da prima di questo utente: {what}",

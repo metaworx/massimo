@@ -176,7 +176,12 @@ the serial `KEQ0000100`), with no proxy,
 no announcement and no search but at its fake Cube.
 The owner's key, the servers' `MASSIMO_API_TOKEN`, is made for the run;
 the user `tester` (role operator) signs in with a password.
-The fingerprint each server's log names as it makes its certificate is checked
+Server `b` takes a new key before it starts (`massimo store new-key`),
+its old CA's public key handed to the tests as `massimoOldCaB`:
+`ServerCaTest` follows it from that CA to the new one by the statement the old
+key signed.
+The fingerprint each server's log names as it makes its certificate
+(for `b` the certificate's file) is checked
 against the one it answers with, and handed to the tests,
 which compare it with the app's fingerprint sheet and pin it to read the audit.
 The directories go at the end of the run.

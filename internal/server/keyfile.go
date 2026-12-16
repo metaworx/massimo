@@ -18,8 +18,8 @@ package server
 //   - the first backup configuration (a target or a key) on a box that
 //     starts without the option;
 //   - a start without the option after one that had it;
-//   - a new key file (Block 12), which the store marks and this start
-//     writes.
+//   - a new key file (massimo store new-key), which the store marks and
+//     this start writes.
 //
 // It is settled by a start with the option, or by a holder of
 // backup.server (POST /api/v1/server-backups/key-file/settle); both
@@ -55,11 +55,17 @@ const keyFileOKMessage = "the key file's warning settled"
 // this start has, settles an open warning where the option is on, raises
 // the occasions that a start brings (the first start, the option gone),
 // and writes the log line of a warning the store marked while the server
-// was stopped.
+// was stopped. The first start after a new key also logs the new keys'
+// fingerprints (store new-key).
 func (s *Server) checkKeyFile(ctx context.Context) {
 	st := s.opts.Store
 	if st == nil || st.ReadOnly() || st.Keys() == nil {
 		return
+	}
+	if fp, ok, err := st.TakeNewKeyNotice(ctx); err != nil {
+		s.log.Warn("store: the new key's fingerprints not noted", "error", err)
+	} else if ok {
+		s.log.Info("store: the box has a new key file", "ca", fp.CA, "signing", fp.Signing, "opaque", fp.Opaque)
 	}
 	was, err := st.NoteKeyInBackups(ctx, s.opts.KeyInBackups)
 	if err != nil {

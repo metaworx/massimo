@@ -354,6 +354,10 @@ func (l NameLimit) union(o NameLimit) NameLimit {
 	return out
 }
 
+// CAShortName is the box's short name a CA certificate of this box
+// permits, "" where it names none.
+func CAShortName(c *x509.Certificate) string { return shortOf(c) }
+
 // shortOf is the short name a CA certificate of the box's permits: its
 // first DNS entry, where that is none of the local scope (LocalLimit
 // writes the short name first, the local scope after it).

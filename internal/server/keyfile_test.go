@@ -15,6 +15,7 @@ import (
 	"go.metaworx.ch/massimo/internal/serverbackup"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // keyFileRig is a server whose store has a key of the backups already,
@@ -270,5 +271,37 @@ func TestKeyFileSettleNeedsBackupServer(t *testing.T) {
 		if !slices.Contains(eventKinds, k) {
 			t.Errorf("%s is not a kind", k)
 		}
+	}
+}
+
+// The first start after a new key (store.NewKey) logs the new keys'
+// fingerprints, once, and writes the warning's line for a new key file.
+func TestKeyFileAfterANewKey(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	st := storekit.Open(t, dir)
+	st.Close()
+	alone, err := store.OpenAlone(dir, store.Options{Version: "test", Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := alone.NewKey(t.Context())
+	alone.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := storeOptions(t, dir, "secret")
+	o.ServerBackupNoCatchUp = true
+	r := startServer(t, withOptions(o), withLog(nil), quiet())
+	said := testkit.Msg("store: the box has a new key file", "ca", rep.After.CA, "signing", rep.After.Signing, "opaque", rep.After.Opaque)
+	if n := r.log.Count(0, said); n != 1 {
+		t.Errorf("%d lines of the new keys: %v", n, r.log.Since(0, nil))
+	}
+	if n := r.log.Count(0, testkit.MsgAt(slog.LevelWarn, keyFileNewKeyMessage, "occasion", store.OccasionNewKey)); n != 1 {
+		t.Errorf("%d warnings of a new key file: %v", n, r.log.Since(0, nil))
+	}
+	r.s.checkKeyFile(t.Context())
+	if n := r.log.Count(0, said); n != 1 {
+		t.Errorf("logged %d times", n)
 	}
 }

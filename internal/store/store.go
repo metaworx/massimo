@@ -148,6 +148,11 @@ type Store struct {
 
 	// The events' writer, events.go.
 	ev eventWriter
+
+	// newKeyFinished says that this open finished a new key that had
+	// stopped half-way; newKeyStop lets a test stop one, newkey.go.
+	newKeyFinished bool
+	newKeyStop     func(step string) error
 }
 
 // Path returns the database file of the data directory dir.

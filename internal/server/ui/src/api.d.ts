@@ -2305,9 +2305,10 @@ export interface ServerProof {
 export interface KeyStatement {
   /**
    * What is signed, six lines joined by newlines: massimo key statement v1, the
-   * kind (certificate), the node id, the SHA-256 the app has pinned (of that
-   * certificate, as SHA256: and colon-separated hex), the CA's public key
-   * (SubjectPublicKeyInfo) in base64, the day.
+   * kind (certificate or ca), the node id, what the app has pinned (for
+   * certificate the certificate, as SHA256: and colon-separated hex; for ca the
+   * CA key before, as SHA256: and unpadded base64 of its SubjectPublicKeyInfo's
+   * SHA-256), the CA's public key (SubjectPublicKeyInfo) in base64, the day.
    */
   text: string;
   /**
@@ -2320,6 +2321,11 @@ export interface KeyStatement {
    * @format byte
    */
   certificate?: string;
+  /**
+   * For the kind ca, the CA key that signed, SubjectPublicKeyInfo in base64.
+   * @format byte
+   */
+  key?: string;
 }
 
 export interface Cube {
@@ -3246,8 +3252,8 @@ export interface ServerBackupList {
     /**
      * While the warning is open, but for a new_key: any backup made before
      * still holds the key file; the keys derived from it, the box's CA
-     * included, are known to whoever can open one; a new key, a later release's
-     * command, closes that
+     * included, are known to whoever can open one; a new key closes that
+     * (massimo store new-key, with the server stopped)
      */
     note?: string;
   };

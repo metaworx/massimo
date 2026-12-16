@@ -1671,7 +1671,7 @@
   "log.keyFileOccasion.new_key": "eine neue Schlüsseldatei",
   "log.keyFileHow.option": "durch einen Start mit der Option",
   "log.keyFileHow.hand": "durch eine Person",
-  "log.sum.keyFile": "identity.key ist nicht in den Sicherungen des Servers ({occasion}): eine Kopie aufbewahren oder den Server mit -key-in-backups starten; jede früher gemachte Sicherung enthält die Schlüsseldatei noch, die davon abgeleiteten Schlüssel, auch die CA des Geräts, kennt also, wer eine davon öffnen kann; ein neuer Schlüssel, der Befehl eines späteren Releases, schliesst das",
+  "log.sum.keyFile": "identity.key ist nicht in den Sicherungen des Servers ({occasion}): eine Kopie aufbewahren oder den Server mit -key-in-backups starten; jede früher gemachte Sicherung enthält die Schlüsseldatei noch, die davon abgeleiteten Schlüssel, auch die CA des Geräts, kennt also, wer eine davon öffnen kann; ein neuer Schlüssel schliesst das: massimo store new-key, bei gestopptem Server",
   "log.sum.keyFileNewKey": "identity.key ist nicht in den Sicherungen des Servers ({occasion}): eine Kopie aufbewahren oder den Server mit -key-in-backups starten",
   "log.sum.keyFileOk": "die Warnung zu identity.key erledigt ({how})",
   "log.sum.openSetup": "{who}; noch wirksam aus der Zeit vor diesem Benutzer: {what}",

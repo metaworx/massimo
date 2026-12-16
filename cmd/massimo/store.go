@@ -21,7 +21,7 @@ import (
 	"go.metaworx.ch/massimo/internal/store"
 )
 
-// runStore handles massimo store backup|migrate|info|downgrade, the
+// runStore handles massimo store backup|migrate|info|downgrade|new-key, the
 // commands that open serve's store directly (docs/store.md section 7),
 // and keygen|inspect|decrypt, the server backups' keys and files
 // (docs/store.md, "Server backups"), which open no store; backup without
@@ -29,7 +29,7 @@ import (
 // through a running serve where one answers (serverbackups.go,
 // serverrestore.go). They take
 // -data like serve and run as the service user, beside a running server,
-// but for downgrade, which needs the store alone. Each checks its
+// but for downgrade and new-key, which need the store alone. Each checks its
 // arguments before it opens the store, which migrate creates, so that
 // its help and a mistake leave nothing behind.
 func runStore(args []string) error {
@@ -73,6 +73,11 @@ func runStore(args []string) error {
                  take massimo.db back to what a binary for that schema version opens
                  (its store info names it), for a rollback to an older release;
                  with the service stopped, a copy massimo.db.before-downgrade-<version> first
+  new-key [-yes] give the box a new key file in the place of a stolen one, with the service
+                 stopped: the sealed secrets are sealed again, every password and
+                 sign-in is removed, API keys stay; new CA and server certificates,
+                 which the apps follow by a statement; it says what stops working
+                 and asks first
   keygen -kind pq|classic [-out <file>]
                  make a key for the server's backups: pq is post-quantum (age1pq1…,
                  about 2000 characters), classic is X25519 (age1…, 62 characters,
@@ -262,6 +267,8 @@ func runStore(args []string) error {
 		}
 		fmt.Printf("%s: schema version %d, now %d (min_reader %d), which a binary for version %d opens; the file as it was is %s\n",
 			d.Path, d.From, d.To, d.MinReader, *to, d.Copy)
+	case "new-key":
+		return storeNewKey(ctx, args[1:], os.Stdout, usage)
 	case "keygen":
 		return storeKeygen(args[1:], usage, os.Stdout, os.Stderr)
 	case "inspect":

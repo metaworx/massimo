@@ -2313,8 +2313,9 @@ of the 32 bytes of the signing key's public key,
 of the 32 bytes of the OPAQUE public key.
 `internal/store/testdata/identity_key_vector.json` holds one fixed key file
 and the public values that follow from it (and a signature),
-the CA's subject and name limit, and one hand-over statement,
-read by the Go tests and later by the app's;
+the CA's subject and name limit, one hand-over statement
+and the statement of a new key,
+read by the Go tests and the app's;
 it is made of bytes that say they are a sample,
 and
 `MASSIMO_WRITE_IDENTITY_VECTOR=1 go test -run TestIdentityKeyVector ./internal/store` writes it again.
@@ -2399,7 +2400,7 @@ The server says so, as a log line at warn, kind `key_file` (summary `occasion`:
 | `first_start` | the first start without the option on a store that has a backup (a row of the catalogue), a backup target or a key of the backups |
 | `first_config` | the first backup configuration (a target or a key) on a box started without the option |
 | `option_gone` | a start without the option after one that had it |
-| `new_key` | a new key file was made by a command that runs with the server stopped (a later block of the plan; nothing in this build makes one), noted in the store and written to the log at the next start; it is raised again even while a warning is open |
+| `new_key` | a new key file was made by `massimo store new-key` (below, "A new key"), noted in the store and written to the log at the next start; it is raised again even while a warning is open |
 
 The warning, in its log line, its audit row (`note`),
 `massimo install`'s print and the `key_file` object of the API,
@@ -2408,7 +2409,7 @@ any backup made before still holds the key file (`opaque.key` in one from
 before the key file, `identity.key` in one that holds it since);
 the keys derived from it, the box's CA included,
 are known to whoever can open one,
-and a new key, a later release's command, closes that.
+and a new key closes that (`massimo store new-key`, with the server stopped).
 Each occasion is raised once.
 The warning is open until a holder of `backup.server` settles it,
 by `POST /api/v1/server-backups/key-file/settle` (a line `key_file_ok`,
@@ -2448,6 +2449,9 @@ whether the keys change and whether another box has them,
 and what that means for the CA and signing keys).
 A key the box's record lists as replaced on purpose (`new-key`) is refused
 (`server_restore_key_replaced`, 409): it was taken out of use.
+So users and sign-in do not come back from a backup made before a new key,
+whether it holds the old key file or one is named;
+its other scopes restore, their sealed values sealed again with the box's key.
 The keys the box had and the restore replaces become former keys with the reason
 `restore`;
 the former keys of the backup's own record join them (a restore of the key of a
@@ -2501,6 +2505,63 @@ The key file travels with the users scope only;
 the identity scope takes `node.id` and `tenant.id`.
 The web page of a new box that restores from a backup has no field for the key file yet:
 a backup without one is restored by the command or the API.
+
+### A new key
+
+`massimo store new-key [-yes]` gives the box a new key file in the place of
+one that may be in other hands (AP ServerTrust v1.2, Block 12, D21-D, D23-A;
+`internal/store/newkey.go`; docs/server.md, "A stolen key").
+It runs with the service stopped: it holds the store alone,
+and fails where a `serve` has it open.
+It says what stops working and asks once; without a yes nothing is changed.
+
+What is keyed from the key file, and what a new one does with it:
+
+| What | Keyed from the file | A new key |
+|------|---------------------|-----------|
+| password records (`auth_version` 2) | the OPAQUE keys, the file's bytes | removed, every user's, a removed user's too |
+| password records of version 1 | no: argon2 alone | removed too, since a copy of the store lets their passwords be guessed (D23-A) |
+| sealed secrets: providers' client secrets, targets' secrets, second factors and their recovery keys, the one-time codes' keys, the push key | the sealing key | opened and sealed again; one that does not open stays as it is |
+| the CA key | derived | new; a new CA certificate and server certificate |
+| the signing key of the backups' manifests | derived | new; the old public key is a former one |
+| the key of a signed answer | made in memory, certified by the CA key | follows the CA |
+| sessions | no: 32 random bytes, their hashes kept | ended all the same, with their push subscriptions |
+| one-time codes | the codes' keys are sealed | ended, since a copy of the store and the old key give the codes |
+| API keys, a phone's kept login among them, and `MASSIMO_API_TOKEN` | no: random, their hashes kept | stay |
+| a phone's key proof | no: the phone's own key, its public half kept | stays |
+| the push key | no: random, sealed | sealed again |
+| recovery codes | kept under each factor's sealed key | stay |
+
+The order is what makes a stop half-way harmless:
+
+1. The new key is written beside the old one as `identity.key.new`.
+2. One transaction seals the secrets again, removes the password records,
+   ends the sessions and codes, records the new fingerprints,
+   lists the old signing and CA keys among the former ones with the reason
+   `new-key`, raises the warning `new_key` and keeps that the server has had
+   a way in, so that no first password is set without one.
+3. The files move: the statement of the kind `ca`, signed with the old CA key,
+   joins `tls/handover.json` (docs/api-v1.md, "Key statements");
+   the old key file is kept as `identity.key.retired`,
+   which nothing reads again;
+   `opaque.key`, where it lies beside, takes the new bytes,
+   so that a build from before the key file starts on the new key;
+   `node.key`, where it is there, becomes `node.key.retired`,
+   and such a build makes itself another;
+   `identity.key.new` becomes `identity.key`.
+
+A store opened for writing that finds `identity.key.new` settles it before it
+reads the key file: where the record names its key,
+step 3 is done again, each part without effect the second time;
+where the record names the old key, the file is removed and the box is as it was.
+Where the command finds an earlier one finished this way,
+it says so and makes no further key.
+The command then makes the CA certificate and the server certificate under the
+new CA key, keeping the CA's short name; where that fails, the next start makes
+them.
+It writes an audit row `key.new`, and the first start afterwards logs the
+new keys' fingerprints and the warning that there is a new file to keep.
+Run as root, it gives the files it wrote the owner of the database.
 
 ### The box's certificate authority
 
@@ -3120,7 +3181,9 @@ The exceptions are `user` (section 6) and `store` (stage (a):
 `store migrate` to apply migrations without starting the server,
 `store info` for the version and the counts,
 `store downgrade -to <N>` to take it back for an older binary, section 5,
-"Migrations"), which open the store directly.
+"Migrations",
+`store new-key` for a new key file in the place of a stolen one, section 6,
+"A new key"), which open the store directly.
 `store keygen`, `store inspect` and `store decrypt`
 handle the keys and the files of the server's backups,
 and open no store ("Server backups", below).

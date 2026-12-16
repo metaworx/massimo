@@ -1673,7 +1673,7 @@
   "log.keyFileOccasion.new_key": "un nouveau fichier de clé",
   "log.keyFileHow.option": "par un démarrage avec l'option",
   "log.keyFileHow.hand": "par une personne",
-  "log.sum.keyFile": "identity.key n'est pas dans les sauvegardes du serveur ({occasion}) : en garder une copie, ou démarrer le serveur avec -key-in-backups ; toute sauvegarde faite avant contient encore le fichier de clé : les clés qui en dérivent, dont la CA du boîtier, sont connues de quiconque peut en ouvrir une ; une nouvelle clé, la commande d'une version ultérieure, y met fin",
+  "log.sum.keyFile": "identity.key n'est pas dans les sauvegardes du serveur ({occasion}) : en garder une copie, ou démarrer le serveur avec -key-in-backups ; toute sauvegarde faite avant contient encore le fichier de clé : les clés qui en dérivent, dont la CA du boîtier, sont connues de quiconque peut en ouvrir une ; une nouvelle clé y met fin : massimo store new-key, le serveur arrêté",
   "log.sum.keyFileNewKey": "identity.key n'est pas dans les sauvegardes du serveur ({occasion}) : en garder une copie, ou démarrer le serveur avec -key-in-backups",
   "log.sum.keyFileOk": "l'avertissement sur identity.key est réglé ({how})",
   "log.sum.openSetup": "{who} ; toujours en vigueur depuis avant l'arrivée de cet utilisateur : {what}",
