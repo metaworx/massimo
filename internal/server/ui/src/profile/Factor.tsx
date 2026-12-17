@@ -20,22 +20,26 @@
  * user with an account at a provider has a switch that has the provider's
  * sign-in ask the factor too, off at first and greyed while there is no
  * factor, each way taking a code. The address #profile?factor starts Turn on by itself, once the
- * factor is read to be off (AP SecondFactor v1.8, Block 12). The secret
- * and the codes are this part's own state alone, and go with it.
+ * factor is read to be off (AP SecondFactor v1.8, Block 12). The summary
+ * says where the factor stands in a badge beside its title, as Change
+ * password's says when the password was set: "active" where the user has
+ * one, "required" where the user needs one and has none, nothing else (AP
+ * UiCleanup, Block 12). The secret and the codes are this part's own state
+ * alone, and go with it.
  */
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { SecondFactor, SecondFactorSecret, User } from "../api";
 import type { Outcome } from "../shared/action";
-import { Notice, ResultLine } from "../shared/badge";
+import { Badge, Notice, ResultLine } from "../shared/badge";
 import { loadIdentities } from "../shared/account";
 import { Enrol, RecoveryCodes } from "../shared/factor";
 import { Switch } from "../shared/field";
 import { Foldable } from "../shared/fold";
 import { useLang } from "../shared/lang";
 import { type Asked, busyProps, Question, useAsk, useBusy } from "../shared/question";
-import { me } from "../shared/me";
+import { factorMissing, me } from "../shared/me";
 import { session, stillSession } from "../shared/session";
 import { askAtProvider, confirmFactor, factorChanged, readFactor, renewCodes, startFactor, turnOffFactor } from "./send";
 import { profile } from "./store";
@@ -175,7 +179,10 @@ function AtProvider({ u, enabled }: { u: User; enabled: boolean }) {
 /**
  * Factor is the fold. What it says is read as it is opened, and again
  * with every read of My profile; a read that a later one has overtaken is
- * dropped. An answer after a sign-out changes nothing.
+ * dropped. An answer after a sign-out changes nothing. The badge in its
+ * summary follows the user read as it is (u), which every change of the
+ * factor reads again (factorChanged), so that it is right without the fold
+ * open and without a reload.
  */
 export function Factor({ u }: { u: User }) {
   useLang();
@@ -309,8 +316,14 @@ export function Factor({ u }: { u: User }) {
       </>
     );
   }
+  const summary = (
+    <>
+      {t("factor.title")}
+      {u.second_factor ? <Badge kind="ok" text={t("factor.badgeActive")} /> : factorMissing(u) && <Badge kind="warn" text={t("factor.badgeRequired")} />}
+    </>
+  );
   return (
-    <Foldable id="me-factor" open={open} onToggle={(o) => { profile.factorOpen = o; }} summary={t("factor.title")} summaryProps={{ id: "me-factor-title" }}>
+    <Foldable id="me-factor" open={open} onToggle={(o) => { profile.factorOpen = o; }} summary={summary} summaryProps={{ id: "me-factor-title" }}>
       {body}
       {step.at === "view" && factor && <AtProvider u={u} enabled={!!factor.enabled} />}
       <ResultLine id="me-factor-msg" cls="small cubes-msg" role="status" res={said} />

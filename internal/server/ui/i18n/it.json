@@ -2280,6 +2280,8 @@
   "factor.providerOnYes": "Chiedilo",
   "factor.providerOffYes": "Non chiederlo più",
   "factor.title": "Secondo fattore (2FA)",
+  "factor.badgeActive": "attivo",
+  "factor.badgeRequired": "obbligatorio",
   "factor.isOff": "Disattivato. Quando è attivo, l’accesso con la password richiede anche un codice da un’app di autenticazione sul telefono.",
   "factor.isOn": "Attivo.",
   "factor.onSince": "Attivo dal {date}.",

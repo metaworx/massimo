@@ -2335,6 +2335,8 @@
   "factor.providerOnYes": "Pytaj",
   "factor.providerOffYes": "Przestań pytać",
   "factor.title": "Drugi składnik (2FA)",
+  "factor.badgeActive": "aktywny",
+  "factor.badgeRequired": "wymagany",
   "factor.isOff": "Wyłączony. Po włączeniu logowanie hasłem wymaga też kodu z aplikacji uwierzytelniającej w telefonie.",
   "factor.isOn": "Włączony.",
   "factor.onSince": "Włączony od {date}.",
