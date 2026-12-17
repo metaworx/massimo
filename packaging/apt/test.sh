@@ -89,8 +89,8 @@ done <"$work/index/apt/pool.tsv"
 # alone, as a run of main builds it: the same suites and pool, and the
 # pages of packaging/site, the index with the suites in place of its
 # placeholder, the privacy policy and the stylesheet as they are.
-"$root/packaging/site/build.sh" --out "$work/pages" --apt "$work/site/apt" --no-docs --no-rolling
-"$root/packaging/site/build.sh" --out "$work/pages-index" --apt-index "$work/index.tar.gz" --no-docs --no-rolling
+"$root/packaging/site/build.sh" --out "$work/pages" --apt "$work/site/apt" --no-fdroid --no-docs --no-rolling
+"$root/packaging/site/build.sh" --out "$work/pages-index" --apt-index "$work/index.tar.gz" --no-fdroid --no-docs --no-rolling
 for d in pages pages-index; do
 	cmp -s "$work/site/apt/dists/alpha/InRelease" "$work/$d/apt/dists/alpha/InRelease" || {
 		echo "FAIL: $d's InRelease is not the repository's" >&2
@@ -156,7 +156,7 @@ grep -qx 'Signed-By: /usr/share/keyrings/massimo-rolling-archive-keyring.gpg' "$
 	echo "FAIL: massimo-devel.sources does not name the rolling keyring" >&2
 	exit 1
 }
-"$root/packaging/site/build.sh" --out "$work/pages-rolling" --apt-index "$work/index.tar.gz" --no-docs \
+"$root/packaging/site/build.sh" --out "$work/pages-rolling" --apt-index "$work/index.tar.gz" --no-fdroid --no-docs \
 	--rolling-index devel="$work/devel-index.tar.gz" --rolling-index nightly="$work/missing.tar.gz" >/dev/null
 if [ "$(cd "$work/pages-rolling/apt/dists" && echo *)" != "alpha devel" ]; then
 	echo "FAIL: the assembled site has the suites $(cd "$work/pages-rolling/apt/dists" && echo *), not alpha devel" >&2
@@ -223,7 +223,7 @@ PATH=$work/bin:$PATH publish --out "$work/tags" --key "$key" >/dev/null || {
 	echo "FAIL: publish.sh stops on releases of several channels" >&2
 	exit 1
 }
-PATH=$work/bin:$PATH "$root/packaging/site/build.sh" --out "$work/pages-newest" --apt-index newest --no-docs >/dev/null
+PATH=$work/bin:$PATH "$root/packaging/site/build.sh" --out "$work/pages-newest" --apt-index newest --no-fdroid --no-docs >/dev/null
 # release/nightly hands over devel's index here, which build.sh leaves out.
 if [ "$(cd "$work/pages-newest/apt/dists" && echo *)" != "alpha devel" ]; then
 	echo "FAIL: build.sh --apt-index newest made the suites $(cd "$work/pages-newest/apt/dists" && echo *), not alpha devel" >&2

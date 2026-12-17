@@ -594,12 +594,12 @@ fdroid-test:
 	$(NICE) packaging/fdroid/test.sh
 
 # The site's pages and the docs of the commit checked out, without the apt
-# repository, into $(OUT)/site, every link checked (packaging/site/build.sh;
-# packaging/README.md, "The site"). Serve it to read it, the links are
-# root-relative: python3 -m http.server -d $(OUT)/site
+# repository and the F-Droid repository, into $(OUT)/site, every link checked
+# (packaging/site/build.sh; packaging/README.md, "The site"). Serve it to read
+# it, the links are root-relative: python3 -m http.server -d $(OUT)/site
 site:
 	rm -rf $(OUT)/site
-	packaging/site/build.sh --out $(OUT)/site --no-apt --ref main=HEAD
+	packaging/site/build.sh --out $(OUT)/site --no-apt --no-fdroid --ref main=HEAD
 
 # build-release builds every binary and package and the files a GitHub release
 # carries besides them: the build record (packaging/build-record.sh), which

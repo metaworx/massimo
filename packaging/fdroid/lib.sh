@@ -43,7 +43,11 @@ fd_cert_sha256() {
 # fd_require_rsa <pem>: the index-v1 jar is signed with SHA1withRSA, which
 # only an RSA key makes.
 fd_require_rsa() {
-	openssl x509 -in "$1" -noout -text 2>/dev/null | grep -q 'Public Key Algorithm: rsaEncryption' ||
+	# Captured, not piped into grep -q: a grep that has matched and left would
+	# make openssl's next write a SIGPIPE, and pipefail a failure, at random.
+	local text
+	text=$(openssl x509 -in "$1" -noout -text 2>/dev/null) || text=
+	grep -q 'Public Key Algorithm: rsaEncryption' <<<"$text" ||
 		fd_die "$1 is not the certificate of an RSA key"
 }
 
