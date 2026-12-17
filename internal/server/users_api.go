@@ -309,8 +309,13 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 	// A limited session's side of the rank rule is its role's set, every
 	// capability for the owner, less those that need its second factor: the
 	// owner's name outranks nothing (AP SecondFactor v1.12, Block 13).
+	//
+	// A scoped session's side is its role's set too, less what D4-A drops
+	// (scopeKept; AP Apartments v1.4, Block 9): the capabilities a scoped
+	// holder of guests does not hold in the scope are none it can give. The
+	// two drops meet here, as they do in principalFor, the scope's first.
 	var limitedTo map[string]bool
-	if p.limited {
+	if p.limited || p.scoped() {
 		limitedTo = map[string]bool{}
 		mine := capabilities
 		if own != store.RoleOwner {
@@ -320,6 +325,9 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 			}
 		}
 		for _, c := range mine {
+			if p.scoped() && !slices.Contains(scopeKept, c) {
+				continue
+			}
 			if !p.marked[c] {
 				limitedTo[c] = true
 			}
@@ -361,9 +369,19 @@ func (s *Server) accessOf(ctx context.Context, p *principal, name string) access
 		}
 		return true
 	}
-	if limitedTo != nil {
+	if p.limited {
 		a.lifts = func(role string) string {
 			mine, theirs := set(own), set(role)
+			if p.scoped() && mine != nil {
+				// what the scope leaves of the role's own set
+				kept := map[string]bool{}
+				for c := range mine {
+					if slices.Contains(scopeKept, c) {
+						kept[c] = true
+					}
+				}
+				mine = kept
+			}
 			if own != store.RoleOwner && (role == store.RoleOwner || mine == nil || theirs == nil || !allIn(slices.Collect(maps.Keys(theirs)), mine)) {
 				return ""
 			}
@@ -802,6 +820,10 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 			}
 			return refuseCapability(p, "users", refuse(http.StatusForbidden, codeCapabilityRequiredToCreate, "users", u.Role), reaching(u)...)
 		}
+		// A user made by a scoped one is scoped (P4), and an owner never is.
+		if u.Role == store.RoleOwner && p.scoped() {
+			return refuse(http.StatusBadRequest, codeOwnerUnscoped)
+		}
 	}
 	if req.OneTimeCode {
 		// A code in place of the password is a way in that its maker reads:
@@ -1008,6 +1030,17 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	if req.Role != nil {
 		if r := roleOf(roles, *req.Role); !a.mayAssign(r, u, maxCaps) {
 			return a.assignFail(r, u)
+		}
+		if *req.Role == store.RoleOwner && u.Role != store.RoleOwner {
+			// owners are never scoped (the plan; allowed and isOwner fail
+			// closed on one a restore made)
+			sc, err := s.scopeOf(ctx, u, s.now())
+			if err != nil {
+				return scopeFailure(err)
+			}
+			if sc != nil {
+				return refuse(http.StatusBadRequest, codeOwnerUnscoped)
+			}
 		}
 	}
 	setsPassword := req.Password != nil || req.Record != nil

@@ -466,6 +466,10 @@ type Options struct {
 	// outside the package sets it, and it is no package variable, so that
 	// each server of a test has its own.
 	stayGuardOff bool
+	// scopeRead replaces the store's read of a user's scope (scope.go), for
+	// the tests: one that fails shows that a scope that cannot be read
+	// refuses, and one that notes its time, that it is read at the call's.
+	scopeRead func(context.Context, store.User, time.Time) (*store.Scope, error)
 	// askClock is the clock of the password's marks and of the proofs the
 	// asks redeem (asks.go), and of the second factor's pending steps and
 	// codes (second_api.go), for the tests; nil is the real one.

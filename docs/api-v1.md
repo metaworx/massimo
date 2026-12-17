@@ -466,6 +466,42 @@ and the response says so with the header `Deprecation: @1793836800` (RFC 9745):
 it puts the token into URLs, browser history and proxy logs,
 and it will be removed in a later release.
 
+### A scoped user
+
+A user is **scoped** where its role is a guest role (the built-in `guest` is one),
+where it ever held a stay in an apartment,
+or where a scoped user made it.
+See docs/store.md section 6, "The scope of a user".
+The server reads the scope at each request and each keep-alive of a stream,
+at that moment's time, and keeps none from the request before.
+A call through an integration is held to the intersection of the scopes of
+the user it acts as, the integration's own user for that identity and the key's;
+no integration has a scope of its own.
+An owner is never scoped:
+the role `owner` is refused a scoped user (`400 owner_unscoped`),
+and one that a restore made scoped holds no owner-only route.
+
+A scoped principal keeps only these of the capabilities its role holds,
+whatever the role is given:
+`read`, `setpoint`, `lock`, `configure`,
+`preferences`, `guests`, `notifications`.
+`GET /api/v1/me` lists them in `capabilities`.
+Notifications follow the same set:
+a scoped user is told no kind that needs a dropped capability.
+A scoped holder of `guests` gives only roles it outranks by what it keeps.
+A scoped user's second factor is still asked of its role's whole set,
+since its scope can end;
+a session that needs one is limited in what its scope leaves of the marked capabilities.
+
+A scope that cannot be read refuses the request,
+`500`, or `401` where the user is gone;
+it is never taken for no scope.
+An event stream ends at its next keep-alive
+where its caller's scope is not the one it opened with.
+The routes a scoped principal reaches are those of its kept capabilities
+and the routes open to any user;
+Block 10's route scope modes narrow them.
+
 ### Needing a second factor
 
 A capability can be marked as **needing a second factor**
@@ -1381,7 +1417,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `apartment_zone_bad` | 400 | `zone` | `time_zone` of an apartment is no zone Go loads and no fixed offset such as `+01:00` |
 | `stay_local_bad` | 400 | `field` | `starts_local` or `ends_local` (`field`) is not a local date and time as `2026-12-24T15:00`, to the minute and with no zone |
 | `scope_not_enforced` | 501 | – | a stay route, while the guard stands: nothing is written |
-| `owner_unscoped` | 400 | – | a stay for an owner, who is never scoped |
+| `owner_unscoped` | 400 | – | a stay for an owner, who is never scoped; the role `owner` given to a user that is scoped, or to a new user by a scoped one |
 | `integration_user_unscoped` | 400 | – | a stay for an integration's user, which takes its linked user's scope |
 
 A start that is not before its end,

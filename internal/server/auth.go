@@ -216,6 +216,11 @@ type principal struct {
 	// legacyToken is the one token a server without a store had when it
 	// let the principal in, "" for none (stillAdmitted).
 	legacyToken string
+	// scope is what the user the principal acts as may reach, nil for no
+	// limit (scope.go; AP Apartments v1.4, Block 9). It is read at the
+	// principal's now by principalFor and actingFor, and never kept from a
+	// request before; "scoped" is that it is not nil.
+	scope *store.Scope
 	// integration is the registered integration whose key it is, and
 	// actsFor the integration's user the call acts for (onbehalf.go),
 	// with instance, the installation id the call came from, which its
@@ -1271,7 +1276,7 @@ func (s *Server) resolve(ctx context.Context, mode authMode, secret string, from
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
+	now := s.now()
 	if !ok {
 		return nil, s.unknownToken(ctx, hash, now)
 	}
@@ -1360,6 +1365,17 @@ func (s *Server) principalFor(ctx context.Context, tok store.Token, now time.Tim
 		}
 		p.caps = withinIntegration(p.caps, integ)
 	}
+	// The scope of the user, and what D4-A takes of its capabilities, before
+	// limit: a limited session is told it lacks only what its scope leaves
+	// it. An error refuses; it is never unscoped. An integration's own user
+	// is read like any other (a call acting for a linked user takes that
+	// user's, actingFor).
+	if err := s.applyScope(ctx, p, u, now); err != nil {
+		if errors.Is(err, store.ErrNoUser) {
+			return nil, errBadToken
+		}
+		return nil, err
+	}
 	if err := s.limit(ctx, p); err != nil {
 		return nil, err
 	}
@@ -1414,7 +1430,7 @@ func (s *Server) admittedNow(ctx context.Context, p *principal) (*principal, boo
 	if err != nil || !ok {
 		return nil, false
 	}
-	now := time.Now()
+	now := s.now()
 	np, err := s.principalFor(ctx, tok, now)
 	if err != nil || !np.has("read") {
 		return nil, false
@@ -1467,8 +1483,10 @@ func (s *Server) touch(ctx context.Context, tok store.Token, secret, ip string, 
 func (s *Server) allowed(p *principal, capability string, r *http.Request) bool {
 	if capability == capOwner {
 		// A limited session is no owner's: the role's name alone gives
-		// nothing (AP SecondFactor v1.12, Block 13).
-		return p.mode != modeUsers || p.user.Role == store.RoleOwner && p.user.IntegrationID == 0 && p.integration == nil && !p.limited
+		// nothing (AP SecondFactor v1.12, Block 13); nor is a scoped one's:
+		// an owner is never scoped, so one that is (a restore made it) fails
+		// closed (AP Apartments v1.4, Block 9).
+		return p.mode != modeUsers || p.user.Role == store.RoleOwner && p.user.IntegrationID == 0 && p.integration == nil && !p.limited && p.scope == nil
 	}
 	if capability == capAny || p.has(capability) {
 		return true
@@ -1589,6 +1607,9 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 				cp := *tp
 				cp.token, cp.caps, cp.off = np.token, np.caps, np.off
 				cp.limited, cp.withheld, cp.marked = np.limited, np.withheld, np.marked
+				// and with the scope of now: the stream opens with the one of
+				// its redeem, which its keep-alives compare (apartmentEvents)
+				cp.scope = np.scope
 				p = &cp
 			}
 		} else {
@@ -1749,5 +1770,5 @@ func (s *Server) writeTicket(w http.ResponseWriter, target string, p *principal)
 // changes (settingOwnerOnly) and the findings an owner settles of their own
 // (AP SecondFactor v1.20, Block 32).
 func isOwner(p *principal) bool {
-	return !p.named() || p.user.Role == store.RoleOwner && !p.throughIntegration() && !p.limited
+	return !p.named() || p.user.Role == store.RoleOwner && !p.throughIntegration() && !p.limited && p.scope == nil
 }

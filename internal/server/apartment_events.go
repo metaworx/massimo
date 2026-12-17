@@ -85,9 +85,20 @@ func sameMembers(a, b []aptMember) bool {
 // revoked, nor the first user of an open server (auth.go), nor a key's
 // list of addresses narrowed past the stream's (AP KeyLife v1.3, D44-A).
 // It returns the principal as it is now.
+//
+// A stream also ends where its caller's scope is no longer the one it was
+// opened with (sameScope): the scope of a ticket's stream is its redeem's
+// (auth.go), a scope changed by a write ends it at the next keep-alive or
+// nudge, and the client resumes with a new ticket. The end by the clock
+// is Block 11's, which arms a timer on the scope's until; a scope that the
+// clock moved is seen here too, at the next keep-alive, which only ends
+// a stream the clock would end.
 func (s *Server) streamAdmitted(r *http.Request, p *principal) (*principal, bool) {
 	q, ok := s.admittedNow(r.Context(), p)
 	if ok && s.keyFromRefused(r.Context(), q.token, s.fromOf(r)) != nil {
+		ok = false
+	}
+	if ok && !sameScope(p.scope, q.scope) {
 		ok = false
 	}
 	return q, ok

@@ -421,6 +421,20 @@ func narrow(own, bound *Scope) *Scope {
 	return out
 }
 
+// NarrowScopes is the scope a call is held to by two scopes at once: the
+// intersection of those that are not nil (narrow, the same as an own scope
+// and its bound), nil only where both are. The server folds a call through
+// an integration's chain with it.
+func NarrowScopes(a, b *Scope) *Scope {
+	switch {
+	case a == nil:
+		return b
+	case b == nil:
+		return a
+	}
+	return narrow(a, b)
+}
+
 // intersection is the sorted rooms both lists hold.
 func intersection(a, b []string) []string {
 	out := []string{}

@@ -560,7 +560,7 @@ func (s *Server) admitPush(ctx context.Context, sub store.PushSubscription, n no
 		// key's own user here. Its token's principal, so that a limited
 		// session's subscription gets only what the session holds (AP
 		// SecondFactor v1.12, Block 13).
-		p, err := s.principalFor(ctx, tok, time.Now())
+		p, err := s.principalFor(ctx, tok, s.now())
 		var fe *forbiddenError
 		if errors.As(err, &fe) || errors.Is(err, errBadToken) {
 			return false

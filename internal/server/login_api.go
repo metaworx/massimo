@@ -991,6 +991,16 @@ func (s *Server) meBase(r *http.Request, p *principal) (meView, error) {
 	// The role's set with what it includes, as every check takes it
 	// (principal.has), less what a limited session lacks (limit).
 	held := &principal{mode: modeUsers, user: p.user, token: cur, caps: setOf(caps), off: setOf(off)}
+	// A scoped user holds less of it (D4-A; AP Apartments v1.4, Block 9),
+	// before the limit as in principalFor. The principal p is not asked: a
+	// sign-in's has no scope, so it is read here from the user and the
+	// clock, as the request's was. A call through an integration, whose
+	// capabilities are the chain's (below), has had it dropped already.
+	if p.integration == nil && p.user.IntegrationID == 0 {
+		if err := s.applyScope(ctx, held, p.user, s.now()); err != nil {
+			return me, scopeFailure(err)
+		}
+	}
 	if err := s.limit(ctx, held); err != nil {
 		return me, fail(http.StatusInternalServerError, "%v", err)
 	}

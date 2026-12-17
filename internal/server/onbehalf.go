@@ -198,7 +198,7 @@ func (s *Server) integrationPrincipal(ctx context.Context, r *http.Request, p *p
 	if err != nil {
 		return nil, &onBehalfRefusal{http.StatusInternalServerError, nil, err.Error()}
 	}
-	q, refused := s.actingFor(ctx, p, caps, &integ, &id, ob.level, time.Now())
+	q, refused := s.actingFor(ctx, p, caps, &integ, &id, ob.level, s.now())
 	if refused != nil {
 		return nil, refused
 	}
@@ -258,7 +258,19 @@ func (s *Server) actingFor(ctx context.Context, p *principal, caps map[string]bo
 	if allowed, bounded := levelCaps[level]; bounded {
 		caps = intersect(caps, allowed) // 5
 	}
-	q := &principal{mode: p.mode, user: acting, token: p.token, caps: caps, off: off, integration: integ, actsFor: id}
+	// D4-A: the scope of the call, after the chain's bounds and the level, as
+	// principalFor does for a user's own: the intersection of the scopes of
+	// every user of the chain that has one (actingScope), so that a guest
+	// role on the integration's user still limits the call, whoever it is
+	// linked to.
+	sc, refused := s.actingScope(ctx, p, own, acting, now)
+	if refused != nil {
+		return nil, refused
+	}
+	if sc != nil {
+		caps = keepScoped(caps)
+	}
+	q := &principal{mode: p.mode, user: acting, token: p.token, caps: caps, off: off, integration: integ, actsFor: id, scope: sc}
 	return q, nil
 }
 
