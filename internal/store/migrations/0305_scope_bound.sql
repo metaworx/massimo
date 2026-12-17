@@ -1,0 +1,54 @@
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+-- Copyright (C) 2026 The Massimo Authors
+--
+-- min_reader: 202
+--
+-- The scope bound (AP Apartments v1.4, Block 9, part 9a; D42-A, D56-A, P4,
+-- Q1 and Q3; docs/store.md section 5): what the store keeps for a user's
+-- scope, which the server reads from 9b on. The sixth number of AP
+-- Apartments' block, after 0304_cubes_proxy_enabled.
+--
+--   roles.guest           the guest flag (D42-A): a user whose role carries
+--                         it is always scoped, the empty set where it has
+--                         no stay. Seeded on the built-in guest role, which
+--                         holds no capability guests (Q3). owner and
+--                         integration never carry it: the CHECK refuses it
+--                         whatever writes the row, a restore among them.
+--   users.bound_by_maker  set where the user was made by a user whose scope
+--                         was not nil at that moment (P4): its scope is then
+--                         bounded by the maker's.
+--   users.scoped          sticky (D56-A): set when the user's first stay row
+--                         is made, cleared only by Store.ClearScoped. With
+--                         it a purge or a restore that removes the stay rows
+--                         does not make the user unscoped. A user that holds
+--                         a stay row now is flagged by this migration.
+--   user_bounds           the maker's last scope (Q1), the rooms by uuid as
+--                         apartment_rooms holds them: written, for each user
+--                         a maker bounds, in the transaction in which the
+--                         maker stops being scoped by a write (it is
+--                         removed, or its flag is cleared and it has no row).
+--                         Read only where the maker is not scoped; an
+--                         absent copy is the empty set. In restore scope
+--                         users, with the users it names.
+--
+-- Additive: it adds columns with defaults and a table, and drops nothing. A
+-- binary for 202 to 304 reads the file and ignores them; it knows no scope,
+-- so it gives every user its role's whole reach, as it did before the
+-- apartments. A raise of min_reader would keep out nothing a rollback lets
+-- in: the down part drops the columns and the table.
+ALTER TABLE roles ADD COLUMN guest INTEGER NOT NULL DEFAULT 0 CHECK (guest = 0 OR key NOT IN ('owner', 'integration'));  -- 1: a user of this role is always scoped (D42-A)
+
+UPDATE roles SET guest = 1 WHERE key = 'guest' AND builtin = 1;
+
+ALTER TABLE users ADD COLUMN bound_by_maker INTEGER NOT NULL DEFAULT 0;  -- 1: made by a scoped user; its scope is bounded by the maker's (P4)
+
+ALTER TABLE users ADD COLUMN scoped INTEGER NOT NULL DEFAULT 0;  -- 1: has had a stay row; stays scoped without one (D56-A)
+
+UPDATE users SET scoped = 1 WHERE uuid IN (SELECT user_uuid FROM apartment_users WHERE deleted_at IS NULL);
+
+CREATE TABLE user_bounds (
+    user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    room_uuid  TEXT    NOT NULL,              -- the room's uuid, held across restore scopes
+    created_at TEXT    NOT NULL,
+    PRIMARY KEY (user_id, room_uuid)
+);

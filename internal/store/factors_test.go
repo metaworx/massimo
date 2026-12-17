@@ -623,8 +623,18 @@ func TestSecondFactorMarksMigration(t *testing.T) {
 		t.Errorf("a factor set and dropped: factor_begun %d %v", begun, err)
 	}
 	for key, caps := range map[string][]string{"updater": {"read", "update"}, "booter": {"reboot"}, "saver": {"backup.server"}, "plain": {"read"}} {
-		if _, err := s.AddRole(ctx, Role{Key: key, Capabilities: caps}, 0); err != nil {
+		// by SQL: the file is at schema 202, which AddRole's columns (0305's
+		// guest flag) are not
+		now := formatTime(clock())
+		res, err := s.db.ExecContext(ctx, `INSERT INTO roles (uuid, key, builtin, created_at, updated_at, origin) VALUES (?, ?, 0, ?, ?, '')`, newUUID(), key, now, now)
+		if err != nil {
 			t.Fatal(err)
+		}
+		id, _ := res.LastInsertId()
+		for _, c := range caps {
+			if _, err := s.db.ExecContext(ctx, `INSERT INTO role_capabilities (role_id, capability) VALUES (?, ?)`, id, c); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	for _, c := range []string{"restart", "backup.retry"} {

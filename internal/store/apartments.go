@@ -851,6 +851,11 @@ func (s *Store) AddStay(ctx context.Context, ref, name, starts, ends string, by 
 		id, a.ID, userUUID, nullText(d.starts), nullText(d.ends), formatTime(created), nullID(by), formatTime(created), nullID(by), s.nodeID); err != nil {
 		return Stay{}, fmt.Errorf("store: stay: %w", err)
 	}
+	// the user's first stay row flags it scoped for good (D56-A); the row
+	// of the user is not bumped, as the Cubes' tz_rules are not
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET scoped = 1 WHERE uuid = ? AND scoped = 0`, userUUID); err != nil {
+		return Stay{}, fmt.Errorf("store: stay: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return Stay{}, fmt.Errorf("store: stay: %w", err)
 	}
@@ -979,8 +984,22 @@ func (s *Store) EndStay(ctx context.Context, ref, name, id string, purge bool, b
 	}
 	text := formatTime(now)
 	if deleted {
-		if _, err := tx.ExecContext(ctx, `UPDATE apartment_users SET deleted_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE uuid = ?`,
-			text, text, nullID(by), s.nodeID, was.ID); err != nil {
+		drop := func() error {
+			_, err := tx.ExecContext(ctx, `UPDATE apartment_users SET deleted_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE uuid = ?`,
+				text, text, nullID(by), s.nodeID, was.ID)
+			return err
+		}
+		// a maker left with no stay row and no sticky flag has no scope any
+		// more, and leaves the users it bounds its last one (Q1)
+		var makerID int64
+		err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE uuid = ? AND deleted_at IS NULL`, userUUID).Scan(&makerID)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			err = drop()
+		case err == nil:
+			err = s.keepBounds(ctx, tx, makerID, drop)
+		}
+		if err != nil {
 			return Stay{}, false, fmt.Errorf("store: stay: %w", err)
 		}
 		if err := tx.Commit(); err != nil {

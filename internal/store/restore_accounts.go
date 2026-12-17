@@ -278,8 +278,8 @@ func (r *restorer) roleFor(ctx context.Context, key string, list *AccountsOnly, 
 		return restoreRole{}, fmt.Errorf("store: restore: role %s: %w", key, err)
 	}
 	var uuid, name, created string
-	var disabled bool
-	if err := r.tx.QueryRowContext(ctx, `SELECT uuid, name, disabled, created_at FROM bk.roles WHERE key = ? AND deleted_at IS NULL`, key).Scan(&uuid, &name, &disabled, &created); err != nil {
+	var disabled, guest bool
+	if err := r.tx.QueryRowContext(ctx, `SELECT uuid, name, disabled, created_at, guest FROM bk.roles WHERE key = ? AND deleted_at IS NULL`, key).Scan(&uuid, &name, &disabled, &created, &guest); err != nil {
 		return restoreRole{}, fmt.Errorf("store: restore: the backup's role %s: %w", key, err)
 	}
 	// one removed here under the same key keeps its row, and its uuid
@@ -291,8 +291,8 @@ func (r *restorer) roleFor(ctx context.Context, key string, list *AccountsOnly, 
 		return restoreRole{}, fmt.Errorf("store: restore: role %s: %w", key, err)
 	}
 	now := r.s.nowText()
-	id, err := r.write(ctx, "roles", uuid, []string{"key", "name", "builtin", "disabled", "created_at", "updated_at", "updated_by", "origin"},
-		[]any{key, name, 0, disabled, created, now, nil, r.s.nodeID})
+	id, err := r.write(ctx, "roles", uuid, []string{"key", "name", "builtin", "disabled", "guest", "created_at", "updated_at", "updated_by", "origin"},
+		[]any{key, name, 0, disabled, guest, created, now, nil, r.s.nodeID})
 	if err != nil {
 		return restoreRole{}, err
 	}
@@ -313,8 +313,11 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 		accountRow
 		created string
 		expires sql.NullString
+		// the scope's flags travel with the account (migration 0305): an
+		// account that was scoped is not unscoped by a restricted restore
+		bound, scoped bool
 	}
-	rows, err := r.tx.QueryContext(ctx, `SELECT u.uuid, u.name, u.display_name, u.disabled, u.expires_at, u.created_at, r.key, r.name
+	rows, err := r.tx.QueryContext(ctx, `SELECT u.uuid, u.name, u.display_name, u.disabled, u.expires_at, u.created_at, r.key, r.name, u.bound_by_maker, u.scoped
 		FROM bk.users u JOIN bk.roles r ON r.id = u.role_id WHERE u.integration_id IS NULL AND u.deleted_at IS NULL ORDER BY u.name`)
 	if err != nil {
 		return fmt.Errorf("store: restore: %w", err)
@@ -322,7 +325,7 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 	var all []account
 	for rows.Next() {
 		var a account
-		if err := rows.Scan(&a.uuid, &a.Name, &a.DisplayName, &a.Disabled, &a.expires, &a.created, &a.Role, &a.RoleName); err != nil {
+		if err := rows.Scan(&a.uuid, &a.Name, &a.DisplayName, &a.Disabled, &a.expires, &a.created, &a.Role, &a.RoleName, &a.bound, &a.scoped); err != nil {
 			rows.Close()
 			return fmt.Errorf("store: restore: %w", err)
 		}
@@ -348,8 +351,8 @@ func (r *restorer) addAccounts(ctx context.Context, list *AccountsOnly, ids *[]s
 		a.RoleName, a.NewRole, a.ExpiresAt = role.name, role.fresh, a.expires.String
 		cols, vals := noCredentials()
 		now := r.s.nowText()
-		cols = append(cols, "name", "display_name", "role_id", "integration_id", "disabled", "expires_at", "created_at", "updated_at", "updated_by", "origin")
-		vals = append(vals, a.Name, a.DisplayName, role.id, nil, a.Disabled, a.expires, a.created, now, nil, r.s.nodeID)
+		cols = append(cols, "name", "display_name", "role_id", "integration_id", "disabled", "expires_at", "created_at", "updated_at", "updated_by", "origin", "bound_by_maker", "scoped")
+		vals = append(vals, a.Name, a.DisplayName, role.id, nil, a.Disabled, a.expires, a.created, now, nil, r.s.nodeID, a.bound, a.scoped)
 		if _, err := r.write(ctx, "users", a.uuid, cols, vals); err != nil {
 			return err
 		}

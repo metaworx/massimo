@@ -223,6 +223,7 @@ var scopeTables = []scopeTable{
 	{table: "capabilities_disabled", scope: ScopeUsers},
 	{table: "capabilities_second_factor", scope: ScopeUsers},
 	{table: "users", scope: ScopeUsers, where: `integration_id IS NULL`},
+	{table: "user_bounds", scope: ScopeUsers, where: `user_id IN (` + regularIDs + `)`},
 	{table: "user_factors", scope: ScopeUsers},
 	{table: "recovery_codes", scope: ScopeUsers},
 	{table: "setup_codes", scope: ScopeUsers},
@@ -869,7 +870,17 @@ func (r *restorer) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// A user flagged scoped stays so (D56-A), whichever scope the restore
+	// replaces: its stay rows are in one scope and its flag in another.
+	if r.scopes[ScopeUsers] || r.scopes[ScopeApartments] {
+		if err := r.temp(ctx, "restore_scoped", `AS SELECT uuid FROM main.users WHERE scoped = 1`); err != nil {
+			return err
+		}
+	}
 	if err := r.replace(ctx); err != nil {
+		return err
+	}
+	if err := r.keepScoped(ctx); err != nil {
 		return err
 	}
 	if err := r.reseal(ctx); err != nil {
@@ -1375,6 +1386,22 @@ func (r *restorer) replace(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// keepScoped raises users.scoped (D56-A) for every user that was flagged
+// before the restore and is still there, and every user that holds a stay
+// row after it: a restore of the users brings the backup's flag, which may
+// be older than a stay row the apartments hold, and a restore of the
+// apartments brings stay rows for users whose flag it does not carry. The
+// flag is never lowered by a restore, so none widens a scope by accident.
+func (r *restorer) keepScoped(ctx context.Context) error {
+	if !r.scopes[ScopeUsers] && !r.scopes[ScopeApartments] {
+		return nil
+	}
+	_, err := r.exec(ctx, `UPDATE main.users SET scoped = 1 WHERE scoped = 0
+		AND (uuid IN (SELECT uuid FROM temp.restore_scoped)
+			OR uuid IN (SELECT user_uuid FROM main.apartment_users WHERE deleted_at IS NULL))`)
+	return err
 }
 
 // fromBackup selects the rows of a table that the restore took from the

@@ -155,6 +155,13 @@ func TestEveryTableInAScope(t *testing.T) {
 			t.Errorf("the box has no %s, so their places are not checked", tb)
 		}
 	}
+	// a copy of a maker's scope, so that user_bounds is placed by its rows
+	if _, err := b.s.db.ExecContext(ctx, `INSERT INTO user_bounds (user_id, room_uuid, created_at) SELECT id, 'room-uuid', ? FROM users WHERE name = 'bob'`, formatTime(b.s.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if rows(t, b.s, "user_bounds") == 0 {
+		t.Error("the box has no user_bounds, so their places are not checked")
+	}
 	// The store's one connection, held: nothing else may query meanwhile.
 	conn, err := b.s.db.Conn(ctx)
 	if err != nil {

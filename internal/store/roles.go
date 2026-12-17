@@ -51,6 +51,9 @@ var (
 	ErrBadRole    = errors.New("store: bad role key")
 	ErrImmutable  = errors.New("store: the role cannot be changed")
 	ErrRoleInUse  = errors.New("store: the role still has users")
+	// ErrGuestFlag is the guest flag on owner or integration, which never
+	// carry it (D42-A).
+	ErrGuestFlag = errors.New("store: owner and integration cannot be guest roles")
 )
 
 // roleKey is a role's key: lower case, 1 to 32 of letters, digits, '_'
@@ -59,12 +62,16 @@ var roleKey = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 
 // Role is one row of roles with its set.
 type Role struct {
-	ID           int64
-	UUID         string
-	Key          string
-	Name         string // display name; "" shows the key's translated default
-	Builtin      bool
-	Disabled     bool
+	ID       int64
+	UUID     string
+	Key      string
+	Name     string // display name; "" shows the key's translated default
+	Builtin  bool
+	Disabled bool
+	// Guest is the guest flag (D42-A, migration 0305): a user of this role
+	// is always scoped, the empty set where it has no stay (Store.ScopeOf).
+	// owner and integration never carry it (ErrGuestFlag).
+	Guest        bool
 	Capabilities []string // sorted; empty for owner, which has every one
 	Users        int      // users with this role, removed ones not counted
 	CreatedAt    time.Time
@@ -87,7 +94,7 @@ func normalCaps(list []string) []string {
 	return out
 }
 
-const roleColumns = `r.id, r.uuid, r.key, r.name, r.builtin, r.disabled, r.created_at, r.updated_at, r.version,
+const roleColumns = `r.id, r.uuid, r.key, r.name, r.builtin, r.disabled, r.created_at, r.updated_at, r.version, r.guest,
 	coalesce((SELECT group_concat(c.capability) FROM role_capabilities c WHERE c.role_id = r.id), ''),
 	(SELECT count(*) FROM users u WHERE u.role_id = r.id AND u.deleted_at IS NULL)`
 
@@ -95,7 +102,7 @@ func scanRole(row scanner) (Role, error) {
 	var r Role
 	var created, updated sql.NullString
 	var caps string
-	if err := row.Scan(&r.ID, &r.UUID, &r.Key, &r.Name, &r.Builtin, &r.Disabled, &created, &updated, &r.Version, &caps, &r.Users); err != nil {
+	if err := row.Scan(&r.ID, &r.UUID, &r.Key, &r.Name, &r.Builtin, &r.Disabled, &created, &updated, &r.Version, &r.Guest, &caps, &r.Users); err != nil {
 		return Role{}, err
 	}
 	r.CreatedAt, r.UpdatedAt = parseTime(created), parseTime(updated)
@@ -166,6 +173,9 @@ func (s *Store) AddRole(ctx context.Context, r Role, by int64) (Role, error) {
 	if !roleKey.MatchString(r.Key) {
 		return Role{}, fmt.Errorf("%w: %q", ErrBadRole, r.Key)
 	}
+	if r.Guest && Fixed(r.Key) {
+		return Role{}, fmt.Errorf("%w: %s", ErrGuestFlag, r.Key)
+	}
 	caps := normalCaps(r.Capabilities)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -178,8 +188,8 @@ func (s *Store) AddRole(ctx context.Context, r Role, by int64) (Role, error) {
 		return Role{}, fmt.Errorf("%w: %s", ErrRoleExists, r.Key)
 	}
 	now := s.nowText()
-	res, err := tx.ExecContext(ctx, `INSERT INTO roles (uuid, key, name, builtin, created_at, updated_at, updated_by, created_by, origin) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)`,
-		newUUID(), r.Key, r.Name, now, now, nullID(by), nullID(by), s.nodeID)
+	res, err := tx.ExecContext(ctx, `INSERT INTO roles (uuid, key, name, builtin, guest, created_at, updated_at, updated_by, created_by, origin) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
+		newUUID(), r.Key, r.Name, r.Guest, now, now, nullID(by), nullID(by), s.nodeID)
 	if err != nil {
 		return Role{}, fmt.Errorf("store: add role %s: %w", r.Key, err)
 	}
@@ -194,7 +204,7 @@ func (s *Store) AddRole(ctx context.Context, r Role, by int64) (Role, error) {
 	return out, err
 }
 
-// UpdateRole changes a role's Name and Capabilities with change, in one
+// UpdateRole changes a role's Name, Guest flag and Capabilities with change, in one
 // transaction; owner and integration are ErrImmutable.
 func (s *Store) UpdateRole(ctx context.Context, key string, change func(*Role) error, by int64, own ...*OwnCode) (Role, error) {
 	if err := s.writable(); err != nil {
@@ -218,8 +228,8 @@ func (s *Store) UpdateRole(ctx context.Context, key string, change func(*Role) e
 	if err := change(&r); err != nil {
 		return Role{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE roles SET name = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
-		r.Name, s.nowText(), nullID(by), s.nodeID, r.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE roles SET name = ?, guest = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
+		r.Name, r.Guest, s.nowText(), nullID(by), s.nodeID, r.ID); err != nil {
 		return Role{}, fmt.Errorf("store: role %s: %w", key, err)
 	}
 	if err := writeCaps(ctx, tx, r.ID, normalCaps(r.Capabilities)); err != nil {

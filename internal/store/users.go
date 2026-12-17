@@ -88,6 +88,16 @@ type User struct {
 	AuthVersion       int // 1: the server hashes the password; 2: OPAQUE (opaque.go)
 	Version           int64
 	Origin            string
+	// BoundByMaker says that the user was made while its maker's scope
+	// was not nil (P4, migration 0305): its scope is bounded by the
+	// maker's (Store.ScopeOf). Set by the store at creation.
+	BoundByMaker bool
+	// Scoped is the sticky flag of D56-A: the user has had a stay row, so
+	// its own scope applies without one. Set by the first stay row,
+	// cleared only by Store.ClearScoped.
+	Scoped bool
+	// GuestRole is the guest flag of the user's role (D42-A).
+	GuestRole bool
 }
 
 // Expired reports whether the user's end date has passed at now.
@@ -95,7 +105,8 @@ func (u User) Expired(now time.Time) bool { return !u.ExpiresAt.IsZero() && !now
 
 const userColumns = `u.id, u.uuid, u.name, u.display_name, (u.password_hash <> '' OR u.opaque_record IS NOT NULL), u.role_id, r.key, u.disabled, u.expires_at, u.invited_by,
 	coalesce(u.integration_id, 0), u.created_at, u.updated_at, u.last_login_at, u.auth_version, u.version, u.origin,
-	EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id), u.password_changed_at`
+	EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id), u.password_changed_at,
+	u.bound_by_maker, u.scoped, r.guest`
 
 const userFrom = ` FROM users u JOIN roles r ON r.id = u.role_id `
 
@@ -104,7 +115,8 @@ func scanUser(row scanner) (User, error) {
 	var expires, created, updated, last, changed sql.NullString
 	var invited sql.NullInt64
 	if err := row.Scan(&u.ID, &u.UUID, &u.Name, &u.DisplayName, &u.HasPassword, &u.RoleID, &u.Role, &u.Disabled, &expires, &invited,
-		&u.IntegrationID, &created, &updated, &last, &u.AuthVersion, &u.Version, &u.Origin, &u.HasFactor, &changed); err != nil {
+		&u.IntegrationID, &created, &updated, &last, &u.AuthVersion, &u.Version, &u.Origin, &u.HasFactor, &changed,
+		&u.BoundByMaker, &u.Scoped, &u.GuestRole); err != nil {
 		return User{}, err
 	}
 	u.ExpiresAt, u.CreatedAt, u.UpdatedAt, u.LastLoginAt = parseTime(expires), parseTime(created), parseTime(updated), parseTime(last)
@@ -505,10 +517,15 @@ func (s *Store) addUser(ctx context.Context, u User, c credential, by int64, fir
 	if err := s.nameFree(ctx, tx, u.Name); err != nil {
 		return User{}, err
 	}
+	// bound by its maker where the maker's scope is not nil (P4)
+	bound, err := s.boundOnMake(ctx, tx, by)
+	if err != nil {
+		return User{}, fmt.Errorf("store: add user %s: %w", u.Name, err)
+	}
 	now := s.nowText()
-	res, err := tx.ExecContext(ctx, `INSERT INTO users (uuid, name, display_name, password_hash, opaque_record, opaque_ksf, auth_version, password_changed_at, role_id, disabled, expires_at, invited_by, created_at, updated_at, updated_by, origin)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		newUUID(), u.Name, u.DisplayName, c.hash, c.record, c.ksf, c.authVersion(), c.changedAt(now), role, u.Disabled, nullTime(u.ExpiresAt), nullID(by), now, now, nullID(by), s.nodeID)
+	res, err := tx.ExecContext(ctx, `INSERT INTO users (uuid, name, display_name, password_hash, opaque_record, opaque_ksf, auth_version, password_changed_at, role_id, disabled, expires_at, invited_by, bound_by_maker, created_at, updated_at, updated_by, origin)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		newUUID(), u.Name, u.DisplayName, c.hash, c.record, c.ksf, c.authVersion(), c.changedAt(now), role, u.Disabled, nullTime(u.ExpiresAt), nullID(by), bound, now, now, nullID(by), s.nodeID)
 	if err != nil {
 		return User{}, fmt.Errorf("store: add user %s: %w", u.Name, err)
 	}
@@ -822,7 +839,11 @@ func (s *Store) DeleteUser(ctx context.Context, name string, by int64) error {
 		}
 	}
 	now := s.nowText()
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET deleted_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`, now, now, nullID(by), s.nodeID, u.ID); err != nil {
+	// a maker removed leaves the users it bounds its last scope (Q1)
+	if err := s.keepBounds(ctx, tx, u.ID, func() error {
+		_, err := tx.ExecContext(ctx, `UPDATE users SET deleted_at = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`, now, now, nullID(by), s.nodeID, u.ID)
+		return err
+	}); err != nil {
 		return fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
 	// The keys its tokens made, and theirs, of any user (AP KeyLife, D5-A):

@@ -366,6 +366,7 @@ CREATE TABLE roles (
     name       TEXT    NOT NULL DEFAULT '',   -- display name; '' shows the key's translated default
     builtin    INTEGER NOT NULL DEFAULT 0,    -- 1: seeded; owner is builtin and immutable
     disabled   INTEGER NOT NULL DEFAULT 0,
+    guest      INTEGER NOT NULL DEFAULT 0 CHECK (guest = 0 OR key NOT IN ('owner', 'integration')),  -- migration 0305: 1, a user of the role is always scoped (D42-A); seeded on the built-in guest
     created_at TEXT    NOT NULL,
     updated_at TEXT    NOT NULL,
     updated_by INTEGER REFERENCES users (id),
@@ -410,10 +411,19 @@ CREATE TABLE users (
     last_login_at TEXT,
     provider_2fa  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 where a sign-in through a provider asks the second factor
     factor_begun  INTEGER NOT NULL DEFAULT 0,    -- migration 0202: 1 once a factor or a one-time code was made for the user
-    password_changed_at TEXT                     -- migration 0203: when the password was last set; NULL for none, or one set before 0203
+    password_changed_at TEXT,                    -- migration 0203: when the password was last set; NULL for none, or one set before 0203
+    bound_by_maker INTEGER NOT NULL DEFAULT 0,   -- migration 0305: 1, made by a scoped user; the maker's scope bounds this one's (P4)
+    scoped        INTEGER NOT NULL DEFAULT 0     -- migration 0305: 1 once the user held a stay row, and until Store.ClearScoped (D56-A)
 );
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
+
+CREATE TABLE user_bounds (                   -- migration 0305: the last scope of a maker, copied for each user it bounds (Q1)
+    user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    room_uuid  TEXT    NOT NULL,             -- a room's uuid, held across restore scopes
+    created_at TEXT    NOT NULL,
+    PRIMARY KEY (user_id, room_uuid)
+);
 
 CREATE TABLE user_factors (                  -- migration 0201: a user's second factor, one at most
     id           INTEGER PRIMARY KEY,
@@ -1204,6 +1214,25 @@ Notes on the tables:
   a coming stay is deleted, a past one stays
   and only a purge deletes it; a deleted stay is a tombstone (`deleted_at`).
   A removed apartment's stays keep their dates.
+- `roles.guest`, `users.bound_by_maker`,
+  `users.scoped` and `user_bounds` (migration 0305; AP Apartments v1.4, Block 9,
+  part 9a; D42-A, D56-A, P4, Q1,
+  Q3) are what the store keeps for a user's scope (section 6,
+  "The scope of a user").
+  `roles.guest` is the guest flag: seeded on the built-in `guest` role,
+  which holds no capability `guests` (Q3),
+  and refused for `owner` and `integration` by a `CHECK` and by `AddRole`
+  (`ErrGuestFlag`).
+  `users.bound_by_maker` is set by `addUser` where the maker's scope is not nil
+  at that moment (the maker is the acting user, `invited_by`;
+  a user made by an integration or by a provider's sign-in is never bound).
+  `users.scoped` is sticky: the first stay row sets it (`AddStay`),
+  and only `Store.ClearScoped` clears it;
+  a user that holds a stay row when the migration runs is flagged by it.
+  `user_bounds` holds, per bound user, the rooms (by uuid,
+  as `apartment_rooms` does) of its maker's last scope.
+  The replication columns of a user are not bumped by the flag `scoped`,
+  as the Cubes' `tz_rules` bump none.
 - `room_labels`, `device_labels`, `apartment_labels` and `role_labels` (migration 0303;
   AP Apartments v1.4, Block 5) hold the names a target has per language
   (docs/api-v1.md, "Labels"). Each row names its target by a foreign key with
@@ -1860,6 +1889,25 @@ and no row it reads or writes is wrong for it.
 The column is in the restore scope `cubes` with the rest of the row.
 The down part, `0304_cubes_proxy_enabled.down.sql`, drops the column,
 taking the file back to 303; it loses the Cubes' switches.
+`0305_scope_bound.sql`, the sixth of AP Apartments' block (Block 9, part 9a),
+adds `roles.guest`, `users.bound_by_maker`,
+`users.scoped` and the table `user_bounds` (section 5, `roles`,
+`users` and `user_bounds`; section 6, "The scope of a user"), additively,
+keeping `min_reader` 202 by the rule above:
+it only adds columns with a default and a table, and it sets two kinds of rows,
+the guest flag of the built-in `guest` role and `users.scoped` of every user
+that holds a stay row, which a reader in its range ignores.
+A binary for 202 to 304 reads the file and knows no scope:
+it gives each user its role's whole reach, as it did before the apartments,
+so a rollback is no downgrade;
+a raise of `min_reader` would keep nothing out that a rollback lets in.
+The guest flag's `CHECK` refuses a write that sets it on `owner` or `integration`,
+a restore's among them.
+The new table is in the restore scope `users` ("Restore by scope", section 7).
+The down part, `0305_scope_bound.down.sql`,
+drops the table and the three columns, taking the file back to 304;
+it loses which users were bound, which were flagged scoped,
+which roles were guest roles and the makers' copies, and only those.
 
 Rules:
 
@@ -3524,6 +3572,112 @@ The settings: `integrations.requests` (true by default) lets integrations ask;
 is the address a trusted reverse proxy serves it at,
 the announcement's `url` where `MASSIMO_PUBLIC_URL` is not set.
 
+### The scope of a user
+
+AP Apartments v1.4, Block 9, part 9a (D42-A, D56-A, P4, Q1, Q3):
+`Store.ScopeOf(ctx, user, now)` answers which rooms a user may reach,
+in one read transaction,
+with the caller's `now` (the store's clock is `Store.Now`;
+nothing is cached across calls).
+Nothing in the server reads it before part 9b; it limits nothing by itself.
+The answer is a `*store.Scope`, and **nil means unscoped**:
+"scoped" is "not nil", and no check reads `len(Rooms)` for it,
+since a guest whose stay ended has the empty set,
+which is a scope that grants no room.
+
+- **`own(u)`** applies where `u`'s role carries the guest flag (`roles.guest`),
+  `u` holds a stay row that is not deleted, of any date and in any apartment,
+  a removed one included (it fails closed),
+  or `u` is flagged `users.scoped` (D56-A).
+  It holds the rooms of the live apartments whose stay holds now
+  (`Stay.StateAt`: current while `lo <= now < hi`,
+  so a stay ending exactly now is past), read in the apartment's zone (D51-E:
+  the stay's dates are local times), else the server's,
+  less the rooms that are lost.
+  No current stay is the empty set.
+  Apartments of the scope are those whose stay holds,
+  with the scope's rooms in each, one without rooms included.
+- **`bound(u)`** applies where `u.bound_by_maker` (P4):
+  the maker's effective scope where the maker is scoped now,
+  else the copy in `user_bounds` (Q1), else the empty set.
+  A removed maker is none that is scoped.
+  A disabled or expired maker still bounds: the bound follows rows,
+  not the account's state.
+  The chain stops at `MaxScopeDepth` (8) links: a user, its maker,
+  that maker's maker and so on, 8 hops at most.
+  A longer chain, a cycle,
+  a maker whose row is missing and a bound user with no maker recorded are
+  the empty set, with a Warn once per user and cause.
+  The chain is counted as the read follows it:
+  a link to a removed maker is the last, since the read goes on with its copy.
+  The same cap is refused where a user is made:
+  `AddUser` and the other inserters of a regular user fail with
+  `ErrScopeChainTooDeep` where the maker's own chain is already 8 links long,
+  rather than make a user that is born empty;
+  the same error covers a chain that cannot be followed there
+  (a cycle, a maker row that is missing).
+  A maker that is removed makes no one: `ErrNoUser`.
+- **Errors.**
+  An error is never unscoped: callers refuse.
+  `ScopeOf` returns nil and an error for an unknown user (`ErrNoUser`),
+  a failed transaction or context, and any SQL error,
+  an unreadable row of a maker among them.
+  Only what the rows say is the empty set: those cases of the chain above.
+- The **effective scope** is `own ∩ bound` where both apply,
+  the one that applies otherwise, and nil only where neither does.
+  Of an intersection the apartments are those that hold a room of it,
+  with those rooms;
+  a user with stays alone keeps an apartment that holds no rooms,
+  and a user that is only bound lists the apartments that hold a room of its
+  maker's scope.
+- **`Until`** is the next start or end of a stay after `now` (an open end is
+  none), over the user's own stays in live apartments and its makers';
+  zero for none.
+  **`HasStays`** says the user holds any stay row.
+- **The sticky flag (D56-A).**
+  `AddStay` sets `users.scoped` in the transaction that writes the user's first
+  stay row; a purge (`EndStay` with `purge`), a deleted row,
+  a removed apartment and a restore never clear it,
+  so none unscopes a user by accident.
+  `Store.ClearScoped` is the one way,
+  which the server reserves for an unscoped holder of `users` in a later part.
+  Where the flag, a row and the guest flag are all gone, the user is unscoped.
+  The migration flags every user that holds a stay row.
+  **A restore** replaces the stay rows (scope `apartments`) and the flag (scope
+  `users`) separately,
+  so it keeps them consistent in its own transaction (`restorer.keepScoped`):
+  after a restore of either scope,
+  every user that was flagged before and is still there is flagged,
+  and so is every user that holds a stay row; the flag is never lowered,
+  and a restore of the users that brings an older flag cannot unscope a user the
+  live rows scope.
+- **The copy (Q1).**
+  Where a write ends a maker's scope,
+  the same transaction writes its effective scope at that moment into
+  `user_bounds` for every user it bounds (`invited_by` is the maker
+  and `bound_by_maker` is set, not removed):
+  the rows of each are replaced by the scope's room uuids.
+  The writes are `DeleteUser` and `ClearScoped`,
+  and `EndStay` where it deletes a stay row (`keepBounds`),
+  each writing only where the user had a scope before and has none after.
+  So **a stay that ends with the clock writes nothing**;
+  **a maker out of its last row stays scoped through its flag**, writes no copy,
+  and the users it bounds follow it to the empty set until the flag is cleared,
+  when the copy of its then scope is written (the empty set,
+  since no stay holds);
+  a maker whose flag is missing (a row the flag did not reach) copies at its
+  last row, as Q1 says.
+  A copy made in a gap between two stays is the empty set, which is no row.
+  A copy names rooms by uuid; a room gone is ignored where it is read,
+  and it can hold rooms that no live apartment holds any more
+  (the apartment was removed, or the room left it):
+  access is decided by `Rooms`, never by `Apartments`.
+  The copy is read only where the maker is not scoped,
+  and a maker put into an apartment again widens its users' bound to its new
+  scope again.
+- A user's scope is not a capability:
+  `units.read` and `units.control` do not exist before AP HeatSource.
+
 ### Later: ownership per Cube
 
 Roadmap 6 names owner arbitration per Cube.
@@ -4066,10 +4220,10 @@ a table added later is placed there, or a restore would leave it out.
 | Scope | Rows | File |
 |-------|------|------|
 | `settings` | the settings but `node.id`, `tenant.id`, `auth.way_in`, `push.vapid_retired` and `push.renewals`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
-| `users` | the users that are not an integration's, `user_factors`, `recovery_codes`, `setup_codes`, `roles`, `role_capabilities`, `role_labels`, `capabilities_disabled`, `capabilities_second_factor`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `identity.key` (and `opaque.key`), see "The key file" |
+| `users` | the users that are not an integration's, `user_bounds`, `user_factors`, `recovery_codes`, `setup_codes`, `roles`, `role_capabilities`, `role_labels`, `capabilities_disabled`, `capabilities_second_factor`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `identity.key` (and `opaque.key`), see "The key file" |
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms and their devices and their labels (`room_labels`, `device_labels`), Cube backups and their files, and its commands | – |
-| `apartments` | `apartments`, `apartment_labels`, `apartment_rooms` and `apartment_users` (the stays, with their dates): a restore carries the dates; it leaves the rooms and the users it names, so a restore of `cubes` or `users` leaves the memberships, and one whose target is gone is shown as lost | – |
+| `apartments` | `apartments`, `apartment_labels`, `apartment_rooms` and `apartment_users` (the stays, with their dates): a restore carries the dates; it leaves the rooms and the users it names, so a restore of `cubes` or `users` leaves the memberships, and one whose target is gone is shown as lost; `users.scoped` is the users' scope's and never lowered by a restore of either ("The scope of a user", section 6) | – |
 | `history` | `audit`, `log` (with its `room_id` and `device_id`, set to NULL where the rooms or devices are gone), the commands of no Cube | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
 | never | `push.vapid_retired`, `push.renewals`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
@@ -4091,6 +4245,10 @@ Of a restricted backup nothing that lets someone in is restored:
   without a password record, second factor, recovery code, one-time code,
   identity, API key or session,
   and a role of theirs that is missing comes without capabilities.
+  An account keeps the flags `bound_by_maker` and `scoped` of the backup but
+  not its maker (`invited_by` is cleared,
+  as it is for a row without credentials), so a bound one has the empty set,
+  with a Warn, until a holder of `users` who is unscoped clears the flag.
   Sign-in providers that are missing come disabled, without their client secret,
   creating no accounts.
 - **Integrations** that are missing come disabled, without keys,

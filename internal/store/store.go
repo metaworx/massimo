@@ -98,6 +98,9 @@ type Store struct {
 	// zoneWarned holds the values of the setting server.time_zone that
 	// did not load and were said so already (serverZone).
 	zoneWarned sync.Map
+	// scopeWarned holds the users whose scope chain was cut and said so
+	// already, once per user and cause (scope.go).
+	scopeWarned sync.Map
 	// readWait is how long CheckPassword's read of the user may wait
 	// inside its hold of hashes: userReadWait, which a test may shorten
 	// on its own store.
