@@ -2283,6 +2283,8 @@
   "factor.providerOnYes": "Abfragen",
   "factor.providerOffYes": "Nicht mehr abfragen",
   "factor.title": "Zweiter Faktor (2FA)",
+  "factor.badgeActive": "aktiv",
+  "factor.badgeRequired": "nötig",
   "factor.isOff": "Aus. Ist er an, braucht die Anmeldung mit Passwort zusätzlich einen Code aus einer Authenticator-App auf deinem Handy.",
   "factor.isOn": "An.",
   "factor.onSince": "An seit {date}.",

@@ -2285,6 +2285,8 @@
   "factor.providerOnYes": "Le demander",
   "factor.providerOffYes": "Ne plus le demander",
   "factor.title": "Second facteur (2FA)",
+  "factor.badgeActive": "actif",
+  "factor.badgeRequired": "requis",
   "factor.isOff": "Désactivé. Une fois activé, la connexion par mot de passe demande aussi un code d’une application d’authentification sur votre téléphone.",
   "factor.isOn": "Activé.",
   "factor.onSince": "Activé depuis le {date}.",
