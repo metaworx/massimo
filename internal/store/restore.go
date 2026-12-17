@@ -207,7 +207,7 @@ const pinnedCopyTargets = `id IN (SELECT c.target_id FROM main.server_backup_cop
 // or among the rows never restored. A table added later is placed here
 // (TestEveryTableInAScope), or a restore would leave it out.
 var scopeTables = []scopeTable{
-	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `')`},
+	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `', '` + ProxyApartmentsToldKey + `')`},
 	{table: "server_backup_targets", scope: ScopeSettings, match: []string{"name"}, keep: pinnedCopyTargets},
 	{table: "server_backup_keys", scope: ScopeSettings, match: []string{"fingerprint"}, where: `fingerprint IN (SELECT fingerprint FROM temp.restore_live_keys)`, keep: `1`},
 
@@ -259,7 +259,7 @@ var scopeTables = []scopeTable{
 	{table: "tokens", where: `kind = 'session'`},
 	// the box's own record of its keys and the state of the warning about
 	// the key file (identitykey.go, keywarning.go)
-	{table: "settings", where: `key IN ('` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `')`},
+	{table: "settings", where: `key IN ('` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `', '` + ProxyApartmentsToldKey + `')`},
 	{table: "push_subscriptions", where: `token_id NOT IN (` + apiTokenIDs + `)`},
 	{table: "schema_version"},
 	{table: "auth_failures"},

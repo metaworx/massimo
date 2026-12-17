@@ -107,6 +107,16 @@ With the proxy off, the other massimo commands (`massimo status`, `backup`,
 and the rest) try the proxy first, as below, and then the Cube itself,
 which the running server holds, so they wait or fail until the proxy is on.
 
+The log's alert `proxy_apartments` ("shared LAN", at warn) says all this
+while some listener of a served Cube runs, bound or retrying,
+those fixed by `-proxy` included, and an apartment has a user,
+a live stay of a live user in a live apartment that is current or coming
+(docs/api-v1.md, "The shared-LAN alert").
+It names no room, Cube or apartment, only the occasion and two counts.
+The server settles it when either ends, a holder of `settings` may settle it
+by hand, and after that it stays quiet, through a restart too,
+until the condition has ended and formed again.
+
 ## Clients find the proxy by themselves
 
 Set `MASSIMO_CUBE_<SERIAL>_PROXY=<server host>` in `.env`.

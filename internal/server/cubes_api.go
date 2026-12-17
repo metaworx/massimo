@@ -428,6 +428,7 @@ func (s *Server) applyCube(rt *runtime, row store.Cube) error {
 		s.stopProxies(rt)
 		s.dropProxyPlans(rt)
 		s.startCubeProxy(rt)
+		s.proxyAlert(context.Background(), proxyAlertSwitch)
 	} else {
 		s.applyProxySwitchesLocked(rt)
 	}

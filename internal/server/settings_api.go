@@ -703,6 +703,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 			was, _ := from.(string)
 			s.zoneChanged(was, *wr.name, by, "changed")
 		}
+		if wr.key == store.TimeZoneKey {
+			s.proxyAlert(r.Context(), proxyAlertStay) // the zone moves the stays' dates, those of the apartments with none of their own
+		}
 		value := "default"
 		switch {
 		case wr.duration != nil:

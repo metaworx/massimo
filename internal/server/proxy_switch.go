@@ -147,8 +147,15 @@ func (s *Server) applyProxySwitches(rt *runtime) {
 // applyProxySwitchesLocked is applyProxySwitches with s.proxySwitchMu
 // held: where both switches are on, the planned listeners that do not
 // run are started from their plans; where one is off, those that run are
-// stopped, their plans kept. -proxy leaves them as they are.
+// stopped, their plans kept. -proxy leaves them as they are. The
+// shared-LAN alert is read again after it (proxy_alert.go).
 func (s *Server) applyProxySwitchesLocked(rt *runtime) {
+	s.applyProxySwitchesQuiet(rt)
+	s.proxyAlert(context.Background(), proxyAlertSwitch)
+}
+
+// applyProxySwitchesQuiet is applyProxySwitchesLocked without the alert.
+func (s *Server) applyProxySwitchesQuiet(rt *runtime) {
 	if s.opts.ProxyFixed {
 		return
 	}
@@ -239,7 +246,8 @@ func (s *Server) proxySwitchesRestored(ctx context.Context) {
 		}
 		rt.setConfig(func(c *CubeConfig) { c.ProxyOff = off })
 	}
-	s.applyProxySwitchesLocked(nil)
+	s.applyProxySwitchesQuiet(nil)
+	s.proxyAlert(ctx, proxyAlertRestore) // a restore may have made or ended stays too (Gap 16)
 }
 
 // proxyEffective reports whether any proxy listener of a Cube is set to

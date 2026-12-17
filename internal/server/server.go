@@ -455,6 +455,9 @@ type Options struct {
 	// builds. Nothing outside the package sets it: no flag, setting or
 	// variable reaches it, and every server serve builds asks.
 	asksOff bool
+	// proxyAlertEvery is how often the shared-LAN alert's condition is
+	// read again (proxy_alert.go), in the tests alone; 0 is a minute.
+	proxyAlertEvery time.Duration
 	// stayGuardOff lifts the guard of the stay routes (apartments_api.go,
 	// stayGuard; AP Apartments, Q5-A) for the tests of the stays' logic:
 	// until the access control of Block 12 lands they answer 501. Nothing
@@ -1167,6 +1170,7 @@ func (s *Server) Run(ctx context.Context) error {
 	for _, pl := range s.opts.Proxy {
 		s.startProxy(pl)
 	}
+	s.proxyAlert(ctx, proxyAlertStart) // the shared-LAN alert, if not told before (proxy_alert.go)
 	for _, rt := range s.runtimes() {
 		s.startRuntime(rt)
 	}
@@ -1187,6 +1191,8 @@ func (s *Server) Run(ctx context.Context) error {
 	if s.opts.Store != nil {
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.updateLoop(ctx) }()
+		s.wg.Add(1)
+		go func() { defer s.wg.Done(); s.proxyAlertLoop(ctx) }()
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.serverBackupLoop(ctx) }()
 	}

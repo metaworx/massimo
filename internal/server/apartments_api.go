@@ -402,6 +402,7 @@ func (s *Server) putApartment(w http.ResponseWriter, r *http.Request) error {
 	}
 	if a.TimeZone != before.TimeZone {
 		auditChange(r, "time_zone", before.TimeZone, a.TimeZone)
+		s.proxyAlert(r.Context(), proxyAlertStay) // the zone moves the stays' dates: a past one may be current again
 	}
 	auditTarget(r, "apartment:"+a.Key)
 	auditSubject(r, apartmentSubject(a))
@@ -425,7 +426,8 @@ func (s *Server) deleteApartment(w http.ResponseWriter, r *http.Request) error {
 	auditTarget(r, "apartment:"+a.Key)
 	auditSubject(r, apartmentSubject(a))
 	s.log.Info("apartment removed", "apartment", a.Key, "remote", s.clientIP(r))
-	s.streamNudge.nudge() // its streams end at once
+	s.streamNudge.nudge()                     // its streams end at once
+	s.proxyAlert(r.Context(), proxyAlertStay) // its users went with it
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key": a.Key, "uid": a.UUID})
 	return nil
 }
@@ -589,6 +591,7 @@ func (s *Server) stayWrite(w http.ResponseWriter, r *http.Request, id string) er
 	}
 	auditTarget(r, "apartment:"+stay.ApartmentKey)
 	auditSubject(r, staySubject(stay.ApartmentKey, u.Name, stay))
+	s.proxyAlert(r.Context(), proxyAlertStay) // a stay may make the first user of an apartment
 	s.log.Info("stay saved", "apartment", stay.ApartmentKey, "user", u.Name, "stay", stay.ID, "remote", s.clientIP(r))
 	status := http.StatusOK
 	if id == "" {
@@ -631,6 +634,7 @@ func (s *Server) deleteStay(w http.ResponseWriter, r *http.Request) error {
 	}
 	auditTarget(r, "apartment:"+stay.ApartmentKey)
 	auditSubject(r, staySubject(stay.ApartmentKey, u.Name, stay))
+	s.proxyAlert(r.Context(), proxyAlertStay) // the last stay may have ended
 	s.log.Info("stay ended", "apartment", stay.ApartmentKey, "user", u.Name, "stay", stay.ID, "deleted", deleted, "remote", s.clientIP(r))
 	out := map[string]any{"ok": true, "deleted": deleted, "id": stay.ID}
 	if !deleted {

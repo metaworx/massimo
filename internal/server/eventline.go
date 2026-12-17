@@ -63,6 +63,7 @@ var (
 		"key_file_ok":          keyFileOKMessage,
 		"time_zone":            timeZoneMessage,
 		"time_zone_ok":         timeZoneOKMessage,
+		"proxy_apartments":     proxyApartmentsMessage,
 		"clock_set":            "the cube accepted the server's time, which it sends on to its devices by radio",
 	}
 	failedMessages = map[string]string{

@@ -1451,6 +1451,7 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) error {
 		return userFail(err)
 	}
 	s.log.Info("user removed", "user", s.logUserName(r.Context(), u), "remote", s.clientIP(r))
+	s.proxyAlert(r.Context(), proxyAlertStay) // the user's stays count for nobody now
 	if wasUsers && u.IntegrationID == 0 && s.authMode(r.Context()) == modeOpen {
 		// The last regular user gone, an owner with an end date removing
 		// itself among the ways (AP LooseEnds, D1): the server is open.

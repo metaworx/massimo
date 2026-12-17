@@ -143,6 +143,10 @@ var settleRules = map[string]settleRule{
 	// no place: a change to a named zone, or a holder of settings by hand
 	// (timezone.go; AP Apartments v1.4, D51-E)
 	"time_zone": {by: []string{"time_zone_ok"}, hand: true},
+	// a proxy that listens while an apartment has a user (proxy_alert.go;
+	// AP Apartments v1.4, Block 8): the settled line the server writes once
+	// either ends, or a holder of settings by hand
+	"proxy_apartments": {},
 	// a room's members that disagree, or a re-send of its state that
 	// failed: its members agreeing again; a member that does not follow
 	// its week programme: the member following it again, or out of auto
@@ -470,8 +474,8 @@ func (s *Server) logAlerts(ctx context.Context, st *store.Store, p *principal) (
 		switch {
 		case ofName(out[i].Kind):
 			out[i].Settle = rights.may(out[i].line)
-		case out[i].Kind == kindTimeZone:
-			out[i].Settle = p.has("settings") // the time zone is the settings' to put right
+		case out[i].Kind == kindTimeZone, out[i].Kind == kindProxyApartments:
+			out[i].Settle = p.has("settings") // the time zone and the proxy are the settings' to put right
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(rts)) {
@@ -832,10 +836,16 @@ func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 	a := list[i]
 	switch {
 	case a.Settle:
-	case ofName(a.Kind), a.Kind == kindTimeZone:
+	case ofName(a.Kind), a.Kind == kindTimeZone, a.Kind == kindProxyApartments:
 		return refuse(http.StatusForbidden, codeAlertSettleForbidden, id)
 	default:
 		return refuse(http.StatusConflict, codeAlertSettledOtherwise, id, a.Kind)
+	}
+	if a.Kind == kindProxyApartments {
+		// the record first: where it cannot be written the alert stays open
+		if err := st.SetSetting(r.Context(), store.ProxyApartmentsToldKey, proxyToldSettled); err != nil {
+			return fail(http.StatusInternalServerError, "the shared-LAN alert's record not written: %v", err)
+		}
 	}
 	ev := systemEvent("settled", 0, map[string]any{"line": a.ID, "kind": a.Kind})
 	// An alert of namedKinds is the audit's line, and so is its settle

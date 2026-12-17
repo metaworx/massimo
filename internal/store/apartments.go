@@ -477,6 +477,38 @@ func (s *Store) Apartments(ctx context.Context) ([]Apartment, error) {
 	return out, nil
 }
 
+// ApartmentsWithUsers counts the live apartments that have a user at now:
+// the count the server's shared-LAN alert reads (AP Apartments v1.4,
+// Block 8, proxy_apartments).
+func (s *Store) ApartmentsWithUsers(ctx context.Context, now time.Time) (int, error) {
+	stays, err := s.apartmentStays(ctx, s.db, `a.deleted_at IS NULL`)
+	if err != nil {
+		return 0, err
+	}
+	have := map[string]bool{}
+	for _, st := range stays {
+		if !st.UserLost && stayMakesAUser(st, now) {
+			have[st.ApartmentUUID] = true
+		}
+	}
+	return len(have), nil
+}
+
+// stayMakesAUser is the time rule of "an apartment has a user", D52-A of AP
+// Apartments v1.4 (decided by the owner): a live stay (a live row of a live
+// apartment's live user, which the caller has read) that is not past at now,
+// current or coming. The server re-reads it at the triggers, at the start and
+// once a minute, since a stay's end passes with no write. The other options
+// are one line each:
+//
+//	B, any live row of any date:  return true (and the server needs no ticker)
+//	C, only stays current at now: return st.StateAt(now) == StayCurrent
+//
+// Nothing else decides it; TestApartmentsWithUsers holds the cases together.
+func stayMakesAUser(st Stay, now time.Time) bool {
+	return st.StateAt(now) != StayPast
+}
+
 // AddApartment adds an apartment, by the user by (0: the command line).
 func (s *Store) AddApartment(ctx context.Context, a Apartment, by int64) (Apartment, error) {
 	if err := s.writable(); err != nil {

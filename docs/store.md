@@ -1177,6 +1177,14 @@ Notes on the tables:
   (as `keys.warning`):
   the next start compares it with `server.time_zone` and tells a change the running server
   did not see, a `massimo store restore` or an edit while it was stopped.
+  The setting `server.proxy_apartments_told` is the box's own record, a string,
+  of the shared-LAN alert (log kind `proxy_apartments`):
+  `open` from its raise, `settled` once a holder of `settings` settled it by hand,
+  and removed once the server settles the alert because the condition ended.
+  It is written before the line.
+  A start with it `settled` raises nothing, and with it `open` raises nothing
+  while a line is open, but raises again where the log's prune took the line away.
+  No restore replaces or clears it, as for `server.time_zone_told`.
   There is no unique (apartment, user): a user may stay again.
   That two stays of one user in one apartment do not overlap is checked in the writing
   transaction (a stay that begins where another ends does not overlap);

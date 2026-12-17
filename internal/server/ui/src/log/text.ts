@@ -385,6 +385,8 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
       return t("log.sum.timeZone", { zone: s.zone || "–", occasion: logWord("log.timeZoneOccasion.", s.occasion) });
     case "time_zone_ok":
       return t("log.sum.timeZoneOk", { zone: s.zone || "–" });
+    case "proxy_apartments":
+      return t("log.sum.proxyApartments", { occasion: logWord("log.proxyApartmentsOccasion.", s.occasion), listeners: num(s.listeners), apartments: num(s.apartments) });
     case "settled":
       // an alert settled by a person (AP OpenAlerts, D10-B): the line and its kind; who, as every line by someone says it
       return t("log.sum.settled", { line: num(s.line), kind: s.kind ? logKind(s.kind) : "–" });

@@ -654,6 +654,7 @@ func (s *Server) addCube(row store.Cube) (*runtime, error) {
 	s.proxySwitchMu.Lock()
 	s.startCubeProxy(rt)
 	s.proxySwitchMu.Unlock()
+	s.proxyAlert(context.Background(), proxyAlertSwitch) // the Cube may have brought a listener
 	if addr == "" {
 		s.wakeDiscovery()
 	}
@@ -670,6 +671,7 @@ func (s *Server) removeCube(rt *runtime) {
 	s.stopProxies(rt)
 	s.stopRuntime(rt)
 	s.unregister(rt)
+	s.proxyAlert(context.Background(), proxyAlertSwitch) // its listeners are gone
 }
 
 // cubePort is the TCP port of a Cube whose address comes from discovery.

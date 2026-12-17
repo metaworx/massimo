@@ -1194,7 +1194,7 @@ answers its code with `502`:
 |------|--------|--------|-----------------|
 | `log_after_beyond` | 409 | `after` | `after` is beyond the log's newest line: the client reads the log again |
 | `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in or second factor's reset on their own name (no line of that id, one settled already, or an audit's line that the caller does not see) |
-| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in, or a second factor's reset, among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or the line is the time zone's warning (`time_zone`) and the caller lacks `settings` |
+| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in, or a second factor's reset, among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or the line is the time zone's warning (`time_zone`) or the shared-LAN alert (`proxy_apartments`) and the caller lacks `settings` |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
 | `proxy_no_certificate` | – | – | `GET /api/v1/system`, the `error_code` of `proxy.certificate`: the proxy presented no certificate |
@@ -7948,6 +7948,7 @@ of the same Cube, or of the server for the server's own:
 | `cube_clock`, the Cube's clock more than 5 minutes off the server's at a greeting | the next `cube_clock`, at `info` with `state` `ok` once a greeting has the clock within 5 minutes |
 | `clock`, a device's clock off by `clock_warn` or `clock_error` | the same device's next `clock`: at `info` with `level` `ok`, or at the other level, which is the alert then |
 | `wall_reset`, a wall thermostat back on another mode | a `disagree` of the same `room` whose `outcome` is `agree`, which the room checks write only after a `disagree` warning, or a person's settle: a room put right within 10 minutes, or a line without a `room`, by the settle alone |
+| `proxy_apartments`, a Cube proxy listening while an apartment has a user | the server's own `settled` line once either ends, or a holder of `settings` by hand (below, "The shared-LAN alert") |
 | `device_returned`, a replaced device back with a new life | a `metadata` line that puts the same device into a room other than its `room` (`device_moved`, `device_added`) or takes it out of the list (`device_left`), a `device_forgotten` of the same device, or a person's settle ("Device lives") |
 
 Any other, such as `proxy_discarded`, `proxy_delete_refused`, `open_setup`
@@ -7962,6 +7963,38 @@ a write other than a room's setpoint is not sent again,
 a re-send may never come,
 and a room put right within 10 minutes, or a line without a `room`,
 has no agreement that settles it.
+
+**The shared-LAN alert** (AP Apartments v1.4, Block 8): the proxy has no sign-in,
+so a client on the LAN reads and sets every room through it, apartments' rooms too.
+While a proxy listens and an apartment has a user the log has a line
+`proxy_apartments` at warn,
+`{"occasion": "start", "listeners": 1, "apartments": 1}`,
+no room, Cube or apartment named.
+`occasion` is `start` (found at the server's start),
+`stay` (a stay made the first user of an apartment),
+`switch` (a listener started), `restore` (found after a restore) or `clock`
+(found by the regular check).
+"A proxy listens" is any listener of a served Cube, bound or retrying,
+those fixed by `-proxy` included;
+"an apartment has a user" is a live stay of a live user in a live apartment
+that is not past, current or coming.
+It is raised once, when the condition begins:
+at the start, unless the box's record (`server.proxy_apartments_told`, docs/store.md)
+says it was told already, when a stay makes the first user of any apartment
+(also a change of an apartment's zone or of `server.time_zone`,
+which moves the stays' dates),
+and when a switch starts a listener, a Cube is added with one,
+or a Cube's proxy address changes.
+It is read again once a minute, since a stay's end passes with no write;
+a line the log lost (its prune took it) is raised again at the next read.
+When either part ends, the last stay ended or past, the user or
+the apartment removed, every listener stopped, the server settles the alert
+with a `settled` line of its own (no user) that names it, and clears the record.
+A holder of `settings` may settle it by hand too
+(`POST /api/v1/log/alerts/{id}/settle`; anyone else is `403 alert_settle_forbidden`,
+and the alert's `settle` is left out for them);
+it then stays quiet while the condition holds, across a restart too,
+and a new line comes once the condition has ended and formed again.
 A failed sign-in stays open until someone who may settles it:
 a later sign-in of the same name does not,
 since whoever signs in need not be who failed.
@@ -8054,7 +8087,8 @@ and no open failed sign-in on their own name:
 no line of that id, an alert settled already,
 or an audit's line that the caller does not see;
 `403` (`alert_settle_forbidden`) for a failed sign-in
-among the caller's alerts that the caller may not settle;
+among the caller's alerts that the caller may not settle,
+or the time zone's warning or the shared-LAN alert for a caller without `settings`;
 `409` (`alert_settled_otherwise`) for an alert
 whose kind only something else settles (the table above),
 a disconnect by the next connect, a device's flag by its clearing:
@@ -8164,7 +8198,7 @@ which set nothing (a later line of a name given twice, a line without a name,
 a `MASSIMO_ENV_FILE` line), after "the settings file: ",
 each naming its lines by their numbers, never a value,
 and after the refusals where both stand:
-`the next start refuses: -hsts or MASSIMO_HSTS "-1": want a number of days, 0 or more; the settings file: MASSIMO_HSTS is given on lines 3 and 4; the first wins`, each list joined by "; ", one line holding all that its read found; a read whose settings did not change writes its `settings_read` where its notes differ from the last read's, and GET /api/v1/restart's `refused` never names a note; a start whose read found notes writes a `settings_read` of them, `why` `start`, after its `server_started`, which settles every earlier warning of the kind, so that a note that stands stays a warning across a restart), `restart`, `reboot`, `reboot_cancelled`, `update` (`from`, `to`, `channel`, and `auto` for one the server started itself at night, by nobody; `backup`, the uuid of the server's backup it took first, or `backup_skipped`, `asked` or `no_key`, where it took none; one whose backup failed at `error`, with its `error`, and not started), `update_result` (the helper's outcome after the restart, once: `state`, `from`, `to`; a failure at `warn` with its `error`), `update_postponed` (the night's window closed while the radio, or a settings file the next start refuses, held a due automatic update back: `version`, `why`, `window`), `backup` (`reason`, `id`, `bytes`; an automatic one that failed at `warn`), `backup_deleted` (`id`), `backups_pruned`, `log_pruned` and `audit_pruned` (`removed`), `log_rotated` (serve's `-log` file rotated: `why`, `size`, `format`, `sighup` or `reload`; `previous`, the name the old file has now; `kept` and `removed`, the rotated files kept and those deleted; at `warn` with its `error` where a step failed), `restore_started` (`id`, `steps`, `radio_commands`), `open_setup` at `warn`, what was set up before the first regular user and still works (Authentication): the `user` and its `role`, the lists of `open_setup` where it holds any, and `via` `cli` where `massimo user add` made the user;
+`the next start refuses: -hsts or MASSIMO_HSTS "-1": want a number of days, 0 or more; the settings file: MASSIMO_HSTS is given on lines 3 and 4; the first wins`, each list joined by "; ", one line holding all that its read found; a read whose settings did not change writes its `settings_read` where its notes differ from the last read's, and GET /api/v1/restart's `refused` never names a note; a start whose read found notes writes a `settings_read` of them, `why` `start`, after its `server_started`, which settles every earlier warning of the kind, so that a note that stands stays a warning across a restart), `restart`, `reboot`, `reboot_cancelled`, `update` (`from`, `to`, `channel`, and `auto` for one the server started itself at night, by nobody; `backup`, the uuid of the server's backup it took first, or `backup_skipped`, `asked` or `no_key`, where it took none; one whose backup failed at `error`, with its `error`, and not started), `update_result` (the helper's outcome after the restart, once: `state`, `from`, `to`; a failure at `warn` with its `error`), `update_postponed` (the night's window closed while the radio, or a settings file the next start refuses, held a due automatic update back: `version`, `why`, `window`), `backup` (`reason`, `id`, `bytes`; an automatic one that failed at `warn`), `backup_deleted` (`id`), `backups_pruned`, `log_pruned` and `audit_pruned` (`removed`), `log_rotated` (serve's `-log` file rotated: `why`, `size`, `format`, `sighup` or `reload`; `previous`, the name the old file has now; `kept` and `removed`, the rotated files kept and those deleted; at `warn` with its `error` where a step failed), `restore_started` (`id`, `steps`, `radio_commands`), `open_setup` at `warn`, what was set up before the first regular user and still works (Authentication): the `user` and its `role`, the lists of `open_setup` where it holds any, and `via` `cli` where `massimo user add` made the user; `key_file` at `warn` (`occasion`), `time_zone` at `warn` (`zone`, `occasion`) and `time_zone_ok` (`zone`), and `proxy_apartments` at `warn` (`occasion`, `listeners`, `apartments`; "The shared-LAN alert", above);
 `settled`, an alert settled by a person (POST /api/v1/log/alerts/{id}/settle):
 the `line` and its `kind`, with `by`, in the log of the alert's line,
 a Cube's or the server's;

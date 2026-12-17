@@ -38,6 +38,15 @@ const TimeZoneKey = "server.time_zone"
 // comparing the two.
 const TimeZoneToldKey = "server.time_zone_told"
 
+// ProxyApartmentsToldKey is the box's own record of the shared-LAN alert
+// (the log's proxy_apartments, AP Apartments v1.4, Block 8): a string, "open"
+// from the line's raise, "settled" once a person settled it, none (the setting
+// removed) once the server settled it because the condition ended. A restart
+// with it "settled" says nothing and with it "open" says nothing while a line
+// is open, and raises again where the log lost the line. No restore replaces
+// it, as none replaces TimeZoneToldKey.
+const ProxyApartmentsToldKey = "server.proxy_apartments_told"
+
 // LocalLayout is the form of a stay's local date-time: to the minute, with
 // no zone.
 const LocalLayout = "2006-01-02T15:04"

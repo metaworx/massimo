@@ -33,13 +33,22 @@ type switchRig struct {
 	disc  string // the discovery socket
 }
 
-func startSwitched(t *testing.T, o Options, extra ...startOpt) switchRig {
+// switchedOptions are o with the proxy listener of KEQ0000100 planned at a
+// free address, answering discovery with the serial KEQ0000999 at a free
+// socket, and the ports that hold them.
+func switchedOptions(t *testing.T, o Options) (Options, *testkit.Ports, string, string) {
 	t.Helper()
 	ports := &testkit.Ports{}
 	addr := ports.Keep(t)
 	disc := testkit.FreeUDPAddr(t)
 	o.proxyRetry, o.DiscoveryAddr = quickRetry, disc
 	o.Proxy = append(o.Proxy, ProxyListener{Serial: "KEQ0000100", Addr: addr, Discovery: true, DiscoverySerial: "KEQ0000999"})
+	return o, ports, addr, disc
+}
+
+func startSwitched(t *testing.T, o Options, extra ...startOpt) switchRig {
+	t.Helper()
+	o, ports, addr, disc := switchedOptions(t, o)
 	opts := append([]startOpt{stored(), withOptions(o), listenOn(ports)}, extra...)
 	return switchRig{rig: startServer(t, opts...), ports: ports, addr: addr, disc: disc}
 }

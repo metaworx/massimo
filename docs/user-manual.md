@@ -661,4 +661,15 @@ which the running server holds, so they wait or fail until it is on.
 Where `massimo serve` is started with `-proxy`, the command line decides:
 the switches are disabled, and their line names the flag.
 
-<!-- The server's alert for a proxy on a shared LAN comes here, with the next part of the block. -->
+The log's alert **shared LAN** says it where it matters:
+it shows while a proxy listens and an apartment has a user,
+a stay that is current or coming, so a guest who arrives tonight counts.
+It is raised once, when that begins (at the server's start,
+when the first user joins an apartment, or when a switch starts a proxy),
+and the server settles it itself when either ends:
+the last stay over or removed, the user or the apartment removed,
+or every proxy stopped.
+Whoever holds `settings` may settle it by hand as well;
+it then stays quiet while the proxy and the stay remain,
+a restart of the server included,
+and a new alert comes only after one of them has ended and both hold again.
