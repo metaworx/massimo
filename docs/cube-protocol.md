@@ -567,6 +567,52 @@ and no switch point was crossed in auto mode.
 A device without an estimate shows nothing alarming:
 its `clock` says it is not known, and why.
 
+### The Cube's clock pushed to its devices (2026-12-10 and 11)
+
+What `v:` costs the Cube's duty cycle, from the first uses of "Set the clocks"
+(`POST /api/v1/cubes/{sn}/clock`) on the test Cube (firmware 1.1.3),
+the owner clicking, and a reading of the duty cycle (`budget`) before,
+20 s after, and 1 to 10 minutes after each click, with 2026-11-27's:
+
+| when | devices known | answering | rooms they are in | duty cycle, before to peak | cost |
+|---|---|---|---|---|---|
+| 11-27 | 6 to 7 | 2 | 1 | 57 to 72 | +15 |
+| 12-10, 02:06 | 7 | 2 | not recorded | 4 to 18 | +14 |
+| 12-10, 22:54 | 6 | 6 | 6 | 3 to 9 | +6 |
+| 12-11, 00:41 | 6 | 6 | 6 | 6 to 12 | +6 |
+| 12-11, 01:28 | 6 | 6 | 6 | 12 to 18 | +6 |
+| 12-11, 02:42 | 6 | 6 | 3 (4, 1, 1) | 6 to 10 | +4 |
+| 12-11, 03:17 | 6 | 6 | 3 (4, 1, 1) | 7 to 7 | +0 |
+
+- The rise came within 20 s of the click and then held for 10 minutes;
+  nothing came later. The Cube's own time on its `H` line matched at once.
+- A device that answers costs about 1 point, each silent device the Cube knows
+  about 2½ to 3, close to a wakeup's 3 (the owner's model, 2026-12-10).
+  The silent ones, listed as known but not reporting, were 4 to 5 on 11-27
+  and 5 on 12-10, 02:06: 1 per answering and 3 per silent device gives 14 to 17
+  for 11-27 and 17 for 12-10, against the +15 and +14 read, and 6 for each
+  of the +6s.
+- The room test (the owner's, 2026-12-11): the same 6 devices in 3 rooms,
+  four radiator thermostats in one room, the wall thermostat and a radiator
+  thermostat each alone, instead of 6 rooms, cost +4 and then +0,
+  so the cost does not grow with the devices alone.
+  Per device it would have been 6 each time, per room 3.
+  Two readings do not settle a rule,
+  and the second +0 is not explained.
+- A Cube's restart costs on its own: +6 within 5 minutes with all 6 devices
+  answering, in both layouts (duty 0 at the greeting, 6 once all had reported),
+  and +38 within 8 minutes on 12-10 (0 at 21:27, 38 at 21:35, no command
+  between), when several devices had been silent.
+- The duty cycle fell by itself: 49 to 3 % within 45 minutes on 12-10
+  with no command between, and, on 12-11, by the restart's 6 points
+  (18 to 12) about an hour after the restart, and from 10 to 7
+  in the 35 minutes between the two clicks of the room test.
+- These are the Cube's own duty-cycle figures, not what went over the air,
+  which is not known without a receiver.
+
+By these Massimo estimates 1 point per device the Cube holds a valid state for
+and 3 per device it does not (AP ClockWakeup v1.3, D19-D).
+
 ### Verified on hardware with Massimo (2026-11-04, Cube JEQ…, live devices)
 
 Through `massimo restore` on a radiator thermostat:
@@ -991,7 +1037,22 @@ one 0x21 with the room flag naming the device,
 Until then it sent 0x23 and 0x21 per partner in both directions,
 which the Cube discarded twice that night, before the `t:`.
 The original software's removal dropped the device from the Cube's lists;
-Massimo's with the same sequence is *unverified* on hardware.
+Massimo's with the same sequence was confirmed once, on 2026-12-10,
+for a device alone in its room:
+
+- A radiator thermostat in installation mode, alone in its room except for
+  the room's virtual wall thermostat, was removed.
+  Massimo sent the unlink (no lines, since its only partner was virtual),
+  `t:` and `m:`, each answered `A:`.
+- The next greeting, 10 minutes later, no longer listed it,
+  and Massimo said the Cube's free memory slots were back at 50 after 12 minutes.
+- After its valve adaptation the device showed no antenna symbol,
+  so it was unpaired (the owner, at the device).
+- The duty cycle rose 3 points across it (46 to 49 %),
+  with only `t:` and `m:` sent.
+
+That confirms the sequence for a device alone in its room,
+not for one with partners, whose unlink lines are still *unverified* on hardware.
 
 Which room such a device blocks is decided by the room byte of its own C line,
 not by the metadata (experiment 2026-11-04, one never-reporting device 0a0101):

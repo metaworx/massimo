@@ -2618,7 +2618,9 @@ The API's first password or identity writes it,
 and a check that finds a user with a password or an OPAQUE record,
 removed ones included, or an identity at a provider, writes it too,
 as the start does once for a store from before it;
-nothing clears it.
+nothing clears it, a restore neither:
+a restore of settings, users or integrations keeps the latch,
+and sets it where the backup says its server had a way in.
 
 ### The key file
 
@@ -2646,8 +2648,9 @@ of the 32 bytes of the signing key's public key,
 of the 32 bytes of the OPAQUE public key.
 `internal/store/testdata/identity_key_vector.json` holds one fixed key file
 and the public values that follow from it (and a signature),
-the CA's subject and name limit, and one hand-over statement,
-read by the Go tests and later by the app's;
+the CA's subject and name limit, one hand-over statement
+and the statement of a new key,
+read by the Go tests and the app's;
 it is made of bytes that say they are a sample,
 and
 `MASSIMO_WRITE_IDENTITY_VECTOR=1 go test -run TestIdentityKeyVector ./internal/store` writes it again.
@@ -2732,7 +2735,7 @@ The server says so, as a log line at warn, kind `key_file` (summary `occasion`:
 | `first_start` | the first start without the option on a store that has a backup (a row of the catalogue), a backup target or a key of the backups |
 | `first_config` | the first backup configuration (a target or a key) on a box started without the option |
 | `option_gone` | a start without the option after one that had it |
-| `new_key` | a new key file was made by a command that runs with the server stopped (a later block of the plan; nothing in this build makes one), noted in the store and written to the log at the next start; it is raised again even while a warning is open |
+| `new_key` | a new key file was made by `massimo store new-key` (below, "A new key"), noted in the store and written to the log at the next start; it is raised again even while a warning is open |
 
 The warning, in its log line, its audit row (`note`),
 `massimo install`'s print and the `key_file` object of the API,
@@ -2741,7 +2744,7 @@ any backup made before still holds the key file (`opaque.key` in one from
 before the key file, `identity.key` in one that holds it since);
 the keys derived from it, the box's CA included,
 are known to whoever can open one,
-and a new key, a later release's command, closes that.
+and a new key closes that (`massimo store new-key`, with the server stopped).
 Each occasion is raised once.
 The warning is open until a holder of `backup.server` settles it,
 by `POST /api/v1/server-backups/key-file/settle` (a line `key_file_ok`,
@@ -2781,6 +2784,12 @@ whether the keys change and whether another box has them,
 and what that means for the CA and signing keys).
 A key the box's record lists as replaced on purpose (`new-key`) is refused
 (`server_restore_key_replaced`, 409): it was taken out of use.
+A backup of this box from before its key, as one made before `new-key`,
+takes no key file at all and is restored restricted
+("A backup from before the box's key").
+A signature by another key proves nothing:
+a backup that does not name this box, made up and signed with a new key,
+shows as another box's and restores as one.
 The keys the box had and the restore replaces become former keys with the reason
 `restore`;
 the former keys of the backup's own record join them (a restore of the key of a
@@ -2834,6 +2843,93 @@ The key file travels with the users scope only;
 the identity scope takes `node.id` and `tenant.id`.
 The web page of a new box that restores from a backup has no field for the key file yet:
 a backup without one is restored by the command or the API.
+
+### A new key
+
+`massimo store new-key [-yes]` gives the box a new key file in the place of
+one that may be in other hands (AP ServerTrust v1.2, Block 12, D21-D, D23-A;
+`internal/store/newkey.go`; docs/server.md, "A stolen key").
+It runs with the service stopped: it holds the store alone,
+and fails where a `serve` has it open.
+It says what stops working and asks once; without a yes nothing is changed.
+
+What is keyed from the key file, and what a new one does with it:
+
+| What | Keyed from the file | A new key |
+|------|---------------------|-----------|
+| password records (`auth_version` 2) | the OPAQUE keys, the file's bytes | removed, every user's, a removed user's too |
+| password records of version 1 | no: argon2 alone | removed too, since a copy of the store lets their passwords be guessed (D23-A) |
+| sealed secrets: providers' client secrets, targets' secrets, second factors and their recovery keys, the one-time codes' keys | the sealing key | opened and sealed again; one that does not open stays as it is |
+| the CA key | derived | new; a new CA certificate and server certificate |
+| the signing key of the backups' manifests | derived | new; the old public key is a former one |
+| the key of a signed answer | made in memory, certified by the CA key | follows the CA |
+| sessions | no: 32 random bytes, their hashes kept | ended all the same |
+| one-time codes | the codes' keys are sealed | ended, since a copy of the store and the old key give the codes |
+| API keys, a phone's kept login among them, and `MASSIMO_API_TOKEN` | no: random, their hashes kept | stay |
+| a phone's key proof | no: the phone's own key, its public half kept | stays |
+| the push key | not derived: random, but sealed, so its secrecy rests on the file: who had it and a copy of the store has the push key | retired: a new one is made at its first use; every subscription goes, after one last notification with the old key (below) |
+| recovery codes | kept under each factor's sealed key | stay |
+
+The order is what makes a stop half-way harmless:
+
+1. The new key is written beside the old one as `identity.key.new`.
+2. One transaction seals the secrets again, removes the password records,
+   ends the sessions and codes, takes out the push key and every subscription
+   (below), records the new fingerprints,
+   lists the old signing and CA keys among the former ones with the reason
+   `new-key`, a `node.key` listed there among them,
+   raises the warning `new_key` and keeps that the server has had
+   a way in, so that no first password is set without one.
+3. The files move: the statement of the kind `ca`, signed with the old CA key,
+   joins `tls/handover.json` (docs/api-v1.md, "Key statements");
+   the old key file is kept as `identity.key.retired`
+   (`identity.key.retired-2` and on where that is taken),
+   which nothing reads again;
+   `opaque.key`, where it lies beside, takes the new bytes,
+   so that a build from before the key file starts on the new key;
+   `node.key`, where it is there, becomes `node.key.retired`,
+   and such a build makes itself another;
+   `identity.key.new` becomes `identity.key`.
+
+A store opened for writing that finds `identity.key.new` settles it before it
+reads the key file: where the record names its key,
+step 3 is done again, each part without effect the second time;
+where the record names the old key, the file is removed and the box is as it was.
+Where the command finds an earlier one finished this way,
+it says so and makes no further key.
+The push key goes with the owner's decision of 2026-12-16 (D48-A):
+the transaction moves the old pair and the subscriptions into the setting
+`push.vapid_retired`, sealed under the new key,
+and deletes `push.vapid` and every row of `push_subscriptions`.
+For each subscription a browser made for itself,
+not one through an integration,
+it keeps in `push.renewals` the SHA-256 of its endpoint, its user and its label,
+by which the web page subscribes that browser again (docs/api-v1.md, "The subscription").
+The next start of a server takes `push.vapid_retired` out of the store,
+and only then sends each of those subscriptions one `push_renew` notification:
+a send that fails or is stopped half-way is not made again,
+and the old key is nowhere after it.
+Neither setting is restored from a backup.
+A restore of the settings from a backup that holds no `push.vapid`,
+as one made before the new key was first used,
+keeps the store's own,
+so that the browsers subscribed since keep being told.
+
+The command then makes the CA certificate and the server certificate under the
+new CA key, keeping the CA's short name; where that fails, the next start makes
+them.
+It writes an audit row `key.new`, and the first start afterwards logs the
+new keys' fingerprints and the warning that there is a new file to keep.
+Run it as the user the server runs as.
+As root it refuses a data directory, a `massimo.db` or a `tls/`
+that another user owns or may write to, before it opens anything:
+that user could put links there, which root's writes would follow out of
+the directory.
+For the same reason no other open for writing by such a process settles
+`identity.key.new`:
+it goes on where the record still names the old key,
+and is refused where the record names the new one,
+until the server's next start has finished it.
 
 ### The box's certificate authority
 
@@ -3453,7 +3549,9 @@ The exceptions are `user` (section 6) and `store` (stage (a):
 `store migrate` to apply migrations without starting the server,
 `store info` for the version and the counts,
 `store downgrade -to <N>` to take it back for an older binary, section 5,
-"Migrations"), which open the store directly.
+"Migrations",
+`store new-key` for a new key file in the place of a stolen one, section 6,
+"A new key"), which open the store directly.
 `store keygen`, `store inspect` and `store decrypt`
 handle the keys and the files of the server's backups,
 and open no store ("Server backups", below).
@@ -3967,14 +4065,64 @@ a table added later is placed there, or a restore would leave it out.
 
 | Scope | Rows | File |
 |-------|------|------|
-| `settings` | the settings but `node.id` and `tenant.id`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
+| `settings` | the settings but `node.id`, `tenant.id`, `auth.way_in`, `push.vapid_retired` and `push.renewals`, the targets of the server's backups with their sealed secrets, their keys (on a running box only those it holds now) | – |
 | `users` | the users that are not an integration's, `user_factors`, `recovery_codes`, `setup_codes`, `roles`, `role_capabilities`, `role_labels`, `capabilities_disabled`, `capabilities_second_factor`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `identity.key` (and `opaque.key`), see "The key file" |
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms and their devices and their labels (`room_labels`, `device_labels`), Cube backups and their files, and its commands | – |
 | `apartments` | `apartments`, `apartment_labels`, `apartment_rooms` and `apartment_users` (the stays, with their dates): a restore carries the dates; it leaves the rooms and the users it names, so a restore of `cubes` or `users` leaves the memberships, and one whose target is gone is shown as lost | – |
 | `history` | `audit`, `log` (with its `room_id` and `device_id`, set to NULL where the rooms or devices are gone), the commands of no Cube | – |
 | the identity, ticked | `node.id`, `tenant.id` | – (the key file travels with `users` alone) |
-| never | the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue | – |
+| never | `push.vapid_retired`, `push.renewals`, the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue; `auth.way_in`, which a restore sets and never clears | – |
+
+##### A backup from before the box's key
+
+A backup that names this box, by its node id or by one of the fingerprints of
+its keys, and is not signed with the box's current key
+is restored restricted (the owner's decisions of 2026-12-16, D47-B, D49-A, D50-A;
+`internal/serverbackup/restricted.go`, `internal/store/restore_accounts.go`):
+whoever had a key the box had before, or any key of their own, can have made it.
+The one exception is a backup signed with a former key on a box that never ran
+`new-key`, whose key changed by a restore: it restores as before.
+Of a restricted backup nothing that lets someone in is restored:
+
+- **Users and sign-in** only add what is missing;
+  what the store holds stays exactly as it is.
+  Accounts come with their names and roles,
+  without a password record, second factor, recovery code, one-time code,
+  identity, API key or session,
+  and a role of theirs that is missing comes without capabilities.
+  Sign-in providers that are missing come disabled, without their client secret,
+  creating no accounts.
+- **Integrations** that are missing come disabled, without keys,
+  without a maximum, links to accounts or request code.
+- **Settings** change only how long things are kept and when the backups are made
+  (`restrictedSettings`); no other setting, no target and no backup key.
+- **Cubes** and **history** are replaced as by any restore.
+- The env file, the TLS files, the identity, the key file
+  and the backup's hand-over statements are not taken.
+
+Users and sign-in, and the integrations, need a confirmation:
+the plan lists (`accounts_only`) every account with the role it gets here,
+as this box has it and never as the backup calls it,
+a role that comes with it marked as new and without any right,
+every provider with its issuer, client id, scopes, e-mail domains,
+groups claim and allowed groups,
+and every integration with its address, installation, version and users.
+The restore goes only with that list's hash,
+which is over every value that users, sign-in and integrations would write
+(not over the settings, the Cubes or the history),
+and is checked again on what is written:
+another backup in the place of the one listed is refused.
+On the command line it needs `-force` and the words `restore accounts`,
+typed at a terminal: a pipe or a file gives no confirmation.
+A server without a user takes no accounts from such a backup,
+since none would have a password:
+it would ask for a sign-in that nobody has.
+
+A backup of a box that does not name this one, a new box's source among them,
+restores in full.
+So does, on a box set up anew, a backup from before the old box's new key:
+the new box does not know that the key was replaced.
 
 A restore undoes no revocation:
 an API key revoked or rotated since the backup stays revoked
@@ -4317,7 +4465,9 @@ Implemented on 2026-11-06 (AP StorePrefs v1.0).
   `docs/api-v1.md`, "GET /api/v1/log/alerts");
   `signins.hidden` up to which line the user hid the failed sign-ins
   on their name (AP FailedSignIns,
-  `docs/api-v1.md`, "Preferences: /api/v1/me/preferences").
+  `docs/api-v1.md`, "Preferences: /api/v1/me/preferences"),
+  `factor_resets.hidden` which resets of their second factor the user
+  dismissed from their page (AP SecondFactor v1.20, Block 32).
   A write is an audit row and no command.
 - UI: the settings follow the user across browsers;
   under each a switch "only on this device" keeps its value in the browser,

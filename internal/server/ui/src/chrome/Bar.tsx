@@ -122,7 +122,7 @@ function Sections({ view, bar, cards, hidden }: { view: string; bar: RefObject<H
     return () => removeEventListener("scroll", on);
   }, []);
   return (
-    <Dropdown cls="sec-menu" label={t("page.sections")} title={t("page.sectionsTitle")} summary={<Icon symbol="icon-list" cls="ni" />}
+    <Dropdown cls="sec-menu" label={t("page.sections")} title={t("page.sectionsTitle")} icon summary={<Icon symbol="icon-list" cls="ni" />}
       arrows={MENU_BUTTONS} onOpen={() => mark.current()} onClose={() => mark.current()}>
       {cards.filter((c) => !hidden.includes(c.id)).map((c) => (
         <MenuItem key={c.id} cls={"toc-link" + (c.needs ? " " + c.needs : "")} data={{ target: c.id }} current={inView === c.id}

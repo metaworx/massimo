@@ -78,18 +78,18 @@ import { KeepOpen } from "./KeepOpen";
 import { ask, backupAsk, card, creationEnded, keepAsk, leaves, skip } from "./store";
 
 /**
- * doneToast says that the owner name was created and signed in, and in the app where the login by fingerprint was not
- * kept; where anything set up before the owner still works (open, the answer's open_setup), it says what, for the
- * owner to check, in the warn tone for 30 s, with Show, which opens System settings → Integrations where an
- * integration is listed, else the log, whose open_setup line says it too, the focus on the card's heading or the
- * log's title (AP AccessEnds, D11, D13). A sign-out takes the toast away (login.js forgetSession), and its Show
- * does nothing once the owner's session has ended.
+ * doneToast says that the owner name was created and signed in, a success, and in the app where the login by
+ * fingerprint was not kept, a warning; where anything set up before the owner still works (open, the answer's
+ * open_setup), it says what, for the owner to check, with Show, a question, which opens System settings →
+ * Integrations where an integration is listed, else the log, whose open_setup line says it too, the focus on the
+ * card's heading or the log's title (AP AccessEnds, D11, D13). A sign-out takes the message away (login.js
+ * forgetSession), and its Show does nothing once the owner's session has ended.
  */
 function doneToast(name: string, kept: boolean, open?: OpenSetup): void {
   const text = t("setup.done", { name }) + (kept ? "" : " " + t("setup.notKept"));
   const what = open ? openSetupText(open) : "";
   if (!open || !what) {
-    showToast(text);
+    showToast(text, { kind: kept ? "success" : "warning" });
     return;
   }
   const n = session();
@@ -104,7 +104,7 @@ function doneToast(name: string, kept: boolean, open?: OpenSetup): void {
     showView("system");
     showCard("sys-integrations", true); // on a page just shown, as home.js showFound: a smooth scroll stops short
   };
-  showToast(text + " " + t("setup.openSetup", { what }), { ms: 30000, tone: "warn", action: { label: t("setup.openSetupShow"), run: show } });
+  showToast(text + " " + t("setup.openSetup", { what }), { buttons: [{ label: t("setup.openSetupShow"), run: show }] });
 }
 
 /** OWNER_COMMAND is the command that creates the owner on the server's box, as setup.text names it. */

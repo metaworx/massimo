@@ -458,3 +458,99 @@ func TestOwnPasswordGuards(t *testing.T) {
 	code, answer = newKey("")
 	wantAsk(t, "6 minutes after the proof's issue", code, answer, 403, "password_needed")
 }
+
+// The window slides (AP SecondFactor v1.20, Block 30; AP Dropdowns
+// D49-A, D124-A): an ask that passes renews it for 5 minutes, it ends 5
+// minutes after the last one, and never later than 30 minutes after the
+// password was entered, however often it was renewed; a refused ask
+// renews nothing; a password entered again restarts the cap; GET
+// /api/v1/me says where the window ends now.
+func TestPasswordWindowSlides(t *testing.T) {
+	t.Parallel()
+	c := newAskClock()
+	r, opts := askedServer(t, "secret", c)
+	ts := r.ts
+	anna, err := opts.Store.AddUser(t.Context(), store.User{Name: "anna", Role: store.RoleOperator}, "placeholder-pass-1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := passwordSignIn(t, ts, "anna", "placeholder-pass-1")
+	ask := func(proof string) (int, string) {
+		t.Helper()
+		return askedWith(t, ts, "POST", "/api/v1/users/anna/tokens", sess, `{"label":"x"}`, proof)
+	}
+	until := func() *time.Time {
+		t.Helper()
+		var me meView
+		if code := getJSON(t, ts, sess, "/api/v1/me", &me); code != 200 {
+			t.Fatalf("me: %d", code)
+		}
+		return me.PasswordUntil
+	}
+	entered := c.now()
+
+	// four minutes in, an ask passes and moves the end on
+	c.step(4 * time.Minute)
+	code, answer := ask("")
+	wantAsk(t, "4 minutes in", code, answer, 201, "")
+	if u := until(); u == nil || !u.Equal(c.now().Add(passwordFresh)) {
+		t.Errorf("password_until after a passed ask: %v, want %v", u, c.now().Add(passwordFresh))
+	}
+	// 4 minutes on: past the first 5 minutes, still within the renewed one
+	c.step(4 * time.Minute)
+	code, answer = ask("")
+	wantAsk(t, "8 minutes in, after a renewal", code, answer, 201, "")
+
+	// kept up every 4 minutes, it ends at the cap and not before
+	for c.now().Add(4 * time.Minute).Before(entered.Add(passwordCap)) {
+		c.step(4 * time.Minute)
+		code, answer = ask("")
+		wantAsk(t, "kept up at "+c.now().Sub(entered).String(), code, answer, 201, "")
+	}
+	if u := until(); u == nil || !u.Equal(entered.Add(passwordCap)) {
+		t.Errorf("password_until near the cap: %v, want %v", u, entered.Add(passwordCap))
+	}
+	c.step(entered.Add(passwordCap).Sub(c.now()))
+	code, answer = ask("")
+	wantAsk(t, "at the cap", code, answer, 403, "password_needed")
+
+	// a refused ask renews nothing, and the password entered again
+	// restarts the cap
+	code, answer = ask(proofFor(t, r.s, anna.ID))
+	wantAsk(t, "a proof at the cap", code, answer, 201, "")
+	again := c.now()
+	c.step(passwordFresh - time.Second)
+	code, answer = ask("")
+	wantAsk(t, "just within the window", code, answer, 201, "")
+	c.step(passwordFresh)
+	code, answer = ask("")
+	wantAsk(t, "5 minutes after the last ask", code, answer, 403, "password_needed")
+	if !c.now().After(again.Add(passwordFresh)) {
+		t.Fatal("the clock did not pass the window")
+	}
+}
+
+// A mark never renewed ends passwordFresh after the entry: the code's
+// marks (codeMarks) stay fixed, whatever asks pass (Block 30).
+func TestMarksNeverRenewedStayFixed(t *testing.T) {
+	t.Parallel()
+	var m passwordMarks
+	t0 := time.Now()
+	m.mark(1, t0)
+	end, ok := m.until(1, t0.Add(passwordFresh-time.Second))
+	if !ok || !end.Equal(t0.Add(passwordFresh)) {
+		t.Fatalf("until: %v %v", end, ok)
+	}
+	if _, ok := m.until(1, t0.Add(passwordFresh)); ok {
+		t.Error("a mark not renewed stands past passwordFresh")
+	}
+	m.mark(2, t0)
+	m.renew(2, t0.Add(4*time.Minute))
+	if end, ok := m.until(2, t0.Add(8*time.Minute)); !ok || !end.Equal(t0.Add(9*time.Minute)) {
+		t.Errorf("renewed: %v %v", end, ok)
+	}
+	m.renew(2, t0.Add(passwordCap+time.Minute)) // ended: not brought back
+	if _, ok := m.until(2, t0.Add(passwordCap+time.Minute)); ok {
+		t.Error("a mark past its cap was brought back")
+	}
+}

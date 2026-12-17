@@ -7,17 +7,21 @@ the computer, the processors the server uses and the password checks it
 runs at once, its full name and the interfaces it listens on, and the
 address the server sees this browser at; first as the test server
 answers, in a terminal without TLS on the loopback, then stubbed boxes;
-and the fold Credits and licences, fetched once from /ui/credits.json
+the fold of the box's CA, its certificate offered only on the systems
+that apply its name limit; and the fold Credits and licences, fetched once from /ui/credits.json
 (internal/credits), an answer after the page was left or after a
 sign-out changing nothing."""
+import base64
+import hashlib
 import json
 import os
 import re
+import ssl
 import time
 
 import pytest
 
-from helpers import (OPERATOR_PASSWORD, frames, hold, released, safe_route, scroll_width, settled, show_view, sign_out, wait_held, wait_until,
+from helpers import (OPERATOR_PASSWORD, frames, hold, page_text, released, safe_route, scroll_width, settled, show_view, sign_out, wait_held, wait_until,
                      sign_in, INFO_PENDING, INFO_UNREAD, nothing_busy, own_page)
 
 OTHER = {"en": "Other: by hand, a container or another supervisor",
@@ -72,6 +76,152 @@ def test_system_info_of_the_test_server(page, case):
         "the loopback the API listens on, marked and explained"
     assert page.locator("#sys-info").is_visible(), "the tile shown without expert mode"
     assert scroll_width(page) <= case.width, "no horizontal scroll with System Info"
+    show_view(page, "tiles")
+
+
+def test_system_info_app_link(page, case, watch):
+    """The fold Add to the Android app (AP ServerTrust, Block 10): read as
+    it opens. The test server, on the loopback alone, has no address for a
+    phone and says so; a server that has one shows the link, copyable, and
+    the picture of its code; a read that fails says why, with Try again."""
+    show_view(page, "info")
+    page.locator("#app-link-info > summary").click()
+    page.locator("#app-link-none").wait_for()
+    assert page.locator("#app-link-none").inner_text() == page_text(page, "applink.none")
+    assert page.locator("#app-link-qr").count() == 0
+    page.locator("#app-link-info > summary").click()
+
+    link = "https://app.massimo.metaworx.ch/add#v=1&n=01999999-0000-7000-8000-000000000001&a=https://heating.example.invalid/&name=box"
+    qr = "data:image/svg+xml;base64," + base64.b64encode(
+        b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="40" height="40"><rect width="10" height="10"/></svg>').decode()
+    failing = [True]
+
+    def handle(route):
+        if failing[0]:
+            route.fulfill(status=500, content_type="application/json", body=json.dumps({"error": "broken"}))
+        else:
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({"link": link, "qr": qr, "addresses": ["https://heating.example.invalid/"]}))
+    safe_route(page, "**/api/v1/app-link", handle)
+    watch.expected.append(("/api/v1/app-link", 500))
+    page.locator("#app-link-info > summary").click()
+    retry = page.locator("#app-link-retry")
+    retry.wait_for()
+    failing[0] = False
+    retry.click()
+    page.locator("#app-link-qr").wait_for()
+    assert page.locator("#app-link-qr").get_attribute("alt") == page_text(page, "applink.qrAlt")
+    assert page.locator("#app-link-url a").inner_text() == link
+    assert page.locator("#app-link-url .copy-icon").count() == 1, "the link copies"
+    assert scroll_width(page) <= case.width, "no horizontal scroll with the link"
+    show_view(page, "tiles")
+
+
+def certificate_print(pem):
+    """A PEM certificate's SHA-256 as browsers show it."""
+    digest = hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest().upper()
+    return "SHA256:" + ":".join(digest[i:i + 2] for i in range(0, len(digest), 2))
+
+
+def test_system_info_ca(page, case):
+    """The fold of the box's CA (AP ServerTrust, Block 9) of the test
+    server: the certificate's and the key's fingerprint and the name limit
+    as the server says them, what an installed CA can do, the check against
+    massimo tls show, and the download, whose bytes are the CA certificate."""
+    show_view(page, "info")
+    page.locator("#ca-info > summary").click()
+    page.locator("#ca-download").wait_for()
+    ca = page.evaluate("api('GET', 'api/v1/system')")["ca"]
+    assert page.locator("#ca-fingerprint").inner_text() == ca["fingerprint"], "the certificate's fingerprint"
+    assert page.locator("#ca-key-fingerprint").inner_text() == ca["key_fingerprint"], "the key's fingerprint"
+    facts = page.locator("#ca-info .kv").inner_text()
+    assert ", ".join(ca["names"]) in facts and ", ".join(ca["addresses"]) in facts, f"the name limit ({facts!r})"
+    assert page.locator("#ca-can").inner_text() == page_text(page, "sysinfo.caCan"), "what an installed CA can do"
+    assert "massimo tls show" in page.locator("#ca-check").inner_text(), "the check on the server"
+    link = page.locator("#ca-download")
+    assert link.get_attribute("href") == "ca.crt" and link.get_attribute("download") is None, "a plain link"
+    with page.expect_download() as started:
+        link.click()
+    with open(started.value.path(), encoding="ascii") as f:
+        pem = f.read()
+    assert certificate_print(pem) == ca["fingerprint"], "the download is the CA certificate"
+    assert scroll_width(page) <= case.width, "no horizontal scroll with the CA"
+    page.locator("#ca-info > summary").click()
+    show_view(page, "tiles")
+
+
+# What a browser says of itself: its user agent and its touch points.
+IOS = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+CHROME = "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+BROWSERS = (
+    ("Windows", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " + CHROME, 0, "ca-download"),
+    ("macOS Safari", MAC + "Version/27.2 Safari/605.1.15", 0, "ca-download"),
+    ("desktop Linux", "Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0", 0, "ca-download"),
+    ("Safari on iOS 27", IOS + "Version/27.0 Mobile/15E148 Safari/604.1", 5, "ca-ios"),
+    ("an iPad as a Mac, iPadOS 27", MAC + "Version/27.0 Safari/605.1.15", 5, "ca-ios"),
+    ("Safari on iOS 26", IOS + "Version/26.0 Mobile/15E148 Safari/604.1", 5, "ca-not-here"),
+    ("Chrome on iOS", IOS + "CriOS/158.0.0.0 Mobile/15E148 Safari/604.1", 5, "ca-not-here"),
+    ("ChromeOS", "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) " + CHROME, 0, "ca-not-here"),
+    ("Chrome on Android", "Mozilla/5.0 (Linux; Android 10; K) " + CHROME, 5, "ca-android"),
+    ("Firefox on Android", "Mozilla/5.0 (Android 17; Mobile; rv:163.0) Gecko/163.0 Firefox/163.0", 5, "ca-android"),
+    ("Android asking for desktop pages", "Mozilla/5.0 (X11; Linux x86_64) " + CHROME, 5, "ca-not-here"),
+)
+CA = {"fingerprint": "SHA256:" + ":".join(["AB"] * 32), "key_fingerprint": "SHA256:" + "k" * 43, "not_after": "2036-11-13T08:00:00Z",
+      "names": ["massimo-box", ".local", "home.arpa", "localhost"], "not_below": [".massimo-box"],
+      "addresses": ["10.0.0.0/8", "192.168.0.0/16", "fe80::/10"], "download": True}
+
+
+def test_system_info_ca_offered_where_its_limit_holds(page, case):
+    """The CA's certificate is offered only where its name limit was seen
+    applied (D34-C): the facts everywhere, the download on Windows, macOS,
+    desktop Linux and Safari on iOS 27, with iOS's own step there; on
+    Android the app and no installation; nothing in the app, and behind a
+    reverse proxy the server's own address. A server without a CA has no
+    fold."""
+    box = dict(BOX, ca=dict(CA))
+    safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
+    show_view(page, "info")
+    summary = page.locator("#ca-info > summary")
+    summary.wait_for()
+
+    def opened(shown):
+        summary.click()
+        page.locator("#" + shown).wait_for()
+        assert page.locator("#ca-fingerprint").inner_text() == CA["fingerprint"], "the facts"
+        offered = shown in ("ca-download", "ca-ios")
+        for name in ("ca-download", "ca-can", "ca-check"):
+            assert page.locator("#" + name).count() == (1 if offered else 0), f"{name} with {shown}"
+        assert page.locator("#ca-ios").count() == (1 if shown == "ca-ios" else 0), f"iOS's step with {shown}"
+        firefox = offered and "Firefox/" in page.evaluate("navigator.userAgent")
+        assert page.locator("#ca-firefox").count() == (1 if firefox else 0), f"Firefox's dialog with {shown}"
+        assert scroll_width(page) <= case.width, f"no horizontal scroll with {shown}"
+        summary.click()
+        page.locator("#ca-fingerprint").wait_for(state="detached")
+
+    for name, agent, touch, shown in BROWSERS:
+        page.evaluate("""([agent, touch]) => {
+            Object.defineProperty(navigator, 'userAgent', {get: () => agent, configurable: true});
+            Object.defineProperty(navigator, 'maxTouchPoints', {get: () => touch, configurable: true});
+            Object.defineProperty(navigator, 'userAgentData', {get: () => undefined, configurable: true});
+        }""", [agent, touch])
+        opened(shown)
+    page.evaluate("delete navigator.userAgent; delete navigator.maxTouchPoints; delete navigator.userAgentData")
+    page.evaluate("window.massimo = {token: () => null, setToken: () => {}}")
+    opened("ca-app")
+    page.evaluate("delete window.massimo")
+
+    show_view(page, "tiles")
+    box["ca"]["download"] = False
+    show_view(page, "info")
+    summary.click()
+    page.locator("#ca-proxied").wait_for()
+    assert page.locator("#ca-download").count() == 0, "no download behind a proxy"
+    summary.click()
+    show_view(page, "tiles")
+    del box["ca"]
+    show_view(page, "info")
+    page.locator("#ca-info").wait_for(state="detached")
+    page.unroute("**/api/v1/system")
     show_view(page, "tiles")
 
 

@@ -456,14 +456,15 @@ func (s *Server) tried(id string, p *pendingSecond, locked []string) {
 }
 
 // factorStored is what follows a factor stored, for the user u whose
-// session keep set it up: the resets of the one before are settled
-// (D94-C), every other session forgets that a password was
+// session keep set it up: the resets of the one before are not settled by it
+// (AP SecondFactor v1.20, Block 32, Dropdowns.D59-A: an impersonator who
+// reset a factor would settle the finding by enrolling a new one), every
+// other session forgets that a password was
 // entered on it, since none came with a code (D87-A), and with endOthers
 // the user's other sessions and API keys end (D23-A). It returns what the
 // answer says of that.
 func (s *Server) factorStored(ctx context.Context, u store.User, keep int64, endOthers bool) map[string]any {
 	st := s.opts.Store
-	s.settleFactorResets(ctx, u)
 	if tokens, err := st.Tokens(ctx, u.ID); err != nil {
 		s.log.Warn("api: the other sessions not read", "user", u.Name, "error", err)
 	} else {

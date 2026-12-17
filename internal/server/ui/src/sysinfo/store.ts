@@ -22,7 +22,7 @@
  */
 
 import { signal } from "@preact/signals";
-import type { ConfigView, StoreInfo, SystemInfo } from "../api";
+import type { AppLink, ConfigView, StoreInfo, SystemInfo } from "../api";
 import type { ServerEvent } from "../model/event";
 import { burstReader } from "../shared/burst";
 import { live, liveMap } from "../shared/live";
@@ -46,8 +46,30 @@ export const data = live({
   skew: 0,
 });
 
-/** Whether the store's, the settings' and the credits' folds are open, as the user left them. */
-export const folds = live({ store: false, config: false, credits: false });
+/** Whether the store's, the settings', the CA's, the app link's and the credits' folds are open, as the user left them. */
+export const folds = live({ store: false, config: false, ca: false, appLink: false, credits: false });
+
+/** The link that adds the server to the Android app: the last answer, why the last read failed ("" where none did), and a read under way. */
+export const appLink = live({ view: null as AppLink | null, error: "", loading: false });
+
+/**
+ * loadAppLink reads the link and its code, again each time, since the
+ * server's addresses change; an answer of a session that has ended is
+ * dropped, and a failure says why in the fold.
+ */
+export async function loadAppLink(): Promise<void> {
+  if (appLink.loading) return;
+  const n = session();
+  appLink.loading = true;
+  try {
+    const view = await api<AppLink>("GET", "api/v1/app-link");
+    if (stillSession(n) && view) Object.assign(appLink, { view, error: "" });
+  } catch (e) {
+    if (stillSession(n)) appLink.error = (e as Error).message;
+  } finally {
+    if (stillSession(n)) appLink.loading = false;
+  }
+}
 
 /** A licence's file in the credits: its name, the SPDX identifier its text is known by (none where it is not), whether it is a notice, and its text. */
 export interface CreditFile {
@@ -220,6 +242,7 @@ const CUBE_CHANGES = ["cube.add", "cube.update", "cube.remove"];
  */
 export function serverEvent(ev: ServerEvent): void {
   if (!isShown("info")) return;
+  if ((ev.kind === "resync" || ev.kind === "settings_read") && folds.appLink) loadAppLink();
   if (ev.kind === "resync") reader("config", "facts");
   else if (ev.kind === "settings_read") reader("config");
   else if (ev.kind === "change" && CUBE_CHANGES.includes(String((ev.summary || {}).action))) reader("facts");
@@ -228,6 +251,7 @@ export function serverEvent(ev: ServerEvent): void {
 /** shown reads everything System info shows, as the page is shown; the certificate's readings start again, and the credits are fetched where their fold is open without them. */
 export function shown(): void {
   loadServerInfo();
+  if (folds.appLink) loadAppLink();
   if (folds.credits) loadCredits();
   cert.tries = 0;
   cert.last = null;
@@ -251,4 +275,5 @@ export function forgetSysinfo(): void {
   cert.last = null;
   Object.assign(data, { sys: null, store: null, config: null, error: "", unread: false, skew: 0 });
   Object.assign(credits, { list: null, error: "", loading: false });
+  Object.assign(appLink, { view: null, error: "", loading: false });
 }

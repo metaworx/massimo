@@ -5,6 +5,7 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -164,6 +165,68 @@ func TestResetGivesACode(t *testing.T) {
 	for _, code := range []string{a.Code, b.Code} {
 		if strings.Contains(audit, code) {
 			t.Error("the audit holds a code")
+		}
+	}
+}
+
+// Whoever may set a user's password may reset and prepare their second
+// factor (AP SecondFactor v1.20, Block 31; Dropdowns.D57-C): a holder of
+// passwords for a user it outranks, a holder of guests for a guest, each
+// from a signed-in session that is not limited; one of neither, an API key
+// and a user above the rank rule are refused as before. Key only stays
+// users' alone: a holder of passwords may not remove the password of a user
+// with a factor, which takes the factor away.
+func TestWhoMayResetFollowsThePassword(t *testing.T) {
+	t.Parallel()
+	r := newMarksRig(t)
+	r.role(t, "keeper", "read", "passwords")
+	r.role(t, "host", append(slices.Clone(roleSets[store.RoleGuest]), "guests")...)
+	r.role(t, "plain", "read")
+	r.role(t, "boss", "read", "lock", "passwords")
+	r.role(t, "lower", "read", "lock")
+	pia := r.withPassword(t, "pia", "keeper")
+	hal := r.withPassword(t, "hal", "host")
+	r.withPassword(t, "vera", "plain")
+	r.withPassword(t, "gus", store.RoleGuest)
+	r.withSecond(t, "fay", "plain")
+	r.withSecond(t, "gil", store.RoleGuest)
+	r.withSecond(t, "gil2", store.RoleGuest)
+	r.withSecond(t, "lou", "lower")
+	r.withSecond(t, "bea", "boss")
+	passwords := r.session(t, pia, false)
+	host := r.session(t, hal, false)
+
+	// prepare 2FA: the plain code, for a user without a factor
+	for who, bearer := range map[string]string{"passwords": passwords, "guests (a guest)": host} {
+		name := map[string]string{"passwords": "vera", "guests (a guest)": "gus"}[who]
+		u, _, _ := r.st.User(t.Context(), name)
+		r.takesCode(t, "a holder of "+who+" prepares", "POST", codePath(name), bearer, u)
+	}
+	r.wantCode(t, "guests, a regular user", "POST", codePath("vera"), host, "", 403, "capability_required")
+	r.wantCode(t, "passwords, a user above its rank", "POST", codePath("bea"), passwords, "", 403, "")
+	r.wantCode(t, "an API key", "POST", codePath("vera"), "secret", "", 403, "2fa_reset_session")
+	r.wantCode(t, "a user with neither", "POST", codePath("vera"), r.session(t, r.withPassword(t, "pat", "plain"), false), "", 403, "capability_required")
+
+	// reset 2FA
+	r.wantCode(t, "passwords resets a user's factor", "DELETE", factorPath("fay"), passwords, "", 200, "")
+	r.wantCode(t, "guests resets a guest's factor", "DELETE", factorPath("gil"), host, "", 200, "")
+	r.wantCode(t, "passwords, a user above its rank", "DELETE", factorPath("bea"), passwords, "", 403, "")
+	r.withSecond(t, "fay2", "plain")
+	r.wantCode(t, "guests, a regular user", "DELETE", factorPath("fay2"), host, "", 403, "capability_required")
+	r.wantCode(t, "an API key", "DELETE", factorPath("lou"), "secret", "", 403, "2fa_reset_session")
+	requireFactor(t, r.st, "passwords")
+	limited := r.session(t, pia, false)
+	r.wantCode(t, "a limited session resets", "DELETE", factorPath("fay2"), limited, "", 403, "")
+	r.wantCode(t, "a limited session prepares", "POST", codePath("vera"), limited, "", 403, "")
+
+	// Key only stays users': a holder of passwords may not take the factor
+	// away with the password
+	full := r.session(t, pia, true)
+	r.wantCode(t, "Key only by passwords", "PUT", "/api/v1/users/fay2", full, `{"password":""}`, 403, "capability_required")
+	r.wantCode(t, "Key only by guests", "PUT", "/api/v1/users/gil2", r.session(t, hal, true), `{"password":""}`, 403, "capability_required")
+	for _, name := range []string{"fay2", "gil2", "lou"} {
+		if !hasFactor(t, r.st, name) {
+			t.Errorf("%s lost its factor", name)
 		}
 	}
 }

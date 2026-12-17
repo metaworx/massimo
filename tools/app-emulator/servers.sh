@@ -26,6 +26,37 @@ servers_build() {
 	(cd "$root" && go -C tools/uibundle run . && go build -o "$work/massimo" ./cmd/massimo)
 }
 
+# servers_new_key s gives server s a new key before its start, as
+# "massimo store new-key" does after a theft (docs/store.md, "A new key"):
+# its store and its CA made first, the old CA's public key kept in the
+# server's directory as old-ca (SubjectPublicKeyInfo in base64, the form
+# the app keeps a CA key in), then the new key, which leaves the statement
+# that leads from that CA to the new one. What the commands say goes to
+# new-key-s.log.
+servers_new_key() {
+	local s=$1 d="$work/$1" api old log="$out/new-key-$1.log"
+	api=$(servers_port api "$s")
+	mkdir -p "$d"
+	if ! servers_offline "$d" "$api" store migrate >"$log" 2>&1 ||
+		! servers_offline "$d" "$api" tls self-signed >>"$log" 2>&1 ||
+		! old=$(openssl x509 -in "$d/tls/ca.pem" -noout -pubkey 2>>"$log" | openssl pkey -pubin -outform DER 2>>"$log" | openssl base64 -A) ||
+		[ -z "$old" ] ||
+		! servers_offline "$d" "$api" store new-key -yes >>"$log" 2>&1; then
+		echo "app-emulator: server $s did not take a new key; its log: $log" >&2
+		return 1
+	fi
+	printf '%s\n' "$old" >"$d/old-ca"
+}
+
+# servers_offline dir port arg… runs massimo on the data directory dir of
+# a server that does not run, with the settings its serve has.
+servers_offline() {
+	local d=$1 api=$2
+	shift 2
+	(cd "$d" && env -i PATH="$PATH" HOME="$HOME" MASSIMO_ENV_FILE=/dev/null MASSIMO_TLS=self-signed \
+		MASSIMO_LOCAL_NAMES=10.0.2.2 MASSIMO_LISTEN="127.0.0.1:$api" "$work/massimo" -data "$d" "$@")
+}
+
 # servers_start s starts server s and its fake Cube, in the server's
 # directory (workdir_start of tools/workdir/workdir.sh, which run.sh
 # sources); their logs go to out.
@@ -39,7 +70,9 @@ servers_start() {
 		-listen "127.0.0.1:$cube" -discovery "127.0.0.1:$disc"
 	pids+=("$!")
 	printf -v "pid_fakecube_$s" '%s' "$!"
-	workdir_start "$d" "$out/serve-$s.log" MASSIMO_ENV_FILE=/dev/null MASSIMO_API_TOKEN="$key" \
+	# 10.0.2.2, the emulator's name for this host's loopback, is in the certificate too: a link holds no loopback address
+	# (AddLinkTest)
+	workdir_start "$d" "$out/serve-$s.log" MASSIMO_ENV_FILE=/dev/null MASSIMO_API_TOKEN="$key" MASSIMO_LOCAL_NAMES=10.0.2.2 \
 		MASSIMO_CUBE_KEQ0000100_ADDRESS="127.0.0.1:$cube" MASSIMO_CUBE_KEQ0000100_NAME="Fake Cube" \
 		"$work/massimo" -data "$d" serve -proxy off -announce=off -tls self-signed -listen "127.0.0.1:$api" \
 		-update-status "$d/no-update-status.json" -discover-target "127.0.0.1:$disc" -discover-listen 127.0.0.1:0 \
@@ -54,8 +87,9 @@ servers_start() {
 # run on the port would answer the same way. Each is waited for as long
 # as its program runs, for servers_start_seconds at most (AP SteadyTests
 # v2.8, Block 25). It prints the server certificate's fingerprint, which
-# the server's log names as it makes it: the one the app pins, the CA's
-# own being another line of the log.
+# the server's log names as it makes it (after servers_new_key the
+# certificate's file): the one the app pins, the CA's own being another
+# line of the log.
 servers_ready() {
 	local s=$1 api cube fp seen fake serve rc=0
 	api=$(servers_port api "$s")
@@ -81,7 +115,14 @@ servers_ready() {
 		echo "app-emulator: the user was not added at server $s; its log: $out/serve-$s.log" >&2
 		return 1
 	fi
-	fp=$(sed -n '/msg="tls: server certificate made"/{s/.* fingerprint=\(SHA256:[0-9A-F:]*\).*/\1/p;q;}' "$out/serve-$s.log")
+	if [ -f "$work/$s/old-ca" ]; then
+		# after servers_new_key the command made the certificate, and the
+		# start makes none
+		fp=$(openssl x509 -in "$work/$s/tls/box.pem" -noout -fingerprint -sha256 2>/dev/null) || fp=""
+		fp="SHA256:${fp#*=}"
+	else
+		fp=$(sed -n '/msg="tls: server certificate made"/{s/.* fingerprint=\(SHA256:[0-9A-F:]*\).*/\1/p;q;}' "$out/serve-$s.log")
+	fi
 	if [ "${#fp}" -ne 102 ]; then
 		echo "app-emulator: server $s's log names no certificate it made; its log: $out/serve-$s.log" >&2
 		return 1

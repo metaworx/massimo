@@ -91,6 +91,13 @@ var settingCaps = map[string]string{
 	store.AuditKeepDaysKey: "audit",
 }
 
+// settingOwnerOnly are the settings only an owner writes, a value or null
+// (403 setting_owner_only for anyone else), as settings besides the
+// capability of settingCaps.
+var settingOwnerOnly = map[string]bool{
+	store.ResetSettleByOtherKey: true,
+}
+
 // boolSetting describes one switch, which applies at once.
 type boolSetting struct {
 	key string
@@ -116,6 +123,10 @@ var boolSettings = []boolSetting{
 	// their discovery answers, on starts those whose Cube's own switch is
 	// on. Where -proxy fixes the listeners it is stored and fixed_by says so.
 	{key: store.ProxyEnabledKey, def: true},
+	// The finding of a reset of a second factor is settled by another than
+	// whoever made the reset, an owner excepted (AP SecondFactor v1.20,
+	// Block 32, D125-A); only an owner writes it (settingOwnerOnly).
+	{key: store.ResetSettleByOtherKey, def: true},
 }
 
 var durationSettings = []durationSetting{
@@ -337,6 +348,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	for _, k := range slices.Sorted(maps.Keys(settingCaps)) {
 		if _, given := req[k]; given && !principalOf(r).has(settingCaps[k]) {
 			return refuseCapability(principalOf(r), settingCaps[k], refuse(http.StatusForbidden, codeCapabilityRequiredToSet, settingCaps[k], k))
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(settingOwnerOnly)) {
+		if _, given := req[k]; given && !isOwner(principalOf(r)) {
+			return refuse(http.StatusForbidden, codeSettingOwnerOnly, k)
 		}
 	}
 	type write struct {

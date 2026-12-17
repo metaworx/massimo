@@ -7,7 +7,9 @@ package server
 // "The password asked again"): a change that gives access asks for the
 // password of the caller's user, and one that takes it away never does
 // (D22-A). A session is asked unless a password was entered on it in the
-// last 5 minutes (D17-A, D19-A), the mark kept here, in memory (D29-A);
+// last 5 minutes (D17-A, D19-A), a window that every ask that passes
+// slides on, to 30 minutes from the entry (AP SecondFactor v1.20, Block
+// 30), the mark kept here, in memory (D29-A);
 // an API key used directly is asked at every such change, the password's
 // proof going with the request in the header X-Massimo-Password-Proof
 // (D28-A), which POST /api/v1/login/start with the purpose proof, or
@@ -41,6 +43,10 @@ const (
 	// passwordFresh is how long a session is not asked after a password
 	// was entered on it (D17-A): a proof's own life.
 	passwordFresh = proofTTL
+	// passwordCap is the longest a password's window slides on, from the
+	// entry of the password (AP SecondFactor v1.20, Block 30; AP
+	// Dropdowns D49-A, D124-A).
+	passwordCap = 30 * time.Minute
 )
 
 // The ways a user can answer an ask, the refusal's param way (D30-A,
@@ -54,37 +60,66 @@ const (
 	wayNone     = "none"
 )
 
-// passwordMarks is when a password was last entered on each session, by
-// the session's token id (D29-A): in memory, so that a restart forgets
-// every mark, at most maxTracked, those older than passwordFresh dropped
-// first and then the oldest. An API key is never marked (D17-A).
+// passwordMarks is when a password was last entered on each session, and
+// when an ask last passed on it, by the session's token id (D29-A): in
+// memory, so that a restart forgets every mark, at most maxTracked, those
+// that have ended dropped first and then the oldest. An API key is never
+// marked (D17-A).
+//
+// A mark stands passwordFresh after the later of the two, and never past
+// passwordCap after the entry (AP SecondFactor v1.20, Block 30; AP
+// Dropdowns D49-A, D124-A): an ask that passes renews it (renew), a
+// password entered again restarts both (mark). A mark that is never
+// renewed ends passwordFresh after the entry, as the code's marks
+// (codeMarks, second_fresh.go) do: a one-time code's freshness stays fixed.
 type passwordMarks struct {
 	mu sync.Mutex
-	at map[int64]time.Time
+	at map[int64]passwordMark
 }
 
-// mark notes a password entered on the session id at now.
+// passwordMark is when a password was entered and when an ask last
+// passed on the session.
+type passwordMark struct {
+	entered, last time.Time
+}
+
+// end is when the mark ends: passwordFresh after the last ask that
+// passed, at the latest passwordCap after the entry.
+func (k passwordMark) end() time.Time {
+	return minTime(k.last.Add(passwordFresh), k.entered.Add(passwordCap))
+}
+
+// minTime is the earlier of two times.
+func minTime(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+// mark notes a password entered on the session id at now, which restarts
+// the window and its cap.
 func (m *passwordMarks) mark(id int64, now time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.at == nil {
-		m.at = map[int64]time.Time{}
+		m.at = map[int64]passwordMark{}
 	}
 	if _, ok := m.at[id]; !ok && len(m.at) >= maxTracked {
 		var oldest int64
 		var first time.Time
-		for k, at := range m.at {
-			if !now.Before(at.Add(passwordFresh)) {
+		for k, mk := range m.at {
+			if !now.Before(mk.end()) {
 				delete(m.at, k)
-			} else if first.IsZero() || at.Before(first) {
-				oldest, first = k, at
+			} else if first.IsZero() || mk.last.Before(first) {
+				oldest, first = k, mk.last
 			}
 		}
 		if len(m.at) >= maxTracked {
 			delete(m.at, oldest)
 		}
 	}
-	m.at[id] = now
+	m.at[id] = passwordMark{entered: now, last: now}
 }
 
 // until is when the session id's mark ends, and whether it stands at now;
@@ -92,16 +127,27 @@ func (m *passwordMarks) mark(id int64, now time.Time) {
 func (m *passwordMarks) until(id int64, now time.Time) (time.Time, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	at, ok := m.at[id]
+	mk, ok := m.at[id]
 	if !ok {
 		return time.Time{}, false
 	}
-	end := at.Add(passwordFresh)
+	end := mk.end()
 	if !now.Before(end) {
 		delete(m.at, id)
 		return time.Time{}, false
 	}
 	return end, true
+}
+
+// renew notes an ask that passed on the session id at now, which slides
+// the window on, to the cap; a mark that has ended is not brought back.
+func (m *passwordMarks) renew(id int64, now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if mk, ok := m.at[id]; ok && now.Before(mk.end()) && now.After(mk.last) {
+		mk.last = now
+		m.at[id] = mk
+	}
 }
 
 // forget drops the session id's mark: a sign-out, a revoke, or the
@@ -169,6 +215,9 @@ func (s *Server) asks(r *http.Request, k askKind) error {
 	session := p.token.Kind == store.TokenSession
 	if session {
 		if _, ok := s.marks.until(p.token.ID, now); ok {
+			// the window slides (Block 30), also where the handler then
+			// fails: the ask passed, and the password was entered
+			s.marks.renew(p.token.ID, now)
 			return nil
 		}
 	}

@@ -58,7 +58,7 @@ def test_each_settings_page_holds_them_all(page, case):
             b = got.nth(i)
             other_name = page.evaluate(f"t('{PAGES[other][1]}')")
             assert b.is_visible() and b.locator("svg.ni").count() == 1, f"{other} with its icon on {view}"
-            assert b.get_attribute("title") == other_name and b.evaluate("(e) => e.textContent.trim()") == other_name, \
+            assert b.get_attribute("data-tip") == other_name and b.evaluate("(e) => e.textContent.trim()") == other_name, \
                 f"{other} named {other_name}"
             here = other == view
             assert (b.get_attribute("aria-current") == "page") == here, f"only {view} marked current on its page"

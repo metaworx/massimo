@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -23,8 +24,8 @@ import (
 // The known answers of what the box's CA key makes (AP ServerTrust v1.1,
 // Block 4), in the one vector file of the key file's derivations
 // (internal/store/identitykey_vector_test.go), which the app's tests read
-// too: the CA's subject, key identifier and limit, and a hand-over
-// statement.
+// too: the CA's subject, key identifier and limit, a hand-over statement
+// and the statement of a new key (AP ServerTrust v1.2, Block 12).
 const vectorFile = "../store/testdata/identity_key_vector.json"
 
 // certVector is the vector file's "certificates".
@@ -49,6 +50,18 @@ type certVector struct {
 		Text        string `json:"text_base64"`
 		Signature   string `json:"signature_base64"`
 	} `json:"statement"`
+	// NewKey is the statement of the kind "ca", which the CA key above
+	// signs: it names a new CA key, whose private half is here for a test
+	// that makes certificates under it.
+	NewKey struct {
+		NodeID     string `json:"node_id"`
+		Day        string `json:"day"`
+		PrivateHex string `json:"new_private_hex"`
+		PublicSPKI string `json:"new_public_spki_der_base64"`
+		Print      string `json:"new_fingerprint"`
+		Text       string `json:"text_base64"`
+		Signature  string `json:"signature_base64"`
+	} `json:"new_key"`
 }
 
 // vectorCA is the CA key of the vector file.
@@ -91,11 +104,12 @@ func readVector(t *testing.T) (vectorCA, *ecdsa.PrivateKey, []byte) {
 // deliberate change needs it.
 func writeVector(t *testing.T) {
 	t.Helper()
-	_, key, spki := readVector(t)
+	was, key, spki := readVector(t)
 	var v certVector
 	v.Note = "Made from the CA key above (docs/store.md, \"The box's certificate authority\"; docs/api-v1.md, \"Key statements\"): " +
 		"the CA certificate's subject, subject key identifier and limit for the short name and the added names (server authentication the one purpose), " +
-		"and a hand-over statement signed by the key of the certificate given."
+		"a hand-over statement signed by the key of the certificate given, and the statement of a new key, signed by the CA key, " +
+		"which names a second CA key, made up for the tests."
 	subject, err := caSubject(&key.PublicKey)
 	if err != nil {
 		t.Fatal(err)
@@ -129,6 +143,36 @@ func writeVector(t *testing.T) {
 	s.Kind, s.NodeID, s.Day = StatementCertificate, testNode, "2026-12-14"
 	s.Certificate, s.Signature = list[0].Certificate, list[0].Signature
 	s.Text = base64.StdEncoding.EncodeToString([]byte(list[0].Text))
+
+	// The hand-over statement stays as it is where there is one, since its
+	// certificate is made at random.
+	if was.Certificates.Statement.Text != "" {
+		v.Statement = was.Certificates.Statement
+	}
+	fresh, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newSPKI, err := x509.MarshalPKIXPublicKey(&fresh.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	private, err := fresh.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	of := t.TempDir()
+	if err := SignNewKeyStatement(of, testNode, key, newSPKI, slog.New(slog.DiscardHandler), day); err != nil {
+		t.Fatal(err)
+	}
+	signed, err := Statements(of)
+	if err != nil || len(signed) != 1 {
+		t.Fatal(signed, err)
+	}
+	n := &v.NewKey
+	n.NodeID, n.Day = testNode, "2026-12-14"
+	n.PrivateHex, n.PublicSPKI, n.Print = hex.EncodeToString(private), base64.StdEncoding.EncodeToString(newSPKI), KeyFingerprint(newSPKI)
+	n.Signature, n.Text = signed[0].Signature, base64.StdEncoding.EncodeToString([]byte(signed[0].Text))
 
 	section, err := json.MarshalIndent(v, "  ", "  ")
 	if err != nil {
@@ -198,5 +242,48 @@ func TestServerTrustVector(t *testing.T) {
 	sum := sha256.Sum256(text)
 	if pub, ok := cert.PublicKey.(*ecdsa.PublicKey); !ok || !ecdsa.VerifyASN1(pub, sum[:], sig) {
 		t.Error("the vector's signature does not verify")
+	}
+}
+
+// The vector's statement of a new key: the lines spelled out, the CA key's
+// signature, and that a restore takes it.
+func TestNewKeyStatementVector(t *testing.T) {
+	t.Parallel()
+	file, key, spki := readVector(t)
+	n := file.Certificates.NewKey
+	newSPKI, err := base64.StdEncoding.DecodeString(n.PublicSPKI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := hex.DecodeString(n.PrivateHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := x509.MarshalPKIXPublicKey(&fresh.PublicKey); err != nil || !bytes.Equal(got, newSPKI) || KeyFingerprint(got) != n.Print {
+		t.Errorf("the new CA key of the vector: %v", err)
+	}
+	text, err := base64.StdEncoding.DecodeString(n.Text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"massimo key statement v1", "ca", testNode, file.CA.Print, n.PublicSPKI, n.Day}
+	if string(text) != strings.Join(want, "\n") {
+		t.Errorf("statement lines %q", strings.Split(string(text), "\n"))
+	}
+	sig, err := base64.StdEncoding.DecodeString(n.Signature)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(text)
+	if !ecdsa.VerifyASN1(&key.PublicKey, sum[:], sig) {
+		t.Error("the vector's signature does not verify with the CA key")
+	}
+	s := Statement{Text: string(text), Signature: n.Signature, Key: base64.StdEncoding.EncodeToString(spki)}
+	if !holdsFor(s, testNode) || holdsFor(s, "another node") {
+		t.Error("holdsFor")
 	}
 }

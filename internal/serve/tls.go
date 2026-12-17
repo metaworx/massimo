@@ -213,6 +213,17 @@ func Supplied(o TLS, dataDir string) (certs.Supplied, error) {
 	return src, nil
 }
 
+// PublicHosts are the host names of o's public certificate as it can be
+// read now, for a command beside the server (massimo link); none where o
+// names no public certificate.
+func PublicHosts(o TLS, dataDir string) ([]string, error) {
+	src, err := publicSource(o, dataDir, slog.New(slog.DiscardHandler))
+	if err != nil || src == nil {
+		return nil, err
+	}
+	return certs.HostNames(src.Status().Names), nil
+}
+
 // BoxNames are the names of the box's own certificate, listen the API's
 // address: the box's own, extra, and, where node is known, the host name
 // the announcement gives it, which the announced url= names without a

@@ -20,8 +20,9 @@ package server
 // POST /api/v1/cubes/{sn}/clock (capability cubes, D2-A) is the remedy: a
 // v: with the server's time and the Cube's own time-zone rules
 // (cube.CmdSetTime), which the Cube answered A: on the test Cube and then
-// pushed to its devices by radio on its own (docs/cube-protocol.md): about
-// 8 points of the duty cycle per device (D13-A). The queue holds the
+// pushed to its devices by radio on its own (docs/cube-protocol.md): 1
+// point of the duty cycle per device that answers and 3 per silent one
+// (D19-D). The queue holds the
 // command, as radio traffic of its own (engine.Command.Radio), for its
 // normal holds alone, a duty cycle at its limit and too few memory slots,
 // not until the duty cycle has room for the estimate, which held the
@@ -53,10 +54,15 @@ const (
 	// be at a greeting before the warning: wider than the minutes NTP
 	// takes, narrower than a programme's step.
 	clockLimit = 5 * time.Minute
-	// clockPointsPerDevice is the duty cycle a v: with the time is
-	// expected to cost per device of the Cube, in points: 15 for two
-	// devices within a minute on the test Cube (D13-A).
-	clockPointsPerDevice = 8
+	// clockPointsAnswering and clockPointsSilent are the duty cycle a v:
+	// with the time is expected to cost per device of the Cube, in points,
+	// for a device the Cube holds a valid state for and for one it does
+	// not (D19-D). Seven readings on the test Cube, firmware 1.1.3, put a
+	// device that answers at about 1 point and a silent one at about 2½
+	// to 3 (docs/cube-protocol.md, "The Cube's clock pushed to its
+	// devices").
+	clockPointsAnswering = 1
+	clockPointsSilent    = 3
 	// clockTimeout bounds the request, its wait in the queue's holds
 	// included, as a wakeup's is (wakeup_api.go).
 	clockTimeout = 2 * time.Minute
@@ -105,10 +111,11 @@ func (s *Server) cubeClockNow() time.Time {
 	return time.Now()
 }
 
-// clockEstimate is what setting the clocks of a Cube with devices is
-// expected to cost of its duty cycle, in points (D13-A).
-func clockEstimate(devices int) int {
-	return devices * clockPointsPerDevice
+// clockEstimate is what setting the clocks of a Cube is expected to cost
+// of its duty cycle, in points, from the devices that answer and the ones
+// that are silent (D19-D; view.Answers).
+func clockEstimate(answering, silent int) int {
+	return answering*clockPointsAnswering + silent*clockPointsSilent
 }
 
 // clockRoom is the room the Cube's duty cycle leaves below the queue's
@@ -257,7 +264,8 @@ func (rt *runtime) clockState() *clockOff {
 // greeting brought its time-zone rules; else the v: with the server's
 // time through the queue, held for the queue's normal holds alone (D16-A),
 // and 200 with whether the Cube accepted it, the line sent, the
-// time it carries, the devices and the estimate, and the budget the Cube
+// time it carries, the devices, how many answer and how many are silent,
+// and the estimate, and the budget the Cube
 // last reported (an A: carries none). The queue's error is the command's
 // (commandError).
 func (s *Server) setCubeClock(w http.ResponseWriter, r *http.Request) error {
@@ -280,7 +288,8 @@ func (s *Server) setCubeClock(w http.ResponseWriter, r *http.Request) error {
 		return refuse(http.StatusServiceUnavailable, codeCubeNotConnectedYet)
 	}
 	_, devices := view.Counts(snap, rt.hidden())
-	estimate := clockEstimate(devices)
+	answering, silent := view.Answers(snap, rt.hidden())
+	estimate := clockEstimate(answering, silent)
 	// stamp builds the line with the server's time now, by the rules the
 	// Cube has then.
 	stamp := func() (cube.Message, time.Time, error) {
@@ -324,10 +333,10 @@ func (s *Server) setCubeClock(w http.ResponseWriter, r *http.Request) error {
 	mu.Unlock()
 	accepted := len(res.Replies) == 1 && res.Replies[0].Type == 'A'
 	if accepted {
-		s.clockSet(r, rt, line, when, devices, estimate, res.Budget)
+		s.clockSet(r, rt, line, when, devices, answering, silent, estimate, res.Budget)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "accepted": accepted, "line": line.String(), "time": when.UTC().Format(time.RFC3339),
-		"devices": devices, "estimate_pct": estimate, "budget": res.Budget})
+		"devices": devices, "devices_answering": answering, "devices_silent": silent, "estimate_pct": estimate, "budget": res.Budget})
 	return nil
 }
 
@@ -335,8 +344,9 @@ func (s *Server) setCubeClock(w http.ResponseWriter, r *http.Request) error {
 // devices with it, for the request's user and command, and reads the
 // clock back later. Its summary keeps the duty cycle the Cube reported
 // before, so that the push's cost can be read from the read-back's.
-func (s *Server) clockSet(r *http.Request, rt *runtime, line cube.Message, at time.Time, devices, estimate int, b cubelan.Budget) {
-	summary := map[string]any{"line": line.String(), "time": at.UTC().Format(time.RFC3339), "devices": devices, "estimate_pct": estimate}
+func (s *Server) clockSet(r *http.Request, rt *runtime, line cube.Message, at time.Time, devices, answering, silent, estimate int, b cubelan.Budget) {
+	summary := map[string]any{"line": line.String(), "time": at.UTC().Format(time.RFC3339), "devices": devices,
+		"devices_answering": answering, "devices_silent": silent, "estimate_pct": estimate}
 	if !b.UpdatedAt.IsZero() {
 		summary["duty_pct"] = b.DutyCyclePct
 	}

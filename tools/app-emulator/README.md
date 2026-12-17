@@ -171,12 +171,19 @@ in slot 0 `a` on `127.0.0.1:9443` and `b` on `127.0.0.1:9444` (`APP_EMU_API_PORT
 below, "The ports"), each in a temporary directory of its own with its store,
 `MASSIMO_ENV_FILE=/dev/null`, so that nothing of the checkout's `.env` is read,
 over HTTPS with the certificate the server's own CA signs at its start,
+which names `10.0.2.2` too, the emulator's name for the host's loopback,
+for `AddLinkTest`'s links, since a link holds no loopback address,
 against a fake Cube of its own with the UI suite's greeting (`tools/ui-test/greeting.txt`,
 the serial `KEQ0000100`), with no proxy,
 no announcement and no search but at its fake Cube.
 The owner's key, the servers' `MASSIMO_API_TOKEN`, is made for the run;
 the user `tester` (role operator) signs in with a password.
-The fingerprint each server's log names as it makes its certificate is checked
+Server `b` takes a new key before it starts (`massimo store new-key`),
+its old CA's public key handed to the tests as `massimoOldCaB`:
+`ServerCaTest` follows it from that CA to the new one by the statement the old
+key signed.
+The fingerprint each server's log names as it makes its certificate
+(for `b` the certificate's file) is checked
 against the one it answers with, and handed to the tests,
 which compare it with the app's fingerprint sheet and pin it to read the audit.
 The directories go at the end of the run.

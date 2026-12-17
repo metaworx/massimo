@@ -53,7 +53,7 @@ func TestStoreRestoreNamesTheKeyFile(t *testing.T) {
 		return out.String() + notes.String(), err
 	}
 	fresh := t.TempDir()
-	storekit.Open(t, fresh).Close()
+	storekit.Box(t, fresh).Close()
 	before, _ := os.ReadFile(store.IdentityKeyPath(fresh))
 
 	if _, err := restore(fresh, restoreArgs{plan: true}); err != nil {

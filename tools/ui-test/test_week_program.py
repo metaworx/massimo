@@ -5,7 +5,7 @@ AP HomeAssistant v1.0, Block 3): the days edited together, "only this
 day", the copy to other days, the resets, the 13 switch points and the
 day's bar. Nothing is sent: each test leaves the editor with Cancel, and
 the fake Cube's programme stays as the other tests expect it."""
-from helpers import safe_route, wait_until, first_tile, config_tab
+from helpers import lacking_tooltip, safe_route, wait_until, first_tile, config_tab
 
 DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
@@ -48,6 +48,9 @@ def test_week_program_is_the_element(page, case):
     for part in (".prog-days", ".prog-bar", ".prog-points", ".day-copy", ".prog-note"):
         assert editor.locator(part).count() == 1, f"the editor draws {part}"
     assert tile.locator(".config-body form .actions .prog-reset-day").count() == 1, "the resets are in the form's footer"
+    seen, wrong = lacking_tooltip(page, "the programme tab")
+    assert not wrong, "the − and + of a switch point have the page's tooltip, not a title (AP UiCleanup, Block 9):\n" + "\n".join(wrong)
+    assert any(at.startswith("button.step.small") for at in seen), f"the switch points' − and + were looked at: {seen}"
     leave(tile)
 
 

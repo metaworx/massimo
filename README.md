@@ -72,6 +72,8 @@ on a document under `docs/` that is not).
   through the proxy today and with an integration of its own later
 - [docs/reverse-proxy.md](docs/reverse-proxy.md):
   `massimo serve` behind a reverse proxy
+- [docs/ca.md](docs/ca.md): the box's certificate authority in a browser:
+  installing it, what that lets it do, and the exception instead
 - [docs/oidc.md](docs/oidc.md): signing in through an OpenID Connect
   provider such as Nextcloud, Google or Microsoft
 
@@ -780,10 +782,21 @@ in `massimo config` or in `massimo tls show` on the box,
 before signing in, as the page asks (`/healthz` carries it too,
 but over the connection in question).
 A browser that has the CA installed warns no more,
-also after a renewal or a new address:
-`massimo tls ca massimo-ca.crt` writes the CA certificate
-(`massimo tls show` prints its fingerprint and the names it may sign);
-import that file as a trusted authority for websites.
+also after a renewal or a new address.
+It then takes, inside that limit, whatever the CA's key signed:
+whoever takes the box's key file, or a backup that holds it,
+can pose to it as any host there,
+your router among them,
+which the browser's exception for the one certificate does not allow.
+So install it only where the limit was seen applied:
+Windows, macOS, desktop Linux and Safari on iOS 27 or newer.
+**On Android use the app, and install no CA certificate.**
+System settings → **System info** shows the CA's fingerprint and its limit
+and offers the certificate for download (`/ca.crt`, without a sign-in),
+and `massimo tls ca massimo-ca.crt` writes it on the box
+(`massimo tls show` prints its fingerprint, to compare before installing,
+and the names it may sign);
+[docs/ca.md](docs/ca.md) has the steps for each system.
 A CA certificate made again, for a new name or by `-renew`, is installed again.
 A box whose address changed gets a new certificate with
 `massimo tls self-signed`, which a running server takes up at once.
@@ -1175,6 +1188,30 @@ through the running service, or on the store with the service stopped:
 a new box, without a regular user or a key, takes no backup of itself first,
 and the command says so.
 
+### A stolen key
+
+Where the key file, `identity.key`, or a copy of the box's data may be in other
+hands, stop the service and give the box a new key:
+
+    sudo systemctl stop massimo
+    sudo -u _massimo massimo store new-key
+    sudo systemctl start massimo
+
+It seals the sealed secrets again, removes every password and ends every
+sign-in, and makes a new CA certificate and push key; API keys stay.
+Then set the owner's password
+(`sudo -u _massimo massimo user passwd <name>`),
+and in every browser that installed the old CA certificate remove it and
+install the new one (`massimo tls ca <file>`).
+The app follows by itself on the LAN,
+and a browser with notifications subscribes again when the page is next opened.
+**A copy of the old key file still opens the secrets of every backup and copy
+of the store made before:**
+change those secrets where they are issued,
+and where the copy came with a backup or the data directory,
+reissue the public certificate and change the settings file's secrets too.
+What else to do: [docs/server.md](docs/server.md), "A stolen key".
+
 ### Screenshots
 
 The web UI against the fake Cube, light and dark,
@@ -1363,6 +1400,21 @@ On the box of a running `serve` the Cube answers `serve`'s port:
 give the serial with `-sn` there, and the answer to `R` goes to `serve`.
 
 ```bash
+massimo link
+massimo link -no-qr
+```
+
+`link`, on the box that runs `serve`, prints the link that adds this server
+to the Android app, and on a terminal its QR code, for the first device:
+the phone's camera opens it, or it is pasted into the app's Add form,
+and no fingerprint is compared.
+It reads the store and the settings `serve` runs with
+(docs/api-v1.md, "The link");
+a box behind a reverse proxy sets `MASSIMO_PUBLIC_URL`
+for the link to carry that address.
+System info in the web UI and the app's Server info show the same.
+
+```bash
 massimo credits
 massimo credits preact
 ```
@@ -1481,6 +1533,8 @@ also while `serve` runs (copying `massimo.db` alone can miss the last writes,
 which are in `massimo.db-wal` until a checkpoint,
 at the latest at a clean stop),
 `store migrate` creates or migrates it without starting `serve`,
+`store new-key` gives the box a new key file in the place of a stolen one
+(["A stolen key"](#a-stolen-key)),
 and `store info` prints its schema version,
 node and row counts (also in the web UI, System settings → Maintenance → Store,
 as `massimo config`'s settings are under Settings in effect,

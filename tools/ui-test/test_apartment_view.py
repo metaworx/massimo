@@ -28,7 +28,7 @@ import copy
 import json
 
 from conftest import CUBE, api_call
-from helpers import (own_page, make_apartment, OPERATOR_PASSWORD, sign_in, sign_out_asked, answered, apartment_item, apartment_tile, apartment_with_rooms, choose_apartment, choose_cube, choose_dots, config_tab, cube_item, frames,
+from helpers import (own_page, TOAST, close_toasts, make_apartment, OPERATOR_PASSWORD, sign_in, sign_out_asked, answered, apartment_item, apartment_tile, apartment_with_rooms, choose_apartment, choose_cube, choose_dots, config_tab, cube_item, frames,
                      held_poll, held_stream, in_tile, first_thermostat_room, named_buttons, open_by_key, page_text, safe_route, scroll_width, sent_requests, settled,
                      show_view, stub_me, undo, wait_held, wait_log_live, wait_until, LEAVING_DIALOG)
 
@@ -381,8 +381,8 @@ def test_the_cube_stream_serves_the_cube_while_an_apartment_is_shown(page, case,
             n = {"kind": "window_open", "cube": CUBE, "device": "0a0102", "serial": "MEQ0000001", "device_name": "Window", "room": 3, "room_name": "Bath",
                  "values": {"minutes": 30}, "time": "2026-12-17T06:42:00Z", "url": "/"}
             page.evaluate(SEND, ["cube", "notification", {"notification": n}])
-            page.locator("#toast").wait_for(state="visible")
-            page.locator("#toast-close").click()
+            page.locator(TOAST).first.wait_for(state="visible")
+            close_toasts(page)
             # the apartment's own event changes its tile and is no line of the log
             cube = page.evaluate(f"state.rooms.find((r) => r.room_uid !== '{LOFT}').cube")
             lines = page.evaluate("window.__spy.calls.lines.length")

@@ -85,6 +85,12 @@ export interface PushSubscription {
   current: boolean;
 }
 
+export interface PushRenewal {
+  /** The SHA-256 of the old subscription's endpoint, in hexadecimal */
+  id: string;
+  label: string;
+}
+
 /**
  * queued, the request is running and nothing went to the Cube yet; sent, a step
  * went to the Cube, or the request was answered 202 and its run goes on;
@@ -1304,10 +1310,11 @@ export interface FailedSignIn {
   remote: string;
 }
 
-/** A reset of the user's own second factor that nobody has settled yet */
+/** A reset of the user's own second factor since the user last set one up */
 export interface FactorResetNotice {
   /**
-   * Its line's id in the log, which POST /api/v1/log/alerts/{id}/settle settles
+   * Its line's id in the log, which the page's dismissal names; the user does
+   * not settle it
    */
   id: number;
   /** @format date-time */
@@ -1384,10 +1391,15 @@ export interface Me {
    */
   failed_sign_ins?: FailedSignIn[];
   /**
-   * The resets of the user's second factor that nobody has settled yet, newest
-   * first; absent as failed_sign_ins is
+   * The resets of the user's second factor since the user last set one up,
+   * settled or not, newest first; absent as failed_sign_ins is
    */
   factor_resets?: FactorResetNotice[];
+  /**
+   * The newest of factor_resets, which My profile keeps saying until the user
+   * sets a factor up; absent where there is none
+   */
+  last_factor_reset?: FactorResetNotice;
   /**
    * The registered integration whose key it is; null for any other key, and on
    * an open server, which does not look at the key (mode open)
@@ -1587,8 +1599,9 @@ export interface WakeupResult {
 
 /**
  * The Cube's clock set (POST …/clock): whether the Cube answered the line
- * with A:, the line and the time it carries, the devices the estimate counts
- * and the estimate, and the budget the Cube last reported, an A: carrying none
+ * with A:, the line and the time it carries, the devices the estimate counts,
+ * how many answer and how many are silent, and the estimate, and the budget the
+ * Cube last reported, an A: carrying none
  */
 export interface ClockResult {
   ok: boolean;
@@ -1604,8 +1617,19 @@ export interface ClockResult {
   /** The devices the Cube shows, which the estimate counts */
   devices: number;
   /**
+   * Of devices, the ones the Cube holds a valid state for: 1 point each in the
+   * estimate
+   */
+  devices_answering: number;
+  /**
+   * Of devices, the ones with no valid state, out of date or with a link error:
+   * 3 points each in the estimate
+   */
+  devices_silent: number;
+  /**
    * What the Cube's sending of the time to its devices is expected to cost of
-   * its duty cycle, in points: about 8 per device
+   * its duty cycle, in points: 1 per device that answers, 3 per silent one (AP
+   * ClockWakeup v1.3, D19-D)
    */
   estimate_pct: number;
   budget?: Budget;
@@ -1793,6 +1817,19 @@ export interface ReloadResult {
   read_at: string;
 }
 
+/** The link that adds the server to the Android app, GET /api/v1/app-link */
+export interface AppLink {
+  /**
+   * The app's page with the server in the fragment; empty where the server has
+   * no address a phone could reach it at, or no store
+   */
+  link: string;
+  /** The link's QR code, a data URL of a PNG; empty where link is */
+  qr: string;
+  /** The addresses the link holds, in its order */
+  addresses: string[];
+}
+
 /** What System info shows, GET /api/v1/system */
 export interface SystemInfo {
   /** The build version with the Go details, as /healthz has it */
@@ -1827,6 +1864,44 @@ export interface SystemInfo {
    */
   started_at: string;
   tls?: CertStatus;
+  /**
+   * The box's own certificate authority, which signs the server's certificate
+   * where no public one is for the name asked; absent on a server without TLS
+   * or without a key file. A browser can install it (GET /ca.crt).
+   */
+  ca?: {
+    /**
+     * The SHA-256 of the CA certificate as browsers show it, to compare at an
+     * installation.
+     */
+    fingerprint: string;
+    /**
+     * The fingerprint of the CA's public key, as ca_fingerprint of CertStatus:
+     * what an app pins. It stays when the certificate is made again.
+     */
+    key_fingerprint: string;
+    /**
+     * When the CA certificate ends.
+     * @format date-time
+     */
+    not_after: string;
+    /**
+     * The DNS names the CA may sign for, each with the names below it, unless
+     * not_below says otherwise.
+     */
+    names: string[];
+    /**
+     * Names below which it may not sign, a public suffix among names: .box
+     * permits box alone.
+     */
+    not_below?: string[];
+    /** The address ranges it may sign for. */
+    addresses: string[];
+    /**
+     * Whether GET /ca.crt answers this caller: false behind a reverse proxy.
+     */
+    download: boolean;
+  };
   /**
    * The package manager that owns the binary (apt, brew), else what runs
    * the server: windows-service, systemd or launchd; other for a
@@ -2493,9 +2568,10 @@ export interface ServerProof {
 export interface KeyStatement {
   /**
    * What is signed, six lines joined by newlines: massimo key statement v1, the
-   * kind (certificate), the node id, the SHA-256 the app has pinned (of that
-   * certificate, as SHA256: and colon-separated hex), the CA's public key
-   * (SubjectPublicKeyInfo) in base64, the day.
+   * kind (certificate or ca), the node id, what the app has pinned (for
+   * certificate the certificate, as SHA256: and colon-separated hex; for ca the
+   * CA key before, as SHA256: and unpadded base64 of its SubjectPublicKeyInfo's
+   * SHA-256), the CA's public key (SubjectPublicKeyInfo) in base64, the day.
    */
   text: string;
   /**
@@ -2508,6 +2584,11 @@ export interface KeyStatement {
    * @format byte
    */
   certificate?: string;
+  /**
+   * For the kind ca, the CA key that signed, SubjectPublicKeyInfo in base64.
+   * @format byte
+   */
+  key?: string;
 }
 
 export interface Cube {
@@ -2644,9 +2725,20 @@ export interface Cube {
   };
   /**
    * What setting the Cube's clock and its devices' (POST …/clock) is expected
-   * to cost of its duty cycle, in points: about 8 per device it shows
+   * to cost of its duty cycle, in points: 1 per device that answers, 3 per
+   * silent one (AP ClockWakeup v1.3, D19-D)
    */
   clock_estimate_pct: number;
+  /**
+   * The devices the Cube shows that it holds a valid state for: 1 point each in
+   * clock_estimate_pct
+   */
+  clock_devices_answering: number;
+  /**
+   * The devices the Cube shows with no valid state, out of date or with a link
+   * error: 3 points each in clock_estimate_pct
+   */
+  clock_devices_silent: number;
   /**
    * The room the Cube's duty cycle leaves below the queue's limit, at which
    * radio commands wait (95 %), in points, by the budget it last reported: what
@@ -3606,8 +3698,8 @@ export interface ServerBackupList {
     /**
      * While the warning is open, but for a new_key: any backup made before
      * still holds the key file; the keys derived from it, the box's CA
-     * included, are known to whoever can open one; a new key, a later release's
-     * command, closes that
+     * included, are known to whoever can open one; a new key closes that
+     * (massimo store new-key, with the server stopped)
      */
     note?: string;
   };
@@ -3836,6 +3928,12 @@ export interface ServerRestoreRequest {
   env?: boolean;
   /** Put the backup's TLS files where this server keeps its own */
   tls?: boolean;
+  /**
+   * report.accounts_only.hash of the plan: it confirms what users and sign-in
+   * and integrations of a restricted backup bring back (docs/store.md, "A
+   * backup from before the box's key")
+   */
+  accounts_confirm?: string;
 }
 
 export interface ServerRestoreReport {
@@ -3868,6 +3966,59 @@ export interface ServerRestoreReport {
   /** Sealed secrets that did not open, each to be entered again */
   secrets_lost?: number;
   cubes?: ServerRestoreCube[];
+  /**
+   * For a restricted backup, what it adds that is not here (docs/store.md, "A
+   * backup from before the box's key"); absent for any other
+   */
+  accounts_only?: {
+    accounts?: {
+      name?: string;
+      display_name?: string;
+      role?: string;
+      /**
+       * The name of the role the account gets here, as this server has it;
+       * empty for a built-in role under its own name
+       */
+      role_name?: string;
+      /** The role comes with the account, without capabilities */
+      new_role?: boolean;
+      disabled?: boolean;
+      /** When the account ends; absent for one that does not */
+      expires_at?: string;
+    }[];
+    /** Sign-in providers, added disabled, without their client secret */
+    providers?: {
+      key?: string;
+      name?: string;
+      issuer?: string;
+      client_id?: string;
+      scopes?: string;
+      /** Empty for any */
+      auto_domains?: string[];
+      groups_claim?: string;
+      /** Empty for any */
+      allowed_groups?: string[];
+    }[];
+    /** Roles the accounts need that are not here, added without capabilities */
+    roles?: string[];
+    /** Integrations added disabled and without keys */
+    integrations?: {
+      name?: string;
+      kind?: string;
+      url?: string;
+      instance_id?: string;
+      app_version?: string;
+      /**
+       * The integration's own users that come with it, by their display names
+       */
+      users?: string[];
+    }[];
+    /**
+     * What accounts_confirm takes: over every value users, sign-in and
+     * integrations would write
+     */
+    hash?: string;
+  };
 }
 
 export interface ServerRestoreCount {
@@ -3942,6 +4093,20 @@ export interface ServerRestorePlan {
   env?: boolean;
   /** The TLS files it holds */
   tls?: number;
+  /**
+   * The backup names this box and is not signed with its current key: nothing
+   * of it that lets someone in is restored
+   */
+  restricted?: boolean;
+  /** Why the backup's identity cannot be taken; empty where it can */
+  identity_refused?: string;
+  /**
+   * The code of identity_refused, where it has one (docs/api-v1.md, "Error
+   * codes")
+   */
+  identity_refused_code?: string;
+  /** The params of identity_refused_code, by name */
+  identity_refused_params?: Record<string, unknown>;
   /**
    * Why the env file could not be put in place on this server, asked for or
    * not; empty where it could or the backup holds none

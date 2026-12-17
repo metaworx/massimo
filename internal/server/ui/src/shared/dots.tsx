@@ -57,7 +57,7 @@ export function Dots({ label, title, cls, summaryCls, summaryRef, busy, onClick,
 }) {
   if (!toChildArray(children).length) return null;
   return (
-    <Dropdown cls={cls ? "dots " + cls : "dots"} summaryCls={summaryCls} summaryRef={summaryRef} label={label} title={title} busy={busy} arrows={MENU_BUTTONS}
+    <Dropdown cls={cls ? "dots " + cls : "dots"} summaryCls={summaryCls} summaryRef={summaryRef} label={label} title={title} icon busy={busy} arrows={MENU_BUTTONS}
       focusBack onClick={onClick} onOpen={onOpen} onClose={onClose} summary="⋯">
       {children}
     </Dropdown>

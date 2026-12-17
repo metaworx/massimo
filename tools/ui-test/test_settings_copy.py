@@ -7,7 +7,7 @@ copyable; Sign-in providers and Integrations explained in their heads;
 Maintenance in the owner's order, its titles alike."""
 import json
 
-from helpers import safe_route, show_view, wait_until, grant_clipboard
+from helpers import clipboard_holds, safe_route, show_view, wait_until, grant_clipboard
 
 AS = {"en": "as", "de": "als"}
 LISTENING = {"en": "listening", "de": "horcht"}
@@ -15,10 +15,6 @@ SYSTEM = {"version": "massimo v0.0.1-test (go1.26.0, linux/arm64)", "started_at"
           "os": "linux", "arch": "arm64", "hostname": "massimo-box", "client_ip": "192.0.2.20",
           "cube_proxies": [{"serial": "KEQ0000100", "discovery_serial": "KEQ0000999", "addr": "192.0.2.5:62910", "listening": True},
                            {"serial": "KEQ0000101", "addr": "192.0.2.6:62911", "listening": True}]}
-
-
-def copied(page, text):
-    return wait_until(page, "navigator.clipboard.readText().then((t) => t === %r)" % text, 3)
 
 
 def test_proxies_both_serials(page, case):
@@ -36,10 +32,10 @@ def test_proxies_both_serials(page, case):
             f"the Cube's serial, the discovery serial, the address ({first.inner_text()!r})"
         assert first.locator(".copy-icon").count() == 3, "each with its copy icon"
         first.locator(".copy-icon").nth(1).click()
-        assert copied(page, "KEQ0000999"), "the discovery serial copies"
+        assert clipboard_holds(page, "KEQ0000999"), "the discovery serial copies"
         page.evaluate("navigator.clipboard.writeText('')")
         first.locator(".copy-icon").nth(0).click()
-        assert copied(page, "KEQ0000100"), "the Cube's serial copies"
+        assert clipboard_holds(page, "KEQ0000100"), "the Cube's serial copies"
         assert lines.nth(1).inner_text().split() == ["KEQ0000101", "192.0.2.6:62911", LISTENING[case.lang]], "none where it answers no discovery"
     finally:
         page.unroute("**/api/v1/system")
@@ -55,7 +51,7 @@ def test_callback_copies(page, case):
         cell = page.locator("#providers-callback")
         assert cell.inner_text().strip() == url, "the redirect URI"
         cell.locator(".copy-icon").click()
-        assert copied(page, url), "copies by its icon"
+        assert clipboard_holds(page, url), "copies by its icon"
     finally:
         show_view(page, "tiles")
 

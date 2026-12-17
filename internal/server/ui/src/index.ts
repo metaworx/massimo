@@ -68,10 +68,16 @@ import type { Passed, Step } from "./shared/second";
 import { askUnlock, closeUnlock } from "./signin/Unlock";
 import { suggestPassword } from "./shared/suggest";
 import { newSession, session, stillSession } from "./shared/session";
-import { fmtShortTime } from "./shared/time";
+import { fmtShortTime, speedHost } from "./shared/time";
+import { type ToastPart, toastParts } from "./shared/toast";
+import { mountToasts } from "./shared/toasts";
+import { stayHost } from "./shared/toaststore";
+import { mountTooltip } from "./shared/tooltip";
 
 /** The parts the plain code calls, by region. */
 export interface MassimoParts {
+  /** The messages at the page's foot (shared/toast.ts), which showToast of components.js calls. */
+  toast: ToastPart;
   /** The page's language changed (app.js applyLanguage): every part draws its texts again. */
   language(): void;
   /** The icons chosen for the window and the radio changed (theme.js redrawSigns): every sign draws them again. */
@@ -180,6 +186,9 @@ declare global {
 }
 
 helpHost(helpOpen); // the page keeps the explanations shown (app.js); the parts and the plain buttons share its set
+// the reading speed and "Messages stay until closed" are the settings in effect (app.js)
+speedHost(() => state.settings.readingSpeed);
+stayHost(() => state.settings.toastStay);
 // The password's dialog and the second step's forms ask the page's scripts through this host (shared/host.ts);
 // the apps' connect page passes its own with each ask.
 setWebHost({
@@ -216,6 +225,7 @@ register("hostWord", hostWord);
 register("suggestPassword", suggestPassword);
 register("apiDuration", apiDurationLabel);
 register("fmtShortTime", fmtShortTime);
+register("toast", toastParts);
 register("askPassword", askPassword);
 register("askCode", askCode);
 register("askUnlock", askUnlock);
@@ -258,3 +268,6 @@ register("signedOut", () => {
   signinSignedOut();
 });
 window.MassimoParts = parts as unknown as MassimoParts;
+mountToasts();
+mountTooltip();
+toastsReady(); // the calls made before the parts ran (components.js)

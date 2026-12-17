@@ -377,6 +377,7 @@ async function loadMeAndPreferences() {
   } finally {
     MassimoParts.signIn.settled(); // the first reads after a sign-in of the card settled: its secrets go (ui/src/signin/)
   }
+  MassimoParts.notify.renew(); // ui/src/notify/: subscribed again where the server's push key is new
 }
 
 // whoIs names who the page is signed in as, from /me: a user by name,
@@ -459,7 +460,7 @@ async function forgetSession(synced) {
   heldNow = null; // and what a sign-in on this page held of them
   forgetNotSent();
   MassimoParts.rooms.closeHouse();
-  hideToast(); // components.js: nothing a toast says of the user who left stays
+  clearToasts(); // components.js: nothing a message says of the user who left stays, one that would stay until closed neither
   closeEvents();
   clearCubeData(); // app.js: nothing of this session behind the sign-in; the poll stops
   MassimoParts.pages.showView("tiles", "replace");
@@ -839,6 +840,7 @@ function afterLogin(read = true) {
     .finally(() => MassimoParts.signIn.settled()) // the first reads after the sign-in settled: the card's secrets go (ui/src/signin/)
     .then(() => {
       settleApartment(); // app.js: the apartment chosen last, for a holder of apartments and read, as the page's start settles it
+      MassimoParts.notify.renew(); // ui/src/notify/
       startPolling(); // app.js: stopped where another user's sign-in forgot the session
       refresh().then((fresh) => {
         if (!fresh) return; // answered after the session ended: the next sign-in starts the data again

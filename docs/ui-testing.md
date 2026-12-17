@@ -91,7 +91,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `named_buttons`:
   every button of the page has an accessible name.
 - `ax_name`:
-  the accessible name Chromium gives an element, as a screen reader is told it.
+  the accessible name Chromium gives an element, as a screen reader is told it,
+  or its accessible description (`what`).
+- `lacking_tooltip`:
+  the icon-only buttons and summaries the page shows now, each with the page's
+  tooltip (`data-tip`), a name and no `title`, and what is wrong with any that has not
+  ("The tooltip of an icon-only button").
 - `found_text`:
   the text of the found-Cubes line in a language.
 - `open_found`:
@@ -315,6 +320,17 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   and, while a modal dialog is open, inside it.
 - `wait_bubble_foot`:
   waits until the bubble says a text at its foot.
+
+**helpers.py, the tooltip**
+
+- `tooltip`:
+  the page's tooltip while it shows (`shared/tooltip.tsx`).
+- `tooltip_at`:
+  where the tooltip shows against an element, "above" or "below" it
+  (inside the window, centred on it where the window lets it, in its modal dialog),
+  its text the element's `data-tip`.
+- `tip_of`:
+  the text of an element's tooltip, its `data-tip`.
 
 **helpers.py, one moment**
 
@@ -986,9 +1002,19 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `open_house`:
   the House panel opened with AUTO.
 - `toast_gone`:
-  waits until the page's toast is hidden.
+  waits until no message is shown at the page's foot.
 - `toast_says`:
-  waits until the page's toast shows the text of a key in the page's language.
+  waits until a message at the foot has the text of a key in the page's language.
+- `wait_toast`:
+  waits until a message says a text, an error or not and of a kind where given,
+  and returns what it says, read at the same look,
+  since a message read goes by itself.
+- `close_toasts`:
+  closes every message by its ×, which at 390 px covers what is under it.
+- `reading_ms`:
+  how long reading a text takes at a speed, as `autoMs` of the page has it.
+- `clipboard_holds`:
+  waits until the clipboard holds a value, what a copy just pressed put there.
 
 **conftest.py, the integrations the pages show**
 
@@ -1051,6 +1077,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 
 - `OWNER_PASSWORD`, `OPERATOR_PASSWORD`:
   the passwords of the test's owner and operator.
+- `TOAST`:
+  a message's card at the page's foot, the newest first.
+- `CHARS_PER_SECOND`:
+  the characters a second each reading speed reads.
 - `FAKE_BRIDGE`:
   the script that gives a page the app's bridge.
   ("The near-copies of helpers")
@@ -1088,6 +1118,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `FIELD_CHANGES`, `BUBBLE`, `BUBBLE_STATUS`, `BUBBLE_AT`, `BUBBLE_FOOT`,
   `BOXES`, `FOLD_TOGGLE`, `ANIMATIONS_DONE`: the page scripts of `commit_field`,
   the bubble, `boxes`, the folds and `animations_done`.
+- `TOOLTIP`, `TOOLTIP_AT`, `ICON_ONLY`: the page scripts of `tooltip`,
+  `tooltip_at` and `lacking_tooltip`.
 - `PROOF_HEADER`, `ASK_OPEN`:
   the header of a password's proof and the selector of the dialog that asks.
 - `REPAIR_BUDGET`:
@@ -1257,15 +1289,14 @@ Block 7):
   "Copied" on a copy control (`copied`, 1400 ms, `copied()` of `components.js`),
   which a copy,
   the page shown again and its reads did not fit in (`test_maint_updates.py`);
-  the toast (`toast`, 8 to 30 s), checked after an axe run,
-  or taken back by its ×, Show or a probe,
-  which its own time would take back too (`test_notifications.py`,
-  `test_discover.py`, `test_connect.py`); the settings' push (`push`,
+  the messages at the foot (`toast`, at most 15 s;
+  the hold holds every message's time, and at its end takes away those that have one),
+  checked after an axe run (`test_notifications.py`); the settings' push (`push`,
   a second after a change or a dismissed sign-in,
   `schedulePreferences` of `login.js`),
   which a test's later read must come before (`test_sign_in_resend.py`).
   The page sets its timer as always and an observer clears it at once,
-  so nothing else of the page stops: a later copy, a × on the toast,
+  so nothing else of the page stops: a later copy, a × on a message,
   a sign-in that takes the push go as they do;
   at the end what was held goes at once, as its timer would have by then.
   A look right after the wait that saw a state, within its time, holds nothing,
@@ -1597,6 +1628,28 @@ Block 7):
   the lines measured by a range over the text,
   which gives them where a flex item made the text a block,
   too (`test_users.py`, `test_settings.py`).
+- **The tooltip of an icon-only button** (`tooltip`, `tooltip_at`, `tip_of`,
+  `lacking_tooltip`, `ax_name` of `helpers.py`, AP UiCleanup, Block 9;
+  `test_tooltip.py`, and a test of the same name on the connect page,
+  the sign-in card and the week programme editor):
+  the tooltip is the page's own box (`shared/tooltip.tsx`),
+  shown by the page's timers
+  (0.4 s after a real move of the mouse, 0.5 s of a held finger),
+  so that a test runs under the clock:
+  `@pytest.mark.clock`, `pause_clock`, the mouse moved onto the button,
+  `page.clock.run_for`;
+  a touch test marks `browser_context_args(has_touch=True)` and touches through
+  the browser's own (`Input.dispatchTouchEvent`),
+  the page's clock running its timer.
+  `tooltip(page)` gives the box while it shows, `tooltip_at(page, sel)` says
+  "above" or "below" the button of `sel`, inside the window and, in a modal dialog, in it,
+  its text the button's `data-tip`;
+  `lacking_tooltip(page, where)` looks at every icon-only button and summary
+  the page shows now and names what has no `data-tip`, no name, a `title` of the
+  browser's beside it, or a tip that is neither its description nor its name.
+  A test of a button reads its tooltip from `data-tip`, never from `title`.
+  The browser's own hover follows a scroll a moment after it
+  (`:hover` waited for with `wait_until`), and its scroll event comes with its next frame.
 - **The stream watched** (`Stream`, the fixture `stream`):
   every page of the page fixture has `PAGE_KIT` before its own scripts,
   which records each event the page's listeners take,
@@ -1788,7 +1841,7 @@ the server's and the test's, in order,
   `refused_line` waits for a text other than the one before its ask,
   `press` for a value other than the old one,
   `wait_toast` for the text of its own,
-  `close_toast` between two asks of the same text,
+  `close_toasts` between two asks of the same text,
   a copy empties the clipboard before each (`test_copy.py`, `test_connect.py`),
   and `wait_held` on one list is asked again after `answer_all`
   or `release_settings` emptied it.

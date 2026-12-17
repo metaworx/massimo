@@ -63,6 +63,22 @@ var (
 	codeServerIdentityKeyBad = errorCode("server_identity_key_bad", "identity_key does not read as a key file: give the text of identity.key")
 )
 
+// A restore of a restricted backup, one from before the box's key
+// (serverbackup, restricted.go): users and sign-in or integrations not
+// confirmed, another
+// list confirmed than what would come back, accounts for a server without
+// a user, and its env file, TLS files or identity asked (the owner's
+// decisions of 2026-12-16, D47-B and D50-A).
+var (
+	codeServerRestoreAccountsUnconfirmed = errorCode("server_restore_accounts_unconfirmed",
+		"this backup is from before this box's key: users, sign-in and integrations come back from it only without anything to sign in with, once you confirm the list of what comes back")
+	codeServerRestoreAccountsChanged = errorCode("server_restore_accounts_changed", "what would come back is not the list you confirmed; read it again")
+	codeServerRestoreAccountsNoUsers = errorCode("server_restore_accounts_no_users",
+		"the accounts would come back without a password, and this server has no user: it would ask for a sign-in that nobody has; add its owner first")
+	codeServerRestoreRestricted = errorCode("server_restore_restricted",
+		"this backup is from before this box's key, so nothing of it that lets someone in is restored: its env file, its TLS files and its identity stay out")
+)
+
 // A restore that cannot put a file of the backup in place, or did not
 // after the store's commit, and one whose restart did not start.
 var (
@@ -114,6 +130,10 @@ var sbResults = []sbOwn{
 	{serverbackup.ErrNoIdentityKey, codeServerRestoreNoIdentityKey},
 	{store.ErrKeyReplaced, codeServerRestoreKeyReplaced},
 	{store.ErrKeyMismatch, codeServerRestoreKeyWrong},
+	{store.ErrRestoreAccountsUnconfirmed, codeServerRestoreAccountsUnconfirmed},
+	{store.ErrRestoreAccountsChanged, codeServerRestoreAccountsChanged},
+	{store.ErrRestoreAccountsNoUsers, codeServerRestoreAccountsNoUsers},
+	{serverbackup.ErrRestrictedBackup, codeServerRestoreRestricted},
 }
 
 // sbOwnCode is the code and the params of the first error of table that

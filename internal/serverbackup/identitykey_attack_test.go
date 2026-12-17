@@ -80,7 +80,7 @@ func keylessBackupWith(t *testing.T, st *store.Store, r Recipient, rec store.Key
 // recordBackup crafts a backup of the layout with a key file, of st's
 // store with the record of keys set to rec, signed by signer, and with
 // the key file key in it where there is one.
-func recordBackup(t *testing.T, st *store.Store, r Recipient, rec store.KeyRecord, signer ed25519.PrivateKey, key []byte) string {
+func recordBackup(t *testing.T, st *store.Store, r Recipient, rec store.KeyRecord, signer ed25519.PrivateKey, key []byte, edits ...string) string {
 	t.Helper()
 	snap := t.TempDir()
 	if err := st.Backup(context.Background(), store.Path(snap)); err != nil {
@@ -93,6 +93,11 @@ func recordBackup(t *testing.T, st *store.Store, r Recipient, rec store.KeyRecor
 	b, _ := json.Marshal(rec)
 	if _, err := db.Exec(`UPDATE settings SET value = ? WHERE key = ?`, string(b), store.KeyRecordKey); err != nil {
 		t.Fatal(err)
+	}
+	for _, q := range edits {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
 	}
 	db.Close()
 	dump, err := os.ReadFile(store.Path(snap))
@@ -131,8 +136,18 @@ func TestKeylessBackupMergesNothing(t *testing.T) {
 		{Kind: store.KindSigning, PublicKey: base64.StdEncoding.EncodeToString(kept), Fingerprint: store.Fingerprint(kept), Day: "2026-12-01", Reason: store.FormerNewKey},
 		{Kind: store.KindSigning, PublicKey: base64.StdEncoding.EncodeToString(extra), Fingerprint: store.Fingerprint(extra), Day: "2026-12-02", Reason: store.FormerNewKey},
 	}
+	if _, err := victim.c.Store.AddUser(ctx, store.User{Name: "olga", Role: store.RoleOwner}, "olga's secret", 0); err != nil {
+		t.Fatal(err)
+	}
 	path := keylessBackupWith(t, victim.c.Store, r, crafted)
-	if _, err := victim.c.Restore(ctx, RestoreOptions{File: path, Key: keyFile, Scopes: []string{ScopeUsers}}); err != nil {
+	// signed by a stranger and naming this box: accounts only, confirmed
+	o := RestoreOptions{File: path, Key: keyFile, Scopes: []string{ScopeUsers}}
+	p, err := victim.c.Plan(ctx, o)
+	if err != nil || !p.Restricted || p.Report.AccountsOnly == nil {
+		t.Fatalf("plan: %v, restricted %v", err, p.Restricted)
+	}
+	o.AccountsConfirm = p.Report.AccountsOnly.Hash
+	if _, err := victim.c.Restore(ctx, o); err != nil {
 		t.Fatal(err)
 	}
 	got, _, _ := reopenSide(t, victim).KeyRecord(ctx)

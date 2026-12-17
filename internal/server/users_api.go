@@ -1293,14 +1293,23 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 // mayKeyOnly is who may remove the password of another regular user, Key
 // only, of the user c as it is now: a holder of users who outranks it (rankFail
 // says why not); and where the user has a second factor, which Key only takes
-// away, only whoever may reset it, by the very rule of a reset (mayReset,
-// D79-A of AP SecondFactor): a signed-in session that is not limited, never an
-// API key used directly, a key switched to manage users, the settings file's
+// away, only whoever holds users and may reset it, by the very rule of a reset
+// (mayReset, D79-A of AP SecondFactor): a signed-in session that is not
+// limited, never an API key used directly, a key switched to manage users, the settings file's
 // key or a call through an integration, which could otherwise strip the factor
 // and set a password of its own next (AP Dropdowns v1.6, Block 17). A user
 // without a factor is the rank rule's and users' alone.
 func (s *Server) mayKeyOnly(r *http.Request, c store.User, a access) error {
 	if c.HasFactor {
+		// users first: mayReset lets whoever may set the password through
+		// (AP SecondFactor v1.20, Block 31), and Key only stays users' alone
+		// (Dropdowns.D56-D)
+		if principalOf(r).limited {
+			return refuse(http.StatusForbidden, code2FAFullSession)
+		}
+		if !a.all || !a.ranks(c.Role) {
+			return a.rankFail(c.Role, "users")
+		}
 		return s.mayReset(r, c, a)
 	}
 	if !a.all || !a.ranks(c.Role) {

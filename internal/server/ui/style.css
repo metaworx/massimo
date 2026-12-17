@@ -196,7 +196,7 @@ body.signed-out .top-line > .nav,
 body.signed-out header.top > :not(.top-line),
 body.signed-out:has(#login-dialog[open]) header.top,
 body.signed-out main,
-body.signed-out #toast { display: none !important; }
+body.signed-out #toasts { display: none !important; }
 /* the sign-in's card in the middle of the window, at any width, as much
    room above it as below; a card taller than the window starts at its
    top and the page scrolls (AP MobileApp, Block 14: F27) */
@@ -268,8 +268,9 @@ body:not(.loading) #boot { display: none; }
 /* The bubble (components.js showBubble): a short text for a moment, fixed
    in the window above its control, where the script places it, or at the
    window's bottom centre above the safe area without one (.foot); as wide
-   as its text, 8 px inside the window's edges at most; over the toast. */
-.bubble {
+   as its text, 8 px inside the window's edges at most; over the messages
+   at the foot. The tooltip's box (below) is drawn alike. */
+.bubble, .tooltip {
   position: fixed;
   z-index: 60;
   width: max-content;
@@ -288,6 +289,20 @@ body:not(.loading) #boot { display: none; }
   left: 50%;
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
+}
+/* The tooltip of an icon-only button (ui/src/shared/tooltip.tsx): the
+   bubble's look, placed by popup.ts's across, 16 px inside the window's
+   edges at most, above the button or under it; its host, which moves into a
+   modal dialog for a button in one, is no box of the page's layout */
+.tooltip { max-width: calc(100% - 32px); }
+.tooltip-host { display: contents; }
+/* A button or summary with a tip: a long press on it shows the tip, so the
+   browser starts no callout and no selection from it, as it already does not
+   from a menu's summary; text outside such buttons stays selectable */
+button[data-tip], summary[data-tip] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .copy-pair { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
 .copy-pair > .mono { overflow-wrap: anywhere; }
@@ -628,6 +643,8 @@ body.scrolled #pending { display: none !important; }
 .sys-sub { border-top: 1px solid var(--line); padding: 8px 0; }
 .sys-sub > summary { gap: 2px 10px; align-items: baseline; }
 .sys-sub > summary > .muted { font-size: 0.85rem; }
+/* the code of the link that adds the server to the app: the PNG holds its own white margin */
+.app-link-qr { display: block; width: min(100%, 260px); height: auto; margin: 8px 0; }
 .sys-sub[open] > summary { margin-bottom: 6px; }
 /* the credits: an entry a fold as the store's (sys-sub), indented under
    its head, its licence's texts each in a box that scrolls */
@@ -2131,8 +2148,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
    would lie over and block): the dim of a modal dialog's ::backdrop as an
    element of its own, the whole window, and the dialog fixed in the
    window's middle over it, kept inside it and scrolled inside where it is
-   taller. Both are over the page's own boxes (the toast 50, the sign-in's
-   card) and far under what an extension adds, which sits over 2147483000. */
+   taller. Both are over the page's own boxes (the messages at the foot 50,
+   the sign-in's card) and far under what an extension adds, which sits over 2147483000. */
 .page-backdrop { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, 0.45); }
 dialog.page-modal { position: fixed; inset: 0; margin: auto; z-index: 1001; max-height: calc(100% - 32px); overflow: auto; }
 /* The sign-in, open without a modal (login.js askLogin): a card in the
@@ -2860,6 +2877,8 @@ massimo-week-program { display: contents; }
   .server-info .kv { grid-template-columns: 11em minmax(0, 1fr); }
 }
 .server-node-facts + .server-info-head { margin-top: 16px; }
+.server-app-link-fold { margin-top: 16px; }
+.server-app-link-fold > summary { cursor: pointer; }
 /* the take-on of another server answering at the addresses, above
    Connection's form, as the sign-in card's Keep it open (.keep-open) and
    apart from the form by a rule (connect.js fillTakeOn, D164-C; drawn by
@@ -2900,6 +2919,9 @@ massimo-week-program { display: contents; }
 /* a CA key's fingerprint is base64, with no colons to break after (connect.js keyForm) */
 .fp-row .copy-pair > .tls-fp.ca-key, .server-info .kv .copy-pair > .tls-fp.ca-key { word-break: break-all; }
 #fp-dialog.fp-changed #fp-title { color: var(--bad); }
+/* the question of a link that adds a server: its name and addresses, which the link's maker chose, wrap anywhere */
+.link-name { font-weight: 600; overflow-wrap: anywhere; overflow: hidden; } /* a name's marks stay off the addresses under it */
+.link-addresses { overflow-wrap: anywhere; margin: 4px 0 12px; padding-left: 20px; }
 
 /* 👤 → Notifications (notify.js): its groups as My settings' (.col-group),
    a row per kind, and a row per device of the user */
@@ -2913,46 +2935,64 @@ massimo-week-program { display: contents; }
 .notify-device-name { display: block; overflow-wrap: anywhere; }
 .notify-device > p { margin: 0; }
 
-/* The page's toast at its foot (components.js showToast): a notification
-   while the page is open, the Cube search's outcome, the first owner
-   created and what was set up before it; its action under the text at
-   phone width, beside it from 760 px; never taller than the window, its
-   text scrolled inside it between × at its top and the action at its
-   bottom */
-.toast {
+/* The messages at the page's foot (ui/src/shared/toasts.tsx and
+   toastcard.tsx; AP UiCleanup): a list bottom right, the oldest at the foot,
+   newer ones above, 16 px from the window's edges, never taller than the
+   window and scrolled where it would be; its padding keeps the cards'
+   shadows, and the list itself lets a click through between them */
+.toasts {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
+  right: 8px;
+  bottom: 8px;
   z-index: 50;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
-  max-width: min(380px, calc(100vw - 32px));
+  width: min(396px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
+  padding: 8px;
+  overflow-y: auto;
+  pointer-events: none;
+}
+.toasts:empty { padding: 0; }
+/* a message's card: its kind's colour at its left edge, its text scrolled
+   inside it where the card alone would be taller than the list, its × bottom
+   right beside the text; with buttons or links (.extras) those take a row of
+   their own below the text, left of the ×, wrapping where they do not fit */
+.toast-card {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 4px 8px;
   max-height: calc(100vh - 32px);
   max-height: calc(100dvh - 32px);
-  overflow-y: auto;
-  padding: 10px 8px 10px 12px;
+  padding: 8px 8px 8px 12px;
   border: 1px solid var(--line);
-  border-left: 4px solid var(--accent);
+  border-left: 4px solid var(--muted);
   border-radius: 8px;
   background: var(--card);
   color: var(--fg);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  pointer-events: auto;
 }
-.toast.bad { border-left-color: var(--bad); }
-.toast.warn { border-left-color: var(--warn-mark); }
-.toast-text { grid-column: 1; grid-row: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.toast-card[data-kind="error"] { border-left-color: var(--bad); }
+.toast-card[data-kind="question"] { border-left-color: var(--accent); }
+.toast-card[data-kind="warning"] { border-left-color: var(--warn-mark); }
+.toast-card[data-kind="success"] { border-left-color: var(--ok); }
+.toast-card.extras { grid-template-rows: minmax(0, 1fr) auto; }
+.toast-body { min-width: 0; min-height: 0; overflow-y: auto; overflow-wrap: anywhere; }
+.toast-when { margin: 0; color: var(--muted); font-size: 0.75rem; }
+.toast-body > .copy-pair { display: flex; align-items: flex-start; }
+.toast-message { flex: 1; min-width: 0; }
 .toast-title { display: block; }
-.toast-close { grid-column: 2; grid-row: 1; position: sticky; top: 0; }
-/* its action (components.js showToast): Show for the Cubes a search found,
-   and for what was set up before the first owner */
-.toast-action { grid-column: 1; grid-row: 2; justify-self: end; position: sticky; bottom: 0; padding: 4px 10px; color: var(--accent); border-color: var(--accent);
-  background: var(--card); font-weight: 600; }
-@media (min-width: 760px) {
-  .toast-action { grid-column: 2; grid-row: 1; align-self: center; }
-  .toast-action + .toast-close { grid-column: 3; }
-}
+.toast-foot { display: flex; align-self: end; align-items: flex-end; gap: 8px; }
+.toast-card.extras .toast-body, .toast-card.extras .toast-foot { grid-column: 1 / -1; }
+.toast-does { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; min-width: 0; }
+.toast-action { max-width: 100%; padding: 4px 10px; color: var(--accent); border-color: var(--accent); font-weight: 600; overflow-wrap: anywhere; }
+.toast-link { color: var(--accent); overflow-wrap: anywhere; }
+.toast-close { flex: none; }
 
 /* the repairs of a room, a device or a Cube (ui/src/shared/repair.tsx): a box under the
    tile, the device's row or the panel's actions, a repair per block */

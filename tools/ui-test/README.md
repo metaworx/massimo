@@ -1114,6 +1114,10 @@ hence `failed_checks_forgotten`.
   My profile turns the factor on, a wrong first code refused,
   the other sessions and keys ended and the ten recovery codes shown once
   and copied; new recovery codes; **Turn off**;
+  the Second factor header's badge (AP UiCleanup, Block 12):
+  none without a factor and where none is needed,
+  "required" where one is needed, "active" where it is on,
+  following turning it on and off without a reload and the six languages;
   a code the password's dialog took said to be used;
   a secret that took too long starting again.
 - `test_password_eye.py`, the password fields' eye (AP MobileApp, D84-A):

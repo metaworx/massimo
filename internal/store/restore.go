@@ -44,6 +44,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -203,11 +204,16 @@ const (
 const pinnedCopyTargets = `id IN (SELECT c.target_id FROM main.server_backup_copies c JOIN main.server_backups b ON b.id = c.backup_id
 	WHERE c.state = 'there' AND b.pinned_until > {now})`
 
+// keptPushKey keeps this store's push key where the backup holds none,
+// as one made before the key's first use, right after a new key among
+// them: the browsers subscribed with it keep being told.
+const keptPushKey = `key = '` + VAPIDKey + `' AND NOT EXISTS (SELECT 1 FROM bk.settings WHERE key = '` + VAPIDKey + `')`
+
 // scopeTables places every row of every table of the store in one scope,
 // or among the rows never restored. A table added later is placed here
 // (TestEveryTableInAScope), or a restore would leave it out.
 var scopeTables = []scopeTable{
-	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `', '` + ProxyApartmentsToldKey + `')`},
+	{table: "settings", scope: ScopeSettings, where: `key NOT IN ('` + NodeIDKey + `', '` + TenantIDKey + `', '` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `', '` + ProxyApartmentsToldKey + `', '` + WayInKey + `', '` + RetiredPushKey + `', '` + PushRenewalsKey + `')`, keep: keptPushKey},
 	{table: "server_backup_targets", scope: ScopeSettings, match: []string{"name"}, keep: pinnedCopyTargets},
 	{table: "server_backup_keys", scope: ScopeSettings, match: []string{"fingerprint"}, where: `fingerprint IN (SELECT fingerprint FROM temp.restore_live_keys)`, keep: `1`},
 
@@ -260,6 +266,12 @@ var scopeTables = []scopeTable{
 	// the box's own record of its keys and the state of the warning about
 	// the key file (identitykey.go, keywarning.go)
 	{table: "settings", where: `key IN ('` + KeyRecordKey + `', '` + KeyWarningKey + `', '` + TimeZoneToldKey + `', '` + ProxyApartmentsToldKey + `')`},
+	// the push key a new key retired, and the browsers that may subscribe
+	// again (push_retired.go): no restore brings them back
+	{table: "settings", where: `key IN ('` + RetiredPushKey + `', '` + PushRenewalsKey + `')`},
+	// that the server has had a way in: a restore sets it and never clears
+	// it (keepWayIn)
+	{table: "settings", where: `key = '` + WayInKey + `'`},
 	{table: "push_subscriptions", where: `token_id NOT IN (` + apiTokenIDs + `)`},
 	{table: "schema_version"},
 	{table: "auth_failures"},
@@ -323,6 +335,11 @@ type RestoreSelection struct {
 	// once Restore has returned. A key that the store's record lists as
 	// replaced on purpose is refused (ErrKeyReplaced).
 	TakeKey bool
+	// SignedBy is the key that signed the backup's manifest. With TakeKey,
+	// a backup signed by a signing key this box's record lists as replaced
+	// on purpose is refused (ErrKeyReplaced), whatever keys it names: who
+	// holds that key can sign what it likes.
+	SignedBy ed25519.PublicKey
 	// MergeFormer says that the former keys of the backup's own record of
 	// the keys join this box's, with TakeKey: the caller proved the
 	// record, by the backup's signature under the signing key derived
@@ -330,6 +347,14 @@ type RestoreSelection struct {
 	// of the layout before the key file, one restored with this box's own
 	// key, brings no former key (internal/serverbackup).
 	MergeFormer bool
+	// Restricted restores nothing of the backup that lets someone in
+	// (restore_accounts.go): users and sign-in and the integrations only
+	// add what is missing, without credentials, and the settings bring
+	// restrictedSettings alone. It takes no key (TakeKey) and no identity.
+	Restricted bool
+	// AccountsConfirm is the Hash of the list a restricted restore of
+	// users and sign-in brings back, as a dry run of it answered it.
+	AccountsConfirm string
 	// DryRun answers what the restore would do and changes nothing.
 	DryRun bool
 	// NoUsers refuses the restore with ErrHasUsers where this store has
@@ -368,6 +393,9 @@ type RestoreReport struct {
 	// Lost counts the sealed secrets that did not open: each is to be
 	// entered again.
 	Lost int `json:"secrets_lost"`
+	// AccountsOnly is what a restricted restore brings back
+	// (RestoreSelection.Restricted); nil for any other.
+	AccountsOnly *AccountsOnly `json:"accounts_only,omitempty"`
 	// Cubes are the Cubes of ScopeCubes, as the store holds them after.
 	Cubes []RestoredCube `json:"cubes"`
 }
@@ -426,6 +454,12 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 	if err != nil {
 		return RestoreReport{}, err
 	}
+	if sel.Restricted {
+		if scopes[ScopeIdentity] {
+			return RestoreReport{}, errors.New("store: restore: a restricted backup gives no identity")
+		}
+		sel.TakeKey, sel.MergeFormer = false, false
+	}
 	src := Path(sel.Source)
 	if _, err := os.Stat(src); err != nil {
 		return RestoreReport{}, fmt.Errorf("store: restore: %w", err)
@@ -474,8 +508,22 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 	}
 	defer tx.Rollback()
 	r.tx = tx
-	if err := r.run(ctx); err != nil {
+	// A restore never takes away that the server has had a way in (WayInKey),
+	// and takes it from a backup that says so.
+	way := scopes[ScopeSettings] || scopes[ScopeUsers] || scopes[ScopeIntegrations]
+	var had bool
+	if way {
+		if had, err = wayInOf(ctx, tx); err != nil {
+			return r.rep, fmt.Errorf("store: restore: %w", err)
+		}
+	}
+	if err := r.restore(ctx); err != nil {
 		return r.rep, err
+	}
+	if way {
+		if err := s.keepWayIn(ctx, tx, had); err != nil {
+			return r.rep, fmt.Errorf("store: restore: %w", err)
+		}
 	}
 	if sel.DryRun {
 		return r.rep, nil
@@ -608,6 +656,7 @@ type restorer struct {
 	kept     map[string]int      // the rows kept removed per table
 	old      map[string]bool     // the tables whose removed rows are kept aside
 	children map[string][]string // the tables that name a table
+	applied  []string            // what a restricted restore wrote, row by row
 }
 
 // entries are the scopeTables of the scopes restored.
@@ -639,8 +688,12 @@ func (r *restorer) keptLive(table string) string {
 			parts = append(parts, "("+strings.ReplaceAll(e.keep, "{now}", "'"+r.s.nowText()+"'")+")")
 		}
 	}
-	if len(parts) == 0 || !r.own[table] {
+	switch {
+	case len(parts) == 0:
 		return "0"
+	case !r.own[table]:
+		// rows without ids of their own, a setting's: keep says alone which stay
+		return "(" + strings.Join(parts, " OR ") + ")"
 	}
 	return "(" + strings.Join(parts, " OR ") + ` AND id NOT IN (SELECT new FROM temp.restore_map WHERE tbl = '` + table + `' AND mine = 1 AND matched = 1))`
 }
@@ -722,8 +775,10 @@ func (r *restorer) temp(ctx context.Context, name, def string) error {
 	return nil
 }
 
-// run is the restore inside its transaction.
-func (r *restorer) run(ctx context.Context) error {
+// restore is the restore inside its transaction: what a restricted one
+// only adds first, so that the rows replaced after it find the accounts,
+// then every other scope, replaced whole (run).
+func (r *restorer) restore(ctx context.Context) error {
 	if r.sel.NoUsers {
 		if err := r.s.noUsers(ctx, r.tx); err != nil {
 			return err
@@ -745,6 +800,25 @@ func (r *restorer) run(ctx context.Context) error {
 	if bkVersion != r.s.schema {
 		return fmt.Errorf("store: restore: the backup's store is of schema version %d, this one of %d", bkVersion, r.s.schema)
 	}
+	if !r.sel.Restricted {
+		return r.run(ctx)
+	}
+	if err := r.additive(ctx); err != nil {
+		return err
+	}
+	whole := maps.Clone(r.scopes)
+	delete(whole, ScopeSettings)
+	delete(whole, ScopeUsers)
+	delete(whole, ScopeIntegrations)
+	if len(whole) == 0 {
+		return nil
+	}
+	r.scopes = whole
+	return r.run(ctx)
+}
+
+// run replaces the restorer's scopes, each whole.
+func (r *restorer) run(ctx context.Context) error {
 	if err := r.loadInfo(ctx); err != nil {
 		return err
 	}
@@ -1689,6 +1763,9 @@ func (r *restorer) takeKey(ctx context.Context) error {
 	fp, err := ks.Fingerprints()
 	if err != nil {
 		return err
+	}
+	if rec.SignerReplaced(r.sel.SignedBy) {
+		return fmt.Errorf("%w: the backup is signed by a key that this box replaced", ErrKeyReplaced)
 	}
 	if rec.replaced(fp) {
 		return fmt.Errorf("%w: the CA key %s and the signing key %s are on this box's list of replaced keys", ErrKeyReplaced, fp.CA, fp.Signing)

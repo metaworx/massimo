@@ -110,7 +110,7 @@ func TestBoxBackupRoundTrip(t *testing.T) {
 	}
 
 	// A new box, on a new disk, with the kept key file.
-	fresh := storekit.Open(t, "")
+	fresh := storekit.Box(t, "")
 	dir := fresh.Dir()
 	c := &serverbackup.Catalogue{Store: fresh, Version: "v0.0.0-test", Log: quietLog()}
 	identityKey, err := os.ReadFile(store.IdentityKeyPath(oldDir))

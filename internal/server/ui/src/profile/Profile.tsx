@@ -262,6 +262,23 @@ function keepsOwn(u: User): boolean {
 }
 
 /**
+ * FactorResetLine is the line that says when the last reset of the user's
+ * second factor was and who did it, "2FA reset on <time> by <name>" or by an
+ * administrator on the server, for as long as the server lists one
+ * (last_factor_reset of /api/v1/me: until the user next sets a factor up).
+ * It has no way to close it: the real user sees it also where someone else
+ * dismissed the notice at the top of the page (AP SecondFactor v1.20, Block
+ * 32, D123-A).
+ */
+function FactorResetLine() {
+  useLang();
+  const r = me.value?.last_factor_reset;
+  if (!r) return null;
+  const time = fmtWhen(r.time);
+  return <Notice id="me-factor-reset" cls="small" role="note" text={r.by ? t("profile.factorReset", { time, name: r.by }) : t("profile.factorResetBox", { time })} />;
+}
+
+/**
  * Mine is My profile of the user signed in, who: the display name once
  * read, the password, the second factor where the user has a password or
  * a factor, the sessions and keys with the one marked, the linked
@@ -282,6 +299,7 @@ function Mine({ who }: { who: User }) {
         <Notice id="me-factor-required" cls="small" role="note" text={t("factor.required")} />
       )}
       {u && !ofIntegration && (u.has_password || u.second_factor || u.second_factor_required || me.value?.setup_without_code) && <Factor u={u} />}
+      {u && !ofIntegration && <FactorResetLine />}
       <div id="profile-tokens">
         {u && <Tokens u={u} off={false} open reads={profile.reads} run={run} say={profileMsg} labelId={"profile-key-label-" + u.name} forms={keyForms} keyOpen={profile.keyOpen} onKeyOpen={(o) => { profile.keyOpen = o; }} help="profileTokens"
           marked={profile.marked} drawn={keysDrawn} listOnly={ofIntegration} keeps={!ofIntegration && keepsOwn(u)} ends={!ofIntegration} />}

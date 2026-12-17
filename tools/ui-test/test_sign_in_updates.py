@@ -12,7 +12,7 @@ import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from conftest import TOKEN, URL, api_call, status_with
-from helpers import (LOGIN_BOX, OPERATOR_PASSWORD, frames, safe_route, same_box, sign_out, wait_held, wait_rooms, wait_until, sign_in, own_page,
+from helpers import (LOGIN_BOX, OPERATOR_PASSWORD, frames, lacking_tooltip, safe_route, same_box, sign_out, wait_held, wait_rooms, wait_until, sign_in, own_page,
                      IN_FIELD)
 
 OPEN_SETUP = json.dumps({"mode": "open", "user": None, "role": None, "capabilities": [], "setup": True})
@@ -67,6 +67,7 @@ def test_create_the_owner_stays_busy_while_the_app_keeps(new_context, case, watc
         page.locator("#setup-again").fill("own-secret-1")
         page.locator("#setup-keep-row .slider").click()
         submit = page.locator("#setup-form button[type=submit]")
+        page.evaluate("MassimoParts.toast.hold()")  # the success is read once the card has closed, however long that takes
         submit.click()
         assert wait_until(page, "typeof window.__letKeepGo === 'function'", 5), "the app is asked to keep the login"
         assert len(posts) == 1, f"the owner is created once: {posts}"
@@ -77,9 +78,8 @@ def test_create_the_owner_stays_busy_while_the_app_keeps(new_context, case, watc
                                 "!document.querySelector('#setup-form button[type=submit]').classList.contains('busy')", 5), \
             "the card closes, and Create the owner stops turning"
         assert len(posts) == 1, f"a second submit while the app keeps the login creates nothing: {posts}"
-        assert page.evaluate("document.getElementById('toast-body').textContent === t('setup.done', {name: %s})"
-                             % json.dumps(f"owner-{case.width}-{case.lang}")), \
-            page.evaluate("document.getElementById('toast-body').textContent")
+        said = page.evaluate("[...document.querySelectorAll('#toasts .toast-text')].map((e) => e.textContent)")
+        assert said == [page.evaluate("t('setup.done', {name: %s})" % json.dumps(f"owner-{case.width}-{case.lang}"))], f"the success: {said}"
     finally:
         page.unroute("**/api/v1/me")
         page.unroute("**/api/v1/users")
@@ -173,7 +173,7 @@ def test_the_fingerprint_keeps_its_name_and_its_turn(new_context, case, watch, g
     page.locator("#login-lang").select_option(other)
     assert wait_until(page, f"i18n.lang === {other!r}", 5), "the language chosen"
     page.keyboard.press("Escape")
-    assert "operator" in fp.get_attribute("aria-label") and "operator" in fp.get_attribute("title"), \
+    assert "operator" in fp.get_attribute("aria-label") and "operator" in fp.get_attribute("data-tip"), \
         f"still named with the user's name: {fp.get_attribute('aria-label')!r}"
     page.locator("#login-user").fill("operator")
     page.evaluate(MARK, HELD)
@@ -352,6 +352,24 @@ def card_in(new_context, guard, watch, kept, **touch):
         assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in's card"
     frames(page)
     return page
+
+
+@pytest.mark.parametrize("kept", (False, True), ids=("browser", "app"))
+def test_every_icon_only_button_of_the_sign_in_card_has_the_pages_tooltip(new_context, case, watch, guard, kept):
+    """On the sign-in card, in a browser and in the app with a kept login
+    (its fingerprint button), with its ☰ open, a button that shows no word
+    has the page's tooltip (data-tip) and no title of the browser's, and a
+    name (AP UiCleanup, Block 9; tools/ui-test/test_tooltip.py checks the
+    main page)."""
+    page = card_in(new_context, guard, watch, kept)
+    seen, wrong = lacking_tooltip(page, "the card")
+    page.locator("#login-menu summary").click()
+    page.locator("#login-menu .menu-items").wait_for(state="visible")
+    more, bad = lacking_tooltip(page, "the card's ☰ open")
+    seen += more
+    wrong += bad
+    assert not wrong, "every icon-only button of the card has the page's tooltip:\n" + "\n".join(wrong)
+    assert any("login-menu" in at for at in seen) and (not kept or any("login-way-fp" in at for at in seen)), f"☰ and the fingerprint were looked at: {seen}"
 
 
 @pytest.mark.parametrize("kept", (False, True), ids=("browser", "app"))

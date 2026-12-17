@@ -14,9 +14,9 @@ import pytest
 
 from conftest import TOKEN, URL, server_holds_settings
 from helpers import (safe_route, NAME_BAD, OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_card_placed, frames, held_timers,
-                     pause_clock, scroll_width, wait_bubble_at, wait_held, wait_rooms, wait_until, sign_in, is_read, own_page, stub_creation,
+                     pause_clock, scroll_width, wait_bubble_at, wait_held, wait_rooms, wait_toast, wait_until, sign_in, is_read, own_page, stub_creation,
                      DIALOG_OPEN, IN_FIELD, OPEN_SERVER, OWNER_APP, buttons_wrapped, card_turned, dice_pressed, each_language, mismatch_said_once,
-                     owner_card, requests_noted, toast_gone)
+                     owner_card, requests_noted, toast_gone, TOAST)
 
 
 def test_a_card_opened_again_at_once_stays(new_context, case, watch, guard):
@@ -142,7 +142,7 @@ def test_no_card_where_not_asked(new_context, case, watch, guard, me):
 
 def test_create_the_owner_from_the_card(new_context, case, watch, guard):
     """Create the owner creates it, signs in and shows the page as the
-    owner, its rooms and Sign out in ☰, with a toast that says so
+    owner, its rooms and Sign out in ☰, with a message that says so
     (FirstOwner D22); it turns until the card has closed, which waits for
     the read of who is in that follows the creation: a second submit
     then creates nothing (where the page before ended its turn first and
@@ -168,6 +168,7 @@ def test_create_the_owner_from_the_card(new_context, case, watch, guard):
     page.goto(URL)
     owner_card(page)
     stub_creation(page, made)
+    page.evaluate("MassimoParts.toast.hold()")  # the success is read after the page has started, however long that takes
     page.locator("#setup-user").fill(f"owner-{case.width}-{case.lang}")
     page.locator("#setup-password").fill("own-secret-1")
     page.locator("#setup-again").fill("own-secret-1")
@@ -187,9 +188,8 @@ def test_create_the_owner_from_the_card(new_context, case, watch, guard):
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     assert len(made) == 1, f"a second submit while it turned created nothing: {made}"
     assert len(mes) - before == 1, f"one read of who is in from the click to the page: {mes[before:]}"
-    assert page.locator("#toast").is_visible() and page.evaluate(
-        "document.getElementById('toast-body').textContent.startsWith(t('setup.done', {name: %s}))" % json.dumps(f"owner-{case.width}-{case.lang}")), \
-        "a toast says the owner was created"
+    done = page.evaluate("t('setup.done', {name: %s})" % json.dumps(f"owner-{case.width}-{case.lang}"))
+    wait_toast(page, done, kind="success")
     assert page.evaluate("!document.getElementById('menu-logout').classList.contains('hidden')"), "signed in: Sign out in ☰"
     assert page.locator("#open-banner").is_hidden(), "no banner"
 
@@ -392,7 +392,7 @@ def test_skip_and_cancel_are_off_while_create_turns(new_context, case, watch, gu
     """While Create the owner turns, Skip for now and the app's Cancel are
     off; a card closed meanwhile all the same (the dialog's close stands
     in for any other way) lets the start go on once, and the creation's
-    late end then closes and starts nothing: one stream ticket, no toast.
+    late end then closes and starts nothing: one stream ticket, no message.
     Fails on the page before: Skip was live, and the late end started the
     page a second time."""
     page = own_page(new_context, guard, watch, OPEN_SERVER, app=OWNER_APP)
@@ -414,7 +414,7 @@ def test_skip_and_cancel_are_off_while_create_turns(new_context, case, watch, gu
     # what a second start would send (the preferences, the Cubes and the rooms, then the ticket) answered before the count
     assert reads.answered(), f"the page's reads answered: {reads.open}"
     assert len(requests_noted(page, "POST", "/events/ticket")) == 1, f"the page started once: {requests_noted(page, 'POST', '/events/ticket')}"
-    assert page.locator("#toast").is_hidden(), "no toast for a creation whose card had closed"
+    assert page.locator(TOAST).count() == 0, "no message for a creation whose card had closed"
 
 
 def test_a_late_creation_leaves_a_later_sign_in_open(new_context, case, watch, guard):
@@ -566,7 +566,7 @@ def test_the_name_is_checked_as_it_is_typed(new_context, case, watch, guard):
 
 def test_the_toast_says_the_login_was_not_kept(new_context, case, watch, guard):
     """In the app, with the switch on and the login by fingerprint not
-    kept, the owner is in all the same, and the toast says both
+    kept, the owner is in all the same, and a warning says both
     (FirstOwner D22, D26). Fails on the page before: no card, no toast."""
     stage = {"me": OPEN_SERVER}
     page = own_page(new_context, guard, watch, lambda: stage["me"], app=OWNER_APP)
@@ -580,9 +580,8 @@ def test_the_toast_says_the_login_was_not_kept(new_context, case, watch, guard):
     stage["me"] = None
     page.evaluate("() => { window.__letSignIn(); }")
     assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the card closes"
-    want = "t('setup.done', {name: %s}) + ' ' + t('setup.notKept')" % json.dumps(f"owner-{case.width}-{case.lang}")
-    assert wait_until(page, f"document.getElementById('toast-body').textContent === {want}", 5), \
-        page.evaluate("document.getElementById('toast-body').textContent")
+    want = page.evaluate("t('setup.done', {name: %s}) + ' ' + t('setup.notKept')" % json.dumps(f"owner-{case.width}-{case.lang}"))
+    wait_toast(page, want, kind="warning")
 
 
 def test_the_owner_card_on_a_short_screen(new_context, case, watch, guard):
@@ -613,13 +612,13 @@ def test_no_sign_in_notice_on_the_owner_card_over_plain_http(new_context, case, 
 
 
 # What was set up before the first owner, as the first owner's answer
-# lists it (AP AccessEnds, Block 3), and what the toast says of it after
+# lists it (AP AccessEnds, Block 3), and what the message says of it after
 # setup.done.
 OPEN_SETUP = {
     "integration": {"integrations": [{"uuid": "0a0b0c0d-0000-4000-8000-000000000001", "name": "Kitchen"}], "roles": [{"key": "viewer"}]},
     "roles": {"providers": [{"key": "cloud", "name": "Nextcloud", "auto_create": True}], "roles": [{"key": "viewer"}, {"key": "night", "name": "Night shift"}],
               "capabilities_off": ["update"]},
-    # longer than the window at either width, where nothing caps the toast's height
+    # longer than the window at either width, where nothing caps the card's height
     "long": {
         "integrations": [{"uuid": f"0a0b0c0d-0000-4000-8000-0000000000{i:02d}", "name": f"Home Assistant Ferienhaus Oberdorf {i}"} for i in range(1, 25)],
         "providers": [{"key": "cloud", "name": "Nextcloud", "auto_create": True}, {"key": "google", "name": "Google"}],
@@ -647,9 +646,9 @@ RECT = "(s) => { const r = document.querySelector(s).getBoundingClientRect(); re
 
 def created_with(new_context, case, watch, guard, setup):
     """A page whose first owner was created by the card, the creation
-    answered with setup as its open_setup (None for none), each toast
+    answered with setup as its open_setup (None for none), each message
     asked for noted in window.__toasts beside what it shows; once the
-    page has started and the toast is shown."""
+    page has started and the message is shown."""
     name = f"owner-{case.width}-{case.lang}"
     stage = {"me": OPEN_SERVER}
     page = own_page(new_context, guard, watch, lambda: stage["me"])
@@ -666,10 +665,11 @@ def created_with(new_context, case, watch, guard, setup):
         made.append(route.request.url)
         route.fulfill(status=201, content_type="application/json", body=json.dumps(answer))
     safe_route(page, "**/api/v1/users", users)
+    page.evaluate("MassimoParts.toast.hold()")  # a success is read after the page has started, however long that takes
     page.evaluate("""() => {
       window.__toasts = [];
       const show = showToast;
-      showToast = (text, opts) => { window.__toasts.push({ text, opts: opts || {} }); show(text, opts); };
+      showToast = (text, opts) => { window.__toasts.push({ text, opts: opts || {} }); return show(text, opts); };
     }""")
     fill_owner(page, name=name)
     stage["me"] = None
@@ -677,56 +677,55 @@ def created_with(new_context, case, watch, guard, setup):
     assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the card closes"
     wait_rooms(page)
     assert len(made) == 1, f"the owner created once: {made}"
-    assert page.locator("#toast").is_visible(), "a toast"
+    assert page.locator(TOAST).count() == 1, "a message"
     return page, name
 
 
 @pytest.mark.parametrize("what", ["integration", "roles", "long", "nothing"])
 def test_the_owner_is_told_what_was_set_up(new_context, case, watch, guard, what):
     """Where the creation's answer lists what was set up before the owner
-    and still works (open_setup), the toast says it after the owner's
-    creation, roles by their names, in the warn tone for 30 s, inside the
-    window however long the list, its Show under the text at phone width;
+    and still works (open_setup), the message says it after the owner's
+    creation, roles by their names, a question that stays, inside the
+    window however long the list, its Show under the text beside its ×;
     Show, by the keyboard, opens System settings → Integrations with the
     card in view and its heading in focus where an integration is listed,
     else the log with its title in focus (AP AccessEnds, D11, D13);
-    without it the toast says the creation alone, as before, with nothing
-    to show. Fails on the page before with what was set up: the page
-    dropped the creation's answer, and its toast said the creation alone,
-    as the case without it holds it."""
+    without it a success says the creation alone, with nothing to show.
+    Fails on the page before with what was set up: the page dropped the
+    creation's answer, and its toast said the creation alone, as the case
+    without it holds it."""
     page, name = created_with(new_context, case, watch, guard, OPEN_SETUP[what])
     done = page.evaluate("t('setup.done', {name: %s})" % json.dumps(name))
-    body = page.locator("#toast-body").inner_text()
+    body = page.locator(TOAST + " .toast-text").inner_text()
+    kind = page.locator(TOAST).get_attribute("data-kind")
     asked = page.evaluate("window.__toasts")
-    assert len(asked) == 1, f"one toast: {asked}"
+    assert len(asked) == 1, f"one message: {asked}"
+    assert "timeout" not in asked[0]["opts"], f"for its kind's time: {asked}"
     if what == "nothing":
         assert body == done, f"the creation alone: {body}"
-        assert not page.evaluate("document.getElementById('toast').classList.contains('warn')"), "not in the warn tone"
-        assert page.locator("#toast-action").count() == 0, "nothing to show"
-        assert "ms" not in asked[0]["opts"], f"for the usual time: {asked}"
+        assert kind == "success", f"a success: {kind}"
+        assert page.locator(TOAST + " .toast-action").count() == 0, "nothing to show"
         return
     if what in TOLD:
         assert body == done + " " + TOLD[what][case.lang], f"what was set up before: {body}"
-    assert page.evaluate("document.getElementById('toast').classList.contains('warn')"), "in the warn tone"
-    assert asked[0]["opts"].get("ms") == 30000 and asked[0]["opts"].get("tone") == "warn", f"for 30 s: {asked}"
-    action = page.locator("#toast-action")
+    assert kind == "question", f"a question, which stays: {kind}"
+    action = page.locator(TOAST + " .toast-action")
     assert action.is_visible() and action.inner_text() == SHOW[case.lang], "with Show"
-    assert page.locator("#toast-close").is_visible(), "and its close button"
+    assert page.locator(TOAST + " .toast-close").is_visible(), "and its close button"
     assert scroll_width(page) <= case.width, "no horizontal scroll"
-    toast, close, show = page.evaluate(RECT, "#toast"), page.evaluate(RECT, "#toast-close"), page.evaluate(RECT, "#toast-action")
-    assert toast["top"] >= 0 and toast["bottom"] <= toast["vh"], f"the toast inside the window: {toast}"
-    assert close["top"] >= toast["top"] and close["bottom"] <= toast["bottom"], f"its × inside the toast's visible part: {close}, {toast}"
-    assert show["top"] >= toast["top"] and show["bottom"] <= toast["bottom"], f"its Show inside the toast's visible part: {show}, {toast}"
-    if case.width < 760:
-        # in the text's column, not beside it; below its end where the text is not scrolled
-        text = page.evaluate(RECT, "#toast .toast-text")
-        assert show["left"] >= text["left"] - 1 and show["right"] <= text["right"] + 1, f"Show under the text at phone width: {show}, {text}"
-        assert what == "long" or show["top"] >= text["bottom"] - 1, f"Show under the text at phone width: {show}, {text}"
+    toast, close, show = page.evaluate(RECT, TOAST), page.evaluate(RECT, TOAST + " .toast-close"), page.evaluate(RECT, TOAST + " .toast-action")
+    assert toast["top"] >= 0 and toast["bottom"] <= toast["vh"], f"the message inside the window: {toast}"
+    assert close["top"] >= toast["top"] and close["bottom"] <= toast["bottom"], f"its × inside the card's visible part: {close}, {toast}"
+    assert show["top"] >= toast["top"] and show["bottom"] <= toast["bottom"], f"its Show inside the card's visible part: {show}, {toast}"
+    # under the text, left of ×; below its end where the text is not scrolled
+    text = page.evaluate(RECT, TOAST + " .toast-body")
+    assert show["right"] <= close["left"] + 1, f"Show left of ×: {show}, {close}"
+    assert what == "long" or show["top"] >= text["bottom"] - 1, f"Show under the text: {show}, {text}"
     if what == "long":
         return
     action.focus()
     page.keyboard.press("Enter")
-    assert toast_gone(page), "Show closes the toast"
+    assert toast_gone(page), "Show closes the message"
     if what == "integration":
         assert wait_until(page, "MassimoParts.pages.shown() === 'system'", 5), "System settings shown"
         assert wait_until(page, "!!document.activeElement && !!document.activeElement.closest('#sys-integrations')", 5), \
@@ -747,11 +746,11 @@ def test_the_owner_is_told_what_was_set_up(new_context, case, watch, guard, what
 
 
 def test_a_sign_out_takes_the_owners_toast_away(new_context, case, watch, guard):
-    """A sign-out within the toast's 30 s takes away what it says was set
-    up before the owner, so that the next user to sign in does not find
-    it (AP AccessEnds, Block 3). Fails on the page before: the toast
-    stayed, beside the sign-in card too."""
+    """A sign-out takes away what the message says was set up before the
+    owner, a question that would stay, so that the next user to sign in
+    does not find it (AP AccessEnds, Block 3). Fails on the page before:
+    the toast stayed, beside the sign-in card too."""
     from helpers import sign_out
     page, _ = created_with(new_context, case, watch, guard, OPEN_SETUP["integration"])
     sign_out(page)
-    assert toast_gone(page), "the toast taken away at the sign-out"
+    assert toast_gone(page), "the message taken away at the sign-out"

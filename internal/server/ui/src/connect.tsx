@@ -20,7 +20,8 @@
  * dialog as MassimoParts.askPassword(params, host), the host the page's own
  * (Block 5), and the list's ☰ as MassimoParts.menu (src/listmenu.tsx,
  * Block 6), and a server's row, its head and ⋯, as MassimoParts.serverHead
- * (src/serverhead.tsx, Blocks 12 and 14). The page
+ * (src/serverhead.tsx, Blocks 12 and 14), and the messages at the page's
+ * foot as MassimoParts.toast (shared/toast.ts, AP UiCleanup, Block 4). The page
  * holds what it draws with: the style sheet, the texts of i18n.js and the
  * marks' symbols, mark-warn and mark-x.
  */
@@ -33,7 +34,7 @@ import { ResultLine } from "./shared/badge";
 import "./connection";
 import "./listmenu";
 import "./serverhead";
-import { CopyPair, copyHandlers } from "./shared/copy";
+import { Copy, CopyPair, copyHandlers } from "./shared/copy";
 import { type Fact, KvList } from "./shared/kv";
 import { live } from "./shared/live";
 import { type PageLink, PageLinks } from "./shared/pagelinks";
@@ -41,6 +42,9 @@ import { askPassword } from "./shared/passwordask";
 import { closeTopPopup, openPopups, watchPopups } from "./shared/popup";
 import { type Kind, Question, useAsk, useBusy } from "./shared/question";
 import { parts, register } from "./shared/region";
+import { toastParts } from "./shared/toast";
+import { mountToasts } from "./shared/toasts";
+import { mountTooltip } from "./shared/tooltip";
 import { TypedConfirm } from "./shared/typedconfirm";
 
 /** What MassimoParts.confirm asks. */
@@ -216,6 +220,8 @@ export interface InfoFact {
   mono?: boolean;
   cls?: string;
   fingerprint?: FingerprintFact;
+  /** A value that copies itself on a tap, its copy named after the value, so that the name holds the text shown. */
+  copy?: { cls: string };
 }
 
 /**
@@ -240,7 +246,8 @@ function Fingerprint({ fp, cls, name }: { fp: string } & FingerprintFact) {
 function facts(host: HTMLElement, rows: InfoFact[]): void {
   const list: Fact[] = rows.map((r) => [
     r.name,
-    r.fingerprint ? <Fingerprint fp={r.value} cls={r.fingerprint.cls} name={r.fingerprint.name} /> : r.value,
+    r.fingerprint ? <Fingerprint fp={r.value} cls={r.fingerprint.cls} name={r.fingerprint.name} />
+      : r.copy ? <Copy text={r.value} cls={"mono " + r.copy.cls} icon /> : r.value,
     r.mono,
     r.cls,
   ]);
@@ -255,4 +262,8 @@ register("pageLinks", mountPageLinks);
 register("open", openPopups);
 register("closeTop", closeTopPopup);
 register("watch", watchPopups);
+register("toast", toastParts);
 (window as unknown as { MassimoParts: typeof parts }).MassimoParts = parts;
+mountToasts();
+mountTooltip();
+toastsReady(); // the calls made before the parts ran (components.js)

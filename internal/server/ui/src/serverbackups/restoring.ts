@@ -15,7 +15,10 @@
  * missing, whether the env file and the TLS files can be put in place
  * and whether the server can restart itself. The owner ticks what to
  * restore; the plan of that choice is asked for before the confirmation,
- * which names what it replaces, and refuses there with its list; then
+ * which names what it replaces, and refuses there with its list; a
+ * backup from before this server's key (restricted) shows first what
+ * users and sign-in and integrations add, confirmed by a button of its
+ * own; then
  * POST …/{id}/restore, a pinned backup taken first, refused with its
  * list or done, the server's restart followed (shared/restart.ts) and
  * the Cubes the Cube restore could write offered. A refusal, a file not
@@ -43,8 +46,8 @@ import { loadShown } from "./send";
 /** What the dialog does: restore, or check the backup with the key. */
 export type RestoreMode = "restore" | "check";
 
-/** The dialog's step: the key, the choice from the plan, the confirmation, the outcome. */
-export type RestoreStep = "key" | "choose" | "confirm" | "done";
+/** The dialog's step: the key, the choice from the plan, what a restricted backup adds, the confirmation, the outcome. */
+export type RestoreStep = "key" | "choose" | "accounts" | "confirm" | "done";
 
 /** A row missing here that the backup's rows name, as a refusal lists it. */
 export type MissingRow = NonNullable<ServerRestoreReport["missing"]>[number];
@@ -100,6 +103,8 @@ export const rs = live({
   tls: false,
   /** The plan of the choice, for the confirmation. */
   chosen: null as ServerRestorePlan | null,
+  /** The hash of what users and sign-in of a restricted backup add, once confirmed; "" before. */
+  confirmed: "",
   /** Why the choice, or every scope at first, would be refused, null for not. */
   refused: null as Refused | null,
   /** The refusal is every scope's together, the first plan's, not the choice's. */
@@ -153,7 +158,7 @@ let choiceSeq = 0;
 function clearDialog(): void {
   Object.assign(rs, {
     key: "", file: null, backup: null, mode: "restore", step: "key", plan: null, scopes: [], identity: false, env: false, tls: false, chosen: null,
-    refused: null, refusedAll: false, missing: [], result: null, verdict: null, said: null, planning: false, running: false, away: false,
+    confirmed: "", refused: null, refusedAll: false, missing: [], result: null, verdict: null, said: null, planning: false, running: false, away: false,
   });
 }
 
@@ -258,7 +263,9 @@ function backupPath(b: ServerBackup): string {
 
 /** bodyOf is a request's body: the key, the scopes and the files ticked. */
 function bodyOf(scopes: string[]): ServerRestoreRequest {
-  return { key_file: keyText(), scopes, take_identity: rs.identity, env: rs.env, tls: rs.tls };
+  const body: ServerRestoreRequest = { key_file: keyText(), scopes, take_identity: rs.identity, env: rs.env, tls: rs.tls };
+  if (rs.confirmed) body.accounts_confirm = rs.confirmed;
+  return body;
 }
 
 /** A request's error, with the answer's status and body. */
@@ -368,7 +375,9 @@ export async function planChoice(): Promise<boolean> {
       return false;
     }
     refuse(null);
-    rs.step = "confirm";
+    // users and sign-in or integrations of a backup from before this server's key: what they add is confirmed first
+    const adds = rs.scopes.includes("users") || rs.scopes.includes("integrations");
+    rs.step = p.restricted && adds && p.report?.accounts_only ? "accounts" : "confirm";
     return true;
   } catch (e) {
     if (current()) rs.said = { text: t("serverbackup.restore.planFailed", { error: (e as Error).message }), ok: false };
@@ -378,9 +387,16 @@ export async function planChoice(): Promise<boolean> {
   }
 }
 
+/** confirmAccounts takes what the step listed as confirmed and goes on to the confirmation. */
+export function confirmAccounts(): void {
+  rs.confirmed = rs.chosen?.report?.accounts_only?.hash || "";
+  rs.step = "confirm";
+}
+
 /** backToChoice goes back from the confirmation to the choice. */
 export function backToChoice(): void {
   rs.said = null;
+  rs.confirmed = "";
   rs.step = "choose";
 }
 
@@ -388,7 +404,7 @@ export function backToChoice(): void {
 export function backToKey(): void {
   if (rs.planning) return;
   choiceSeq++;
-  Object.assign(rs, { said: null, step: "key", plan: null, chosen: null, scopes: [], identity: false, env: false, tls: false });
+  Object.assign(rs, { said: null, step: "key", plan: null, chosen: null, confirmed: "", scopes: [], identity: false, env: false, tls: false });
   refuse(null);
 }
 
@@ -420,8 +436,10 @@ export async function runRestore(): Promise<void> {
       const err = e as ApiError;
       if (!stillSession(n)) return;
       if (err.status !== 500 || !err.data?.restart) {
-        if (err.data?.code && err.data.report) {
+        // another list than the one confirmed: the choice again, so that the new one is read
+        if (err.data?.code && (err.data.report || err.data.code.startsWith("server_restore_accounts_"))) {
           refuse({ error: err.data.error, code: err.data.code, params: err.data.params }, err.data.report);
+          rs.confirmed = "";
           rs.step = "choose";
         } else {
           rs.said = { text: t("serverbackup.restore.failed", { error: err.message }), ok: false };

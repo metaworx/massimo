@@ -469,6 +469,7 @@ The store's helpers, `internal/testkit/storekit`:
 | Call | What it does |
 |------|--------------|
 | `storekit.Open(t, dir)`, `storekit.OpenAt(t, dir, now)` | the store of a directory (a temporary one for ""), a copy of the template, closed at the test's end; `OpenAt` with the store's clock |
+| `storekit.Box(t, dir)` | the store of a directory with a node id of its own, as another installation has one: for a test of two boxes, such as a restore of one box's backup onto another |
 | `storekit.Raw(t, st)` | a second connection to the store's file, past the store, for a test that writes what the store never writes or holds the file's lock |
 | `storekit.Events(t, st, q)` | the store's events as `q` asks, once the writer has written every one handed to it |
 

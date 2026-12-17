@@ -468,8 +468,9 @@ func TestWhoGivesAPasswordCode(t *testing.T) {
 	}
 	r.passwordCode(t, hal, "vera")
 	r.passwordCode(t, kim, "vera")
-	// a code for setting a factor up stays a matter of users
-	r.wantCode(t, "a setup code by a holder of passwords", "POST", codePath("vera"), hal, "", 403, "capability_required")
+	// a code for setting a factor up follows the password too (AP
+	// SecondFactor v1.20, Block 31)
+	r.wantCode(t, "a setup code by a holder of passwords", "POST", codePath("vera"), hal, "", 200, "")
 
 	r.wantCode(t, "a new user by an API key", "POST", "/api/v1/users", "secret", `{"name":"n1","one_time_code":true}`, 403, "2fa_reset_session")
 	r.wantCode(t, "a code and a password", "POST", "/api/v1/users", r.owner, `{"name":"n1","one_time_code":true,"password":"`+chosenPassword+`"}`, 400, "")

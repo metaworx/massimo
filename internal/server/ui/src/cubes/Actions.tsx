@@ -58,8 +58,9 @@ export function useCubeAsk(): CubeAsk {
 /**
  * clockQuestion is Set the clocks' question: that the Cube and its devices
  * take the server's time and what the Cube's sending it to its devices costs
- * of the duty cycle, about 8 points per device (D13-A), next to the room the
- * duty cycle leaves before radio commands wait, and, where the estimate uses
+ * of the duty cycle, 1 point per device that answers and 3 per silent one
+ * (D19-D), both counts named, next to the room the duty cycle leaves before
+ * radio commands wait, and, where the estimate uses
  * that up, that other radio commands then wait until it falls again: the
  * queue does not wait for room for the estimate, so the person decides (v1.2,
  * D16-A).
@@ -68,7 +69,10 @@ function clockQuestion(c: Cube): string {
   const n = c.devices || 0;
   const estimate = c.clock_estimate_pct;
   const room = c.clock_room_pct;
-  const parts = [tn("cubes.clockConfirm", n, { serial: c.serial, estimate, room })];
+  const answering = c.clock_devices_answering;
+  const silent = c.clock_devices_silent;
+  const counts = `${tn("cubes.clockAnswering", answering)}, ${tn("cubes.clockSilent", silent)}.`;
+  const parts = [tn("cubes.clockConfirm", n, { serial: c.serial, estimate }), counts, t("cubes.clockRoom", { room })];
   if (estimate > 0 && estimate >= room) parts.push(t("cubes.clockUsesUp"));
   return parts.join(" ");
 }

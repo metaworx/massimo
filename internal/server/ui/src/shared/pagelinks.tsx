@@ -7,7 +7,8 @@
  * A row of page links (AP AppPages v1.1, Block 11; the page-switch of
  * chrome/Bar.tsx before): a button per page with its icon and its name
  * (.page-link-label), the icon alone below 900 px but for the page shown
- * (style.css), the page shown filled and marked current, a click on it
+ * (style.css; its tooltip, the page's own, tooltip.tsx, then names it),
+ * the page shown filled and marked current, a click on it
  * opening nothing, and all of them as wide as the longest name among
  * those shown (--tab-name), measured while the row is shown, to the
  * fraction, also of a name hidden on a phone. The row of a server's
@@ -56,7 +57,7 @@ export function PageLinks({ pages, current, onPick, shown = true, watch = [], la
         const here = p.view === current;
         return (
           <button key={p.view} type="button" class={"page-link " + (p.needs || "") + (here ? " current" : "")} data-view={p.view} aria-current={here ? "page" : undefined}
-            title={t(p.key)} onClick={() => here || onPick(p.view)}>
+            data-tip={t(p.key)} onClick={() => here || onPick(p.view)}>
             <Icon symbol={p.icon} cls="ni" />
             <span class="page-link-label">{t(p.key)}</span>
           </button>

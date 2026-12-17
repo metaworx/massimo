@@ -47,10 +47,10 @@ import { loadTokens } from "../shared/account";
 import { UserNameField, useNameCheck } from "../shared/username";
 import { useListWait } from "../shared/password";
 import { CreatePassword, useCreatePassword } from "../shared/createpassword";
-import { can, firstOwnerOf, isMe, me, own as ownToken } from "../shared/me";
+import { can, firstOwnerOf, isMe, me, ownerOf, own as ownToken } from "../shared/me";
 import { askOwner, keptOpen } from "../shared/owner";
-import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordFormKey, passwordLogin, passwordReveal, reads, said, userFormKey, userUI, users } from "./store";
-import { createUser, keepOpenOff, makeCode, mayManage, mayPassword, removeUser, resetSecondFactor, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, usersAdmin, usersMsg } from "./sendUsers";
+import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordFormKey, passwordLogin, passwordReveal, reads, resetSettle, said, userFormKey, userUI, users } from "./store";
+import { createUser, keepOpenOff, makeCode, mayManage, mayPassword, removeUser, resetSecondFactor, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, setResetSettle, usersAdmin, usersMsg } from "./sendUsers";
 import { cardBadges, cardMenu, cardMenuButton, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 import { useLook } from "../shared/look";
@@ -255,8 +255,9 @@ type Sender = "save" | "menu";
  * it, each by the condition its button had in the form (AP Dropdowns v1.3,
  * Block 13): Remove, unless the user is an integration's own or its system
  * user, which the integration's own removal keeps, or is not to be managed;
- * Reset 2FA…, for a user with a factor, whom a session that manages it may
- * reset, never one's own; Prepare 2FA…, the one-time code that sets a factor
+ * Reset 2FA…, for a user with a factor, whom a session that may set the
+ * user's password may reset (AP SecondFactor v1.20, Block 31), never one's
+ * own; Prepare 2FA…, the one-time code that sets a factor
  * up, for another user, who has a password, a good code, a sign-in that asks
  * for one or the need of a factor, and no factor yet; Reset password… (AP
  * Dropdowns v1.4, Block 17), for another user whose password the signed-in
@@ -278,8 +279,8 @@ function actionsOf(u: User) {
   return {
     goodCode,
     remove: manage && !own,
-    reset: !!u.second_factor && manage && !self && can("users") && session,
-    code: others && manage && can("users") && !u.second_factor && (!!u.has_password || goodCode || !!u.setup_code_at_sign_in || !!u.second_factor_required),
+    reset: !!u.second_factor && mayPassword(u) && !self && session,
+    code: others && mayPassword(u) && !u.second_factor && (!!u.has_password || goodCode || !!u.setup_code_at_sign_in || !!u.second_factor_required),
     password: others && mayPassword(u),
     keyOnly: others && manage && can("users") && !!u.has_password,
     unset: ofIntegration && mayPassword(u) && !!u.has_password,
@@ -637,6 +638,7 @@ function PasswordLogin() {
   useLook();
   const on = useSetOnceRead(passwordLogin.value, false);
   const eye = useSetOnceRead(passwordReveal.value, true);
+  const settle = useSetOnceRead(resetSettle.value, true);
   const list = users.list;
   const left = list.filter((u) => u.has_password && u.auth_version === 1).length;
   return (
@@ -645,6 +647,8 @@ function PasswordLogin() {
       <p id="password-login-hint" class="muted small">{users.loaded ? (left ? tn("users.passwordLoginHint", left) : t("users.passwordLoginNone")) : ""}</p>
       <Switch id="password-reveal" label={t("users.passwordReveal")} checked={eye.value} disabled={eye.unread} onChange={(v) => eye.set(v, setPasswordReveal)} />
       <p id="password-reveal-hint" class="muted small">{t("users.passwordRevealHint")}</p>
+      <Switch id="reset-settle" label={t("users.resetSettle")} checked={settle.value} disabled={settle.unread || !ownerOf()} onChange={(v) => settle.set(v, setResetSettle)} />
+      <p id="reset-settle-hint" class="muted small">{t("users.resetSettleHint")}</p>
       <KeyIdle />
     </div>
   );

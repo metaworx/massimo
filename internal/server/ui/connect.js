@@ -23,7 +23,7 @@
 // in turn, the topmost first (syncBack, closeTop);
 // a pull down in the app, which checks every server again as ↻ does; the
 // server on the phone where the app has
-// it built in; what an action came to, in the page's toast. Everything
+// it built in; what an action came to, as a message at the page's foot. Everything
 // goes through the app's bridge, window.massimo, whose calls answer with
 // promises and whose events arrive as "massimo" events on window; a
 // browser has no bridge and sees a line saying that the page is the
@@ -83,7 +83,10 @@ const conn = {
   can: true, // the phone has a strong biometric enrolled, as about() said (Store login)
   version: "", // the app's version, as about() said (the ☰'s first row), "" for none
   menu: null, // the list's ☰ (MassimoParts.menu), once drawn
-  toastServer: null, // the id of the server the toast says does not answer (say)
+  toast: {}, // the messages that say a server does not answer, by its id (say), which its probe takes back
+  linking: false, // a link an intent carried is being asked about (takeLinks)
+  linkWaits: false, // one may wait with the app since it was last asked (takeLinks)
+  listed: false, // the list of servers is read: a link may be checked against it
 };
 
 // back is what the page last told the app (backOpen, contract version 10;
@@ -111,14 +114,22 @@ function can(name) {
   return !!conn.bridge && typeof conn.bridge[name] === "function";
 }
 
-// say shows what an action on the list or the add form came to in the
-// page's toast (showToast of components.js), a newer outcome in the
-// place of the one shown, a failure with the toast's red edge. server is
-// the id of the server the toast says does not answer, whose probe takes
-// it back once the server answers (probeServer).
-function say(text, { bad = false, server = null } = {}) {
-  conn.toastServer = server;
-  showToast(text, { tone: bad ? "bad" : "" });
+// say shows what an action on the list or the add form came to as a
+// message at the page's foot (showToast of components.js), of kind,
+// "success" where not given: "error" for what failed, "warning" where a key
+// or a session stays valid or listed and the user may act, "info" where the
+// app ends it later by itself. server is the id of the server the message
+// says does not answer: a newer one of the same server takes its place, and
+// its probe takes it back once the server answers (probeServer).
+function say(text, { kind = "success", server = null } = {}) {
+  const toast = showToast(text, { kind, key: server ? "unreachable|" + server : undefined });
+  if (server) conn.toast[server] = toast;
+}
+
+// takeBack takes away the message that says the server id does not answer.
+function takeBack(id) {
+  if (conn.toast[id]) conn.toast[id].cancel();
+  delete conn.toast[id];
 }
 
 // --- addresses ----------------------------------------------------------
@@ -222,7 +233,7 @@ async function loadServers() {
     conn.servers = (await conn.bridge.servers()) || [];
   } catch (e) {
     conn.servers = [];
-    say(t("connect.loadFailed", { error: e.message }), { bad: true });
+    say(t("connect.loadFailed", { error: e.message }), { kind: "error" });
   }
 }
 
@@ -287,7 +298,7 @@ function probeState(s, probed) {
 // probeServer probes a server at its two addresses with its pinned
 // fingerprint, and keeps what it found; a later probe of the same
 // server wins over one still running. A server that answers takes back
-// the toast that said it does not, and has the session the app holds
+// the message that said it does not, and has the session the app holds
 // for it checked there (checkSession).
 async function probeServer(s) {
   if (!s) return;
@@ -315,10 +326,7 @@ async function probeServer(s) {
   const p = probeState(serverById(s.id) || s, results);
   conn.probes[s.id] = p;
   const answers = p.state === "lan" || p.state === "remote";
-  if (answers && conn.toastServer === s.id) {
-    conn.toastServer = null;
-    hideToast();
-  }
+  if (answers) takeBack(s.id);
   renderServers();
   if (answers) checkSession(s.id, p.send, seq);
   maybeMoveLan(serverById(s.id));
@@ -686,7 +694,7 @@ async function openServer(id, opts, hash) {
     } catch (e) {
       // the app's check of a server with a CA did not reach the address (contract version 11)
       unreached = e.code === "unreached";
-      if (!unreached) say(t("connect.openFailed", { name: shownName(s), error: e.message }), { bad: true });
+      if (!unreached) say(t("connect.openFailed", { name: shownName(s), error: e.message }), { kind: "error" });
       if (s.login) {
         await loadServers();
         renderServers();
@@ -706,7 +714,7 @@ async function openServer(id, opts, hash) {
     // certificate that does not fit it, is an error and nothing else; no sheet, no Trust. The row still shows both
     // certificates as information, and the bridge refuses a trust for it too.
     if (hasCA(s)) {
-      say(caNotGoneOn(s, p.url), { bad: true, server: s.id });
+      say(caNotGoneOn(s, p.url), { kind: "error", server: s.id });
       return;
     }
     const old = p.ca ? s.ca_fingerprint || s.fp : s.fp;
@@ -715,13 +723,13 @@ async function openServer(id, opts, hash) {
       await conn.bridge.trust(s.id, p.fingerprint);
     } catch (e) {
       if (e.code !== "ca_kept") {
-        say(t("connect.saveFailed", { error: e.message }), { bad: true });
+        say(t("connect.saveFailed", { error: e.message }), { kind: "error" });
         return;
       }
       // the app holds a CA of the server that this list did not show yet: the same error, nothing else
       await loadServers();
       renderServers();
-      say(caNotGoneOn(serverById(id) || s, p.url), { bad: true, server: s.id });
+      say(caNotGoneOn(serverById(id) || s, p.url), { kind: "error", server: s.id });
       return;
     }
     await loadServers();
@@ -741,15 +749,15 @@ function caNotGoneOn(s, url) {
   return t(s.ca_fingerprint ? "connect.caOther" : "connect.caLearned", { address: hostOf(url) });
 }
 
-// sayDown says in the toast that the server s does not answer at its
+// sayDown says in a message that the server s does not answer at its
 // addresses, with the probe q's reason, or that another server answers
 // there (AP MobileApp v1.7, D164-C), whose settings say which and take it
-// on; the toast tied to the server, so that a probe that finds it takes
-// the toast back (say).
+// on; the message tied to the server, so that a probe that finds it takes
+// it back (say).
 function sayDown(s, q) {
   const name = shownName(s);
   const text = q.state === "other" ? t("connect.otherAnswers", { name }) : t("connect.unreachable", { name }) + (q.error ? " " + q.error : "");
-  say(text, { bad: true, server: s.id });
+  say(text, { kind: "error", server: s.id });
 }
 
 // --- a server's settings ----------------------------------------------
@@ -866,8 +874,9 @@ let sectionSeq = 0;
 // fingerprint kept with its user, its key's id and Forget login, or Store
 // login, and the keys and sessions left valid there, each acting at once
 // (fillLogin); Info (AP MobileApp v1.7, D163-A), the server's version and
-// id under Server (fillServer) and the certificate in place under
-// Certificate (fillCert). The tabs and Connection are drawn by the shared
+// id under Server (fillServer), the certificate in place under
+// Certificate (fillCert) and, signed in, the link that adds the server to
+// another phone (fillAppLink). The tabs and Connection are drawn by the shared
 // parts (MassimoParts.connection, AP AppPages v1.1, Block 8); Login and
 // Info are plain. While another server answers at its addresses (D164-C),
 // Connection holds the take-on above its form (fillTakeOn). The panel
@@ -896,11 +905,12 @@ function settingsPanel(s, tab) {
   // Info: the server, then its certificate, each under a heading of its own (D163-A)
   const info = elem("div", "server-section server-info",
     textEl("h4", t("connect.info.server"), "connect-sub server-info-head"), elem("div", "server-node-facts"),
-    textEl("h4", t("connect.info.certificate"), "connect-sub server-info-head"), elem("div", "server-certificate"));
+    textEl("h4", t("connect.info.certificate"), "connect-sub server-info-head"), elem("div", "server-certificate"),
+    elem("div", "server-app-link"));
   const panel = elem("div", "panel server-panel");
   panel.tabIndex = -1;
   panel.setAttribute("aria-label", t("connect.settingsOf", { name: s.name }));
-  const close = button("×", { cls: "icon-btn card-close server-close", aria: t("action.close"), title: t("action.close") }, () => closeSettingsAsked());
+  const close = button("×", { cls: "icon-btn card-close server-close", aria: t("action.close"), icon: true }, () => closeSettingsAsked());
   const head = elem("div", "server-panel-head", textEl("h3", shownName(s), "server-panel-title"), close);
   for (const [key, sec] of [["login", login], ["info", info]]) {
     sec.id = `server-section-${n}-${key}`;
@@ -993,6 +1003,7 @@ function fillFacts(panel, s) {
   fillLogin(panel, s);
   fillServer(panel, s);
   fillCert(panel, s);
+  fillAppLink(panel, s);
   const title = panel.querySelector(".server-panel-title");
   if (title && title.textContent !== shownName(s)) title.textContent = shownName(s);
   if (panel !== conn.panel) return;
@@ -1175,7 +1186,7 @@ async function storeLogin(id, btn, msg) {
   await loadServers();
   renderServers();
   if (kept === true) say(t("connect.storeLoginDone", { name: shownName(s) }));
-  else say(t("login.keepFailed"), { bad: true });
+  else say(t("login.keepFailed"), { kind: "error" });
 }
 
 // --- the password asked again (AP MobileApp, D162-A) ----------------------
@@ -1351,7 +1362,7 @@ async function signOut(id, btn, msg) {
     res = await (btn ? whileBusy(btn, () => conn.bridge.signOut(id, url)) : conn.bridge.signOut(id, url));
   } catch (e) {
     if (msg) showResult(msg, t("connect.signOutFailed", { error: e.message }), false);
-    else say(t("connect.signOutFailed", { error: e.message }), { bad: true });
+    else say(t("connect.signOutFailed", { error: e.message }), { kind: "error" });
     return;
   }
   const name = s ? s.name : "";
@@ -1359,8 +1370,8 @@ async function signOut(id, btn, msg) {
   await loadServers();
   renderServers();
   if (res && res.ended) say(t("connect.signedOut", { name }));
-  else if (res && res.pending === true) say(t("connect.signedOutPending", { name }));
-  else say(t("connect.signedOutLocal", { name }));
+  else if (res && res.pending === true) say(t("connect.signedOutPending", { name }), { kind: "info" });
+  else say(t("connect.signedOutLocal", { name }), { kind: "info" });
   // the server did not answer: probed again, so that what needs it turns off at once (D108-A)
   if (!(res && res.ended)) probeServer(serverById(id));
 }
@@ -1369,7 +1380,6 @@ async function signOut(id, btn, msg) {
 // once the user confirmed it in the shared box, a warning under the ☰
 // (AP AppPages v1.1, D17-A).
 function signOutAll() {
-  conn.toastServer = null;
   hideToast();
   window.MassimoParts.confirm(menuButton(), {
     kind: "warning",
@@ -1384,7 +1394,7 @@ async function signedOutAll() {
   try {
     await conn.bridge.signOutAll();
   } catch (e) {
-    say(t("connect.signOutFailed", { error: e.message }), { bad: true });
+    say(t("connect.signOutFailed", { error: e.message }), { kind: "error" });
     return;
   }
   for (const s of conn.servers) s.session = null;
@@ -1458,6 +1468,68 @@ function infoFacts(rows) {
   const host = document.createElement("div");
   window.MassimoParts.facts(host, rows);
   return host;
+}
+
+// fillAppLink writes the Info section's link that adds the server to
+// another phone (AP ServerTrust, Block 10; contract version 12), there
+// while the app holds a session at a server that answers: a fold, which
+// asks the server for the link and its code as it opens (appLink,
+// GET /api/v1/app-link), and again where it is closed and opened after a
+// failure. Drawn anew only for another session or address.
+function fillAppLink(panel, s) {
+  const box = panel.querySelector(".server-app-link");
+  if (!box) return;
+  const p = seenProbe(s);
+  const url = can("appLink") && s.session && (p.state === "lan" || p.state === "remote") ? p.url : "";
+  const key = url ? JSON.stringify([url, s.session]) : "";
+  if ((box.dataset.key || "") === key) return;
+  box.dataset.key = key;
+  clear(box);
+  if (!url) return;
+  const body = elem("div", "server-app-link-body");
+  const fold = elem("details", "server-app-link-fold", textEl("summary", t("applink.title"), "connect-sub server-info-head"), body);
+  let held = false;
+  fold.addEventListener("toggle", async () => {
+    if (!fold.open || held) return;
+    held = true;
+    held = await askAppLink(body, s.id, url);
+  });
+  box.appendChild(fold);
+}
+
+// askAppLink writes into body the server id's link and its code, asked at
+// url, and reports whether the server answered. Both are the server's: the
+// link a text, never followed from here, the code shown only where it is a
+// PNG's data URL.
+async function askAppLink(body, id, url) {
+  const line = (text, cls) => body.replaceChildren(textEl("p", text, "server-fact " + cls));
+  line(t("applink.loading"), "muted");
+  let v;
+  try {
+    v = await conn.bridge.appLink(id, url);
+  } catch (e) {
+    line(t("applink.failed", { error: e.message }), "warn-text");
+    return false;
+  }
+  // none without a session, which ended since the fold was drawn
+  if (!v) {
+    line(t("applink.signIn"), "muted");
+    return false;
+  }
+  if (v.unsupported) {
+    line(t("applink.unsupported"), "muted");
+    return true;
+  }
+  if (!v.link) {
+    line(t("applink.none"), "muted");
+    return true;
+  }
+  const code = elem("img", "app-link-qr");
+  code.alt = t("applink.qrAlt");
+  if (String(v.qr).startsWith("data:image/png;base64,")) code.src = v.qr;
+  body.replaceChildren(textEl("p", t("applink.intro"), "server-fact"), code,
+    infoFacts([{ name: t("applink.link"), value: v.link, copy: { cls: "app-link-text" } }]));
+  return true;
 }
 
 // fillTakeOn puts the take-on of another server at the server id's
@@ -1644,7 +1716,7 @@ async function forgetLogin(id, btn, msg) {
     res = await (btn ? whileBusy(btn, () => conn.bridge.forget(id, url)) : conn.bridge.forget(id, url));
   } catch (e) {
     if (msg) showResult(msg, t("connect.loginOffFailed", { error: e.message }), false);
-    else say(t("connect.loginOffFailed", { error: e.message }), { bad: true });
+    else say(t("connect.loginOffFailed", { error: e.message }), { kind: "error" });
     return;
   }
   await loadServers();
@@ -1652,9 +1724,9 @@ async function forgetLogin(id, btn, msg) {
   const name = s ? s.name : "";
   if (res && res.revoked) say(t("connect.loginOffDone", { name }));
   else if (res && res.refused === true) say(t("connect.loginOffRefused", { name })); // D137-A, D142-A: what happened, no more
-  else if (res && res.pending === true) say(t("connect.loginOffPending", { name }));
-  else if (res && res.left === true) say(t("connect.loginOffLeft", { name }));
-  else say(t("connect.loginOffLocal", { name }));
+  else if (res && res.pending === true) say(t("connect.loginOffPending", { name }), { kind: "info" });
+  else if (res && res.left === true) say(t("connect.loginOffLeft", { name }), { kind: "warning" });
+  else say(t("connect.loginOffLocal", { name }), { kind: "warning" });
   // the server did not revoke the key: probed again (D108-A)
   if (!(res && res.revoked)) probeServer(serverById(id));
 }
@@ -1676,8 +1748,7 @@ function menuButton() {
 // here (D142-A). An app before version 4 answers
 // without them, and forgot on the phone alone.
 function forgetAll() {
-  conn.toastServer = null; // the toast of an earlier action goes, so that it covers no part of the question on a phone
-  hideToast();
+  hideToast(); // the messages of an earlier action go, so that they cover no part of the question on a phone
   window.MassimoParts.confirm(menuButton(), { kind: "warning", text: t("connect.forgetAllQuestion"), yes: t("connect.forgetAll"), onYes: async () => {
     const names = new Map(conn.servers.map((s) => [s.id, s.name || hostOf(s.lan || s.remote)]));
     const named = (ids) => ids.map((id) => names.get(id) || id).join(", ");
@@ -1688,7 +1759,7 @@ function forgetAll() {
       // some may be off already: the list as it stands
       await loadServers();
       renderServers();
-      say(t("connect.loginOffFailed", { error: e.message }), { bad: true });
+      say(t("connect.loginOffFailed", { error: e.message }), { kind: "error" });
       return;
     }
     await loadServers();
@@ -1705,7 +1776,7 @@ function forgetAll() {
     let text = t("connect.forgotAllPhone");
     if (res.left.length) text += " " + tn("connect.forgotKeysLeft", res.left.length, { names: named(res.left) });
     if (res.local.length) text += " " + tn("connect.forgotKeysLocal", res.local.length, { names: named(res.local) });
-    say(text);
+    say(text, { kind: "warning" });
   } });
 }
 
@@ -1746,7 +1817,7 @@ async function removeServer(id) {
   try {
     res = await conn.bridge.remove(id, url);
   } catch (e) {
-    say(t("connect.removeFailed", { error: e.message }), { bad: true });
+    say(t("connect.removeFailed", { error: e.message }), { kind: "error" });
     await loadServers();
     renderServers();
     probeServer(serverById(id)); // the server stays, perhaps gone since the last probe (D108-A)
@@ -1754,6 +1825,7 @@ async function removeServer(id) {
   }
   conn.servers = conn.servers.filter((x) => x.id !== id);
   delete conn.probes[id];
+  takeBack(id); // what said it does not answer goes with it
   if (conn.open === id) settingsClosed(); // another server's settings may be open: the ⋯ removes any
   renderServers();
   const name = s ? s.name || hostOf(s.lan || s.remote) : "";
@@ -1768,7 +1840,11 @@ async function removeServer(id) {
   if (res && res.pending === true) text += " " + t("connect.removedPending");
   if (res && res.local === true) text += " " + t("connect.removedKeyListed");
   if (res && res.refusedUnknown === true) text += " " + t("connect.removedKeyRefusedUnknown", { name }); // D142-A
-  say(text);
+  // a key or a session refused or listed there is the user's to act on; where the app ends what is left later by itself
+  // (pending, whose keys and sessions the answer lists too), the message only says so
+  const listed = refused.length || (res && (res.local === true || res.refusedUnknown === true));
+  const waits = !listed && res && res.pending === true;
+  say(text, { kind: waits ? "info" : listed || keys.length || unended.length ? "warning" : "success" });
 }
 
 // --- the page links: Servers, Add server and Settings -----------------
@@ -1954,7 +2030,7 @@ async function exitApp() {
   try {
     await conn.bridge.exit();
   } catch (e) {
-    say(e.message, { bad: true });
+    say(e.message, { kind: "error" });
   }
 }
 
@@ -1981,7 +2057,7 @@ function boxes() {
 // a box of the shared parts), a panel, the settings' question among them, a
 // page other than the first.
 function anyOpen() {
-  return boxes() > 0 || $("fp-dialog").open || $("move-dialog").open || pageNow() !== firstPage() || conn.panels.length > 0;
+  return boxes() > 0 || $("fp-dialog").open || $("move-dialog").open || $("link-dialog").open || pageNow() !== firstPage() || conn.panels.length > 0;
 }
 
 // syncBack tells the app, through backOpen (contract version 10), whether
@@ -2018,7 +2094,7 @@ function onBack() {
 // saved); else a server's settings, with changes asking first, the focus
 // where its own close puts it.
 function closeTop() {
-  for (const id of ["fp-dialog", "move-dialog"]) {
+  for (const id of ["fp-dialog", "move-dialog", "link-dialog"]) {
     if ($(id).open) {
       $(id).close();
       return;
@@ -2161,8 +2237,10 @@ function askTrust({ url, old, fresh, ca, from, trusted }) {
 // addServer probes the addresses of a server to add and adds it at the
 // first that answers, after the fingerprint sheet where its certificate
 // is not one the phone trusts; what happened goes to the toast. A server
-// already in the list by its node is left as it is (saveNew). It resolves
-// whether the server is in the list now.
+// already in the list by its node is left as it is (saveNew), with keep,
+// a link's, not even an empty address of it filled. Where none answers,
+// follow, the https:// address typed, is asked whether it redirects to a
+// link (addLink). It resolves whether the server is in the list now.
 //
 // An address that redirects (D25-C) gives its target's address to the
 // server only where it moved for good on the same host, over TLS from an
@@ -2171,12 +2249,12 @@ function askTrust({ url, old, fresh, ca, from, trusted }) {
 // both addresses: on the sheet of the target's certificate, or, where the
 // phone trusts that one, about the redirect itself, whose certificate the
 // server then trusts for that target (movedFp).
-async function addServer(urls, { name, node }) {
+async function addServer(urls, { name, node, keep, follow }) {
   let results;
   try {
     results = (await conn.bridge.probe(urls, "")) || [];
   } catch (e) {
-    say(t("connect.noAnswer", { address: hostOf(urls[0]) }) + " " + e.message, { bad: true });
+    say(t("connect.noAnswer", { address: hostOf(urls[0]) }) + " " + e.message, { kind: "error" });
     return false;
   }
   // the step down from https:// to http:// is none for a node known with a CA (AP ServerTrust, D3-A)
@@ -2185,20 +2263,21 @@ async function addServer(urls, { name, node }) {
   if (!r) {
     const known = results.map(caOverPlain).find(Boolean);
     if (known) {
-      say(t("connect.knownPlain", { name: shownName(known) }), { bad: true });
+      say(t("connect.knownPlain", { name: shownName(known) }), { kind: "error" });
       return false;
     }
+    const link = follow && conn.bridge.followLink ? await conn.bridge.followLink(follow).catch(() => null) : null;
+    if (link) return addLink(link);
     const failed = results.find((x) => x && x.error);
-    say(t("connect.noAnswer", { address: hostOf(urls[0]) }) + (failed ? " " + failed.error : ""), { bad: true });
+    say(t("connect.noAnswer", { address: hostOf(urls[0]) }) + (failed ? " " + failed.error : ""), { kind: "error" });
     return false;
   }
   let answer = r;
   let fp = "";
   let movedFp = "";
-  const takes = (x) => !!x.moved_to && x.moved_for_good === true && new URL(x.moved_to).hostname === new URL(x.url).hostname;
   const sheet = (x, trusted) => ({ url: x.moved_to || x.url, old: "", fresh: x.ca || x.fingerprint, ca: !!x.ca, from: x.moved_to ? x.url : "", trusted });
   const no = (key) => {
-    say(t(key), { bad: true });
+    say(t(key), { kind: "error" });
     return false;
   };
   if (!r.ok) {
@@ -2211,7 +2290,7 @@ async function addServer(urls, { name, node }) {
       answer = { ok: false, error: e.message };
     }
     if (!answer || !answer.ok || (r.moved_to && answer.moved_to !== r.moved_to)) {
-      say(t("connect.noAnswer", { address: hostOf(r.url) }) + (answer && answer.error ? " " + answer.error : ""), { bad: true });
+      say(t("connect.noAnswer", { address: hostOf(r.url) }) + (answer && answer.error ? " " + answer.error : ""), { kind: "error" });
       return false;
     }
   }
@@ -2222,7 +2301,117 @@ async function addServer(urls, { name, node }) {
     if (!(fp && r.ca) && answer.fingerprint !== fp) movedFp = answer.fingerprint;
   }
   const url = takes(answer) ? answer.moved_to : answer.url || r.url;
-  return saveNew({ name, url, node: answer.node || node || "", fp, movedFp });
+  return saveNew({ name, url, node: answer.node || node || "", fp, movedFp, keep });
+}
+
+// takes says whether a probe's redirect gives its target to the server:
+// it moved for good on the same host (D25-C).
+function takes(x) {
+  return !!x.moved_to && x.moved_for_good === true && new URL(x.moved_to).hostname === new URL(x.url).hostname;
+}
+
+// --- the link that adds a server (contract version 12) --------------------
+
+// askLink shows the server a link names, its name and addresses as the
+// link gives them, and resolves true when the user adds it; Back closes it
+// as Cancel does (syncBack, closeTop).
+function askLink(link) {
+  const dlg = $("link-dialog");
+  $("link-name").textContent = link.name || hostOf(link.addresses[0]);
+  clear($("link-addresses"));
+  for (const a of link.addresses) $("link-addresses").appendChild(textEl("li", a));
+  return new Promise((resolve) => {
+    let add = false;
+    $("link-add").onclick = () => {
+      add = true;
+      dlg.close();
+    };
+    $("link-cancel").onclick = () => dlg.close();
+    dlg.onclose = () => {
+      $("link-add").onclick = null;
+      $("link-cancel").onclick = null;
+      dlg.onclose = null;
+      resolve(add);
+      syncBack();
+    };
+    dlg.showModal();
+    $("link-cancel").focus();
+    syncBack();
+  });
+}
+
+// addLink adds the server of a link, after asking (AP ServerTrust, "The
+// link and its code"). A link of a node the list has changes nothing of the
+// saved server and sends nothing. Nothing of the link's addresses is asked
+// before the user adds. No fingerprint is compared where an address answers
+// with the link's node and a CA of the link's fingerprint, or with the
+// link's node over a certificate the phone trusts; else the server is added
+// as at an address typed, its trust question asked. It resolves whether the
+// server was added.
+async function addLink(link) {
+  if (link.error) {
+    say(t(link.error === "newer" ? "connect.link.newer" : "connect.link.none"), { kind: "error" });
+    return false;
+  }
+  const known = () => conn.servers.find((s) => s.node === link.node);
+  if (known()) {
+    say(t("connect.knownNotChanged", { name: shownName(known()) }), { kind: "error" });
+    return false;
+  }
+  if (!(await askLink(link))) return false;
+  let results;
+  try {
+    results = (await conn.bridge.probe(link.addresses, "")) || [];
+  } catch (e) {
+    say(t("connect.noAnswer", { address: hostOf(link.addresses[0]) }) + " " + e.message, { kind: "error" });
+    return false;
+  }
+  // the addresses that are the link's server without a question, and the fingerprint its CA signed
+  const ours = [];
+  let fp = "";
+  for (const r of results) {
+    if (!r) continue;
+    let answer = r;
+    let pinned = "";
+    if (!r.ok) {
+      if (!(r.trusted === false && r.fingerprint && link.ca && r.ca === link.ca)) continue;
+      [answer] = (await conn.bridge.probe([r.url], r.fingerprint).catch(() => [])) || [];
+      pinned = r.fingerprint;
+    }
+    if (!answer || !answer.ok || answer.node !== link.node || (answer.moved_to && !takes(answer))) continue;
+    ours.push(takes(answer) ? answer.moved_to : answer.url || r.url);
+    if (!fp) fp = pinned;
+  }
+  if (!ours.length) return addServer(link.addresses, { name: "", node: "", keep: true });
+  const where = (url) => (isPrivateHost(new URL(url).hostname) ? "lan" : "remote");
+  const urls = { lan: "", remote: "" };
+  // the addresses that answered first; then, where a CA is pinned, which alone can answer at them, the link's others
+  for (const u of fp ? [...ours, ...link.addresses] : ours) urls[where(u)] = urls[where(u)] || u;
+  return saveNew({ name: link.name, url: ours[0], node: link.node, fp, keep: true, urls });
+}
+
+// takeLinks asks about the link an intent carried, and about those that
+// arrive meanwhile, one after the other. One whose event comes while the
+// app's answer that none waits is still on its way is asked for again.
+async function takeLinks() {
+  if (!conn.bridge.takeLink) return;
+  conn.linkWaits = true;
+  if (conn.linking) return; // the loop under way sees linkWaits
+  conn.linking = true;
+  try {
+    while (conn.linkWaits) {
+      conn.linkWaits = false;
+      const link = await conn.bridge.takeLink();
+      if (!link) continue;
+      showPage(null);
+      await addLink(link);
+      conn.linkWaits = true; // the app keeps one link: another may have come
+    }
+  } catch (e) {
+    say(t("connect.saveFailed", { error: e.message }), { kind: "error" });
+  } finally {
+    conn.linking = false;
+  }
 }
 
 // fillsKnown reports whether Add may give a server already in the list
@@ -2245,28 +2434,30 @@ async function fillsKnown(known, where, url) {
 // saveNew keeps a server that answered: a new one named as discovery
 // heard its node where it did, else by its address, until discovery
 // hears it (takeHeardName), opened at start where it is the first; one
-// in the list by its node changes nothing of it (fillsKnown aside), and
-// says where its address and certificate are changed. The Add card
+// in the list by its node changes nothing of it (fillsKnown aside, and
+// never with keep), and says where its address and certificate are
+// changed. urls, a link's, are both addresses of a new one. The Add card
 // closes, and the server's row takes the focus.
-async function saveNew({ name, url, node, fp, movedFp }) {
+async function saveNew({ name, url, node, fp, movedFp, keep, urls }) {
   const where = isPrivateHost(new URL(url).hostname) ? "lan" : "remote";
   const known = node ? conn.servers.find((s) => s.node === node) : null;
   const heard = node ? conn.heard[node] : "";
   let saved;
   try {
     if (known) {
-      if (!(await fillsKnown(known, where, url))) {
-        say(t("connect.knownNotChanged", { name: known.name }), { bad: true });
+      if (keep || !(await fillsKnown(known, where, url))) {
+        say(t("connect.knownNotChanged", { name: known.name }), { kind: "error" });
         return false;
       }
       saved = await conn.bridge.save(Object.assign({}, known, { [where]: url }));
     } else {
-      saved = await conn.bridge.save({ name: name || heard || hostOf(url), node, lan: where === "lan" ? url : "", remote: where === "remote" ? url : "", fp: "", ask: "start", push: false, start: conn.servers.length === 0 });
+      const at = urls || { lan: where === "lan" ? url : "", remote: where === "remote" ? url : "" };
+      saved = await conn.bridge.save({ name: name || heard || hostOf(url), node, ...at, fp: "", ask: "start", push: false, start: conn.servers.length === 0 });
       if (fp) await conn.bridge.trust(saved.id, fp, true);
       if (movedFp) await conn.bridge.trust(saved.id, movedFp);
     }
   } catch (e) {
-    say(t("connect.saveFailed", { error: e.message }), { bad: true });
+    say(t("connect.saveFailed", { error: e.message }), { kind: "error" });
     return false;
   }
   await loadServers();
@@ -2286,14 +2477,23 @@ async function saveNew({ name, url, node, fp, movedFp }) {
 async function addAddress() {
   const input = $("add-address");
   const msg = $("add-msg");
-  const urls = addressURLs(input.value);
-  if (!urls.length) {
-    showResult(msg, t("connect.badAddress"), false);
-    input.focus();
-    return;
+  const text = input.value.trim();
+  const button = $("add-form").querySelector("button[type=submit]");
+  // a pasted link, read by its form alone, which sends nothing
+  const link = conn.bridge.readLink ? await conn.bridge.readLink(text).catch(() => null) : null;
+  let add;
+  if (link) add = () => addLink(link);
+  else {
+    const urls = addressURLs(text);
+    if (!urls.length) {
+      showResult(msg, t("connect.badAddress"), false);
+      input.focus();
+      return;
+    }
+    add = () => addServer(urls, { follow: /^https:\/\//i.test(text) ? text : "" });
   }
   showResult(msg, "", false);
-  if (await whileBusy($("add-form").querySelector("button[type=submit]"), () => addServer(urls, {}))) {
+  if (await whileBusy(button, add)) {
     input.value = "";
     warnPlain();
   }
@@ -2448,13 +2648,13 @@ function unreachableFromAddress() {
   return serverById(m[1]) ? m[1] : null;
 }
 
-// sayUnreachable says in the toast, once the probe at the page's start or
+// sayUnreachable says in a message, once the probe at the page's start or
 // after a refused open has run, and a newer one that replaced it (probed),
 // that the server id whose
 // page failed to load, or was not reached, does not answer, with
 // the probe's reason, or that another server answers there, as a tap's
-// failed probe does (openServer, sayDown), the toast
-// tied to the server, so that a probe that finds it takes the toast back;
+// failed probe does (openServer, sayDown), the message
+// tied to the server, so that a probe that finds it takes it back;
 // nothing where it answers now.
 async function sayUnreachable(id) {
   await probed(id);
@@ -2489,6 +2689,8 @@ function onBridgeEvent(ev) {
   else if (d.type === "refresh") whileBusy($("probe-btn"), probeAll);
   else if (d.type === "core") renderCore(d.status);
   else if (d.type === "back") onBack();
+  // one before the list is read waits for init's own takeLinks: a saved node would not be known
+  else if (d.type === "link" && conn.listed) takeLinks();
 }
 
 async function init() {
@@ -2527,6 +2729,8 @@ async function init() {
   search();
   initApp();
   initCore();
+  conn.listed = true;
+  takeLinks();
 }
 
 document.addEventListener("DOMContentLoaded", init);

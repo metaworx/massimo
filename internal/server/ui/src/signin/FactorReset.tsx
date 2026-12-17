@@ -7,11 +7,12 @@
  * The notice that the person's second factor was reset, at the top of
  * every page (#factor-reset-slot; AP SecondFactor v1.8, Block 11; D88-C,
  * D94-C), built as the failed sign-ins' (FailedSignIns.tsx): while a
- * reset is open, a line per reset with its time and who did it, the
- * server's command line where nobody did, and Dismiss, which settles it
- * for everyone; under them what to do where the person did not ask for
- * it. A new factor settles them too. Hidden in its place while there are
- * none. What it is drawn from, and what Dismiss does, is failed.ts.
+ * reset stands since the person last set a factor up, a line per reset with
+ * its time and who did it, the server's command line where nobody did, and
+ * Dismiss, which hides it from this page and settles nothing (AP
+ * SecondFactor v1.20, Block 32); under them what to do where the person did
+ * not ask for it. A new factor takes them off. Hidden in its place while
+ * there are none. What it is drawn from, and what Dismiss does, is failed.ts.
  */
 
 import { useRef } from "preact/hooks";

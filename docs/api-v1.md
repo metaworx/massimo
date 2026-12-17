@@ -312,9 +312,9 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/apartments/{id}/events`, `POST …/apartments/{id}/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/apartments/{id}/events`, `POST …/apartments/{id}/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
-| `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
+| `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes; of an apartment's rooms and devices beside `apartments` ("The apartment's view") | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint`, `PUT …/apartments/{id}/rooms/{room_uid}/setpoint`, `PUT …/apartments/{id}/devices/{device_uid}/setpoint` |
 | `lock` | lock and unlock the thermostats' buttons; of an apartment's devices beside `apartments` | `PUT …/devices/{rf}/lock`, `PUT …/apartments/{id}/devices/{device_uid}/lock` |
 | `configure` | temperatures, device settings, week programmes, and new batteries marked | `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/apartments/{id}/rooms/{room_uid}/config`, `PUT …/apartments/{id}/rooms/{room_uid}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`, `GET`/`POST …/devices/{rf}/life/restore`; the copy of a room's settings in `PUT …/devices/{rf}` |
@@ -325,9 +325,9 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
-| `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
+| `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date, reset and prepare their second factor: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
 | `users` | every user: create, role, disable, password set or removed (a removal, Key only, takes the second factor and a pending one-time code too), tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `POST …/users/{name}/second-factor/code`, `PUT …/users/{name}/second-factor/provider`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
-| `passwords` | set the password of a user (the manager's by default), not remove it (that is `users`') | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
+| `passwords` | set the password of a user (the manager's by default), not remove it (that is `users`'); reset or prepare the second factor of a user whose password it may set | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
 | `roles` | a role's capabilities and name, create and delete roles, a role's labels ("Labels", below) | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}`, `GET …/roles/{key}/labels`, `PUT`/`DELETE …/roles/{key}/labels/{lang}` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
 | `capabilities` | disable and enable a capability for every role but `owner`, and say which need a second factor | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}`, `PUT /api/v1/capabilities/{key}/second-factor` |
@@ -638,13 +638,20 @@ the command line on the box asks nothing either.
   a sign-in by a password (OPAQUE included) or through a provider marks the
   session it makes, and a proof sent with one of its requests marks it again,
   from when the proof was issued, its password entered, not from its use.
+  The window slides (AP SecondFactor v1.20, Block 30): every ask it lets
+  through renews it for another 5 minutes, and it ends 30 minutes after the
+  password was entered at the latest, however often it was renewed; a
+  password entered again, by a proof, starts it anew.
+  A one-time code's window is not this one and does not slide ("The second
+  factor", "Turning it off": a code of the last 5 minutes).
   A session made from a key (`POST /api/v1/login/key`) starts unmarked.
   The mark is kept in memory: a restart forgets every mark,
   a sign-out and a revoke end the session's,
   and `DELETE /api/v1/me/password-mark` forgets the caller's (`204`,
   a key `204` with nothing to forget),
   which the web UI sends in the app as it leaves the screen.
-  `GET /api/v1/me` says until when it stands (`password_until`).
+  `GET /api/v1/me` says until when it stands now (`password_until`),
+  which moves on with each ask it lets through, up to the cap.
 - **An API key used directly** is asked at every such change;
   it makes a key unasked, since it could make one by its session as well.
 - **S, a key switched to manage users:**
@@ -1180,6 +1187,10 @@ answers its code with `502`:
 | `server_restore_key_replaced` | 409 | – | the key file the restore would take is one this box's record lists as replaced on purpose (`new-key`) |
 | `server_restore_key_wrong` | 422 | – | the `identity_key` given is not the key file the backup's record names |
 | `server_identity_key_bad` | 400 | – | `identity_key` does not read as a key file |
+| `server_restore_accounts_unconfirmed` | 409 | – | users and sign-in or integrations of a restricted backup without `accounts_confirm` ("A backup from before the box's key") |
+| `server_restore_accounts_changed` | 409 | – | `accounts_confirm` confirms another list than would come back now |
+| `server_restore_accounts_no_users` | 409 | – | a restricted backup's accounts, which have no password, for a server without a user |
+| `server_restore_restricted` | 409 | – | the env file, the TLS files or the identity asked of a restricted backup |
 | `server_restore_no_env_file` | 502 | – | the env file asked of a backup that holds none |
 | `server_restore_no_env_place` | 502 | – | the server reads no env file the backup's could go into |
 | `server_restore_no_tls_files` | 502 | – | the TLS files asked of a backup that holds none |
@@ -1193,8 +1204,8 @@ answers its code with `502`:
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `log_after_beyond` | 409 | `after` | `after` is beyond the log's newest line: the client reads the log again |
-| `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in or second factor's reset on their own name (no line of that id, one settled already, or an audit's line that the caller does not see) |
-| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in, or a second factor's reset, among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or the line is the time zone's warning (`time_zone`) or the shared-LAN alert (`proxy_apartments`) and the caller lacks `settings` |
+| `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in or second factor's reset on their own name (no line of that id, one settled already, or an audit's line that the caller does not see, a second factor's reset among them for a caller without `audit`) |
+| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself; or a second factor's reset that the caller made, being no owner, while `auth.reset_settle_by_other` is on; or the line is the time zone's warning (`time_zone`) or the shared-LAN alert (`proxy_apartments`) and the caller lacks `settings` |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
 | `proxy_no_certificate` | – | – | `GET /api/v1/system`, the `error_code` of `proxy.certificate`: the proxy presented no certificate |
@@ -1429,6 +1440,7 @@ an end that is not after now and a key that breaks the rule are `400` with no co
 |------|--------|--------|-----------------|
 | `setting_zone_bad` | 400 | `key`, `zone` | `server.time_zone` is no zone Go loads and no fixed offset such as `+01:00` |
 | `setting_keep_open_users` | 409 | `setting` | `auth.keep_open` on a server with users |
+| `setting_owner_only` | 403 | `setting` | a write of `auth.reset_settle_by_other`, a value or `null`, by anyone but a user of the role owner |
 | `setting_not_integrations` | 403 | `setting` | a call through an integration that changes `auth.key_idle_days`, which gives access and asks for a password an integration cannot give |
 | `setting_choice_bad` | 400 | `setting`, `choices` | a value not among the setting's `choices`, joined by commas |
 | `setting_duration_range` | 400 | `setting`, `value`, `min`, `max` | a duration outside the setting's range |
@@ -1626,11 +1638,36 @@ and which stays when the CA certificate is made again
 `self_signed` is `true` for a certificate that signs itself,
 such as an owner's own in `files` mode.
 
+### The CA certificate: GET /ca.crt
+
+Without a sign-in.
+The certificate of the box's own certificate authority, in PEM,
+the bytes `massimo tls ca` writes,
+as `application/x-x509-ca-cert`, without `Content-Disposition`
+(with one iOS did not install it) and with `Cache-Control: no-store`.
+It is the certificate of the data directory at the time of the request,
+so one narrowed by `massimo tls ca -renew` beside a running server
+is served from then on.
+
+`404` on a server that has no CA of its own (without TLS, or without a key file),
+and to a request that came through a reverse proxy:
+from a trusted proxy's address, or with a header a proxy adds
+(`X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `X-Forwarded-Proto`,
+`X-Forwarded-Host`).
+Such a browser sees the proxy's certificate and has no use for the CA,
+and the CA certificate names the box.
+A proxy that adds none of these headers and is not named as trusted
+is not told from a browser.
+
+`GET /api/v1/system` says what the CA is (`ca`), for a signed-in user.
+[docs/ca.md](ca.md) says where it is to be installed, and what that costs.
+
 ### Key statements: GET /api/v1/key-statements
 
 Without a sign-in, and nothing of the asker's is read.
 `{"statements": [{"text": "…", "signature": "…", "certificate": "…"}]}`,
-empty where there is none.
+empty where there is none;
+a statement of the kind `ca` has `key` in the place of `certificate`.
 
 A server that served a self-signed certificate before it had a CA of its own
 signs one statement at its first start with the CA,
@@ -1659,8 +1696,8 @@ From then on the old fingerprint counts for nothing.
 The day is for the reader; nothing is decided by it.
 
 A statement of the kind `ca` names a new key of the box's CA,
-in place of one that is no longer to be trusted.
-No build of the server makes one yet; the app follows this form.
+in place of one that is no longer to be trusted:
+`massimo store new-key` signs one (docs/store.md, "A new key").
 `text` has six lines as above:
 
     massimo key statement v1
@@ -1673,8 +1710,11 @@ No build of the server makes one yet; the app follows this form.
 The fourth line is over the key's SubjectPublicKeyInfo
 and is written as `massimo tls show` prints it on its line "box CA key",
 not as a certificate's fingerprint.
-`signature` is made as above with the CA key before,
-and the app reads no `certificate`.
+`signature` is made as above with the CA key before.
+`key` is that key before, SubjectPublicKeyInfo in base64,
+by which a restore checks the statement;
+the app reads neither `key` nor `certificate`:
+it verifies with the key it pins.
 An app follows it where the node id is the saved server's,
 the fourth line names the CA key it pins and that key verifies the signature;
 through at most eight such statements, one after the other,
@@ -1683,6 +1723,7 @@ the last CA named.
 
 A server's backups hold the statements, which are public,
 and a restore puts those of the box's node whose signature verifies
+(under the certificate or the `key` it carries)
 on a box that has none,
 so that a box set up on a new disk with its kept key still leads apps over.
 A backup made before the CA holds the old certificate's key,
@@ -2077,7 +2118,8 @@ the server may start from a backup instead ("A new box from a backup").
 `auth_version` 1 says the server hashes the password;
 2, that the user signs in by OPAQUE (below) and the server never sees it.
 `password_until` is when the caller's session stops being taken as having just
-entered a password, absent for none and for a key;
+entered a password (5 minutes after the last ask it let through, 30 minutes
+after the password at the latest), absent for none and for a key;
 `code_until` the same for a code of the second factor
 ("The second factor", "Turning it off");
 `withheld` lists the capabilities the caller's second factor would add,
@@ -2112,8 +2154,9 @@ Only a regular user signed in has them:
 the field is absent where there are none, through an integration,
 for an integration's user and outside users mode.
 
-`factor_resets` lists the resets of the user's second factor that nobody has
-settled yet, newest first, to the same callers,
+`factor_resets` lists the resets of the user's second factor since the user
+last set one up, settled or not, newest first, to the same callers (AP
+SecondFactor v1.20, Block 32),
 each with the `id` of its line in the log, its `time`
 and `by`, the name of the user who reset it,
 absent for a reset on the server's command line:
@@ -2122,9 +2165,22 @@ absent for a reset on the server's command line:
 "factor_resets": [{"id": 4780, "time": "…", "by": "olga"}]
 ```
 
-They are the log's `second_factor_reset` lines of the user's name,
-and are settled as a failed sign-in is,
-and by the user's setting a factor up.
+They are the log's `second_factor_reset` lines of the user's name.
+The user does not settle them, and setting a factor up does not either:
+the finding is the audit's, settled by a holder of `audit` alone
+("GET /api/v1/log/alerts").
+The notice of them that the web UI shows is dismissed from its page alone,
+which it keeps as the preference `factor_resets.hidden`, `{"lines": [4780]}`,
+and settles nothing; the list ends with the user's next factor.
+
+`last_factor_reset` is the newest of them, one object of the same fields,
+absent where there is none: My profile says "2FA reset on …, by …" from it
+for as long as it stands, which no one can dismiss, so that the real user
+sees it where someone else closed the notice (D123-A).
+It is the newest reset no holder of `audit` has settled, whether or not the
+user has set a factor up since, so that it stays where someone else set one up
+after the reset (D129-A); once the finding is settled it goes.
+It is read from the log: a log that has rolled the line off no longer says it.
 
 ### POST /api/v1/login/key
 
@@ -2786,10 +2842,10 @@ whoever manages users can only take it away.
 |---|---|
 | `GET …/second-factor` | the user, and whoever sees the user |
 | `POST …/second-factor`, `PUT …/second-factor` | the user alone, asked for the password |
-| `DELETE …/second-factor` | the user, signed in and asked for the password; a signed-in holder of `users` who outranks the user |
+| `DELETE …/second-factor` | the user, signed in and asked for the password; a signed-in whoever may set the user's password who outranks the user: `users`, `passwords`, `guests` for a guest it reaches |
 | `POST …/second-factor/recovery` | the user alone, signed in and asked for the password |
 | `PUT …/second-factor/provider` | the user alone, signed in and asked for the password |
-| `POST …/second-factor/code` | a signed-in holder of `users` who outranks the user, asked for the password; never the user. With `replaces_password`, whoever may set the user's password |
+| `POST …/second-factor/code` | a signed-in whoever may set the user's password who outranks the user, asked for the password; never the user; the same with `replaces_password` |
 
 **"The user alone"** means a session or an API key of that user:
 anyone else, a server without users included,
@@ -2809,7 +2865,8 @@ when a recovery code alone is taken.
 **Turning it on** takes two requests.
 `POST` makes a secret and stores nothing.
 It asks for the password ("The password asked again"):
-a session is not asked within 5 minutes of a password entered on it,
+a session is not asked within 5 minutes of a password entered on it
+or of its last ask (the window slides, to 30 minutes),
 an API key used directly is asked every time.
 
 Where the password is not enough it takes the user's **one-time code** too,
@@ -2912,7 +2969,9 @@ the old ones are gone.
 A factor closed to codes after 30 wrong ones takes a recovery code here too.
 
 **A reset** is `DELETE` of another user's factor, with no body.
-It needs `users` and a role that outranks the user's,
+It is for whoever may set the user's password (AP SecondFactor v1.20,
+Block 31; AP Dropdowns D57-C): `users`, `passwords`, or `guests` for a guest it
+reaches, with a role that outranks the user's,
 a **session** of a sign-in or made from a key, and the password as above.
 An API key used directly never resets a factor,
 one switched to manage users neither (`403 2fa_reset_session`),
@@ -2947,7 +3006,11 @@ no log, audit row, notification or later answer holds it.
 A restore expires the codes it brings back.
 
 A reset gives one, and `POST …/second-factor/code` makes one for another
-user, with no body, under the rules of a reset:
+user, with no body, under the rules of a reset, which are those of setting
+the user's password: `users`, `passwords`, or `guests` for a guest it reaches,
+each with the rank rule (AP SecondFactor v1.20, Block 31).
+Key only stays `users`' alone, since it takes the factor away
+("Users", above):
 
 ```json
 {"setup_code": "abcde-fghij", "setup_code_expires_at": "…"}
@@ -2980,13 +3043,14 @@ the only owner included.
 A user's view in "Users" has `setup_code_expires_at` while the code is good,
 and `setup_code_at_sign_in` after a reset.
 
-A reset, `massimo user totp <name> off` and Key only where it takes a factor
-each write a `second_factor_reset` warning into the log,
-an open alert as a failed sign-in is ("GET /api/v1/log/alerts"):
+A reset (`resetSecondFactor`), `massimo user totp <name> off` and Key only
+where it takes a factor each write a `second_factor_reset` warning into the
+log, an open alert for a holder of `audit` ("GET /api/v1/log/alerts"):
 the user is told of it by `factor_resets` of `GET /api/v1/me`,
-and whoever may settle it sees it,
-until someone who may settles it or the user sets a factor up
-(AP SecondFactor, D94-C).
+and it stays open until a holder of `audit` settles it,
+which the user's setting a factor up does not
+(AP SecondFactor v1.20, Block 32, Dropdowns.D59-A).
+Making a one-time code (`POST …/second-factor/code`) writes none.
 A user who lost the phone signs in with a recovery code, or has the factor
 reset.
 
@@ -4322,7 +4386,8 @@ The page keeps these keys, and `notify` (below):
   "ui": {"poll": 10, "expert": false, "clock": "browser", "lang": "auto", "theme": "system", "scheme": "custom:Mine"},
   "schemes": {"format": "massimo-schemes/1", "schemes": [{"format": "massimo-scheme/1", "name": "Mine", "light": {…}, "dark": {…}}]},
   "log.seen": {"all": 4711, "lines": [4720]},
-  "signins.hidden": {"all": 4730}
+  "signins.hidden": {"all": 4730},
+  "factor_resets.hidden": {"lines": [4780]}
 }
 ```
 
@@ -4336,6 +4401,12 @@ on their name (**Hide**):
 `all` takes every attempt up to that line of the log off their page alone.
 The server keeps it and reads nothing of it;
 the attempts stay open (`GET /api/v1/me`, `failed_sign_ins`).
+
+`factor_resets.hidden` is what the user dismissed in the page's notice of the
+resets of their second factor: `lines` the lines of the log (`factor_resets`
+of `GET /api/v1/me`), the newest 20 kept, taken off their page alone.
+The server keeps it and reads nothing of it: dismissing settles nothing
+(AP SecondFactor v1.20, Block 32).
 
 `GET /api/v1/me/preferences` is every key the user has, `{}` for none;
 `GET …/{key}` the document, `404` when the key is not set.
@@ -4384,7 +4455,8 @@ which the page or the app renders in the user's language.
 Each one is written to the server's log as `notification`,
 with the user, the kind, the Cube, the device, its S/N and its room,
 pushed to the user's subscriptions by Web Push (see Delivery below),
-and sent on the user's own event streams as a `notification` event.
+and sent on the user's own event streams as a `notification` event,
+on every Cube's, whichever Cube it is about.
 A regular user is told only while she holds `notifications`,
 wherever it goes (AP IntegrationLeftovers, D7-C, D9-A):
 one whose role lacks it, or who is disabled, past her end date
@@ -4421,6 +4493,9 @@ keep the default:
 | `update` | the server's own check, after its start and every six hours, or `GET /api/v1/update` saw a newer release; once per release | off |
 | `server_backup_failed` | a backup of the server, or its copy to a target, still failed after its three retries ("Server backups"); told only to a user who holds `backup.retry` beside `notifications`, and never through an integration (Delivery, below) | on |
 | `second_factor` | the user's second factor was turned on, off or reset, or its recovery codes renewed ("The second factor"); a wrong code was given after the user's right password (once per half hour), a recovery code of the user's was used, or 30 wrong codes in a row closed the factor to codes ("The second step"); told to that user alone | on |
+
+Beside these, `push_renew` is sent once after a new key,
+to the subscriptions there were, whatever the rules say ("The subscription").
 
 `after_min` is 1 to 1440, `below_c` −10 to 20.
 A `PUT` of a document the rules cannot read (an unknown kind,
@@ -4531,6 +4606,11 @@ The user's own event streams get the same notification at once,
 as a `notification` event (see GET /api/v1/cubes/{sn}/events),
 so that an open page shows it without a push;
 another user's streams never do.
+Every Cube's stream of the user carries it, of another Cube and of none too,
+so that a client hears of a Cube whose stream it does not follow;
+`cube` says which Cube it is about.
+A client that follows several Cubes' streams gets it once on each,
+and takes those of one `kind`, `cube`, `device` and `time` as one.
 An app that embeds the server can take every notification itself as well
 (`internal/serve`, `Config.Deliverers`).
 
@@ -4542,6 +4622,28 @@ made at the first request and kept sealed in the store (docs/store.md section 5)
 for `read`.
 Where the store's key no longer opens it, a new pair is made,
 and the page, finding its subscription made for another key, subscribes again.
+
+**After a new key** (`massimo store new-key`, docs/server.md, "A stolen key")
+the push key is new and every subscription is gone,
+those made with an API key or through an integration among them.
+At its next start the server sends each old subscription one last notification,
+of the kind `push_renew`, with no `url`, signed with the old key:
+"Open Massimo to keep getting notifications".
+The old key and the old subscriptions leave the store before the first is sent,
+so that it is sent at most once:
+one that fails, or a server stopped half-way, is not tried again.
+For each subscription that was a browser's own,
+not one made through an integration,
+`GET /api/v1/me/push/renewals` lists the caller's as
+`[{"id": "<SHA-256 of the old endpoint, hex>", "label": "Firefox on the phone"}]`
+(empty through an integration),
+until a `POST /api/v1/me/push` with `"replaces": "<id>"` takes it.
+The web page does that by itself once it is opened and signed in,
+where the browser has notifications permitted and lets a page subscribe without a tap;
+where it does not, the notifications card says to turn them on again.
+An integration's subscriptions, and those made with an API key,
+cannot subscribe again by themselves unless their client does:
+they get the last notification and end.
 `POST /api/v1/me/push` takes the browser's `PushSubscription.toJSON()` and a label:
 
 ```json
@@ -4984,7 +5086,12 @@ After a restart a warning in the store stands, with its `since`,
 and is not logged again.
 `POST …/clock` (below) gives the Cube and its devices the server's time;
 `clock_estimate_pct` is what it is expected to cost of the Cube's duty cycle,
-in points: about 8 per device the Cube shows (`devices`),
+in points: 1 per device the Cube holds a valid state for
+(`clock_devices_answering`) and 3 per device it does not
+(`clock_devices_silent`: no valid state, out of date, or a link error),
+the two counts adding up to `devices`
+(the server's virtual wall thermostats are not the Cube's devices
+and are in neither; AP ClockWakeup v1.3, D19-D),
 and `clock_room_pct` the room left below the queue's limit,
 at which radio commands wait (95 %), in points,
 by the `budget` the Cube last reported, 0 at the limit or above.
@@ -4994,7 +5101,7 @@ so a client shows the estimate next to it before it sends one.
 ```json
 "clock_off": {"offset_s": 390, "cube_time": "2026-11-03 19:51", "server_time": "2026-11-03 19:45:00",
   "since": "2026-11-03T20:45:00+01:00", "logged": "2026-11-03T20:45:01+01:00"},
-"clock_estimate_pct": 48, "clock_room_pct": 91
+"clock_estimate_pct": 6, "clock_devices_answering": 6, "clock_devices_silent": 0, "clock_room_pct": 91
 ```
 
 `problems` lists, where there are any,
@@ -5367,6 +5474,11 @@ regular users beside it; the log says `keep-open setting removed`.
 An integration approved and its users leave it as it is.
 With regular users, `in_effect` is `false`, and `true` is `409`;
 `false` and `null` are taken.
+`auth.reset_settle_by_other`, true by default, says that the finding of a reset
+of a second factor is settled by someone other than whoever made the reset,
+an owner excepted ("GET /api/v1/log/alerts"); it applies at once, and only a
+user of the role owner writes it, a value or `null` (`403 setting_owner_only`);
+each change is a row of the audit, as every settings write is.
 `auth.password_reveal`, true by default,
 says whether the web UI's password fields offer their eye,
 a button at a field's end that shows the password as it is typed,
@@ -5455,7 +5567,8 @@ longer listed stay in the store and still resolve; the page only shows no row fo
 with `null` for the default and `"0"` to switch the refresh or the periodic discovery off.
 A number setting takes a JSON number, or the number as a string,
 `auth.password_login`, `integrations.requests`, `auth.keep_open`,
-`auth.password_reveal` and `proxy.enabled` `true` or `false`,
+`auth.password_reveal`, `auth.reset_settle_by_other`
+and `proxy.enabled` `true` or `false`,
 `announce` `auto`, `on` or `off`, `update.channel` a name,
 `update.auto` `off` or `night`, `update.auto_window` a window as above,
 `serverbackup.time` a time `HH:MM`, `server.time_zone` a zone as above,
@@ -5549,10 +5662,15 @@ and the server's time as the line goes,
 in seconds since 2000-01-01 00:00 UTC as 8 hex digits.
 On the test Cube (firmware 1.1.3, docs/cube-protocol.md) the Cube answered `A:`,
 its `H` line showed the time set,
-and on its own it then used 15 points of its duty cycle within a minute
-for its two devices, after which the wall thermostat showed the new time.
-So the request is expected to cost about 8 points per device the Cube shows
-(`estimate_pct`, the Cube's `clock_estimate_pct`, D13-A).
+and on its own it then used points of its duty cycle within a minute,
+after which the wall thermostat showed the new time.
+Seven readings (docs/cube-protocol.md, "The Cube's clock pushed to its devices")
+put a device that answers at about 1 point and a silent one at 2½ to 3.
+So the request is expected to cost 1 point per device the Cube holds
+a valid state for and 3 per device it does not (no valid state,
+out of date, or a link error), the server's virtual wall thermostats left out:
+`estimate_pct`, the Cube's `clock_estimate_pct`, from the counts
+`devices_answering` and `devices_silent` (AP ClockWakeup v1.3, D19-D).
 The Cube's queue holds the line for its normal holds alone, as a radiogram:
 while the duty cycle is at its limit of 95 % or above
 (the log's `hold` with `reason` `duty_cycle`,
@@ -5571,7 +5689,7 @@ It needs no body, and answers `200`:
 
 ```json
 {"ok": true, "accepted": true, "line": "v:R01UAAAKAAMAAAAAQlNUAAADAAIAAA4Q,327cf7b8",
- "time": "2026-11-03T19:51:20Z", "devices": 6, "estimate_pct": 48,
+ "time": "2026-11-03T19:51:20Z", "devices": 6, "devices_answering": 6, "devices_silent": 0, "estimate_pct": 6,
  "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"}}
 ```
 
@@ -7942,7 +8060,7 @@ of the same Cube, or of the server for the server's own:
 | `disagree`, a room's thermostats differing or its state not sent again | a `disagree` of the same `room` whose `outcome` is `agree` |
 | `drift`, a thermostat off its week programme | a `drift` of the same device whose `outcome` is `follows` or `left_auto` |
 | `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below) |
-| `second_factor_reset`, a user's second factor reset (by a reset, the command line's `totp off`, or Key only where it takes a factor) | a person's settle, of who may settle it (below), or the user's setting a factor up |
+| `second_factor_reset`, a user's second factor reset (by a reset, the command line's `totp off`, or Key only where it takes a factor) | a person's settle, of a holder of `audit` alone (below); the user's setting a factor up settles nothing |
 | `locked_out` | its end |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
@@ -8012,9 +8130,25 @@ for whoever may settle it through `users` or `guests`;
 it carries `"settle": true` for a caller who may settle it.
 The ones on a user's own name, where none of these shows them,
 are not among the user's alerts but in `GET /api/v1/me` (`failed_sign_ins`).
-A reset of a user's second factor (`second_factor_reset`) goes by the name in
-its `user` in all of this, as a failed sign-in does,
-and is listed to its user in `factor_resets`.
+A reset of a user's second factor (`second_factor_reset`) is the audit's line,
+and a holder of `audit` alone has it among the alerts and settles it (AP
+SecondFactor v1.20, Block 32, Dropdowns.D59-A): not `users` or `guests`
+without `audit`, not the user of that name, and not the user's setting a
+factor up.
+Nor does the user who made the reset, the line's own user, unless the caller is
+an owner, who settles their own; nor the user the line names, whoever the
+caller is, nor a user whose role the maker's role outranks (the rank rule, as
+for setting a password), whom the maker could sign in as: a non-owner's
+finding is settled by an owner or by a holder of `audit` the maker cannot
+reach, and an owner's by another owner.
+A reset on the server's command line (`via: "cli"`, no user) any holder of
+`audit` settles, but the user it names.
+That holds while `auth.reset_settle_by_other` is on, as it is by default;
+off, whoever made the reset settles it too, with `audit` all the same.
+Key only writes the same line and goes by the same rule.
+A refused settle is `403 alert_settle_forbidden`.
+It is listed to its user in `factor_resets` (`GET /api/v1/me`), where
+dismissing it settles nothing.
 A Cube removed (`DELETE /api/v1/cubes/{sn}`) takes its row,
 and its alerts go with it, its disconnect among them.
 The alerts the signed-in user marked seen are left out:
@@ -8177,7 +8311,10 @@ a Cube that is not configured, see POST /cubes/discover),
 `restore_step` and `restore_done` (with `restore`, the progress of a restore,
 see POST /restore),
 `notification` (with `notification`, what the stream's user is told, on that
-user's streams alone, while she holds `notifications`; see Notifications).
+user's streams alone, while she holds `notifications`;
+on every Cube's stream, whichever Cube it is about:
+its `cube` says which, which need not be the stream's,
+and is absent for one of no Cube; see Notifications).
 The server's own lines, source `system`, each with its `summary` and,
 where a request asked for it, `by`: `server_started` (`version`,
 and `before` when it changed), `server_stopping` (`why`: `restart`, `reboot`,
@@ -8269,7 +8406,8 @@ the Cube took the server's time (`POST …/clock`),
 which it sends on to its devices by radio, and which can change their clocks;
 with the request's user and `command`,
 and in its `summary` the `line`, the `time` it carries,
-the `devices` and the `estimate_pct` of the duty cycle,
+the `devices`, how many of them answer (`devices_answering`) and how many
+are silent (`devices_silent`), and the `estimate_pct` of the duty cycle,
 and the `duty_pct` the Cube last reported before it,
 against which the read-back's greeting shows what the push cost.
 `clock`, source `device`, a device's clock at its switch points
@@ -8514,6 +8652,59 @@ and the stream sends nothing.
 Without a token configured the stream is open and the ticket not needed,
 but the route answers all the same.
 
+### GET /api/v1/app-link
+
+The link that adds the server to the Android app (capability `read`),
+which System info and the app's Server info show
+and `massimo link` prints on the box:
+
+```json
+{
+  "link": "https://app.massimo.metaworx.ch/add#v=1&n=01999999-0000-7000-8000-000000000001&ca=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU&a=https://heating.example.invalid/&a=https://192.0.2.7:62910/&a=https://massimo-00000001.local:62910/&name=massimo",
+  "qr": "data:image/png;base64,…",
+  "addresses": ["https://heating.example.invalid/", "https://192.0.2.7:62910/", "https://massimo-00000001.local:62910/"]
+}
+```
+
+`qr` is the link's QR code at error correction level M, a PNG,
+short enough for an answer the app reads whole.
+`link` and `qr` are `""`, and `addresses` empty,
+where the server has no address a phone could reach it at,
+or runs without a store.
+
+#### The link
+
+Everything is in the fragment,
+which a browser does not send to the page's host:
+
+| Key | Value |
+|---|---|
+| `v` | the form's version, `1`; an app refuses a higher one |
+| `n` | the server's node id, `node_id` of `/healthz` |
+| `ca` | the SHA-256 of the key of the server's CA, unpadded base64 of the URL's alphabet: the "box CA key" of `massimo tls show` without `SHA256:`; absent without one |
+| `a` | an `https://` address ending in `/`, once for each, six at most |
+| `name` | the server's name, as it announces itself, 60 characters at most |
+
+An app ignores a key it does not know.
+The app also takes the same data as the query of a `massimo:` address.
+
+The addresses are the server's own, never a request's `Host`:
+`MASSIMO_PUBLIC_URL`, over `https`;
+then, unless the server listens on a loopback address alone,
+the host names of its public certificate at the port it listens on,
+the addresses it listens on
+(those of its interfaces where it listens on every address,
+without the loopback, the link-local ones
+and those of containers' and virtual machines' bridges,
+IPv6 only where there is no IPv4),
+and the name it announces itself by, `massimo-<id>.local`,
+where it listens on every address.
+
+A box behind a reverse proxy sets `MASSIMO_PUBLIC_URL`
+for the link to carry that address.
+The address a proxied request names is never taken:
+any signed-in user can set it through a proxy that passes its headers on.
+
 ### GET /api/v1/system
 
 What System settings → System Info shows (capability `read`):
@@ -8561,6 +8752,9 @@ and whether it runs under `GODEBUG=fips140=only` (`fips_only`).
   "proxy": {"proto": "https", "host": "massimo.example.net", "port": 443,
     "certificate": {"source": "proxy", "names": ["massimo.example.net"], "not_after": "2027-02-10T12:00:00Z", "fingerprint": "…",
       "self_signed": false, "issuer": "R11", "trusted": true, "checked_at": "2026-11-13T09:50:02+01:00"}},
+  "ca": {"fingerprint": "SHA256:…", "key_fingerprint": "SHA256:…", "not_after": "2036-11-10T07:00:00Z",
+    "names": ["massimo", ".local", "home.arpa", "localhost"], "not_below": [".massimo"],
+    "addresses": ["10.0.0.0/8", "192.168.0.0/16", "127.0.0.0/8"], "download": true},
   "common_passwords": true,
   "password_slots": 4,
   "password_queue": 8
@@ -8581,6 +8775,14 @@ a Linux container: the count the server really uses,
 not necessarily the machine's.
 `tls` is as `/healthz` has it: the certificate the connection showed,
 absent over plain HTTP.
+`ca` is the box's own certificate authority, also over plain HTTP,
+and absent on a server that has none:
+`fingerprint` is the SHA-256 of the CA certificate as browsers show it,
+`key_fingerprint` that of its public key, as `ca_fingerprint` writes it,
+`not_after` its end,
+`names`, `not_below` and `addresses` its name limit
+(`not_below` absent where empty),
+and `download` whether `GET /ca.crt` answers this caller.
 `common_passwords` is as `/healthz` has it:
 `false` where the list of common passwords is turned off,
 which System Info warns of.
@@ -9297,7 +9499,7 @@ The other routes of a backup, `backup.server`'s:
   that any backup made before still holds the key file:
   the keys derived from it, the box's CA included,
   are known to whoever can open one,
-  and a new key, a later release's command, closes that;
+  and a new key closes that (`massimo store new-key`);
   no `note` for a `new_key`).
 - `POST /api/v1/server-backups/upload`, the file as the body (at most 8 GiB),
   takes a backup made elsewhere to the local target, pulled;
@@ -9430,9 +9632,10 @@ held in memory for the request alone, never written, and kept by no audit row,
 
 ```json
 {"key_file": "# created: …\nAGE-SECRET-KEY-…", "scopes": ["users", "cube:KEQ0000000"],
- "take_identity": false, "env": false, "tls": false}
+ "take_identity": false, "env": false, "tls": false, "accounts_confirm": ""}
 ```
 
+`accounts_confirm` is for a restricted backup alone, below.
 `key_file` an age identity or an OpenSSH `ssh-ed25519` key without a passphrase;
 `scopes` of `settings`, `users`, `integrations`,
 `cubes` (every Cube of the backup), `cube:<serial>`, `apartments`, `history` and `all`;
@@ -9503,7 +9706,8 @@ and so is a backup whose store is newer than this server's: update first.
   `409` with `"code": "server_restore_missing"` where rows of other scopes the
   backup's rows name are missing here,
   `"server_restore_no_owner"` where users and sign-in would leave no owner,
-  each with the `report`.
+  each with the `report`;
+  and the codes of a restricted backup, below.
 - `POST …/server-backups/{id}/check-key` opens the backup into a temporary
   directory and checks its store, `PRAGMA integrity_check`, changing nothing:
   `{"ok": true, "integrity": ["ok"], "this_box": true, "files": [{"name": "massimo.db", "role": "store"}, …], "backup": {…}}`.
@@ -9517,6 +9721,39 @@ the rows `missing`, each with its `table`, `uuid`,
 the references `cleared` and the rows `removed` with a row the restore removed;
 and the sealed secrets that did not open (`secrets_lost`),
 each to be entered again.
+
+#### A backup from before the box's key
+
+A backup that names this box and is not signed with its current key,
+as one made before `new-key`, is restored restricted
+(docs/store.md, "A backup from before the box's key"):
+nothing of it that lets someone in comes back.
+Its plan says `restricted`, `identity_refused` (with `_code` and `_params`),
+and the env file and the TLS files as refused (`env_refused`, `tls_refused`);
+asked for, the three are `409` `server_restore_restricted`.
+`users` adds the accounts and sign-in providers that are missing,
+`integrations` the integrations that are missing,
+both without anything to sign in with,
+and `settings` changes only how long things are kept and when backups are made.
+The `report` then has `accounts_only`:
+
+```json
+{"accounts": [{"name": "bob", "display_name": "Bob", "role": "viewer", "role_name": "", "disabled": false}],
+ "providers": [{"key": "example", "name": "Example", "issuer": "https://id.example.invalid", "client_id": "massimo",
+                "scopes": "openid email profile", "auto_domains": [], "groups_claim": "groups", "allowed_groups": []}],
+ "roles": [],
+ "integrations": [{"name": "Home", "kind": "homeassistant", "url": "https://ha.example.invalid",
+                   "instance_id": "0123456789abcdef", "app_version": "1.0", "users": ["Home"]}],
+ "hash": "…"}
+```
+
+`role` and `role_name` are of the role the account gets on this server,
+`new_role` one that comes with it, without capabilities.
+A restore of `users` or `integrations` is `409` `server_restore_accounts_unconfirmed`
+without `accounts_confirm`, the `hash` of the list its plan showed,
+and `server_restore_accounts_changed` where the list is another now;
+`server_restore_accounts_no_users` where the server has no user
+and the accounts would be its only ones, without a password.
 
 #### A new box from a backup
 

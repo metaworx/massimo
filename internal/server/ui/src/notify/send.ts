@@ -12,11 +12,12 @@
  * sign-in as login.js holdPushes holds it, and sent at once by Sign out
  * under the user's token (UiParts D205); this browser turned on (the
  * service worker, the permission, the subscription with the server's
- * key, POST …/me/push), off, and a device removed. An answer after a
- * sign-out is dropped (shared/session.ts).
+ * key, POST …/me/push), off, and a device removed; and subscribed again
+ * by itself where the server's push key is new (renew). An answer after
+ * a sign-out is dropped (shared/session.ts).
  */
 
-import type { PushSubscription } from "../api";
+import type { PushRenewal, PushSubscription } from "../api";
 import { session, stillSession } from "../shared/session";
 import { defaults, KINDS, notify, rulesOf, type Rule, type Rules, say } from "./store";
 import { can, me } from "../shared/me";
@@ -181,6 +182,85 @@ export function takeSave(): boolean {
   return true;
 }
 
+/** RENEW_KEY keeps, in this browser, the renewal begun (renew), so that one whose new subscription failed is found again once the old one is gone. */
+const RENEW_KEY = "massimo.push.renew";
+
+/** begun is the id of the renewal begun in this browser, "" for none. */
+function begun(): string {
+  try {
+    return localStorage.getItem(RENEW_KEY) || "";
+  } catch {
+    return ""; // the storage blocked
+  }
+}
+
+/** keepBegun keeps the id of the renewal begun, "" to forget it. */
+function keepBegun(id: string): void {
+  try {
+    if (id) localStorage.setItem(RENEW_KEY, id);
+    else localStorage.removeItem(RENEW_KEY);
+  } catch {
+    // the storage blocked: a failed renewal is not found again
+  }
+}
+
+/** endpointID is a subscription's id among the renewals: the SHA-256 of its address. */
+async function endpointID(endpoint: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint));
+  return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * renewal is the renewal of the server's list that is this browser's: by
+ * the address of its subscription, else by the one begun here.
+ */
+async function renewal(list: PushRenewal[], sub: globalThis.PushSubscription | null): Promise<PushRenewal | null> {
+  const own = sub ? await endpointID(sub.endpoint) : "";
+  return list.find((r) => r.id === own) || list.find((r) => r.id === begun()) || null;
+}
+
+/**
+ * renew subscribes this browser again by itself where the server's push
+ * key is new and this browser had a subscription (GET
+ * …/me/push/renewals), with its label, the rules kept by the server
+ * (the owner's decision of 2026-12-16, D48-A). It asks the browser for
+ * nothing: without a permission granted it does nothing, and a browser
+ * that wants a tap for a new subscription leaves it to Turn on, which
+ * the card then says (notify.renewFailed).
+ */
+export async function renew(): Promise<void> {
+  if (unavailable() || unsupported() || Notification.permission !== "granted") return;
+  const n = session();
+  let mine: PushRenewal | null = null;
+  try {
+    const list = await api<PushRenewal[]>("GET", "api/v1/me/push/renewals");
+    if (!list?.length || !stillSession(n)) return;
+    const reg = await workerRegistration();
+    if (!reg?.pushManager) return;
+    let sub = await reg.pushManager.getSubscription();
+    mine = await renewal(list, sub);
+    if (!mine || !stillSession(n)) return;
+    keepBegun(mine.id);
+    const { key } = await api<{ key: string }>("GET", "api/v1/push/vapid");
+    const bytes = keyBytes(key);
+    if (sub && !sameKey(sub.options?.applicationServerKey, bytes)) {
+      await sub.unsubscribe();
+      sub = null;
+    }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes as BufferSource });
+    if (!stillSession(n)) return;
+    await api("POST", "api/v1/me/push", Object.assign(sub.toJSON(), { label: mine.label, replaces: mine.id }));
+    keepBegun("");
+    if (!stillSession(n)) return;
+    notify.endpoint = sub.endpoint;
+    await tellWorkerLanguage();
+  } catch {
+    if (!mine || !stillSession(n)) return;
+    notify.renewFailed = true;
+    notify.ver++;
+  }
+}
+
 /** sameRule says whether two rules are the same: the switch, the delay and the threshold. */
 function sameRule(a: Rule | undefined, b: Rule | undefined): boolean {
   return !!a && !!b && a.on === b.on && a.after_min === b.after_min && a.below_c === b.below_c;
@@ -253,9 +333,11 @@ export async function turnOn(): Promise<void> {
       sub = null;
     }
     if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes as BufferSource });
-    const body = Object.assign(sub.toJSON(), { label: notify.label.trim() });
+    const body = Object.assign(sub.toJSON(), { label: notify.label.trim(), replaces: begun() });
     await api("POST", "api/v1/me/push", body);
+    keepBegun("");
     if (!stillSession(n)) return;
+    notify.renewFailed = false;
     notify.endpoint = sub.endpoint;
     await tellWorkerLanguage();
     if (!stillSession(n)) return;

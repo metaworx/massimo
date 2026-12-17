@@ -7,9 +7,11 @@
  * The globals of the plain script ui/components.js that the parts call:
  * the signs' drawings, the blink of a mark, a menu that drops down with
  * its arrow keys, the clipboard, the bubble of a short text, the result
- * line of an action, a button busy while it sends and the page's toast.
- * The builders of elements stay out: a part draws its own.
+ * line of an action, a button busy while it sends and a message at the
+ * page's foot. The builders of elements stay out: a part draws its own.
  */
+
+import type { MessageText, ToastHandle, ToastOptions } from "../shared/toast";
 
 declare global {
   /** How long a result that went well stays shown, in ms. */
@@ -49,8 +51,10 @@ declare global {
   function showResult(el: HTMLElement, text: string, ok?: boolean): void;
   /** Runs fn, which sends a request, with btn busy; nothing while it is busy. */
   function whileBusy<T>(btn: HTMLElement | null, fn: () => Promise<T>): Promise<T | undefined>;
-  /** Shows a message in the page's toast for ms milliseconds, with an action's button where given. */
-  function showToast(text: string, opts?: { title?: string; ms?: number; tone?: string; action?: { label: string; run: () => void } | null }): void;
+  /** Shows a message at the page's foot (shared/toast.ts), and returns its handle. */
+  function showToast(text: MessageText, opts?: ToastOptions): ToastHandle;
+  /** Makes the calls of showToast and hideToast kept until the parts were there. */
+  function toastsReady(): void;
   /** Saves a blob as a file of the name given. */
   function downloadBlob(name: string, blob: Blob): void;
 }

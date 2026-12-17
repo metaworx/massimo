@@ -7,6 +7,7 @@
 // Routes (all JSON unless noted):
 //
 //	GET  /healthz
+//	GET  /ca.crt                                     the box's CA certificate, to install in a browser (ca_api.go)
 //	GET  /api/v1/cubes                               every Cube with connection and budget, and the ones found but not configured
 //	POST /api/v1/cubes                               serve a Cube from now on, {"serial":"KEQ0000000"} (cubes_api.go)
 //	POST /api/v1/cubes/discover                      look for Cubes on the LAN now
@@ -41,6 +42,7 @@
 //	POST /api/v1/cubes/{sn}/reboot                   restart the Cube with a UDP R (cube_reboot.go)
 //	POST /api/v1/cubes/{sn}/clock                    set the Cube's clock and its devices' to the server's (cube_clock.go)
 //	GET  /api/v1/system                              how the server is installed, the computer, the caller's address (system_api.go)
+//	GET  /api/v1/app-link                            the link that adds the server to the Android app, and its QR code (app_link_api.go)
 //	GET  /api/v1/update                              newest signed release on the update channel
 //	POST /api/v1/update                              ask the update helper to install it (needs a token), a backup of the server first (update_backup.go)
 //	PUT  /api/v1/update/answer                       answer the question of the automatic update: now, tonight or skip (update_answer.go)
@@ -1195,6 +1197,10 @@ func (s *Server) Run(ctx context.Context) error {
 		go func() { defer s.wg.Done(); s.proxyAlertLoop(ctx) }()
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.serverBackupLoop(ctx) }()
+		if !s.opts.Store.ReadOnly() {
+			s.wg.Add(1)
+			go func() { defer s.wg.Done(); s.sendLastPush(ctx) }()
+		}
 	}
 	<-ctx.Done()
 	s.logStopping() // before the writer stops, which writes it
@@ -1734,6 +1740,7 @@ func (s *Server) routes() {
 		}
 		writeJSON(w, http.StatusOK, h)
 	})
+	mux.HandleFunc("GET /ca.crt", s.getCACertificate)
 	// register is what api and apiApt register a route with, with the
 	// capability it needs (auth.go): the wrapper authenticates, checks the
 	// capability, resolves an apartment's route (apt), and maps the
@@ -1862,6 +1869,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/push/vapid", "read", s.getVAPID)
 	api("GET /api/v1/me/push", "notifications", s.listPush)
 	api("POST /api/v1/me/push", "notifications", s.addPush)
+	api("GET /api/v1/me/push/renewals", "notifications", s.listPushRenewals)
 	api("DELETE /api/v1/me/push/{id}", "any", s.deletePush)
 	api("GET /api/v1/users", "users", s.listUsers)
 	api("POST /api/v1/users", "users", s.postUser)
@@ -1986,6 +1994,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/cubes/{sn}/pairing", "read", s.getPairing)
 	api("DELETE /api/v1/cubes/{sn}/pairing", "pair", s.stopPairing)
 	api("GET /api/v1/system", "read", s.getSystem)
+	api("GET /api/v1/app-link", "read", s.getAppLink)
 	api("GET /api/v1/update", "read", s.getUpdate)
 	api("POST /api/v1/update", "update", s.startUpdate)
 	api("PUT /api/v1/update/answer", "update", s.putUpdateAnswer)
@@ -2259,12 +2268,16 @@ type cubeView struct {
 	// server's at a greeting, and the warning stands (cube_clock.go);
 	// absent otherwise. ClockEstimatePct is what setting the Cube's clock
 	// and its devices' (POST …/clock) is expected to cost of its duty
-	// cycle, in points: about 8 per device it shows (D13-A); ClockRoomPct
-	// the room its duty cycle leaves below the queue's limit, at which
-	// radio commands wait, for the UI to show next to it (D16-A).
-	ClockOff         *clockOff `json:"clock_off,omitempty"`
-	ClockEstimatePct int       `json:"clock_estimate_pct"`
-	ClockRoomPct     int       `json:"clock_room_pct"`
+	// cycle, in points: 1 per device that answers and 3 per silent one
+	// (D19-D), counted in ClockDevicesAnswering and ClockDevicesSilent
+	// (the devices the Cube holds a valid state for, and the others);
+	// ClockRoomPct the room its duty cycle leaves below the queue's limit,
+	// at which radio commands wait, for the UI to show next to it (D16-A).
+	ClockOff              *clockOff `json:"clock_off,omitempty"`
+	ClockEstimatePct      int       `json:"clock_estimate_pct"`
+	ClockDevicesAnswering int       `json:"clock_devices_answering"`
+	ClockDevicesSilent    int       `json:"clock_devices_silent"`
+	ClockRoomPct          int       `json:"clock_room_pct"`
 	// MAC and LastSeen come from discovery: the Cube's MAC address and
 	// when it last answered.
 	MAC      string     `json:"mac,omitempty"`
@@ -2360,7 +2373,8 @@ func (s *Server) summary(rt *runtime, counts map[string]int) cubeView {
 	v.Rooms, v.Devices = view.Counts(snap, rt.hidden())
 	v.Problems = s.problemsOf(rt)
 	v.SlotsLow = rt.slotsState()
-	v.ClockOff, v.ClockEstimatePct, v.ClockRoomPct = rt.clockState(), clockEstimate(v.Devices), clockRoom(rt.queue, b)
+	v.ClockDevicesAnswering, v.ClockDevicesSilent = view.Answers(snap, rt.hidden())
+	v.ClockOff, v.ClockEstimatePct, v.ClockRoomPct = rt.clockState(), clockEstimate(v.ClockDevicesAnswering, v.ClockDevicesSilent), clockRoom(rt.queue, b)
 	return v
 }
 

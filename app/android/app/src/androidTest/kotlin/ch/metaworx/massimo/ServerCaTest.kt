@@ -3,11 +3,14 @@
 
 package ch.metaworx.massimo
 
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.Closeable
 import java.io.IOException
@@ -65,13 +68,40 @@ class ServerCaTest : EmulatorTest() {
         assertEquals(Rig.app.getString(R.string.err_unproven_learned), asked)
         // a tap says the error and asks no question: no sheet, nothing trusted (D39-D)
         page.click(row(id) + " .server-open")
-        page.waitFor(
-            "!document.getElementById('toast').classList.contains('hidden') && document.getElementById('toast').classList.contains('bad') && " +
-                "document.getElementById('toast').textContent.includes(new URL(${q(Rig.b.url)}).host)",
-            "the error of another CA, with the address",
-        )
+        page.waitFor(page.message("new URL(${q(Rig.b.url)}).host", error = true), "the error of another CA, with the address")
         assertEquals("no certificate question", "false", page.eval("document.getElementById('fp-dialog').open", "the trust question's sheet"))
         assertEquals("the CA stays", ca, server(id).getString("ca_fingerprint"))
+    }
+
+    // Server b took a new key in place of a stolen one (massimo store new-key, AP ServerTrust, D21-D): an app that pinned
+    // its old CA follows to the new one by the statement the old key signed, says so once, and asks nothing.
+    @Test
+    fun aNewKeyIsFollowedWithTheNoticeAndNoQuestion() {
+        val t = Rig.b
+        val first = add(t, B)
+        ready(first)
+        val ca = caOf(t)
+        val servers = (Rig.app.applicationContext as MassimoApp).servers
+        val node = servers.get(first)!!.node
+        servers.remove(first)
+        // as a phone that last saw the server before its new key
+        val id = servers.save(JSONObject().put("name", B).put("node", node).put("lan", t.url)).id
+        servers.trust(id, OTHER, Rig.oldCaB)
+        reloadList()
+
+        // By.pkg makes a new selector each time: one takes a text once
+        val title = By.pkg(Rig.app.packageName).text(Rig.app.getString(R.string.new_key_title))
+        assertTrue("the notice of the new key", Rig.device.wait(Until.hasObject(title), NOTICE_MS))
+        assertTrue("it names the server", Rig.device.hasObject(By.pkg(Rig.app.packageName).text(Rig.app.getString(R.string.new_key_text, B))))
+        Rig.device.findObject(By.res("android", "button1"))?.click() ?: fail("no OK on the notice")
+        assertTrue("the notice goes", Rig.device.wait(Until.gone(title), NOTICE_MS))
+
+        ready(id)
+        assertEquals("the new CA is pinned", ca, server(id).getString("ca_fingerprint"))
+        assertEquals("no certificate question", "false", page.eval("document.getElementById('fp-dialog').open", "the trust question's sheet"))
+        reloadList()
+        ready(id)
+        assertFalse("told once", Rig.device.hasObject(title))
     }
 
     @Test
@@ -180,6 +210,7 @@ class ServerCaTest : EmulatorTest() {
 
     private companion object {
         const val AGENT = "Massimo/emulator"
+        const val NOTICE_MS = 30_000L
         val OTHER = "SHA256:" + List(32) { "00" }.joinToString(":")
     }
 }

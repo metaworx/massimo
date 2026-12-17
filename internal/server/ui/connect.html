@@ -89,7 +89,7 @@
       <h2 id="servers-h" class="page-links-title" data-i18n="connect.servers">Servers</h2>
       <div id="page-links" class="page-links"></div>
       <!-- ↻ with Servers alone; pulling the list down in the app does what it does (connect.js onBridgeEvent, refresh) -->
-      <button type="button" id="probe-btn" class="icon-btn refresh-btn" aria-label="check again" title="Check every server again" data-i18n-attr="aria-label:connect.probeAgain title:connect.probeAgainTitle">↻</button>
+      <button type="button" id="probe-btn" class="icon-btn refresh-btn" aria-label="check again" data-tip="Check every server again" aria-description="Check every server again" data-i18n-attr="aria-label:connect.probeAgain data-tip:connect.probeAgainTitle aria-description:connect.probeAgainTitle">↻</button>
     </header>
     <div id="servers-body" class="section-body">
       <ul id="server-list" class="server-list"></ul>
@@ -110,7 +110,7 @@
         <div class="field wide">
           <label for="add-address" data-i18n="connect.address">Address</label>
           <input type="text" id="add-address" class="field-control" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="192.168.1.20:8099" required>
-          <p class="muted small field-hint" data-i18n="connect.addressHint">A name or an address, with its port where it is not the usual one, or the whole URL.</p>
+          <p class="muted small field-hint" data-i18n="connect.addressHint">A name or an address, with its port where it is not the usual one, the whole URL, or the link of your Massimo.</p>
           <p id="add-warn" class="small field-hint warn-text hidden" data-i18n="connect.plainHttp">Not encrypted: outside the home network, anyone on the way can read the sign-in and change the page.</p>
         </div>
         <p id="add-msg" class="small cubes-msg hidden" role="status"></p>
@@ -147,14 +147,10 @@
   </section>
 </main>
 
-<!-- The page's toast (components.js showToast), the markup of
-     partials/toast.html, which only the page at / is assembled from:
-     what an action on the list or the add form came to (connect.js
-     say). -->
-<div id="toast" class="toast hidden" role="status" aria-live="polite">
-  <p class="toast-text"><strong id="toast-title" class="toast-title"></strong> <span id="toast-body"></span></p>
-  <button type="button" id="toast-close" class="icon-btn toast-close" aria-label="close" title="Close" data-i18n-attr="aria-label:action.close title:action.close">×</button>
-</div>
+<!-- The messages at the page's foot (components.js showToast), the markup
+     of partials/toast.html, which only the page at / is assembled from:
+     what an action on the list or the add form came to (connect.js say). -->
+<div id="toasts" class="toasts" role="region" aria-label="Messages" aria-live="polite" data-i18n-attr="aria-label:toast.region"></div>
 </div>
 
 <!-- The fingerprint sheet: a self-signed certificate seen for the first
@@ -175,6 +171,19 @@
   <h3 id="move-title"></h3>
   <p id="move-text"></p>
   <div class="actions"><button type="button" id="move-no" data-i18n="connect.moveNo">Not now</button><button type="button" id="move-yes" class="primary" data-i18n="connect.moveYes">Use it</button></div>
+</dialog>
+
+<!-- The question before a server is added by a link (connect.js askLink, AP
+     ServerTrust, "The link and its code"): a link comes from anyone, so
+     the app always asks, with the name and the addresses as the link gives
+     them. -->
+<dialog id="link-dialog" aria-labelledby="link-title" aria-describedby="link-text">
+  <h3 id="link-title" data-i18n="connect.link.title">Add this server?</h3>
+  <p id="link-name" class="link-name"></p>
+  <p class="muted small" data-i18n="connect.link.addresses">Its addresses, as the link gives them:</p>
+  <ul id="link-addresses" class="mono small link-addresses"></ul>
+  <p id="link-text" data-i18n="connect.link.text">Such a link comes from your own Massimo: its web page, its app or its command line. Add it only if you asked for it.</p>
+  <div class="actions"><button type="button" id="link-cancel" data-i18n="action.cancel">Cancel</button><button type="button" id="link-add" class="primary" data-i18n="connect.link.add">Add</button></div>
 </dialog>
 
 <!-- The password asked again (AP MobileApp, D162-A; AP AppPages v1.1, Block 5):

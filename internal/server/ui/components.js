@@ -5,8 +5,8 @@
 // with, each a function that returns an element or fills one, for the
 // connect page (connect.js), the sign-in's plain code (login.js), the
 // week programme's kit (config.js) and app.js' help; and what the parts
-// call of the page's (the menus' placing, a copy, a bubble, a toast, a
-// sign's blinking, a result line); and the OPAQUE client's loading, which
+// call of the page's (the menus' placing, a copy, a bubble, a message at
+// the page's foot, a sign's blinking, a result line); and the OPAQUE client's loading, which
 // the sign-in and the connect page's password ask share. Texts arrive
 // translated (t() in i18n.js) and go in through textContent only; a
 // component never builds markup from a string. Loaded after i18n.js and
@@ -43,12 +43,28 @@ function elem(tag, cls, ...children) {
 
 // buttonOpts reads the options of button and iconButton: a string is the
 // class; an object gives cls, aria (the accessible name, when the text
-// alone does not say it) and title (the tooltip).
+// alone does not say it) and title (the tooltip); with icon the button
+// shows no word (an icon, or a character such as ×), so its tooltip is the
+// page's own, tipped, and not the browser's title.
 function buttonOpts(b, opts) {
   const o = typeof opts === "string" ? { cls: opts } : opts || {};
   if (o.cls) b.className = o.cls;
   if (o.aria) b.setAttribute("aria-label", o.aria);
-  if (o.title) b.title = o.title;
+  if (o.icon) tipped(b, o.title || o.aria, o.aria);
+  else if (o.title) b.title = o.title;
+}
+
+// tipped gives an icon-only element the text of its tooltip, the page's own
+// (data-tip, which ui/src/shared/tooltip.tsx shows on hover, on focus and on
+// a long press, where the browser's title would show on hover alone and not
+// on a phone), and, where that text says more than the element's name, the
+// text as its description for a screen reader, which a title did. Again for
+// a text that changes (copyLabel).
+function tipped(el, tip, name) {
+  if (tip) el.dataset.tip = tip;
+  else delete el.dataset.tip;
+  if (tip && tip !== name) el.setAttribute("aria-description", tip);
+  else el.removeAttribute("aria-description");
 }
 
 // button is a type=button with a text, its options (see buttonOpts) and
@@ -194,52 +210,64 @@ function signOf(kind) {
   return ICON_CHOICES[kind] ? iconChoice(kind).sign : SIGNS[kind];
 }
 
-// toastState is the page's toast's: its timer and the action of its
-// button (showToast).
-const toastState = { timer: null, action: null };
+// The messages at the page's foot are the part's (ui/src/shared/toast.ts,
+// AP UiCleanup), MassimoParts.toast, which parts.js and connect-parts.js
+// register: showToast, hideToast and clearToasts call it. A call made
+// before they have run is kept, in its order, until they are there
+// (toastsReady).
+const toastWaiting = [];
 
-// showToast shows a message at the page's foot (#toast) for ms
-// milliseconds, a newer one in the place of the one shown: its title in
-// bold where it has one, its text, its tone ("bad" for what failed, a red
-// edge; "warn" for what to check, an orange one) and an action,
-// { label, run }, a button drawn for it alone that runs it and closes the
-// toast; × closes it at once. Notifications (notify.js notifyToast), the
-// Cube search's outcome (ui/src/header/send.ts discoverCubes) and the
-// first owner's creation (ui/src/signin/Owner.tsx) show here.
-function showToast(text, { title = "", ms = 10000, tone = "", action = null } = {}) {
-  const toast = $("toast");
-  if (!toast.dataset.wired) {
-    toast.dataset.wired = "1";
-    $("toast-close").addEventListener("click", hideToast);
-  }
-  $("toast-title").textContent = title;
-  $("toast-title").classList.toggle("hidden", !title);
-  $("toast-body").textContent = text;
-  toastState.action = action ? action.run : null;
-  const old = toast.querySelector(".toast-action");
-  if (old) old.remove();
-  if (action) {
-    const b = button(action.label, "toast-action", () => {
-      const run = toastState.action;
-      hideToast();
-      if (run) run();
-    });
-    b.id = "toast-action";
-    toast.insertBefore(b, $("toast-close"));
-  }
-  toast.classList.toggle("bad", tone === "bad");
-  toast.classList.toggle("warn", tone === "warn");
-  toast.classList.remove("hidden");
-  if (toastState.timer) clearTimeout(toastState.timer);
-  toastState.timer = setTimeout(hideToast, ms);
+function toastPart() {
+  return window.MassimoParts && window.MassimoParts.toast;
 }
 
-// hideToast takes the page's toast away (showToast).
+// showToast shows text, a string or the parts of a tagged text (tTags of
+// i18n.js), at the page's foot, with title, kind, buttons ({ label, run }),
+// links ({ label, href }), key and timeout (ui/src/shared/toast.ts
+// ToastOptions), and returns its handle; before the parts have run, one
+// that has cancel() and done alone.
+function showToast(text, opts) {
+  if (toastPart()) return toastPart().create(text, opts);
+  let handle = null;
+  let settle;
+  const done = new Promise((resolve) => {
+    settle = resolve;
+  });
+  const call = (toast) => {
+    handle = toast.create(text, opts);
+    handle.done.then(settle);
+  };
+  toastWaiting.push(call);
+  return {
+    cancel() {
+      if (handle) return handle.cancel();
+      const i = toastWaiting.indexOf(call);
+      if (i >= 0) toastWaiting.splice(i, 1);
+      settle("cancelled");
+    },
+    done,
+  };
+}
+
+// hideToast takes away the messages that have a time, before a question
+// that would reach the foot of the window; one that stays until closed
+// stays.
 function hideToast() {
-  if (toastState.timer) clearTimeout(toastState.timer);
-  toastState.timer = null;
-  toastState.action = null;
-  $("toast").classList.add("hidden");
+  const call = (toast) => toast.clear();
+  if (toastPart()) call(toastPart());
+  else toastWaiting.push(call);
+}
+
+// clearToasts takes away every message, at a sign-out.
+function clearToasts() {
+  const call = (toast) => toast.clear(true);
+  if (toastPart()) call(toastPart());
+  else toastWaiting.push(call);
+}
+
+// toastsReady makes the calls kept until the parts were there, in their order.
+function toastsReady() {
+  for (const call of toastWaiting.splice(0)) call(toastPart());
 }
 
 // marksSeen are when each mark was first drawn and last drawn, by key.
@@ -456,20 +484,18 @@ function copyable(el, get, label, { foot = false } = {}) {
 }
 
 // copyLabel names a copyable element: what it copies, for a screen
-// reader and as its tooltip.
+// reader and as its tooltip, the page's where it shows no word (the copy
+// icon), the browser's title where it does.
 function copyLabel(el, label) {
   el.setAttribute("aria-label", label);
-  el.title = label;
+  if (el.textContent.trim()) el.title = label;
+  else tipped(el, label, label);
 }
 
 // copyIcon is a small button with the copy icon that copies what get()
 // returns; label names what it copies; opts as copyable's.
 function copyIcon(get, label, opts) {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "copy-icon";
-  b.appendChild(iconEl("icon-copy", "ni"));
-  return copyable(b, get, label, opts);
+  return copyable(iconButton("icon-copy", label, null, "copy-icon"), get, label, opts);
 }
 
 // copyEl is a text that copies itself, as a mono span, and with icon a
@@ -483,9 +509,12 @@ function copyEl(text, { label, icon, cls } = {}) {
 }
 
 // iconButton is a button that shows an icon of the page only, so its
-// name is aria; opts as for button, iconCls the icon's class ("ni").
+// name is aria and its tooltip title where it has one, else aria (the
+// page's tooltip, tipped); opts as for button, iconCls the icon's class
+// ("ni"). A button that shows a character in place of an icon, a ×,
+// is button(character, { icon: true, aria, … }).
 function iconButton(symbol, aria, onClick, opts) {
-  const o = Object.assign({}, typeof opts === "string" ? { cls: opts } : opts, { aria });
+  const o = Object.assign({}, typeof opts === "string" ? { cls: opts } : opts, { aria, icon: true });
   const b = button("", o, onClick);
   b.appendChild(iconEl(symbol, o.iconCls || "ni"));
   return b;

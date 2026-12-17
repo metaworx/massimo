@@ -23,20 +23,19 @@ import (
 )
 
 // mayReset refuses what takes another user's second factor away, or gives
-// one a code, to all but a holder of users who outranks the user, signed in
-// and not limited: an API key used directly never does it, one switched to
+// one a code, to all but whoever may set that user's password, which is
+// users, passwords, or guests for a guest it reaches, each held to the rank
+// rule (AP SecondFactor v1.20, Block 31; AP Dropdowns D57-C), signed in and
+// not limited: an API key used directly never does it, one switched to
 // manage users neither, nor does an open server or a call through an
-// integration (D79-A).
+// integration (D79-A, Dropdowns.D61-A).
 func (s *Server) mayReset(r *http.Request, u store.User, a access) error {
 	p := principalOf(r)
 	if p.limited {
 		return refuse(http.StatusForbidden, code2FAFullSession)
 	}
-	if !a.all {
-		return refuseCapability(a.p, "users", refuse(http.StatusForbidden, codeCapabilityRequired, "users"))
-	}
-	if !a.ranks(u.Role) {
-		return a.rankFail(u.Role, "users")
+	if !a.maySetPassword(u) {
+		return a.manageFail(u, "passwords")
 	}
 	return signedInOnly(p)
 }
@@ -85,7 +84,8 @@ type factorCodeRequest struct {
 
 // postFactorCode handles POST /api/v1/users/{name}/second-factor/code: a
 // new one-time code for another user, in place of any it had, from whoever
-// may reset a factor (mayReset), asked for the password. A user with a
+// may reset a factor (mayReset: whoever may set the password), asked for the
+// password. A user with a
 // factor has one only in place of a password: 409 2fa_exists. With
 // replaces_password the password goes and the user's sessions end, and
 // whoever may set that password may do it (mayGivePasswordCode).
@@ -100,11 +100,12 @@ func (s *Server) postFactorCode(w http.ResponseWriter, r *http.Request) error {
 	if err := dec.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 		return fail(http.StatusBadRequest, "bad body: %v", err)
 	}
-	need, may := needManage, s.mayReset
+	// whoever may set the password may make the plain code too (Block 31)
+	may := s.mayReset
 	if req.ReplacesPassword {
-		need, may = needPassword, s.mayGivePasswordCode
+		may = s.mayGivePasswordCode
 	}
-	u, a, err := s.targetUser(r, st, true, need)
+	u, a, err := s.targetUser(r, st, true, needPassword)
 	if err != nil {
 		return err
 	}

@@ -74,11 +74,14 @@ type Options struct {
 	// readerVersion replaces the schema version this binary is built for,
 	// for tests.
 	readerVersion int
+	// euid replaces os.Geteuid, for tests.
+	euid func() int
 }
 
 // Store is an open massimo.db.
 type Store struct {
 	db       *sql.DB
+	euid     func() int // os.Geteuid; a test replaces it (Options)
 	dir      string
 	path     string
 	log      *slog.Logger
@@ -154,6 +157,13 @@ type Store struct {
 
 	// The events' writer, events.go.
 	ev eventWriter
+
+	// newKeyFinished says that this open finished a new key that had
+	// stopped half-way; newKeyStop lets a test stop one, newkey.go.
+	newKeyFinished bool
+	newKeyStop     func(step string) error
+	// retiredKey is the file that keeps the key a new key replaced.
+	retiredKey string
 }
 
 // Path returns the database file of the data directory dir.
@@ -258,6 +268,9 @@ func OpenReadOnly(dir string, o Options) (*Store, error) {
 
 func newStore(dir string, o Options) *Store {
 	s := &Store{dir: dir, path: Path(dir), log: o.Logger, now: o.Now, version: o.Version, hashes: defaultHashGate(), readWait: userReadWait, seenWritten: map[string]bool{}}
+	if s.euid = o.euid; s.euid == nil {
+		s.euid = os.Geteuid
+	}
 	s.ev.init()
 	if s.log == nil {
 		s.log = slog.Default()

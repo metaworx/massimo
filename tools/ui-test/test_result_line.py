@@ -2,9 +2,8 @@
 # Copyright (C) 2026 The Massimo Authors
 """The line that says how something went, one component for every place
 (shared/result.tsx, AP UiCleanup v1.0, D68-E), on a room tile, under
-SET's field and on a settings row: a success goes by itself after its
-automatic time (10 s and 1 s for every 12 characters, at most 30 s), an
-error stays, each has a ×, a state or a field's hint neither; the time
+SET's field and on a settings row: a success goes by itself after the time
+reading it takes (helpers.reading_ms; D68-J), an error stays, each has a ×, a state or a field's hint neither; the time
 runs only while the line can be seen, and the pointer and the focus hold
 it; a closed line stays closed when the page draws again, a new outcome
 of the same words is a new line, said again, and × gives the focus back
@@ -15,7 +14,7 @@ import json
 
 import pytest
 
-from helpers import AUTO_TILE, has_focus, hold, pause_clock, released, safe_route, show_view, unhold, wait_held, wait_until
+from helpers import AUTO_TILE, has_focus, hold, pause_clock, reading_ms, released, safe_route, show_view, unhold, wait_held, wait_until
 
 SETPOINT = "**/api/v1/cubes/*/rooms/*/setpoint"
 SETTINGS = "**/api/v1/settings"
@@ -29,9 +28,9 @@ def a_tile(page):
     return sel, sel + " > .tile-result"
 
 
-def stays(text):
-    """The automatic time of a line of text, in ms."""
-    return min(30000, 10000 + 1000 * (len(text) // 12))
+def stays(page, line):
+    """The automatic time of the line's text, in ms."""
+    return reading_ms(page.locator(line + " .result-text").text_content())
 
 
 def drawn(page, line):
@@ -71,6 +70,7 @@ def test_a_success_goes_after_its_automatic_time(page, case):
         assert said != waiting, f"the outcome: {said!r}"
         close = page.locator(line + " .result-x")
         assert close.is_visible() and close.get_attribute("aria-label") == page.evaluate("t('action.close')"), "a × named Close"
+        assert close.get_attribute("data-tip") == page.evaluate("t('action.close')") and close.get_attribute("title") is None, "its tooltip the page's, no title"
         sizes = page.evaluate("""(s) => { const p = document.querySelector(s), b = p.querySelector('.result-x');
           const height = () => p.getBoundingClientRect().height;
           const box = b.getBoundingClientRect(), withIt = height();
@@ -80,10 +80,10 @@ def test_a_success_goes_after_its_automatic_time(page, case):
           return {width: box.width, high: box.height, withIt, without}; }""", line)
         assert sizes["width"] >= 24 and sizes["high"] >= 24, f"24 px to press: {sizes}"
         assert sizes["withIt"] == sizes["without"], f"the × makes the tile no taller: {sizes}"
-        page.clock.run_for(stays(said) - 200)
-        assert drawn(page, line), f"still there just under {stays(said)} ms on"
+        page.clock.run_for(stays(page, line) - 200)
+        assert drawn(page, line), f"still there just under {stays(page, line)} ms on"
         page.clock.run_for(400)
-        assert gone(page, line), f"gone {stays(said)} ms on"
+        assert gone(page, line), f"gone {stays(page, line)} ms on"
     finally:
         page.clock.resume()
         unhold(page, SETPOINT, held)
@@ -142,7 +142,7 @@ def test_the_pointer_and_the_focus_hold_the_time(page, case):
         released(page, held[0], status=200, content_type="application/json", body="{}")
         assert has_class(page, line, "ok"), "taken"
         said = page.locator(line).inner_text()
-        whole = stays(said)
+        whole = stays(page, line)
         page.clock.run_for(whole // 2)
         page.locator(line).evaluate("(e) => e.scrollIntoView({block: 'center'})")
         box = page.locator(line).bounding_box()
@@ -210,7 +210,7 @@ def test_the_time_runs_only_while_the_line_is_seen(page, case):
         said = page.locator(line).text_content()
         page.clock.run_for(40000)
         page.evaluate("() => { MassimoParts.pages.showView('tiles'); }")
-        page.clock.run_for(stays(said) - 1000)
+        page.clock.run_for(stays(page, line) - 1000)
         assert drawn(page, line), "its time from when its page is shown"
         page.evaluate("() => { Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'hidden'}); }")
         page.clock.run_for(40000)
@@ -245,7 +245,7 @@ def test_a_folded_card_holds_the_time(page, case):
         assert not page.locator(msg).is_visible(), "the card folded"
         page.clock.run_for(40000)
         page.evaluate(fold)
-        page.clock.run_for(stays(said) - 1000)
+        page.clock.run_for(stays(page, msg) - 1000)
         assert page.locator(msg).text_content() == said, "its time from when the card is open"
         page.clock.run_for(2000)
         assert wait_until(page, empty, 5), "then it goes"

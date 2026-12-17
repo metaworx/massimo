@@ -15,7 +15,7 @@
 
 import { createRef, type ComponentChildren, type Ref, type TargetedMouseEvent } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { Icon } from "./icon";
+import { Icon, tipAttrs } from "./icon";
 import { float, type Floated } from "./popup";
 import { busyProps } from "./question";
 import type { Greyed } from "./tip";
@@ -92,7 +92,9 @@ function onFloat(details: HTMLDetailsElement): { sync: () => void; off: () => vo
  * Dropdown is a details of the classes "menu" and cls (its id id): its
  * summary (summaryCls, its id summaryId, label its name for a screen
  * reader and, without title, its tooltip; without label it is named by
- * what it shows) shows summary, its list (.menu-items and listCls) the
+ * what it shows; with icon it shows an icon alone, so that its tooltip is
+ * the page's own, which says label or title, and not the browser's:
+ * tooltip.tsx) shows summary, its list (.menu-items and listCls) the
  * children; onClick sees every click in it, onOpen is told each time
  * it opens (a list that loads what it shows) and onClose each time it
  * closes (a list that keeps a timer while open). busy makes the summary turn
@@ -113,7 +115,7 @@ function onFloat(details: HTMLDetailsElement): { sync: () => void; off: () => vo
  * cannot be used now: its summary greyed, its click and its arrow keys
  * opening nothing but the reason, and a menu left open closed.
  */
-export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, title, summary, listCls, arrows, focusCurrent, focusBack, busy, greyed, onClick, onOpen, onClose, children }: {
+export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, title, icon, summary, listCls, arrows, focusCurrent, focusBack, busy, greyed, onClick, onOpen, onClose, children }: {
   id?: string;
   summaryRef?: Ref<HTMLElement>;
   cls?: string;
@@ -121,6 +123,7 @@ export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, ti
   summaryCls?: string;
   label?: string;
   title?: string;
+  icon?: boolean;
   summary: ComponentChildren;
   listCls?: string;
   arrows?: string;
@@ -171,9 +174,10 @@ export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, ti
     if (closedOff && ref.current) ref.current.open = false;
   }, [closedOff]);
   const sum = summaryCls || "";
+  const words = icon ? tipAttrs(label || "", title) : { title: title || label };
   return (
     <details ref={ref} id={id} class={cls ? "menu " + cls : "menu"} onClick={onClick}>
-      <summary ref={summaryRef} id={summaryId} class={(busy ? sum + " busy" : sum) || undefined} title={title || label} aria-label={label}
+      <summary ref={summaryRef} id={summaryId} class={(busy ? sum + " busy" : sum) || undefined} {...words} aria-label={label}
         aria-busy={busy ? "true" : undefined} {...greyed}>{summary}</summary>
       <div class={listCls ? "menu-items " + listCls : "menu-items"}>{children}</div>
     </details>
@@ -257,7 +261,8 @@ export type PickEntry =
 /**
  * Picker makes a menu the choice of one item, where a select could not show the chosen item's name
  * alone while its list shows more: its summary shows shown's icon and
- * label, its tooltip shown.title and its name for a screen reader
+ * label (the icon alone where a phone's width hides the label), its tooltip,
+ * the page's own, shown.title and its name for a screen reader
  * shown.aria; its list the entries, the item of value marked current. A
  * click on an item calls onPick with its value; the arrow keys move
  * between the items that can be chosen, ArrowDown, Alt+ArrowDown,
@@ -279,7 +284,7 @@ export function Picker({ id, cls, summaryId, summaryCls, entries, value, onPick,
   const blank = entries.some((e) => "value" in e && !!e.icon);
   return (
     <Dropdown id={id} cls={cls} summaryId={summaryId} summaryCls={summaryCls} label={shown.aria || shown.label} title={shown.title || shown.label}
-      arrows={MENU_BUTTONS} focusCurrent onOpen={onOpen} summary={
+      icon arrows={MENU_BUTTONS} focusCurrent onOpen={onOpen} summary={
         <>
           <span class="picker-icon">{shown.icon}</span>
           <span class="picker-label">{shown.label}</span>

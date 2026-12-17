@@ -22,7 +22,7 @@ import { useRef, useState } from "preact/hooks";
 import { Notice } from "./badge";
 import type { FormLook, Place } from "./forms";
 import { useHelp } from "./help";
-import { Icon, Mark } from "./icon";
+import { Icon, IconButton, Mark } from "./icon";
 import { busyProps } from "./question";
 
 /** A field's draft against its stored value (useDraft). */
@@ -611,10 +611,10 @@ export function Stepper({ value, set, min, max, step, id, cls, hidden, disabled,
   };
   return (
     <span class={hidden ? "inline hidden" : "inline"}>
-      <button type="button" class="step small" aria-label={t("temp.less")} disabled={disabled} onClick={by(-step)}>−</button>
+      <IconButton glyph="−" cls="step small" label={t("temp.less")} disabled={disabled} onClick={by(-step)} />
       <input type="number" id={id} class={cls} min={String(min)} max={String(max)} step={String(step)} disabled={disabled} value={value}
         onInput={(ev) => set(ev.currentTarget.value)} />
-      <button type="button" class="step small" aria-label={t("temp.more")} disabled={disabled} onClick={by(step)}>+</button>
+      <IconButton glyph="+" cls="step small" label={t("temp.more")} disabled={disabled} onClick={by(step)} />
       {children}
     </span>
   );

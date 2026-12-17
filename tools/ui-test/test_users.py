@@ -10,8 +10,8 @@ import re
 import pytest
 
 from conftest import TOKEN, URL, address_failures, api_call, case_ended, keys_only_page, raw_call, status_with
-from helpers import (card_dots, fill_pair, open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
-                     frames, grant_clipboard, has_focus, held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width,
+from helpers import (TOAST, toast_gone, wait_toast, card_dots, fill_pair, open_add_user, KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, choose_dots, close_fold, copies, dots_button,
+                     frames, grant_clipboard, has_focus, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width,
                      show_view,
                      sign_out, stub_integration_users, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
                      INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page, FACTOR_PASSWORD, factor_user, remove_role)
@@ -381,11 +381,14 @@ def test_profile_of_an_integrations_user(page, case, reads):
 
 def test_profile_failure_in_the_toast(page, case, watch):
     """A request under My profile that fails, a Revoke the server does not
-    take, says so in the page's toast, in red, as well as on the card's
-    line, which keeps it once the toast has gone (AP MobileApp, D104-A,
-    F45): the line is at the card's foot, out of view where the card is
-    long. Fails on the page before: the line alone."""
+    take, says so in an error at the page's foot as well as on the card's
+    line (AP MobileApp, D104-A, F45): the line is at the card's foot, out
+    of view where the card is long. The two close as one, by the card's ×
+    or the line's (AP UiCleanup); a later failure is said by the same card,
+    and a change taken after it takes the card away with what it said.
+    Fails on the page before: the line alone."""
     other = api_call("POST", "api/v1/users/owner/tokens", {"label": f"ui-test-profile-toast-{case.width}-{case.lang}"})
+    taken = api_call("POST", "api/v1/users/owner/tokens", {"label": f"ui-test-profile-taken-{case.width}-{case.lang}"})
     path = f"**/api/v1/users/owner/tokens/{other['id']}"
     watch.expected.append((f"/api/v1/users/owner/tokens/{other['id']}", 503))  # the refusal is the test's
     routed = safe_route(page, path, lambda route: route.fulfill(status=503, content_type="application/json", body='{"error": "the store is busy"}')
@@ -394,21 +397,38 @@ def test_profile_failure_in_the_toast(page, case, watch):
         show_view(page, "profile")
         row = page.locator(f"#profile-tokens .user-tokens li[data-id='{other['id']}']")
         row.wait_for()
-        with held_timers(page, "toast"):
-            choose_dots(row, ".revoke-token")
-            row.locator(".confirm-box .confirm-yes").click()
-            assert wait_until(page, "!document.getElementById('toast').classList.contains('hidden')", 5), "the toast shows"
-            toast = page.evaluate("[document.getElementById('toast-body').textContent, document.getElementById('toast').classList.contains('bad')]")
-            line = page.locator("#profile-msg")
-            assert wait_until(page, "document.getElementById('profile-msg').classList.contains('bad')", 3), "the card's line says it too, in red"
-            assert toast[1] and "the store is busy" in toast[0], f"the failure in the toast, in red: {toast}"
-            assert toast[0] == line.inner_text().strip(), f"the same words on the line: {toast[0]!r}, {line.inner_text()!r}"
-        assert wait_until(page, "document.getElementById('toast').classList.contains('hidden')", 3), "the toast gone"
-        assert line.is_visible() and "the store is busy" in line.inner_text(), "the line keeps it"
+        line = page.locator("#profile-msg")
+        closed = "document.getElementById('profile-msg').classList.contains('hidden')"
+        for by in ("card", "line"):
+            # the second time the revoke fails twice: the same card, which the line's × takes away
+            for _ in range(2 if by == "line" else 1):
+                choose_dots(row, ".revoke-token")
+                row.locator(".confirm-box .confirm-yes").click()
+            assert wait_until(page, f"!({closed}) && document.getElementById('profile-msg').classList.contains('bad')", 5), \
+                "the card's line says it, in red"
+            said = wait_toast(page, "the store is busy", bad=True)
+            assert line.locator(".result-text").inner_text() == page.locator(TOAST + " .toast-text").inner_text(), \
+                f"the same words on the line: {said!r}, {line.inner_text()!r}"
+            assert page.locator(TOAST).count() == 1, "one card for the line"
+            (page.locator(TOAST + " .toast-close") if by == "card" else line.locator(".result-x")).click()
+            assert toast_gone(page), f"closed by the {by}'s ×, the card gone"
+            assert wait_until(page, closed, 3), f"closed by the {by}'s ×, the line gone"
         assert row.is_visible(), "the key still listed"
+
+        choose_dots(row, ".revoke-token")
+        row.locator(".confirm-box .confirm-yes").click()
+        wait_toast(page, "the store is busy", bad=True)
+        another = page.locator(f"#profile-tokens .user-tokens li[data-id='{taken['id']}']")
+        choose_dots(another, ".revoke-token")
+        another.locator(".confirm-box .confirm-yes").click()
+        another.wait_for(state="detached")
+        assert toast_gone(page), "a change taken: the card with the failure goes"
     finally:
         page.unroute(path, routed)
-        api_call("DELETE", "api/v1/users/owner/tokens/%d" % other["id"])
+        kept = {tk["id"] for tk in api_call("GET", "api/v1/users/owner/tokens") or []}
+        for tk in (other, taken):
+            if tk["id"] in kept:
+                api_call("DELETE", "api/v1/users/owner/tokens/%d" % tk["id"])
     show_view(page, "tiles")
 
 
@@ -2258,3 +2278,46 @@ def test_reset_second_factor(new_context, case, watch, guard, after_pages):
     finally:
         after_pages(lambda: remove_user(name), lambda: remove_user(boss))
 
+
+
+def test_a_holder_of_passwords_resets_second_factors(new_context, case, watch, guard, after_pages):
+    """A holder of passwords, signed in with a session, has Reset 2FA… for a
+    user with a factor and Prepare 2FA… for one without, whose role holds no
+    more than its own, as it has Reset password… (AP SecondFactor v1.20,
+    Block 31); Remove the password, Key only, stays with users. Fails where
+    the page offers them to a holder of users alone."""
+    role = f"pwkeeper-{case.width}-{case.lang}"
+    lowly = f"pwlow-{case.width}-{case.lang}"
+    keeper, with_factor, without = (f"pwk-{case.width}-{case.lang}", f"pwf-{case.width}-{case.lang}", f"pwn-{case.width}-{case.lang}")
+    try:
+        for n in (keeper, with_factor, without):
+            remove_user(n)
+        remove_role(role)
+        remove_role(lowly)
+        api_call("POST", "api/v1/roles", {"key": lowly, "capabilities": ["read"]})
+        api_call("POST", "api/v1/roles", {"key": role, "capabilities": ["read", "passwords"]})
+        factor_user(with_factor, role=lowly)
+        api_call("POST", "api/v1/users", {"name": without, "role": lowly, "password": FACTOR_PASSWORD})
+        api_call("POST", "api/v1/users", {"name": keeper, "role": role, "password": FACTOR_PASSWORD})
+        page = own_page(new_context, guard, watch, ready="card")
+        sign_in(page, keeper, FACTOR_PASSWORD)
+        show_view(page, "system")
+        has, none = (page.locator(f".user-panel[data-name='{n}']") for n in (with_factor, without))
+        has.locator("summary").first.click()
+        none.locator("summary").first.click()
+        choose_dots(has, ".reset-second", own=True)
+        assert has.locator(".confirm-box .confirm-text").inner_text() == page.evaluate("(name) => t('users.resetSecondConfirm', { name })", with_factor), \
+            "Reset 2FA… asks"
+        has.locator(".confirm-box .confirm-no").click()
+        assert not has.locator(".make-code").count(), "no Prepare 2FA… where there is a factor"
+        dots_button(none, own=True).click()
+        assert none.locator(".make-code").is_visible(), "Prepare 2FA… for the user without a factor"
+        assert not none.locator(".reset-second").count(), "no Reset 2FA… without one"
+        page.keyboard.press("Escape")
+        choose_dots(none, ".reset-password", own=True)
+        assert none.locator("form.reset-password input[name=password]").is_visible(), "Reset password… too"
+        assert none.locator("form.reset-password option[value=keys]").count() == 0, "no Key only for a holder of passwords"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+    finally:
+        after_pages(lambda: remove_user(keeper), lambda: remove_user(with_factor), lambda: remove_user(without),
+                    lambda: remove_role(role), lambda: remove_role(lowly))
