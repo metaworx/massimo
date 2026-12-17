@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Massimo: the F-Droid repository</title>
+<meta name="description" content="The F-Droid repository of the Massimo app for Android: its address, its fingerprint, and how to add it.">
+<!-- The page of the F-Droid repository (packaging/README.md, "The F-Droid
+     repository"), English then German; packaging/site/build.sh makes it
+     /fdroid/ of the site, where the site has the repository and the
+     repository's certificate: {{FINGERPRINT}} is that certificate's SHA-256,
+     computed there, and {{APP_FINGERPRINT}} the app's, from the committed
+     certificates. fdroid-qr.svg, drawn once, is the QR code of the link. -->
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<header>
+<h1>Massimo: F-Droid repository · F-Droid-Repository</h1>
+<p><a href="https://massimo.metaworx.ch/fdroid/#en">English</a> · <a href="https://massimo.metaworx.ch/fdroid/#de">Deutsch</a></p>
+</header>
+<main>
+<section id="en">
+<h2>The F-Droid repository</h2>
+<p>The Massimo app for Android installs and updates through F-Droid's app from this project's own repository. It holds the numbered releases of the app, signed with the app's key.</p>
+
+<h3>Add it</h3>
+<p>In F-Droid's app, add a repository and type <code>massimo.metaworx.ch</code>. The repository's address is:</p>
+<pre><code>https://massimo.metaworx.ch/fdroid/repo</code></pre>
+<p>Before you trust it, compare the fingerprint F-Droid's app shows for the repository with this one, the SHA-256 of the repository's certificate:</p>
+<pre><code>{{FINGERPRINT}}</code></pre>
+<p>Or open this link on the phone, which carries the address and the fingerprint:</p>
+<p><a href="https://fdroid.link/#https://massimo.metaworx.ch/fdroid/repo?fingerprint={{FINGERPRINT}}">https://fdroid.link/#https://massimo.metaworx.ch/fdroid/repo?fingerprint={{FINGERPRINT}}</a></p>
+<p>Or scan it, the same link as a QR code:</p>
+<p><img src="/fdroid/fdroid-qr.svg" alt="QR code of the link above" width="256"></p>
+
+<h3>Beta versions</h3>
+<p>Until the first stable release comes out, the repository names no version as the suggested one, so everyone gets the newest alpha. From the first stable release on, F-Droid's app offers the newest stable version, and offers an alpha, a beta or a release candidate above it only to someone who has turned on beta versions in F-Droid's app, for Massimo or for all apps. Turn it on once to follow the pre-releases. It cannot tell the three apart: turned on, it offers every pre-release above the stable version, the alphas of the next line included.</p>
+
+<h3>Check the app's signer</h3>
+<p>Every version of the app is signed with the app's key, whether it comes from this repository or from the GitHub release. To check an APK, run the Android build-tools' <code>apksigner</code> on it:</p>
+<pre><code>apksigner verify --print-certs massimo-android.apk</code></pre>
+<p>The SHA-256 digest it prints for the signer must be the one of the certificate <code>app/android/signing/app-cert.pem</code> in the project's repository:</p>
+<pre><code>{{APP_FINGERPRINT}}</code></pre>
+<p>Compute it from the committed certificate with <code>openssl x509 -in app/android/signing/app-cert.pem -outform DER | sha256sum</code>; <a href="https://github.com/metaworx/massimo/blob/main/app/README.md#the-signing-keys">The signing keys</a> has the details.</p>
+
+<h3>For good</h3>
+<p>The address and the repository's key are for good: every phone that adds the repository keeps both. If the key ever had to be replaced, everyone would add the repository again by hand. How the repository is made: <a href="https://github.com/metaworx/massimo/blob/main/packaging/README.md#the-f-droid-repository">The F-Droid repository</a>.</p>
+</section>
+
+<section id="de" lang="de">
+<h2>Das F-Droid-Repository</h2>
+<p>Die Massimo-App für Android wird über die F-Droid-App aus dem eigenen Repository dieses Projekts installiert und aktualisiert. Es enthält die nummerierten Versionen der App, mit dem Schlüssel der App signiert.</p>
+
+<h3>Hinzufügen</h3>
+<p>Fügen Sie in der F-Droid-App ein Repository hinzu und geben Sie <code>massimo.metaworx.ch</code> ein. Die Adresse des Repositorys lautet:</p>
+<pre><code>https://massimo.metaworx.ch/fdroid/repo</code></pre>
+<p>Vergleichen Sie, bevor Sie ihm vertrauen, den Fingerabdruck, den die F-Droid-App für das Repository zeigt, mit diesem, dem SHA-256 des Zertifikats des Repositorys:</p>
+<pre><code>{{FINGERPRINT}}</code></pre>
+<p>Oder öffnen Sie diesen Link auf dem Telefon; er enthält die Adresse und den Fingerabdruck:</p>
+<p><a href="https://fdroid.link/#https://massimo.metaworx.ch/fdroid/repo?fingerprint={{FINGERPRINT}}">https://fdroid.link/#https://massimo.metaworx.ch/fdroid/repo?fingerprint={{FINGERPRINT}}</a></p>
+<p>Oder scannen Sie ihn, derselbe Link als QR-Code:</p>
+<p><img src="/fdroid/fdroid-qr.svg" alt="QR-Code des Links oben" width="256"></p>
+
+<h3>Beta-Versionen</h3>
+<p>Bis die erste stabile Version erscheint, nennt das Repository keine Version als vorgeschlagene, sodass alle die neueste Alpha-Version erhalten. Ab der ersten stabilen Version bietet die F-Droid-App die neueste stabile Version an und bietet eine Alpha-, eine Beta- oder eine Release-Candidate-Version darüber nur an, wer in der F-Droid-App Beta-Versionen eingeschaltet hat, für Massimo oder für alle Apps. Schalten Sie das einmal ein, um den Vorabversionen zu folgen. Die drei lassen sich nicht trennen: eingeschaltet, bietet sie jede Vorabversion über der stabilen an, auch die Alpha-Versionen der nächsten Linie.</p>
+
+<h3>Den Signierer der App prüfen</h3>
+<p>Jede Version der App ist mit dem Schlüssel der App signiert, ob sie aus diesem Repository oder aus dem GitHub-Release kommt. Eine APK prüfen Sie mit <code>apksigner</code> aus den Android Build-Tools:</p>
+<pre><code>apksigner verify --print-certs massimo-android.apk</code></pre>
+<p>Der SHA-256-Digest, den es für den Signierer ausgibt, muss der des Zertifikats <code>app/android/signing/app-cert.pem</code> im Repository des Projekts sein:</p>
+<pre><code>{{APP_FINGERPRINT}}</code></pre>
+<p>Berechnen Sie ihn aus dem eingecheckten Zertifikat mit <code>openssl x509 -in app/android/signing/app-cert.pem -outform DER | sha256sum</code>; Einzelheiten stehen unter <a href="https://github.com/metaworx/massimo/blob/main/app/README.md#the-signing-keys">The signing keys</a> (englisch).</p>
+
+<h3>Für immer</h3>
+<p>Die Adresse und der Schlüssel des Repositorys gelten für immer: Jedes Telefon, das das Repository hinzufügt, behält beide. Müsste der Schlüssel je ersetzt werden, würden alle das Repository von Hand neu hinzufügen. Wie das Repository entsteht (englisch): <a href="https://github.com/metaworx/massimo/blob/main/packaging/README.md#the-f-droid-repository">The F-Droid repository</a>.</p>
+</section>
+</main>
+<footer>
+<p><a href="https://massimo.metaworx.ch/">Massimo</a> · <a href="https://massimo.metaworx.ch/privacy.html">Privacy policy · Datenschutzerklärung</a> · <a href="https://github.com/metaworx/massimo">Source on GitHub</a></p>
+<!-- BEGIN GENERATED PARTIAL docs/fragments/_trademark.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
+<p>&quot;MAX!&quot; and &quot;eQ-3&quot; are trademarks of eQ-3 AG.
+This project is not affiliated with or endorsed by eQ-3.</p>
+<!-- END GENERATED PARTIAL docs/fragments/_trademark.md -->
+</footer>
+</body>
+</html>

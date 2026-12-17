@@ -4,7 +4,7 @@
 #
 # Builds the project's site, https://massimo.metaworx.ch (packaging/README.md,
 # "The site"), without a key: the apt repository under apt/, the F-Droid
-# repository under fdroid/repo/, the pages of
+# repository under fdroid/repo/ with its page fdroid/, the pages of
 # packaging/site at the root, and the documentation of every channel under
 # docs/<channel>/, made by site.py with the guidelines' md_html.py.
 # site.yml runs it for every run of release.yml; make site,
@@ -16,7 +16,7 @@ usage() {
 	cat >&2 <<'EOF'
 usage: build.sh --out <dir> (--apt <dir> | --apt-index <file|newest> | --no-apt)
                 (--fdroid <dir> | --fdroid-index <file|newest> | --no-fdroid)
-                [--fdroid-cert <pem>]
+                [--fdroid-cert <pem>] [--fdroid-qr <svg>]
                 [--rolling-index <flavour>=<file>... | --no-rolling]
                 [--ref <channel>=<git ref>... | --no-docs] [--strict <channel>] [--repo <owner/name>]
 
@@ -43,8 +43,10 @@ usage: build.sh --out <dir> (--apt <dir> | --apt-index <file|newest> | --no-apt)
                        not check out fails the build
   --no-fdroid          no F-Droid repository: never to be deployed
   --fdroid-cert <pem>  the repository's certificate (default app/android/signing/fdroid-cert.pem): the jars
-                       of the repository must be signed by it; where it does not exist they are not
-                       compared with it
+                       of the repository must be signed by it, and the page /fdroid/, which a site with the
+                       repository has, shows its SHA-256 fingerprint; where it does not exist the site has
+                       no page and no link to it, with a warning
+  --fdroid-qr <svg>    the page's QR code, drawn once (default packaging/site/fdroid-qr.svg); the page needs it
   --ref <ch>=<ref>     the docs of channel <ch> from <ref>, repeatable; default every
                        release/<channel> branch or tag of origin there is, and main=origin/main
   --no-docs            no documentation: the apt repository and the pages alone (packaging/apt/test.sh)
@@ -66,6 +68,7 @@ fdroid_dir=""
 fdroid_index=""
 no_fdroid=0
 fdroid_cert=""
+fdroid_qr=""
 no_rolling=0
 rolling_indexes=()
 no_docs=0
@@ -82,6 +85,7 @@ while [ $# -gt 0 ]; do
 	--fdroid-index) fdroid_index=$2; shift 2 ;;
 	--no-fdroid) no_fdroid=1; shift ;;
 	--fdroid-cert) fdroid_cert=$2; shift 2 ;;
+	--fdroid-qr) fdroid_qr=$2; shift 2 ;;
 	--rolling-index) rolling_indexes+=("$2"); shift 2 ;;
 	--no-rolling) no_rolling=1; shift ;;
 	--ref) refs+=("$2"); shift 2 ;;
@@ -103,6 +107,7 @@ if [ -e "$out" ]; then
 	exit 2
 fi
 fdroid_cert=${fdroid_cert:-$root/app/android/signing/fdroid-cert.pem}
+fdroid_qr=${fdroid_qr:-$root/packaging/site/fdroid-qr.svg}
 md_html=$root/GUIDELINES/shared/tools/md_html.py
 [ "$no_docs" = 1 ] || [ -f "$md_html" ] || {
 	echo "build.sh: no $md_html (the guidelines submodule)" >&2
@@ -385,8 +390,47 @@ suites=none
 if [ -d "$site/apt/dists" ]; then
 	suites=$(find "$site/apt/dists" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | paste -sd, - | sed 's/,/, /g')
 fi
-cp "$root"/packaging/site/*.html "$root"/packaging/site/*.css "$root"/packaging/site/*.js "$site/"
-sed "s/{{SUITES}}/$suites/g" "$root/packaging/site/index.html" >"$site/index.html"
+for f in "$root"/packaging/site/*.html "$root"/packaging/site/*.css "$root"/packaging/site/*.js; do
+	# fdroid.html is a template: the page /fdroid/ below.
+	[ "$(basename "$f")" = fdroid.html ] || cp "$f" "$site/"
+done
+
+# The F-Droid repository's page, /fdroid/, and the home's link to it, where
+# the site has the repository and its certificate, whose fingerprint the
+# page shows, is committed (app/android/signing/fdroid-cert.pem, the owner's).
+# Without either the page and the link are left out, saying why.
+fdroid_page=0
+if [ -d "$site/fdroid/repo" ] && [ ! -f "$fdroid_cert" ]; then
+	echo "::warning::build.sh: $fdroid_cert does not exist: the site has no page /fdroid/ and no link to it, though it holds the repository"
+elif [ -d "$site/fdroid/repo" ]; then
+	fdroid_fp=$(cert_sha256 "$fdroid_cert") || {
+		echo "build.sh: $fdroid_cert is no certificate" >&2
+		exit 1
+	}
+	fdroid_fp=${fdroid_fp^^}
+	app_cert=$root/app/android/signing/app-cert.pem
+	app_fp=$(cert_sha256 "$app_cert") || {
+		echo "build.sh: $app_cert is missing or no certificate (the page /fdroid/ names its fingerprint)" >&2
+		exit 1
+	}
+	[ -s "$fdroid_qr" ] || {
+		echo "build.sh: the page /fdroid/ needs its QR code, $fdroid_qr, which is missing; it is drawn once from main's internal/qrcode and committed (packaging/README.md, \"The F-Droid repository\")" >&2
+		exit 1
+	}
+	sed -e "s/{{FINGERPRINT}}/$fdroid_fp/g" -e "s/{{APP_FINGERPRINT}}/$app_fp/g" "$root/packaging/site/fdroid.html" >"$site/fdroid/index.html"
+	if grep -q '{{' "$site/fdroid/index.html"; then
+		echo "build.sh: packaging/site/fdroid.html keeps a placeholder" >&2
+		exit 1
+	fi
+	cp "$fdroid_qr" "$site/fdroid/fdroid-qr.svg"
+	fdroid_page=1
+fi
+# The home's block between BEGIN FDROID and END FDROID is the link.
+if [ "$fdroid_page" = 1 ]; then
+	sed "s/{{SUITES}}/$suites/g" "$root/packaging/site/index.html" >"$site/index.html"
+else
+	sed -e '/<!-- BEGIN FDROID/,/<!-- END FDROID/d' -e "s/{{SUITES}}/$suites/g" "$root/packaging/site/index.html" >"$site/index.html"
+fi
 
 # 3. The docs of every channel: its commit's tree, as git archive has it.
 if [ "$no_docs" = 0 ] && [ ${#refs[@]} -eq 0 ]; then
@@ -425,6 +469,7 @@ for spec in ${refs[@]+"${refs[@]}"}; do
 	args=(--tree "$tree" --out "$site" --channel "$ch" --commit "$commit" --version "$version"
 		--date "$date" --pin "$pin" --repo "$repo" --md-html "$md_html" --suites "$suites")
 	[ "$ch" = "$strict" ] && args+=(--strict)
+	[ "$fdroid_page" = 1 ] && args+=(--fdroid)
 	python3 "$root/packaging/site/site.py" docs "${args[@]}"
 	rm -rf "${tree:?}"
 done
@@ -437,4 +482,4 @@ mkdir -p "$(dirname "$out")"
 mv "$site" "$out"
 fdroid_apks=0
 [ ! -d "$out/fdroid/repo" ] || fdroid_apks=$(find "$out/fdroid/repo" -maxdepth 1 -name '*.apk' | wc -l)
-echo "build.sh: $out holds the site (suites: $suites; F-Droid: $fdroid_apks APKs)"
+echo "build.sh: $out holds the site (suites: $suites; F-Droid: $fdroid_apks APKs, page $([ "$fdroid_page" = 1 ] && echo yes || echo no))"
