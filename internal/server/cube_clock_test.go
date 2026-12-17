@@ -10,7 +10,9 @@ package server
 // clocks" sends the v: with the server's time and the Cube's own rules,
 // waits for the queue's normal holds alone, not for room for its estimate
 // (AP ClockWakeup v1.2, D16-A), and needs the capability cubes; the
-// Cube's view shows the estimate and the room left. The recorded
+// Cube's view shows the estimate and the room left. The estimate is 1
+// point per device the Cube holds a valid state for and 3 per other
+// device (AP ClockWakeup v1.3, D19-D). The recorded
 // greeting's H line says 2026-11-03
 // 19:51, its C line the rules GMT and BST: in November the Cube's local
 // time is UTC.
@@ -115,6 +117,18 @@ func clockAlerts(t *testing.T, r *rig) []string {
 		}
 	}
 	return out
+}
+
+// clockDevicesSet applies st to the first n devices of the Cube's list, as
+// their reports would, and has the server read the new greeting.
+func clockDevicesSet(t *testing.T, r *rig, n int, st fakecube.State) {
+	t.Helper()
+	for _, d := range r.rt.client.Snapshot().Metadata().Devices[:n] {
+		if err := r.fc.SetState(d.RFAddress, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clockReconnect(t, r)
 }
 
 // A greeting more than 5 minutes off warns, ahead or behind, with the
@@ -222,36 +236,98 @@ func TestCubeClockSet(t *testing.T) {
 	t.Parallel()
 	at := clockGreeting.Add(20 * time.Second)
 	r, _ := startClockCube(t, at)
+	// 4 of the 6 devices answer, the other 2 are silent (the recorded
+	// greeting has none that reports): 4 + 2 x 3 points
+	clockDevicesSet(t, r, 4, fakecube.State{Reported: new(true)})
 	received := cubewatch.Lines(r.fc)
 	sent := received.Mark()
 	conns := r.fc.Connections()
+	checks := clockChecks(r)
 	_, estimate := clockOffOf(t, r)
+	if v := clockView(t, r); v.ClockDevicesAnswering != 4 || v.ClockDevicesSilent != 2 {
+		t.Fatalf("the view's clock_devices_answering %d and clock_devices_silent %d: want 4 and 2", v.ClockDevicesAnswering, v.ClockDevicesSilent)
+	}
 	code, out := do(t, r.ts, "POST", "/api/v1/cubes/KEQ0000100/clock", "")
 	if code != http.StatusOK || out["accepted"] != true || out["line"] != clockLine(at) || out["time"] != at.Format(time.RFC3339) {
 		t.Fatalf("answer %d %v", code, out)
 	}
 	devices, _ := out["devices"].(float64)
-	if devices != 6 || out["estimate_pct"] != float64(48) || estimate != 48 || out["budget"] == nil {
-		t.Fatalf("answer %v, the view's estimate %d: want 6 devices at 8 points", out, estimate)
+	if devices != 6 || out["devices_answering"] != float64(4) || out["devices_silent"] != float64(2) ||
+		out["estimate_pct"] != float64(10) || estimate != 10 || out["budget"] == nil {
+		t.Fatalf("answer %v, the view's estimate %d: want 4 devices answering at 1 point and 2 silent at 3", out, estimate)
 	}
 	if got := cubewatch.Strings(received.Since(sent, cubewatch.Except('l', 'q'))); !slices.Equal(got, []string{clockLine(at)}) {
 		t.Fatalf("sent %v", got)
 	}
 	evs := clockEvents(t, r, "clock_set")
 	if len(evs) != 1 || evs[0].Level != "info" || evs[0].Source != "cube" || evs[0].Summary["line"] != clockLine(at) ||
-		evs[0].Summary["devices"] != float64(6) || evs[0].Summary["estimate_pct"] != float64(48) {
+		evs[0].Summary["devices"] != float64(6) || evs[0].Summary["devices_answering"] != float64(4) ||
+		evs[0].Summary["devices_silent"] != float64(2) || evs[0].Summary["estimate_pct"] != float64(10) {
 		t.Fatalf("clock_set events %+v", evs)
 	}
 	// the read-back: a new greeting, its clock checked
-	waitClockChecks(t, r, 2)
+	waitClockChecks(t, r, checks+1)
 	if r.fc.Connections() <= conns {
 		t.Fatal("no reconnect read the clock back")
 	}
 }
 
-// The v: goes at once at a duty cycle of 80 %, though its estimate, 48
-// points, is more than the 15 left below the queue's limit, which the
-// Cube's view shows next to it; no hold comes (D16-A).
+// The estimate is 1 point per device the Cube holds a valid state for and 3
+// per device with no state or a link error, in the Cube's view and the
+// clock route's answer alike (D19-D).
+func TestCubeClockEstimateByAnswer(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name      string
+		set       func(t *testing.T, r *rig)
+		answering int
+		estimate  int
+	}{
+		{"none answers", func(*testing.T, *rig) {}, 0, 18},
+		{"all answer", func(t *testing.T, r *rig) { clockDevicesSet(t, r, 6, fakecube.State{Reported: new(true)}) }, 6, 6},
+		{"one has a link error", func(t *testing.T, r *rig) {
+			clockDevicesSet(t, r, 6, fakecube.State{Reported: new(true)})
+			clockDevicesSet(t, r, 1, fakecube.State{LinkError: new(true)})
+		}, 5, 8},
+		{"one stops reporting", func(t *testing.T, r *rig) {
+			clockDevicesSet(t, r, 6, fakecube.State{Reported: new(true)})
+			clockDevicesSet(t, r, 1, fakecube.State{Reported: new(false)})
+		}, 5, 8},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			at := clockGreeting.Add(20 * time.Second)
+			r, _ := startClockCube(t, at)
+			c.set(t, r)
+			v := clockView(t, r)
+			if v.ClockDevicesAnswering != c.answering || v.ClockDevicesSilent != 6-c.answering || v.ClockEstimatePct != c.estimate {
+				t.Fatalf("the view: %d answering, %d silent, estimate %d; want %d, %d, %d", v.ClockDevicesAnswering, v.ClockDevicesSilent, v.ClockEstimatePct, c.answering, 6-c.answering, c.estimate)
+			}
+			code, out := do(t, r.ts, "POST", "/api/v1/cubes/KEQ0000100/clock", "")
+			if code != http.StatusOK || out["devices"] != float64(6) || out["devices_answering"] != float64(c.answering) ||
+				out["devices_silent"] != float64(6-c.answering) || out["estimate_pct"] != float64(c.estimate) {
+				t.Fatalf("answer %d %v", code, out)
+			}
+		})
+	}
+}
+
+// clockEstimate adds 1 point per device that answers and 3 per silent one.
+func TestClockEstimate(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ answering, silent, want int }{
+		{0, 0, 0}, {6, 0, 6}, {0, 6, 18}, {2, 5, 17}, {1, 0, 1}, {0, 1, 3},
+	} {
+		if got := clockEstimate(c.answering, c.silent); got != c.want {
+			t.Errorf("clockEstimate(%d, %d) = %d, want %d", c.answering, c.silent, got, c.want)
+		}
+	}
+}
+
+// The v: goes at once at a duty cycle of 80 %, though its estimate, 18
+// points with all 6 devices silent, is more than the 15 left below the
+// queue's limit, which the Cube's view shows next to it; no hold comes
+// (D16-A, D19-D).
 func TestCubeClockGoesPastItsEstimate(t *testing.T) {
 	t.Parallel()
 	at := clockGreeting.Add(20 * time.Second)
@@ -260,13 +336,13 @@ func TestCubeClockGoesPastItsEstimate(t *testing.T) {
 	if code, out := do(t, r.ts, "PUT", "/api/v1/cubes/KEQ0000100/rooms/6/setpoint", `{"mode":"auto"}`); code != 200 {
 		t.Fatalf("setpoint: %d %v", code, out)
 	}
-	if v := clockView(t, r); v.ClockEstimatePct != 48 || v.ClockRoomPct != 15 {
-		t.Fatalf("clock_estimate_pct %d, clock_room_pct %d: want 48 and 15", v.ClockEstimatePct, v.ClockRoomPct)
+	if v := clockView(t, r); v.ClockEstimatePct != 18 || v.ClockRoomPct != 15 {
+		t.Fatalf("clock_estimate_pct %d, clock_room_pct %d: want 18 and 15", v.ClockEstimatePct, v.ClockRoomPct)
 	}
 	received := cubewatch.Lines(r.fc)
 	sent := received.Mark()
 	code, out := do(t, r.ts, "POST", "/api/v1/cubes/KEQ0000100/clock", "")
-	if code != http.StatusOK || out["accepted"] != true || out["line"] != clockLine(at) || out["estimate_pct"] != float64(48) {
+	if code != http.StatusOK || out["accepted"] != true || out["line"] != clockLine(at) || out["estimate_pct"] != float64(18) {
 		t.Fatalf("answer %d %v", code, out)
 	}
 	if got := cubewatch.Strings(received.Since(sent, cubewatch.Except('l', 'q'))); !slices.Equal(got, []string{clockLine(at)}) {

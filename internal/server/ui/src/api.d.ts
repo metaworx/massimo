@@ -1411,8 +1411,9 @@ export interface WakeupResult {
 
 /**
  * The Cube's clock set (POST …/clock): whether the Cube answered the line
- * with A:, the line and the time it carries, the devices the estimate counts
- * and the estimate, and the budget the Cube last reported, an A: carrying none
+ * with A:, the line and the time it carries, the devices the estimate counts,
+ * how many answer and how many are silent, and the estimate, and the budget the
+ * Cube last reported, an A: carrying none
  */
 export interface ClockResult {
   ok: boolean;
@@ -1428,8 +1429,19 @@ export interface ClockResult {
   /** The devices the Cube shows, which the estimate counts */
   devices: number;
   /**
+   * Of devices, the ones the Cube holds a valid state for: 1 point each in the
+   * estimate
+   */
+  devices_answering: number;
+  /**
+   * Of devices, the ones with no valid state, out of date or with a link error:
+   * 3 points each in the estimate
+   */
+  devices_silent: number;
+  /**
    * What the Cube's sending of the time to its devices is expected to cost of
-   * its duty cycle, in points: about 8 per device
+   * its duty cycle, in points: 1 per device that answers, 3 per silent one (AP
+   * ClockWakeup v1.3, D19-D)
    */
   estimate_pct: number;
   budget?: Budget;
@@ -2503,9 +2515,20 @@ export interface Cube {
   };
   /**
    * What setting the Cube's clock and its devices' (POST …/clock) is expected
-   * to cost of its duty cycle, in points: about 8 per device it shows
+   * to cost of its duty cycle, in points: 1 per device that answers, 3 per
+   * silent one (AP ClockWakeup v1.3, D19-D)
    */
   clock_estimate_pct: number;
+  /**
+   * The devices the Cube shows that it holds a valid state for: 1 point each in
+   * clock_estimate_pct
+   */
+  clock_devices_answering: number;
+  /**
+   * The devices the Cube shows with no valid state, out of date or with a link
+   * error: 3 points each in clock_estimate_pct
+   */
+  clock_devices_silent: number;
   /**
    * The room the Cube's duty cycle leaves below the queue's limit, at which
    * radio commands wait (95 %), in points, by the budget it last reported: what

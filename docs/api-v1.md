@@ -4664,7 +4664,12 @@ After a restart a warning in the store stands, with its `since`,
 and is not logged again.
 `POST …/clock` (below) gives the Cube and its devices the server's time;
 `clock_estimate_pct` is what it is expected to cost of the Cube's duty cycle,
-in points: about 8 per device the Cube shows (`devices`),
+in points: 1 per device the Cube holds a valid state for
+(`clock_devices_answering`) and 3 per device it does not
+(`clock_devices_silent`: no valid state, out of date, or a link error),
+the two counts adding up to `devices`
+(the server's virtual wall thermostats are not the Cube's devices
+and are in neither; AP ClockWakeup v1.3, D19-D),
 and `clock_room_pct` the room left below the queue's limit,
 at which radio commands wait (95 %), in points,
 by the `budget` the Cube last reported, 0 at the limit or above.
@@ -4674,7 +4679,7 @@ so a client shows the estimate next to it before it sends one.
 ```json
 "clock_off": {"offset_s": 390, "cube_time": "2026-11-03 19:51", "server_time": "2026-11-03 19:45:00",
   "since": "2026-11-03T20:45:00+01:00", "logged": "2026-11-03T20:45:01+01:00"},
-"clock_estimate_pct": 48, "clock_room_pct": 91
+"clock_estimate_pct": 6, "clock_devices_answering": 6, "clock_devices_silent": 0, "clock_room_pct": 91
 ```
 
 `problems` lists, where there are any,
@@ -5152,10 +5157,15 @@ and the server's time as the line goes,
 in seconds since 2000-01-01 00:00 UTC as 8 hex digits.
 On the test Cube (firmware 1.1.3, docs/cube-protocol.md) the Cube answered `A:`,
 its `H` line showed the time set,
-and on its own it then used 15 points of its duty cycle within a minute
-for its two devices, after which the wall thermostat showed the new time.
-So the request is expected to cost about 8 points per device the Cube shows
-(`estimate_pct`, the Cube's `clock_estimate_pct`, D13-A).
+and on its own it then used points of its duty cycle within a minute,
+after which the wall thermostat showed the new time.
+Seven readings (docs/cube-protocol.md, "The Cube's clock pushed to its devices")
+put a device that answers at about 1 point and a silent one at 2½ to 3.
+So the request is expected to cost 1 point per device the Cube holds
+a valid state for and 3 per device it does not (no valid state,
+out of date, or a link error), the server's virtual wall thermostats left out:
+`estimate_pct`, the Cube's `clock_estimate_pct`, from the counts
+`devices_answering` and `devices_silent` (AP ClockWakeup v1.3, D19-D).
 The Cube's queue holds the line for its normal holds alone, as a radiogram:
 while the duty cycle is at its limit of 95 % or above
 (the log's `hold` with `reason` `duty_cycle`,
@@ -5174,7 +5184,7 @@ It needs no body, and answers `200`:
 
 ```json
 {"ok": true, "accepted": true, "line": "v:R01UAAAKAAMAAAAAQlNUAAADAAIAAA4Q,327cf7b8",
- "time": "2026-11-03T19:51:20Z", "devices": 6, "estimate_pct": 48,
+ "time": "2026-11-03T19:51:20Z", "devices": 6, "devices_answering": 6, "devices_silent": 0, "estimate_pct": 6,
  "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"}}
 ```
 
@@ -7488,7 +7498,8 @@ the Cube took the server's time (`POST …/clock`),
 which it sends on to its devices by radio, and which can change their clocks;
 with the request's user and `command`,
 and in its `summary` the `line`, the `time` it carries,
-the `devices` and the `estimate_pct` of the duty cycle,
+the `devices`, how many of them answer (`devices_answering`) and how many
+are silent (`devices_silent`), and the `estimate_pct` of the duty cycle,
 and the `duty_pct` the Cube last reported before it,
 against which the read-back's greeting shows what the push cost.
 `clock`, source `device`, a device's clock at its switch points

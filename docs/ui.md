@@ -3240,10 +3240,13 @@ settings forms and have none of it.
   gives the Cube the server's time (`POST /api/v1/cubes/{sn}/clock`),
   which the Cube sends on to its devices by radio:
   it asks first, in a box under ⋯, saying that the Cube and its devices
-  take the server's time and what that costs of the radio budget,
-  about 8 points of the duty cycle per device, for the Cube's count of devices,
+  take the server's time and what that costs of the radio budget:
+  the estimate in points of the duty cycle, and how many devices answer
+  (1 point each) and how many do not (3 points each), by the Cube's own
+  state of them (`clock_estimate_pct`, `clock_devices_answering` and
+  `clock_devices_silent`; AP ClockWakeup v1.3, D19-D),
   next to the points the duty cycle leaves before radio commands wait
-  (`clock_estimate_pct` and `clock_room_pct`),
+  (`clock_room_pct`),
   and, where the estimate uses up what is left,
   that other radio commands then wait until the duty cycle falls again:
   the command waits for the queue's normal holds alone, not for that room,
