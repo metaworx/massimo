@@ -867,7 +867,6 @@ Its pages and their tests are in this repository, `packaging/app-host/`
 | `.nojekyll` | empty, so that no Jekyll build skips the folder `.well-known` |
 | `build.sh` | makes the pages, and `/.well-known/assetlinks.json`, into a folder |
 | `fingerprints.txt` | the fingerprints `build.sh` cannot read from a certificate |
-| `publish.yml.in` | the template of the host repository's workflow (below) |
 
 **The page `/add`** is static: one script of its own, `add.js`,
 no resource from another host, no referrer sent, and kept out of search
@@ -916,19 +915,20 @@ where `upload-cert.pem` is there.
 Play's fingerprint is public (Android reads it from the file),
 and the owner takes it from the Play Console, "App signing".
 
-**Publishing** is the host repository's own workflow, run by hand
-(`workflow_dispatch`): it checks out this repository's public `main`,
-runs `packaging/app-host/build.sh --out site`,
-uploads the folder with `include-hidden-files` and deploys it to Pages,
-writing the finished `assetlinks.json` into the run's summary.
-No secret is anywhere, what is published is tied to a commit of `main`
-(its run summary names it), and a push publishes nothing by itself.
+**Publishing** is the workflow `.github/workflows/publish.yml` of the host's own
+repository, `metaworx/massimo-app-host`, run by hand (`workflow_dispatch`)
+and by nothing else.
+It checks out, sparsely, this repository's `packaging/app-host` and
+`app/android/signing`, runs `build.sh`, runs its own checks on the result,
+deploys it to Pages and checks the live site.
+Its inputs are `play_fingerprint` (the Play fingerprint, where
+`fingerprints.txt` does not hold it yet), `without_play` (publish without
+Play's key, as a choice made out loud) and `check_published`.
+No secret is anywhere in it, and a push publishes nothing by itself.
 The workflow lives in the other repository, so that anything that can run a
-workflow on `main` here cannot name another app.
-`publish.yml.in` is its text, with the instructions in its header:
-the owner copies it as `.github/workflows/publish.yml`.
-It is a template, not a workflow of this repository, and no check reads it but
-`packaging/app-host/`'s own test.
+workflow on `main` here cannot name another app;
+its text is read there, and nothing in this repository holds a copy of it.
+What the tests here guard is `build.sh`, the page and the files.
 
 **Tests:**
 `go test ./packaging/app-host`.
@@ -955,8 +955,7 @@ are not tested by any of it: they are the owner's checks, below.
 
 **What is not done, and is the owner's:**
 
-- the repository `metaworx/massimo-app-host`,
-  with Pages' source "GitHub Actions",
+- the host repository's settings: Pages' source "GitHub Actions",
   the `github-pages` environment's deployment branches the default one,
   and the custom domain with HTTPS enforced;
 - the DNS record `app.massimo`, a CNAME to `metaworx.github.io`;

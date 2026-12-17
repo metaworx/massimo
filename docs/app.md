@@ -862,8 +862,9 @@ An unknown `type` is ignored by the page.
   `packaging/app-host/` (packaging/README.md, "The app's host"):
   the page shows the link's name and addresses as text, sends nothing,
   and has a button that opens the release app with the link's data.
-  They are published by the host's own repository, once the owner has made it,
-  the DNS record and Google Play's signing fingerprint;
+  They are published by the workflow of the host's own repository
+  (`metaworx/massimo-app-host`), run by hand, once the DNS record
+  and Google Play's signing fingerprint are there;
   until the host serves `assetlinks.json`, the `https://` link does not open
   the app by itself, and a link is pasted into the Add form.
 

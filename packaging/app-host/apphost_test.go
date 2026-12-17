@@ -673,51 +673,6 @@ func TestPrivacyNote(t *testing.T) {
 	}
 }
 
-// TestPublishTemplate keeps the host repository's workflow, which lives
-// outside this repository, to the plan: started by hand alone, no secret,
-// pinned actions as site.yml pins them, the hidden files uploaded.
-func TestPublishTemplate(t *testing.T) {
-	tmpl := read(t, "publish.yml.in")
-	for _, bad := range []string{"secrets.", "pull_request", "push:", "schedule:", "pull_request_target", "workflow_run", "contents: write", "deploy_key", "ssh-key"} {
-		if strings.Contains(tmpl, bad) {
-			t.Errorf("the template has %s", bad)
-		}
-	}
-	for _, want := range []string{
-		"\non:\n  workflow_dispatch:\n",
-		"repository: metaworx/massimo\n",
-		"ref: main\n",
-		"persist-credentials: false",
-		"include-hidden-files: true",
-		"packaging/app-host/build.sh --out site",
-		"permissions:\n  contents: read\n",
-		"environment:\n      name: github-pages",
-		"cat site/.well-known/assetlinks.json",
-		"\"$GITHUB_STEP_SUMMARY\"",
-	} {
-		if !strings.Contains(tmpl, want) {
-			t.Errorf("the template lacks %q", want)
-		}
-	}
-	// the one input reaches the shell through the environment alone
-	if n := strings.Count(tmpl, "${{ inputs."); n != 1 || !regexp.MustCompile(`(?m)^\s+PLAY_FINGERPRINT: \$\{\{ inputs\.play_fingerprint \}\}$`).MatchString(tmpl) {
-		t.Errorf("the template uses its input %d times, want once, as PLAY_FINGERPRINT in env", n)
-	}
-	uses := regexp.MustCompile(`(?m)^\s+- uses: (\S+)@([0-9a-f]{40}) # (\S+)$`)
-	siteUses := map[string]string{}
-	for _, m := range uses.FindAllStringSubmatch(read(t, "..", "..", ".github", "workflows", "site.yml"), -1) {
-		siteUses[m[1]] = m[2] + " " + m[3]
-	}
-	for _, m := range uses.FindAllStringSubmatch(tmpl, -1) {
-		if want, ok := siteUses[m[1]]; !ok || want != m[2]+" "+m[3] {
-			t.Errorf("%s is pinned %s %s, where site.yml has %q", m[1], m[2], m[3], want)
-		}
-	}
-	if n, all := len(uses.FindAllString(tmpl, -1)), strings.Count(tmpl, "uses:"); n != all || n != 3 {
-		t.Errorf("%d of %d actions are pinned by a full commit, want the three", n, all)
-	}
-}
-
 // TestScript runs add_test.js, the page's behaviour in a fake page, with
 // node's own runner; the test skips where there is no node, which CI's Linux
 // runners have.
