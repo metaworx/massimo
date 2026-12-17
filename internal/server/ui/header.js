@@ -209,15 +209,18 @@ async function loadHomeAddress() {
 // address" takes the session along (docs/api-v1.md, "A session taken to
 // the home address"; AP ServerTrust, Block 14, D46-B). It is kept in the
 // browser's storage, which holds the session itself, for every tab of the
-// origin alike, so that no tab replaces another's: {session, token, at,
-// used}, the session's id, the token, when it was given and whether a link
-// has carried it.
+// origin alike: {session, token, ends, at, used}, the session's id, the
+// token, its end by the server's clock, when it was given by the browser's
+// and whether a link has carried it. A newer token replaces the one before at
+// the server, so a tab stores an answer only if it ends later than the one
+// kept.
 const HANDOVER_KEY = "massimo.handover";
 const HANDOVER_RENEW_MS = 600000; // ten minutes: a password change empties it at the server, and nearly four hours are left as the connection is lost
 const HANDOVER_LIFE_MS = 4 * 3600000;
 
 let handoverAsking = false;
 let handoverRefusedFor = 0; // the session's id the server gives none to
+let handoverDrops = 0; // dropHandover's count: an answer asked before one is not stored
 
 function keptHandover() {
   try {
@@ -245,15 +248,27 @@ async function keepHandover() {
   const kept = keptHandover();
   if (kept && kept.session === session && !kept.used && Date.now() - kept.at < HANDOVER_RENEW_MS) return;
   handoverAsking = true;
+  const drops = handoverDrops;
   try {
     const got = await apiRequest("POST", "api/v1/me/handover");
-    if (handoverSession() === session) store(HANDOVER_KEY, JSON.stringify({ session, token: got.token, at: Date.now(), used: false }));
+    const ends = Date.parse(got.expires_at);
+    const now = keptHandover(); // another tab may have stored a later one meanwhile
+    const older = now && now.session === session && now.ends >= ends && Date.now() - now.at < HANDOVER_LIFE_MS;
+    if (handoverSession() === session && drops === handoverDrops && !older)
+      store(HANDOVER_KEY, JSON.stringify({ session, token: got.token, ends, at: Date.now(), used: false }));
   } catch (e) {
     // refused for this session (a key's, or one handed over), or a server without the call; else asked at the next poll
     if (e.code === "handover_refused" || e.status === 404) handoverRefusedFor = session;
   } finally {
     handoverAsking = false;
   }
+}
+
+// dropHandover forgets the kept token: the session ended, or the page set a
+// password, which empties the tokens at the server.
+function dropHandover() {
+  handoverDrops++;
+  store(HANDOVER_KEY, null);
 }
 
 // homeLink is the address "Open at home address" opens at its click: the

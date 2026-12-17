@@ -338,14 +338,18 @@ async function oidcReturn() {
 // the token exchanged. The name only says what is asked: where the server
 // answers another user's session, that session is ended and the handover no
 // longer works. A session the page held is ended as a new token replaces it.
-// Nothing in the app, which takes its own way home.
+// A dialog left without the exchange's answer discards the token, so that it
+// is not good for its four hours. Nothing in the app, which takes its own way
+// home.
 async function takeHandover() {
   const link = handedOver;
   handedOver = null;
   if (!link || appBridge()) return;
   endLoading(); // the question is the page's next state
+  let answered = false;
   await MassimoParts.askHandover(link.user, async () => {
     const made = await apiRequest("POST", "api/v1/login/handover", { token: link.token }, { auth: false });
+    answered = true;
     if (!made.user || made.user.name !== link.user) {
       endSession(made.token);
       throw Object.assign(new Error(t("err.handover_gone")), { status: 401 });
@@ -354,6 +358,7 @@ async function takeHandover() {
     setToken(made.token);
     endSession(old);
   });
+  if (!answered) apiRequest("POST", "api/v1/login/handover/discard", { token: link.token }, { auth: false }).catch(() => {});
 }
 
 // renderLoginProviders hands the sign-in's card the enabled providers,
@@ -486,7 +491,7 @@ async function forgetSession(synced) {
   forgetNotSent();
   state.homeAddress = ""; // header.js loadHomeAddress: read anew at the next sign-in
   state.homeRead = false;
-  store(HANDOVER_KEY, null); // header.js: the handover token of the session that ended
+  dropHandover(); // header.js: the handover token of the session that ended
   MassimoParts.rooms.closeHouse();
   hideToast(); // components.js: nothing a toast says of the user who left stays
   closeEvents();

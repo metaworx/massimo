@@ -468,7 +468,8 @@ That tab asks **Continue as <your name>?**
 **Continue** takes your sign-in along:
 you are signed in at the home address,
 and signed out in the page you came from.
-**Cancel** takes nothing, and you sign in as usual.
+**Cancel** takes nothing, ends the key the tab came with,
+and you sign in as usual.
 The home address keeps your sign-in like any other,
 until you sign out there.
 

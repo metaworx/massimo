@@ -2181,7 +2181,12 @@ and knows an address at home,
 it holds a handover token for its session
 (`POST /api/v1/me/handover`): asked for at the start and at a sign-in,
 renewed at a poll once it is ten minutes old or a link has carried it,
-and kept in the browser's storage, `massimo.handover`, for every tab alike.
+and kept in the browser's storage, `massimo.handover`, for every tab alike,
+with its end:
+a tab stores an answer only if it ends later than the one kept,
+so that it does not put back a token the box has replaced since.
+A password the page sets drops it, as the box empties its own,
+and the next poll asks anew.
 It goes nowhere until **Open at home address** is clicked:
 the new tab's address is the home address
 with `#handover=<token>&user=<name>`, and this page keeps both.
@@ -2191,7 +2196,9 @@ The page opened so reads the two and removes them from the address bar
 before anything else (`boot.js`), and asks **Continue as <name>?**
 in a dialog, also where this browser has a session there already,
 saying that the page it came from is signed out.
-**Cancel** sends nothing; the page goes on as it was, or to the sign-in.
+**Cancel** exchanges nothing and has the box discard the token
+(`POST /api/v1/login/handover/discard`);
+the page goes on as it was, or to the sign-in.
 **Continue** exchanges the token (`POST /api/v1/login/handover`):
 the page is then signed in, a session it had before is ended,
 and the page it came from is signed out at its next request.
@@ -2201,8 +2208,10 @@ Where the token no longer works
 (replaced, used, ended, or a password changed),
 or the box does not take it because the request did not come from home,
 the dialog says so, and its **Close** leads to the sign-in or the page.
-Where the exchange got no answer, the dialog says so and stays,
-for another try.
+Where the exchange got no answer, the dialog says so and stays.
+The try may have gone through all the same, the answer alone lost:
+the next try then says that the handover no longer works,
+and the user signs in.
 
 The box's certificate is what protects the token on the way:
 whoever answers at the home address after a user clicked past

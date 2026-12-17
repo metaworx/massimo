@@ -2134,9 +2134,15 @@ a password chosen at a one-time code's sign-in, a rename, Key only,
 a one-time code in a password's place, a new key and a restore.
 A sign-in's rehash of a hash or upgrade of a record changes no password
 and leaves them.
-The exchange empties the hash, checks the session again by the rule alive,
+The exchange checks the session again by the rule alive,
 ends it as a revoke does and makes the new one, in one transaction,
 so that of two at once one succeeds.
+The ended row keeps the hash,
+so that a token tried again after a lost answer is known as ended,
+not as a wrong one.
+A discard empties the hash of a session that lives, and of no other.
+A new token and its end are written in a transaction of their own,
+so that of two the one that ends later is the one the row holds.
 The new session has `handed_over` 1, the old one's `factor`
 and a label that names the old one's;
 it is otherwise a session of a sign-in,

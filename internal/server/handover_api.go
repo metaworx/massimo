@@ -10,13 +10,15 @@ package server
 // exchanges it for a session of its own, and the exchange ends the one it
 // came from. The token is exchanged at the box's home address alone: from
 // the home network, straight to the box, under one of the names the app's
-// link lists (atHome).
+// link lists (atHome). The page at home discards one its user does not
+// take, by the same rule.
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -56,21 +58,51 @@ type handoverRequest struct {
 
 // atHome reports whether a request came from the home network straight to
 // one of the box's addresses there: over TLS, from a private or link-local
-// address that is neither the loopback nor a trusted proxy, with no header
-// a proxy adds, its Host one of the LAN addresses the app's link lists. A
-// proxy that passes the TCP connection through unread adds no header and is
-// not told apart (docs/reverse-proxy.md).
+// address that is neither the loopback, one of the box's own nor a trusted
+// proxy, with no header a proxy adds, its Host one of the LAN addresses the
+// app's link lists and the name in TLS's SNI, where it sends one, the
+// Host's. A forwarder that passes the TCP connection through unread adds no
+// header: one routing by a public name is told by the SNI, another is not
+// told apart, nor is a container's port publishing that rewrites the source
+// address (docs/reverse-proxy.md).
 func (s *Server) atHome(r *http.Request) bool {
-	if r.TLS == nil || proxyHeader(r) {
+	if r.TLS == nil || proxyHeader(r) || !sniNames(r.TLS.ServerName, r.Host) {
 		return false
 	}
 	peer := peerIP(r.RemoteAddr)
 	a, err := netip.ParseAddr(peer)
-	if err != nil || a.IsLoopback() || !(a.IsPrivate() || a.IsLinkLocalUnicast()) || s.trustedProxy(peer) {
+	if err != nil || a.IsLoopback() || !(a.IsPrivate() || a.IsLinkLocalUnicast()) || s.trustedProxy(peer) || s.ownAddress(a) {
 		return false
 	}
 	reach, link := s.appLink()
 	return link.Node != "" && applink.AtHome(reach, r.Host)
+}
+
+// sniNames reports whether the name a TLS client sent (SNI) is the host of
+// the request: a browser sends the name it connects to, and none for an IP
+// address.
+func sniNames(sni, host string) bool {
+	if sni == "" {
+		return true
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.EqualFold(strings.TrimSuffix(sni, "."), strings.TrimSuffix(host, "."))
+}
+
+// ownAddress reports whether a is an address of one of the box's
+// interfaces, whose connections are the box's own as the loopback's are;
+// true where they cannot be read.
+func (s *Server) ownAddress(a netip.Addr) bool {
+	nets := s.hostNetworks()
+	ip := net.IP(a.AsSlice())
+	for _, n := range nets {
+		if n.IP.Equal(ip) {
+			return true
+		}
+	}
+	return len(nets) == 0
 }
 
 // proxyHeader reports whether a request carries a header a proxy adds.
@@ -88,6 +120,43 @@ func proxyHeader(r *http.Request) bool {
 	return false
 }
 
+// discardHandover handles POST /api/v1/login/handover/discard: the token
+// the body holds is good no longer, as the page at home asks where its user
+// does not take the session. It needs the token alone, is taken from home as
+// the exchange is, and ends the token and nothing else. It answers the same
+// for a token the box does not know, so that it says nothing and counts
+// nothing.
+func (s *Server) discardHandover(w http.ResponseWriter, r *http.Request) error {
+	req, err := s.handoverAtHome(r)
+	if err != nil {
+		return err
+	}
+	if err := s.opts.Store.DiscardHandover(r.Context(), req.Token); err != nil {
+		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// handoverAtHome reads the token of a request without a sign-in: where the
+// request does not come from home the token is not read, so that it is
+// neither used up nor counted.
+func (s *Server) handoverAtHome(r *http.Request) (handoverRequest, error) {
+	var req handoverRequest
+	if err := s.loginMode(r.Context()); err != nil {
+		return req, err
+	}
+	if !s.atHome(r) {
+		return req, refuse(http.StatusForbidden, codeHandoverNotHome)
+	}
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		return req, fail(http.StatusBadRequest, "the body has \"token\"")
+	}
+	return req, nil
+}
+
 // loginHandover handles POST /api/v1/login/handover: a session of the user
 // whose handover token the body holds, in place of the session that was
 // given it, which ends (D52-A). It is answered as a sign-in is. The new
@@ -96,19 +165,9 @@ func proxyHeader(r *http.Request) bool {
 // for the password, and it gets no handover token of its own.
 func (s *Server) loginHandover(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
-	if err := s.loginMode(ctx); err != nil {
+	req, err := s.handoverAtHome(r)
+	if err != nil {
 		return err
-	}
-	// Before the token is read: where the request does not come from home it
-	// is neither used up nor counted.
-	if !s.atHome(r) {
-		return refuse(http.StatusForbidden, codeHandoverNotHome)
-	}
-	var req handoverRequest
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		return fail(http.StatusBadRequest, "the body has \"token\"")
 	}
 	ip := s.clientIP(r)
 	addrKey := store.LockoutAddr(ip)
@@ -126,7 +185,8 @@ func (s *Server) loginHandover(w http.ResponseWriter, r *http.Request) error {
 	var refused *httpError
 	switch {
 	case errors.Is(err, store.ErrNoHandover):
-		// A wrong token counts against the address, as a wrong bearer does.
+		// A token the box does not know counts against the address, as a
+		// wrong bearer does.
 		if s.limiter.fail(ctx, addrKey) {
 			s.logLockout(ip, "tokens")
 		}

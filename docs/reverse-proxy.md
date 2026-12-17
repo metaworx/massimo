@@ -248,10 +248,16 @@ from the home network, under one of the addresses it names:
 a request with a header a proxy adds, or from `-trusted-proxies`,
 is refused, and the user signs in as before.
 A proxy or forwarder that passes the TCP or TLS connection through unread
-adds no header;
-where one stands in the home network in front of the box's own address,
-name it in `-trusted-proxies`,
+adds no header.
+One that routes by the public name is refused,
+since the browser's TLS greeting (SNI) still says that name.
+Any other in the home network in front of the box's own address
+belongs in `-trusted-proxies`,
 or the box cannot tell its requests from a browser's at home.
+Where the box runs in a container,
+Docker's or Podman's port publishing can rewrite a connection's source
+address to one of the container's network, which the box does not detect:
+where a request comes from then says nothing about it.
 
 ## nginx
 

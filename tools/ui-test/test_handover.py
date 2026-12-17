@@ -10,6 +10,7 @@ ui/src/signin/Handover.tsx).
 The suite's server is on the loopback in plain HTTP, where no exchange is
 taken (server/handover_api.go, which Go's tests hold), so the exchange is
 stubbed, its answer a real session of a user of the suite."""
+import datetime
 import json
 import urllib.error
 import urllib.parse
@@ -17,12 +18,15 @@ import urllib.parse
 import pytest
 
 from conftest import URL, api_call, fresh_session, token_user
-from helpers import own_page, safe_route, settled, show_view, wait_until
+from helpers import answered, own_page, safe_route, settled, show_view, wait_held, wait_until
 
 HOME = "https://box.example.invalid:62910/"
 ITEM = "#cube-problems .problems-list .server-item"
 ASK = "#handover-ask dialog[open]"
 EXCHANGE = "**/api/v1/login/handover"
+DISCARD = "**/api/v1/login/handover/discard"
+ISSUE = "**/api/v1/me/handover"
+LAN = {"link": "", "qr": "", "addresses": [], "lan": [HOME], "proxy_lan": []}
 TOKEN_KEPT = "JSON.parse(localStorage.getItem('massimo.handover') || 'null')"
 
 
@@ -57,6 +61,17 @@ def alive(token):
 def opened(new_context, guard, watch, token=False):
     """A page of its own, not loaded yet, with token as its own."""
     return own_page(new_context, guard, watch, token=token)
+
+
+def discards(page):
+    """The discard answered, its bodies noted in the list returned."""
+    sent = []
+
+    def answer(route):
+        sent.append(route.request.post_data_json)
+        route.fulfill(status=204)
+    safe_route(page, DISCARD, answer)
+    return sent
 
 
 def link(user):
@@ -109,10 +124,10 @@ def test_link_carries_token_on_the_click_alone(page, case, watch):
 
 def test_the_new_page_asks_before_the_exchange(new_context, case, watch, guard):
     """The link's fragment is read away before anything else starts, and the
-    page asks "Continue as <name>?" with nothing exchanged; Cancel sends
-    nothing and shows the sign-in."""
+    page asks "Continue as <name>?" with nothing exchanged; Cancel discards
+    the token, exchanges nothing and shows the sign-in."""
     page = opened(new_context, guard, watch)
-    sent = []
+    sent, discarded = [], discards(page)
     answered_with(page, {}, sent)
     page.goto(link("operator"))
     page.locator(ASK).wait_for()
@@ -121,7 +136,8 @@ def test_the_new_page_asks_before_the_exchange(new_context, case, watch, guard):
     assert page.evaluate("handedOver") is None
     page.locator(ASK + " .handover-cancel").click()
     page.locator("#login-dialog[open]").wait_for()
-    assert not sent and not [u for m, u in page.requests if "login/handover" in u], "nothing exchanged"
+    assert wait_held(page, discarded), "the token discarded"
+    assert discarded == [{"token": "abc123"}] and not sent, "nothing exchanged"
 
 
 def test_continue_takes_the_session(new_context, case, watch, guard):
@@ -130,7 +146,7 @@ def test_continue_takes_the_session(new_context, case, watch, guard):
     had = fresh_session()
     made, name = a_session()
     page = opened(new_context, guard, watch, token=had)
-    sent = []
+    sent, discarded = [], discards(page)
     answered_with(page, made, sent)
     page.goto(link(name))
     page.locator(ASK).wait_for()
@@ -141,6 +157,7 @@ def test_continue_takes_the_session(new_context, case, watch, guard):
     assert page.evaluate("state.token") == made["token"] and sent == [{"token": "abc123"}]
     assert wait_until(page, "localStorage.getItem('massimo.token') === " + json.dumps(made["token"]), 5)
     assert settled(page, lambda: alive(had), lambda up: not up)[0], "the session it replaced is ended"
+    assert not discarded, "a token taken is not discarded"
 
 
 def test_another_name_is_ended(new_context, case, watch, guard):
@@ -192,3 +209,55 @@ def test_a_time_out_may_be_tried_again(new_context, case, watch, guard):
     page.locator(ASK).wait_for(state="hidden")
     assert wait_until(page, "state.me && state.me.user && state.me.user.name === " + json.dumps(name), 10)
     assert sent == [{"token": "abc123"}] * 2
+
+
+def test_cancel_after_no_answer_discards(new_context, case, watch, guard):
+    """Cancel after a try without an answer discards the token too."""
+    page = opened(new_context, guard, watch)
+    sent, discarded = [], discards(page)
+    answered_with(page, {}, sent, fail=1)
+    page.goto(link("operator"))
+    page.locator(ASK).wait_for()
+    page.locator(ASK + " .handover-continue").click()
+    assert wait_until(page, "document.querySelector('.handover-error').textContent !== ''", 5), "said in the dialog"
+    page.locator(ASK + " .handover-cancel").click()
+    page.locator("#login-dialog[open]").wait_for()
+    assert wait_held(page, discarded) and discarded == [{"token": "abc123"}]
+
+
+@pytest.mark.fresh_session
+def test_an_older_answer_replaces_nothing(page, case, watch):
+    """An answer that ends no later than the token kept for the session is
+    one the box has replaced since, another tab's: it is not stored. A
+    password the page sets drops the token, which the box has emptied."""
+    answer = {}
+    asked = []
+
+    def issue(route):
+        asked.append(route.request.url)
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
+
+    def keep(token, hours):
+        ends = datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=hours)
+        answer.update(token=token, expires_at=ends.isoformat())
+        before = len(asked)
+        page.evaluate("homeLink()")  # a link has carried the token kept: a new one is asked for
+        page.evaluate("keepHandover()")
+        assert wait_held(page, asked, n=before + 1), "asked for"
+        answered(page)
+        return page.evaluate(TOKEN_KEPT + ".token")
+
+    safe_route(page, ISSUE, issue)
+    safe_route(page, "**/api/v1/app-link", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(LAN)))
+    safe_route(page, "**/api/v1/users/someone", lambda route: route.fulfill(status=200, content_type="application/json", body="{}"))
+    answer.update(token="aa", expires_at=(datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=4)).isoformat())
+    try:
+        page.evaluate("serverReached(false); serverReached(true); loadHomeAddress().then(keepHandover)")
+        assert wait_until(page, TOKEN_KEPT + " !== null", 5), "a token"
+        assert keep("bb", 3) == "aa", "an earlier end is stored over nothing"
+        assert keep("cc", 5) == "cc", "a later end replaces"
+        answer.update(token="dd", expires_at=(datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=4)).isoformat())
+        page.evaluate("apiRequest('PUT', 'api/v1/users/someone', { record: 'r' })")
+        assert page.evaluate("readStored('massimo.handover')") is None or page.evaluate(TOKEN_KEPT + ".token") == "dd", "dropped"
+    finally:
+        page.unroute("**/api/v1/app-link")

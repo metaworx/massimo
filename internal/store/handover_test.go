@@ -135,15 +135,15 @@ func TestHandoverExchange(t *testing.T) {
 	if subs, err := b.s.PushSubscriptions(ctx, b.user.ID); err != nil || len(subs) != 0 {
 		t.Errorf("the old session's push subscriptions: %v %v", subs, err)
 	}
-	// it gets no handover token of its own, and the used one is gone
+	// it gets no handover token of its own, and the used one is known as ended
 	if _, _, err := b.s.SetHandover(ctx, got.To.ID); !errors.Is(err, ErrNoToken) {
 		t.Errorf("a handover for a session handed over: %v", err)
 	}
-	if _, err := b.exchange(b.secret); !errors.Is(err, ErrNoHandover) {
+	if _, err := b.exchange(b.secret); !errors.Is(err, ErrHandoverEnded) {
 		t.Errorf("a second exchange: %v", err)
 	}
-	if b.held(t) != 0 {
-		t.Error("a hash is left")
+	if b.held(t) != 1 {
+		t.Error("the ended session holds no hash")
 	}
 }
 
@@ -166,7 +166,7 @@ func TestHandoverExchangeOnce(t *testing.T) {
 		switch {
 		case err == nil:
 			won++
-		case !errors.Is(err, ErrNoHandover):
+		case !errors.Is(err, ErrHandoverEnded):
 			t.Errorf("%v", err)
 		}
 	}
@@ -391,4 +391,41 @@ func TestNewKeyEndsHandovers(t *testing.T) {
 	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM tokens WHERE handover_hash IS NOT NULL`).Scan(&n); err != nil || n != 0 {
 		t.Errorf("%d handovers left, %v", n, err)
 	}
+}
+
+// A discard ends the token of a session that lives, which stays; an ended
+// session keeps its hash, and an unknown token is no error.
+func TestHandoverDiscarded(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	t.Run("of a session that lives", func(t *testing.T) {
+		t.Parallel()
+		b := newHandoverBox(t)
+		if err := b.s.DiscardHandover(ctx, b.secret); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.exchange(b.secret); !errors.Is(err, ErrNoHandover) {
+			t.Errorf("discarded, then exchanged: %v", err)
+		}
+		if _, _, err := b.s.SetHandover(ctx, b.session.ID); err != nil {
+			t.Errorf("the session: %v", err)
+		}
+		if err := b.s.DiscardHandover(ctx, "unknown"); err != nil {
+			t.Errorf("an unknown one: %v", err)
+		}
+	})
+	t.Run("of an exchanged one", func(t *testing.T) {
+		t.Parallel()
+		b := newHandoverBox(t)
+		if _, err := b.exchange(b.secret); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.s.DiscardHandover(ctx, b.secret); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.exchange(b.secret); !errors.Is(err, ErrHandoverEnded) {
+			t.Errorf("tried again: %v", err)
+		}
+	})
 }

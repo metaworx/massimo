@@ -2155,7 +2155,7 @@ and a registered integration's key are `403`;
 It sends no password, so it works while `auth.password_login` is off.
 Its audit action is `login.key`.
 
-### A session taken to the home address: POST /api/v1/me/handover, POST /api/v1/login/handover
+### A session taken to the home address: POST /api/v1/me/handover, /login/handover, /login/handover/discard
 
 A browser signed in at an address it loses at home, such as a public one,
 takes its session to the box's home address
@@ -2198,19 +2198,37 @@ The exchange is taken at home alone; anything else is `403`
 `handover_not_home`, which uses the token up not and counts nothing:
 
 - the request comes over TLS, its connection from a private or link-local
-  address that is neither the loopback nor one of `MASSIMO_TRUSTED_PROXIES`;
+  address that is neither the loopback, one of the box's own interface
+  addresses nor one of `MASSIMO_TRUSTED_PROXIES`
+  (where the box cannot read its own addresses, it takes no exchange);
+- the name in TLS's SNI, where the client sends one, is the `Host`'s,
+  as a browser's is; it sends none for an IP address;
 - it carries no header a proxy adds: `X-Forwarded-…`, `X-Real-IP`,
   `Forwarded`, `Cf-Connecting-IP`, `True-Client-IP` or `Via`;
 - its `Host` is one of the addresses `lan` of `GET /api/v1/app-link`.
 
-A proxy that passes the TCP connection through unread adds no header
-and, from an address of the home network not named as a trusted proxy,
-is not told apart from a browser at home.
-A wrong token is `401` `handover_gone`
-and counts toward the address's lockout, as a wrong bearer does;
-one that ended (past its time or with its session) is the same answer
-and does not count.
-Its audit action is `session.handover`,
+A forwarder that passes the TCP connection through unread adds no header:
+one that routes by a public name is refused by the SNI,
+another, from an address of the home network not named as a trusted proxy,
+is not told apart from a browser at home,
+and nor is a container's port publishing that rewrites the source address.
+At the exchange every token the box does not know is `401` `handover_gone`
+and counts toward the address's lockout, as a wrong bearer does:
+a wrong one, one replaced by a newer one,
+one emptied by a password change and one discarded.
+One the box knows that ended (past its time, with its session,
+or by its exchange) is the same answer and does not count:
+a try again after a lost answer counts nothing,
+and a password change forgets an ended one too.
+`POST /api/v1/login/handover/discard` with `{"token": "…"}`,
+without a bearer, ends a token unexchanged,
+as the page at home does where its user does not take the session.
+It is taken at home alone, as the exchange is (`403` `handover_not_home`),
+ends the token and nothing else, and answers `204`
+for a token the box does not know too, counting nothing.
+It is not audited.
+
+The exchange's audit action is `session.handover`,
 whose detail names the two sessions, `from_token` and `to_token`,
 never the token.
 

@@ -537,6 +537,8 @@ async function apiRequest(method, path, body, { auth = true, keepalive = false, 
     err.sentWith = bearer || ""; // the token it carried, for dropToken
     throw err;
   }
+  // a password set (by OPAQUE's record, or plain) empties the handover tokens: the kept one is dead (header.js)
+  if (method !== "GET" && body && (body.record || body.password)) dropHandover();
   return data;
 }
 

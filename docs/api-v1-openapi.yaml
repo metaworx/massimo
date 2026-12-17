@@ -615,9 +615,10 @@ paths:
       description: |
         At the box's home address alone (docs/api-v1.md, "A session taken
         to the home address"): over TLS, from a private or link-local
-        address that is no loopback or trusted proxy, without a header a
-        proxy adds, with a Host that is one of the app-link's lan
-        addresses; else 403 handover_not_home, the token not used. The
+        address that is no loopback, address of the box's own or trusted
+        proxy, without a header a proxy adds, with a Host that is one of
+        the app-link's lan addresses and an SNI, where sent, that is the
+        Host's name; else 403 handover_not_home, the token not used. The
         session that holds the token ends, in the transaction that makes
         the new one.
       requestBody:
@@ -652,6 +653,38 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/login/handover/discard:
+    post:
+      summary: A handover token ended unexchanged
+      x-capability: none
+      security: []
+      description: |
+        Taken at the box's home address alone, as the exchange is. It ends
+        the token and nothing else, and answers the same for a token the
+        box does not know.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {type: string}
+      responses:
+        "204":
+          description: The token is good no longer
+        "400":
+          description: The body is not JSON with a token
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409":
+          description: No users yet, or no store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
   /api/v1/logout:
     post:
       summary: End the session that makes the call

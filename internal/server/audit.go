@@ -59,6 +59,7 @@ var actions = map[string]string{
 	"POST /api/v1/login/oidc/finish":                             "login",
 	"POST /api/v1/login/key":                                     "login.key",
 	"POST /api/v1/login/handover":                                "session.handover",
+	"POST /api/v1/login/handover/discard":                        "",
 	"POST /api/v1/me/handover":                                   "",
 	"POST /api/v1/logout":                                        "logout",
 	"DELETE /api/v1/me/token":                                    "token.revoke",

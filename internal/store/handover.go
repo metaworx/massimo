@@ -8,7 +8,8 @@ package store
 // hold one handover token: a secret good once, for HandoverLifetime, of
 // which the store keeps the hash alone, on the session's row. Its exchange
 // ends that session and opens another of the same user in one
-// transaction, which gets no handover token of its own (handed_over).
+// transaction, which gets no handover token of its own (handed_over). The
+// ended row keeps the hash, so that a token tried again is known.
 // Every function that sets or removes a password empties the user's
 // hashes (endHandovers); a sign-in's rehash and upgrade of a stored record
 // change no password and leave them.
@@ -25,12 +26,13 @@ import (
 const HandoverLifetime = 4 * time.Hour
 
 // ErrNoHandover is the error of a handover token the store does not hold:
-// never made, exchanged, replaced by a newer one, or emptied by a password
+// never made, replaced by a newer one, discarded, or emptied by a password
 // change.
 var ErrNoHandover = errors.New("store: no such handover token")
 
 // ErrHandoverEnded is the error of a handover token the store holds that
-// may no longer be exchanged: past its end, or its session ended.
+// may no longer be exchanged: past its end, or its session ended, as an
+// exchange ends it.
 var ErrHandoverEnded = errors.New("store: the handover token has ended")
 
 // HandedOver is what the exchange of a handover token did: the session it
@@ -55,22 +57,50 @@ func (s *Store) SetHandover(ctx context.Context, sessionID int64) (string, time.
 	if err != nil {
 		return "", time.Time{}, err
 	}
+	failed := func(err error) (string, time.Time, error) {
+		return "", time.Time{}, fmt.Errorf("store: handover of token %d: %w", sessionID, err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return failed(err)
+	}
+	defer tx.Rollback()
+	// taken while the transaction holds the store's one connection: of two
+	// tokens the one that ends later is the one the row holds
 	until := s.now().Add(HandoverLifetime)
-	res, err := s.db.ExecContext(ctx, `UPDATE tokens SET handover_hash = ?, handover_expires_at = ?
+	res, err := tx.ExecContext(ctx, `UPDATE tokens SET handover_hash = ?, handover_expires_at = ?
 		WHERE id = ? AND kind = ? AND parent_id IS NULL AND handed_over = 0 AND deleted_at IS NULL`,
 		HashToken(secret), formatTime(until), sessionID, TokenSession)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("store: handover of token %d: %w", sessionID, err)
+		return failed(err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return "", time.Time{}, fmt.Errorf("%w: %d is no session of a sign-in", ErrNoToken, sessionID)
 	}
+	if err := tx.Commit(); err != nil {
+		return failed(err)
+	}
 	return secret, until, nil
 }
 
+// DiscardHandover empties the handover token secret of a session that
+// lives, which stays as it is. A token the store does not hold is no
+// error, and an ended session keeps its hash, so that a token tried again
+// is still known.
+func (s *Store) DiscardHandover(ctx context.Context, secret string) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE tokens SET handover_hash = NULL, handover_expires_at = NULL
+		WHERE handover_hash = ? AND deleted_at IS NULL`, HashToken(secret)); err != nil {
+		return fmt.Errorf("store: handover discarded: %w", err)
+	}
+	return nil
+}
+
 // ExchangeHandover exchanges the handover token secret, in one
-// transaction, so that of two exchanges at once one succeeds: the token is
-// used up, the session that held it ends as a revoke ends it, and a new
+// transaction, so that of two exchanges at once one succeeds: the session
+// that held it ends as a revoke ends it, its row keeping the hash, and a new
 // session of the same user is made, which ends at expires, with the
 // second factor's mark of the old one, the label label makes of the old
 // one's, and no handover token of its own. check refuses a user that may
@@ -120,9 +150,6 @@ func (s *Store) ExchangeHandover(ctx context.Context, secret string, expires tim
 	}
 	if err := check(u); err != nil {
 		return HandedOver{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE tokens SET handover_hash = NULL, handover_expires_at = NULL WHERE id = ?`, old.ID); err != nil {
-		return failed(err)
 	}
 	if _, err := s.revokeToken(ctx, tx, old.ID); err != nil {
 		return failed(err)

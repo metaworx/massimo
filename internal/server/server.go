@@ -59,6 +59,7 @@
 //	POST /api/v1/login/code                          a one-time code in place of a password (setupcode_password.go)
 //	POST /api/v1/login/key                           a session from the API key that calls, the apps' login by fingerprint
 //	POST /api/v1/login/handover                      at the home address, a session for a handover token, ending its own (handover_api.go)
+//	POST /api/v1/login/handover/discard              at the home address, a handover token ended unexchanged (handover_api.go)
 //	POST /api/v1/me/handover                         a handover token for the session of a sign-in (handover_api.go)
 //	POST /api/v1/logout                              end the session
 //	DELETE /api/v1/me/token                          revoke the token that calls, a session or a key with its sessions
@@ -1733,6 +1734,7 @@ func (s *Server) routes() {
 	api("POST /api/v1/login/oidc/{key}", "none", s.oidcStartLogin)
 	api("POST /api/v1/login/key", "any", s.loginKey)
 	api("POST /api/v1/login/handover", "none", s.loginHandover)
+	api("POST /api/v1/login/handover/discard", "none", s.discardHandover)
 	api("POST /api/v1/me/handover", "read", s.postMyHandover)
 	api("POST /api/v1/logout", "any", s.logout)
 	api("DELETE /api/v1/me/token", "any", s.deleteMyToken)

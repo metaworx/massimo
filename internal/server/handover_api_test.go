@@ -6,6 +6,7 @@ package server
 import (
 	"encoding/json"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -26,6 +27,8 @@ const (
 	homeURL   = "https://" + homeName + "/api/v1/login/handover"
 	homePeer  = "10.0.0.5:40000"
 	proxyPeer = "10.0.0.9:40000"
+	// discardURL is the call that ends a token unexchanged.
+	discardURL = homeURL + "/discard"
 )
 
 // handoverServer is a server that announces homeName, with anna signed in
@@ -37,7 +40,7 @@ type handoverServer struct {
 	session string
 }
 
-func newHandoverServer(t *testing.T) *handoverServer {
+func newHandoverServer(t *testing.T, edits ...func(*Options)) *handoverServer {
 	t.Helper()
 	opts := askingOptions(t, t.TempDir(), "secret")
 	lan, err := applink.ParseHosts(homeName)
@@ -50,6 +53,21 @@ func newHandoverServer(t *testing.T) *handoverServer {
 		t.Fatal(err)
 	}
 	opts.TrustedProxies = trusted
+	// the box's own addresses, homePeer's network around one of them
+	opts.hostNets = func() []*net.IPNet {
+		var out []*net.IPNet
+		for _, own := range []string{"127.0.0.1/8", "10.0.0.1/24", "fd00::1/64", "fe80::2/64"} {
+			ip, n, err := net.ParseCIDR(own)
+			if err != nil {
+				panic(err)
+			}
+			out = append(out, &net.IPNet{IP: ip, Mask: n.Mask})
+		}
+		return out
+	}
+	for _, edit := range edits {
+		edit(&opts)
+	}
 	h := &handoverServer{rig: startServer(t, quiet(), withLog(slog.LevelDebug), withOptions(opts)), st: opts.Store}
 	h.anna, err = h.st.AddUser(t.Context(), store.User{Name: "anna", Role: store.RoleOperator}, "placeholder-pass-1", 0)
 	if err != nil {
@@ -77,10 +95,14 @@ func (h *handoverServer) token(t *testing.T, bearer string) string {
 }
 
 // exchange is a request for the exchange of a token, from peer at url, with
-// the headers given; a nil edit keeps it as it is.
+// the name in TLS's SNI that a browser sends for it; a nil edit keeps it as
+// it is.
 func (h *handoverServer) exchange(token, peer, url string, edit func(*http.Request)) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodPost, url, strings.NewReader(`{"token":"`+token+`"}`))
 	r.RemoteAddr = peer
+	if r.TLS != nil {
+		r.TLS.ServerName = r.URL.Hostname() // httptest keeps the port in it, which SNI has not
+	}
 	r.Header.Set("Content-Type", "application/json")
 	if edit != nil {
 		edit(r)
@@ -138,9 +160,12 @@ func TestHandover(t *testing.T) {
 	if err != nil || !ok || tok.Factor != old.Factor || !strings.HasPrefix(tok.Label, "Moved home from ") || tok.ParentID != 0 {
 		t.Errorf("the new session %+v %v %v", tok, ok, err)
 	}
-	// used up
-	if rec := h.exchange(token, homePeer, homeURL, nil); rec.Code != 401 || answerCode(rec.Body.String()) != "handover_gone" {
-		t.Errorf("a second time: %d %s", rec.Code, rec.Body.String())
+	// used up: a try again after a lost answer is refused and counts nothing
+	for i := range 30 {
+		if rec := h.exchange(token, homePeer, homeURL, nil); rec.Code != 401 || answerCode(rec.Body.String()) != "handover_gone" {
+			t.Errorf("again, %d: %d %s", i, rec.Code, rec.Body.String())
+			break
+		}
 	}
 
 	rows, err := h.st.AuditList(t.Context(), time.Time{}, 100, "")
@@ -195,6 +220,12 @@ func TestHandoverNotHome(t *testing.T) {
 		peer, url string
 		edit      func(*http.Request)
 	}{
+		"the box's own address": {peer: "10.0.0.1:40000"},
+		"its own, IPv6":         {peer: "[fd00::1]:40000"},
+		"its own link-local":    {peer: "[fe80::2%eth0]:40000"},
+		"another name in SNI":   {edit: func(r *http.Request) { r.TLS.ServerName = "public.example.invalid" }},
+		"SNI for an address": {url: "https://10.0.0.1:62910/api/v1/login/handover",
+			edit: func(r *http.Request) { r.TLS.ServerName = "public.example.invalid" }},
 		"the loopback":            {peer: "127.0.0.1:40000"},
 		"the loopback, IPv6":      {peer: "[::1]:40000"},
 		"a public address":        {peer: "203.0.113.5:40000"},
@@ -224,8 +255,65 @@ func TestHandoverNotHome(t *testing.T) {
 			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
 		}
 	}
-	// still good, from a link-local address
-	taken(t, h.exchange(token, "[fe80::1%25eth0]:40000", homeURL, nil))
+	// still good, from a link-local address, the name in SNI in any case
+	made := taken(t, h.exchange(token, "[fe80::1%25eth0]:40000", homeURL,
+		func(r *http.Request) { r.TLS.ServerName = "HOME.example.invalid" }))
+	// and without SNI, as a client of an address sends none
+	taken(t, h.exchange(h.token(t, signedIn(t, h.st, "anna")), homePeer, homeURL,
+		func(r *http.Request) { r.TLS.ServerName = "" }))
+	if made == "" {
+		t.Error("no session")
+	}
+}
+
+// Where the box cannot read its own addresses, it takes no exchange.
+func TestHandoverWithoutHostAddresses(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t, func(o *Options) { o.hostNets = func() []*net.IPNet { return nil } })
+	rec := h.exchange(h.token(t, h.session), homePeer, homeURL, nil)
+	if rec.Code != 403 || answerCode(rec.Body.String()) != "handover_not_home" {
+		t.Errorf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// The page at home discards a token it does not want: by the token alone,
+// from home alone, it ends the token and nothing else, and says nothing
+// about one it does not know.
+func TestHandoverDiscard(t *testing.T) {
+	t.Parallel()
+	h := newHandoverServer(t)
+	token := h.token(t, h.session)
+	if rec := h.exchange(token, "203.0.113.5:40000", discardURL, nil); rec.Code != 403 || answerCode(rec.Body.String()) != "handover_not_home" {
+		t.Errorf("not from home: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := h.exchange(token, homePeer, discardURL, nil); rec.Code != 204 {
+		t.Fatalf("discard: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := h.exchange(token, homePeer, homeURL, nil); rec.Code != 401 {
+		t.Errorf("discarded, then exchanged: %d %s", rec.Code, rec.Body.String())
+	}
+	if code, _ := callAPI(t, h.ts, "GET", "/api/v1/me", h.session, ""); code != 200 {
+		t.Errorf("the session: %d", code)
+	}
+	for i := range 30 {
+		if rec := h.exchange("wrong"+strconv.Itoa(i), homePeer, discardURL, nil); rec.Code != 204 {
+			t.Fatalf("an unknown one, %d: %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	// an exchanged one stays known, so that a try again counts nothing
+	token = h.token(t, h.session)
+	made := taken(t, h.exchange(token, homePeer, homeURL, nil))
+	if rec := h.exchange(token, homePeer, discardURL, nil); rec.Code != 204 {
+		t.Errorf("discard of an exchanged one: %d %s", rec.Code, rec.Body.String())
+	}
+	for i := range 30 {
+		if rec := h.exchange(token, homePeer, homeURL, nil); rec.Code != 401 {
+			t.Fatalf("again, %d: %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	if code, _ := callAPI(t, h.ts, "GET", "/api/v1/me", made, ""); code != 200 {
+		t.Errorf("the session made: %d", code)
+	}
 }
 
 // A token is given to a session of a sign-in alone.
