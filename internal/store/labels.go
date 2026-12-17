@@ -44,6 +44,12 @@ const MaxLabel = 64
 // LabelLanguages are the languages a label may be in, beside the empty one.
 var LabelLanguages = []string{"de", "en", "fr", "it", "nl", "pl"}
 
+// LabelLanguagesKey is the setting that lists the languages the page offers
+// a label in (AP Apartments v1.4, Block 6, D20-A): a comma-separated list of
+// LabelLanguages in their fixed order, empty by default. A narrowing never
+// deletes a label; it only shows no row for the language.
+const LabelLanguagesKey = "labels.languages"
+
 // ErrBadLabel is a label the store refuses: empty after its trim, over
 // MaxLabel bytes, not UTF-8, or holding a control character.
 var ErrBadLabel = errors.New("store: bad label")

@@ -205,6 +205,12 @@ type meView struct {
 	// ServerBackup, Block 11; newbox.go): Setup, and a store that holds no
 	// configured Cube, room or integration. Only on an open server.
 	NewBox bool `json:"new_box,omitempty"`
+	// LabelLanguages are the languages the page offers a label in, the
+	// setting labels.languages (AP Apartments v1.4, Block 6, D20-A), in a
+	// fixed order; absent for none, and for a caller that holds none of
+	// rename, apartments and roles, the page's name fields being drawn for
+	// those alone.
+	LabelLanguages []string `json:"label_languages,omitempty"`
 	// Token is the one the caller presented.
 	Token *tokenView `json:"token,omitempty"`
 	// PasswordUntil is until when a change that gives access is not asked
@@ -915,6 +921,17 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
 
 // meOf builds the answer of GET /api/v1/me for a principal.
 func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
+	me, err := s.meBase(r, p)
+	// the label languages go to a caller that may write a label, the page's
+	// name fields being drawn for it alone (AP Apartments v1.4, Block 6)
+	if err == nil && slices.ContainsFunc(me.Capabilities, func(c string) bool { return c == "rename" || c == "apartments" || c == "roles" }) {
+		me.LabelLanguages = s.labelLanguages(r.Context())
+	}
+	return me, err
+}
+
+// meBase is meOf without the label languages.
+func (s *Server) meBase(r *http.Request, p *principal) (meView, error) {
 	me := meView{Mode: s.AuthMode(), Capabilities: append([]string(nil), capabilities...)}
 	if !p.named() {
 		me.Setup = p != nil && p.mode == modeOpen && localPeer(s.clientIP(r))

@@ -541,6 +541,28 @@ which says how it was replaced and the room its successor took.
 **Move it…** on the alert opens the device's move form in its room;
 put the device into a room other than that one, or settle the alert by hand.
 
+## Names in other languages
+
+A room, a device, an apartment and a role has one name, and can also have a name in
+each language you choose. The owner, or a user whose role holds `settings`, lists the
+languages in **System settings → Maintenance → Languages for names**; none are listed
+to begin with, and then no name field shows anything more than its name.
+
+Where languages are listed, a name field has a button under it, **Translations: 1 of 2**
+(the languages that have a name, of the languages listed). It shows a row for each
+language, with its code and a field; type the name in that language and save the form
+as usual: the name goes first, then each translation you changed. A translation is
+shown to everyone who reads the page in that language (a user's own language setting
+decides, then the browser's); anyone else sees the name that has no language of its own,
+else the name the field itself holds. **Delete** beside a row removes that translation
+after asking, so that those who read the page in that language see the other name again;
+a field cannot be emptied, only deleted. Taking a language off the list hides its row
+but deletes nothing: its names come back if you put it back.
+A translation is only a name the server keeps: the Cube is never sent one, and a room's
+or a device's own name, the one the Cube holds, is what the name field itself edits.
+You need the capability for the thing you rename: `rename` for rooms and devices,
+`apartments` for apartments, `roles` for roles; without it the button does not show.
+
 ## Apartments
 
 An apartment groups rooms of your Cubes under a name and a short key, and lists

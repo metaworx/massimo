@@ -31,9 +31,10 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Draft } from "../shared/field";
 import { ResultLine } from "../shared/badge";
 import { Choices } from "../shared/choices";
-import { FormFooter, TextField, numberNorm, useDraft } from "../shared/field";
+import { FormFooter, numberNorm, useDraft } from "../shared/field";
 import { Island } from "../shared/island";
 import { NAME_BYTES } from "../shared/name";
+import { NameField, useLabels } from "../shared/names";
 import { Tabs } from "../shared/tabs";
 import { ConfigDevices, NumberRows, type NumberRow } from "./ConfigDevices";
 import { unsetReason } from "./facts";
@@ -48,6 +49,7 @@ import {
   sendCopy,
   sendProgram,
   sendRoomConfig,
+  sendLabels,
   sendRoomName,
   shownTab,
   sourceName,
@@ -74,19 +76,21 @@ function RoomTab({ room, cs }: { room: PageRoom; cs: ConfigState }) {
   // the name the Cube holds, not the label the page shows (AP Apartments v1.4, Block 5)
   const stored = room.stored_name ?? room.name;
   const name = useDraft(stored, trim, form.place<string>("name"));
-  const changed = name.value.trim() !== stored;
-  form.track(changed, [name]);
+  const labels = useLabels(form, { path: base() + "/rooms/" + room.id, cap: "rename", reload: loadRooms });
+  const renamed = name.value.trim() !== stored;
+  const changed = renamed || labels.changed;
+  form.track(changed, [name, labels.taker]);
   const s = sending(cs, "room");
   const submit = (ev: Event) => {
     ev.preventDefault();
-    if (cs.sending || !changed) return;
-    form.save(() => configWrite(cs, "room", () => sendRoomName(room, cs, name.value)));
+    if (cs.sending || !changed || labels.invalid) return;
+    // the name first, then the changed translations
+    form.save(() => configWrite(cs, "room", async () => (!renamed || (await sendRoomName(room, cs, name.value))) && (await sendLabels(cs, labels, renamed))));
   };
   return (
     <form {...form.props} class="cfg-form" onSubmit={submit}>
-      <TextField label={t("cfg.roomName")} id={"cfg-" + room.id + "-name"} name="name" help="roomName" maxLength={NAME_BYTES} required draft={name} />
-      <p class="muted small">{t("cfg.nameHint", { n: NAME_BYTES })}</p>
-      <FormFooter cancel={cancelOf(form, room)} reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other} />
+      <NameField labels={labels} label={t("cfg.roomName")} id={"cfg-" + room.id + "-name"} name="name" help="roomName" maxLength={NAME_BYTES} required hint={t("cfg.nameHint", { n: NAME_BYTES })} draft={name} />
+      <FormFooter cancel={cancelOf(form, room)} reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || labels.invalid} />
     </form>
   );
 }

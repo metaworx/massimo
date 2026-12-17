@@ -48,6 +48,7 @@ import type { ServerEvent } from "./model/event";
 import type { SoftwarePart } from "./software";
 import { sharedReader } from "./shared/burst";
 import { forgetForms } from "./shared/forms";
+import { forgetLabels } from "./shared/names";
 import { helpHost } from "./shared/help";
 import { apiDurationLabel } from "./shared/duration";
 import { languageChanged } from "./shared/lang";
@@ -234,6 +235,7 @@ register("signedOut", () => {
   closeAsk();
   closeUnlock();
   forgetForms("");
+  forgetLabels();
   forgetRepairs();
   forgetLives();
   cubesSignedOut();

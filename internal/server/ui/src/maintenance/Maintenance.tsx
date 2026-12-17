@@ -29,11 +29,12 @@ import { Notice, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { durationLabel, parseGoDuration } from "../shared/duration";
 import { NumberField, Select } from "../shared/field";
+import { Choices } from "../shared/choices";
 import { BusyButton, busyProps, Question, useAsk, useSetRow } from "../shared/question";
 import { StepSelect } from "../shared/steps";
 import { ZoneList, zoneNamed } from "../shared/zones";
 import {
-  announceLine, cancelReboot, zoneLine, setZone, INTERVALS, type Interval, intervalLine, intervalWaits, announceWaits, reboot, REBOOT_DELAY_MAX, rebootAsk, rebootDelay, refreshNow, reloadSettings, restart, restartAsk, runReboot, runRefreshNow, runRestart, saveInterval, setAnnounce, settings, waiting,
+  announceLine, cancelReboot, languagesLine, setLanguages, zoneLine, setZone, INTERVALS, type Interval, intervalLine, intervalWaits, announceWaits, reboot, REBOOT_DELAY_MAX, rebootAsk, rebootDelay, refreshNow, reloadSettings, restart, restartAsk, runReboot, runRefreshNow, runRestart, saveInterval, setAnnounce, settings, waiting,
 } from "./store";
 import { type BadgeSpec, cardBadges } from "../shared/card";
 import { useLook } from "../shared/look";
@@ -108,6 +109,36 @@ function ZoneRow() {
       <p id="server-zone-text" class="muted small">{t("maint.zoneHint")}</p>
       {warn && <p class="notice small" id="server-zone-warn" role="note">{t("maint.zoneUnnamed")}</p>}
       <ResultLine id="server-zone-msg" cls="small cubes-msg" role="status" res={row.line} kept />
+    </div>
+  );
+}
+
+/**
+ * LanguagesRow is the languages a name is offered in (labels.languages; AP
+ * Apartments v1.4, Block 6, D20-A): a checkbox per UI language, none by
+ * default, the list saved at once with each change and its line naming it
+ * (useSetRow), disabled until read (with settings). A narrowing deletes no
+ * label: the name fields show no row for a language left out, and its
+ * labels stay.
+ */
+function LanguagesRow() {
+  useLook();
+  const v = settings.languages;
+  const row = useSetRow<string, HTMLInputElement>(v ? v.value : null, setLanguages, {
+    blank: "",
+    line: languagesLine,
+    named: (x) => (x ? x.split(",").map((l) => LANGUAGE_NAMES[l] || l).join(", ") : t("maint.languagesNone")),
+    failed: (error) => t("maint.languagesFailed", { error }),
+  });
+  const chosen = row.value === "" ? [] : row.value.split(",");
+  const options: [string, string, boolean?][] = Object.keys(LANGUAGE_NAMES).sort().map((l) => [l, LANGUAGE_NAMES[l], row.unread]);
+  return (
+    <div class="languages-row needs-settings">
+      <p class="action-title" id="label-languages-title">{t("maint.languages")}</p>
+      <Choices id="label-languages" look="check" label={t("maint.languages")} options={options} chosen={chosen}
+        set={(l) => row.change(["de", "en", "fr", "it", "nl", "pl"].filter((x) => l.includes(x)).join(","))} />
+      <p id="label-languages-text" class="muted small">{t("maint.languagesHint")}</p>
+      <ResultLine id="label-languages-msg" cls="small cubes-msg" role="status" res={row.line} kept />
     </div>
   );
 }
@@ -297,6 +328,7 @@ export function Maintenance() {
     <>
       <Announce />
       <ZoneRow />
+      <LanguagesRow />
       {INTERVALS.map((iv) => (
         <Fragment key={iv.key}>
           <IntervalRow iv={iv} />

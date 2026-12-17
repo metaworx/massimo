@@ -23,13 +23,14 @@ import { useEffect } from "preact/hooks";
 import type { Device } from "../api";
 import { Notice } from "../shared/badge";
 import { DeviceIds } from "../shared/device";
-import { Field, FormFooter, Meanwhile, NumberField, Select, Switch, TextField, numberNorm, useDraft, type Draft } from "../shared/field";
+import { Field, FormFooter, Meanwhile, NumberField, Select, Switch, numberNorm, useDraft, type Draft } from "../shared/field";
 import { hasChanges } from "../shared/forms";
 import { Icon } from "../shared/icon";
 import { ListRow } from "../shared/listrow";
 import { can } from "../shared/me";
 import { MenuItem } from "../shared/menu";
 import { NAME_BYTES } from "../shared/name";
+import { NameField, useLabels } from "../shared/names";
 import { BusyButton, Question, useAsk } from "../shared/question";
 import {
   cancelOf,
@@ -39,6 +40,7 @@ import {
   lifeChanged,
   removeDevice,
   saving,
+  sendLabels,
   sendDevice,
   sending,
   sendRoomConfig,
@@ -174,17 +176,21 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
   if (moving && life.value === "new") changes.meta.life = "new";
   if (thermostat && offset.value.trim() !== "" && Number(offset.value) !== Number(loaded.temp_offset)) changes.cfg.temp_offset = Number(offset.value);
   if (wall && display.value !== !!loaded.display_actual) changes.cfg.display_actual = display.value;
-  const changed = Object.keys(changes.meta).length + Object.keys(changes.cfg).length > 0;
-  form.track(changed, [name, offset, display, inRoom, life]);
+  const sends = Object.keys(changes.meta).length + Object.keys(changes.cfg).length > 0;
+  // the virtual wall thermostat has no labels: its name is its room's
+  const labels = useLabels(form, d.virtual ? null : { path: devicePath(d), cap: "rename", reload: loadRooms });
+  const changed = sends || labels.changed;
+  form.track(changed, [name, offset, display, inRoom, life, labels.taker]);
   const s = sending(cs, key);
   const target = state.rooms.find((r) => r.id === Number(inRoom.value));
   const unconfirmed = confirmItem(d);
   const id = (f: string) => "cfg-" + room.id + "-" + d.rf_address + "-" + f;
   // another write of the configuration under way: nothing is sent, and that is no failed save
-  const send = () => (cs.sending ? Promise.resolve(false) : saving(form, () => configWrite(cs, key, () => sendDevice(room, cs, d, changes))));
+  // the device's changes first, then the changed translations of its name
+  const send = () => (cs.sending ? Promise.resolve(false) : saving(form, () => configWrite(cs, key, async () => (!sends || (await sendDevice(room, cs, d, changes))) && (await sendLabels(cs, labels, sends)))));
   const submit = (ev: Event) => {
     ev.preventDefault();
-    if (cs.sending || !changed) return;
+    if (cs.sending || !changed || labels.invalid) return;
     if (changes.meta.room_id !== undefined) {
       move.ask(); // a move is asked first
       return;
@@ -212,7 +218,7 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
           <span>{t("device.notConfirmed", { fields: confirmFieldsText(d) })}</span>
         </Notice>
       )}
-      <TextField label={t("cfg.name")} id={id("name")} name="name" help="deviceName" cls="needs-rename" maxLength={NAME_BYTES} draft={name} />
+      <NameField labels={labels} label={t("cfg.name")} id={id("name")} name="name" help="deviceName" cls="needs-rename" maxLength={NAME_BYTES} draft={name} />
       {thermostat && (
         <NumberField label={t("cfg.tempOffset")} id={id("temp_offset")} name="temp_offset" help="tempOffset" min={-3.5} max={3.5} step={0.5} unit="°C" draft={offset} />
       )}
@@ -223,7 +229,7 @@ function DeviceForm({ room, cs, d }: { room: PageRoom; cs: ConfigState; d: Devic
         <Select label={t("cfg.life")} id={id("life")} name="life" help="deviceLife" cls="needs-structure" draft={life}
           options={[["keep", t("cfg.lifeKeep")], ["new", t("cfg.lifeNew")]]} />
       )}
-      <FormFooter reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other} held={asked}
+      <FormFooter reset={form.reset} look={form.look} submit={t("action.send")} busy={s.busy} off={!changed || s.other || labels.invalid} held={asked}
         submitRef={move.ref} />
       {offered && can("structure") && (
         <Notice cls="device-life-retry needs-structure">

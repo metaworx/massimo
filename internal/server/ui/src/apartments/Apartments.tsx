@@ -43,12 +43,13 @@ import { ListRow } from "../shared/listrow";
 import { useLook } from "../shared/look";
 import { can } from "../shared/me";
 import { MenuItem, type PickEntry, Picker } from "../shared/menu";
+import { NameField, useLabels } from "../shared/names";
 import { isShown, showView } from "../shared/pages";
 import { type Asked, busyProps, Question, useAsk, useBusy } from "../shared/question";
 import { session, stillSession } from "../shared/session";
 import { useTipOn } from "../shared/tip";
 import {
-  addStay, adding, changeStay, createApartment, data, endStay, formKey, loadDetails, msg, panelUI, putRoom, removeApartment, said, saveApartment, STAYS_ENFORCED, takeRoomOut,
+  addStay, adding, apartmentPath, changeStay, createApartment, data, endStay, formKey, loadApartments, loadDetails, msg, panelUI, putRoom, removeApartment, said, saveApartment, STAYS_ENFORCED, takeRoomOut,
 } from "./store";
 import { ZoneList } from "../shared/zones";
 
@@ -113,23 +114,32 @@ function ApartmentForm({ a }: { a: Apartment }) {
   if (key.changed) body.key = key.value.trim().toLowerCase();
   if (name.changed) body.name = name.value.trim();
   if (zone.changed) body.time_zone = zone.value.trim();
-  const changed = Object.keys(body).length > 0;
-  form.track(changed, [key, name, zone]);
+  const labels = useLabels(form, { path: apartmentPath(a.uid), cap: "apartments", reload: () => loadApartments() });
+  const sends = Object.keys(body).length > 0;
+  const changed = sends || labels.changed;
+  form.track(changed, [key, name, zone, labels.taker]);
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (!changed) {
       msg(t("users.unchanged"), true);
       return;
     }
-    form.save(() => saveApartment(a, body));
+    if (labels.invalid) return;
+    // the apartment's own fields first, then the changed translations of its name
+    form.save(async () => {
+      if (sends && !(await saveApartment(a, body))) return false;
+      const r = await labels.save();
+      if (r?.text) msg(r.text, r.ok);
+      return r ? r.ok : true;
+    });
   };
   return (
     <form {...form.props} class="apartment-form" onSubmit={submit}>
       <TextField label={t("apartments.key")} id={"apartment-key-" + a.uid} name="key" inputCls="mono" maxLength={32} required hint={t("apartments.keyHint")} draft={key} />
-      <TextField label={t("apartments.name")} id={"apartment-name-" + a.uid} name="name" maxLength={100} draft={name} />
+      <NameField labels={labels} label={t("apartments.name")} id={"apartment-name-" + a.uid} name="name" maxLength={100} draft={name} />
       <TextField label={t("apartments.zone")} id={"apartment-zone-" + a.uid} name="time_zone" inputCls="mono" maxLength={64} list={ZONES_LIST} placeholder={a.time_zone}
         hint={t(a.time_zone_source === "apartment" ? "apartments.zoneOwn" : "apartments.zoneServer", { zone: a.time_zone })} draft={zone} />
-      <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed} />
+      <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed || labels.invalid} />
     </form>
   );
 }

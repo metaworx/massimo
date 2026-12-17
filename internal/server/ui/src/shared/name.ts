@@ -15,6 +15,9 @@
 /** NAME_BYTES is the longest name of a room or a device the Cube takes, in bytes. */
 export const NAME_BYTES = 32;
 
+/** LABEL_BYTES is the longest label of a name in a language, in bytes (store.MaxLabel). */
+export const LABEL_BYTES = 64;
+
 /** byteLength is a text's length in UTF-8 bytes. */
 export function byteLength(s: string): number {
   return new TextEncoder().encode(s).length;

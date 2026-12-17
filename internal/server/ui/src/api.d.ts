@@ -1343,6 +1343,12 @@ export interface Me {
    */
   kept_open?: boolean;
   /**
+   * The languages the page offers a label in (the setting labels.languages), in
+   * the fixed order; absent for none, and for a caller that holds none of
+   * rename, apartments and roles
+   */
+  label_languages?: ("de" | "en" | "fr" | "it" | "nl" | "pl")[];
+  /**
    * With setup, a store that holds no configured Cube, room or integration: the
    * server may start from a backup (POST /api/v1/setup/backup)
    */

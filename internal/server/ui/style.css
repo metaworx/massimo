@@ -1251,7 +1251,7 @@ dialog.unlock-ask { width: min(92vw, 440px); }
 .seg input { margin: 0; }
 .checks { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .checks label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.checks label:first-child { font-weight: 600; }
+.checks label.check-all { font-weight: 600; }
 .step.small { width: 32px; height: 32px; font-size: 1.2rem; border-radius: 50%; opacity: 1; }
 input[type="number"] { width: 5.5em; }
 input[type="datetime-local"] { max-width: 100%; }
@@ -2874,6 +2874,17 @@ massimo-week-program { display: contents; }
 .add-form .field { margin-bottom: 8px; }
 .connect-main .actions { display: flex; justify-content: flex-end; gap: 8px; }
 .warn-text { color: var(--warn); }
+
+/* A name's translations (the name field, AP Apartments v1.4, Block 6): the globe button under the name and, open, a row per language, the code before its field, the delete button after it */
+.name-translations { margin: -2px 0 8px; }
+.name-globe { display: inline-flex; align-items: center; gap: 6px; }
+.name-rows { margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--line); }
+.name-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 8px; margin-bottom: 4px; position: relative; }
+.name-row .field { margin: 0; min-width: 0; flex-wrap: wrap; }
+.name-row .field > label { min-width: 2em; font-family: var(--mono, monospace); }
+.name-row .field > input { flex: 1 1 6em; min-width: 0; width: auto; margin-left: 0; }
+.name-row .name-remove { white-space: nowrap; }
+.name-row .field-limit { flex-basis: 100%; }
 .fp-row { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; }
 .fp-row .tls-fp, .server-info .kv .tls-fp { word-break: normal; }
 /* A fingerprint with its copy icon (connect.js fingerprintCopy; Info's, a

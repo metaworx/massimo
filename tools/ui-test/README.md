@@ -751,6 +751,15 @@ hence `failed_checks_forgotten`.
   that names no place (UTC) and none for a named one, the server's alert raised by the
   change to UTC and settled by the change to a named zone, and an unknown name refused in
   the page's language.
+- `test_name_field.py`, the name fields' translations
+  (AP Apartments v1.4, Block 6, D20-A):
+  the Maintenance row Languages for names (a checkbox per language, saved at once, kept in
+  the fixed order and given to the page), the empty list (no globe, no read), and the
+  shared name field of a room, a device, an apartment and a role: the globe "Translations:
+  n of m", its rows by the keyboard, a save writing the name first and then each changed
+  label, a label refused by the server (the name kept, the draft kept, the form failed),
+  Reset and Cancel dropping the drafts, an emptied row refused, and Delete asking first,
+  Escape closing the question with the focus back on Delete.
 - `test_apartments.py`, System settings → Apartments (AP Apartments v1.4, Block 4):
   the card is shown to a holder of `apartments` alone, after Integrations;
   an apartment added from the card's ⋯ (a key taken is said), renamed and

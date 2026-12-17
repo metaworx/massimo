@@ -36,8 +36,9 @@ import { FormFooter, Meanwhile, Switch, TextField, useDraft } from "../shared/fi
 import { Fold, Foldable, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { MenuItem } from "../shared/menu";
+import { NameField, useLabels } from "../shared/names";
 import { type Asked, Question, busyProps, useAskWhat, useBusy, useSetAtOnce } from "../shared/question";
-import { createRole, disableRole, removeRole, rolesMsg, saveRole, setCapability, setCapabilityFactor } from "./sendRoles";
+import { createRole, disableRole, loadRoles, removeRole, rolePath, rolesMsg, saveRole, setCapability, setCapabilityFactor } from "./sendRoles";
 import { useAffected } from "../shared/affected";
 import { ColumnHead, ColumnRow } from "../shared/column";
 import { can, me } from "../shared/me";
@@ -134,8 +135,11 @@ function RoleForm({ r, affected, sent, submitRef, held }: {
   const body: Record<string, unknown> = {};
   if (!owner && name.changed) body.name = name.value.trim();
   if (!owner && set.changed) body.capabilities = set.value;
-  const changed = Object.keys(body).length > 0;
-  form.track(changed, [name, set]);
+  // the owner's name is no field to change, and so has no translations
+  const labels = useLabels(form, owner ? null : { path: rolePath(r.key), cap: "roles", reload: loadRoles });
+  const sends = Object.keys(body).length > 0;
+  const changed = sends || labels.changed;
+  form.track(changed, [name, set, labels.taker]);
   // the set coming to hold a change, or to differ from what the server now stores, opens its fold, in the drawing's own turn: the changed switches and the notice are never drawn out of sight
   const edited = !owner && set.changed;
   const behind = !owner && set.meanwhile;
@@ -149,12 +153,19 @@ function RoleForm({ r, affected, sent, submitRef, held }: {
       rolesMsg(t("users.unchanged"), true);
       return;
     }
+    if (labels.invalid) return;
     sent.current = "save";
-    form.save(() => saveRole(r, body, affected.send));
+    // the role's own fields first, then the changed translations of its name
+    form.save(async () => {
+      if (sends && !(await saveRole(r, body, affected.send))) return false;
+      const res = await labels.save();
+      if (res?.text) rolesMsg(res.text, res.ok);
+      return res ? res.ok : true;
+    });
   };
   return (
     <form {...form.props} class="role-form" onSubmit={submit}>
-      <TextField label={t("roles.name")} id={"role-" + r.key + "-name"} name="name" maxLength={64} placeholder={t("roles.nameHint")} disabled={owner} draft={name} />
+      <NameField labels={labels} label={t("roles.name")} id={"role-" + r.key + "-name"} name="name" maxLength={64} placeholder={t("roles.nameHint")} disabled={owner} draft={name} />
       {owner && <p class="muted small role-owner-note">{t("roles.ownerNote")}</p>}
       <Foldable cls="role-caps-fold" open={ui.capsOpen} onToggle={(o) => { ui.capsOpen = o; }}
         summary={tn("roles.capsSummary", owner ? roles.caps.length : capCount(set.value))}>
@@ -164,7 +175,7 @@ function RoleForm({ r, affected, sent, submitRef, held }: {
           <Meanwhile draft={set} show={(l) => l.map(capLabel).join(", ")} />
         </div>
       </Foldable>
-      <FormFooter submit={owner ? undefined : t("action.save")} submitRef={submitRef} look={form.look} reset={owner ? undefined : form.reset} off={!changed} held={held} />
+      <FormFooter submit={owner ? undefined : t("action.save")} submitRef={submitRef} look={form.look} reset={owner ? undefined : form.reset} off={!changed || labels.invalid} held={held} />
     </form>
   );
 }

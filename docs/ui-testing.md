@@ -957,6 +957,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 
 - `setting`:
   a setting as `GET /api/v1/settings` gives it.
+- `offer_languages`:
+  the label languages (`labels.languages`) listed for a test of the name fields,
+  set through the API and given to the page's `state.me` as the Maintenance row does;
+  it returns the step that puts them back, for `cleanup` or `after_pages`.
 - `days_ahead`:
   a day so many days from the page's today at a time, as a date and time field holds it.
 - `has_focus`:

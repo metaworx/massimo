@@ -30,7 +30,7 @@ import { roleFormKey, roleUI, roles, said } from "./store";
 import { can } from "../shared/me";
 
 /** rolePath is a role's path in the API, rest after it. */
-function rolePath(key: string, rest = ""): string {
+export function rolePath(key: string, rest = ""): string {
   return "api/v1/roles/" + encodeURIComponent(key) + rest;
 }
 

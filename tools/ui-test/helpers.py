@@ -3444,6 +3444,22 @@ def setting(key):
     return (api_call("GET", "api/v1/settings") or {}).get(key) or {}
 
 
+def offer_languages(page, *langs):
+    """The label languages listed (labels.languages, AP Apartments v1.4,
+    Block 6): set through the API, and given to the page's state.me as
+    the Maintenance row gives them, so that a name field shows its
+    translations without a new sign-in; the step that puts them back, for
+    cleanup or after_pages."""
+    from conftest import api_call  # conftest imports this file
+    was = (setting("labels.languages").get("value") or "").split(",") if setting("labels.languages").get("value") else []
+    api_call("PUT", "api/v1/settings", {"labels.languages": list(langs)})
+    page.evaluate("(l) => { state.me = { ...state.me, label_languages: l.length ? l : undefined }; }", list(langs))
+
+    def back():
+        api_call("PUT", "api/v1/settings", {"labels.languages": was})
+    return back
+
+
 def days_ahead(page, days, hhmm):
     """A day so many days from the page's today at a time, as a date and time field holds it."""
     return page.evaluate("""([days, hhmm]) => {

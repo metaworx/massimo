@@ -78,7 +78,8 @@ def test_heads_explained(page, case):
 
 def test_maintenance_order(page, case):
     """Maintenance: Announce on the LAN, the Time zone after it (AP
-    Apartments v1.4, Block 4, D51-E), the three Cube intervals (AP
+    Apartments v1.4, Block 4, D51-E), the Languages for names after that
+    (AP Apartments v1.4, Block 6, D20-A), the three Cube intervals (AP
     CubePoll v1.0) with Refresh the Cubes after the refresh's (AP
     RefreshBatteries, D10-B) and the duty cycle's hold (AP LegacyLogs
     v1.0), Settings file, Restart, Reboot the computer, their titles
@@ -89,7 +90,7 @@ def test_maintenance_order(page, case):
           const title = d.querySelector('.action-title');
           return [title ? title.textContent : '', title ? getComputedStyle(title).fontWeight : ''];
         })""")
-        keys = ["maint.announce", "maint.zone", "maint.poll", "maint.refresh", "maint.refreshNowTitle", "maint.discover", "maint.dutyWait", "maint.file", "maint.restart", "maint.reboot"]
+        keys = ["maint.announce", "maint.zone", "maint.languages", "maint.poll", "maint.refresh", "maint.refreshNowTitle", "maint.discover", "maint.dutyWait", "maint.file", "maint.restart", "maint.reboot"]
         assert [r[0] for r in rows] == page.evaluate("(ks) => ks.map((k) => t(k))", keys), f"the owner's order ({rows})"
         assert len({r[1] for r in rows}) == 1, f"the titles alike ({rows})"
     finally:

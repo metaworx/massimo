@@ -2066,6 +2066,10 @@ the one that may create the first owner,
 an integration's users beside it or not.
 `kept_open` is true on an open server while the setting `auth.keep_open` is on,
 and absent otherwise: the web UI then does not ask for the first owner.
+`label_languages` lists the languages the page offers a label in, the setting
+`labels.languages`, in the fixed order; absent for none, and for a caller that holds
+none of `rename`, `apartments` and `roles`
+(the page draws its name fields for those alone).
 `new_box` is true where `setup` is and the store holds no configured Cube,
 room or integration, and absent otherwise:
 the server may start from a backup instead ("A new box from a backup").
@@ -3741,7 +3745,8 @@ A room that comes back after its number was deleted is a new room without labels
   `{"language": "de", "label": "Küche"}`. A label is trimmed, 1 to 64 bytes, with no
   control character (`400 label_bad`); `{lang}` is one of the six or `default`
   (`400 label_language_bad`),
-  whatever the setting `labels.languages` of a later block lists.
+  whatever the setting `labels.languages` lists
+  (it limits the page's rows, not the route).
 - `DELETE …/labels/{lang}` removes one and answers `{"ok": true}`,
   also where none was set.
 - A device's labels are those of the life it has now. A room's virtual wall
@@ -5239,6 +5244,16 @@ anyone else is `403 alert_settle_forbidden`,
 and the alert's `settle` is left out for them).
 A warning settled by hand stays settled
 until the setting changes to such a value again.
+`labels.languages` lists the languages the web UI offers a label in
+(AP Apartments v1.4, Block 6, D20-A; "Labels"): any of `de`, `en`, `fr`, `it`,
+`nl` and `pl`, empty by default. `PUT` takes an array, `["de", "en"]`, or the same
+as a comma-separated string, and `GET` answers it as one, `"de,en"` (`""` for none),
+in that fixed order, a language given twice once; a code that is none of the six is
+`400 setting_choice_bad`; `null` or an empty list is none.
+It applies at once, and a narrowing deletes no label: the labels of a language no
+longer listed stay in the store and still resolve; the page only shows no row for them.
+`GET /api/v1/me` carries it as `label_languages` (absent for none) to a caller that holds
+`rename`, `apartments` or `roles`, and so needs no `settings`; to no other.
 `PUT` takes an object of keys and durations,
 `{"stale_after": "36h", "refresh_interval": null}`,
 with `null` for the default and `"0"` to switch the refresh or the periodic discovery off.
@@ -5247,7 +5262,8 @@ A number setting takes a JSON number, or the number as a string,
 and `auth.password_reveal` `true` or `false`,
 `announce` `auto`, `on` or `off`, `update.channel` a name,
 `update.auto` `off` or `night`, `update.auto_window` a window as above,
-`serverbackup.time` a time `HH:MM`, and `server.time_zone` a zone as above.
+`serverbackup.time` a time `HH:MM`, `server.time_zone` a zone as above,
+and `labels.languages` a list of languages as below.
 The ranges: `stale_after` and `stale_after_wall` 1h to 720h,
 `poll_interval` 10s to 1h, `refresh_interval` 10m to 168h,
 `discover_interval` 1m to 24h, `duty_wait` 1m to 1h,

@@ -5,6 +5,8 @@ package server
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net"
 	"net/http/httptest"
 	"strconv"
@@ -587,5 +589,95 @@ func TestAnnounceSettingAPI(t *testing.T) {
 	}
 	if v, _ := st.SettingString(context.Background(), store.AnnounceKey); v != "" {
 		t.Fatalf("not cleared: %q", v)
+	}
+}
+
+// TestLabelLanguagesSettingAPI: labels.languages is empty by default, takes
+// a list (or a comma-separated string) of the six, folds duplicates into a
+// fixed order, refuses an unknown code, and goes back to none with null or
+// an empty list (AP Apartments v1.4, Block 6, D20-A).
+func TestLabelLanguagesSettingAPI(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, stored())
+	ts, st := r.ts, r.st
+	code, out := do(t, ts, "GET", "/api/v1/settings", "")
+	got, _ := out[store.LabelLanguagesKey].(map[string]any)
+	if code != 200 || got["value"] != "" || got["set"] != false || got["applies"] != "now" {
+		t.Fatalf("get %d %v", code, got)
+	}
+	code, out = do(t, ts, "PUT", "/api/v1/settings", `{"labels.languages":["fr","de","fr"]}`)
+	got, _ = out[store.LabelLanguagesKey].(map[string]any)
+	if code != 200 || got["value"] != "de,fr" || got["set"] != true {
+		t.Fatalf("put %d %v", code, got)
+	}
+	if code, out = do(t, ts, "PUT", "/api/v1/settings", `{"labels.languages":"pl, en"}`); code != 200 {
+		t.Fatalf("string %d %v", code, out)
+	}
+	// the page reads the list from /me, which needs no settings capability
+	if code, out = do(t, ts, "GET", "/api/v1/me", ""); code != 200 || fmt.Sprint(out["label_languages"]) != "[en pl]" {
+		t.Fatalf("me %d %v", code, out["label_languages"])
+	}
+	if v, _ := st.SettingString(context.Background(), store.LabelLanguagesKey); v != "en,pl" {
+		t.Fatalf("stored %q", v)
+	}
+	for _, bad := range []string{`{"labels.languages":["xx"]}`, `{"labels.languages":["de",""]}`, `{"labels.languages":["default"]}`, `{"labels.languages":5}`} {
+		if code, out := do(t, ts, "PUT", "/api/v1/settings", bad); code != 400 {
+			t.Errorf("%s: %d %v", bad, code, out)
+		}
+	}
+	for _, none := range []string{`{"labels.languages":null}`, `{"labels.languages":[]}`} {
+		do(t, ts, "PUT", "/api/v1/settings", `{"labels.languages":["it"]}`)
+		if code, _ := do(t, ts, "PUT", "/api/v1/settings", none); code != 200 {
+			t.Fatalf("%s: %d", none, code)
+		}
+		if v, _ := st.SettingString(context.Background(), store.LabelLanguagesKey); v != "" {
+			t.Fatalf("%s: not cleared: %q", none, v)
+		}
+	}
+}
+
+// TestLabelLanguagesInMe: GET /api/v1/me gives label_languages to a caller
+// that holds rename, apartments or roles, settings or not, and to none of
+// those otherwise (AP Apartments v1.4, Block 6).
+func TestLabelLanguagesInMe(t *testing.T) {
+	t.Parallel()
+	a := startApartments(t, true)
+	st := a.s.opts.Store
+	for _, role := range []store.Role{
+		{Key: "namer", Capabilities: []string{"read", "rename"}},
+		{Key: "peeker", Capabilities: []string{"read"}},
+	} {
+		if _, err := st.AddRole(t.Context(), role, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	namer, viewer := userToken(t, st, "nina", "namer"), userToken(t, st, "vera", "peeker")
+	if code, text := callAPI(t, a.ts, "PUT", "/api/v1/settings", "secret", `{"labels.languages":["fr","de"]}`); code != 200 {
+		t.Fatalf("set: %d %s", code, text)
+	}
+	list := func(token string) string {
+		code, text := callAPI(t, a.ts, "GET", "/api/v1/me", token, "")
+		if code != 200 {
+			t.Fatalf("me: %d %s", code, text)
+		}
+		var me struct {
+			LabelLanguages []string `json:"label_languages"`
+		}
+		if err := json.Unmarshal([]byte(text), &me); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(me.LabelLanguages, ",")
+	}
+	if got := list(namer); got != "de,fr" {
+		t.Errorf("rename without settings: %q", got)
+	}
+	if got := list(a.keeper); got != "de,fr" {
+		t.Errorf("apartments: %q", got)
+	}
+	if got := list(viewer); got != "" {
+		t.Errorf("none of the three: %q", got)
+	}
+	if got := list("secret"); got != "de,fr" {
+		t.Errorf("the token: %q", got)
 	}
 }

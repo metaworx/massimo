@@ -438,3 +438,22 @@ func (l *labelSet) labelLog(rt *runtime, ev *event, roomID, deviceID int64) {
 		ev.ListChanges = l.labelChanges(rt, ev.ListChanges, roomID, deviceID)
 	}
 }
+
+// labelLanguages are the languages the setting labels.languages lists, in
+// store.LabelLanguages' order; nil for none, and for a server without a
+// store.
+func (s *Server) labelLanguages(ctx context.Context) []string {
+	st := s.opts.Store
+	if st == nil {
+		return nil
+	}
+	v, err := st.SettingString(ctx, store.LabelLanguagesKey)
+	if err != nil {
+		s.log.Warn("api: the label languages not read", "error", err)
+		return nil
+	}
+	if v == "" {
+		return nil
+	}
+	return foldLabelLanguages(strings.Split(v, ","))
+}

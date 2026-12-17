@@ -5575,6 +5575,7 @@ paths:
                 update.auto_window: {value: "03:00-05:00", default: "03:00-05:00", set: false, in_effect: "03:00-05:00", applies: now}
                 serverbackup.time: {value: "03:30", default: "03:30", set: false, in_effect: "03:30", applies: now}
                 server.time_zone: {value: Europe/Zurich, default: Europe/Zurich, set: true, in_effect: Europe/Zurich, applies: now}
+                labels.languages: {value: "de,en", default: "", set: true, in_effect: "de,en", applies: now}
                 poll_interval: {value: 10s, default: 10s, set: false, in_effect: 10s, applies: restart}
                 node.id: {value: 01a1ae5a-6bee-7ed4-bb4e-3baa2c43fe55, set: true, read_only: true}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -5636,6 +5637,13 @@ paths:
         (CET, EST5EDT) raise a warning
         in the log, kind time_zone, which a named zone settles and a holder
         of settings may settle by hand (AP Apartments v1.4, Block 4, D51-E);
+        labels.languages, a list of the label languages the page offers
+        (de, en, fr, it, nl, pl) as an array or a comma-separated string,
+        empty by default: it is read as a comma-separated string, in that
+        fixed order, duplicates folded, and a code that is none of the six
+        is 400 setting_choice_bad; null or an empty list goes back to none.
+        A narrowing never deletes a label (AP Apartments v1.4, Block 6,
+        D20-A);
         null goes back to the default. Every value is checked before any is written. The
         answer is that of GET. audit.keep_days, a value or null, needs the
         capability audit as well as settings: without it the request is
@@ -5654,6 +5662,7 @@ paths:
                   - {type: string}
                   - {type: integer}
                   - {type: boolean}
+                  - {type: array, items: {type: string}}
             example: {stale_after: 36h, refresh_interval: null}
       responses:
         "200":
@@ -8440,6 +8449,10 @@ components:
           items: {type: string}
         setup: {type: boolean, description: The first owner can be created from here}
         kept_open: {type: boolean, description: "An open server kept open on purpose (the setting auth.keep_open): the web UI does not ask for the first owner"}
+        label_languages:
+          type: array
+          items: {type: string, enum: [de, en, fr, it, nl, pl]}
+          description: "The languages the page offers a label in (the setting labels.languages), in the fixed order; absent for none, and for a caller that holds none of rename, apartments and roles"
         new_box: {type: boolean, description: "With setup, a store that holds no configured Cube, room or integration: the server may start from a backup (POST /api/v1/setup/backup)"}
         password_until: {type: string, format: date-time, description: "Until when the caller's session is taken as having just entered a password, so that a change that gives access does not ask for it; absent for none and for a key"}
         code_until: {type: string, format: date-time, description: "Until when the caller's session turns its second factor off, or takes new recovery codes, without another code; absent for none and for a key"}

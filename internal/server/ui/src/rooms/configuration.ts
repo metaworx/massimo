@@ -26,6 +26,7 @@ import type { Outcome } from "../shared/action";
 import { focusForm, hasChanges, useForm, type Form, type FormName } from "../shared/forms";
 import { liveMap } from "../shared/live";
 import { byteLength, NAME_BYTES } from "../shared/name";
+import type { Labels } from "../shared/names";
 import { session, stillSession } from "../shared/session";
 import { removeFromCube } from "./send";
 import { cfgFormKey, openRoom, roomOf } from "./store";
@@ -310,6 +311,22 @@ function deviceResults(label: string, res: Answer | null): string {
 }
 
 /**
+ * sendLabels writes the changed rows of a name field's translations after
+ * the name (shared/names.tsx), saying how it went in the result line, under
+ * what the write before it said where after is true; it resolves to
+ * whether all are written, also where none changed.
+ */
+export async function sendLabels(cs: ConfigState, labels: Labels, after = false): Promise<boolean> {
+  const r = await labels.save();
+  if (!r) return true;
+  if (r.text) {
+    const was = after ? cs.result : null;
+    say(cs, [was?.text, r.text].filter(Boolean).join("\n"), r.ok && was?.ok !== false);
+  }
+  return r.ok;
+}
+
+/**
  * sendRoomName renames the room (PUT /rooms/{id}) and loads the rooms
  * again; it resolves to whether the name was taken, also where it is the
  * room's already.
@@ -324,7 +341,7 @@ export async function sendRoomName(room: PageRoom, cs: ConfigState, typed: strin
     say(cs, t("cfg.nameTooLong", { n: NAME_BYTES }), false);
     return false;
   }
-  if (name === room.name) {
+  if (name === (room.stored_name ?? room.name)) {
     say(cs, t("cfg.nameUnchanged"), true);
     return true;
   }

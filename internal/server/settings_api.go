@@ -269,6 +269,14 @@ func (s *Server) settingsView(r *http.Request) (map[string]settingView, error) {
 	}
 	sysZone := s.systemZone()
 	out[store.TimeZoneKey] = settingView{Value: cmp.Or(zone, sysZone), Default: sysZone, Set: zone != "", InEffect: cmp.Or(zone, sysZone), Applies: "now"}
+	// the languages the page offers a label in (AP Apartments v1.4, Block 6,
+	// D20-A): a comma-separated list, empty by default; it applies at once
+	langs, err := st.SettingString(r.Context(), store.LabelLanguagesKey)
+	if err != nil {
+		return nil, fail(http.StatusInternalServerError, "%v", err)
+	}
+	langs = strings.Join(foldLabelLanguages(strings.Split(langs, ",")), ",") // as /me gives it
+	out[store.LabelLanguagesKey] = settingView{Value: langs, Default: "", Set: langs != "", InEffect: langs, Applies: "now"}
 	ann, err := st.SettingString(r.Context(), store.AnnounceKey)
 	if err != nil {
 		return nil, fail(http.StatusInternalServerError, "%v", err)
@@ -396,6 +404,36 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 			v = strings.TrimSpace(v)
 			if _, err := store.ParseZone(v); err != nil {
 				return refuse(http.StatusBadRequest, codeSettingZoneBad, k, v)
+			}
+			writes = append(writes, write{key: k, name: &v})
+			continue
+		}
+		if k == store.LabelLanguagesKey {
+			// a list of the six label languages, an array or a
+			// comma-separated string; duplicates fold, the order is fixed;
+			// null and the empty list are the default, none
+			if isNull {
+				writes = append(writes, write{key: k, clear: true})
+				continue
+			}
+			var list []string
+			if json.Unmarshal(raw, &list) != nil {
+				var text string
+				if json.Unmarshal(raw, &text) != nil {
+					return fail(http.StatusBadRequest, "%s: want a list of languages such as [\"de\", \"en\"], or null for none", k)
+				}
+				list = strings.FieldsFunc(text, func(r rune) bool { return r == ',' || r == ' ' })
+			}
+			for _, l := range list {
+				if !slices.Contains(store.LabelLanguages, strings.TrimSpace(l)) {
+					choices := strings.Join(store.LabelLanguages, ", ")
+					return refuseSaying(http.StatusBadRequest, fmt.Sprintf("%s: %q is none of %s", k, l, choices), codeSettingChoiceBad, k, choices)
+				}
+			}
+			v := strings.Join(foldLabelLanguages(list), ",")
+			if v == "" {
+				writes = append(writes, write{key: k, clear: true})
+				continue
 			}
 			writes = append(writes, write{key: k, name: &v})
 			continue
@@ -752,4 +790,16 @@ func parseSettingDuration(d durationSetting, text string) (time.Duration, error)
 		return 0, refuse(http.StatusBadRequest, codeSettingDurationRange, d.key, text, fmtDuration(d.min), fmtDuration(d.max))
 	}
 	return v, nil
+}
+
+// foldLabelLanguages is the label languages in list, each once, in
+// store.LabelLanguages' order.
+func foldLabelLanguages(list []string) []string {
+	var out []string
+	for _, l := range store.LabelLanguages {
+		if slices.ContainsFunc(list, func(x string) bool { return strings.TrimSpace(x) == l }) {
+			out = append(out, l)
+		}
+	}
+	return out
 }
