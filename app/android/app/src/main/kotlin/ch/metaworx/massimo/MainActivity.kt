@@ -111,6 +111,7 @@ class MainActivity : AppCompatActivity() {
     private var checkingWay = false // a way is being chosen for the page shown (recheck)
     private var wayAgain = false // the network changed meanwhile: chosen once more
     private var wayChecked = 0L // when the last one was chosen
+    private var refusal: Refusal? = null // a certificate refused on a way at home, its way being chosen anew
     private var files: ValueCallback<Array<Uri>>? = null
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -239,9 +240,9 @@ class MainActivity : AppCompatActivity() {
 
                 override fun load(s: Server, publicUrl: String, route: Route, url: String) = loadBy(s, publicUrl, route, url)
 
-                override fun unroute(id: String) {
+                override fun unroute(id: String, publicUrl: String) {
                     process.route.forget(id)
-                    process.dialer.clear()
+                    process.dialer.forget(publicUrl)
                 }
 
                 override fun connectPage(fragment: String) = web.loadUrl(Origins.CONNECT_URL + fragment)
@@ -616,15 +617,16 @@ class MainActivity : AppCompatActivity() {
     // recheck chooses the way to the server whose page is shown anew, after the network changed or the way taken failed,
     // and moves the page to it where another holds now: silently, the page kept (D44-A). Where none holds, the way stays
     // and the page says that the server cannot be reached.
-    private fun recheck() {
-        if (!::bridge.isInitialized || isDestroyed) return
-        val o = bridge.opened ?: return
-        val s = bridge.server(o.id) ?: return
-        val publicUrl = Routes.publicUrl(s) ?: return
-        if (shown != o.origin || Origins.of(publicUrl) != o.origin || !routes(s)) return
+    // It reports whether a check is under way or asked for.
+    private fun recheck(): Boolean {
+        if (!::bridge.isInitialized || isDestroyed) return false
+        val o = bridge.opened ?: return false
+        val s = bridge.server(o.id) ?: return false
+        val publicUrl = Routes.publicUrl(s) ?: return false
+        if (shown != o.origin || Origins.of(publicUrl) != o.origin || !routes(s)) return false
         if (checkingWay) {
             wayAgain = true
-            return
+            return true
         }
         checkingWay = true
         try {
@@ -636,15 +638,39 @@ class MainActivity : AppCompatActivity() {
                     if (isFinishing || isDestroyed) return@post
                     if (wayAgain) {
                         wayAgain = false
-                        recheck()
-                    } else if (way != null && bridge.opened?.id == o.id && shown == o.origin) {
-                        (application as MassimoApp).route.move(s.id, publicUrl, way) { moved(way, it) }
+                        if (!recheck()) tellRefusal()
+                        return@post
+                    }
+                    val here = bridge.opened?.id == o.id && shown == o.origin
+                    val refused = refusal?.takeIf { here && it.id == o.id }
+                    // told where no way holds, or where the page itself was refused and no other way does, which alone
+                    // could load it
+                    if (refused != null && (way == null || refused.page && way == refused.way)) return@post tellRefusal()
+                    refusal = null
+                    if (way != null && here) {
+                        (application as MassimoApp).route.move(s.id, publicUrl, way) {
+                            moved(way, it)
+                            // the page itself, not loaded for the certificate, is loaded by the way that holds now
+                            if (refused?.page == true && it != RouteSwitch.Move.RELOAD && !isDestroyed) web.reload()
+                        }
                     }
                 }
             }
         } catch (e: RejectedExecutionException) {
             checkingWay = false // the activity has ended
+            return false
         }
+        return true
+    }
+
+    // Refusal is the certificate refused to the page of the server [id] on the way [way], at home: what the user is told
+    // of it where no other way holds; [page] where the page itself was not loaded for it.
+    private data class Refusal(val id: String, val way: Route?, val page: Boolean, val title: String?, val message: String)
+
+    private fun tellRefusal() {
+        val r = refusal ?: return
+        refusal = null
+        if (bridge.opened?.id == r.id) certificateRefused(r.title, r.message)
     }
 
     // fresh makes the WebView ready for the way [route]: nothing cached of another way serves one at home, which
@@ -789,6 +815,7 @@ class MainActivity : AppCompatActivity() {
             listOpen = false // the page says what it has open again once it has loaded
             followBack()
             if (shown == Origins.APP) {
+                refusal = null
                 bridge.leaving()
                 (application as MassimoApp).route.leave()
             }
@@ -858,17 +885,25 @@ class MainActivity : AppCompatActivity() {
             }
             handler.cancel()
             if (!ours) return
-            // a way that outlived its network, or whose address is another host's now, is chosen again; at home that is
-            // no word about the server's certificate, and no dialog says one
-            if (way != null) app.route.failed()
-            if (way?.home == true) return
             val outdated = if (server != null && der != null) CaTrust.outdated(server.pin.ca, der, Date()) else null
-            if (outdated == null) {
-                certificateRefused(getString(R.string.cert_changed_title), getString(R.string.cert_changed_text, server?.name ?: error.url))
+            val title = if (outdated == null) getString(R.string.cert_changed_title) else null
+            val message = if (outdated == null) {
+                getString(R.string.cert_changed_text, server?.name ?: error.url)
             } else {
                 val (from, until, clock) = Prober.dates(outdated, Date())
-                certificateRefused(null, getString(R.string.err_cert_dates, from, until, clock))
+                getString(R.string.err_cert_dates, from, until, clock)
             }
+            // At home, or just come from there, the address may be another host's now, as where the network changed: the
+            // way is chosen anew first, and the certificate told where none holds.
+            if (app.route.atHome(now!!.id)) {
+                val page = error.url.substringBefore('#') == view.url?.substringBefore('#')
+                val first = refusal == null
+                refusal = refusal?.let { it.copy(page = it.page || page) } ?: Refusal(now.id, way, page, title, message)
+                if (first && !recheck()) tellRefusal()
+                return
+            }
+            if (way != null) app.route.failed()
+            certificateRefused(title, message)
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

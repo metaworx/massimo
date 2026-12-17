@@ -111,8 +111,8 @@ class Bridge(
         /** load loads [url], the page of [s] at [publicUrl], by [route]. */
         fun load(s: Server, publicUrl: String, route: Route, url: String) = open(url)
 
-        /** unroute ends a way taken to the server [id]: removed, or its addresses changed. */
-        fun unroute(id: String) {}
+        /** unroute ends the ways taken to the server [id], which was at [publicUrl]: removed, or its addresses changed. */
+        fun unroute(id: String, publicUrl: String) {}
     }
 
     /** Reply posts a message back to the frame that sent one. */
@@ -702,7 +702,7 @@ class Bridge(
             }
             val s = servers.get(saved.id) ?: saved
             // a way taken to the server is of the addresses it had
-            if (old != null && (old.lan != s.lan || old.remote != s.remote || old.node != s.node)) main.post { host.unroute(s.id) }
+            if (old != null && (old.lan != s.lan || old.remote != s.remote || old.node != s.node)) main.post { host.unroute(s.id, old.remote) }
             if (old != null && logins.get(s.id) != null && old.node != s.node) forgetLogin(s.id)
             if (old != null) keeper.move(s.id, sessions.inMemory(s))
             main.post { host.privacy() }
@@ -1219,13 +1219,14 @@ class Bridge(
     private fun remove(id: String, url: String, answer: Answer) {
         io.execute {
             val k = byKey()
+            val remote = servers.get(id)?.remote.orEmpty()
             try {
                 revoker.remove(id, url, k) { r ->
                     r.fold({ removed ->
                         // no page of it is kept for a restore
                         current.getAndUpdate { o -> o?.takeIf { it.id != id } }
                         main.post {
-                            host.unroute(id)
+                            host.unroute(id, remote)
                             host.privacy()
                         }
                         answer.ok(
