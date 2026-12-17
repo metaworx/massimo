@@ -18,8 +18,9 @@
 # key is refused for), the keystore's password reaching no program but the
 # three that open the keystore, and the signed index asset, from which a site
 # could serve the repository again; the site's build (packaging/site/build.sh)
-# from the repository and from the asset, and what it refuses. No key of the
-# project's is used.
+# from the repository and from the asset, and what it refuses; and that the
+# certificate of the repository is committed together with the QR code of its
+# page. No key of the project's is used.
 #
 # Needs a JDK 17 or later (keytool, jarsigner, jar; JAVA_HOME's, else the
 # PATH's), the Android SDK's build-tools 36.0.0 (aapt2, apksigner, as
@@ -41,6 +42,21 @@ fail() {
 	echo "FAIL: $*" >&2
 	exit 1
 }
+
+# 0. The certificate of the repository and the QR code of its page are
+# committed together. The QR code is drawn from the link with the certificate's
+# fingerprint, and the site's build (packaging/site/build.sh) fails without it
+# once a release carries an index: too late to find out. Here a commit that
+# adds the certificate and not the QR code fails the Debian package job of its
+# own run, which runs this test for any change to the packaging.
+committed_pair() { # <root>
+	local r=$1
+	if [ -f "$r/app/android/signing/fdroid-cert.pem" ] && [ ! -s "$r/packaging/site/fdroid-qr.svg" ]; then
+		echo "app/android/signing/fdroid-cert.pem is committed without packaging/site/fdroid-qr.svg: the QR code is drawn from the fingerprint of that certificate and committed in the same commit as the certificate (packaging/README.md, \"The F-Droid repository\")" >&2
+		return 1
+	fi
+}
+committed_pair "$root" || fail "the certificate of the F-Droid repository is committed without the QR code of its page"
 
 # 1. What the test runs on.
 if [ -n "${JAVA_HOME:-}" ]; then
@@ -323,6 +339,21 @@ refuses() {
 		fail "$what was refused, but not with '$message'"
 	}
 }
+
+# The check of section 0, on trees of its own: neither file, the QR code alone
+# and both pass; the certificate alone, or with an empty QR code, does not.
+pair_root=$work/pair-root
+mkdir -p "$pair_root/app/android/signing" "$pair_root/packaging/site"
+committed_pair "$pair_root" || fail "a tree with neither the certificate nor the QR code was refused"
+echo '<svg xmlns="http://www.w3.org/2000/svg"/>' >"$pair_root/packaging/site/fdroid-qr.svg"
+committed_pair "$pair_root" || fail "a tree with the QR code and no certificate was refused"
+cp "$keys/fdroid.pem" "$pair_root/app/android/signing/fdroid-cert.pem"
+committed_pair "$pair_root" || fail "a tree with the certificate and the QR code was refused"
+rm "$pair_root/packaging/site/fdroid-qr.svg"
+refuses "a certificate committed without the QR code" "in the same commit as the certificate" committed_pair "$pair_root"
+: >"$pair_root/packaging/site/fdroid-qr.svg"
+refuses "a certificate committed with an empty QR code" "in the same commit as the certificate" committed_pair "$pair_root"
+echo "fdroid test: the certificate and the QR code are committed together: ok"
 
 # 6. The releases of a repository: alphas of 0.18 and 0.17, a 0.17 stable
 # release and its patch, a release without an app, which is newer than the
