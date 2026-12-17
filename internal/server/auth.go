@@ -1665,10 +1665,6 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 			writeRefusal(w, refuse(http.StatusForbidden, codeCapabilityOwnerOnly))
 			return p, false
 		}
-		if p.integration != nil {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": capabilityRequired(capability), "code": codeForbidden.name})
-			return p, false
-		}
 		var instead []string // the others that admit to the route (allowed)
 		switch {
 		case capability == "users":
@@ -1676,10 +1672,22 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 		case capability == "rename" && r.Pattern == "PUT /api/v1/cubes/{sn}/devices/{rf}":
 			instead = []string{"structure"}
 		}
-		writeRefusal(w, refuseCapability(p, capability, refuse(http.StatusForbidden, codeCapabilityRequired, capability), instead...))
+		refuseMissing(w, p, capability, instead...)
 		return p, false // the audit names who was refused
 	}
 	return p, true
+}
+
+// refuseMissing answers a request whose principal lacks the capability, as
+// authorize does: through an integration 403 with the plain text of its
+// own, else capability_required (capability_needs_2fa where the second
+// factor would give it, or one of instead).
+func refuseMissing(w http.ResponseWriter, p *principal, capability string, instead ...string) {
+	if p.integration != nil {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": capabilityRequired(capability), "code": codeForbidden.name})
+		return
+	}
+	writeRefusal(w, refuseCapability(p, capability, refuse(http.StatusForbidden, codeCapabilityRequired, capability), instead...))
 }
 
 // lockedOut answers a sign-in from an address or for a name that is

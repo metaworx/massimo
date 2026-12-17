@@ -132,9 +132,17 @@ func kindOf(r *http.Request) (view.Kind, error) {
 	return k, nil
 }
 
+// listedRooms are the rooms the Cube's view lists, before they are
+// decorated: those the Cube holds and does not hide, with their uids. It
+// is the one answer to "is this room listed", for the rooms of a Cube and
+// of an apartment (roomsOf, and the scope of me: listedRoomUIDs).
+func (s *Server) listedRooms(rt *runtime, kind view.Kind) []view.Room {
+	return view.RoomsOf(rt.client.Snapshot(), rt.hidden(), s.staleness(), kind, rt.roomInfo())
+}
+
 // roomsOf is the room list of a Cube as the API shows it in a view.
 func (s *Server) roomsOf(rt *runtime, kind view.Kind) []view.Room {
-	rooms := view.RoomsOf(rt.client.Snapshot(), rt.hidden(), s.staleness(), kind, rt.roomInfo())
+	rooms := s.listedRooms(rt, kind)
 	for i := range rooms {
 		rt.withConfirmations(s.withClock(rt, rt.withBattery(s.withWindow(rt.withUIDs(rooms[i].Devices)))))
 		rooms[i].Confirmation = rt.roomConfirmation(rooms[i].ID)

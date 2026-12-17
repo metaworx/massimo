@@ -251,6 +251,19 @@ type meView struct {
 	// LastFactorReset is the newest of them, which My profile keeps
 	// saying until the person sets a factor up (D123-A, D127-A).
 	LastFactorReset *factorResetNotice `json:"last_factor_reset,omitempty"`
+	// Scope is what a scoped caller reaches: the apartments of its stays
+	// that hold now, each with the rooms of its scope, as the apartment's
+	// view shows them (AP Apartments v1.4, Block 9, part 9d; D45-A); null
+	// for a caller that is not scoped, and the empty list for one with
+	// nothing current. ScopeUntil is the next instant its scope may change by
+	// the clock, a stay's start or end (its maker's too), null for none; HasStays says that
+	// the caller holds a stay of any date (me/stays lists them).
+	// TimeZone is the server's zone, the one a stay of an apartment that
+	// names none is read in.
+	Scope      *meScope   `json:"scope"`
+	ScopeUntil *time.Time `json:"scope_until"`
+	HasStays   bool       `json:"has_stays"`
+	TimeZone   string     `json:"time_zone,omitempty"`
 }
 
 // failedSignIn is a failed sign-in on one's own name as GET /api/v1/me
@@ -521,6 +534,11 @@ type signIn struct {
 	// factorCode says that a code of the user's factor was entered in the
 	// sign-in.
 	factorCode bool
+	// scope is the scope of the user as the request's principal read it,
+	// for a sign-in made by a request that has one (byKey): the answer then
+	// reads none again, as scoped says.
+	scope  *store.Scope
+	scoped bool
 }
 
 // needsSecond reports whether the sign-in of u gives nothing until the
@@ -698,7 +716,18 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	}
 	s.logSignIn("login", u.Name, u.ID, ip)
 	labelsOf(ctx).refreshLanguage(u.ID) // the role is named in the signed-in user's language
-	me, err := s.meOf(r, &principal{mode: modeUsers, user: u, token: tok})
+	// The scope of the user as the request's principal would carry it, read
+	// once for the answer (meBase takes it from the principal).
+	sp := &principal{mode: modeUsers, user: u, token: tok}
+	if in.scoped {
+		sp.scope = in.scope
+	} else if u.IntegrationID == 0 {
+		if sp.scope, err = s.scopeOf(ctx, u, s.now()); err != nil {
+			return scopeFailure(err)
+		}
+	}
+	// the sign-in's answer carries no scope fields, so none are built
+	me, err := s.meBase(r, sp, false)
 	if err != nil {
 		return err
 	}
@@ -749,7 +778,7 @@ func (s *Server) loginKey(w http.ResponseWriter, r *http.Request) error {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 		return fail(http.StatusBadRequest, "bad body: %v", err)
 	}
-	return s.openSessionFrom(w, r, p.user, signIn{by: byKey, key: p.token, label: req.Label})
+	return s.openSessionFrom(w, r, p.user, signIn{by: byKey, key: p.token, label: req.Label, scope: p.scope, scoped: true})
 }
 
 // logout handles POST /api/v1/logout: the session that made the call
@@ -926,7 +955,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
 
 // meOf builds the answer of GET /api/v1/me for a principal.
 func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
-	me, err := s.meBase(r, p)
+	me, err := s.meBase(r, p, true)
 	// the label languages go to a caller that may write a label, the page's
 	// name fields being drawn for it alone (AP Apartments v1.4, Block 6)
 	if err == nil && slices.ContainsFunc(me.Capabilities, func(c string) bool { return c == "rename" || c == "apartments" || c == "roles" }) {
@@ -936,7 +965,9 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 }
 
 // meBase is meOf without the label languages.
-func (s *Server) meBase(r *http.Request, p *principal) (meView, error) {
+// withScope adds the fields of the scope (fillScope), which a sign-in's
+// answer does not carry.
+func (s *Server) meBase(r *http.Request, p *principal, withScope bool) (meView, error) {
 	me := meView{Mode: s.AuthMode(), Capabilities: append([]string(nil), capabilities...)}
 	if !p.named() {
 		me.Setup = p != nil && p.mode == modeOpen && localPeer(s.clientIP(r))
@@ -992,14 +1023,13 @@ func (s *Server) meBase(r *http.Request, p *principal) (meView, error) {
 	// (principal.has), less what a limited session lacks (limit).
 	held := &principal{mode: modeUsers, user: p.user, token: cur, caps: setOf(caps), off: setOf(off)}
 	// A scoped user holds less of it (D4-A; AP Apartments v1.4, Block 9),
-	// before the limit as in principalFor. The principal p is not asked: a
-	// sign-in's has no scope, so it is read here from the user and the
-	// clock, as the request's was. A call through an integration, whose
-	// capabilities are the chain's (below), has had it dropped already.
-	if p.integration == nil && p.user.IntegrationID == 0 {
-		if err := s.applyScope(ctx, held, p.user, s.now()); err != nil {
-			return me, scopeFailure(err)
-		}
+	// before the limit as in principalFor. The principal carries the scope
+	// of its request, a sign-in's the one the sign-in read, so that none is
+	// read again here. A call through an integration, whose capabilities
+	// are the chain's (below), has had it dropped already.
+	held.scope = p.scope
+	if p.integration == nil && p.user.IntegrationID == 0 && p.scope != nil {
+		held.caps = keepScoped(held.caps)
 	}
 	if err := s.limit(ctx, held); err != nil {
 		return me, fail(http.StatusInternalServerError, "%v", err)
@@ -1046,6 +1076,11 @@ func (s *Server) meBase(r *http.Request, p *principal) (meView, error) {
 	}
 	for _, a := range own {
 		me.FailedSignIns = append(me.FailedSignIns, failedSignIn{ID: a.ID, Time: a.Time, Remote: summaryText(a.line, "remote")})
+	}
+	if withScope {
+		if err := s.fillScope(ctx, p, &me); err != nil {
+			return me, err
+		}
 	}
 	if selfOf(p, p.user.Name) {
 		me.FactorResets = s.factorResetsOf(ctx, p.user)

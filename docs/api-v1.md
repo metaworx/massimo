@@ -312,7 +312,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/apartments/{id}/events`, `POST …/apartments/{id}/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices (an apartment's rooms beside `apartments`), a device's lives, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/devices/{rf}/lives`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/apartments/{id}/rooms`, `GET …/apartments/{id}/rooms/{room_uid}/config`, `GET …/apartments/{id}/rooms/{room_uid}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/apartments/{id}/events`, `POST …/apartments/{id}/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/app-link`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me`, `GET /api/v1/me/stays` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `GET /api/v1/me/push/renewals`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes; of an apartment's rooms and devices beside `apartments` ("The apartment's view") | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint`, `PUT …/apartments/{id}/rooms/{room_uid}/setpoint`, `PUT …/apartments/{id}/devices/{device_uid}/setpoint` |
@@ -503,6 +503,8 @@ and the routes open to any user;
 Block 10's route scope modes narrow them.
 Of the apartments, a scoped user reaches its own alone, as "The apartment's
 view" and "The apartment's stream" say below.
+`GET /api/v1/me` and `GET /api/v1/me/stays` tell it its scope and its stays
+("`me` and a scope", below).
 
 ### Needing a second factor
 
@@ -2167,6 +2169,85 @@ at a provider, and absent otherwise (Authentication,
 "The password asked again");
 `setup_without_code` is true for a user who may set a second factor up without
 a one-time code, and absent otherwise ("The second factor").
+
+#### `me` and a scope
+
+AP Apartments v1.4, Block 9, part 9d (D45-A, D51).
+For a user of the store `GET /api/v1/me` also says:
+
+```json
+{
+  "scope": {"apartments": [{"uid": "…", "key": "chalet", "name": "Chalet", "time_zone": "Europe/Zurich",
+                            "rooms": ["…room uid…"]}]},
+  "scope_until": "2026-12-24T14:00:00Z",
+  "has_stays": true,
+  "time_zone": "Europe/Zurich"
+}
+```
+
+- `scope` is `null` for a user that is not scoped ("A scoped user"),
+  never an empty list;
+  for a scoped one it holds `apartments`, the apartments of its scope by key,
+  the empty list where no stay holds now (and a maker's scope holds no room).
+  An apartment is listed where the apartment's own routes answer for it,
+  with only the rooms they would list ("The apartment's view"):
+  a room that is lost, hidden, or of a Cube the server does not read is not named,
+  and no serial, Cube or room number is.
+  `name` is the apartment's name in the caller's language;
+  `time_zone` the zone its stays' dates are read in
+  (the apartment's own, else the server's).
+  A call through an integration shows the call's scope,
+  the intersection of those it carries ("A scoped user").
+- `scope_until` is the next instant its scope may change by the clock,
+  the start or end of one of its stays (or its maker's) after now,
+  `null` for none and for a user that is not scoped.
+  It gives an instant only, and no apartment:
+  a maker's stay edge can fall there without changing the user's scope.
+  A write to a stay or a zone changes it with no notice:
+  a client asks again where its timer ends.
+- `has_stays` is true where the user holds a stay of any date,
+  in an apartment that was removed too, and false otherwise;
+  it is always false through an integration,
+  whose call lists no stays (`GET /api/v1/me/stays`, below).
+- `time_zone` is the server's zone, the setting `server.time_zone`,
+  else the system's.
+  A stay's dates are local times of **its apartment's** zone,
+  which `scope.apartments` and `GET /api/v1/me/stays` name; this is the
+  server's, for what is not a stay's.
+
+The same read cuts the capabilities of a sign-in's answer,
+which carries none of these fields.
+A scope that cannot be read refuses `GET /api/v1/me`
+(`500`, or `401` where the user is gone).
+
+`GET /api/v1/me/stays` lists the caller's own stays,
+of any date and in any apartment,
+by their start; any signed-in user may ask (it needs no capability,
+so that a guest whose stay is not current or whose role lacks `read` still can),
+and it answers the empty list `[]` for one without a stay.
+Nobody's other stays are listed.
+A caller that is no user of the store, and any call through an integration,
+are refused as a route of one's own account (`/api/v1/users/{name}`) refuses
+them: `403 capability_required` naming `users`
+(through an integration the plain `403` of its own, "Authentication"),
+since the stays outside the call's scope are not the call's to read.
+
+```json
+[{"id": "…", "apartment": {"key": "chalet", "name": "Chalet"}, "time_zone": "Europe/Zurich",
+  "starts_local": "2026-12-24T15:00", "ends_local": "2026-12-27T11:00",
+  "starts_at": "2026-12-24T14:00:00Z", "ends_at": "2026-12-27T10:00:00Z", "state": "coming"}]
+```
+
+- `starts_local` and `ends_local` are local date-times of `time_zone`,
+  `YYYY-MM-DDTHH:MM`, the form the stay routes use;
+  `starts_at` and `ends_at` are the same as UTC instants, by the zone's rules
+  now (a zone changed moves them, a summer-time change is the zone's);
+  an open end is `null` in all four, and a stay with an end alone starts at its creation.
+- `state` is `current`, `coming` or `past` at the server's clock.
+  A stay that is not current shows its apartment's key and name and its dates,
+  and nothing of its rooms: the apartment's routes answer `404` outside a stay.
+- `apartment` is `null` for an apartment that was removed; its stays remain,
+  and the page says "removed apartment".
 
 `DELETE /api/v1/me/password-mark` forgets that a password was entered on the
 caller's session, so that its next change that gives access asks for it,

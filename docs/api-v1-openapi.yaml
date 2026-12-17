@@ -793,6 +793,33 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/me/stays:
+    get:
+      summary: The caller's own stays, of any date
+      x-capability: any
+      description: |
+        The stays of the signed-in user, past, current and coming, in any
+        apartment, by their start (AP Apartments v1.4, Block 9). Dates are
+        local date-times of the entry's time_zone, the apartment's own zone
+        or else the server's, and the same as instants; an open end is
+        null. A stay that is not current shows its apartment's key and name
+        and its dates, nothing of its rooms. An apartment that was removed
+        is null. The empty list for a user without a stay. Needs no capability
+        beyond signing in, but a caller that is no user of the store and any
+        call through an integration are refused 403, as the routes of one's
+        own account are (capability users): the stays outside a call's scope
+        are not the call's to read.
+      responses:
+        "200":
+          description: The caller's stays
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/MeStay"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
   /api/v1/commands/{id}:
     get:
       summary: A command by its id, with its steps
@@ -8804,6 +8831,29 @@ components:
         last_factor_reset:
           description: "The newest of factor_resets, which My profile keeps saying until the user sets a factor up; absent where there is none"
           allOf: [{$ref: "#/components/schemas/FactorResetNotice"}]
+        scope:
+          type: object
+          nullable: true
+          description: "What a scoped caller reaches: null where it is not scoped, never an empty list; for a scoped one, the apartments its stays hold now, as the apartment's own routes answer for them, empty where none does. A call through an integration shows the call's scope. Null outside users mode"
+          properties:
+            apartments:
+              type: array
+              items:
+                type: object
+                properties:
+                  uid: {type: string}
+                  key: {type: string}
+                  name: {type: string, description: "The apartment's name in the caller's language"}
+                  time_zone: {type: string, description: "The zone its stays' dates are read in: the apartment's own, else the server's"}
+                  rooms:
+                    type: array
+                    description: "The uids of the rooms of the scope that the apartment's view lists; a room lost, hidden or of a Cube that is not read is left out"
+                    items: {type: string}
+                required: [uid, key, name, time_zone, rooms]
+          required: [apartments]
+        scope_until: {type: string, format: date-time, nullable: true, description: "The next instant the scope may change by the clock, a stay's start or end (a maker's too, which may leave the scope as it is); an instant only, no apartment; null for none and where not scoped"}
+        has_stays: {type: boolean, description: "The user holds a stay of any date, one in a removed apartment included; always false through an integration"}
+        time_zone: {type: string, description: "The server's time zone (the setting server.time_zone, else the system's); a stay's dates are local times of its apartment's zone, which scope and /me/stays name. Absent outside users mode"}
         integration:
           type: object
           nullable: true
@@ -8823,6 +8873,26 @@ components:
             level: {type: string, enum: [view, control, admin]}
             linked: {type: boolean}
             system_generated: {type: boolean}
+    MeStay:
+      type: object
+      description: "A stay of the caller (GET /api/v1/me/stays)"
+      properties:
+        id: {type: string}
+        apartment:
+          type: object
+          nullable: true
+          description: "Null where the apartment was removed"
+          properties:
+            key: {type: string}
+            name: {type: string, description: "In the caller's language"}
+          required: [key, name]
+        time_zone: {type: string, description: "The zone starts_local and ends_local are local times of"}
+        starts_local: {type: string, nullable: true, description: "YYYY-MM-DDTHH:MM; null only for a stay with neither end (one with an end alone starts at its creation)"}
+        ends_local: {type: string, nullable: true, description: "YYYY-MM-DDTHH:MM; null for an open end"}
+        starts_at: {type: string, format: date-time, nullable: true, description: "Null only for a stay with neither end; one with an end alone starts at its creation"}
+        ends_at: {type: string, format: date-time, nullable: true, description: "Null for an open end"}
+        state: {type: string, enum: [current, coming, past]}
+      required: [id, apartment, time_zone, starts_local, ends_local, starts_at, ends_at, state]
     RestoreStep:
       type: object
       description: One command of a restore plan

@@ -3675,6 +3675,17 @@ which is a scope that grants no room.
   The copy is read only where the maker is not scoped,
   and a maker put into an apartment again widens its users' bound to its new
   scope again.
+- **A user's own stays (part 9d).**
+  `Store.StaysOf(ctx, userUUID)` lists the user's stay rows that are not deleted,
+  of any date and in any apartment, a removed one included (marked
+  `ApartmentRemoved`, the row staying as `DeleteApartment` leaves it),
+  by their start, each with its apartment's name and the zone in use
+  (`ZoneName`: the apartment's own, else the server's setting,
+  `""` for the system's).
+  It reads in one transaction and limits nothing;
+  GET /api/v1/me/stays answers from it
+  (`Stay.LocalRange` and `Stay.Instants` give the dates, `""` and the zero time
+  for an open end).
 - A user's scope is not a capability:
   `units.read` and `units.control` do not exist before AP HeatSource.
 

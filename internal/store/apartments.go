@@ -154,6 +154,9 @@ type Stay struct {
 	// Zone is its apartment's zone as the store read it: the dates are
 	// instants only by it, now.
 	Zone *time.Location
+	// zoneOwn is the apartment's own zone as it names it, "" for none or one
+	// that does not load, which the server's zone stands in for.
+	zoneOwn string
 }
 
 // farPast and farFuture are the far ends of time, the open ends of a stay
@@ -376,18 +379,20 @@ const stayFrom = ` FROM apartment_users s JOIN apartments a ON a.id = s.apartmen
 
 // scanStay reads a stay; zone is the apartment's own zone, which it resolves
 // as the apartment is: the server's zone is given, read once for a list.
-func (s *Store) scanStay(row scanner, server *time.Location) (Stay, error) {
+// extra are the destinations of columns a query adds to stayColumns.
+func (s *Store) scanStay(row scanner, server *time.Location, extra ...any) (Stay, error) {
 	var st Stay
 	var starts, ends, created sql.NullString
 	var own string
-	if err := row.Scan(&st.ID, &st.ApartmentUUID, &st.ApartmentKey, &st.UserUUID, &st.User, &st.UserLost, &starts, &ends, &created, &st.CreatedBy, &st.Version, &own); err != nil {
+	dest := append([]any{&st.ID, &st.ApartmentUUID, &st.ApartmentKey, &st.UserUUID, &st.User, &st.UserLost, &starts, &ends, &created, &st.CreatedBy, &st.Version, &own}, extra...)
+	if err := row.Scan(dest...); err != nil {
 		return Stay{}, err
 	}
 	st.StartsLocal, st.EndsLocal, st.CreatedAt = starts.String, ends.String, parseTime(created)
 	st.Zone = server
 	if own != "" {
 		if loc, err := ParseZone(own); err == nil {
-			st.Zone = loc
+			st.Zone, st.zoneOwn = loc, own
 		}
 	}
 	return st, nil

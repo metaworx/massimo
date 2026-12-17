@@ -413,6 +413,14 @@ func selfOf(p *principal, name string) bool {
 	return p.named() && p.integration == nil && p.user.IntegrationID == 0 && strings.EqualFold(name, p.user.Name)
 }
 
+// refuseSelf answers a request for the principal's own account that selfOf
+// refuses (no user, or a call through an integration), as the own-name
+// routes of /users/{name} answer it: the refusal of the capability users,
+// which only a call that selfOf admits goes without.
+func refuseSelf(w http.ResponseWriter, p *principal) {
+	refuseMissing(w, p, "users", "guests", "passwords", "integrations")
+}
+
 // ranks reports whether the rank rule lets the principal act on a role.
 func (a access) ranks(role string) bool {
 	return a.outranks == nil || a.outranks(role)

@@ -1401,6 +1401,48 @@ export interface Me {
    */
   last_factor_reset?: FactorResetNotice;
   /**
+   * What a scoped caller reaches: null where it is not scoped, never an empty
+   * list; for a scoped one, the apartments its stays hold now, as the
+   * apartment's own routes answer for them, empty where none does. A call
+   * through an integration shows the call's scope. Null outside users mode
+   */
+  scope?: {
+    apartments: {
+      uid: string;
+      key: string;
+      /** The apartment's name in the caller's language */
+      name: string;
+      /**
+       * The zone its stays' dates are read in: the apartment's own, else the
+       * server's
+       */
+      time_zone: string;
+      /**
+       * The uids of the rooms of the scope that the apartment's view lists; a
+       * room lost, hidden or of a Cube that is not read is left out
+       */
+      rooms: string[];
+    }[];
+  } | null;
+  /**
+   * The next instant the scope may change by the clock, a stay's start or end
+   * (a maker's too, which may leave the scope as it is); an instant only, no
+   * apartment; null for none and where not scoped
+   * @format date-time
+   */
+  scope_until?: string | null;
+  /**
+   * The user holds a stay of any date, one in a removed apartment included;
+   * always false through an integration
+   */
+  has_stays?: boolean;
+  /**
+   * The server's time zone (the setting server.time_zone, else the system's); a
+   * stay's dates are local times of its apartment's zone, which scope and
+   * /me/stays name. Absent outside users mode
+   */
+  time_zone?: string;
+  /**
    * The registered integration whose key it is; null for any other key, and on
    * an open server, which does not look at the key (mode open)
    */
@@ -1425,6 +1467,38 @@ export interface Me {
     linked?: boolean;
     system_generated?: boolean;
   };
+}
+
+/** A stay of the caller (GET /api/v1/me/stays) */
+export interface MeStay {
+  id: string;
+  /** Null where the apartment was removed */
+  apartment: {
+    key: string;
+    /** In the caller's language */
+    name: string;
+  } | null;
+  /** The zone starts_local and ends_local are local times of */
+  time_zone: string;
+  /**
+   * YYYY-MM-DDTHH:MM; null only for a stay with neither end (one with an end
+   * alone starts at its creation)
+   */
+  starts_local: string | null;
+  /** YYYY-MM-DDTHH:MM; null for an open end */
+  ends_local: string | null;
+  /**
+   * Null only for a stay with neither end; one with an end alone starts at its
+   * creation
+   * @format date-time
+   */
+  starts_at: string | null;
+  /**
+   * Null for an open end
+   * @format date-time
+   */
+  ends_at: string | null;
+  state: "current" | "coming" | "past";
 }
 
 /** One command of a restore plan */
