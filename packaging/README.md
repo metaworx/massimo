@@ -852,8 +852,129 @@ The app declares the host with `autoVerify`,
 and Android opens its links in the app once the host serves
 `/.well-known/assetlinks.json` with the certificate the installed app is
 signed with.
-The host's pages and that file are not built or published yet;
-until then a link is pasted into the app's Add form.
+
+The host is a GitHub Pages site of its own, as one repository's site has one
+custom domain: the repository `metaworx/massimo-app-host`,
+and a DNS record `app.massimo`, a CNAME to `metaworx.github.io`.
+Its pages and their tests are in this repository, `packaging/app-host/`
+(AP ServerTrust, Block 10, D24-A, D43-C):
+
+| File | Is |
+|---|---|
+| `add.html`, `add.js`, `app-host.css` | the page `/add` (below) |
+| `privacy.html` | the host's own privacy note, English and German, with no script |
+| `CNAME` | the custom domain, as the app's manifest declares it |
+| `.nojekyll` | empty, so that no Jekyll build skips the folder `.well-known` |
+| `build.sh` | makes the pages, and `/.well-known/assetlinks.json`, into a folder |
+| `fingerprints.txt` | the fingerprints `build.sh` cannot read from a certificate |
+| `publish.yml.in` | the template of the host repository's workflow (below) |
+
+**The page `/add`** is static: one script of its own, `add.js`,
+no resource from another host, no referrer sent, and kept out of search
+engines.
+A content security policy in the page lets it request its own script and style
+and nothing else, a `fetch` included.
+The script reads the fragment in the page and sends it nowhere:
+it shows the server's name and addresses as text, never as markup,
+a link of a newer form or with no data as a message,
+and a button on Android that opens the app by an `intent:` link naming the
+release's package, `ch.metaworx.massimo`, and the scheme `massimo:`,
+with the data shown as its query, so that no other app takes it.
+Only the keys the page knows go into it (`v`, `n`, `ca`, `a`, `name`),
+never an unknown one or a later `otp`,
+and a character outside the data's own alphabet is escaped there,
+so that nothing of a link can add a setting to the intent.
+The page drops the addresses and marks the app drops too:
+the phone's own addresses, a port that is none, and more than two combining
+marks on a character.
+The link's text is shown beside the button, to paste into the app's Add form
+where the button does nothing.
+The nightly app has another package: it is in `assetlinks.json`,
+so that a link can be tried before a release,
+and the button, which names the release's package, does not reach it.
+The page says how to install the app, in English and German.
+
+**`assetlinks.json`** names each package with the certificates it is signed with:
+
+| Package | Signed with | Fingerprint from |
+|---|---|---|
+| `ch.metaworx.massimo` | the app key | `app/android/signing/app-cert.pem` |
+| `ch.metaworx.massimo` | Google Play's app signing key | `play` in `fingerprints.txt` or `--fingerprint play=…` |
+| `ch.metaworx.massimo` | F-Droid's key, where it signs with its own | `fdroid`, likewise; left out where not given |
+| `ch.metaworx.massimo.nightly` | the rolling key | `app/android/signing/rolling-cert.pem` |
+
+The upload key is not in it: no phone sees it.
+`build.sh` reads the fingerprints of the two certificates with `openssl`,
+and takes the others as a fingerprint typed in, never made up:
+it fails, and writes nothing,
+where a certificate is missing, the Play fingerprint is not given,
+or a value is no SHA-256 (an empty one, a word, a marker such as `<sha256>`,
+a run of one byte or of a short pattern),
+or the Play or F-Droid value is the upload key's
+where `upload-cert.pem` is there.
+`--without play` publishes without Play's key, as a choice made out loud.
+Play's fingerprint is public (Android reads it from the file),
+and the owner takes it from the Play Console, "App signing".
+
+**Publishing** is the host repository's own workflow, run by hand
+(`workflow_dispatch`): it checks out this repository's public `main`,
+runs `packaging/app-host/build.sh --out site`,
+uploads the folder with `include-hidden-files` and deploys it to Pages,
+writing the finished `assetlinks.json` into the run's summary.
+No secret is anywhere, what is published is tied to a commit of `main`
+(its run summary names it), and a push publishes nothing by itself.
+The workflow lives in the other repository, so that anything that can run a
+workflow on `main` here cannot name another app.
+`publish.yml.in` is its text, with the instructions in its header:
+the owner copies it as `.github/workflows/publish.yml`.
+It is a template, not a workflow of this repository, and no check reads it but
+`packaging/app-host/`'s own test.
+
+**Tests:**
+`go test ./packaging/app-host`.
+`apphost_test.go` builds the folder with certificates made for the test,
+and with this repository's own, and fails on a placeholder that would be
+published or a missing Play fingerprint that is not refused,
+on a page that loads or does anything it should not,
+and on a host, a package or a scheme that is not the app's.
+`add_test.js` runs the page's script in a fake page with node's own runner
+(the Go test skips where there is no `node`):
+a link's fields are shown as text, markup in them is not run,
+and every way to a request, a storage or a navigation is a trap.
+The intent link's form was tried by hand on an emulator (Android 14, x86_64,
+`am start -c android.intent.category.BROWSABLE 'intent://add?…#Intent;scheme=massimo;package=…;end'`)
+with a debug build of the release package and of the nightly one:
+the release package's activity opened with the link's data, cold and running,
+and asked "Add this server?" with the name and addresses, a name holding
+`#Intent;package=…;end` shown as that text; with only the nightly installed,
+the same link of the release package found no activity.
+That was a hand-made link, not the page's own output, in no browser,
+and `include-hidden-files` was not tried (it runs on GitHub's side).
+The page's button on a phone, the statement list tester and `pm get-app-links`
+are not tested by any of it: they are the owner's checks, below.
+
+**What is not done, and is the owner's:**
+
+- the repository `metaworx/massimo-app-host`,
+  with Pages' source "GitHub Actions",
+  the `github-pages` environment's deployment branches the default one,
+  and the custom domain with HTTPS enforced;
+- the DNS record `app.massimo`, a CNAME to `metaworx.github.io`;
+- the SHA-256 fingerprint of Google Play's app signing key,
+  as a `play` line of `fingerprints.txt`: until it is there,
+  the publishing build refuses, which is the intended state;
+- whether F-Droid signs with a key of its own (an `fdroid` line);
+- the workflow's first run, and its checks:
+  `curl -sI https://app.massimo.metaworx.ch/add`
+  and `…/.well-known/assetlinks.json` both answer `200` with no redirect
+  (GitHub Pages is expected to serve `/add` from `add.html`:
+  if it answers a redirect, the page moves to `add/index.html`),
+  Google's Digital Asset Links statement list tester,
+  `adb shell pm get-app-links ch.metaworx.massimo` on a phone with the app,
+  and the button and a scanned code tried on the phone.
+
+Until the host serves `assetlinks.json`, the `https://` link does not open the
+app by itself, and a link is pasted into the app's Add form.
 
 ## Install by hand
 

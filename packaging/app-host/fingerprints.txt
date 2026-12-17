@@ -1,0 +1,20 @@
+# The SHA-256 fingerprints of signing certificates that build.sh cannot read
+# from a certificate file of this repository, for the host's assetlinks.json
+# (packaging/README.md, "The app's host"). One entry to a line: a name, then
+# the fingerprint, as 32 bytes in hex, with colons or without. A fingerprint is
+# public: Android reads it from the published file.
+#
+#   play    the certificate Google Play's app signing key makes the app's
+#           installs from Play carry: the Play Console, "App signing", "App
+#           signing key certificate", its SHA-256 certificate fingerprint.
+#           The upload key is not it, and no phone sees the upload key.
+#           A publishing build refuses to run without it (build.sh).
+#   fdroid  the certificate F-Droid signs the app with, only if F-Droid signs
+#           it with a key of its own: not known yet. Leave it out otherwise.
+#
+# The app's own key and the rolling key are read from
+# app/android/signing/app-cert.pem and rolling-cert.pem.
+#
+# Neither entry is set yet: they are the owner's. build.sh refuses a value
+# that is no fingerprint, a placeholder included, and the test of this
+# directory fails on one.

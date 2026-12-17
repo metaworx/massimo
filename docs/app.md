@@ -857,6 +857,16 @@ An unknown `type` is ignored by the page.
   never by the page's script or a redirect,
   and a `massimo:` address never goes on.
 
+  The host's page `/add`, which a browser or a phone without the app shows,
+  its privacy note and `/.well-known/assetlinks.json` are built in
+  `packaging/app-host/` (packaging/README.md, "The app's host"):
+  the page shows the link's name and addresses as text, sends nothing,
+  and has a button that opens the release app with the link's data.
+  They are published by the host's own repository, once the owner has made it,
+  the DNS record and Google Play's signing fingerprint;
+  until the host serves `assetlinks.json`, the `https://` link does not open
+  the app by itself, and a link is pasted into the Add form.
+
   A pasted `https://` address that holds no data is probed as a server's address;
   where nothing answers, `followLink` asks it where it moved.
   A tapped `https://app.massimo.metaworx.ch` address without data is followed
