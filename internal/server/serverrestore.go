@@ -303,9 +303,11 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 	switch {
 	case !held:
 		ans.Restart.blocking = v.blocking
+		s.proxySwitchesRestored(r.Context()) // no restart will start the listeners by the restored switches
 	default:
 		if rerr := s.restartNow(r, v); rerr != nil {
 			ans.Restart.blocking = restartFailed(rerr)
+			s.proxySwitchesRestored(r.Context()) // the restart did not start either
 		} else {
 			ans.Restart.Started, ans.Restart.By = true, v.By
 		}

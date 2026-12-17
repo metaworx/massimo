@@ -285,6 +285,12 @@ func (s *Store) PasswordLogin(ctx context.Context) bool {
 	return !ok || on
 }
 
+// ProxyEnabledKey is the switch of every Cube proxy listener (true by
+// default; AP Apartments v1.4, Block 8): off, none runs and none answers
+// discovery; on, those Cubes' listeners run whose own switch
+// (cubes.proxy_enabled) is on. docs/proxy.md.
+const ProxyEnabledKey = "proxy.enabled"
+
 // KeyIdleDaysKey is the idle limit of API keys, in whole days (AP
 // KeyLife, Block 3): a key unused for that many days, counted from its
 // last use or its making where it was never used, ends, its session

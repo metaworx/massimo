@@ -148,6 +148,10 @@ type CubeConfig struct {
 	// the API; the listeners themselves are Options.Proxy.
 	ProxyAddress string
 	ProxySerial  string
+	// ProxyOff is the Cube's own proxy switch turned off (the store's
+	// cubes.proxy_enabled; proxy_switch.go); the zero value, on, is that of
+	// a Cube with no row.
+	ProxyOff bool
 	// SeedFromFile adds the Cube to the store, as seeded from the
 	// settings file, once it reports its serial: the plain
 	// MASSIMO_CUBE_ADDRESS without a serial.
@@ -613,6 +617,13 @@ type Server struct {
 	discWake chan struct{} // wakeDiscovery
 	proxyMu  sync.Mutex
 	proxies  []*proxyRun
+	// proxyPlans are the listeners each Cube is meant to have, running or
+	// stopped by a switch, under proxyMu; proxySwitchMu serialises what
+	// starts and stops them; proxyDisabled is the setting proxy.enabled
+	// turned off (proxy_switch.go).
+	proxyPlans    []proxyPlan
+	proxySwitchMu sync.Mutex
+	proxyDisabled atomic.Bool
 	// staleAfter and staleAfterWall are the stale thresholds in effect,
 	// in nanoseconds.
 	staleAfter, staleAfterWall atomic.Int64
@@ -1146,8 +1157,9 @@ func (s *Server) Run(ctx context.Context) error {
 	// connected is removed by nothing but the API, so the pump finds the
 	// listeners of a runtime it removes among s.proxies and stops them,
 	// where a listener started after the removal would fail its lookup.
+	s.loadProxySwitch(ctx)
 	for _, pl := range s.opts.Proxy {
-		if pl.Discovery {
+		if pl.Discovery && (s.opts.ProxyFixed || !s.proxyDisabled.Load()) {
 			s.ensureResponder()
 			break
 		}
@@ -2219,6 +2231,14 @@ type cubeView struct {
 	// wall thermostats.
 	ProxyVirtual bool     `json:"proxy_virtual"`
 	Hidden       []string `json:"hidden"`
+	// ProxyEnabled is the Cube's own proxy switch (PUT proxy_enabled):
+	// its listener runs only where this and the setting proxy.enabled are
+	// both on. ProxyStopped says why a listener the Cube has is stopped:
+	// "server" (the setting), "cube" (this switch); ProxyFixedBy names
+	// what fixes the listeners instead of the switches ("-proxy").
+	ProxyEnabled bool   `json:"proxy_enabled"`
+	ProxyStopped string `json:"proxy_stopped,omitempty"`
+	ProxyFixedBy string `json:"proxy_fixed_by,omitempty"`
 	// ProxyListening lists the addresses the Cube's proxy listens on now.
 	ProxyListening []string `json:"proxy_listening,omitempty"`
 	// ProxyFailing lists the Cube's proxy listeners that do not listen,
@@ -2305,7 +2325,7 @@ func (s *Server) summary(rt *runtime, counts map[string]int) cubeView {
 	b := rt.client.Budget()
 	cfg := rt.config()
 	v := cubeView{Serial: rt.cubeSerial(), Name: cfg.Name, Address: rt.client.Address(), Configured: true, Source: cfg.Source, ConfiguredAddress: cfg.Addr, FollowDiscovery: cfg.Addr == "" || cfg.FollowDiscovery,
-		ProxyAddress: s.proxyAddress(rt), ProxySerial: cfg.ProxySerial, ProxyVirtual: rt.proxyVirtual.Load(), Hidden: hiddenStrings(cfg.Hidden), Budget: b, Pending: view.Pending(snap, b), Queued: rt.queue.Len()}
+		ProxyAddress: s.proxyAddress(rt), ProxySerial: cfg.ProxySerial, ProxyVirtual: rt.proxyVirtual.Load(), ProxyEnabled: !cfg.ProxyOff, Hidden: hiddenStrings(cfg.Hidden), Budget: b, Pending: view.Pending(snap, b), Queued: rt.queue.Len()}
 	v.FileDiffers = s.fileDiffers(rt.cubeSerial())
 	if rt.storeID.Load() != 0 {
 		v.Backups = counts[store.NormalSerial(rt.cubeSerial())]
@@ -2314,6 +2334,7 @@ func (s *Server) summary(rt *runtime, counts map[string]int) cubeView {
 	v.Link = &link
 	v.ProxyListening = s.proxyListening(rt)
 	v.ProxyFailing = s.proxyFailing(rt)
+	v.ProxyStopped, v.ProxyFixedBy = s.proxyStoppedBy(rt), s.proxyFixedBy()
 	v.OtherNetwork = otherNetwork(s.hostNetworks(), v.Address)
 	if f, ok := s.foundInfo(rt.cubeSerial()); ok {
 		v.MAC, v.LastSeen, v.FoundAddress = f.MAC, &f.LastSeen, f.Address

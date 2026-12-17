@@ -33,7 +33,7 @@ paths:
                   node_id: {type: string, format: uuid, description: "The box's node.id from its store, the same across restarts"}
                   features:
                     type: object
-                    description: "What this server can do, by name, each its version MAJOR.MINOR: event_ids, idempotency, commands, vwt, program_etag, boost, proxy_virtual, integration, log_after, key_proof; without a store idempotency, commands, proxy_virtual, integration and key_proof are left out. A name never changes meaning."
+                    description: "What this server can do, by name, each its version MAJOR.MINOR: event_ids, idempotency, commands, vwt, program_etag, boost, proxy_virtual, integration, log_after, key_proof, proxy_switch; without a store idempotency, commands, proxy_virtual, integration, key_proof and proxy_switch are left out. A name never changes meaning."
                     additionalProperties: {type: string, pattern: "^[0-9]+\\.[0-9]+$", example: "1.0"}
                   tls: {$ref: "#/components/schemas/CertStatus"}
                   password_reveal: {type: boolean, description: "The setting auth.password_reveal: the web UI's password fields offer their eye, which shows the password as it is typed; true without a store. The sign-in learns it here, before anyone is signed in."}
@@ -5806,6 +5806,7 @@ paths:
                 integrations.requests: {value: "true", default: "true", set: false, in_effect: "true", applies: now}
                 auth.keep_open: {value: "false", default: "false", set: false, in_effect: "false", applies: now}
                 auth.password_reveal: {value: "true", default: "true", set: false, in_effect: "true", applies: now}
+                proxy.enabled: {value: "true", default: "true", set: false, in_effect: "true", applies: now}
                 announce: {value: auto, default: auto, set: false, in_effect: "off", applies: restart}
                 update.channel: {value: alpha, default: alpha, set: false, in_effect: alpha, applies: now}
                 update.auto: {value: "off", default: "off", set: false, in_effect: "off", applies: now}
@@ -5855,7 +5856,11 @@ paths:
         with an integration's; true is 409 on a server with regular
         users); auth.password_reveal, true or false, whether the web UI's
         password fields offer their eye (true by default; GET /healthz says
-        it before anyone signs in); announce, auto, on or off,
+        it before anyone signs in); proxy.enabled, true or false, the switch
+        of every Cube proxy listener (true by default; off stops them, frees
+        their ports and silences their discovery answers, on starts those of
+        the Cubes whose own proxy_enabled is on; where -proxy fixes the
+        listeners fixed_by says so and the value is only stored); announce, auto, on or off,
         the announcement on the LAN at the next start; update.channel, devel, nightly, alpha, beta, rc or stable,
         the releases the box takes (its own flavour's and every more
         stable one's; the default is the build's flavour); update.auto, off
@@ -9032,6 +9037,7 @@ components:
               discovery_serial: {type: string, description: "The serial it answers discovery with: the Cube's proxy serial where set, else the Cube's; absent where it answers no discovery."}
               addr: {type: string}
               listening: {type: boolean}
+              stopped_by: {type: string, enum: [server, cube], description: "The switch that keeps the listener stopped: server (the setting proxy.enabled) or cube (the Cube's proxy_enabled); absent where it runs or tries to listen."}
               error: {type: string, description: The last try's error; absent while it listens.}
               error_code: {type: string, description: "The code of error's cause (docs/api-v1.md, \"Error codes\"); absent for a cause not known, and while it listens."}
               error_params: {type: object, additionalProperties: true, description: "The params of error_code, by name."}
@@ -9357,7 +9363,7 @@ components:
         certificate: {type: string, format: byte, description: "For the kind certificate, the certificate whose key signed, DER in base64."}
     Cube:
       type: object
-      required: [serial, address, configured_address, follow_discovery, proxy_virtual, hidden, backups, connected, link, budget, pending_radiograms, updated, clock_estimate_pct, clock_room_pct]
+      required: [serial, address, configured_address, follow_discovery, proxy_virtual, proxy_enabled, hidden, backups, connected, link, budget, pending_radiograms, updated, clock_estimate_pct, clock_room_pct]
       properties:
         serial: {type: string}
         name: {type: string, description: "User-friendly name from the store (seeded from MASSIMO_CUBE_<SN>_NAME), when set"}
@@ -9374,6 +9380,9 @@ components:
         proxy_address: {type: string, description: "The configured proxy address; empty: the default"}
         proxy_serial: {type: string}
         proxy_virtual: {type: boolean, description: "The proxy shows clients the rooms' virtual wall thermostats"}
+        proxy_enabled: {type: boolean, description: "The Cube's own proxy switch: its listener runs only where this and the setting proxy.enabled are on"}
+        proxy_stopped: {type: string, enum: [server, cube], description: "Which switch keeps the Cube's listener stopped: server (the setting proxy.enabled, also where both are off) or cube; absent where it runs, where the Cube has none, and where -proxy decides"}
+        proxy_fixed_by: {type: string, description: "-proxy where serve's command line fixes the listeners: the switches are stored and stop nothing"}
         proxy_listening:
           type: array
           description: The addresses the Cube's proxy listens on now
@@ -9455,6 +9464,7 @@ components:
         proxy_address: {type: string, description: "The server's listener for this Cube, host[:port]; empty: :62910 with a single Cube"}
         proxy_serial: {type: string, description: "The serial in discovery replies; empty: the Cube's"}
         proxy_virtual: {type: boolean, description: "The proxy shows clients the rooms' virtual wall thermostats in place of the real wall thermostats; off by default"}
+        proxy_enabled: {type: boolean, description: "The Cube's proxy switch, on by default: false stops its listener and frees the port, true starts it again at its address and discovery serial"}
         hidden:
           type: array
           description: Radio addresses of devices to hide, besides those in room 255
@@ -9469,7 +9479,7 @@ components:
         in_effect: {type: string, description: What this run uses; a serve flag wins for one run}
         applies: {type: string, enum: [now, restart]}
         read_only: {type: boolean}
-        fixed_by: {type: string, description: "What decides this run's value instead of the setting: -announce or MASSIMO_ANNOUNCE (announce), -poll, -refresh, -discover-interval or -stale-after (the intervals)"}
+        fixed_by: {type: string, description: "What decides this run's value instead of the setting: -announce or MASSIMO_ANNOUNCE (announce), -poll, -refresh, -discover-interval or -stale-after (the intervals); -proxy (proxy.enabled)"}
     FileDifference:
       type: object
       required: [field, variable, file, store]

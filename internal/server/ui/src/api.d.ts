@@ -1879,7 +1879,7 @@ export interface SystemInfo {
   /** The port the API listens on. */
   api_port?: number;
   /** The Cubes' proxy listeners, listening or not. */
-  cube_proxies: {
+  cube_proxies: ({
     /**
      * The Cube's serial; absent until the Cube of a plain MASSIMO_CUBE_ADDRESS
      * reports it.
@@ -1892,6 +1892,12 @@ export interface SystemInfo {
     discovery_serial?: string;
     addr: string;
     listening: boolean;
+    /**
+     * The switch that keeps the listener stopped: server (the setting
+     * proxy.enabled) or cube (the Cube's proxy_enabled); absent where it runs
+     * or tries to listen.
+     */
+    stopped_by?: "server" | "cube";
     /** The last try's error; absent while it listens. */
     error?: string;
     /**
@@ -1913,7 +1919,7 @@ export interface SystemInfo {
     next_try?: string;
     /** The tries so far; absent while it listens. */
     tries?: number;
-  }[];
+  })[];
   /** The trusted proxy the request came through; absent otherwise. */
   proxy?: {
     /** Absent where no header says. */
@@ -2537,6 +2543,22 @@ export interface Cube {
   proxy_serial?: string;
   /** The proxy shows clients the rooms' virtual wall thermostats */
   proxy_virtual: boolean;
+  /**
+   * The Cube's own proxy switch: its listener runs only where this and the
+   * setting proxy.enabled are on
+   */
+  proxy_enabled: boolean;
+  /**
+   * Which switch keeps the Cube's listener stopped: server (the setting
+   * proxy.enabled, also where both are off) or cube; absent where it runs,
+   * where the Cube has none, and where -proxy decides
+   */
+  proxy_stopped?: "server" | "cube";
+  /**
+   * -proxy where serve's command line fixes the listeners: the switches are
+   * stored and stop nothing
+   */
+  proxy_fixed_by?: string;
   /** The addresses the Cube's proxy listens on now */
   proxy_listening?: string[];
   /**
@@ -2717,6 +2739,11 @@ export interface CubeChange {
    * real wall thermostats; off by default
    */
   proxy_virtual?: boolean;
+  /**
+   * The Cube's proxy switch, on by default: false stops its listener and frees
+   * the port, true starts it again at its address and discovery serial
+   */
+  proxy_enabled?: boolean;
   /** Radio addresses of devices to hide, besides those in room 255 */
   hidden?: string[];
 }
@@ -2734,7 +2761,7 @@ export interface Setting {
   /**
    * What decides this run's value instead of the setting: -announce or
    * MASSIMO_ANNOUNCE (announce), -poll, -refresh, -discover-interval or
-   * -stale-after (the intervals)
+   * -stale-after (the intervals); -proxy (proxy.enabled)
    */
   fixed_by?: string;
 }

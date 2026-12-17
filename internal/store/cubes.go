@@ -43,8 +43,11 @@ type Cube struct {
 	// virtual wall thermostats in place of the real wall thermostats
 	// (docs/proxy.md); cube_options before migration 0024.
 	ProxyVirtual bool
-	Hidden       []string
-	Source       string
+	// ProxyOff is the Cube's proxy switch turned off (cubes.proxy_enabled
+	// is its opposite); the zero value, on, is what a new Cube gets.
+	ProxyOff bool
+	Hidden   []string
+	Source   string
 
 	// What discovery reported last.
 	MAC               string
@@ -60,17 +63,36 @@ type Cube struct {
 	Origin    string
 }
 
-// cubeColumns are the columns scanCube reads, in its order.
-const cubeColumns = `id, uuid, serial, configured, name, address, follow_discovery, proxy_address, proxy_serial, proxy_virtual, hidden, source,
+// cubeColumns are the columns scanCube reads, in its order, with the
+// column proxy_enabled as given: its name, or `1 AS proxy_enabled`.
+const cubeColumns = `id, uuid, serial, configured, name, address, follow_discovery, proxy_address, proxy_serial, proxy_virtual, %s, hidden, source,
 	mac, rf_address, firmware, discovered_address, first_seen, last_seen, created_at, updated_at, version, origin`
+
+// cubeCols is cubeColumns for the file as it is. A file opened read-only
+// is not migrated (massimo config reads a store the next start has yet to
+// migrate): where it has no column proxy_enabled yet (migration 0304) the
+// switch reads as on. q is the connection the caller reads with, which
+// the one connection of a transaction must be.
+func (s *Store) cubeCols(ctx context.Context, q queryer) string {
+	if s.proxyEnabledKnown.Load() {
+		return fmt.Sprintf(cubeColumns, "proxy_enabled")
+	}
+	var n int
+	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('cubes') WHERE name = 'proxy_enabled'`).Scan(&n); err != nil || n == 0 {
+		return fmt.Sprintf(cubeColumns, "1 AS proxy_enabled")
+	}
+	s.proxyEnabledKnown.Store(true)
+	return fmt.Sprintf(cubeColumns, "proxy_enabled")
+}
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanCube(r scanner) (Cube, error) {
 	var c Cube
 	var hidden string
+	var enabled bool
 	var first, last, created, updated sql.NullString
-	err := r.Scan(&c.ID, &c.UUID, &c.Serial, &c.Configured, &c.Name, &c.Address, &c.FollowDiscovery, &c.ProxyAddress, &c.ProxySerial, &c.ProxyVirtual, &hidden, &c.Source,
+	err := r.Scan(&c.ID, &c.UUID, &c.Serial, &c.Configured, &c.Name, &c.Address, &c.FollowDiscovery, &c.ProxyAddress, &c.ProxySerial, &c.ProxyVirtual, &enabled, &hidden, &c.Source,
 		&c.MAC, &c.RFAddress, &c.Firmware, &c.DiscoveredAddress, &first, &last, &created, &updated, &c.Version, &c.Origin)
 	if err != nil {
 		return Cube{}, err
@@ -78,6 +100,7 @@ func scanCube(r scanner) (Cube, error) {
 	if err := json.Unmarshal([]byte(hidden), &c.Hidden); err != nil {
 		return Cube{}, fmt.Errorf("cube %s: hidden: %w", c.Serial, err)
 	}
+	c.ProxyOff = !enabled
 	c.FirstSeen, c.LastSeen, c.CreatedAt, c.UpdatedAt = parseTime(first), parseTime(last), parseTime(created), parseTime(updated)
 	return c, nil
 }
@@ -102,7 +125,7 @@ func normalHidden(list []string) []string {
 
 // Cubes returns every Cube row, configured or not, by serial.
 func (s *Store) Cubes(ctx context.Context) ([]Cube, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+cubeColumns+` FROM cubes WHERE deleted_at IS NULL ORDER BY serial`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+s.cubeCols(ctx, s.db)+` FROM cubes WHERE deleted_at IS NULL ORDER BY serial`)
 	if err != nil {
 		return nil, fmt.Errorf("store: cubes: %w", err)
 	}
@@ -128,7 +151,7 @@ type queryer interface {
 }
 
 func (s *Store) cube(ctx context.Context, q queryer, serial string) (Cube, bool, error) {
-	c, err := scanCube(q.QueryRowContext(ctx, `SELECT `+cubeColumns+` FROM cubes WHERE serial = ? AND deleted_at IS NULL`, NormalSerial(serial)))
+	c, err := scanCube(q.QueryRowContext(ctx, `SELECT `+s.cubeCols(ctx, q)+` FROM cubes WHERE serial = ? AND deleted_at IS NULL`, NormalSerial(serial)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Cube{}, false, nil
 	}
@@ -179,10 +202,10 @@ func (s *Store) AddCube(ctx context.Context, c Cube) (Cube, error) {
 	}
 	if c.UUID != "" {
 		var res sql.Result
-		res, err = tx.ExecContext(ctx, `UPDATE cubes SET configured = ?, name = ?, address = ?, follow_discovery = ?, proxy_address = ?, proxy_serial = ?, proxy_virtual = ?,
+		res, err = tx.ExecContext(ctx, `UPDATE cubes SET configured = ?, name = ?, address = ?, follow_discovery = ?, proxy_address = ?, proxy_serial = ?, proxy_virtual = ?, proxy_enabled = ?,
 			hidden = ?, source = ?, mac = ?, rf_address = ?, firmware = ?, discovered_address = ?, first_seen = coalesce(?, first_seen), last_seen = coalesce(?, last_seen),
 			deleted_at = NULL, updated_at = ?, origin = ?, version = version + 1 WHERE uuid = ? AND serial = ? AND deleted_at IS NOT NULL`,
-			c.Configured, c.Name, c.Address, c.FollowDiscovery, c.ProxyAddress, c.ProxySerial, c.ProxyVirtual, string(hidden), c.Source,
+			c.Configured, c.Name, c.Address, c.FollowDiscovery, c.ProxyAddress, c.ProxySerial, c.ProxyVirtual, !c.ProxyOff, string(hidden), c.Source,
 			c.MAC, c.RFAddress, c.Firmware, c.DiscoveredAddress, first, last, now, s.nodeID, c.UUID, c.Serial)
 		if err == nil {
 			if n, _ := res.RowsAffected(); n == 0 {
@@ -190,10 +213,10 @@ func (s *Store) AddCube(ctx context.Context, c Cube) (Cube, error) {
 			}
 		}
 	} else {
-		_, err = tx.ExecContext(ctx, `INSERT INTO cubes (uuid, serial, configured, name, address, follow_discovery, proxy_address, proxy_serial, proxy_virtual, hidden, source,
+		_, err = tx.ExecContext(ctx, `INSERT INTO cubes (uuid, serial, configured, name, address, follow_discovery, proxy_address, proxy_serial, proxy_virtual, proxy_enabled, hidden, source,
 			mac, rf_address, firmware, discovered_address, first_seen, last_seen, created_at, updated_at, origin)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			newUUID(), c.Serial, c.Configured, c.Name, c.Address, c.FollowDiscovery, c.ProxyAddress, c.ProxySerial, c.ProxyVirtual, string(hidden), c.Source,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			newUUID(), c.Serial, c.Configured, c.Name, c.Address, c.FollowDiscovery, c.ProxyAddress, c.ProxySerial, c.ProxyVirtual, !c.ProxyOff, string(hidden), c.Source,
 			c.MAC, c.RFAddress, c.Firmware, c.DiscoveredAddress, first, last, now, now, s.nodeID)
 	}
 	if err != nil {
@@ -209,7 +232,7 @@ func (s *Store) AddCube(ctx context.Context, c Cube) (Cube, error) {
 // RemovedCubes lists the removed rows of a serial, newest removal first:
 // what AddCube can restore.
 func (s *Store) RemovedCubes(ctx context.Context, serial string) ([]RemovedCube, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+cubeColumns+`, deleted_at FROM cubes WHERE serial = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC`,
+	rows, err := s.db.QueryContext(ctx, `SELECT `+s.cubeCols(ctx, s.db)+`, deleted_at FROM cubes WHERE serial = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC`,
 		NormalSerial(serial))
 	if err != nil {
 		return nil, fmt.Errorf("store: removed cubes: %w", err)
@@ -256,7 +279,7 @@ func (p scannerPlus) Scan(dest ...any) error { return p.row.Scan(append(dest, p.
 // CubeByID returns the row of an identifier that is not removed, and
 // whether there is one.
 func (s *Store) CubeByID(ctx context.Context, id int64) (Cube, bool, error) {
-	c, err := scanCube(s.db.QueryRowContext(ctx, `SELECT `+cubeColumns+` FROM cubes WHERE id = ? AND deleted_at IS NULL`, id))
+	c, err := scanCube(s.db.QueryRowContext(ctx, `SELECT `+s.cubeCols(ctx, s.db)+` FROM cubes WHERE id = ? AND deleted_at IS NULL`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Cube{}, false, nil
 	}
@@ -268,7 +291,7 @@ func (s *Store) CubeByID(ctx context.Context, id int64) (Cube, bool, error) {
 
 // UpdateCube changes the row of a serial with change, in one
 // transaction, and writes back the configuration (Configured, Name,
-// Address, FollowDiscovery, ProxyAddress, ProxySerial, ProxyVirtual,
+// Address, FollowDiscovery, ProxyAddress, ProxySerial, ProxyVirtual, ProxyOff,
 // Hidden, Source);
 // the discovery columns are NoteDiscovered's. by is the user who made
 // the change, 0 for the server itself. A serial without a row is
@@ -293,9 +316,9 @@ func (s *Store) UpdateCube(ctx context.Context, serial string, change func(*Cube
 		return Cube{}, err
 	}
 	hidden, _ := json.Marshal(normalHidden(c.Hidden))
-	if _, err := tx.ExecContext(ctx, `UPDATE cubes SET configured = ?, name = ?, address = ?, follow_discovery = ?, proxy_address = ?, proxy_serial = ?, proxy_virtual = ?,
+	if _, err := tx.ExecContext(ctx, `UPDATE cubes SET configured = ?, name = ?, address = ?, follow_discovery = ?, proxy_address = ?, proxy_serial = ?, proxy_virtual = ?, proxy_enabled = ?,
 		hidden = ?, source = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
-		c.Configured, c.Name, c.Address, c.FollowDiscovery, c.ProxyAddress, c.ProxySerial, c.ProxyVirtual, string(hidden), c.Source, s.nowText(), nullID(by), s.nodeID, c.ID); err != nil {
+		c.Configured, c.Name, c.Address, c.FollowDiscovery, c.ProxyAddress, c.ProxySerial, c.ProxyVirtual, !c.ProxyOff, string(hidden), c.Source, s.nowText(), nullID(by), s.nodeID, c.ID); err != nil {
 		return Cube{}, fmt.Errorf("store: cube %s: %w", c.Serial, err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -335,7 +358,7 @@ func (s *Store) RemoveCube(ctx context.Context, serial string, by int64) (Remove
 	}
 	var r RemovedCube
 	var at sql.NullString
-	if r.Cube, err = scanCube(scannerPlus{tx.QueryRowContext(ctx, `SELECT `+cubeColumns+`, deleted_at FROM cubes WHERE id = ?`, c.ID), &at}); err != nil {
+	if r.Cube, err = scanCube(scannerPlus{tx.QueryRowContext(ctx, `SELECT `+s.cubeCols(ctx, tx)+`, deleted_at FROM cubes WHERE id = ?`, c.ID), &at}); err != nil {
 		return RemovedCube{}, fmt.Errorf("store: remove cube %s: %w", sn, err)
 	}
 	r.RemovedAt = parseTime(at)

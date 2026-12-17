@@ -40,13 +40,15 @@ type cubeRequest struct {
 	// Restore is, in POST only, the uuid of a removed row of the serial
 	// (a found Cube's removed) to revive, with its history; without it
 	// the Cube gets a row of its own (D11-A).
-	Restore         string    `json:"restore,omitempty"`
-	Name            *string   `json:"name"`
-	Address         *string   `json:"address"`
-	FollowDiscovery *bool     `json:"follow_discovery"`
-	ProxyAddress    *string   `json:"proxy_address"`
-	ProxySerial     *string   `json:"proxy_serial"`
-	Hidden          *[]string `json:"hidden"`
+	Restore         string  `json:"restore,omitempty"`
+	Name            *string `json:"name"`
+	Address         *string `json:"address"`
+	FollowDiscovery *bool   `json:"follow_discovery"`
+	ProxyAddress    *string `json:"proxy_address"`
+	ProxySerial     *string `json:"proxy_serial"`
+	// ProxyEnabled is the Cube's own proxy switch (proxy_switch.go).
+	ProxyEnabled *bool     `json:"proxy_enabled"`
+	Hidden       *[]string `json:"hidden"`
 	// ProxyVirtual is kept apart from the Cube's row (proxy_virtual.go).
 	ProxyVirtual *bool `json:"proxy_virtual"`
 }
@@ -109,6 +111,9 @@ func (req cubeRequest) apply(c *store.Cube) error {
 			return refuse(http.StatusBadRequest, codeCubeProxySerialBad, ps)
 		}
 		c.ProxySerial = ps
+	}
+	if req.ProxyEnabled != nil {
+		c.ProxyOff = !*req.ProxyEnabled
 	}
 	if req.Hidden != nil {
 		list := []string{}
@@ -298,7 +303,7 @@ func (s *Server) storedCube(r *http.Request) (*runtime, *store.Store, error) {
 }
 
 // putCube handles PUT /api/v1/cubes/{sn}: any of name, address,
-// follow_discovery, proxy_address, proxy_serial and hidden.
+// follow_discovery, proxy_address, proxy_serial, proxy_enabled and hidden.
 func (s *Server) putCube(w http.ResponseWriter, r *http.Request) error {
 	s.cubeMu.Lock() // one add, change or remove at a time: check, write and start together
 	defer s.cubeMu.Unlock()
@@ -349,6 +354,7 @@ func auditCubeChanges(r *http.Request, before, after store.Cube) {
 		{"follow_discovery", before.FollowDiscovery, after.FollowDiscovery},
 		{"proxy_address", before.ProxyAddress, after.ProxyAddress},
 		{"proxy_serial", before.ProxySerial, after.ProxySerial},
+		{"proxy_enabled", !before.ProxyOff, !after.ProxyOff},
 		{"hidden", strings.Join(before.Hidden, ","), strings.Join(after.Hidden, ",")},
 	} {
 		if c.from != c.to {
@@ -414,10 +420,18 @@ func (s *Server) applyCube(rt *runtime, row store.Cube) error {
 	if addr == "" && !had {
 		s.wakeDiscovery()
 	}
+	// The listener follows the address and serial (stopped, planned
+	// again, started where both switches allow it) and the switches
+	// (proxy_switch.go).
+	s.proxySwitchMu.Lock()
 	if !s.opts.ProxyFixed && (old.ProxyAddress != cfg.ProxyAddress || old.ProxySerial != cfg.ProxySerial) {
 		s.stopProxies(rt)
+		s.dropProxyPlans(rt)
 		s.startCubeProxy(rt)
+	} else {
+		s.applyProxySwitchesLocked(rt)
 	}
+	s.proxySwitchMu.Unlock()
 	// The hidden list: the views and the proxy read it at every use.
 	return nil
 }

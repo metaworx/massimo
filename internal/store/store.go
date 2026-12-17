@@ -85,6 +85,9 @@ type Store struct {
 	now      func() time.Time
 	version  string
 	readOnly bool
+	// proxyEnabledKnown is set once cubes has its column proxy_enabled
+	// (cubeCols).
+	proxyEnabledKnown atomic.Bool
 	// exclusive opens the file with locking_mode EXCLUSIVE, for a
 	// command that needs it alone (Downgrade).
 	exclusive bool

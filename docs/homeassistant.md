@@ -16,6 +16,9 @@ and Massimo's LAN proxy answers it as a Cube ([proxy.md](proxy.md)):
 Home Assistant never holds the Cube,
 and every write it makes goes through Massimo's queue.
 
+It reads through the proxy only: turning the proxy off, with the setting
+`proxy.enabled` or the Cube's `proxy_enabled` ([proxy.md](proxy.md)), stops it.
+
 In Home Assistant's `configuration.yaml`, then restart Home Assistant:
 
 ```yaml

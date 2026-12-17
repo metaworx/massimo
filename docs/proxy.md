@@ -58,6 +58,55 @@ MASSIMO_CUBE_KEQ0000100_PROXY=192.168.1.47
 The server then listens on each address and answers discovery for each
 Cube from its address, on one shared UDP socket.
 
+## Switches, and no sign-in
+
+The proxy has no sign-in.
+Any client on the LAN that reaches a listener reads and sets every room of its Cube,
+apartments or not.
+The apartments' scopes, which keep a guest to the rooms of a stay,
+bind the API and the apps, not this port.
+On a LAN the guests share, stop the proxy,
+or the listener of the Cubes they could reach.
+Home Assistant's `maxcube` integration reads through the proxy
+([homeassistant.md](homeassistant.md)), so it stops with it.
+
+Two switches stop a Cube's listener, and it runs only where both are on:
+
+- the setting `proxy.enabled` (`GET`/`PUT /api/v1/settings`, on by default)
+  for every listener;
+- the Cube's own `proxy_enabled` (`PUT /api/v1/cubes/{sn}`, on by default).
+
+A stop frees the port at once,
+closes the clients connected through it,
+and takes the listener out of the discovery replies.
+The listener is kept as it was,
+with its address, its discovery serial and its Cube's `-proxy-serial`.
+Turning the switches on starts it again there,
+not worked out again from the Cube's row;
+an address or serial put meanwhile replaces it.
+A port another program took meanwhile is tried again as above.
+Turning the setting on starts only the Cubes whose own switch is on.
+The Cube's `proxy_stopped` says which switch keeps a listener stopped
+(`server` or `cube`),
+and `cube_proxies` of `GET /api/v1/system` lists it
+with `listening` false and `stopped_by`.
+A server that starts with the setting off starts no listener
+and keeps them as stopped ones.
+The switches are stored and survive a restart;
+a restore brings back the switches of its backup.
+
+Where serve's `-proxy` fixes the listeners, the command line decides.
+Both switches are stored and stop nothing:
+the setting shows `fixed_by` `-proxy`,
+its `in_effect` saying whether a listener runs at all (false for `-proxy off`),
+and the Cube shows `proxy_fixed_by`.
+A start without `-proxy` takes them, as it does a changed proxy address.
+The environment and the settings file have no line for the switches.
+
+With the proxy off, the other massimo commands (`massimo status`, `backup`,
+and the rest) try the proxy first, as below, and then the Cube itself,
+which the running server holds, so they wait or fail until the proxy is on.
+
 ## Clients find the proxy by themselves
 
 Set `MASSIMO_CUBE_<SERIAL>_PROXY=<server host>` in `.env`.

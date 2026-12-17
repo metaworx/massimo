@@ -494,6 +494,7 @@ CREATE TABLE cubes (
     proxy_address      TEXT    NOT NULL DEFAULT '',   -- the server's listener for this Cube, host[:port]; '' = none
     proxy_serial       TEXT    NOT NULL DEFAULT '',   -- the serial used in discovery replies; '' = the Cube's
     proxy_virtual      INTEGER NOT NULL DEFAULT 0,    -- migration 0024, cube_options before: the proxy shows the virtual wall thermostats
+    proxy_enabled      INTEGER NOT NULL DEFAULT 1,    -- migration 0304: the Cube's proxy switch; its listener runs only where this and the setting proxy.enabled are on
     hidden             TEXT    NOT NULL DEFAULT '[]', -- JSON list of radio addresses, as _IGNORE
     source             TEXT    NOT NULL DEFAULT 'env' CHECK (source IN ('env', 'ui', 'discovery', 'flag')),
     -- what discovery reported last, for GET /api/v1/cubes
@@ -1826,6 +1827,20 @@ The labels are in the restore scopes of their targets
 (`room_labels` and `device_labels` in `cubes`, `apartment_labels` in `apartments`,
 `role_labels` in `users`). The down part, `0303_labels.down.sql`,
 drops the four tables, taking the file back to 302; it loses the labels.
+`0304_cubes_proxy_enabled.sql`, the fifth of AP Apartments' block (Block 8),
+adds the column `cubes.proxy_enabled`,
+1 by default, so that no Cube loses its proxy by the migration,
+additively, keeping `min_reader` 202.
+A binary for 202 to 303 reads the Cubes by the columns it knows,
+ignores the new one,
+and ignores the setting `proxy.enabled` too, which it does not know,
+so it starts every configured proxy listener.
+A raise of `min_reader` would keep nothing out that matters:
+the older binary that a downgrade serves would run the proxy all the same,
+and no row it reads or writes is wrong for it.
+The column is in the restore scope `cubes` with the rest of the row.
+The down part, `0304_cubes_proxy_enabled.down.sql`, drops the column,
+taking the file back to 303; it loses the Cubes' switches.
 
 Rules:
 

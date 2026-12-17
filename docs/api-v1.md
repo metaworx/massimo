@@ -1591,6 +1591,7 @@ without a store (`serve -addr`) the features that need one are left out.
 | `integration` | registered integrations (`/api/v1/integrations`) acting for their users (`X-MassimoHA-On-Behalf-Of`), `integration` and `acts_for` in `/api/v1/me` | yes | the release after 0.15.0-alpha.1 |
 | `log_after` | `after=<id>` on the log's routes, the forward cursor; an `id` on every line of the log kept in memory; `409` for a cursor beyond the newest line | no | the release after 0.16.0-alpha.1 |
 | `key_proof` | keys bound to their phone: `bind_key` at `POST …/tokens`, the header `X-Massimo-Key-Proof`, `401` `clock_off` ("A key bound to its phone") | yes | the release after 0.18.0-alpha.2 |
+| `proxy_switch` | the setting `proxy.enabled`, and a Cube's `proxy_enabled`, `proxy_stopped` and `proxy_fixed_by` | yes | the release after 0.18.0-alpha.3 |
 
 What a key may do is not here but in `GET /api/v1/me`.
 `node_id` is the box's identifier from its store (`node.id`,
@@ -5098,8 +5099,20 @@ while `address` is where it connects now),
 always true without an address),
 `proxy_address` and `proxy_serial` as stored (empty: the default),
 `proxy_listening` (the addresses its proxy listens on now),
-`proxy_failing` (its proxy listeners that do not listen, absent where none)
+`proxy_failing` (its proxy listeners that do not listen, absent where none),
+`proxy_enabled` (the Cube's own proxy switch, below),
+`proxy_stopped` and `proxy_fixed_by` (below)
 and `hidden` (the radio addresses hidden besides room 255).
+
+A Cube's proxy listener runs only where two switches are on:
+the setting `proxy.enabled` (see "Settings") and the Cube's own `proxy_enabled`,
+on by default and changed by `PUT /api/v1/cubes/{sn}` (below).
+`proxy_stopped` says which one keeps the Cube's listener stopped:
+`server` (the setting, also where both are off) or `cube` (this Cube's switch).
+It is absent where the listener runs, where the Cube has none,
+and where `-proxy` decides.
+`proxy_fixed_by` is `-proxy` where serve's command line fixes the listeners.
+The switches are then stored and stop nothing ([docs/proxy.md](proxy.md)).
 
 A proxy listener that cannot listen,
 on an address the host does not carry yet or a port in use,
@@ -5193,6 +5206,16 @@ so a typo is not taken for "no change".
 virtual wall thermostats (docs/proxy.md, "Virtual wall thermostats"),
 kept apart from the Cube's row and off by default;
 the Cube object says it as `proxy_virtual`.
+`"proxy_enabled": false` stops the Cube's proxy listener,
+`true` starts it again,
+at the address and with the discovery serial it had.
+A listener the switch stopped is kept as it was,
+not worked out again from the row.
+The Cube object says it as `proxy_enabled`,
+and `proxy_stopped` says why a listener is stopped.
+Stopping frees the port at once and closes the clients connected through it.
+The change is one `change` line of the audit, field `proxy_enabled`,
+and needs `cubes`.
 The row's `source` becomes `ui`, and the change applies at once:
 a new address reconnects,
 a new proxy address or serial restarts that Cube's proxy listener
@@ -5352,6 +5375,22 @@ the browser's own eye hidden either way;
 `GET /healthz` says it as `password_reveal`,
 since the sign-in reads it before anyone signs in,
 and System settings → Users has its switch (docs/ui.md).
+`proxy.enabled`, true by default,
+is the switch of every Cube proxy listener
+and applies at once ([docs/proxy.md](proxy.md)).
+Off stops every listener, frees its port,
+closes the clients connected through it and takes it out of the discovery answers.
+On starts again the listeners of the Cubes whose own `proxy_enabled` is on,
+each at the address and with the discovery serial it had.
+`in_effect` says whether the listeners are enabled.
+Where serve's `-proxy` fixes them, `fixed_by` is `-proxy`:
+the value is stored and stops nothing,
+and the next start without `-proxy` takes it,
+`in_effect` then saying whether a listener runs at all (`false` for `-proxy off`).
+It needs `settings`, as the other switches do.
+An integration that holds `settings` or `cubes` may stop the proxy too,
+and with it Home Assistant's own `maxcube` integration,
+which reads through it.
 `announce`, `auto` by default,
 says whether the server announces itself on the LAN by mDNS (README.md,
 "Server"): `on`, `off`, or `auto`, on unless it listens on a loopback address;
@@ -5412,8 +5451,8 @@ longer listed stay in the store and still resolve; the page only shows no row fo
 `{"stale_after": "36h", "refresh_interval": null}`,
 with `null` for the default and `"0"` to switch the refresh or the periodic discovery off.
 A number setting takes a JSON number, or the number as a string,
-`auth.password_login`, `integrations.requests`, `auth.keep_open`
-and `auth.password_reveal` `true` or `false`,
+`auth.password_login`, `integrations.requests`, `auth.keep_open`,
+`auth.password_reveal` and `proxy.enabled` `true` or `false`,
 `announce` `auto`, `on` or `off`, `update.channel` a name,
 `update.auto` `off` or `night`, `update.auto_window` a window as above,
 `serverbackup.time` a time `HH:MM`, `server.time_zone` a zone as above,
@@ -8541,6 +8580,9 @@ absent for a listener that answers no discovery (only one on the Cube port does,
 docs/proxy.md);
 one that does not listen has the fields of a Cube's `proxy_failing` (`GET /api/v1/cubes`),
 and is tried again.
+A listener a switch stopped is listed too, with `listening` false,
+`stopped_by` (`server` or `cube`, as the Cube's `proxy_stopped`),
+and the address and `discovery_serial` it starts again with.
 
 `proxy` is there when the request came from a trusted proxy:
 the scheme, host and port the proxy serves the server at.

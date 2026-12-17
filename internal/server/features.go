@@ -28,6 +28,7 @@ func (s *Server) featuresOf() map[string]string {
 		f["proxy_virtual"] = "1.0" // the Cube option proxy_virtual, kept in the store
 		f["integration"] = "1.0"   // registered integrations acting for their users, X-MassimoHA-On-Behalf-Of
 		f["key_proof"] = "1.0"     // keys bound to their phone: bind_key, X-Massimo-Key-Proof, 401 clock_off
+		f["proxy_switch"] = "1.0"  // the setting proxy.enabled and the Cube's proxy_enabled, proxy_stopped, proxy_fixed_by
 	}
 	return f
 }

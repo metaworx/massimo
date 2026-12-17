@@ -70,7 +70,7 @@ func (s *Server) listenProxy(addr string) (net.Listener, error) {
 // CubeFromRow is the configuration of a Cube row of the store.
 func CubeFromRow(row store.Cube) (CubeConfig, error) {
 	c := CubeConfig{Serial: row.Serial, Name: row.Name, Addr: row.Address, FollowDiscovery: row.FollowDiscovery, Source: row.Source,
-		ProxyAddress: row.ProxyAddress, ProxySerial: row.ProxySerial, StoreID: row.ID}
+		ProxyAddress: row.ProxyAddress, ProxySerial: row.ProxySerial, ProxyOff: row.ProxyOff, StoreID: row.ID}
 	for _, a := range row.Hidden {
 		rf, err := cube.ParseRFAddress(a)
 		if err != nil {
@@ -284,18 +284,22 @@ func (s *Server) ensureResponder() *proxy.Responder {
 	return r
 }
 
-// startProxy starts one proxy listener and reports whether it listens
-// now. The port is bound here once, so that the caller learns at once
-// whether it listens; a listener that cannot listen yet is in s.proxies
-// all the same, and tried again (runProxy). Only one that listens is in
-// the discovery replies and among the listening ones (proxyListening).
+// startProxy plans one proxy listener (planProxy) and reports whether
+// it listens now. The port is bound once, so that the caller learns at
+// once whether it listens; a listener that cannot listen yet is in
+// s.proxies all the same, and tried again (runProxy). Only one that
+// listens is in the discovery replies and among the listening ones
+// (proxyListening). Where a switch is off (proxy_switch.go) it is only
+// kept as a plan, and false.
 func (s *Server) startProxy(pl ProxyListener) bool {
 	rt, err := s.proxyRuntime(pl)
 	if err != nil {
 		s.log.Error("proxy listener not started", "addr", pl.Addr, "error", err)
 		return false
 	}
-	return s.startProxyOn(rt, pl)
+	s.proxySwitchMu.Lock()
+	defer s.proxySwitchMu.Unlock()
+	return s.planProxy(rt, pl)
 }
 
 // startProxyOn is startProxy for the runtime rt. A runtime removeCube
@@ -523,6 +527,10 @@ type proxyStatus struct {
 	Since           *time.Time     `json:"since,omitempty"`
 	NextTry         *time.Time     `json:"next_try,omitempty"`
 	Tries           int            `json:"tries,omitempty"`
+	// StoppedBy is the switch that keeps a planned listener stopped,
+	// "server" (proxy.enabled) or "cube" (the Cube's proxy_enabled);
+	// absent for one that runs or tries to (proxy_switch.go).
+	StoppedBy string `json:"stopped_by,omitempty"`
 }
 
 // failure returns a slot's failure, with s.proxyMu held; false while it
@@ -564,16 +572,40 @@ func (s *Server) proxyStatuses() []proxyStatus {
 		}
 		out = append(out, st)
 	}
+	for _, p := range s.proxyPlans {
+		if s.proxyRunning(p) || s.proxyAllowed(p.rt) {
+			continue
+		}
+		st := proxyStatus{Serial: p.rt.cubeSerial(), Addr: p.pl.Addr, StoppedBy: proxyStoppedCube}
+		if s.proxyDisabled.Load() {
+			st.StoppedBy = proxyStoppedServer
+		}
+		if p.pl.Discovery {
+			st.DiscoverySerial = cmp.Or(p.pl.DiscoverySerial, st.Serial)
+		}
+		out = append(out, st)
+	}
 	return out
+}
+
+// proxyRunning reports whether a plan has a run, with s.proxyMu held.
+func (s *Server) proxyRunning(p proxyPlan) bool {
+	for _, pr := range s.proxies {
+		if pr.rt == p.rt && pr.pl.Addr == p.pl.Addr {
+			return true
+		}
+	}
+	return false
 }
 
 // proxyAddress is the proxy address configured for a runtime.
 func (s *Server) proxyAddress(rt *runtime) string { return rt.config().ProxyAddress }
 
-// startCubeProxy starts the listener of a Cube configured through the
-// API: on its proxy address, or on the Cube port when it is the only
-// Cube and nothing else listens; with -proxy on the command line, the
-// listeners are left as they are.
+// startCubeProxy plans and starts the listener of a Cube configured
+// through the API: on its proxy address, or on the Cube port when it is
+// the only Cube and nothing else is planned; with -proxy on the command
+// line, the listeners are left as they are. The caller holds
+// s.proxySwitchMu.
 func (s *Server) startCubeProxy(rt *runtime) {
 	if s.opts.ProxyFixed {
 		return
@@ -581,10 +613,7 @@ func (s *Server) startCubeProxy(rt *runtime) {
 	cfg := rt.config()
 	addr := cfg.ProxyAddress
 	if addr == "" {
-		s.proxyMu.Lock()
-		others := len(s.proxies)
-		s.proxyMu.Unlock()
-		if others > 0 || len(s.runtimes()) != 1 {
+		if s.proxiesPlannedBesides(rt) || len(s.runtimes()) != 1 {
 			s.log.Warn("cube served without a proxy: other cubes are served and this one has no proxy address", "serial", rt.cubeSerial())
 			return
 		}
@@ -593,7 +622,7 @@ func (s *Server) startCubeProxy(rt *runtime) {
 	addr = withCubePort(addr)
 	_, port, _ := net.SplitHostPort(addr)
 	pl := ProxyListener{Serial: rt.cubeSerial(), Addr: addr, Discovery: port == strconv.Itoa(cubelan.CubePort), DiscoverySerial: cfg.ProxySerial}
-	s.startProxyOn(rt, pl)
+	s.planProxy(rt, pl)
 }
 
 // withCubePort adds the Cube's port to an address that has none.
@@ -622,7 +651,9 @@ func (s *Server) addCube(row store.Cube) (*runtime, error) {
 		return nil, err
 	}
 	s.startRuntime(rt)
+	s.proxySwitchMu.Lock()
 	s.startCubeProxy(rt)
+	s.proxySwitchMu.Unlock()
 	if addr == "" {
 		s.wakeDiscovery()
 	}
@@ -634,6 +665,7 @@ func (s *Server) addCube(row store.Cube) (*runtime, error) {
 func (s *Server) removeCube(rt *runtime) {
 	s.proxyMu.Lock()
 	rt.removed = true
+	s.dropProxyPlansLocked(rt)
 	s.proxyMu.Unlock()
 	s.stopProxies(rt)
 	s.stopRuntime(rt)

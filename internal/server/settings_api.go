@@ -112,6 +112,10 @@ var boolSettings = []boolSetting{
 	// The web UI's password fields offer their eye (AP MobileApp, D84-A);
 	// GET /healthz says it, for the sign-in before anyone is in.
 	{key: store.PasswordRevealKey, def: true},
+	// Every Cube proxy listener (proxy_switch.go): off stops them and
+	// their discovery answers, on starts those whose Cube's own switch is
+	// on. Where -proxy fixes the listeners it is stored and fixed_by says so.
+	{key: store.ProxyEnabledKey, def: true},
 }
 
 var durationSettings = []durationSetting{
@@ -241,7 +245,17 @@ func (s *Server) settingsView(r *http.Request) (map[string]settingView, error) {
 		if d.key == store.KeepOpenKey && v && s.authMode(r.Context()) != modeOpen {
 			inEffect = false // it counts only while the server has no regular users
 		}
-		out[d.key] = settingView{Value: strconv.FormatBool(v), Default: strconv.FormatBool(d.def), Set: ok, InEffect: strconv.FormatBool(inEffect), Applies: "now"}
+		fixedBy := ""
+		if d.key == store.ProxyEnabledKey {
+			// Where -proxy decides, the listeners run or not (-proxy off)
+			// whatever the setting says.
+			if fixedBy = s.proxyFixedBy(); fixedBy != "" {
+				inEffect = s.proxyEffective()
+			} else {
+				inEffect = !s.proxyDisabled.Load()
+			}
+		}
+		out[d.key] = settingView{Value: strconv.FormatBool(v), Default: strconv.FormatBool(d.def), Set: ok, InEffect: strconv.FormatBool(inEffect), Applies: "now", FixedBy: fixedBy}
 	}
 	tenant, err := st.TenantID()
 	if err != nil {
@@ -672,6 +686,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 			} else {
 				set(*wr.duration)
 			}
+		}
+		if wr.key == store.ProxyEnabledKey {
+			s.setProxySwitch(r.Context()) // as the store holds it now
 		}
 		if wr.key == store.WindowWarnKey || wr.key == store.WindowAlertKey {
 			s.loadWindowLimits(r.Context())
