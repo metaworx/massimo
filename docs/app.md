@@ -1363,9 +1363,10 @@ address.
   the app chooses again and moves the page to the way that holds, without
   loading it again.
   A certificate refused at a way at home, or in the moment after it was left,
-  is told to the user only where no other way holds, or where the page itself
-  was refused and the same way is all that is left; where another holds, the
-  page is moved to it, and loaded again if it was the page that was refused.
+  is told to the user where no other way holds, and where the same way comes
+  back, whatever was refused there, though not where the word came late from a
+  way just left; where another holds, the page is moved to it, and loaded again
+  if it was the page that was refused.
   Where no way holds, the page stays and says that the server cannot be reached.
   A way at home that the app first learns of while the page is shown is taken at
   the next such change or opening, and loads the page once more.

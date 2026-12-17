@@ -344,6 +344,20 @@ class RoutesTest {
         assertTrue("retired", (1..300).any { !s.atHome("s").also { home -> if (home) Thread.sleep(10) } })
     }
 
+    // A refused request of the page's, not the page, with the same way chosen again where its probe passes: told. Told
+    // not where the word came late from the way left.
+    @Test
+    fun aRefusalIsToldWhereNoOtherWayHolds() {
+        val home = Route(true, lan)
+        val other = Route(false, public)
+        assertTrue("none holds", tellRefusal(home, late = false, chosen = null))
+        assertTrue("the same way, a request of the page's", tellRefusal(home, late = false, chosen = home))
+        assertTrue("the same way, the page itself", tellRefusal(home, late = false, chosen = home))
+        assertFalse("another way holds", tellRefusal(home, late = false, chosen = other))
+        assertFalse("a word from the way left, the new one chosen again", tellRefusal(other, late = true, chosen = other))
+        assertTrue("a word from the way left, none holds", tellRefusal(other, late = true, chosen = null))
+    }
+
     @Test
     fun aServerForgottenLeavesTheOthersTheirWays() {
         val other = "https://other.example.invalid/"

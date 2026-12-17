@@ -138,6 +138,16 @@ object Routes {
     }
 }
 
+/**
+ * tellRefusal says whether the user is told of a certificate refused on the way [refusedOn], at home or just after it,
+ * once the way [chosen] was chosen anew: where none holds, and where the same one comes back, the certificate having
+ * been refused at it, whatever was refused: a request of the page's, a link's, or the page itself. Not where the word
+ * came [late], from a way left a moment ago, and the way taken since is the one that comes back, nor where another
+ * holds.
+ */
+internal fun tellRefusal(refusedOn: Route?, late: Boolean, chosen: Route?): Boolean =
+    chosen == null || chosen == refusedOn && !late
+
 /** Net is the network a route is taken on, so that its tunnels end with it: a stale one reaches nothing. */
 interface Net {
     /** key tells one network from another. */

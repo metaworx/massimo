@@ -643,9 +643,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     val here = bridge.opened?.id == o.id && shown == o.origin
                     val refused = refusal?.takeIf { here && it.id == o.id }
-                    // told where no way holds, or where the page itself was refused and no other way does, which alone
-                    // could load it
-                    if (refused != null && (way == null || refused.page && way == refused.way)) return@post tellRefusal()
+                    // told where no other way holds
+                    if (refused != null && tellRefusal(refused.way, refused.late, way)) return@post tellRefusal()
                     refusal = null
                     if (way != null && here) {
                         (application as MassimoApp).route.move(s.id, publicUrl, way) {
@@ -665,7 +664,8 @@ class MainActivity : AppCompatActivity() {
 
     // Refusal is the certificate refused to the page of the server [id] on the way [way], at home: what the user is told
     // of it where no other way holds; [page] where the page itself was not loaded for it.
-    private data class Refusal(val id: String, val way: Route?, val page: Boolean, val title: String?, val message: String)
+    // [late] where the word came from a way left a moment ago.
+    private data class Refusal(val id: String, val way: Route?, val page: Boolean, val late: Boolean, val title: String?, val message: String)
 
     private fun tellRefusal() {
         val r = refusal ?: return
@@ -898,7 +898,8 @@ class MainActivity : AppCompatActivity() {
             if (app.route.atHome(now!!.id)) {
                 val page = error.url.substringBefore('#') == view.url?.substringBefore('#')
                 val first = refusal == null
-                refusal = refusal?.let { it.copy(page = it.page || page) } ?: Refusal(now.id, way, page, title, message)
+                val late = way?.home != true
+                refusal = refusal?.let { it.copy(page = it.page || page, late = it.late && late) } ?: Refusal(now.id, way, page, late, title, message)
                 if (first && !recheck()) tellRefusal()
                 return
             }
