@@ -1,0 +1,739 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 The Massimo Authors
+#
+# The F-Droid repository made and signed with throwaway keys from releases
+# of a gh of the test's own, and checked (`make fdroid-test`, CI's "Debian
+# package" job; AP MobileApp v2.0, Block 23): which releases D176-E's rule
+# keeps, from a table of tags; the repository publish.sh makes from small
+# APKs made and signed here, and the index it writes; what publish.sh and
+# sign.sh refuse (an APK of another signer, another package, a sum that
+# SHA256SUMS does not name, a SHA256SUMS the release key did not sign, a key
+# that is not the committed one, an index that is not the releases', the size
+# limit); the signed result read back (entry.jar and index-v1.jar, signed by
+# the certificate) and the signed index asset, from which a site could serve
+# the repository again. No key of the project's is used.
+#
+# Needs a JDK 17 or later (keytool, jarsigner, jar; JAVA_HOME's, else the
+# PATH's), the Android SDK's build-tools 36.0.0 (aapt2, apksigner, as
+# app-sign.sh finds them: BUILD_TOOLS, or ANDROID_HOME, which is
+# $HOME/Android/Sdk where it is not set) and a platform's android.jar
+# (ANDROID_JAR, or the newest under ANDROID_HOME/platforms), openssl, jq and
+# python3. fdroidserver is installed from requirements.txt, with its hashes,
+# into a virtual environment in the test's temporary directory, which needs
+# the network; FDROID_VENV names a virtual environment that has it already.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+here=$root/packaging/fdroid
+work=$(mktemp -d)
+# FDROID_TEST_KEEP=1 keeps the temporary directory, to read what a failure left.
+trap '[ -n "${FDROID_TEST_KEEP:-}" ] && echo "fdroid test: $work kept" || rm -rf "${work:?}"' EXIT
+
+fail() {
+	echo "FAIL: $*" >&2
+	exit 1
+}
+
+# 1. What the test runs on.
+if [ -n "${JAVA_HOME:-}" ]; then
+	PATH=$JAVA_HOME/bin:$PATH
+fi
+: "${ANDROID_HOME:=$HOME/Android/Sdk}"
+export ANDROID_HOME
+export BUILD_TOOLS=${BUILD_TOOLS:-$ANDROID_HOME/build-tools/36.0.0}
+bt=$BUILD_TOOLS
+android_jar=${ANDROID_JAR:-$(find "$ANDROID_HOME/platforms" -name android.jar 2>/dev/null | sort -V | tail -n 1)}
+for tool in keytool jarsigner jar openssl jq python3 "$bt/aapt2" "$bt/apksigner"; do
+	command -v "$tool" >/dev/null || fail "$tool is not installed (packaging/fdroid/test.sh, the head of the file)"
+done
+[ -f "$android_jar" ] || fail "no android.jar under $ANDROID_HOME/platforms: set ANDROID_JAR"
+if [ -n "${FDROID_VENV:-}" ]; then
+	venv=$FDROID_VENV
+else
+	venv=$work/venv
+	python3 -m venv "$venv"
+	"$venv/bin/pip" install --disable-pip-version-check -q --timeout 120 --retries 5 --require-hashes -r "$here/requirements.txt"
+fi
+FDROID=$venv/bin/fdroid
+export FDROID
+pinned=$(sed -n 's/^fdroidserver==//p' "$here/requirements.in")
+[ "$("$FDROID" --version)" = "$pinned" ] || fail "fdroid is $("$FDROID" --version), requirements.in pins $pinned"
+
+# 2. Throwaway keys: the app's, another signer's, the repository's and a
+# second one that is not the committed one, and two Ed25519 release keys.
+keys=$work/keys
+mkdir "$keys"
+APP_KS_PASS=app-$(openssl rand -hex 8)
+FDROID_KS_PASS=fdroid-$(openssl rand -hex 8)
+export APP_KS_PASS FDROID_KS_PASS
+genkey() { # <name> <alias> <password variable>
+	keytool -genkeypair -alias "$2" -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Massimo CI $1" \
+		-storetype PKCS12 -keystore "$keys/$1.p12" -storepass:env "$3" >/dev/null 2>&1
+	keytool -exportcert -rfc -alias "$2" -keystore "$keys/$1.p12" -storetype PKCS12 -storepass:env "$3" \
+		-file "$keys/$1.pem" >/dev/null 2>&1
+}
+genkey app massimo APP_KS_PASS
+genkey other massimo APP_KS_PASS
+genkey fdroid fdroid FDROID_KS_PASS
+genkey fdroid2 fdroid FDROID_KS_PASS
+for k in release release2; do
+	openssl genpkey -algorithm ed25519 -out "$keys/$k.key" 2>/dev/null
+	openssl pkey -in "$keys/$k.key" -pubout -out "$keys/$k.pem" 2>/dev/null
+done
+cert_sha() { openssl x509 -in "$1" -outform DER | sha256sum | cut -d' ' -f1; }
+app_sum=$(cert_sha "$keys/app.pem")
+fdroid_sum=$(cert_sha "$keys/fdroid.pem")
+export APP_SUM=$app_sum
+
+# 3. Choosing the releases: the table of tags. Each row is the tags the
+# releases with an app have, then the tags chosen, the newest first.
+choose() { "$here/choose-versions.sh" "$@" | tr '\n' ' ' | sed 's/ $//'; }
+table() { # <tags> | <chosen>
+	local tags=${1%% | *} want=${1##* | } got
+	# shellcheck disable=SC2086
+	got=$(choose $tags)
+	[ "$got" = "$want" ] || fail "the tags $tags give $got, not $want"
+}
+# alphas alone: the newest of each minor, no stable release to leave any out
+table "v0.17.0-alpha.1 v0.18.0-alpha.1 v0.18.0-alpha.2 v0.18.0-alpha.3 | v0.18.0-alpha.3 v0.17.0-alpha.1"
+# a version's alpha, beta and rc come in semantic order, the numbers as numbers
+table "v0.18.0-alpha.9 v0.18.0-alpha.10 v0.18.0-alpha.2 | v0.18.0-alpha.10"
+table "v0.18.0-rc.1 v0.18.0-beta.2 v0.18.0-alpha.10 | v0.18.0-rc.1"
+# a first stable release leaves out the pre-releases of its own version
+table "v0.18.0-alpha.3 v0.18.0-beta.1 v0.18.0-rc.1 v0.18.0 | v0.18.0"
+# a pre-release older than the newest stable release is left out, an older
+# stable one stands for its minor
+table "v0.17.0-alpha.1 v0.17.0 v0.18.0-alpha.1 v0.18.0 v0.18.1 | v0.18.1 v0.17.0"
+# a patch of a stable release: the newest of the minor
+table "v0.18.0 v0.18.1 v0.18.2 | v0.18.2"
+# the numbers of a version compare as numbers, not as text
+table "v0.18.9 v0.18.10 v0.18.2 | v0.18.10"
+table "v0.9.0 v0.10.0 v0.2.0 | v0.10.0 v0.9.0 v0.2.0"
+table "v9.0.0 v10.0.0 | v10.0.0 v9.0.0"
+# the next line's alphas come in above the stable line, as unstable updates
+table "v0.18.0 v0.18.1 v0.19.0-alpha.1 v0.19.0-alpha.2 v0.17.3 v0.17.3-rc.1 | v0.19.0-alpha.2 v0.18.1 v0.17.3"
+# the newest stable release stays, since it is the suggested version, where
+# a later patch's pre-release is the newest of its minor
+table "v0.18.0 v0.18.1-rc.1 | v0.18.1-rc.1 v0.18.0"
+# every minor of the highest major, the newest of an earlier major alone
+table "v1.2.0 v1.2.1 v1.1.0 v1.0.5 v0.18.2 v0.18.1 v0.17.0 | v1.2.1 v1.1.0 v1.0.5 v0.18.2"
+# a second major whose first versions are pre-releases keeps the older major's newest
+table "v1.0.0-alpha.1 v0.18.5 v0.18.4 | v1.0.0-alpha.1 v0.18.5"
+# only numbered releases count: no release/devel, no v1.2, no stray names;
+# v0.1.0-alpha.1 is older than the stable v1.2.3
+table "release/devel release/nightly v1.2 verification-test v1..2-alpha.1 v1.2.3-rc v0.1.0-alpha.1 v1.2.3 | v1.2.3"
+# a second major's alpha keeps the first major's newest stable release
+table "v1.0.0-alpha.1 v0.1.0 | v1.0.0-alpha.1 v0.1.0"
+[ -z "$(choose release/devel v1.2)" ] || fail "choose-versions.sh chose something where no tag is a release"
+echo "fdroid test: the table of tags: ok"
+
+# 4. APKs made and signed here: a manifest linked by aapt2 against a
+# platform's android.jar, signed by app-sign.sh as the release signs the app.
+apkdir=$work/apks
+mkdir "$apkdir"
+# The signer is app (the committed certificate's key), other, both (a v2
+# signature of those two keys) or v2only (the app's, with no v3 signature).
+mkapk() { # <package> <versionCode> <versionName> <signer: app|other|both|v2only> [<padding in KiB>]
+	local pkg=$1 code=$2 name=$3 signer=$4 pad=${5:-0} out
+	out=$apkdir/$signer-$pkg-$code-$pad.apk
+	[ ! -f "$out" ] || { echo "$out"; return; }
+	cat >"$apkdir/AndroidManifest.xml" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$pkg"
+    android:versionCode="$code" android:versionName="$name">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
+    <application android:label="Massimo" />
+</manifest>
+EOF
+	"$bt/aapt2" link --manifest "$apkdir/AndroidManifest.xml" -I "$android_jar" -o "$apkdir/unsigned.apk"
+	if [ "$pad" -gt 0 ]; then
+		python3 -I - "$apkdir/unsigned.apk" "$pad" <<'PY'
+import os
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1], "a") as z:
+    z.writestr("assets/padding.bin", os.urandom(1024 * int(sys.argv[2])), zipfile.ZIP_STORED)
+PY
+	fi
+	case "$signer" in
+	app | other) "$root/packaging/app-sign.sh" apk "$apkdir/unsigned.apk" "$out" "$keys/$signer.p12" massimo "$keys/$signer.pem" >/dev/null ;;
+	both)
+		"$bt/apksigner" sign --ks "$keys/app.p12" --ks-key-alias massimo --ks-pass env:APP_KS_PASS \
+			--next-signer --ks "$keys/other.p12" --ks-key-alias massimo --ks-pass env:APP_KS_PASS \
+			--min-sdk-version 26 --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false \
+			--v4-signing-enabled false --out "$out" "$apkdir/unsigned.apk"
+		;;
+	v2only)
+		"$bt/apksigner" sign --ks "$keys/app.p12" --ks-key-alias massimo --ks-pass env:APP_KS_PASS \
+			--min-sdk-version 26 --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false \
+			--v4-signing-enabled false --out "$out" "$apkdir/unsigned.apk"
+		;;
+	*) fail "mkapk: no signer $signer" ;;
+	esac
+	rm -f "$apkdir/unsigned.apk"
+	echo "$out"
+}
+# The versionCode of a release as app-version.sh counts it, MMmmPPbbbb, the
+# last four digits made up here: a pre-release below its release.
+code_of() { # <tag>
+	local re='^v([0-9]+)\.([0-9]+)\.([0-9]+)(-([a-z]+)\.([0-9]+))?$' n=300
+	[[ "$1" =~ $re ]] || fail "$1 is no tag"
+	case "${BASH_REMATCH[5]:-}" in
+	alpha) n=$((10 + BASH_REMATCH[6])) ;;
+	beta) n=$((100 + BASH_REMATCH[6])) ;;
+	rc) n=$((200 + BASH_REMATCH[6])) ;;
+	esac
+	echo $((BASH_REMATCH[1] * 100000000 + BASH_REMATCH[2] * 1000000 + BASH_REMATCH[3] * 10000 + n))
+}
+
+# 5. A gh of the test's own: the releases of $STUB_DIR, one directory a
+# release holding the files it has as assets (a file .draft makes it a draft;
+# the tags are in the file tags, since a tag may hold a slash). It answers
+# what the scripts ask: the list of releases, through the jq filter they pass
+# (so that the filter is the scripts' own), and the download of assets.
+mkdir "$work/bin"
+cat >"$work/bin/gh" <<'GH'
+#!/usr/bin/env bash
+# gh for the F-Droid checks: the releases of $STUB_DIR.
+set -euo pipefail
+printf '%s\n' "$*" >>"$STUB_LOG"
+cmd="$1 ${2:-}" jq="" dir="" patterns=() tag="${3:-}" repo=metaworx/massimo
+shift
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--jq) jq=$2; shift ;;
+	--dir) dir=$2; shift ;;
+	--pattern) patterns+=("$2"); shift ;;
+	--repo) repo=$2; shift ;;
+	esac
+	shift
+done
+dir_of() { echo "$STUB_DIR/releases/${1//\//_}"; }
+case "$cmd" in
+"api --paginate")
+	while IFS= read -r t; do
+		d=$(dir_of "$t")
+		draft=false
+		[ ! -e "$d/.draft" ] || draft=true
+		names=$(cd "$d" && ls)
+		# shellcheck disable=SC2086
+		jq -nc --arg tag "$t" --argjson draft "$draft" --arg base "https://example.invalid/$repo/releases/download/$t" \
+			'{tag_name: $tag, draft: $draft, assets: ($ARGS.positional | map({name: ., browser_download_url: ($base + "/" + .)}))}' --args $names
+	done <"$STUB_DIR/tags" | jq -s '.' | jq -r "$jq"
+	;;
+"release download")
+	d=$(dir_of "$tag")
+	[ -d "$d" ] || { echo "release not found" >&2; exit 1; }
+	found=0
+	for f in "$d"/*; do
+		for p in "${patterns[@]}"; do
+			# shellcheck disable=SC2053
+			if [[ "$(basename "$f")" == $p ]]; then
+				cp "$f" "$dir/"
+				found=1
+			fi
+		done
+	done
+	[ "$found" = 1 ] || { echo "no assets match the file pattern" >&2; exit 1; }
+	;;
+*) echo "gh stub: $cmd" >&2; exit 1 ;;
+esac
+GH
+chmod +x "$work/bin/gh"
+export PATH=$work/bin:$PATH STUB_LOG=$work/gh.log
+: >"$STUB_LOG"
+
+new_stub() { # <name>: an empty set of releases
+	mkdir -p "$work/stub-$1/releases"
+	: >"$work/stub-$1/tags"
+	echo "$work/stub-$1"
+}
+# add_release <stub> <tag> [<apk> [<release key> [<the sum SHA256SUMS names>]]]:
+# a release with the app: the APK, a SHA256SUMS that names it, and the
+# signature of a release key, base64 as release.yml writes it. Without an
+# APK, a release without an app: SHA256SUMS of other files alone.
+add_release() {
+	local stub=$1 tag=$2 apk=${3:-} key=${4:-release} named=${5:-} d
+	d=$stub/releases/${tag//\//_}
+	rm -rf "$d"
+	mkdir -p "$d"
+	grep -qxF "$tag" "$stub/tags" || echo "$tag" >>"$stub/tags"
+	printf '%s  massimo_%s_linux_amd64.tar.gz\n' "$(printf '%s' "$tag" | sha256sum | cut -d' ' -f1)" "${tag#v}" >"$d/SHA256SUMS"
+	if [ -n "$apk" ]; then
+		cp "$apk" "$d/massimo-android.apk"
+		printf '%s  massimo-android.apk\n' "${named:-$(sha256sum "$apk" | cut -d' ' -f1)}" >>"$d/SHA256SUMS"
+	fi
+	resign "$d" "$key"
+}
+# resign <release directory> [<release key>]: the signature of the directory's
+# SHA256SUMS, base64 as release.yml writes it.
+resign() {
+	openssl pkeyutl -sign -inkey "$keys/${2:-release}.key" -rawin -in "$1/SHA256SUMS" | base64 -w0 >"$1/SHA256SUMS.sig"
+	echo >>"$1/SHA256SUMS.sig"
+}
+publish() { # <out> [<publish.sh options>]
+	local out=$1
+	shift
+	"$here/publish.sh" --out "$out" --cert "$keys/fdroid.pem" --app-cert "$keys/app.pem" \
+		--release-key "$keys/release.pem" "$@"
+}
+sign() { # <in> <out> [<sign.sh options>]
+	local in=$1 out=$2
+	shift 2
+	"$here/sign.sh" --in "$in" --out "$out" --keystore "$keys/fdroid.p12" --cert "$keys/fdroid.pem" \
+		--app-cert "$keys/app.pem" --release-key "$keys/release.pem" "$@"
+}
+# refuses <what> <the message it must give> <command...>: the command fails,
+# saying why, and the why is the one named; a refusal for another reason
+# proves nothing about this check.
+refuses() {
+	local what=$1 message=$2
+	shift 2
+	if "$@" >"$work/refused.out" 2>&1; then
+		cat "$work/refused.out" >&2
+		fail "$what was accepted"
+	fi
+	grep -q -- "$message" "$work/refused.out" || {
+		cat "$work/refused.out" >&2
+		fail "$what was refused, but not with '$message'"
+	}
+}
+
+# 6. The releases of a repository: alphas of 0.18 and 0.17, a 0.17 stable
+# release and its patch, a release without an app, which is newer than the
+# rest of its line, the rolling releases (which a numbered rule must not take,
+# though they carry an APK) and a draft.
+app_apk() { mkapk ch.metaworx.massimo "$(code_of "$1")" "${1#v}" app "${2:-0}"; }
+good=$(new_stub good)
+for tag in v0.17.0-alpha.1 v0.17.0 v0.17.1 v0.18.0-alpha.1 v0.18.0-alpha.2 v0.18.0-alpha.3; do
+	add_release "$good" "$tag" "$(app_apk "$tag")"
+done
+add_release "$good" v0.18.0-alpha.4
+add_release "$good" release/devel "$(app_apk v0.99.0-alpha.1)"
+add_release "$good" v0.19.0-alpha.1 "$(app_apk v0.19.0-alpha.1)"
+touch "$good/releases/v0.19.0-alpha.1/.draft"
+export STUB_DIR=$good
+
+pub=$work/pub
+: >"$STUB_LOG"
+publish "$pub" >"$work/publish.out"
+cat "$work/publish.out"
+# Version choice, D176-E: the newest stable release (v0.17.1, the newest of
+# its minor 17, which also leaves out v0.17.0 and v0.17.0-alpha.1 as older
+# than it) and the 0.18 line's newest alpha, above it; neither a release
+# without the app, nor a rolling release, nor a draft is taken.
+code_stable=$(code_of v0.17.1)
+code_alpha=$(code_of v0.18.0-alpha.3)
+want_apks="ch.metaworx.massimo_$code_alpha.apk ch.metaworx.massimo_$code_stable.apk"
+[ "$(cut -f1 "$pub/apks.tsv" | sort | tr '\n' ' ' | sed 's/ $//')" = "$(echo "$want_apks" | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')" ] ||
+	fail "apks.tsv lists $(cut -f1 "$pub/apks.tsv" | tr '\n' ' ')not $want_apks"
+if grep -E '^release download ' "$STUB_LOG" | grep -Ev '^release download (v0\.17\.1|v0\.18\.0-alpha\.3) '; then
+	fail "publish.sh took a release that the rule leaves out, or one without the app, or a draft"
+fi
+while IFS=$'\t' read -r path sum url; do
+	[ "$(sha256sum "$pub/repo/$path" | cut -d' ' -f1)" = "$sum" ] || fail "apks.tsv: $path is not the file with the sum $sum"
+	case "$path" in
+	*_"$code_stable".apk) tag=v0.17.1 ;;
+	*) tag=v0.18.0-alpha.3 ;;
+	esac
+	[ "$url" = "https://example.invalid/metaworx/massimo/releases/download/$tag/massimo-android.apk" ] ||
+		fail "apks.tsv: $path comes from $url, not release $tag"
+done <"$pub/apks.tsv"
+# What is in repo/: the index files, the APKs, the icons; nothing of the
+# build host and nothing unsigned that is not to be signed.
+for f in entry.json index-v1.json index-v2.json icons/icon.png; do
+	[ -s "$pub/repo/$f" ] || fail "publish.sh wrote no repo/$f"
+done
+for f in index.xml index_unsigned.jar index.jar index.html status diff entry.jar index-v1.jar; do
+	[ ! -e "$pub/repo/$f" ] || fail "publish.sh left repo/$f"
+done
+cmp -s "$root/internal/server/ui/brand/tile-192.png" "$pub/repo/icons/icon.png" || fail "the repository's icon is not the mark's tile"
+# The index: the two versions, the newer one marked as an update beyond the
+# suggested version (what F-Droid's app offers beta-minded users only), its
+# address, the app's name and the texts of both locales, as they are kept.
+python3 -I - "$pub/repo" "$code_stable" "$code_alpha" "$here/../../app/android/fastlane/metadata/android" <<'PY' || fail "the index is not the one the releases give (above)"
+import hashlib
+import json
+import os
+import sys
+
+repo, stable, alpha, texts = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
+entry = json.load(open(repo + "/entry.json"))
+raw = open(repo + "/index-v2.json", "rb").read()
+assert entry["index"] == {"name": "/index-v2.json", "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw), "numPackages": 1}, entry
+v2 = json.loads(raw)
+assert v2["repo"]["address"] == "https://massimo.metaworx.ch/fdroid/repo", v2["repo"]
+pkg = v2["packages"]["ch.metaworx.massimo"]
+versions = {v["manifest"]["versionCode"]: v for v in pkg["versions"].values()}
+assert sorted(versions) == [stable, alpha], sorted(versions)
+assert "releaseChannels" not in versions[stable], versions[stable]
+assert versions[alpha]["releaseChannels"] == ["Beta"], versions[alpha]
+for v in versions.values():
+    assert v["manifest"]["signer"]["sha256"] == [os.environ["APP_SUM"]], v["manifest"]
+meta = pkg["metadata"]
+assert meta["license"] == "AGPL-3.0-or-later", meta
+
+
+def text(locale, name):
+    return open("%s/%s/%s.txt" % (texts, locale, name), encoding="utf-8").read()
+
+
+for locale in ("en-US", "de-DE"):
+    assert meta["name"][locale] == text(locale, "title").strip(), (locale, meta["name"])
+    assert meta["summary"][locale] == text(locale, "short_description").strip(), (locale, meta["summary"])
+    assert meta["description"][locale] == text(locale, "full_description"), (locale, "description")
+v1 = json.load(open(repo + "/index-v1.json"))
+assert v1["apps"][0]["suggestedVersionCode"] == str(stable), v1["apps"][0]
+assert v1["apps"][0].get("suggestedVersionName") == "0.17.1", v1["apps"][0]
+assert v1["requests"] == {"install": [], "uninstall": []}, v1["requests"]
+assert sorted(p["versionCode"] for p in v1["packages"]["ch.metaworx.massimo"]) == [stable, alpha]
+PY
+echo "fdroid test: the repository publish.sh makes: ok"
+
+# 7. What publish.sh refuses, each with its own reason, and nothing left
+# behind: an APK of another signer, another package, a sum that SHA256SUMS
+# does not name, a SHA256SUMS the release key did not sign, no signature at
+# all, the size limit, a text beyond F-Droid's limit.
+tag=v0.18.0-alpha.3
+name=${tag#v}
+code=$(code_of "$tag")
+nothing() { [ ! -e "$1" ] || fail "a refused run left $1"; }
+bad=$(new_stub signer)
+add_release "$bad" "$tag" "$(mkapk ch.metaworx.massimo "$code" "$name" other)"
+STUB_DIR=$bad refuses "an APK of another signer" "is signed by the certificate" publish "$work/r1"
+nothing "$work/r1"
+bad=$(new_stub package)
+add_release "$bad" "$tag" "$(mkapk ch.example.other "$code" "$name" app)"
+STUB_DIR=$bad refuses "an APK of another package" "is the package ch.example.other" publish "$work/r2"
+nothing "$work/r2"
+bad=$(new_stub sum)
+add_release "$bad" "$tag" "$(app_apk "$tag")" release "$(printf 'another file' | sha256sum | cut -d' ' -f1)"
+STUB_DIR=$bad refuses "an APK that SHA256SUMS does not name by its sum" "SHA256SUMS names" publish "$work/r3"
+nothing "$work/r3"
+bad=$(new_stub foreignkey)
+add_release "$bad" "$tag" "$(app_apk "$tag")" release2
+STUB_DIR=$bad refuses "a SHA256SUMS of a foreign key" "not the release key's" publish "$work/r4"
+nothing "$work/r4"
+bad=$(new_stub nosig)
+add_release "$bad" "$tag" "$(app_apk "$tag")"
+rm "$bad/releases/$tag/SHA256SUMS.sig"
+STUB_DIR=$bad refuses "a release without a signature" "no SHA256SUMS with a signature" publish "$work/r5"
+nothing "$work/r5"
+bad=$(new_stub big)
+# two minors, so that both are kept: 1.4 MiB of APKs together
+for t in v0.17.0-alpha.1 v0.18.0-alpha.3; do
+	add_release "$bad" "$t" "$(app_apk "$t" 700)"
+done
+STUB_DIR=$bad publish "$work/r6" --max-size-mb 2 >/dev/null || fail "publish.sh refused APKs of 1.4 MiB under a limit of 2 MiB"
+STUB_DIR=$bad refuses "APKs above the size limit" "above the limit of 1 MiB" publish "$work/r7" --max-size-mb 1
+nothing "$work/r7"
+bad=$(new_stub twice)
+add_release "$bad" "$tag" "$(app_apk "$tag")"
+printf '%s  massimo-android.apk\n' "$(printf 'another' | sha256sum | cut -d' ' -f1)" >>"$bad/releases/$tag/SHA256SUMS"
+resign "$bad/releases/$tag"
+STUB_DIR=$bad refuses "a SHA256SUMS that names the app twice" "exactly once" publish "$work/r14"
+nothing "$work/r14"
+bad=$(new_stub never)
+add_release "$bad" "$tag" "$(app_apk "$tag")"
+sed -i '/massimo-android\.apk$/d' "$bad/releases/$tag/SHA256SUMS"
+resign "$bad/releases/$tag"
+STUB_DIR=$bad refuses "a SHA256SUMS that does not name the app" "exactly once" publish "$work/r15"
+nothing "$work/r15"
+bad=$(new_stub twosigners)
+add_release "$bad" "$tag" "$(mkapk ch.metaworx.massimo "$code" "$name" both)"
+STUB_DIR=$bad refuses "an APK of two signers" "has 2 signers" publish "$work/r11"
+nothing "$work/r11"
+bad=$(new_stub v2only)
+add_release "$bad" "$tag" "$(mkapk ch.metaworx.massimo "$code" "$name" v2only)"
+STUB_DIR=$bad refuses "an APK with no v3 signature" "carries no v3 signature" publish "$work/r12"
+nothing "$work/r12"
+bad=$(new_stub samecode)
+for t in v0.17.0-alpha.1 v0.18.0-alpha.3; do
+	add_release "$bad" "$t" "$(mkapk ch.metaworx.massimo "$code" "$name" app)"
+done
+STUB_DIR=$bad refuses "two releases of one versionCode" "have the same versionCode" publish "$work/r13"
+nothing "$work/r13"
+bad=$(new_stub empty)
+add_release "$bad" v0.16.0-alpha.1
+STUB_DIR=$bad refuses "a repository of no app" "carries massimo-android.apk" publish "$work/r8"
+refuses "a certificate that is no RSA key's" "RSA key" publish "$work/r9" --cert "$keys/release.pem"
+refuses "an output directory that holds a repository" "holds a repository already" publish "$pub"
+mkdir -p "$work/long-texts"
+cp -R "$root/app/android/fastlane/metadata/android/." "$work/long-texts/"
+head -c 4100 /dev/zero | tr '\0' 'x' >"$work/long-texts/de-DE/full_description.txt"
+refuses "a text beyond F-Droid's limit" "limit is 4000" publish "$work/r10" --metadata "$work/long-texts"
+for s in publish sign; do
+	"$here/$s.sh" --help >/dev/null 2>&1 && fail "$s.sh --help exits 0"
+	[ "$("$here/$s.sh" --help >/dev/null 2>&1; echo $?)" = 2 ] || fail "$s.sh --help does not exit 2"
+done
+echo "fdroid test: what publish.sh refuses: ok"
+
+# 8. Alphas alone: no stable release, so no suggested version is named and
+# F-Droid marks nothing as unstable.
+bad=$(new_stub alphas)
+for t in v0.17.0-alpha.1 v0.18.0-alpha.1 v0.18.0-alpha.2 v0.18.0-alpha.3; do
+	add_release "$bad" "$t" "$(app_apk "$t")"
+done
+STUB_DIR=$bad publish "$work/alphas" >/dev/null
+python3 -I - "$work/alphas/repo" "$(code_of v0.17.0-alpha.1)" "$code" <<'PY' || fail "the index of alphas alone is not the one without a suggested version"
+import json
+import sys
+
+repo, first, last = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+v2 = json.load(open(repo + "/index-v2.json"))
+versions = v2["packages"]["ch.metaworx.massimo"]["versions"].values()
+assert sorted(v["manifest"]["versionCode"] for v in versions) == [first, last]
+assert not any("releaseChannels" in v for v in versions), "a version is marked unstable"
+v1 = json.load(open(repo + "/index-v1.json"))
+assert v1["apps"][0]["suggestedVersionCode"] == str(last), v1["apps"][0]
+assert "suggestedVersionName" not in v1["apps"][0], v1["apps"][0]
+PY
+echo "fdroid test: alphas alone: ok"
+
+# 9. Signing. The first job's repository, checked again and signed; the key
+# of the keystore is the certificate given, and the result reads back.
+digest() { (cd "$1" && find . -type f | sort | xargs sha256sum); }
+before=$(digest "$pub")
+signed=$work/signed
+asset=$work/massimo-fdroid-index.tar.gz
+sign "$pub" "$signed" --index-asset "$asset" >"$work/sign.out"
+cat "$work/sign.out"
+[ "$(digest "$pub")" = "$before" ] || fail "sign.sh changed what it was given"
+! grep -qF "$FDROID_KS_PASS" "$work/sign.out" || fail "sign.sh printed the keystore's password"
+want_files=$(printf '%s\n' fdroid/apks.tsv fdroid/repo/entry.jar fdroid/repo/entry.json fdroid/repo/icons/icon.png \
+	fdroid/repo/index-v1.jar fdroid/repo/index-v1.json fdroid/repo/index-v2.json \
+	"fdroid/repo/ch.metaworx.massimo_$code.apk" "fdroid/repo/ch.metaworx.massimo_$code_stable.apk" | sort)
+[ "$(cd "$signed" && find . -type f | sed 's#^\./##' | sort)" = "$want_files" ] ||
+	fail "sign.sh wrote $(cd "$signed" && find . -type f | sort | tr '\n' ' ')not $(echo "$want_files" | tr '\n' ' ')"
+
+# jarsigner holds a SHA1 signature of a jar to be disabled, which index-v1.jar
+# has by design, and exits 0 either way: its line is the verdict, with that
+# one rule lifted.
+printf 'jdk.jar.disabledAlgorithms=MD2, MD5, RSA keySize < 1024, DSA keySize < 1024\n' >"$work/jar.security"
+jar_verified() { # <jar>
+	jarsigner -verify -J-Djava.security.properties="$work/jar.security" "$1" 2>&1 | grep -qx 'jar verified\.'
+}
+jar_signer() { # <jar>: the SHA-256 of the signing certificate, of one signer
+	local report
+	report=$(keytool -printcert -jarfile "$1" 2>&1)
+	[ "$(grep -c '^Signer #[0-9]*:' <<<"$report")" = 1 ] || { echo none; return; }
+	sed -n 's/^[[:space:]]*SHA256: //p' <<<"$report" | tr -d ': ' | tr 'A-F' 'a-f'
+}
+repo_signed=$signed/fdroid/repo
+for j in entry index-v1; do
+	jar_verified "$repo_signed/$j.jar" || fail "jarsigner does not verify $j.jar"
+	[ "$(jar_signer "$repo_signed/$j.jar")" = "$fdroid_sum" ] || fail "$j.jar is not signed by the repository's certificate"
+	cmp -s <(python3 -I -c 'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))' "$repo_signed/$j.jar" "$j.json") \
+		"$repo_signed/$j.json" || fail "$j.jar does not hold $j.json"
+done
+[ "$fdroid_sum" != "$(cert_sha "$keys/fdroid2.pem")" ] || fail "the second repository key is the first"
+# index-v1.jar as the old clients read it: SHA1 digests, SHA1withRSA
+mkdir "$work/v1jar"
+python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$repo_signed/index-v1.jar" "$work/v1jar"
+grep -q '^SHA1-Digest: ' "$work/v1jar/META-INF/MANIFEST.MF" || fail "index-v1.jar's manifest has no SHA1 digest"
+grep -q '^SHA1-Digest-Manifest: ' "$work/v1jar/META-INF/FDROID.SF" || fail "index-v1.jar's signature file has no SHA1 digest of the manifest"
+openssl pkcs7 -inform DER -in "$work/v1jar/META-INF/FDROID.RSA" -print 2>/dev/null | grep -q 'algorithm: sha1 ' ||
+	fail "index-v1.jar is not signed with SHA1"
+# entry.jar by apksigner, the JAR signature alone, for the algorithms of Android 6 and 7
+report=$("$bt/apksigner" verify --min-sdk-version 23 --max-sdk-version 24 --verbose --print-certs "$repo_signed/entry.jar")
+grep -qx 'Verified using v1 scheme (JAR signing): true' <<<"$report" || fail "entry.jar has no valid JAR signature"
+# the JAR signature alone, which the clients of Android 6 and 7 read
+grep -qx 'Verified using v2 scheme (APK Signature Scheme v2): false' <<<"$report" || fail "entry.jar carries a v2 signature"
+grep -qx 'Verified using v3 scheme (APK Signature Scheme v3): false' <<<"$report" || fail "entry.jar carries a v3 signature"
+grep -qx "Signer #1 certificate SHA-256 digest: $fdroid_sum" <<<"$report" || fail "entry.jar's signer is not the repository's certificate"
+# the verdict is worth something: a jar whose content changed after the signing fails it
+python3 -I - "$repo_signed/entry.jar" "$work/entry-tampered.jar" <<'PY'
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], "w") as dst:
+    for item in src.infolist():
+        data = src.read(item.filename)
+        if item.filename == "entry.json":
+            data = data.replace(b'"numPackages"', b'"numPackagez"')
+        dst.writestr(item, data)
+PY
+if jar_verified "$work/entry-tampered.jar" || "$bt/apksigner" verify --min-sdk-version 23 --max-sdk-version 24 "$work/entry-tampered.jar" >/dev/null 2>&1; then
+	fail "a jar changed after its signing verifies"
+fi
+[ "$(jar_signer "$repo_signed/entry.jar")" != "$(cert_sha "$keys/fdroid2.pem")" ] || fail "entry.jar is signed by the second key"
+echo "fdroid test: the signed repository reads back: ok"
+
+# The index asset: the signed index without the APKs, and the list from which
+# a site fetches them; rebuilt here from the asset and the releases' URLs, it
+# is the signed repository.
+mkdir "$work/asset"
+tar -C "$work/asset" -xzf "$asset"
+[ "$(cd "$work/asset" && find . -type f | sed 's#^\./##' | sort | grep -c '\.apk$' || true)" = 0 ] || fail "the index asset holds APKs"
+if [ ! -s "$work/asset/fdroid/apks.tsv" ] || [ ! -s "$work/asset/fdroid/repo/entry.jar" ]; then
+	fail "the index asset lacks apks.tsv or entry.jar"
+fi
+cmp -s "$work/asset/fdroid/apks.tsv" "$pub/apks.tsv" || fail "the asset's apks.tsv is not publish.sh's"
+while IFS=$'\t' read -r path sum url; do
+	rel=${url#https://example.invalid/metaworx/massimo/releases/download/}
+	cp "$good/releases/${rel%/massimo-android.apk}/massimo-android.apk" "$work/asset/fdroid/repo/$path"
+	[ "$(sha256sum "$work/asset/fdroid/repo/$path" | cut -d' ' -f1)" = "$sum" ] || fail "the asset's list: $path is not the release's APK"
+done <"$work/asset/fdroid/apks.tsv"
+diff -r "$work/asset/fdroid/repo" "$signed/fdroid/repo" >/dev/null || fail "the repository rebuilt from the asset is not the signed one"
+echo "fdroid test: the index asset: ok"
+
+# 10. What sign.sh refuses. A keystore whose key is not the committed
+# certificate's signs nothing and leaves nothing; the first job's
+# repository altered in each way that could put something in is refused,
+# each for its own reason.
+sign_refused() { # <what> <message> <in> [<sign.sh options>]
+	local what=$1 message=$2 in=$3
+	shift 3
+	refuses "$what" "$message" sign "$in" "$work/refused-out" --index-asset "$work/refused.tar.gz" "$@"
+	nothing "$work/refused-out"
+	nothing "$work/refused.tar.gz"
+}
+sign_refused "a keystore of another key" "nothing signed" "$pub" --keystore "$keys/fdroid2.p12"
+FDROID_KS_PASS=not-the-password sign_refused "a wrong password" "is not read from" "$pub"
+sign_refused "a certificate that is no RSA key's" "RSA key" "$pub" --cert "$keys/release.pem"
+FDROID_KS_PASS='' sign_refused "an empty password" "FDROID_KS_PASS is empty" "$pub"
+sign_refused "a release key that did not sign SHA256SUMS" "not the release key's" "$pub" --release-key "$keys/release2.pem"
+sign_refused "a repository to be at another address" "the repository's address" "$pub" --repo-url https://other.example/fdroid/repo
+
+copy_in() { rm -rf "$work/in"; cp -R "$pub" "$work/in"; }
+patch_index() { # <in dir>: edits e (entry.json), v1 and v2 by the Python in $PATCH, entry.json taking index-v2.json's sum
+	python3 -I - "$1/repo" <<'PY'
+import hashlib
+import json
+import os
+import sys
+
+repo = sys.argv[1]
+e = json.load(open(repo + "/entry.json"))
+v1 = json.load(open(repo + "/index-v1.json"))
+v2 = json.load(open(repo + "/index-v2.json"))
+exec(os.environ["PATCH"])
+json.dump(v1, open(repo + "/index-v1.json", "w"))
+raw = json.dumps(v2).encode()
+open(repo + "/index-v2.json", "wb").write(raw)
+e["index"]["sha256"] = hashlib.sha256(raw).hexdigest()
+e["index"]["size"] = len(raw)
+json.dump(e, open(repo + "/entry.json", "w"))
+PY
+}
+copy_in
+echo ' ' >>"$work/in/repo/index-v2.json"
+refuses "a second signing into the same directory" "exists" sign "$pub" "$signed"
+sign_refused "an index that is not the one entry.json names" "is not the file entry.json names" "$work/in"
+copy_in
+PATCH='v2["packages"]["ch.example.evil"] = v2["packages"]["ch.metaworx.massimo"]' patch_index "$work/in"
+sign_refused "an index with another package" "not ch.metaworx.massimo alone" "$work/in"
+copy_in
+PATCH='v1["requests"]["uninstall"] = ["ch.example.victim"]' patch_index "$work/in"
+sign_refused "an index that asks a client to uninstall an app" "install or uninstall" "$work/in"
+copy_in
+PATCH='v2["repo"]["address"] = "https://other.example/fdroid/repo"; v1["repo"]["address"] = v2["repo"]["address"]' patch_index "$work/in"
+sign_refused "an index at another address" "the repository's address" "$work/in"
+copy_in
+PATCH='v2["repo"]["mirrors"] = [{"url": "https://other.example/fdroid/repo"}]' patch_index "$work/in"
+sign_refused "an index with a mirror" "or it names a mirror" "$work/in"
+copy_in
+PATCH='v1["repo"]["address"] = "https://other.example/fdroid/repo"' patch_index "$work/in"
+sign_refused "an index-v1 at another address" "index-v1.json: the repository's address" "$work/in"
+copy_in
+PATCH='v1["repo"]["mirrors"] = ["https://other.example/fdroid/repo"]' patch_index "$work/in"
+sign_refused "an index-v1 with a mirror" "index-v1.json: the repository's address" "$work/in"
+copy_in
+PATCH='e["index"]["name"] = "/index-v1.json"' patch_index "$work/in"
+sign_refused "an entry.json that names another index" "not /index-v2.json" "$work/in"
+copy_in
+PATCH='for v in v2["packages"]["ch.metaworx.massimo"]["versions"].values(): v["manifest"]["signer"]["sha256"] = ["0" * 64]' patch_index "$work/in"
+sign_refused "an index that names another signer" "not signed by the one certificate" "$work/in"
+copy_in
+PATCH='for p in v1["packages"]["ch.metaworx.massimo"]: p["signer"] = "0" * 64' patch_index "$work/in"
+sign_refused "an index-v1 that names another signer" "another sum or signer" "$work/in"
+copy_in
+PATCH='v1["apps"].append({"packageName": "ch.example.evil"})' patch_index "$work/in"
+sign_refused "an index-v1 with another app" "has apps other than" "$work/in"
+copy_in
+PATCH='v1["packages"]["ch.example.evil"] = []' patch_index "$work/in"
+sign_refused "an index-v1 with packages of another" "holds packages other than" "$work/in"
+copy_in
+PATCH='del v1["packages"]["ch.metaworx.massimo"][0]' patch_index "$work/in"
+sign_refused "an index-v1 that lacks an APK of the list" "index-v1.json lists" "$work/in"
+copy_in
+PATCH='vs = v2["packages"]["ch.metaworx.massimo"]["versions"]; del vs[next(iter(vs))]' patch_index "$work/in"
+sign_refused "an index-v2 that lacks an APK of the list" "index-v2.json lists" "$work/in"
+copy_in
+PATCH='vs = v2["packages"]["ch.metaworx.massimo"]["versions"]; vs["0" * 64] = dict(next(iter(vs.values())))' patch_index "$work/in"
+sign_refused "an index-v2 with a version of no sum of the list" "is not an APK of the list" "$work/in"
+copy_in
+PATCH='for v in v2["packages"]["ch.metaworx.massimo"]["versions"].values(): v["file"]["size"] += 1' patch_index "$work/in"
+sign_refused "an index-v2 that names another size" "has another size than the file" "$work/in"
+copy_in
+PATCH='e["diffs"] = {"1": {"name": "/diff/1.json"}}' patch_index "$work/in"
+sign_refused "an entry.json that names diffs" "names diffs" "$work/in"
+copy_in
+sed -i 's#/releases/download/v0.18.0-alpha.3/#/releases/download/devel/#' "$work/in/apks.tsv"
+sign_refused "a list that names an asset of no numbered release" "numbered release" "$work/in"
+copy_in
+cp "$work/in/repo/ch.metaworx.massimo_$code.apk" "$work/in/repo/ch.metaworx.massimo_1.apk"
+sign_refused "an APK in the repository that the list does not name" "not in apks.tsv" "$work/in"
+
+# An APK that the signed SHA256SUMS of its release do not name, whatever the
+# index says of it.
+swap_apk() { # <in dir> <apk name> <new apk file>: the file, its sums in the list and in both indexes
+	local in=$1 apk=$2 new=$3 old newsum
+	old=$(sha256sum "$in/repo/$apk" | cut -d' ' -f1)
+	newsum=$(sha256sum "$new" | cut -d' ' -f1)
+	cp "$new" "$in/repo/$apk"
+	sed -i "s/$old/$newsum/" "$in/apks.tsv"
+	OLD=$old NEW=$newsum SIZE=$(wc -c <"$new") PATCH='
+versions = v2["packages"]["ch.metaworx.massimo"]["versions"]
+for key in list(versions):
+    if versions[key]["file"]["sha256"] == os.environ["OLD"]:
+        version = versions.pop(key)
+        version["file"]["sha256"] = os.environ["NEW"]
+        version["file"]["size"] = int(os.environ["SIZE"])
+        versions[os.environ["NEW"]] = version
+for p in v1["packages"]["ch.metaworx.massimo"]:
+    if p["hash"] == os.environ["OLD"]:
+        p["hash"] = os.environ["NEW"]
+        p["size"] = int(os.environ["SIZE"])
+' patch_index "$in"
+}
+copy_in
+swap_apk "$work/in" "ch.metaworx.massimo_$code.apk" "$(app_apk "$tag" 1)"
+sign_refused "an APK that the signed SHA256SUMS do not name" "signed SHA256SUMS name" "$work/in"
+# The same, where the releases' SHA256SUMS do name the APK, and it is of
+# another signer or another package: sign.sh looks at the APK, not at what
+# the index says of it.
+for case in "another signer:is signed by the certificate:ch.metaworx.massimo:other" "another package:is the package ch.example.other:ch.example.other:app"; do
+	IFS=: read -r what message pkg signer <<<"$case"
+	foreign=$(mkapk "$pkg" "$code" "$name" "$signer")
+	stub2=$work/stub-swap
+	rm -rf "$stub2"
+	cp -R "$good" "$stub2"
+	add_release "$stub2" "$tag" "$foreign"
+	copy_in
+	swap_apk "$work/in" "ch.metaworx.massimo_$code.apk" "$foreign"
+	STUB_DIR=$stub2 sign_refused "an APK of $what that the releases' SHA256SUMS name" "$message" "$work/in"
+done
+echo "fdroid test: what sign.sh refuses: ok"
+
+# 11. What is passed on is a list: whatever else the first job's directory
+# holds (the v0 index, a page, status files, a script, a web page among the
+# icons) stays behind, and the icons and graphics, PNG and JPEG, go on.
+copy_in
+mkdir -p "$work/in/repo/status" "$work/in/repo/icons-120" "$work/in/repo/ch.metaworx.massimo/en-US/phoneScreenshots" "$work/in/extra"
+echo x >"$work/in/repo/index.xml"
+echo x >"$work/in/repo/index.html"
+echo x >"$work/in/repo/status/build.json"
+echo x >"$work/in/repo/icons/evil.html"
+echo x >"$work/in/repo/icons/evil.sh"
+echo x >"$work/in/extra/evil.sh"
+cp "$root/internal/server/ui/brand/tile-192.png" "$work/in/repo/icons-120/ch.metaworx.massimo.png"
+cp "$root/internal/server/ui/brand/tile-192.png" "$work/in/repo/ch.metaworx.massimo/en-US/phoneScreenshots/1.png"
+sign "$work/in" "$work/signed2" >/dev/null
+extra=$(cd "$work/signed2" && find . -type f | sed 's#^\./##' | sort)
+[ "$extra" = "$(printf '%s\n' "$want_files" fdroid/repo/icons-120/ch.metaworx.massimo.png \
+	fdroid/repo/ch.metaworx.massimo/en-US/phoneScreenshots/1.png | sort)" ] ||
+	fail "sign.sh passed on $(echo "$extra" | tr '\n' ' ')"
+echo "fdroid test: what sign.sh passes on: ok"

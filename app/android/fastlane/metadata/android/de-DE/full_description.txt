@@ -1,0 +1,9 @@
+Massimo ist quelloffene, selbst gehostete Software für eQ-3-MAX!-Heizungssysteme (das MAX!-Cube-LAN-Gateway, Heizkörper- und Wandthermostate, Fensterkontakte, Eco-Taster) für die Zeit nach dem Support-Ende des Herstellers. Sie hat eine Weboberfläche und eine JSON-API und läuft auf einem eigenen Computer oder Raspberry Pi. Massimo ist in früher Entwicklung.
+
+Diese App ist die Weboberfläche in einer nativen Hülle, ein Client für einen Massimo-Server, den man selbst betreibt. Sie enthält keinen eigenen Server und tut ohne einen nichts.
+
+Was die Hülle der Weboberfläche hinzufügt: eine Liste der Massimo-Server, mit den Servern, die sie im eigenen Netzwerk findet; die auf dem Telefon gespeicherte Anmeldung und eine Anmeldung mit Fingerabdruck, wo man sie einschaltet; ein Server mit einem eigenen Zertifikat, dem man vertraut, nachdem man dessen Fingerabdruck verglichen hat; und der gewählte Server, der beim Start der App geöffnet wird.
+
+Die App verbindet sich nur mit den Servern, die man ihr hinzufügt. Sie speichert deren Adressen und die Anmeldung auf dem Gerät, im geschützten Speicher des Systems, und sendet sie nirgendwohin sonst. Sie enthält keine Analyse, keine Werbung und kein Tracking.
+
+Massimo ist freie Software unter der GNU Affero General Public License, Version 3 oder später. Website: https://massimo.metaworx.ch. Quellcode, Dokumente und Probleme: https://github.com/metaworx/massimo
